@@ -1,5 +1,7 @@
 import type { DocBlock } from "@vibevalley/protocol";
 
+import { isListItem } from "./docOps";
+
 export interface FocusRequest {
   readonly blockId: string;
   readonly caret?: "start" | "end" | number | undefined;
@@ -34,6 +36,12 @@ export interface BlockEditorTelemetryPatch {
   readonly caretBounds?: BlockEditorCaretRect | undefined;
   readonly caretPageBounds?: BlockEditorCaretRect | undefined;
 }
+
+/**
+ * The one step a nested block moves right: a list marker or checkbox slot (16px) plus its gap (8px), so a child's
+ * marker starts on its parent's text edge. Toggle bodies and list children both use it.
+ */
+export const childIndentClass = "pl-6";
 
 export function headingTextClass(level: number): string {
   switch (level) {
@@ -86,12 +94,9 @@ export function outerBlockSpacingClass(block: DocBlock, prevBlock?: DocBlock): s
         return "mt-3 mb-0.5";
     }
   }
-  if (block.type === "todo" && prevBlock.type === "todo") {
-    return "mt-0";
-  }
-  // Adjacent lists of one kind read as one list; a bulleted list next to a numbered one is a new paragraph.
-  if (block.type === "list" && prevBlock.type === "list") {
-    return block.ordered === prevBlock.ordered ? "mt-0" : "mt-3";
+  // Items of one kind in a row read as one list; a bulleted item right after a numbered one starts a new list.
+  if (isListItem(block) && isListItem(prevBlock)) {
+    return block.type === prevBlock.type ? "mt-0" : "mt-3";
   }
   if (prevBlock.type === "heading") {
     return "mt-1";

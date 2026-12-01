@@ -24,6 +24,8 @@ import {
   computeSlideIndices,
   computeTableColumnWidths,
   computeTableDraggedColumnWidths,
+  columnRatios,
+  columnsOf,
   createDefaultBlock,
   cycleTableAlignment,
   DEFAULT_TABLE_ROW_HEIGHT,
@@ -84,7 +86,8 @@ installWikilinkBridgeStub();
 const ALL_24_BLOCK_TYPES: readonly DocBlock["type"][] = [
   "prose",
   "heading",
-  "list",
+  "bulleted",
+  "numbered",
   "todo",
   "quote",
   "divider",
@@ -134,8 +137,8 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
     expect(matchMarkdownInputRule("# Title", "b1")?.block).toEqual({ id: "b1", type: "heading", level: 1, text: "Title" });
     expect(matchMarkdownInputRule("## Sub", "b1")?.block).toEqual({ id: "b1", type: "heading", level: 2, text: "Sub" });
     expect(matchMarkdownInputRule("### Deep", "b1")?.block).toEqual({ id: "b1", type: "heading", level: 3, text: "Deep" });
-    expect(matchMarkdownInputRule("- item", "b1")?.block).toEqual({ id: "b1", type: "list", ordered: false, items: ["item"] });
-    expect(matchMarkdownInputRule("1. first", "b1")?.block).toEqual({ id: "b1", type: "list", ordered: true, items: ["first"] });
+    expect(matchMarkdownInputRule("- item", "b1")?.block).toEqual({ id: "b1", type: "bulleted", text: "item" });
+    expect(matchMarkdownInputRule("1. first", "b1")?.block).toEqual({ id: "b1", type: "numbered", text: "first" });
     expect(matchMarkdownInputRule("[] task", "b1")?.block).toEqual({ id: "b1", type: "todo", checked: false, text: "task" });
     expect(matchMarkdownInputRule("- [x] done", "b1")?.block).toEqual({ id: "b1", type: "todo", checked: true, text: "done" });
     expect(matchMarkdownInputRule("> quote me", "b1")?.block).toEqual({ id: "b1", type: "quote", text: "quote me" });
@@ -170,8 +173,8 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
     const asCode = turnBlockInto(asToggle, "code");
     expect(asCode).toEqual({ id: "blk_1", type: "code", language: "plaintext", code: "Ship note editor" });
 
-    const asList = turnBlockInto({ id: "blk_2", type: "prose", text: "One\nTwo" }, "list", { listOrdered: true });
-    expect(asList).toEqual({ id: "blk_2", type: "list", ordered: true, items: ["One", "Two"] });
+    const asList = turnBlockInto({ id: "blk_2", type: "prose", text: "One\nTwo" }, "numbered");
+    expect(asList).toEqual({ id: "blk_2", type: "numbered", text: "One Two" });
   });
 
   test("slash trigger, wikilink trigger, formatting, and inline link segment parsing", () => {
@@ -317,9 +320,9 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
     let cols = createDefaultBlock("columns", { id: "c1" });
     if (cols.type !== "columns") throw new Error("expected columns");
     cols = setColumnsCount(cols, 3);
-    expect(cols.columns.length).toBe(3);
+    expect(columnsOf(cols).length).toBe(3);
     cols = setColumnsCount(cols, 2);
-    expect(cols.columns.length).toBe(2);
+    expect(columnsOf(cols).length).toBe(2);
 
     const tree: DocBlock[] = [
       { id: "h1", type: "heading", level: 1, text: "Intro" },
@@ -327,7 +330,6 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
         id: "tg1",
         type: "toggle",
         title: "Details",
-        text: "Body",
         collapsed: true,
         children: [{ id: "h2", type: "heading", level: 2, text: "Nested Heading" }],
       },
@@ -390,7 +392,9 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     expect(app.count("id:doc-toc-b_toc")).toBe(1);
     expect(app.count("id:doc-heading-b_h1")).toBe(1);
     expect(app.count("id:doc-prose-rich-b_prose")).toBe(1);
-    expect(app.count("id:doc-list-b_list")).toBe(1);
+    expect(app.count("id:doc-list-item-b_list")).toBe(1);
+    expect(app.count("id:doc-children-b_list")).toBe(1);
+    expect(app.count("id:doc-list-item-b_list_nested")).toBe(1);
     expect(app.count("id:doc-todo-b_todo")).toBe(1);
     expect(app.count("id:doc-quote-b_quote")).toBe(1);
     expect(app.count("id:doc-divider-b_div")).toBe(1);
@@ -525,7 +529,7 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     await app.waitFor("text:renamed:Architecture Spec v2");
 
     await app.press("id:doc-append-block-btn");
-    await app.waitFor("text:savedBlocks:29");
+    await app.waitFor("text:savedBlocks:32");
   });
 
   test("resolveNoteMediaSrcSync, /review-table template schema, BaseEmbed media columns, and VisualReviewLightbox", async () => {
@@ -691,36 +695,48 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     const restore = setCoreBridgeForTest({
       markdownToBlocks: () => [
         { id: "b1", type: "heading", level: 2, text: "Heading" },
-        { id: "b2", type: "list", ordered: false, items: ["Item A", "Item B"] },
+        { id: "b2", type: "bulleted", text: "Item A" },
+        { id: "b2b", type: "bulleted", text: "Item B" },
         { id: "b3", type: "code", language: "ts", code: "const x = 1;" },
       ],
     });
     const parsed = parseMarkdownToBlocks(pasted);
     restore();
-    expect(parsed.map((b) => b.type)).toEqual(["heading", "list", "code"]);
+    expect(parsed.map((b) => b.type)).toEqual(["heading", "bulleted", "bulleted", "code"]);
     expect(parsed.some((b) => doc.some((d) => d.id === b.id))).toBe(false);
     const afterPaste = replaceBlockWithManyById(doc, "b2", parsed, { beforeText: "Pre", afterText: "Post" });
-    expect(afterPaste.blocks.length).toBe(7);
+    expect(afterPaste.blocks.length).toBe(8);
 
     // 3. Multi-column layout engine (2-4 cols, ratio presets, drag to side zone, prevent nested Columns, unstack).
     const twoCols = moveBlockToDropTarget(doc, "b2", { kind: "column-right", targetBlockId: "b1" });
     const colsBlock = twoCols.find((b) => b.type === "columns");
     expect(colsBlock?.type).toBe("columns");
     if (colsBlock?.type === "columns") {
-      expect(colsBlock.columns.length).toBe(2);
+      expect(columnsOf(colsBlock).length).toBe(2);
       const threeCols = setColumnsCount(colsBlock, 3);
       const fourCols = setColumnsCount(threeCols, 4);
-      expect(fourCols.type === "columns" && fourCols.columns.length).toBe(4);
+      expect(columnsOf(fourCols).length).toBe(4);
       const preset = setColumnsRatioPreset(colsBlock, [1, 2]);
-      expect(preset.type === "columns" && preset.columns.map((c) => c.widthRatio)).toEqual([1, 2]);
+      expect(columnRatios(preset)).toEqual([1, 2]);
       const resized = updateColumnWidthRatios(colsBlock, [1.4, 0.6]);
-      expect(resized.type === "columns" && resized.columns[0]?.widthRatio).toBe(1.4);
+      expect(columnRatios(resized)[0]).toBe(1.4);
       const reset = resetColumnsRatio(resized);
-      expect(reset.type === "columns" && reset.columns.map((c) => c.widthRatio)).toEqual([undefined, undefined]);
+      expect(columnsOf(reset).map((c) => (c.type === "column" ? c.widthRatio : undefined))).toEqual([undefined, undefined]);
 
       // Refuses dragging Columns inside another Columns.
-      const docWithNestedAttempt: DocBlock[] = [colsBlock, { id: "c_other", type: "columns", columns: [{ blocks: [] }, { blocks: [] }] }];
-      const refused = moveBlockToDropTarget(docWithNestedAttempt, "c_other", { kind: "into-column", columnsBlockId: colsBlock.id, colIndex: 0 });
+      const docWithNestedAttempt: DocBlock[] = [
+        colsBlock,
+        {
+          id: "c_other",
+          type: "columns",
+          children: [
+            { id: "c_other_1", type: "column" },
+            { id: "c_other_2", type: "column" },
+          ],
+        },
+      ];
+      const firstColumnId = columnsOf(colsBlock)[0]?.id ?? "";
+      const refused = moveBlockToDropTarget(docWithNestedAttempt, "c_other", { kind: "into-column", columnId: firstColumnId });
       expect(refused.filter((b) => b.type === "columns").length).toBe(2);
 
       // Unstack flattens column children back to top-level.
@@ -1052,7 +1068,7 @@ describe("BlockDocView UI: text blocks read until they are edited", () => {
       "id:doc-block-input-b_h1",
       "id:doc-block-input-b_prose",
       "id:doc-block-input-b_todo",
-      "id:doc-list-item-b_list-0",
+      "id:doc-block-input-b_list",
       "id:doc-quote-text-b_quote",
       "id:doc-toggle-title-b_toggle",
     ];

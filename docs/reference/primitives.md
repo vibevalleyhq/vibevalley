@@ -121,10 +121,10 @@
 | `channelName` | `channelMeta.ts` | Display name of a channel (title for direct messages, name or title otherwise). |
 | `channelLabel` | `channelMeta.ts` | Prefixed channel label (`#name` for channels/threads, title for direct messages). |
 | `topsOf` | `channelMeta.ts` | The open named channels, in the sidebar order the collab slice sends them in. |
-| `walkBlocks` | `docBlocks.ts` | Exhaustively visits every `DocBlock` in pre-order across top-level blocks, |
-| `mapBlocks` | `docBlocks.ts` | Recursively transforms every `DocBlock` across `children` and `columns`, returning updated copies |
-| `findBlockById` | `docBlocks.ts` | Finds the first `DocBlock` matching `id` anywhere in the document tree (including `columns` and `children`). |
-| `collectBlockIds` | `docBlocks.ts` | Collects every `DocBlock.id` across the document tree (including `columns` and `children`). |
+| `walkBlocks` | `docBlocks.ts` | Visits every `DocBlock` in pre-order, parents before their `children`. |
+| `mapBlocks` | `docBlocks.ts` | Transforms every `DocBlock` bottom-up through `children`, copying only the branches whose blocks change. |
+| `findBlockById` | `docBlocks.ts` | Finds the first `DocBlock` matching `id` anywhere in the block tree. |
+| `collectBlockIds` | `docBlocks.ts` | Collects every `DocBlock.id` across the block tree. |
 | `fixtureTransport` | `fixtures.ts` | A link served from memory, as the bridge would serve it. `subscriptions`: the events each subscription (by name) |
 | `useForm` | `form.ts` |  |
 | `createForm` | `form/form.ts` |  |
@@ -207,6 +207,7 @@
 | `plainText` | `rich.ts` | Markdown read as plain words on one line, by Rust; a host without `VvCore` (headless tests) gets the text on one line. |
 | `githubRepositoryName` | `rich.ts` | The repository name of a GitHub home URL the user typed, by Rust; none for anything else or without `VvCore`. |
 | `wikilinkSegments` | `rich.ts` | Cuts `text` at wikilinks via Rust (`VvCore.wikilinkSegments`); headless tests without `VvCore` keep text whole. |
+| `docListOrdinals` | `rich.ts` | Each sibling's number in a numbered list, counted by Rust (`VvCore.docListOrdinals`); 0 for a block that is not numbered. |
 | `setCoreBridgeForTest` | `rich.ts` | Installs a synchronous `VvCore` stub for headless `nsh test` runs; returns a cleanup callback. |
 | `installNativeI18n` | `rich.ts` | Routes `@vibevalley/i18n` through native Rust `VvI18n` when the host registers it. |
 | `appHistory` | `router/context.tsx` | The one history of the app's page, for code outside the tree (the host's "open this route"). |

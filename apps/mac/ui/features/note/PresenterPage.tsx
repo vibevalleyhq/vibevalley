@@ -11,11 +11,13 @@ import { reasonOf } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { useBoardSlice } from "../../infra/frame";
 import { ready, useQuery } from "../../infra/query";
+import { docListOrdinals } from "../../infra/rich";
 import { useRouter } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { calloutVisualOf } from "./doc/docOps";
 import { DollyMotionBlockView } from "./doc/DollyMotionBlockView";
 import { InlineRichText } from "./doc/InlineRichText";
+import { listMarker } from "./doc/ListQuoteBlocks";
 import { RichEmbedBlockView } from "./doc/RichEmbedBlockView";
 import { SvgArtifactBlockView } from "./doc/SvgArtifactBlockView";
 import { noteHref, useNote, useNotes } from "./NoteCard";
@@ -34,13 +36,13 @@ function summarizeBlock(block: DocBlock): string {
   switch (block.type) {
     case "heading":
     case "prose":
+    case "bulleted":
+    case "numbered":
     case "todo":
     case "quote":
       return block.text;
     case "callout":
       return [block.title, block.text].filter(Boolean).join(" — ");
-    case "list":
-      return block.items.join(" · ");
     case "toggle":
       return block.title;
     case "code":
@@ -70,6 +72,7 @@ function summarizeBlock(block: DocBlock): string {
     case "divider":
     case "toc":
     case "columns":
+    case "column":
     case "compare":
     case "media":
     case "preview":
@@ -80,8 +83,54 @@ function summarizeBlock(block: DocBlock): string {
   }
 }
 
+interface PresenterBlockContext {
+  readonly notes: readonly Note[];
+  readonly issues: readonly Issue[];
+  readonly onOpenNote: (id: NoteId) => void;
+  readonly onOpenIssue: (id: IssueId) => void;
+}
+
+function columnRatioOf(column: DocBlock): number {
+  return column.type === "column" ? (column.widthRatio ?? 1) : 1;
+}
+
+function isListItemType(type: DocBlock["type"]): boolean {
+  return type === "bulleted" || type === "numbered" || type === "todo";
+}
+
+/** Sibling blocks on a slide, numbered by Rust; items of one list kind sit close together. */
+function PresenterBlockList(props: PresenterBlockContext & { readonly blocks: readonly DocBlock[]; readonly depth: number }) {
+  const ordinals = computed(() => docListOrdinals(props.blocks));
+  return (
+    <Each of={props.blocks} key={(b) => b.id}>
+      {(block, idx) => {
+        const prev = () => props.blocks[idx() - 1];
+        const joined = () => {
+          const p = prev();
+          return p !== undefined && isListItemType(block().type) && p.type === block().type;
+        };
+        return (
+          <View class={idx() === 0 ? "" : joined() ? "mt-1" : "mt-3"}>
+            <PresenterSlideBlock
+              block={block()}
+              ordinal={ordinals()[idx()] ?? 0}
+              depth={props.depth}
+              notes={props.notes}
+              issues={props.issues}
+              onOpenNote={props.onOpenNote}
+              onOpenIssue={props.onOpenIssue}
+            />
+          </View>
+        );
+      }}
+    </Each>
+  );
+}
+
 function PresenterSlideBlock(props: {
   readonly block: DocBlock;
+  readonly ordinal: number;
+  readonly depth: number;
   readonly notes: readonly Note[];
   readonly issues: readonly Issue[];
   readonly onOpenNote: (id: NoteId) => void;
@@ -95,7 +144,9 @@ function PresenterSlideBlock(props: {
       type === "todo" ||
       type === "toggle" ||
       type === "code" ||
-      type === "list" ||
+      type === "bulleted" ||
+      type === "numbered" ||
+      type === "columns" ||
       type === "kpi" ||
       type === "divider" ||
       type === "svgArtifact" ||
@@ -195,13 +246,11 @@ function PresenterSlideBlock(props: {
               <Icon name="choose" size={14} tone="muted" />
               <Text class="min-w-0 flex-1 text-lg font-semibold text-ink">{blk().title}</Text>
             </View>
-            <If when={blk().text.trim() !== ""}>
+            <If when={(blk().children ?? []).length > 0 && blk().collapsed !== true}>
               <View class="ml-2 border-l border-line pl-3">
-                <InlineRichText
-                  text={blk().text}
-                  textClass="text-lg"
-                  toneClass="text-muted"
-                  containerClass="px-0"
+                <PresenterBlockList
+                  blocks={blk().children ?? []}
+                  depth={props.depth + 1}
                   notes={props.notes}
                   issues={props.issues}
                   onOpenNote={props.onOpenNote}
@@ -222,28 +271,41 @@ function PresenterSlideBlock(props: {
         )}
       </If>
 
-      <If when={props.block.type === "list" ? props.block : undefined}>
+      <If when={props.block.type === "bulleted" || props.block.type === "numbered" ? props.block : undefined}>
         {(blk) => (
-          <View testID={`presenter-block-list-${blk().id}`} class="gap-1.5">
-            <Each of={blk().items.slice(0, 6)} key="index">
-              {(item, idx) => (
-                <View class="flex-row items-start gap-2.5">
-                  <View class="mt-2.5 w-4 shrink-0 items-center">
-                    <If when={blk().ordered} else={<View class="size-1.5 rounded-full bg-muted" />}>
-                      <Text class="text-sm text-muted tabular-nums">{`${idx() + 1}.`}</Text>
-                    </If>
-                  </View>
-                  <View class="min-w-0 flex-1">
-                    <InlineRichText
-                      text={item()}
-                      textClass="text-lg"
-                      containerClass="px-0"
-                      notes={props.notes}
-                      issues={props.issues}
-                      onOpenNote={props.onOpenNote}
-                      onOpenIssue={props.onOpenIssue}
-                    />
-                  </View>
+          <View testID={`presenter-block-list-${blk().id}`} class="flex-row items-start gap-2.5">
+            <View class={`h-7 w-5 shrink-0 flex-row items-center ${blk().type === "numbered" ? "justify-end" : "justify-center"}`}>
+              <Text class="text-sm text-muted tabular-nums">{listMarker(blk(), props.ordinal, props.depth)}</Text>
+            </View>
+            <View class="min-w-0 flex-1">
+              <InlineRichText
+                text={blk().text}
+                textClass="text-lg"
+                containerClass="px-0"
+                notes={props.notes}
+                issues={props.issues}
+                onOpenNote={props.onOpenNote}
+                onOpenIssue={props.onOpenIssue}
+              />
+            </View>
+          </View>
+        )}
+      </If>
+
+      <If when={props.block.type === "columns" ? props.block : undefined}>
+        {(blk) => (
+          <View testID={`presenter-block-columns-${blk().id}`} class="flex-row items-start gap-6">
+            <Each of={blk().children ?? []} key={(col) => col.id}>
+              {(col) => (
+                <View class="min-w-0 flex-1" style={{ flexGrow: columnRatioOf(col()) }}>
+                  <PresenterBlockList
+                    blocks={col().children ?? []}
+                    depth={0}
+                    notes={props.notes}
+                    issues={props.issues}
+                    onOpenNote={props.onOpenNote}
+                    onOpenIssue={props.onOpenIssue}
+                  />
                 </View>
               )}
             </Each>
@@ -314,6 +376,19 @@ function PresenterSlideBlock(props: {
           onOpenNote={props.onOpenNote}
           onOpenIssue={props.onOpenIssue}
         />
+      </If>
+
+      <If when={props.block.type !== "toggle" && props.block.type !== "columns" && props.block.collapsed !== true && (props.block.children ?? []).length > 0}>
+        <View class="mt-1 pl-7">
+          <PresenterBlockList
+            blocks={props.block.children ?? []}
+            depth={props.depth + 1}
+            notes={props.notes}
+            issues={props.issues}
+            onOpenNote={props.onOpenNote}
+            onOpenIssue={props.onOpenIssue}
+          />
+        </View>
       </If>
     </>
   );
@@ -471,17 +546,17 @@ function Presenter(props: { id: string; version: number }) {
                           onOpenIssue={openIssue}
                         />
                       </If>
-                      <View class="gap-3 pt-2">
-                        <Each
-                          of={slide()
+                      <View class="pt-2">
+                        <PresenterBlockList
+                          blocks={slide()
                             .blocks.filter((b) => b.type !== "heading" && !(b.type === "prose" && b.text === slide().subtitle))
                             .slice(0, 6)}
-                          key={(b) => b.id}
-                        >
-                          {(block) => (
-                            <PresenterSlideBlock block={block()} notes={notesList()} issues={issuesList()} onOpenNote={openNote} onOpenIssue={openIssue} />
-                          )}
-                        </Each>
+                          depth={0}
+                          notes={notesList()}
+                          issues={issuesList()}
+                          onOpenNote={openNote}
+                          onOpenIssue={openIssue}
+                        />
                       </View>
                     </>
                   )}

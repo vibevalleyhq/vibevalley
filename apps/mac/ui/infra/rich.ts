@@ -4,7 +4,7 @@
 import { nativeModule } from "nsh";
 
 import { setTranslator } from "@vibevalley/i18n";
-import type { WikiSegment } from "@vibevalley/protocol";
+import type { DocBlock, WikiSegment } from "@vibevalley/protocol";
 
 import type { VvCoreModule, VvGenUiActionEvent, VvI18nModule, VvPinyinModule, VvRichComponents, VvRichExportModule } from "./rich.gen";
 
@@ -57,6 +57,11 @@ export function wikilinkSegments(text: string): readonly WikiSegment[] {
   if (!text) return [];
   if (!text.includes("[[")) return [{ kind: "text", text }];
   return coreBridge()?.wikilinkSegments?.(text) ?? [{ kind: "text", text }];
+}
+
+/** Each sibling's number in a numbered list, counted by Rust (`VvCore.docListOrdinals`); 0 for a block that is not numbered. */
+export function docListOrdinals(siblings: readonly DocBlock[]): readonly number[] {
+  return coreBridge()?.docListOrdinals?.(siblings.map((b) => b.type === "numbered")) ?? [];
 }
 
 /** Installs a synchronous `VvCore` stub for headless `nsh test` runs; returns a cleanup callback. */

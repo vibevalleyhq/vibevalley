@@ -2703,8 +2703,6 @@ export const catalogs = {
         groupActions: "块操作",
         tocTitle: "目录",
         tocEmpty: "添加标题后自动生成目录",
-        orderedList: "1. 有序",
-        bulletedList: "• 无序",
         listItemPlaceholder: "列表项…",
         todoPlaceholder: "待办事项…",
         quotePlaceholder: "引用内容…",
@@ -2712,6 +2710,9 @@ export const catalogs = {
         headingPlaceholder: "{level} 级标题",
         toggleTitlePlaceholder: "折叠标题…",
         toggleBodyPlaceholder: "折叠内容…",
+        collapseChildren: "收起子块",
+        expandChildren: "展开子块",
+        hiddenChildren: "{n} 个子块已收起",
         calloutPlaceholder: "提示正文…",
         addCol: "新增列",
         addRow: "新增行",
@@ -7489,8 +7490,6 @@ export const catalogs = {
         groupActions: "Actions",
         tocTitle: "Table of Contents",
         tocEmpty: "Add headings to populate outline",
-        orderedList: "1. Ordered",
-        bulletedList: "• Bulleted",
         listItemPlaceholder: "List item…",
         todoPlaceholder: "To-do…",
         quotePlaceholder: "Quote…",
@@ -7498,6 +7497,9 @@ export const catalogs = {
         headingPlaceholder: "Heading {level}",
         toggleTitlePlaceholder: "Toggle heading…",
         toggleBodyPlaceholder: "Toggle notes…",
+        collapseChildren: "Collapse nested blocks",
+        expandChildren: "Expand nested blocks",
+        hiddenChildren: "{n} nested blocks hidden",
         calloutPlaceholder: "Callout content…",
         addCol: "Add column",
         addRow: "Add row",
@@ -12449,7 +12451,6 @@ export interface Messages {
   "web.note.doc.bold": undefined;
   "web.note.doc.bookmarkEdit": undefined;
   "web.note.doc.bookmarkOpen": undefined;
-  "web.note.doc.bulletedList": undefined;
   "web.note.doc.calloutPlaceholder": undefined;
   "web.note.doc.calloutTones.danger": undefined;
   "web.note.doc.calloutTones.info": undefined;
@@ -12471,6 +12472,7 @@ export interface Messages {
   "web.note.doc.chartSeriesName": undefined;
   "web.note.doc.chartTabChart": undefined;
   "web.note.doc.chartTabTable": undefined;
+  "web.note.doc.collapseChildren": undefined;
   "web.note.doc.columnsCount": { readonly n: string | number };
   "web.note.doc.columnsDropHere": undefined;
   "web.note.doc.columnsInsertLeft": undefined;
@@ -12488,10 +12490,12 @@ export interface Messages {
   "web.note.doc.duplicate": undefined;
   "web.note.doc.empty": undefined;
   "web.note.doc.emptyHint": undefined;
+  "web.note.doc.expandChildren": undefined;
   "web.note.doc.groupActions": undefined;
   "web.note.doc.groupBlockOptions": undefined;
   "web.note.doc.groupInsert": undefined;
   "web.note.doc.headingPlaceholder": { readonly level: string | number };
+  "web.note.doc.hiddenChildren": { readonly n: string | number };
   "web.note.doc.inlineCode": undefined;
   "web.note.doc.insertAfter": undefined;
   "web.note.doc.insertBefore": undefined;
@@ -12516,7 +12520,6 @@ export interface Messages {
   "web.note.doc.moveUp": undefined;
   "web.note.doc.noAfterAsset": undefined;
   "web.note.doc.noBeforeAsset": undefined;
-  "web.note.doc.orderedList": undefined;
   "web.note.doc.outline": undefined;
   "web.note.doc.presenter": undefined;
   "web.note.doc.previewEmpty": { readonly entry: string | number };

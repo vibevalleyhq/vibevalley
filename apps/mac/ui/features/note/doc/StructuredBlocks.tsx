@@ -22,6 +22,8 @@ import {
   CALLOUT_TONES,
   calloutToneLabel,
   calloutVisualOf,
+  columnRatios,
+  columnsOf,
   computeTableColumnWidths,
   computeTableDraggedColumnWidths,
   cycleTableAlignment,
@@ -71,16 +73,19 @@ export function ToggleBlockView(props: {
   readonly focusRequest?: FocusRequest | undefined;
   readonly onFocus?: (() => void) | undefined;
   readonly onUpdate: (next: ToggleBlockData) => void;
+  /** Opens the toggle and puts an empty paragraph first in its body. */
+  readonly onAddChild: () => void;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
-  readonly renderChild: (child: () => DocBlock, prevChild?: () => DocBlock | undefined) => JSX.Element;
+  readonly renderChildren: (children: () => readonly DocBlock[]) => JSX.Element;
 }) {
   const isCollapsed = () => props.block.collapsed === true;
   const children = () => props.block.children ?? [];
 
   return (
     <View testID={`doc-toggle-${props.block.id}`} class="min-w-0 py-1">
-      <View class="min-w-0 flex-row items-start gap-1.5">
+      {/* The 16px button and 8px gap put the title on the same 24px edge as list text. */}
+      <View class="min-w-0 flex-row items-start gap-2">
         <View
           role="button"
           testID={`doc-toggle-btn-${props.block.id}`}
@@ -88,7 +93,7 @@ export function ToggleBlockView(props: {
           tooltip={<Bubble text={props.block.title || t("web.note.doc.slash.toggle.label")} />}
           accessibilityState={{ expanded: !isCollapsed() }}
           onPress={() => props.onUpdate({ ...props.block, collapsed: !isCollapsed() })}
-          class="h-6 w-5 shrink-0 items-center justify-center rounded-xs hover:bg-hover"
+          class="h-6 w-4 shrink-0 items-center justify-center rounded-xs hover:bg-hover"
         >
           <Icon name={isCollapsed() ? "next" : "choose"} size={12} tone="muted" />
         </View>
@@ -100,6 +105,7 @@ export function ToggleBlockView(props: {
           notes={props.notes}
           issues={props.issues}
           enterBehavior="submit"
+          onSubmit={props.onAddChild}
           lineHeightPx={20}
           contentClass="px-0 py-0.5"
           class="min-w-0 flex-1"
@@ -111,26 +117,18 @@ export function ToggleBlockView(props: {
           onOpenIssue={props.onOpenIssue}
         />
       </View>
-      {/* Body text and children start on the title's edge: 10px + 1px rule + 15px = the 20px button + 6px gap. */}
+      {/* Children start on the title's edge: 8px + 1px rule + 15px = the indent token's 24px. */}
       <If when={!isCollapsed()}>
-        <View testID={`doc-toggle-body-${props.block.id}`} class="mt-1 ml-2.5 min-w-0 gap-1 border-l border-line pl-[15px]">
-          <RichInlineField
-            testID={`doc-toggle-text-${props.block.id}`}
-            blockId={props.block.id}
-            value={props.block.text}
-            placeholder={t("web.note.doc.toggleBodyPlaceholder")}
-            notes={props.notes}
-            issues={props.issues}
-            onUpdate={(nextText) => props.onUpdate({ ...props.block, text: nextText })}
-            onOpenNote={props.onOpenNote}
-            onOpenIssue={props.onOpenIssue}
-          />
-          <If when={children().length > 0}>
-            <View class="min-w-0 gap-0">
-              <Each of={children()} key={(child) => child.id}>
-                {(child, idx) => props.renderChild(child, () => children()[idx() - 1])}
-              </Each>
-            </View>
+        <View testID={`doc-toggle-body-${props.block.id}`} class="mt-1 ml-2 min-w-0 gap-0 border-l border-line pl-[15px]">
+          <If
+            when={children().length > 0}
+            else={
+              <View role="button" testID={`doc-toggle-empty-${props.block.id}`} onPress={props.onAddChild} class="min-w-0 py-0.5">
+                <Text class="text-sm leading-5 text-faint">{t("web.note.doc.toggleBodyPlaceholder")}</Text>
+              </View>
+            }
+          >
+            {props.renderChildren(children)}
           </If>
         </View>
       </If>
@@ -1085,22 +1083,23 @@ function ColumnPaneBox(props: {
 
 export function ColumnsBlockView(props: {
   readonly block: ColumnsBlockData;
-  readonly dropColumnIndex?: number | undefined;
+  readonly dropColumnId?: string | undefined;
   readonly onUpdate: (next: ColumnsBlockData) => void;
   readonly onRemoveColumn?: ((colIdx: number) => void) | undefined;
   readonly onUnstack?: (() => void) | undefined;
   readonly onColumnLayout?:
-    | ((colIdx: number, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void)
+    | ((columnId: string, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void)
     | undefined;
-  readonly renderChild: (child: () => DocBlock, prevChild?: () => DocBlock | undefined) => JSX.Element;
+  readonly renderChildren: (children: () => readonly DocBlock[]) => JSX.Element;
 }) {
   const containerWidth = signal(0);
   const activeSplit = signal<{ readonly colIdx: number; readonly startX: number; readonly baseRatios: readonly number[] } | undefined>(undefined);
   const draftRatios = signal<readonly number[] | undefined>(undefined);
   const hoveredSplitter = signal<number | undefined>(undefined);
 
+  const columns = computed(() => columnsOf(props.block));
   const isStacked = computed(() => containerWidth() > 0 && containerWidth() < STACK_BREAKPOINT_PX);
-  const effectiveRatios = computed(() => draftRatios() ?? props.block.columns.map((c) => c.widthRatio ?? 1));
+  const effectiveRatios = computed(() => draftRatios() ?? columnRatios(props.block));
 
   const finishSplitDrag = () => {
     const pending = untracked(draftRatios);
@@ -1127,7 +1126,7 @@ export function ColumnsBlockView(props: {
           finishSplitDrag();
           return;
         }
-        const cols = props.block.columns;
+        const cols = columns();
         const avail = Math.max(cols.length * MIN_COLUMN_WIDTH_PX, untracked(containerWidth) - (cols.length - 1) * SPLITTER_WIDTH_PX);
         const ratioSum = drag.baseRatios.reduce((acc, r) => acc + r, 0);
         const total = ratioSum > 0 ? ratioSum : cols.length;
@@ -1161,13 +1160,13 @@ export function ColumnsBlockView(props: {
               role="button"
               testID={`doc-columns-count-${n()}-${props.block.id}`}
               onPress={() => props.onUpdate(setColumnsCount(props.block, n()))}
-              class={`rounded-xs px-1.5 py-0.5 ${props.block.columns.length === n() ? "bg-selected" : "hover:bg-hover"}`}
+              class={`rounded-xs px-1.5 py-0.5 ${columns().length === n() ? "bg-selected" : "hover:bg-hover"}`}
             >
-              <Text class={`font-mono text-2xs ${props.block.columns.length === n() ? "font-semibold text-accent" : "text-faint"}`}>{`${n()}c`}</Text>
+              <Text class={`font-mono text-2xs ${columns().length === n() ? "font-semibold text-accent" : "text-faint"}`}>{`${n()}c`}</Text>
             </View>
           )}
         </Each>
-        <If when={props.block.columns.length === 2}>
+        <If when={columns().length === 2}>
           <View
             role="button"
             testID={`doc-columns-preset-1-2-${props.block.id}`}
@@ -1185,7 +1184,7 @@ export function ColumnsBlockView(props: {
             <Text class="font-mono text-2xs text-faint">2:1</Text>
           </View>
         </If>
-        <If when={props.block.columns.length === 3}>
+        <If when={columns().length === 3}>
           <View
             role="button"
             testID={`doc-columns-preset-1-2-1-${props.block.id}`}
@@ -1216,22 +1215,22 @@ export function ColumnsBlockView(props: {
       </View>
 
       <View class={isStacked() ? "min-w-0 flex-col gap-3" : "min-w-0 flex-row items-start gap-0"}>
-        <Each of={props.block.columns} key={(_, idx) => String(idx)}>
+        <Each of={columns()} key={(col) => col.id}>
           {(col, colIdx) => {
             const ratio = () => effectiveRatios()[colIdx()] ?? 1;
-            const isDropTarget = () => props.dropColumnIndex === colIdx();
+            const isDropTarget = () => props.dropColumnId === col().id;
             const isSplitterActive = () => activeSplit()?.colIdx === colIdx() || hoveredSplitter() === colIdx();
             const paneStyle = () => {
               if (isStacked()) return undefined;
-              const avail = Math.max(320, containerWidth() - (props.block.columns.length - 1) * SPLITTER_WIDTH_PX);
-              const perColMin = containerWidth() > 0 ? Math.min(MIN_COLUMN_WIDTH_PX, Math.floor(avail / props.block.columns.length)) : 0;
+              const avail = Math.max(320, containerWidth() - (columns().length - 1) * SPLITTER_WIDTH_PX);
+              const perColMin = containerWidth() > 0 ? Math.min(MIN_COLUMN_WIDTH_PX, Math.floor(avail / columns().length)) : 0;
               return { flexGrow: ratio(), flexShrink: 1, flexBasis: 0, minWidth: perColMin };
             };
             return (
               <>
                 <ColumnPaneBox
                   testId={`doc-column-pane-${props.block.id}-${colIdx()}`}
-                  onLayout={(bounds) => props.onColumnLayout?.(colIdx(), bounds)}
+                  onLayout={(bounds) => props.onColumnLayout?.(col().id, bounds)}
                   style={paneStyle()}
                   class={`group/colpane relative min-w-0 gap-0 rounded-md py-0.5 ${isDropTarget() ? "border border-accent bg-selected" : "border border-transparent"}`}
                 >
@@ -1253,7 +1252,7 @@ export function ColumnsBlockView(props: {
                         </View>
                       }
                     >
-                      <If when={props.block.columns.length < 4}>
+                      <If when={columns().length < 4}>
                         <MenuItem
                           testID={`doc-column-insert-left-${props.block.id}-${colIdx()}`}
                           onSelect={() => props.onUpdate(insertColumnAt(props.block, colIdx()))}
@@ -1292,20 +1291,19 @@ export function ColumnsBlockView(props: {
                       </If>
                     </Menu>
                   </View>
-                  <Each of={col().blocks} key={(child) => child.id}>
-                    {(child, childIdx) => props.renderChild(child, () => col().blocks[childIdx() - 1])}
-                  </Each>
-                  <If when={col().blocks.length === 0}>
+                  {props.renderChildren(() => col().children ?? [])}
+                  <If when={(col().children ?? []).length === 0}>
                     <Button
                       size="compact"
                       tone="quiet"
                       icon="add"
                       testID={`doc-column-add-${props.block.id}-${colIdx()}`}
                       onPress={() => {
-                        const nextCols = props.block.columns.map((c, idx) =>
-                          idx === colIdx() ? { ...c, blocks: [...c.blocks, { id: makeBlockId(), type: "prose" as const, text: "" }] } : c,
+                        const colId = col().id;
+                        const nextCols = columns().map((c) =>
+                          c.id === colId ? { ...c, children: [...(c.children ?? []), { id: makeBlockId(), type: "prose" as const, text: "" }] } : c,
                         );
-                        props.onUpdate({ ...props.block, columns: nextCols });
+                        props.onUpdate({ ...props.block, children: nextCols });
                       }}
                     >
                       {t("web.note.doc.addBlock")}
@@ -1313,7 +1311,7 @@ export function ColumnsBlockView(props: {
                   </If>
                 </ColumnPaneBox>
 
-                <If when={!isStacked() && colIdx() < props.block.columns.length - 1}>
+                <If when={!isStacked() && colIdx() < columns().length - 1}>
                   <View
                     testID={`doc-column-splitter-${props.block.id}-${colIdx()}`}
                     onMouseEnter={() => hoveredSplitter.set(colIdx())}
@@ -1330,7 +1328,7 @@ export function ColumnsBlockView(props: {
                       activeSplit.set({
                         colIdx: colIdx(),
                         startX: e.pagePosition.x,
-                        baseRatios: props.block.columns.map((c) => c.widthRatio ?? 1),
+                        baseRatios: columnRatios(props.block),
                       });
                     }}
                     class="w-8 shrink-0 self-stretch items-center justify-center"

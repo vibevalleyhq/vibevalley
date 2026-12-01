@@ -89,6 +89,8 @@ export interface RichInlineBlockBridge {
   readonly onExtendSelection?: ((blockId: string, dir: "prev" | "next") => void) | undefined;
   readonly onUndoFallback?: (() => boolean) | undefined;
   readonly onRedoFallback?: (() => boolean) | undefined;
+  /** Tab nests the block under the sibling above it, Shift-Tab moves it out one level; a field's own `onTab` wins. */
+  readonly onIndent?: ((blockId: string, outdent: boolean) => void) | undefined;
 }
 
 export const RichInlineBlockBridgeContext = createContext<RichInlineBlockBridge | undefined>(undefined);
@@ -396,7 +398,9 @@ function RichInlineEditor(props: RichInlineEditorProps) {
   tabPlugin.captureKeys(
     ["Tab", "Shift-Tab"],
     callbacks.wrap((key) => {
-      props.onTab?.(key === "Shift-Tab");
+      const outdent = key === "Shift-Tab";
+      if (props.onTab) props.onTab(outdent);
+      else if (props.blockId) bridge?.onIndent?.(props.blockId, outdent);
     }, undefined),
   );
 
@@ -569,7 +573,7 @@ function RichInlineEditor(props: RichInlineEditorProps) {
     const hasRedo = props.onRedoFallback !== undefined || bridge?.onRedoFallback !== undefined;
     popupPlugin.capturing = isFocused && isOpen;
     submitPlugin.capturing = isFocused && !isOpen && props.enterBehavior === "submit";
-    tabPlugin.capturing = isFocused && !isOpen && props.onTab !== undefined;
+    tabPlugin.capturing = isFocused && !isOpen && (props.onTab !== undefined || (props.blockId !== undefined && bridge?.onIndent !== undefined));
     backspacePlugin.capturing = isFocused && !isOpen && ctx.atStart && props.onMergeBackward !== undefined;
     upPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onFirstLine && props.onFocusAdjacent !== undefined;
     downPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onLastLine && props.onFocusAdjacent !== undefined;
@@ -590,7 +594,7 @@ function RichInlineEditor(props: RichInlineEditorProps) {
     const hasRedo = props.onRedoFallback !== undefined || bridge?.onRedoFallback !== undefined;
     popupPlugin.capturing = isFocused && isOpen;
     submitPlugin.capturing = isFocused && !isOpen && props.enterBehavior === "submit";
-    tabPlugin.capturing = isFocused && !isOpen && props.onTab !== undefined;
+    tabPlugin.capturing = isFocused && !isOpen && (props.onTab !== undefined || (props.blockId !== undefined && bridge?.onIndent !== undefined));
     backspacePlugin.capturing = isFocused && !isOpen && ctx.atStart && props.onMergeBackward !== undefined;
     upPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onFirstLine && props.onFocusAdjacent !== undefined;
     downPlugin.capturing = isFocused && !isOpen && ctx.selectionEmpty && ctx.onLastLine && props.onFocusAdjacent !== undefined;
@@ -620,10 +624,12 @@ function RichInlineEditor(props: RichInlineEditorProps) {
     }
   });
 
+  // Moving a block (Tab, Shift-Tab) unmounts its editor while a focus queued here is still pending.
+  let disposed = false;
   const focusWithCaret = (caret?: CaretTarget) => {
     pendingCaretTarget = caret;
     queueMicrotask(() => {
-      if (hasOpenModal()) return;
+      if (disposed || hasOpenModal()) return;
       focused.set(true);
       editor.focus();
       const targetPos = resolveCaretPmPos(editor.doc, caret);
@@ -633,7 +639,7 @@ function RichInlineEditor(props: RichInlineEditorProps) {
       emitTelemetry(ctx);
     });
     focusRetryTimer(() => {
-      if (hasOpenModal() || editor.isFocused) return;
+      if (disposed || hasOpenModal() || editor.isFocused) return;
       pendingCaretTarget = caret;
       focused.set(true);
       editor.focus();
@@ -747,6 +753,7 @@ function RichInlineEditor(props: RichInlineEditorProps) {
   });
 
   cleanup(() => {
+    disposed = true;
     if (editor.isFocused) {
       editor.blur();
     }
@@ -927,7 +934,7 @@ function RichInlineEditor(props: RichInlineEditorProps) {
                           onPress={() => {
                             turnIntoOpen.set(false);
                             if (active()) return;
-                            props.onTurnInto?.(turnBlockInto(block(), opt().type, { headingLevel: opt().headingLevel, listOrdered: opt().listOrdered }));
+                            props.onTurnInto?.(turnBlockInto(block(), opt().type, { headingLevel: opt().headingLevel }));
                           }}
                           class={`h-7 flex-row items-center gap-2 rounded-xs px-1.5 hover:bg-hover ${active() ? "bg-selected" : ""}`}
                         >

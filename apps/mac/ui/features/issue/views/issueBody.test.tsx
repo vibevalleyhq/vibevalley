@@ -218,7 +218,7 @@ test("issue body table spans its frame with centered headers, and bullet and tas
         headers: ["**组件模块**", "`核心策略`", "预期收益"],
         rows: [["`oauth2::RefreshLock`", "`KeyLock<TenantId>` 并发合并", "消除双端同时刷新引发令牌作废"]],
       },
-      { id: "l1", type: "list", ordered: false, items: ["紧邻列表项保持紧凑排版节奏"] },
+      { id: "l1", type: "bulleted", text: "紧邻列表项保持紧凑排版节奏" },
       { id: "c1", type: "todo", checked: false, text: "与控制台联调 429 横幅" },
     ],
   };
@@ -255,7 +255,7 @@ test("issue body table spans its frame with centered headers, and bullet and tas
   expect(Math.abs(centers[1] - centers[0])).toBeLessThanOrEqual(1);
   expect(Math.abs(centers[2] - centers[0])).toBeLessThanOrEqual(1);
 
-  const listText = app.layout("id:doc-list-item-l1-0")!;
+  const listText = app.layout("id:doc-block-input-l1")!;
   const todoText = app.layout("id:doc-block-input-c1")!;
   expect(Math.abs(listText.x - todoText.x)).toBeLessThanOrEqual(1);
 });

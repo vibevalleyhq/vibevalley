@@ -1,5 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import type { BaseColumn, BaseViewKind, DocBlock, DocColumn, DocKpiItem, DocMutationOp, Issue, Suggestion } from "@vibevalley/protocol";
+import type { BaseColumn, BaseViewKind, DocBlock, DocKpiItem, DocMutationOp, Issue, Suggestion } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 export { collectBlockIds, findBlockById };
@@ -58,7 +58,6 @@ export interface SlashCommandItem {
   readonly type: BlockType;
   readonly action?: "aiImage";
   readonly headingLevel?: 1 | 2 | 3;
-  readonly listOrdered?: boolean;
   readonly columnCount?: 2 | 3 | 4;
   readonly category: SlashCategory;
   readonly labelKey: `web.note.doc.slash.${SlashI18nId}.label`;
@@ -115,8 +114,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     key: "list-bullet",
-    type: "list",
-    listOrdered: false,
+    type: "bulleted",
     category: "basic",
     labelKey: "web.note.doc.slash.listBullet.label",
     descKey: "web.note.doc.slash.listBullet.desc",
@@ -126,8 +124,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     key: "list-ordered",
-    type: "list",
-    listOrdered: true,
+    type: "numbered",
     category: "basic",
     labelKey: "web.note.doc.slash.listOrdered.label",
     descKey: "web.note.doc.slash.listOrdered.desc",
@@ -446,7 +443,7 @@ export function makeBlockId(prefix = "blk"): string {
 
 export function createDefaultBlock(
   type: BlockType,
-  opts?: { readonly id?: string; readonly headingLevel?: 1 | 2 | 3; readonly listOrdered?: boolean; readonly columnCount?: 2 | 3 | 4 },
+  opts?: { readonly id?: string; readonly headingLevel?: 1 | 2 | 3; readonly columnCount?: 2 | 3 | 4 },
 ): DocBlock {
   const id = opts?.id ?? makeBlockId();
   switch (type) {
@@ -454,8 +451,10 @@ export function createDefaultBlock(
       return { id, type: "prose", text: "" };
     case "heading":
       return { id, type: "heading", level: opts?.headingLevel ?? 1, text: "" };
-    case "list":
-      return { id, type: "list", ordered: opts?.listOrdered === true, items: [""] };
+    case "bulleted":
+      return { id, type: "bulleted", text: "" };
+    case "numbered":
+      return { id, type: "numbered", text: "" };
     case "todo":
       return { id, type: "todo", checked: false, text: "" };
     case "quote":
@@ -463,7 +462,7 @@ export function createDefaultBlock(
     case "divider":
       return { id, type: "divider" };
     case "toggle":
-      return { id, type: "toggle", title: "", text: "", collapsed: false, children: [] };
+      return { id, type: "toggle", title: "", collapsed: false, children: [{ id: makeBlockId(), type: "prose", text: "" }] };
     case "callout":
       return { id, type: "callout", tone: "info", text: "" };
     case "code":
@@ -564,12 +563,10 @@ export function createDefaultBlock(
       };
     case "columns": {
       const colCount = opts?.columnCount ?? consumePendingSlashColumnCount() ?? 2;
-      const columns: DocColumn[] = Array.from({ length: colCount }, () => ({
-        blocks: [{ id: makeBlockId("col"), type: "prose", text: "" }],
-        widthRatio: 1,
-      }));
-      return { id, type: "columns", columns };
+      return { id, type: "columns", children: Array.from({ length: colCount }, () => makeColumn()) };
     }
+    case "column":
+      return makeColumn(id);
     case "pageBreak":
       return { id, type: "pageBreak", title: "Next Slide", speakerNotes: "" };
     case "kpi":
@@ -685,11 +682,11 @@ export function matchMarkdownInputRule(text: string, blockId: string, onEnter = 
   }
   if (/^[-*]\s(.*)$/u.test(text)) {
     const m = /^[-*]\s(.*)$/u.exec(text);
-    return { block: { id: blockId, type: "list", ordered: false, items: [m?.[1] ?? ""] } };
+    return { block: { id: blockId, type: "bulleted", text: m?.[1] ?? "" } };
   }
   if (/^1\.\s(.*)$/u.test(text)) {
     const m = /^1\.\s(.*)$/u.exec(text);
-    return { block: { id: blockId, type: "list", ordered: true, items: [m?.[1] ?? ""] } };
+    return { block: { id: blockId, type: "numbered", text: m?.[1] ?? "" } };
   }
   if (/^>\s(.*)$/u.test(text)) {
     const m = /^>\s(.*)$/u.exec(text);
@@ -917,7 +914,6 @@ interface TurnIntoOption {
   readonly key: string;
   readonly type: BlockType;
   readonly headingLevel?: 1 | 2 | 3;
-  readonly listOrdered?: boolean;
   readonly icon: IconName;
 }
 
@@ -944,7 +940,6 @@ export const TURN_INTO_OPTIONS: readonly TurnIntoOption[] = TURN_INTO_KEYS.flatM
       key: item.key,
       type: item.type,
       ...(item.headingLevel !== undefined ? { headingLevel: item.headingLevel } : {}),
-      ...(item.listOrdered !== undefined ? { listOrdered: item.listOrdered } : {}),
       icon: item.icon,
     },
   ];
@@ -969,14 +964,14 @@ function extractBlockText(block: DocBlock): string {
   switch (block.type) {
     case "prose":
     case "heading":
+    case "bulleted":
+    case "numbered":
     case "todo":
     case "quote":
     case "callout":
       return block.text;
-    case "list":
-      return block.items.join("\n");
     case "toggle":
-      return block.title || block.text;
+      return block.title;
     case "code":
       return block.code;
     case "math":
@@ -1008,6 +1003,7 @@ function extractBlockText(block: DocBlock): string {
     case "divider":
     case "toc":
     case "columns":
+    case "column":
     case "baseEmbed":
     case "issueCard":
     case "issueList":
@@ -1020,7 +1016,7 @@ export function extractBlockTitle(block: DocBlock): string {
   return raw || `Block ${block.type}`;
 }
 
-export function turnBlockInto(block: DocBlock, targetType: BlockType, opts?: { readonly headingLevel?: 1 | 2 | 3; readonly listOrdered?: boolean }): DocBlock {
+export function turnBlockInto(block: DocBlock, targetType: BlockType, opts?: { readonly headingLevel?: 1 | 2 | 3 }): DocBlock {
   const text = extractBlockText(block);
   const extra = block.children !== undefined && block.children.length > 0 ? { children: block.children } : {};
   switch (targetType) {
@@ -1034,10 +1030,10 @@ export function turnBlockInto(block: DocBlock, targetType: BlockType, opts?: { r
         text: text.replaceAll("\n", " "),
         ...extra,
       };
-    case "list": {
-      const items = text ? text.split(/\r?\n/u) : [""];
-      return { id: block.id, type: "list", ordered: opts?.listOrdered === true, items, ...extra };
-    }
+    case "bulleted":
+      return { id: block.id, type: "bulleted", text: text.replaceAll("\n", " "), ...extra };
+    case "numbered":
+      return { id: block.id, type: "numbered", text: text.replaceAll("\n", " "), ...extra };
     case "todo":
       return { id: block.id, type: "todo", checked: block.type === "todo" ? block.checked : false, text: text.replaceAll("\n", " "), ...extra };
     case "quote":
@@ -1048,15 +1044,13 @@ export function turnBlockInto(block: DocBlock, targetType: BlockType, opts?: { r
         ...(block.type === "quote" && block.attribution !== undefined ? { attribution: block.attribution } : {}),
         ...extra,
       };
-    case "toggle":
-      return {
-        id: block.id,
-        type: "toggle",
-        title: block.type === "toggle" ? block.title : (text.split(/\r?\n/u)[0] ?? ""),
-        text: block.type === "toggle" ? block.text : text.split(/\r?\n/u).slice(1).join("\n"),
-        collapsed: block.collapsed ?? false,
-        children: block.children ?? [],
-      };
+    case "toggle": {
+      if (block.type === "toggle") return block;
+      const [title = "", ...rest] = text.split(/\r?\n/u);
+      const body = rest.join("\n");
+      const bodyBlocks: DocBlock[] = body !== "" ? [{ id: makeBlockId(), type: "prose", text: body }] : [];
+      return { id: block.id, type: "toggle", title, collapsed: block.collapsed ?? false, children: [...bodyBlocks, ...(block.children ?? [])] };
+    }
     case "callout":
       return { id: block.id, type: "callout", tone: block.type === "callout" ? block.tone : "info", text, ...extra };
     case "code":
@@ -1071,25 +1065,12 @@ export function turnBlockInto(block: DocBlock, targetType: BlockType, opts?: { r
 }
 
 function cloneBlockWithFreshIds(block: DocBlock): DocBlock {
-  const id = makeBlockId();
   const children = block.children?.map(cloneBlockWithFreshIds);
-  if (block.type === "columns") {
-    return {
-      ...block,
-      id,
-      columns: block.columns.map((col) => ({ ...col, blocks: col.blocks.map(cloneBlockWithFreshIds) })),
-      ...(children !== undefined ? { children } : {}),
-    };
-  }
-  return {
-    ...block,
-    id,
-    ...(children !== undefined ? { children } : {}),
-  };
+  return { ...block, id: makeBlockId(), ...(children !== undefined ? { children } : {}) };
 }
 
-function mapColumnBlocks(columns: readonly DocColumn[], fn: (blocks: readonly DocBlock[]) => DocBlock[]): DocColumn[] {
-  return columns.map((col) => ({ ...col, blocks: fn(col.blocks) }));
+function makeColumn(id = makeBlockId("col"), children: readonly DocBlock[] = [{ id: makeBlockId(), type: "prose", text: "" }]): DocBlock {
+  return { id, type: "column", widthRatio: 1, children: [...children] };
 }
 
 export function insertBlockAfter(blocks: readonly DocBlock[], afterId: string | undefined, newBlock: DocBlock): DocBlock[] {
@@ -1120,23 +1101,6 @@ function insertBlockBeforeRec(blocks: readonly DocBlock[], beforeId: string, new
         next = { ...b, children: childRes.blocks };
       }
     }
-    if (!inserted && b.type === "columns") {
-      let colMatched = false;
-      const cols: DocColumn[] = [];
-      for (const col of b.columns) {
-        if (!inserted) {
-          const colRes = insertBlockBeforeRec(col.blocks, beforeId, newBlock);
-          if (colRes.inserted) {
-            inserted = true;
-            colMatched = true;
-          }
-          cols.push({ ...col, blocks: colRes.blocks });
-        } else {
-          cols.push(col);
-        }
-      }
-      if (colMatched) next = { ...b, columns: cols };
-    }
     out.push(next);
   }
   return { blocks: out, inserted };
@@ -1153,23 +1117,6 @@ function insertBlockAfterRec(blocks: readonly DocBlock[], afterId: string, newBl
         inserted = true;
         next = { ...b, children: childRes.blocks };
       }
-    }
-    if (!inserted && b.type === "columns") {
-      let colMatched = false;
-      const cols: DocColumn[] = [];
-      for (const col of b.columns) {
-        if (!inserted) {
-          const colRes = insertBlockAfterRec(col.blocks, afterId, newBlock);
-          if (colRes.inserted) {
-            inserted = true;
-            colMatched = true;
-          }
-          cols.push({ ...col, blocks: colRes.blocks });
-        } else {
-          cols.push(col);
-        }
-      }
-      if (colMatched) next = { ...b, columns: cols };
     }
     out.push(next);
     if (!inserted && b.id === afterId) {
@@ -1191,9 +1138,6 @@ export function deleteBlockById(blocks: readonly DocBlock[], id: string): DocBlo
     let next = b;
     if (next.children) {
       next = { ...next, children: deleteBlockById(next.children, id) };
-    }
-    if (next.type === "columns") {
-      next = { ...next, columns: mapColumnBlocks(next.columns, (colBlocks) => deleteBlockById(colBlocks, id)) };
     }
     out.push(next);
   }
@@ -1219,9 +1163,6 @@ export function moveBlockById(blocks: readonly DocBlock[], id: string, direction
     if (next.children) {
       next = { ...next, children: moveBlockById(next.children, id, direction) };
     }
-    if (next.type === "columns") {
-      next = { ...next, columns: mapColumnBlocks(next.columns, (colBlocks) => moveBlockById(colBlocks, id, direction)) };
-    }
     return next;
   });
 }
@@ -1236,9 +1177,6 @@ export function duplicateBlockById(blocks: readonly DocBlock[], id: string): Doc
     let next = b;
     if (next.children) {
       next = { ...next, children: duplicateBlockById(next.children, id) };
-    }
-    if (next.type === "columns") {
-      next = { ...next, columns: mapColumnBlocks(next.columns, (colBlocks) => duplicateBlockById(colBlocks, id)) };
     }
     out.push(next);
   }
@@ -1255,106 +1193,116 @@ export function appendChildToToggle(blocks: readonly DocBlock[], toggleId: strin
 
 export type ColumnsBlock = Extract<DocBlock, { type: "columns" }>;
 
+/** The `column` blocks of a columns block, in order. */
+export function columnsOf(block: DocBlock): readonly DocBlock[] {
+  return (block.children ?? []).filter((c) => c.type === "column");
+}
+
+function columnRatio(column: DocBlock): number {
+  return column.type === "column" ? (column.widthRatio ?? 1) : 1;
+}
+
+/** Each column's width ratio, 1 when it names none. */
+export function columnRatios(block: DocBlock): number[] {
+  return columnsOf(block).map(columnRatio);
+}
+
+function withColumns(block: ColumnsBlock, columns: readonly DocBlock[]): ColumnsBlock {
+  return { ...block, children: [...columns] };
+}
+
 export function setColumnsCount(block: ColumnsBlock, count: 2 | 3 | 4): ColumnsBlock {
-  const cols = block.columns.map((c) => ({ ...c }));
-  while (cols.length < count) {
-    cols.push({ blocks: [{ id: makeBlockId("col"), type: "prose", text: "" }], widthRatio: 1 });
-  }
+  const cols = [...columnsOf(block)];
+  while (cols.length < count) cols.push(makeColumn());
   if (cols.length > count) {
     const trimmed = cols.slice(0, count);
-    const overflow = cols.slice(count).flatMap((c) => c.blocks);
+    const overflow = cols.slice(count).flatMap((c) => c.children ?? []);
     const last = trimmed[count - 1];
     if (last !== undefined && overflow.length > 0) {
-      trimmed[count - 1] = { ...last, blocks: [...last.blocks, ...overflow] };
+      trimmed[count - 1] = { ...last, children: [...(last.children ?? []), ...overflow] };
     }
-    return { ...block, columns: trimmed };
+    return withColumns(block, trimmed);
   }
-  return { ...block, columns: cols };
+  return withColumns(block, cols);
 }
 
 export function insertColumnAt(block: ColumnsBlock, index: number): ColumnsBlock {
-  if (block.columns.length >= 4) return block;
-  const clamped = Math.max(0, Math.min(block.columns.length, index));
-  const nextCols = [...block.columns];
-  nextCols.splice(clamped, 0, { blocks: [{ id: makeBlockId("col"), type: "prose", text: "" }], widthRatio: 1 });
-  return { ...block, columns: nextCols };
+  const cols = [...columnsOf(block)];
+  if (cols.length >= 4) return block;
+  cols.splice(Math.max(0, Math.min(cols.length, index)), 0, makeColumn());
+  return withColumns(block, cols);
 }
 
+/** Removes one column, moving its content into a neighbour; with two columns left the row dissolves into its content. */
 export function removeColumnAt(blocks: readonly DocBlock[], columnsBlockId: string, colIndex: number): DocBlock[] {
   const out: DocBlock[] = [];
   for (const b of blocks) {
     if (b.id === columnsBlockId && b.type === "columns") {
-      if (colIndex < 0 || colIndex >= b.columns.length) {
+      const cols = columnsOf(b);
+      if (colIndex < 0 || colIndex >= cols.length) {
         out.push(b);
         continue;
       }
-      if (b.columns.length <= 2) {
-        const remaining = b.columns.flatMap((c) => c.blocks);
-        out.push(...remaining);
+      if (cols.length <= 2) {
+        out.push(...cols.flatMap((c) => c.children ?? []));
         continue;
       }
-      const removedBlocks = b.columns[colIndex]?.blocks ?? [];
-      const nextCols = b.columns.filter((_, idx) => idx !== colIndex);
+      const removed = cols[colIndex]?.children ?? [];
+      const nextCols = cols.filter((_, idx) => idx !== colIndex);
       const mergeIdx = Math.min(colIndex, nextCols.length - 1);
-      if (removedBlocks.length > 0 && nextCols[mergeIdx] !== undefined) {
-        const target = nextCols[mergeIdx];
-        nextCols[mergeIdx] = { ...target, blocks: [...target.blocks, ...removedBlocks] };
+      const target = nextCols[mergeIdx];
+      if (removed.length > 0 && target !== undefined) {
+        nextCols[mergeIdx] = { ...target, children: [...(target.children ?? []), ...removed] };
       }
-      out.push({ ...b, columns: nextCols });
+      out.push(withColumns(b, nextCols));
       continue;
     }
-    let next = b;
-    if (next.children) {
-      next = { ...next, children: removeColumnAt(next.children, columnsBlockId, colIndex) };
-    }
-    out.push(next);
+    out.push(b.children ? { ...b, children: removeColumnAt(b.children, columnsBlockId, colIndex) } : b);
   }
   return out;
 }
 
+function setColumnRatio(column: DocBlock, ratio: number | undefined): DocBlock {
+  if (column.type !== "column") return column;
+  if (ratio === undefined) {
+    const { widthRatio: _removed, ...rest } = column;
+    return rest;
+  }
+  return { ...column, widthRatio: ratio };
+}
+
 export function setColumnsRatioPreset(block: ColumnsBlock, ratios: readonly number[]): ColumnsBlock {
-  const nextCols = block.columns.map((col, idx) => {
-    const ratio = ratios[idx] ?? 1;
-    return { ...col, widthRatio: ratio };
-  });
-  return { ...block, columns: nextCols };
+  return withColumns(
+    block,
+    columnsOf(block).map((col, idx) => setColumnRatio(col, ratios[idx] ?? 1)),
+  );
 }
 
 export function resetColumnsRatio(block: ColumnsBlock): ColumnsBlock {
-  return {
-    ...block,
-    columns: block.columns.map((col) => {
-      const { widthRatio: _removed, ...rest } = col;
-      return rest;
-    }),
-  };
+  return withColumns(
+    block,
+    columnsOf(block).map((col) => setColumnRatio(col, undefined)),
+  );
 }
 
 export function updateColumnWidthRatios(block: ColumnsBlock, ratios: readonly number[]): ColumnsBlock {
-  return {
-    ...block,
-    columns: block.columns.map((col, idx) => {
+  return withColumns(
+    block,
+    columnsOf(block).map((col, idx) => {
       const nextRatio = ratios[idx];
-      return nextRatio !== undefined && Number.isFinite(nextRatio) && nextRatio > 0 ? { ...col, widthRatio: Math.round(nextRatio * 100) / 100 } : col;
+      return nextRatio !== undefined && Number.isFinite(nextRatio) && nextRatio > 0 ? setColumnRatio(col, Math.round(nextRatio * 100) / 100) : col;
     }),
-  };
+  );
 }
 
 export function unstackColumnsById(blocks: readonly DocBlock[], columnsBlockId: string): DocBlock[] {
   const out: DocBlock[] = [];
   for (const b of blocks) {
     if (b.id === columnsBlockId && b.type === "columns") {
-      const flat = b.columns.flatMap((c) => c.blocks);
-      if (flat.length > 0) {
-        out.push(...flat);
-      }
+      out.push(...columnsOf(b).flatMap((c) => c.children ?? []));
       continue;
     }
-    let next = b;
-    if (next.children) {
-      next = { ...next, children: unstackColumnsById(next.children, columnsBlockId) };
-    }
-    out.push(next);
+    out.push(b.children ? { ...b, children: unstackColumnsById(b.children, columnsBlockId) } : b);
   }
   return out;
 }
@@ -1375,25 +1323,6 @@ function findAndRemoveBlock(blocks: readonly DocBlock[], targetId: string): { re
         next = { ...next, children: res.blocks };
       }
     }
-    if (removed === undefined && next.type === "columns") {
-      const cols: DocColumn[] = [];
-      let colMatched = false;
-      for (const col of next.columns) {
-        if (removed === undefined) {
-          const res = findAndRemoveBlock(col.blocks, targetId);
-          if (res.removed !== undefined) {
-            removed = res.removed;
-            colMatched = true;
-          }
-          cols.push({ ...col, blocks: res.blocks });
-        } else {
-          cols.push(col);
-        }
-      }
-      if (colMatched) {
-        next = { ...next, columns: cols };
-      }
-    }
     out.push(next);
   }
   return { blocks: out, removed };
@@ -1402,10 +1331,7 @@ function findAndRemoveBlock(blocks: readonly DocBlock[], targetId: string): { re
 function pruneEmptyColumnsContainers(blocks: readonly DocBlock[]): DocBlock[] {
   const out: DocBlock[] = [];
   for (const b of blocks) {
-    if (b.type === "columns") {
-      const totalInner = b.columns.reduce((acc, col) => acc + col.blocks.length, 0);
-      if (totalInner === 0) continue;
-    }
+    if (b.type === "columns" && columnsOf(b).every((col) => (col.children ?? []).length === 0)) continue;
     let next = b;
     if (next.children) {
       next = { ...next, children: pruneEmptyColumnsContainers(next.children) };
@@ -1420,7 +1346,7 @@ export type BlockDropTarget =
   | { readonly kind: "after"; readonly targetBlockId: string }
   | { readonly kind: "column-left"; readonly targetBlockId: string }
   | { readonly kind: "column-right"; readonly targetBlockId: string }
-  | { readonly kind: "into-column"; readonly columnsBlockId: string; readonly colIndex: number };
+  | { readonly kind: "into-column"; readonly columnId: string };
 
 function findBlockShallowOrNested(blocks: readonly DocBlock[], id: string): DocBlock | undefined {
   let found: DocBlock | undefined;
@@ -1432,13 +1358,6 @@ function findBlockShallowOrNested(blocks: readonly DocBlock[], id: string): DocB
 
 function isDescendantBlock(container: DocBlock, targetId: string): boolean {
   let matched = false;
-  if (container.type === "columns") {
-    for (const col of container.columns) {
-      walkBlocks(col.blocks, (b) => {
-        if (b.id === targetId) matched = true;
-      });
-    }
-  }
   if (container.children) {
     walkBlocks(container.children, (b) => {
       if (b.id === targetId) matched = true;
@@ -1464,67 +1383,131 @@ export function moveBlockToDropTarget(blocks: readonly DocBlock[], draggedId: st
     return pruneEmptyColumnsContainers(inserted);
   }
 
-  if (draggedBlock.type === "columns") {
+  if (draggedBlock.type === "columns" || draggedBlock.type === "column") {
     return [...blocks];
   }
 
   if (target.kind === "into-column") {
-    if (draggedId === target.columnsBlockId) return [...blocks];
     const removedRes = findAndRemoveBlock(blocks, draggedId);
     if (!removedRes.removed) return [...blocks];
     const moved = removedRes.removed;
-    const updated = replaceBlockById(removedRes.blocks, target.columnsBlockId, (colBlock) => {
-      if (colBlock.type !== "columns") return colBlock;
-      const clampedIdx = Math.max(0, Math.min(colBlock.columns.length - 1, target.colIndex));
-      return {
-        ...colBlock,
-        columns: colBlock.columns.map((col, idx) => (idx === clampedIdx ? { ...col, blocks: [...col.blocks, moved] } : col)),
-      };
-    });
+    const updated = replaceBlockById(removedRes.blocks, target.columnId, (col) =>
+      col.type === "column" ? { ...col, children: [...(col.children ?? []), moved] } : col,
+    );
     return pruneEmptyColumnsContainers(updated);
   }
 
   if (draggedId === target.targetBlockId) return [...blocks];
   const targetBlock = findBlockShallowOrNested(blocks, target.targetBlockId);
-  if (!targetBlock || targetBlock.type === "columns") return [...blocks];
-  // Do not synthesize a nested Columns inside an existing Columns container.
-  const targetInsideColumns = blocks.some((b) => b.type === "columns" && isDescendantBlock(b, target.targetBlockId));
-  if (targetInsideColumns) {
-    const hostColumns = blocks.find((b) => b.type === "columns" && isDescendantBlock(b, target.targetBlockId));
-    if (hostColumns && hostColumns.type === "columns") {
-      if (hostColumns.columns.length >= 4) return [...blocks];
-      const removedRes = findAndRemoveBlock(blocks, draggedId);
-      if (!removedRes.removed) return [...blocks];
-      const moved = removedRes.removed;
-      const targetColIdx = hostColumns.columns.findIndex((c) => c.blocks.some((cb) => cb.id === target.targetBlockId));
-      const insertColIdx = target.kind === "column-left" ? Math.max(0, targetColIdx) : Math.max(0, targetColIdx) + 1;
-      const updated = replaceBlockById(removedRes.blocks, hostColumns.id, (colBlock) => {
-        if (colBlock.type !== "columns") return colBlock;
-        const nextCols = [...colBlock.columns];
-        nextCols.splice(insertColIdx, 0, { blocks: [moved], widthRatio: 1 });
-        return { ...colBlock, columns: nextCols };
-      });
-      return pruneEmptyColumnsContainers(updated);
-    }
-    return [...blocks];
+  if (!targetBlock || targetBlock.type === "columns" || targetBlock.type === "column") return [...blocks];
+  // A block inside a column becomes a new column of that row instead of nesting a second row.
+  const hostColumn = findParentBlock(blocks, target.targetBlockId);
+  const hostColumns = hostColumn?.type === "column" ? findParentBlock(blocks, hostColumn.id) : undefined;
+  if (hostColumn !== undefined && hostColumns?.type === "columns") {
+    const cols = columnsOf(hostColumns);
+    if (cols.length >= 4) return [...blocks];
+    const removedRes = findAndRemoveBlock(blocks, draggedId);
+    if (!removedRes.removed) return [...blocks];
+    const moved = removedRes.removed;
+    const targetColIdx = Math.max(
+      0,
+      cols.findIndex((c) => c.id === hostColumn.id),
+    );
+    const insertColIdx = target.kind === "column-left" ? targetColIdx : targetColIdx + 1;
+    const updated = replaceBlockById(removedRes.blocks, hostColumns.id, (colBlock) => {
+      if (colBlock.type !== "columns") return colBlock;
+      const nextCols = [...columnsOf(colBlock)];
+      nextCols.splice(insertColIdx, 0, makeColumn(makeBlockId("col"), [moved]));
+      return withColumns(colBlock, nextCols);
+    });
+    return pruneEmptyColumnsContainers(updated);
   }
 
   const removedRes = findAndRemoveBlock(blocks, draggedId);
   if (!removedRes.removed) return [...blocks];
   const moved = removedRes.removed;
   const synthesized = replaceBlockById(removedRes.blocks, target.targetBlockId, (tb) => {
-    const leftBlocks = target.kind === "column-left" ? [moved] : [tb];
-    const rightBlocks = target.kind === "column-left" ? [tb] : [moved];
-    return {
-      id: makeBlockId("cols"),
-      type: "columns",
-      columns: [
-        { blocks: leftBlocks, widthRatio: 1 },
-        { blocks: rightBlocks, widthRatio: 1 },
-      ],
-    };
+    const left = target.kind === "column-left" ? moved : tb;
+    const right = target.kind === "column-left" ? tb : moved;
+    return { id: makeBlockId("cols"), type: "columns", children: [makeColumn(makeBlockId("col"), [left]), makeColumn(makeBlockId("col"), [right])] };
   });
   return pruneEmptyColumnsContainers(synthesized);
+}
+
+/** The block whose `children` hold `id`; none for a top-level block or a missing id. */
+export function findParentBlock(blocks: readonly DocBlock[], id: string, parent?: DocBlock): DocBlock | undefined {
+  for (const b of blocks) {
+    if (b.id === id) return parent;
+    if (b.children) {
+      const found = findParentBlock(b.children, id, b);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+/** Whether `block` is one item of a list: bulleted, numbered or a todo. */
+export function isListItem(block: DocBlock): boolean {
+  return block.type === "bulleted" || block.type === "numbered" || block.type === "todo";
+}
+
+function canHoldIndentedChild(block: DocBlock): boolean {
+  return block.type !== "columns" && block.type !== "column";
+}
+
+/**
+ * Tab: `id` becomes the last child of the sibling right before it (opening that sibling if it was folded). None when
+ * the block is first among its siblings, the sibling cannot hold children, or the block is a column.
+ */
+export function indentBlock(blocks: readonly DocBlock[], id: string): DocBlock[] | undefined {
+  const parent = findParentBlock(blocks, id);
+  const siblings = parent?.children ?? blocks;
+  const idx = siblings.findIndex((b) => b.id === id);
+  const prev = siblings[idx - 1];
+  const moved = siblings[idx];
+  if (prev === undefined || moved === undefined || moved.type === "column" || !canHoldIndentedChild(prev)) return undefined;
+  const without = deleteBlockById(blocks, id);
+  return replaceBlockById(without, prev.id, (p) => {
+    const { collapsed: _open, ...rest } = p;
+    return { ...rest, children: [...(p.children ?? []), moved] };
+  });
+}
+
+/** Shift-Tab: `id` leaves its parent and lands right after it. None at the top level or directly inside a column. */
+export function outdentBlock(blocks: readonly DocBlock[], id: string): DocBlock[] | undefined {
+  const parent = findParentBlock(blocks, id);
+  if (parent === undefined || parent.type === "column" || parent.type === "columns") return undefined;
+  const moved = findBlockById(blocks, id);
+  if (moved === undefined) return undefined;
+  return insertBlockAfter(deleteBlockById(blocks, id), parent.id, moved);
+}
+
+/**
+ * Enter in a list item: the text before the caret stays and a new item of the same kind takes the rest. An empty item
+ * leaves the list instead: nested, it moves out one level; at the top it becomes a paragraph.
+ */
+export function splitListItem(
+  blocks: readonly DocBlock[],
+  id: string,
+  beforeText: string,
+  afterText: string,
+  newId = makeBlockId(),
+): { readonly blocks: DocBlock[]; readonly focus: BlockFocusTarget } | undefined {
+  const item = findBlockById(blocks, id);
+  if (item === undefined || !isListItem(item)) return undefined;
+  if (beforeText === "" && afterText === "") {
+    const parent = findParentBlock(blocks, id);
+    const outdented = parent !== undefined && isListItem(parent) ? outdentBlock(blocks, id) : undefined;
+    if (outdented !== undefined) return { blocks: outdented, focus: { blockId: id, caret: 0 } };
+    const prose: DocBlock = { id, type: "prose", text: "", ...(item.children !== undefined ? { children: item.children } : {}) };
+    return { blocks: replaceBlockById(blocks, id, () => prose), focus: { blockId: id, caret: 0 } };
+  }
+  const kept = replaceBlockById(blocks, id, (b) => (isListItem(b) ? withPrimaryText(b, beforeText) : b));
+  const next: DocBlock =
+    item.type === "todo"
+      ? { id: newId, type: "todo", checked: false, text: afterText }
+      : { id: newId, type: item.type === "numbered" ? "numbered" : "bulleted", text: afterText };
+  return { blocks: insertBlockAfter(kept, id, next), focus: { blockId: newId, caret: 0 } };
 }
 
 type TableBlock = Extract<DocBlock, { type: "table" }>;
@@ -1920,6 +1903,8 @@ export function computeDocStats(blocks: readonly DocBlock[]): DocStats {
     switch (b.type) {
       case "prose":
       case "heading":
+      case "bulleted":
+      case "numbered":
       case "todo":
         wordCount += countTextWords(b.text);
         break;
@@ -1927,13 +1912,10 @@ export function computeDocStats(blocks: readonly DocBlock[]): DocStats {
         wordCount += countTextWords(b.text) + countTextWords(b.attribution);
         break;
       case "toggle":
-        wordCount += countTextWords(b.title) + countTextWords(b.text);
+        wordCount += countTextWords(b.title);
         break;
       case "callout":
         wordCount += countTextWords(b.title) + countTextWords(b.text);
-        break;
-      case "list":
-        for (const item of b.items) wordCount += countTextWords(item);
         break;
       case "code":
         wordCount += countTextWords(b.code);
@@ -1964,6 +1946,7 @@ export function computeDocStats(blocks: readonly DocBlock[]): DocStats {
         pageBreaks += 1;
         break;
       case "columns":
+      case "column":
       case "divider":
       case "toc":
       case "kpi":
@@ -2086,7 +2069,6 @@ export function calloutToneLabel(rawTone: CalloutTone): string {
 export function isTurnIntoActive(block: DocBlock, opt: TurnIntoOption): boolean {
   if (block.type !== opt.type) return false;
   if (block.type === "heading") return block.level === opt.headingLevel;
-  if (block.type === "list") return block.ordered === (opt.listOrdered === true);
   return true;
 }
 
@@ -2324,14 +2306,14 @@ function splitBlocksInList(
 
   for (const b of blocks) {
     if (focus === undefined && b.id === blockId) {
-      if (b.type === "prose" || b.type === "heading" || b.type === "todo") {
+      if (b.type === "prose" || b.type === "heading" || b.type === "todo" || b.type === "bulleted" || b.type === "numbered") {
         const s = Math.max(0, Math.min(b.text.length, Math.min(selStart, selEnd)));
         const e = Math.max(0, Math.min(b.text.length, Math.max(selStart, selEnd)));
         const before = b.text.slice(0, s);
         const after = b.text.slice(e);
 
-        if (b.type === "todo" && b.text === "") {
-          out.push({ id: b.id, type: "prose", text: "" });
+        if ((b.type === "todo" || b.type === "bulleted" || b.type === "numbered") && b.text === "") {
+          out.push({ id: b.id, type: "prose", text: "", ...(b.children !== undefined ? { children: b.children } : {}) });
           focus = { blockId: b.id, caret: 0 };
           continue;
         }
@@ -2350,6 +2332,11 @@ function splitBlocksInList(
           focus = { blockId: newId, caret: 0 };
           continue;
         }
+        if (b.type === "bulleted" || b.type === "numbered") {
+          out.push({ ...b, text: before }, { id: newId, type: b.type, text: after });
+          focus = { blockId: newId, caret: 0 };
+          continue;
+        }
         out.push({ ...b, text: before }, { id: newId, type: "prose", text: after });
         focus = { blockId: newId, caret: 0 };
         continue;
@@ -2363,23 +2350,6 @@ function splitBlocksInList(
         focus = childRes.focus;
         next = { ...next, children: childRes.blocks };
       }
-    }
-    if (focus === undefined && next.type === "columns") {
-      let colMatched = false;
-      const cols: DocColumn[] = [];
-      for (const col of next.columns) {
-        if (focus === undefined) {
-          const colRes = splitBlocksInList(col.blocks, blockId, selStart, selEnd, newId);
-          if (colRes.focus !== undefined) {
-            focus = colRes.focus;
-            colMatched = true;
-          }
-          cols.push({ ...col, blocks: colRes.blocks });
-        } else {
-          cols.push(col);
-        }
-      }
-      if (colMatched) next = { ...next, columns: cols };
     }
     out.push(next);
   }
@@ -2403,7 +2373,7 @@ function mergeBackwardInList(blocks: readonly DocBlock[], blockId: string): { re
   const idx = blocks.findIndex((b) => b.id === blockId);
   if (idx !== -1) {
     const cur = blocks[idx];
-    if (cur.type === "heading" || cur.type === "todo" || cur.type === "quote") {
+    if (cur.type === "heading" || cur.type === "todo" || cur.type === "quote" || cur.type === "bulleted" || cur.type === "numbered") {
       const next = [...blocks];
       next[idx] = {
         id: cur.id,
@@ -2415,7 +2385,14 @@ function mergeBackwardInList(blocks: readonly DocBlock[], blockId: string): { re
     }
     if (cur.type === "prose" && idx > 0) {
       const prev = blocks[idx - 1];
-      if (prev.type === "prose" || prev.type === "heading" || prev.type === "todo" || prev.type === "quote") {
+      if (
+        prev.type === "prose" ||
+        prev.type === "heading" ||
+        prev.type === "todo" ||
+        prev.type === "quote" ||
+        prev.type === "bulleted" ||
+        prev.type === "numbered"
+      ) {
         const joinOffset = prev.text.length;
         const mergedPrev: DocBlock = {
           ...prev,
@@ -2424,15 +2401,6 @@ function mergeBackwardInList(blocks: readonly DocBlock[], blockId: string): { re
         };
         const next = [...blocks.slice(0, idx - 1), mergedPrev, ...blocks.slice(idx + 1)];
         return { blocks: next, focus: { blockId: prev.id, caret: joinOffset } };
-      }
-      if (prev.type === "list" && prev.items.length > 0) {
-        const lastIdx = prev.items.length - 1;
-        const lastItem = prev.items[lastIdx] ?? "";
-        const nextItems = [...prev.items];
-        nextItems[lastIdx] = `${lastItem}${cur.text}`;
-        const mergedPrev: DocBlock = { ...prev, items: nextItems };
-        const next = [...blocks.slice(0, idx - 1), mergedPrev, ...blocks.slice(idx + 1)];
-        return { blocks: next, focus: { blockId: prev.id, itemIndex: lastIdx, caret: lastItem.length } };
       }
       if (cur.text === "") {
         const next = [...blocks.slice(0, idx), ...blocks.slice(idx + 1)];
@@ -2451,23 +2419,6 @@ function mergeBackwardInList(blocks: readonly DocBlock[], blockId: string): { re
         focus = childRes.focus;
         next = { ...next, children: childRes.blocks };
       }
-    }
-    if (focus === undefined && next.type === "columns") {
-      let colMatched = false;
-      const cols: DocColumn[] = [];
-      for (const col of next.columns) {
-        if (focus === undefined) {
-          const colRes = mergeBackwardInList(col.blocks, blockId);
-          if (colRes.focus !== undefined) {
-            focus = colRes.focus;
-            colMatched = true;
-          }
-          cols.push({ ...col, blocks: colRes.blocks });
-        } else {
-          cols.push(col);
-        }
-      }
-      if (colMatched) next = { ...next, columns: cols };
     }
     return next;
   });
@@ -2642,19 +2593,6 @@ export function replaceBlockWithManyById(
           next = { ...next, children: res.list };
         }
       }
-      if (!done && next.type === "columns") {
-        const cols: DocColumn[] = [];
-        for (const col of next.columns) {
-          if (!done) {
-            const res = walk(col.blocks);
-            if (res.done) done = true;
-            cols.push({ ...col, blocks: res.list });
-          } else {
-            cols.push(col);
-          }
-        }
-        if (done) next = { ...next, columns: cols };
-      }
       out.push(next);
     }
     return { list: out, done };
@@ -2689,11 +2627,6 @@ export function collectBlocksByIdSet(blocks: readonly DocBlock[], selectedIds: R
       out.push(b);
       continue;
     }
-    if (b.type === "columns") {
-      for (const col of b.columns) {
-        out.push(...collectBlocksByIdSet(col.blocks, selectedIds));
-      }
-    }
     if (b.children) {
       out.push(...collectBlocksByIdSet(b.children, selectedIds));
     }
@@ -2707,7 +2640,6 @@ export function moveSelectedBlocks(blocks: readonly DocBlock[], selectedIds: Rea
     const next = list.map((b) => {
       let cur = b;
       if (cur.children) cur = { ...cur, children: moveInList(cur.children) };
-      if (cur.type === "columns") cur = { ...cur, columns: mapColumnBlocks(cur.columns, moveInList) };
       return cur;
     });
     if (direction === "up") {
@@ -2743,7 +2675,6 @@ export function duplicateSelectedBlocks(blocks: readonly DocBlock[], selectedIds
       }
       let next = b;
       if (next.children) next = { ...next, children: walk(next.children) };
-      if (next.type === "columns") next = { ...next, columns: mapColumnBlocks(next.columns, walk) };
       out.push(next);
     }
     return out;
@@ -2759,7 +2690,6 @@ export function deleteSelectedBlocks(blocks: readonly DocBlock[], selectedIds: R
       if (selectedIds.has(b.id)) continue;
       let next = b;
       if (next.children) next = { ...next, children: walk(next.children) };
-      if (next.type === "columns") next = { ...next, columns: mapColumnBlocks(next.columns, walk) };
       out.push(next);
     }
     return out;
@@ -2771,17 +2701,16 @@ export function turnSelectedBlocksInto(
   blocks: readonly DocBlock[],
   selectedIds: ReadonlySet<string>,
   targetType: BlockType,
-  opts?: { readonly headingLevel?: 1 | 2 | 3; readonly listOrdered?: boolean },
+  opts?: { readonly headingLevel?: 1 | 2 | 3 },
 ): DocBlock[] {
   if (selectedIds.size === 0) return [...blocks];
   const walk = (list: readonly DocBlock[]): DocBlock[] =>
     list.map((b) => {
-      if (selectedIds.has(b.id) && b.type !== "columns") {
+      if (selectedIds.has(b.id) && b.type !== "columns" && b.type !== "column") {
         return turnBlockInto(b, targetType, opts);
       }
       let next = b;
       if (next.children) next = { ...next, children: walk(next.children) };
-      if (next.type === "columns") next = { ...next, columns: mapColumnBlocks(next.columns, walk) };
       return next;
     });
   return walk(blocks);
@@ -2868,7 +2797,6 @@ export function extractBlockSuggestions(blocks: readonly DocBlock[], suggestions
 interface IndexedBlockLoc {
   readonly block: DocBlock;
   readonly parentId: string | undefined;
-  readonly columnIndex: number | undefined;
   readonly afterBlockId: string | undefined;
 }
 
@@ -2876,23 +2804,18 @@ function indexBlocks(blocks: readonly DocBlock[]): { readonly map: Map<string, I
   const map = new Map<string, IndexedBlockLoc>();
   const order: string[] = [];
 
-  const walk = (list: readonly DocBlock[], parentId: string | undefined, columnIndex: number | undefined) => {
+  const walk = (list: readonly DocBlock[], parentId: string | undefined) => {
     let prevId: string | undefined;
     for (const b of list) {
-      map.set(b.id, { block: b, parentId, columnIndex, afterBlockId: prevId });
+      map.set(b.id, { block: b, parentId, afterBlockId: prevId });
       order.push(b.id);
       prevId = b.id;
-      if (b.type === "columns") {
-        for (let c = 0; c < b.columns.length; c++) {
-          walk(b.columns[c].blocks, b.id, c);
-        }
-      }
       if (b.children) {
-        walk(b.children, b.id, undefined);
+        walk(b.children, b.id);
       }
     }
   };
-  walk(blocks, undefined, undefined);
+  walk(blocks, undefined);
   return { map, order };
 }
 
@@ -2900,11 +2823,14 @@ function primaryTextOfBlock(block: DocBlock): string | undefined {
   switch (block.type) {
     case "prose":
     case "heading":
+    case "bulleted":
+    case "numbered":
     case "todo":
     case "quote":
     case "callout":
-    case "toggle":
       return block.text;
+    case "toggle":
+      return block.title;
     case "code":
       return block.code;
     case "math":
@@ -2917,13 +2843,6 @@ function primaryTextOfBlock(block: DocBlock): string | undefined {
 }
 
 function stripNestedChildrenForCompare(block: DocBlock): string {
-  if (block.type === "columns") {
-    return JSON.stringify({
-      ...block,
-      columns: block.columns.map((c) => ({ ...c, blocks: [] })),
-      children: undefined,
-    });
-  }
   return JSON.stringify({ ...block, children: undefined });
 }
 
@@ -2952,11 +2871,14 @@ function withPrimaryText(block: DocBlock, text: string): DocBlock {
   switch (block.type) {
     case "prose":
     case "heading":
+    case "bulleted":
+    case "numbered":
     case "todo":
     case "quote":
     case "callout":
-    case "toggle":
       return { ...block, text };
+    case "toggle":
+      return { ...block, title: text };
     case "code":
       return { ...block, code: text };
     case "math":
@@ -2994,18 +2916,16 @@ export function computeDocMutationOps(prevBlocks: readonly DocBlock[], nextBlock
         op: "insertBlock",
         block: nextLoc.block,
         ...(nextLoc.parentId !== undefined ? { parentId: nextLoc.parentId } : {}),
-        ...(nextLoc.columnIndex !== undefined ? { columnIndex: nextLoc.columnIndex } : {}),
         ...(nextLoc.afterBlockId !== undefined ? { afterBlockId: nextLoc.afterBlockId } : {}),
       });
       continue;
     }
 
-    if (prevLoc.parentId !== nextLoc.parentId || prevLoc.columnIndex !== nextLoc.columnIndex || prevLoc.afterBlockId !== nextLoc.afterBlockId) {
+    if (prevLoc.parentId !== nextLoc.parentId || prevLoc.afterBlockId !== nextLoc.afterBlockId) {
       ops.push({
         op: "moveBlock",
         blockId: nextId,
         ...(nextLoc.parentId !== undefined ? { parentId: nextLoc.parentId } : {}),
-        ...(nextLoc.columnIndex !== undefined ? { columnIndex: nextLoc.columnIndex } : {}),
         ...(nextLoc.afterBlockId !== undefined ? { afterBlockId: nextLoc.afterBlockId } : {}),
       });
     }
@@ -3038,21 +2958,6 @@ function applyDocMutationOpsToBlocks(blocks: readonly DocBlock[], ops: readonly 
         const cleaned = findAndRemoveBlock(cur, op.block.id).blocks;
         if (op.parentId !== undefined) {
           cur = replaceBlockById(cleaned, op.parentId, (parent) => {
-            if (parent.type === "columns") {
-              const cIdx = Math.max(0, Math.min(parent.columns.length - 1, op.columnIndex ?? 0));
-              const cols = parent.columns.map((col, idx) => {
-                if (idx !== cIdx) return col;
-                const list = [...col.blocks];
-                if (op.afterBlockId !== undefined) {
-                  const pos = list.findIndex((b) => b.id === op.afterBlockId);
-                  list.splice(pos >= 0 ? pos + 1 : list.length, 0, op.block);
-                } else {
-                  list.unshift(op.block);
-                }
-                return { ...col, blocks: list };
-              });
-              return { ...parent, columns: cols };
-            }
             const children = [...(parent.children ?? [])];
             if (op.afterBlockId !== undefined) {
               const pos = children.findIndex((b) => b.id === op.afterBlockId);
@@ -3079,7 +2984,6 @@ function applyDocMutationOpsToBlocks(blocks: readonly DocBlock[], ops: readonly 
             op: "insertBlock",
             block: moved,
             ...(op.parentId !== undefined ? { parentId: op.parentId } : {}),
-            ...(op.columnIndex !== undefined ? { columnIndex: op.columnIndex } : {}),
             ...(op.afterBlockId !== undefined ? { afterBlockId: op.afterBlockId } : {}),
           },
         ]);

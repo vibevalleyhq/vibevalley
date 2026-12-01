@@ -10,24 +10,22 @@ const nestedDoc: readonly DocBlock[] = [
   {
     id: "cols",
     type: "columns",
-    columns: [
+    children: [
       {
+        id: "col_a",
+        type: "column",
         widthRatio: 1,
-        blocks: [
+        children: [
           { id: "c1", type: "prose", text: "Col 1" },
           {
             id: "tg1",
             type: "toggle",
             title: "Details",
-            text: "Summary",
             children: [{ id: "tg_child", type: "todo", checked: false, text: "Nested item" }],
           },
         ],
       },
-      {
-        widthRatio: 1,
-        blocks: [{ id: "c2", type: "prose", text: "Col 2" }],
-      },
+      { id: "col_b", type: "column", widthRatio: 1, children: [{ id: "c2", type: "prose", text: "Col 2" }] },
     ],
   },
 ];
@@ -38,8 +36,8 @@ describe("doc block traversal", () => {
     walkBlocks(nestedDoc, (b) => {
       order.push(b.id);
     });
-    expect(order).toEqual(["b1", "cols", "c1", "tg1", "tg_child", "c2"]);
-    expect([...collectBlockIds(nestedDoc)]).toEqual(["b1", "cols", "c1", "tg1", "tg_child", "c2"]);
+    expect(order).toEqual(["b1", "cols", "col_a", "c1", "tg1", "tg_child", "col_b", "c2"]);
+    expect([...collectBlockIds(nestedDoc)]).toEqual(["b1", "cols", "col_a", "c1", "tg1", "tg_child", "col_b", "c2"]);
     expect(findBlockById(nestedDoc, "tg_child")?.id).toBe("tg_child");
     expect(findBlockById(nestedDoc, "missing")).toBeUndefined();
   });
