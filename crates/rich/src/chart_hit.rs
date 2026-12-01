@@ -441,6 +441,9 @@ pub fn rasterize_svg_to_png_data_url(svg: &str, scale: f32) -> Result<String, St
 }
 
 fn encode_premultiplied_rgba_png(width: u32, height: u32, premul_rgba: &[u8]) -> Result<Vec<u8>, String> {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    use image::{ExtendedColorType, ImageEncoder};
+
     if width == 0 || height == 0 {
         return Err("empty raster dimensions".to_owned());
     }
@@ -452,87 +455,27 @@ fn encode_premultiplied_rgba_png(width: u32, height: u32, premul_rgba: &[u8]) ->
         return Err("truncated RGBA buffer".to_owned());
     }
 
-    let stride = (width as usize) * 4;
-    let mut raw = Vec::with_capacity((stride + 1) * (height as usize));
-    for row in 0..(height as usize) {
-        raw.push(0); // PNG filter type 0 (None)
-        let row_slice = &premul_rgba[row * stride..(row + 1) * stride];
-        for px in row_slice.as_chunks::<4>().0 {
-            let a = u16::from(px[3]);
-            if a == 0 {
-                raw.extend_from_slice(&[0, 0, 0, 0]);
-            } else if a == 255 {
-                raw.extend_from_slice(px);
-            } else {
-                let r = ((u16::from(px[0]) * 255 + a / 2) / a).min(255) as u8;
-                let g = ((u16::from(px[1]) * 255 + a / 2) / a).min(255) as u8;
-                let b = ((u16::from(px[2]) * 255 + a / 2) / a).min(255) as u8;
-                raw.extend_from_slice(&[r, g, b, px[3]]);
-            }
+    let mut straight = Vec::with_capacity(expected);
+    for px in premul_rgba[..expected].as_chunks::<4>().0 {
+        let a = u16::from(px[3]);
+        if a == 0 {
+            straight.extend_from_slice(&[0, 0, 0, 0]);
+        } else if a == 255 {
+            straight.extend_from_slice(px);
+        } else {
+            let r = ((u16::from(px[0]) * 255 + a / 2) / a).min(255) as u8;
+            let g = ((u16::from(px[1]) * 255 + a / 2) / a).min(255) as u8;
+            let b = ((u16::from(px[2]) * 255 + a / 2) / a).min(255) as u8;
+            straight.extend_from_slice(&[r, g, b, px[3]]);
         }
     }
 
-    // Wrap raw scanlines in zlib stored-DEFLATE stream (zero external compression deps).
-    let mut zlib = Vec::with_capacity(raw.len() + 64);
-    zlib.push(0x78);
-    zlib.push(0x01);
-    let mut pos = 0;
-    let total = raw.len();
-    while pos < total {
-        let remaining = total - pos;
-        let block_len = remaining.min(65_535);
-        let is_final = pos + block_len == total;
-        zlib.push(u8::from(is_final));
-        let len16 = block_len as u16;
-        zlib.extend_from_slice(&len16.to_le_bytes());
-        zlib.extend_from_slice(&(!len16).to_le_bytes());
-        zlib.extend_from_slice(&raw[pos..pos + block_len]);
-        pos += block_len;
-    }
-    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
-
-    let mut png = Vec::with_capacity(zlib.len() + 64);
-    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
-
-    let mut ihdr = Vec::with_capacity(13);
-    ihdr.extend_from_slice(&width.to_be_bytes());
-    ihdr.extend_from_slice(&height.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit RGBA
-    write_png_chunk(&mut png, b"IHDR", &ihdr);
-    write_png_chunk(&mut png, b"IDAT", &zlib);
-    write_png_chunk(&mut png, b"IEND", &[]);
+    let mut png = Vec::with_capacity(expected / 8 + 256);
+    let encoder = PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::Adaptive);
+    encoder
+        .write_image(&straight, width, height, ExtendedColorType::Rgba8)
+        .map_err(|e| format!("PNG encode failed: {e}"))?;
     Ok(png)
-}
-
-fn write_png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-    out.extend_from_slice(kind);
-    out.extend_from_slice(data);
-    let mut crc = crc32_update(0xffff_ffff, kind);
-    crc = crc32_update(crc, data);
-    out.extend_from_slice(&(!crc).to_be_bytes());
-}
-
-fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
-    for &b in bytes {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xedb8_8320 & mask);
-        }
-    }
-    crc
-}
-
-fn adler32(bytes: &[u8]) -> u32 {
-    const MOD: u32 = 65_521;
-    let mut s1 = 1u32;
-    let mut s2 = 0u32;
-    for &b in bytes {
-        s1 = (s1 + u32::from(b)) % MOD;
-        s2 = (s2 + s1) % MOD;
-    }
-    (s2 << 16) | s1
 }
 
 /// Typed SVG & optional retina PNG export result returned by [`VvRichExport`].
@@ -797,4 +740,18 @@ pub(crate) fn render_chart_all_hidden_placeholder() -> AnyElement {
                 .text_color(AdaptiveUi::MUTED),
         )
         .into_element()
+}
+
+#[cfg(test)]
+mod png_tests {
+    use super::*;
+
+    #[test]
+    fn encode_premultiplied_rgba_png_compresses_solid_raster() {
+        // 256x256 RGBA = 262,144 raw bytes; compressed PNG should be orders of magnitude smaller.
+        let raw = vec![0x80u8; 256 * 256 * 4];
+        let png = encode_premultiplied_rgba_png(256, 256, &raw).expect("valid PNG");
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(png.len() < 4096, "expected compressed PNG, got {} bytes", png.len());
+    }
 }

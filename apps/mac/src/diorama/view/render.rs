@@ -95,7 +95,12 @@ impl DioramaView {
         };
         let unfolded = phone.unfolded;
         let open = phone.open;
-        if self.phone.is_none() && open {
+        if !open {
+            // Release the overlay QuickJS runtime and stop pushing Calls frames once closed.
+            self.phone = None;
+            return;
+        }
+        if self.phone.is_none() {
             let params = HostFarmPhoneParams {
                 unfolded,
                 calls: calls.clone(),
@@ -348,8 +353,8 @@ impl Render for DioramaView {
                 }
                 if let Some((nx, ny)) = v.norm_point(e.position)
                     && let SceneState::Ready(d) = &mut v.scene
+                    && d.hover_at(nx, ny)
                 {
-                    d.hover_at(nx, ny);
                     cx.notify();
                 }
             }))

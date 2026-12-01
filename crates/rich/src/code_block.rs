@@ -70,11 +70,13 @@ pub fn should_offload_highlight(code: &str) -> bool {
     code.len() >= ASYNC_HIGHLIGHT_BYTE_THRESHOLD || count_code_lines(code) >= ASYNC_HIGHLIGHT_LINE_THRESHOLD
 }
 
-/// Builds styled `nsh_core::element::text` span elements from a [`HighlightedCode`] result.
-pub(crate) fn render_highlighted_spans(highlighted: &HighlightedCode) -> Vec<AnyElement> {
+/// Builds styled `nsh_core::element::text` span elements from a [`HighlightedCode`] result,
+/// optionally capping at `max_lines` so folded code blocks don't allocate thousands of hidden spans.
+pub(crate) fn render_highlighted_spans(highlighted: &HighlightedCode, max_lines: Option<usize>) -> Vec<AnyElement> {
     let mut out = Vec::new();
-    let line_count = highlighted.lines.len();
-    for (line_idx, line) in highlighted.lines.iter().enumerate() {
+    let total = highlighted.lines.len();
+    let line_count = max_lines.map_or(total, |cap| total.min(cap));
+    for (line_idx, line) in highlighted.lines.iter().take(line_count).enumerate() {
         let mut cursor = 0usize;
         for span in &line.spans {
             if span.range.start < cursor || span.range.end > line.text.len() || span.range.start >= span.range.end {
@@ -113,6 +115,13 @@ pub(crate) fn render_highlighted_spans(highlighted: &HighlightedCode) -> Vec<Any
         }
     }
     out
+}
+
+fn visible_plain_code(code: &str, max_lines: Option<usize>) -> String {
+    match max_lines {
+        None => code.to_owned(),
+        Some(limit) => code.lines().take(limit).collect::<Vec<_>>().join("\n"),
+    }
 }
 
 /// Syntax-highlighted fenced code block rendered natively via `vibevalley-shiki` (`vibevalley-onig`).
@@ -259,6 +268,7 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
             Some(highlight_code_arc(code.as_str(), lang.as_deref(), is_dark))
         };
 
+        let visible_lines = collapsed.then_some(fold_limit as usize);
         let palette = UiPalette::for_mode(is_dark);
         let code_text = match highlighted {
             Some(res) if res.highlighted => {
@@ -269,9 +279,9 @@ pub fn VvCodeBlock(props: VvCodeBlockProps, cx: Scope<VvCodeBlockEvent>) -> impl
                     .line_height(px(CODE_LINE_HEIGHT))
                     .text_color(base_fg)
                     .when(selectable, |t| t.select_text())
-                    .children(render_highlighted_spans(&res))
+                    .children(render_highlighted_spans(&res, visible_lines))
             }
-            Some(_) | None => text(code)
+            Some(_) | None => text(visible_plain_code(code.as_str(), visible_lines))
                 .font_family(CODE_FONT_MONO)
                 .text_size(px(12.0))
                 .line_height(px(CODE_LINE_HEIGHT))
