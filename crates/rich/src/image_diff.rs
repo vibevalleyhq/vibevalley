@@ -146,8 +146,12 @@ fn compute(before: &Source<'_>, after: &Source<'_>, max_width: u32) -> VvImageDi
 }
 
 /// The mask for two images, each a local path, a `file://` URI or a `data:` URI; remembered per pair while neither
-/// changes.
-pub fn image_diff_mask(before_src: &str, after_src: &str, max_width: u32) -> VvImageDiffMask {
+/// changes. Decoding and comparing run on a worker thread, off the UI thread.
+pub async fn image_diff_mask(before_src: String, after_src: String, max_width: u32) -> VvImageDiffMask {
+    crate::highlight::run_offloaded(move || image_diff_mask_blocking(&before_src, &after_src, max_width)).await
+}
+
+fn image_diff_mask_blocking(before_src: &str, after_src: &str, max_width: u32) -> VvImageDiffMask {
     let (before, after) = (Source::of(before_src), Source::of(after_src));
     let key = format!("{}\n{}\n{max_width}", before.stamp(), after.stamp());
     if let Some(hit) = cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
@@ -206,7 +210,7 @@ mod tests {
         };
         let before = encode(&solid(8, 8, [0, 0, 0, 255]));
         let after = encode(&solid(8, 8, [255, 255, 255, 255]));
-        let res = image_diff_mask(&before, &after, 256);
+        let res = image_diff_mask_blocking(&before, &after, 256);
         assert!(res.ok, "{:?}", res.error);
         assert_eq!((res.width, res.after_width), (8, 8));
         assert!((res.changed - 1.0).abs() < f64::EPSILON);
@@ -215,7 +219,7 @@ mod tests {
 
     #[test]
     fn missing_files_fail_with_a_reason() {
-        let res = image_diff_mask("/nonexistent/before.png", "/nonexistent/after.png", 256);
+        let res = image_diff_mask_blocking("/nonexistent/before.png", "/nonexistent/after.png", 256);
         assert!(!res.ok);
         assert!(res.error.is_some());
     }

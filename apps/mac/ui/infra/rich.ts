@@ -55,8 +55,8 @@ export function docListOrdinals(siblings: readonly DocBlock[]): readonly number[
   return coreBridge()?.docListOrdinals?.(siblings.map((b) => b.type === "numbered")) ?? [];
 }
 
-/** The difference mask of a before and an after screenshot, by Rust (`VvRichExport.imageDiffMask`); none without it. */
-export function imageDiffMask(before: string, after: string, maxWidth: number): VvImageDiffMask | undefined {
+/** The difference mask of a before and an after screenshot, computed by Rust off the UI thread (`VvRichExport.imageDiffMask`); none without it. */
+export function imageDiffMask(before: string, after: string, maxWidth: number): Promise<VvImageDiffMask> | undefined {
   return richNative()?.imageDiffMask?.(before, after, maxWidth);
 }
 

@@ -11,6 +11,7 @@ import { fadeAnimation } from "../../../design/motion";
 import { Segmented } from "../../../design/Segmented";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { imageDiffMask } from "../../../infra/rich";
+import type { VvImageDiffMask } from "../../../infra/rich.gen";
 import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
 import { baseCellAsText, findSelectOption, optionToneLook } from "./baseModel";
 import { compareShotsOf } from "./CompareShots";
@@ -162,11 +163,20 @@ export function CompareReviewer(props: {
   );
   const before = computed(() => resolvedBefore());
   const after = computed(() => resolvedAfter());
-  const diff = computed(() => {
-    if (mode() !== "diff") return undefined;
+  const diff = signal<VvImageDiffMask | undefined>(undefined);
+  effect(() => {
+    diff.set(undefined);
+    if (mode() !== "diff") return;
     const b = before();
     const a = after();
-    return b !== undefined && a !== undefined ? imageDiffMask(b, a, DIFF_WIDTH) : undefined;
+    if (b === undefined || a === undefined) return;
+    let live = true;
+    void imageDiffMask(b, a, DIFF_WIDTH)?.then((mask) => {
+      if (live) diff.set(mask);
+    });
+    return () => {
+      live = false;
+    };
   });
 
   const step = (delta: number) => {
