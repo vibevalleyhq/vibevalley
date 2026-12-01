@@ -10,7 +10,7 @@ tags: [note, database, base]
 
 ## 核心工具矩阵
 
-1. **建库与模板（`vv_base_create` / `note_base_create`）**：按 `template`（`blank`、`book_shelf`、`game_library`、`review_ledger`、`watchlist`）或自定义 `sheets` + `decoration` 一键建库并绑定每行的隐藏子页面（`inTree: false`）。
+1. **建库与模板（`vv_base_create` / `note_base_create`）**：按 `template`（`blank`、`book_shelf`、`game_library`、`acceptance`、`ui_review`、`watchlist`）或自定义 `sheets` + `decoration` 一键建库并绑定每行的隐藏子页面（`inTree: false`）。
 2. **投影查询（`vv_base_view` / `note_base_view`）**：读取经 Rust 端计算的 `BaseViewSnapshot`（递归 `AND`/`OR` `filterGroup`、16 种 `BaseFilterOp`、多列排序、分组、9 种 `BaseSummaryOp`、`gallery` 与 `decoration`）。
 3. **Schema 约束变更（`vv_base_schema_mutate` / `note_base_schema_mutate`）**：增删改或重排列，配置 `required`、`unique`、`strictOptions`、`allowCreateOption`、`min`/`max`/`precision`、`pattern`、`ratingMax`、`frozen` 与主键 `isPrimary`（不可删除）。
 4. **视图与装修（`vv_base_view_mutate` / `note_base_view_mutate`）**：增删改 `table`/`board`/`gallery`/`timeline` 视图配置、`gallery` 封面列与比例（`2:3`、`16:9`、`1:1`、`auto`）及 `sheetDecoration`（封面、`icon`、`accent`、`subtitle`）。

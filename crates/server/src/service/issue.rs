@@ -10,7 +10,8 @@ use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, 
 use vibevalley_core::note::doc::{DOC_SCHEMA_VERSION, DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_core::note::{extract_note_preview, summary_from_note_preview};
 use vibevalley_protocol::{
-    DeliveryEvidence, EntityKind, Issue, IssueRefining, JsNumber, NotePreview, NoteType, PublishPlatform, PullRequest, PullRequestState, RelationKind,
+    AcceptanceProgress, DeliveryEvidence, EntityKind, Issue, IssueRefining, JsNumber, NotePreview, NoteType, PublishPlatform, PullRequest, PullRequestState,
+    RelationKind,
 };
 
 use super::{MAX_SQL_BIND_PARAMS, batch_chunk_rows, with_write_tx};
@@ -77,8 +78,6 @@ fn read_issue(r: issue::Model, note_preview: Option<&NotePreview>) -> Issue {
     item.delivered = r.delivered.map(Into::into);
     item.mandate = r.mandate.into_inner();
     item.blocked_by = r.blocked_by.into_inner();
-    item.criteria = r.criteria.into_inner();
-    item.checks = r.checks.into_inner();
     item.findings = r.findings.into_inner();
     item.questions = r.questions.into_inner();
     item.assignments = r.assignments.into_inner();
@@ -88,6 +87,8 @@ fn read_issue(r: issue::Model, note_preview: Option<&NotePreview>) -> Issue {
     item.due_at = r.due_at.map(JsNumber::from);
     item.owner = r.owner.map(DbJson::into_inner);
     item.body_note_id = r.body_note_id;
+    item.acceptance_note_id = r.acceptance_note_id;
+    item.acceptance = r.acceptance.map(DbJson::into_inner);
     item.constraints = r.constraints.map(DbJson::into_inner);
     item.conflict = r.conflict.map(DbJson::into_inner);
     item.last_run = r.last_run.map(DbJson::into_inner);
@@ -263,8 +264,6 @@ fn issue_active_model(t: &Issue, existing_auto_review: Option<StoredAutoReview>)
         answer: Set(t.answer.clone().map(DbJson)),
         delivery_evidence: Set(delivery_evidence),
         blocked_by: Set(DbJson(t.blocked_by.clone())),
-        criteria: Set(DbJson(t.criteria.clone())),
-        checks: Set(DbJson(t.checks.clone())),
         findings: Set(DbJson(t.findings.clone())),
         questions: Set(DbJson(t.questions.clone())),
         assignments: Set(DbJson(t.assignments.clone())),
@@ -275,6 +274,8 @@ fn issue_active_model(t: &Issue, existing_auto_review: Option<StoredAutoReview>)
         owner: Set(t.owner.clone().map(DbJson)),
         body_note_id: Set(t.body_note_id.clone()),
         auto_review: Set(auto_review),
+        acceptance_note_id: Set(t.acceptance_note_id.clone()),
+        acceptance: Set(t.acceptance.map(DbJson)),
     }
 }
 
@@ -303,8 +304,6 @@ fn issue_on_conflict() -> OnConflict {
             issue::Column::Answer,
             issue::Column::DeliveryEvidence,
             issue::Column::BlockedBy,
-            issue::Column::Criteria,
-            issue::Column::Checks,
             issue::Column::Findings,
             issue::Column::Questions,
             issue::Column::Assignments,
@@ -315,6 +314,7 @@ fn issue_on_conflict() -> OnConflict {
             issue::Column::Owner,
             issue::Column::BodyNoteId,
             issue::Column::AutoReview,
+            issue::Column::AcceptanceNoteId,
         ])
         .to_owned()
 }
@@ -615,6 +615,26 @@ impl IssueService {
 
     pub(crate) async fn find_by_body_note_id_in_tx(&self, tx: &Tx, note_id: &str) -> DbResult<Option<Issue>> {
         Self::find_by_body_note_id_impl(tx, note_id).await
+    }
+
+    /// The issue whose acceptance table is `note_id`.
+    pub(crate) async fn find_by_acceptance_note_id(&self, note_id: &str) -> DbResult<Option<Issue>> {
+        Ok(issue::Entity::find()
+            .filter(issue::Column::AcceptanceNoteId.eq(note_id))
+            .find_also_related(note::Entity)
+            .one(self.db.read_conn())
+            .await?
+            .map(|(r, n)| read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref()))))
+    }
+
+    /// Records the tally of the acceptance table `note_id` on the issue that owns it; false when no issue does.
+    pub(crate) async fn set_acceptance_progress_in_tx(&self, tx: &Tx, note_id: &str, progress: &AcceptanceProgress) -> DbResult<bool> {
+        let res = issue::Entity::update_many()
+            .col_expr(issue::Column::Acceptance, Expr::value(DbJson(*progress)))
+            .filter(issue::Column::AcceptanceNoteId.eq(note_id))
+            .exec(tx)
+            .await?;
+        Ok(res.rows_affected > 0)
     }
 
     pub(crate) async fn count_referencing_body_note(&self, note_id: &str) -> DbResult<u64> {

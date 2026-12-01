@@ -15,6 +15,7 @@ import { useVdpNode } from "../../../infra/vdpProbe";
 import { filterRemotePresences } from "../PresenceBadges";
 import { isOwnSuggestionAuthor, suggestionAuthorName } from "../suggestionAuthor";
 import { suggestionDiffLines } from "../suggestionDiff";
+import { HostedBaseEmbed } from "./baseEmbedHost";
 import {
   type RegisterCaretResolver,
   type BlockEditorTelemetryPatch,
@@ -710,18 +711,20 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
       return (
         <If when={props.block.type === "baseEmbed" ? props.block : undefined}>
           {(b) => (
-            <BaseEmbedBlockView
-              block={b()}
-              notes={props.notes}
-              issues={props.issues}
-              highlightedRowId={props.highlightedBaseRowId}
-              annotationByRowId={props.annotationIndex?.byBaseRowId}
-              annotationById={props.annotationIndex?.byAnnotationId}
-              onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onOpenNote={props.onOpenNote}
-              onOpenIssue={props.onOpenIssue}
-              onSelectReviewRow={props.onSelectReviewRow}
-            />
+            <HostedBaseEmbed noteId={b().noteId}>
+              <BaseEmbedBlockView
+                block={b()}
+                notes={props.notes}
+                issues={props.issues}
+                highlightedRowId={props.highlightedBaseRowId}
+                annotationByRowId={props.annotationIndex?.byBaseRowId}
+                annotationById={props.annotationIndex?.byAnnotationId}
+                onUpdate={(next) => props.onUpdateBlock(b().id, next)}
+                onOpenNote={props.onOpenNote}
+                onOpenIssue={props.onOpenIssue}
+                onSelectReviewRow={props.onSelectReviewRow}
+              />
+            </HostedBaseEmbed>
           )}
         </If>
       );

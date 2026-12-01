@@ -17,6 +17,7 @@ import { followNote } from "../../infra/gateway";
 import { ready, useAgents, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter } from "../../infra/router";
 import { BlockDocView } from "./BlockDocView";
+import { type HostedBase, HostedBaseContext } from "./doc/baseEmbedHost";
 import { noteHref, useNote, useNotes } from "./NoteCard";
 import { resolveDescriptionNoteLinks } from "./NoteLinkPills";
 import { noteDocQuery, noteLinksQuery, useNoteSuggestions } from "./store";
@@ -36,6 +37,8 @@ interface IssueBodyEditorProps {
   readonly testid?: string | undefined;
   readonly bordered?: boolean | undefined;
   readonly onBodyNoteHref?: ((href: string | undefined) => void) | undefined;
+  /** An embedded Base of the body drawn in place of the doc's own embed, such as the issue's acceptance table. */
+  readonly hostedBase?: HostedBase | undefined;
 }
 
 function MaterializedIssueBody(props: {
@@ -200,18 +203,20 @@ export function IssueBodyEditor(props: IssueBodyEditorProps) {
 
   return (
     <View testID={props.testid} class={`w-full min-w-0 ${props.bordered === true ? "mt-5 border-t border-line pt-5" : ""}`}>
-      <MaterializedIssueBody
-        noteId={props.issue.bodyNoteId}
-        issue={props.issue}
-        notes={allNotes()}
-        issues={allIssues()}
-        fallbackDescription={resolved().markdown}
-        sectionTitle={sectionTitle()}
-        autoFocusTrigger={0}
-        onBodyNoteHref={props.onBodyNoteHref}
-        onOpenNote={openNote}
-        onOpenIssue={(id) => openIssue(issueId(id))}
-      />
+      <HostedBaseContext.Provider value={props.hostedBase}>
+        <MaterializedIssueBody
+          noteId={props.issue.bodyNoteId}
+          issue={props.issue}
+          notes={allNotes()}
+          issues={allIssues()}
+          fallbackDescription={resolved().markdown}
+          sectionTitle={sectionTitle()}
+          autoFocusTrigger={0}
+          onBodyNoteHref={props.onBodyNoteHref}
+          onOpenNote={openNote}
+          onOpenIssue={(id) => openIssue(issueId(id))}
+        />
+      </HostedBaseContext.Provider>
     </View>
   );
 }

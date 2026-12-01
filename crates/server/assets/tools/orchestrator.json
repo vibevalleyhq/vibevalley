@@ -37,7 +37,7 @@
  {
   "op": "issue.get",
   "name": "issue_get",
-  "description": "看一个任务的全部：要做的、验收标准做到哪了、在等用户什么、来龙去脉；有执行会话在做时加上它上一轮的完整汇报。",
+  "description": "看一个任务的全部：要做的、验收表逐行做到哪了、在等用户什么、来龙去脉；有执行会话在做时加上它上一轮的完整汇报。",
   "parameters": {
    "additionalProperties": true,
    "properties": {
@@ -55,10 +55,22 @@
  {
   "op": "issue.create",
   "name": "issue_create",
-  "description": "记下一个任务。不填 start 就放进备选、不开工：用户说「记一下」「回头做」「先写下来」「让某某做、先别开始」时这样用。用户要马上做（「去做」「帮我改一下」）才填 start: true，记下就开工，没并发上限就排队。已经有任务的事不要再建：开工、接着做、换人用 issue_status_update。记之前先用 issue_list 的 text 查有没有差不多的，有就问用户是不是同一件。draft 让执行会话读过代码把它写成标题、说明、验收标准（花钱），和 start 不一起用。",
+  "description": "记下一个任务。不填 start 就放进备选、不开工：用户说「记一下」「回头做」「先写下来」「让某某做、先别开始」时这样用。用户要马上做（「去做」「帮我改一下」）才填 start: true，记下就开工，没并发上限就排队。已经有任务的事不要再建：开工、接着做、换人用 issue_status_update。记之前先用 issue_list 的 text 查有没有差不多的，有就问用户是不是同一件。acceptance 写进它的验收表；draft 让执行会话读过代码把它写成标题、说明、验收标准（花钱），和 start 不一起用。",
   "parameters": {
    "additionalProperties": true,
    "properties": {
+    "acceptance": {
+     "description": "验收表的标准行，一条一个用户能照着验的点（跑什么命令、看到什么、页面上是什么样）",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "acceptancePreset": {
+     "description": "验收表预设：general（通用验收）或 ui_review（UI 走查，多 before/after 对比、模块、严重度、转工单列）；改界面的活用 ui_review",
+     "enum": ["general", "ui_review"],
+     "type": "string"
+    },
     "parent": {
      "description": "任务编号（#41 或 41）；也可以写在做它的执行会话的名字",
      "type": "string"
@@ -147,7 +159,7 @@
  {
   "op": "issue.update",
   "name": "issue_update",
-  "description": "改一个任务：优先级、交付方式随时能改；标题、说明、仓库、谁来做、验收标准只在派出去以前能改。只在用户叫你改时用：你自己看出来该改的，先在频道里问用户。",
+  "description": "改一个任务：优先级、交付方式随时能改；标题、说明、仓库、谁来做、验收表的标准行只在派出去以前能改。只在用户叫你改时用：你自己看出来该改的，先在频道里问用户。",
   "parameters": {
    "additionalProperties": true,
    "properties": {
@@ -162,8 +174,8 @@
      },
      "type": "array"
     },
-    "criteria": {
-     "description": "验收标准，一条一个用户能照着验的点；给空列表就是清掉（派出去以前才能改）",
+    "acceptance": {
+     "description": "验收表的标准行，一条一个用户能照着验的点；会替换表里现有的标准行（走查发现和补充行保留），给空列表就是清掉（派出去以前才能改）",
      "items": {
       "type": "string"
      },
@@ -1601,14 +1613,14 @@
  {
   "op": "note.base.create",
   "name": "note_base_create",
-  "description": "用内置模板（blank、book_shelf、game_library、review_ledger、watchlist）或自定义列创建多维数据库 Base，并自动绑定行即 Page 子文档。",
+  "description": "用内置模板（blank、book_shelf、game_library、acceptance、ui_review、watchlist）或自定义列创建多维数据库 Base，并自动绑定行即 Page 子文档。",
   "parameters": {
    "additionalProperties": true,
    "properties": {
     "title": { "type": "string", "description": "Base 标题" },
     "template": {
      "type": "string",
-     "enum": ["blank", "book_shelf", "game_library", "review_ledger", "watchlist"],
+     "enum": ["blank", "book_shelf", "game_library", "acceptance", "ui_review", "watchlist"],
      "description": "模板类型"
     },
     "decoration": { "type": "object", "description": "封面/图标/主题色/副标题装修" },

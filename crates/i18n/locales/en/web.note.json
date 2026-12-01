@@ -372,7 +372,8 @@
       "formula": "Formula",
       "rating": "Rating",
       "progress": "Progress",
-      "url": "URL"
+      "url": "URL",
+      "compare": "Compare"
     },
     "ratingStar": "{n} stars",
     "editValue": "Edit"

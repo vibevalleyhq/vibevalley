@@ -319,6 +319,7 @@ export function BaseCellControl(props: BaseCellContext) {
         props.onRunAgentRow(props.col.id, props.rowId);
         return;
       case "formula":
+      case "compare":
         return;
     }
   };

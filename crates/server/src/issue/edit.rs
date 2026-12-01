@@ -34,7 +34,7 @@ impl Board {
                 && upd.repo.is_none()
                 && upd.agent.is_none()
                 && upd.machine_id.is_none()
-                && upd.criteria.is_none()
+                && upd.acceptance.is_none()
                 && upd.before.is_none();
             if while_open {
                 if was.status.is_closed() {
@@ -68,9 +68,6 @@ impl Board {
             issue.repo = repo;
             if let Some(p) = upd.priority {
                 issue.priority = p;
-            }
-            if let Some(c) = &upd.criteria {
-                issue.criteria = vibevalley_core::refine::kept(c);
             }
             if let Some(d) = upd.deliver {
                 issue.deliver = d;
@@ -172,14 +169,21 @@ impl Board {
                 }
             }
             if upd.description.is_some() || upd.title.is_some() {
-                let body_md = if upd.description.is_some() {
+                let body_md = if upd.description.is_some() || updated_desc != was.description {
                     updated_desc.clone()
                 } else {
                     self.read_body_note_markdown_async(&edited[0]).await
                 };
-                if let Err(err) = self.write_body_note_markdown_async(&was.body_note_id, &edited[0].title, &body_md, at).await {
+                if let Err(err) = self
+                    .write_body_note_markdown_async(&was.body_note_id, &edited[0].title, &body_md, was.acceptance_note_id.as_deref(), at)
+                    .await
+                {
                     tracing::warn!(issue_id = %updated_id, error = %err, "issue.edit failed to write body note");
                 }
+            }
+            if let Some(standards) = &upd.acceptance {
+                self.replace_acceptance_standards_async(&was, &vibevalley_core::refine::kept(standards), at)
+                    .await?;
             }
             self.state.put_issues_async(&edited).await?;
             if let Some(relations) = resolved_relations {
@@ -270,6 +274,9 @@ impl Board {
         }
         let _ = self.ctx.service.link.delete_for_entity(vibevalley_protocol::EntityKind::Issue, &issue.id).await;
         self.state.remove_issue_async(&issue.id).await?;
+        if let Some(acceptance) = &issue.acceptance_note_id {
+            self.cleanup_acceptance_note_async(acceptance).await;
+        }
         self.cleanup_orphan_body_note_async(&issue.body_note_id).await;
         Ok(())
     }

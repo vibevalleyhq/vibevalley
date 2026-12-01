@@ -1539,7 +1539,6 @@ export const catalogs = {
         tellWorking: "运行中也会实时收到这条说明",
         tellIdle: "发送后将继续新的一轮",
         progress: "验收标准",
-        met: "已达成 {met} / {of}",
         noCriteria: "{answer, select, true {暂未设置验收标准，交回后按结论验收。} other {暂未设置验收标准，交回后按改动验收。}}",
         rejected: "上次打回意见",
         made: "交付结果",
@@ -1570,9 +1569,6 @@ export const catalogs = {
         took: "耗时",
         resolved: "已解决的验收意见",
         answerTo: "回答：{question}",
-        result: { met: "已达成", unmet: "未达成", unsure: "待确认" },
-        ticked: "已核对：{criterion}",
-        unsaid: "待验证",
         noRuns: "暂无运行记录。",
         runCount: "{n} 轮",
         orchestratorStuck: "主助手这一轮未完成回复：请在频道中查看详情",
@@ -1606,22 +1602,6 @@ export const catalogs = {
         title: "标题",
         descriptionHint: "工单说明：背景动机、实现范围、排除边界及涉及文件（起草时自动生成）",
         description: "说明",
-        criteria: "验收标准",
-        criteriaHint: "每行一条验收标准（支持「验收项 | 验证依据」）",
-        criteriaTable: {
-          colCheck: "核对",
-          colItem: "验收项",
-          colStatus: "状态",
-          colProof: "验证依据",
-          statusDone: "已勾选",
-          statusPending: "待核对",
-          proofEmpty: "—",
-          addRow: "添加一行",
-          removeRow: "删除行",
-          itemPlaceholder: "输入一条验收标准后按回车…",
-          proofPlaceholder: "补充验证依据或预期结果…",
-          batchEdit: "批量编辑",
-        },
         talk: "与执行会话沟通",
         answerTo: "回答：{question}",
         answerHint: "填写问题回复",
@@ -1649,7 +1629,6 @@ export const catalogs = {
         edit: "编辑",
         doneEditing: "完成编辑",
         addDescription: "添加说明…",
-        addCriteria: "添加验收标准",
         polish: "让角色继续润色",
         markReady: "标为待办",
         removeQuestion: "删除 #{n}？",
@@ -1660,7 +1639,6 @@ export const catalogs = {
         reopen: "重新打开",
         reopenTo: "重新打开到「{status}」",
         reopenWhere: "重新打开到哪一列",
-        criterionToggle: "切换验收标准「{criterion}」",
       },
       peek: { expand: "展开全屏", close: "关闭预览", compareBadge: "对比" },
       boardLabels: {
@@ -1864,6 +1842,7 @@ export const catalogs = {
         emptyHealth: "暂无已挂载仓库。",
         pendingCount: "{n} 项待确认",
       },
+      acceptance: { title: "验收", passed: "{passed}/{total} 通过", failed: "{n} 不通过", pending: "{n} 待验" },
     },
     "web.library": {
       upload: "上传",
@@ -2967,6 +2946,7 @@ export const catalogs = {
           rating: "评分",
           progress: "进度",
           url: "网址",
+          compare: "对比",
         },
         ratingStar: "{n} 星",
         editValue: "编辑",
@@ -6274,7 +6254,6 @@ export const catalogs = {
         tellWorking: "Delivered to the helper while running",
         tellIdle: "Sends a follow-up round",
         progress: "Acceptance criteria",
-        met: "{met} / {of} met",
         noCriteria:
           "{answer, select, true {No criteria configured yet; evaluate by the final answer.} other {No criteria configured yet; evaluate by the delivered changes.}}",
         rejected: "Sent back last time",
@@ -6306,9 +6285,6 @@ export const catalogs = {
         took: "Duration",
         resolved: "Resolved review notes",
         answerTo: "Answer: {question}",
-        result: { met: "Met", unmet: "Unmet", unsure: "Unsure" },
-        ticked: "Checked: {criterion}",
-        unsaid: "Pending",
         noRuns: "No runs yet.",
         runCount: "{n, plural, one {# round} other {# rounds}}",
         orchestratorStuck: "The assistant did not finish answering this round: check its channel",
@@ -6342,22 +6318,6 @@ export const catalogs = {
         title: "Title",
         descriptionHint: "Description: motivation, scope, non-goals, and target files",
         description: "Description",
-        criteria: "Acceptance criteria",
-        criteriaHint: 'One per line (supports "Criterion | Verification basis")',
-        criteriaTable: {
-          colCheck: "Done",
-          colItem: "Criterion",
-          colStatus: "Status",
-          colProof: "Basis",
-          statusDone: "Checked",
-          statusPending: "Pending",
-          proofEmpty: "—",
-          addRow: "Add row",
-          removeRow: "Remove row",
-          itemPlaceholder: "Add acceptance criterion and press Enter…",
-          proofPlaceholder: "Add verification basis…",
-          batchEdit: "Bulk edit",
-        },
         talk: "Talk it through with the helper",
         answerTo: "Answer: {question}",
         answerHint: "Answer its questions",
@@ -6385,7 +6345,6 @@ export const catalogs = {
         edit: "Edit",
         doneEditing: "Done",
         addDescription: "Add description…",
-        addCriteria: "Add acceptance criteria",
         polish: "Refine with helper",
         markReady: "Mark as Todo",
         removeQuestion: "Delete #{n}?",
@@ -6396,7 +6355,6 @@ export const catalogs = {
         reopen: "Reopen",
         reopenTo: "Reopen in {status}",
         reopenWhere: "Where to reopen",
-        criterionToggle: 'Toggle criterion "{criterion}"',
       },
       peek: { expand: "Open full screen", close: "Close preview", compareBadge: "Compare" },
       boardLabels: {
@@ -6600,6 +6558,7 @@ export const catalogs = {
         emptyHealth: "No mounted repositories yet.",
         pendingCount: "{n} pending",
       },
+      acceptance: { title: "Acceptance", passed: "{passed}/{total} passed", failed: "{n} failed", pending: "{n} pending" },
     },
     "web.library": {
       upload: "Upload",
@@ -7739,6 +7698,7 @@ export const catalogs = {
           rating: "Rating",
           progress: "Progress",
           url: "URL",
+          compare: "Compare",
         },
         ratingStar: "{n} stars",
         editValue: "Edit",
@@ -10860,6 +10820,10 @@ export interface Messages {
   "web.inbox.tray.off": undefined;
   "web.inbox.tray.unread": { readonly n: string | number };
   "web.inbox.tray.working": { readonly n: number };
+  "web.issue.acceptance.failed": { readonly n: string | number };
+  "web.issue.acceptance.passed": { readonly passed: string | number; readonly total: string | number };
+  "web.issue.acceptance.pending": { readonly n: string | number };
+  "web.issue.acceptance.title": undefined;
   "web.issue.activity.date": { readonly d: string | number; readonly m: string | number };
   "web.issue.activity.dateYear": { readonly d: string | number; readonly m: string | number; readonly y: string | number };
   "web.issue.activity.empty": undefined;
@@ -11015,7 +10979,6 @@ export interface Messages {
   "web.issue.detail.helper": undefined;
   "web.issue.detail.job": undefined;
   "web.issue.detail.made": undefined;
-  "web.issue.detail.met": { readonly met: string | number; readonly of: string | number };
   "web.issue.detail.model": undefined;
   "web.issue.detail.next": undefined;
   "web.issue.detail.noAnswer": undefined;
@@ -11038,9 +11001,6 @@ export interface Messages {
   "web.issue.detail.rename": undefined;
   "web.issue.detail.repo": undefined;
   "web.issue.detail.resolved": undefined;
-  "web.issue.detail.result.met": undefined;
-  "web.issue.detail.result.unmet": undefined;
-  "web.issue.detail.result.unsure": undefined;
   "web.issue.detail.reviewed": undefined;
   "web.issue.detail.runCount": { readonly n: number };
   "web.issue.detail.runs": undefined;
@@ -11052,11 +11012,9 @@ export interface Messages {
   "web.issue.detail.tellIdle": undefined;
   "web.issue.detail.tellSection": undefined;
   "web.issue.detail.tellWorking": undefined;
-  "web.issue.detail.ticked": { readonly criterion: string | number };
   "web.issue.detail.time": undefined;
   "web.issue.detail.took": undefined;
   "web.issue.detail.trail": undefined;
-  "web.issue.detail.unsaid": undefined;
   "web.issue.detail.unsure": undefined;
   "web.issue.detail.waiting": undefined;
   "web.issue.detail.who": undefined;
@@ -11343,27 +11301,11 @@ export interface Messages {
   "web.issue.timeline.weekday.thu": undefined;
   "web.issue.timeline.weekday.tue": undefined;
   "web.issue.timeline.weekday.wed": undefined;
-  "web.issue.todo.addCriteria": undefined;
   "web.issue.todo.addDescription": undefined;
   "web.issue.todo.againHint": undefined;
   "web.issue.todo.answerHint": undefined;
   "web.issue.todo.answerTo": { readonly question: string | number };
   "web.issue.todo.create": undefined;
-  "web.issue.todo.criteria": undefined;
-  "web.issue.todo.criteriaHint": undefined;
-  "web.issue.todo.criteriaTable.addRow": undefined;
-  "web.issue.todo.criteriaTable.batchEdit": undefined;
-  "web.issue.todo.criteriaTable.colCheck": undefined;
-  "web.issue.todo.criteriaTable.colItem": undefined;
-  "web.issue.todo.criteriaTable.colProof": undefined;
-  "web.issue.todo.criteriaTable.colStatus": undefined;
-  "web.issue.todo.criteriaTable.itemPlaceholder": undefined;
-  "web.issue.todo.criteriaTable.proofEmpty": undefined;
-  "web.issue.todo.criteriaTable.proofPlaceholder": undefined;
-  "web.issue.todo.criteriaTable.removeRow": undefined;
-  "web.issue.todo.criteriaTable.statusDone": undefined;
-  "web.issue.todo.criteriaTable.statusPending": undefined;
-  "web.issue.todo.criterionToggle": { readonly criterion: string | number };
   "web.issue.todo.description": undefined;
   "web.issue.todo.descriptionHint": undefined;
   "web.issue.todo.doneEditing": undefined;
@@ -12326,6 +12268,7 @@ export interface Messages {
   "web.note.base.kinds.agentAction": undefined;
   "web.note.base.kinds.agentRef": undefined;
   "web.note.base.kinds.checkbox": undefined;
+  "web.note.base.kinds.compare": undefined;
   "web.note.base.kinds.date": undefined;
   "web.note.base.kinds.formula": undefined;
   "web.note.base.kinds.issueRef": undefined;

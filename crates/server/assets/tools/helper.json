@@ -180,7 +180,7 @@
  {
   "op": "issue.get",
   "name": "issue_get",
-  "description": "查看一张工单的完整信息：标题与说明、验收标准、待回答问题、待修项、附件列表及其本地文件路径（可直接读取）、动态里程碑以及关联执行会话的上一轮汇报。",
+  "description": "查看一张工单的完整信息：标题与说明、验收表进度（acceptanceNoteId 是验收表，可用 note_base_view 逐行看）、待回答问题、待修项、附件列表及其本地文件路径（可直接读取）、动态里程碑以及关联执行会话的上一轮汇报。",
   "parameters": {
    "additionalProperties": true,
    "properties": {
@@ -273,7 +273,7 @@
  {
   "op": "issue.report",
   "name": "issue_report",
-  "description": "结构化报告当前任务的一轮：summary 是净结果；deliveryReceipt 记录本次交付凭据（pull_request / commit / note / answer）。prSubmit=true 提交 PR 后继续跟随 CI/评审；最终交给用户验收用 prSubmit=false。有问题或未满足的验收项则等用户。问题、验收凭据和记忆只认这些字段，不从正文猜。用用户的语言填写。",
+  "description": "结构化报告当前任务的一轮：summary 是净结果；deliveryReceipt 记录本次交付凭据（pull_request / commit / note / answer）。prSubmit=true 提交 PR 后继续跟随 CI/评审；最终交给用户验收用 prSubmit=false。checks 按派活说明里验收表的行 id 逐行回写结果、证据和 before/after 对比（只能写这几列，不能改标准）；有问题或不通过的行则等用户。问题、验收结果和记忆只认这些字段，不从正文猜。用用户的语言填写。",
   "parameters": {
    "additionalProperties": true,
    "properties": {
@@ -343,26 +343,52 @@
      "type": "array"
     },
     "checks": {
+     "description": "验收表逐行的结果：row 是派活说明里的行 id（如 r1），result 填 pass（通过）、fail（不通过）或 na（不适用），proof 写验证命令与结果或文件依据；改了界面的用 compare 附上同组 before/after 截图。",
      "items": {
       "additionalProperties": true,
       "properties": {
-       "criterion": {
-        "type": "number"
+       "row": {
+        "type": "string"
        },
        "result": {
         "enum": [
-         "met",
-         "unmet",
-         "unsure"
+         "pass",
+         "fail",
+         "na"
         ],
         "type": "string"
        },
        "proof": {
         "type": "string"
+       },
+       "compare": {
+        "items": {
+         "additionalProperties": true,
+         "properties": {
+          "label": {
+           "description": "这一组对比的名字，如 浅色、深色、窄屏",
+           "type": "string"
+          },
+          "before": {
+           "description": "改之前的截图：本机图片路径、附件 id（att_…）或笔记里的 asset/…",
+           "type": "string"
+          },
+          "after": {
+           "description": "改之后的截图，同上",
+           "type": "string"
+          }
+         },
+         "required": [
+          "label",
+          "after"
+         ],
+         "type": "object"
+        },
+        "type": "array"
        }
       },
       "required": [
-       "criterion",
+       "row",
        "result",
        "proof"
       ],
@@ -888,14 +914,14 @@
  {
   "op": "note.base.create",
   "name": "note_base_create",
-  "description": "用内置模板（blank、book_shelf、game_library、review_ledger、watchlist）或自定义列创建多维数据库 Base，并自动绑定行即 Page 子文档。",
+  "description": "用内置模板（blank、book_shelf、game_library、acceptance、ui_review、watchlist）或自定义列创建多维数据库 Base，并自动绑定行即 Page 子文档。",
   "parameters": {
    "additionalProperties": true,
    "properties": {
     "title": { "type": "string", "description": "Base 标题" },
     "template": {
      "type": "string",
-     "enum": ["blank", "book_shelf", "game_library", "review_ledger", "watchlist"],
+     "enum": ["blank", "book_shelf", "game_library", "acceptance", "ui_review", "watchlist"],
      "description": "模板类型"
     },
     "decoration": { "type": "object", "description": "封面/图标/主题色/副标题装修" },

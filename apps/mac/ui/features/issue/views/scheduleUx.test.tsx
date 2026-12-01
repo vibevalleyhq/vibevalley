@@ -26,8 +26,6 @@ function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number:
     moves: movesFrom("todo", ["in_progress", "done", "canceled"]),
     priority: "medium",
     deliver: "change",
-    criteria: [],
-    checks: [],
     questions: [],
     findings: [],
     assignments: [],

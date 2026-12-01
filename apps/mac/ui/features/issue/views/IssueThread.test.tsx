@@ -22,8 +22,6 @@ function makeIssue(id: string, number: number): Issue {
     moves: movesFrom("todo", ["in_progress", "done", "canceled"]),
     priority: "medium",
     deliver: "change",
-    criteria: ["Images open Lightbox"],
-    checks: [],
     questions: [],
     findings: [],
     assignments: [],

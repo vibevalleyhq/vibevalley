@@ -129,8 +129,6 @@ const sampleBoardSlice = {
       deliver: "change",
       findings: [],
       questions: [],
-      criteria: [],
-      checks: [],
       stage: { state: "reviewing", acts: [] },
     },
   ],

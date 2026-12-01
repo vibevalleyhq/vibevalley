@@ -41,8 +41,8 @@ describe("Note 3+1 format.md contract alignment (#162)", () => {
   test("base/references/format.md documents all BaseColumnKind, BaseCellValue, BaseViewKind, BaseFilterOp, and BaseSummaryOp wire names", () => {
     const baseFormat = readFileSync(resolve(root, "crates/server/assets/note/types/base/references/format.md"), "utf8");
     const checks: readonly (readonly [string, number])[] = [
-      ["BaseColumnKind", 15],
-      ["BaseCellValue", 10],
+      ["BaseColumnKind", 16],
+      ["BaseCellValue", 11],
       ["BaseViewKind", 4],
       ["BaseFilterOp", 16],
       ["BaseSummaryOp", 9],

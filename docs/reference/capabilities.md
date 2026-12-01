@@ -138,6 +138,7 @@ GitHub 的检测：gh 装没装、登没登录
 | `issue.timeline.get` | 任务的时间线和每一轮加起来的花费 | `/api/v1/issue/timeline/get` | ✓ | ✓ |   |   |
 | `issue.create` | 写一张新任务 | `/api/v1/issue/create` | ✓ | ✓ | ✓ |   |
 | `issue.update` | 改一个任务 | `/api/v1/issue/update` | ✓ | ✓ | ✓ |   |
+| `issue.evidence.attach` | cap.op.issue.evidence.attach | `/api/v1/issue/evidence/attach` | ✓ | ✓ | ✓ | ✓ |
 | `issue.delete` | 删掉一个任务 | `/api/v1/issue/delete` | ✓ | ✓ |   |   |
 | `issue.previewDelete` | 试删一个任务：说会删掉什么，不真删 | `/api/v1/issue/previewDelete` | ✓ | ✓ |   |   |
 | `issue.status.update` | 挪任务的状态：派活、再来一轮、完成或取消 | `/api/v1/issue/status/update` | ✓ | ✓ | ✓ |   |

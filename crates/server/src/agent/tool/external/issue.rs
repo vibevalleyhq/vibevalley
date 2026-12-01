@@ -11,8 +11,8 @@ use vibevalley_core::note::is_text_mime;
 use vibevalley_mcp::ContentBlock;
 use vibevalley_mcp::ToolCallResult;
 use vibevalley_protocol::{
-    ActorRef, AppliedIssue, AttachmentUpload, Issue, IssueFilter, IssueRequest, IssueStatus, IssueStatusUpdateInput, IssueUpdate, IssueUpdateInput, JsNumber,
-    NoteSuggestionCreateInput, NoteUpdateRequest, Priority, SuggestionChange,
+    AcceptancePreset, ActorRef, AppliedIssue, AttachmentUpload, EvidenceSide, Issue, IssueEvidenceInput, IssueFilter, IssueRequest, IssueStatus,
+    IssueStatusUpdateInput, IssueUpdate, IssueUpdateInput, JsNumber, NoteSuggestionCreateInput, NoteUpdateRequest, Priority, SuggestionChange,
 };
 
 use super::{ExternalTool, ReadMode, format_api_error, image_dimensions, is_multimodal_image_mime, issue_ref, non_empty_trimmed, write_exported_file_async};
@@ -156,9 +156,12 @@ struct IssueCreateArgs {
     /// Optional target due timestamp in Unix milliseconds.
     #[serde(default)]
     due_at: Option<JsNumber>,
-    /// Optional acceptance criteria list.
+    /// Standards for the issue's acceptance table, one row each.
     #[serde(default)]
-    criteria: Option<Vec<String>>,
+    acceptance: Option<Vec<String>>,
+    /// Acceptance table preset: `general`, or `ui_review` for UI work (before/after compare, module, severity, to-issue).
+    #[serde(default)]
+    acceptance_preset: Option<AcceptancePreset>,
     /// Optional uploaded attachment ids.
     #[serde(default)]
     attachments: Option<Vec<String>>,
@@ -206,9 +209,9 @@ struct IssueUpdateArgs {
     /// Updated target due timestamp in Unix milliseconds (0 clears it).
     #[serde(default)]
     due_at: Option<JsNumber>,
-    /// Replacement acceptance criteria list.
+    /// Replacement standards for the acceptance table (before dispatch only); findings and supplements stay.
     #[serde(default)]
-    criteria: Option<Vec<String>>,
+    acceptance: Option<Vec<String>>,
     /// Replacement uploaded attachment ids.
     #[serde(default)]
     attachments: Option<Vec<String>>,
@@ -259,6 +262,50 @@ struct AttachmentReadArgs {
     mode: Option<ReadMode>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct IssueEvidenceArgs {
+    /// Issue number (e.g. '12' or '#12') or issue id.
+    id: String,
+    /// Acceptance table row id (e.g. 'r1').
+    row: String,
+    /// Which side of the pair: 'before' or 'after'.
+    side: EvidenceSide,
+    /// The pair's group, e.g. '浅色', '深色', '窄屏'; omitted means the row's first pair.
+    #[serde(default)]
+    label: Option<String>,
+    /// Absolute path of a local image, e.g. a VDP screenshot.
+    #[serde(default)]
+    source_path: Option<String>,
+    /// Uploaded attachment id (`att_...`).
+    #[serde(default)]
+    attachment_id: Option<String>,
+}
+
+async fn tool_issue_evidence(tools: &ToolRegistry, _server_home: Option<&Path>, tool_name: &'static str, args: IssueEvidenceArgs) -> ToolCallResult {
+    let id = issue_ref(&args.id);
+    if id.is_empty() || args.row.trim().is_empty() {
+        return ToolCallResult::error(format!("{tool_name} requires an issue id and a row id"));
+    }
+    let maker = crate::note::Maker {
+        from: tool_name.to_owned(),
+        by: "agent:mcp".to_owned(),
+        run: None,
+    };
+    let input = IssueEvidenceInput {
+        id,
+        row: args.row.trim().to_owned(),
+        side: args.side,
+        label: non_empty_trimmed(args.label),
+        source_path: non_empty_trimmed(args.source_path),
+        attachment_id: non_empty_trimmed(args.attachment_id),
+    };
+    match tools.note.issue_evidence_attach_async(&maker, &input).await {
+        Ok(shots) => ToolCallResult::json(&shots),
+        Err(err) => ToolCallResult::error(format_api_error(&err)),
+    }
+}
+
 pub(super) fn tool_definitions() -> Vec<ExternalTool> {
     vec![
         external_tool!(
@@ -271,7 +318,7 @@ pub(super) fn tool_definitions() -> Vec<ExternalTool> {
         external_tool!(
             "vv_issue_get",
             "issue.get",
-            "Read full details of a VibeValley issue, including description summary, required bodyNoteId (collaborative Doc note), acceptance criteria, questions, findings, and stage. Use vv_doc_view / vv_note_read / vv_note_suggest against bodyNoteId for rich block-level reading and reviewable edits.",
+            "Read full details of a VibeValley issue, including description summary, required bodyNoteId (collaborative Doc note), acceptanceNoteId (the acceptance table Base, read rows with vv_base_view) with its progress, questions, findings, and stage. Use vv_doc_view / vv_note_read / vv_note_suggest against bodyNoteId for rich block-level reading and reviewable edits.",
             IssueGetArgs,
             tool_issue_get
         ),
@@ -285,9 +332,16 @@ pub(super) fn tool_definitions() -> Vec<ExternalTool> {
         external_tool!(
             "vv_issue_update",
             "issue.update",
-            "Update an existing VibeValley issue's title, description, priority, repo, agent, owner, parent, tags, startAt, dueAt, criteria, attachments, or transition its status. Agent description updates are diverted into a reviewable note_suggestion on its bodyNoteId Doc instead of overwriting user blocks; for structured block edits, prefer vv_doc_append_block / vv_note_suggest on bodyNoteId.",
+            "Update an existing VibeValley issue's title, description, priority, repo, agent, owner, parent, tags, startAt, dueAt, acceptance standards, attachments, or transition its status. Agent description updates are diverted into a reviewable note_suggestion on its bodyNoteId Doc instead of overwriting user blocks; for structured block edits, prefer vv_doc_append_block / vv_note_suggest on bodyNoteId.",
             IssueUpdateArgs,
             tool_issue_update
+        ),
+        external_tool!(
+            "vv_issue_evidence",
+            "issue.evidence.attach",
+            "Attach a screenshot to one row of an issue's acceptance table as the `before` or `after` of a compare pair (grouped by `label`, e.g. 浅色/深色/窄屏). Give `sourcePath` (a local image such as a VDP screenshot) or `attachmentId` (an uploaded or pasted image). Row ids are in the dispatch brief or `vv_base_view` of `acceptanceNoteId`.",
+            IssueEvidenceArgs,
+            tool_issue_evidence
         ),
         external_tool!(
             "vv_issue_comment",
@@ -403,7 +457,8 @@ async fn tool_issue_create(tools: &ToolRegistry, _server_home: Option<&Path>, to
         start_at: args.start_at,
         due_at: args.due_at,
         priority: args.priority,
-        criteria: args.criteria.filter(|c| !c.is_empty()),
+        acceptance: args.acceptance.filter(|c| !c.is_empty()),
+        acceptance_preset: args.acceptance_preset,
         attachments: args.attachments.filter(|a| !a.is_empty()),
         owner: args.owner,
         ..Default::default()
@@ -466,7 +521,7 @@ async fn tool_issue_update(tools: &ToolRegistry, _server_home: Option<&Path>, to
     let start_at = args.start_at;
     let due_at = args.due_at;
     let priority = args.priority;
-    let criteria = args.criteria;
+    let acceptance = args.acceptance;
     let attachments = args.attachments;
     let owner = args.owner;
     let comment = non_empty_trimmed(args.comment);
@@ -482,12 +537,12 @@ async fn tool_issue_update(tools: &ToolRegistry, _server_home: Option<&Path>, to
         || start_at.is_some()
         || due_at.is_some()
         || priority.is_some()
-        || criteria.is_some()
+        || acceptance.is_some()
         || attachments.is_some();
 
     if args.status.is_none() && !has_field_edits {
         return ToolCallResult::error(
-            "vv_issue_update requires at least one field to update (title, description, status, priority, repo, agent, owner, parent, blockedBy, tags, startAt, dueAt, criteria, or attachments)",
+            "vv_issue_update requires at least one field to update (title, description, status, priority, repo, agent, owner, parent, blockedBy, tags, startAt, dueAt, acceptance, or attachments)",
         );
     }
 
@@ -545,7 +600,7 @@ async fn tool_issue_update(tools: &ToolRegistry, _server_home: Option<&Path>, to
             || start_at.is_some()
             || due_at.is_some()
             || priority.is_some()
-            || criteria.is_some()
+            || acceptance.is_some()
             || attachments.is_some();
         let edit = edit_needed.then(|| IssueUpdate {
             title,
@@ -559,7 +614,7 @@ async fn tool_issue_update(tools: &ToolRegistry, _server_home: Option<&Path>, to
             start_at,
             due_at,
             priority,
-            criteria,
+            acceptance,
             attachments,
             ..Default::default()
         });
@@ -588,7 +643,7 @@ async fn tool_issue_update(tools: &ToolRegistry, _server_home: Option<&Path>, to
             start_at,
             due_at,
             priority,
-            criteria,
+            acceptance,
             attachments,
             ..Default::default()
         };

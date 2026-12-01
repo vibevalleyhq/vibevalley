@@ -39,8 +39,6 @@
     "deliver": "change",
     "findings": [],
     "questions": [],
-    "criteria": [],
-    "checks": [],
     "lastRun": {
       "startedAt": 1794500000000,
       "endedAt": 1794500060000,
@@ -101,8 +99,6 @@
     "deliver": "change",
     "findings": [],
     "questions": [],
-    "criteria": [],
-    "checks": [],
     "stage": {
       "state": "canceled",
       "since": 1794500000000,
@@ -152,8 +148,6 @@
     "deliver": "change",
     "findings": [],
     "questions": [],
-    "criteria": [],
-    "checks": [],
     "stage": {
       "state": "done",
       "since": 1794500000000,
@@ -205,8 +199,6 @@
     "deliver": "change",
     "findings": [],
     "questions": [],
-    "criteria": [],
-    "checks": [],
     "stage": {
       "state": "queued",
       "since": 1794500000000,
@@ -258,8 +250,6 @@
     "deliver": "change",
     "findings": [],
     "questions": [],
-    "criteria": [],
-    "checks": [],
     "stage": {
       "state": "draft",
       "since": 1794484460000,
@@ -319,10 +309,6 @@
     "deliver": "change",
     "findings": [],
     "questions": [],
-    "criteria": [
-      "logs in"
-    ],
-    "checks": [],
     "stage": {
       "state": "working",
       "since": 1794500000000,
@@ -395,8 +381,6 @@
         ]
       }
     ],
-    "criteria": [],
-    "checks": [],
     "stage": {
       "state": "asking",
       "since": 1794500120000,
@@ -468,8 +452,6 @@
     "deliver": "change",
     "findings": [],
     "questions": [],
-    "criteria": [],
-    "checks": [],
     "stage": {
       "state": "stuck",
       "since": 1794500180000,
@@ -542,8 +524,6 @@
     "deliver": "answer",
     "findings": [],
     "questions": [],
-    "criteria": [],
-    "checks": [],
     "stage": {
       "state": "reviewing",
       "since": 1794500240000,
@@ -614,8 +594,6 @@
     "deliver": "change",
     "findings": [],
     "questions": [],
-    "criteria": [],
-    "checks": [],
     "stage": {
       "state": "stuck",
       "since": 1794500300000,
@@ -689,8 +667,6 @@
     "deliver": "change",
     "findings": [],
     "questions": [],
-    "criteria": [],
-    "checks": [],
     "stage": {
       "state": "stuck",
       "since": 1794500300000,

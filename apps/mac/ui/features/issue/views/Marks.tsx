@@ -1,7 +1,7 @@
 import { Canvas, colorScheme, Path2D, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type Agent, DEFAULT_ORCHESTRATOR, ISSUE_STATUS_TONES, type IssueStatus, type Priority } from "@vibevalley/protocol";
+import { type AcceptanceProgress, type Agent, DEFAULT_ORCHESTRATOR, ISSUE_STATUS_TONES, type IssueStatus, type Priority } from "@vibevalley/protocol";
 
 import { withDefaultWorkerAvatar, assignWorkerAvatars } from "../../../design/domain/avatar";
 import { AgentCodeBadge, AgentFace, AgentModeBadge, OrchestratorFace } from "../../../design/domain/Face";
@@ -114,6 +114,20 @@ export function PriorityMark(props: { priority: Priority; size?: number }) {
         }
       }}
     />
+  );
+}
+
+/** An acceptance table's tally: the ring over what passed or does not apply, and what failed in red. */
+export function AcceptanceMark(props: { progress: AcceptanceProgress }) {
+  return (
+    <View testID="card-acceptance" class="flex-row items-center gap-1">
+      <ProgressMark done={props.progress.passed + props.progress.notApplicable} total={props.progress.total} />
+      <If when={props.progress.failed > 0}>
+        <Text class="text-2xs text-berry" style={{ fontVariant: ["tabular-nums"] }}>
+          {t("web.issue.acceptance.failed", { n: props.progress.failed })}
+        </Text>
+      </If>
+    </View>
   );
 }
 

@@ -10,7 +10,7 @@ tags: [note, database, base]
 
 ## Core MCP & Agent Tool Matrix
 
-- **Create from template (`vv_base_create` / `note_base_create`)**: Instantiate `blank`, `book_shelf`, `game_library`, `review_ledger`, or `watchlist` with `decoration` and automatic Row=Page Doc creation.
+- **Create from template (`vv_base_create` / `note_base_create`)**: Instantiate `blank`, `book_shelf`, `game_library`, `acceptance`, `ui_review`, or `watchlist` with `decoration` and automatic Row=Page Doc creation.
 - **Project views (`vv_base_view` / `note_base_view`)**: Query Rust-computed `BaseViewSnapshot` (recursive `AND`/`OR` `filterGroup`, 16 `BaseFilterOp`s, multi-sorts, `hideEmptyGroups`, 9 `BaseSummaryOp`s, `gallery`, and `decoration`).
 - **Mutate schema (`vv_base_schema_mutate` / `note_base_schema_mutate`)**: Add, update, upsert, delete, or reorder columns across all 15 `BaseColumnKind`s and `BaseColumnConstraints` (`required`, `unique`, `strictOptions`, `allowCreateOption`, `min`/`max`, `pattern`, `ratingMax`, `frozen`). Primary column (`isPrimary: true`) cannot be deleted.
 - **Mutate views (`vv_base_view_mutate` / `note_base_view_mutate`)**: Configure `table`/`board`/`gallery`/`timeline` views, gallery aspect ratios (`2:3`, `16:9`, `1:1`, `auto`), and `sheetDecoration`.

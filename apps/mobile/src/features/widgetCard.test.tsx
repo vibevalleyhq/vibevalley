@@ -140,8 +140,6 @@ test("IssuesTab and ChannelsTab render fenced widget blocks as native WidgetCard
                 deliver: "change",
                 findings: [],
                 questions: [],
-                criteria: [],
-                checks: [],
                 stage: { state: "draft", acts: [] },
               },
             ],

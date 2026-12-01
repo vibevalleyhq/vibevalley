@@ -140,7 +140,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
     assert_eq!(missing_err.biz_code, BizCode::NotFound);
 
     // `brief()` includes local CAS paths when attachments are non-empty.
-    let with_att = board::brief(&created, std::slice::from_ref(&created), None, Some(storage.as_ref()));
+    let with_att = board::brief(&created, &[], None, Some(storage.as_ref()));
     assert!(with_att.contains("Attachments:"));
     assert!(with_att.contains("spec.md"));
     assert!(with_att.contains(&storage.path_of(&att1.id).display().to_string()));
@@ -155,9 +155,29 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
         .await
         .unwrap();
     assert!(plain.attachments.is_empty());
-    let without_att = board::brief(&plain, std::slice::from_ref(&plain), None, Some(storage.as_ref()));
-    let expected_plain = vibevalley_core::prompts::issue_brief(&plain.title, &plain.description, &plain.criteria, plain.deliver);
+    let without_att = board::brief(&plain, &[], None, Some(storage.as_ref()));
+    let expected_plain = vibevalley_core::prompts::issue_brief(&plain.title, &plain.description, &[], plain.deliver);
     assert_eq!(without_att, expected_plain);
+
+    // The dispatch brief lists the acceptance table by row id and leaves the body's embed out.
+    let with_table = board
+        .create_from_request_async(&IssueRequest {
+            title: "Card spacing".into(),
+            description: Some("Cards touch.".into()),
+            acceptance: Some(vec!["16px between cards".into(), "border visible in dark mode".into()]),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let rows = board.acceptance_rows_async(&with_table).await;
+    let mut for_prompt = with_table.clone();
+    for_prompt.description = board.read_body_note_markdown_async(&with_table).await;
+    let told = board::brief(&for_prompt, &rows, None, Some(storage.as_ref()));
+    assert!(
+        told.contains("- r1 [标准] 16px between cards\n- r2 [标准] border visible in dark mode"),
+        "{told}"
+    );
+    assert!(told.contains("issue_report.checks") && !told.contains("![[note:"), "{told}");
 
     // Updating attachments on an open issue that has already started (in_progress/in_review) is allowed.
     let mut started = board.get_async(&created.id).await.unwrap();
@@ -418,7 +438,7 @@ async fn issue_tags_dates_cycle_safe_parent_and_manual_done_roundtrip() {
 }
 
 #[tokio::test]
-async fn unsent_issue_workflow_tracks_in_progress_in_review_and_criteria_persisting_across_reopen() {
+async fn unsent_issue_workflow_tracks_in_progress_in_review_and_acceptance_persisting_across_reopen() {
     use vibevalley_protocol::{IssueAct, IssueAction, IssueStageKind, IssueStatus, IssueStatusUpdateInput};
 
     let dir = tempfile::tempdir().unwrap();
@@ -446,7 +466,7 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_criteria_persist
     let created = board
         .create_from_request_async(&IssueRequest {
             title: "External MCP workflow".into(),
-            criteria: Some(vec!["First check".into(), "Second check".into()]),
+            acceptance: Some(vec!["First check".into(), "Second check".into()]),
             ..Default::default()
         })
         .await
@@ -483,25 +503,33 @@ async fn unsent_issue_workflow_tracks_in_progress_in_review_and_criteria_persist
     assert_eq!(in_prog.stage.state, IssueStageKind::Working);
     assert_eq!(in_prog.queued_at, None);
 
-    // Toggle criteria checkbox while in_progress.
-    let checked = board
+    assert_eq!(created.acceptance.map(|p| (p.total, p.pending)), Some((2, 2)));
+    let table = created.acceptance_note_id.clone().expect("every issue owns an acceptance table");
+
+    // Before dispatch the standards may still be replaced; the kept one keeps its row id.
+    let edited = board
         .update_from_input_async(IssueUpdateInput {
             id: created.id.clone(),
-            criteria: Some(vec!["[x] First check".into(), "Second check".into()]),
+            acceptance: Some(vec!["Second check".into(), "Third check".into(), "Fourth check".into()]),
             ..Default::default()
         })
         .await
         .unwrap();
-    assert_eq!(checked.criteria, vec!["[x] First check", "Second check"]);
+    let rows = board.acceptance_rows_async(&edited).await;
+    assert_eq!(
+        rows.iter().map(|r| (r.id.as_str(), r.standard.as_str())).collect::<Vec<_>>(),
+        [("r2", "Second check"), ("r1", "Third check"), ("r3", "Fourth check")]
+    );
 
     board.close_async().await;
     let _ = ctx.shutdown(Duration::from_secs(1)).await;
 
-    // Reopen DB & Board: verify `in_progress` and criteria persisted cleanly.
+    // Reopen DB & Board: verify `in_progress` and the acceptance table persisted cleanly.
     let (ctx2, board2) = open_board().await;
     let reloaded = board2.get_async(&created.id).await.unwrap();
     assert_eq!(reloaded.status, IssueStatus::InProgress);
-    assert_eq!(reloaded.criteria, vec!["[x] First check", "Second check"]);
+    assert_eq!(reloaded.acceptance_note_id.as_deref(), Some(table.as_str()));
+    assert_eq!(reloaded.acceptance.map(|p| p.total), Some(3));
 
     // Move in_progress -> in_review: shows Reviewing stage with one-click Complete & Close acts, and appears in wants_user list.
     let in_rev = board2
@@ -1027,7 +1055,6 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
             IssueChange::Drafted {
                 title: "Drafted while session write_lock held".into(),
                 description: "Targeted single-issue write".into(),
-                criteria: vec!["fast".into()],
                 questions: vec![],
             },
         ),
@@ -1059,7 +1086,6 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
             IssueChange::Drafted {
                 title: "Child updated".into(),
                 description: String::new(),
-                criteria: vec![],
                 questions: vec![],
             },
         ),
@@ -1068,7 +1094,6 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
             IssueChange::Drafted {
                 title: "Sibling updated".into(),
                 description: String::new(),
-                criteria: vec![],
                 questions: vec![],
             },
         ),

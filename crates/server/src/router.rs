@@ -175,6 +175,7 @@ impl Router {
             E::IssueTimelineGet => on!(p, IssueTimelineGet, |r| brd.issue_timeline_endpoint_async(&r.id).await?),
             E::IssueCreate => on!(p, IssueCreate, |r| wf.issue.create_endpoint_async(&r).await?),
             E::IssueUpdate => on!(p, IssueUpdate, |r| wf.note.issue_update_async(ctx, r).await?),
+            E::IssueEvidenceAttach => on!(p, IssueEvidenceAttach, |r| note.issue_evidence_attach_for_caller_async(ctx, &r).await?),
             E::IssueDelete => void!(p, IssueDelete, |r| brd.issue_delete_endpoint_async(&r.id).await?),
             E::IssuePreviewDelete => on!(p, IssuePreviewDelete, |r| brd.issue_preview_delete_endpoint_async(&r.id).await?),
             E::IssueStatusUpdate => on!(p, IssueStatusUpdate, |r| glue::issue_status_update(c, &r).await?),

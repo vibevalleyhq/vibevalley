@@ -214,7 +214,11 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     dueAt: dayOffsetMs(nowMs, 4),
     description:
       "## 改造目标\n统一多租户 `Refresh Token` 并发刷新锁，补齐网关 Redis 滑动窗口限流与连接池慢查询导出。\n\n- 消除并发刷新引发的双重失效\n- 429 响应携带标准化 `Retry-After` 与 TraceId",
-    criteria: ["10 并发刷新同一 Refresh Token 仅触发 1 次上游签发", "Redis 不可用时自动降级为本地令牌桶且 P99 < 12ms", "控制台正常渲染会话续期与 429 提示弹窗"],
+    acceptance: [
+      "10 并发刷新同一 Refresh Token 仅触发 1 次上游签发",
+      "Redis 不可用时自动降级为本地令牌桶且 P99 < 12ms",
+      "控制台正常渲染会话续期与 429 提示弹窗",
+    ],
   });
 
   const issue2 = await v.rpc("issue.create", {
@@ -227,7 +231,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -3),
     dueAt: dayOffsetMs(nowMs, 1),
     description: "## 实现要点\n通过 `KeyLock` 串行化同租户刷新请求，并在下游鉴权超时时返回可恢复降级状态。",
-    criteria: ["并发压测无竞态重放告警", "单测覆盖 Redis 断连降级分支"],
+    acceptance: ["并发压测无竞态重放告警", "单测覆盖 Redis 断连降级分支"],
   });
 
   const issue3 = await v.rpc("issue.create", {
@@ -240,7 +244,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -6),
     dueAt: dayOffsetMs(nowMs, -2),
     description: "## 验收范围\n增加 `pg_pool_idle_reaped_total` 指标并将空闲超时回收延迟压到 2ms 内。",
-    criteria: ["Prometheus /metrics 暴露连接池饱和度与等待时长"],
+    acceptance: ["Prometheus /metrics 暴露连接池饱和度与等待时长"],
   });
 
   const issue4 = await v.rpc("issue.create", {
@@ -252,7 +256,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -5),
     dueAt: dayOffsetMs(nowMs, -1),
     description: "## 现场现象\n晚 8 点批处理回调峰值时，死信重放任务与常规 outbox 工人竞争同一行锁导致延时抖动。",
-    criteria: ["批量重放改为分片游标拉取，单批锁定行 <= 50"],
+    acceptance: ["批量重放改为分片游标拉取，单批锁定行 <= 50"],
   });
 
   const issue5 = await v.rpc("issue.create", {
@@ -265,7 +269,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -1),
     dueAt: dayOffsetMs(nowMs, 3),
     description: "## 流水线改造\n在 `release.yml` 中接入 `notarytool` 凭据校验、自动装订 Ticket 与 DMG SHA256 清单归档。",
-    criteria: ["Alpha / Beta tag 自动产出已公证 dmg 与 zip"],
+    acceptance: ["Alpha / Beta tag 自动产出已公证 dmg 与 zip"],
   });
 
   const issue6 = await v.rpc("issue.create", {
@@ -276,7 +280,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, 2),
     dueAt: dayOffsetMs(nowMs, 7),
     description: "## 目标\n自动按自然月预建 `audit_log_YYYY_MM` 分区，并将超 90 天只读分区导出为 Parquet 归档。",
-    criteria: ["历史审计查询保留只读联邦视图透明访问"],
+    acceptance: ["历史审计查询保留只读联邦视图透明访问"],
   });
 
   const issue7 = await v.rpc("issue.create", {
@@ -287,7 +291,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, 3),
     dueAt: dayOffsetMs(nowMs, 9),
     description: "## 背景\n行政同学用本地 Excel 打开考勤统计表出现中文表头乱码，需要在导出流首部写入 UTF-8 BOM。",
-    criteria: ["macOS Numbers / Windows Excel / WPS 直接双击无乱码"],
+    acceptance: ["macOS Numbers / Windows Excel / WPS 直接双击无乱码"],
   });
 
   const issue8 = await v.rpc("issue.create", {
@@ -298,7 +302,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -7),
     dueAt: dayOffsetMs(nowMs, -3),
     description: "公司各楼层已完成云考勤打卡机替换，停止维护串口协议同步服务。",
-    criteria: ["归档旧仓库脚本并下线对应定时任务"],
+    acceptance: ["归档旧仓库脚本并下线对应定时任务"],
   });
 
   const issue9 = await v.rpc("issue.create", {
@@ -309,7 +313,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, 4),
     dueAt: dayOffsetMs(nowMs, 11),
     description: "## 制度范围\n明确核心研发 Oncall 值班餐补/调休换算口径，以及跨省返岗前 3 天远程居家申请流程。",
-    criteria: ["人事与技术负责人会签并通过全员公告发布"],
+    acceptance: ["人事与技术负责人会签并通过全员公告发布"],
   });
 
   const issue10 = await v.rpc("issue.create", {
@@ -323,7 +327,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, 1),
     dueAt: dayOffsetMs(nowMs, 5),
     description: "## 前端交互\n收到 `Retry-After` 时显示倒计时横幅，刷新成功后自动重放失败只读查询。",
-    criteria: ["不丢失表单已填草稿状态"],
+    acceptance: ["不丢失表单已填草稿状态"],
   });
 
   const issue11 = await v.rpc("issue.create", {
@@ -335,7 +339,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -3),
     dueAt: dayOffsetMs(nowMs, 5),
     description: "## 统筹清单\n协调技术面试官终面结论、薪酬定级审批、6 位 12 月 2 日入职同学电脑采购及导师带教安排。",
-    criteria: ["所有 Offer 完成电子签回执", "入职前 2 个工作日配齐办公电脑与工牌"],
+    acceptance: ["所有 Offer 完成电子签回执", "入职前 2 个工作日配齐办公电脑与工牌"],
   });
 
   const issue12 = await v.rpc("issue.create", {
@@ -348,7 +352,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -8),
     dueAt: dayOffsetMs(nowMs, -2),
     description: "## 审批情况\n汇总 14 位校招终面评语表、定级薪资包，并由部门负责人审批用印。",
-    criteria: ["全部 9 份正式 Offer 签发归档"],
+    acceptance: ["全部 9 份正式 Offer 签发归档"],
   });
 
   const issue13 = await v.rpc("issue.create", {
@@ -361,7 +365,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -1),
     dueAt: dayOffsetMs(nowMs, 2),
     description: "## 备货与账号\n登记资产编码写入行政台账，预开通企业邮箱、GitHub 组织权限及四楼工位网络端口。",
-    criteria: ["6 台 M4 Pro 设备完成资产贴标与预装基线镜像"],
+    acceptance: ["6 台 M4 Pro 设备完成资产贴标与预装基线镜像"],
   });
 
   const issue14 = await v.rpc("issue.create", {
@@ -374,7 +378,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, 0),
     dueAt: dayOffsetMs(nowMs, 4),
     description: "## 带教与合规\n为每位研发新人匹配跨组 Buddy，并在电子签系统归档竞业与保密协议副本。",
-    criteria: ["100% 新人完成入职导师双选确认"],
+    acceptance: ["100% 新人完成入职导师双选确认"],
   });
 
   const issue15 = await v.rpc("issue.create", {
@@ -386,7 +390,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -2),
     dueAt: dayOffsetMs(nowMs, 1),
     description: "## 对账内容\n核验机票酒店电子发票真伪、超出城市限额特批记录及云厂商 11 月账单明细。",
-    criteria: ["25 日截单前完成全部 42 笔报销单复核"],
+    acceptance: ["25 日截单前完成全部 42 笔报销单复核"],
   });
 
   const issue16 = await v.rpc("issue.create", {
@@ -398,7 +402,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -1),
     dueAt: dayOffsetMs(nowMs, 3),
     description: "## 规则修正\n解决跨月请假拆分时法定年假与加班调休扣减顺序偶发颠倒的问题。",
-    criteria: ["跨 11/30-12/03 连续请假按先调休后年假精确扣减"],
+    acceptance: ["跨 11/30-12/03 连续请假按先调休后年假精确扣减"],
   });
 
   const issue17 = await v.rpc("issue.create", {
@@ -410,7 +414,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -7),
     dueAt: dayOffsetMs(nowMs, -3),
     description: "## 修复内容\n重连握手携带客户端最后确认 `lastSeq`，服务端从 `lastSeq + 1` 恢复增量广播。",
-    criteria: ["弱网断线重连零重复事件与零遗漏"],
+    acceptance: ["弱网断线重连零重复事件与零遗漏"],
   });
 
   const issue18 = await v.rpc("issue.create", {
@@ -422,7 +426,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -6),
     dueAt: dayOffsetMs(nowMs, -2),
     description: "## 周期安排\n12 月 5 日开启同事互评提名，12 月 18 日完成直属主管面谈与职级委员会晋升材料提交。",
-    criteria: ["全员手册页面上线答辩模板与评分维度 FAQ"],
+    acceptance: ["全员手册页面上线答辩模板与评分维度 FAQ"],
   });
 
   const issue19 = await v.rpc("issue.create", {
@@ -434,7 +438,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, -8),
     dueAt: dayOffsetMs(nowMs, -4),
     description: "## 资产入库\n完成 12 台 27 寸 4K 显示器及 8 把工学椅到货验收、贴码与工位摆放。",
-    criteria: ["行政资产系统录入全部序列号"],
+    acceptance: ["行政资产系统录入全部序列号"],
   });
 
   const issue20 = await v.rpc("issue.create", {
@@ -445,7 +449,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     startAt: dayOffsetMs(nowMs, 5),
     dueAt: dayOffsetMs(nowMs, 12),
     description: "## 演练清单\n在预发环境模拟主库掉线，验证只读降级提示条渲染与 30 秒内主从切换恢复。",
-    criteria: ["RTO < 30s 且零数据提交静默丢失"],
+    acceptance: ["RTO < 30s 且零数据提交静默丢失"],
   });
 
   // Move non-backlog issues through valid unsent workflow states so every column & Retro metric is richly populated.

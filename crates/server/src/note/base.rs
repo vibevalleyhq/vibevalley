@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use vibevalley_core::collab::encode_frontiers;
+use vibevalley_core::note::acceptance::acceptance_progress_of_files;
 use vibevalley_core::note::base::{
     BaseDocument, cell_as_text, ensure_primary_column, format_agent_prompt, format_validation_errors, parse_base_document, primary_column, project_base_view,
     row_primary_title, serialize_base_document, text_cell, upsert_row, validate_row_cells,
@@ -90,12 +91,25 @@ impl Manager {
         project_base_view(&row.id, &raw_files, req).map_err(refused)
     }
 
-    async fn save_base_doc_async(&self, maker: &Maker, note_id: &str, doc: &BaseDocument, origin: Option<String>, summary: &str) -> Result<(), ApiError> {
-        let encoded = serialize_base_document(doc).map_err(refused)?;
+    pub(super) async fn save_base_doc_async(
+        &self,
+        maker: &Maker,
+        note_id: &str,
+        doc: &BaseDocument,
+        origin: Option<String>,
+        summary: &str,
+    ) -> Result<(), ApiError> {
         let _guard = self.note_lock(note_id).await;
         let row = self.row_async(note_id).await?;
         let ty = row.note_type;
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let before = disk_files
+            .get("structure/base.json")
+            .and_then(|b| std::str::from_utf8(b).ok())
+            .and_then(|raw| parse_base_document(raw).ok());
+        let mut doc = doc.clone();
+        self.settle_acceptance_async(maker, note_id, before.as_ref(), &mut doc).await?;
+        let encoded = serialize_base_document(&doc).map_err(refused)?;
         let (collab_doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
 
         let written_metas = self
@@ -139,6 +153,7 @@ impl Manager {
         fresh_files.insert("structure/base.json".to_owned(), encoded.into_bytes());
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_files);
         let preview_tx = extract_note_preview(ty, &fresh_files);
+        let acceptance_tx = acceptance_progress_of_files(ty, &fresh_files);
 
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
@@ -158,7 +173,7 @@ impl Manager {
                         .note
                         .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &written_paths_tx, &[], at)
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), &actor, at).await
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), acceptance_tx.as_ref(), &actor, at).await
                 })
             })
             .await

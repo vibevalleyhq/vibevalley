@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use vibevalley_protocol::{CriterionCheck, Deliverable, DeliveryReceipt, IssueAnswer, IssueReportMemory, Question};
+use vibevalley_protocol::{Deliverable, DeliveryReceipt, IssueAnswer, IssueReportMemory, Question};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -54,7 +54,6 @@ pub struct Report {
     pub questions: Vec<ReportQuestion>,
     #[serde(deserialize_with = "lenient_answer")]
     pub answer: Option<IssueAnswer>,
-    pub checks: Vec<CriterionCheck>,
     pub remember: Vec<IssueReportMemory>,
     #[serde(rename = "deliveryReceipt", alias = "delivery_receipt", default, skip_serializing_if = "Option::is_none")]
     pub delivery_receipt: Option<DeliveryReceipt>,

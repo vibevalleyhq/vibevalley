@@ -161,7 +161,7 @@ fn directoryless_parent_can_split_and_complete_with_note_and_answer_receipts() {
 fn a_draft_writes_the_issue_up_and_leaves_no_trace() {
     let said = "I read the code.\n\nAsk the user: which port? (options: 8080 | 9090)\n\n```json\n\
         {\"title\": \"Serve on a port\", \"why\": \"it has none\", \"todo\": [\"add a flag\"], \
-        \"criteria\": [\"app --port 8080 serves\"], \"notDoing\": [], \"files\": [\"src/main.rs\"]}\n```\n\nReady.";
+        \"acceptance\": [\"app --port 8080 serves\"], \"notDoing\": [], \"files\": [\"src/main.rs\"]}\n```\n\nReady.";
     let gate = TurnGate::new();
     let rt = HookRuntime::new("t", gate.script(said), |turn| {
         assert!(turn.prompt.contains("用户想做的：it should listen somewhere"), "{}", turn.prompt);
@@ -189,7 +189,13 @@ fn a_draft_writes_the_issue_up_and_leaves_no_trace() {
     assert!(markdown.contains("Why") && markdown.contains("it has none"), "{markdown}");
     assert!(markdown.contains("- add a flag"), "{markdown}");
     assert!(markdown.contains("- src/main.rs"), "{markdown}");
-    assert_eq!(drafted.criteria, vec!["app --port 8080 serves"]);
+    let rows = block_on(w.board.acceptance_rows_async(&drafted));
+    assert_eq!(
+        rows.iter().map(|r| (r.id.as_str(), r.standard.as_str())).collect::<Vec<_>>(),
+        [("r1", "app --port 8080 serves")]
+    );
+    assert_eq!(drafted.acceptance.map(|p| p.total), Some(1));
+    assert!(!markdown.contains("![[note:"), "the brief markdown leaves the embed out: {markdown}");
     assert_eq!(drafted.questions[0].options, vec!["8080", "9090"]);
     assert_eq!((drafted.status, drafted.was_sent()), (IssueStatus::Backlog, false));
     assert!(board_bundle(&w.board).sessions.sessions.is_empty());

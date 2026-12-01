@@ -240,7 +240,6 @@
     "tellWorking": "Delivered to the helper while running",
     "tellIdle": "Sends a follow-up round",
     "progress": "Acceptance criteria",
-    "met": "{met} / {of} met",
     "noCriteria": "{answer, select, true {No criteria configured yet; evaluate by the final answer.} other {No criteria configured yet; evaluate by the delivered changes.}}",
     "rejected": "Sent back last time",
     "made": "Deliverables",
@@ -271,13 +270,6 @@
     "took": "Duration",
     "resolved": "Resolved review notes",
     "answerTo": "Answer: {question}",
-    "result": {
-      "met": "Met",
-      "unmet": "Unmet",
-      "unsure": "Unsure"
-    },
-    "ticked": "Checked: {criterion}",
-    "unsaid": "Pending",
     "noRuns": "No runs yet.",
     "runCount": "{n, plural, one {# round} other {# rounds}}",
     "orchestratorStuck": "The assistant did not finish answering this round: check its channel",
@@ -314,22 +306,6 @@
     "title": "Title",
     "descriptionHint": "Description: motivation, scope, non-goals, and target files",
     "description": "Description",
-    "criteria": "Acceptance criteria",
-    "criteriaHint": "One per line (supports \"Criterion | Verification basis\")",
-    "criteriaTable": {
-      "colCheck": "Done",
-      "colItem": "Criterion",
-      "colStatus": "Status",
-      "colProof": "Basis",
-      "statusDone": "Checked",
-      "statusPending": "Pending",
-      "proofEmpty": "—",
-      "addRow": "Add row",
-      "removeRow": "Remove row",
-      "itemPlaceholder": "Add acceptance criterion and press Enter…",
-      "proofPlaceholder": "Add verification basis…",
-      "batchEdit": "Bulk edit"
-    },
     "talk": "Talk it through with the helper",
     "answerTo": "Answer: {question}",
     "answerHint": "Answer its questions",
@@ -357,7 +333,6 @@
     "edit": "Edit",
     "doneEditing": "Done",
     "addDescription": "Add description…",
-    "addCriteria": "Add acceptance criteria",
     "polish": "Refine with helper",
     "markReady": "Mark as Todo",
     "removeQuestion": "Delete #{n}?",
@@ -370,8 +345,7 @@
     },
     "reopen": "Reopen",
     "reopenTo": "Reopen in {status}",
-    "reopenWhere": "Where to reopen",
-    "criterionToggle": "Toggle criterion \"{criterion}\""
+    "reopenWhere": "Where to reopen"
   },
   "peek": {
     "expand": "Open full screen",
@@ -651,5 +625,11 @@
     "runsLine": "{total} runs ({completed} completed, {failed} failed, {interrupted} interrupted)",
     "emptyHealth": "No mounted repositories yet.",
     "pendingCount": "{n} pending"
+  },
+  "acceptance": {
+    "title": "Acceptance",
+    "passed": "{passed}/{total} passed",
+    "failed": "{n} failed",
+    "pending": "{n} pending"
   }
 }

@@ -26,6 +26,8 @@ function cellText(cell: BaseCellValue | undefined): string {
       return cell.agentId;
     case "agentRun":
       return cell.summary ?? cell.status;
+    case "compare":
+      return cell.shots.map((p) => p.label).join(", ");
     case undefined:
       return "";
   }

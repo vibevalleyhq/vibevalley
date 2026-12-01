@@ -478,7 +478,7 @@ fn non_destructive_media_annotations_and_review_checklist_bidirectional_sync_end
     let tbl = doc_view["blocks"].as_array().unwrap().iter().find(|b| b["id"] == "b_table").unwrap();
     assert_eq!(tbl["columnWidths"], json!([240, 110]));
 
-    // 3. Phase 2: Sync Review auto-creates built-in UI/Product Review Checklist Base + appends BaseEmbed.
+    // 3. Phase 2: Sync Review auto-creates a UI review acceptance table + appends BaseEmbed; each annotation is a 走查发现 row.
     let sync = ok(call("note.base.syncReview", json!({ "id": doc_id })));
     assert_eq!(sync["createdBase"], true);
     assert_eq!(sync["linkedCount"], 2);
@@ -496,7 +496,9 @@ fn non_destructive_media_annotations_and_review_checklist_bidirectional_sync_end
     assert_eq!(row1["annotationRef"]["noteId"], doc_id);
     assert_eq!(row1["annotationRef"]["blockId"], "b_media");
     assert_eq!(row1["cells"]["c_severity"]["value"], "p0");
-    assert_eq!(row1["cells"]["c_screenshot"]["value"], "asset/screen.png");
+    assert_eq!(row1["cells"]["c_media"]["value"], "asset/screen.png");
+    assert_eq!(row1["cells"]["c_kind"]["value"], "finding");
+    assert_eq!(row1["cells"]["c_result"]["value"], "fail");
 
     // 4. Bidirectional propagation: editing the Base row via note.base.upsertRow updates the Doc annotation!
     ok(call(
@@ -506,7 +508,7 @@ fn non_destructive_media_annotations_and_review_checklist_bidirectional_sync_end
             "sheetId": "sheet1",
             "rowId": row1_id,
             "cells": {
-                "c_status": { "_tag": "text", "value": "resolved" },
+                "c_result": { "_tag": "text", "value": "pass" },
                 "c_severity": { "_tag": "text", "value": "p2" }
             }
         }),

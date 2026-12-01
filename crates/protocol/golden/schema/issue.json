@@ -48,13 +48,6 @@
     "s1080"
    ],
    "canceled": "dismissed",
-   "checks": [
-    {
-     "criterion": 1092,
-     "proof": "s1093",
-     "result": "met"
-    }
-   ],
    "closedAt": 1078,
    "conflict": {
     "base": "s1065",
@@ -70,9 +63,6 @@
     ]
    },
    "createdAt": 1076,
-   "criteria": [
-    "s1091"
-   ],
    "cron": "s1081",
    "deliver": "change",
    "delivered": "merged",
@@ -160,17 +150,7 @@
    "blockedBy": [
     "s1117"
    ],
-   "checks": [
-    {
-     "criterion": 1125,
-     "proof": "s1126",
-     "result": "met"
-    }
-   ],
    "createdAt": 1116,
-   "criteria": [
-    "s1124"
-   ],
    "deliver": "change",
    "description": "s1107",
    "findings": [
@@ -244,11 +224,6 @@
    "issue": "s934"
   }
  ],
- "CheckResult": [
-  "met",
-  "unmet",
-  "unsure"
- ],
  "CommentRequest": [
   {
    "sendKey": "s1265",
@@ -256,18 +231,6 @@
   },
   {
    "text": "s1266"
-  }
- ],
- "CriterionCheck": [
-  {
-   "criterion": 909,
-   "proof": "s910",
-   "result": "met"
-  },
-  {
-   "criterion": 911,
-   "proof": "s912",
-   "result": "met"
   }
  ],
  "Deliverable": [
@@ -346,13 +309,6 @@
     "s1005"
    ],
    "canceled": "dismissed",
-   "checks": [
-    {
-     "criterion": 1017,
-     "proof": "s1018",
-     "result": "met"
-    }
-   ],
    "closedAt": 1003,
    "conflict": {
     "base": "s990",
@@ -368,9 +324,6 @@
     ]
    },
    "createdAt": 1001,
-   "criteria": [
-    "s1016"
-   ],
    "cron": "s1006",
    "deliver": "change",
    "delivered": "merged",
@@ -457,17 +410,7 @@
    "blockedBy": [
     "s1041"
    ],
-   "checks": [
-    {
-     "criterion": 1049,
-     "proof": "s1050",
-     "result": "met"
-    }
-   ],
    "createdAt": 1040,
-   "criteria": [
-    "s1048"
-   ],
    "deliver": "change",
    "description": "s1031",
    "findings": [
@@ -669,13 +612,6 @@
      "s1160"
     ],
     "canceled": "dismissed",
-    "checks": [
-     {
-      "criterion": 1172,
-      "proof": "s1173",
-      "result": "met"
-     }
-    ],
     "closedAt": 1158,
     "conflict": {
      "base": "s1145",
@@ -691,9 +627,6 @@
      ]
     },
     "createdAt": 1156,
-    "criteria": [
-     "s1171"
-    ],
     "cron": "s1161",
     "deliver": "change",
     "delivered": "merged",
@@ -853,17 +786,7 @@
     "blockedBy": [
      "s1222"
     ],
-    "checks": [
-     {
-      "criterion": 1230,
-      "proof": "s1231",
-      "result": "met"
-     }
-    ],
     "createdAt": 1221,
-    "criteria": [
-     "s1229"
-    ],
     "deliver": "change",
     "description": "s1212",
     "findings": [
@@ -970,9 +893,6 @@
    "edit": {
     "agent": "s7041",
     "before": "s7043",
-    "criteria": [
-     "s7042"
-    ],
     "deliver": "change",
     "description": "s7039",
     "priority": "urgent",
@@ -991,9 +911,6 @@
    "edit": {
     "agent": "s1247",
     "before": "s1249",
-    "criteria": [
-     "s1248"
-    ],
     "deliver": "change",
     "description": "s1245",
     "priority": "urgent",
@@ -1028,13 +945,6 @@
      "s963"
     ]
    },
-   "checks": [
-    {
-     "criterion": 957,
-     "proof": "s958",
-     "result": "met"
-    }
-   ],
    "prSubmit": true,
    "questions": [
     {
@@ -1050,16 +960,28 @@
      "text": "s959"
     }
    ],
-   "summary": "s954"
-  },
-  {
+   "summary": "s954",
    "checks": [
     {
-     "criterion": 968,
-     "proof": "s969",
-     "result": "met"
+     "proof": "s957",
+     "result": "pass",
+     "row": "r1"
+    },
+    {
+     "compare": [
+      {
+       "after": "asset/a.png",
+       "before": "asset/b.png",
+       "label": "s958"
+      }
+     ],
+     "proof": "s960",
+     "result": "fail",
+     "row": "r2"
     }
-   ],
+   ]
+  },
+  {
    "prSubmit": false,
    "questions": [
     {
@@ -1075,7 +997,8 @@
      "text": "s970"
     }
    ],
-   "summary": "s965"
+   "summary": "s965",
+   "checks": []
   }
  ],
  "IssueReportMemory": [
@@ -1106,9 +1029,6 @@
      "s1251"
     ]
    },
-   "criteria": [
-    "s1261"
-   ],
    "deliver": "change",
    "description": "s1257",
    "parent": "s1255",
@@ -1266,9 +1186,6 @@
    "edit": {
     "agent": "s1302",
     "before": "s1304",
-    "criteria": [
-     "s1303"
-    ],
     "deliver": "change",
     "description": "s1300",
     "priority": "urgent",
@@ -1289,9 +1206,6 @@
    "edit": {
     "agent": "s7031",
     "before": "s7033",
-    "criteria": [
-     "s7032"
-    ],
     "deliver": "change",
     "description": "s7029",
     "priority": "urgent",
@@ -1345,9 +1259,6 @@
   {
    "agent": "s1131",
    "before": "s1133",
-   "criteria": [
-    "s1132"
-   ],
    "deliver": "change",
    "description": "s1129",
    "priority": "urgent",
@@ -1360,9 +1271,6 @@
   {
    "agent": "s7019",
    "before": "s7021",
-   "criteria": [
-    "s7020"
-   ],
    "deliver": "change",
    "description": "s7017",
    "id": "s7015",
@@ -1454,13 +1362,6 @@
      "s1355"
     ],
     "canceled": "lost",
-    "checks": [
-     {
-      "criterion": 1367,
-      "proof": "s1368",
-      "result": "unmet"
-     }
-    ],
     "closedAt": 1353,
     "conflict": {
      "base": "s1340",
@@ -1476,9 +1377,6 @@
      ]
     },
     "createdAt": 1351,
-    "criteria": [
-     "s1366"
-    ],
     "cron": "s1356",
     "deliver": "branch",
     "delivered": "merged",
@@ -1624,17 +1522,7 @@
     "blockedBy": [
      "s1415"
     ],
-    "checks": [
-     {
-      "criterion": 1423,
-      "proof": "s1424",
-      "result": "unmet"
-     }
-    ],
     "createdAt": 1414,
-    "criteria": [
-     "s1422"
-    ],
     "deliver": "branch",
     "description": "s1405",
     "findings": [

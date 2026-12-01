@@ -496,6 +496,8 @@ export function BaseView(props: BaseViewProps) {
       case "media":
       case "multiSelect":
         return 120;
+      case "compare":
+        return 140;
       case "url":
       case "noteRef":
       case "issueRef":

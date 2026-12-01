@@ -1,6 +1,7 @@
 //! Structured Block Doc view projection and block-append endpoints (#38, #39).
 
 use vibevalley_core::collab::encode_frontiers;
+use vibevalley_core::note::acceptance::acceptance_progress_of_files;
 use vibevalley_core::note::doc::{DOC_SCHEMA_VERSION, DocDocument, append_block, parse_doc_document, project_doc_view, serialize_doc_document};
 use vibevalley_core::note::extract_note_preview;
 use vibevalley_protocol::{
@@ -140,6 +141,7 @@ impl Manager {
         disk_files.insert("structure/doc.json".to_owned(), encoded.into_bytes());
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &disk_files);
         let preview_tx = extract_note_preview(ty, &disk_files);
+        let acceptance_tx = acceptance_progress_of_files(ty, &disk_files);
 
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
@@ -159,7 +161,7 @@ impl Manager {
                         .note
                         .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &written_paths_tx, &[], at)
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), &actor, at).await
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), acceptance_tx.as_ref(), &actor, at).await
                 })
             })
             .await

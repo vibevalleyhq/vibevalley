@@ -1,7 +1,7 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 use vibevalley_protocol::{
-    ActorRef, Assignment, Attachment, CodeReview, Conflict, CriterionCheck, DeliveryReceipt, Finding, IssueAnswer, IssueConstraints, IssueId, IssueLastRun,
+    AcceptanceProgress, ActorRef, Assignment, Attachment, CodeReview, Conflict, DeliveryReceipt, Finding, IssueAnswer, IssueConstraints, IssueId, IssueLastRun,
     IssueMandate, IssueRefining, ProjectCheckReceipt, Question,
 };
 
@@ -69,10 +69,6 @@ pub struct Model {
     #[sea_orm(column_type = "Text")]
     pub blocked_by: DbJson<Vec<IssueId>>,
     #[sea_orm(column_type = "Text")]
-    pub criteria: DbJson<Vec<String>>,
-    #[sea_orm(column_type = "Text")]
-    pub checks: DbJson<Vec<CriterionCheck>>,
-    #[sea_orm(column_type = "Text")]
     pub findings: DbJson<Vec<Finding>>,
     #[sea_orm(column_type = "Text")]
     pub questions: DbJson<Vec<Question>>,
@@ -90,6 +86,10 @@ pub struct Model {
     pub body_note_id: String,
     #[sea_orm(column_type = "Text", nullable)]
     pub auto_review: Option<DbJson<StoredAutoReview>>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub acceptance_note_id: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub acceptance: Option<DbJson<AcceptanceProgress>>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

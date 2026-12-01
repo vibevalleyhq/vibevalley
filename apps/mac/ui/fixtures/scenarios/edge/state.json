@@ -51,8 +51,6 @@
         "deliver": "pull_request",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "canceled",
           "since": 1795180043624,
@@ -111,8 +109,6 @@
         "deliver": "answer",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "done",
           "since": 1795176443624,
@@ -170,8 +166,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "done",
           "since": 1795172843624,
@@ -229,8 +223,6 @@
         "deliver": "branch",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "done",
           "since": 1795169243624,
@@ -293,8 +285,6 @@
         "deliver": "pull_request",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "done",
           "since": 1795165643624,
@@ -352,8 +342,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "done",
           "since": 1795162043624,
@@ -409,8 +397,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "working",
           "since": 1795172843624,
@@ -469,8 +455,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "done",
           "since": 1795180043624,
@@ -529,8 +513,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "done",
           "since": 1795183643624,
@@ -589,8 +571,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "canceled",
           "since": 1795187243624,
@@ -650,8 +630,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "queued",
           "since": 1795193363624,
@@ -708,8 +686,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "draft",
           "since": 1795176743624,
@@ -771,8 +747,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "draft",
           "since": 1795194263624,
@@ -849,8 +823,6 @@
         "deliver": "answer",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "lastRun": {
           "startedAt": 1795193243624
         },
@@ -926,8 +898,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "stuck",
           "since": 1795193543624,
@@ -1012,8 +982,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "stuck",
           "since": 1795192943624,
@@ -1102,8 +1070,6 @@
             "options": ["是，按窗口执行", "否，立即热修"]
           }
         ],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "asking",
           "since": 1795193843624,
@@ -1182,8 +1148,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "stuck",
           "since": 1795193603624,
@@ -1275,8 +1239,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "stuck",
           "since": 1795193663624,
@@ -1366,8 +1328,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "stuck",
           "since": 1795193723624,
@@ -1453,8 +1413,6 @@
         "deliver": "answer",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "answer": {
           "conclusion": "状态帧投影下沉 Rust 后宽窄屏计数完全一致。",
           "evidence": ["crates/vibevalley-core/src/status.rs"],
@@ -1552,8 +1510,6 @@
         "reviewedAt": 1795193963624,
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "reviewing",
           "since": 1795193903624,
@@ -1656,8 +1612,6 @@
         },
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "reviewing",
           "since": 1795194083624,
@@ -1749,8 +1703,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "working",
           "since": 1795193843624,

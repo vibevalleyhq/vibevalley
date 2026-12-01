@@ -118,8 +118,6 @@ const ISSUES: Issue[] = [
     deliver: "change",
     findings: [],
     questions: [],
-    criteria: [],
-    checks: [],
     stage: { state: "working", acts: [] },
     blockedBy: [],
   },

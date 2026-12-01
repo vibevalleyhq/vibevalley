@@ -380,7 +380,7 @@ fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_round
         "issue.create",
         json!({
             "title": "Implement bool check",
-            "criteria": ["fixed() returns true"],
+            "acceptance": ["fixed() returns true"],
             "repo": "rev-repo",
             "agent": "coder"
         }),

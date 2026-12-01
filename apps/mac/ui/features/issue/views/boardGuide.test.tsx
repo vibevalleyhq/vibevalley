@@ -62,8 +62,6 @@ function makeTodoIssue(id: string, title: string, assignedAgent?: string): Issue
     priority: "medium",
     deliver: "change",
     repo: "vibevalley",
-    criteria: [],
-    checks: [],
     questions: [],
     findings: [],
     assignments: assignedAgent ? [{ id: `assign-${id}`, issue: id as IssueId, agent: assignedAgent, assignedAt: SCENARIO_NOW - 240_000, executions: [] }] : [],

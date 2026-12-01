@@ -31,8 +31,6 @@ function issueStub(id: string, number: number, status: Issue["status"], parent?:
     moves: [],
     priority: "medium",
     deliver: "change",
-    criteria: [],
-    checks: [],
     questions: [],
     findings: [],
     assignments: [],

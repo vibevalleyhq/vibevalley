@@ -25,6 +25,7 @@ import { createIssueActs } from "../model/acts";
 import { useIssues } from "../model/history";
 import { blockerIssuesOf, childIssuesOf, relationIssuesOf } from "../model/meta";
 import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../model/write";
+import { acceptanceHost } from "./AcceptanceTable";
 import { ActLines } from "./ActLines";
 import { changedToast } from "./changeToast";
 import { IssueActivity } from "./IssueActivity";
@@ -44,7 +45,7 @@ import {
 } from "./IssueMetaControls";
 import { StatusMark } from "./Marks";
 import { IssueChromeContext, IssueSheet, IssueTrail, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
-import { criteriaList, TodoCriteriaSection, TodoTitle, toggleCriterionLine } from "./TodoSections";
+import { TodoTitle } from "./TodoSections";
 
 type FamilyGroupMode = "status" | "owner" | "blocker";
 
@@ -158,20 +159,6 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
     const next = (live().attachments ?? []).filter((a) => a.id !== id).map((a) => a.id);
     return attachAct.run(() => updateIssueAttachments(props.issue.id, next));
   };
-  const criteriaAct = createAct();
-  const commitCriteria = (nextLines: readonly string[]) =>
-    criteriaAct.run(async () => {
-      await api.issue.update({ id: live().id, criteria: [...nextLines] });
-      await queries.invalidate({ prefix: ["issues"] });
-    });
-  const toggleCriterion = (index: number) => {
-    if (!open() || criteriaAct.busy()) return;
-    const current = live().criteria ?? [];
-    if (index < 0 || index >= current.length) return;
-    const nextLines = current.map((line, idx) => (idx === index ? toggleCriterionLine(line) : line));
-    void commitCriteria(nextLines);
-  };
-
   const mergedIssues = computed(() => (allIssues().length > 0 ? allIssues() : [live(), ...props.children]));
   const children = computed(() => {
     const direct = childIssuesOf(live().id, mergedIssues());
@@ -280,6 +267,7 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
         notes={allNotes()}
         onOpenIssue={props.onOpen}
         onBodyNoteHref={(href) => chrome?.setBodyNoteHref(href)}
+        hostedBase={acceptanceHost(() => live())}
         sectionTitle={t("web.issue.todo.description")}
         emptyLabel={t("web.issue.todo.addDescription")}
         testid="issue-requirement"
@@ -292,17 +280,6 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
         onAdd={addAttachment}
         onRemove={removeAttachment}
       />
-      <If when={(live().criteria ?? []).length > 0}>
-        <TodoCriteriaSection
-          value={(live().criteria ?? []).join("\n")}
-          criteria={live().criteria ?? []}
-          checks={live().checks}
-          editable={open()}
-          busy={criteriaAct.busy()}
-          onInput={(v) => void commitCriteria(criteriaList(v))}
-          onToggle={(index) => toggleCriterion(index)}
-        />
-      </If>
 
       <View testID="issue-sub-issues" class={hasAboveChildren() ? "mt-7 border-t border-line pt-5" : ""}>
         <View testID="family-children-panel">

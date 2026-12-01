@@ -7,15 +7,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
-    BaseCellValue, BaseColumn, BaseColumnConstraints, BaseColumnKind, BaseDecoration, BaseGalleryAspectRatio, BaseGalleryCardSize, BaseGalleryConfig,
-    BaseGalleryFit, BaseRow, BaseSelectOption, BaseSheet, BaseTemplateKind, BaseViewConfig, BaseViewKind, BlockKind, DocBlock, JsNumber, NoteType,
+    AcceptancePreset, BaseCellValue, BaseColumn, BaseColumnConstraints, BaseColumnKind, BaseDecoration, BaseGalleryAspectRatio, BaseGalleryCardSize,
+    BaseGalleryConfig, BaseGalleryFit, BaseRow, BaseSelectOption, BaseSheet, BaseTemplateKind, BaseViewConfig, BaseViewKind, BlockKind, DocBlock, JsNumber,
+    NoteType,
 };
 
+use crate::note::acceptance::acceptance_base_document;
 use crate::note::base::{BaseDocument, ensure_primary_column, serialize_base_document};
 use crate::note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 use crate::note::manifest::{NoteManifest, default_manifest, serialize_manifest, type_spec};
 use crate::note::path::MANIFEST_FILE;
-use crate::note::review::review_checklist_base_document;
 
 /// One initial file written when creating a note directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -736,7 +737,8 @@ pub fn base_document_for_template(template: BaseTemplateKind, title: &str) -> Ba
                 }],
             }
         }
-        BaseTemplateKind::ReviewLedger => review_checklist_base_document(title, None),
+        BaseTemplateKind::Acceptance => acceptance_base_document(AcceptancePreset::General, &[], None, 0),
+        BaseTemplateKind::UiReview => acceptance_base_document(AcceptancePreset::UiReview, &[], None, 0),
     };
     for sheet in &mut doc.sheets {
         ensure_primary_column(sheet);

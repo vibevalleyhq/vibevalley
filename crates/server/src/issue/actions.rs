@@ -278,7 +278,7 @@ fn edit_rewords(edit: &IssueUpdate) -> bool {
         || edit.agent.is_some()
         || edit.machine_id.is_some()
         || edit.priority.is_some()
-        || edit.criteria.is_some()
+        || edit.acceptance.is_some()
         || edit.before.is_some()
 }
 
@@ -299,9 +299,6 @@ fn apply_preview_edit(item: &mut Issue, edit: &IssueUpdate) {
     }
     if let Some(v) = edit.priority {
         item.priority = v;
-    }
-    if let Some(v) = &edit.criteria {
-        item.criteria = v.clone();
     }
     if let Some(v) = edit.deliver {
         item.deliver = v;
@@ -387,7 +384,8 @@ impl Board {
         let new = NewIssue {
             title: req.title.clone(),
             description: req.description.clone().unwrap_or_default(),
-            criteria: req.criteria.clone().unwrap_or_default(),
+            acceptance: req.acceptance.clone().unwrap_or_default(),
+            acceptance_preset: req.acceptance_preset.unwrap_or_default(),
             repo: req.repo.as_deref().map(str::trim).filter(|r| !r.is_empty()).map(PathBuf::from),
             agent,
             machine_id: req.machine_id.clone(),
@@ -424,7 +422,7 @@ impl Board {
             agent: input.agent.map(|a| resolve_agent(self, &a)),
             machine_id: input.machine_id,
             priority: input.priority,
-            criteria: input.criteria,
+            acceptance: input.acceptance,
             deliver: input.deliver,
             delivery_receipt: input.delivery_receipt,
             before: input.before,

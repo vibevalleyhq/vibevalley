@@ -12,6 +12,7 @@ use vibevalley_core::collab::{
     CollabDoc, CommitMeta, DocSnapshot, HistoryEntry, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, TextRangeAnchor, decode_frontiers,
     decode_version_vector, encode_frontiers, encode_version_vector,
 };
+use vibevalley_core::note::acceptance::acceptance_progress_of_files;
 use vibevalley_core::note::{apply_json_merge_patch, extract_note_preview, infer_mime, is_text_mime, parse_manifest, serialize_manifest, validate_note_path};
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
@@ -708,6 +709,7 @@ impl Manager {
         let fresh_disk = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_disk);
         let preview_tx = extract_note_preview(ty, &fresh_disk);
+        let acceptance_tx = acceptance_progress_of_files(ty, &fresh_disk);
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let note_id = row.id.clone();
@@ -739,7 +741,18 @@ impl Manager {
                         .note
                         .resolve_suggestion_in_tx(tx, &sug_id, vibevalley_protocol::SuggestionStatus::Accepted, at, &resolver_owned)
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_tx, Some(&preview_tx), &meta_author, at).await
+                    Self::sync_note_links_in_tx(
+                        &svc_tx,
+                        tx,
+                        &note_id,
+                        ty,
+                        &parsed_links_tx,
+                        Some(&preview_tx),
+                        acceptance_tx.as_ref(),
+                        &meta_author,
+                        at,
+                    )
+                    .await
                 })
             })
             .await
@@ -946,6 +959,7 @@ impl Manager {
 
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &new_title, ty, &restored_files);
         let preview_tx = extract_note_preview(ty, &restored_files);
+        let acceptance_tx = acceptance_progress_of_files(ty, &restored_files);
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let id_tx = row.id.clone();
@@ -976,7 +990,18 @@ impl Manager {
                             at,
                         )
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), &meta_author, at).await
+                    Self::sync_note_links_in_tx(
+                        &svc_tx,
+                        tx,
+                        &id_tx,
+                        ty,
+                        &parsed_links_tx,
+                        Some(&preview_tx),
+                        acceptance_tx.as_ref(),
+                        &meta_author,
+                        at,
+                    )
+                    .await
                 })
             })
             .await
@@ -1080,7 +1105,7 @@ impl Manager {
                     .note
                     .add_file_change_in_tx(tx, &note_id, 1, &meta_author, Some(&frontiers_b64), &paths_list, &[], at)
                     .await?;
-                Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_fork, Some(&preview_fork), &meta_author_link, at).await?;
+                Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_fork, Some(&preview_fork), None, &meta_author_link, at).await?;
                 Ok(())
             })
         })
@@ -1124,6 +1149,7 @@ impl Manager {
         let deleted_paths_tx = deleted_paths.clone();
         let parsed_links_undo = Self::extract_note_parsed_links(&row.id, &row.title, ty, &updated_files);
         let preview_undo = extract_note_preview(ty, &updated_files);
+        let acceptance_undo = acceptance_progress_of_files(ty, &updated_files);
         let dirty_issue = svc
             .transaction::<_, DbError>(move |tx| {
                 Box::pin(async move {
@@ -1142,7 +1168,18 @@ impl Manager {
                             at,
                         )
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_undo, Some(&preview_undo), &undo_author, at).await
+                    Self::sync_note_links_in_tx(
+                        &svc_tx,
+                        tx,
+                        &id_tx,
+                        ty,
+                        &parsed_links_undo,
+                        Some(&preview_undo),
+                        acceptance_undo.as_ref(),
+                        &undo_author,
+                        at,
+                    )
+                    .await
                 })
             })
             .await
@@ -1277,6 +1314,7 @@ impl Manager {
             let deleted_paths_tx = deleted_paths.clone();
             let parsed_links_import = Self::extract_note_parsed_links(&row.id, &row.title, ty, &merged_files);
             let preview_import = extract_note_preview(ty, &merged_files);
+            let acceptance_import = acceptance_progress_of_files(ty, &merged_files);
             let dirty_issue = svc
                 .transaction::<_, DbError>(move |tx| {
                     Box::pin(async move {
@@ -1295,7 +1333,18 @@ impl Manager {
                                 at,
                             )
                             .await?;
-                        Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_import, Some(&preview_import), &effective_actor, at).await
+                        Self::sync_note_links_in_tx(
+                            &svc_tx,
+                            tx,
+                            &id_tx,
+                            ty,
+                            &parsed_links_import,
+                            Some(&preview_import),
+                            acceptance_import.as_ref(),
+                            &effective_actor,
+                            at,
+                        )
+                        .await
                     })
                 })
                 .await

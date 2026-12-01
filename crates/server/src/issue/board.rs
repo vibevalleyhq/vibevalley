@@ -18,10 +18,12 @@ use vibevalley_core::{Move, status_move};
 use vibevalley_kit::sync::{KeyLock, KeyLockGuard};
 use vibevalley_oar::Registry;
 use vibevalley_protocol::{
-    ActorRef, ApiError, AppliedIssue, Assignment, Attachment, BacklogTriageSuggestion, BizCode, Deliverable, DeliveryReceipt, HumanPause, HumanPauseSource,
-    Issue, IssueCanceled, IssueConstraints, IssueMandate, IssueRelation, IssueStageKind as StageKind, IssueStatus, JsNumber, Landing, Outcome, Phase, Priority,
-    PullRequestState, ResumeCondition, Run, RunTriggerKind, Session, SessionClose, SliceBundle, StuckReason,
+    AcceptancePreset, ActorRef, ApiError, AppliedIssue, Assignment, Attachment, BacklogTriageSuggestion, BizCode, Deliverable, DeliveryReceipt, HumanPause,
+    HumanPauseSource, Issue, IssueCanceled, IssueConstraints, IssueMandate, IssueRelation, IssueStageKind as StageKind, IssueStatus, JsNumber, Landing,
+    Outcome, Phase, Priority, PullRequestState, ResumeCondition, Run, RunTriggerKind, Session, SessionClose, SliceBundle, StuckReason,
 };
+
+use vibevalley_core::note::acceptance::AcceptanceRow;
 
 use super::store::{BoardConfig, BoardError, IssueChange, IssueState, Opened, Result, find_issue};
 use super::types::{board_io, read_round};
@@ -37,7 +39,10 @@ use crate::storage::Storage;
 pub struct NewIssue {
     pub title: String,
     pub description: String,
-    pub criteria: Vec<String>,
+    /// The acceptance table's first 标准 rows.
+    pub acceptance: Vec<String>,
+    #[serde(default)]
+    pub acceptance_preset: AcceptancePreset,
     /// A path inside the repository it changes; none for an answer only.
     pub repo: Option<PathBuf>,
     /// The runtime or profile id that does it (`claude`, `codex`, `acp:…`, `scripted`).
@@ -592,7 +597,7 @@ impl Board {
         let Some(issue) = self.issue_async(&issue_id).await? else {
             return Ok(None);
         };
-        if issue.criteria.iter().all(|line| line.trim().is_empty()) {
+        if issue.acceptance.is_none_or(|p| p.total == 0) {
             return Ok(None);
         }
         let round = read_round(&issue, vibevalley_oar::StopReason::Completed, snap.report.as_ref(), candidate, &[]);
@@ -603,7 +608,6 @@ impl Board {
             issue,
             Report {
                 summary: round.summary,
-                checks: round.checks,
                 answer: round.answer,
                 ..Report::default()
             },
@@ -660,7 +664,6 @@ impl Board {
                 issue.id.clone(),
                 IssueChange::Reported {
                     questions: (round.outcome != Outcome::Interrupted).then_some(round.questions),
-                    checks: round.checks,
                     answer: round.answer.clone(),
                     delivery_receipt: round.delivery_receipt,
                 },
@@ -750,23 +753,37 @@ impl Board {
                 return Err(BoardError::Other(format!("the dependencies do not form a DAG: {problems:?}")));
             }
             let at = now();
-            let (resolved_body_note_id, body_summary) = if let Some(existing_id) = new.body_note_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let mut issue = Issue::new(&id, number, title.clone(), at);
+            if let Some(existing_id) = new.body_note_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 let Some(existing_note) = self.ctx.service.note.get(existing_id).await? else {
                     return Err(BoardError::Other(format!("note {existing_id} not found")));
                 };
-                let summary = existing_note
+                let ids = super::acceptance::IssueNoteIds::fresh();
+                let progress = self
+                    .create_acceptance_note_async(
+                        &ids.acceptance,
+                        &existing_note.id,
+                        new.acceptance_preset,
+                        &new.acceptance,
+                        repo_root.as_deref(),
+                        at,
+                    )
+                    .await?;
+                issue.description = existing_note
                     .preview
                     .as_ref()
                     .map(vibevalley_core::note::summary_from_note_preview)
                     .unwrap_or_default();
-                (existing_note.id, summary)
+                issue.body_note_id = existing_note.id;
+                issue.acceptance_note_id = Some(ids.acceptance);
+                issue.acceptance = Some(progress);
             } else {
-                self.create_embedded_body_note_async(&title, &description, at).await?
-            };
-            let mut issue = Issue::new(&id, number, title, at);
-            issue.body_note_id = resolved_body_note_id;
-            issue.description = if new.body_note_id.is_some() { body_summary } else { description.clone() };
-            issue.criteria = vibevalley_core::refine::kept(&new.criteria);
+                let notes = self
+                    .create_issue_notes_async(&title, &description, new.acceptance_preset, &new.acceptance, repo_root.as_deref(), at)
+                    .await?;
+                notes.bind(&mut issue);
+                issue.description = description.clone();
+            }
             issue.deliver = new.deliver;
             issue.repo = repo_root;
             issue.machine_id = machine_id;
@@ -1423,7 +1440,7 @@ impl Board {
         kind: RunTriggerKind,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Sent>> + Send + 'a>> {
         Box::pin(async move {
-            let (issue, all_issues, session, _slot_guard, combined, claimed_ids, heard_ids, explicit_words) = {
+            let (issue, session, _slot_guard, combined, claimed_ids, heard_ids, explicit_words) = {
                 let _work = self.work.lock().await;
                 let issue = self.stored_async(id).await?;
                 if issue.mandate.is_paused() {
@@ -1442,11 +1459,9 @@ impl Board {
                 }
                 let slot_guard = self.reserve_in_flight(&issue);
                 let (combined, claimed_ids, heard_ids, explicit_words) = self.take_dispatch_words_async(session.as_ref(), words).await?;
-                (issue, all_issues, session, slot_guard, combined, claimed_ids, heard_ids, explicit_words)
+                (issue, session, slot_guard, combined, claimed_ids, heard_ids, explicit_words)
             };
-            let result = self
-                .dispatch_session_async(&issue, &all_issues, session.clone(), combined, heard_ids, kind)
-                .await;
+            let result = self.dispatch_session_async(&issue, session.clone(), combined, heard_ids, kind).await;
             drop(_slot_guard);
             match result {
                 Ok((sid, run_id)) => {
@@ -1467,7 +1482,6 @@ impl Board {
     async fn dispatch_session_async(
         &self,
         issue: &Issue,
-        all_issues: &[Issue],
         session: Option<Session>,
         words: Option<String>,
         heard_ids: Vec<String>,
@@ -1483,11 +1497,12 @@ impl Board {
                 if !full_desc.is_empty() {
                     issue_for_prompt.description = full_desc;
                 }
+                let acceptance = self.acceptance_rows_async(issue).await;
                 let again = |words: &str| {
                     format!(
                         "{}\n\nYou are taking this issue up again; earlier work may exist in the workspace or your branch: \
                          check `git status` and `git log` first if working in a repo.",
-                        brief(&issue_for_prompt, all_issues, Some(words), storage)
+                        brief(&issue_for_prompt, &acceptance, Some(words), storage)
                     )
                 };
                 let live_hook = self.state.issue_change_hook(issue.id.clone(), IssueChange::Answered);
@@ -1508,7 +1523,7 @@ impl Board {
                 let _ = self.change_async(&issue.id, IssueChange::Unqueued).await;
                 Ok((sid, Some(run_id)))
             }
-            None => self.hire_async(issue, all_issues, words, kind).await.map(|sid| (sid, None)),
+            None => self.hire_async(issue, words, kind).await.map(|sid| (sid, None)),
         }
     }
 
@@ -1538,9 +1553,7 @@ impl Board {
                 return Ok(Sent::Queued { blocked_by: blocked });
             }
             let (combined, claimed_ids, heard_ids, explicit_words) = self.take_dispatch_words_async(session.as_ref(), words).await?;
-            let result = self
-                .dispatch_session_async(&issue, &all_issues, session.clone(), combined, heard_ids, kind)
-                .await;
+            let result = self.dispatch_session_async(&issue, session.clone(), combined, heard_ids, kind).await;
             match result {
                 Ok((sid, run_id)) => {
                     self.settle_dispatch_words_async(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), run_id.as_deref(), None)
@@ -1557,7 +1570,7 @@ impl Board {
         })
     }
 
-    async fn hire_async(&self, issue: &Issue, all: &[Issue], words: Option<String>, kind: RunTriggerKind) -> Result<String> {
+    async fn hire_async(&self, issue: &Issue, words: Option<String>, kind: RunTriggerKind) -> Result<String> {
         let drive = self.runtime.driver().drive(issue.assigned_agent(), issue).await?;
         let cwd = self.resolve_issue_cwd_async(issue, drive.is_local).await;
         let name = format!("{} #{}", drive.name, issue.number);
@@ -1574,11 +1587,12 @@ impl Board {
         if !full_desc.is_empty() {
             issue_for_prompt.description = full_desc;
         }
+        let acceptance = self.acceptance_rows_async(issue).await;
         let sid = self
             .session_engine()
             .hire_async(Hire {
                 issue,
-                prompt: brief(&issue_for_prompt, all, combined_words.as_deref(), self.storage.as_deref()),
+                prompt: brief(&issue_for_prompt, &acceptance, combined_words.as_deref(), self.storage.as_deref()),
                 trigger: trigger_of(kind, combined_words),
                 drive,
                 cwd,
@@ -1667,7 +1681,7 @@ impl Board {
                 || issue.mandate.is_paused()
                 || issue.mandate.max_bot_review_rounds <= 0
                 || issue.deliver == Deliverable::Answer
-                || (issue.repo.is_none() && issue.criteria.is_empty())
+                || (issue.repo.is_none() && issue.acceptance.is_none_or(|p| p.total == 0))
                 || issue.assigned_agent() == Some(reviewer.id.as_str())
             {
                 continue;
@@ -1730,16 +1744,17 @@ impl Board {
                 .map(|r| r.summary.trim())
                 .filter(|s| !s.is_empty())
                 .unwrap_or("(no summary provided)");
-            let criteria = if fresh.criteria.is_empty() {
+            let rows = self.acceptance_rows_async(&fresh).await;
+            let acceptance = if rows.is_empty() {
                 "- (none specified)".to_string()
             } else {
-                fresh.criteria.iter().map(|c| format!("- {c}")).collect::<Vec<_>>().join("\n")
+                vibevalley_core::prompts::acceptance_lines(&rows)
             };
             let prompt = format!(
                 "Automated review round {next_round}/{} for issue #{} ({}): {}\n\n\
-                 Acceptance criteria:\n{criteria}\n\n\
+                 Acceptance table (row id, kind, standard, current verdict):\n{acceptance}\n\n\
                  Primary worker ({}) latest summary:\n{summary}\n\n\
-                 Inspect the acceptance criteria and git diff (`issue_diff_get`), never modify or commit any files, \
+                 Inspect the acceptance table and git diff (`issue_diff_get`), never modify or commit any files, \
                  and record your verdict via `issue_review(id=\"{}\", pass=true|false, findings=..., text=...)`.",
                 fresh.mandate.max_bot_review_rounds, fresh.number, fresh.id, fresh.title, worker.name, fresh.id
             );
@@ -2035,8 +2050,8 @@ pub(super) fn attachments_brief(issue: &Issue, storage: Option<&Storage>) -> Str
 }
 
 /// What the agent is told to do.
-pub(super) fn brief(issue: &Issue, _all: &[Issue], words: Option<&str>, storage: Option<&Storage>) -> String {
-    let brief = vibevalley_core::prompts::issue_brief(&issue.title, &issue.description, &issue.criteria, issue.deliver);
+pub(super) fn brief(issue: &Issue, acceptance: &[AcceptanceRow], words: Option<&str>, storage: Option<&Storage>) -> String {
+    let brief = vibevalley_core::prompts::issue_brief(&issue.title, &issue.description, acceptance, issue.deliver);
     let attachments = attachments_brief(issue, storage);
     let constraints = vibevalley_core::work_constraints(issue.constraints.as_ref(), &[]);
     let brief = [brief, attachments, constraints]

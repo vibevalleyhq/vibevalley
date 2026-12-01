@@ -642,6 +642,13 @@ export const InboxItem = z.object({
   target: InboxTarget,
   words: InboxWords,
 }) satisfies Codec<T.InboxItem>;
+export const AcceptanceProgress = z.object({
+  passed: z.number(),
+  failed: z.number(),
+  pending: z.number(),
+  notApplicable: z.number(),
+  total: z.number(),
+}) satisfies Codec<T.AcceptanceProgress>;
 export const ActorRef = z.discriminatedUnion("kind", [z.object({
   kind: z.literal("user"),
   id: z.string(),
@@ -670,12 +677,6 @@ export const Conflict = z.object({
   base: z.string(),
   files: z.array(z.string()),
 }) satisfies Codec<T.Conflict>;
-export const CheckResult = z.enum(T.CheckResultValues) satisfies Codec<T.CheckResult>;
-export const CriterionCheck = z.object({
-  criterion: z.number(),
-  result: CheckResult,
-  proof: z.string(),
-}) satisfies Codec<T.CriterionCheck>;
 export const Deliverable = z.enum(T.DeliverableValues) satisfies Codec<T.Deliverable>;
 export const ReviewRevision = z.object({
   baseCommit: z.string(),
@@ -845,8 +846,6 @@ export const Issue = z.object({
   deliveryReceipt: z.exactOptional(DeliveryReceipt),
   findings: z.array(Finding),
   questions: z.array(Question),
-  criteria: z.array(z.string()),
-  checks: z.array(CriterionCheck),
   refining: z.exactOptional(IssueRefining),
   lastRun: z.exactOptional(IssueLastRun),
   answer: z.exactOptional(IssueAnswer),
@@ -859,6 +858,8 @@ export const Issue = z.object({
   relations: z.exactOptional(z.array(IssueRelation)),
   projects: z.exactOptional(z.array(z.string())),
   bodyNoteId: NoteId,
+  acceptanceNoteId: z.exactOptional(NoteId),
+  acceptance: z.exactOptional(AcceptanceProgress),
 }) satisfies Codec<T.Issue>;
 export const MachinePlatform = z.enum(T.MachinePlatformValues) satisfies Codec<T.MachinePlatform>;
 export const MachineStatus = z.enum(T.MachineStatusValues) satisfies Codec<T.MachineStatus>;
@@ -1716,7 +1717,6 @@ export const FactSessionReported = z.object({
   runs: z.number(),
   spent: z.exactOptional(Spent),
   questions: z.array(Question),
-  checks: z.array(CriterionCheck),
   answer: z.exactOptional(IssueAnswer),
 }) satisfies Codec<T.FactSessionReported>;
 export const FactSessionSubagentsChanged = z.object({
@@ -3286,6 +3286,60 @@ export const GitHubRef = z.object({
   checks: z.exactOptional(GitHubChecks),
   labels: z.exactOptional(z.array(z.string())),
 }) satisfies Codec<T.GitHubRef>;
+export const AcceptanceResult = z.enum(T.AcceptanceResultValues) satisfies Codec<T.AcceptanceResult>;
+export const MediaAnnotationKind = z.enum(T.MediaAnnotationKindValues) satisfies Codec<T.MediaAnnotationKind>;
+export const MediaAnnotationPoint = z.object({
+  x: z.number(),
+  y: z.number(),
+}) satisfies Codec<T.MediaAnnotationPoint>;
+export const MediaAnnotationRect = z.object({
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  h: z.number(),
+}) satisfies Codec<T.MediaAnnotationRect>;
+export const MediaAnnotationSeverity = z.enum(T.MediaAnnotationSeverityValues) satisfies Codec<T.MediaAnnotationSeverity>;
+export const MediaAnnotationSide = z.enum(T.MediaAnnotationSideValues) satisfies Codec<T.MediaAnnotationSide>;
+export const MediaAnnotationStatus = z.enum(T.MediaAnnotationStatusValues) satisfies Codec<T.MediaAnnotationStatus>;
+export const MediaAnnotation = z.object({
+  id: z.string(),
+  number: z.number(),
+  kind: z.exactOptional(MediaAnnotationKind),
+  rect: MediaAnnotationRect,
+  to: z.exactOptional(MediaAnnotationPoint),
+  side: z.exactOptional(MediaAnnotationSide),
+  severity: MediaAnnotationSeverity,
+  title: z.string(),
+  body: z.exactOptional(z.string()),
+  status: MediaAnnotationStatus,
+  issueId: z.exactOptional(IssueId),
+  baseRowId: z.exactOptional(z.string()),
+  author: z.exactOptional(z.string()),
+  createdAt: z.exactOptional(z.number()),
+  updatedAt: z.exactOptional(z.number()),
+}) satisfies Codec<T.MediaAnnotation>;
+export const ComparePair = z.object({
+  label: z.string(),
+  before: z.exactOptional(z.string()),
+  after: z.string(),
+  annotations: z.exactOptional(z.array(MediaAnnotation)),
+}) satisfies Codec<T.ComparePair>;
+export const AcceptanceCheck = z.object({
+  row: z.string(),
+  result: AcceptanceResult,
+  proof: z.string(),
+  compare: z.exactOptional(z.array(ComparePair)),
+}) satisfies Codec<T.AcceptanceCheck>;
+export const AcceptancePreset = z.enum(T.AcceptancePresetValues) satisfies Codec<T.AcceptancePreset>;
+export const EvidenceSide = z.enum(T.EvidenceSideValues) satisfies Codec<T.EvidenceSide>;
+export const IssueEvidenceInput = z.object({
+  id: z.string(),
+  row: z.string(),
+  side: EvidenceSide,
+  label: z.exactOptional(z.string()),
+  sourcePath: z.exactOptional(z.string()),
+  attachmentId: z.exactOptional(z.string()),
+}) satisfies Codec<T.IssueEvidenceInput>;
 export const MilestoneKind = z.enum(T.MilestoneKindValues) satisfies Codec<T.MilestoneKind>;
 export const Milestone = z.object({
   at: z.number(),
@@ -3331,7 +3385,7 @@ export const IssueReportMemory = z.object({
 export const IssueReport = z.object({
   summary: z.string(),
   questions: z.array(Question),
-  checks: z.array(CriterionCheck),
+  checks: z.array(AcceptanceCheck),
   remember: z.array(IssueReportMemory),
   prSubmit: z.boolean(),
   answer: z.exactOptional(IssueAnswer),
@@ -3369,8 +3423,6 @@ export const AppliedIssue = z.object({
   deliveryReceipt: z.exactOptional(DeliveryReceipt),
   findings: z.array(Finding),
   questions: z.array(Question),
-  criteria: z.array(z.string()),
-  checks: z.array(CriterionCheck),
   refining: z.exactOptional(IssueRefining),
   lastRun: z.exactOptional(IssueLastRun),
   answer: z.exactOptional(IssueAnswer),
@@ -3383,6 +3435,8 @@ export const AppliedIssue = z.object({
   relations: z.exactOptional(z.array(IssueRelation)),
   projects: z.exactOptional(z.array(z.string())),
   bodyNoteId: NoteId,
+  acceptanceNoteId: z.exactOptional(NoteId),
+  acceptance: z.exactOptional(AcceptanceProgress),
   seq: z.number(),
 }) satisfies Codec<T.AppliedIssue>;
 export const IssueUpdate = z.object({
@@ -3392,7 +3446,7 @@ export const IssueUpdate = z.object({
   agent: z.exactOptional(z.string()),
   machineId: z.exactOptional(z.string()),
   priority: z.exactOptional(Priority),
-  criteria: z.exactOptional(z.array(z.string())),
+  acceptance: z.exactOptional(z.array(z.string())),
   deliver: z.exactOptional(Deliverable),
   before: z.exactOptional(z.string()),
   attachments: z.exactOptional(z.array(z.string())),
@@ -3427,7 +3481,8 @@ export const IssueRequest = z.object({
   priority: z.exactOptional(Priority),
   deliver: z.exactOptional(Deliverable),
   autoSubmitPr: z.exactOptional(z.boolean()),
-  criteria: z.exactOptional(z.array(z.string())),
+  acceptance: z.exactOptional(z.array(z.string())),
+  acceptancePreset: z.exactOptional(AcceptancePreset),
   attachments: z.exactOptional(z.array(z.string())),
   tags: z.exactOptional(z.array(z.string())),
   startAt: z.exactOptional(z.number()),
@@ -3546,7 +3601,7 @@ export const IssueUpdateInput = z.object({
   agent: z.exactOptional(z.string()),
   machineId: z.exactOptional(z.string()),
   priority: z.exactOptional(Priority),
-  criteria: z.exactOptional(z.array(z.string())),
+  acceptance: z.exactOptional(z.array(z.string())),
   deliver: z.exactOptional(Deliverable),
   before: z.exactOptional(z.string()),
   attachments: z.exactOptional(z.array(z.string())),
@@ -4634,37 +4689,6 @@ export const EntityLinkDeleteRequest = z.object({
   kind: RelationKind,
   target: EntityRef,
 }) satisfies Codec<T.EntityLinkDeleteRequest>;
-export const MediaAnnotationKind = z.enum(T.MediaAnnotationKindValues) satisfies Codec<T.MediaAnnotationKind>;
-export const MediaAnnotationSeverity = z.enum(T.MediaAnnotationSeverityValues) satisfies Codec<T.MediaAnnotationSeverity>;
-export const MediaAnnotationStatus = z.enum(T.MediaAnnotationStatusValues) satisfies Codec<T.MediaAnnotationStatus>;
-export const MediaAnnotationSide = z.enum(T.MediaAnnotationSideValues) satisfies Codec<T.MediaAnnotationSide>;
-export const MediaAnnotationRect = z.object({
-  x: z.number(),
-  y: z.number(),
-  w: z.number(),
-  h: z.number(),
-}) satisfies Codec<T.MediaAnnotationRect>;
-export const MediaAnnotationPoint = z.object({
-  x: z.number(),
-  y: z.number(),
-}) satisfies Codec<T.MediaAnnotationPoint>;
-export const MediaAnnotation = z.object({
-  id: z.string(),
-  number: z.number(),
-  kind: z.exactOptional(MediaAnnotationKind),
-  rect: MediaAnnotationRect,
-  to: z.exactOptional(MediaAnnotationPoint),
-  side: z.exactOptional(MediaAnnotationSide),
-  severity: MediaAnnotationSeverity,
-  title: z.string(),
-  body: z.exactOptional(z.string()),
-  status: MediaAnnotationStatus,
-  issueId: z.exactOptional(IssueId),
-  baseRowId: z.exactOptional(z.string()),
-  author: z.exactOptional(z.string()),
-  createdAt: z.exactOptional(z.number()),
-  updatedAt: z.exactOptional(z.number()),
-}) satisfies Codec<T.MediaAnnotation>;
 export const MediaAnnotationSummary = z.object({
   total: z.number(),
   open: z.number(),
@@ -4757,6 +4781,9 @@ export const BaseCellValue = z.discriminatedUnion("_tag", [z.object({
   sessionId: z.exactOptional(SessionId),
   spawnedIssueId: z.exactOptional(IssueId),
   updatedAt: z.number(),
+}), z.object({
+  _tag: z.literal("compare"),
+  shots: z.array(ComparePair),
 })]) satisfies Codec<T.BaseCellValue>;
 export const BaseColumnConstraints = z.object({
   required: z.exactOptional(z.boolean()),

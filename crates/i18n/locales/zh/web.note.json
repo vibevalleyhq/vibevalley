@@ -372,7 +372,8 @@
       "formula": "公式",
       "rating": "评分",
       "progress": "进度",
-      "url": "网址"
+      "url": "网址",
+      "compare": "对比"
     },
     "ratingStar": "{n} 星",
     "editValue": "编辑"

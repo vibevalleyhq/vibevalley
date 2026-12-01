@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use vibevalley_core::SliceMask;
 use vibevalley_core::collab::doc::doc_blocks_from_snapshot;
 use vibevalley_core::collab::{CollabDoc, CommitMeta, encode_frontiers};
+use vibevalley_core::note::acceptance::{drop_acceptance_embed, ensure_acceptance_embed};
 use vibevalley_core::note::doc::{
     DOC_SCHEMA_VERSION, DocDocument, blocks_to_markdown, extract_doc_links, markdown_to_blocks, parse_doc_document, serialize_doc_document,
 };
@@ -29,12 +30,15 @@ struct BuiltDocArtifacts {
     blocks: Vec<vibevalley_protocol::DocBlock>,
 }
 
-fn new_body_note_id() -> String {
+pub(super) fn new_body_note_id() -> String {
     format!("note_{}", uuid::Uuid::now_v7().simple())
 }
 
-fn build_doc_artifacts(note_id: &str, title: &str, markdown: &str, at: i64) -> Result<BuiltDocArtifacts> {
-    let blocks = markdown_to_blocks(markdown);
+fn build_doc_artifacts(note_id: &str, title: &str, markdown: &str, acceptance_note_id: Option<&str>, at: i64) -> Result<BuiltDocArtifacts> {
+    let mut blocks = markdown_to_blocks(markdown);
+    if let Some(acceptance) = acceptance_note_id {
+        ensure_acceptance_embed(&mut blocks, acceptance);
+    }
     let doc_json = serialize_doc_document(&DocDocument {
         version: DOC_SCHEMA_VERSION,
         blocks: blocks.clone(),
@@ -81,11 +85,18 @@ fn build_doc_artifacts(note_id: &str, title: &str, markdown: &str, at: i64) -> R
 }
 
 impl Board {
-    /// Creates an internal embedded `NoteType::Doc` (`in_tree = false`) for a newly created issue
-    /// and returns `(note_id, summary)`.
-    pub(super) async fn create_embedded_body_note_async(&self, title: &str, markdown: &str, at: i64) -> Result<(String, String)> {
-        let note_id = new_body_note_id();
-        let built = build_doc_artifacts(&note_id, title, markdown, at)?;
+    /// Creates an internal embedded `NoteType::Doc` (`in_tree = false`) for a newly created issue, embedding its
+    /// acceptance table when it has one, and returns `(note_id, summary)`.
+    pub(super) async fn create_embedded_body_note_async(
+        &self,
+        note_id: &str,
+        title: &str,
+        markdown: &str,
+        acceptance_note_id: Option<&str>,
+        at: i64,
+    ) -> Result<(String, String)> {
+        let note_id = note_id.to_owned();
+        let built = build_doc_artifacts(&note_id, title, markdown, acceptance_note_id, at)?;
         let init_items = vec![NoteFileWriteItem {
             path: "structure/doc.json".to_owned(),
             content: built.doc_json.clone(),
@@ -172,12 +183,20 @@ impl Board {
         Ok((note_id, built.summary))
     }
 
-    /// Writes updated Markdown into an issue's `body_note_id` Doc and refreshes its cached preview & links.
-    pub(super) async fn write_body_note_markdown_async(&self, note_id: &str, title: &str, markdown: &str, at: i64) -> Result<String> {
+    /// Writes updated Markdown into an issue's `body_note_id` Doc, keeping its acceptance table embedded, and refreshes
+    /// its cached preview & links.
+    pub(super) async fn write_body_note_markdown_async(
+        &self,
+        note_id: &str,
+        title: &str,
+        markdown: &str,
+        acceptance_note_id: Option<&str>,
+        at: i64,
+    ) -> Result<String> {
         let Some(row) = self.ctx.service.note.get(note_id).await? else {
             return Ok(markdown.to_owned());
         };
-        let built = build_doc_artifacts(note_id, title, markdown, at)?;
+        let built = build_doc_artifacts(note_id, title, markdown, acceptance_note_id, at)?;
         let is_uninitialized = row.seq == 0;
         let doc_title = if row.in_tree { row.title.as_str() } else { title };
         let seed_version: Option<(String, i64, String)> = if let Some(storage) = &self.storage() {
@@ -331,7 +350,8 @@ impl Board {
             let Some(row) = self.ctx.service.note.get(&note_id).await? else {
                 continue;
             };
-            self.write_body_note_markdown_async(&note_id, &row.title, &markdown, row.created_at).await?;
+            self.write_body_note_markdown_async(&note_id, &row.title, &markdown, None, row.created_at)
+                .await?;
         }
         Ok(())
     }
@@ -342,15 +362,21 @@ impl Board {
             && let Ok(files) = storage.note.read_all_raw_async(&issue.body_note_id, None).await
             && let Some(bytes) = files.get("structure/doc.json")
             && let Ok(raw) = std::str::from_utf8(bytes)
-            && let Ok(doc) = parse_doc_document(raw)
+            && let Ok(mut doc) = parse_doc_document(raw)
         {
+            if let Some(acceptance) = issue.acceptance_note_id.as_deref() {
+                drop_acceptance_embed(&mut doc.blocks, acceptance);
+            }
             return blocks_to_markdown(&doc.blocks);
         }
         if let Ok(Some(snapshot)) = self.ctx.service.note.collab_snapshot(&issue.body_note_id).await
             && let Ok(collab) = CollabDoc::from_snapshot(&snapshot)
         {
             let snap = collab.project_snapshot();
-            if let Some(blocks) = doc_blocks_from_snapshot(&snap) {
+            if let Some(mut blocks) = doc_blocks_from_snapshot(&snap) {
+                if let Some(acceptance) = issue.acceptance_note_id.as_deref() {
+                    drop_acceptance_embed(&mut blocks, acceptance);
+                }
                 return blocks_to_markdown(&blocks);
             }
         }

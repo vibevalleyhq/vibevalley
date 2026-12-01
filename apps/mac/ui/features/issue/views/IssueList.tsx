@@ -39,7 +39,7 @@ import { useIssues, useNameOf } from "../model/history";
 import { buildIssueIndex, indexedBlockersOf, indexedChildrenOf, type IssueIndex } from "../model/meta";
 import { EmptyNote, OlderLink } from "./Board";
 import { BlockedByChips, CardChildRows, IssueGroupHeader, OwnerMark, ParentBadge, TagPills, useGroupLabel } from "./IssueMetaControls";
-import { AgentFaceOf, CardFace, FlagChip, NoFaceMark, PriorityMark, ProgressMark, StatusMark } from "./Marks";
+import { AcceptanceMark, AgentFaceOf, CardFace, FlagChip, NoFaceMark, PriorityMark, ProgressMark, StatusMark } from "./Marks";
 import type { NewIssueAt } from "./NewIssue";
 import { useWidth } from "./Sheet";
 
@@ -414,6 +414,7 @@ function Row(props: {
               <>
                 <BlockedByChips blockers={blockerIssues()} max={2} onOpen={props.onOpen} testid="row-blocked-by" />
                 <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} total={pg().total} />}</If>
+                <If when={fields().progress ? look().acceptance : undefined}>{(acc) => <AcceptanceMark progress={acc()} />}</If>
                 <If when={attachmentCount() > 0}>
                   <View
                     testID="row-attachments"

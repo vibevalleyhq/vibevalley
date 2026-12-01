@@ -3,9 +3,9 @@
 use serde::Deserialize;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
-    ActorKind, ActorRef, BacklogTriageSuggestInput, Caller, CriterionCheck, Deliverable, DeliveryReceipt, HumanPauseSource, Issue, IssueAnswer,
-    IssueDigestGetInput, IssueFilter, IssueMandate, IssueRefineInput, IssueRelation, IssueReportMemory, IssueRequest, IssueReviewInput, IssueStatus,
-    IssueStatusUpdateInput, IssueTimeline, IssueUpdateInput, MandateStrength, Priority, RepoHealthStatus, SubmitBranch, TriagePatch,
+    AcceptanceCheck, AcceptancePreset, ActorKind, ActorRef, BacklogTriageSuggestInput, Caller, Deliverable, DeliveryReceipt, HumanPauseSource, Issue,
+    IssueAnswer, IssueDigestGetInput, IssueFilter, IssueMandate, IssueRefineInput, IssueRelation, IssueReportMemory, IssueRequest, IssueReviewInput,
+    IssueStatus, IssueStatusUpdateInput, IssueTimeline, IssueUpdateInput, MandateStrength, Priority, RepoHealthStatus, SubmitBranch, TriagePatch,
 };
 
 use super::registry::{Route, RouteSource, ToolRegistry, Who, given};
@@ -316,7 +316,7 @@ pub struct UpdateArgs {
     title: Option<String>,
     description: Option<String>,
     repo: Option<String>,
-    criteria: Option<Vec<String>>,
+    acceptance: Option<Vec<String>>,
     deliver: Option<Deliverable>,
     #[serde(rename = "deliveryReceipt")]
     delivery_receipt: Option<DeliveryReceipt>,
@@ -343,7 +343,7 @@ pub async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result<String
         && a.title.is_none()
         && a.description.is_none()
         && a.repo.is_none()
-        && a.criteria.is_none()
+        && a.acceptance.is_none()
         && a.deliver.is_none()
         && a.priority.is_none()
         && a.agent.is_none()
@@ -359,7 +359,7 @@ pub async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result<String
         title: a.title,
         description: a.description,
         repo: a.repo,
-        criteria: a.criteria,
+        acceptance: a.acceptance,
         deliver: a.deliver,
         delivery_receipt: a.delivery_receipt,
         attachments: a.attachments,
@@ -469,6 +469,9 @@ pub struct CreateArgs {
     auto_submit_pr: Option<bool>,
     owner: Option<ActorRef>,
     attachments: Option<Vec<String>>,
+    acceptance: Option<Vec<String>>,
+    #[serde(rename = "acceptancePreset")]
+    acceptance_preset: Option<AcceptancePreset>,
 }
 
 /// `issue_create`: written down, and sent when asked (`start`).
@@ -510,6 +513,8 @@ pub async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result<String
         auto_submit_pr: a.auto_submit_pr,
         owner: a.owner,
         attachments: a.attachments,
+        acceptance: a.acceptance,
+        acceptance_preset: a.acceptance_preset,
         ..Default::default()
     };
     match given(&a.repo) {
@@ -690,7 +695,7 @@ pub struct ReportArgs {
     #[serde(default)]
     questions: Vec<ReportQuestion>,
     #[serde(default)]
-    checks: Vec<CriterionCheck>,
+    checks: Vec<AcceptanceCheck>,
     #[serde(default)]
     remember: Vec<IssueReportMemory>,
     #[serde(default, rename = "prSubmit")]
@@ -708,6 +713,23 @@ pub async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result<String
     if mode == RunMode::Drafting {
         return Err("没成：当前起草模式只读，不能调用 issue_report。".into());
     }
+    if !a.checks.is_empty() && matches!(mode, RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator) {
+        return Err("没成：只读协同或审查会话不能回写验收表，结论写进 summary。".into());
+    }
+    if !a.checks.is_empty() {
+        let Some(note_id) = issue.acceptance_note_id.as_deref() else {
+            return Err(t("server.acceptance.noTable", &[("number", issue.number.into())]));
+        };
+        let maker = crate::note::Maker {
+            from: me.id.clone(),
+            by: me.name.clone(),
+            run: None,
+        };
+        f.note
+            .acceptance_apply_checks_async(&maker, note_id, &a.checks)
+            .await
+            .map_err(|e| format!("没成：{}", e.message))?;
+    }
     let mut delivery_receipt = a.delivery_receipt;
     if a.pr_submit {
         if mode == RunMode::ReadOnlyAnswer {
@@ -723,7 +745,6 @@ pub async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result<String
         summary: a.summary,
         questions: a.questions,
         answer: a.answer,
-        checks: a.checks,
         remember: a.remember,
         delivery_receipt,
     };

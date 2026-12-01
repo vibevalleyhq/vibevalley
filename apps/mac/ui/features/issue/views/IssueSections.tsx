@@ -8,12 +8,10 @@ import {
   type Issue,
   type IssueAction,
   type IssueAnswer,
-  type Note as ProtocolNote,
   type Question as QuestionItem,
 } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
-import { Checkbox } from "../../../design/Checkbox";
 import { splitMarkdownCompareBlocks } from "../../../design/compareModel";
 import { useCopy } from "../../../design/copy";
 import { fileKind } from "../../../design/domain/AttachmentTile";
@@ -24,7 +22,6 @@ import { Lightbox, type Picture } from "../../../design/Lightbox";
 import { extractInlineAttachmentIds, Markdown } from "../../../design/Markdown";
 import { Tag, type TagTone } from "../../../design/Tag";
 import { TextLink } from "../../../design/TextLink";
-import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { api, background } from "../../../infra/api";
 import { fileUrl, useAttachmentFile } from "../../../infra/attachmentFile";
@@ -35,18 +32,16 @@ import { ready } from "../../../infra/query";
 import { fixHrefOf } from "../../../infra/readiness";
 import { Link as A } from "../../../infra/router";
 import { useIntents } from "../../../infra/state/intent";
-import { InlineRichText, IssueBodyEditor } from "../../note";
+import { IssueBodyEditor } from "../../note";
 import { SubagentProgress } from "../../session";
 import { useIssueRuns } from "../model/history";
 import { issueTag, runText, tagOpen, tagText } from "../model/issue";
 import { issueMove, issueMoveOf, sendMove } from "../model/moves";
-import type { CriterionRow } from "../model/overview";
 import { updateIssueAttachments } from "../model/write";
 import { ActLines } from "./ActLines";
 import { IssueAttachments } from "./IssueAttachments";
 import { StatusMark } from "./Marks";
 import { IssueSheet, Note, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
-import { parseCriterion } from "./TodoSections";
 
 /** A question of the helper's: its options are replies as they are, one click each. */
 export function Question(props: { ask: QuestionItem; busy: boolean; onPick: (words: string) => void }) {
@@ -64,147 +59,6 @@ export function Question(props: { ask: QuestionItem; busy: boolean; onPick: (wor
           </Each>
         </View>
       </If>
-    </View>
-  );
-}
-
-const resultMark: Record<NonNullable<CriterionRow["result"]>, { icon: IconName; tone: TagTone; label: string }> = {
-  met: { icon: "check", tone: "ok", label: t("web.issue.detail.result.met") },
-  unmet: { icon: "cross", tone: "bad", label: t("web.issue.detail.result.unmet") },
-  unsure: { icon: "warn", tone: "wait", label: t("web.issue.detail.result.unsure") },
-};
-
-export function Criteria(props: {
-  rows: CriterionRow[];
-  checking: boolean;
-  editable?: boolean | undefined;
-  busy?: boolean | undefined;
-  issues?: readonly Issue[] | undefined;
-  notes?: readonly ProtocolNote[] | undefined;
-  onToggle?: ((index: number, nextChecked: boolean) => Promise<boolean | void> | void) | undefined;
-  onOpenIssue?: ((id: string) => void) | undefined;
-  onOpenNote?: ((id: string) => void) | undefined;
-}) {
-  const pendingTicks = signal<ReadonlyMap<number, boolean>>(new Map());
-  const toggleRow = async (index: number, nextChecked: boolean) => {
-    if (props.busy === true || !props.onToggle) return;
-    const prevMap = new Map(untracked(pendingTicks));
-    prevMap.set(index, nextChecked);
-    pendingTicks.set(prevMap);
-    try {
-      await props.onToggle(index, nextChecked);
-    } finally {
-      const cleanupMap = new Map(untracked(pendingTicks));
-      cleanupMap.delete(index);
-      pendingTicks.set(cleanupMap);
-    }
-  };
-  const canToggle = () => (props.checking || props.editable === true) && props.onToggle !== undefined;
-  return (
-    <View class="overflow-hidden rounded-lg border border-line bg-page">
-      <View class="flex-row items-center border-b border-line bg-side">
-        <View
-          accessibilityLabel={t("web.issue.todo.criteriaTable.colCheck")}
-          class="w-9 shrink-0 items-center justify-center border-r border-line py-1.5"
-          style={{ borderColor: mix("line", 0.55) }}
-        >
-          <If when={canToggle()} else={<Text class="text-2xs text-muted">#</Text>}>
-            <Icon name="ticked" size={11} tone="muted" />
-          </If>
-        </View>
-        <View class="min-w-0 flex-1 flex-row items-center gap-1.5 border-r border-line px-3 py-1.5" style={{ borderColor: mix("line", 0.55) }}>
-          <Icon name="issues" size={11} tone="muted" />
-          <Text class="text-2xs font-medium text-muted">{t("web.issue.todo.criteriaTable.colItem")}</Text>
-        </View>
-        <View class="w-32 shrink-0 flex-row items-center gap-1 border-r border-line px-2.5 py-1.5" style={{ borderColor: mix("line", 0.55) }}>
-          <Icon name="check" size={11} tone="muted" />
-          <Text class="text-2xs font-medium text-muted">{t("web.issue.todo.criteriaTable.colStatus")}</Text>
-        </View>
-        <View class="w-44 shrink-0 flex-row items-center gap-1 px-3 py-1.5">
-          <Icon name="notes" size={11} tone="muted" />
-          <Text class="text-2xs font-medium text-muted">{t("web.issue.todo.criteriaTable.colProof")}</Text>
-        </View>
-      </View>
-      <Each of={props.rows} key={(_, idx) => String(idx)}>
-        {(r, i) => {
-          const parsed = () => parseCriterion(r().text);
-          const isChecked = () => pendingTicks().get(i()) ?? parsed().checked;
-          const basisText = () => r().proof || parsed().proof;
-          return (
-            <View
-              testID="criterion"
-              class={`flex-row items-stretch ${i() < props.rows.length - 1 ? "border-b" : ""}`}
-              style={i() < props.rows.length - 1 ? { borderColor: mix("line", 0.55) } : undefined}
-            >
-              <View class="w-9 shrink-0 items-center justify-center border-r border-line py-2" style={{ borderColor: mix("line", 0.55) }}>
-                <If when={canToggle()} else={<Text class="text-2xs text-muted tabular-nums">{i() + 1}</Text>}>
-                  <Checkbox
-                    testid="criterion-tick"
-                    label={t("web.issue.detail.ticked", { criterion: parsed().text })}
-                    checked={isChecked()}
-                    disabled={props.busy === true}
-                    onChange={(next) => void toggleRow(i(), next)}
-                  />
-                </If>
-              </View>
-              <View class="min-w-0 flex-1 justify-center border-r border-line px-3 py-2" style={{ borderColor: mix("line", 0.55) }}>
-                <InlineRichText
-                  text={parsed().text}
-                  notes={props.notes ?? []}
-                  issues={props.issues ?? []}
-                  containerClass="px-0"
-                  textClass="text-sm"
-                  toneClass={isChecked() ? "text-muted line-through" : "text-ink"}
-                  onOpenNote={(nid) => props.onOpenNote?.(nid)}
-                  onOpenIssue={(iid) => props.onOpenIssue?.(iid)}
-                />
-              </View>
-              <View class="w-32 shrink-0 justify-center gap-1 border-r border-line px-2.5 py-2" style={{ borderColor: mix("line", 0.55) }}>
-                <If
-                  when={r().result}
-                  else={
-                    <View testID="criterion-unsaid" accessibilityLabel={t("web.issue.detail.unsaid")}>
-                      <Tag
-                        tone={isChecked() ? "ok" : "neutral"}
-                        icon={isChecked() ? "check" : undefined}
-                        label={isChecked() ? t("web.issue.todo.criteriaTable.statusDone") : t("web.issue.detail.unsaid")}
-                      />
-                    </View>
-                  }
-                >
-                  {(res) => (
-                    <View class="gap-1">
-                      <Tag icon={resultMark[res()].icon} tone={resultMark[res()].tone} label={resultMark[res()].label} />
-                      <Text class="text-2xs text-faint">{t("web.issue.detail.reviewed")}</Text>
-                      <If when={isChecked()}>
-                        <View testID="criterion-human-verified">
-                          <Tag tone="ok" icon="check" label={t("web.issue.todo.criteriaTable.statusDone")} />
-                        </View>
-                      </If>
-                    </View>
-                  )}
-                </If>
-              </View>
-              <View class="w-44 shrink-0 justify-center px-3 py-2">
-                <If when={basisText()} else={<Text class="text-xs leading-snug text-faint">{t("web.issue.todo.criteriaTable.proofEmpty")}</Text>}>
-                  {(proof) => (
-                    <InlineRichText
-                      text={proof()}
-                      notes={props.notes ?? []}
-                      issues={props.issues ?? []}
-                      containerClass="px-0"
-                      textClass="text-xs"
-                      toneClass="text-muted"
-                      onOpenNote={(nid) => props.onOpenNote?.(nid)}
-                      onOpenIssue={(iid) => props.onOpenIssue?.(iid)}
-                    />
-                  )}
-                </If>
-              </View>
-            </View>
-          );
-        }}
-      </Each>
     </View>
   );
 }

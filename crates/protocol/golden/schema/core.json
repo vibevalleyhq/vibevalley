@@ -497,13 +497,6 @@
     ]
    },
    "at": 5813,
-   "checks": [
-    {
-     "criterion": 5822,
-     "proof": "s5823",
-     "result": "unsure"
-    }
-   ],
    "id": "s5814",
    "outcome": "interrupted",
    "phase": {
@@ -528,13 +521,6 @@
   },
   {
    "at": 5828,
-   "checks": [
-    {
-     "criterion": 5834,
-     "proof": "s5835",
-     "result": "unsure"
-    }
-   ],
    "id": "s5829",
    "outcome": "interrupted",
    "questions": [
@@ -655,13 +641,6 @@
      "s5895"
     ],
     "canceled": "lost",
-    "checks": [
-     {
-      "criterion": 5907,
-      "proof": "s5908",
-      "result": "unsure"
-     }
-    ],
     "closedAt": 5893,
     "conflict": {
      "base": "s5880",
@@ -677,9 +656,6 @@
      ]
     },
     "createdAt": 5891,
-    "criteria": [
-     "s5906"
-    ],
     "cron": "s5896",
     "deliver": "pull_request",
     "delivered": "none",
@@ -768,17 +744,7 @@
     "blockedBy": [
      "s5932"
     ],
-    "checks": [
-     {
-      "criterion": 5940,
-      "proof": "s5941",
-      "result": "unsure"
-     }
-    ],
     "createdAt": 5931,
-    "criteria": [
-     "s5939"
-    ],
     "deliver": "pull_request",
     "description": "s5922",
     "findings": [
@@ -1411,13 +1377,6 @@
       "s4960"
      ],
      "canceled": "dismissed",
-     "checks": [
-      {
-       "criterion": 4971,
-       "proof": "s4972",
-       "result": "met"
-      }
-     ],
      "closedAt": 4958,
      "conflict": {
       "base": "s4948",
@@ -1433,9 +1392,6 @@
       ]
      },
      "createdAt": 4956,
-     "criteria": [
-      "s4970"
-     ],
      "cron": "s4961",
      "deliver": "change",
      "delivered": "merged",
@@ -1699,17 +1655,7 @@
      "blockedBy": [
       "s5055"
      ],
-     "checks": [
-      {
-       "criterion": 5062,
-       "proof": "s5063",
-       "result": "met"
-      }
-     ],
      "createdAt": 5054,
-     "criteria": [
-      "s5061"
-     ],
      "deliver": "change",
      "description": "s5047",
      "findings": [

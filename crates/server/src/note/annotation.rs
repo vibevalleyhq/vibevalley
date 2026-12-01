@@ -1,6 +1,7 @@
 //! Non-destructive image annotation mutations (`#144`) and bidirectional
 //! `BaseEmbed × MediaAnnotation` review checklist sync (`#145`).
 
+use vibevalley_core::note::acceptance::acceptance_base_document;
 use vibevalley_core::note::annotation::{
     collect_doc_annotations, delete_doc_block_annotation, delete_media_doc_annotation, doc_annotation_summary, find_first_base_embed,
     mutate_doc_annotation_by_id, summarize_annotations, upsert_doc_block_annotation, upsert_media_doc_annotation,
@@ -9,11 +10,12 @@ use vibevalley_core::note::base::{BaseDocument, serialize_base_document};
 use vibevalley_core::note::doc::{DocDocument, append_block, parse_doc_document, serialize_doc_document};
 use vibevalley_core::note::review::{
     apply_annotation_to_base_row, apply_base_row_patch_to_annotation, clear_annotation_ref_on_base_sheet, extract_annotation_patch_from_base_row,
-    reconcile_review_checklist, review_checklist_base_document,
+    reconcile_review_checklist,
 };
 use vibevalley_protocol::{
-    ApiError, BaseViewRequest, BlockKind, DocBlock, MediaAnnotation, NoteAnnotationDeleteRequest, NoteAnnotationMutationResult, NoteAnnotationUpsertRequest,
-    NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteRequest, NoteReviewSyncRequest, NoteReviewSyncResult, NoteType, ReviewSyncDirection,
+    AcceptancePreset, ApiError, BaseViewRequest, BlockKind, DocBlock, MediaAnnotation, NoteAnnotationDeleteRequest, NoteAnnotationMutationResult,
+    NoteAnnotationUpsertRequest, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteRequest, NoteReviewSyncRequest, NoteReviewSyncResult, NoteType,
+    ReviewSyncDirection,
 };
 
 use super::{Maker, Manager, NOTE_USER_ORIGIN, new_id, refused};
@@ -364,7 +366,7 @@ impl Manager {
             (embed_id, req.sheet_id.clone().or(embed_sheet))
         } else {
             let checklist_title = format!("{} · Review Checklist", doc_row.title);
-            let template_doc = review_checklist_base_document(&checklist_title, req.spawn_issue_repo.as_deref());
+            let template_doc = acceptance_base_document(AcceptancePreset::UiReview, &[], req.spawn_issue_repo.as_deref(), self.ctx.now());
             let template_json = serialize_base_document(&template_doc).map_err(refused)?;
             let created = self
                 .create_async(

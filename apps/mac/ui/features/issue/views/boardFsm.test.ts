@@ -33,8 +33,6 @@ function makeIssue(id: string, status: Issue["status"] = "todo"): Issue {
     priority: "medium",
     deliver: "change",
     repo: "vibevalley",
-    criteria: [],
-    checks: [],
     questions: [],
     findings: [],
     assignments: [],

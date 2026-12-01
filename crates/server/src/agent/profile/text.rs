@@ -288,18 +288,11 @@ pub fn issue_detail(issue: &Issue, who: &str, timeline: Option<&IssueTimeline>, 
     if issue.title != short_title(&issue.title) || !description.is_empty() {
         lines.push(format!("要做的：{}", head(format!("{}\n{description}", issue.title).trim(), 600)));
     }
-    if !issue.criteria.is_empty() {
-        lines.push("验收标准：".into());
-        for (i, c) in issue.criteria.iter().enumerate() {
-            let check = issue.checks.iter().find(|x| x.criterion == i as i64);
-            let mark = match check.map(|c| wire(&c.result)).as_deref() {
-                Some("met") => "做到了",
-                Some("unmet") => "没做到",
-                Some("unsure") => "不确定",
-                _ => "还没说",
-            };
-            lines.push(format!("  {}. {c}（{mark}）", i + 1));
-        }
+    if let (Some(note), Some(p)) = (issue.acceptance_note_id.as_deref(), issue.acceptance) {
+        lines.push(format!(
+            "验收表：{} 行，{} 通过、{} 不通过、{} 待验、{} 不适用（note_base_view 读 {note} 看逐行）",
+            p.total, p.passed, p.failed, p.pending, p.not_applicable
+        ));
     }
     if !issue.questions.is_empty() {
         lines.push(format!(

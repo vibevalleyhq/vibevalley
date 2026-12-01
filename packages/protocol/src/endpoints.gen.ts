@@ -111,6 +111,8 @@ export interface Handlers {
   readonly "issue.timeline.get": (a: T.IssueTimelineGetInput) => Promise<T.IssueTimeline>;
   readonly "issue.create": (a: T.IssueRequest) => Promise<T.AppliedIssue>;
   readonly "issue.update": (a: T.IssueUpdateInput) => Promise<T.AppliedIssue>;
+  /** An image on the before or after side of a compare pair in one acceptance table row; returns the row's pairs. */
+  readonly "issue.evidence.attach": (a: T.IssueEvidenceInput) => Promise<T.ComparePair[]>;
   readonly "issue.delete": (a: T.IssueDeleteInput) => Promise<void>;
   /** What issue.delete would do, refused as it would be; nothing changes. */
   readonly "issue.previewDelete": (a: T.IssueDeleteInput) => Promise<T.Preview>;
@@ -118,7 +120,7 @@ export interface Handlers {
   readonly "issue.status.update": (a: T.IssueStatusUpdateInput) => Promise<T.AppliedIssue>;
   /** What issue.status.update would do with the same body, refused as it would be; nothing changes. */
   readonly "issue.status.previewUpdate": (a: T.IssueStatusUpdateInput) => Promise<T.Preview>;
-  /** A session reads the code and writes the backlog issue to the issue's format (title, description, criteria), then leaves. */
+  /** A session reads the code and writes the backlog issue to the issue's format (title, description, acceptance standards), then leaves. */
   readonly "issue.refine": (a: T.IssueRefineInput) => Promise<T.Issue>;
   /** Deterministic issue cycle-time and retro analytics for a time window. */
   readonly "issue.retro.get": (a: T.IssueRetroGetInput) => Promise<T.IssueRetroReport>;
@@ -414,6 +416,7 @@ export interface OpTypes {
   readonly "issue.timeline.get": { readonly input: T.IssueTimelineGetInput; readonly result: T.IssueTimeline };
   readonly "issue.create": { readonly input: T.IssueRequest; readonly result: T.AppliedIssue };
   readonly "issue.update": { readonly input: T.IssueUpdateInput; readonly result: T.AppliedIssue };
+  readonly "issue.evidence.attach": { readonly input: T.IssueEvidenceInput; readonly result: T.ComparePair[] };
   readonly "issue.delete": { readonly input: T.IssueDeleteInput; readonly result: undefined };
   readonly "issue.previewDelete": { readonly input: T.IssueDeleteInput; readonly result: T.Preview };
   readonly "issue.status.update": { readonly input: T.IssueStatusUpdateInput; readonly result: T.AppliedIssue };
@@ -691,6 +694,7 @@ export const endpoints: readonly Endpoint[] = [
   { op: "issue.timeline.get", about: ["id"], input: S.IssueTimelineGetInput, result: S.IssueTimeline, can: ["user", "remote"] },
   { op: "issue.create", about: [], input: S.IssueRequest, result: S.AppliedIssue, can: ["user", "remote", "orchestrator"] },
   { op: "issue.update", about: ["id"], input: S.IssueUpdateInput, result: S.AppliedIssue, can: ["user", "remote", "orchestrator"] },
+  { op: "issue.evidence.attach", about: ["id"], input: S.IssueEvidenceInput, result: z.array(S.ComparePair), can: ["user", "remote", "orchestrator", "session"] },
   { op: "issue.delete", about: ["id"], input: S.IssueDeleteInput, result: undefined, can: ["user", "remote"], dryRun: "issue.previewDelete" },
   { op: "issue.previewDelete", about: ["id"], input: S.IssueDeleteInput, result: S.Preview, can: ["user", "remote"] },
   { op: "issue.status.update", about: ["id"], input: S.IssueStatusUpdateInput, result: S.AppliedIssue, can: ["user", "remote", "orchestrator"], dryRun: "issue.status.previewUpdate" },

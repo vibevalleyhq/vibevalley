@@ -61,8 +61,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": ["过期会话回到登录页"],
-        "checks": [],
         "stage": {
           "state": "working",
           "since": 1795194323624,
@@ -83,7 +81,15 @@
             }
           ]
         },
-        "bodyNoteId": "note_iss_i1"
+        "bodyNoteId": "note_iss_i1",
+        "acceptanceNoteId": "note_acc_i1",
+        "acceptance": {
+          "passed": 0,
+          "failed": 0,
+          "pending": 1,
+          "notApplicable": 0,
+          "total": 1
+        }
       }
     ],
     "boardSummary": {

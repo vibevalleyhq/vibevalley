@@ -23,8 +23,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "draft",
           "acts": []
@@ -59,8 +57,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "queued",
           "acts": []
@@ -88,8 +84,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "queued",
           "acts": []
@@ -124,8 +118,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "queued",
           "acts": []
@@ -168,8 +160,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "working",
           "acts": []
@@ -212,8 +202,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "reviewing",
           "acts": []
@@ -256,8 +244,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "done",
           "acts": []
