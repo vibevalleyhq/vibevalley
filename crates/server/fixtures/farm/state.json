@@ -46,8 +46,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "working",
           "since": 1794499940000,
@@ -98,8 +96,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "working",
           "since": 1794499880000,
@@ -150,8 +146,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "working",
           "since": 1794499820000,
@@ -210,8 +204,6 @@
             ]
           }
         ],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "asking",
           "since": 1794499760000,
@@ -274,8 +266,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "reviewing",
           "since": 1794499700000,
@@ -326,8 +316,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "stuck",
           "since": 1794499640000,
@@ -378,8 +366,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "working",
           "since": 1794499580000,
@@ -417,8 +403,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "queued",
           "since": 1794499999000,

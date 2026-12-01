@@ -240,7 +240,6 @@
     "tellWorking": "运行中也会实时收到这条说明",
     "tellIdle": "发送后将继续新的一轮",
     "progress": "验收标准",
-    "met": "已达成 {met} / {of}",
     "noCriteria": "{answer, select, true {暂未设置验收标准，交回后按结论验收。} other {暂未设置验收标准，交回后按改动验收。}}",
     "rejected": "上次打回意见",
     "made": "交付结果",
@@ -271,13 +270,6 @@
     "took": "耗时",
     "resolved": "已解决的验收意见",
     "answerTo": "回答：{question}",
-    "result": {
-      "met": "已达成",
-      "unmet": "未达成",
-      "unsure": "待确认"
-    },
-    "ticked": "已核对：{criterion}",
-    "unsaid": "待验证",
     "noRuns": "暂无运行记录。",
     "runCount": "{n} 轮",
     "orchestratorStuck": "主助手这一轮未完成回复：请在频道中查看详情",
@@ -314,22 +306,6 @@
     "title": "标题",
     "descriptionHint": "工单说明：背景动机、实现范围、排除边界及涉及文件（起草时自动生成）",
     "description": "说明",
-    "criteria": "验收标准",
-    "criteriaHint": "每行一条验收标准（支持「验收项 | 验证依据」）",
-    "criteriaTable": {
-      "colCheck": "核对",
-      "colItem": "验收项",
-      "colStatus": "状态",
-      "colProof": "验证依据",
-      "statusDone": "已勾选",
-      "statusPending": "待核对",
-      "proofEmpty": "—",
-      "addRow": "添加一行",
-      "removeRow": "删除行",
-      "itemPlaceholder": "输入一条验收标准后按回车…",
-      "proofPlaceholder": "补充验证依据或预期结果…",
-      "batchEdit": "批量编辑"
-    },
     "talk": "与执行会话沟通",
     "answerTo": "回答：{question}",
     "answerHint": "填写问题回复",
@@ -357,7 +333,6 @@
     "edit": "编辑",
     "doneEditing": "完成编辑",
     "addDescription": "添加说明…",
-    "addCriteria": "添加验收标准",
     "polish": "让角色继续润色",
     "markReady": "标为待办",
     "removeQuestion": "删除 #{n}？",
@@ -370,8 +345,7 @@
     },
     "reopen": "重新打开",
     "reopenTo": "重新打开到「{status}」",
-    "reopenWhere": "重新打开到哪一列",
-    "criterionToggle": "切换验收标准「{criterion}」"
+    "reopenWhere": "重新打开到哪一列"
   },
   "peek": {
     "expand": "展开全屏",
@@ -651,5 +625,14 @@
     "runsLine": "共 {total} 次运行（完成 {completed} · 失败 {failed} · 中断 {interrupted}）",
     "emptyHealth": "暂无已挂载仓库。",
     "pendingCount": "{n} 项待确认"
+  },
+  "acceptance": {
+    "title": "验收",
+    "passed": "{passed}/{total} 通过",
+    "failed": "{n} 不通过",
+    "pending": "{n} 待验",
+    "setBefore": "设为改前图",
+    "pickRow": "挂到验收表哪一行的改前",
+    "beforeSet": "已挂到 {row} 的改前"
   }
 }

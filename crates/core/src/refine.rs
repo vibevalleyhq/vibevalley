@@ -12,7 +12,8 @@ pub struct Draft {
     pub title: String,
     pub why: String,
     pub todo: Vec<String>,
-    pub criteria: Vec<String>,
+    /// The standards that become the acceptance table's 标准 rows.
+    pub acceptance: Vec<String>,
     pub not_doing: Vec<String>,
     pub files: Vec<String>,
 }
@@ -28,7 +29,7 @@ struct Block {
     #[serde(default, deserialize_with = "lines")]
     todo: Vec<String>,
     #[serde(default, deserialize_with = "lines")]
-    criteria: Vec<String>,
+    acceptance: Vec<String>,
     #[serde(default, alias = "not_doing", deserialize_with = "lines")]
     not_doing: Vec<String>,
     #[serde(default, deserialize_with = "lines")]
@@ -72,7 +73,7 @@ pub fn parse_refinement(text: &str) -> Result<Draft, String> {
             title: clip(b.title.as_deref().unwrap_or(""), 80),
             why: b.why.unwrap_or_default(),
             todo: b.todo,
-            criteria: b.criteria,
+            acceptance: b.acceptance,
             not_doing: b.not_doing,
             files: b.files,
         }),
@@ -101,11 +102,11 @@ pub fn refinement_description(d: &Draft) -> String {
 pub fn refinement_brief(
     title: &str,
     description: &str,
-    criteria: &[String],
+    standards: &[String],
     questions: &[Question],
     word: &str,
     repo: Option<&str>,
     discussion: &str,
 ) -> String {
-    crate::prompts::refinement_brief(title, description, criteria, questions, word, repo.unwrap_or(""), discussion)
+    crate::prompts::refinement_brief(title, description, standards, questions, word, repo.unwrap_or(""), discussion)
 }

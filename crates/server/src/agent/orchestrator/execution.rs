@@ -95,6 +95,8 @@ struct ReviewChanges {
 #[derive(Serialize)]
 struct ReviewDeliverables {
     report: crate::runtime::Report,
+    /// The acceptance table with the worker's verdicts, one row per line.
+    acceptance: String,
     changes: Option<ReviewChanges>,
     notes: Vec<vibevalley_protocol::Note>,
 }
@@ -164,19 +166,19 @@ impl ReviewProvider for Bound {
                 })
                 .await
                 .map_err(|e| Error::Invalid(e.message))?;
-            let deliverables = serde_json::to_string(&ReviewDeliverables { report, changes, notes })?;
+            let rows = o.issue.acceptance_rows_async(&issue).await;
+            let deliverables = serde_json::to_string(&ReviewDeliverables {
+                report,
+                acceptance: vibevalley_core::prompts::acceptance_lines(&rows),
+                changes,
+                notes,
+            })?;
             let body_markdown = o.issue.read_body_note_markdown_async(&issue).await;
             const EVIDENCE_CHARS: usize = 16_000;
             Ok(Some(OutcomeReview {
                 task_prompt: build_outcome_review_task_prompt(&issue.title, &body_markdown, &issue.description),
                 rubric: Rubric {
-                    markdown: issue
-                        .criteria
-                        .iter()
-                        .filter(|v| !v.trim().is_empty())
-                        .map(|v| format!("- {v}"))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
+                    markdown: rows.iter().map(|r| format!("- {}", r.standard)).collect::<Vec<_>>().join("\n"),
                     max_iterations: 0,
                 },
                 deliverables: vibevalley_core::text::clip(&deliverables, EVIDENCE_CHARS),

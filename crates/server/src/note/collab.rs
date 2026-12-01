@@ -12,6 +12,7 @@ use vibevalley_core::collab::{
     CollabDoc, CommitMeta, DocSnapshot, HistoryEntry, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, TextRangeAnchor, decode_frontiers,
     decode_version_vector, encode_frontiers, encode_version_vector,
 };
+use vibevalley_core::note::acceptance::acceptance_progress_of_files;
 use vibevalley_core::note::{apply_json_merge_patch, extract_note_preview, infer_mime, is_text_mime, parse_manifest, serialize_manifest, validate_note_path};
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
@@ -619,8 +620,16 @@ impl Manager {
 
         let mut changed_files_meta = Vec::new();
         let mut deleted_paths = Vec::new();
+        let resolver_maker = Maker {
+            from: resolver.to_owned(),
+            by: resolver.to_owned(),
+            run: None,
+        };
 
         if sug.change.delete == Some(true) {
+            if path == "structure/base.json" {
+                self.settle_acceptance_file_async(&resolver_maker, &row.id, ty, &disk_files, None).await?;
+            }
             if let (Some(expected), Some(actual_bytes)) = (sug.base_hash.as_deref(), disk_files.get(&path)) {
                 let actual = sha256_hex_bytes(actual_bytes);
                 if actual != expected {
@@ -642,6 +651,10 @@ impl Manager {
             doc.apply_anchored_replacement(&anchor, content)
                 .map_err(|e| ApiError::new(BizCode::NoteRefused, format!("apply anchored suggestion: {e}")))?;
             let updated_text = doc.text_get(&path).unwrap_or_default();
+            if path == "structure/base.json" {
+                self.settle_acceptance_file_async(&resolver_maker, &row.id, ty, &disk_files, Some(updated_text.as_bytes()))
+                    .await?;
+            }
             let mime = guess_mime(&path, updated_text.as_bytes());
             doc.entry_put_text(&path, &mime, &updated_text)
                 .internal_ctx(&format!("collab entry `{path}`"))?;
@@ -678,6 +691,13 @@ impl Manager {
             } else {
                 sug.change.content.clone().unwrap_or_default()
             };
+            let new_content = if path == "structure/base.json" {
+                self.settle_acceptance_file_async(&resolver_maker, &row.id, ty, &disk_files, Some(new_content.as_bytes()))
+                    .await?
+                    .unwrap_or(new_content)
+            } else {
+                new_content
+            };
             let mime = guess_mime(&path, new_content.as_bytes());
             let written = self
                 .storage
@@ -708,6 +728,7 @@ impl Manager {
         let fresh_disk = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_disk);
         let preview_tx = extract_note_preview(ty, &fresh_disk);
+        let acceptance_tx = acceptance_progress_of_files(ty, &fresh_disk);
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let note_id = row.id.clone();
@@ -739,7 +760,18 @@ impl Manager {
                         .note
                         .resolve_suggestion_in_tx(tx, &sug_id, vibevalley_protocol::SuggestionStatus::Accepted, at, &resolver_owned)
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_tx, Some(&preview_tx), &meta_author, at).await
+                    Self::sync_note_links_in_tx(
+                        &svc_tx,
+                        tx,
+                        &note_id,
+                        ty,
+                        &parsed_links_tx,
+                        Some(&preview_tx),
+                        acceptance_tx.as_ref(),
+                        &meta_author,
+                        at,
+                    )
+                    .await
                 })
             })
             .await
@@ -922,6 +954,8 @@ impl Manager {
         let new_frontiers = doc.restore_to(&target, &meta).internal_ctx("collab restore")?;
         let snap = doc.project_snapshot();
         let mut restored_files = snapshot_to_raw_files(&snap, &disk_files);
+        self.settle_acceptance_file_async(maker, &row.id, ty, &disk_files, restored_files.get("structure/base.json").map(Vec::as_slice))
+            .await?;
 
         let mut new_title = row.title.clone();
         if let Some(manifest_bytes) = restored_files.get("manifest.json")
@@ -946,6 +980,7 @@ impl Manager {
 
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &new_title, ty, &restored_files);
         let preview_tx = extract_note_preview(ty, &restored_files);
+        let acceptance_tx = acceptance_progress_of_files(ty, &restored_files);
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let id_tx = row.id.clone();
@@ -976,7 +1011,18 @@ impl Manager {
                             at,
                         )
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), &meta_author, at).await
+                    Self::sync_note_links_in_tx(
+                        &svc_tx,
+                        tx,
+                        &id_tx,
+                        ty,
+                        &parsed_links_tx,
+                        Some(&preview_tx),
+                        acceptance_tx.as_ref(),
+                        &meta_author,
+                        at,
+                    )
+                    .await
                 })
             })
             .await
@@ -1080,7 +1126,7 @@ impl Manager {
                     .note
                     .add_file_change_in_tx(tx, &note_id, 1, &meta_author, Some(&frontiers_b64), &paths_list, &[], at)
                     .await?;
-                Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_fork, Some(&preview_fork), &meta_author_link, at).await?;
+                Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_fork, Some(&preview_fork), None, &meta_author_link, at).await?;
                 Ok(())
             })
         })
@@ -1108,6 +1154,8 @@ impl Manager {
 
         let snap = doc.project_snapshot();
         let mut updated_files = snapshot_to_raw_files(&snap, &disk_files);
+        self.settle_acceptance_file_async(maker, &row.id, ty, &disk_files, updated_files.get("structure/base.json").map(Vec::as_slice))
+            .await?;
         encode_manifest_title_if_needed(&mut updated_files, ty, &row.title)?;
         let (files_meta, deleted_paths) = self.storage.note.materialize_directory_async(&row.id, ty, &row.title, &updated_files).await?;
         let frontiers_b64 = encode_frontiers(&doc.frontiers());
@@ -1124,6 +1172,7 @@ impl Manager {
         let deleted_paths_tx = deleted_paths.clone();
         let parsed_links_undo = Self::extract_note_parsed_links(&row.id, &row.title, ty, &updated_files);
         let preview_undo = extract_note_preview(ty, &updated_files);
+        let acceptance_undo = acceptance_progress_of_files(ty, &updated_files);
         let dirty_issue = svc
             .transaction::<_, DbError>(move |tx| {
                 Box::pin(async move {
@@ -1142,7 +1191,18 @@ impl Manager {
                             at,
                         )
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_undo, Some(&preview_undo), &undo_author, at).await
+                    Self::sync_note_links_in_tx(
+                        &svc_tx,
+                        tx,
+                        &id_tx,
+                        ty,
+                        &parsed_links_undo,
+                        Some(&preview_undo),
+                        acceptance_undo.as_ref(),
+                        &undo_author,
+                        at,
+                    )
+                    .await
                 })
             })
             .await
@@ -1226,6 +1286,8 @@ impl Manager {
 
         let snap = doc.project_snapshot();
         let mut merged_files = snapshot_to_raw_files(&snap, &disk_files);
+        self.settle_acceptance_file_async(maker, &row.id, ty, &disk_files, merged_files.get("structure/base.json").map(Vec::as_slice))
+            .await?;
 
         let mut changed_paths = HashSet::new();
         for (path, bytes) in &merged_files {
@@ -1277,6 +1339,7 @@ impl Manager {
             let deleted_paths_tx = deleted_paths.clone();
             let parsed_links_import = Self::extract_note_parsed_links(&row.id, &row.title, ty, &merged_files);
             let preview_import = extract_note_preview(ty, &merged_files);
+            let acceptance_import = acceptance_progress_of_files(ty, &merged_files);
             let dirty_issue = svc
                 .transaction::<_, DbError>(move |tx| {
                     Box::pin(async move {
@@ -1295,7 +1358,18 @@ impl Manager {
                                 at,
                             )
                             .await?;
-                        Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_import, Some(&preview_import), &effective_actor, at).await
+                        Self::sync_note_links_in_tx(
+                            &svc_tx,
+                            tx,
+                            &id_tx,
+                            ty,
+                            &parsed_links_import,
+                            Some(&preview_import),
+                            acceptance_import.as_ref(),
+                            &effective_actor,
+                            at,
+                        )
+                        .await
                     })
                 })
                 .await

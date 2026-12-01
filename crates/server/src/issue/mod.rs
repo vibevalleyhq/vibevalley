@@ -4,6 +4,7 @@
 //!
 //! Zero direct dependency on `channel/`, `cron/`, `connector/`, `note/`, or `voice/`.
 
+mod acceptance;
 mod actions;
 pub mod board;
 mod body;

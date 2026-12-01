@@ -220,6 +220,7 @@
 | `githubRepositoryName` | `rich.ts` | The repository name of a GitHub home URL the user typed, by Rust; none for anything else or without `VvCore`. |
 | `wikilinkSegments` | `rich.ts` | Cuts `text` at wikilinks via Rust (`VvCore.wikilinkSegments`); headless tests without `VvCore` keep text whole. |
 | `docListOrdinals` | `rich.ts` | Each sibling's number in a numbered list, counted by Rust (`VvCore.docListOrdinals`); 0 for a block that is not numbered. |
+| `imageDiffMask` | `rich.ts` | The difference mask of a before and an after screenshot, computed by Rust off the UI thread (`VvRichExport.imageDiffMask`); none without it. |
 | `setCoreBridgeForTest` | `rich.ts` | Installs a synchronous `VvCore` stub for headless `nsh test` runs; returns a cleanup callback. |
 | `installNativeI18n` | `rich.ts` | Routes `@vibevalley/i18n` through native Rust `VvI18n` when the host registers it. |
 | `appHistory` | `router/context.tsx` | The one history of the app's page, for code outside the tree (the host's "open this route"). |

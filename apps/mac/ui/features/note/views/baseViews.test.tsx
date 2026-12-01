@@ -12,8 +12,8 @@ import { buildSandboxedHtml } from "./noteFiles";
 
 installBaseCellBridgeStub();
 
-test("baseModel covers all 15 BaseColumnKinds, joins the server timeline to rows, and builds sandboxed HTML", () => {
-  expect(BaseColumnKindValues).toHaveLength(15);
+test("baseModel covers all 16 BaseColumnKinds, joins the server timeline to rows, and builds sandboxed HTML", () => {
+  expect(BaseColumnKindValues).toHaveLength(16);
   for (const kind of BaseColumnKindValues) expect(columnKindIcon(kind)).toBeTruthy();
 
   const firstRow: BaseRow = {

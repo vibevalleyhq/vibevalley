@@ -111,7 +111,7 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | 聊清楚、安排活、完成 | talk it through, get it worked, finish | 任务的 `backlog`；`todo`、`in_progress`；`in_review` 到 `done` |  |
 | 验收 | review; pass, send back | `Issue.review`（`issue.review`；打回是带话挪回待办，`reject`） | 审核 |
 | 验收意见 | review note | finding（`Issue.findings`） | 草（农场的皮里用） |
-| 验收标准 | criteria | `Issue.criteria`、`CriterionCheck`、`CheckResult` |  |
+| 验收标准、验收表 | acceptance standards, acceptance table | 验收表的行（`Issue.acceptanceNoteId` 指向的 Base；`AcceptanceCheck`、`AcceptanceResult`、`AcceptanceProgress`） |  |
 | 问题 | question | questions（`Issue.questions`、`Question`） | 缺肥 |
 | 轨迹 | trajectory | `SessionEvent`（服务端由 `Journal` 记，页面由 `Trajectory`、`WorkLog` 画） | 干活过程、日志（指轨迹时）、trace |
 | 记忆 | memory | memory（`Memory`） | 记忆库、记性（中文界面） |

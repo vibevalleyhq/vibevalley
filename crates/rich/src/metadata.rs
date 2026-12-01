@@ -153,7 +153,11 @@ pub fn rich_metadata() -> RichMetadata {
                             optional: *optional,
                         })
                         .collect(),
-                    returns: f.returns.clone(),
+                    returns: if f.promises() {
+                        Some(format!("Promise<{}>", f.returns.as_deref().unwrap_or("void")))
+                    } else {
+                        f.returns.clone()
+                    },
                 })
                 .collect(),
         })

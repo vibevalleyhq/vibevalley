@@ -252,6 +252,7 @@ describe("vdp TS embedded DSL", () => {
       "base-interaction",
       "dismiss-layers",
       "issues",
+      "acceptance",
       "chat",
       "chat-session",
       "library",

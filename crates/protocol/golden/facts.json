@@ -183,11 +183,7 @@
         }
       ],
       "blockedBy": [],
-      "checks": [],
       "createdAt": 1794497780000,
-      "criteria": [
-        "logs in"
-      ],
       "deliver": "change",
       "description": "Fix the login",
       "findings": [],
@@ -230,9 +226,7 @@
         }
       ],
       "blockedBy": [],
-      "checks": [],
       "createdAt": 1794495560000,
-      "criteria": [],
       "deliver": "change",
       "description": "",
       "findings": [],
@@ -283,7 +277,6 @@
         }
       ],
       "blockedBy": [],
-      "checks": [],
       "conflict": {
         "base": "main",
         "files": [
@@ -291,7 +284,6 @@
         ]
       },
       "createdAt": 1794493340000,
-      "criteria": [],
       "deliver": "change",
       "description": "",
       "findings": [],
@@ -334,9 +326,7 @@
         }
       ],
       "blockedBy": [],
-      "checks": [],
       "createdAt": 1794491120000,
-      "criteria": [],
       "deliver": "answer",
       "description": "",
       "findings": [],
@@ -379,9 +369,7 @@
         }
       ],
       "blockedBy": [],
-      "checks": [],
       "createdAt": 1794488900000,
-      "criteria": [],
       "deliver": "change",
       "description": "",
       "findings": [],
@@ -425,7 +413,6 @@
         }
       ],
       "blockedBy": [],
-      "checks": [],
       "constraints": {
         "acceptance": true,
         "check": "sh check.sh",
@@ -434,7 +421,6 @@
         ]
       },
       "createdAt": 1794486680000,
-      "criteria": [],
       "deliver": "change",
       "description": "",
       "findings": [],
@@ -471,9 +457,7 @@
         }
       ],
       "blockedBy": [],
-      "checks": [],
       "createdAt": 1794484460000,
-      "criteria": [],
       "deliver": "change",
       "description": "",
       "findings": [],
@@ -511,9 +495,7 @@
         }
       ],
       "blockedBy": [],
-      "checks": [],
       "createdAt": 1794482240000,
-      "criteria": [],
       "deliver": "change",
       "description": "",
       "findings": [],
@@ -551,10 +533,8 @@
         }
       ],
       "blockedBy": [],
-      "checks": [],
       "closedAt": 1794500000000,
       "createdAt": 1794480020000,
-      "criteria": [],
       "deliver": "change",
       "delivered": "merged",
       "description": "",
@@ -593,10 +573,8 @@
       ],
       "blockedBy": [],
       "canceled": "dismissed",
-      "checks": [],
       "closedAt": 1794500000000,
       "createdAt": 1794477800000,
-      "criteria": [],
       "deliver": "change",
       "description": "",
       "findings": [],
@@ -633,9 +611,7 @@
         }
       ],
       "blockedBy": [],
-      "checks": [],
       "createdAt": 1794475580000,
-      "criteria": [],
       "deliver": "change",
       "description": "",
       "findings": [],
@@ -666,7 +642,6 @@
   },
   {
     "at": 1794500120000,
-    "checks": [],
     "id": "w2",
     "outcome": "completed",
     "questions": [
@@ -684,7 +659,6 @@
   },
   {
     "at": 1794500180000,
-    "checks": [],
     "id": "w3",
     "outcome": "completed",
     "questions": [],
@@ -704,13 +678,6 @@
       "unsure": []
     },
     "at": 1794500240000,
-    "checks": [
-      {
-        "criterion": 0,
-        "proof": "ran it",
-        "result": "met"
-      }
-    ],
     "id": "w4",
     "outcome": "completed",
     "questions": [],
@@ -724,7 +691,6 @@
   },
   {
     "at": 1794500300000,
-    "checks": [],
     "id": "w6",
     "outcome": "failed",
     "questions": [],

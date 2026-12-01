@@ -45,8 +45,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "canceled",
           "since": 1795122443624,
@@ -107,8 +105,6 @@
         "reviewedAt": 1795176443624,
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "done",
           "since": 1795176443624,
@@ -164,8 +160,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "working",
           "since": 1795158443624,
@@ -224,8 +218,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "done",
           "since": 1795190843624,
@@ -283,8 +275,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "queued",
           "since": 1795192643624,
@@ -335,8 +325,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "refining": {
           "session": "w5",
           "name": "起草员"
@@ -399,8 +387,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "queued",
           "since": 1795192943624,
@@ -473,8 +459,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": ["过期回到登录页", "展示过期原因提示", "补齐回归测试"],
-        "checks": [],
         "stage": {
           "state": "working",
           "since": 1795194263624,
@@ -495,7 +479,15 @@
             }
           ]
         },
-        "bodyNoteId": "note_iss_i18"
+        "bodyNoteId": "note_iss_i18",
+        "acceptanceNoteId": "note_acc_i18",
+        "acceptance": {
+          "passed": 1,
+          "failed": 0,
+          "pending": 2,
+          "notApplicable": 0,
+          "total": 3
+        }
       },
       {
         "id": "i33",
@@ -560,8 +552,6 @@
             "options": ["使用用户默认配置", "强制使用登录 Shell"]
           }
         ],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "asking",
           "since": 1795194143624,
@@ -640,19 +630,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": ["列表视图按状态分组", "Esc 回到对应泳道卡片"],
-        "checks": [
-          {
-            "criterion": 0,
-            "result": "met",
-            "proof": "ListView 分组测试通过"
-          },
-          {
-            "criterion": 1,
-            "result": "met",
-            "proof": "keyboard escape 回归通过"
-          }
-        ],
         "stage": {
           "state": "reviewing",
           "since": 1795193543624,
@@ -683,7 +660,15 @@
           ],
           "prompt": "handed_back"
         },
-        "bodyNoteId": "note_iss_i31"
+        "bodyNoteId": "note_iss_i31",
+        "acceptanceNoteId": "note_acc_i31",
+        "acceptance": {
+          "passed": 2,
+          "failed": 0,
+          "pending": 0,
+          "notApplicable": 0,
+          "total": 2
+        }
       },
       {
         "id": "i34",
@@ -743,8 +728,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "stuck",
           "since": 1795193723624,

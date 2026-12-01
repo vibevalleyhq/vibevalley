@@ -74,6 +74,8 @@ export function columnKindIcon(kind: BaseColumnKind): IconName {
       return "ticked";
     case "media":
       return "image";
+    case "compare":
+      return "diff";
     case "issueRef":
       return "issues";
     case "agentRef":
@@ -153,6 +155,8 @@ export function columnWidthPx(col: BaseColumn): number {
       return 140;
     case "media":
       return 88;
+    case "compare":
+      return 176;
     case "noteRef":
     case "issueRef":
       return 200;

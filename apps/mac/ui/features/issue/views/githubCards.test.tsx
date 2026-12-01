@@ -37,8 +37,6 @@ function reviewIssue(overrides: Partial<Issue> = {}): Issue {
     moves: movesFrom("in_review", ["todo", "done", "canceled"], true),
     priority: "medium",
     deliver: "change",
-    criteria: [],
-    checks: [],
     questions: [],
     findings: [],
     assignments: [

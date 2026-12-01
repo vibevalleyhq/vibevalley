@@ -16,7 +16,7 @@ import { type BoardDensity, defaultFields, formatCompactDateLabel, type Hierarch
 import { useIssues, useNameOf } from "../../model/history";
 import { blockerIssuesOf, childIssuesOf, indexedBlockersOf, indexedChildrenOf, type IssueIndex } from "../../model/meta";
 import { BlockedByChips, CardChildRows, OwnerMark, ParentBadge, TagPills } from "../IssueMetaControls";
-import { CardFace, FlagChip, PriorityMark, ProgressMark, StatusMark } from "../Marks";
+import { AcceptanceMark, CardFace, FlagChip, PriorityMark, ProgressMark, StatusMark } from "../Marks";
 import type { Drag } from "./dragFsm";
 
 export function DropPlaceholder(props: { lane: Lane; number?: string | undefined; title: string; height: number; compact?: boolean | undefined }) {
@@ -151,7 +151,14 @@ export function CardSurface(props: {
   const attachmentCount = computed(() => props.card.issue.attachments?.length ?? 0);
   // Two fixed rows so every card keeps the same anchors: how it goes on top, what it is about below.
   const progressRow = computed(
-    () => showsStatus() || unassignedTodo() || Boolean(showProgress()) || Boolean(dateLabel()) || attachmentCount() > 0 || look().flags.length > 0,
+    () =>
+      showsStatus() ||
+      unassignedTodo() ||
+      Boolean(showProgress()) ||
+      Boolean(look().acceptance) ||
+      Boolean(dateLabel()) ||
+      attachmentCount() > 0 ||
+      look().flags.length > 0,
   );
   const aboutRow = computed(() => Boolean(parentIssue()) || blockerIssues().length > 0 || tags().length > 0);
   const marks = computed(() => progressRow() || aboutRow());
@@ -208,6 +215,7 @@ export function CardSurface(props: {
                       </View>
                     </If>
                     <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} total={pg().total} />}</If>
+                    <If when={fields().progress ? look().acceptance : undefined}>{(acc) => <AcceptanceMark progress={acc()} />}</If>
                     <If when={dateLabel()}>
                       {(dt) => (
                         <View testID={isInteractive() ? "card-date" : undefined} class="shrink-0 flex-row items-center gap-1">

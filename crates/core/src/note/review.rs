@@ -1,25 +1,24 @@
-//! Built-in UI/Product Review Checklist `Base` template and pure bidirectional
-//! reconciliation between `DocDocument` (`MediaAnnotation`) and `BaseDocument` (`BaseRow`) (`#145`).
+//! Pure bidirectional reconciliation between `DocDocument` (`MediaAnnotation`) and a UI review acceptance table
+//! (`BaseRow`, `#145`): each annotation is a 走查发现 row.
 
 use std::collections::BTreeMap;
 
 use vibevalley_protocol::{
-    BaseAgentColumnConfig, BaseAnnotationRef, BaseCellValue, BaseColumn, BaseColumnKind, BaseRow, BaseSelectOption, BaseSheet, BaseSummaryConfig,
-    BaseSummaryOp, BaseViewConfig, BaseViewKind, MediaAnnotation, MediaAnnotationSeverity, MediaAnnotationStatus, ReviewSyncDirection,
+    AcceptanceResult, BaseAnnotationRef, BaseCellValue, BaseColumnKind, BaseRow, BaseSheet, MediaAnnotation, MediaAnnotationSeverity, MediaAnnotationStatus,
+    ReviewSyncDirection,
 };
 
+use crate::note::acceptance::{ACC_COL_KIND, ACC_COL_MEDIA, ACC_COL_RESULT, ACC_COL_SEVERITY, ACC_COL_STANDARD, ACC_COL_TO_ISSUE, AcceptanceRowKind};
 use crate::note::annotation::{collect_doc_annotations, mutate_doc_annotation_by_id};
 use crate::note::base::{BaseDocument, cell_as_text, text_cell};
 use crate::note::doc::DocDocument;
 
-/// Canonical column IDs for the built-in UI/Product Review Checklist `Base` template.
-pub const REVIEW_COL_TITLE: &str = "c_title";
-pub const REVIEW_COL_SEVERITY: &str = "c_severity";
-pub const REVIEW_COL_STATUS: &str = "c_status";
-pub const REVIEW_COL_MODULE: &str = "c_module";
-pub const REVIEW_COL_SCREENSHOT: &str = "c_screenshot";
-pub const REVIEW_COL_ISSUE: &str = "c_issue";
-pub const REVIEW_COL_AGENT: &str = "c_agent";
+/// The columns of the UI review acceptance table that `MediaAnnotation`s sync with.
+pub const REVIEW_COL_TITLE: &str = ACC_COL_STANDARD;
+pub const REVIEW_COL_SEVERITY: &str = ACC_COL_SEVERITY;
+pub const REVIEW_COL_RESULT: &str = ACC_COL_RESULT;
+pub const REVIEW_COL_SCREENSHOT: &str = ACC_COL_MEDIA;
+pub const REVIEW_COL_TO_ISSUE: &str = ACC_COL_TO_ISSUE;
 
 /// Outcome of a pure bidirectional reconciliation between a `Doc` and a `Base` review checklist.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,193 +40,22 @@ pub struct BaseRowAnnotationPatch {
     pub issue_id: Option<Option<String>>,
 }
 
-/// Builds the canonical UI/Product Review Checklist [`BaseDocument`] template
-/// (`标题` / `严重度` / `状态` / `模块` / `截图` / `关联工单` / `Agent 转工单与诊断` + `Table`/`Board`/`Gallery` views).
-pub fn review_checklist_base_document(title: &str, spawn_issue_repo: Option<&str>) -> BaseDocument {
-    let sheet_name = {
-        let trimmed = title.trim();
-        if trimmed.is_empty() {
-            "UI Review Checklist".to_owned()
-        } else {
-            trimmed.to_owned()
-        }
-    };
+/// An annotation is open while its row is pending or failing, and resolved once it passes or does not apply.
+fn status_of_result(result: AcceptanceResult) -> MediaAnnotationStatus {
+    match result {
+        AcceptanceResult::Pending | AcceptanceResult::Fail => MediaAnnotationStatus::Open,
+        AcceptanceResult::Pass | AcceptanceResult::NotApplicable => MediaAnnotationStatus::Resolved,
+    }
+}
 
-    BaseDocument {
-        version: 1,
-        sheets: vec![BaseSheet {
-            id: "sheet1".to_owned(),
-            name: sheet_name,
-            columns: vec![
-                BaseColumn {
-                    id: REVIEW_COL_TITLE.to_owned(),
-                    name: "标题".to_owned(),
-                    kind: BaseColumnKind::Text,
-                    options: None,
-                    agent_config: None,
-                    formula: None,
-                    width: Some(260),
-                    is_primary: Some(true),
-                    description: None,
-                    default_value: None,
-                    constraints: None,
-                    frozen: None,
-                },
-                BaseColumn {
-                    id: REVIEW_COL_SEVERITY.to_owned(),
-                    name: "严重度".to_owned(),
-                    kind: BaseColumnKind::Select,
-                    options: Some(vec![
-                        BaseSelectOption {
-                            value: "p0".to_owned(),
-                            label: Some("P0".to_owned()),
-                            color: Some("berry".to_owned()),
-                        },
-                        BaseSelectOption {
-                            value: "p1".to_owned(),
-                            label: Some("P1".to_owned()),
-                            color: Some("amber".to_owned()),
-                        },
-                        BaseSelectOption {
-                            value: "p2".to_owned(),
-                            label: Some("P2".to_owned()),
-                            color: Some("water".to_owned()),
-                        },
-                        BaseSelectOption {
-                            value: "ux".to_owned(),
-                            label: Some("UX".to_owned()),
-                            color: Some("stone".to_owned()),
-                        },
-                    ]),
-                    agent_config: None,
-                    formula: None,
-                    width: Some(110),
-                    is_primary: None,
-                    description: None,
-                    default_value: None,
-                    constraints: None,
-                    frozen: None,
-                },
-                BaseColumn {
-                    id: REVIEW_COL_STATUS.to_owned(),
-                    name: "状态".to_owned(),
-                    kind: BaseColumnKind::Select,
-                    options: Some(vec![
-                        BaseSelectOption {
-                            value: "open".to_owned(),
-                            label: Some("Open".to_owned()),
-                            color: Some("amber".to_owned()),
-                        },
-                        BaseSelectOption {
-                            value: "in_progress".to_owned(),
-                            label: Some("In Progress".to_owned()),
-                            color: Some("water".to_owned()),
-                        },
-                        BaseSelectOption {
-                            value: "resolved".to_owned(),
-                            label: Some("Resolved".to_owned()),
-                            color: Some("green".to_owned()),
-                        },
-                    ]),
-                    agent_config: None,
-                    formula: None,
-                    width: Some(120),
-                    is_primary: None,
-                    description: None,
-                    default_value: None,
-                    constraints: None,
-                    frozen: None,
-                },
-                BaseColumn {
-                    id: REVIEW_COL_MODULE.to_owned(),
-                    name: "模块".to_owned(),
-                    kind: BaseColumnKind::Text,
-                    options: None,
-                    agent_config: None,
-                    formula: None,
-                    width: Some(140),
-                    is_primary: None,
-                    description: None,
-                    default_value: None,
-                    constraints: None,
-                    frozen: None,
-                },
-                BaseColumn {
-                    id: REVIEW_COL_SCREENSHOT.to_owned(),
-                    name: "截图".to_owned(),
-                    kind: BaseColumnKind::Media,
-                    options: None,
-                    agent_config: None,
-                    formula: None,
-                    width: Some(140),
-                    is_primary: None,
-                    description: None,
-                    default_value: None,
-                    constraints: None,
-                    frozen: None,
-                },
-                BaseColumn {
-                    id: REVIEW_COL_ISSUE.to_owned(),
-                    name: "关联工单".to_owned(),
-                    kind: BaseColumnKind::IssueRef,
-                    options: None,
-                    agent_config: None,
-                    formula: None,
-                    width: Some(140),
-                    is_primary: None,
-                    description: None,
-                    default_value: None,
-                    constraints: None,
-                    frozen: None,
-                },
-                BaseColumn {
-                    id: REVIEW_COL_AGENT.to_owned(),
-                    name: "Agent 转工单与诊断".to_owned(),
-                    kind: BaseColumnKind::AgentAction,
-                    options: None,
-                    agent_config: Some(BaseAgentColumnConfig {
-                        agent_id: None,
-                        prompt_template: "Diagnose and fix review finding ({{row_id}}): {{标题}} [{{严重度}} / {{状态}}] in {{模块}}".to_owned(),
-                        target_column_id: None,
-                        spawn_issue_repo: spawn_issue_repo.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
-                    }),
-                    formula: None,
-                    width: Some(180),
-                    is_primary: None,
-                    description: None,
-                    default_value: None,
-                    constraints: None,
-                    frozen: None,
-                },
-            ],
-            rows: Vec::new(),
-            views: vec![
-                BaseViewConfig {
-                    id: "v_table".to_owned(),
-                    name: "Table".to_owned(),
-                    kind: BaseViewKind::Table,
-                    summaries: Some(vec![BaseSummaryConfig {
-                        column_id: REVIEW_COL_TITLE.to_owned(),
-                        op: BaseSummaryOp::Count,
-                    }]),
-                    ..Default::default()
-                },
-                BaseViewConfig {
-                    id: "v_board".to_owned(),
-                    name: "Board".to_owned(),
-                    kind: BaseViewKind::Board,
-                    group_by: Some(REVIEW_COL_STATUS.to_owned()),
-                    ..Default::default()
-                },
-                BaseViewConfig {
-                    id: "v_gallery".to_owned(),
-                    name: "Gallery".to_owned(),
-                    kind: BaseViewKind::Gallery,
-                    ..Default::default()
-                },
-            ],
-            decoration: None,
-        }],
+/// The verdict an annotation's status asks for, keeping the row's verdict when it already agrees.
+fn result_for_status(current: Option<AcceptanceResult>, status: MediaAnnotationStatus) -> AcceptanceResult {
+    match current {
+        Some(r) if status_of_result(r) == status => r,
+        _ => match status {
+            MediaAnnotationStatus::Open => AcceptanceResult::Fail,
+            MediaAnnotationStatus::Resolved => AcceptanceResult::Pass,
+        },
     }
 }
 
@@ -267,11 +95,11 @@ pub fn apply_annotation_to_base_row(
     now: i64,
     generated_row_id: &str,
 ) -> (String, bool) {
-    let title_col = find_col_id(sheet, REVIEW_COL_TITLE, BaseColumnKind::Text, &["title", "标题", "name"]);
+    let title_col = find_col_id(sheet, REVIEW_COL_TITLE, BaseColumnKind::Text, &["title", "标题", "标准", "name"]);
     let severity_col = find_named_col_id(sheet, REVIEW_COL_SEVERITY, &["severity", "严重度", "priority"]);
-    let status_col = find_named_col_id(sheet, REVIEW_COL_STATUS, &["status", "状态"]);
-    let screenshot_col = find_col_id(sheet, REVIEW_COL_SCREENSHOT, BaseColumnKind::Media, &["screenshot", "截图", "media"]);
-    let issue_col = find_col_id(sheet, REVIEW_COL_ISSUE, BaseColumnKind::IssueRef, &["issue", "关联工单"]);
+    let result_col = find_named_col_id(sheet, REVIEW_COL_RESULT, &["result", "结果", "status", "状态"]);
+    let screenshot_col = find_col_id(sheet, REVIEW_COL_SCREENSHOT, BaseColumnKind::Media, &["screenshot", "截图", "附件", "media"]);
+    let kind_col = sheet.columns.iter().any(|c| c.id == ACC_COL_KIND).then(|| ACC_COL_KIND.to_owned());
 
     let target_ref = BaseAnnotationRef {
         note_id: doc_note_id.to_owned(),
@@ -303,9 +131,13 @@ pub fn apply_annotation_to_base_row(
             .filter(|s| !s.is_empty())
             .unwrap_or(generated_row_id)
             .to_owned();
+        let mut cells = BTreeMap::new();
+        if let Some(col_id) = &kind_col {
+            cells.insert(col_id.clone(), text_cell(AcceptanceRowKind::Finding.as_str()));
+        }
         sheet.rows.push(BaseRow {
             id: row_id,
-            cells: BTreeMap::new(),
+            cells,
             note_id: String::new(),
             annotation_ref: Some(target_ref.clone()),
             created_at: now,
@@ -334,8 +166,9 @@ pub fn apply_annotation_to_base_row(
             changed = true;
         }
     }
-    if let Some(col_id) = status_col {
-        let next = text_cell(ann.status.as_str());
+    if let Some(col_id) = result_col {
+        let current = row.cells.get(&col_id).and_then(|c| AcceptanceResult::parse(&cell_as_text(c)));
+        let next = text_cell(result_for_status(current, ann.status).as_str());
         if row.cells.get(&col_id) != Some(&next) {
             row.cells.insert(col_id, next);
             changed = true;
@@ -350,23 +183,6 @@ pub fn apply_annotation_to_base_row(
             changed = true;
         }
     }
-    if let Some(col_id) = issue_col {
-        match ann.issue_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            Some(iid) => {
-                let next = BaseCellValue::IssueRef { issue_id: iid.to_owned() };
-                if row.cells.get(&col_id) != Some(&next) {
-                    row.cells.insert(col_id, next);
-                    changed = true;
-                }
-            }
-            None => {
-                if row.cells.remove(&col_id).is_some() {
-                    changed = true;
-                }
-            }
-        }
-    }
-
     if changed {
         row.updated_at = now;
     }
@@ -392,7 +208,7 @@ pub fn clear_annotation_ref_on_base_sheet(sheet: &mut BaseSheet, doc_note_id: &s
 /// Extracts review fields from a [`BaseRow`] so edits on the Base checklist can sync back to a linked [`MediaAnnotation`].
 pub fn extract_annotation_patch_from_base_row(sheet: &BaseSheet, row: &BaseRow) -> BaseRowAnnotationPatch {
     let mut patch = BaseRowAnnotationPatch::default();
-    if let Some(col_id) = find_col_id(sheet, REVIEW_COL_TITLE, BaseColumnKind::Text, &["title", "标题", "name"])
+    if let Some(col_id) = find_col_id(sheet, REVIEW_COL_TITLE, BaseColumnKind::Text, &["title", "标题", "标准", "name"])
         && let Some(cell) = row.cells.get(&col_id)
     {
         let title = cell_as_text(cell).trim().to_owned();
@@ -405,20 +221,22 @@ pub fn extract_annotation_patch_from_base_row(sheet: &BaseSheet, row: &BaseRow) 
     {
         patch.severity = MediaAnnotationSeverity::parse(&cell_as_text(cell));
     }
-    if let Some(col_id) = find_named_col_id(sheet, REVIEW_COL_STATUS, &["status", "状态"])
+    if let Some(col_id) = find_named_col_id(sheet, REVIEW_COL_RESULT, &["result", "结果", "status", "状态"])
         && let Some(cell) = row.cells.get(&col_id)
     {
-        patch.status = MediaAnnotationStatus::parse(&cell_as_text(cell));
+        let raw = cell_as_text(cell);
+        patch.status = AcceptanceResult::parse(&raw)
+            .map(status_of_result)
+            .or_else(|| MediaAnnotationStatus::parse(&raw));
     }
-    if let Some(col_id) = find_col_id(sheet, REVIEW_COL_ISSUE, BaseColumnKind::IssueRef, &["issue", "关联工单"]) {
-        patch.issue_id = Some(match row.cells.get(&col_id) {
-            Some(BaseCellValue::IssueRef { issue_id }) if !issue_id.trim().is_empty() => Some(issue_id.trim().to_owned()),
-            Some(BaseCellValue::AgentRun {
-                spawned_issue_id: Some(issue_id),
-                ..
-            }) if !issue_id.trim().is_empty() => Some(issue_id.trim().to_owned()),
-            _ => None,
-        });
+    if let Some(col_id) = find_col_id(sheet, REVIEW_COL_TO_ISSUE, BaseColumnKind::AgentAction, &["issue", "转工单"])
+        && let Some(BaseCellValue::AgentRun {
+            spawned_issue_id: Some(issue_id),
+            ..
+        }) = row.cells.get(&col_id)
+        && !issue_id.trim().is_empty()
+    {
+        patch.issue_id = Some(Some(issue_id.trim().to_owned()));
     }
     patch
 }
@@ -590,15 +408,14 @@ pub fn reconcile_review_checklist(
 
 #[cfg(test)]
 mod tests {
-    use vibevalley_protocol::{BlockKind, DocBlock, JsNumber, MediaAnnotationKind, MediaAnnotationRect};
+    use vibevalley_protocol::{AcceptancePreset, BlockKind, DocBlock, JsNumber, MediaAnnotationKind, MediaAnnotationRect};
 
     use super::*;
+    use crate::note::acceptance::acceptance_base_document;
 
     #[test]
     fn template_and_bidirectional_reconcile_sync_doc_and_base() {
-        let mut base_doc = review_checklist_base_document("VDP Audit", Some("vibevalley"));
-        assert_eq!(base_doc.sheets[0].columns.len(), 7);
-        assert_eq!(base_doc.sheets[0].views.len(), 3);
+        let mut base_doc = acceptance_base_document(AcceptancePreset::UiReview, &[], Some("vibevalley"), 1);
 
         let mut doc = DocDocument {
             version: 1,
@@ -657,10 +474,20 @@ mod tests {
         assert_eq!(cell_as_text(&row.cells[REVIEW_COL_SCREENSHOT]), "asset/light.png");
 
         // Now edit the Base row status -> resolved and link an issue, then reconcile BaseToDoc.
-        row.cells.insert(REVIEW_COL_STATUS.to_owned(), text_cell("resolved"));
+        assert_eq!(cell_as_text(&row.cells[ACC_COL_KIND]), "finding");
+        assert_eq!(cell_as_text(&row.cells[REVIEW_COL_RESULT]), "fail");
+        row.cells.insert(REVIEW_COL_RESULT.to_owned(), text_cell("pass"));
         row.cells.insert(REVIEW_COL_SEVERITY.to_owned(), text_cell("p2"));
-        row.cells
-            .insert(REVIEW_COL_ISSUE.to_owned(), BaseCellValue::IssueRef { issue_id: "i145".to_owned() });
+        row.cells.insert(
+            REVIEW_COL_TO_ISSUE.to_owned(),
+            BaseCellValue::AgentRun {
+                status: "done".to_owned(),
+                summary: None,
+                session_id: None,
+                spawned_issue_id: Some("i145".to_owned()),
+                updated_at: 150,
+            },
+        );
 
         let out2 = reconcile_review_checklist("n_doc", &mut doc, &mut base_doc, None, ReviewSyncDirection::BaseToDoc, 200, || {
             "unused".to_owned()

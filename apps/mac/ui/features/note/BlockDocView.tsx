@@ -44,7 +44,6 @@ import {
   type BlockFocusTarget,
   type BlockSuggestionDiff,
   blocksToMarkdown,
-  buildVisualReviewBaseDocument,
   collectBlockIds,
   collectBlocksByIdSet,
   columnsOf,
@@ -84,7 +83,7 @@ import { buildDocAnnotationIndex, type DocAnnotationRef } from "./doc/mediaAnnot
 import { MediaAnnotationOverlay } from "./doc/MediaAnnotationOverlay";
 import { NoteMediaProvider, useResolvedNoteMediaSrc } from "./doc/resolveMediaSrc";
 import { caretLabelPlacement, CollaboratorCaretLabel, CollaboratorCaretLine, filterRemotePresences } from "./PresenceBadges";
-import { createTypedNote, useNoteSuggestions } from "./store";
+import { useNoteSuggestions } from "./store";
 
 interface BlockBoxLayout {
   readonly x: number;
@@ -273,13 +272,9 @@ export function BlockDocView(props: BlockDocViewProps) {
   const isReviewSlashIntent = (text: string): boolean => /\/(?:review(?:-table)?|zoucha|duibi|走查表?|对照)/iu.test(text);
 
   const materializeReviewTableForBlock = (targetBlockId: string) => {
-    const baseDoc = buildVisualReviewBaseDocument();
-    const content = `${JSON.stringify(baseDoc, null, 2)}\n`;
-    void createTypedNote("base", t("web.note.doc.reviewTemplateTitle"), {
-      parentId: props.note.id,
-      files: [{ path: "structure/base.json", content, mime: "application/json" }],
-    })
-      .then((made) => {
+    void api.note.base
+      .create({ title: t("web.note.doc.reviewTemplateTitle"), template: "ui_review", parentId: props.note.id, announce: false })
+      .then(({ note: made, snapshot }) => {
         const cur = untracked(blocks);
         const found = findBlockById(cur, targetBlockId);
         if (found?.type === "baseEmbed" && found.noteId === "") {
@@ -287,7 +282,7 @@ export function BlockDocView(props: BlockDocViewProps) {
             replaceBlockById(cur, targetBlockId, () => ({
               ...found,
               noteId: made.id,
-              sheetId: "sheet_review",
+              sheetId: snapshot.activeSheetId,
               viewId: "v_table",
             })),
           );

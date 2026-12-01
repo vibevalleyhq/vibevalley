@@ -47,8 +47,6 @@ export const sampleIssue = (number: number, title: string, status: IssueStatus, 
     questions: [],
     description: "",
     blockedBy: [],
-    criteria: [],
-    checks: [],
     stage: { state: issueStageOf[status], acts: [] },
     ...fields,
   };

@@ -1,5 +1,6 @@
 import { list, t } from "@vibevalley/i18n";
 import {
+  type AcceptanceProgress,
   ISSUE_STAGE_WANTS_USER,
   isClosedIssueStatus,
   ISSUE_SCOPE_STATUSES,
@@ -239,11 +240,19 @@ export interface CardLook {
   detail: string;
   wait?: string;
   progress?: { done: number; total: number };
+  /** The acceptance table's tally, when it has rows. */
+  acceptance?: AcceptanceProgress;
 }
 
 const numberOf = (i: Issue) => `#${i.number}`;
 
 export function cardLook(c: BoardCard, nameOf: (agent: string) => string, issues: readonly Issue[] | ReadonlyMap<string, Issue>, now: number): CardLook {
+  const look = lookOf(c, nameOf, issues, now);
+  const acceptance = c.kind === "todo" || c.kind === "issue" ? c.issue.acceptance : undefined;
+  return acceptance !== undefined && acceptance.total > 0 ? { ...look, acceptance } : look;
+}
+
+function lookOf(c: BoardCard, nameOf: (agent: string) => string, issues: readonly Issue[] | ReadonlyMap<string, Issue>, now: number): CardLook {
   const flags: CardLook["flags"] = [];
   const lines: string[] = [];
   switch (c.kind) {

@@ -10,7 +10,7 @@ Note（`Note`）是 VibeValley 统一的知识、块级文档与多维数据工�
 | 5 张笔记表契约（`note`、`note_version`、`note_collab`、`note_change`、`note_suggestion`）、独立单向关联层 `entity_link` 与 `PageTree` 父子排序树 | 核心控制平面 6 路切片与 `Outbox`（[核心状态](docs/subsystems/core.md)） |
 | 统一 Loro 1.18.0 CRDT 协同同步（`note.collab.*`）、纯内存实时在场（`PresenceHub`）、按 `origin` 归因审计/选择性撤销（`note.history.*`）与人机评审建议分流（`note_suggestion`） | 会话轨迹与工作区 Git worktree（[执行会话](docs/subsystems/session.md)、[仓库](docs/subsystems/repo.md)） |
 | 30 块 `BlockKind` 结构化文档内核（`crates/core/src/note/doc.rs`，含原生交互式 SVG 架构画布 `SvgArtifact`/`VvSvgStage` + `VvGenUi` 双向联动、B站/YouTube/Twitter(X)/网页 `Embed` 隐私门面与 `note.embed.unfurl`、Dolly 纯 2D+SVG WebView `MotionScene`）、`note.asset.import` 资产导入、交互式封面（`asset/cover.<ext>` / Papertrails 横幅 / `focalY`）、Markdown 往返、`note.export.html`（`doc` / `slides` 自包含可打印 HTML，由 `crates/engines/export` 纯 Rust 画出图表、Mermaid、公式与代码高亮；PDF 由浏览器打印生成，不内置排版引擎）、Presenter 演示切分与交互规范 | 原生 GPUI/WKWebView 窗口宿主外壳（[客户端](docs/subsystems/app.md)） |
-| 多维数据库 Base 内核（12 种 `BaseColumnKind`、4 种 `BaseViewKind`、Row=Page 关联 `page_note_id`、安全公式求值与 `agentAction` 批量派工） | 工单状态机与自动派活调度细节（[工单](docs/subsystems/issue.md)） |
+| 多维数据库 Base 内核（16 种 `BaseColumnKind`、4 种 `BaseViewKind`、Row=Page 关联 `page_note_id`、安全公式求值与 `agentAction` 批量派工） | 工单状态机与自动派活调度细节（[工单](docs/subsystems/issue.md)） |
 | `entity_link` N:M 单向图谱提取与三通道发现查询（`parsed` / `explicit` / `agent`）、`NoteType` SEP-2640 渐进披露技能（`skill://note/*`）及 `vv_note_*` / `vv_entity_link_*` / `vv_doc_*` / `vv_base_*` 工具端口 | 频道消息投递与路由（[频道](docs/subsystems/channel.md)）、主助手提示词装配（[助手](docs/subsystems/orchestrator.md)） |
 | 顶层 `crates/server/src/note/` 下并列维护 `library` 与 `media/` 入口 | 媒体生成任务机与素材库细则（[媒体和素材库](docs/subsystems/media.md)） |
 
@@ -18,9 +18,9 @@ Note（`Note`）是 VibeValley 统一的知识、块级文档与多维数据工�
 
 | 位置 | 职责 |
 |---|---|
-| `crates/protocol/src/contract/note.rs`、`crates/protocol/src/contract/endpoints/note.rs` | 跨端强类型契约与 TS 生成源：`NoteType`、30 种 `BlockKind`（含 `SvgArtifact`、`Embed`、`MotionScene`、`Media`/`Compare` 非破坏性 `MediaAnnotation` 标注层与 `Table.columnWidths`）、`NoteCover` / `NoteAssetImport` / `NoteExportHtml` / `EmbedMeta`、`DocView`（含 `annotationSummary`）、12 种 `BaseColumnKind` / 4 种 `BaseViewKind` / `BaseAnnotationRef`、全局单向关联 `EntityRef` / `EntityLink` / `RelationKind` / `LinkOrigin`、协同/在场/建议/历史消息与 `note.*` / `entity.link.*` RPC（含 `note.cover.set`、`note.asset.import`、`note.export.html`、`note.embed.unfurl`、`note.annotation.{upsert,delete}`、`note.base.syncReview`、`entity.link.{list,upsert,delete}`）+ 3 条 SSE 订阅（`note.follow`、`note.suggestion.follow`、`note.presence.follow`） |
+| `crates/protocol/src/contract/note.rs`、`crates/protocol/src/contract/endpoints/note.rs` | 跨端强类型契约与 TS 生成源：`NoteType`、30 种 `BlockKind`（含 `SvgArtifact`、`Embed`、`MotionScene`、`Media`/`Compare` 非破坏性 `MediaAnnotation` 标注层与 `Table.columnWidths`）、`NoteCover` / `NoteAssetImport` / `NoteExportHtml` / `EmbedMeta`、`DocView`（含 `annotationSummary`）、16 种 `BaseColumnKind`（含 before/after 成组的 `Compare`）/ 4 种 `BaseViewKind` / `BaseAnnotationRef`、全局单向关联 `EntityRef` / `EntityLink` / `RelationKind` / `LinkOrigin`、协同/在场/建议/历史消息与 `note.*` / `entity.link.*` RPC（含 `note.cover.set`、`note.asset.import`、`note.export.html`、`note.embed.unfurl`、`note.annotation.{upsert,delete}`、`note.base.syncReview`、`entity.link.{list,upsert,delete}`）+ 3 条 SSE 订阅（`note.follow`、`note.suggestion.follow`、`note.presence.follow`） |
 | `packages/protocol/src/schema.gen.ts`、`packages/protocol/src/endpoints.gen.ts` | 由 Rust 生成的前端 Zod Codec（`satisfies Codec<T.*>`）与端点表 |
-| `crates/core/src/rules/link.rs`、`crates/core/src/note/{mod,annotation,review,doc,base,links,manifest,path,preview,starter}.rs` | 纯领域内核：规范单向关联构造成员 `CanonicalLink`（主语-宾语锁、对称序归一化、`Agent` 原因必填与系统槽位/硬阻塞拒绝）、路径与大小护栏、Manifest 编解码、4 原语骨架初始化、30 块 `Doc` 解析/投影/Markdown 往返、非破坏性 `MediaAnnotation` 坐标归一化/汇总/外链提取、内置 UI/产品走查清单 `Base` 模板与 `BaseEmbed × MediaAnnotation` 双向对账、Base 过滤/排序/分组/汇总/公式/提示词投影、`[[note:...]]`/`[[issue:...]]`/`[[channel:...]]`/`[[project:...]]`/`#N` 链接解析与轻量 `NotePreview` 提取 |
+| `crates/core/src/rules/link.rs`、`crates/core/src/note/{mod,acceptance,annotation,review,doc,base,links,manifest,path,preview,starter}.rs` | 纯领域内核：规范单向关联构造成员 `CanonicalLink`（主语-宾语锁、对称序归一化、`Agent` 原因必填与系统槽位/硬阻塞拒绝）、路径与大小护栏、Manifest 编解码、4 原语骨架初始化、30 块 `Doc` 解析/投影/Markdown 往返、非破坏性 `MediaAnnotation` 坐标归一化/汇总/外链提取、验收表（`acceptance.rs`：固定列、两种预设、派发后标准锁定、按行写结果与对比、进度汇总）与 `BaseEmbed × MediaAnnotation` 双向对账（`review.rs`，每个标注是验收表里的一行走查发现）、Base 过滤/排序/分组/汇总/公式/提示词投影、`[[note:...]]`/`[[issue:...]]`/`[[channel:...]]`/`[[project:...]]`/`#N` 链接解析与轻量 `NotePreview` 提取 |
 | `crates/core/src/collab/doc.rs`、`crates/core/src/collab/presence.rs` | Loro 内容平面协同内核：`CollabDoc`（`texts`/`tree`/`entries`/`lists`）、`CommitMeta`、`TextRangeAnchor` 持久游标、浅快照压缩、按 `origin` 选择性撤销与 `PresenceHub`（`EphemeralStore`） |
 | `crates/server/src/note/mod.rs`、`crates/server/src/note/manager.rs`、`crates/server/src/note/collab.rs`、`crates/server/src/note/doc.rs`、`crates/server/src/note/base.rs`、`crates/server/src/note/annotation.rs`、`crates/server/src/note/types.rs` | 服务端领域协调器 `Manager`：`OriginWriteBatcher` 微批合并、目录与 Loro 快照双同步、人类触碰路径检测与 `Suggestion` 自动分流、Doc/Base 视图投影、非破坏性标注与走查清单双向同步（`note.annotation.{upsert,delete}`、`note.base.syncReview`）、Agent 列任务准备与嵌入式技能读取 |
 | `crates/server/src/router.rs`、`crates/server/src/orchestration/note.rs`、`crates/server/src/storage/note.rs` | 编译期穷尽路由分发、`NoteWorkflow`（`note.base.runAgentColumn` 跨 `issue` 派工协调、`entity.link.*` 校验与主讨论串同步、频道 `NoteCard` 公告与媒体库/素材库桥接）、`NoteStorage` 原子落盘/快照/预览缓存/封面存储 |
@@ -200,9 +200,9 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 ### 5. 多维数据库 `Base` 规范
 
-#### 5.1 12 种列类型（`BaseColumnKind`）与单元格值契约
+#### 5.1 列类型（`BaseColumnKind`）与单元格值契约
 
-`BaseSheet` 由列定义 `columns: Vec<BaseColumn>`、行记录 `rows: Vec<BaseRow>` 与多视图 `views: Vec<BaseViewConfig>` 组成。协议与核心层的 12 种 `BaseColumnKind`（含 Stage 1 收尾新增的 `NoteRef` 与 `Formula`）规范如下：
+`BaseSheet` 由列定义 `columns: Vec<BaseColumn>`、行记录 `rows: Vec<BaseRow>` 与多视图 `views: Vec<BaseViewConfig>` 组成。协议与核心层的 `BaseColumnKind` 规范如下：
 
 | `BaseColumnKind` | 线缆名 | `BaseCellValue` (`_tag`) | 展示、排序与求值规则 |
 |---|---|---|---|
@@ -218,8 +218,34 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 | `NoteRef` | `noteRef` | `NoteRef { noteId }` | 关联其他笔记（由 `stage1-finisher` 补齐协议与链接提取），渲染带 `NoteType` 图标的可跳转胶囊并写入 `entity_link` |
 | `Formula` | `formula` | 投影计算结果（`Text` / `Number` / `Bool` 显示值） | `BaseColumn.formula: Option<String>` 定义表达式，在 `project_base_view` 阶段纯 Rust 确定性求值，不落盘冗余计算列 |
 | `AgentAction` | `agentAction` | `AgentRun { status, summary?, sessionId?, spawnedIssueId?, updatedAt }` | 读 `BaseColumn.agent_config`（`agent_id`、`prompt_template`、`target_column_id`、`spawn_issue_repo`），触发单行或全列批量 Agent 执行 |
+| `Rating` | `rating` | `Number { value }` | 星级；范围读 `constraints` |
+| `Progress` | `progress` | `Progress { current, total? }` 或 `Number { value }` | 进度条，百分比参与数值汇总 |
+| `Url` | `url` | `Text { value }` | 链接，校验 http(s) |
+| `Compare` | `compare` | `Compare { shots: [ComparePair { label, before?, after, annotations? }] }` | 一行多组 before/after（浅色、深色、窄屏……），资产写法与 `compare` 文档块相同（`asset/...` 或附件 URL）；按 `label` 合并，`cell_items` 取全部截图 |
 
 单元格怎么读成文字、数字、多值，日期单元格的起止日，评分列的星数，行的名字，都只在 `crates/core/src/note/base.rs`（`cell_as_text`、`cell_as_number`、`cell_items`、`date_bounds`、`rating_range`、`row_title`）；页面经 `vibevalley/rich` 的同步原生绑定（`baseCellText`、`baseCellNumber`、`baseCellItems`、`baseDateBounds`、`baseRatingRange`、`baseRowTitle`）逐格调用，只管排版与紧凑日期等措辞。图片标注同理：存下的标注框经 `normalizeAnnotationRect`（`normalize_rect`）收进图内，新标注编号经 `nextAnnotationNumber`（`next_annotation_number`）取；拖拽中的框保持尺寸、不小于可读大小，属于手势几何，留在页面。
+
+#### 5.1.1 验收表（工单验收的唯一真源）
+
+每张工单建单时带一张隐藏的 `base` 子笔记「验收表」（父笔记是工单正文，`inTree: false`），工单记下它的 `acceptanceNoteId`，正文「验收标准」一节放一个指向它的 `baseEmbed`。固定列的 id 与选项值是 `crates/core/src/note/acceptance.rs` 的常量，列名与选项名经 `server.acceptance.*` 词典按语言写入：
+
+| 列（id） | 类型 | 通用验收 | UI 走查 | 说明 |
+|---|---|---|---|---|
+| 标准 `c_standard` | `text`（主列） | ✓ | ✓ | 派发后锁定：已派发工单的标准行不能改文字、改类型或删除，服务端拒绝 |
+| 类型 `c_kind` | `select`：`standard` / `supplement` / `finding` | ✓ | ✓ | 派发后新加的标准行自动记为「补充」；标注同步来的行是「走查发现」 |
+| 验证方式 `c_method` | `select`：`test` / `vdp` / `manual` | ✓ | ✓ | |
+| 结果 `c_result` | `select`：`pending` / `pass` / `fail` / `na` | ✓ | ✓ | 随时可写，帮工经 `issue_report.checks` 按行 id 写 |
+| 证据 `c_proof` | `text` | ✓ | ✓ | |
+| 对比 `c_compare` | `compare` | | ✓ | 证据挂到通用表时自动补上这一列 |
+| 附件 `c_media` | `media` | ✓ | ✓ | 标注同步的截图 |
+| 模块 `c_module`、严重度 `c_severity` | `text`、`select` | | ✓ | |
+| 验证人 `c_verifier`、验证时间 `c_verified_at` | `text`、`date` | ✓ | ✓ | 结果变化时由服务端自动填 |
+| 转工单 `c_to_issue` | `agentAction` | | ✓ | 把走查发现转成工单 |
+
+- **两种预设**：`BaseTemplateKind::{Acceptance, UiReview}`（`acceptance` / `ui_review`）对应建单时的 `acceptancePreset`；原 `review_ledger` 走查清单模板并入 UI 走查预设，`note.base.syncReview` 找不到表时也建这一张。
+- **写入都过一道门**：`Manager::save_base_doc_async` 在写盘前对验收表调 `settle_acceptance_edit`（派发后标准锁定、补充行、验证人与验证时间）；直接写文件（`note.file.write`、批量写、`note.file.delete`）、采纳建议、历史还原、按来源撤销与协同导入改到验收表的 base.json 时同样先过 `settle_acceptance_file_async`，改写或删掉已派发的标准一律拒绝；`sync_note_links_in_tx` 在同一事务里把 `acceptance_progress_of_files` 算出的进度记到工单的 `acceptance` 列，看板切片随之更新。
+- **对比与走查器**：`compare` 单元格画第一组的改前、改后两张缩略图（悬停放大），画廊卡片显示改后、按住鼠标或在卡片有焦点时按住空格看改前（键盘不报松开，空格的连发停下 600 ms 后回到改后）；点开是全屏走查器（`CompareReviewer`）：从第一条待验开始，并排 / 滑动 / 按住切换 / 变化四种看法，两侧同步缩放平移，组是标签页，键盘 ←/→ 或 J/K 换行、1–4 换看法、P 通过、F 不通过、N 写证据、A 在改后图上框出问题（复用文档 `media`/`compare` 块的 `MediaAnnotation` 标注层），写下一句即成一条走查发现：框留在被看的那行这一组上、`baseRowId` 指向新行，新行（结果为不通过）的对比里带着这个框，Esc 经它的对话框关闭（共用浮层栈 #339 落地后由 `onCancel` 一处接入）。变化遮罩由 `vibevalley/rich` 的异步 `VvRichExport.imageDiffMask`（`crates/rich/src/image_diff.rs`，经 `run_offloaded` 在工作线程算，页面拿 Promise）算：两张按宽对齐缩到同宽、逐像素比较，返回 PNG data URL、变化占比与两张原尺寸，按图对缓存。
+- **按行写**：`issue_report.checks` 是 `{ row, result, proof, compare? }`，未知行 id 整批拒绝；`issue.evidence.attach`（MCP `vv_issue_evidence`、CLI `vibevalley issue evidence`）把本机截图或附件导入验收表的 `asset/`，挂到某行某组对比的 before 或 after。
 
 #### 5.2 安全 Rust 公式引擎与 `project_base_view` 投影管线
 

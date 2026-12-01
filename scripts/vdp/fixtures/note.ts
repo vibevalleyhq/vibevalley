@@ -25,7 +25,8 @@ function pngChunk(type: string, data: Uint8Array): Buffer {
   return Buffer.concat([len, typeBytes, data, crc]);
 }
 
-export function buildWalkthroughMockupPngDataUri(): string {
+/** A UI mockup screenshot as a PNG data URI; `after` draws the same screen with a wider card gap and a new banner, as a fix would. */
+export function buildWalkthroughMockupPngDataUri(variant: "before" | "after" = "before"): string {
   const width = 640;
   const height = 360;
   const stride = 1 + width * 4;
@@ -85,6 +86,11 @@ export function buildWalkthroughMockupPngDataUri(): string {
   fillRect(310, 268, 66, 14, 251, 240, 217);
   fillRect(190, 308, 96, 10, 44, 40, 36);
   fillRect(310, 306, 62, 14, 232, 240, 222);
+  if (variant === "after") {
+    fillRect(384, 64, 20, 110, 250, 248, 244);
+    fillRect(172, 176, 444, 14, 77, 122, 42);
+    fillRect(518, 11, 98, 22, 44, 106, 163);
+  }
 
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);

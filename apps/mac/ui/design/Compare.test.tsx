@@ -318,8 +318,6 @@ test("IssueAttachments omits redundant Compare upload action while preserving fi
       moves: movesFrom("in_review", ["todo", "done", "canceled"], true),
       priority: "medium",
       deliver: "change",
-      criteria: ["Compare block is posted cleanly"],
-      checks: [],
       questions: [],
       findings: [],
       assignments: [],

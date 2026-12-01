@@ -23,6 +23,8 @@ macro_rules! endpoints {
             IssueTimelineGet "issue.timeline.get" (IssueTimelineGetInput) -> (IssueTimeline) { about: ["id"], can: [User, Remote] },
             IssueCreate "issue.create" (IssueRequest) -> (AppliedIssue) { can: [User, Remote, Orchestrator] },
             IssueUpdate "issue.update" (IssueUpdateInput) -> (AppliedIssue) { about: ["id"], can: [User, Remote, Orchestrator] },
+            /// An image on the before or after side of a compare pair in one acceptance table row; returns the row's pairs.
+            IssueEvidenceAttach "issue.evidence.attach" (IssueEvidenceInput) -> (Vec<ComparePair>) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             IssueDelete "issue.delete" (IssueDeleteInput) -> () { about: ["id"], can: [User, Remote], dry_run: "issue.previewDelete" },
             /// What issue.delete would do, refused as it would be; nothing changes.
             IssuePreviewDelete "issue.previewDelete" (IssueDeleteInput) -> (Preview) { about: ["id"], can: [User, Remote] },
@@ -30,7 +32,7 @@ macro_rules! endpoints {
             IssueStatusUpdate "issue.status.update" (IssueStatusUpdateInput) -> (AppliedIssue) { about: ["id"], can: [User, Remote, Orchestrator], dry_run: "issue.status.previewUpdate" },
             /// What issue.status.update would do with the same body, refused as it would be; nothing changes.
             IssueStatusPreviewUpdate "issue.status.previewUpdate" (IssueStatusUpdateInput) -> (Preview) { about: ["id"], can: [User, Remote, Orchestrator] },
-            /// A session reads the code and writes the backlog issue to the issue's format (title, description, criteria), then leaves.
+            /// A session reads the code and writes the backlog issue to the issue's format (title, description, acceptance standards), then leaves.
             IssueRefine "issue.refine" (IssueRefineInput) -> (Issue) { about: ["id"], can: [User, Remote, Orchestrator] },
             /// Deterministic issue cycle-time and retro analytics for a time window.
             IssueRetroGet "issue.retro.get" (IssueRetroGetInput) -> (IssueRetroReport) { can: [User, Remote, Orchestrator] },

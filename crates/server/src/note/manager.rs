@@ -10,6 +10,7 @@ use parking_lot::Mutex;
 use tokio::sync::broadcast;
 use vibevalley_core::SliceMask;
 use vibevalley_core::collab::{CommitMeta, encode_frontiers};
+use vibevalley_core::note::acceptance::acceptance_progress_of_files;
 use vibevalley_core::note::annotation::{extract_annotation_links, extract_media_doc_annotations};
 use vibevalley_core::note::base::extract_base_links;
 use vibevalley_core::note::doc::project_doc_view;
@@ -226,6 +227,7 @@ impl Manager {
         ty: NoteType,
         links: &[NoteLinkRef],
         preview: Option<&NotePreview>,
+        acceptance: Option<&vibevalley_protocol::AcceptanceProgress>,
         actor: &str,
         at: i64,
     ) -> crate::service::DbResult<bool> {
@@ -235,6 +237,11 @@ impl Manager {
             .await?;
         if let Some(preview) = preview {
             svc_tx.note.set_preview_in_tx(tx, note_id, Some(preview), at).await?;
+        }
+        if let Some(progress) = acceptance
+            && svc_tx.issue.set_acceptance_progress_in_tx(tx, note_id, progress).await?
+        {
+            return Ok(true);
         }
         if ty == NoteType::Doc
             && let Some(owning_issue) = svc_tx.issue.find_by_body_note_id_in_tx(tx, note_id).await?
@@ -564,7 +571,7 @@ impl Manager {
                         .note
                         .add_file_change_in_tx(tx, &note_id, 1, &meta_author, Some(&frontiers_b64_tx), &paths_list_tx, &[], at)
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_tx, None, &meta_author_link, at).await?;
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_tx, None, None, &meta_author_link, at).await?;
                     Ok(())
                 })
             })
@@ -958,6 +965,16 @@ impl Manager {
             });
         }
 
+        for item in &mut direct_items {
+            if item.path == "structure/base.json" && item.encoding != Some(NoteFileEncoding::Base64) {
+                let settled = self
+                    .settle_acceptance_file_async(maker, &row.id, ty, &disk_files, Some(item.content.as_bytes()))
+                    .await?;
+                if let Some(settled) = settled {
+                    item.content = settled;
+                }
+            }
+        }
         let written_metas = self.storage.note.write_files_async(&row.id, ty, &row.title, &direct_items).await?;
 
         let fresh_disk = self.storage.note.read_all_raw_async(&row.id, None).await?;
@@ -998,6 +1015,7 @@ impl Manager {
         let old_title = row.title.clone();
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &updated_title, ty, &fresh_disk);
         let preview_tx = extract_note_preview(ty, &fresh_disk);
+        let acceptance_tx = acceptance_progress_of_files(ty, &fresh_disk);
         let dirty_issue = svc
             .transaction::<_, DbError>(move |tx| {
                 Box::pin(async move {
@@ -1013,7 +1031,7 @@ impl Manager {
                         .note
                         .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &written_paths_tx, &[], at)
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), &actor, at).await
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), acceptance_tx.as_ref(), &actor, at).await
                 })
             })
             .await
@@ -1052,6 +1070,9 @@ impl Manager {
         let path = req.path.trim().to_string();
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
+        if path == "structure/base.json" {
+            self.settle_acceptance_file_async(_maker, &row.id, ty, &disk_files, None).await?;
+        }
 
         self.storage.note.delete_file_async(&row.id, ty, &row.title, &path).await?;
         let _ = doc.entry_delete(&path);
@@ -1069,6 +1090,7 @@ impl Manager {
         let fresh_disk = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_disk);
         let preview_tx = extract_note_preview(ty, &fresh_disk);
+        let acceptance_tx = acceptance_progress_of_files(ty, &fresh_disk);
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let id_tx = row.id.clone();
@@ -1084,7 +1106,7 @@ impl Manager {
                         .note
                         .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &[], &deleted, at)
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), &actor, at).await
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), acceptance_tx.as_ref(), &actor, at).await
                 })
             })
             .await

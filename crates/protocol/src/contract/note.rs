@@ -1829,7 +1829,7 @@ pub struct NoteReviewSyncRequest {
     /// The `doc` note whose `media`/`compare` annotations sync with an embedded `base` review checklist.
     #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
     pub id: NoteId,
-    /// Optional target `base` note id; omit to reuse the first `baseEmbed` in `id` or create a built-in review checklist Base.
+    /// Optional target `base` note id; omit to reuse the first `baseEmbed` in `id` or create a UI review acceptance table.
     #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
     pub base_note_id: Option<NoteId>,
     pub sheet_id: Option<String>,
@@ -2343,10 +2343,13 @@ pub enum BaseColumnKind {
     Progress,
     #[serde(rename = "url")]
     Url,
+    /// Before/after screenshot pairs, grouped by theme or viewport (`BaseCellValue::Compare`).
+    #[serde(rename = "compare")]
+    Compare,
 }
 
 impl BaseColumnKind {
-    pub const ALL: [BaseColumnKind; 15] = [
+    pub const ALL: [BaseColumnKind; 16] = [
         BaseColumnKind::Text,
         BaseColumnKind::Number,
         BaseColumnKind::Select,
@@ -2362,6 +2365,7 @@ impl BaseColumnKind {
         BaseColumnKind::Rating,
         BaseColumnKind::Progress,
         BaseColumnKind::Url,
+        BaseColumnKind::Compare,
     ];
 }
 
@@ -2618,6 +2622,25 @@ pub enum BaseCellValue {
         spawned_issue_id: Option<IssueId>,
         updated_at: i64,
     },
+    #[serde(rename = "compare", rename_all = "camelCase")]
+    Compare { shots: Vec<ComparePair> },
+}
+
+/// One before/after pair in a `compare` cell, with the same asset and annotation fields as the `compare` doc block:
+/// an asset is a note-relative `asset/...` path or an `/api/v1/attachment/...` URL.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct ComparePair {
+    /// The group the pair belongs to, such as a theme or a viewport (浅色, 深色, 窄屏).
+    pub label: String,
+    pub before: Option<String>,
+    pub after: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<MediaAnnotation>>", optional))]
+    pub annotations: Vec<MediaAnnotation>,
 }
 
 #[skip_serializing_none]
@@ -2980,18 +3003,23 @@ pub enum BaseTemplateKind {
     BookShelf,
     #[serde(rename = "game_library")]
     GameLibrary,
-    #[serde(rename = "review_ledger")]
-    ReviewLedger,
+    /// The issue acceptance table: standards, how each is verified, results and evidence.
+    #[serde(rename = "acceptance")]
+    Acceptance,
+    /// The acceptance table plus before/after compare shots, module, severity and turning findings into issues.
+    #[serde(rename = "ui_review")]
+    UiReview,
     #[serde(rename = "watchlist")]
     Watchlist,
 }
 
 impl BaseTemplateKind {
-    pub const ALL: [BaseTemplateKind; 5] = [
+    pub const ALL: [BaseTemplateKind; 6] = [
         BaseTemplateKind::Blank,
         BaseTemplateKind::BookShelf,
         BaseTemplateKind::GameLibrary,
-        BaseTemplateKind::ReviewLedger,
+        BaseTemplateKind::Acceptance,
+        BaseTemplateKind::UiReview,
         BaseTemplateKind::Watchlist,
     ];
 }
@@ -3265,6 +3293,7 @@ crate::typescript::module! {
     BaseColumnConstraints,
     BaseColumn,
     BaseCellValue,
+    ComparePair,
     BaseRow,
     BaseFilterRule,
     BaseFilterGroup,

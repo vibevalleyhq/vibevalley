@@ -1,5 +1,6 @@
 import type { VdpScenario } from "@vibevalley/vdp";
 
+import { acceptanceScenario } from "./acceptance.ts";
 import { agentPlayScenario } from "./agent-play.ts";
 import { baseInteractionScenario } from "./base-interaction.ts";
 import { chatSessionScenario } from "./chat-session.ts";
@@ -24,6 +25,7 @@ export const SCENARIOS: Readonly<Record<string, VdpScenario>> = {
   [baseInteractionScenario.id]: baseInteractionScenario,
   [dismissLayersScenario.id]: dismissLayersScenario,
   [issuesScenario.id]: issuesScenario,
+  [acceptanceScenario.id]: acceptanceScenario,
   [chatScenario.id]: chatScenario,
   [chatSessionScenario.id]: chatSessionScenario,
   [libraryScenario.id]: libraryScenario,

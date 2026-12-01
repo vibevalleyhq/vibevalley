@@ -241,8 +241,6 @@ impl Issue {
             delivery_receipt: None,
             findings: vec![],
             questions: vec![],
-            criteria: vec![],
-            checks: vec![],
             refining: None,
             last_run: None,
             answer: None,
@@ -255,6 +253,8 @@ impl Issue {
             relations: vec![],
             projects: vec![],
             body_note_id,
+            acceptance_note_id: None,
+            acceptance: None,
             assigned_agent: None,
             sessions: vec![],
         }

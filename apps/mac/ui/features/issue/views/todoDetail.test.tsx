@@ -3,14 +3,14 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { Attachment, DocView, Issue, Note } from "@vibevalley/protocol";
+import type { Attachment, BaseViewSnapshot, DocView, Issue, Note, NoteId } from "@vibevalley/protocol";
 
 import { withBoardIssues } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 
 async function mountTodoIssue(
-  overrides?: { attachments?: Attachment[]; description?: string; criteria?: string[]; title?: string },
+  overrides?: { attachments?: Attachment[]; description?: string; acceptanceNoteId?: NoteId; title?: string },
   configure?: (fake: ReturnType<typeof fakeHost>, draftTodo: Issue) => void,
 ) {
   const baseTodo =
@@ -21,7 +21,9 @@ async function mountTodoIssue(
     ...rest,
     ...(overrides?.title !== undefined ? { title: overrides.title } : {}),
     ...(overrides?.description !== undefined ? { description: overrides.description } : {}),
-    ...(overrides?.criteria !== undefined ? { criteria: overrides.criteria } : {}),
+    ...(overrides?.acceptanceNoteId !== undefined
+      ? { acceptanceNoteId: overrides.acceptanceNoteId, acceptance: { passed: 1, failed: 0, pending: 1, notApplicable: 0, total: 2 } }
+      : {}),
     ...(overrides?.attachments ? { attachments: overrides.attachments } : {}),
     status: "backlog" as const,
     stage: { state: "draft" as const, acts: [] },
@@ -124,7 +126,7 @@ test("TodoDetail renders issue attachments and persists removed attachments on S
   expect((updateCall?.payload as { attachments?: string[] } | undefined)?.attachments).toEqual(["att-log"]);
 });
 
-test("TodoDetail renders collaborative BlockDoc body with Compare, visual criteria checklist, and inline title edit", async () => {
+test("TodoDetail renders collaborative BlockDoc body with Compare, the embedded acceptance table, and inline title edit", async () => {
   const longTitle =
     "Investigate and redesign the multi-repository draft issue title input so titles over sixty characters wrap cleanly without horizontal clipping";
 
@@ -132,9 +134,65 @@ test("TodoDetail renders collaborative BlockDoc body with Compare, visual criter
     {
       title: longTitle,
       description: "Render formatted Markdown and interactive Before/After visual comparisons directly on draft issues.",
-      criteria: ["Markdown headings and Compare slider render by default", "Editing controls toggle inline cleanly"],
+      acceptanceNoteId: "note_acc_todo" as NoteId,
     },
     (f, draftTodo) => {
+      const tableNote: Note = {
+        id: "note_acc_todo" as NoteId,
+        title: "验收表",
+        noteType: "base",
+        parentId: draftTodo.bodyNoteId,
+        sortOrder: 0,
+        inTree: false,
+        by: "user",
+        byName: "User",
+        version: 1,
+        seq: 1,
+        versions: [],
+        at: SCENARIO_NOW - 10_000,
+        updated: SCENARIO_NOW - 1_000,
+      };
+      const table: BaseViewSnapshot = {
+        noteId: tableNote.id,
+        sheets: [{ id: "sheet1", name: "验收", rowCount: 2 }],
+        activeSheetId: "sheet1",
+        activeViewId: "v_table",
+        activeViewKind: "table",
+        activeView: { id: "v_table", name: "表格", kind: "table" },
+        views: [{ id: "v_table", name: "表格", kind: "table" }],
+        columns: [
+          { id: "c_standard", name: "标准", kind: "text", isPrimary: true },
+          {
+            id: "c_result",
+            name: "结果",
+            kind: "select",
+            options: [
+              { value: "pending", label: "待验", color: "stone" },
+              { value: "pass", label: "通过", color: "green" },
+            ],
+          },
+        ],
+        primaryColumnId: "c_standard",
+        rows: [
+          {
+            id: "r1",
+            noteId: "" as NoteId,
+            createdAt: SCENARIO_NOW - 10_000,
+            updatedAt: SCENARIO_NOW - 10_000,
+            cells: { c_standard: { _tag: "text", value: "Markdown headings and Compare slider render by default" }, c_result: { _tag: "text", value: "pass" } },
+          },
+          {
+            id: "r2",
+            noteId: "" as NoteId,
+            createdAt: SCENARIO_NOW - 10_000,
+            updatedAt: SCENARIO_NOW - 10_000,
+            cells: { c_standard: { _tag: "text", value: "Editing controls toggle inline cleanly" }, c_result: { _tag: "text", value: "pending" } },
+          },
+        ],
+        groups: [],
+        summaries: [],
+        totalRows: 2,
+      };
       const bodyNote: Note = {
         id: draftTodo.bodyNoteId,
         title: longTitle,
@@ -163,12 +221,15 @@ test("TodoDetail renders collaborative BlockDoc body with Compare, visual criter
             afterLabel: "After",
             afterAsset: "att-after",
           },
+          { id: "b_acc1", type: "heading", level: 2, text: "验收标准" },
+          { id: "b_acc2", type: "baseEmbed", noteId: tableNote.id },
         ],
         wordCount: 16,
         slideCount: 0,
         extractedLinks: [],
       };
-      f.respond("note.get", () => bodyNote);
+      f.respond("note.get", (payload: unknown) => ((payload as { id?: string } | undefined)?.id === tableNote.id ? tableNote : bodyNote));
+      f.respond("note.base.view", () => table);
       f.respond("note.doc.view", () => docView);
       f.respond("note.link.list", () => ({ outgoing: [], backlinks: [] }));
       f.respond("entity.link.list", () => ({ outgoing: [], backlinks: [] }));
@@ -176,14 +237,15 @@ test("TodoDetail renders collaborative BlockDoc body with Compare, visual criter
     },
   );
 
-  // Collaborative BlockDoc body + Compare block, wrapping text title, visual criteria rows, and calm action bar.
+  // Collaborative BlockDoc body + Compare block, the body's acceptance table drawn in full with its tally, and a calm action bar.
   await fake.pumpUntil(app, () => app.count("id:note-block-doc-view") === 1 && app.count("id:doc-compare-cmp1") === 1);
+  await fake.pumpUntil(app, () => app.count("id:issue-acceptance") === 1 && app.count("id:base-row-open-r2") === 1);
+  expect(app.count("id:issue-acceptance-table")).toBe(1);
+  expect(app.count("id:doc-base-embed-b_acc2")).toBe(0);
+  expect(app.texts()).toContain(`${t("web.issue.acceptance.passed", { passed: 1, total: 2 })} · ${t("web.issue.acceptance.pending", { n: 1 })}`);
   expect(app.texts()).toContain(longTitle);
   expect(app.count("id:issue-title-input")).toBe(0);
   expect(app.count("id:doc-title-input")).toBe(0);
-  expect(app.count("id:issue-criteria-preview")).toBe(1);
-  expect(app.count("id:todo-criterion")).toBe(2);
-  expect(app.count("id:issue-criteria-input")).toBe(0);
   expect(app.count("id:issue-talk-card")).toBe(0);
   expect(app.count("id:issue-talk")).toBe(0);
   expect(app.count("id:issue-start")).toBe(0);
@@ -214,18 +276,6 @@ test("TodoDetail renders collaborative BlockDoc body with Compare, visual criter
   await app.keyboard.press("escape");
   await fake.pumpUntil(app, () => app.count("id:issue-title-input") === 0);
   expect(app.texts().join("\n")).not.toContain("discarded");
-
-  expect(app.count("id:todo-criterion-new-input")).toBe(1);
-  await app.type("id:todo-criterion-new-input", "Third criterion | Verified by unit tests");
-  await app.press("id:todo-criterion-add-row");
-  await fake.pumpUntil(app, () => app.count("id:todo-criterion") === 3);
-  expect(app.texts()).toContain("Third criterion");
-  expect(app.texts()).toContain("Verified by unit tests");
-
-  await app.press("id:issue-edit-criteria");
-  await fake.pumpUntil(app, () => app.count("id:issue-criteria-input") === 1);
-  await app.press("id:issue-edit-criteria-done");
-  await fake.pumpUntil(app, () => app.count("id:issue-criteria-preview") === 1 && app.count("id:todo-criterion") === 3);
 
   expect(app.count("id:issue-tag-toggle")).toBe(1);
   expect(app.count("id:issue-tag-input")).toBe(0);

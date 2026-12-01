@@ -128,7 +128,7 @@ fn an_unsent_issue_is_updated_and_deleted() {
     let made = call(router, "issue.create", json!({ "title": "An answer" }));
     let id = made["data"]["id"].as_str().unwrap().to_string();
     assert_eq!(made["data"]["deliver"], "change", "a change unless it is the orchestrator's, repo or none");
-    let updated = call(router, "issue.update", json!({ "id": id, "title": "A better question", "criteria": ["x"] }));
+    let updated = call(router, "issue.update", json!({ "id": id, "title": "A better question", "acceptance": ["x"] }));
     assert_eq!(updated["data"]["title"], "A better question", "{updated}");
     let no_title = call(router, "issue.update", json!({ "id": id, "title": "  " }));
     assert_eq!(no_title["bizCode"], 300002);

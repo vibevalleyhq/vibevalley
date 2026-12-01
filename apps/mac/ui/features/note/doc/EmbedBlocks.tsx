@@ -36,11 +36,11 @@ import { api, reasonOf } from "../../../infra/api";
 import { currentHost } from "../../../infra/host";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
 import { coreBridge } from "../../../infra/rich";
-import { createTypedNote, noteBaseQuery } from "../store";
+import { noteBaseQuery } from "../store";
 import { baseCellItems, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook, ratingRangeOf } from "../views/baseModel";
 import { buildSandboxedHtml, SANDBOX_CSP, useNoteDirectory } from "../views/noteFiles";
 import { BlockFrame } from "./BlockFrame";
-import { buildVisualReviewBaseDocument, resolveIssueRef } from "./docOps";
+import { resolveIssueRef } from "./docOps";
 import { type DocAnnotationRef, severityVisualOf } from "./mediaAnnotationModel";
 import { MediaAnnotationStage } from "./MediaAnnotationOverlay";
 import { useResolvedNoteMediaSrc } from "./resolveMediaSrc";
@@ -838,14 +838,11 @@ export function BaseEmbedBlockView(props: {
   const createReviewBaseHere = () => {
     if (untracked(creatingReview)) return;
     creatingReview.set(true);
-    const baseDoc = buildVisualReviewBaseDocument();
-    const content = `${JSON.stringify(baseDoc, null, 2)}\n`;
-    void createTypedNote("base", t("web.note.doc.reviewTemplateTitle"), {
-      files: [{ path: "structure/base.json", content, mime: "application/json" }],
-    })
+    void api.note.base
+      .create({ title: t("web.note.doc.reviewTemplateTitle"), template: "ui_review", announce: false })
       .then((made) => {
         void queries.invalidate({ prefix: ["notes"] });
-        props.onUpdate({ ...props.block, noteId: made.id, sheetId: "sheet_review", viewId: "v_table" });
+        props.onUpdate({ ...props.block, noteId: made.note.id, sheetId: made.snapshot.activeSheetId, viewId: "v_table" });
       })
       .catch((e) => toast(reasonOf(e), "bad"))
       .finally(() => {

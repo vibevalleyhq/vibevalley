@@ -15,7 +15,7 @@ export function issueSession(sessions: readonly SessionView[] | undefined, issue
   return sessions.find((s) => s.id === last);
 }
 
-export const isRefined = (issue: Issue) => issue.description !== "" || issue.criteria.length > 0;
+export const isRefined = (issue: Issue) => issue.description !== "" || (issue.acceptance?.total ?? 0) > 0;
 
 export type IssueTag = "queued" | "working" | "waiting" | "closed";
 

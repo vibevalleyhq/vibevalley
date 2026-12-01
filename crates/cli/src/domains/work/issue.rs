@@ -5,11 +5,13 @@ use std::time::Duration;
 
 use clap::{ArgGroup, Args, Subcommand, ValueEnum};
 use tokio_util::sync::CancellationToken;
+use vibevalley_core::note::acceptance::{AcceptanceRow, acceptance_rows};
+use vibevalley_core::note::base::BaseDocument;
 use vibevalley_protocol::{
-    ActWords, ActorRef, AppliedIssue, BacklogTriageConfirmInput, BacklogTriageDismissInput, BoardSlice, Changes, DeliveryReceipt, Issue, IssueAction,
-    IssueCommentCreateInput, IssueDeleteInput, IssueDiffGetInput, IssueDigestGetInput, IssueFilter, IssueGetInput, IssueRelation, IssueRelationKind,
-    IssueRequest, IssueReviewInput, IssueStageKind, IssueStatus, IssueStatusUpdateInput, IssueTimelineGetInput, IssueUpdateInput, IssueWatch, MorningDigest,
-    Priority, RepoHealthStatus, ReviewRevision, ops,
+    AcceptancePreset, ActWords, ActorRef, AppliedIssue, BacklogTriageConfirmInput, BacklogTriageDismissInput, BaseSheet, BaseViewRequest, BoardSlice, Changes,
+    DeliveryReceipt, EvidenceSide, Issue, IssueAction, IssueCommentCreateInput, IssueDeleteInput, IssueDiffGetInput, IssueDigestGetInput, IssueEvidenceInput,
+    IssueFilter, IssueGetInput, IssueRelation, IssueRelationKind, IssueRequest, IssueReviewInput, IssueStageKind, IssueStatus, IssueStatusUpdateInput,
+    IssueTimelineGetInput, IssueUpdateInput, IssueWatch, MorningDigest, Priority, RepoHealthStatus, ReviewRevision, ops,
 };
 
 use crate::client::{Client, Done, Failure, decode_failure, exit};
@@ -59,6 +61,21 @@ impl From<PriorityArg> for Priority {
     }
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum EvidenceSideArg {
+    Before,
+    After,
+}
+
+impl From<EvidenceSideArg> for EvidenceSide {
+    fn from(value: EvidenceSideArg) -> Self {
+        match value {
+            EvidenceSideArg::Before => EvidenceSide::Before,
+            EvidenceSideArg::After => EvidenceSide::After,
+        }
+    }
+}
+
 #[derive(Debug, Args)]
 #[command(arg_required_else_help = true, subcommand_required = true)]
 pub struct IssueCmd {
@@ -90,7 +107,7 @@ pub enum IssueActionCmd {
         #[arg(long, default_value_t = 20)]
         limit: i64,
     },
-    /// Show an issue's details, criteria, questions, and next actions
+    /// Show an issue's details, acceptance table, questions, and next actions
     #[command(after_help = "Examples:\n  vibevalley issue show 12\n  vibevalley issue show 12 --watch --timeout 600")]
     Show {
         /// Issue number or id (e.g. 12 or #12)
@@ -135,9 +152,12 @@ pub enum IssueActionCmd {
         /// Priority level
         #[arg(long, value_enum)]
         priority: Option<PriorityArg>,
-        /// Acceptance criterion (repeatable)
+        /// A standard for the acceptance table, one row each (repeatable)
         #[arg(long)]
-        criterion: Vec<String>,
+        standard: Vec<String>,
+        /// Start the acceptance table as a UI review (before/after compare, module, severity)
+        #[arg(long)]
+        ui_review: bool,
         /// Blocker issue number or id (repeatable)
         #[arg(long)]
         blocked_by: Vec<String>,
@@ -177,9 +197,9 @@ pub enum IssueActionCmd {
         /// New priority level
         #[arg(long, value_enum)]
         priority: Option<PriorityArg>,
-        /// Replace acceptance criteria (repeatable)
+        /// Replace the acceptance table's standards before dispatch (repeatable)
         #[arg(long)]
-        criterion: Vec<String>,
+        standard: Vec<String>,
         /// Replace blocker issue numbers or ids (repeatable)
         #[arg(long)]
         blocked_by: Vec<String>,
@@ -261,6 +281,28 @@ pub enum IssueActionCmd {
     Timeline {
         /// Issue number or id
         issue: String,
+    },
+    /// Attach a screenshot to an acceptance row as the before or after of a compare pair
+    #[command(
+        after_help = "Examples:\n  vibevalley issue evidence 12 r1 before /tmp/vv-vdp/issues.png --label 浅色\n  vibevalley issue evidence 12 r1 after --attachment att_19 --label 深色"
+    )]
+    Evidence {
+        /// Issue number or id
+        issue: String,
+        /// Acceptance row id (e.g. r1)
+        row: String,
+        /// Which side of the pair
+        #[arg(value_enum)]
+        side: EvidenceSideArg,
+        /// Local image path, such as a VDP screenshot
+        #[arg(required_unless_present = "attachment", conflicts_with = "attachment")]
+        path: Option<std::path::PathBuf>,
+        /// Uploaded attachment id instead of a path
+        #[arg(long)]
+        attachment: Option<String>,
+        /// The pair's group, e.g. 浅色, 深色, 窄屏
+        #[arg(long)]
+        label: Option<String>,
     },
     /// Delete an issue
     #[command(after_help = "Examples:\n  vibevalley issue delete 12 --dry-run")]
@@ -403,7 +445,34 @@ fn format_delivery_receipt(receipt: &DeliveryReceipt) -> String {
     }
 }
 
-fn issue_text(issue: &Issue) -> String {
+/// The rows of the issue's acceptance table, read through `note.base.view`; none when it has no table.
+async fn acceptance_of(client: &Client, issue: &Issue) -> Result<Vec<AcceptanceRow>, Failure> {
+    let Some(note_id) = issue.acceptance_note_id.clone() else {
+        return Ok(Vec::new());
+    };
+    let view = client
+        .ask::<ops::NoteBaseView>(&BaseViewRequest {
+            query: None,
+            id: note_id,
+            sheet_id: None,
+            view_id: Some("v_table".into()),
+        })
+        .await?;
+    let doc = BaseDocument {
+        version: 1,
+        sheets: vec![BaseSheet {
+            id: view.active_sheet_id,
+            name: String::new(),
+            columns: view.columns,
+            rows: view.rows,
+            views: Vec::new(),
+            decoration: None,
+        }],
+    };
+    Ok(acceptance_rows(&doc))
+}
+
+fn issue_text(issue: &Issue, acceptance: &[AcceptanceRow]) -> String {
     let agent = issue.assignments.last().map(|a| format!("@{}", a.agent)).unwrap_or_default();
     let repo = issue.repo.as_ref().map(|r| format!("[{r}]")).unwrap_or_default();
     let owner = format_owner(issue.owner.as_ref());
@@ -442,9 +511,18 @@ fn issue_text(issue: &Issue) -> String {
     if !issue.description.trim().is_empty() {
         lines.extend([String::new(), issue.description.trim().to_string()]);
     }
-    if !issue.criteria.is_empty() {
-        lines.extend([String::new(), "criteria:".into()]);
-        lines.extend(issue.criteria.iter().enumerate().map(|(idx, c)| format!("  {}. {c}", idx + 1)));
+    if let Some(p) = issue.acceptance {
+        lines.extend([
+            String::new(),
+            format!(
+                "acceptance: {}/{} passed, {} failed, {} pending, {} n/a",
+                p.passed, p.total, p.failed, p.pending, p.not_applicable
+            ),
+        ]);
+        lines.extend(acceptance.iter().map(|r| {
+            let proof = if r.proof.is_empty() { String::new() } else { format!("  — {}", r.proof) };
+            format!("  {}  {}  {}{proof}", r.id, r.result.as_str(), r.standard)
+        }));
     }
     if !issue.attachments.is_empty() {
         lines.extend([String::new(), "attachments:".into()]);
@@ -527,13 +605,14 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
         }
         IssueActionCmd::Show { issue, watch, timeout } => {
             let found = client.ask::<ops::IssueGet>(&IssueGetInput { id: issue_ref(&issue) }).await?;
-            if !watch {
-                client.output.show(&found, issue_text);
-                return Ok(());
-            }
-            wait_for_issue(client, &found, timeout).await?;
-            let updated = client.ask::<ops::IssueGet>(&IssueGetInput { id: found.id }).await?;
-            client.output.show(&updated, issue_text);
+            let found = if watch {
+                wait_for_issue(client, &found, timeout).await?;
+                client.ask::<ops::IssueGet>(&IssueGetInput { id: found.id }).await?
+            } else {
+                found
+            };
+            let acceptance = acceptance_of(client, &found).await?;
+            client.output.show(&found, |i| issue_text(i, &acceptance));
             Ok(())
         }
         IssueActionCmd::Watch { issue, follow } => {
@@ -548,7 +627,8 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             agent,
             owner,
             priority,
-            criterion,
+            standard,
+            ui_review,
             blocked_by,
             related,
             duplicate,
@@ -578,7 +658,8 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
                 agent,
                 owner,
                 priority: priority.map(Into::into),
-                criteria: (!criterion.is_empty()).then_some(criterion),
+                acceptance: (!standard.is_empty()).then_some(standard),
+                acceptance_preset: ui_review.then_some(AcceptancePreset::UiReview),
                 blocked_by,
                 relations: (!rels.is_empty()).then_some(rels),
                 attachments: (!attach.is_empty()).then_some(attach),
@@ -595,7 +676,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             agent,
             owner,
             priority,
-            criterion,
+            standard,
             blocked_by,
             clear_blocked_by,
             related,
@@ -639,7 +720,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
                 agent,
                 owner,
                 priority: priority.map(Into::into),
-                criteria: (!criterion.is_empty()).then_some(criterion),
+                acceptance: (!standard.is_empty()).then_some(standard),
                 blocked_by,
                 relations,
                 attachments: (!attach.is_empty()).then_some(attach),
@@ -698,6 +779,34 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
                 })
                 .await?;
             client.output.show(&changes, changes_text);
+            Ok(())
+        }
+        IssueActionCmd::Evidence {
+            issue,
+            row,
+            side,
+            path,
+            attachment,
+            label,
+        } => {
+            let source_path = path.map(|p| std::path::absolute(&p).unwrap_or(p).to_string_lossy().into_owned());
+            let shots = client
+                .ask::<ops::IssueEvidenceAttach>(&IssueEvidenceInput {
+                    id: issue_ref(&issue),
+                    row,
+                    side: side.into(),
+                    label,
+                    source_path,
+                    attachment_id: attachment,
+                })
+                .await?;
+            client.output.show(&shots, |shots| {
+                shots
+                    .iter()
+                    .map(|p| line(&[&p.label, p.before.as_deref().unwrap_or("-"), if p.after.is_empty() { "-" } else { &p.after }]))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
             Ok(())
         }
         IssueActionCmd::Timeline { issue } => {

@@ -279,17 +279,18 @@ fn session_approvals_and_stop_use_http() {
 #[test]
 fn issue_crud_text_and_json_output_and_errors() {
     let srv = spawn_server();
-    let made = srv.run(&["issue", "create", "试一下", "--criterion", "能打开"]);
+    let made = srv.run(&["issue", "create", "试一下", "--standard", "能打开"]);
     assert_eq!(made.out, "#1  backlog  试一下", "{:?}", made.failure);
 
     let shown = srv.run(&["issue", "show", "#1"]).out;
-    assert!(shown.contains("能打开"));
+    assert!(shown.contains("acceptance: 0/1 passed"), "{shown}");
+    assert!(shown.contains("  r1  pending  能打开"), "{shown}");
     assert!(shown.lines().last().unwrap().starts_with("  vibevalley issue status 1 "), "{shown}");
 
     assert_eq!(srv.run(&["issue", "edit", "1", "--title", "改一下"]).out, "#1  backlog  改一下");
 
     let as_json = srv.run(&["issue", "show", "1", "--json"]).json();
-    assert_eq!((as_json["number"].clone(), as_json["criteria"].clone()), (1.into(), json!(["能打开"])));
+    assert_eq!((as_json["number"].clone(), as_json["acceptance"]["total"].clone()), (1.into(), json!(1)));
 
     for title in ["二", "三", "四"] {
         assert_eq!(srv.run(&["issue", "create", title]).code, 0);
@@ -621,7 +622,7 @@ fn issue_watch_and_worker_round_trip() {
         "clock",
         "--agent",
         &profile,
-        "--criterion",
+        "--standard",
         "clock-in works",
     ]);
     let n = made.out.trim_start_matches('#').split("  ").next().unwrap().to_string();

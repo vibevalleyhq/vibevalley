@@ -1269,7 +1269,6 @@ mod tests {
             runs: 1,
             spent: None,
             questions: vec![],
-            checks: vec![],
             answer: None,
         });
 

@@ -21,8 +21,6 @@ function makeCard(id: string, number: number, status: Issue["status"], priority:
     moves: [],
     priority,
     deliver: "change",
-    criteria: [],
-    checks: [],
     questions: [],
     findings: [],
     assignments: [],

@@ -57,6 +57,8 @@ function columnKindLabel(kind: BaseColumnKind): string {
       return t("web.note.base.kinds.progress");
     case "url":
       return t("web.note.base.kinds.url");
+    case "compare":
+      return t("web.note.base.kinds.compare");
   }
 }
 

@@ -2,6 +2,7 @@
 
 import type { Attachment } from "../attachment/shapes.gen";
 import type { ActorKind, IssueId, NoteId, Outcome, SessionId, Spent } from "../common/shapes.gen";
+import type { ComparePair } from "../note/shapes.gen";
 import type { Conflict, RepoHealth, ReviewRevision } from "../repo/shapes.gen";
 import type { IssueAnswer, PhaseRestingOnly, Session, SessionEvent } from "../session/shapes.gen";
 import type { Missing } from "../setting/shapes.gen";
@@ -217,14 +218,67 @@ export type IssueRefining = { session: SessionId, name: string, };
 
 export type Question = { question: string, options: Array<string>, };
 
-export const CheckResultValues = ["met", "unmet", "unsure"] as const;
-export type CheckResult = (typeof CheckResultValues)[number];
-
-export type CriterionCheck = {
 /**
- * 0-based index into `Issue.criteria`.
+ * The verdict in an acceptance table row's 结果 column.
  */
-criterion: number, result: CheckResult, proof: string, };
+export const AcceptanceResultValues = ["pending", "pass", "fail", "na"] as const;
+/**
+ * The verdict in an acceptance table row's 结果 column.
+ */
+export type AcceptanceResult = (typeof AcceptanceResultValues)[number];
+
+/**
+ * A worker's verdict on one acceptance table row, keyed by the row id from the dispatch brief.
+ */
+export type AcceptanceCheck = { row: string, result: AcceptanceResult, proof: string,
+/**
+ * Before/after shots for the row's 对比 column; each replaces the pair with the same label.
+ */
+compare?: Array<ComparePair>, };
+
+/**
+ * How far an issue's acceptance table is: counts of rows by 结果, over the rows that are standards or findings.
+ */
+export type AcceptanceProgress = { passed: number, failed: number, pending: number, notApplicable: number, total: number, };
+
+/**
+ * Which columns an acceptance table starts with.
+ */
+export const AcceptancePresetValues = ["general", "ui_review"] as const;
+/**
+ * Which columns an acceptance table starts with.
+ */
+export type AcceptancePreset = (typeof AcceptancePresetValues)[number];
+
+/**
+ * Which side of a before/after pair a piece of evidence fills.
+ */
+export const EvidenceSideValues = ["before", "after"] as const;
+/**
+ * Which side of a before/after pair a piece of evidence fills.
+ */
+export type EvidenceSide = (typeof EvidenceSideValues)[number];
+
+/**
+ * Puts an image on one side of a compare pair in an acceptance table row. Exactly one source is given.
+ */
+export type IssueEvidenceInput = {
+/**
+ * Issue id, number or `#n`.
+ */
+id: string, row: string, side: EvidenceSide,
+/**
+ * The pair's group, such as 浅色 or 深色; omitted means the row's first pair, or 默认 when it has none.
+ */
+label?: string,
+/**
+ * A local image file, such as a VDP screenshot.
+ */
+sourcePath?: string,
+/**
+ * An uploaded attachment, such as a screenshot pasted into the issue thread.
+ */
+attachmentId?: string, };
 
 export const IssueStageKindValues = ["draft", "queued", "working", "asking", "reviewing", "stuck", "done", "canceled"] as const;
 export type IssueStageKind = (typeof IssueStageKindValues)[number];
@@ -329,7 +383,7 @@ export type IssueReportMemoryScope = (typeof IssueReportMemoryScopeValues)[numbe
 
 export type IssueReportMemory = { text: string, scope: IssueReportMemoryScope, };
 
-export type IssueReport = { summary: string, questions: Array<Question>, checks: Array<CriterionCheck>, remember: Array<IssueReportMemory>, prSubmit: boolean, answer?: IssueAnswer, deliveryReceipt?: DeliveryReceipt, };
+export type IssueReport = { summary: string, questions: Array<Question>, checks: Array<AcceptanceCheck>, remember: Array<IssueReportMemory>, prSubmit: boolean, answer?: IssueAnswer, deliveryReceipt?: DeliveryReceipt, };
 
 export type IssueConstraints = { check?: string, scope: Array<string>, acceptance: boolean, };
 
@@ -347,11 +401,19 @@ assignedAgent?: string,
 /**
  * The worker sessions that executed it, oldest first: `assignments` read for clients.
  */
-sessions?: Array<SessionId>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueMoveOption>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, criteria: Array<string>, checks: Array<CriterionCheck>, refining?: IssueRefining,
+sessions?: Array<SessionId>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueMoveOption>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, refining?: IssueRefining,
 /**
  * Tracks runs executed without a worker session (e.g. in-process orchestrator); active while `endedAt` is absent.
  */
-lastRun?: IssueLastRun, answer?: IssueAnswer, stage: IssueStage, attachments?: Array<Attachment>, tags?: Array<string>, startAt?: number, dueAt?: number, owner?: ActorRef, relations?: Array<IssueRelation>, projects?: Array<string>, bodyNoteId: NoteId, };
+lastRun?: IssueLastRun, answer?: IssueAnswer, stage: IssueStage, attachments?: Array<Attachment>, tags?: Array<string>, startAt?: number, dueAt?: number, owner?: ActorRef, relations?: Array<IssueRelation>, projects?: Array<string>, bodyNoteId: NoteId,
+/**
+ * The issue's acceptance table (`NoteType::Base`, a child of the body note) that its body embeds.
+ */
+acceptanceNoteId?: NoteId,
+/**
+ * The acceptance table's tally, kept in step with every write to the table.
+ */
+acceptance?: AcceptanceProgress, };
 
 /**
  * Includes the Core fold `seq` that applied the mutation so clients can await state convergence.
@@ -368,9 +430,13 @@ assignedAgent?: string,
 /**
  * The worker sessions that executed it, oldest first: `assignments` read for clients.
  */
-sessions?: Array<SessionId>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueMoveOption>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, criteria: Array<string>, checks: Array<CriterionCheck>, refining?: IssueRefining, lastRun?: IssueLastRun, answer?: IssueAnswer, stage: IssueStage, attachments?: Array<Attachment>, tags?: Array<string>, startAt?: number, dueAt?: number, owner?: ActorRef, relations?: Array<IssueRelation>, projects?: Array<string>, bodyNoteId: NoteId, seq: number, };
+sessions?: Array<SessionId>, priority: Priority, rank?: number, createdAt: number, queuedAt?: number, closedAt?: number, delivered?: Landing, canceled?: IssueCanceled, parent?: IssueId, blockedBy: Array<IssueId>, cron?: string, status: IssueStatus, moves: Array<IssueMoveOption>, pullRequest?: PullRequest, deliver: Deliverable, reviewedAt?: number, deliveryEvidence?: DeliveryEvidence, deliveryReceipt?: DeliveryReceipt, findings: Array<Finding>, questions: Array<Question>, refining?: IssueRefining, lastRun?: IssueLastRun, answer?: IssueAnswer, stage: IssueStage, attachments?: Array<Attachment>, tags?: Array<string>, startAt?: number, dueAt?: number, owner?: ActorRef, relations?: Array<IssueRelation>, projects?: Array<string>, bodyNoteId: NoteId, acceptanceNoteId?: NoteId, acceptance?: AcceptanceProgress, seq: number, };
 
-export type IssueUpdate = { title?: string, description?: string, repo?: string, agent?: string, machineId?: string, priority?: Priority, criteria?: Array<string>, deliver?: Deliverable,
+export type IssueUpdate = { title?: string, description?: string, repo?: string, agent?: string, machineId?: string, priority?: Priority,
+/**
+ * Replaces the acceptance table's 标准 rows; valid only before dispatch.
+ */
+acceptance?: Array<string>, deliver?: Deliverable,
 /**
  * Board placement before this issue id; "" places it last. Valid only before dispatch.
  */
@@ -416,7 +482,11 @@ export type IssueRefineRequest = { text?: string,
  */
 edit?: IssueUpdate, };
 
-export type IssueRequest = { constraints?: IssueConstraints, title: string, parent?: IssueId, blockedBy?: Array<IssueId>, description?: string, repo?: string, agent?: string, machineId?: string, priority?: Priority, deliver?: Deliverable, autoSubmitPr?: boolean, criteria?: Array<string>, attachments?: Array<string>, tags?: Array<string>, startAt?: number, dueAt?: number, owner?: ActorRef, relations?: Array<IssueRelation>, bodyNoteId?: NoteId,
+export type IssueRequest = { constraints?: IssueConstraints, title: string, parent?: IssueId, blockedBy?: Array<IssueId>, description?: string, repo?: string, agent?: string, machineId?: string, priority?: Priority, deliver?: Deliverable, autoSubmitPr?: boolean,
+/**
+ * The acceptance table's first 标准 rows, one per standard.
+ */
+acceptance?: Array<string>, acceptancePreset?: AcceptancePreset, attachments?: Array<string>, tags?: Array<string>, startAt?: number, dueAt?: number, owner?: ActorRef, relations?: Array<IssueRelation>, bodyNoteId?: NoteId,
 /**
  * Idempotency key deduplicating retries after a lost response.
  */
@@ -470,7 +540,7 @@ export type FactSessionReported = { "type": "sessionReported", at: number, id: S
 /**
  * Set when a turn rests waiting on external feedback without handing off to the user.
  */
-phase?: PhaseRestingOnly, summary: string, runs: number, spent?: Spent, questions: Array<Question>, checks: Array<CriterionCheck>, answer?: IssueAnswer, };
+phase?: PhaseRestingOnly, summary: string, runs: number, spent?: Spent, questions: Array<Question>, answer?: IssueAnswer, };
 
 export type FactIssueChanged = { "type": "issueChanged", at: number, issue: Issue, };
 
@@ -496,7 +566,11 @@ export type IssueRunListInput = { id: string, };
 
 export type IssueTimelineGetInput = { id: string, };
 
-export type IssueUpdateInput = { id: string, title?: string, description?: string, repo?: string, agent?: string, machineId?: string, priority?: Priority, criteria?: Array<string>, deliver?: Deliverable, before?: string, attachments?: Array<string>,
+export type IssueUpdateInput = { id: string, title?: string, description?: string, repo?: string, agent?: string, machineId?: string, priority?: Priority,
+/**
+ * Replaces the acceptance table's 标准 rows; valid only before dispatch.
+ */
+acceptance?: Array<string>, deliver?: Deliverable, before?: string, attachments?: Array<string>,
 /**
  * Parent issue id or number; "" clears the parent.
  */

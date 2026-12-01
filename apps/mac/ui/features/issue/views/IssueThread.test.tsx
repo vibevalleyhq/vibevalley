@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { Attachment, Channel, ChatMessage, Issue, IssueId, MessageId, SliceBundle } from "@vibevalley/protocol";
+import type { Attachment, BaseViewSnapshot, Channel, ChatMessage, Issue, IssueId, MessageId, NoteId, SliceBundle } from "@vibevalley/protocol";
 
 import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
@@ -22,8 +22,6 @@ function makeIssue(id: string, number: number): Issue {
     moves: movesFrom("todo", ["in_progress", "done", "canceled"]),
     priority: "medium",
     deliver: "change",
-    criteria: ["Images open Lightbox"],
-    checks: [],
     questions: [],
     findings: [],
     assignments: [],
@@ -72,9 +70,9 @@ function makeComment(
   };
 }
 
-async function mountIssueThread(messages: ChatMessage[]) {
+async function mountIssueThread(messages: ChatMessage[], acceptanceNoteId?: NoteId) {
   setLocale("en");
-  const issue = makeIssue("i-thread-att", 86);
+  const issue = { ...makeIssue("i-thread-att", 86), ...(acceptanceNoteId !== undefined ? { acceptanceNoteId } : {}) };
   const channel = makeThreadChannel(issue.id, "ch-issue-86");
   const state: SliceBundle = {
     ...scenarios.empty.state,
@@ -91,6 +89,8 @@ async function mountIssueThread(messages: ChatMessage[]) {
   fake.respond("issue.history.list", [{ issue, sessions: [], missingSessions: [] }]);
   fake.respond("issue.conversation.get", channel.id);
   fake.respond("channel.message.list", messages);
+  if (acceptanceNoteId !== undefined) fake.respond("note.base.view", acceptanceSnapshot(acceptanceNoteId));
+  fake.respond("issue.evidence.attach", []);
   fake.respond("attachment.file", (payload: unknown) => {
     const id = (payload as { id?: string } | undefined)?.id ?? "unknown";
     if (id === "att-video") return { path: "/tmp/demo.mp4", type: "video/mp4", name: "demo.mp4" };
@@ -146,6 +146,51 @@ test("IssueThread renders image thumbnails, video/audio/file attachments, and op
 
   await app.press("id:lightbox-close");
   expect(app.count("id:lightbox")).toBe(0);
+});
+
+function acceptanceSnapshot(noteId: NoteId): BaseViewSnapshot {
+  return {
+    noteId,
+    sheets: [{ id: "sheet1", name: "Acceptance", rowCount: 1 }],
+    activeSheetId: "sheet1",
+    activeViewId: "v_table",
+    activeViewKind: "table",
+    activeView: { id: "v_table", name: "Table", kind: "table" },
+    views: [{ id: "v_table", name: "Table", kind: "table" }],
+    columns: [{ id: "c_standard", name: "Standard", kind: "text", isPrimary: true }],
+    primaryColumnId: "c_standard",
+    rows: [
+      {
+        id: "r1",
+        noteId: "" as NoteId,
+        createdAt: SCENARIO_NOW,
+        updatedAt: SCENARIO_NOW,
+        cells: { c_standard: { _tag: "text", value: "Cards keep 16px gaps" } },
+      },
+    ],
+    groups: [],
+    summaries: [],
+    totalRows: 1,
+  };
+}
+
+test("IssueThread lets a pasted screenshot become an acceptance row's before shot", async () => {
+  const comments: ChatMessage[] = [
+    makeComment({
+      id: "m-shot",
+      channel: "ch-issue-86",
+      number: 1,
+      text: "Here is how it looks now.",
+      attachments: [{ id: "att-now", name: "now.png", type: "image/png", size: 4096 }],
+    }),
+  ];
+  const { app, fake } = await mountIssueThread(comments, "note_acc_86" as NoteId);
+  await fake.pumpUntil(app, () => app.count("id:issue-evidence-before-att-now") === 1);
+  await app.press("id:issue-evidence-before-att-now");
+  await fake.pumpUntil(app, () => app.count("id:base-row-pick-r1") === 1);
+  await app.press("id:base-row-pick-r1");
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.evidence.attach"));
+  expect(fake.calls.find((c) => c.op === "issue.evidence.attach")?.payload).toEqual({ id: "i-thread-att", row: "r1", side: "before", attachmentId: "att-now" });
 });
 
 test("IssueThread omits Markdown box on attachment-only comments", async () => {

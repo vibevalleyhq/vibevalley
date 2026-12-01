@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use vibevalley_protocol::{ActorRef, Assignment, Deliverable, Issue, IssueConstraints};
+use vibevalley_protocol::{AcceptancePreset, ActorRef, Assignment, Deliverable, Issue, IssueConstraints};
 
 use super::board::Board;
 use super::store::{BoardError, Result};
@@ -88,9 +88,19 @@ impl Board {
             } else {
                 (d.title.trim().to_string(), d.brief.trim().to_string())
             };
-            let (body_note_id, _) = self.create_embedded_body_note_async(&title, &description, at).await?;
+            let standards: Vec<String> = d
+                .check
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .map(|c| vibevalley_i18n::t("server.acceptance.checkPasses", &[("check", c.to_owned().into())]))
+                .into_iter()
+                .collect();
+            let notes = self
+                .create_issue_notes_async(&title, &description, AcceptancePreset::General, &standards, parent.repo.as_deref(), at)
+                .await?;
             let mut child = Issue::new(&id, number, title, at);
-            child.body_note_id = body_note_id;
+            notes.bind(&mut child);
             child.description = description;
             child.repo = parent.repo.clone();
             child.parent = Some(parent.id.clone());

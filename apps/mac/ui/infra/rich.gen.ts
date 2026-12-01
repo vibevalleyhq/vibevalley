@@ -68,6 +68,22 @@ export interface VvGenUiActionEvent {
   stateJson: string;
 }
 
+/** The difference mask of a before/after pair, returned by `VvRichExport::image_diff_mask`. */
+export interface VvImageDiffMask {
+  ok: boolean;
+  /** The mask as a PNG data URL, `width` by `height`: changed pixels in red, the rest transparent. */
+  maskDataUrl?: string | null;
+  width: number;
+  height: number;
+  beforeWidth: number;
+  beforeHeight: number;
+  afterWidth: number;
+  afterHeight: number;
+  /** The share of the mask's pixels that changed, 0 to 1. */
+  changed: number;
+  error?: string | null;
+}
+
 /** Payload for `VvMarkdownEvent::IssuePress`. */
 export interface VvIssuePressEvent {
   /** Issue number parsed from `#12`. */
@@ -583,6 +599,8 @@ export interface VvRichExportModule {
   exportDiagram: (source: string, dark: boolean, includePng: boolean) => VvRichExportResult;
   /** Renders a Mermaid preview SVG payload (used by interactive split editor & lightbox). */
   renderDiagramPreview: (source: string, dark: boolean) => VvDiagramPreviewResult;
+  /** The difference mask of a before and an after screenshot (each a local path, `file://` or `data:` URI), both scaled to at most `max_width` wide; remembered per pair while neither changes. Computed off the UI thread. */
+  imageDiffMask: (before: string, after: string, maxWidth: number) => Promise<VvImageDiffMask>;
   /** Extracts tabular labels and numeric series from a JSON/JSONC chart specification. */
   chartTableData: (spec: string) => VvChartTableData | null;
   /** Typesets a LaTeX formula and returns `{ ok, error? }` so editors can show why it stays source. */

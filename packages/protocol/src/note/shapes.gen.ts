@@ -513,7 +513,7 @@ export type NoteReviewSyncRequest = {
  */
 id: NoteId,
 /**
- * Optional target `base` note id; omit to reuse the first `baseEmbed` in `id` or create a built-in review checklist Base.
+ * Optional target `base` note id; omit to reuse the first `baseEmbed` in `id` or create a UI review acceptance table.
  */
 baseNoteId?: NoteId, sheetId?: string, spawnIssueRepo?: string, direction?: ReviewSyncDirection, origin?: string, };
 
@@ -567,7 +567,7 @@ export type NoteDocAppendBlockRequest = { id: NoteId, block: DocBlock, afterBloc
 
 export type NoteDocApplyOpsRequest = { id: NoteId, ops: Array<DocMutationOp>, origin?: string, summary?: string, };
 
-export const BaseColumnKindValues = ["text", "number", "select", "multiSelect", "date", "checkbox", "media", "issueRef", "agentRef", "agentAction", "noteRef", "formula", "rating", "progress", "url"] as const;
+export const BaseColumnKindValues = ["text", "number", "select", "multiSelect", "date", "checkbox", "media", "issueRef", "agentRef", "agentAction", "noteRef", "formula", "rating", "progress", "url", "compare"] as const;
 export type BaseColumnKind = (typeof BaseColumnKindValues)[number];
 
 export const BaseViewKindValues = ["table", "board", "gallery", "timeline"] as const;
@@ -599,7 +599,17 @@ export type BaseColumnConstraints = { required?: boolean, unique?: boolean, stri
 
 export type BaseColumn = { id: string, name: string, kind: BaseColumnKind, options?: Array<BaseSelectOption>, agentConfig?: BaseAgentColumnConfig, formula?: string, width?: number, isPrimary?: boolean, description?: string, defaultValue?: BaseCellValue, constraints?: BaseColumnConstraints, frozen?: boolean, };
 
-export type BaseCellValue = { "_tag": "text", value: string, } | { "_tag": "number", value: number, } | { "_tag": "bool", value: boolean, } | { "_tag": "strings", items: Array<string>, } | { "_tag": "progress", current: number, total?: number, } | { "_tag": "dateRange", start: string, end?: string, } | { "_tag": "issueRef", issueId: IssueId, } | { "_tag": "noteRef", noteId: NoteId, } | { "_tag": "agentRef", agentId: string, } | { "_tag": "agentRun", status: string, summary?: string, sessionId?: SessionId, spawnedIssueId?: IssueId, updatedAt: number, };
+export type BaseCellValue = { "_tag": "text", value: string, } | { "_tag": "number", value: number, } | { "_tag": "bool", value: boolean, } | { "_tag": "strings", items: Array<string>, } | { "_tag": "progress", current: number, total?: number, } | { "_tag": "dateRange", start: string, end?: string, } | { "_tag": "issueRef", issueId: IssueId, } | { "_tag": "noteRef", noteId: NoteId, } | { "_tag": "agentRef", agentId: string, } | { "_tag": "agentRun", status: string, summary?: string, sessionId?: SessionId, spawnedIssueId?: IssueId, updatedAt: number, } | { "_tag": "compare", shots: Array<ComparePair>, };
+
+/**
+ * One before/after pair in a `compare` cell, with the same asset and annotation fields as the `compare` doc block:
+ * an asset is a note-relative `asset/...` path or an `/api/v1/attachment/...` URL.
+ */
+export type ComparePair = {
+/**
+ * The group the pair belongs to, such as a theme or a viewport (浅色, 深色, 窄屏).
+ */
+label: string, before?: string, after: string, annotations?: Array<MediaAnnotation>, };
 
 export type BaseRow = { id: string, cells: { [key in string]: BaseCellValue }, noteId: NoteId, annotationRef?: BaseAnnotationRef, createdAt: number, updatedAt: number, };
 
@@ -717,7 +727,7 @@ cells: { [key in string]: BaseCellValue },
  */
 clearCells?: Array<string>, origin?: string, };
 
-export const BaseTemplateKindValues = ["blank", "book_shelf", "game_library", "review_ledger", "watchlist"] as const;
+export const BaseTemplateKindValues = ["blank", "book_shelf", "game_library", "acceptance", "ui_review", "watchlist"] as const;
 export type BaseTemplateKind = (typeof BaseTemplateKindValues)[number];
 
 export const BaseMutateOpValues = ["add", "update", "delete", "reorder", "upsert"] as const;

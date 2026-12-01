@@ -14,14 +14,12 @@ import { type BoardCard, cardLook, cardMove, cardUrgencyTone } from "../model/ca
 function makeUnsentIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number: number; title: string }): Issue {
   return {
     bodyNoteId: `note_${overrides.id}` as Issue["bodyNoteId"],
-    description: "Verify unsent external-MCP workflow transitions and interactive criteria checklist.",
+    description: "Verify unsent external-MCP workflow transitions.",
     mandate: { strength: "explicit", maxBotReviewRounds: 0, autoSubmitPr: false },
     status: "backlog",
     moves: movesFrom("backlog", ["todo", "in_progress", "in_review", "done", "canceled"]),
     priority: "medium",
     deliver: "change",
-    criteria: ["Check status transition", "[x] Existing checked item"],
-    checks: [],
     questions: [],
     findings: [],
     assignments: [],
@@ -118,7 +116,7 @@ test("cardMove unlocks 6-lane tracking for unsent todo cards; backlog->todo star
   expect(cardMove(closedTodo, "in_review")).toBe("track");
 });
 
-test("TodoDetail toggles criteria [x] persistence, exposes all 6 statuses in Pick, and avoids redundant in_review banners/buttons", async () => {
+test("TodoDetail exposes all 6 statuses in Pick, and avoids redundant in_review banners/buttons", async () => {
   setLocale("zh");
   let current = makeUnsentIssue({
     id: "i-wf-1",
@@ -137,11 +135,6 @@ test("TodoDetail toggles criteria [x] persistence, exposes all 6 statuses in Pic
   };
   const fake = fakeHost({ state, responses: scenarios.typical.responses }, { route: `/issues/${current.id}`, locale: "zh" });
   fake.respond("issue.history.list", () => [{ issue: current, sessions: [], missingSessions: [] }]);
-  fake.respond("issue.update", (payload: unknown) => {
-    const p = payload as { criteria?: string[] };
-    if (p.criteria) current = { ...current, criteria: p.criteria };
-    return { ...current, seq: ++boardSeq };
-  });
   fake.respond("issue.status.update", (payload: unknown) => {
     const p = payload as { status: Issue["status"] };
     current = {
@@ -167,25 +160,7 @@ test("TodoDetail toggles criteria [x] persistence, exposes all 6 statuses in Pic
     host: fake.options,
   });
   boundApp = app;
-  await fake.pumpUntil(app, () => app.count("id:todo-criterion") === 2);
-
-  // Initial criteria state: 1 unchecked, 1 checked ([x] stripped visually).
-  expect(app.count("id:todo-criterion-unchecked")).toBe(1);
-  expect(app.count("id:todo-criterion-checked")).toBe(1);
-  expect(app.texts()).toContain("Existing checked item");
-  expect(app.texts().join("\n")).not.toContain("[x] Existing checked item");
-
-  // Click first criterion: toggles to [x] and persists via api.issue.update.
-  await app.press("id:todo-criterion >> nth=0");
-  await fake.pumpUntil(app, () => app.count("id:todo-criterion-checked") === 2);
-  const firstUpdate = fake.calls.findLast((c) => c.op === "issue.update");
-  expect((firstUpdate?.payload as { criteria?: string[] } | undefined)?.criteria).toEqual(["[x] Check status transition", "[x] Existing checked item"]);
-
-  // Click second criterion: unchecks [x] and persists.
-  await app.press("id:todo-criterion >> nth=1");
-  await fake.pumpUntil(app, () => app.count("id:todo-criterion-unchecked") === 1 && app.count("id:todo-criterion-checked") === 1);
-  const secondUpdate = fake.calls.findLast((c) => c.op === "issue.update");
-  expect((secondUpdate?.payload as { criteria?: string[] } | undefined)?.criteria).toEqual(["[x] Check status transition", "Existing checked item"]);
+  await fake.pumpUntil(app, () => app.count("id:todo-status") === 1);
 
   // Status picker includes in_review ("待验收") and switches status cleanly.
   await app.press("id:todo-status");

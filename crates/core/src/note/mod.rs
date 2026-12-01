@@ -3,6 +3,7 @@
 //! wikilink extraction, starter directories, lightweight content previews,
 //! and strict-CSP presence highlight helpers.
 
+pub mod acceptance;
 pub mod annotation;
 pub mod base;
 pub mod doc;

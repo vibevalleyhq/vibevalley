@@ -38,7 +38,21 @@ description: 改完 VibeValley 的代码之后，在真的程序上验收、拿�
 1. **意图与文档步（Doc Diff）**：动手前与交卷前核对活文档（工单描述、`Doc` 笔记或契约注释）里的改动目标与验收项，确认边界没跑偏。
 2. **存活与连通步（Smoke Probe）**：用一条真实命令验证构建、进程拉起与核心接口返回 200 / 退出码 `0`，先过滤语法与断路错误。
 3. **输入 → 状态步（State Invariant）**：触发一个真实输入操作，读 `/api/v1/slice/{name}`、接口 JSON 或落库记录的关键字段，断言核心状态不变量成立。
-4. **视觉 / 体感对比步（Before/After）**：UI 或像素改动用 `make vdp-ui` / `make vdp` 取同视角前后截图，自视排查遮挡、溢出、裂图或残影，再交用户快速拍板。
+4. **视觉 / 体感对比步（Before/After）**：UI 或像素改动用 `just vdp <场景> --ui-only` 取同视角前后截图，自视排查遮挡、溢出、裂图或残影，再交用户快速拍板。前后两张按下面的约定挂到工单验收表上。
+
+### 工单验收表的 before/after
+
+UI 类工单（建单时 `acceptancePreset: ui_review`）的验收表每行有「对比」列，一行可挂多组（浅色、深色、窄屏……），走查器按组并排、滑动、按住切换或看差异：
+
+1. **动手前留 before**：先跑一次 `just vdp <场景> --ui-only --out /tmp/vv-vdp-before`，按行挂上：
+
+   ```bash
+   vibevalley issue evidence <工单号> <行 id> before /tmp/vv-vdp-before/<截图>.png --label 浅色
+   ```
+
+   会话里用 MCP 工具 `vv_issue_evidence`（`id`、`row`、`side: "before"`、`label`、`sourcePath`）。用户在工单讨论里贴的截图也能当 before：消息下的「设为改前图」选一行。
+2. **改完填 after**：同一场景、同一视口再跑一次（`--out /tmp/vv-vdp-after`），同样挂成 `after`，`--label` 与 before 一致才会配成一组。
+3. **回写结果**：交回时 `issue_report.checks` 按行写 `{ row, result, proof, compare? }`；`compare` 里的 `before`/`after` 可直接写本机截图路径、附件 id 或 `asset/...`，服务端导入验收表。行 id 在派活说明的验收表里（`- r1 [标准] …`），只能写结果、证据和对比，标准行派发后锁定。
 
 具体执行流程：
 

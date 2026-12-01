@@ -115,10 +115,10 @@ fn a_pull_request_carries_the_work_when_one_is_open_or_the_repo_goes_by_them() {
 fn drafts_are_read_from_the_last_block() {
     let said = "Looked.\n\n```json\n{\"title\": \"old\"}\n```\n\nAsk the user: which port?\n\n```json\n\
         {\"title\": \" Drag calls issue.status \", \"why\": \"the old endpoint does nothing\", \"todo\": [\"change board.rs\", \" \"], \
-        \"criteria\": \"dragging to todo starts it\", \"notDoing\": [], \"files\": [\"src/board.rs\"]}\n```\n\nDone: drafted.";
+        \"acceptance\": \"dragging to todo starts it\", \"notDoing\": [], \"files\": [\"src/board.rs\"]}\n```\n\nDone: drafted.";
     let draft = parse_refinement(said).unwrap();
     assert_eq!(draft.title, "Drag calls issue.status");
-    assert_eq!(kept(&draft.criteria), vec!["dragging to todo starts it"]);
+    assert_eq!(kept(&draft.acceptance), vec!["dragging to todo starts it"]);
     assert_eq!(
         refinement_description(&draft),
         "Why\nthe old endpoint does nothing\n\nTo do\n- change board.rs\n\nFiles\n- src/board.rs"

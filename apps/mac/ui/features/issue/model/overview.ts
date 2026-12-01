@@ -32,20 +32,6 @@ const nothing: DoingView = { action: "none", label: "", actionText: "" };
 
 const doingOf = (s: SessionView): DoingView => (s.phase._tag === "working" ? s.phase.doing : nothing);
 
-/** One of the criteria as far as it got: the helper's word on it, if it gave one. */
-export interface CriterionRow {
-  text: string;
-  result?: "met" | "unmet" | "unsure";
-  proof?: string;
-}
-
-function criteriaRows(issue: Issue): CriterionRow[] {
-  return issue.criteria.map((text, i) => {
-    const c = issue.checks.find((x) => x.criterion === i);
-    return { text, ...(c ? { result: c.result, ...(c.proof ? { proof: c.proof } : {}) } : {}) };
-  });
-}
-
 /** Every prompt kind has copy: add one when a prompt kind is added. */
 function userQuestionFromPrompt(prompt: IssuePromptKind, issue: Issue, head: Session): UserQuestion {
   const who = head.name;
@@ -107,7 +93,6 @@ export function issueState(issue: Issue, sessions: Session[], session: SessionVi
   const parent = issues.find((item) => item.id === issue.parent);
   const stage = issue.stage;
   const current = session ? doingOf(session) : nothing;
-  const rows = criteriaRows(issue);
   // Each helper once, the first time it worked the issue.
   const crew = sessions.filter((s, i) => !sessions.slice(0, i).some((x) => (x.profile ?? x.id) === (s.profile ?? s.id)));
   const hand = head.cwd !== undefined ? session : undefined;
@@ -145,8 +130,6 @@ export function issueState(issue: Issue, sessions: Session[], session: SessionVi
     /** The lead act and the rest the user may do, as the server says. */
     lead: stage.lead,
     others: stage.acts.map((a) => a.act).filter((a) => a !== stage.lead),
-    criteria: rows,
-    met: rows.filter((r) => r.result === "met").length,
     doing:
       stage.state === "working" && current.action !== "none"
         ? current.label

@@ -49,7 +49,7 @@ fn graded_issue(
     vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
     let issue = user(
         "issue.create",
-        json!({"title":"Deliver the requested file","description":"Local grading example","agent":"Checked","repo":"r","criteria":criteria}),
+        json!({"title":"Deliver the requested file","description":"Local grading example","agent":"Checked","repo":"r","acceptance":criteria}),
     );
     let id = issue["id"].as_str().unwrap().to_owned();
     user("issue.status.update", json!({"id":id,"status":"todo"}));

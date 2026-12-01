@@ -15,7 +15,6 @@ import {
   addTableColumn,
   addTableRow,
   buildChartSpecJson,
-  buildVisualReviewBaseDocument,
   computeDocMutationOps,
   computeDocStats,
   computeFormatBarPlacement,
@@ -507,9 +506,6 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     // Slash command and review base schema
     expect(filterSlashCommands("review-table").some((c) => c.key === "reviewTable")).toBe(true);
     expect(filterSlashCommands("走查").some((c) => c.key === "reviewTable")).toBe(true);
-    const reviewDoc = buildVisualReviewBaseDocument();
-    expect(reviewDoc.sheets[0].columns).toHaveLength(7);
-    expect(reviewDoc.sheets[0].columns.filter((c) => c.kind === "media")).toHaveLength(3);
 
     // Embedded Base with media columns renders thumbnails and opens VisualReviewLightbox on thumbnail press
     const docId = toNoteId("note-doc-review");

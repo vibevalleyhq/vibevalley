@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use vibevalley_core::{Refusal, SliceMask, derive_issues};
 use vibevalley_oar::StopReason;
 use vibevalley_protocol::{
-    ApiError, Assignment, Conflict, CriterionCheck, Deliverable, DeliveryReceipt, Execution, Finding, HumanPause, Issue, IssueAnswer, IssueCanceled,
-    IssueMandate, Landing, Millis, Outcome, PullRequest, Question, Session,
+    ApiError, Assignment, Conflict, Deliverable, DeliveryReceipt, Execution, Finding, HumanPause, Issue, IssueAnswer, IssueCanceled, IssueMandate, Landing,
+    Millis, Outcome, PullRequest, Question, Session,
 };
 
 use crate::runtime::{Report, ReportQuestion, ReportStatus, RuntimeConfig, RuntimeError};
@@ -139,12 +139,10 @@ pub enum IssueChange {
     Drafted {
         title: String,
         description: String,
-        criteria: Vec<String>,
         questions: Vec<Question>,
     },
     Reported {
         questions: Option<Vec<Question>>,
-        checks: Vec<CriterionCheck>,
         answer: Option<IssueAnswer>,
         delivery_receipt: Option<DeliveryReceipt>,
     },
@@ -257,29 +255,19 @@ impl IssueChange {
                 t.findings = findings;
                 t.reviewed_at = None;
             }
-            IssueChange::Drafted {
-                title,
-                description,
-                criteria,
-                questions,
-            } => {
+            IssueChange::Drafted { title, description, questions } => {
                 t.title = title;
                 t.description = description;
-                t.criteria = criteria;
                 t.questions = questions;
                 t.refining = None;
             }
             IssueChange::Reported {
                 questions,
-                checks,
                 answer,
                 delivery_receipt,
             } => {
                 if let Some(q) = questions {
                     t.questions = q;
-                }
-                if !checks.is_empty() {
-                    t.checks = checks;
                 }
                 if answer.is_some() {
                     t.answer = answer;
@@ -342,7 +330,6 @@ pub(crate) struct Round {
     pub outcome: Outcome,
     pub summary: String,
     pub questions: Vec<Question>,
-    pub checks: Vec<CriterionCheck>,
     pub answer: Option<IssueAnswer>,
     pub delivery_receipt: Option<DeliveryReceipt>,
 }
@@ -386,16 +373,11 @@ pub(crate) fn read_round(issue: &Issue, reason: StopReason, report: Option<&Repo
             next: vec![],
         })
     });
-    let checks = report
-        .map(|r| r.checks.clone())
-        .filter(|c| !c.is_empty())
-        .unwrap_or_else(|| vibevalley_core::text::checks_from_text(said));
     let delivery_receipt = report.and_then(|r| r.delivery_receipt.clone());
     Round {
         outcome,
         summary,
         questions,
-        checks,
         answer,
         delivery_receipt,
     }

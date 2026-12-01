@@ -26,7 +26,7 @@
 | 工单模型、状态派生、原生父子依赖（`parent` / `blockedBy`）与合法状态流转 | 会话如何跑一轮、轨迹日志记录（[帮工](docs/subsystems/session.md)） |
 | 起草（`refine`）：派帮工只读看代码或上下文生成草稿并写回工单 | 仓库只读发现与桌面侧栏 Git 状态（[仓库](docs/subsystems/repo.md)） |
 | 派活、排队重试、拆分子工单（`split`）、换人、重开与取消 | 档案选择算法（[档案和农机](docs/subsystems/agent.md#模型和不变量)） |
-| 验收、打回意见、问题清理与验收标准自评（`checks`） | 频道受众计算、环路刹车与持久投递表（[频道](docs/subsystems/channel.md)） |
+| 验收、打回意见、问题清理与验收表（按行 id 自评、人工验收与 before/after 证据，[验收表](#验收表)） | 频道受众计算、环路刹车与持久投递表（[频道](docs/subsystems/channel.md)） |
 | 一件活的路由（[蓄水池和路由](#蓄水池和路由)）：`issue.comment.create`、工单开串与单轮汇报、`issue.report` 补投、按工单异步投递 `Board::tell_message`、派活队列与每张工单的各轮 | 帮工席位清理、删频道守卫与私聊帮工（[帮工](docs/subsystems/session.md)） |
 | 完成与交付：接收并持久化多态 `DeliveryReceipt`、按 `deliver` 校验 PR 凭据、关闭会话与工单 | 农场地块渲染（[农场的皮](docs/subsystems/farm.md)）；分支/`git worktree` 创建、合并与冲突解决（由 Agent 自治） |
 | 定时任务（[定时任务](#定时任务)）：规格、到期、补跑与用户点头，每个定时任务固定一张工单 | 会话生命周期（[帮工](docs/subsystems/session.md)）；本地仓库发现与 diff 查询（[仓库](docs/subsystems/repo.md)）；分支发布与 PR 轮询（[PR 与分支发布](docs/subsystems/pull.md)） |
@@ -36,6 +36,7 @@
 | 位置 | 职责 |
 |---|---|
 | `crates/server/src/issue/board.rs` | `Board`：建单、挪状态（`move_to` / `move_with_receipt_async`）、对帮工说话（`tell`）、叫停、排队（`refresh_queue`）、交付收单（`complete_for_issue_async`）与取消；不含任何 `vibevalley_git` 或 worktree 逻辑 |
+| `crates/server/src/issue/acceptance.rs`、`crates/core/src/note/acceptance.rs` | 建单时建验收表并嵌进正文、派发前替换标准行、读表给派活说明与审查；表的列、锁定、按行写与进度是纯函数 |
 | `crates/server/src/issue/edit.rs`、`family.rs`、`refine.rs` | 改字段、删单、验收（`edit`、`remove`、`review`）；纯 DAG 父子拆单（`split`）；起草（`refine`）和读回草稿 |
 | `crates/server/src/service/issue.rs` | 工单持久化与多态 `DeliveryReceipt` 编解码（与 `delivery_evidence` 同列兼容存储，同时支持 SQLite 与 PostgreSQL） |
 | `crates/server/src/runtime/session/engine.rs`、`runs.rs` | 帮工与每一轮（支持 `cwd: Option<PathBuf>` 无目录启动）：见 [帮工](docs/subsystems/session.md) |
@@ -56,7 +57,7 @@
 - **作用域只有一份定义**：`IssueScope`（`all`、`active`、`backlog`、`review`、`closed`）在 `crates/protocol` 定义成员，`active` 即未关闭的全部状态，与不带状态的 `issue.list` 相同；生成的 `ISSUE_SCOPE_STATUSES` 给桌面工具栏与手机筛选共用，两端按 `IssueScopeValues` 的顺序给出全部作用域。
 - **先建工单身份，再派帮工**：即时派活先写 `issue` 表拿编号再开 `Session`，启动失败且工作区干净时撤回新单，已有改动则保留现场。
 - **授权边界 `Mandate`**：工单绑定不可变的 `originTriggerId`，助手建单附言硬限 30 词；仅当 `autoSubmitPr` 为真时允许自动提 PR，`maxBotReviewRounds` 限制自动响应评审轮数。
-- **单轮结局只认结构化 `issue_report`**：帮工通过 `issue_report` 提交状态、问题、`checks`、`answer`、记性与 `prSubmit`，不解析自由正文。
+- **单轮结局只认结构化 `issue_report`**：帮工通过 `issue_report` 提交状态、问题、`checks`（按验收表行 id）、`answer`、记性与 `prSubmit`，不解析自由正文。
 - **执行情况与生命周期分开**：提问、失败、中断及未明确交回的休息会话保持 `in_progress`，`stage` 提供回答、重试、继续动作；有效交回且没有待答问题才进入 `in_review`。看板、详情与 CLI 都读取同一投影；CLI 的 `issue show --watch` 在提问或受阻阶段也返回，stderr 同时给出生命周期和阶段。
 - **PR 状态轮询与同轮评审归并**：由独立模块 `issue/pull` 承担（[PR 与分支发布](docs/subsystems/pull.md)），`pull` 表及 `pull.known_events` JSON 列记录开放 PR、CI 指纹与同轮机器人评审去重（`bot_round_key`）；状态变为 `merged` 或 `closed` 时自动清空 `known_events` 并通知 `Board::settle_pull_async` 结清工单。
 - **交付物类型 `deliver` 与多态交付凭据 `DeliveryReceipt`**：`deliver` 声明期望交付形态（`change`、`pull_request`、`branch`、`answer`）；帮工可在 `issue_report` / `issue_update` 中回写多态 `DeliveryReceipt`（`pull_request { url, number, branch, summary }`、`commit { sha, branch, summary }`、`note { note_id, title, summary }`、`answer { summary }`），用户关单（`issue.status.update` → `done`）时亦可补充或覆盖凭据。
@@ -72,9 +73,9 @@
 **起草（`issue.refine`）**
 
 1. 用户对 `backlog` 工单发一句话，服务端按当前指派、仓库历史或 `chooseAgent` 选定帮工档案。
-2. 将用户输入写入同一工单串；最近 40 条讨论（最多 24,000 字符）、当前正文、验收标准及问题一起交给 `refining` 会话。若工单带本地仓库提示则以该目录作为只读上下文，否则以无目录模式启动，不创建 worktree，不进 `issue_assignment_execution`。
-3. 帮工返回草稿 JSON 块与问题；服务端解析写回工单，并在工单串展示整理后的需求，随后关闭起草会话。
-4. 用户确认派发时，当前正文和验收标准进入执行说明。执行后不能直接编辑正文、验收条件、仓库或帮工；标题、优先级、交付方式与 `deliveryReceipt` 关单前都能改；补充与退回意见进入同一工单串，不静默替换目标。
+2. 将用户输入写入同一工单串；最近 40 条讨论（最多 24,000 字符）、当前正文、验收表的标准行及问题一起交给 `refining` 会话。若工单带本地仓库提示则以该目录作为只读上下文，否则以无目录模式启动，不创建 worktree，不进 `issue_assignment_execution`。
+3. 帮工返回草稿 JSON 块（标准在 `acceptance` 字段）与问题；服务端解析写回工单，标准替换验收表的标准行，并在工单串展示整理后的需求，随后关闭起草会话。
+4. 用户确认派发时，当前正文和验收表（每行带行 id）进入执行说明。执行后不能直接编辑正文、仓库或帮工，验收表的标准行锁定（结果、证据、对比照常可写，可加补充行）；标题、优先级、交付方式与 `deliveryReceipt` 关单前都能改；补充与退回意见进入同一工单串，不静默替换目标。
 
 **派活与排队（`issue.status.update` → `todo`）**
 
@@ -93,13 +94,22 @@
 
 **跟 PR**：由独立模块 `issue/pull` 承担（`refresh`、`poll`、`snapshot`，见[PR 与分支发布](docs/subsystems/pull.md)）。
 
+### 验收表
+
+验收标准只存在一张表里：每张工单建单时（含拆单的子工单与新手工单）带一张 `base` 子笔记「验收表」，`Issue.acceptanceNoteId` 指向它，正文「验收标准」一节嵌着它；`Issue.acceptance` 是表的进度（通过、不通过、待验、不适用、总数），由 `crates/core` 的 `acceptance_progress` 从表算出、随表的每次写入记到 `issue` 行，看板卡片与详情表头读它。列、预设与锁定规则见 [笔记 · 验收表](docs/subsystems/note.md#511-验收表工单验收的唯一真源)。
+
+- **建单与起草**：`IssueRequest.acceptance`（字符串列表）是表的第一批标准行，`acceptancePreset` 选通用或 UI 走查；派发前 `IssueUpdate.acceptance` 与起草的 `acceptance` 替换标准行，文字相同的行保留行 id 与结果。
+- **派活说明**：`vibevalley_core::prompts::issue_brief` 在正文后列出全部行（`- r1 [标准] …`），正文里的嵌入行不进说明；自动审查与结果评分读同一张表。
+- **回写**：帮工的 `issue_report.checks` 按行 id 写结果、证据和对比；`vv_issue_evidence` / `vibevalley issue evidence` 把截图挂到某行 before 或 after；工单讨论里贴的图片可在消息下「设为改前图」挂到某行；人在详情页直接改表，或点「开始走查」逐行看对比并用 P / F 写结果。派发后标准行锁定，由服务端拒绝。
+- **没有兼容**：`criteria` / `checks` 已从契约、表结构（迁移 `m20261202_100001_issue_acceptance_table` 删列）、工具与页面删除；迁移前的工单没有验收表（`acceptanceNoteId` 为空）。
+
 ### 蓄水池和路由
 
 Rust 版由频道的纯策略（`channel/dispatch.rs`）在写消息时同步落盘 `channel_delivery`，L4 编排层的 `IssueChat`（`crates/server/src/orchestration/issue_chat.rs`）按工单独立异步消费 `Issue` 与唤醒的 `Session` 投递，连同该会话早前待发消息经 `Board::tell_message` 交给工单的帮工（干活中插进这一轮，歇着就开下一轮；排队中随工单一起交出），成功后结算投递并记 `mark_seen` + 👀。定时任务到期时由 `orchestration/cron.rs` 准备它固定的那张工单并 `tell`。
 
 ### 详情与讨论
 
-详情显式展示当前需求、验收条件、交付结果和讨论记录。讨论使用 Channel 的工单串，换人、重试、退回不更换历史来源；`issue.conversation.get` 查询持久化的串位置，消息分页读取并订阅更新。执行轨迹只在展开时加载，不进入讨论消息。
+详情显式展示当前需求、验收表（正文里的嵌入处画成可编辑的整张表，表头是进度）、交付结果和讨论记录。讨论使用 Channel 的工单串，换人、重试、退回不更换历史来源；`issue.conversation.get` 查询持久化的串位置，消息分页读取并订阅更新。执行轨迹只在展开时加载，不进入讨论消息。
 
 PR/MR 创建或更新后在串内记录真实链接；关联保存在 Issue，消息以工单和 URL 构成的 `sendKey` 持久化去重，提交与轮询串行。完成后的 PR 状态继续更新，但不触发工作区清理。完成按钮统一表达验收，实际交付行为由服务端按 `deliver` 判定。
 
@@ -137,7 +147,6 @@ PR/MR 创建或更新后在串内记录真实链接；关联保存在 Issue，�
 
 ## 还没做的
 
-- 逐条勾选持久化验收标准。
 - 工单详情的讨论、里程碑、步骤与轮次合为一条活动流：`#49`。
 - Hub/Machine 解耦与按空间隔离：`#36`。
 
@@ -146,6 +155,7 @@ PR/MR 创建或更新后在串内记录真实链接；关联保存在 Issue，�
 - `crates/server/tests/issue_board.rs`、`crates/server/tests/multi_helper.rs`：从待办到合并、失败与修、提问、中断续上、取消、排队与空位、按仓库的上限、重启接续、冲突、检查失败退回、调研单、留分支、没动静，以及自动只读审查、讨论 `@<agent>` 只读协同与 Hoe Handoff 单写锁交接。
 - `crates/server/tests/issue_family.rs`：父子拆单、验收子工单与冻结文件、起草。
 - `crates/server/tests/issue_edits.rs`：改字段、排位与删单。
+- `crates/server/tests/issue_acceptance.rs`、`crates/core/src/note/acceptance.rs`：验收表随建单建出并嵌进正文、派发后标准锁定、`issue_report` 按行写、证据挂到 before/after、看板带进度。
 - `crates/server/tests/issue.rs`、`crates/server/tests/cron.rs`：经端点走一张工单；定时任务的增删、拒绝与到期。
 - `crates/core/src/core.rs`、`crates/core/src/tests_round2.rs` 与 `crates/core/tests/projection.rs`：状态派生、挪动、切片投影与依赖的纯函数。
 - `apps/mac/ui/app/scenarios.test.tsx`、`apps/mac/ui/app/interactions.test.tsx`：工单多密度看板、详情与核心写路径防回归测试（`nsh/test`）。

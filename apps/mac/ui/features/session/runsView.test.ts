@@ -106,8 +106,6 @@ function makeIssue(id: string, number: number, title: string, workerSessionId?: 
     priority: "medium",
     deliver: "change",
     repo: "vibevalley",
-    criteria: [],
-    checks: [],
     questions: [],
     findings: [],
     assignments:
