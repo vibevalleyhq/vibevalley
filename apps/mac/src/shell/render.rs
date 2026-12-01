@@ -13,10 +13,13 @@ use super::{Shell, should_mount_inspector, should_raise_workbench_overlay};
 /// The inspector page's tab bar height (`h-11` in `ui/workspace/sidebar/InspectorPane.tsx`).
 const INSPECTOR_TAB_BAR_HEIGHT: f32 = 44.0;
 
+/// Threshold above which a main-thread `Shell::render` frame is always logged as a stall (#233 P4).
+const SEVERE_FRAME_STALL_MS: f64 = 300.0;
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vdp_on = crate::vdp_bus::vdp_enabled();
-        let frame_start = (self.overlays.devtools.state.enabled || vdp_on).then(std::time::Instant::now);
+        let frame_start = std::time::Instant::now();
         self.ensure_panes(window, cx);
         self.sync_sidebar(cx);
         self.sync_inspector(window, cx);
@@ -399,9 +402,17 @@ impl Render for Shell {
             .children(launch)
             .children(startup_pill)
             .children(startup_diagnostics);
-        if let Some(started) = frame_start {
-            let duration_us = started.elapsed().as_micros() as u64;
-            let ms = duration_us as f64 / 1000.0;
+        let duration_us = frame_start.elapsed().as_micros() as u64;
+        let ms = duration_us as f64 / 1000.0;
+        if ms >= SEVERE_FRAME_STALL_MS {
+            tracing::warn!(
+                target: "perf.long_task",
+                frame_ms = ms,
+                route = self.chrome.last_route.as_deref().unwrap_or(""),
+                "main-thread Shell::render frame stall (>300ms)"
+            );
+        }
+        if self.overlays.devtools.state.enabled || vdp_on {
             self.overlays.devtools.state.record_frame_ms(ms);
             if let Some(handle) = cx.try_global::<crate::hosted::ShellDebugHandle>() {
                 if self.overlays.devtools.state.should_record_frame(duration_us) {

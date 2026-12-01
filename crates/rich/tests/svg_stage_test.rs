@@ -118,6 +118,21 @@ fn prepare_svg_stage_injects_theme_bindings_step_dimming_and_usvg_hit_boxes() {
     .expect("inspect json");
     assert_eq!(inspected["ok"], true);
     assert!(inspected["hitMap"]["nodes"].as_array().is_some_and(|a| !a.is_empty()));
+    assert!(
+        !light.svg.contains(":root"),
+        "SVG stage must not emit :root CSS selectors unsupported by simplecss"
+    );
+}
+
+#[test]
+fn prepare_svg_stage_rewrites_author_root_style_selectors() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80">
+      <style>:root { --custom: #112233; } text { fill: var(--vv-ink); }</style>
+      <text x="10" y="40">中文标题</text>
+    </svg>"#;
+    let prepared = prepare_svg_stage(svg, None, None, false).expect("prepare stage with :root style");
+    assert!(!prepared.svg.contains(":root"));
+    assert!(prepared.svg.contains("中文标题"));
 }
 
 #[test]

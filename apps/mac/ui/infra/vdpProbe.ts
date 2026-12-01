@@ -201,7 +201,11 @@ export function createVdpPerfTracker(options: {
     const lateMs = now - lastBeat - heartbeatMs;
     if (lateMs > thresholdMs) {
       seq += 1;
-      push(longTasks, { seq, route, at: clock.wallNow(), durationMs: round2(lateMs) });
+      const durationMs = round2(lateMs);
+      push(longTasks, { seq, route, at: clock.wallNow(), durationMs });
+      if (durationMs >= 300) {
+        console.warn(`[perf.long_task] route=${route} durationMs=${String(durationMs)}`);
+      }
     }
     lastBeat = now;
     beatTimer = clock.setTimeout(beat, heartbeatMs);

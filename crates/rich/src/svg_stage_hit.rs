@@ -147,7 +147,7 @@ impl StagePalette {
 
     fn css_style_block(&self) -> String {
         format!(
-            "<style type=\"text/css\">:root, svg {{ font-family: {DIAGRAM_FONT_SANS}; --vv-bg: {}; --vv-surface: {}; --vv-ink: {}; --vv-muted: {}; --vv-line: {}; --vv-accent: {}; --vv-accent-soft: {}; --vv-ok: {}; --vv-warn: {}; --vv-water: {}; }}</style>",
+            "<style type=\"text/css\">svg {{ font-family: {DIAGRAM_FONT_SANS}; --vv-bg: {}; --vv-surface: {}; --vv-ink: {}; --vv-muted: {}; --vv-line: {}; --vv-accent: {}; --vv-accent-soft: {}; --vv-ok: {}; --vv-warn: {}; --vv-water: {}; }}</style>",
             self.bg, self.surface, self.ink, self.muted, self.line, self.accent, self.accent_soft, self.ok, self.warn, self.water
         )
     }
@@ -194,11 +194,17 @@ impl StagePalette {
     }
 }
 
-static SVG_FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
+struct SvgFontEnv {
+    db: Arc<usvg::fontdb::Database>,
+    default_family: String,
+}
+
+static SVG_FONT_ENV: LazyLock<SvgFontEnv> = LazyLock::new(|| {
     let mut db = usvg::fontdb::Database::new();
     for path in [
-        "/System/Library/Fonts/HelveticaNeue.ttc",
+        "/System/Library/Fonts/PingFang.ttc",
         "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "/System/Library/Fonts/HelveticaNeue.ttc",
         "/System/Library/Fonts/STHeiti Medium.ttc",
     ] {
         let _ = db.load_font_file(path);
@@ -206,7 +212,17 @@ static SVG_FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
     if db.is_empty() {
         db.load_system_fonts();
     }
-    Arc::new(db)
+    let default_family = ["PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "STHeiti"]
+        .into_iter()
+        .find(|name| db.faces().any(|f| f.families.iter().any(|(fam, _)| fam == name)))
+        .or_else(|| db.faces().next().and_then(|f| f.families.first().map(|(fam, _)| fam.as_str())))
+        .unwrap_or("Helvetica Neue")
+        .to_owned();
+    db.set_sans_serif_family(&default_family);
+    SvgFontEnv {
+        db: Arc::new(db),
+        default_family,
+    }
 });
 
 struct RawNodeSpec {
@@ -287,10 +303,10 @@ pub fn prepare_svg_stage_with_state(
     write_xml_node(root, &mut ctx, true, &mut out);
 
     let mut opts = usvg::Options {
-        fontdb: SVG_FONT_DB.clone(),
+        fontdb: SVG_FONT_ENV.db.clone(),
         ..usvg::Options::default()
     };
-    opts.font_family = DIAGRAM_FONT_SANS.to_owned();
+    opts.font_family = SVG_FONT_ENV.default_family.clone();
     let tree = usvg::Tree::from_str(&out, &opts).map_err(|e| format!("usvg parse error: {e}"))?;
     let sz = tree.size();
     let width = sz.width().max(1.0);
@@ -529,6 +545,18 @@ fn write_element(el: roxmltree::Node<'_, '_>, ctx: &mut RewriteCtx, is_root: boo
         out.push_str(&ctx.palette.css_style_block());
         for child in el.children() {
             write_xml_node(child, ctx, false, out);
+        }
+        let _ = write!(out, "</{tag}>");
+        return;
+    }
+
+    if tag.eq_ignore_ascii_case("style") {
+        out.push('>');
+        for child in el.children() {
+            if let Some(raw) = child.text() {
+                let sanitized = ctx.palette.resolve_vars(raw).replace(":root", "svg");
+                out.push_str(&sanitized);
+            }
         }
         let _ = write!(out, "</{tag}>");
         return;
