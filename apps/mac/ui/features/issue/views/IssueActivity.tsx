@@ -25,6 +25,7 @@ import { plainText } from "../../../infra/rich";
 import { Attachments, followed, issueThreadOf, useFollowed } from "../../channel";
 import { NoteLinkPills, resolveDescriptionNoteLinks, useNotes } from "../../note";
 import { RunSteps, runsHref } from "../../session";
+import { DictateButton, useDictateInto } from "../../voice";
 import { type ActivityItem, type ActivityRow, arrangeActivity, mergeIssueActivity, remainingMessageAttachments } from "../model/activity";
 import { useIssueRuns, useIssueTimeline } from "../model/history";
 import { AgentFaceOf } from "./Marks";
@@ -197,6 +198,7 @@ export function IssueActivity(props: {
   const notesQuery = useNotes(() => ({}));
   const allNotes = computed(() => ready(notesQuery, []));
   const commentDraft = signal("");
+  const dictate = useDictateInto(commentDraft, (next) => commentDraft.set(next));
   // The server refuses comments on closed issues; say so up front instead of after the user typed one.
   const closedForComments = () => isClosedIssueStatus(props.issue.status);
 
@@ -355,11 +357,13 @@ export function IssueActivity(props: {
           readonly={act.busy() || closedForComments()}
           submitBehavior="submit"
           onChange={(e) => commentDraft.set(e.value)}
+          onSelectionChange={dictate.select}
           onSubmit={sendComment}
           class="min-h-17 max-h-40 w-full bg-transparent px-3.5 pt-2.5 pb-1.5 text-sm leading-relaxed text-ink placeholder:text-faint"
         />
         <View class="flex-row items-center justify-between border-t border-line bg-side px-3 py-2">
           <Text class="text-2xs text-faint">{closedForComments() ? t("web.issue.conversation.closedHint") : t("web.issue.conversation.sendHint")}</Text>
+          <DictateButton dictate={dictate} testid="issue-comment-dictate" class="mr-1 ml-auto" disabled={act.busy() || closedForComments()} />
           <Button
             size="compact"
             tone="primary"

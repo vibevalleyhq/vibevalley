@@ -4619,6 +4619,7 @@ export const catalogs = {
           greetingHint: "接通时先说的一句。",
         },
         moss: { verify: "测一下能不能接通", checking: "在接…", ok: "接通了" },
+        dictate: { start: "语音输入", stop: "停止语音输入", connecting: "正在连接…", listening: "正在听写…", finishing: "识别中…", polishing: "润色中…" },
       },
       moss: {
         intro: "直接和 MOSS Live 说话，或者配置语音通话、合成与听写所用的 MOSS 账号与模型；连线经本机服务端，key 不出这台电脑。",
@@ -9443,6 +9444,14 @@ export const catalogs = {
           greetingHint: "The first thing said when the call connects.",
         },
         moss: { verify: "Check that it connects", checking: "Connecting…", ok: "Connected" },
+        dictate: {
+          start: "Dictate",
+          stop: "Stop dictating",
+          connecting: "Connecting…",
+          listening: "Listening…",
+          finishing: "Transcribing…",
+          polishing: "Polishing…",
+        },
       },
       moss: {
         intro:
@@ -14209,6 +14218,12 @@ export interface Messages {
   "web.voice.moss.voicesHint": undefined;
   "web.voice.moss.voicesTitle": undefined;
   "web.voice.moss.youLabel": undefined;
+  "web.voice.voice.dictate.connecting": undefined;
+  "web.voice.voice.dictate.finishing": undefined;
+  "web.voice.voice.dictate.listening": undefined;
+  "web.voice.voice.dictate.polishing": undefined;
+  "web.voice.voice.dictate.start": undefined;
+  "web.voice.voice.dictate.stop": undefined;
   "web.voice.voice.moss.checking": undefined;
   "web.voice.voice.moss.ok": undefined;
   "web.voice.voice.moss.verify": undefined;

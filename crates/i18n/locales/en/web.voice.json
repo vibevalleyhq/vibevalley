@@ -19,6 +19,14 @@
       "verify": "Check that it connects",
       "checking": "Connecting…",
       "ok": "Connected"
+    },
+    "dictate": {
+      "start": "Dictate",
+      "stop": "Stop dictating",
+      "connecting": "Connecting…",
+      "listening": "Listening…",
+      "finishing": "Transcribing…",
+      "polishing": "Polishing…"
     }
   },
   "moss": {

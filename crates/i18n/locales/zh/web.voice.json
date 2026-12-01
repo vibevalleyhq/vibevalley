@@ -19,6 +19,14 @@
       "verify": "测一下能不能接通",
       "checking": "在接…",
       "ok": "接通了"
+    },
+    "dictate": {
+      "start": "语音输入",
+      "stop": "停止语音输入",
+      "connecting": "正在连接…",
+      "listening": "正在听写…",
+      "finishing": "识别中…",
+      "polishing": "润色中…"
     }
   },
   "moss": {

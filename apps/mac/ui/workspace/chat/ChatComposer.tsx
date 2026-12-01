@@ -10,6 +10,7 @@ import type { IconName } from "../../design/icons";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Dot } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
+import { DictateButton, useDictateInto } from "../../features/voice";
 import type {
   ChatPhase,
   ComposerFile,
@@ -101,6 +102,10 @@ export function ChatComposer(props: {
 }) {
   let inputRef: InputRef | undefined;
   const modelMenuOpen = signal(false);
+  const dictate = useDictateInto(
+    () => props.draft,
+    (next) => props.onDraftChange(next),
+  );
   const chatMode = computed(() => chatModeOf(props.permissionMode));
   const slashText = computed(() => slashQuery(props.draft));
   const slashDismissed = signal(false);
@@ -322,6 +327,7 @@ export function ChatComposer(props: {
           }
           value={props.draft}
           onChange={(e) => props.onDraftChange(e.value)}
+          onSelectionChange={dictate.select}
           onSubmit={submit}
           onPaste={(e) => props.onPasteFiles(e.files ?? [])}
           onFocus={() => props.onComposerFocusChange(true)}
@@ -341,6 +347,7 @@ export function ChatComposer(props: {
             >
               <Icon name="attach" size={15} tone="muted" />
             </View>
+            <DictateButton dictate={dictate} testid="chat-dictate" />
 
             <Menu
               open={modelMenuOpen()}
