@@ -9,7 +9,7 @@ Note（`Note`）是 VibeValley 统一的知识、块级文档与多维数据工�
 | 3+1 原语目录生命周期（`<storage>/note/<id>/{manifest.json,structure/,asset/}`）、不可变快照（`<storage>/note_snapshot/<id>/<storage_id>/`）、派生预览 `.preview.json` 与外部封面 `.cover-<seq>-<ts>.<ext>` | 底层 `StorageBackend` 对象镜像与通用附件表实现（[附件](docs/subsystems/attachment.md)） |
 | 5 张笔记表契约（`note`、`note_version`、`note_collab`、`note_change`、`note_suggestion`）、独立单向关联层 `entity_link` 与 `PageTree` 父子排序树 | 核心控制平面 6 路切片与 `Outbox`（[核心状态](docs/subsystems/core.md)） |
 | 统一 Loro 1.18.0 CRDT 协同同步（`note.collab.*`）、纯内存实时在场（`PresenceHub`）、按 `origin` 归因审计/选择性撤销（`note.history.*`）与人机评审建议分流（`note_suggestion`） | 会话轨迹与工作区 Git worktree（[执行会话](docs/subsystems/session.md)、[仓库](docs/subsystems/repo.md)） |
-| 28 块 `BlockKind` 结构化文档内核（`crates/core/src/note/doc.rs`，含原生交互式 SVG 架构画布 `SvgArtifact`/`VvSvgStage` + `VvGenUi` 双向联动、B站/YouTube/Twitter(X)/网页 `Embed` 隐私门面与 `note.embed.unfurl`、Dolly 纯 2D+SVG WebView `MotionScene`）、`note.asset.import` 资产导入、交互式封面（`asset/cover.<ext>` / Papertrails 横幅 / `focalY`）、Markdown 往返、`note.export.html`（`doc` / `slides` 自包含可打印 HTML，由 `crates/engines/export` 纯 Rust 画出图表、Mermaid、公式与代码高亮；PDF 由浏览器打印生成，不内置排版引擎）、Presenter 演示切分与交互规范 | 原生 GPUI/WKWebView 窗口宿主外壳（[客户端](docs/subsystems/app.md)） |
+| 30 块 `BlockKind` 结构化文档内核（`crates/core/src/note/doc.rs`，含原生交互式 SVG 架构画布 `SvgArtifact`/`VvSvgStage` + `VvGenUi` 双向联动、B站/YouTube/Twitter(X)/网页 `Embed` 隐私门面与 `note.embed.unfurl`、Dolly 纯 2D+SVG WebView `MotionScene`）、`note.asset.import` 资产导入、交互式封面（`asset/cover.<ext>` / Papertrails 横幅 / `focalY`）、Markdown 往返、`note.export.html`（`doc` / `slides` 自包含可打印 HTML，由 `crates/engines/export` 纯 Rust 画出图表、Mermaid、公式与代码高亮；PDF 由浏览器打印生成，不内置排版引擎）、Presenter 演示切分与交互规范 | 原生 GPUI/WKWebView 窗口宿主外壳（[客户端](docs/subsystems/app.md)） |
 | 多维数据库 Base 内核（12 种 `BaseColumnKind`、4 种 `BaseViewKind`、Row=Page 关联 `page_note_id`、安全公式求值与 `agentAction` 批量派工） | 工单状态机与自动派活调度细节（[工单](docs/subsystems/issue.md)） |
 | `entity_link` N:M 单向图谱提取与三通道发现查询（`parsed` / `explicit` / `agent`）、`NoteType` SEP-2640 渐进披露技能（`skill://note/*`）及 `vv_note_*` / `vv_entity_link_*` / `vv_doc_*` / `vv_base_*` 工具端口 | 频道消息投递与路由（[频道](docs/subsystems/channel.md)）、主助手提示词装配（[助手](docs/subsystems/orchestrator.md)） |
 | 顶层 `crates/server/src/note/` 下并列维护 `library` 与 `media/` 入口 | 媒体生成任务机与素材库细则（[媒体和素材库](docs/subsystems/media.md)） |
@@ -18,16 +18,16 @@ Note（`Note`）是 VibeValley 统一的知识、块级文档与多维数据工�
 
 | 位置 | 职责 |
 |---|---|
-| `crates/protocol/src/contract/note.rs`、`crates/protocol/src/contract/endpoints/note.rs` | 跨端强类型契约与 TS 生成源：`NoteType`、28 种 `BlockKind`（含 `SvgArtifact`、`Embed`、`MotionScene`、`Media`/`Compare` 非破坏性 `MediaAnnotation` 标注层与 `Table.columnWidths`）、`NoteCover` / `NoteAssetImport` / `NoteExportHtml` / `EmbedMeta`、`DocView`（含 `annotationSummary`）、12 种 `BaseColumnKind` / 4 种 `BaseViewKind` / `BaseAnnotationRef`、全局单向关联 `EntityRef` / `EntityLink` / `RelationKind` / `LinkOrigin`、协同/在场/建议/历史消息与 `note.*` / `entity.link.*` RPC（含 `note.cover.set`、`note.asset.import`、`note.export.html`、`note.embed.unfurl`、`note.annotation.{upsert,delete}`、`note.base.syncReview`、`entity.link.{list,upsert,delete}`）+ 3 条 SSE 订阅（`note.follow`、`note.suggestion.follow`、`note.presence.follow`） |
+| `crates/protocol/src/contract/note.rs`、`crates/protocol/src/contract/endpoints/note.rs` | 跨端强类型契约与 TS 生成源：`NoteType`、30 种 `BlockKind`（含 `SvgArtifact`、`Embed`、`MotionScene`、`Media`/`Compare` 非破坏性 `MediaAnnotation` 标注层与 `Table.columnWidths`）、`NoteCover` / `NoteAssetImport` / `NoteExportHtml` / `EmbedMeta`、`DocView`（含 `annotationSummary`）、12 种 `BaseColumnKind` / 4 种 `BaseViewKind` / `BaseAnnotationRef`、全局单向关联 `EntityRef` / `EntityLink` / `RelationKind` / `LinkOrigin`、协同/在场/建议/历史消息与 `note.*` / `entity.link.*` RPC（含 `note.cover.set`、`note.asset.import`、`note.export.html`、`note.embed.unfurl`、`note.annotation.{upsert,delete}`、`note.base.syncReview`、`entity.link.{list,upsert,delete}`）+ 3 条 SSE 订阅（`note.follow`、`note.suggestion.follow`、`note.presence.follow`） |
 | `packages/protocol/src/schema.gen.ts`、`packages/protocol/src/endpoints.gen.ts` | 由 Rust 生成的前端 Zod Codec（`satisfies Codec<T.*>`）与端点表 |
-| `crates/core/src/rules/link.rs`、`crates/core/src/note/{mod,annotation,review,doc,base,links,manifest,path,preview,starter}.rs` | 纯领域内核：规范单向关联构造成员 `CanonicalLink`（主语-宾语锁、对称序归一化、`Agent` 原因必填与系统槽位/硬阻塞拒绝）、路径与大小护栏、Manifest 编解码、4 原语骨架初始化、28 块 `Doc` 解析/投影/Markdown 往返、非破坏性 `MediaAnnotation` 坐标归一化/汇总/外链提取、内置 UI/产品走查清单 `Base` 模板与 `BaseEmbed × MediaAnnotation` 双向对账、Base 过滤/排序/分组/汇总/公式/提示词投影、`[[note:...]]`/`[[issue:...]]`/`[[channel:...]]`/`[[project:...]]`/`#N` 链接解析与轻量 `NotePreview` 提取 |
+| `crates/core/src/rules/link.rs`、`crates/core/src/note/{mod,annotation,review,doc,base,links,manifest,path,preview,starter}.rs` | 纯领域内核：规范单向关联构造成员 `CanonicalLink`（主语-宾语锁、对称序归一化、`Agent` 原因必填与系统槽位/硬阻塞拒绝）、路径与大小护栏、Manifest 编解码、4 原语骨架初始化、30 块 `Doc` 解析/投影/Markdown 往返、非破坏性 `MediaAnnotation` 坐标归一化/汇总/外链提取、内置 UI/产品走查清单 `Base` 模板与 `BaseEmbed × MediaAnnotation` 双向对账、Base 过滤/排序/分组/汇总/公式/提示词投影、`[[note:...]]`/`[[issue:...]]`/`[[channel:...]]`/`[[project:...]]`/`#N` 链接解析与轻量 `NotePreview` 提取 |
 | `crates/core/src/collab/doc.rs`、`crates/core/src/collab/presence.rs` | Loro 内容平面协同内核：`CollabDoc`（`texts`/`tree`/`entries`/`lists`）、`CommitMeta`、`TextRangeAnchor` 持久游标、浅快照压缩、按 `origin` 选择性撤销与 `PresenceHub`（`EphemeralStore`） |
 | `crates/server/src/note/mod.rs`、`crates/server/src/note/manager.rs`、`crates/server/src/note/collab.rs`、`crates/server/src/note/doc.rs`、`crates/server/src/note/base.rs`、`crates/server/src/note/annotation.rs`、`crates/server/src/note/types.rs` | 服务端领域协调器 `Manager`：`OriginWriteBatcher` 微批合并、目录与 Loro 快照双同步、人类触碰路径检测与 `Suggestion` 自动分流、Doc/Base 视图投影、非破坏性标注与走查清单双向同步（`note.annotation.{upsert,delete}`、`note.base.syncReview`）、Agent 列任务准备与嵌入式技能读取 |
 | `crates/server/src/router.rs`、`crates/server/src/orchestration/note.rs`、`crates/server/src/storage/note.rs` | 编译期穷尽路由分发、`NoteWorkflow`（`note.base.runAgentColumn` 跨 `issue` 派工协调、`entity.link.*` 校验与主讨论串同步、频道 `NoteCard` 公告与媒体库/素材库桥接）、`NoteStorage` 原子落盘/快照/预览缓存/封面存储 |
 | `crates/server/src/db/entity/{note,note_version,note_collab,note_change,note_suggestion,entity_link}.rs`、`crates/server/src/service/{note,link}.rs` | 一表一文件实体定义、迁移 `m20261128_100001_replace_artifact_with_note.rs` / `m20261129_100003_batch4_entity_link_and_drop_issue_relations.rs` 与统一数据服务 `NoteService`（`ctx.service.note`）、`EntityLinkService`（`ctx.service.link`） |
 | `crates/server/src/agent/tool/content.rs`、`crates/server/src/agent/mcp/mode.rs`、`crates/cli/src/domains/content/note.rs`、`crates/server/src/agent/tool/external/note.rs`、`crates/server/src/agent/tool/external/note_defs.rs`、`crates/mcp/src/skills.rs` | 进程内 Agent 工具、按运行模式收窄的只读/写权限过滤、CLI `vibevalley note ...` 子命令、MCP `vv_note_*` / `vv_doc_*` / `vv_base_*` 工具与 SEP-2640 `skill://note/*` 目录 |
 | `crates/server/assets/note/types/`、`crates/rich/src/whiteboard/` | 4 种 `NoteType` 中英双语 `SKILL.md` / `SKILL.en.md` 与 `references/`；原生 `VvWhiteboard` 嵌入 `CollabDoc` |
-| `apps/mac/ui/features/note/`（含 `hub/` 与 `hub/seeds/`） | 工作台 `/notes`、`/library`、`ContentShell`、`PageTree` 侧栏、24 块编辑器、Base 四视图、Row=Page 侧边抽屉、Presenter Mode、Backlinks 与 Channel 晋升弹窗 |
+| `apps/mac/ui/features/note/`（含 `hub/` 与 `hub/seeds/`） | 工作台 `/notes`、`/library`、`ContentShell`、`PageTree` 侧栏、30 块编辑器、Base 四视图、Row=Page 侧边抽屉、Presenter Mode、Backlinks 与 Channel 晋升弹窗 |
 
 全部接口与调用方权限见 [capabilities.md](docs/reference/capabilities.md)（`note.*` 及同域 `library.*`、`media.*`）。
 
@@ -50,9 +50,9 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 | Notion 工程原语 | VibeValley Note 落地实现 | 核心不变量 |
 |---|---|---|
-| **Block 数据模型** | `DocDocument { version: 1, blocks: Vec<DocBlock> }` 与封闭 24 元 `BlockKind` 联合（`#[serde(tag = "type")]`） | 每个块持有稳定 `id`、可选 `collapsed` 与嵌套 `children`；文本解析、word/slide 计数与链接提取全部在 Rust `crates/core/src/note/doc.rs` 完成，TS 不自解析 Markdown：粘贴拆块与批量复制为 Markdown 走 `vibevalley/rich` 的同步原生绑定 `markdownToBlocks` / `blocksToMarkdown`（`crates/rich/src/core_bridge.rs`），粘贴得到的块由编辑器换上新 `id`；表格单元格里 `\|` 是字面竖线、反引号代码段内的竖线不切列、`<br>` 是换行，往返不丢 |
+| **Block 数据模型** | `DocDocument { version: 1, blocks: Vec<DocBlock> }` 与封闭 30 元 `BlockKind` 联合（`#[serde(tag = "type")]`） | 每个块持有稳定 `id`、可选 `collapsed` 与嵌套 `children`，`children` 是文档里唯一的嵌套（列表子项、折叠块正文、分栏与栏内内容都在这里）；文本解析、word/slide 计数与链接提取全部在 Rust `crates/core/src/note/doc.rs` 完成，TS 不自解析 Markdown：粘贴拆块与批量复制为 Markdown 走 `vibevalley/rich` 的同步原生绑定 `markdownToBlocks` / `blocksToMarkdown`（`crates/rich/src/core_bridge.rs`），粘贴得到的块由编辑器换上新 `id`；表格单元格里 `\|` 是字面竖线、反引号代码段内的竖线不切列、`<br>` 是换行，往返不丢 |
 | **Collection / DataSource vs View 解耦** | `BaseSheet`（`id`、`name`、`columns`、`rows`）与 `BaseViewConfig`（`id`、`name`、`kind`、`group_by`、`hidden_columns`、`filters`、`sorts`、`summaries`）正交分离 | 同一份 `BaseSheet` 数据源可同时投影为 `table`、`board`、`gallery`、`timeline` 四个视图；切换或新增视图不复制行数据 |
-| **Row = Page** | `BaseRow` 携带 `page_note_id: Option<NoteId>`，指向同空间的 `NoteType::Doc` 子笔记 | 每行既是一条结构化属性记录，也可关联一份完整 24 块 `doc` 页面；侧边 Peek 抽屉同时读写行属性与子页面正文 |
+| **Row = Page** | `BaseRow` 携带 `page_note_id: Option<NoteId>`，指向同空间的 `NoteType::Doc` 子笔记 | 每行既是一条结构化属性记录，也可关联一份完整 30 块 `doc` 页面；侧边 Peek 抽屉同时读写行属性与子页面正文 |
 | **禁止动态 SQL DDL** | 不为用户的每张表执行 `CREATE TABLE` / `ALTER TABLE`；模式与数据统一编码为类型化 `BaseSheet` JSON 存于 `"structure/base.json"` | 新增/重命名/删改列永远是一次文件协同写入与版本号推进，无 Schema 迁移锁表与 SQL 注入面 |
 | **本地 Rust 查询与公式引擎（替代 WASM SQLite）** | `project_base_view`（`crates/core/src/note/base.rs`）直接在 Rust 内存完成过滤、排序、分组、聚合与公式求值 | 不在客户端引入 WASM SQLite 缓存层与双写同步；桌面端、移动端与 MCP/CLI 共享完全一致的 `BaseViewSnapshot` |
 | **细粒度 CRDT + 人机防护** | `CollabDoc`（Loro 1.18.0）+ `OriginWriteBatcher` + `note_change` + `note_suggestion` + `PresenceHub` | 多人多 Agent 并发写自动无冲突合并；所有写入附带 `origin` 支持选择性撤销；Agent 触碰人类编辑区域时自动分流为审阅建议 |
@@ -129,30 +129,41 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 ---
 
-### 4. 完整 24 块 Doc 规范与编辑交互标准
+### 4. 完整 30 块 Doc 规范与编辑交互标准
 
-#### 4.1 `DocDocument` 与 24 种 `BlockKind` 契约
+#### 4.1 `DocDocument` 与 30 种 `BlockKind` 契约
 
 `"structure/doc.json"` 存储 `DocDocument { version: 1, blocks: Vec<DocBlock> }`，每个 `DocBlock` 包含 `id: String`、扁平化的 `BlockKind`（`#[serde(tag = "type")]`）、可选 `collapsed: Option<bool>` 与递归 `children: Option<Vec<DocBlock>>`。`project_doc_view` 统一计算 `slide_count`（`pageBreak` 计数 `+ 1`）、`word_count` 与 `extracted_links`。
 
-全部 24 种 `BlockKind` 按编辑器斜杠分组规范如下：
+嵌套只走 `children`，任何块都可以挂 `children` 与 `collapsed`（编辑器里收起子块）：
+
+- 列表一项一块：`bulleted` / `numbered` / `todo` 各自只有一行 `text`，子项放进 `children`。相邻的同类项读作一个列表：Markdown 导出成一个紧凑列表并按缩进嵌套，HTML 导出合成一个 `<ul>` / `<ol>`，编辑器里同类项之间不留段距。
+- 有序编号由 Rust 算（`list_ordinals` / `block_list_ordinals`）：同级里连续的 `numbered` 从 1 数起，中间隔了别的块就重新数。编辑器和演示页经原生绑定 `docListOrdinals` 取号，TS 不自己数。
+- `toggle` 只有 `title`，正文是 `children`；Markdown 用 `<details>`（展开时 `<details open>`）往返。
+- `columns` 没有自有字段，`children` 全是 `column { widthRatio? }`，每栏内容是该 `column` 的 `children`；Markdown 用 `::: columns` / `::: column` 往返。
+- 主文本字段由 `block_primary_text_key` 按类型决定（`toggle` 是 `title`），Loro 协同树和文本差分都照它。
+- 编辑器：`Tab` 把块挪成上一个兄弟块的最后一个子块，`Shift+Tab` 挪出一层到父块之后（`indentBlock` / `outdentBlock`）；列表项里回车新建同类项，空项回车先退一层，到顶层变成段落（`splitListItem`）。子块缩进只用一个令牌 `childIndentClass`（`pl-6`，24px）：等于列表标记位或复选框的 16px 加 8px 间距，所以子项标记落在父项正文的左缘上；折叠块按钮也是 16px + 8px，正文竖线 8px + 1px + 15px，同样落在 24px。
+
+全部 30 种 `BlockKind` 按编辑器斜杠分组规范如下（`column` 不进斜杠菜单）：
 
 | 分组 | `type` | 协议字段（camelCase） | Markdown 往返 / 链接提取 / 渲染约定 |
 |---|---|---|---|
 | **Basic** | `prose` | `text` | 普通段落；提取 `[[note:...]]`、`[[issue:...]]`、`#N`；支持行内富文本标记与自动补全 |
 | **Basic** | `heading` | `level`（`1..=3`）, `text` | `#` / `##` / `###`；提取出链；供 `toc` 与 `NotePreview.Doc.outline` 收集目录大纲 |
-| **Basic** | `list` | `ordered`, `items: string[]` | `- ` / `1. `；逐项提取出链；支持 `Tab` / `Shift+Tab` 嵌套缩进进 `children` |
+| **Basic** | `bulleted` | `text` | 一块一项，`- ` / `* `；子项在 `children`，按缩进往返；标记随层级变（`•` `◦` `▪`）；提取出链 |
+| **Basic** | `numbered` | `text` | 一块一项，`1. ` / `1) `；编号由 Rust `list_ordinals` 按同级连续项数出；子项在 `children`；提取出链 |
 | **Basic** | `todo` | `checked`, `text` | `- [ ] ` / `- [x] `；提取出链；收集至 `NotePreview.Doc.outline`（`kind: "todo"`） |
 | **Basic** | `quote` | `text`, `attribution?` | `> ...` + 末行 `> — <attribution>` 往返；提取 `text` 内出链；左侧 `3px` 暖线引导 |
 | **Basic** | `divider` | 无 | `---` / `***`；全宽 `1px` `border-line` 水平分隔线 |
-| **Structure** | `toggle` | `title`, `text` | `<details><summary>title</summary>...</details>` 往返；支持 `collapsed` 折叠态，展开显示 `text` 与 `children`；提取 `title` 与 `text` 出链 |
+| **Structure** | `toggle` | `title` | `<details><summary>title</summary>...</details>`（展开时 `<details open>`）往返；正文是 `children`；`collapsed` 为折叠态；提取 `title` 与子块出链 |
 | **Structure** | `callout` | `tone`, `title?`, `text` | `tone` 映射 `info \| ok \| warn \| bad` 语义底色与图标框；提取 `title` 与 `text` 出链 |
 | **Structure** | `code` | `language?`, `code` | 围栏代码块 ```` ```lang ````；不从代码体内提取链接；调用原生 `VvCodeBlock` 语法高亮与一键复制 |
 | **Structure** | `table` | `headers`, `rows: string[][]`, `alignments?`, `columnWidths?` | GFM 管道表（支持 `:---` / `:---:` / `---:` 对齐与持久化列宽）；提取表头与全部单元格出链；支持行列增删与 Tab/Shift+Tab 内联编辑 |
 | **Structure** | `bookmark` | `url`, `title?`, `description?` | 富链接卡片 `[title](url) — description`；展示域名徽标、标题与摘要，点击经宿主 `external` 打开 |
 | **Structure** | `toc` | `maxLevel?` | `<!-- toc -->` 占位序列化；由同文档 `heading` 块动态投影锚点跳转目录（默认 `1..=3` 级），不落盘冗余目录文本 |
 | **Structure** | `math` | `expression`, `display?` | 块级 `$$\n...\n$$` 或行内 `$...$`；交由 `crates/rich` 原生数学排版引擎（`TextViewMath`）渲染公式 |
-| **Structure** | `columns` | `columns: DocColumn[]` | 多栏容器（每栏含 `blocks: DocBlock[]`）；支持 2–4 栏等分或可调列宽；递归投影字数与链接 |
+| **Structure** | `columns` | 无 | 多栏容器，`children` 全是 `column`；`::: columns` 往返；支持 2–4 栏等分或可调列宽；递归投影字数与链接 |
+| **Structure** | `column` | `widthRatio?` | 只出现在 `columns` 的 `children` 里；栏内内容是它的 `children`；`widthRatio` 在同排栏之间归一 |
 | **Structure** | `pageBreak` | `title?`, `speakerNotes?` | 幻灯片分页边界；每新增 1 个使 `slide_count + 1`，在 Presenter Mode 中渲染为独立幻灯片标题与底部讲稿 |
 | **Data & VV** | `kpi` | `items: DocKpiItem[]` | 指标卡片组（`label`、`value`、`delta?`、`tone?`）；数字使用 `tabular-nums` 等宽对齐 |
 | **Data & VV** | `chart` | `title?`, `kind`, `labels`, `series` | 结构化多序列图表（`series: { name, data }[]`），由 `crates/rich` 原生 `vv_chart` 渲染 |
@@ -169,17 +180,17 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 为保证写作手感与结构化操作零抖动，前端编辑器在 `apps/mac/ui/features/note/` 遵守以下硬约束：
 
 1. **分类 `/` 斜杠命令菜单**：
-   - 在块首或空格后键入 `/` 弹出锚定浮层（`z-20 bg-elevated border-line shadow-float`），按 `Basic`、`Structure & Media`、`VibeValley` 3 类分组展示全部 24 种块（含 `Icon`、中文标题、简短提示与输入快捷键如 `#`、`>`、`$$`）。
+   - 在块首或空格后键入 `/` 弹出锚定浮层（`z-20 bg-elevated border-line shadow-float`），按 `Basic`、`Structure & Media`、`VibeValley` 3 类分组展示除 `column` 外的 29 种块（含 `Icon`、中文标题、简短提示与输入快捷键如 `#`、`>`、`$$`）。
    - 支持拼音/英文/别名实时过滤，`ArrowUp`/`ArrowDown` 移动高亮，`Enter` 插入或就地转换当前空块并剥离 `/query` 文本，`Esc` 关闭浮层并保留原字符。
 2. **`[[` Wikilink 与 `#` 工单自动补全**：
    - 输入 `[[` 触发跨实体浮层搜索（合并 `note.list` 笔记与 `BoardSlice` 工单），选中后插入 `[[note:<id>|<title>]]` 或 `[[issue:<id>|<title>]]`；输入 `![[` 可直接插入 `BaseEmbed` 或 `IssueCard` 嵌入块。
    - 输入 `#` 后接数字或关键词触发工单快选，生成 `#<number>` 行内可点击状态胶囊。
 3. **Markdown 即时输入规则**：
-   - 在 `prose` 块行首输入以下前缀并敲 `Space`（或直接匹配围栏）立即就地转为目标 `BlockKind`：`# ` / `## ` / `### ` → `heading(1..3)`；`- ` / `* ` → `list(ordered: false)`；`1. ` → `list(ordered: true)`；`- [ ] ` / `- [x] ` → `todo`；`> ` → `quote`；`---` → `divider`；```` ```<lang> ```` → `code`（或 `mermaid` 时转为 `diagram`）；`$$` → `math(display: true)`。
+   - 在 `prose` 块行首输入以下前缀并敲 `Space`（或直接匹配围栏）立即就地转为目标 `BlockKind`：`# ` / `## ` / `### ` → `heading(1..3)`；`- ` / `* ` → `bulleted`；`1. ` → `numbered`；`- [ ] ` / `- [x] ` → `todo`；`> ` → `quote`；`---` → `divider`；```` ```<lang> ```` → `code`（或 `mermaid` 时转为 `diagram`）；`$$` → `math(display: true)`。
    - 空白块按 `Backspace` 自动退化回 `prose` 或与前块合并；遵循 `outlineEditor.ts` 的稳定几何网格与同构盒模型（阅读态与编辑态共享 `1px` `border-transparent` 占位与一致行高，杜绝点击跳动）。
 4. **块悬停槽（Block Gutter）、`Turn Into` 与排序**：
    - 鼠标悬停在块行时，左侧固定宽度槽位显现 `+`（在下方插入块）与 `⋮⋮` 6 点手柄（不挤占正文宽度）。
-   - 点击 `⋮⋮` 打开块菜单：支持 `Turn Into`（在文本兼容块 `prose` / `heading` / `list` / `todo` / `quote` / `toggle` / `callout` 之间无损转换 `text`）、`Move Up` / `Move Down`（快捷键 `Alt+ArrowUp` / `Alt+ArrowDown`）、`Duplicate`、`Copy Block Link` 与 `Delete`；支持拖拽至块上下热区排序或拖至块左右边缘自动包裹为 `columns` 并排分栏。
+   - 点击 `⋮⋮` 打开块菜单：支持 `Turn Into`（在文本兼容块 `prose` / `heading` / `bulleted` / `numbered` / `todo` / `quote` / `toggle` / `callout` 之间无损转换 `text`）、`Move Up` / `Move Down`（快捷键 `Alt+ArrowUp` / `Alt+ArrowDown`）、`Duplicate`、`Copy Block Link` 与 `Delete`；支持拖拽至块上下热区排序或拖至块左右边缘自动包裹为 `columns` 并排分栏。
 5. **Presenter Mode（全屏演讲者模式）**：
    - 从顶部工具栏「演示」进入全屏演示视图（隐藏工作台全局 `Rail` 与笔记侧栏，参考 `PresenterPage` 布局）：以 `PageBreak` 块切分页面，提供当前页主画布、下一张缩略预览、底部 `speakerNotes` 演讲备注、`ArrowRight`/`PageDown`/`ArrowLeft`/`Esc` 键盘翻页以及双主题切换与就绪回执检测。
 6. **页尾与侧栏 Backlinks**：
@@ -230,7 +241,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 #### 5.4 Row = Page 侧边 Peek 抽屉与 Agent 批量执行
 
-- **Row = Page 机制**：每条 `BaseRow` 携带 `page_note_id: Option<NoteId>`。当用户打开某行的「展开为页面」时，若 `page_note_id` 为空，前端调 `note.create({ noteType: "doc", parentId: <base_note_id>, title: <row_title> })` 创建子文档并以 `note.base.upsertRow` 绑定 `page_note_id`；随后右侧滑出 Peek 抽屉（支持切换至全屏打开该子 `doc` 笔记），抽屉上半部分渲染该行全部字段属性表单，下半部分直接挂载完整 24 块 `doc` 编辑器。
+- **Row = Page 机制**：每条 `BaseRow` 携带 `page_note_id: Option<NoteId>`。当用户打开某行的「展开为页面」时，若 `page_note_id` 为空，前端调 `note.create({ noteType: "doc", parentId: <base_note_id>, title: <row_title> })` 创建子文档并以 `note.base.upsertRow` 绑定 `page_note_id`；随后右侧滑出 Peek 抽屉（支持切换至全屏打开该子 `doc` 笔记），抽屉上半部分渲染该行全部字段属性表单，下半部分直接挂载完整 30 块 `doc` 编辑器。
 - **`agentAction` 批量执行与派生工单**：
   1. 用户或主助手调用 `note.base.runAgentColumn`（指定 `column_id` 及可选 `row_ids`）。
   2. `Manager::prepare_base_agent_column_async` 校验 `agentConfig`，对每行执行 `format_agent_prompt` 替换 `{{column_id}}`、`{{Column Name}}` 与 `{{row_id}}`。
@@ -283,7 +294,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 - **统一存储（`storage/`）**：`NoteStorage` 管理 `<home>/note/<id>/` 与 `<home>/note_snapshot/<id>/`，并通过 `StorageBackend` 支持远端镜像与恢复。
 - **顶层数据服务（`service/`）**：`Manager` 经 `ctx.service.note` 访问 5 张笔记表、经 `ctx.service.link` 访问 `entity_link`，业务层零 `sea_orm::` 与 `db::entity` 导入。
-- **核心协作内核（`crates/core/src/collab/`、`crates/core/src/note/`、`crates/core/src/rules/link.rs`）**：复用 `CollabDoc`、`PresenceHub`、28 块 `doc` 内核、`base` 投影内核与 `CanonicalLink` 不变量。
+- **核心协作内核（`crates/core/src/collab/`、`crates/core/src/note/`、`crates/core/src/rules/link.rs`）**：复用 `CollabDoc`、`PresenceHub`、30 块 `doc` 内核、`base` 投影内核与 `CanonicalLink` 不变量。
 - **工单（`issue/`）**：通过独立单向关联层 `entity_link`（`RelationKind::Link`、`Embed`、`Related`、`PrimaryThread`）以及 `orchestration/note.rs` 的 `Board::create_async` 派生工单闭环。
 - **频道（`channel/`）**：通过 L4 `NoteWorkflow`（`orchestration/note.rs`）在创建或新版本发布时投递 `NoteCard`，并支持消息晋升为笔记（带 `/chat/<channel>?m=<seq>` 回链）。
 - **工具与 MCP（`agent/tool/`、`agent/mcp/`、`crates/server/src/agent/tool/external/`）**：提供进程内与 `/mcp` 标准化 14 枚 `vv_note_*`/`vv_doc_*`/`vv_base_*` 工具及 SEP-2640 技能目录。
@@ -309,7 +320,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 - `crates/core/tests/collab_loro.rs`：Loro 1.18.0 并发收敛、30 s TTL 在场驱逐、同毫秒单调更新、`TextRangeAnchor` 游标、时间旅行、浅快照压缩与按 `origin` 选择性撤销。
 - `crates/core/tests/note_golden.rs`：4 原语目录布局、路径白名单与防逃逸校验、Manifest 编解码与 RFC 7396 Merge Patch golden 校验。
-- `crates/core/src/note/doc.rs`、`crates/core/src/note/base.rs`、`crates/core/src/note/links.rs`、`crates/core/src/note/preview.rs` 单元测试：24 块 Markdown 往返、Base 过滤/排序/分组/汇总/公式、`[[note:...]]`/`[[issue:...]]`/`#N` 提取与 `NotePreview` 提取。
+- `crates/core/src/note/doc.rs`、`crates/core/src/note/base.rs`、`crates/core/src/note/links.rs`、`crates/core/src/note/preview.rs` 单元测试：30 块 Markdown 往返、Base 过滤/排序/分组/汇总/公式、`[[note:...]]`/`[[issue:...]]`/`#N` 提取与 `NotePreview` 提取。
 - `crates/server/tests/note.rs`：4 原语 CRUD、不可变快照、Tree 防环移动、`entity_link` 跨实体查询、`note.doc.*`、`note.base.*`（含派生工单）、协同同步、建议流与实时在场。
 - `crates/server/tests/mcp.rs`：14 枚 `vv_note_*` / `vv_doc_*` / `vv_base_*` 工具与 SEP-2640 `skill://note/*` 渐进披露集成测试。
 
@@ -324,7 +335,7 @@ UI 工程师自测与 `@dev-vdp` 照 [vv-acceptance 应用分册](.agents/skills
 2. **排版层级与可读节奏**
    - [ ] `doc` 正文画布受限于舒适阅读宽度（`PageBody width="prose"`，`max-w-3xl`），标题 `text-2xl` / `text-xl` / `text-lg` 与正文 `text-sm`–`text-base` 阶梯分明；CJK 与英文/数字混排、代码块（`Maple Mono NF CN` / `Menlo`）行高舒适不粘连。
    - [ ] `Base` 数值列、汇总行与状态计数统一启用 `tabular-nums` 等宽对齐，长标题/长路径容器均带 `min-w-0` + `truncate`，无撑破父容器或重叠。
-3. **24 块 Doc 编辑器与零位移交互**
+3. **30 块 Doc 编辑器与零位移交互**
    - [ ] 点击块进入编辑态与失焦回到阅读态无 `1px–4px` 垂直/水平跳动（阅读/编辑同构 `border-transparent` 盒模型）。
    - [ ] `/` 斜杠菜单在 Light/Dark 下均以 `bg-elevated border-line shadow-float` 浮起，分类清晰、高亮清晰、`Esc`/`Enter` 行为准确，不残余 `/` 文本。
    - [ ] `[[` 与 `#` 补全弹出不遮挡当前光标行；插入后的 `[[note:...]]`、`[[issue:...]]` 与 `#N` 胶囊对齐基线且点击可跳转。
@@ -335,7 +346,7 @@ UI 工程师自测与 `@dev-vdp` 照 [vv-acceptance 应用分册](.agents/skills
    - [ ] `Table` 视图表头吸顶、列分割清晰、底部汇总栏可读、单格编辑不撑裂行高。
    - [ ] `Board` 视图按 `group_by` 分泳道卡片简洁、跨泳道拖拽显示占位反馈并同步计数。
    - [ ] `Gallery` 视图卡片封面图比例一致、无拉伸变形；`Timeline` 视图日期轴与条块标签不互相遮盖。
-   - [ ] 点击行展开 Row=Page 右侧 Peek 抽屉，属性表单与内嵌 `doc` 24 块编辑器在窄屏与宽屏下均可正常滚动与编辑，`agentAction` 列状态胶囊（`idle`/`running`/`spawned`/`error`）语义色准确。
+   - [ ] 点击行展开 Row=Page 右侧 Peek 抽屉，属性表单与内嵌 `doc` 30 块编辑器在窄屏与宽屏下均可正常滚动与编辑，`agentAction` 列状态胶囊（`idle`/`running`/`spawned`/`error`）语义色准确。
 5. **实时协同、建议与历史面板**
    - [ ] 多协作者在场胶囊与光标颜色在 Light/Dark 下可读且不遮挡文字；`NoteSuggestion` 审阅条清晰展示原内容/建议修改与「接受/拒绝」操作按钮。
    - [ ] `HistoryPanel` 时间线准确展示 `origin`（用户 / 主助手 / 执行会话轮次），预览与按来源撤销后界面无卡死或旧状态残留。
