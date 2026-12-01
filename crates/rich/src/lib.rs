@@ -39,6 +39,7 @@ pub mod pinyin;
 pub mod svg_stage;
 pub mod svg_stage_hit;
 pub mod theme;
+mod theme_palette;
 pub mod whiteboard;
 pub mod widget;
 pub mod wire;
