@@ -769,7 +769,7 @@ mod tests {
         let NotePreview::Base { rows, .. } = extract_note_preview(NoteType::Base, &files) else {
             panic!("expected base preview");
         };
-        assert_eq!(rows[0], vec!["Header", "修复中", "P0 阻塞", "—"]);
-        assert_eq!(rows[1], vec!["Card", "已解决", "P0 阻塞", "✓"]);
+        assert_eq!(rows[0], vec!["Header", "修复中", "P0 阻塞"]);
+        assert_eq!(rows[1], vec!["Card", "已解决", "P0 阻塞"]);
     }
 }
