@@ -155,7 +155,7 @@ function useExpandState(
   return [read, write];
 }
 
-export function DurationPill(props: { durationMs?: number | undefined }) {
+function DurationPill(props: { durationMs?: number | undefined }) {
   const duration = computed(() => formatDurationMs(props.durationMs));
   return (
     <If when={duration()}>

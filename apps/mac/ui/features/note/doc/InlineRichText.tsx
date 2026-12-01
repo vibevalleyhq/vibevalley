@@ -19,9 +19,9 @@ type InlineDisplayItem =
   | { readonly kind: "text"; readonly value: string }
   | { readonly kind: "pill"; readonly segment: Exclude<InlineSegment, { readonly kind: "text" }>; readonly trailingPunct: string };
 
-export const ENTITY_REF_PILL_CLASS =
+const ENTITY_REF_PILL_CLASS =
   "min-w-0 max-w-full flex-row items-center gap-1 overflow-hidden rounded-sm border border-line bg-side px-1.5 py-px hover:border-faint hover:bg-hover";
-export const ENTITY_REF_TEXT_CLASS = "min-w-0 truncate text-xs font-medium text-ink";
+const ENTITY_REF_TEXT_CLASS = "min-w-0 truncate text-xs font-medium text-ink";
 
 const TRAILING_PUNCT_RE = /^([，。、；：！？,.!?;:)\]）】」』》"”’]+)/u;
 

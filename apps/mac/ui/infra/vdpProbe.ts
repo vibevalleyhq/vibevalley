@@ -8,8 +8,6 @@ import { type HostEventTypes, trustedHostEvent, type VdpUiBounds, type VdpUiNode
 import { readHostViewName } from "./hostParams";
 import { appHistory } from "./router";
 
-export type { VdpUiNode };
-
 export interface VdpLayoutNode {
   readonly id: string;
   readonly role: string;

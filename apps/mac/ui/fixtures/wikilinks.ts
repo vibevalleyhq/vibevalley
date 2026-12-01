@@ -9,7 +9,7 @@ const table = golden as Readonly<Record<string, readonly WikiSegment[] | undefin
  * Headless-test lookup backed by `wikilinks.golden.json`, which `crates/core/src/note/links.rs`
  * pins against `wikilink_segments`. Unknown inputs stay plain text.
  */
-export function wikilinkSegmentsFromGolden(text: string): WikiSegment[] {
+function wikilinkSegmentsFromGolden(text: string): WikiSegment[] {
   const hit = table[text];
   return hit !== undefined ? [...hit] : text ? [{ kind: "text", text }] : [];
 }
