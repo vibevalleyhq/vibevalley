@@ -24,6 +24,7 @@ pub mod note;
 pub mod orchestration;
 mod projection;
 pub mod provider;
+pub(crate) mod reconcile;
 pub mod repo;
 pub mod router;
 pub mod runtime;

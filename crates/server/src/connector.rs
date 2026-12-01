@@ -105,6 +105,14 @@ impl ConnectorStore for ServerConnectorStore {
         Box::pin(async move { self.ctx.service.connector.count_pending(id).await.map_err(internal_db) })
     }
 
+    fn claim_outgoing_async<'a>(&'a self, rows: &'a [i64], at: i64, lease_ms: i64) -> BoxFuture<'a, Result<bool, ApiError>> {
+        Box::pin(async move { self.ctx.service.connector.claim_outgoing(rows, at, lease_ms).await.map_err(internal_db) })
+    }
+
+    fn reclaim_expired_outbox_async(&self, at: i64) -> BoxFuture<'_, Result<u64, ApiError>> {
+        Box::pin(async move { self.ctx.service.connector.reclaim_expired_outbox(at).await.map_err(internal_db) })
+    }
+
     fn withdraw_async<'a>(&'a self, message: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
         Box::pin(async move { self.ctx.service.connector.withdraw(message).await.map_err(internal_db) })
     }

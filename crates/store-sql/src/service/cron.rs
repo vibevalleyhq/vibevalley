@@ -137,6 +137,10 @@ impl CronService {
         upsert_impl(self.db.write_conn(), cron, issue_id).await
     }
 
+    pub async fn upsert_in_tx(&self, tx: &crate::db::Tx, cron: &Cron, issue_id: Option<&str>) -> DbResult<()> {
+        upsert_impl(tx, cron, issue_id).await
+    }
+
     pub async fn set_issue(&self, id: &str, issue_id: Option<&str>) -> DbResult<()> {
         with_write_tx(&self.db, async |tx| set_issue_impl(tx, id, issue_id).await).await
     }

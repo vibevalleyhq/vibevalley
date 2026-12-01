@@ -302,6 +302,7 @@ db_active_enum! {
 db_active_enum! {
     pub(crate) enum DbConnectorOutboxState {
         Pending = "pending",
+        Processing = "processing",
         Sent = "sent",
         Dropped = "dropped",
     }

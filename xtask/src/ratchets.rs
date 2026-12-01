@@ -46,6 +46,7 @@ pub enum RustRatchetRule {
     NoUnboundedResidentCache,
     NoRawIntervalOrUnboundedSink,
     NoTokioIoInGpuiTask,
+    QueueLeaseAndReconcile,
 }
 
 impl RustRatchetRule {
@@ -65,6 +66,7 @@ impl RustRatchetRule {
             Self::NoUnboundedResidentCache => "no-unbounded-resident-cache",
             Self::NoRawIntervalOrUnboundedSink => "no-raw-interval-or-unbounded-sink",
             Self::NoTokioIoInGpuiTask => "no-tokio-io-in-gpui-task",
+            Self::QueueLeaseAndReconcile => "queue-lease-and-reconcile",
         }
     }
 }
@@ -1159,7 +1161,158 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
         }
     }
 
+    violations.extend(check_queue_lease_and_reconcile(&sorted));
+
     (block_on_sites.len(), violations)
+}
+
+fn extract_in_flight_db_enums(enums_src: &str) -> BTreeSet<String> {
+    let mut enums = BTreeSet::new();
+    let mut current_enum: Option<String> = None;
+    let mut brace_depth = 0usize;
+    for line in enums_src.lines() {
+        let trimmed = line.trim();
+        if let Some(pos) = trimmed.find("enum ") {
+            let after = &trimmed[pos + 5..];
+            let name: String = after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            if !name.is_empty() {
+                current_enum = Some(name);
+                brace_depth = 0;
+            }
+        }
+        if current_enum.is_some() {
+            brace_depth += trimmed.bytes().filter(|&b| b == b'{').count();
+            if (trimmed.contains("= \"claimed\"") || trimmed.contains("= \"processing\""))
+                && let Some(name) = &current_enum
+            {
+                enums.insert(name.clone());
+            }
+            let closes = trimmed.bytes().filter(|&b| b == b'}').count();
+            if closes >= brace_depth && brace_depth > 0 {
+                current_enum = None;
+                brace_depth = 0;
+            } else {
+                brace_depth = brace_depth.saturating_sub(closes);
+            }
+        }
+    }
+    enums
+}
+
+fn extract_sea_orm_table_name(entity_src: &str) -> Option<String> {
+    let marker = "table_name = \"";
+    let start = entity_src.find(marker)? + marker.len();
+    let end = entity_src[start..].find('"')? + start;
+    Some(entity_src[start..end].to_owned())
+}
+
+fn extract_registered_reconcile_tables(reconcile_src: &str) -> BTreeSet<String> {
+    let mut tables = BTreeSet::new();
+    let mut rest = reconcile_src;
+    while let Some(pos) = rest.find("table:") {
+        rest = &rest[pos + "table:".len()..];
+        let trimmed = rest.trim_start();
+        if let Some(inner) = trimmed.strip_prefix('"')
+            && let Some(end) = inner.find('"')
+        {
+            tables.insert(inner[..end].to_owned());
+            rest = &inner[end + 1..];
+        }
+    }
+    tables
+}
+
+fn check_queue_lease_and_reconcile(files: &[SourceFile]) -> Vec<RatchetViolation> {
+    let enums_file = files.iter().find(|f| f.path == "crates/store-sql/src/db/enums.rs");
+    let reconcile_file = files.iter().find(|f| f.path == "crates/server/src/reconcile.rs");
+    if enums_file.is_none() && reconcile_file.is_none() {
+        return Vec::new();
+    }
+
+    let mut violations = Vec::new();
+    let mut in_flight_tables: BTreeMap<String, String> = BTreeMap::new();
+
+    let in_flight_enums = enums_file.map(|f| extract_in_flight_db_enums(&f.text)).unwrap_or_default();
+
+    for file in files {
+        if !file.path.starts_with("crates/store-sql/src/db/entity/") || !file.path.ends_with(".rs") || file.path.ends_with("/mod.rs") {
+            continue;
+        }
+        let uses_in_flight_enum = in_flight_enums.iter().any(|en| !find_word_matches(&file.text, en).is_empty());
+        if !uses_in_flight_enum {
+            continue;
+        }
+        let Some(table_name) = extract_sea_orm_table_name(&file.text) else {
+            continue;
+        };
+        in_flight_tables.insert(table_name.clone(), file.path.clone());
+        if !file.text.contains("pub locked_until:") {
+            violations.push(RatchetViolation {
+                rule: RustRatchetRule::QueueLeaseAndReconcile,
+                file: file.path.clone(),
+                line: 1,
+                message: format!("table `{table_name}` writes a `claimed`/`processing` in-flight status without a `locked_until` lease column"),
+                fix: format!("Add a nullable `locked_until: Option<i64>` lease column to `{table_name}` and update migrations/claims."),
+                see: CONCURRENCY_DOC,
+                details: Vec::new(),
+            });
+        }
+    }
+
+    if let Some(verify_file) = files.iter().find(|f| f.path == "crates/store-sql/src/db/verify.rs") {
+        in_flight_tables.insert("outbox_item".to_owned(), verify_file.path.clone());
+        let search_start = verify_file.text.find("fn expected_kit_schema").unwrap_or(0);
+        if let Some(rel) = verify_file.text[search_start..].find("\"outbox_item\"") {
+            let pos = search_start + rel;
+            let slice_end = (pos + 400).min(verify_file.text.len());
+            if !verify_file.text[pos..slice_end].contains("\"locked_until\"") {
+                violations.push(RatchetViolation {
+                    rule: RustRatchetRule::QueueLeaseAndReconcile,
+                    file: verify_file.path.clone(),
+                    line: LineIndex::new(&verify_file.text).line_at(pos),
+                    message: "kit table `outbox_item` must declare `locked_until` lease column in expected_kit_schema".to_owned(),
+                    fix: "Add `\"locked_until\"` to `outbox_item` in expected_kit_schema and enable OutboxLeaseMode::LockedUntilColumn.".to_owned(),
+                    see: CONCURRENCY_DOC,
+                    details: Vec::new(),
+                });
+            }
+        }
+    }
+
+    let registered = reconcile_file.map(|f| extract_registered_reconcile_tables(&f.text)).unwrap_or_default();
+    let reconcile_path = reconcile_file
+        .map(|f| f.path.clone())
+        .unwrap_or_else(|| "crates/server/src/reconcile.rs".to_owned());
+
+    for (table_name, entity_path) in &in_flight_tables {
+        if !registered.contains(table_name) {
+            violations.push(RatchetViolation {
+                rule: RustRatchetRule::QueueLeaseAndReconcile,
+                file: reconcile_path.clone(),
+                line: 1,
+                message: format!("table `{table_name}` (from `{entity_path}`) writes `claimed`/`processing` but is missing from STARTUP_RECONCILERS"),
+                fix: format!("Register a startup reconciler for `{table_name}` in `crates/server/src/reconcile.rs::STARTUP_RECONCILERS`."),
+                see: CONCURRENCY_DOC,
+                details: Vec::new(),
+            });
+        }
+    }
+
+    if let Some(app_file) = files.iter().find(|f| f.path == "crates/server/src/app.rs")
+        && !app_file.text.contains("run_startup_reconciliation_async")
+    {
+        violations.push(RatchetViolation {
+            rule: RustRatchetRule::QueueLeaseAndReconcile,
+            file: app_file.path.clone(),
+            line: 1,
+            message: "`create_app` must invoke `run_startup_reconciliation_async` on boot".to_owned(),
+            fix: "Call `crate::reconcile::run_startup_reconciliation_async(&ctx).await?;` right after `open_context(&config).await?`.".to_owned(),
+            see: CONCURRENCY_DOC,
+            details: Vec::new(),
+        });
+    }
+
+    violations
 }
 
 #[cfg(test)]
@@ -1674,5 +1827,32 @@ mod tests {
         assert_eq!(dirty_res.violations.len(), 1);
         assert_eq!(dirty_res.violations[0].rule, RustRatchetRule::NoBlockOnInAsyncServer);
         assert_eq!(run(&dirty.0), Ok(1));
+    }
+
+    #[test]
+    fn queue_lease_and_reconcile_ratchet_enforces_locked_until_and_registry() {
+        let enums = sf(
+            "crates/store-sql/src/db/enums.rs",
+            "db_active_enum! { pub(crate) enum DbJobState { Pending = \"pending\", Claimed = \"claimed\", Done = \"done\", } }\n",
+        );
+        let bad_entity = sf(
+            "crates/store-sql/src/db/entity/job_queue.rs",
+            "#[sea_orm(table_name = \"job_queue\")]\npub struct Model { pub id: i64, pub state: DbJobState }\n",
+        );
+        let empty_reconcile = sf("crates/server/src/reconcile.rs", "pub const STARTUP_RECONCILERS: &[ReconcileEntry] = &[];\n");
+        let violations = audit_rust_ratchets(&[enums.clone(), bad_entity, empty_reconcile], None);
+        assert_eq!(violations.len(), 2);
+        assert!(violations.iter().all(|v| v.rule == RustRatchetRule::QueueLeaseAndReconcile));
+
+        let good_entity = sf(
+            "crates/store-sql/src/db/entity/job_queue.rs",
+            "#[sea_orm(table_name = \"job_queue\")]\npub struct Model { pub id: i64, pub state: DbJobState, pub locked_until: Option<i64> }\n",
+        );
+        let good_reconcile = sf(
+            "crates/server/src/reconcile.rs",
+            "pub const STARTUP_RECONCILERS: &[ReconcileEntry] = &[ReconcileEntry { table: \"job_queue\", run: |_| todo!() }];\n",
+        );
+        let ok = audit_rust_ratchets(&[enums, good_entity, good_reconcile], None);
+        assert!(ok.is_empty(), "unexpected violations: {ok:?}");
     }
 }

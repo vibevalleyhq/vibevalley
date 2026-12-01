@@ -14,7 +14,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::Notify;
 pub use vibevalley_core::events::{
-    OUTBOX_CONNECTOR_NOTIFY, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxConnectorNotify, OutboxEvent, OutboxSessionReported,
+    OUTBOX_CONNECTOR_NOTIFY, OUTBOX_CRON_DUE, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxConnectorNotify, OutboxCronDue,
+    OutboxEvent, OutboxSessionReported,
 };
 use vibevalley_kit::core::time::{SharedClock, system_clock};
 use vibevalley_protocol::ApiError;
@@ -107,6 +108,7 @@ impl OutboxDelivery {
                 })
             }
             OUTBOX_CONNECTOR_NOTIFY => Ok(OutboxEvent::ConnectorNotify(serde_json::from_str(&self.payload_json)?)),
+            OUTBOX_CRON_DUE => Ok(OutboxEvent::CronDue(serde_json::from_str(&self.payload_json)?)),
             _ => Err(serde::de::Error::custom(format!("unknown outbox topic `{}`", self.topic))),
         }
     }
@@ -348,14 +350,21 @@ impl Outbox {
         });
     }
 
-    /// Claims and dispatches up to `config.batch_size` due rows at `current_ms`.
+    /// Claims and dispatches up to `config.batch_size` due rows at `current_ms`,
+    /// reclaiming any expired leases first.
     async fn drain_once_inner(&self, current_ms: i64) -> Result<usize, ApiError> {
+        self.service.outbox.reclaim_expired_leases(current_ms).await?;
         let rows = self.service.outbox.claim_pending(current_ms, self.config.batch_size).await?;
         let count = rows.len();
         for row in rows {
             self.dispatch_row(row, current_ms).await?;
         }
         Ok(count)
+    }
+
+    /// Drains due outbox rows at the current clock timestamp.
+    pub(crate) async fn drain_once_now(&self) -> Result<usize, ApiError> {
+        self.drain_once_inner(self.clock.now_ms()).await
     }
 
     #[cfg(test)]

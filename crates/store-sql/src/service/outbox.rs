@@ -13,6 +13,9 @@ use vibevalley_protocol::ApiError;
 
 use crate::db::{Database, DbError, Tx};
 
+/// Default crash-recovery lease duration for claimed `outbox_item` rows (5 minutes).
+pub const DEFAULT_OUTBOX_LEASE_MS: i64 = 5 * 60 * 1000;
+
 #[derive(Clone)]
 pub struct OutboxService {
     db: Arc<Database>,
@@ -64,10 +67,19 @@ impl OutboxService {
         self.db.sql_outbox().recover_processing(now_ms).await.map_err(|e| DbError::from(e).into())
     }
 
-    /// Atomically claims up to `limit` due `pending` outbox rows, marking them `processing`
-    /// and incrementing `attempts`.
+    /// Requeues `processing` rows whose `locked_until` lease has expired (`<= now_ms`) back to `pending`.
+    pub async fn reclaim_expired_leases(&self, now_ms: i64) -> Result<u64, ApiError> {
+        self.db.sql_outbox().reclaim_expired_leases(now_ms).await.map_err(|e| DbError::from(e).into())
+    }
+
+    /// Atomically claims up to `limit` due `pending` outbox rows with [`DEFAULT_OUTBOX_LEASE_MS`],
+    /// marking them `processing` and incrementing `attempts`.
     pub async fn claim_pending(&self, now_ms: i64, limit: u64) -> Result<Vec<OutboxItem>, ApiError> {
-        self.db.sql_outbox().claim_pending(now_ms, limit).await.map_err(|e| DbError::from(e).into())
+        self.db
+            .sql_outbox()
+            .claim_with_lease(now_ms, limit, Some(DEFAULT_OUTBOX_LEASE_MS))
+            .await
+            .map_err(|e| DbError::from(e).into())
     }
 
     /// Earliest `available_at` timestamp among `pending` items, if any.

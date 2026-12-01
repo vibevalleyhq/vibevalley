@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Update};
+use sea_orm::{ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Update};
 use vibevalley_protocol::ConnectorID;
 
 use super::{batch_chunk_rows, with_write_tx};
@@ -15,7 +15,22 @@ use crate::db::{Database, DbResult};
 pub use vibevalley_work::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
 
 const CONNECTOR_INBOUND_BATCH_ROWS: usize = batch_chunk_rows(9);
-const CONNECTOR_OUTBOX_BATCH_ROWS: usize = batch_chunk_rows(8);
+const CONNECTOR_OUTBOX_BATCH_ROWS: usize = batch_chunk_rows(9);
+
+/// Default crash-recovery lease duration for claimed `connector_outbox` rows (5 minutes).
+pub const DEFAULT_CONNECTOR_OUTBOX_LEASE_MS: i64 = 5 * 60 * 1000;
+
+fn outbox_claimable_condition(at: i64) -> Condition {
+    Condition::any().add(connector_outbox::Column::State.eq(DbConnectorOutboxState::Pending)).add(
+        Condition::all()
+            .add(connector_outbox::Column::State.eq(DbConnectorOutboxState::Processing))
+            .add(
+                Condition::any()
+                    .add(connector_outbox::Column::LockedUntil.is_null())
+                    .add(connector_outbox::Column::LockedUntil.lte(at)),
+            ),
+    )
+}
 
 fn nonempty(value: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
@@ -29,8 +44,9 @@ async fn forget_impl<C: ConnectionTrait>(db: &C, id: ConnectorID, retired: &str)
     Update::many(connector_outbox::Entity)
         .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Dropped))
         .col_expr(connector_outbox::Column::Error, Expr::value(Some(retired.to_owned())))
+        .col_expr(connector_outbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
         .filter(connector_outbox::Column::Connector.eq(id.as_str()))
-        .filter(connector_outbox::Column::State.eq(DbConnectorOutboxState::Pending))
+        .filter(connector_outbox::Column::State.is_in([DbConnectorOutboxState::Pending, DbConnectorOutboxState::Processing]))
         .exec(db)
         .await?;
     Ok(())
@@ -267,6 +283,7 @@ impl ConnectorService {
                     error: Set(None),
                     created_at: Set(at),
                     sent_at: Set(None),
+                    locked_until: Set(None),
                     ..Default::default()
                 });
                 connector_outbox::Entity::insert_many(models).exec_without_returning(tx).await?;
@@ -306,16 +323,59 @@ impl ConnectorService {
     pub async fn count_pending(&self, id: ConnectorID) -> DbResult<i64> {
         let count = connector_outbox::Entity::find()
             .filter(connector_outbox::Column::Connector.eq(id.as_str()))
-            .filter(connector_outbox::Column::State.eq(DbConnectorOutboxState::Pending))
+            .filter(connector_outbox::Column::State.is_in([DbConnectorOutboxState::Pending, DbConnectorOutboxState::Processing]))
             .count(self.db.read_conn())
             .await?;
         Ok(count as i64)
+    }
+
+    pub async fn claim_outgoing(&self, rows: &[i64], at: i64, lease_ms: i64) -> DbResult<bool> {
+        if rows.is_empty() {
+            return Ok(false);
+        }
+        let locked_until = at.saturating_add(lease_ms.max(0));
+        let res = Update::many(connector_outbox::Entity)
+            .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Processing))
+            .col_expr(connector_outbox::Column::LockedUntil, Expr::value(Some(locked_until)))
+            .filter(connector_outbox::Column::Seq.is_in(rows.iter().copied()))
+            .filter(outbox_claimable_condition(at))
+            .exec(self.db.write_conn())
+            .await?;
+        Ok(res.rows_affected > 0)
+    }
+
+    /// Requeues `processing` connector outbox rows whose `locked_until` lease has expired (`<= at`) back to `pending`.
+    pub async fn reclaim_expired_outbox(&self, at: i64) -> DbResult<u64> {
+        let res = Update::many(connector_outbox::Entity)
+            .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Pending))
+            .col_expr(connector_outbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
+            .filter(connector_outbox::Column::State.eq(DbConnectorOutboxState::Processing))
+            .filter(
+                Condition::any()
+                    .add(connector_outbox::Column::LockedUntil.is_null())
+                    .add(connector_outbox::Column::LockedUntil.lte(at)),
+            )
+            .exec(self.db.write_conn())
+            .await?;
+        Ok(res.rows_affected)
+    }
+
+    /// Requeues every `processing` connector outbox row left over from an unclean shutdown back to `pending`.
+    pub async fn recover_processing_outbox(&self) -> DbResult<u64> {
+        let res = Update::many(connector_outbox::Entity)
+            .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Pending))
+            .col_expr(connector_outbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
+            .filter(connector_outbox::Column::State.eq(DbConnectorOutboxState::Processing))
+            .exec(self.db.write_conn())
+            .await?;
+        Ok(res.rows_affected)
     }
 
     pub async fn withdraw(&self, message: &str) -> DbResult<()> {
         Update::many(connector_outbox::Entity)
             .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Dropped))
             .col_expr(connector_outbox::Column::Error, Expr::value("withdrawn"))
+            .col_expr(connector_outbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
             .filter(connector_outbox::Column::MessageId.eq(message))
             .filter(connector_outbox::Column::State.eq(DbConnectorOutboxState::Pending))
             .exec(self.db.write_conn())
@@ -333,6 +393,7 @@ impl ConnectorService {
                 .col_expr(connector_outbox::Column::SentAt, Expr::value(Some(at)))
                 .col_expr(connector_outbox::Column::ExtId, Expr::value(nonempty(ext)))
                 .col_expr(connector_outbox::Column::Error, Expr::value(Option::<String>::None))
+                .col_expr(connector_outbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
                 .filter(connector_outbox::Column::Seq.is_in(rows.iter().copied()))
                 .exec(tx)
                 .await?;
@@ -346,8 +407,11 @@ impl ConnectorService {
             return Ok(());
         }
         Update::many(connector_outbox::Entity)
+            .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Pending))
+            .col_expr(connector_outbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
             .col_expr(connector_outbox::Column::Error, Expr::value(nonempty(error)))
             .filter(connector_outbox::Column::Seq.is_in(rows.iter().copied()))
+            .filter(connector_outbox::Column::State.is_in([DbConnectorOutboxState::Pending, DbConnectorOutboxState::Processing]))
             .exec(self.db.write_conn())
             .await?;
         Ok(())
@@ -378,7 +442,7 @@ impl ConnectorService {
             .exec(self.db.write_conn())
             .await?;
         connector_outbox::Entity::delete_many()
-            .filter(connector_outbox::Column::State.ne(DbConnectorOutboxState::Pending))
+            .filter(connector_outbox::Column::State.is_not_in([DbConnectorOutboxState::Pending, DbConnectorOutboxState::Processing]))
             .filter(connector_outbox::Column::CreatedAt.lt(before))
             .exec(self.db.write_conn())
             .await?;

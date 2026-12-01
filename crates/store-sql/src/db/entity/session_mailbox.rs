@@ -19,6 +19,7 @@ pub struct Model {
     pub updated_at: i64,
     #[sea_orm(column_type = "Text", nullable)]
     pub result: Option<String>,
+    pub locked_until: Option<i64>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
