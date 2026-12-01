@@ -2,7 +2,7 @@ import { cleanup, signal, untracked } from "nsh";
 
 import type { HostAsrPhase, HostAsrState } from "@vibevalley/protocol";
 
-import { api, background } from "./api";
+import { api, background, reasonOf } from "./api";
 import { useInterval } from "./base/timer";
 
 const idle: HostAsrState = { phase: "idle", micLevel: 0, text: "", partial: "", problem: null };
@@ -128,8 +128,6 @@ export function createDictation(target: DictationTarget): Dictation {
     if (!closed) take(state);
   };
 
-  const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
   const stop = async (discard = false) => {
     if (discard) {
       anchor.set(undefined);
@@ -139,7 +137,7 @@ export function createDictation(target: DictationTarget): Dictation {
     try {
       await call("stop");
     } catch (error) {
-      target.onProblem(messageOf(error), false);
+      target.onProblem(reasonOf(error), false);
     }
   };
 
@@ -159,7 +157,7 @@ export function createDictation(target: DictationTarget): Dictation {
     } catch (error) {
       anchor.set(undefined);
       since.set(undefined);
-      target.onProblem(messageOf(error), true);
+      target.onProblem(reasonOf(error), true);
     }
   };
 
@@ -172,7 +170,7 @@ export function createDictation(target: DictationTarget): Dictation {
         anchor.set(undefined);
         since.set(undefined);
         asr.set(idle);
-        target.onProblem(messageOf(error), false);
+        target.onProblem(reasonOf(error), false);
       })
       .finally(() => {
         polling = false;

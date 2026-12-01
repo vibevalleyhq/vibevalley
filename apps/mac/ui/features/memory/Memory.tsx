@@ -13,7 +13,7 @@ import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
 import { omitUndefined } from "../../infra/base/omit";
 import { useSessionsMap } from "../../infra/frame";
-import { defineQuery, type QueryResult, ready, retryRead, useQuery, useQueryClient, useRepos } from "../../infra/query";
+import { defineQuery, ready, retryRead, useQuery, useQueryClient, useRepos } from "../../infra/query";
 
 /** Notes not tied to a repo. */
 const everywhere = "*";
@@ -64,12 +64,15 @@ function Section(props: { title: string; count?: number; aside?: string | undefi
 }
 
 /** The memory could not be read: say so instead of looking empty, with a way to ask again. */
-function MemoryUnavailable(props: { query: QueryResult<unknown> }) {
+/** What the banner needs of a failed read: its error, whether it is refetching, and a way to try again. */
+type FailedRead = { readonly error: () => Error | undefined; readonly fetching: () => boolean; readonly refetch: () => void };
+
+function MemoryUnavailable(props: { query: FailedRead }) {
   return (
     <View testID="memory-error" class="gap-2">
       <Banner>{t("web.memory.memory.unavailable", { why: reasonOf(props.query.error()) })}</Banner>
       <View class="flex-row">
-        <Button size="compact" icon="refresh" testID="memory-retry" disabled={props.query.fetching()} onPress={() => void props.query.refetch()}>
+        <Button size="compact" icon="refresh" testID="memory-retry" disabled={props.query.fetching()} onPress={() => props.query.refetch()}>
           {t("web.memory.memory.retry")}
         </Button>
       </View>
