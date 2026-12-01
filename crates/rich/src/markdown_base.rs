@@ -42,6 +42,9 @@ pub const PATTERN_ISSUE: &str = r"(^|[\s(（，。,])#(\d+)\b";
 /// A canonical participant (`@agent:laozhou`, `@user:alice`) keeps its prefix, as the server reads it.
 pub const PATTERN_MENTION: &str = r"(^|[\s(（，。,])@((?:agent:|user:|session:)?[\p{L}\p{N}_-]+)";
 
+/// Single source of truth for rich fenced-block languages recognized in channel Markdown.
+pub const CHANNEL_MARKDOWN_BLOCK_LANGUAGES: &[&str] = &["mermaid", "canvas", "chart", "genui", "widget", "kpi", "callout"];
+
 /// Closed set of custom Markdown nodes emitted by [`vv_markdown_extensions`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CustomNodeKind {
@@ -53,6 +56,8 @@ pub enum CustomNodeKind {
     Chart,
     GenUi,
     Widget,
+    Kpi,
+    Callout,
 }
 
 impl CustomNodeKind {
@@ -67,6 +72,8 @@ impl CustomNodeKind {
             Self::Chart => "vv_chart",
             Self::GenUi => "vv_genui",
             Self::Widget => "vv_widget",
+            Self::Kpi => "vv_kpi",
+            Self::Callout => "vv_callout",
         }
     }
 
@@ -81,6 +88,8 @@ impl CustomNodeKind {
             "vv_chart" => Some(Self::Chart),
             "vv_genui" => Some(Self::GenUi),
             "vv_widget" => Some(Self::Widget),
+            "vv_kpi" => Some(Self::Kpi),
+            "vv_callout" => Some(Self::Callout),
             _ => None,
         }
     }
@@ -307,7 +316,7 @@ pub fn vv_markdown_options(streaming: bool) -> MarkdownOptions {
 /// Constructs the base [`MarkdownExtension`] list without the `genui` fenced-block extension,
 /// used for Markdown embedded inside `VvGenUi` to prevent recursive GenUI mounting.
 pub(crate) fn vv_base_markdown_extensions(mentions: bool) -> Vec<MarkdownExtension> {
-    let mut exts = Vec::with_capacity(6);
+    let mut exts = Vec::with_capacity(8);
     exts.push(MarkdownExtension::pattern(CustomNodeKind::Issue.as_name(), PATTERN_ISSUE));
     if mentions {
         exts.push(MarkdownExtension::pattern(CustomNodeKind::Mention.as_name(), PATTERN_MENTION));
@@ -316,6 +325,8 @@ pub(crate) fn vv_base_markdown_extensions(mentions: bool) -> Vec<MarkdownExtensi
     exts.push(MarkdownExtension::language(CustomNodeKind::Mermaid.as_name(), "mermaid"));
     exts.push(MarkdownExtension::language(CustomNodeKind::Canvas.as_name(), "canvas"));
     exts.push(MarkdownExtension::language(CustomNodeKind::Chart.as_name(), "chart"));
+    exts.push(MarkdownExtension::language(CustomNodeKind::Kpi.as_name(), "kpi"));
+    exts.push(MarkdownExtension::language(CustomNodeKind::Callout.as_name(), "callout"));
     exts
 }
 
@@ -617,7 +628,165 @@ where
         CustomNodeKind::Chart => vv_chart().spec(node.text.clone()).streaming(streaming).into_element(),
         CustomNodeKind::GenUi => render_genui(&node.text, streaming),
         CustomNodeKind::Widget => render_widget(&node.text),
+        CustomNodeKind::Kpi => render_kpi_block(&node.text),
+        CustomNodeKind::Callout => render_callout_block(&node.text),
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+struct ParsedKpiItem {
+    label: String,
+    value: String,
+    #[serde(default)]
+    delta: Option<String>,
+    #[serde(default)]
+    tone: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+struct ParsedKpiEnvelope {
+    items: Vec<ParsedKpiItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+struct ParsedCallout {
+    #[serde(default)]
+    tone: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default, alias = "body", alias = "message")]
+    text: String,
+}
+
+fn parse_kpi_block(raw: &str) -> Option<Vec<ParsedKpiItem>> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(env) = serde_json::from_str::<ParsedKpiEnvelope>(trimmed)
+        && !env.items.is_empty()
+    {
+        return Some(env.items);
+    }
+    if let Ok(items) = serde_json::from_str::<Vec<ParsedKpiItem>>(trimmed)
+        && !items.is_empty()
+    {
+        return Some(items);
+    }
+    // Fallback for concise `Label: Value` or `Label | Value | Delta` lines.
+    let mut items = Vec::new();
+    for line in trimmed.lines() {
+        let line = line.trim().trim_start_matches(['-', '*', '•']).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some((label, rest)) = line.split_once(':').or_else(|| line.split_once('：')) {
+            let label = label.trim();
+            let rest = rest.trim();
+            if !label.is_empty() && !rest.is_empty() {
+                items.push(ParsedKpiItem {
+                    label: label.to_owned(),
+                    value: rest.to_owned(),
+                    delta: None,
+                    tone: None,
+                });
+            }
+        }
+    }
+    (!items.is_empty()).then_some(items)
+}
+
+fn parse_callout_block(raw: &str) -> Option<ParsedCallout> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(parsed) = serde_json::from_str::<ParsedCallout>(trimmed)
+        && (!parsed.text.trim().is_empty() || parsed.title.as_deref().is_some_and(|t| !t.trim().is_empty()))
+    {
+        return Some(parsed);
+    }
+    Some(ParsedCallout {
+        tone: None,
+        title: None,
+        text: trimmed.to_owned(),
+    })
+}
+
+fn kpi_tone_color(tone: Option<&str>) -> AdaptiveColor {
+    match tone.map(str::to_ascii_lowercase).as_deref() {
+        Some("ok" | "positive" | "success" | "good") => AdaptiveUi::OK_INK,
+        Some("warn" | "warning") => AdaptiveUi::WARN_INK,
+        Some("bad" | "danger" | "error") => AdaptiveUi::BERRY,
+        Some("info" | "accent") => AdaptiveUi::WATER,
+        _ => AdaptiveUi::MUTED,
+    }
+}
+
+fn callout_tone_colors(tone: Option<&str>) -> (AdaptiveColor, AdaptiveColor, AdaptiveColor) {
+    match tone.map(str::to_ascii_lowercase).as_deref() {
+        Some("tip" | "ok" | "success" | "positive") => (AdaptiveUi::ACCENT, AdaptiveUi::OK_SOFT, AdaptiveUi::OK_INK),
+        Some("warn" | "warning") => (AdaptiveUi::WHEAT, AdaptiveUi::SIDE, AdaptiveUi::WARN_INK),
+        Some("danger" | "bad" | "error") => (AdaptiveUi::BERRY, AdaptiveUi::BAD_SOFT, AdaptiveUi::BERRY),
+        Some("info") => (AdaptiveUi::WATER, AdaptiveUi::SIDE, AdaptiveUi::WATER),
+        _ => (AdaptiveUi::LINE, AdaptiveUi::SIDE, AdaptiveUi::INK),
+    }
+}
+
+fn render_kpi_block(raw: &str) -> AnyElement {
+    let Some(items) = parse_kpi_block(raw) else {
+        // Unrecognized or partial block falls back to plain prose, never a monospace code block.
+        return text(raw.trim().to_owned()).text_size(px(14.0)).text_color(AdaptiveUi::INK).into_element();
+    };
+    let mut row = view().flex_row().flex_wrap().gap(px(8.0)).my(px(4.0));
+    for item in items {
+        let mut card = view()
+            .flex_col()
+            .gap(px(2.0))
+            .px(px(12.0))
+            .py(px(8.0))
+            .rounded(px(8.0))
+            .bg(AdaptiveUi::SIDE)
+            .border(px(1.0))
+            .border_color(AdaptiveUi::LINE)
+            .min_w(px(112.0))
+            .child(text(item.label).text_size(px(11.5)).text_color(AdaptiveUi::MUTED))
+            .child(
+                text(item.value)
+                    .text_size(px(18.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(AdaptiveUi::INK),
+            );
+        if let Some(delta) = item.delta.filter(|d| !d.trim().is_empty()) {
+            card = card.child(text(delta).text_size(px(11.5)).text_color(kpi_tone_color(item.tone.as_deref())));
+        }
+        row = row.child(card);
+    }
+    row.into_element()
+}
+
+fn render_callout_block(raw: &str) -> AnyElement {
+    let Some(callout) = parse_callout_block(raw) else {
+        return text(raw.trim().to_owned()).text_size(px(14.0)).text_color(AdaptiveUi::INK).into_element();
+    };
+    let (border, bg, title_fg) = callout_tone_colors(callout.tone.as_deref());
+    let mut box_el = view()
+        .flex_col()
+        .gap(px(4.0))
+        .my(px(4.0))
+        .px(px(12.0))
+        .py(px(10.0))
+        .rounded(px(8.0))
+        .bg(bg)
+        .border_l(px(3.0))
+        .border_color(border);
+    if let Some(title) = callout.title.filter(|t| !t.trim().is_empty()) {
+        box_el = box_el.child(text(title).text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(title_fg));
+    }
+    if !callout.text.trim().is_empty() {
+        box_el = box_el.child(text(callout.text).text_size(px(13.5)).text_color(AdaptiveUi::INK));
+    }
+    box_el.into_element()
 }
 
 /// Shared `nsh_base::text_view()` assembly used by both [`VvBaseMarkdown`] (without GenUI)
@@ -723,4 +892,35 @@ pub(crate) fn VvBaseMarkdown(props: VvMarkdownProps) -> impl IntoElement {
         |raw, _| vv_code_block().code(raw.to_owned()).language(Some(SharedString::from("genui"))).into_element(),
         |raw| vv_code_block().code(raw.to_owned()).language(Some(SharedString::from("widget"))).into_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn channel_markdown_recognizes_kpi_and_callout_fenced_blocks() {
+        assert!(CHANNEL_MARKDOWN_BLOCK_LANGUAGES.contains(&"kpi"));
+        assert!(CHANNEL_MARKDOWN_BLOCK_LANGUAGES.contains(&"callout"));
+
+        let exts = vv_markdown_extensions(true);
+        assert!(is_incremental_streaming_safe(&vv_markdown_options(true), &exts));
+
+        let kpi = parse_kpi_block(r#"{"items":[{"label":"已完成","value":"12","delta":"+3","tone":"ok"}]}"#).unwrap();
+        assert_eq!(kpi.len(), 1);
+        assert_eq!(kpi[0].label, "已完成");
+        assert_eq!(kpi[0].value, "12");
+        assert_eq!(kpi[0].delta.as_deref(), Some("+3"));
+
+        let kpi_lines = parse_kpi_block("已完成: 12\n待审: 4").unwrap();
+        assert_eq!(kpi_lines.len(), 2);
+
+        let callout = parse_callout_block(r#"{"tone":"warn","title":"需要拍板","text":"请确认是否合并"}"#).unwrap();
+        assert_eq!(callout.tone.as_deref(), Some("warn"));
+        assert_eq!(callout.title.as_deref(), Some("需要拍板"));
+        assert_eq!(callout.text, "请确认是否合并");
+
+        let plain_callout = parse_callout_block("直接写正文也能当标注显示").unwrap();
+        assert_eq!(plain_callout.text, "直接写正文也能当标注显示");
+    }
 }

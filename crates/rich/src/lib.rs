@@ -82,6 +82,7 @@ pub use markdown::{
     VvMarkdown, VvMarkdownElement, VvMarkdownEvent, VvMarkdownProps, VvMarkdownSize, VvMentionPressEvent, VvTaskPressEvent, is_incremental_streaming_safe,
     native_markdown_root, parse_vv_markdown, vv_markdown, vv_markdown_extensions, vv_markdown_options,
 };
+pub use markdown_base::CHANNEL_MARKDOWN_BLOCK_LANGUAGES;
 pub use markdown_base::PATTERN_NOTE;
 pub use pinyin::VvPinyin;
 pub use svg_stage::{

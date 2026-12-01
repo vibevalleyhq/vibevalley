@@ -627,7 +627,24 @@ export function Composer(props: {
               </View>
             }
           />
-          <If when={box.stoppable()}>
+          <If
+            when={box.stoppable() && !box.canSend()}
+            else={
+              <View
+                role="button"
+                testID="send"
+                accessibilityLabel={t("web.channel.composer.send")}
+                tooltip={<Bubble text={t("web.channel.composer.sendHint")} />}
+                disabled={!box.canSend()}
+                onPress={() => void box.send()}
+                class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
+                  box.canSend() ? "border-accent bg-accent hover:bg-accent-hover active:translate-y-px" : "border-transparent bg-hover opacity-50"
+                }`}
+              >
+                <Icon name="send" size={14} tone={box.canSend() ? "page" : "muted"} />
+              </View>
+            }
+          >
             <BoxButton
               icon="stop"
               iconSize={14}
@@ -638,19 +655,6 @@ export function Composer(props: {
               tone="berry"
             />
           </If>
-          <View
-            role="button"
-            testID="send"
-            accessibilityLabel={t("web.channel.composer.send")}
-            tooltip={<Bubble text={t("web.channel.composer.sendHint")} />}
-            disabled={!box.canSend()}
-            onPress={() => void box.send()}
-            class={`h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
-              box.canSend() ? "border-accent bg-accent hover:bg-accent-hover active:translate-y-px" : "border-transparent bg-hover opacity-50"
-            }`}
-          >
-            <Icon name="send" size={14} tone={box.canSend() ? "page" : "muted"} />
-          </View>
         </View>
       </View>
       <CompareUploadDialog open={compareOpen()} onClose={() => compareOpen.set(false)} onSubmit={insertCompare} />

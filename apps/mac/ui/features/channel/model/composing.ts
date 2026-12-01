@@ -249,7 +249,10 @@ export function createComposer(
     }
   };
 
-  const hasText = computed(() => text().trim() !== "");
+  const hasText = computed(() => {
+    const trimmed = text().trim();
+    return trimmed !== "" && trimmed !== "@" && trimmed !== "#";
+  });
   const hasAttachments = computed(() => (ways.target().attachments?.length ?? 0) > 0);
   const canSend = computed(() => !busy() && (hasText() || hasAttachments()));
   const stoppable = computed(() => ["thinking", "speaking"].includes(orchestratorMood(sessions()?.sessions, here())));
