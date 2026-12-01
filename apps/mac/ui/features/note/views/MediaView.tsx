@@ -29,11 +29,11 @@ import { durationText } from "../../../infra/base/format";
 import { asJsonObject, jsonArr, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../../infra/base/json";
 import { isOneOf } from "../../../infra/base/oneOf";
 import { useInterval } from "../../../infra/base/timer";
+import { reportIgnored } from "../../../infra/uiLogger";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { storedAnnotationRect } from "../doc/mediaAnnotationModel";
 import { MediaAnnotationOverlay, MediaAnnotationStage } from "../doc/MediaAnnotationOverlay";
 import { saveBase64File, saveTextFile, useNoteDirectory } from "./noteFiles";
-import { reportIgnored } from "../../../infra/uiLogger";
 
 interface MediaViewProps {
   readonly note: Note;

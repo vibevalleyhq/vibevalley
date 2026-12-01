@@ -7,12 +7,12 @@ import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
 import { Pressable } from "../../../design/layout";
 import { api } from "../../../infra/api";
+import { reportIgnored } from "../../../infra/uiLogger";
 import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
 import { detectWikilinkTrigger, formatWikilinkToken, makeBlockId, matchMarkdownInputRule, stripSlashTrigger } from "./docOps";
 import { useInlineSlash } from "./inlineSlash";
 import { RichInlineField, type RichInlineCaretContext } from "./RichInlineField";
 import { WikilinkMenu, type WikilinkSuggestion } from "./WikilinkMenu";
-import { reportIgnored } from "../../../infra/uiLogger";
 
 type ProseBlockData = Extract<DocBlock, { type: "prose" }>;
 

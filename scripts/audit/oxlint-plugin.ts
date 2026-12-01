@@ -1949,9 +1949,15 @@ const noBlurDismiss = defineRule({
 const noEmptyCatchCallback = defineRule({
   meta: {
     type: "problem",
-    docs: { description: "Forbid silent `.catch(() => {})` / `.catch(() => undefined)` / `.catch(() => null)` callbacks; log via `reportIgnored(reason, err)`." },
+    docs: {
+      description: "Forbid silent `.catch(() => {})` / `.catch(() => undefined)` / `.catch(() => null)` callbacks; log via `reportIgnored(reason, err)`.",
+    },
     messages: {
-      emptyCatch: "Silent `.catch(...)` swallows errors without logging. Use `.catch((err) => reportIgnored(reason, err))` instead.",
+      emptyCatch: says(
+        "silent `.catch(...)` swallows errors without logging",
+        "log via `.catch((err) => reportIgnored(reason, err))`",
+        "apps/mac/ui/infra/uiLogger.ts",
+      ),
     },
   },
   create(context) {

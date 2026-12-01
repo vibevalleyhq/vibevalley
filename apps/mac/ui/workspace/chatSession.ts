@@ -213,7 +213,10 @@ export async function openWorkspaceSession(params: OpenWorkspaceParams): Promise
 }
 
 export async function pickWorkspaceFile(): Promise<ComposerFile | undefined> {
-  const file = await api.host.pickFile().catch((err) => { reportIgnored("chatSession.pickFile", err); return null; });
+  const file = await api.host.pickFile().catch((err) => {
+    reportIgnored("chatSession.pickFile", err);
+    return null;
+  });
   return file ? { path: file.path, name: file.name, mime: file.type } : undefined;
 }
 

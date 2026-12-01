@@ -33,6 +33,7 @@ import {
   togglePinned,
 } from "../../infra/state/contentNav";
 import { prefsNow } from "../../infra/state/prefs";
+import { reportIgnored } from "../../infra/uiLogger";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { createTypedNote, InstallAppletModal, noteHref, noteTypeIcon, noteTypeLabel, uploadNoteOrMediaEntries, useInstalledApplets, useNotes } from "../note";
 import { Inspector } from "./Inspector";
@@ -89,7 +90,6 @@ import {
 } from "./libraryView";
 import { publicationKey } from "./publication";
 import { knows, MakingTiles, NoteTiles, ratioOf, type Seen, tileGap, Tiles } from "./Tiles";
-import { reportIgnored } from "../../infra/uiLogger";
 
 const tileMin = 96;
 const tileMax = 280;

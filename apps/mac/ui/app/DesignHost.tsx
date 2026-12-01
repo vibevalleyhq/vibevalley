@@ -17,8 +17,8 @@ import { fixOf } from "../infra/readiness";
 import { coreBridge, richNative } from "../infra/rich";
 import { useRouter } from "../infra/router";
 import { prefsNow, setWidth } from "../infra/state/prefs";
-import { isVdpEnabled, useVdpNode } from "../infra/vdpProbe";
 import { reportIgnored } from "../infra/uiLogger";
+import { isVdpEnabled, useVdpNode } from "../infra/vdpProbe";
 
 // Wire module-level bridges once when the desktop composition root loads.
 setDefaultActReporter((reason) => toast(reason, "bad"));

@@ -2,9 +2,9 @@ import { cleanup, signal, untracked, type ScrollRef, type ViewRef } from "nsh";
 
 import { isClosedIssueStatus, type BoardSummary, type Issue } from "@vibevalley/protocol";
 
+import { reportIgnored } from "../../../../infra/uiLogger";
 import { type BoardCard, cardMove, type Lane } from "../../model/cards";
 import type { BoardDensity, GroupBy, HierarchyMode, IssueFieldVisibility, Ordering } from "../../model/display";
-import { reportIgnored } from "../../../../infra/uiLogger";
 
 export const isOrderLane = (lane: Lane) => lane === "backlog" || lane === "todo";
 /** Lanes a new issue may start in from the lane header; closed lanes take only finished work. */

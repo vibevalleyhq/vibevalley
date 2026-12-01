@@ -19,6 +19,7 @@ import { useBoardSlice } from "../../infra/frame";
 import { currentHost } from "../../infra/host";
 import { ready, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter } from "../../infra/router";
+import { reportIgnored } from "../../infra/uiLogger";
 import { BlockDocView } from "./BlockDocView";
 import { InstallAppletModal, useInstalledNoteApplet } from "./InstallAppletModal";
 import { kindLabel, noteHref, noteIcon, useNote, useNotes } from "./NoteCard";
@@ -28,7 +29,6 @@ import { createBaseHostActions, noteBaseQuery, noteDocQuery, noteLinksQuery } fr
 import { BaseView } from "./views/BaseView";
 import { CanvasView } from "./views/CanvasView";
 import { MediaView } from "./views/MediaView";
-import { reportIgnored } from "../../infra/uiLogger";
 
 const menuPopupClass = `min-w-44 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
 const menuSeparatorClass = "my-1 h-px bg-line";

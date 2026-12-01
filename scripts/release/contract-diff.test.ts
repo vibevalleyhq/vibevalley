@@ -26,11 +26,11 @@ describe("the contract diff", () => {
 
   it("knows an area and a service's interface line", () => {
     expect([
-      areaOf("crates/server/src/channel/mod.rs"),
+      areaOf("crates/server/src/issue/mod.rs"),
       areaOf("apps/mac/ui/features/board/X.tsx"),
       areaOf("crates/cli/src/main.rs"),
       areaOf("scripts/a.ts"),
-    ]).toEqual(["server/channel", "mac/board", "crates/cli", "scripts"]);
+    ]).toEqual(["server/issue", "mac/board", "crates/cli", "scripts"]);
     expect([isServiceLine("    pub fn record_pull_request(&self, id: &str) -> Result<(), ApiError> {"), isServiceLine("    let x = 1;")]).toEqual([
       true,
       false,

@@ -35,6 +35,7 @@ import { toast } from "../../design/toasts";
 import { api } from "../../infra/api";
 import { useTimeout } from "../../infra/base/timer";
 import { docListOrdinals } from "../../infra/rich";
+import { reportIgnored } from "../../infra/uiLogger";
 import { isVdpEnabled, useVdpNode } from "../../infra/vdpProbe";
 import { AiImageCard } from "./doc/AiImageCard";
 import type { BlockEditorCaretRect, RegisterCaretResolver } from "./doc/blockEditorShared";
@@ -85,7 +86,6 @@ import { MediaAnnotationOverlay } from "./doc/MediaAnnotationOverlay";
 import { NoteMediaProvider, useResolvedNoteMediaSrc } from "./doc/resolveMediaSrc";
 import { caretLabelPlacement, CollaboratorCaretLabel, CollaboratorCaretLine, filterRemotePresences } from "./PresenceBadges";
 import { useNoteSuggestions } from "./store";
-import { reportIgnored } from "../../infra/uiLogger";
 
 interface BlockBoxLayout {
   readonly x: number;

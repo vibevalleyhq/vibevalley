@@ -21,19 +21,16 @@ import { wallClockText, formatTokens } from "../../infra/base/format";
 import { formatBytes, formatDurationMs, formatTokenBreakdown, totalTokens, trajectoryKindLabel, trajectoryKindTone, type TrajectoryJumpFocus } from "./format";
 import { CopyButton, JsonPreview, SectionHeader } from "./shared";
 
+const SUBAGENT_TONES: Record<string, "ok" | "info" | "bad" | "neutral"> = {
+  completed: "ok",
+  running: "info",
+  pending_init: "info",
+  errored: "bad",
+  interrupted: "bad",
+};
+
 function subagentTone(status?: string): "ok" | "info" | "bad" | "neutral" {
-  switch (status) {
-    case "completed":
-      return "ok";
-    case "running":
-    case "pending_init":
-      return "info";
-    case "errored":
-    case "interrupted":
-      return "bad";
-    default:
-      return "neutral";
-  }
+  return status !== undefined ? (SUBAGENT_TONES[status] ?? "neutral") : "neutral";
 }
 
 function indentClass(depth: number): string {

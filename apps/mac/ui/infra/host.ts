@@ -110,7 +110,11 @@ const desktop: Host = (() => {
       uninstall: (noteId) => api.host.appletUninstall({ noteId }),
       open: (noteId) => api.host.appletOpen({ noteId }),
     },
-    captureWebView: (options) => api.host.captureWebView(options ?? {}, { signal: deadline(8_000) }).catch((err) => { reportIgnored("host.captureWebView", err); return null; }),
+    captureWebView: (options) =>
+      api.host.captureWebView(options ?? {}, { signal: deadline(8_000) }).catch((err) => {
+        reportIgnored("host.captureWebView", err);
+        return null;
+      }),
     notify: (notice) => api.host.notify(notice),
     tray: (summary) => api.host.tray(summary),
     locale: (locale) => background(api.host.locale(locale)),

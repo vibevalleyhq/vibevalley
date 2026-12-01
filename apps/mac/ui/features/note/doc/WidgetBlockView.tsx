@@ -9,10 +9,10 @@ import { TextInput } from "../../../design/Field";
 import { followDesignHref, useDesignHost, type DesignJsonObject, type DesignWidgetActionEvent, type DesignWidgetStateEvent } from "../../../design/host";
 import { api } from "../../../infra/api";
 import { parseJsonValueObject } from "../../../infra/base/json";
+import { reportIgnored } from "../../../infra/uiLogger";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { activeNoteViewContext } from "../store";
 import { BlockFrame } from "./BlockFrame";
-import { reportIgnored } from "../../../infra/uiLogger";
 
 export type WidgetBlockData = Extract<DocBlock, { readonly type: "widget" }>;
 export type WidgetMode = "preview" | "source" | "state";

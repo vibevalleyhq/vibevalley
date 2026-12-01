@@ -18,8 +18,6 @@ import type {
 } from "@vibevalley/protocol";
 import { reasonOfError, VibeValleyApi } from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
-
-import { installMobileLogger, logMobile } from "./logger";
 import {
   createHttpRemoteTransport,
   normalizeServerUrl,
@@ -30,6 +28,7 @@ import {
 } from "@vibevalley/protocol/remote";
 import { applySessionWatchEvent, EMPTY_SESSION_WATCH_STATE, type SessionWatchState } from "@vibevalley/protocol/store";
 
+import { installMobileLogger, logMobile } from "./logger";
 import {
   clearAllNotifications,
   encodeInboxNotificationId,

@@ -1,6 +1,6 @@
 import { host } from "nsh";
 
-import { appHistory } from "./history";
+import { appHistory } from "./router";
 
 export type UiLogLevel = "debug" | "info" | "warn" | "error";
 
@@ -14,23 +14,7 @@ export interface UiLogPayload {
   readonly time: number;
 }
 
-type LogArg = Error | string | number | boolean | null | undefined | object;
-
-interface ErrorEventLike {
-  readonly message?: LogArg;
-  readonly error?: LogArg;
-}
-
-interface RejectionEventLike {
-  readonly reason?: LogArg;
-}
-
-interface GlobalEventsLike {
-  addEventListener?(type: "error", fn: (ev: ErrorEventLike) => void): void;
-  addEventListener?(type: "unhandledrejection", fn: (ev: RejectionEventLike) => void): void;
-  removeEventListener?(type: "error", fn: (ev: ErrorEventLike) => void): void;
-  removeEventListener?(type: "unhandledrejection", fn: (ev: RejectionEventLike) => void): void;
-}
+type LogArg = unknown;
 
 const MAX_PER_SECOND = 25;
 const rateBuckets: Record<UiLogLevel, { sec: number; count: number }> = {
@@ -61,10 +45,15 @@ function formatArg(value: LogArg): string {
     return value.stack ? `${value.name}: ${value.message}\n${value.stack}` : `${value.name}: ${value.message}`;
   }
   if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value) ?? String(value);
-  } catch {
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint" || typeof value === "symbol") {
     return String(value);
+  }
+  if (value === undefined) return "undefined";
+  if (value === null) return "null";
+  try {
+    return JSON.stringify(value) ?? "[object]";
+  } catch {
+    return "[unserializable]";
   }
 }
 
@@ -131,22 +120,30 @@ export function installUiErrorLogging(view?: string): () => void {
     postUiLog("error", args.map(formatArg).join(" "), "console");
   };
 
-  const g = globalThis as GlobalEventsLike;
-  const onError = (ev: ErrorEventLike) => {
-    const msg = ev.error !== undefined ? formatArg(ev.error) : formatArg(ev.message ?? ev);
+  const hasWindowEvents = typeof window !== "undefined" && typeof window.addEventListener === "function";
+  const onError = (ev: Event) => {
+    const rec: object = ev;
+    const msg =
+      "error" in rec && rec.error !== undefined ? formatArg(rec.error) : "message" in rec && rec.message !== undefined ? formatArg(rec.message) : formatArg(ev);
     postUiLog("error", `Uncaught error: ${msg}`, "unhandled");
   };
-  const onRejection = (ev: RejectionEventLike) => {
-    postUiLog("error", `Unhandled rejection: ${formatArg(ev.reason ?? ev)}`, "unhandled");
+  const onRejection = (ev: Event) => {
+    const rec: object = ev;
+    const reason = "reason" in rec ? rec.reason : ev;
+    postUiLog("error", `Unhandled rejection: ${formatArg(reason)}`, "unhandled");
   };
-  g.addEventListener?.("error", onError);
-  g.addEventListener?.("unhandledrejection", onRejection);
+  if (hasWindowEvents) {
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+  }
 
   return () => {
     console.warn = origWarn;
     console.error = origError;
-    g.removeEventListener?.("error", onError);
-    g.removeEventListener?.("unhandledrejection", onRejection);
+    if (hasWindowEvents) {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+    }
     installed = false;
   };
 }

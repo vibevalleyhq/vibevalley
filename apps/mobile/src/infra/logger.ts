@@ -7,7 +7,7 @@ export interface MobileLogEntry {
   readonly message: string;
 }
 
-type LogArg = Error | string | number | boolean | null | undefined | object;
+type LogArg = unknown;
 
 const MAX_MOBILE_LOG_ENTRIES = 200;
 const ring: MobileLogEntry[] = [];
@@ -18,10 +18,15 @@ function formatArg(value: LogArg): string {
     return value.stack ? `${value.name}: ${value.message}\n${value.stack}` : `${value.name}: ${value.message}`;
   }
   if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value) ?? String(value);
-  } catch {
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint" || typeof value === "symbol") {
     return String(value);
+  }
+  if (value === undefined) return "undefined";
+  if (value === null) return "null";
+  try {
+    return JSON.stringify(value) ?? "[object]";
+  } catch {
+    return "[unserializable]";
   }
 }
 
