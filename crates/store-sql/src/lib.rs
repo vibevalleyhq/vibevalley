@@ -6,4 +6,4 @@
 pub mod db;
 pub mod service;
 
-pub use service::Service;
+pub use service::{SchemaTable, Service};

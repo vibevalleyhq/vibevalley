@@ -337,7 +337,7 @@ impl Board {
     ) -> Result<Arc<Board>> {
         let config = runtime.config();
         tokio::fs::create_dir_all(config.data_dir.join("reports")).await.map_err(board_io)?;
-        tokio::fs::create_dir_all(config.data_dir.join("records")).await.map_err(board_io)?;
+        tokio::fs::create_dir_all(&config.records_dir).await.map_err(board_io)?;
         let lock_path = config.data_dir.join("board.lock");
         let file = tokio::fs::File::create(&lock_path).await.map_err(board_io)?.into_std().await;
         // A child process forked while the last holder had it open may hold

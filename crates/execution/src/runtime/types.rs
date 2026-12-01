@@ -40,8 +40,10 @@ pub struct RuntimeConfig {
     pub space_limit: usize,
     /// Sessions working at once per repository (0: no limit of its own).
     pub per_repo: usize,
-    /// Where agent records, reports and runtime scratch data go.
+    /// Where agent reports and runtime scratch data go (`<home>/issues`).
     pub data_dir: PathBuf,
+    /// Canonical directory for `oar-voyage/3` JSONL trajectory records (`<home>/records`).
+    pub records_dir: PathBuf,
     /// What agents may do without asking. The workflow runs unattended, so
     /// the default does not ask.
     pub permission: PermissionMode,
@@ -60,6 +62,7 @@ impl std::fmt::Debug for RuntimeConfig {
             .field("space_limit", &self.space_limit)
             .field("per_repo", &self.per_repo)
             .field("data_dir", &self.data_dir)
+            .field("records_dir", &self.records_dir)
             .field("permission", &self.permission)
             .field("model", &self.model)
             .field("quiet_after", &self.quiet_after)
@@ -74,7 +77,8 @@ impl RuntimeConfig {
         RuntimeConfig {
             space_limit: 6,
             per_repo: 3,
-            data_dir: dir.join("issues"),
+            data_dir: dir.join(vibevalley_protocol::home::ISSUES_DIR),
+            records_dir: vibevalley_protocol::home::records_dir(dir),
             permission: PermissionMode::Bypass,
             model: None,
             quiet_after: Duration::from_secs(240),

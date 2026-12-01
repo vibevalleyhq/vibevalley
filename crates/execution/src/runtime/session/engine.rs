@@ -407,7 +407,7 @@ impl SessionEngine {
 
     /// The record file of a session's agent events.
     pub fn record_path(&self, session: &str) -> PathBuf {
-        self.0.config.data_dir.join("records").join(format!("{session}.jsonl"))
+        self.0.config.records_dir.join(format!("{session}.jsonl"))
     }
 
     pub fn report_path(&self, session: &str) -> PathBuf {

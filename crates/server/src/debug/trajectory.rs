@@ -182,31 +182,23 @@ async fn voyage_record_path_async(home: &Path, id: &str) -> Option<PathBuf> {
     if !is_safe_id(id) {
         return None;
     }
-    for candidate in [
-        home.join("records").join(format!("{id}.jsonl")),
-        home.join("issues").join("records").join(format!("{id}.jsonl")),
-    ] {
-        if tokio::fs::metadata(&candidate).await.is_ok_and(|m| m.is_file()) {
-            return Some(candidate);
-        }
-    }
-    None
+    let candidate = vibevalley_protocol::home::records_dir(home).join(format!("{id}.jsonl"));
+    tokio::fs::metadata(&candidate).await.is_ok_and(|m| m.is_file()).then_some(candidate)
 }
 
 async fn scan_record_ids_async(home: &Path) -> Vec<String> {
     let mut ids = Vec::new();
-    for dir in [home.join("records"), home.join("issues").join("records")] {
-        let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
-            continue;
-        };
-        while let Ok(Some(entry)) = entries.next_entry().await {
-            let path = entry.path();
-            if path.extension().is_some_and(|e| e == "jsonl")
-                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-                && is_safe_id(stem)
-            {
-                ids.push(stem.to_string());
-            }
+    let dir = vibevalley_protocol::home::records_dir(home);
+    let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+        return ids;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "jsonl")
+            && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+            && is_safe_id(stem)
+        {
+            ids.push(stem.to_string());
         }
     }
     ids

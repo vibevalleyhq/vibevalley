@@ -14,6 +14,108 @@ pub const SERVER_FILE: &str = "server.json";
 pub const DEBUG_FILE: &str = "debug.json";
 pub const SETTINGS_FILE: &str = "settings.json";
 
+/// Canonical subdirectory names under `<home>` managed by VibeValley.
+///
+/// Every entry is enumerated by [`HomeSubdir`] so retention policy checks stay exhaustive.
+pub const RECORDS_DIR: &str = "records";
+pub const DEBUG_BUNDLES_DIR: &str = "debug-bundles";
+pub const ATTACHMENTS_DIR: &str = "attachments";
+pub const MEDIA_STAGING_DIR: &str = "attachments/.staging/media";
+pub const ATTACHMENT_CACHE_DIR: &str = ".cache/storage/attachments";
+pub const NOTE_DIR: &str = "note";
+pub const NOTE_SNAPSHOT_DIR: &str = "note_snapshot";
+pub const ISSUES_DIR: &str = "issues";
+pub const ISSUES_TALK_DIR: &str = "issues/talk";
+pub const ISSUES_REPORTS_DIR: &str = "issues/reports";
+pub const AGENT_DIR: &str = "agent";
+pub const AGENT_TEMPLATES_DIR: &str = "agent-templates";
+pub const SKILLS_DIR: &str = "skills";
+pub const CONVERSATIONS_DIR: &str = "conversations";
+pub const EVALS_DIR: &str = "evals";
+pub const LOGS_DIR: &str = "logs";
+
+/// Exhaustive catalog of managed subdirectories under `<home>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HomeSubdir {
+    Records,
+    DebugBundles,
+    Attachments,
+    MediaStaging,
+    AttachmentCache,
+    Note,
+    NoteSnapshot,
+    Issues,
+    IssuesTalk,
+    IssuesReports,
+    Agent,
+    AgentTemplates,
+    Skills,
+    Conversations,
+    Evals,
+    Logs,
+}
+
+impl HomeSubdir {
+    pub const ALL: &'static [Self] = &[
+        Self::Records,
+        Self::DebugBundles,
+        Self::Attachments,
+        Self::MediaStaging,
+        Self::AttachmentCache,
+        Self::Note,
+        Self::NoteSnapshot,
+        Self::Issues,
+        Self::IssuesTalk,
+        Self::IssuesReports,
+        Self::Agent,
+        Self::AgentTemplates,
+        Self::Skills,
+        Self::Conversations,
+        Self::Evals,
+        Self::Logs,
+    ];
+
+    pub const fn rel_path(self) -> &'static str {
+        match self {
+            Self::Records => RECORDS_DIR,
+            Self::DebugBundles => DEBUG_BUNDLES_DIR,
+            Self::Attachments => ATTACHMENTS_DIR,
+            Self::MediaStaging => MEDIA_STAGING_DIR,
+            Self::AttachmentCache => ATTACHMENT_CACHE_DIR,
+            Self::Note => NOTE_DIR,
+            Self::NoteSnapshot => NOTE_SNAPSHOT_DIR,
+            Self::Issues => ISSUES_DIR,
+            Self::IssuesTalk => ISSUES_TALK_DIR,
+            Self::IssuesReports => ISSUES_REPORTS_DIR,
+            Self::Agent => AGENT_DIR,
+            Self::AgentTemplates => AGENT_TEMPLATES_DIR,
+            Self::Skills => SKILLS_DIR,
+            Self::Conversations => CONVERSATIONS_DIR,
+            Self::Evals => EVALS_DIR,
+            Self::Logs => LOGS_DIR,
+        }
+    }
+
+    pub fn path_under(self, home: &Path) -> PathBuf {
+        home.join(self.rel_path())
+    }
+}
+
+/// Canonical directory for `oar-voyage/3` JSONL trajectory records (`<home>/records`).
+pub fn records_dir(home: &Path) -> PathBuf {
+    HomeSubdir::Records.path_under(home)
+}
+
+/// Canonical directory for diagnostic ZIP bundles (`<home>/debug-bundles`).
+pub fn debug_bundles_dir(home: &Path) -> PathBuf {
+    HomeSubdir::DebugBundles.path_under(home)
+}
+
+/// Canonical directory for direct-talk helper sandboxes (`<home>/issues/talk`).
+pub fn talk_dir(home: &Path) -> PathBuf {
+    HomeSubdir::IssuesTalk.path_under(home)
+}
+
 /// Canonical non-standard environment variables recognized across VibeValley crates and scripts.
 pub const CANONICAL_ENV_VARS: &[&str] = &[
     "DEEPSEEK_API_KEY",
