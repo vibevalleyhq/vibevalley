@@ -1,9 +1,10 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, signal, Text, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
 import { Icon } from "./Icon";
+import { EditSession } from "./Layer";
 import { motionClass } from "./motion";
 import { Bubble } from "./Tip";
 
@@ -17,8 +18,13 @@ export function ChipsInput(props: { value: readonly string[]; onChange: (v: stri
     if (word && !props.value.includes(word)) props.onChange([...props.value, word]);
     text.set("");
   };
+  const focused = signal(false);
+  let box: ViewRef | undefined;
   return (
     <View
+      ref={(el) => {
+        box = el;
+      }}
       class={[
         "min-h-8 w-full flex-row flex-wrap items-center gap-1 rounded-md border border-line bg-page px-1.5 py-1",
         props.disabled === true ? "bg-side opacity-50" : "hover:border-faint focus-within:border-focus",
@@ -51,12 +57,14 @@ export function ChipsInput(props: { value: readonly string[]; onChange: (v: stri
           else text.set(e.value);
         }}
         onSubmit={() => add()}
-        onBlur={() => add()}
+        onFocus={() => focused.set(true)}
+        onBlur={() => focused.set(false)}
         onKeyPress={(e) => {
           if (e.key === "Backspace" && text() === "" && props.value.length > 0) props.onChange(props.value.slice(0, -1));
         }}
         class="h-6 min-w-24 flex-1 bg-transparent px-1 text-sm text-ink placeholder:text-faint"
       />
+      <EditSession active={focused() && text() !== ""} name="chips-input" inside={() => box} onCommit={() => add()} onCancel={() => text.set("")} />
     </View>
   );
 }

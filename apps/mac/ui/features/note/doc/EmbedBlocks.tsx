@@ -1,4 +1,4 @@
-import { computed, effect, Scroll, signal, Text, untracked, View, WebView } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -22,6 +22,7 @@ import { Button } from "../../../design/Button";
 import { SearchField, TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
+import { EditSession } from "../../../design/Layer";
 import { Pressable } from "../../../design/layout";
 import type { Picture } from "../../../design/Lightbox";
 import { Popover } from "../../../design/Popover";
@@ -256,6 +257,7 @@ export function MediaBlockView(props: {
   const host = useDesignHost();
   const editing = signal(false);
   const editingCaption = signal(false);
+  let captionInput: InputRef | undefined;
   const captionDraft = signal("");
   const annotations = computed(() => props.block.annotations ?? []);
   const resolvedSrc = useResolvedNoteMediaSrc(() => props.block.src);
@@ -427,19 +429,27 @@ export function MediaBlockView(props: {
             </View>
           }
         >
-          <Input
-            testID={`doc-media-caption-input-${props.block.id}`}
-            autoFocus
-            value={captionDraft()}
-            placeholder={t("web.note.doc.descOptional")}
-            onChange={(e) => captionDraft.set(e.value)}
-            onSubmit={(e) => commitCaption(e.text)}
-            onBlur={() => commitCaption(untracked(captionDraft))}
-            onKeyPress={(e) => {
-              if (e.key === "escape") editingCaption.set(false);
-            }}
-            class="mt-1.5 h-7 w-full rounded-xs border border-line bg-page px-1.5 py-0.5 text-xs text-ink placeholder:text-faint focus:border-focus"
-          />
+          <>
+            <EditSession
+              active
+              name="doc-media-caption"
+              inside={() => captionInput}
+              onCommit={() => commitCaption(untracked(captionDraft))}
+              onCancel={() => editingCaption.set(false)}
+            />
+            <Input
+              ref={(el) => {
+                captionInput = el;
+              }}
+              testID={`doc-media-caption-input-${props.block.id}`}
+              autoFocus
+              value={captionDraft()}
+              placeholder={t("web.note.doc.descOptional")}
+              onChange={(e) => captionDraft.set(e.value)}
+              onSubmit={(e) => commitCaption(e.text)}
+              class="mt-1.5 h-7 w-full rounded-xs border border-line bg-page px-1.5 py-0.5 text-xs text-ink placeholder:text-faint focus:border-focus"
+            />
+          </>
         </If>
       </If>
     </View>

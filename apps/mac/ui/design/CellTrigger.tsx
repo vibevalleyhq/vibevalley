@@ -49,6 +49,7 @@ export function CellTrigger(props: CellTriggerProps) {
 
   return (
     <Popover
+      layer="cell-picker"
       open={props.open}
       onOpenChange={changeOpen}
       placement={props.placement ?? "bottom"}

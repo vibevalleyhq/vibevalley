@@ -1,9 +1,10 @@
-import { computed, Text, View, type InputRef, type JSX } from "nsh";
+import { computed, signal, Text, View, type InputRef, type JSX } from "nsh";
 import { Input, Select as Base } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
 import { Icon } from "./Icon";
+import { EditSession } from "./Layer";
 import { motionClass, popupTransition } from "./motion";
 import { Bubble, Hint } from "./Tip";
 import { mix } from "./tone";
@@ -32,34 +33,61 @@ export type TextInputProps = ControlAppearance & {
   accessibilityLabel?: string | undefined;
   onFocus?: () => void;
   onBlur?: () => void;
+  /** A field that saves as you leave it: a press outside it while it has the focus commits (as Return does), Escape cancels; both give the focus up. */
+  onCommit?: () => void;
+  onCancel?: () => void;
   ref?: (node: InputRef) => void;
 };
 
 export function TextInput(props: TextInputProps) {
+  const focused = signal(false);
+  let input: InputRef | undefined;
+  const leave = (done: (() => void) | undefined) => {
+    done?.();
+    input?.blur();
+  };
   return (
-    <Input
-      testID={props.testID}
-      accessibilityLabel={props.accessibilityLabel}
-      value={props.value}
-      placeholder={props.placeholder}
-      masked={props.masked}
-      autoFocus={props.autoFocus}
-      readonly={props.disabled}
-      onChange={(e) => props.onInput?.(e.value)}
-      onSubmit={(e) => props.onSubmit?.(e.text)}
-      onKeyPress={(e) => props.onKeyPress?.(e.key)}
-      onFocus={props.onFocus}
-      onBlur={props.onBlur}
-      ref={props.ref}
-      class={[
-        box,
-        props.disabled === true ? "bg-side opacity-50" : "hover:border-faint focus:border-focus",
-        props.wide !== false ? "w-full" : "",
-        props.text === "lg" ? "text-lg font-semibold" : "text-sm",
-        "h-8",
-        props.class ?? "",
-      ].join(" ")}
-    />
+    <>
+      <EditSession
+        active={focused() && props.onCommit !== undefined}
+        name={props.testID ?? "text-input"}
+        inside={() => input}
+        onCommit={() => leave(props.onCommit)}
+        onCancel={() => leave(props.onCancel)}
+      />
+      <Input
+        testID={props.testID}
+        accessibilityLabel={props.accessibilityLabel}
+        value={props.value}
+        placeholder={props.placeholder}
+        masked={props.masked}
+        autoFocus={props.autoFocus}
+        readonly={props.disabled}
+        onChange={(e) => props.onInput?.(e.value)}
+        onSubmit={(e) => props.onSubmit?.(e.text)}
+        onKeyPress={(e) => props.onKeyPress?.(e.key)}
+        onFocus={() => {
+          focused.set(true);
+          props.onFocus?.();
+        }}
+        onBlur={() => {
+          focused.set(false);
+          props.onBlur?.();
+        }}
+        ref={(node) => {
+          input = node;
+          props.ref?.(node);
+        }}
+        class={[
+          box,
+          props.disabled === true ? "bg-side opacity-50" : "hover:border-faint focus:border-focus",
+          props.wide !== false ? "w-full" : "",
+          props.text === "lg" ? "text-lg font-semibold" : "text-sm",
+          "h-8",
+          props.class ?? "",
+        ].join(" ")}
+      />
+    </>
   );
 }
 

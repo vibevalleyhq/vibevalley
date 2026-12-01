@@ -161,7 +161,7 @@ function ProfileForm(props: { status: SettingsStatus }) {
               placeholder={t("web.setting.profile.displayNamePlaceholder")}
               value={displayName()}
               onInput={(v) => displayName.set(v)}
-              onBlur={commit}
+              onCommit={commit}
               onSubmit={commit}
             />
           </View>
@@ -174,7 +174,7 @@ function ProfileForm(props: { status: SettingsStatus }) {
               placeholder={t("web.setting.profile.taglinePlaceholder")}
               value={tagline()}
               onInput={(v) => tagline.set(v)}
-              onBlur={commit}
+              onCommit={commit}
               onSubmit={commit}
             />
           </View>

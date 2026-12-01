@@ -263,6 +263,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
   return (
     <>
       <Popover
+        layer="base-column"
         open={open()}
         onOpenChange={(e) => {
           open.set(e.open);

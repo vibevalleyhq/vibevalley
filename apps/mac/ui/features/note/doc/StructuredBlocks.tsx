@@ -247,7 +247,7 @@ export function CodeBlockView(props: {
   readonly onUpdate: (next: CodeBlockData) => void;
 }) {
   const copied = signal(false);
-  const editing = signal(false);
+  const codeFocused = signal(false);
   const copyTimer = useTimeout();
   let editorRef: EditorRef | undefined;
   let lastFocusSeq = -1;
@@ -285,15 +285,15 @@ export function CodeBlockView(props: {
         folding={false}
         scrollBeyondLastLine={false}
         softWrap
-        activeLine={editing()}
+        activeLine={codeFocused()}
         // The default active-line fill is a gray close to code-bg and swallows syntax colors; a faint accent tint keeps them legible in both themes.
         styles={{ activeLine: { backgroundColor: mix("accent", 0.07) } }}
-        indentGuides={editing()}
+        indentGuides={codeFocused()}
         onFocus={() => {
-          editing.set(true);
+          codeFocused.set(true);
           props.onFocus?.();
         }}
-        onBlur={() => editing.set(false)}
+        onBlur={() => codeFocused.set(false)}
         onChange={(e) => props.onUpdate({ ...props.block, code: e.value })}
         class="w-full"
       />
