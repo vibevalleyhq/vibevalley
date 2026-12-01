@@ -135,7 +135,7 @@ function SheetPicker(props: { readonly sheets: readonly BaseSheetMeta[]; readonl
               onSelect={() => props.onPick(sh().id)}
               class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
             >
-              <Text class={`min-w-0 flex-1 truncate text-sm ${sh().id === props.active.id ? "font-semibold text-ink" : "text-ink"}`}>{sh().name}</Text>
+              <Text class={`min-w-0 flex-1 truncate text-sm ${sh().id === props.active.id ? "text-ink" : "text-muted"}`}>{sh().name}</Text>
               <Text class="text-2xs text-faint tabular-nums">{String(sh().rowCount)}</Text>
             </MenuItem>
           )}
