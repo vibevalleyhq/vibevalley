@@ -128,14 +128,28 @@ public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
   }
 }
 
-/** The strip's two words, in the farm's language: the app writes them, the island only shows them. */
+/** The strip's words, in the farm's language: the app writes them, the island only shows them. */
 public struct Strip: Codable, Equatable, Sendable {
   public var working: String
   public var waiting: String
+  /** The one line shown when the pointer opens an island with nothing in flight; empty keeps it closed. */
+  public var idle: String
 
-  public init(working: String, waiting: String) {
+  public init(working: String, waiting: String, idle: String = "") {
     self.working = working
     self.waiting = waiting
+    self.idle = idle
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case working, waiting, idle
+  }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    working = try c.decode(String.self, forKey: .working)
+    waiting = try c.decode(String.self, forKey: .waiting)
+    idle = try c.decodeIfPresent(String.self, forKey: .idle) ?? ""
   }
 }
 
@@ -176,6 +190,11 @@ public struct Glance: Codable, Equatable, Sendable {
     rows = try c.decode([IslandRow].self, forKey: .rows)
     compactStyle = try c.decodeIfPresent(CompactStyle.self, forKey: .compactStyle) ?? .avatarsAndAction
     triggerMode = try c.decodeIfPresent(TriggerMode.self, forKey: .triggerMode) ?? .activeOrWaiting
+  }
+
+  /** The lines the island shows open: its rows, or the idle line when nothing is in flight. */
+  public var openLines: Int {
+    rows.isEmpty ? (strip.idle.isEmpty ? 0 : 1) : rows.count
   }
 
   public static let empty = Glance(working: 0, waiting: 0, strip: Strip(working: "", waiting: ""), rows: [])

@@ -43,6 +43,15 @@ import Testing
     #expect(glance(fromLine: #"{"glance":{"working":1,"waiting":0,"strip":{"working":"1 在干","waiting":""},"rows":[{"issue":"i1","number":1,"title":"x","doing":"","tone":"napping"}]}}"#) == nil)
   }
 
+  @Test func regressionAnIdleAlwaysIslandOpensOneLineOnHover() {
+    let idle = #"{"glance":{"working":0,"waiting":0,"strip":{"working":"0 在干","waiting":"0 等你","idle":"现在没有在跑的工单"},"triggerMode":"always","rows":[]}}"#
+    let decoded = glance(fromLine: idle)
+    #expect(decoded?.strip.idle == "现在没有在跑的工单")
+    #expect(decoded?.openLines == 1)
+    let withoutIdle = #"{"glance":{"working":0,"waiting":0,"strip":{"working":"0 在干","waiting":"0 等你"},"rows":[]}}"#
+    #expect(glance(fromLine: withoutIdle)?.openLines == 0)
+  }
+
   @Test func asksToOpenAnIssue() {
     #expect(openLine(issue: #"i"1"#) == #"{"open":"i\"1"}"#)
   }
@@ -76,6 +85,14 @@ import Testing
     #expect(closed == CGRect(x: 1512 + 1280 - IslandLayout.tabWidth / 2, y: 1416, width: IslandLayout.tabWidth, height: 24))
     let minimal = IslandLayout.frame(on: s, open: false, rows: 2, compactStyle: .minimalBar)
     #expect(minimal.width == IslandLayout.minimalTabWidth)
+  }
+
+  @Test func opensOneLineTallForTheIdleLine() {
+    let notch = CGRect(x: 663.5, y: 950, width: 185, height: 32)
+    let s = ScreenShape(frame: laptop, notch: notch, menuBarHeight: 32)
+    let open = IslandLayout.frame(on: s, open: true, rows: 1, compactStyle: .minimalBar)
+    #expect(open.width == IslandLayout.openWidth)
+    #expect(open.height == 32 + 10 + IslandLayout.rowHeight + 10)
   }
 
   @Test func showsSixRowsAtMost() {

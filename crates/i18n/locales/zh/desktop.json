@@ -3,6 +3,7 @@
   "quit": "退出",
   "waiting": "{n} 等你",
   "working": "{n} 在干",
+  "islandIdle": "现在没有在跑的工单",
   "palette": {
     "context": {
       "group": "此页",

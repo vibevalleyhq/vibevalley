@@ -8,7 +8,7 @@ the issue to open from its stdout. The native app (`apps/mac`) does not start it
 Sources/IslandCore/Messages.swift   the lines the app and the island exchange: {"glance": …} in (with Papertrails avatar paths, live activity verbs, compactStyle, triggerMode), {"open": "<issue>"} out
 Sources/IslandCore/Geometry.swift   where the island goes: out of the notch, or a tab from the menu bar without one (24–32pt strip, 44pt expanded rows)
 Sources/VibeValleyIsland/main.swift an accessory app (no Dock icon) reading its stdin; it quits when stdin closes
-Sources/VibeValleyIsland/Island.swift the panel, Papertrails circular avatars with status rings, compact wings, and 44pt rich expanded rows
+Sources/VibeValleyIsland/Island.swift the panel, Papertrails circular avatars with status rings, compact wings, and 44pt rich expanded rows (or the one `strip.idle` line when nothing is in flight)
 Tests/IslandCoreTests/              the messages and the placement (Swift Testing)
 ```
 

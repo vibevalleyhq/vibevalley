@@ -956,6 +956,8 @@ pub struct HostIslandGlanceRow {
 pub struct HostIslandGlanceStrip {
     pub working: String,
     pub waiting: String,
+    /// The one line the island shows when the pointer opens it with nothing in flight.
+    pub idle: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

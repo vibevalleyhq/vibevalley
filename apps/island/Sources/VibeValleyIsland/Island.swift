@@ -1,6 +1,6 @@
 // The window at the notch and what is in it. The panel never becomes key or active, so the app in front stays in front;
 // it is on every Space but not over full-screen apps (no fullScreenAuxiliary). Closed it shows Papertrails avatars and
-// real-time activity in the notch wings; hovering opens the 44pt rich row list.
+// real-time activity in the notch wings; hovering opens the 44pt rich row list, or one idle line when nothing is in flight.
 
 import AppKit
 import CoreText
@@ -51,20 +51,34 @@ final class IslandPanel: NSPanel {
   override var canBecomeMain: Bool { false }
 }
 
-/** Takes the first click (the panel is never key) and says when the pointer comes and goes, active app or not. */
+/**
+ * Takes the first click (the panel is never key) and says when the pointer comes and goes, active app or not.
+ * SwiftUI's own tracking areas (the rows' onHover) are also owned by this view, so only the pointer area is replaced
+ * here and every other enter or exit goes on to super.
+ */
 final class IslandHostingView<Content: View>: NSHostingView<Content> {
   var hovered: (Bool) -> Void = { _ in }
+  private var pointerArea: NSTrackingArea?
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
-    for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
-    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    if let pointerArea { removeTrackingArea(pointerArea) }
+    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+    addTrackingArea(area)
+    pointerArea = area
   }
 
-  override func mouseEntered(with event: NSEvent) { hovered(true) }
-  override func mouseExited(with event: NSEvent) { hovered(false) }
+  override func mouseEntered(with event: NSEvent) {
+    guard event.trackingArea === pointerArea else { return super.mouseEntered(with: event) }
+    hovered(true)
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    guard event.trackingArea === pointerArea else { return super.mouseExited(with: event) }
+    hovered(false)
+  }
 }
 
 @MainActor
@@ -96,7 +110,7 @@ final class IslandController {
       if panel.isVisible { panel.orderOut(nil) }
       return
     }
-    if g.rows.isEmpty && model.open {
+    if g.openLines == 0 && model.open {
       model.open = false
     }
     place(animated: panel.isVisible)
@@ -117,7 +131,7 @@ final class IslandController {
       let frame = IslandLayout.frame(
         on: shape,
         open: open,
-        rows: model.glance.rows.count,
+        rows: model.glance.openLines,
         compactStyle: model.glance.compactStyle
       )
       lines.append("\(open ? "open" : "closed") \(frame)")
@@ -134,7 +148,7 @@ final class IslandController {
   private func hover(_ inside: Bool) {
     closing?.cancel()
     if inside {
-      guard !model.glance.rows.isEmpty else { return }
+      guard model.glance.openLines > 0 else { return }
       setOpen(true)
     } else {
       // A short grace, so a pointer passing over the edge does not make it flicker.
@@ -170,7 +184,7 @@ final class IslandController {
     let frame = IslandLayout.frame(
       on: shape,
       open: model.open,
-      rows: model.glance.rows.count,
+      rows: model.glance.openLines,
       compactStyle: model.glance.compactStyle
     )
     guard panel.frame != frame else { return }
@@ -399,7 +413,18 @@ struct IslandView: View {
   var body: some View {
     VStack(spacing: 0) {
       strip.frame(height: model.stripHeight)
-      if model.open && !model.glance.rows.isEmpty {
+      if model.open && model.glance.rows.isEmpty && model.glance.openLines > 0 {
+        Text(model.glance.strip.idle)
+          .font(text(11.5))
+          .foregroundStyle(dim)
+          .lineLimit(1)
+          .truncationMode(.tail)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 14)
+          .frame(height: IslandLayout.rowHeight)
+          .padding(.vertical, IslandLayout.openPadding)
+          .transition(.opacity)
+      } else if model.open && !model.glance.rows.isEmpty {
         TimelineView(.periodic(from: .now, by: 15)) { context in
           VStack(spacing: 0) {
             ForEach(model.glance.rows.prefix(IslandLayout.maxRows)) { row in
@@ -419,7 +444,7 @@ struct IslandView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    .background(IslandShape(radius: model.open && !model.glance.rows.isEmpty ? 16 : 11).fill(Color.black))
+    .background(IslandShape(radius: model.open && model.glance.openLines > 0 ? 16 : 11).fill(Color.black))
     .animation(.easeOut(duration: 0.2), value: model.open)
   }
 
