@@ -14,36 +14,46 @@ import {
 } from "@vibevalley/protocol";
 
 import type { IconName } from "../../../design/icons";
+import type { DotTone } from "../../../design/Tag";
 import { coreBridge } from "../../../infra/rich";
 
 interface OptionToneLook {
   readonly bgClass: string;
   readonly textClass: string;
   readonly mixToken?: string;
+  /** The solid dot a grid cell draws in place of the tinted pill. */
+  readonly dot: DotTone;
 }
 
+const OK_TONE: OptionToneLook = { bgClass: "bg-ok-soft", textClass: "text-ok-ink", dot: "leaf" };
+const WARN_TONE: OptionToneLook = { bgClass: "bg-warn-soft", textClass: "text-warn-ink", dot: "wheat" };
+const BAD_TONE: OptionToneLook = { bgClass: "bg-bad-soft", textClass: "text-berry", dot: "berry" };
+const INFO_TONE: OptionToneLook = { bgClass: "", textClass: "text-water", mixToken: "water", dot: "water" };
+const QUIET_TONE: OptionToneLook = { bgClass: "bg-hover", textClass: "text-muted", dot: "muted" };
+const PLAIN_TONE: OptionToneLook = { bgClass: "bg-hover", textClass: "text-ink", dot: "faint" };
+
 const OPTION_TONES: Readonly<Record<string, OptionToneLook>> = {
-  green: { bgClass: "bg-ok-soft", textClass: "text-ok-ink" },
-  leaf: { bgClass: "bg-ok-soft", textClass: "text-ok-ink" },
-  ok: { bgClass: "bg-ok-soft", textClass: "text-ok-ink" },
-  amber: { bgClass: "bg-warn-soft", textClass: "text-warn-ink" },
-  wheat: { bgClass: "bg-warn-soft", textClass: "text-warn-ink" },
-  yellow: { bgClass: "bg-warn-soft", textClass: "text-warn-ink" },
-  warn: { bgClass: "bg-warn-soft", textClass: "text-warn-ink" },
-  red: { bgClass: "bg-bad-soft", textClass: "text-berry" },
-  berry: { bgClass: "bg-bad-soft", textClass: "text-berry" },
-  bad: { bgClass: "bg-bad-soft", textClass: "text-berry" },
-  blue: { bgClass: "", textClass: "text-water", mixToken: "water" },
-  water: { bgClass: "", textClass: "text-water", mixToken: "water" },
-  info: { bgClass: "", textClass: "text-water", mixToken: "water" },
-  stone: { bgClass: "bg-hover", textClass: "text-muted" },
-  gray: { bgClass: "bg-hover", textClass: "text-muted" },
-  muted: { bgClass: "bg-hover", textClass: "text-muted" },
+  green: OK_TONE,
+  leaf: OK_TONE,
+  ok: OK_TONE,
+  amber: WARN_TONE,
+  wheat: WARN_TONE,
+  yellow: WARN_TONE,
+  warn: WARN_TONE,
+  red: BAD_TONE,
+  berry: BAD_TONE,
+  bad: BAD_TONE,
+  blue: INFO_TONE,
+  water: INFO_TONE,
+  info: INFO_TONE,
+  stone: QUIET_TONE,
+  gray: QUIET_TONE,
+  muted: QUIET_TONE,
 };
 
 export function optionToneLook(color: string | undefined): OptionToneLook {
-  if (!color) return { bgClass: "bg-hover", textClass: "text-ink" };
-  return OPTION_TONES[color.toLowerCase()] ?? { bgClass: "bg-hover", textClass: "text-ink" };
+  if (!color) return PLAIN_TONE;
+  return OPTION_TONES[color.toLowerCase()] ?? PLAIN_TONE;
 }
 
 export function columnKindIcon(kind: BaseColumnKind): IconName {
@@ -113,41 +123,42 @@ export function summaryOpLabel(op: BaseSummaryOp): string {
   }
 }
 
+/** A column's grid width: its saved width, else a default sized to what its kind shows (a title reads wide, a status or a date narrow). */
 export function columnWidthPx(col: BaseColumn): number {
-  const minForKind = col.kind === "checkbox" ? 72 : col.kind === "number" ? 112 : col.kind === "date" ? 136 : 96;
+  const minForKind = col.kind === "checkbox" ? 56 : 72;
   if (typeof col.width === "number" && Number.isFinite(col.width) && col.width > 0) {
     return Math.max(minForKind, Math.min(420, Math.round(col.width)));
   }
   switch (col.kind) {
     case "checkbox":
+      return 80;
+    case "number":
       return 88;
     case "rating":
-      return 120;
-    case "number":
       return 112;
     case "progress":
-      return 140;
-    case "select":
       return 128;
+    case "select":
+      return 116;
     case "date":
-      return 140;
+      return 112;
     case "formula":
-      return 140;
+      return 112;
     case "url":
-      return 180;
+      return 160;
     case "multiSelect":
       return 160;
     case "agentRef":
-      return 156;
+      return 140;
     case "media":
-      return 156;
+      return 88;
     case "noteRef":
     case "issueRef":
-      return 196;
+      return 200;
     case "agentAction":
       return 200;
     case "text":
-      return 220;
+      return col.isPrimary === true ? 260 : 180;
   }
 }
 
@@ -167,7 +178,7 @@ function shortIsoDay(iso: string, includeYear: boolean): string {
   return includeYear ? `${year.slice(2)}/${month}/${day}` : `${month}/${day}`;
 }
 
-/** Formats ISO date or `YYYY-MM-DD -> YYYY-MM-DD` range into compact `11/23 → 11/26` display text. */
+/** Formats ISO date or `YYYY-MM-DD -> YYYY-MM-DD` range into compact `11/23–11/26` display text. */
 export function formatCompactDateCell(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
@@ -177,10 +188,10 @@ export function formatCompactDateCell(raw: string): string {
     if (start && end) {
       if (start === end) return shortIsoDay(start, false);
       const crossYear = start.slice(0, 4) !== end.slice(0, 4);
-      return `${shortIsoDay(start, crossYear)} → ${shortIsoDay(end, crossYear)}`;
+      return `${shortIsoDay(start, crossYear)}–${shortIsoDay(end, crossYear)}`;
     }
-    if (start) return `${shortIsoDay(start, false)} → …`;
-    if (end) return `… → ${shortIsoDay(end, false)}`;
+    if (start) return `${shortIsoDay(start, false)}–…`;
+    if (end) return `…–${shortIsoDay(end, false)}`;
     return trimmed;
   }
   return parsed.start ?? trimmed;

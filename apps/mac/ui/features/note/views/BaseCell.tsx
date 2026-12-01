@@ -13,6 +13,7 @@ import { AgentFace } from "../../../design/domain/Face";
 import { SearchField } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
+import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
@@ -30,6 +31,9 @@ import {
   parseDateRangeCell,
   ratingRangeOf,
 } from "./baseModel";
+
+/** The horizontal inset every grid cell's content sits at; the column header shares it so header text and cell text start on one edge. */
+export const BASE_CELL_INSET = "px-1.5";
 
 export type BaseCellNavDirection = "up" | "down" | "left" | "right" | "next" | "prev";
 
@@ -71,6 +75,16 @@ function SelectPill(props: { readonly label: string; readonly color?: string | u
       style={look().mixToken !== undefined ? { backgroundColor: mix(look().mixToken ?? "water", 0.14) } : undefined}
     >
       <Text class={`truncate text-2xs font-medium ${look().textClass}`}>{props.label}</Text>
+    </View>
+  );
+}
+
+/** A single-select value in the grid: a tone dot beside plain text, so a column of them doesn't read as a wall of pills. */
+function SelectDot(props: { readonly label: string; readonly color?: string | undefined }) {
+  return (
+    <View class="max-w-full min-w-0 flex-row items-center gap-1.5">
+      <Dot tone={optionToneLook(props.color).dot} size={6} ring={false} />
+      <Text class="min-w-0 truncate text-xs text-ink">{props.label}</Text>
     </View>
   );
 }
@@ -129,6 +143,7 @@ function urlDomainOf(raw: string): string {
 }
 
 function BaseCellMediaThumb(props: {
+  readonly dense: boolean;
   readonly rawSrc: string;
   readonly extraCount: number;
   readonly baseNoteId?: NoteId | undefined;
@@ -149,13 +164,13 @@ function BaseCellMediaThumb(props: {
       testID={`base-cell-media-thumb-${props.rowId}-${props.colId}`}
       accessibilityLabel={props.label}
       onPress={() => props.onOpen()}
-      class="relative h-8 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-side hover:border-faint hover:opacity-90"
+      class={`relative shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-side hover:border-faint hover:opacity-90 ${props.dense ? "h-6 w-9" : "h-8 w-12"}`}
     >
       <VvResolvedMedia
         testID={`base-cell-media-img-${props.rowId}-${props.colId}`}
         src={() => src()}
         accessibilityLabel={props.label}
-        class="h-8 w-12"
+        class={props.dense ? "h-6 w-9" : "h-8 w-12"}
         imageClass="object-cover"
         fallback={<Icon name="image" size={14} tone="muted" />}
       />
@@ -195,6 +210,8 @@ export function BaseCellControl(props: BaseCellContext) {
   );
 
   const textVal = computed(() => baseCellAsText(props.cell));
+  // A grid leaves an empty cell blank; the drawer and gallery keep a dash so the field still reads as present.
+  const emptyMark = () => (props.dense === true ? "" : "—");
   const numVal = computed(() => (props.cell?._tag === "number" ? formatBaseNumber(props.cell.value) : textVal()));
   const boolVal = computed(() => baseCellAsBool(props.cell));
   const cellItems = computed(() => baseCellItems(props.cell));
@@ -376,10 +393,10 @@ export function BaseCellControl(props: BaseCellContext) {
               onPress={() => {
                 if (!selectFirst()) startTextEdit();
               }}
-              class="h-7 justify-center rounded-sm px-1.5 hover:bg-hover"
+              class={`h-7 justify-center rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
             >
               <Text class={`truncate text-xs ${props.col.isPrimary === true ? "font-medium" : ""} ${textVal() ? "text-ink" : "text-faint"}`}>
-                {textVal() || "—"}
+                {textVal() || emptyMark()}
               </Text>
             </View>
           }
@@ -410,10 +427,10 @@ export function BaseCellControl(props: BaseCellContext) {
               onPress={() => {
                 if (!selectFirst()) startTextEdit();
               }}
-              class="h-7 justify-center rounded-sm px-1.5 hover:bg-hover"
+              class={`h-7 justify-center rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
             >
               <Text class={`truncate text-xs tabular-nums ${props.dense === true ? "text-right" : ""} ${props.cell ? "text-ink" : "text-faint"}`}>
-                {props.cell ? numVal() : "—"}
+                {props.cell ? numVal() : emptyMark()}
               </Text>
             </View>
           }
@@ -448,12 +465,17 @@ export function BaseCellControl(props: BaseCellContext) {
           triggerTestId={`base-cell-select-${props.rowId}-${props.col.id}`}
           containerId={`base-cell-shell-${props.rowId}-${props.col.id}`}
           accessibilityLabel={props.col.name}
+          triggerClass={`h-7 w-full min-w-0 flex-row items-center overflow-hidden rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
           popupClass="min-w-52 max-h-72 gap-1 rounded-lg border border-line bg-elevated p-1.5 shadow-float"
           trigger={
-            <If when={textVal()} else={<Text class="truncate text-xs text-faint">—</Text>}>
+            <If when={textVal()} else={<Text class="truncate text-xs text-faint">{emptyMark()}</Text>}>
               {() => {
                 const opt = () => findSelectOption(props.col, textVal());
-                return <SelectPill label={opt()?.label ?? textVal()} color={opt()?.color} />;
+                return (
+                  <If when={props.dense === true} else={<SelectPill label={opt()?.label ?? textVal()} color={opt()?.color} />}>
+                    <SelectDot label={opt()?.label ?? textVal()} color={opt()?.color} />
+                  </If>
+                );
               }}
             </If>
           }
@@ -525,10 +547,10 @@ export function BaseCellControl(props: BaseCellContext) {
           triggerTestId={`base-cell-multi-${props.rowId}-${props.col.id}`}
           containerId={`base-cell-shell-${props.rowId}-${props.col.id}`}
           accessibilityLabel={props.col.name}
-          triggerClass="h-7 w-full min-w-0 flex-row items-center gap-1 overflow-hidden rounded-sm px-1.5 hover:bg-hover"
+          triggerClass={`h-7 w-full min-w-0 flex-row items-center gap-1 overflow-hidden rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
           popupClass="min-w-56 max-h-72 gap-1 rounded-lg border border-line bg-elevated p-1.5 shadow-float"
           trigger={
-            <If when={cellItems().length > 0} else={<Text class="truncate text-xs text-faint">—</Text>}>
+            <If when={cellItems().length > 0} else={<Text class="truncate text-xs text-faint">{emptyMark()}</Text>}>
               <Each of={cellItems().slice(0, 2)} key={(val) => val}>
                 {(val) => {
                   const opt = () => findSelectOption(props.col, val());
@@ -613,10 +635,14 @@ export function BaseCellControl(props: BaseCellContext) {
               onPress={() => {
                 if (!props.busy && !selectFirst()) editing.set(true);
               }}
-              class="h-7 w-full min-w-0 flex-row items-center gap-1.5 rounded-sm px-1.5 hover:bg-hover"
+              class={`h-7 w-full min-w-0 flex-row items-center gap-1.5 rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
             >
-              <Icon name="calendar" size={12} tone={compactDateLabel() ? "muted" : "faint"} />
-              <Text class={`min-w-0 flex-1 truncate text-xs ${compactDateLabel() ? "text-ink tabular-nums" : "text-faint"}`}>{compactDateLabel() || "—"}</Text>
+              <If when={props.dense !== true}>
+                <Icon name="calendar" size={12} tone={compactDateLabel() ? "muted" : "faint"} />
+              </If>
+              <Text class={`min-w-0 flex-1 truncate text-xs ${compactDateLabel() ? "text-ink tabular-nums" : "text-faint"}`}>
+                {compactDateLabel() || emptyMark()}
+              </Text>
             </View>
           }
         >
@@ -649,7 +675,7 @@ export function BaseCellControl(props: BaseCellContext) {
       </If>
 
       <If when={props.col.kind === "checkbox"}>
-        <View class="h-7 flex-row items-center px-1.5">
+        <View class={`h-7 flex-row items-center ${BASE_CELL_INSET}`}>
           <Checkbox
             testid={`base-cell-check-${props.rowId}-${props.col.id}`}
             label={props.col.name}
@@ -661,7 +687,7 @@ export function BaseCellControl(props: BaseCellContext) {
       </If>
 
       <If when={props.col.kind === "rating"}>
-        <View testID={`base-cell-rating-${props.rowId}-${props.col.id}`} class="h-7 flex-row items-center gap-0.5 px-1.5">
+        <View testID={`base-cell-rating-${props.rowId}-${props.col.id}`} class={`h-7 flex-row items-center gap-0.5 ${BASE_CELL_INSET}`}>
           <Each of={Array.from({ length: ratingRangeOf(props.col).max }, (_, idx) => idx + 1)} key={(n) => String(n)}>
             {(star) => {
               const filled = () => Math.round(baseCellAsNumber(props.cell)) >= star();
@@ -707,7 +733,7 @@ export function BaseCellControl(props: BaseCellContext) {
             <View
               role="button"
               testID={`base-cell-progress-${props.rowId}-${props.col.id}`}
-              class="h-7 w-full min-w-0 flex-row items-center gap-1.5 rounded-sm px-1.5 hover:bg-hover"
+              class={`h-7 w-full min-w-0 flex-row items-center gap-1.5 rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
             >
               <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-hover">
                 <View class="h-full rounded-full bg-accent" style={{ width: `${progressInfo().percent}%` }} />
@@ -770,9 +796,9 @@ export function BaseCellControl(props: BaseCellContext) {
           trigger={
             <View
               testID={`base-cell-url-${props.rowId}-${props.col.id}`}
-              class="h-7 w-full min-w-0 flex-row items-center gap-1 rounded-sm px-1.5 hover:bg-hover"
+              class={`h-7 w-full min-w-0 flex-row items-center gap-1 rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
             >
-              <If when={textVal().trim()} else={<Text class="min-w-0 flex-1 truncate text-xs text-faint">—</Text>}>
+              <If when={textVal().trim()} else={<Text class="min-w-0 flex-1 truncate text-xs text-faint">{emptyMark()}</Text>}>
                 {(rawUrl) => (
                   <View
                     role="button"
@@ -780,12 +806,16 @@ export function BaseCellControl(props: BaseCellContext) {
                     onPress={() => void designHost.openExternal(rawUrl())}
                     class="min-w-0 flex-1 flex-row items-center gap-1"
                   >
-                    <Icon name="link" size={11} tone="accent" />
-                    <Text class="min-w-0 flex-1 truncate text-2xs text-ink underline">{urlDomainOf(rawUrl())}</Text>
+                    <If when={props.dense !== true}>
+                      <Icon name="link" size={11} tone="accent" />
+                    </If>
+                    <Text class="min-w-0 flex-1 truncate text-xs text-ink underline">{urlDomainOf(rawUrl())}</Text>
                   </View>
                 )}
               </If>
-              <Icon name="edit" size={10} tone="faint" />
+              <If when={props.dense !== true}>
+                <Icon name="edit" size={10} tone="faint" />
+              </If>
             </View>
           }
         >
@@ -823,7 +853,7 @@ export function BaseCellControl(props: BaseCellContext) {
       </If>
 
       <If when={props.col.kind === "media"}>
-        <View class="h-8 w-full min-w-0 flex-row items-center justify-between gap-1 px-1">
+        <View class={`w-full min-w-0 flex-row items-center justify-between gap-1 px-1 ${props.dense === true ? "h-7" : "h-8"}`}>
           <If
             when={cellItems()[0]}
             else={
@@ -844,8 +874,10 @@ export function BaseCellControl(props: BaseCellContext) {
                     testID={`base-cell-media-${props.rowId}-${props.col.id}`}
                     class="h-7 flex-1 flex-row items-center gap-1 rounded-sm px-1 hover:bg-hover"
                   >
-                    <Icon name="image" size={12} tone="faint" />
-                    <Text class="truncate text-xs text-faint">—</Text>
+                    <If when={props.dense !== true}>
+                      <Icon name="image" size={12} tone="faint" />
+                      <Text class="truncate text-xs text-faint">—</Text>
+                    </If>
                   </View>
                 }
               >
@@ -878,6 +910,7 @@ export function BaseCellControl(props: BaseCellContext) {
             {(firstSrc) => (
               <View testID={`base-cell-media-${props.rowId}-${props.col.id}`} class="flex-1 flex-row items-center justify-between gap-1">
                 <BaseCellMediaThumb
+                  dense={props.dense === true}
                   rawSrc={firstSrc()}
                   extraCount={Math.max(0, cellItems().length - 1)}
                   baseNoteId={props.baseNoteId}
@@ -963,25 +996,49 @@ export function BaseCellControl(props: BaseCellContext) {
           trigger={
             <View
               testID={`base-cell-issue-pick-${props.rowId}-${props.col.id}`}
-              class="h-7 w-full min-w-0 flex-row items-center rounded-sm px-1.5 hover:bg-hover"
+              class={`h-7 w-full min-w-0 flex-row items-center rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
             >
               <If
                 when={props.cell?._tag === "issueRef" && props.cell.issueId !== "" ? props.cell.issueId : undefined}
-                else={<Text class="truncate text-xs text-faint">—</Text>}
+                else={<Text class="truncate text-xs text-faint">{emptyMark()}</Text>}
               >
-                {(issId) => (
-                  <View
-                    role="button"
-                    testID={`base-cell-issue-link-${props.rowId}-${props.col.id}`}
-                    onPress={() => props.onOpenIssue(issId())}
-                    class="h-5 max-w-full min-w-0 flex-row items-center gap-1 rounded-sm bg-side px-1.5 hover:bg-selected"
-                  >
-                    <Icon name="issues" size={11} tone="accent" />
-                    <Text class="min-w-0 flex-1 truncate tabular-nums text-2xs font-medium text-ink">
-                      {props.issuesById.get(issId()) ? `#${props.issuesById.get(issId())?.number} ${props.issuesById.get(issId())?.title}` : issId()}
-                    </Text>
-                  </View>
-                )}
+                {(issId) => {
+                  const iss = () => props.issuesById.get(issId());
+                  return (
+                    <If
+                      when={props.dense === true}
+                      else={
+                        <View
+                          role="button"
+                          testID={`base-cell-issue-link-${props.rowId}-${props.col.id}`}
+                          onPress={() => props.onOpenIssue(issId())}
+                          class="h-5 max-w-full min-w-0 flex-row items-center gap-1 rounded-sm bg-side px-1.5 hover:bg-selected"
+                        >
+                          <Icon name="issues" size={11} tone="accent" />
+                          <Text class="min-w-0 flex-1 truncate tabular-nums text-2xs font-medium text-ink">
+                            {iss() ? `#${iss()?.number} ${iss()?.title}` : issId()}
+                          </Text>
+                        </View>
+                      }
+                    >
+                      <View
+                        role="button"
+                        testID={`base-cell-issue-link-${props.rowId}-${props.col.id}`}
+                        onPress={() => props.onOpenIssue(issId())}
+                        class="max-w-full min-w-0 flex-row items-center gap-1 rounded-xs hover:bg-selected"
+                      >
+                        <If when={iss()} else={<Text class="min-w-0 truncate text-xs text-ink">{issId()}</Text>}>
+                          {(found) => (
+                            <>
+                              <Text class="shrink-0 text-xs text-muted tabular-nums">{`#${found().number}`}</Text>
+                              <Text class="min-w-0 flex-1 truncate text-xs text-ink">{found().title}</Text>
+                            </>
+                          )}
+                        </If>
+                      </View>
+                    </If>
+                  );
+                }}
               </If>
             </View>
           }
@@ -1039,21 +1096,29 @@ export function BaseCellControl(props: BaseCellContext) {
           trigger={
             <View
               testID={`base-cell-note-pick-${props.rowId}-${props.col.id}`}
-              class="h-7 w-full min-w-0 flex-row items-center rounded-sm px-1.5 hover:bg-hover"
+              class={`h-7 w-full min-w-0 flex-row items-center rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
             >
               <If
                 when={props.cell?._tag === "noteRef" && props.cell.noteId !== "" ? props.cell.noteId : undefined}
-                else={<Text class="truncate text-xs text-faint">—</Text>}
+                else={<Text class="truncate text-xs text-faint">{emptyMark()}</Text>}
               >
                 {(nid) => (
                   <View
                     role="button"
                     testID={`base-cell-note-link-${props.rowId}-${props.col.id}`}
                     onPress={() => props.onOpenNote(nid())}
-                    class="h-5 max-w-full min-w-0 flex-row items-center gap-1 rounded-sm bg-side px-1.5 hover:bg-selected"
+                    class={
+                      props.dense === true
+                        ? "max-w-full min-w-0 flex-row items-center rounded-xs hover:bg-selected"
+                        : "h-5 max-w-full min-w-0 flex-row items-center gap-1 rounded-sm bg-side px-1.5 hover:bg-selected"
+                    }
                   >
-                    <Icon name="notes" size={11} tone="accent" />
-                    <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{props.notesById.get(nid())?.title ?? nid()}</Text>
+                    <If when={props.dense !== true}>
+                      <Icon name="notes" size={11} tone="accent" />
+                    </If>
+                    <Text class={`min-w-0 flex-1 truncate text-ink ${props.dense === true ? "text-xs" : "text-2xs font-medium"}`}>
+                      {props.notesById.get(nid())?.title ?? nid()}
+                    </Text>
                   </View>
                 )}
               </If>
@@ -1114,11 +1179,13 @@ export function BaseCellControl(props: BaseCellContext) {
             <View
               role="button"
               testID={`base-cell-agent-${props.rowId}-${props.col.id}`}
-              class="h-7 w-full min-w-0 flex-row items-center gap-1.5 rounded-sm px-1.5 hover:bg-hover"
+              class={`h-7 w-full min-w-0 flex-row items-center gap-1.5 rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
             >
               <If
                 when={props.cell?._tag === "agentRef" && props.cell.agentId !== "" ? props.agentsById.get(props.cell.agentId) : undefined}
-                else={<Text class="truncate text-xs text-faint">{props.cell?._tag === "agentRef" && props.cell.agentId ? props.cell.agentId : "—"}</Text>}
+                else={
+                  <Text class="truncate text-xs text-faint">{props.cell?._tag === "agentRef" && props.cell.agentId ? props.cell.agentId : emptyMark()}</Text>
+                }
               >
                 {(a) => (
                   <>
@@ -1172,10 +1239,12 @@ export function BaseCellControl(props: BaseCellContext) {
         <View
           testID={`base-cell-formula-${props.rowId}-${props.col.id}`}
           tooltip={<If when={props.col.formula}>{(expr) => <Bubble text={`fx: ${expr()}`} />}</If>}
-          class="h-7 flex-row items-center gap-1.5 rounded-sm bg-side/60 px-2"
+          class={props.dense === true ? `h-7 flex-row items-center ${BASE_CELL_INSET}` : "h-7 flex-row items-center gap-1.5 rounded-sm bg-side/60 px-2"}
         >
-          <Text class="font-mono text-2xs font-semibold text-accent">fx</Text>
-          <Text class="min-w-0 flex-1 truncate text-xs text-ink tabular-nums">{baseCellAsText(props.cell) || "—"}</Text>
+          <If when={props.dense !== true}>
+            <Text class="font-mono text-2xs font-semibold text-accent">fx</Text>
+          </If>
+          <Text class="min-w-0 flex-1 truncate text-xs text-ink tabular-nums">{baseCellAsText(props.cell) || emptyMark()}</Text>
         </View>
       </If>
 

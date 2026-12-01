@@ -42,8 +42,8 @@ test("baseModel covers all 15 BaseColumnKinds, joins the server timeline to rows
     "c_title",
   );
   expect(tl.dateColumnId).toBe("c_due");
-  expect(tl.bars.map((b) => [b.row.id, b.title, b.dateLabel])).toEqual([["r1", "Alpha", "12/1 → 12/4"]]);
-  expect(formatCompactDateCell("2026-12-29 -> 2027-01-03")).toBe("26/12/29 → 27/1/3");
+  expect(tl.bars.map((b) => [b.row.id, b.title, b.dateLabel])).toEqual([["r1", "Alpha", "12/1–12/4"]]);
+  expect(formatCompactDateCell("2026-12-29 -> 2027-01-03")).toBe("26/12/29–27/1/3");
   expect(formatCompactDateCell("2026-11-23")).toBe("2026-11-23");
 
   const board = parseBoardDocument(
