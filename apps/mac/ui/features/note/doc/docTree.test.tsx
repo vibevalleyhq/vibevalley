@@ -5,7 +5,7 @@ import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import type { DocBlock } from "@vibevalley/protocol";
 
-import { findParentBlock, indentBlock, outdentBlock, splitListItem } from "./docOps";
+import { findParentBlock, indentBlock, mergeBlockBackward, outdentBlock, splitListItem } from "./docOps";
 
 const ids = (blocks: readonly DocBlock[] | undefined) => (blocks ?? []).map((b) => b.id);
 
@@ -45,6 +45,14 @@ describe("docOps: list items as a block tree", () => {
 
     const left = splitListItem(lifted?.blocks ?? [], "e", "", "");
     expect(left?.blocks[1]).toEqual({ id: "e", type: "prose", text: "" });
+  });
+
+  test("Backspace at an item's start drops its list style first; at a paragraph's start it joins the block above", () => {
+    const styled = mergeBlockBackward(list, "c");
+    expect(styled?.blocks[2]).toEqual({ id: "c", type: "prose", text: "" });
+    const joined = mergeBlockBackward(styled?.blocks ?? [], "c");
+    expect(ids(joined?.blocks)).toEqual(["a", "b"]);
+    expect(joined?.focus).toEqual({ blockId: "b", caret: 1 });
   });
 });
 

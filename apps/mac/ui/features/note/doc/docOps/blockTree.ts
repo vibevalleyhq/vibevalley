@@ -1,6 +1,7 @@
 import type { DocBlock } from "@vibevalley/protocol";
 
 import { collectBlockIds, findBlockById, mapBlocks, walkBlocks } from "../../../../infra/docBlocks";
+import { backspaceAtStart, listItemEnter } from "./editRules";
 import { makeBlockId } from "./slashCommands";
 
 export { collectBlockIds, findBlockById };
@@ -220,10 +221,13 @@ export function splitListItem(
 ): { readonly blocks: DocBlock[]; readonly focus: BlockFocusTarget } | undefined {
   const item = findBlockById(blocks, id);
   if (item === undefined || !isListItem(item)) return undefined;
-  if (beforeText === "" && afterText === "") {
-    const parent = findParentBlock(blocks, id);
-    const outdented = parent !== undefined && isListItem(parent) ? outdentBlock(blocks, id) : undefined;
+  const parent = findParentBlock(blocks, id);
+  const action = listItemEnter(beforeText === "" && afterText === "", parent !== undefined && isListItem(parent));
+  if (action === "outdent") {
+    const outdented = outdentBlock(blocks, id);
     if (outdented !== undefined) return { blocks: outdented, focus: { blockId: id, caret: 0 } };
+  }
+  if (action !== "split") {
     const prose: DocBlock = { id, type: "prose", text: "", ...(item.children !== undefined ? { children: item.children } : {}) };
     return { blocks: replaceBlockById(blocks, id, () => prose), focus: { blockId: id, caret: 0 } };
   }
@@ -431,43 +435,46 @@ export function splitBlockAtSelection(
   return { blocks: res.blocks, focus: res.focus };
 }
 
+type TextHolder = Extract<DocBlock, { type: "prose" | "heading" | "todo" | "quote" | "bulleted" | "numbered" }>;
+
+function holdsText(block: DocBlock): block is TextHolder {
+  return (
+    block.type === "prose" ||
+    block.type === "heading" ||
+    block.type === "todo" ||
+    block.type === "quote" ||
+    block.type === "bulleted" ||
+    block.type === "numbered"
+  );
+}
+
 function mergeBackwardInList(blocks: readonly DocBlock[], blockId: string): { readonly blocks: DocBlock[]; readonly focus?: BlockFocusTarget | undefined } {
   const idx = blocks.findIndex((b) => b.id === blockId);
   if (idx !== -1) {
     const cur = blocks[idx];
-    if (cur.type === "heading" || cur.type === "todo" || cur.type === "quote" || cur.type === "bulleted" || cur.type === "numbered") {
-      const next = [...blocks];
-      next[idx] = {
-        id: cur.id,
-        type: "prose",
-        text: cur.text,
-        ...(cur.children !== undefined ? { children: cur.children } : {}),
-      };
-      return { blocks: next, focus: { blockId: cur.id, caret: 0 } };
-    }
-    if (cur.type === "prose" && idx > 0) {
-      const prev = blocks[idx - 1];
-      if (
-        prev.type === "prose" ||
-        prev.type === "heading" ||
-        prev.type === "todo" ||
-        prev.type === "quote" ||
-        prev.type === "bulleted" ||
-        prev.type === "numbered"
-      ) {
+    const prev = idx > 0 ? blocks[idx - 1] : undefined;
+    const curText = holdsText(cur) ? cur.text : "";
+    switch (backspaceAtStart(cur, prev, curText === "")) {
+      case "becomeParagraph": {
+        const next = [...blocks];
+        next[idx] = { id: cur.id, type: "prose", text: curText, ...(cur.children !== undefined ? { children: cur.children } : {}) };
+        return { blocks: next, focus: { blockId: cur.id, caret: 0 } };
+      }
+      case "joinPrevious": {
+        if (prev === undefined || !holdsText(prev)) break;
         const joinOffset = prev.text.length;
         const mergedPrev: DocBlock = {
           ...prev,
-          text: `${prev.text}${cur.text}`,
+          text: `${prev.text}${curText}`,
           ...(cur.children !== undefined && cur.children.length > 0 ? { children: [...(prev.children ?? []), ...cur.children] } : {}),
         };
-        const next = [...blocks.slice(0, idx - 1), mergedPrev, ...blocks.slice(idx + 1)];
-        return { blocks: next, focus: { blockId: prev.id, caret: joinOffset } };
+        return { blocks: [...blocks.slice(0, idx - 1), mergedPrev, ...blocks.slice(idx + 1)], focus: { blockId: prev.id, caret: joinOffset } };
       }
-      if (cur.text === "") {
-        const next = [...blocks.slice(0, idx), ...blocks.slice(idx + 1)];
-        return { blocks: next, focus: { blockId: prev.id, caret: "end" } };
-      }
+      case "removeEmpty":
+        if (prev !== undefined) return { blocks: [...blocks.slice(0, idx), ...blocks.slice(idx + 1)], focus: { blockId: prev.id, caret: "end" } };
+        break;
+      case "nothing":
+        break;
     }
     return { blocks: [...blocks] };
   }
