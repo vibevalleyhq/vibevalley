@@ -243,8 +243,8 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 | 转工单 `c_to_issue` | `agentAction` | | ✓ | 把走查发现转成工单 |
 
 - **两种预设**：`BaseTemplateKind::{Acceptance, UiReview}`（`acceptance` / `ui_review`）对应建单时的 `acceptancePreset`；原 `review_ledger` 走查清单模板并入 UI 走查预设，`note.base.syncReview` 找不到表时也建这一张。
-- **写入都过一道门**：`Manager::save_base_doc_async` 在写盘前对验收表调 `settle_acceptance_edit`（派发后标准锁定、补充行、验证人与验证时间）；`sync_note_links_in_tx` 在同一事务里把 `acceptance_progress_of_files` 算出的进度记到工单的 `acceptance` 列，看板切片随之更新。
-- **对比与走查器**：`compare` 单元格画第一组的改前、改后两张缩略图（悬停放大），画廊卡片显示改后、按住看改前；点开是全屏走查器（`CompareReviewer`）：从第一条待验开始，并排 / 滑动 / 按住切换 / 变化四种看法，两侧同步缩放平移，组是标签页，键盘 ←/→ 或 J/K 换行、1–4 换看法、P 通过、F 不通过、N 写证据、A 用当前这组记一条走查发现，Esc 经它的对话框关闭（共用浮层栈 #339 落地后由 `onCancel` 一处接入）。变化遮罩由 `vibevalley/rich` 的 `VvRichExport.imageDiffMask`（`crates/rich/src/image_diff.rs`）算：两张按宽对齐缩到同宽、逐像素比较，返回 PNG data URL、变化占比与两张原尺寸，按图对缓存。
+- **写入都过一道门**：`Manager::save_base_doc_async` 在写盘前对验收表调 `settle_acceptance_edit`（派发后标准锁定、补充行、验证人与验证时间）；直接写文件（`note.file.write`、批量写、`note.file.delete`）、采纳建议、历史还原、按来源撤销与协同导入改到验收表的 base.json 时同样先过 `settle_acceptance_file_async`，改写或删掉已派发的标准一律拒绝；`sync_note_links_in_tx` 在同一事务里把 `acceptance_progress_of_files` 算出的进度记到工单的 `acceptance` 列，看板切片随之更新。
+- **对比与走查器**：`compare` 单元格画第一组的改前、改后两张缩略图（悬停放大），画廊卡片显示改后、按住鼠标或在卡片有焦点时按住空格看改前（键盘不报松开，空格的连发停下 600 ms 后回到改后）；点开是全屏走查器（`CompareReviewer`）：从第一条待验开始，并排 / 滑动 / 按住切换 / 变化四种看法，两侧同步缩放平移，组是标签页，键盘 ←/→ 或 J/K 换行、1–4 换看法、P 通过、F 不通过、N 写证据、A 在改后图上框出问题（复用文档 `media`/`compare` 块的 `MediaAnnotation` 标注层），写下一句即成一条走查发现：框留在被看的那行这一组上、`baseRowId` 指向新行，新行（结果为不通过）的对比里带着这个框，Esc 经它的对话框关闭（共用浮层栈 #339 落地后由 `onCancel` 一处接入）。变化遮罩由 `vibevalley/rich` 的异步 `VvRichExport.imageDiffMask`（`crates/rich/src/image_diff.rs`，经 `run_offloaded` 在工作线程算，页面拿 Promise）算：两张按宽对齐缩到同宽、逐像素比较，返回 PNG data URL、变化占比与两张原尺寸，按图对缓存。
 - **按行写**：`issue_report.checks` 是 `{ row, result, proof, compare? }`，未知行 id 整批拒绝；`issue.evidence.attach`（MCP `vv_issue_evidence`、CLI `vibevalley issue evidence`）把本机截图或附件导入验收表的 `asset/`，挂到某行某组对比的 before 或 after。
 
 #### 5.2 安全 Rust 公式引擎与 `project_base_view` 投影管线

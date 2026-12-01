@@ -251,6 +251,7 @@ describe("vdp TS embedded DSL", () => {
       "doc-tree",
       "base-interaction",
       "issues",
+      "acceptance",
       "chat",
       "chat-session",
       "library",
