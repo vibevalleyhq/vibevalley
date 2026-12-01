@@ -187,7 +187,7 @@ test("NoteTiles renders all 3+1 structured previews, covers, and clean installed
   expect(texts).toContain("Core Goals");
   expect(texts).toContain("1240");
   expect(texts).toContain("Opening Hook");
-  expect(texts).toContain("2:22");
+  expect(texts).toContain("02:22");
   expect(texts).not.toContain("142.0s");
   expect(texts).not.toContain(t("web.note.applet.badgeInstalled"));
 
