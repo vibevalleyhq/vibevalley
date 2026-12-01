@@ -26,8 +26,9 @@ const empty: Followed = { messages: [], complete: false, ready: false };
 /** Where a channel's follower goes on from: the newest change it has. */
 const revisionOf = (messages: readonly ChatMessage[]) => messages.reduce((n, m) => Math.max(n, m.revision), 0);
 
-/** Following again after the line broke or the farm ended it. */
+/** Following again after the line broke or the farm ended it: from a second, doubling to half a minute. */
 const againMs = 1000;
+const againMaxMs = 30_000;
 
 interface Entry {
   followed: Followed;
@@ -36,6 +37,10 @@ interface Entry {
   retry?: ReturnType<typeof setTimeout>;
   /** Moves on each start and stop: a late answer to an earlier one is dropped. */
   epoch: number;
+  /** Tries since the line last held: the wait before the next doubles with each. */
+  misses?: number;
+  /** A reset is being read: the newest page replaces what is shown instead of joining it. */
+  replacing?: boolean;
 }
 
 const entries = new Map<string, Entry>();
@@ -65,7 +70,14 @@ const entryOf = (id: string) => {
   return e;
 };
 
+/** A channel left keeps only its newest pages read; scrolling back reads the rest again. */
+const idleMessagesKept = 2 * chatPage;
+
 const leave = (id: string) => {
+  const e = entries.get(id);
+  if (e && e.followed.messages.length > idleMessagesKept) {
+    e.followed = { ...e.followed, messages: e.followed.messages.slice(-idleMessagesKept), complete: false };
+  }
   idle.push(id);
   while (idle.length > idleKept) {
     const gone = idle.shift();
@@ -89,10 +101,12 @@ function again(id: string, e: Entry) {
   e.stop = undefined;
   if (e.listeners.size === 0) return;
   clearTimeout(e.retry);
-  e.retry = setTimeout(() => void (e.listeners.size > 0 && start(id, e)), againMs);
+  e.misses = (e.misses ?? 0) + 1;
+  e.retry = setTimeout(() => void (e.listeners.size > 0 && start(id, e)), Math.min(againMs * 2 ** (e.misses - 1), againMaxMs));
 }
 
 function onEvent(id: string, e: Entry, ev: ChannelEvent) {
+  e.misses = 0;
   switch (ev._tag) {
     case "Message": {
       const single = singleKey(id, ev.message.number);
@@ -104,9 +118,10 @@ function onEvent(id: string, e: Entry, ev: ChannelEvent) {
       return set(e, { ...e.followed, messages: mergeChannelMessages(e.followed.messages, [ev.message]) });
     }
     case "Reset":
-      // Too far behind to catch up: the newest page again, and on from there.
+      // Too far behind to catch up: the newest page again, and on from there; what is shown stays until it is in.
       halt(e);
-      set(e, empty);
+      e.replacing = true;
+      set(e, { ...e.followed, ready: false });
       return void start(id, e);
   }
 }
@@ -123,7 +138,9 @@ async function start(id: string, e: Entry) {
       set(e, { ...e.followed, error: page.error });
       return again(id, e);
     }
-    set(e, { messages: mergeChannelMessages(e.followed.messages, page.got), complete: page.got.length < chatPage, ready: true });
+    const kept = e.replacing === true ? [] : e.followed.messages;
+    e.replacing = false;
+    set(e, { messages: mergeChannelMessages(kept, page.got), complete: page.got.length < chatPage, ready: true });
   }
   e.stop = followChannel(
     id,
