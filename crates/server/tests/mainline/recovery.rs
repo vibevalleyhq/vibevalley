@@ -105,8 +105,8 @@ fn reply_id(server: &App, thread: &str, key: &str) -> String {
     id
 }
 
-fn comment(url: &str, issue: &str, text: &str) {
-    call(url, "issue.comment.create", json!({"id":issue,"text":text,"sendKey":text}));
+fn comment(listener: &vibevalley_server::gateway::http::Listener, issue: &str, text: &str) {
+    call(listener, "issue.comment.create", json!({"id":issue,"text":text,"sendKey":text}));
 }
 
 fn crash_scenario(home: &Path, window: &str, expected_exit: i32) {
@@ -134,20 +134,19 @@ fn regression_replies_and_reports_across_process_exit() {
     if let Some(home) = std::env::var_os(HOME_KEY) {
         let window = std::env::var(WINDOW_KEY).unwrap();
         let (server, listener) = launch(Path::new(&home), &window);
-        let url = listener.url();
         if window == "message" {
-            call(&url, "repo.create", json!({"name":"demo"}));
+            call(&listener, "repo.create", json!({"name":"demo"}));
             let mut profile = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
             profile.runtime = "scripted".into();
             profile.name = "Worker".into();
             vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(profile)).unwrap();
-            let issue = call(&url, "issue.create", json!({"title":"Write a file","repo":"demo","agent":"Worker"}));
-            call(&url, "issue.status.update", json!({"id": issue["id"],"status":"todo"}));
+            let issue = call(&listener, "issue.create", json!({"title":"Write a file","repo":"demo","agent":"Worker"}));
+            call(&listener, "issue.status.update", json!({"id": issue["id"],"status":"todo"}));
             let (issue, thread) = issue_thread(&server);
             until(&server, "first report", || (count_notes(&server, &thread, "initial") == 1).then_some(()));
             // Hold the issue dispatcher before accepting the next chat write, leaving its delivery pending in SQLite.
             vibevalley_kit::rt::block_on(server.test_internals().issue_chat.close_async());
-            comment(&url, &issue, FOLLOW_UP);
+            comment(&listener, &issue, FOLLOW_UP);
             assert!(
                 vibevalley_kit::rt::block_on(server.test_internals().channel.history_async(&thread, None, None))
                     .unwrap()
@@ -192,9 +191,9 @@ fn regression_replies_and_reports_across_process_exit() {
         }
         assert_eq!(window, "git");
         until(&server, "replayed report", || (count_notes(&server, &thread, FOLLOW_UP) == 1).then_some(()));
-        comment(&url, &issue, FOLLOW_UP);
+        comment(&listener, &issue, FOLLOW_UP);
         assert_eq!(vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap().len(), 2);
-        comment(&url, &issue, UNKNOWN);
+        comment(&listener, &issue, UNKNOWN);
         until(&server, "scripted helper exits after the Git commit", || None::<()>);
     }
 
@@ -235,19 +234,18 @@ fn regression_replies_and_reports_across_process_exit() {
     execute_sql(&mut db, "DROP TRIGGER hold_recovery_ins; DROP TRIGGER hold_recovery_upd;");
     let (server, listener) = launch(home.path(), "verify");
     let (issue, thread) = issue_thread(&server);
-    let url = listener.url();
     for text in [FOLLOW_UP, UNKNOWN] {
-        comment(&url, &issue, text);
+        comment(&listener, &issue, text);
         reply_id(&server, &thread, text);
     }
     let runs = vibevalley_kit::rt::block_on(server.test_internals().board.runs_async(&issue)).unwrap();
     assert_eq!(runs.len(), 3);
     assert_eq!(runs[2].outcome, Some(Outcome::Interrupted));
-    let wire = call(&url, "issue.run.list", json!({"id":issue}));
+    let wire = call(&listener, "issue.run.list", json!({"id":issue}));
     assert!(wire[0].get("needsReconciliation").is_none());
     assert!(wire[1].get("needsReconciliation").is_none());
     assert_eq!(wire[2]["needsReconciliation"], true);
-    let session = call(&url, "session.get", json!({"id": runs[2].session}));
+    let session = call(&listener, "session.get", json!({"id": runs[2].session}));
     assert_eq!(session["lastRun"]["needsReconciliation"], true);
     let bundle = crate::support::board_bundle(server.test_internals().board);
     assert!(

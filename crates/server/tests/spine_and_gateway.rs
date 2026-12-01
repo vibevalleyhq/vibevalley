@@ -377,9 +377,10 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
     assert_eq!(oob.status().as_u16(), 416);
     assert_eq!(oob.headers().get("content-range").unwrap().to_str().unwrap(), "bytes */16");
 
-    // Loopback also supports Range streaming cleanly.
+    // Loopback also supports Range streaming cleanly with its local token.
     let local_range = client
         .get(format!("{}/api/v1/attachment/{att_id}", local_listener.url()))
+        .header("authorization", format!("Bearer {}", local_listener.local_token().unwrap()))
         .header("range", "bytes=4-7")
         .send()
         .unwrap();

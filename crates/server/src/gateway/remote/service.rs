@@ -462,7 +462,11 @@ impl Remote {
     pub async fn whoami_async(&self, principal: &CallerPrincipal, caller: Caller) -> Result<RemoteWhoami, ApiError> {
         let device = match principal {
             CallerPrincipal::RemoteDevice { device_id, .. } if !device_id.is_empty() => self.ctx.service.remote.find_device_by_id(device_id).await?,
-            CallerPrincipal::LocalOwner | CallerPrincipal::RemotePairing | CallerPrincipal::RemoteDevice { .. } | CallerPrincipal::Connector { .. } => None,
+            CallerPrincipal::LocalOwner
+            | CallerPrincipal::LocalAnonymous
+            | CallerPrincipal::RemotePairing
+            | CallerPrincipal::RemoteDevice { .. }
+            | CallerPrincipal::Connector { .. } => None,
         };
         Ok(RemoteWhoami {
             device,

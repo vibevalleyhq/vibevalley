@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 
 import { z } from "zod";
 
-const ServerAnnounce = z.object({ pid: z.number(), url: z.string() });
+const ServerAnnounce = z.object({ pid: z.number(), url: z.string(), token: z.string().optional() });
 const Envelope = z.object({ bizCode: z.number(), data: z.unknown().optional() });
 const IdItem = z.object({ id: z.string() });
 const IssueShow = z.object({
@@ -98,26 +98,26 @@ async function verify(app: string, cli: string, root: string, prepareTrial: bool
     writeFileSync(join(root, `${name}.json`), JSON.stringify(value, null, 2) + "\n");
   };
 
-  const launch = async (): Promise<{ proc: ChildProcess; address: string }> => {
+  const launch = async (): Promise<{ proc: ChildProcess; address: string; token: string | undefined }> => {
     const logFd = openSync(join(root, "app.log"), "a");
     const proc = spawn(app, [], { cwd: work, env, stdio: ["ignore", logFd, logFd] });
     closeSync(logFd);
 
-    const ready = (): string | undefined => {
+    const ready = (): { url: string; token: string | undefined } | undefined => {
       if (proc.exitCode !== null || proc.signalCode !== null) {
         throw new Error(`app exited with ${String(proc.exitCode ?? proc.signalCode)}`);
       }
       try {
         const announced = ServerAnnounce.parse(JSON.parse(readFileSync(join(home, "server.json"), "utf8")));
-        return announced.pid === proc.pid ? announced.url : undefined;
+        return announced.pid === proc.pid ? { url: announced.url, token: announced.token } : undefined;
       } catch {
         return undefined;
       }
     };
 
     try {
-      const address = await waitFor("app service", ready);
-      return { proc, address };
+      const announced = await waitFor("app service", ready);
+      return { proc, address: announced.url, token: announced.token };
     } catch (error) {
       await stopProcess(proc);
       throw error;
@@ -125,6 +125,7 @@ async function verify(app: string, cli: string, root: string, prepareTrial: bool
   };
 
   let address = "";
+  let localToken: string | undefined;
   const command = (...args: string[]): unknown => {
     const stdout = execFileSync(cli, ["--json", ...args], {
       env: { ...env, VIBEVALLEY_SERVER: address },
@@ -135,9 +136,11 @@ async function verify(app: string, cli: string, root: string, prepareTrial: bool
   };
 
   const call = async (op: string, payload: unknown): Promise<unknown> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (localToken) headers.Authorization = `Bearer ${localToken}`;
     const response = await fetch(`${address}/api/v1/${op.replaceAll(".", "/")}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(8_000),
     });
@@ -165,6 +168,7 @@ async function verify(app: string, cli: string, root: string, prepareTrial: bool
 
   const first = await launch();
   address = first.address;
+  localToken = first.token;
   try {
     command("repo", "create", "demo");
     question = createIssue("先问清楚，给选项");
@@ -199,6 +203,7 @@ async function verify(app: string, cli: string, root: string, prepareTrial: bool
 
   const second = await launch();
   address = second.address;
+  localToken = second.token;
   try {
     const runs = z.array(RunRow).parse(await call("issue.run.list", { id: interrupted }));
     assert(runs.length === 1 && runs[0]?.outcome === "interrupted" && runs[0].needsReconciliation === true, JSON.stringify(runs));

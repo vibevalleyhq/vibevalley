@@ -168,7 +168,11 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     assert!(manifest["files"].as_array().unwrap().iter().any(|v| v.as_str() == Some(preset_rel.as_str())));
 
     let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
-    let cover_http = client.get(format!("{base_url}/api/v1/note/{note_id}/cover")).send().unwrap();
+    let cover_http = client
+        .get(format!("{base_url}/api/v1/note/{note_id}/cover"))
+        .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
+        .send()
+        .unwrap();
     assert_eq!(cover_http.status(), 200);
     assert_eq!(cover_http.headers()["content-type"], "image/webp");
     assert!(!cover_http.bytes().unwrap().is_empty());

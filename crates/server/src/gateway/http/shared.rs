@@ -23,6 +23,7 @@ pub(super) struct HttpState {
     pub(super) ports: Option<GatewayPorts>,
     pub(super) shutdown: CancellationToken,
     pub(super) is_remote: bool,
+    pub(super) local_token: Option<vibevalley_kit::core::Secret>,
 }
 
 impl HttpState {

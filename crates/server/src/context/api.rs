@@ -97,6 +97,8 @@ pub struct ClientIdentity {
 pub enum CallerPrincipal {
     #[default]
     LocalOwner,
+    /// Unauthenticated loopback caller (permitted only for health checks).
+    LocalAnonymous,
     /// Unauthenticated pairing handshake on `/api/v1/remote/pair/exchange`.
     RemotePairing,
     #[serde(rename_all = "camelCase")]
@@ -139,8 +141,11 @@ impl CallerContext {
         }
     }
 
-    /// Returns `true` for local callers or remote devices carrying the full client scope (`remote:default`).
+    /// Returns `true` for authenticated local callers or remote devices carrying the full client scope (`remote:default`).
     pub fn has_remote_client_scope(&self) -> bool {
+        if matches!(self.principal, CallerPrincipal::LocalAnonymous | CallerPrincipal::RemotePairing) {
+            return false;
+        }
         self.caller != Caller::Remote
             || matches!(&self.principal, CallerPrincipal::RemoteDevice { scope, .. } if scope == vibevalley_protocol::SCOPE_REMOTE_CLIENT)
     }

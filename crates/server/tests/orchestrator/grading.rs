@@ -4,7 +4,12 @@ fn via_http(gate: &vibevalley_server::gateway::http::Listener, op: &str, req: Va
     let _ = rustls::crypto::ring::default_provider().install_default();
     let url = format!("{}/api/v1/{}", gate.url(), op.replace('.', "/"));
     let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
-    let response = client.post(&url).json(&req).send().unwrap_or_else(|e| panic!("{op}: {e}"));
+    let response = client
+        .post(&url)
+        .header("authorization", format!("Bearer {}", gate.local_token().unwrap()))
+        .json(&req)
+        .send()
+        .unwrap_or_else(|e| panic!("{op}: {e}"));
     let envelope: Value = response.json().unwrap();
     assert_eq!(envelope["bizCode"], 0, "{op}: {envelope}");
     envelope["data"].clone()

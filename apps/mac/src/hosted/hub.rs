@@ -255,7 +255,7 @@ impl BridgeHub {
                                         tracing::info!(url = %url, boot_ms = boot_started.elapsed().as_millis() as u64, "embedded VibeValley server listening");
                                         host_debug_for_boot.set_boot_info(url.clone(), boot_started.elapsed().as_millis() as u64);
                                         app.set_mcp_url(format!("{url}/mcp"));
-                                        match vibevalley_server::home::announce(&home, &url) {
+                                        match vibevalley_server::home::announce(&home, &url, listener.local_token().unwrap_or("")) {
                                             Ok(announced) => {
                                                 let _ = ready.send_replace(Some(Ok(())));
                                                 (Some(listener), Some(announced))

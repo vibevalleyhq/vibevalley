@@ -18,9 +18,11 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
+use vibevalley_kit::core::Secret;
+use vibevalley_kit::net::gateway::remote::generate_prefixed_token;
 use vibevalley_protocol::{BizCode, Envelope, SliceKind};
 
-use super::auth::{Authenticated, AuthenticatedQuery, LocalOnly, bearer_token};
+use super::auth::{Authenticated, AuthenticatedQuery, LOCAL_TOKEN_PREFIX, LocalOnly, bearer_token, matches_local_token};
 use super::machine_ws;
 use super::media;
 use super::shared::{FileRangeSpec, FileServeError, HttpState, Shared, refuse, reply, serve_file_range};
@@ -52,6 +54,7 @@ pub fn is_allowed_remote_ip(ip: std::net::IpAddr) -> bool {
 /// to await graceful drain.
 pub struct Listener {
     pub addr: SocketAddr,
+    local_token: Option<Secret>,
     shutdown: CancellationToken,
     task: Option<JoinHandle<()>>,
 }
@@ -59,6 +62,11 @@ pub struct Listener {
 impl Listener {
     pub fn url(&self) -> String {
         format!("http://{}", self.addr)
+    }
+
+    /// Random Bearer token required for authenticated loopback HTTP requests (`None` on remote listeners).
+    pub fn local_token(&self) -> Option<&str> {
+        self.local_token.as_ref().map(Secret::expose)
     }
 
     /// Gracefully stops the listener task and ends active SSE streams asynchronously.
@@ -129,24 +137,32 @@ fn bind_and_serve(server: Shared, ports: Option<GatewayPorts>, addr: SocketAddr,
         tokio::net::TcpListener::from_std(std_listener)?
     };
     let shutdown = CancellationToken::new();
-    let app = router_with_shutdown(server, ports, shutdown.clone(), is_remote);
+    let local_token = (!is_remote).then(|| generate_prefixed_token(LOCAL_TOKEN_PREFIX));
+    let app = router_with_shutdown(server, ports, shutdown.clone(), is_remote, local_token.clone());
     let token = shutdown.clone();
     let task = handle.spawn(async move {
         let _ = axum::serve(listener, app).with_graceful_shutdown(token.cancelled_owned()).await;
     });
     Ok(Listener {
         addr,
+        local_token,
         shutdown,
         task: Some(task),
     })
 }
 
 pub fn router(server: Shared) -> Router {
-    router_with_shutdown(server, None, CancellationToken::new(), false)
+    router_with_shutdown(server, None, CancellationToken::new(), false, Some(generate_prefixed_token(LOCAL_TOKEN_PREFIX)))
 }
 
 pub fn router_with_ports(server: Shared, ports: GatewayPorts) -> Router {
-    router_with_shutdown(server, Some(ports), CancellationToken::new(), false)
+    router_with_shutdown(
+        server,
+        Some(ports),
+        CancellationToken::new(),
+        false,
+        Some(generate_prefixed_token(LOCAL_TOKEN_PREFIX)),
+    )
 }
 
 fn authenticated_api_routes() -> Router<HttpState> {
@@ -185,12 +201,13 @@ async fn trace_request(req: Request, next: Next) -> Response {
     next.run(req).instrument(span).await
 }
 
-fn router_with_shutdown(server: Shared, ports: Option<GatewayPorts>, shutdown: CancellationToken, is_remote: bool) -> Router {
+fn router_with_shutdown(server: Shared, ports: Option<GatewayPorts>, shutdown: CancellationToken, is_remote: bool, local_token: Option<Secret>) -> Router {
     let state = HttpState {
         server,
         ports,
         shutdown,
         is_remote,
+        local_token,
     };
     Router::new()
         .merge(authenticated_api_routes())
@@ -214,10 +231,17 @@ async fn not_allowed() -> Response {
 /// routable headers, answered as plain JSON): one message or a batch.
 /// Notifications alone are answered 202.
 async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderMap, body: Bytes) -> Response {
-    let token = bearer_token(&headers).unwrap_or("").to_string();
-    if token.starts_with("vv_dev_") {
+    let raw_token = bearer_token(&headers).unwrap_or("");
+    if raw_token.starts_with("vv_dev_") {
         return refuse(BizCode::Forbidden, "forbidden");
     }
+    let token = if matches_local_token(&state, raw_token) {
+        String::new()
+    } else if raw_token.starts_with(LOCAL_TOKEN_PREFIX) {
+        return refuse(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[]));
+    } else {
+        raw_token.to_string()
+    };
     let Some(door) = state.ports().mcp else {
         return refuse(BizCode::ServiceUnavailable, "no MCP here");
     };

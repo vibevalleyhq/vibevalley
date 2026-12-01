@@ -179,7 +179,14 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert_eq!(replay_body["bizCode"], BizCode::AuthRefused.code());
     assert_eq!(replay_body["message"], t("server.remote.invalidCode", &[]));
 
-    let (st, local_whoami) = post_json(&format!("{}/api/v1/remote/whoami", local_listener.url()), None, json!({}));
+    let (unauth_st, _) = post_json(&format!("{}/api/v1/remote/whoami", local_listener.url()), None, json!({}));
+    assert_eq!(unauth_st, 403, "unauthenticated loopback must not reach remote.whoami");
+
+    let (st, local_whoami) = post_json(
+        &format!("{}/api/v1/remote/whoami", local_listener.url()),
+        local_listener.local_token(),
+        json!({}),
+    );
     assert_eq!(st, 200, "{local_whoami}");
     assert_eq!(local_whoami["data"]["caller"], "user");
     assert!(local_whoami["data"].get("device").is_none());

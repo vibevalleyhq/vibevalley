@@ -91,7 +91,7 @@ fn run() -> Result<(), String> {
         let listener = vibevalley_server::gateway::serve(app.server(), addr).map_err(|e| format!("listening on {addr}: {e}"))?;
         let url = listener.url();
         app.set_mcp_url(format!("{url}/mcp"));
-        let announced = vibevalley_server::home::announce(&home, &url).map_err(|e| format!("server.json: {e}"))?;
+        let announced = vibevalley_server::home::announce(&home, &url, listener.local_token().unwrap_or("")).map_err(|e| format!("server.json: {e}"))?;
         eprintln!("vibevalley: listening on {url}");
         if flags.ready_json {
             println!("{}", serde_json::json!({ "url": url, "pid": std::process::id() }));

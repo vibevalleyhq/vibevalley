@@ -212,11 +212,19 @@ pub(crate) fn check_remote_scope(ctx: &CallerContext, op: &str) -> Option<Envelo
         }
         CallerPrincipal::RemoteDevice { scope, .. } if scope == vibevalley_protocol::SCOPE_REMOTE_CLIENT => None,
         CallerPrincipal::RemoteDevice { scope, .. } => Some(refusal(BizCode::Forbidden, format!("unknown remote scope `{scope}` for {op}"))),
-        CallerPrincipal::LocalOwner | CallerPrincipal::Connector { .. } => Some(refusal(BizCode::Forbidden, format!("invalid remote principal for {op}"))),
+        CallerPrincipal::LocalOwner | CallerPrincipal::LocalAnonymous | CallerPrincipal::Connector { .. } => {
+            Some(refusal(BizCode::Forbidden, format!("invalid remote principal for {op}")))
+        }
     }
 }
 
 pub(crate) fn check_can(ctx: &CallerContext, op: &str, spec: &vibevalley_protocol::Endpoint) -> Option<Envelope> {
+    if matches!(ctx.principal, CallerPrincipal::LocalAnonymous) {
+        if op == "server.health.get" {
+            return None;
+        }
+        return Some(refusal(BizCode::Forbidden, format!("{op} requires a local authentication token")));
+    }
     if ctx.caller != vibevalley_protocol::Caller::User && !spec.can.contains(&ctx.caller) {
         return Some(refusal(BizCode::Forbidden, format!("{op} is not for the {:?}", ctx.caller)));
     }
