@@ -8,11 +8,13 @@ members = [
   "crates/note",
   "crates/core",
   "crates/farm",
+  "crates/media",
   "crates/git",
   "crates/files",
   "crates/oar",
   "crates/machine",
   "crates/agent",
+  "crates/store-sql",
   "crates/realtime",
   "crates/server",
   "crates/cli",
@@ -162,6 +164,10 @@ debug = false
 strip = "none"
 
 [profile.dev.package.vibevalley-protocol]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-store-sql]
 debug = false
 strip = "none"
 

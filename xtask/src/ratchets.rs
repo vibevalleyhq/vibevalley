@@ -251,6 +251,8 @@ fn is_thread_sleep_zeroed_zone(path: &str) -> bool {
         || path.starts_with("crates/core/")
         || path.starts_with("crates/note/")
         || path.starts_with("crates/farm/")
+        || path.starts_with("crates/media/")
+        || path.starts_with("crates/store-sql/")
         || path.starts_with("crates/git/")
         || path.starts_with("crates/protocol/")
         || path.starts_with("crates/i18n/")

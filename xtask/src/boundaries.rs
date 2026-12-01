@@ -524,7 +524,11 @@ fn has_ident_boundaries(bytes: &[u8], start: usize, end: usize) -> bool {
 }
 
 fn check_no_sea_orm_outside_service(file_path: &str, code: &str, index: &LineIndex, violations: &mut Vec<BoundaryViolation>) {
-    let Some(rel) = file_path.strip_prefix("crates/server/src/") else {
+    let rel = if let Some(r) = file_path.strip_prefix("crates/server/src/") {
+        r
+    } else if let Some(r) = file_path.strip_prefix("crates/store-sql/src/") {
+        r
+    } else {
         return;
     };
     if !rel.ends_with(".rs") || rel.starts_with("db/") {
@@ -671,7 +675,11 @@ fn check_no_db_outside_service(file_path: &str, refs: &[PathRef], index: &LineIn
 }
 
 fn check_one_table_one_entity_file(file_path: &str, raw: &str, index: &LineIndex, violations: &mut Vec<BoundaryViolation>) {
-    let Some(file_name) = file_path.strip_prefix("crates/server/src/db/entity/") else {
+    let file_name = if let Some(f) = file_path.strip_prefix("crates/server/src/db/entity/") {
+        f
+    } else if let Some(f) = file_path.strip_prefix("crates/store-sql/src/db/entity/") {
+        f
+    } else {
         return;
     };
     if !file_name.ends_with(".rs") || file_name == "mod.rs" || file_name.contains('/') {
@@ -901,18 +909,34 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
             check_kit_cargo_toml(&file.path, &file.text, &mut violations);
             continue;
         }
-        if matches!(file.path.as_str(), "crates/note/Cargo.toml" | "crates/farm/Cargo.toml") {
-            for forbidden in ["sea-orm", "sqlx", "vibevalley-server"] {
+        if matches!(
+            file.path.as_str(),
+            "crates/note/Cargo.toml" | "crates/farm/Cargo.toml" | "crates/media/Cargo.toml"
+        ) {
+            for forbidden in ["sea-orm", "sqlx", "vibevalley-server", "vibevalley-store-sql"] {
                 if file.text.contains(forbidden) {
                     violations.push(BoundaryViolation {
                         rule: BoundaryRule::SeaOrmBoundary,
                         file: file.path.clone(),
                         line: 1,
                         message: format!("domain crate `{}` depends on forbidden crate `{forbidden}`", file.path),
-                        fix: format!("Keep L1 domain crates (`crates/note`, `crates/farm`) decoupled from `{forbidden}`; invert persistence via narrow port traits. See {TOPOLOGY_DOC}."),
+                        fix: format!("Keep L1 domain crates (`crates/note`, `crates/farm`, `crates/media`) decoupled from `{forbidden}`; invert persistence via narrow port traits. See {TOPOLOGY_DOC}."),
                         details: Vec::new(),
                     });
                 }
+            }
+            continue;
+        }
+        if file.path == "crates/store-sql/Cargo.toml" {
+            if file.text.contains("vibevalley-server") {
+                violations.push(BoundaryViolation {
+                    rule: BoundaryRule::SpineNoModuleImport,
+                    file: file.path.clone(),
+                    line: 1,
+                    message: "`crates/store-sql` depends upward on `vibevalley-server`".to_owned(),
+                    fix: format!("Keep L2 `crates/store-sql` below `crates/server`. See {TOPOLOGY_DOC}."),
+                    details: Vec::new(),
+                });
             }
             continue;
         }
@@ -1271,13 +1295,18 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
             "crates/kit",
             "crates/note",
             "crates/farm",
+            "crates/media",
+            "crates/store-sql",
             "crates/server/src",
             "apps/mac/src",
             "apps/mac/crates",
         ],
         |rel| {
-            matches!(rel, "crates/kit/Cargo.toml" | "crates/note/Cargo.toml" | "crates/farm/Cargo.toml")
-                || (rel.starts_with("crates/kit/src/") && rel.ends_with(".rs"))
+            matches!(
+                rel,
+                "crates/kit/Cargo.toml" | "crates/note/Cargo.toml" | "crates/farm/Cargo.toml" | "crates/media/Cargo.toml" | "crates/store-sql/Cargo.toml"
+            ) || (rel.starts_with("crates/kit/src/") && rel.ends_with(".rs"))
+                || (rel.starts_with("crates/store-sql/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/server/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("apps/mac/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("apps/mac/crates/") && (rel.ends_with(".rs") || rel.ends_with("/Cargo.toml")))

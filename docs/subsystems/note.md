@@ -24,7 +24,7 @@ Note（`Note`）是 VibeValley 统一的知识、块级文档与多维数据工�
 | `crates/note/src/collab/doc.rs`、`crates/note/src/collab/presence.rs` | Loro 内容平面协同内核：`CollabDoc`（`texts`/`tree`/`entries`/`lists`）、`CommitMeta`、`TextRangeAnchor` 持久游标、浅快照压缩、按 `origin` 选择性撤销与 `PresenceHub`（`EphemeralStore`） |
 | `crates/server/src/note/mod.rs`、`crates/server/src/note/manager.rs`、`crates/server/src/note/collab.rs`、`crates/server/src/note/doc.rs`、`crates/server/src/note/base.rs`、`crates/server/src/note/annotation.rs`、`crates/server/src/note/types.rs` | 服务端领域协调器 `Manager`：`OriginWriteBatcher` 微批合并、目录与 Loro 快照双同步、人类触碰路径检测与 `Suggestion` 自动分流、Doc/Base 视图投影、非破坏性标注与走查清单双向同步（`note.annotation.{upsert,delete}`、`note.base.syncReview`）、Agent 列任务准备与嵌入式技能读取 |
 | `crates/server/src/router.rs`、`crates/server/src/orchestration/note.rs`、`crates/server/src/storage/note.rs` | 编译期穷尽路由分发、`NoteWorkflow`（`note.base.runAgentColumn` 跨 `issue` 派工协调、`entity.link.*` 校验与主讨论串同步、频道 `NoteCard` 公告与媒体库/素材库桥接）、`NoteStorage` 原子落盘/快照/预览缓存/封面存储 |
-| `crates/server/src/db/entity/{note,note_version,note_collab,note_change,note_suggestion,entity_link}.rs`、`crates/server/src/service/{note,link}.rs` | 一表一文件实体定义、迁移 `m20261128_100001_replace_artifact_with_note.rs` / `m20261129_100003_batch4_entity_link_and_drop_issue_relations.rs` 与统一数据服务 `NoteService`（`ctx.service.note`）、`EntityLinkService`（`ctx.service.link`） |
+| `crates/store-sql/src/db/entity/{note,note_version,note_collab,note_change,note_suggestion,entity_link}.rs`、`crates/store-sql/src/service/{note,link}.rs` | 一表一文件实体定义、迁移 `m20261128_100001_replace_artifact_with_note.rs` / `m20261129_100003_batch4_entity_link_and_drop_issue_relations.rs` 与统一数据服务 `NoteService`（`ctx.service.note`）、`EntityLinkService`（`ctx.service.link`） |
 | `crates/server/src/agent/tool/content.rs`、`crates/server/src/agent/mcp/mode.rs`、`crates/cli/src/domains/content/note.rs`、`crates/server/src/agent/tool/external/note.rs`、`crates/server/src/agent/tool/external/note_defs.rs`、`crates/mcp/src/skills.rs` | 进程内 Agent 工具、按运行模式收窄的只读/写权限过滤、CLI `vibevalley note ...` 子命令、MCP `vv_note_*` / `vv_doc_*` / `vv_base_*` 工具与 SEP-2640 `skill://note/*` 目录 |
 | `crates/server/assets/note/types/`、`crates/rich/src/whiteboard/` | 4 种 `NoteType` 中英双语 `SKILL.md` / `SKILL.en.md` 与 `references/`；原生 `VvWhiteboard` 嵌入 `CollabDoc` |
 | `apps/mac/ui/features/note/`（含 `hub/` 与 `hub/seeds/`） | 工作台 `/notes`、`/library`、`ContentShell`、`PageTree` 侧栏、30 块编辑器、Base 四视图、Row=Page 侧边抽屉、Presenter Mode、Backlinks 与 Channel 晋升弹窗 |
@@ -90,7 +90,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 #### 2.2 6 张数据库表契约
 
-数据库由 `crates/server/src/db/entity/note*.rs`（严格一表一文件）定义，仅经 `crates/server/src/service/note.rs`（`ctx.service.note`）访问：
+数据库由 `crates/store-sql/src/db/entity/note*.rs`（严格一表一文件）定义，仅经 `crates/store-sql/src/service/note.rs`（`ctx.service.note`）访问：
 
 | 表名 | 主键 | 关键列与约束 | 索引 / 外键 | 用途 |
 |---|---|---|---|---|

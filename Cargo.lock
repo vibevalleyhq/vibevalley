@@ -12701,18 +12701,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibevalley-media"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "parking_lot",
+ "percent-encoding",
+ "png",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.2",
+ "symphonia",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
+ "vibevalley-core",
+ "vibevalley-i18n",
+ "vibevalley-kit",
+ "vibevalley-protocol",
+ "vibevalley-realtime",
+]
+
+[[package]]
 name = "vibevalley-note"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "loro",
+ "parking_lot",
+ "percent-encoding",
  "regex",
  "roxmltree 0.21.2",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tokio-util",
  "url",
  "vibevalley-i18n",
+ "vibevalley-kit",
  "vibevalley-protocol",
 ]
 
@@ -12845,22 +12874,18 @@ dependencies = [
  "mimalloc",
  "parking_lot",
  "percent-encoding",
- "png",
  "regex",
  "reqwest",
  "roxmltree 0.21.2",
  "rustls",
  "schemars 1.2.3",
  "sea-orm",
- "sea-orm-migration",
- "sea-query",
  "serde",
  "serde_json",
  "serde_path_to_error",
  "sha2 0.11.2",
  "sqlx",
  "subtle",
- "symphonia",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -12881,11 +12906,13 @@ dependencies = [
  "vibevalley-kit",
  "vibevalley-machine",
  "vibevalley-mcp",
+ "vibevalley-media",
  "vibevalley-note",
  "vibevalley-oar",
  "vibevalley-protocol",
  "vibevalley-realtime",
  "vibevalley-server",
+ "vibevalley-store-sql",
  "zip",
 ]
 
@@ -12898,6 +12925,30 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "vibevalley-onig",
+]
+
+[[package]]
+name = "vibevalley-store-sql"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "sea-orm",
+ "sea-orm-migration",
+ "sea-query",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "vibevalley-agent",
+ "vibevalley-core",
+ "vibevalley-kit",
+ "vibevalley-note",
+ "vibevalley-protocol",
 ]
 
 [[package]]

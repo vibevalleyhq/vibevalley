@@ -1,0 +1,29 @@
+[package]
+name = "vibevalley-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "VibeValley's L1 media domain: audio/container validation, MOSS vendor pipelines, media job state machine, speech streams, and media library"
+
+[dependencies]
+base64 = { workspace = true }
+parking_lot = { workspace = true }
+percent-encoding = { workspace = true }
+png = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+symphonia = { version = "0.6.1", default-features = false, features = ["wav", "mp3", "isomp4", "flac", "ogg", "mkv"] }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+vibevalley-core = { version = "0.1.0", path = "../core" }
+vibevalley-i18n = { version = "0.1.0", path = "../i18n" }
+vibevalley-kit = { workspace = true, features = ["net-client"] }
+vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
+vibevalley-realtime = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

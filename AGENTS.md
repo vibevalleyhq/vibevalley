@@ -11,6 +11,8 @@ crates/i18n/               对用户说的话（vibevalley-i18n）：locales/<�
 crates/note/               笔记与内容协同领域包（vibevalley-note，零 ORM/Context）：目录化 3+1 笔记原语、30 块 Doc、Base 公式与多维投影、验收表规则、双向链接与 Loro 内容平面协同内核（collab/）
 crates/core/               纯领域规则与切片投影内核（vibevalley-core）：projection.rs 6 路切片投影（board/sessions/collab/inbox/ops/farm）、任务状态和阶段、收件箱、巡查、农场画面计算、简报起草与定时任务（cron/）
 crates/farm/               Papertrails 农场领域包（vibevalley-farm，经窄端口 FarmHost 解耦）：账本（ledger.jsonl）落盘与折叠、田头小摊、每日任务自动结算与瞬态工位管理（Game）
+crates/media/              媒体与素材库领域包（vibevalley-media，经窄端口 MediaHost 解耦）：symphonia 音频与容器校验（validate）、PNG 校验、MOSS 多模态客户端（vendor）、11 状态媒体任务引擎（Media）与素材库（Library）
+crates/store-sql/          双后端 SQL 持久化适配包（vibevalley-store-sql，L2）：严格一表一文件 31 张 SeaORM 实体（db/entity/，包内 pub(crate) 隔离）、前向迁移（db/migration/）、Database/Tx 与类型化数据服务 Service（service/）
 crates/git/ · files/       仓库 Git 封装（vibevalley-git）与工作区文件搜索和监听（vibevalley-files）
 crates/oar/                编码引擎驱动（vibevalley-oar）：Claude Code、Codex、ACP、scripted；含基于 arc-swap 的零开销 OarObserver、oar-voyage/3 记录与项目 MCP 安装
 crates/agent/              自研 Agent 内核（vibevalley-agent）：三协议族（OpenAICompat / Anthropic / Gemini）模型路由、持久执行引擎、扩展（Grader/Budget/Todo/Subagent/CodeMode）与工具循环
@@ -21,7 +23,7 @@ crates/engines/            底层引擎：纯 Rust 正则（onig）、语法高�
 crates/rich/               原生富内容组件与辅助（vibevalley-rich）：Markdown、代码块、图谱、画布、图表、GenUI 与拼音匹配（engine/ 含 canvas、chart、genui、pinyin、whiteboard）
 crates/server/             服务端（二进制 vibevalley-server）：扁平单数目录、浅层顶层装配：
                            入口与路由：main.rs → log::init → create_app(config)（app.rs：App、create_app、App::close）→ gateway::serve；router.rs 为 ~330 行薄入口门（check_can、trace_id span、FaultGate、InvokeObserver、订阅表与全部 EndpointId / NativeEndpointId 编译期穷尽分发，非 RPC 流拆出为 GatewayPorts）；
-                           共享地基与数据服务：log/、db/（双后端 SQLite/PostgreSQL Database、migration/ 与 31 张业务表实体）、独立顶层 service/（挂载于 Context::service；crates/server/src/{db,service}/ 之外零 sea_orm:: 与 db::entity 导入）、context/（共享 Context）、storage/，以及顶层基础文件 setting.rs、provider.rs、repo.rs；
+                           共享地基与数据服务：log/、db/（双后端 SQLite/PostgreSQL Database、migration/ 与 31 张业务表实体）、独立顶层 service/（挂载于 Context::service；crates/store-sql/src/{db,service}/ 之外零 sea_orm:: 与 db::entity 导入）、context/（共享 Context）、storage/，以及顶层基础文件 setting.rs、provider.rs、repo.rs；
                            外部接入：gateway/（api/、bridge/、http/、remote/，收拢进程内桥、Axum HTTP/SSE 门与受认证远程监听门，不导入业务域）；
                            扁平深业务域（全单数）：runtime/（session/）、agent/（profile/、memory/、tool/、mcp/、orchestrator/）、issue/、note/（manager.rs + 24 块 doc + base + collab + 3+1 NoteType + library + media/），以及 channel/、connector/、cron/、voice/、machine/、debug/、game.rs、fake/；assets/ 是工具说明（tools/）、3+1 笔记原语技能指南（note/types/）、主助手和执行会话的提示
 crates/cli/                命令行（二进制 vibevalley，clap）：按业务域组织的纯 HTTP 客户端；评测另拆为可选二进制 vibevalley-eval（--features eval）
@@ -94,8 +96,8 @@ agent 照着已有的代码抄，走最短的路，所以要让容易的写法�
 
 - **Rust 为准，速度优先**：服务端的行为以 Rust 为准；自研 agent（`crates/agent`）采用三协议族（`OpenAICompat` / `Anthropic` / `Gemini`）多模型路由与故障转移及三层联网 Deep Search（`web_search` / `web_fetch` / `deep_search`）、语音直连 MOSS Live 不接声网 SDK、不支持 `cursor`/`dsh` 驱动，成本高、价值低的路径直接裁剪并沉淀在对应子系统文档。
 - **先有概念，再有皮**：服务端按实际概念平铺单数模块（[概念](docs/concepts.md)）；农场只画它们，游戏规则只读事件算画面，业务不调它（[农场的皮](docs/subsystems/farm.md)）。
-- **单一持久化真源与切片投影**：持久化状态只经顶层 `crates/server/src/service/`（`Context::service`）落库，不维护内存影子库；外部投递同事务写入 `Outbox`，运行中流与农场特效留在 `LiveState`，前端 6 路切片由 `StateFeed` 按 `SliceMask` 调用 `vibevalley-core` 纯投影函数生成（[核心状态](docs/subsystems/core.md)）。
-- **数据库与持久化边界收口在 `db/` 与 `service/`**：`crates/server/src/db/entity/` 严格一表一文件（`<table_name>.rs`，共 31 张业务表；`outbox_item` 与 `seq_counter` 由 `vibevalley-kit` 参数化 SQL 承接），全部业务视角 SeaORM 查询收拢在独立顶层 `crates/server/src/service/`（`Service` 挂载于 `Context::service`），`crates/server/src/{db,service}/` 之外禁止出现任何 `sea_orm::` 或 `db::entity` 导入，且 `crates/server/src/service/` 禁止直接引用 `durable::entities`。
+- **单一持久化真源与切片投影**：持久化状态只经 `crates/store-sql/src/service/`（`Context::service`）落库，不维护内存影子库；外部投递同事务写入 `Outbox`，运行中流与农场特效留在 `LiveState`，前端 6 路切片由 `StateFeed` 按 `SliceMask` 调用 `vibevalley-core` 纯投影函数生成（[核心状态](docs/subsystems/core.md)）。
+- **数据库与持久化边界收口在 `crates/store-sql`**：`crates/store-sql/src/db/entity/` 严格一表一文件（`<table_name>.rs`，共 31 张业务表，包内 `pub(crate)` 私有；`outbox_item` 与 `seq_counter` 由 `vibevalley-kit` 参数化 SQL 承接），全部业务视角 SeaORM 查询收拢在 `crates/store-sql/src/service/`（`Service` 挂载于 `Context::service`），`crates/store-sql` 之外禁止出现任何 `sea_orm::` 或 `db::entity` 导入，且 `service/` 禁止直接引用 `durable::entities`。
 - **笔记目录化存储 + 全类型多人/多 Agent 实时协同**：每篇笔记为 `storage/` 托管的目录 `<storage>/note/<note_id>/{manifest.json,structure/,asset/}`，数据库保留 5 张笔记表（`note`、`note_version`、`note_collab`、`note_change`、`note_suggestion`）与独立全局单向关联层 `entity_link`（规范方向单次写入，`parsed` / `explicit` / `agent` 三通道发现治理），全链路采用 3+1 `NoteType` 原语（`doc`、`base`、`canvas`、`media`，各配渐进披露技能），全类型支持多人 + 多 Agent Loro CRDT 实时协同、在线在场、按 `origin` 历史、评审建议与双向链接图谱（[Note](docs/subsystems/note.md)）。
 - **边界解码一次，门内全是类型**：HTTP、文件、厂商响应、模型给的工具参数，各在进门处用 serde 解码成结构体和 enum；门内不传 `serde_json::Value`、不按字符串分支；钥匙包进 `Secret`（打印只出提示）；页面在边界用 Zod 解码（`satisfies Codec<T.X>`）（[类型驱动与进门解码](docs/style/module-design.md)）。
 - **深模块**：每个模块对外一个窄接口；不靠一个带 `kind` 的入口复用多种操作（[模块设计](docs/style/module-design.md)）。

@@ -11,7 +11,6 @@ pub mod config;
 pub mod connector;
 pub mod context;
 pub mod cron;
-pub mod db;
 pub mod debug;
 mod debug_sources;
 #[cfg(any(test, feature = "fake"))]
@@ -28,12 +27,12 @@ pub mod provider;
 pub mod repo;
 pub mod router;
 pub mod runtime;
-pub mod service;
 pub mod setting;
 pub mod storage;
 pub mod voice;
 
 pub use vibevalley_protocol::home;
+pub use vibevalley_store_sql::{db, service};
 
 pub use crate::app::{App, Config, StartError, StartErrorKind, TestInternals, create_app};
 pub use crate::context::{Sink, SliceFeed, SliceFrame, SliceSubscription, install_tls, now};

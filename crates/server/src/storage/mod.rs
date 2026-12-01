@@ -7,7 +7,7 @@ pub mod backend;
 pub mod media_input;
 pub mod note;
 pub mod retention;
-pub mod validate;
+pub use vibevalley_media::validate;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};

@@ -31,8 +31,7 @@ use super::collab::{
     BatchKey, OriginWriteBatcher, PresenceRoom, commit_meta_for_maker, export_doc_snapshot, guess_mime, ingest_files_into_doc, sha256_hex_bytes,
     sync_manifest_title_raw, upsert_file_for_write,
 };
-use super::library::{AddedBy, Library};
-use super::media::{Media, MediaAnnouncement};
+use super::media::{AddedBy, Library, Media, MediaAnnouncement, open_media_and_library_async};
 use super::{NOTE_USER_ORIGIN, is_user_actor};
 use crate::context::api::{CallerContext, media::SharedSpeechStreams};
 use crate::context::{ApiResultExt as _, Context, LookIn, missing};
@@ -81,7 +80,7 @@ pub struct Manager {
     pub(crate) storage: Arc<Storage>,
     pub library: Arc<Library>,
     pub media: Arc<Media>,
-    pub embed: Arc<super::embed::Unfurler>,
+    pub embed: Arc<vibevalley_note::unfurl::Unfurler>,
     pub(super) changes: broadcast::Sender<(String, NoteEvent)>,
     pub(super) suggestion_events: broadcast::Sender<(String, SuggestionEvent)>,
     pub(super) presence_events: broadcast::Sender<(String, NotePresenceEvent)>,
@@ -92,9 +91,8 @@ pub struct Manager {
 
 impl Manager {
     pub async fn open_async(ctx: Arc<Context>, setting: Arc<Setting>, storage: Arc<Storage>) -> Result<Arc<Self>, ApiError> {
-        let media = Media::open_async(ctx.clone(), setting, storage.clone()).await?;
-        let library = Library::open(ctx.clone(), storage.clone(), Some(media.subscribe_job_updates()));
-        let embed = Arc::new(super::embed::Unfurler::new(ctx.kit.clock.clone(), ctx.download.clone(), true));
+        let (media, library) = open_media_and_library_async(ctx.clone(), setting, storage.clone()).await?;
+        let embed = Arc::new(vibevalley_note::unfurl::Unfurler::new(ctx.kit.clock.clone(), ctx.download.clone(), true));
         let (changes, _) = broadcast::channel(512);
         let (suggestion_events, _) = broadcast::channel(512);
         let (presence_events, _) = broadcast::channel(512);
@@ -389,7 +387,7 @@ impl Manager {
     }
 
     pub async fn unfurl_embed_async(&self, req: &NoteEmbedUnfurlRequest) -> Result<EmbedMeta, ApiError> {
-        super::embed::unfurl_embed_async(self, req).await
+        self.embed.unfurl_async(&req.url).await
     }
 
     pub async fn list_async(&self, req: &NoteListRequest) -> Result<Vec<Wire>, ApiError> {

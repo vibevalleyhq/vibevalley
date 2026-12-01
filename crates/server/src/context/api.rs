@@ -45,18 +45,7 @@ pub mod media {
     }
     pub type SharedMediaInputs = Arc<dyn MediaInputs>;
 
-    /// A streamed speech job's events (`GET /api/v1/media/speech/:id/stream`).
-    pub trait SpeechStreams: Send + Sync {
-        fn claim(&self, id: &str) -> Result<SpeechClaim, ApiError>;
-    }
-
-    pub struct SpeechClaim {
-        pub events: tokio::sync::mpsc::Receiver<serde_json::Value>,
-        /// Called once when the reader goes away.
-        pub gone: Box<dyn FnOnce() + Send>,
-    }
-
-    pub type SharedSpeechStreams = Arc<dyn SpeechStreams>;
+    pub use vibevalley_media::{SharedSpeechStreams, SpeechClaim, SpeechStreams};
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

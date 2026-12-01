@@ -17,7 +17,10 @@ use vibevalley_protocol::{
     SettingsStatus, SettingsUpdate, SettingsUpdateVoice, SpacePaths, UserProfile, Validation, VoiceSettings, WebSearchConfig, WebSearchEngine,
 };
 
-pub const MOSS: &str = "https://api.mosi.cn/v1";
+pub use vibevalley_protocol::{
+    IMAGE_MODELS, LIVE_MODELS, MOSS, SPEAKERS_MODELS, SPEECH_MODELS, SceneAccount as Account, TRANSCRIPTION_MODELS, UNDERSTANDING_MODELS, VISION_MODELS,
+    VOICE_DESIGN_MODELS,
+};
 
 pub fn default_base_url(adapter: ProviderConnectionAdapter) -> &'static str {
     match adapter {
@@ -37,32 +40,6 @@ pub fn default_base_url(adapter: ProviderConnectionAdapter) -> &'static str {
         ProviderConnectionAdapter::CustomOpenAi => "https://api.openai.com/v1",
     }
 }
-
-pub const IMAGE_MODELS: [&str; 4] = [
-    "moss-image-base-1.0",
-    "moss-image-sft-1.0",
-    "moss-image-base-1.0-2026-10-09",
-    "moss-image-sft-1.0-2026-10-09",
-];
-pub const LIVE_MODELS: [&str; 2] = ["moss-live-1.0", "moss-live-1.0-2026-11-02"];
-pub const SPEAKERS_MODELS: [&str; 2] = ["moss-ttsd-1.0", "moss-ttsd-1.0-2026-03-20"];
-pub const SPEECH_MODELS: [&str; 6] = [
-    "moss-tts-2.0-flash-preview",
-    "moss-tts-2.0-flash-preview-2026-11-04",
-    "moss-tts-1.5-flash",
-    "moss-tts-1.5-flash-2026-06-26",
-    "moss-tts-1.0-pro",
-    "moss-tts-1.0-pro-2026-02-07",
-];
-/// `moss-transcribe-1.0` went offline on 2026-11-30.
-pub const TRANSCRIPTION_MODELS: [&str; 3] = [
-    "moss-transcribe-diarize-pro",
-    "moss-transcribe-diarize-pro-2026-07-03",
-    "moss-transcribe-diarize-flash-2026-09-02",
-];
-pub const UNDERSTANDING_MODELS: [&str; 2] = ["moss-vl-1.0", "moss-vl-1.0-2026-07-08"];
-pub const VISION_MODELS: [&str; 2] = ["moss-vl-realtime-1.0", "moss-vl-realtime-1.0-2026-09-09"];
-pub const VOICE_DESIGN_MODELS: [&str; 2] = ["moss-voice-generator-1.0", "moss-voice-generator-1.0-2026-07-22"];
 
 /// What a provider account is bound to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,15 +177,6 @@ pub struct Providers {
     pub scene_policies: Vec<ProviderScenePolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web_search: Option<StoredWebSearch>,
-}
-
-/// One scene's resolved account: the connection, its model and key.
-#[derive(Debug, Clone)]
-pub struct Account {
-    pub connection: String,
-    pub revision: i64,
-    pub model: String,
-    pub key: Secret,
 }
 
 /// Whether an enabled, keyed connection can serve chat/orchestrator turns.

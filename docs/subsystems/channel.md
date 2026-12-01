@@ -39,7 +39,7 @@
 | `crates/server/src/channel/` | `Chat` 核心、事务保存点（`WriteTx` 挂载 `vibevalley_kit::db::tx::PostCommitHooks`）、原生异步消息写入/编辑/搜索（`message.rs`）、异步房间/投递/订阅流（`room.rs`）、DTO 与 `ChannelEvent` 定义（`types.rs`）及服务层（`service.rs`、`ops.rs`）；每条消息连同 `channel_delivery` 待发记录在同一个事务里落库，仅在事务提交后由 `PostCommitHooks` 非阻塞广播 `ChannelEvent`（`Chat::subscribe_events()`）并推送有界广播 `Chat::subscribe_dispatches()` |
 | `crates/server/src/channel/dispatch.rs` | 基于统一 `ParticipantId`（`user:<id>` · `agent:<profile>` · `session:<id>`）的纯受众规则（`who_hears`）、两道环路刹车（`brakes`：`hopLimit = 4` 仅限 Agent → Agent 唤醒、`cooldown = 60s`）与 `plan_deliveries`，仅读频道模型与参与者表，零依赖 `issue`、`session` 或 `orchestrator` |
 | `crates/server/src/orchestration/delivery.rs` | 统一有序投递路由 `DeliveryRouter`：基于 `vibevalley_kit::queue::KeyedLane<ParticipantId, _>` 按参与者保序串行投递并区分 `HumanAdapter`（收件箱 + 外部连接器 Outbox）与 `AgentAdapter`（工单/私聊/常驻助手 `AgentSession`，含 `wakes: false` 被动上下文信箱），启动或广播 lag 时自动补放数据库中的 `pending` `channel_delivery` |
-| [频道实体](crates/server/src/db/entity/channel.rs)、[频道存储](crates/server/src/service/channel/mod.rs) | SeaORM + SeaQuery 双后端查询（按 `room`、`participant`、`message` 拆分子模块）。频道连接在共享数据库上读写消息、串与 `channel_delivery` |
+| [频道实体](crates/store-sql/src/db/entity/channel.rs)、[频道存储](crates/store-sql/src/service/channel/mod.rs) | SeaORM + SeaQuery 双后端查询（按 `room`、`participant`、`message` 拆分子模块）。频道连接在共享数据库上读写消息、串与 `channel_delivery` |
 | `crates/server/src/channel/model.rs` | 写事务在频道锁内更新镜像。回滚恢复原镜像与环路记账，提交后才向订阅者发布 |
 | `crates/server/src/channel/words.rs` | `@` 识别、地址解析、搜索过滤与公网链接预览 |
 | `crates/server/src/gateway/http/mod.rs` | 订阅流（SSE，`/api/v1/subscribe/<名字>`，[SSE 流](docs/subsystems/core.md#sse-流和其余路由)） |

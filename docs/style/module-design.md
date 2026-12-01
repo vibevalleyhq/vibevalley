@@ -79,7 +79,7 @@
 
 ### 显式状态
 
-一件事沿一条线走（签了、正在接、通话中；等着、就绪、关了），就用一个联合表示它：每个状态一个标签，只有这个状态才有的东西挂在这个状态上（失败的意图才有 `fault`，通话中的授权才有 agent id），存在一个 `let` 或信号里。例子：[意图](apps/mac/ui/infra/state/intent.ts)的 `IntentAt`、[媒体任务](crates/server/src/note/media/job.rs)的 `Held`、[谁听见](crates/server/src/channel/dispatch.rs)的 `HeldBy`。Rust 里就是带数据的 enum，`match` 穷尽。
+一件事沿一条线走（签了、正在接、通话中；等着、就绪、关了），就用一个联合表示它：每个状态一个标签，只有这个状态才有的东西挂在这个状态上（失败的意图才有 `fault`，通话中的授权才有 agent id），存在一个 `let` 或信号里。例子：[意图](apps/mac/ui/infra/state/intent.ts)的 `IntentAt`、[媒体任务](crates/media/src/job.rs)的 `Held`、[谁听见](crates/server/src/channel/dispatch.rs)的 `HeldBy`。Rust 里就是带数据的 enum，`match` 穷尽。
 
 - **各管各的维度分开放。** 在任一状态下都可能为真的，不并进联合：表单的校验、提交、输入法组字（[表单](apps/mac/ui/infra/form/form.ts)）。硬并只会得到它们的乘积。
 - **永远同值的删掉副本。** 读源头，不另存一份跟着改。
@@ -91,7 +91,7 @@
 
 ### 错误与回滚契约
 
-- **三层错误各走其道**：外部 I/O 失败在调用处包成模块自己的错误类型并保留原因；业务拒绝返回契约的 `ApiError`（带 `BizCode`，可恢复时附带 `next`，见 [db/mod.rs](crates/server/src/db/mod.rs) 的 `missing`、`refused`）；内部数据自相矛盾是缺陷，不伪装成普通拒绝。
+- **三层错误各走其道**：外部 I/O 失败在调用处包成模块自己的错误类型并保留原因；业务拒绝返回契约的 `ApiError`（带 `BizCode`，可恢复时附带 `next`，见 [db/mod.rs](crates/store-sql/src/db/mod.rs) 的 `missing`、`refused`）；内部数据自相矛盾是缺陷，不伪装成普通拒绝。
 - **内部失败是 `Result`，资源靠 `Drop`**：调用方要分辨的拒绝或故障是 `Result` 的错误 enum，不把 `refused: Option<String>` 塞进成功返回值。多步获取的资源用守卫对象（`Drop`）成对释放，失败时逆序回滚。
 - **线上只暴露闭合 `ApiError`，客户端无损转 `UiFault`**：内部细粒度的错误在服务端边界转为 `ApiError`，不泄漏到 HTTP 契约；客户端 `faultOf`（[apps/mac/ui/infra/api.ts](apps/mac/ui/infra/api.ts)）将全部 `ApiError`（含 `502`/`503`）归类为明确的业务拒绝并保留 `next`、`settings` 与 `retryable`。
 

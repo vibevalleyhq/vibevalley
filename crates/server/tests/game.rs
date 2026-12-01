@@ -9,7 +9,6 @@ use vibevalley_core::game::daily::local_day;
 use vibevalley_core::game::progress::harvest_coins;
 use vibevalley_protocol::{Caller, LedgerEntry, LedgerEntryHarvested, Repo as ProtocolRepo, SliceKind};
 use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
-use vibevalley_server::game::Game;
 use vibevalley_server::repo::Repo;
 use vibevalley_server::service::Service;
 use vibevalley_server::{Config, create_app};

@@ -21,7 +21,7 @@ use crate::context::{Context, internal};
 use crate::log::spawn_blocking_traced;
 
 /// Maximum uploaded attachment size (25 MB).
-pub const ATTACHMENT_MAX: usize = 25 * 1024 * 1024;
+pub use vibevalley_protocol::ATTACHMENT_MAX;
 
 /// Content-addressed attachment file store backed by a pluggable [`StorageBackend`]
 /// and [`crate::service::StorageService`].

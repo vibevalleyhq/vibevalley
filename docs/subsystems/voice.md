@@ -9,7 +9,7 @@
 | `crates/server/src/context/api.rs` | `LiveVoicePort`、`LiveVoiceLine` 与 `SharedLiveVoice` 窄端口 trait：隔离开服务端具体 `Voice` 实现与桌面宿主（含 `grant`、`start`、`stop`、`heard`、`said`、`moss_line`、`asr_line`、`can_transcribe`、`transcribe_wav_async`、`polish_transcript_async`） |
 | `crates/server/src/voice/` | `Voice`（实现 `LiveVoicePort`）：通话凭据与会话（`grant`、`start`、`stop`、`heard_async`、`said_async`、`speak`）、ASR 听写与转写（`asr_line`、`transcribe_wav_async`、`polish_transcript_async`）、验 MOSS 的 Key（`verify_moss_async`） |
 | `crates/server/src/voice/moss.rs` | 基于 `vibevalley-realtime` 构造 MOSS Live 会话配置（`ask_orchestrator` 工具、通话与听写 `Setup`）、解析工具调用、密钥验证与批量 WAV 转写（`Moss`） |
-| `crates/realtime/src/moss/` | `vibevalley-realtime` 的 MOSS 客户端：内部私有模块封装 MOSS Live 线协议、`tagged-v1` 音频分帧与 WebSocket 传输，对外仅经 `moss` 门面暴露 `Setup`/`Session`/`Effect`/`LiveFrame`、`connect_async`、`pcm16_to_wav`/`pcm16_frames_duration`、`Moss` 及 `moss::http` 请求/响应类型；已接入 `crates/server/src/voice/`、`apps/mac/src/{live_voice,voice_asr}.rs` 与 `crates/server/src/note/media/vendor.rs` |
+| `crates/realtime/src/moss/` | `vibevalley-realtime` 的 MOSS 客户端：内部私有模块封装 MOSS Live 线协议、`tagged-v1` 音频分帧与 WebSocket 传输，对外仅经 `moss` 门面暴露 `Setup`/`Session`/`Effect`/`LiveFrame`、`connect_async`、`pcm16_to_wav`/`pcm16_frames_duration`、`Moss` 及 `moss::http` 请求/响应类型；已接入 `crates/server/src/voice/`、`apps/mac/src/{live_voice,voice_asr}.rs` 与 `crates/media/src/vendor.rs` |
 | `crates/server/src/voice/prompt.rs` | 通话与听写里对模型说的话 |
 | `crates/server/src/agent/orchestrator/mod.rs` 的 `answer`、`brief` | 助手这一轮的话除了写进群聊，也通过窄端口交给等着它的那通电话（`Reply`） |
 | `crates/server/src/setting.rs` | `settings.json` 里的语音人设与开场白（`VoiceSettings { persona, greeting }`） |

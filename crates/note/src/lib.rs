@@ -17,6 +17,8 @@ pub mod path;
 pub mod preview;
 pub mod review;
 pub mod starter;
+#[cfg(feature = "unfurl")]
+pub mod unfurl;
 
 pub use annotation::{
     DocAnnotationEntry, collect_doc_annotations, delete_annotation_in_list, delete_doc_block_annotation, delete_media_doc_annotation, doc_annotation_summary,

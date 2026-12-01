@@ -8,13 +8,13 @@
 |---|---|
 | `server.db` 的表 `attachment` 记名字、类型、大小；`StorageBackend` 读写对象字节与本地读穿缓存 | 消息怎么带它、怎么画（[频道](docs/subsystems/channel.md)） |
 | 上传（`attachment.create`）：空的、超过上限的拒绝 | 生成和下载结果的任务（[媒体](docs/subsystems/media.md)） |
-| 按 id 读回字节和类型，经 `GET /api/v1/attachment/<id>` 走统一 `serve_file_range` 带沙箱返回 | 素材的来路和列表（[素材库](docs/subsystems/media.md#素材库)，`crates/server/src/note/library.rs`） |
+| 按 id 读回字节和类型，经 `GET /api/v1/attachment/<id>` 走统一 `serve_file_range` 带沙箱返回 | 素材的来路和列表（[素材库](docs/subsystems/media.md#素材库)，`crates/media/src/library.rs`） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
-| [附件实体](crates/server/src/db/entity/attachment.rs) | SeaORM 实体按哈希读取和首次写入元数据。相同哈希保留首次记录的名字和类型。 |
+| [附件实体](crates/store-sql/src/db/entity/attachment.rs) | SeaORM 实体按哈希读取和首次写入元数据。相同哈希保留首次记录的名字和类型。 |
 | `crates/server/src/storage/`、`crates/server/src/storage/backend/` | 统一 `Storage` 与可插拔异步 `StorageBackend` trait（[backend/mod.rs](crates/server/src/storage/backend/mod.rs) 含 `normalize_key` / `normalize_prefix` 路径校验）：`LocalFsBackend`（[local.rs](crates/server/src/storage/backend/local.rs)）、`S3Backend`（[s3.rs](crates/server/src/storage/backend/s3.rs)）、`MemoryBackend`（[memory.rs](crates/server/src/storage/backend/memory.rs)）与 [config.rs](crates/server/src/storage/backend/config.rs)；`attachment.rs` 提供 `attach`、`keep`、`keep_staged`、`of`、`file_async`、`materialize_local_async` 与 `path_of` |
 | `crates/server/src/gateway/http/shared.rs`、`media.rs`、`mod.rs` | `serve_file_range`（`shared.rs`）供 `GET /api/v1/attachment/<id>` 与 `media::content` 共用，透传 `CallerContext` 经 `attachment.file` 鉴权，支持 `Authorization: Bearer` 与 `?token=` 及 HTTP `Range` 分块流式返回 |
 | `crates/protocol/src/contract/attachment.rs`、`packages/protocol/src/attachment/` | `Attachment`、`AttachmentUpload`、`attachmentPath`、`attachmentMax`（Rust 为源，TS 形状由它生成） |

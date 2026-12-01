@@ -38,7 +38,7 @@
 | `crates/server/src/issue/board.rs` | `Board`：建单、挪状态（`move_to` / `move_with_receipt_async`）、对帮工说话（`tell`）、叫停、排队（`refresh_queue`）、交付收单（`complete_for_issue_async`）与取消；不含任何 `vibevalley_git` 或 worktree 逻辑 |
 | `crates/server/src/issue/acceptance.rs`、`crates/note/src/acceptance.rs` | 建单时建验收表并嵌进正文、派发前替换标准行、读表给派活说明与审查；表的列、锁定、按行写与进度是纯函数 |
 | `crates/server/src/issue/edit.rs`、`family.rs`、`refine.rs` | 改字段、删单、验收（`edit`、`remove`、`review`）；纯 DAG 父子拆单（`split`）；起草（`refine`）和读回草稿 |
-| `crates/server/src/service/issue.rs` | 工单持久化与多态 `DeliveryReceipt` 编解码（与 `delivery_evidence` 同列兼容存储，同时支持 SQLite 与 PostgreSQL） |
+| `crates/store-sql/src/service/issue.rs` | 工单持久化与多态 `DeliveryReceipt` 编解码（与 `delivery_evidence` 同列兼容存储，同时支持 SQLite 与 PostgreSQL） |
 | `crates/server/src/runtime/session/engine.rs`、`runs.rs` | 帮工与每一轮（支持 `cwd: Option<PathBuf>` 无目录启动）：见 [帮工](docs/subsystems/session.md) |
 | `crates/core/src/status.rs`、`moves.rs` | 状态派生、展示阶段与可执行动作；合法挪动（`status_move`），投影成 `Issue.moves`：每个可去的状态和这次挪动算哪种 `IssueMove`，看板拖放只读它、不自己判断 |
 | `crates/core/src/deps.rs`、`refine.rs`、`brief.rs`、`pr.rs` | 父子依赖与 DAG；起草的提示与读回；对帮工说的话；PR 的纯规则 |
@@ -50,7 +50,7 @@
 ## 模型和不变量
 
 - **生命周期统一走 `setStatus` 状态机**：用户只能将工单移至 `backlog`、`todo`、`done`、`canceled`；`in_progress` 与 `in_review` 从在场会话实时派生。
-- **核心状态保留活跃与近期工单**：全量工单收拢进单张 `issue` 表（内嵌 `delivery_evidence` 与 `queued_words` 列，工单编号走共享 `seq_counter`，建表与查询位于 `crates/server/src/db/{schema,queries,generated}/work_issue.*`；`PutIssue` 使用 `ON CONFLICT(id) DO UPDATE` 避免清空 `cron`、`pull`、`artifact` 的 `ON DELETE SET NULL` 外键；`Issue.cron` 与 `Issue.pull_request` 由各自模块经 `Board::use_cron_of_issue`、`Board::use_pull_of_issue` 同步投影，不在 `issue` 表存冗余列）；`SpaceState.issues` 保留未关工单及最近关闭的 50 张工单（含子工单，`keepClosedIssues`）。
+- **核心状态保留活跃与近期工单**：全量工单收拢进单张 `issue` 表（内嵌 `delivery_evidence` 与 `queued_words` 列，工单编号走共享 `seq_counter`，建表与查询位于 `crates/store-sql/src/db/{schema,queries,generated}/work_issue.*`；`PutIssue` 使用 `ON CONFLICT(id) DO UPDATE` 避免清空 `cron`、`pull`、`artifact` 的 `ON DELETE SET NULL` 外键；`Issue.cron` 与 `Issue.pull_request` 由各自模块经 `Board::use_cron_of_issue`、`Board::use_pull_of_issue` 同步投影，不在 `issue` 表存冗余列）；`SpaceState.issues` 保留未关工单及最近关闭的 50 张工单（含子工单，`keepClosedIssues`）。
 - **写操作收敛为「挪状态」与「说话」，建单与留言规则内聚在 `Issue`**：流转调 `issue.status.update`，评论调 `issue.comment.create`。`Board::create` 收拢仓库推导、父单继承与派发；端点和工具只做解码与格式化。
 - **看板挪一张工单只写一行**：`edit`（`issue/edit.rs`）在相邻两张未派发工单的 `rank` 之间取中值（排在两端时加减 1024），一次 `UPDATE`、一次发布；间距用完或超出 ±2,000,000,000 时才在一个事务里按 1024 的步长重排全部未派发工单。
 - **引用解析统一在服务内完成**：接口支持传入 `#41`、`41`、工单 id（如 `i41`）或曾执行该工单的 `Session` ID。`IssueRef::parse`（`crates/protocol`）是唯一的读法：去掉空白和前导 `#`，余下的串与工单 id 原样比对，只有规范十进制数（`41`，不含 `041`、`issue-41`）才再按编号比对；服务端的 `find_issue_by_ref`、MCP 资源与工具，以及桌面笔记里的工单引用（经 `vibevalley/rich` 的 `parseIssueRef`）都用它。
@@ -162,7 +162,7 @@ PR/MR 创建或更新后在串内记录真实链接；关联保存在 Issue，�
 
 ## 定时任务
 
-定时任务（`Cron`，存在 `server.db` 的 `cron` 表，`issue_id references issue(id) on delete set null` 并建 `cron_by_issue` 索引，经 `Board::use_cron_of_issue` 投影到 `Issue.cron`）是工单的时间触发器：每次到期，更新运行时间，随后准备它固定的那张工单（最近建的那张，或重开，或新建），交给帮工，或在它的频道交给助手。接口见 [capabilities.md](docs/reference/capabilities.md)（`cron.*`，其中 `cron.update` 仅对用户与 `remote` 开放），服务端在 `crates/server/src/cron/`（`mod.rs`、`db.rs`）与 `crates/server/src/db/{schema,queries,generated}/work_cron.*`，时间规则在 `vibevalley-core::cron`。
+定时任务（`Cron`，存在 `server.db` 的 `cron` 表，`issue_id references issue(id) on delete set null` 并建 `cron_by_issue` 索引，经 `Board::use_cron_of_issue` 投影到 `Issue.cron`）是工单的时间触发器：每次到期，更新运行时间，随后准备它固定的那张工单（最近建的那张，或重开，或新建），交给帮工，或在它的频道交给助手。接口见 [capabilities.md](docs/reference/capabilities.md)（`cron.*`，其中 `cron.update` 仅对用户与 `remote` 开放），服务端在 `crates/server/src/cron/`（`mod.rs`、`db.rs`）与 `crates/store-sql/src/db/{schema,queries,generated}/work_cron.*`，时间规则在 `vibevalley-core::cron`。
 
 - **五种时间规格（`CronWhen`）**：`once`、`every`、`daily`、`weekly` 与五段式 `cron`（`once` 跑完自动关闭）；每项携带 IANA 时区或偏移量，缺省取本机时区；8 年内无合法触发时刻的表达式（如 2 月 30 日）直接拒绝。
 - **下次运行时间不落库，实时从 `last_run` 推导**：`nextRun` 计算严格晚于 `last_run`（未运行过则取创建时间）的下一个匹配分钟；夏令时跳过的时刻顺延，重复的时刻取第一次；重新开启已关闭的周期任务时将 `last_run` 设为当前时间，不补跑关闭期间的时刻。

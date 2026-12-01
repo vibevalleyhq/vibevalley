@@ -7,8 +7,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use vibevalley_kit::core::time::ManualClock;
 use vibevalley_kit::net::outbound::{FetchError, MemoryFetch, MemoryResponse};
+use vibevalley_note::unfurl::Unfurler;
 use vibevalley_protocol::{BizCode, Caller, EmbedKind, Envelope};
-use vibevalley_server::note::embed::Unfurler;
 
 use crate::support::RouterTestExt as _;
 
