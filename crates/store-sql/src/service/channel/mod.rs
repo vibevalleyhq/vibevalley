@@ -12,28 +12,9 @@ mod message;
 mod participant;
 mod room;
 
-pub use message::{DeliveryRow, MsgRow, NewDelivery, NewMessage, SearchParams};
-pub use participant::ParticipantRow;
-pub use room::{ChannelRow, NewThread};
-
-#[derive(Debug, Clone)]
-pub struct PlacedRow {
-    pub row: MsgRow,
-    pub channel_type: String,
-    pub root_number: Option<i64>,
-    pub top_id: String,
-    pub channel_name: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct UnreadRow {
-    pub r#type: String,
-    pub root_number: Option<i64>,
-    pub channel_name: String,
-    pub unread: i64,
-    pub mentions_you: bool,
-    pub latest_sender_name: Option<String>,
-}
+pub use vibevalley_work::store_types::{
+    ChannelRow, DeliveryRow, MsgRow, NewDelivery, NewMessage, NewThread, ParticipantRow, PlacedRow, SearchParams, UnreadRow,
+};
 
 #[derive(Clone)]
 pub struct ChannelService {

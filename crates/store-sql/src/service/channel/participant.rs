@@ -4,58 +4,23 @@
 use sea_orm::sea_query::{Alias, Expr, Func, OnConflict};
 use sea_orm::{ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder, Update};
 
-use super::ChannelService;
+use super::{ChannelService, ParticipantRow};
 use crate::db::entity::{channel_mention, channel_participant};
 use crate::db::{DbResult, Tx};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParticipantRow {
-    pub channel_id: String,
-    pub id: String,
-    pub kind: String,
-    pub name: String,
-    pub agent_id: Option<String>,
-    pub is_home: bool,
-    pub from_number: Option<i64>,
-    pub read_number: i64,
-    pub read_at: Option<i64>,
-    pub joined_at: i64,
-    pub left_at: Option<i64>,
-}
-
-impl ParticipantRow {
-    pub fn directory(id: impl Into<String>, kind: impl Into<String>, name: impl Into<String>, agent_id: Option<String>, at: i64) -> Self {
-        Self {
-            channel_id: String::new(),
-            id: id.into(),
-            kind: kind.into(),
-            name: name.into(),
-            agent_id,
-            is_home: false,
-            from_number: None,
-            read_number: 0,
-            read_at: None,
-            joined_at: at,
-            left_at: None,
-        }
-    }
-}
-
-impl From<channel_participant::Model> for ParticipantRow {
-    fn from(r: channel_participant::Model) -> Self {
-        Self {
-            channel_id: r.channel_id,
-            id: r.participant_id,
-            kind: r.kind,
-            name: r.name,
-            agent_id: r.agent_id,
-            is_home: r.is_home,
-            from_number: r.from_number,
-            read_number: r.read_number,
-            read_at: r.read_at,
-            joined_at: r.joined_at,
-            left_at: r.left_at,
-        }
+fn participant_row_from_model(r: channel_participant::Model) -> ParticipantRow {
+    ParticipantRow {
+        channel_id: r.channel_id,
+        id: r.participant_id,
+        kind: r.kind,
+        name: r.name,
+        agent_id: r.agent_id,
+        is_home: r.is_home,
+        from_number: r.from_number,
+        read_number: r.read_number,
+        read_at: r.read_at,
+        joined_at: r.joined_at,
+        left_at: r.left_at,
     }
 }
 
@@ -79,7 +44,7 @@ async fn directory_row<C: ConnectionTrait>(conn: &C, participant_id: &str) -> Db
     Ok(channel_participant::Entity::find_by_id((String::new(), participant_id.to_owned()))
         .one(conn)
         .await?
-        .map(Into::into))
+        .map(participant_row_from_model))
 }
 
 async fn upsert_directory_and_optional_room_impl<C: ConnectionTrait>(conn: &C, p: &ParticipantRow) -> DbResult<()> {
@@ -202,7 +167,7 @@ async fn participants_impl<C: ConnectionTrait>(conn: &C) -> DbResult<Vec<Partici
         .all(conn)
         .await?
         .into_iter()
-        .map(Into::into)
+        .map(participant_row_from_model)
         .collect())
 }
 

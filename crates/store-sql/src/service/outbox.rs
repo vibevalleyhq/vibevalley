@@ -7,7 +7,7 @@ use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use vibevalley_kit::db::DbBackendKind;
 pub use vibevalley_kit::queue::outbox::OutboxItem;
 use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_TABLE, OutboxStore as _, enqueue_outbox_sql};
-#[cfg(test)]
+#[cfg(any(test, feature = "fake"))]
 pub use vibevalley_kit::queue::outbox::{OUTBOX_STATUS_DONE, OUTBOX_STATUS_FAILED, OUTBOX_STATUS_PENDING};
 use vibevalley_protocol::ApiError;
 
@@ -124,7 +124,7 @@ impl OutboxService {
     }
 
     /// Lists all outbox items in insertion order.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "fake"))]
     pub async fn list(&self) -> Result<Vec<OutboxItem>, ApiError> {
         self.db.sql_outbox().list_all().await.map_err(|e| DbError::from(e).into())
     }

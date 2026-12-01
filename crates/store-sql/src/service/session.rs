@@ -350,7 +350,7 @@ async fn put_subagents_impl<C: ConnectionTrait>(db: &C, summary: &SessionSubagen
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "fake"))]
 async fn config_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<SessionConfig>> {
     let row = session::Entity::find_by_id(id.to_owned())
         .select_only()
@@ -799,7 +799,7 @@ impl SessionService {
         put_subagents_impl(tx, summary).await
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "fake"))]
     pub async fn config(&self, id: &str) -> DbResult<Option<SessionConfig>> {
         config_impl(self.db.read_conn(), id).await
     }

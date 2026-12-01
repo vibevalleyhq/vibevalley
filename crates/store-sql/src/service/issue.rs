@@ -644,7 +644,7 @@ impl IssueService {
             .await?)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "fake"))]
     pub async fn put(&self, issue: &Issue) -> DbResult<()> {
         put_issue_impl(self.db.write_conn(), issue).await
     }

@@ -8,103 +8,24 @@ use sea_orm::{
     QuerySelect, Update,
 };
 
-use super::{ChannelService, PlacedRow, count_by_two, limit_u64};
+use super::{ChannelService, DeliveryRow, MsgRow, NewDelivery, NewMessage, PlacedRow, SearchParams, count_by_two, limit_u64};
 use crate::db::entity::{channel, channel_delivery, channel_mention, channel_message, channel_participant, entity_link};
 use crate::db::{DbError, DbResult, Tx};
 use crate::service::link::EntityLinkService;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MsgRow {
-    pub id: String,
-    pub channel_id: String,
-    pub number: i64,
-    pub sender_id: String,
-    pub kind: String,
-    pub body: String,
-    pub meta: Option<String>,
-    pub send_key: Option<String>,
-    pub created_at: i64,
-    pub revision: i64,
-    pub reply_number: Option<i64>,
-    pub edited_at: Option<i64>,
-    pub deleted_at: Option<i64>,
-    pub pinned_at: Option<i64>,
-    pub reactions: Option<String>,
-    pub sender_name: String,
-    pub sender_kind: String,
-    pub sender_agent: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeliveryRow {
-    pub id: i64,
-    pub message_id: String,
-    pub channel_id: String,
-    pub recipient_kind: String,
-    pub recipient_id: String,
-    pub reason: String,
-    pub wakes: bool,
-    pub held_by: Option<String>,
-    pub status: String,
-    pub created_at: i64,
-    pub settled_at: Option<i64>,
-}
-
-pub struct SearchParams<'a> {
-    pub text: &'a str,
-    pub channel: &'a str,
-    pub sender: &'a str,
-    pub has_file: bool,
-    pub has_image: bool,
-    pub has_link: bool,
-    pub after: i64,
-    pub before: i64,
-    pub n: i64,
-}
-
-pub struct NewMessage<'a> {
-    pub id: &'a str,
-    pub channel_id: &'a str,
-    pub sender: &'a str,
-    pub sender_kind: &'a str,
-    pub sender_name: &'a str,
-    pub sender_agent: Option<&'a str>,
-    pub kind: &'a str,
-    pub body: &'a str,
-    pub meta: Option<&'a str>,
-    pub system_code: Option<&'a str>,
-    pub send_key: Option<&'a str>,
-    pub at: i64,
-    pub revision: i64,
-    pub reply_number: Option<i64>,
-}
-
-pub struct NewDelivery<'a> {
-    pub message_id: &'a str,
-    pub channel_id: &'a str,
-    pub recipient_kind: &'a str,
-    pub recipient_id: &'a str,
-    pub reason: &'a str,
-    pub wakes: bool,
-    pub held_by: Option<&'a str>,
-    pub at: i64,
-}
-
-impl From<channel_delivery::Model> for DeliveryRow {
-    fn from(r: channel_delivery::Model) -> Self {
-        Self {
-            id: r.id,
-            message_id: r.message_id,
-            channel_id: r.channel_id,
-            recipient_kind: r.recipient_kind,
-            recipient_id: r.recipient_id,
-            reason: r.reason,
-            wakes: r.wakes,
-            held_by: r.held_by,
-            status: r.status,
-            created_at: r.created_at,
-            settled_at: r.settled_at,
-        }
+fn delivery_row_from_model(r: channel_delivery::Model) -> DeliveryRow {
+    DeliveryRow {
+        id: r.id,
+        message_id: r.message_id,
+        channel_id: r.channel_id,
+        recipient_kind: r.recipient_kind,
+        recipient_id: r.recipient_id,
+        reason: r.reason,
+        wakes: r.wakes,
+        held_by: r.held_by,
+        status: r.status,
+        created_at: r.created_at,
+        settled_at: r.settled_at,
     }
 }
 
@@ -130,28 +51,26 @@ struct MsgQueryRow {
     sender_agent: Option<String>,
 }
 
-impl From<MsgQueryRow> for MsgRow {
-    fn from(r: MsgQueryRow) -> Self {
-        Self {
-            id: r.id,
-            channel_id: r.channel_id,
-            number: r.number,
-            sender_id: r.sender_id,
-            kind: r.kind,
-            body: r.body,
-            meta: r.meta,
-            send_key: r.send_key,
-            created_at: r.created_at,
-            revision: r.revision,
-            reply_number: r.reply_number,
-            edited_at: r.edited_at,
-            deleted_at: r.deleted_at,
-            pinned_at: r.pinned_at,
-            reactions: r.reactions,
-            sender_name: r.sender_name,
-            sender_kind: r.sender_kind,
-            sender_agent: r.sender_agent,
-        }
+fn msg_row_from_query(r: MsgQueryRow) -> MsgRow {
+    MsgRow {
+        id: r.id,
+        channel_id: r.channel_id,
+        number: r.number,
+        sender_id: r.sender_id,
+        kind: r.kind,
+        body: r.body,
+        meta: r.meta,
+        send_key: r.send_key,
+        created_at: r.created_at,
+        revision: r.revision,
+        reply_number: r.reply_number,
+        edited_at: r.edited_at,
+        deleted_at: r.deleted_at,
+        pinned_at: r.pinned_at,
+        reactions: r.reactions,
+        sender_name: r.sender_name,
+        sender_kind: r.sender_kind,
+        sender_agent: r.sender_agent,
     }
 }
 
@@ -181,34 +100,32 @@ struct PlacedQueryRow {
     channel_name: String,
 }
 
-impl From<PlacedQueryRow> for PlacedRow {
-    fn from(r: PlacedQueryRow) -> Self {
-        Self {
-            row: MsgRow {
-                id: r.id,
-                channel_id: r.channel_id,
-                number: r.number,
-                sender_id: r.sender_id,
-                kind: r.kind,
-                body: r.body,
-                meta: r.meta,
-                send_key: r.send_key,
-                created_at: r.created_at,
-                revision: r.revision,
-                reply_number: r.reply_number,
-                edited_at: r.edited_at,
-                deleted_at: r.deleted_at,
-                pinned_at: r.pinned_at,
-                reactions: r.reactions,
-                sender_name: r.sender_name,
-                sender_kind: r.sender_kind,
-                sender_agent: r.sender_agent,
-            },
-            channel_type: r.channel_type,
-            root_number: r.root_number,
-            top_id: r.top_id,
-            channel_name: r.channel_name,
-        }
+fn placed_row_from_query(r: PlacedQueryRow) -> PlacedRow {
+    PlacedRow {
+        row: MsgRow {
+            id: r.id,
+            channel_id: r.channel_id,
+            number: r.number,
+            sender_id: r.sender_id,
+            kind: r.kind,
+            body: r.body,
+            meta: r.meta,
+            send_key: r.send_key,
+            created_at: r.created_at,
+            revision: r.revision,
+            reply_number: r.reply_number,
+            edited_at: r.edited_at,
+            deleted_at: r.deleted_at,
+            pinned_at: r.pinned_at,
+            reactions: r.reactions,
+            sender_name: r.sender_name,
+            sender_kind: r.sender_kind,
+            sender_agent: r.sender_agent,
+        },
+        channel_type: r.channel_type,
+        root_number: r.root_number,
+        top_id: r.top_id,
+        channel_name: r.channel_name,
     }
 }
 
@@ -287,7 +204,7 @@ async fn query_msgs<C: ConnectionTrait>(conn: &C, build: impl FnOnce(&mut Select
         .all(conn)
         .await?
         .into_iter()
-        .map(Into::into)
+        .map(msg_row_from_query)
         .collect())
 }
 
@@ -297,7 +214,7 @@ async fn query_msg_opt<C: ConnectionTrait>(conn: &C, build: impl FnOnce(&mut Sel
     Ok(MsgQueryRow::find_by_statement(conn.get_database_backend().build(&stmt))
         .one(conn)
         .await?
-        .map(Into::into))
+        .map(msg_row_from_query))
 }
 
 async fn messages_cursor_impl<C: ConnectionTrait>(
@@ -425,7 +342,7 @@ async fn user_mentions_impl<C: ConnectionTrait>(conn: &C, viewer: &str) -> DbRes
     .order_by((channel_message::Entity, channel_message::Column::Id), Order::Asc);
 
     let rows = PlacedQueryRow::find_by_statement(conn.get_database_backend().build(&stmt)).all(conn).await?;
-    Ok(rows.into_iter().map(Into::into).collect())
+    Ok(rows.into_iter().map(placed_row_from_query).collect())
 }
 
 async fn recent_duplicate_impl<C: ConnectionTrait>(conn: &C, sender: &str, channel_id: &str, body: &str, since: i64) -> DbResult<Option<String>> {
@@ -745,7 +662,7 @@ async fn search_messages_impl<C: ConnectionTrait>(conn: &C, q: &SearchParams<'_>
         .limit(limit_u64(q.n));
 
     let rows = PlacedQueryRow::find_by_statement(backend.build(&stmt)).all(conn).await?;
-    Ok(rows.into_iter().map(Into::into).collect())
+    Ok(rows.into_iter().map(placed_row_from_query).collect())
 }
 
 async fn notification_receipt_impl<C: ConnectionTrait>(conn: &C, id: &str, viewer: &str) -> DbResult<Option<(Option<i64>, bool)>> {
@@ -859,7 +776,7 @@ async fn pending_deliveries_all_impl<C: ConnectionTrait>(conn: &C) -> DbResult<V
         .all(conn)
         .await?
         .into_iter()
-        .map(Into::into)
+        .map(delivery_row_from_model)
         .collect())
 }
 
@@ -878,7 +795,7 @@ async fn pending_deliveries_for_recipient_impl<C: ConnectionTrait>(
         .all(conn)
         .await?
         .into_iter()
-        .map(Into::into)
+        .map(delivery_row_from_model)
         .collect())
 }
 

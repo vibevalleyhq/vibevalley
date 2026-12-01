@@ -12921,6 +12921,7 @@ dependencies = [
  "vibevalley-realtime",
  "vibevalley-server",
  "vibevalley-store-sql",
+ "vibevalley-work",
  "zip",
 ]
 
@@ -12957,6 +12958,7 @@ dependencies = [
  "vibevalley-kit",
  "vibevalley-note",
  "vibevalley-protocol",
+ "vibevalley-work",
 ]
 
 [[package]]
@@ -12972,6 +12974,40 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-segmentation",
  "unicode-width",
+]
+
+[[package]]
+name = "vibevalley-work"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "axum",
+ "backon",
+ "base64 0.23.1",
+ "futures-util",
+ "hex",
+ "jiff 1.0.3",
+ "parking_lot",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.2",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "vibevalley-core",
+ "vibevalley-files",
+ "vibevalley-git",
+ "vibevalley-i18n",
+ "vibevalley-kit",
+ "vibevalley-note",
+ "vibevalley-oar",
+ "vibevalley-protocol",
 ]
 
 [[package]]

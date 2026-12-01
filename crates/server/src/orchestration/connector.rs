@@ -352,7 +352,8 @@ impl ConnectorWorkflow {
             board: board.clone(),
             runtime: runtime.clone(),
         });
-        let connector = Connector::open_async(ctx.clone(), setting, options, host).await?;
+        let _ = &setting;
+        let connector = crate::connector::open_connector_async(ctx.clone(), options, host).await?;
         let notify = Arc::new(NotifyRouter::new(notify_options.clone()));
         if let (Ok(raw_issues), Ok(sessions)) = (ctx.service.issue.all().await, ctx.service.session.all().await) {
             let derived = vibevalley_core::derive_issues(&raw_issues, &sessions);

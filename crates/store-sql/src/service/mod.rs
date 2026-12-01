@@ -226,7 +226,7 @@ impl Service {
         self.database.transaction(f).await
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "fake"))]
     pub async fn write_dirty<T, E>(&self, f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<(T, SliceMask), E>> + Send) -> Result<(T, SliceMask), E>
     where
         E: From<DbError>,

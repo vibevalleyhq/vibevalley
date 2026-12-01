@@ -331,7 +331,7 @@ mod tests {
         });
         let (runtime, opened) = Runtime::open_async(ctx.clone(), driver, RuntimeConfig::under(dir.path())).await.unwrap();
         let board = Board::open_async(ctx.clone(), runtime.clone(), opened, None).await.unwrap();
-        let scheduler = CronScheduler::open_async(ctx.clone()).await.unwrap();
+        let scheduler = crate::cron::open_scheduler_async(ctx.clone()).await.unwrap();
 
         let heard = Arc::new(AtomicUsize::new(0));
         let heard_cb = heard.clone();
@@ -427,7 +427,7 @@ mod tests {
         let driver = Arc::new(RuntimeDriver { registry, model: None });
         let (runtime, opened) = Runtime::open_async(ctx.clone(), driver, RuntimeConfig::under(dir.path())).await.unwrap();
         let board = Board::open_async(ctx.clone(), runtime, opened, None).await.unwrap();
-        let scheduler = CronScheduler::open_async(ctx.clone()).await.unwrap();
+        let scheduler = crate::cron::open_scheduler_async(ctx.clone()).await.unwrap();
 
         type DigestCall = (String, i64, DigestTargets, String);
         let calls: Arc<Mutex<Vec<DigestCall>>> = Arc::new(Mutex::new(Vec::new()));

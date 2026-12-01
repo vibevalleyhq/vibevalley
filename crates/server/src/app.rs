@@ -11,12 +11,12 @@ use crate::boot::{
     apply_env_overrides, build_runtimes, open_context, register_session_reported_outbox, seat_orchestrators_and_watch, seed_starter_issues_on_boot,
     spawn_skin_event_bridge,
 };
-use crate::channel::Chat;
+use crate::channel::{Chat, open_chat_async};
 use crate::config::failed;
 pub use crate::config::{Config, StartError, StartErrorKind};
 use crate::connector::Connector;
 use crate::context::{Context, install_tls};
-use crate::cron::Scheduler as CronScheduler;
+use crate::cron::{Scheduler as CronScheduler, open_scheduler_async};
 use crate::debug::DebugKit;
 use crate::debug_sources::build_debug_kit;
 use crate::game::Game;
@@ -28,7 +28,7 @@ use crate::note::Manager as NoteManager;
 use crate::orchestration::{IssueChat, Orchestration, OrchestrationParts, SessionChat};
 use crate::projection::finish_boot_and_start_feeds;
 use crate::provider::Provider;
-use crate::repo::Repo;
+use crate::repo::{Repo, RepoServerExt as _};
 use crate::router::{AppCore, Router};
 use crate::runtime::{Runtime, RuntimeConfig, SessionDriver};
 use crate::service::Service;
@@ -188,7 +188,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     let memory = Memory::open(ctx.clone(), profile.clone());
     memory.register_outbox();
 
-    let channel = Box::pin(Chat::open_async(ctx.clone(), storage.clone(), config.link_previews))
+    let channel = Box::pin(open_chat_async(ctx.clone(), storage.clone(), config.link_previews))
         .await
         .map_err(|e| failed("the chat")(&e.message))?;
     Box::pin(seat_orchestrators_and_watch(&ctx, &profile, &channel)).await;
@@ -230,13 +230,13 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     .await
     .map_err(|e| failed("the board")(&e))?;
     seed_starter_issues_on_boot(&config, &setting, &board).await;
-    let publisher = overrides.publisher.unwrap_or_else(|| Arc::new(crate::issue::Publisher::from_setting(&setting)));
+    let publisher = overrides.publisher.unwrap_or_else(|| Arc::new(crate::repo::publisher_from_setting(&setting)));
     let pull = Box::pin(Pull::open_async(ctx.clone(), publisher, Some(repo.clone()), Some(board.clone()), None, None))
         .await
         .map_err(|e| failed("the pulls")(&e.message))?;
     pull.start_poller(config.poll_pulls);
 
-    let cron = CronScheduler::open_async(ctx.clone()).await.map_err(|e| failed("the crons")(&e.message))?;
+    let cron = open_scheduler_async(ctx.clone()).await.map_err(|e| failed("the crons")(&e.message))?;
     let voice = Voice::open(VoiceParts {
         ctx: ctx.clone(),
         setting: setting.clone(),

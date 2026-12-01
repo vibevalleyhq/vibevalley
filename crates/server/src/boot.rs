@@ -319,7 +319,7 @@ mod tests {
             Arc::new(PublicDownload),
         ));
         let storage = Storage::open_async(&home, ctx.clone()).await.unwrap();
-        let channel = Chat::open_async(ctx.clone(), storage, false).await.unwrap();
+        let channel = crate::channel::open_chat_async(ctx.clone(), storage, false).await.unwrap();
         let repo = Repo::open_async(&work_root, 2).await.unwrap();
         let cfg = RuntimeConfig {
             data_dir: home.join("issues"),

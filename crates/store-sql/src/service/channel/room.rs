@@ -7,84 +7,29 @@ use sea_orm::{
     QuerySelect, Update,
 };
 
-use super::{ChannelService, UnreadRow, limit_u64};
+use super::{ChannelRow, ChannelService, NewThread, UnreadRow, limit_u64};
 use crate::db::entity::{channel, channel_delivery, channel_mention, channel_message, channel_participant, entity_link};
 use crate::db::{DbError, DbResult, Tx};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChannelRow {
-    pub id: String,
-    pub r#type: String,
-    pub is_default: bool,
-    pub root_id: Option<String>,
-    pub root_number: Option<i64>,
-    pub last_number: Option<i64>,
-    pub reply_count: i64,
-    pub created_at: i64,
-    pub name: Option<String>,
-    pub description: Option<String>,
-    pub repo: Option<String>,
-    pub parent_id: Option<String>,
-    pub revision: i64,
-    pub category: Option<String>,
-    pub position: Option<i64>,
-    pub archived_at: Option<i64>,
-    pub notify: String,
-}
-
-impl ChannelRow {
-    pub fn empty(id: &str, kind: &str, created_at: i64) -> ChannelRow {
-        ChannelRow {
-            id: id.into(),
-            r#type: kind.into(),
-            is_default: false,
-            root_id: None,
-            root_number: None,
-            last_number: None,
-            reply_count: 0,
-            created_at,
-            name: None,
-            description: None,
-            repo: None,
-            parent_id: None,
-            revision: 0,
-            category: None,
-            position: None,
-            archived_at: None,
-            notify: "all".into(),
-        }
-    }
-}
-
-pub struct NewThread<'a> {
-    pub id: &'a str,
-    pub root_id: &'a str,
-    pub root_number: i64,
-    pub parent_id: &'a str,
-    pub at: i64,
-}
-
-impl From<channel::Model> for ChannelRow {
-    fn from(r: channel::Model) -> Self {
-        Self {
-            id: r.id,
-            r#type: r.channel_type,
-            is_default: r.is_default,
-            root_id: r.root_id,
-            root_number: r.root_number,
-            last_number: r.last_number,
-            reply_count: r.reply_count,
-            created_at: r.created_at,
-            name: r.name,
-            description: r.description,
-            repo: r.repo,
-            parent_id: r.parent_id,
-            revision: r.revision,
-            category: r.category,
-            position: r.position,
-            archived_at: r.archived_at,
-            notify: r.notify,
-        }
+fn channel_row_from_model(r: channel::Model) -> ChannelRow {
+    ChannelRow {
+        id: r.id,
+        r#type: r.channel_type,
+        is_default: r.is_default,
+        root_id: r.root_id,
+        root_number: r.root_number,
+        last_number: r.last_number,
+        reply_count: r.reply_count,
+        created_at: r.created_at,
+        name: r.name,
+        description: r.description,
+        repo: r.repo,
+        parent_id: r.parent_id,
+        revision: r.revision,
+        category: r.category,
+        position: r.position,
+        archived_at: r.archived_at,
+        notify: r.notify,
     }
 }
 
@@ -98,16 +43,14 @@ struct UnreadQueryRow {
     latest_sender_name: Option<String>,
 }
 
-impl From<UnreadQueryRow> for UnreadRow {
-    fn from(r: UnreadQueryRow) -> Self {
-        Self {
-            r#type: r.channel_type,
-            root_number: r.root_number,
-            channel_name: r.channel_name,
-            unread: r.unread,
-            mentions_you: r.mentions_you != 0,
-            latest_sender_name: r.latest_sender_name,
-        }
+fn unread_row_from_query(r: UnreadQueryRow) -> UnreadRow {
+    UnreadRow {
+        r#type: r.channel_type,
+        root_number: r.root_number,
+        channel_name: r.channel_name,
+        unread: r.unread,
+        mentions_you: r.mentions_you != 0,
+        latest_sender_name: r.latest_sender_name,
     }
 }
 
@@ -240,7 +183,7 @@ async fn all_channels_impl<C: ConnectionTrait>(conn: &C) -> DbResult<Vec<Channel
         .all(conn)
         .await?
         .into_iter()
-        .map(Into::into)
+        .map(channel_row_from_model)
         .collect())
 }
 
@@ -253,7 +196,7 @@ async fn recent_channels_impl<C: ConnectionTrait>(conn: &C, n: i64) -> DbResult<
         .all(conn)
         .await?
         .into_iter()
-        .map(Into::into)
+        .map(channel_row_from_model)
         .collect())
 }
 
@@ -371,7 +314,7 @@ async fn unread_of_impl<C: ConnectionTrait>(conn: &C, participant: &str, channel
         .to_owned();
 
     let rows = UnreadQueryRow::find_by_statement(conn.get_database_backend().build(&stmt)).all(conn).await?;
-    Ok(rows.into_iter().map(Into::into).collect())
+    Ok(rows.into_iter().map(unread_row_from_query).collect())
 }
 
 async fn bump_revision_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<i64> {

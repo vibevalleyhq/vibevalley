@@ -12,55 +12,10 @@ use super::{batch_chunk_rows, with_write_tx};
 use crate::db::entity::{connector_account, connector_inbound, connector_outbox};
 use crate::db::enums::DbConnectorOutboxState;
 use crate::db::{Database, DbResult};
+pub use vibevalley_work::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
 
 const CONNECTOR_INBOUND_BATCH_ROWS: usize = batch_chunk_rows(9);
 const CONNECTOR_OUTBOX_BATCH_ROWS: usize = batch_chunk_rows(8);
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct ConnectorAccountRow {
-    pub secrets: String,
-    /// `""` until the user pairs by a message.
-    pub user: String,
-    pub pair_code: String,
-    pub cursor: String,
-    pub reply_context: String,
-    pub last_inbound: i64,
-    pub paused_until: i64,
-    pub connected_at: i64,
-    pub channel: Option<String>,
-}
-
-impl std::fmt::Debug for ConnectorAccountRow {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ConnectorAccountRow")
-            .field("secrets", &"***")
-            .field("user", &self.user)
-            .field("pair_code", &self.pair_code)
-            .field("cursor", &self.cursor)
-            .field("reply_context", &self.reply_context)
-            .field("last_inbound", &self.last_inbound)
-            .field("paused_until", &self.paused_until)
-            .field("connected_at", &self.connected_at)
-            .field("channel", &self.channel)
-            .finish()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConnectorInboundRow {
-    pub id: String,
-    pub from: String,
-    pub text: String,
-    pub reply: String,
-    pub quoted: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConnectorOutgoingRow {
-    pub seq: i64,
-    pub message: String,
-    pub body: String,
-}
 
 fn nonempty(value: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
