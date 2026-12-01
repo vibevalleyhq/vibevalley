@@ -4,6 +4,7 @@ import type { Agent, BaseCellValue, BaseColumn, BaseDecoration, BaseGalleryConfi
 import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../../../design/Icon";
+import { Pressable, Region } from "../../../design/layout";
 import { Bubble } from "../../../design/Tip";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
@@ -183,12 +184,12 @@ export function BaseGalleryCard(props: {
   });
 
   return (
-    <View
+    <Region
       testID={`base-gallery-card-${props.row.id}`}
       class={`${props.width === undefined ? cardWidthClass() : ""} overflow-hidden rounded-lg border border-line bg-page hover:border-faint`}
       style={props.width === undefined ? undefined : { width: props.width }}
     >
-      <View role="button" testID={`base-gallery-cover-${props.row.id}`} onPress={props.onPeekRow} class={coverBoxClass()}>
+      <Pressable testID={`base-gallery-cover-${props.row.id}`} onPress={props.onPeekRow} class={coverBoxClass()}>
         <If when={compareCover()}>
           {(cover) => (
             <CompareHoldCover
@@ -224,7 +225,7 @@ export function BaseGalleryCard(props: {
             </View>
           )}
         </If>
-      </View>
+      </Pressable>
 
       <View class="gap-1.5 p-3">
         <View role="button" onPress={props.onPeekRow} class="flex-row items-center justify-between gap-2">
@@ -262,6 +263,6 @@ export function BaseGalleryCard(props: {
           </Each>
         </View>
       </View>
-    </View>
+    </Region>
   );
 }

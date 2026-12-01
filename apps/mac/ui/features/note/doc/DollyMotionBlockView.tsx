@@ -7,7 +7,7 @@ import type { DocBlock } from "@vibevalley/protocol";
 import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
-import { Toggle } from "../../../design/layout";
+import { Region, Toggle } from "../../../design/layout";
 import { Slider } from "../../../design/Slider";
 import { jsonBool, jsonNum, jsonStr, parseJsonObject } from "../../../infra/base/json";
 import { useVdpNode } from "../../../infra/vdpProbe";
@@ -160,7 +160,7 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
   });
 
   return (
-    <View testID={`doc-dolly-block-${props.block.id}`} class="min-w-0 gap-2 overflow-hidden rounded-lg border border-line bg-side p-2.5">
+    <Region testID={`doc-dolly-block-${props.block.id}`} class="min-w-0 gap-2 overflow-hidden rounded-lg border border-line bg-side p-2.5">
       <View class="min-w-0 flex-row items-center justify-between gap-2">
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
           <Icon name="play" size={14} tone="accent" />
@@ -271,6 +271,6 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
           />
         </View>
       </If>
-    </View>
+    </Region>
   );
 }

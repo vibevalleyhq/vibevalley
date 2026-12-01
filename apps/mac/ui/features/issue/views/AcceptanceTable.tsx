@@ -4,6 +4,7 @@ import { t } from "@vibevalley/i18n";
 import type { AcceptanceProgress, Issue } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
+import { Region } from "../../../design/layout";
 import { AcceptanceReviewer, EmbeddedBaseView, type HostedBase } from "../../note";
 
 /** The tally of an acceptance table: passed over all, then what failed and what still waits. */
@@ -31,7 +32,7 @@ export function AcceptanceProgressMark(props: { readonly progress: AcceptancePro
 function AcceptanceTable(props: { readonly issue: Issue }) {
   const reviewing = signal(false);
   return (
-    <View testID="issue-acceptance" class="min-w-0 gap-2 py-1">
+    <Region testID="issue-acceptance" class="min-w-0 gap-2 py-1">
       <View class="min-h-6 flex-row items-center justify-between gap-2">
         <Text class="text-xs font-semibold text-muted">{t("web.issue.acceptance.title")}</Text>
         <View class="flex-row items-center gap-2">
@@ -49,7 +50,7 @@ function AcceptanceTable(props: { readonly issue: Issue }) {
           </>
         )}
       </If>
-    </View>
+    </Region>
   );
 }
 

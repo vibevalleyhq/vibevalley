@@ -9,7 +9,7 @@ import { GenUi } from "../../../design/code/GenUi";
 import { TextInput } from "../../../design/Field";
 import { followDesignHref, useDesignHost, type DesignGenUiActionEvent, type DesignJsonObject, type DesignSvgNodeSelectEvent } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
-import { Pressable } from "../../../design/layout";
+import { Pressable, Region } from "../../../design/layout";
 import { parseJsonValueObject } from "../../../infra/base/json";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { BlockFrame } from "./BlockFrame";
@@ -249,7 +249,7 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
 
         {/* Without steps there is nothing to switch, so the hint to switch steps stays away until a node is picked. */}
         <If when={steps().length > 0 || activeAnnotation() !== undefined}>
-          <View testID={`doc-svg-annotation-${props.block.id}`} class="min-w-0 gap-1 border-t border-line pt-2.5">
+          <Region testID={`doc-svg-annotation-${props.block.id}`} class="min-w-0 gap-1 border-t border-line pt-2.5">
             <If
               when={activeAnnotation()}
               else={
@@ -291,7 +291,7 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
                 </View>
               )}
             </If>
-          </View>
+          </Region>
         </If>
 
         {renderLinkedWidget()}

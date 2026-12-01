@@ -5,8 +5,10 @@ import { t } from "@vibevalley/i18n";
 import type { BaseCellValue, BaseColumn, BaseRow, ComparePair, MediaAnnotation, NoteId } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
+import { useDesignProbe } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { Region } from "../../../design/layout";
 import { fadeAnimation } from "../../../design/motion";
 import { Segmented } from "../../../design/Segmented";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
@@ -344,6 +346,15 @@ export function CompareReviewer(props: {
       class="mx-auto flex-col overflow-hidden rounded-xl border border-line bg-elevated shadow-float"
       style={size()}
     >
+      <If when={props.open}>
+        {() => {
+          useDesignProbe(
+            () => "compare-reviewer",
+            () => ({ role: "dialog" }),
+          );
+          return null;
+        }}
+      </If>
       <View class="shrink-0 flex-row flex-wrap items-center justify-between gap-3 border-b border-line bg-side px-4 py-2.5">
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="flex-row items-center gap-2">
@@ -439,50 +450,66 @@ export function CompareReviewer(props: {
             </View>
           </If>
           <If when={!annotating() && mode() === "side"}>
-            <View testID="compare-review-side" class="min-h-0 flex-1 flex-row gap-3">
+            <Region testID="compare-review-side" class="min-h-0 flex-1 flex-row gap-3">
               <Stage testID="compare-review-before" src={before()} label={t("web.note.compareReview.before")} zoom={zoom()} pan={pan()} />
               <Stage testID="compare-review-after" src={after()} label={t("web.note.compareReview.after")} zoom={zoom()} pan={pan()} />
-            </View>
+            </Region>
           </If>
           <If when={!annotating() && mode() === "slider"}>
-            <View
-              testID="compare-review-slider"
-              ref={(el) => {
-                sliderRef = el;
-              }}
-              {...slider.panHandlers}
-              class="relative min-h-0 flex-1"
-            >
-              <View class="absolute inset-0 flex-row">
-                <Stage testID="compare-review-slider-after" src={after()} label={t("web.note.compareReview.after")} zoom={zoom()} pan={pan()} />
-              </View>
-              <View class="absolute top-0 bottom-0 left-0 overflow-hidden" style={{ width: `${split()}%` }}>
-                <View class="absolute top-0 bottom-0 left-0 flex-row" style={{ width: `${split() > 0 ? 10_000 / split() : 100}%` }}>
-                  <Stage testID="compare-review-slider-before" src={before()} label={t("web.note.compareReview.before")} zoom={zoom()} pan={pan()} />
+            {() => {
+              useDesignProbe(
+                () => "compare-review-slider",
+                () => ({ role: "region", getRef: () => sliderRef }),
+              );
+              return (
+                <View
+                  testID="compare-review-slider"
+                  ref={(el) => {
+                    sliderRef = el;
+                  }}
+                  {...slider.panHandlers}
+                  class="relative min-h-0 flex-1"
+                >
+                  <View class="absolute inset-0 flex-row">
+                    <Stage testID="compare-review-slider-after" src={after()} label={t("web.note.compareReview.after")} zoom={zoom()} pan={pan()} />
+                  </View>
+                  <View class="absolute top-0 bottom-0 left-0 overflow-hidden" style={{ width: `${split()}%` }}>
+                    <View class="absolute top-0 bottom-0 left-0 flex-row" style={{ width: `${split() > 0 ? 10_000 / split() : 100}%` }}>
+                      <Stage testID="compare-review-slider-before" src={before()} label={t("web.note.compareReview.before")} zoom={zoom()} pan={pan()} />
+                    </View>
+                  </View>
+                  <View class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-paper shadow-raise" style={{ left: `${split()}%` }} />
                 </View>
-              </View>
-              <View class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-paper shadow-raise" style={{ left: `${split()}%` }} />
-            </View>
+              );
+            }}
           </If>
           <If when={!annotating() && mode() === "toggle"}>
-            <Press
-              testID="compare-review-toggle"
-              accessibilityLabel={t("web.note.compareReview.holdHint")}
-              onPressDown={() => holding.set(true)}
-              onPressUp={() => holding.set(false)}
-              class="min-h-0 flex-1 flex-row"
-            >
-              <Stage
-                testID={holding() ? "compare-review-toggle-before" : "compare-review-toggle-after"}
-                src={holding() ? before() : after()}
-                label={holding() ? t("web.note.compareReview.before") : t("web.note.compareReview.after")}
-                zoom={zoom()}
-                pan={pan()}
-              />
-            </Press>
+            {() => {
+              useDesignProbe(
+                () => "compare-review-toggle",
+                () => ({ role: "region" }),
+              );
+              return (
+                <Press
+                  testID="compare-review-toggle"
+                  accessibilityLabel={t("web.note.compareReview.holdHint")}
+                  onPressDown={() => holding.set(true)}
+                  onPressUp={() => holding.set(false)}
+                  class="min-h-0 flex-1 flex-row"
+                >
+                  <Stage
+                    testID={holding() ? "compare-review-toggle-before" : "compare-review-toggle-after"}
+                    src={holding() ? before() : after()}
+                    label={holding() ? t("web.note.compareReview.before") : t("web.note.compareReview.after")}
+                    zoom={zoom()}
+                    pan={pan()}
+                  />
+                </Press>
+              );
+            }}
           </If>
           <If when={!annotating() && mode() === "diff"}>
-            <View testID="compare-review-diff" class="min-h-0 flex-1 flex-row">
+            <Region testID="compare-review-diff" class="min-h-0 flex-1 flex-row">
               <Stage
                 testID="compare-review-diff-after"
                 src={after()}
@@ -491,7 +518,7 @@ export function CompareReviewer(props: {
                 pan={pan()}
                 overlay={diff()?.maskDataUrl ?? undefined}
               />
-            </View>
+            </Region>
           </If>
         </If>
       </View>
@@ -532,18 +559,24 @@ export function CompareReviewer(props: {
           </View>
           <View class="flex-row items-center gap-3">
             <If when={diff()}>
-              {(d) => (
-                <Text testID="compare-review-diff-stats" class="text-2xs text-muted tabular-nums">
-                  {d().ok
-                    ? `${t("web.note.compareReview.changed", { pct: Math.round(d().changed * 1000) / 10 })} · ${t("web.note.compareReview.sizes", {
-                        bw: d().beforeWidth,
-                        bh: d().beforeHeight,
-                        aw: d().afterWidth,
-                        ah: d().afterHeight,
-                      })}`
-                    : t("web.note.compareReview.diffUnavailable", { reason: d().error ?? "" })}
-                </Text>
-              )}
+              {(d) => {
+                useDesignProbe(
+                  () => "compare-review-diff-stats",
+                  () => ({ role: "text" }),
+                );
+                return (
+                  <Text testID="compare-review-diff-stats" class="text-2xs text-muted tabular-nums">
+                    {d().ok
+                      ? `${t("web.note.compareReview.changed", { pct: Math.round(d().changed * 1000) / 10 })} · ${t("web.note.compareReview.sizes", {
+                          bw: d().beforeWidth,
+                          bh: d().beforeHeight,
+                          aw: d().afterWidth,
+                          ah: d().afterHeight,
+                        })}`
+                      : t("web.note.compareReview.diffUnavailable", { reason: d().error ?? "" })}
+                  </Text>
+                );
+              }}
             </If>
             <Text class="text-2xs text-faint">{t("web.note.compareReview.keys")}</Text>
           </View>

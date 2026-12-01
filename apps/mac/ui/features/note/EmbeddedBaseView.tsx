@@ -1,7 +1,8 @@
-import { computed, effect, signal, View } from "nsh";
+import { computed, effect, signal } from "nsh";
 
 import type { IssueId, NoteId } from "@vibevalley/protocol";
 
+import { Region } from "../../design/layout";
 import { SkeletonLines } from "../../design/Skeleton";
 import { toast } from "../../design/toasts";
 import { reasonOf } from "../../infra/api";
@@ -41,7 +42,7 @@ export function EmbeddedBaseView(props: { readonly noteId: NoteId; readonly view
   });
 
   return (
-    <View testID={props.testid} class="min-w-0" style={{ height: height() }}>
+    <Region testID={props.testid} class="min-w-0" style={{ height: height() }}>
       <If when={note()} else={<SkeletonLines rows={["92%", "70%", "84%"]} gap="sm" />}>
         {(n) => {
           const actions = createBaseHostActions({ note: n, activeSheetId, queries, toast: (msg) => toast(msg) });
@@ -72,7 +73,7 @@ export function EmbeddedBaseView(props: { readonly noteId: NoteId; readonly view
           );
         }}
       </If>
-    </View>
+    </Region>
   );
 }
 

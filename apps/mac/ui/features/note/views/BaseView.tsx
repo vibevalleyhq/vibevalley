@@ -1224,8 +1224,7 @@ export function BaseView(props: BaseViewProps) {
                             }}
                           </List>
 
-                          <View
-                            role="button"
+                          <Pressable
                             testID="base-add-row-inline"
                             accessibilityLabel={t("web.note.base.addRow")}
                             onPress={() => {
@@ -1235,7 +1234,7 @@ export function BaseView(props: BaseViewProps) {
                           >
                             <Icon name="add" size={12} tone="faint" />
                             <Text class="text-xs text-faint">{t("web.note.base.addRowInline")}</Text>
-                          </View>
+                          </Pressable>
 
                           <If when={summaries().length > 0 || props.onMutateView !== undefined}>
                             {/* Until a column has a summary the row stays blank; hovering a cell offers one. */}

@@ -7,6 +7,7 @@ import { Button } from "../../../design/Button";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { Region } from "../../../design/layout";
 import { createAct } from "../../../infra/act";
 import { api } from "../../../infra/api";
 import { onCleanup } from "../../../infra/solid";
@@ -130,7 +131,7 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
 
   return (
     // No frame of its own: the card, the post or the player inside is the block's single hairline.
-    <View testID={`doc-embed-${props.block.id}`} class="relative min-w-0 gap-1.5">
+    <Region testID={`doc-embed-${props.block.id}`} class="relative min-w-0 gap-1.5">
       <If when={loading()}>
         <View class="flex-row items-center gap-1.5">
           <Text class="text-2xs text-muted">{t("web.note.embed.loadingMeta")}</Text>
@@ -328,6 +329,6 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
       <If when={provider() === "twitter" || isVideoProvider() ? props.block.caption : undefined}>
         {(cap) => <Text class="text-2xs text-muted">{cap()}</Text>}
       </If>
-    </View>
+    </Region>
   );
 }
