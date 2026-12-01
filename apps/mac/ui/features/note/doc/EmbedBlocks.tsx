@@ -37,6 +37,7 @@ import { VdpAnchor } from "../../../infra/vdpProbe";
 import { createTypedNote, noteBaseQuery } from "../store";
 import { baseCellItems, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook, ratingRangeOf } from "../views/baseModel";
 import { buildSandboxedHtml, SANDBOX_CSP, useNoteDirectory } from "../views/noteFiles";
+import { BlockFrame } from "./BlockFrame";
 import { buildVisualReviewBaseDocument, resolveIssueRef } from "./docOps";
 import { type DocAnnotationRef, severityVisualOf } from "./mediaAnnotationModel";
 import { MediaAnnotationStage } from "./MediaAnnotationOverlay";
@@ -464,6 +465,7 @@ export function PreviewBlockView(props: {
           block={props.block}
           html={sandboxHtmlForPreview(props.block.entry, props.block.title)}
           dirLoading={false}
+          entryMissing
           onUpdate={props.onUpdate}
         />
       }
@@ -486,7 +488,17 @@ function PreviewWithDirectory(props: { readonly block: PreviewBlockData; readonl
     }
     return buildSandboxedHtml(map, props.block.entry);
   });
-  return <PreviewBlockFrame block={props.block} note={props.note} html={html()} dirLoading={snapshot().loading} onUpdate={props.onUpdate} />;
+  const entryMissing = computed(() => !snapshot().loading && !snapshot().contents.has(props.block.entry));
+  return (
+    <PreviewBlockFrame
+      block={props.block}
+      note={props.note}
+      html={html()}
+      dirLoading={snapshot().loading}
+      entryMissing={entryMissing()}
+      onUpdate={props.onUpdate}
+    />
+  );
 }
 
 function PreviewBlockFrame(props: {
@@ -494,6 +506,8 @@ function PreviewBlockFrame(props: {
   readonly note?: Note | undefined;
   readonly html: string;
   readonly dirLoading: boolean;
+  /** No file at the entry path: the frame says so instead of showing a blank sandbox. */
+  readonly entryMissing: boolean;
   readonly onUpdate: (next: PreviewBlockData) => void;
 }) {
   const queries = useQueryClient();
@@ -502,7 +516,7 @@ function PreviewBlockFrame(props: {
 
   effect(() => {
     const n = props.note;
-    if (!n || props.dirLoading) return;
+    if (!n || props.dirLoading || props.entryMissing) return;
     if (n.cover?.seq === n.seq) return;
     const capture = currentHost().captureWebView;
     if (capture === undefined) return;
@@ -542,13 +556,14 @@ function PreviewBlockFrame(props: {
   });
 
   return (
-    <View testID={`doc-preview-${props.block.id}`} class="group relative min-w-0 overflow-hidden rounded-lg border border-line bg-side">
-      <View class="min-w-0 flex-row items-center gap-1.5 border-b border-line px-3 py-1.5 pr-10">
-        <Icon name="web" size={14} tone="muted" />
-        <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{props.block.title || t("web.note.doc.previewTitle")}</Text>
-        <Text class="max-w-44 truncate font-mono text-2xs text-faint">{props.block.entry}</Text>
-      </View>
-      <View class="absolute top-1.5 right-2 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+    <BlockFrame
+      testID={`doc-preview-${props.block.id}`}
+      icon="web"
+      title={props.block.title || t("web.note.doc.previewTitle")}
+      source={props.block.entry}
+      flush
+      empty={props.entryMissing ? t("web.note.doc.previewEmpty", { entry: props.block.entry || "index.html" }) : undefined}
+      actions={
         <Popover
           open={editing()}
           onOpenChange={(e) => editing.set(e.open)}
@@ -562,7 +577,7 @@ function PreviewBlockFrame(props: {
               testID={`doc-preview-edit-${props.block.id}`}
               accessibilityLabel={t("web.note.doc.blockEdit")}
               tooltip={<Bubble text={t("web.note.doc.blockEdit")} />}
-              class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover"
+              class="rounded-sm p-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
             >
               <Icon name="edit" size={13} tone="muted" />
             </View>
@@ -575,16 +590,17 @@ function PreviewBlockFrame(props: {
           />
           <TextInput value={props.block.entry} placeholder="structure/index.html" onInput={(v) => props.onUpdate({ ...props.block, entry: v })} />
         </Popover>
-      </View>
+      }
+    >
       <WebView
         testID={`doc-preview-webview-${props.block.id}`}
         accessibilityLabel={props.block.title || props.block.entry}
         html={props.html}
         incognito
-        class="w-full bg-page"
+        class="w-full border-t border-line bg-page"
         style={{ height: frameHeight() }}
       />
-    </View>
+    </BlockFrame>
   );
 }
 

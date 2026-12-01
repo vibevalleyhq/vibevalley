@@ -150,7 +150,7 @@ export function QuoteBlockView(props: {
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
 }) {
   return (
-    <View testID={`doc-quote-${props.block.id}`} class="min-w-0 flex-row gap-3 py-1">
+    <View testID={`doc-quote-${props.block.id}`} class="min-w-0 flex-row gap-2.5 py-1">
       <View class="w-0.5 shrink-0 self-stretch rounded-full bg-accent" />
       <View class="min-w-0 flex-1 gap-1">
         <RichInlineField

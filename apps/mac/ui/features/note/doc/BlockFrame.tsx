@@ -1,0 +1,68 @@
+import { Text, View, type JSX } from "nsh";
+
+import { Icon } from "../../../design/Icon";
+import type { IconName } from "../../../design/icons";
+
+/** Why the content could not be drawn; the frame shows it in place of the content. */
+export interface BlockFrameFault {
+  readonly title: string;
+  readonly detail?: string | undefined;
+}
+
+/**
+ * The one shell of blocks that draw a source (diagram, SVG stage, widget, sandbox preview): a single hairline, a head
+ * row (icon, title, source tag, actions shown on hover or focus) and the content. A fault or an empty source replaces
+ * the content inside the same frame instead of nesting a second card.
+ *
+ * `actions` and `faultActions` are JSX slots read once each: a slot read twice would build its elements twice.
+ */
+export function BlockFrame(props: {
+  readonly testID: string;
+  /** Left out by error-boundary fallbacks: an icon is drawn by the native module whose fault they report. */
+  readonly icon?: IconName | undefined;
+  readonly title: string;
+  readonly source?: string | undefined;
+  readonly actions?: JSX.Element | undefined;
+  readonly fault?: BlockFrameFault | undefined;
+  readonly faultActions?: JSX.Element | undefined;
+  readonly empty?: string | undefined;
+  /** Content runs to the frame's edges (a WebView, an image): no inner padding. */
+  readonly flush?: boolean | undefined;
+  readonly children?: JSX.Element;
+}) {
+  return (
+    <View testID={props.testID} class="group relative min-w-0 overflow-hidden rounded-lg border border-line">
+      <View class="min-h-8 min-w-0 flex-row items-center gap-2 px-3 py-1">
+        <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="muted" />}</If>
+        <Text class="min-w-0 shrink truncate text-xs font-medium text-ink">{props.title}</Text>
+        <If when={props.source}>{(source) => <Text class="min-w-0 shrink truncate font-mono text-2xs text-faint">{source()}</Text>}</If>
+      </View>
+      <View class="absolute top-0.5 right-1.5 z-10 flex-row items-center gap-0.5 rounded-md bg-page pl-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100">
+        {props.actions}
+      </View>
+      <If
+        when={props.fault}
+        else={
+          <If when={props.empty} else={<View class={props.flush === true ? "min-w-0" : "min-w-0 px-3 pt-0.5 pb-3"}>{props.children}</View>}>
+            {(empty) => (
+              <View testID={`${props.testID}-empty`} class="min-w-0 items-center px-3 py-6">
+                <Text class="text-center text-xs text-faint">{empty()}</Text>
+              </View>
+            )}
+          </If>
+        }
+      >
+        {(fault) => (
+          <View testID={`${props.testID}-fault`} class="min-w-0 gap-1.5 px-3 pt-1 pb-3">
+            <View class="min-w-0 flex-row items-center gap-2">
+              <View class="mx-1 size-1.5 shrink-0 rounded-full bg-berry" />
+              <Text class="min-w-0 flex-1 text-xs font-medium text-ink">{fault().title}</Text>
+            </View>
+            <If when={fault().detail}>{(detail) => <Text class="pl-4.5 font-mono text-2xs text-berry">{detail()}</Text>}</If>
+            <View class="flex-row flex-wrap items-center gap-1.5 pl-4.5">{props.faultActions}</View>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}

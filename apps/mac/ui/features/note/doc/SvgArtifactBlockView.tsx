@@ -9,9 +9,9 @@ import { GenUi } from "../../../design/code/GenUi";
 import { TextInput } from "../../../design/Field";
 import { followDesignHref, useDesignHost, type DesignGenUiActionEvent, type DesignJsonObject, type DesignSvgNodeSelectEvent } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
-import { IconButton } from "../../../design/IconButton";
 import { parseJsonValueObject } from "../../../infra/base/json";
 import { VdpAnchor } from "../../../infra/vdpProbe";
+import { BlockFrame } from "./BlockFrame";
 
 type SvgArtifactBlockData = Extract<DocBlock, { type: "svgArtifact" }>;
 
@@ -58,16 +58,16 @@ export interface SvgArtifactBlockViewProps {
 function SvgArtifactErrorFallback(props: { readonly blockId: string; readonly error: unknown; readonly reset: () => void }) {
   const detail = () => (props.error instanceof Error ? props.error.message : String(props.error));
   return (
-    <View testID={`doc-svg-error-${props.blockId}`} class="min-w-0 gap-2 rounded-lg border border-berry bg-bad-soft p-3">
-      <View class="flex-row items-center gap-2">
-        <View class="size-2 shrink-0 rounded-full bg-berry" />
-        <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{t("web.note.fallback.title")}</Text>
-        <Button size="compact" tone="primary" testID={`doc-svg-retry-${props.blockId}`} onPress={props.reset}>
+    <BlockFrame
+      testID={`doc-svg-error-${props.blockId}`}
+      title={t("web.note.svgStage.svgLabel")}
+      fault={{ title: t("web.note.fallback.title"), detail: detail() }}
+      faultActions={
+        <Button size="compact" tone="quiet" testID={`doc-svg-retry-${props.blockId}`} onPress={props.reset}>
           {t("web.note.fallback.retry")}
         </Button>
-      </View>
-      <Text class="font-mono text-2xs text-berry">{detail()}</Text>
-    </View>
+      }
+    />
   );
 }
 
@@ -81,6 +81,8 @@ export function SvgArtifactBlockView(props: SvgArtifactBlockViewProps) {
 
 function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
   const host = useDesignHost();
+  // Resolved before any control mounts, so a native fault trips the error boundary with nothing half-built.
+  const native = host.rich();
   const activeStep = signal(0);
   const selectedNodeId = signal<string | undefined>(undefined);
   const widgetState = signal<DesignJsonObject>({});
@@ -148,14 +150,13 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
   };
 
   const renderStage = () => {
-    const native = host.rich();
     if (native?.VvSvgStage) {
       const VvSvgStage = native.VvSvgStage;
       return <VvSvgStage svgMarkup={props.block.svgMarkup} state={widgetState()} activeStep={activeStep()} onNodeSelect={handleNativeNodeSelect} />;
     }
     const svgUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(props.block.svgMarkup)}`;
     return (
-      <View class="min-w-0 gap-2 rounded-md border border-line bg-page p-2">
+      <View class="min-w-0 gap-2">
         <Image
           testID={`doc-svg-stage-fallback-${props.block.id}`}
           src={svgUri}
@@ -189,7 +190,7 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
     const spec = widgetSpec();
     if (!spec) return null;
     return (
-      <View testID={`doc-svg-widget-${props.block.id}`} class="min-w-0 gap-1.5 rounded-md border border-line bg-page p-2.5">
+      <View testID={`doc-svg-widget-${props.block.id}`} class="min-w-0 gap-1.5 border-t border-line pt-2.5">
         <Text class="text-2xs font-semibold text-muted">{t("web.note.svgStage.linkedControl")}</Text>
         <LinkedGenUiWidget spec={spec} state={widgetState()} onAction={handleGenUiAction} />
       </View>
@@ -197,155 +198,149 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
   };
 
   return (
-    <View testID={`doc-svg-stage-${props.block.id}`} class="group relative min-w-0 gap-2.5 rounded-lg border border-line bg-side p-3">
-      <VdpAnchor testId={`doc-svg-stage-${props.block.id}`} role="figure" />
+    <BlockFrame
+      testID={`doc-svg-stage-${props.block.id}`}
+      icon="understand"
+      title={props.block.title || t("web.note.svgStage.svgLabel")}
+      source="svg"
+      actions={
+        <Button size="compact" tone="quiet" testID={`doc-svg-toggle-edit-${props.block.id}`} onPress={() => editing.set(!editing())}>
+          {editing() ? t("web.note.svgStage.done") : t("web.note.svgStage.editSource")}
+        </Button>
+      }
+    >
+      <View class="min-w-0 gap-2.5">
+        <VdpAnchor testId={`doc-svg-stage-${props.block.id}`} role="figure" />
 
-      <View class="min-w-0 flex-row items-center justify-between gap-2">
-        <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-          <Icon name="understand" size={14} tone="accent" />
-          <If when={props.block.title} else={<Text class="text-xs font-medium text-muted">{t("web.note.svgStage.svgLabel")}</Text>}>
-            {(title) => <Text class="truncate text-sm font-semibold text-ink">{title()}</Text>}
-          </If>
-        </View>
-        <View class="shrink-0 flex-row items-center gap-1">
-          <Button size="compact" tone="quiet" testID={`doc-svg-toggle-edit-${props.block.id}`} onPress={() => editing.set(!editing())}>
-            {editing() ? t("web.note.svgStage.done") : t("web.note.svgStage.editSource")}
-          </Button>
-          <IconButton
-            icon={editing() ? "check" : "edit"}
-            size={14}
-            label={editing() ? t("web.note.svgStage.done") : t("web.note.svgStage.editSource")}
-            onClick={() => editing.set(!editing())}
-            testid={`doc-svg-edit-icon-${props.block.id}`}
-          />
-        </View>
-      </View>
-
-      <If when={steps().length > 0}>
-        <View class="flex-row flex-wrap items-center gap-1.5">
-          <View
-            role="button"
-            testID={`doc-svg-step-${props.block.id}-0`}
-            onPress={() => handleSelectStep(0)}
-            class={`rounded-md border px-2.5 py-1 ${activeStep() === 0 ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
-          >
-            <VdpAnchor testId={`doc-svg-step-${props.block.id}-0`} role="button" onPress={() => handleSelectStep(0)} />
-            <Text class={`text-2xs font-medium ${activeStep() === 0 ? "text-ink" : "text-muted"}`}>{t("web.note.svgStage.allSteps")}</Text>
-          </View>
-          <Each of={steps()} key={(s) => String(s.step)}>
-            {(s) => {
-              const isSelected = () => activeStep() === s().step;
-              return (
-                <View
-                  role="button"
-                  testID={`doc-svg-step-${props.block.id}-${s().step}`}
-                  onPress={() => handleSelectStep(s().step)}
-                  class={`rounded-md border px-2.5 py-1 ${isSelected() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
-                >
-                  <VdpAnchor testId={`doc-svg-step-${props.block.id}-${s().step}`} role="button" onPress={() => handleSelectStep(s().step)} />
-                  <Text class={`text-2xs font-medium ${isSelected() ? "text-ink" : "text-muted"}`}>
-                    {s().title.trim()
-                      ? t("web.note.svgStage.stepPrefix", { step: s().step, title: s().title })
-                      : t("web.note.svgStage.stepLabel", { step: s().step })}
-                  </Text>
-                </View>
-              );
-            }}
-          </Each>
-        </View>
-      </If>
-
-      {renderStage()}
-
-      <View testID={`doc-svg-annotation-${props.block.id}`} class="min-w-0 gap-1 rounded-md border border-line bg-page px-3 py-2">
-        <VdpAnchor testId={`doc-svg-annotation-${props.block.id}`} role="region" />
-        <If
-          when={activeAnnotation()}
-          else={
-            <View class="gap-0.5">
-              <If when={activeStepInfo()?.summary} else={<Text class="text-xs text-muted">{t("web.note.svgStage.selectNodeHint")}</Text>}>
-                {(summary) => <Text class="text-xs text-ink">{summary()}</Text>}
-              </If>
+        <If when={steps().length > 0}>
+          <View class="flex-row flex-wrap items-center gap-1.5">
+            <View
+              role="button"
+              testID={`doc-svg-step-${props.block.id}-0`}
+              onPress={() => handleSelectStep(0)}
+              class={`rounded-md border px-2.5 py-1 ${activeStep() === 0 ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
+            >
+              <VdpAnchor testId={`doc-svg-step-${props.block.id}-0`} role="button" onPress={() => handleSelectStep(0)} />
+              <Text class={`text-2xs font-medium ${activeStep() === 0 ? "text-ink" : "text-muted"}`}>{t("web.note.svgStage.allSteps")}</Text>
             </View>
-          }
-        >
-          {(ann) => (
-            <View class="min-w-0 gap-1">
-              <View class="flex-row items-center justify-between gap-2">
-                <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                  <Text class="truncate text-xs font-semibold text-ink">{ann().title}</Text>
-                  <If when={ann().badge}>
-                    {(badge) => (
-                      <View class="rounded-sm bg-ok-soft px-1.5 py-0.5">
-                        <Text class="font-mono text-2xs font-medium text-ok-ink">{badge()}</Text>
-                      </View>
-                    )}
+            <Each of={steps()} key={(s) => String(s.step)}>
+              {(s) => {
+                const isSelected = () => activeStep() === s().step;
+                return (
+                  <View
+                    role="button"
+                    testID={`doc-svg-step-${props.block.id}-${s().step}`}
+                    onPress={() => handleSelectStep(s().step)}
+                    class={`rounded-md border px-2.5 py-1 ${isSelected() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
+                  >
+                    <VdpAnchor testId={`doc-svg-step-${props.block.id}-${s().step}`} role="button" onPress={() => handleSelectStep(s().step)} />
+                    <Text class={`text-2xs font-medium ${isSelected() ? "text-ink" : "text-muted"}`}>
+                      {s().title.trim()
+                        ? t("web.note.svgStage.stepPrefix", { step: s().step, title: s().title })
+                        : t("web.note.svgStage.stepLabel", { step: s().step })}
+                    </Text>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </If>
+
+        {renderStage()}
+
+        {/* Without steps there is nothing to switch, so the hint to switch steps stays away until a node is picked. */}
+        <If when={steps().length > 0 || activeAnnotation() !== undefined}>
+          <View testID={`doc-svg-annotation-${props.block.id}`} class="min-w-0 gap-1 border-t border-line pt-2.5">
+            <VdpAnchor testId={`doc-svg-annotation-${props.block.id}`} role="region" />
+            <If
+              when={activeAnnotation()}
+              else={
+                <View class="gap-0.5">
+                  <If when={activeStepInfo()?.summary} else={<Text class="text-xs text-muted">{t("web.note.svgStage.selectNodeHint")}</Text>}>
+                    {(summary) => <Text class="text-xs text-ink">{summary()}</Text>}
                   </If>
                 </View>
-                <If when={ann().link}>
-                  {(link) => (
-                    <View
-                      role="button"
-                      testID={`doc-svg-annotation-link-${props.block.id}`}
-                      onPress={() => followDesignHref(host, link())}
-                      class="flex-row items-center gap-1 rounded-sm px-1.5 py-0.5 hover:bg-hover"
-                    >
-                      <Icon name="open" size={11} tone="muted" />
-                      <Text class="text-2xs text-muted underline">{link()}</Text>
+              }
+            >
+              {(ann) => (
+                <View class="min-w-0 gap-1">
+                  <View class="flex-row items-center justify-between gap-2">
+                    <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+                      <Text class="truncate text-xs font-semibold text-ink">{ann().title}</Text>
+                      <If when={ann().badge}>
+                        {(badge) => (
+                          <View class="rounded-sm bg-ok-soft px-1.5 py-0.5">
+                            <Text class="font-mono text-2xs font-medium text-ok-ink">{badge()}</Text>
+                          </View>
+                        )}
+                      </If>
                     </View>
-                  )}
-                </If>
-              </View>
-              <Text class="text-xs leading-5 text-muted">{ann().detail}</Text>
+                    <If when={ann().link}>
+                      {(link) => (
+                        <View
+                          role="button"
+                          testID={`doc-svg-annotation-link-${props.block.id}`}
+                          onPress={() => followDesignHref(host, link())}
+                          class="flex-row items-center gap-1 rounded-sm px-1.5 py-0.5 hover:bg-hover"
+                        >
+                          <Icon name="open" size={11} tone="muted" />
+                          <Text class="text-2xs text-muted underline">{link()}</Text>
+                        </View>
+                      )}
+                    </If>
+                  </View>
+                  <Text class="text-xs leading-5 text-muted">{ann().detail}</Text>
+                </View>
+              )}
+            </If>
+          </View>
+        </If>
+
+        {renderLinkedWidget()}
+
+        <If when={editing()}>
+          <View testID={`doc-svg-editor-${props.block.id}`} class="gap-2 border-t border-line pt-2.5">
+            <TextInput
+              testID={`doc-svg-title-input-${props.block.id}`}
+              value={props.block.title ?? ""}
+              placeholder={t("web.note.svgStage.titlePlaceholder")}
+              onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
+            />
+            <View class="gap-1">
+              <Text class="text-2xs font-semibold text-muted">{t("web.note.svgStage.svgLabel")}</Text>
+              <Editor
+                testID={`doc-svg-source-input-${props.block.id}`}
+                value={props.block.svgMarkup}
+                language="xml"
+                minRows={5}
+                maxRows={16}
+                lineNumbers
+                folding={false}
+                scrollBeyondLastLine={false}
+                softWrap
+                onChange={(e) => props.onUpdate({ ...props.block, svgMarkup: e.value })}
+                class="w-full rounded-sm border border-line bg-page"
+              />
             </View>
-          )}
+            <View class="gap-1">
+              <Text class="text-2xs font-semibold text-muted">{t("web.note.svgStage.widgetLabel")}</Text>
+              <Editor
+                testID={`doc-svg-widget-input-${props.block.id}`}
+                value={props.block.widgetSpec ?? ""}
+                language="json"
+                minRows={3}
+                maxRows={12}
+                lineNumbers={false}
+                folding={false}
+                scrollBeyondLastLine={false}
+                softWrap
+                onChange={(e) => props.onUpdate({ ...props.block, widgetSpec: e.value || undefined })}
+                class="w-full rounded-sm border border-line bg-page"
+              />
+            </View>
+          </View>
         </If>
       </View>
-
-      {renderLinkedWidget()}
-
-      <If when={editing()}>
-        <View testID={`doc-svg-editor-${props.block.id}`} class="gap-2 border-t border-line pt-2.5">
-          <TextInput
-            testID={`doc-svg-title-input-${props.block.id}`}
-            value={props.block.title ?? ""}
-            placeholder={t("web.note.svgStage.titlePlaceholder")}
-            onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
-          />
-          <View class="gap-1">
-            <Text class="text-2xs font-semibold text-muted">{t("web.note.svgStage.svgLabel")}</Text>
-            <Editor
-              testID={`doc-svg-source-input-${props.block.id}`}
-              value={props.block.svgMarkup}
-              language="xml"
-              minRows={5}
-              maxRows={16}
-              lineNumbers
-              folding={false}
-              scrollBeyondLastLine={false}
-              softWrap
-              onChange={(e) => props.onUpdate({ ...props.block, svgMarkup: e.value })}
-              class="w-full rounded-sm border border-line bg-page"
-            />
-          </View>
-          <View class="gap-1">
-            <Text class="text-2xs font-semibold text-muted">{t("web.note.svgStage.widgetLabel")}</Text>
-            <Editor
-              testID={`doc-svg-widget-input-${props.block.id}`}
-              value={props.block.widgetSpec ?? ""}
-              language="json"
-              minRows={3}
-              maxRows={12}
-              lineNumbers={false}
-              folding={false}
-              scrollBeyondLastLine={false}
-              softWrap
-              onChange={(e) => props.onUpdate({ ...props.block, widgetSpec: e.value || undefined })}
-              class="w-full rounded-sm border border-line bg-page"
-            />
-          </View>
-        </View>
-      </If>
-    </View>
+    </BlockFrame>
   );
 }

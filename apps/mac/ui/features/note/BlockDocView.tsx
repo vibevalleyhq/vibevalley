@@ -973,7 +973,8 @@ export function BlockDocView(props: BlockDocViewProps) {
   });
 
   const embedded = () => props.embedded === true;
-  const contentInsetClass = () => (embedded() ? "" : "pl-9");
+  // Blocks start their text 44px in (BlockItem's pl-11, the drag gutter); the title and the rows around them start there too.
+  const contentInsetClass = () => (embedded() ? "" : "pl-11");
   const bodyContent = (
     <>
       <If when={!embedded()}>
@@ -983,7 +984,7 @@ export function BlockDocView(props: BlockDocViewProps) {
           onCoverUpdated={(next) => coverOverride.set({ cover: next })}
         />
 
-        <View class="mb-2 flex-row items-center justify-between gap-3 pl-9 pr-1">
+        <View class="mb-2 flex-row items-center justify-between gap-3 pl-11 pr-1">
           <Input
             testID="doc-title-input"
             accessibilityLabel={t("web.note.page.title")}
@@ -1220,7 +1221,8 @@ export function BlockDocView(props: BlockDocViewProps) {
                       blockLayouts.set(next);
                       refreshListPageOrigin();
                     }}
-                    class={`min-w-0 ${motionClass("transition-opacity duration-200 ease-out")} ${wrapperTransform()}`}
+                    // The focused block's slash and link menus hang over the blocks below it, so it paints above its later siblings.
+                    class={`min-w-0 ${focusedBlockId() === b().id ? "z-20" : ""} ${motionClass("transition-opacity duration-200 ease-out")} ${wrapperTransform()}`}
                   >
                     <BlockItem
                       block={b()}
@@ -1394,7 +1396,7 @@ export function BlockDocView(props: BlockDocViewProps) {
           onPress={handleAppendTail}
           class="group relative h-6 flex-1"
         >
-          <View class="absolute top-0.5 left-0 flex-row items-center gap-1 rounded-sm px-1 py-0.5 opacity-0 hover:bg-hover group-hover:opacity-100 focus:opacity-100">
+          <View class="absolute top-0.5 -left-1 flex-row items-center gap-1 rounded-sm px-1 py-0.5 opacity-0 hover:bg-hover group-hover:opacity-100 focus:opacity-100">
             <Icon name="add" size={12} tone="faint" />
             <Text class="text-xs text-faint">{t("web.note.doc.addBlock")}</Text>
           </View>

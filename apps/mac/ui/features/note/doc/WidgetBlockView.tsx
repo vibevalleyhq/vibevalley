@@ -7,11 +7,11 @@ import type { DocBlock } from "@vibevalley/protocol";
 import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
 import { followDesignHref, useDesignHost, type DesignJsonObject, type DesignWidgetActionEvent, type DesignWidgetStateEvent } from "../../../design/host";
-import { Icon } from "../../../design/Icon";
 import { api } from "../../../infra/api";
 import { parseJsonValueObject } from "../../../infra/base/json";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { activeNoteViewContext } from "../store";
+import { BlockFrame } from "./BlockFrame";
 
 export type WidgetBlockData = Extract<DocBlock, { readonly type: "widget" }>;
 export type WidgetMode = "preview" | "source" | "state";
@@ -45,16 +45,16 @@ export interface WidgetBlockViewProps {
 function WidgetErrorFallback(props: { readonly blockId: string; readonly error: unknown; readonly reset: () => void }) {
   const detail = () => (props.error instanceof Error ? props.error.message : String(props.error));
   return (
-    <View testID={`doc-widget-error-${props.blockId}`} class="min-w-0 gap-2 rounded-lg border border-berry bg-bad-soft p-3">
-      <View class="flex-row items-center gap-2">
-        <View class="size-2 shrink-0 rounded-full bg-berry" />
-        <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{t("web.note.widget.faultTitle")}</Text>
-        <Button size="compact" tone="primary" testID={`doc-widget-retry-${props.blockId}`} onPress={props.reset}>
+    <BlockFrame
+      testID={`doc-widget-error-${props.blockId}`}
+      title={t("web.note.doc.slash.widget.label")}
+      fault={{ title: t("web.note.widget.faultTitle"), detail: detail() }}
+      faultActions={
+        <Button size="compact" tone="quiet" testID={`doc-widget-retry-${props.blockId}`} onPress={props.reset}>
           {t("web.note.fallback.retry")}
         </Button>
-      </View>
-      <Text class="font-mono text-2xs text-berry">{detail()}</Text>
-    </View>
+      }
+    />
   );
 }
 
@@ -75,6 +75,8 @@ export function WidgetBlockView(props: WidgetBlockViewProps) {
 
 function WidgetBlockBody(props: WidgetBlockViewProps) {
   const host = useDesignHost();
+  // Resolved before any control mounts, so a native fault trips the error boundary with nothing half-built.
+  const native = host.rich();
   const mode = signal<WidgetMode>(untracked(() => props.initialMode ?? "preview"));
   const draftTitle = signal(untracked(() => props.block.title ?? ""));
   const draftSource = signal(untracked(() => props.block.source ?? ""));
@@ -196,7 +198,6 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
   };
 
   const renderPreview = () => {
-    const native = host.rich();
     if (native?.VvWidget) {
       const VvWidget = native.VvWidget;
       return (
@@ -215,37 +216,27 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
     }
 
     return (
-      <View testID={`doc-widget-fallback-${props.block.id}`} class="gap-2 rounded-md border border-line bg-page p-3">
-        <If
-          when={hasSource()}
-          else={
-            <View class="gap-1.5 py-1">
-              <Text class="text-xs text-muted">{t("web.note.widget.emptySource")}</Text>
-            </View>
-          }
-        >
-          <View class="flex-row items-center justify-between gap-2">
-            <Text class="font-mono text-2xs text-muted">{loroEntryKey()}</Text>
-            <Text class="font-mono text-2xs text-faint">{`${String(stateEntries().length)} keys`}</Text>
-          </View>
-          <Text class="line-clamp-4 font-mono text-xs text-ink">{props.block.source ?? ""}</Text>
-        </If>
+      <View testID={`doc-widget-fallback-${props.block.id}`} class="gap-2">
+        <View class="flex-row items-center justify-between gap-2">
+          <Text class="font-mono text-2xs text-muted">{loroEntryKey()}</Text>
+          <Text class="font-mono text-2xs text-faint">{`${String(stateEntries().length)} keys`}</Text>
+        </View>
+        <Text class="line-clamp-4 font-mono text-xs text-ink">{props.block.source ?? ""}</Text>
       </View>
     );
   };
 
   return (
-    <View testID={`doc-widget-${props.block.id}`} class="group relative min-w-0 gap-2 rounded-lg border border-line bg-side p-3">
-      <VdpAnchor testId={`doc-widget-${props.block.id}`} role="region" />
-
-      <View class="min-w-0 flex-row flex-wrap items-center justify-between gap-2">
-        <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-          <Icon name="command" size={14} tone="accent" />
-          <Text class="truncate text-xs font-semibold text-ink">{props.block.title || t("web.note.doc.slash.widget.label")}</Text>
-        </View>
-
-        <View class="flex-row items-center gap-1">
-          <View class="flex-row items-center gap-0.5 rounded-md border border-line bg-page p-0.5">
+    <BlockFrame
+      testID={`doc-widget-${props.block.id}`}
+      icon="command"
+      title={props.block.title || t("web.note.doc.slash.widget.label")}
+      source="widget"
+      // An empty source has nothing to run: say so instead of letting the sandbox report a fault.
+      empty={mode() === "preview" && !hasSource() ? t("web.note.widget.emptySource") : undefined}
+      actions={
+        <>
+          <View class="flex-row items-center gap-0.5">
             <Each of={WIDGET_MODES} key={(m) => m}>
               {(m) => {
                 const active = () => mode() === m();
@@ -262,74 +253,77 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
               }}
             </Each>
           </View>
-
           <Button size="compact" tone="quiet" testID={`doc-widget-reset-${props.block.id}`} onPress={resetState}>
             {t("web.note.widget.resetState")}
           </Button>
-        </View>
-      </View>
+        </>
+      }
+    >
+      <View class="min-w-0 gap-2">
+        <VdpAnchor testId={`doc-widget-${props.block.id}`} role="region" />
 
-      <If when={mode() === "preview"}>{renderPreview()}</If>
+        <If when={mode() === "preview"}>{renderPreview()}</If>
 
-      <If when={mode() === "source"}>
-        <View testID={`doc-widget-source-${props.block.id}`} class="gap-2 border-t border-line pt-2">
-          <TextInput
-            testID={`doc-widget-title-input-${props.block.id}`}
-            value={draftTitle()}
-            placeholder={t("web.note.doc.titleOptional")}
-            onInput={(v) => draftTitle.set(v)}
-          />
-          <Editor
-            testID={`doc-widget-source-editor-${props.block.id}`}
-            value={draftSource()}
-            language="javascript"
-            minRows={6}
-            maxRows={18}
-            lineNumbers
-            folding={false}
-            scrollBeyondLastLine={false}
-            softWrap
-            onChange={(e) => draftSource.set(e.value)}
-            class="w-full rounded-sm border border-line bg-page"
-          />
-          <View class="flex-row items-center justify-end gap-2">
-            <Button size="compact" tone="primary" testID={`doc-widget-save-source-${props.block.id}`} onPress={applySourceEdit}>
-              {t("web.note.widget.saveSource")}
-            </Button>
-          </View>
-        </View>
-      </If>
-
-      <If when={mode() === "state"}>
-        <View testID={`doc-widget-state-${props.block.id}`} class="gap-2 border-t border-line pt-2">
-          <View class="flex-row items-center justify-between gap-2">
-            <Text class="font-mono text-2xs font-semibold text-accent">{loroEntryKey()}</Text>
-            <Button size="compact" tone="quiet" testID={`doc-widget-state-reset-${props.block.id}`} onPress={resetState}>
-              {t("web.note.widget.resetState")}
-            </Button>
-          </View>
-          <If when={stateEntries().length > 0} else={<Text class="text-xs text-muted">{t("web.note.widget.stateEmpty")}</Text>}>
-            <View class="gap-1 rounded-md border border-line bg-page p-2">
-              <Each of={stateEntries()} key={([k]) => k}>
-                {(entry) => (
-                  <View class="flex-row items-center justify-between gap-2 border-b border-line py-1 last:border-b-0">
-                    <Text class="font-mono text-2xs font-medium text-ink">{entry()[0]}</Text>
-                    <Text class="font-mono text-2xs text-muted">{JSON.stringify(entry()[1])}</Text>
-                  </View>
-                )}
-              </Each>
+        <If when={mode() === "source"}>
+          <View testID={`doc-widget-source-${props.block.id}`} class="gap-2">
+            <TextInput
+              testID={`doc-widget-title-input-${props.block.id}`}
+              value={draftTitle()}
+              placeholder={t("web.note.doc.titleOptional")}
+              onInput={(v) => draftTitle.set(v)}
+            />
+            <Editor
+              testID={`doc-widget-source-editor-${props.block.id}`}
+              value={draftSource()}
+              language="javascript"
+              minRows={6}
+              maxRows={18}
+              lineNumbers
+              folding={false}
+              scrollBeyondLastLine={false}
+              softWrap
+              onChange={(e) => draftSource.set(e.value)}
+              class="w-full rounded-sm border border-line bg-page"
+            />
+            <View class="flex-row items-center justify-end gap-2">
+              <Button size="compact" tone="primary" testID={`doc-widget-save-source-${props.block.id}`} onPress={applySourceEdit}>
+                {t("web.note.widget.saveSource")}
+              </Button>
             </View>
-          </If>
-          <View class="rounded-md border border-line bg-page px-2.5 py-2">
-            <Text testID={`doc-widget-state-json-${props.block.id}`} class="font-mono text-2xs text-muted">
-              {stateJson()}
-            </Text>
           </View>
-          <If when={lastPatchJson() !== "[]"}>
-            <Text class="font-mono text-2xs text-faint">{lastPatchJson()}</Text>
-          </If>
-        </View>
-      </If>
-    </View>
+        </If>
+
+        <If when={mode() === "state"}>
+          <View testID={`doc-widget-state-${props.block.id}`} class="gap-2">
+            <View class="flex-row items-center justify-between gap-2">
+              <Text class="font-mono text-2xs font-semibold text-accent">{loroEntryKey()}</Text>
+              <Button size="compact" tone="quiet" testID={`doc-widget-state-reset-${props.block.id}`} onPress={resetState}>
+                {t("web.note.widget.resetState")}
+              </Button>
+            </View>
+            <If when={stateEntries().length > 0} else={<Text class="text-xs text-muted">{t("web.note.widget.stateEmpty")}</Text>}>
+              <View class="gap-1 rounded-md bg-code-bg px-2.5 py-1.5">
+                <Each of={stateEntries()} key={([k]) => k}>
+                  {(entry) => (
+                    <View class="flex-row items-center justify-between gap-2 border-b border-line py-1 last:border-b-0">
+                      <Text class="font-mono text-2xs font-medium text-ink">{entry()[0]}</Text>
+                      <Text class="font-mono text-2xs text-muted">{JSON.stringify(entry()[1])}</Text>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
+            <View class="rounded-md bg-code-bg px-2.5 py-2">
+              <Text testID={`doc-widget-state-json-${props.block.id}`} class="font-mono text-2xs text-muted">
+                {stateJson()}
+              </Text>
+            </View>
+            <If when={lastPatchJson() !== "[]"}>
+              <Text class="font-mono text-2xs text-faint">{lastPatchJson()}</Text>
+            </If>
+          </View>
+        </If>
+      </View>
+    </BlockFrame>
   );
 }

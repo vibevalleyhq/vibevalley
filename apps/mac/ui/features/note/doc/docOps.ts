@@ -88,7 +88,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     labelKey: "web.note.doc.slash.heading1.label",
     descKey: "web.note.doc.slash.heading1.desc",
     shortcut: "#",
-    icon: "notes",
+    icon: "memory",
     keywords: ["h1", "heading", "title", "biaoti"],
   },
   {
@@ -99,7 +99,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     labelKey: "web.note.doc.slash.heading2.label",
     descKey: "web.note.doc.slash.heading2.desc",
     shortcut: "##",
-    icon: "notes",
+    icon: "memory",
     keywords: ["h2", "heading", "subtitle", "erjibiaoti"],
   },
   {
@@ -110,7 +110,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     labelKey: "web.note.doc.slash.heading3.label",
     descKey: "web.note.doc.slash.heading3.desc",
     shortcut: "###",
-    icon: "notes",
+    icon: "memory",
     keywords: ["h3", "heading", "sanjibiaoti"],
   },
   {
@@ -121,7 +121,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     labelKey: "web.note.doc.slash.listBullet.label",
     descKey: "web.note.doc.slash.listBullet.desc",
     shortcut: "-",
-    icon: "log",
+    icon: "artifacts",
     keywords: ["ul", "bullet", "list", "liebiao"],
   },
   {
@@ -132,7 +132,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     labelKey: "web.note.doc.slash.listOrdered.label",
     descKey: "web.note.doc.slash.listOrdered.desc",
     shortcut: "1.",
-    icon: "log",
+    icon: "artifacts",
     keywords: ["ol", "ordered", "numbered", "list", "youxuliebiao"],
   },
   {
@@ -1603,12 +1603,55 @@ function distributeProportionalWidths(weights: readonly number[], targetTotal: n
 }
 
 /** Explicit widths wider than the container keep the horizontal scroll instead of shrinking. */
+const TABLE_MARKUP = /\*\*|__|~~|`|\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/gu;
+
+/** A cell's text as read: markdown marks dropped, a wiki link by its label, CJK characters counted twice. */
+function tableCellReadLength(raw: string): number {
+  const text = raw.replace(TABLE_MARKUP, (_, label: string | undefined) => label ?? "").trim();
+  let len = 0;
+  for (const ch of text) len += /[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/u.test(ch) ? 2 : 1;
+  return len;
+}
+
+/**
+ * How wide each column wants to be, by its longest header or cell, so a short numeric column does not get the same
+ * share as a column of sentences. Clamped so one long cell wraps instead of taking the whole table.
+ */
+export function tableContentWeights(headers: readonly string[], rows: readonly (readonly string[])[]): number[] {
+  return headers.map((header, col) => {
+    let longest = tableCellReadLength(header);
+    for (const row of rows) longest = Math.max(longest, tableCellReadLength(row[col] ?? ""));
+    return Math.min(40, Math.max(4, longest));
+  });
+}
+
+const TABLE_NUMBER = /^[+\-−]?[$€¥£]?\d[\d,]*(?:\.\d+)?\s*(?:%|[kKmMbB]|ms|s|h|x|×)?$/u;
+
+/** A column whose every filled body cell is a number (with an optional sign, currency, thousands commas or unit). */
+export function isNumericTableColumn(rows: readonly (readonly string[])[], col: number): boolean {
+  let filled = 0;
+  for (const row of rows) {
+    const cell = (row[col] ?? "").trim();
+    if (cell === "") continue;
+    if (!TABLE_NUMBER.test(cell)) return false;
+    filled += 1;
+  }
+  return filled > 0;
+}
+
+/** Numbers line up on the right unless the column was centered or right-aligned on purpose. */
+export function effectiveTableAlignment(align: string | undefined, numeric: boolean): "left" | "center" | "right" {
+  if (align === "center" || align === "right") return align;
+  return numeric ? "right" : "left";
+}
+
 export function computeTableColumnWidths(
   colCount: number,
   explicitWidths: readonly number[] | undefined,
   containerWidth: number,
   minColWidth = MIN_TABLE_COL_WIDTH,
   defaultColWidth = DEFAULT_TABLE_COL_WIDTH,
+  contentWeights?: readonly number[],
 ): number[] {
   if (colCount <= 0) return [];
   const baseWidths = Array.from({ length: colCount }, (_, idx) => {
@@ -1629,7 +1672,7 @@ export function computeTableColumnWidths(
     return hasExplicit ? baseWidths.map((w) => Math.max(minColWidth, w)) : Array.from({ length: colCount }, () => minColWidth);
   }
 
-  const weights = hasExplicit ? baseWidths : Array.from({ length: colCount }, () => 1);
+  const weights = hasExplicit ? baseWidths : Array.from({ length: colCount }, (_, idx) => contentWeights?.[idx] ?? 1);
   return distributeProportionalWidths(weights, avail, minColWidth);
 }
 
@@ -2001,24 +2044,40 @@ interface CalloutVisual {
   readonly label: string;
   readonly icon: IconName;
   readonly iconTone: string;
-  readonly bgClass: string;
-  readonly textClass: string;
-  readonly mixToken?: string;
+  /** The 3px rule on the callout's left edge. */
+  readonly barClass: string;
+  /** The theme color tinting the callout's ground, and how much of it; none leaves the page showing. */
+  readonly tint?: { readonly token: string; readonly part: number } | undefined;
 }
 
+// Water is reserved for "in progress" (docs/design/01-philosophy-and-tokens.md), so plain information stays neutral.
 export function calloutVisualOf(rawTone: string): CalloutVisual {
   const tone = normalizeCalloutTone(rawTone);
   switch (tone) {
     case "tip":
-      return { tone, label: t("web.note.doc.calloutTones.tip"), icon: "check", iconTone: "ok-ink", bgClass: "bg-ok-soft", textClass: "text-ok-ink" };
+      return { tone, label: t("web.note.doc.calloutTones.tip"), icon: "check", iconTone: "leaf", barClass: "bg-leaf", tint: { token: "leaf", part: 0.07 } };
     case "warn":
-      return { tone, label: t("web.note.doc.calloutTones.warn"), icon: "warn", iconTone: "warn-ink", bgClass: "bg-warn-soft", textClass: "text-warn-ink" };
+      return {
+        tone,
+        label: t("web.note.doc.calloutTones.warn"),
+        icon: "warn",
+        iconTone: "warn-ink",
+        barClass: "bg-wheat",
+        tint: { token: "wheat", part: 0.08 },
+      };
     case "danger":
-      return { tone, label: t("web.note.doc.calloutTones.danger"), icon: "cross", iconTone: "berry", bgClass: "bg-bad-soft", textClass: "text-berry" };
+      return {
+        tone,
+        label: t("web.note.doc.calloutTones.danger"),
+        icon: "cross",
+        iconTone: "berry",
+        barClass: "bg-berry",
+        tint: { token: "berry", part: 0.06 },
+      };
     case "note":
-      return { tone, label: t("web.note.doc.calloutTones.note"), icon: "notes", iconTone: "muted", bgClass: "bg-side", textClass: "text-ink" };
+      return { tone, label: t("web.note.doc.calloutTones.note"), icon: "notes", iconTone: "faint", barClass: "bg-line-strong" };
     case "info":
-      return { tone, label: t("web.note.doc.calloutTones.info"), icon: "info", iconTone: "water", bgClass: "", textClass: "text-ink", mixToken: "water" };
+      return { tone, label: t("web.note.doc.calloutTones.info"), icon: "info", iconTone: "muted", barClass: "bg-idle", tint: { token: "ink", part: 0.03 } };
   }
 }
 

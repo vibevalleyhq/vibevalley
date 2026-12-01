@@ -693,6 +693,8 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
 }
 
 function gutterTopClass(block: DocBlock, compact: boolean): string {
+  // A column's first child hangs its handles where the columns block's own would sit, so those move up beside its floating controls.
+  if (block.type === "columns") return "-top-6";
   if (block.type === "todo" || block.type === "list") {
     return compact ? "top-1" : "top-0.5";
   }
@@ -712,6 +714,8 @@ export function BlockItem(props: BlockItemProps) {
   const diffOf = (sug: BlockSuggestionDiff) => suggestionDiffLines(sug.beforeText, sug.afterText, sug.isDelete);
   const rootEmbedded = () => props.embedded === true && (props.depth ?? 0) === 0;
   const compact = () => (props.depth ?? 0) > 0 || props.compactGutter === true;
+  // Toggle and column children start on their parent's text edge; their handles hang in the parent's indent.
+  const nested = () => (props.depth ?? 0) > 0;
   const compactLine = () => props.block.type === "todo" || props.block.type === "list";
   const blockPresences = () => filterRemotePresences(props.presences ?? []).filter((p) => p.nodeId === props.block.id || p.selector === props.block.id);
   const isSelectedSubtle = () =>
@@ -736,7 +740,7 @@ export function BlockItem(props: BlockItemProps) {
     const p = activeMediaDropPreview();
     return p?.targetId === props.block.id ? p.side : undefined;
   };
-  const dropZoneLeftOffsetClass = () => (rootEmbedded() ? "left-0" : compact() ? "left-7" : "left-9");
+  const dropZoneLeftOffsetClass = () => (rootEmbedded() || nested() ? "left-0" : compact() ? "left-7" : "left-9");
 
   const applyMediaDropCommit = (draggedId: string, targetBlock: DocBlock, side: MediaDropSide) => {
     const curBlocks = untracked(() => props.allBlocks);
@@ -898,7 +902,7 @@ export function BlockItem(props: BlockItemProps) {
         });
       }}
       class={`group relative flex-row items-start rounded-md pr-1 ${compactLine() ? "py-0" : "py-0.5"} ${
-        rootEmbedded() ? "pl-0" : compact() ? "pl-7" : "pl-11"
+        rootEmbedded() || nested() ? "pl-0" : compact() ? "pl-7" : "pl-11"
       } ${outerBlockSpacingClass(props.block, props.prevBlock)} ${props.selected === true ? "bg-selected/70" : ""}`}
     >
       <If when={dropBefore() || previewSide() === "before"}>
@@ -913,13 +917,13 @@ export function BlockItem(props: BlockItemProps) {
       <If when={dropColLeft() || previewSide() === "left"}>
         <View
           testID={`doc-drop-zone-${props.block.id}-left`}
-          class={`pointer-events-none absolute top-0 bottom-0 ${dropZoneLeftOffsetClass()} z-30 w-6 items-center justify-center rounded-l-md border-l-2 border-accent bg-water/20`}
+          class={`pointer-events-none absolute top-0 bottom-0 ${dropZoneLeftOffsetClass()} z-30 w-6 items-center justify-center rounded-l-md border-l-2 border-accent bg-selected`}
         />
       </If>
       <If when={dropColRight() || previewSide() === "right"}>
         <View
           testID={`doc-drop-zone-${props.block.id}-right`}
-          class="pointer-events-none absolute top-0 right-0 bottom-0 z-30 w-6 items-center justify-center rounded-r-md border-r-2 border-accent bg-water/20"
+          class="pointer-events-none absolute top-0 right-0 bottom-0 z-30 w-6 items-center justify-center rounded-r-md border-r-2 border-accent bg-selected"
         />
       </If>
       <If when={canSideDropMedia()}>
@@ -953,7 +957,7 @@ export function BlockItem(props: BlockItemProps) {
         class={`absolute flex-row items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 ${gutterTopClass(
           props.block,
           compact(),
-        )} ${rootEmbedded() ? "-left-10 w-9 pr-0.5" : compact() ? "left-0 w-7 pr-0.5" : "left-0.5 w-10"}`}
+        )} ${rootEmbedded() ? "-left-10 w-9 pr-0.5" : nested() ? "-left-7 w-7 pr-0.5" : compact() ? "left-0 w-7 pr-0.5" : "left-0.5 w-10"}`}
       >
         <View
           {...mediaDragPan.panHandlers}
@@ -1157,7 +1161,7 @@ export function BlockItem(props: BlockItemProps) {
                     if (props.block.type === "kpi") {
                       props.onUpdateBlock(props.block.id, {
                         ...props.block,
-                        items: [...props.block.items, { label: t("web.note.doc.slash.kpi.label"), value: "0", delta: "+0%", tone: "good" }],
+                        items: [...props.block.items, { label: t("web.note.doc.slash.kpi.label"), value: "0", tone: "ok" }],
                       });
                     }
                   }}
