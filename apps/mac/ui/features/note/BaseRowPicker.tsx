@@ -1,8 +1,8 @@
 import { computed, Scroll, signal, Text, View, type JSX } from "nsh";
-import { Popover } from "nsh/base";
 
 import type { BaseRow, NoteId } from "@vibevalley/protocol";
 
+import { Popover } from "../../design/Popover";
 import { ready, useQuery } from "../../infra/query";
 import { noteBaseQuery } from "./store";
 import { baseCellAsText } from "./views/baseModel";

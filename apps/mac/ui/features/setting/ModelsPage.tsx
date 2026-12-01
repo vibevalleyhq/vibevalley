@@ -583,7 +583,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
                 }
                 disabled={act.busy()}
                 onInput={(val) => setSearchBaseUrl(val)}
-                onBlur={commit}
+                onCommit={commit}
               />
             </View>
           </SettingRow>
