@@ -1,7 +1,28 @@
-import { cleanup, Overlay, signal, untracked, View, type JSX, type ViewRef } from "nsh";
+import { effect, Overlay, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import type { OpenChangeReason } from "nsh/base";
 
-import { layers, type LayerKind } from "./layerStack";
+import { useActive } from "../infra/base/activity";
+import { layers, type LayerHandle, type LayerKind, type LayerSpec } from "./layerStack";
+
+/**
+ * A layer on the stack while its surface is on screen: a page the router keeps alive while another one shows takes
+ * its layers off, so a hidden grid's selection never takes the presses of the page in front.
+ */
+function useLayer(spec: LayerSpec): Pick<LayerHandle, "pressOutside" | "escape"> {
+  const shown = useActive();
+  let handle: LayerHandle | undefined;
+  effect(() => {
+    if (!shown()) return;
+    // Untracked: opening reads the stack, and an effect that re-ran on every stack change would move this layer to the top.
+    const open = untracked(() => layers.open(spec));
+    handle = open;
+    return () => {
+      open.close();
+      if (handle === open) handle = undefined;
+    };
+  });
+  return { pressOutside: () => handle?.pressOutside() ?? false, escape: () => handle?.escape() ?? false };
+}
 
 /**
  * A press outside `inside` (and outside the overlays opened under the sentinel) and Escape, reported natively by a
@@ -16,13 +37,12 @@ function OutsideSentinel(props: {
   readonly onEscape: () => void;
 }) {
   const hearsPresses = untracked(() => props.onOutside !== undefined);
-  const handle = layers.open({
+  const handle = useLayer({
     kind: untracked(() => props.kind),
     name: untracked(() => props.name),
     outside: hearsPresses ? () => props.onOutside?.() : undefined,
     escape: () => props.onEscape(),
   });
-  cleanup(() => handle.close());
   return (
     <Overlay anchor={props.inside() ?? null} onPressOutside={() => handle.pressOutside()} onCancel={() => handle.escape()}>
       <View class="size-0" />
@@ -95,13 +115,12 @@ function Backdrop(props: { readonly testID?: string | undefined; readonly onPres
  * outside and dismisses it; Escape stays the popup's own. Render it right before the popup's component.
  */
 export function FloatingLayer(props: { readonly name: string; readonly onDismiss: () => void }) {
-  const handle = layers.open({
+  const handle = useLayer({
     kind: "floating",
     name: untracked(() => props.name),
     outside: () => props.onDismiss(),
     escape: () => props.onDismiss(),
   });
-  cleanup(() => handle.close());
   return <Backdrop testID={`layer-backdrop-${props.name}`} onPress={() => handle.pressOutside()} />;
 }
 
@@ -135,8 +154,7 @@ function FloatingPanelBody(props: {
   readonly onClose: () => void;
   readonly children: JSX.Element;
 }) {
-  const handle = layers.open({ kind: "floating", name: untracked(() => props.name), outside: () => props.onClose(), escape: () => props.onClose() });
-  cleanup(() => handle.close());
+  const handle = useLayer({ kind: "floating", name: untracked(() => props.name), outside: () => props.onClose(), escape: () => props.onClose() });
   return (
     <Overlay class="absolute inset-0" onCancel={() => handle.escape()}>
       <View testID={`layer-backdrop-${props.name}`} focusable={false} accessible={false} class="flex-1" onPress={() => handle.pressOutside()} />
