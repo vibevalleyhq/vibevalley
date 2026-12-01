@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use crate::engine::whiteboard::geometry::{HeadShape, RouteShape, cubics_to_svg_path};
-use crate::engine::whiteboard::layout::measure_text_span;
+use crate::engine::whiteboard::layout::{measure_text_span, resolve_arrow_label_positions};
 use crate::engine::whiteboard::model::{BoardDoc, ElementKind, GridStyle, Presence, PresenceKind, Rect2, ShapeKind};
 use crate::theme::DIAGRAM_FONT_SANS;
 
@@ -51,6 +51,7 @@ pub fn export_svg(doc: &BoardDoc, dark: bool) -> String {
     write_svg_grid(&mut out, doc.meta.grid, bounds, colors);
 
     // Same 7-pass layering as paint: Containers/Claims -> Arrows -> Timelines -> Shapes/Tables -> Text -> Stickers/Svg -> Ink -> Presences.
+    let arrow_label_positions = resolve_arrow_label_positions(doc, &lookup);
     for pass in 0..7 {
         for el in &doc.elements {
             let matches_pass = match pass {
@@ -66,7 +67,7 @@ pub fn export_svg(doc: &BoardDoc, dark: bool) -> String {
                 _ => matches!(el.kind, ElementKind::Path { .. }),
             };
             if matches_pass {
-                write_svg_element(&mut out, el, &lookup, colors, dark);
+                write_svg_element(&mut out, el, &lookup, colors, dark, arrow_label_positions.get(&el.id).copied());
             }
         }
     }

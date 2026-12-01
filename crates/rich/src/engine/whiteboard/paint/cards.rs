@@ -99,10 +99,11 @@ pub(super) fn paint_shape(
         painter = paint_embedded_svg(painter, sx, sy, sw, sh, svg_src, tone.ink);
     }
 
-    // 4. Optional top-right badge pill.
+    // 4. Optional top-right badge pill (semantic color matching card fill; never red unless berry).
     if let Some(b) = badge
         && !b.trim().is_empty()
     {
+        let (badge_bg, badge_ink) = pal.badge_colors(fill);
         let bw = (measure_text_span(b, 9.5, true) + 12.0).max(28.0);
         let bb = Bounds::new(
             point(px((rect.right() - bw - 8.0) as f32), px((rect.y + 8.0) as f32)),
@@ -110,10 +111,10 @@ pub(super) fn paint_shape(
         );
         painter = painter
             .begin_path()
-            .fill_color(pal.pill_bg)
+            .fill_color(badge_bg)
             .round_rect(bb, px(9.0))
             .fill()
-            .fill_color(pal.pill_ink)
+            .fill_color(badge_ink)
             .font("600 9.5px 'PingFang SC', system-ui, sans-serif")
             .text_align(CanvasTextAlign::Center)
             .text_baseline(CanvasTextBaseline::Middle)
@@ -245,7 +246,7 @@ pub(super) fn paint_text(
                 return painter;
             }
             let fs = font_size.unwrap_or(30.0);
-            let font_str = format!("400 {fs}px Georgia, Songti SC, STSong, Times New Roman, serif");
+            let font_str = format!("600 {fs}px 'PingFang SC', system-ui, sans-serif");
             let x = match align {
                 TextAlign::Left => rect.x as f32,
                 TextAlign::Center => rect.center().x as f32,

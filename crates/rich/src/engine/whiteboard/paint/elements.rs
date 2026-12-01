@@ -6,7 +6,7 @@ use nsh_core::prelude::{Bounds, Hsla, Painter, Percentage, point, px, radians, s
 use crate::engine::whiteboard::geometry::{
     ArrowGeometry, CubicSegment, HeadShape, RouteShape, arrowhead_geometry, catmull_rom_cubics, route_arrow, sample_polyline,
 };
-use crate::engine::whiteboard::layout::measure_text_span;
+use crate::engine::whiteboard::layout::{measure_text_span, resolve_arrow_label_positions};
 use crate::engine::whiteboard::model::{
     ArrowHead, BoardDoc, ElementId, ElementKind, ElementRecord, MilestoneKind, Point2, Rect2, StrokeStyle, TimelineMilestone, Vec2, WbFill,
 };
@@ -87,13 +87,15 @@ pub fn paint_board_into_painter_animated(
     }
 
     // Pass 2: Arrows (strictly BEFORE Timelines so stems tuck under milestone pills cleanly)
+    let arrow_label_positions = resolve_arrow_label_positions(doc, lookup);
     for (idx, el) in doc.elements.iter().enumerate() {
         if !should_draw(idx, el) {
             continue;
         }
         if matches!(el.kind, ElementKind::Arrow { .. }) {
             let hide_text = editing_id == Some(&el.id);
-            painter = paint_element(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id));
+            let label_pos = arrow_label_positions.get(&el.id).copied();
+            painter = paint_element_with_label_pos(painter, el, lookup, pal, hide_text, None, fast_shadows, appear_of(&el.id), label_pos);
         }
     }
 
@@ -168,6 +170,20 @@ pub fn paint_board_into_painter_animated(
 
 #[allow(clippy::too_many_arguments)]
 fn paint_element(
+    painter: Painter,
+    el: &ElementRecord,
+    lookup: &HashMap<ElementId, Rect2>,
+    pal: &WhiteboardPalette,
+    hide_text: bool,
+    hide_milestone: Option<usize>,
+    fast_shadows: bool,
+    appear_prog: f32,
+) -> Painter {
+    paint_element_with_label_pos(painter, el, lookup, pal, hide_text, hide_milestone, fast_shadows, appear_prog, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_element_with_label_pos(
     mut painter: Painter,
     el: &ElementRecord,
     lookup: &HashMap<ElementId, Rect2>,
@@ -176,6 +192,7 @@ fn paint_element(
     hide_milestone: Option<usize>,
     fast_shadows: bool,
     appear_prog: f32,
+    arrow_label_pos: Option<Point2>,
 ) -> Painter {
     let has_rot = el.rotation_deg.abs() > 1e-4 && !el.is_arrow();
     let is_entering = appear_prog < 0.999;
@@ -254,7 +271,10 @@ fn paint_element(
             stroke_width,
             label,
         } => {
-            if let Some(geom) = route_arrow(from, to, bends, *curve, lookup) {
+            if let Some(mut geom) = route_arrow(from, to, bends, *curve, lookup) {
+                if let Some(pos) = arrow_label_pos {
+                    geom.label_pos = pos;
+                }
                 let color = stroke.as_deref().and_then(parse_hex_hsla).unwrap_or(pal.arrow_default);
                 paint_arrow_geom(
                     painter,

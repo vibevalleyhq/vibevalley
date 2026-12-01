@@ -512,12 +512,19 @@ fn vv_whiteboard_component_mounts_and_emits_export_and_chat_events() {
     assert!(harness.find_test_id("wb-count").is_some(), "wb-count should mount");
     assert!(harness.find_test_id("wb-undo").is_some(), "wb-undo should mount");
     assert!(harness.find_test_id("wb-tool-sticky").is_some(), "wb-tool-sticky should mount");
-    let timer_id = harness.find_test_id("wb-timer-toggle").expect("wb-timer-toggle should mount");
+    let more_id = harness.find_test_id("wb-export-more").expect("wb-export-more should mount");
     let chat_id = harness.find_test_id("wb-chat").expect("wb-chat should mount");
-    let export_svg_id = harness.find_test_id("wb-export-svg").expect("wb-export-svg should mount");
 
+    // Open More & Export popover -> contains SVG export and Workshop Timer.
+    assert!(harness.press(more_id));
+    assert!(harness.find_test_id("wb-export-popover").is_some(), "export popover should open on press");
+    let timer_id = harness.find_test_id("wb-timer-toggle").expect("wb-timer-toggle should mount in popover");
     assert!(harness.press(timer_id));
     assert!(harness.find_test_id("wb-timer-popover").is_some(), "timer popover should open on press");
+
+    let more_id = harness.find_test_id("wb-export-more").expect("wb-export-more should mount");
+    assert!(harness.press(more_id));
+    let export_svg_id = harness.find_test_id("wb-export-svg").expect("wb-export-svg should mount in popover");
     assert!(harness.press(export_svg_id));
     assert!(harness.press(chat_id));
 
@@ -573,50 +580,16 @@ fn vv_whiteboard_presence_follow_banner_and_viewport_callbacks() {
     WB_PRESENCES.with(|s| *s.borrow_mut() = presences);
 
     let mut harness = TestHarness::mount(Root::of::<WhiteboardTestRoot>());
-    let planner_pill = harness
-        .find_test_id("wb-presence-session-planner")
-        .expect("live collaborator presence pill should mount");
-    assert!(harness.find_test_id("wb-presence-session-coder").is_some());
+    // Collaborator avatars live in the page header only, not duplicated as HUD pills on the canvas.
+    assert!(harness.find_test_id("wb-presence-session-planner").is_none());
+    assert!(harness.find_test_id("wb-presence-session-coder").is_none());
     assert!(harness.find_test_id("wb-follow-banner").is_none(), "follow banner hidden initially");
-
-    // Click collaborator pill -> enters Follow mode and shows banner.
-    assert!(harness.press(planner_pill));
-    let banner = harness
-        .find_test_id("wb-follow-banner")
-        .expect("follow banner should appear when following collaborator");
-    assert!(
-        harness.contains_text("正在跟随 Planner · 点击退出"),
-        "follow banner should display collaborator name and exit hint"
-    );
-
-    // Clicking the banner immediately exits Follow mode.
-    assert!(harness.press(banner));
-    assert!(harness.find_test_id("wb-follow-banner").is_none(), "clicking follow banner exits follow");
-
-    // Re-enter Follow mode, then click Reset View (wb-zoom-reset) -> exits Follow AND reports viewport change.
-    let planner_pill = harness.find_test_id("wb-presence-session-planner").expect("pill present");
-    assert!(harness.press(planner_pill));
-    assert!(harness.find_test_id("wb-follow-banner").is_some());
 
     let zoom_in = harness.find_test_id("wb-zoom-in").expect("wb-zoom-in present");
     assert!(harness.press(zoom_in));
-    assert!(harness.find_test_id("wb-follow-banner").is_none(), "zoom button exits follow");
-
-    let planner_pill = harness.find_test_id("wb-presence-session-planner").expect("pill present");
-    assert!(harness.press(planner_pill));
-    assert!(harness.find_test_id("wb-follow-banner").is_some());
 
     let reset_zoom = harness.find_test_id("wb-zoom-reset").expect("wb-zoom-reset present");
     assert!(harness.press(reset_zoom));
-    assert!(harness.find_test_id("wb-follow-banner").is_none(), "reset view exits follow immediately");
-
-    // Re-enter Follow mode and click the same collaborator pill again to toggle off.
-    let planner_pill = harness.find_test_id("wb-presence-session-planner").expect("pill present");
-    assert!(harness.press(planner_pill));
-    assert!(harness.find_test_id("wb-follow-banner").is_some());
-    let planner_pill_again = harness.find_test_id("wb-presence-session-planner").expect("pill present");
-    assert!(harness.press(planner_pill_again));
-    assert!(harness.find_test_id("wb-follow-banner").is_none(), "re-clicking pill exits follow");
 
     WB_EVENTS.with(|r| {
         let recorded = r.borrow();
@@ -1016,14 +989,14 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
     WB_SEED_JSON.with(|s| *s.borrow_mut() = board_json_of(&entries));
     WB_PRESENCES.with(|s| s.borrow_mut().clear());
 
-    // 1. Wide desktop viewport: top-right has a single actions pill, bottom-dock is centered,
-    //    zoom bar sits at bottom-right baseline, and minimap expands upward above the zoom bar.
+    // 1. Wide desktop viewport: at most 2 floating HUD groups (wb-top-right-hud + wb-bottom-dock),
+    //    no separate wb-top-left-hud or wb-zoom-bar, and minimap expands upward above bottom dock.
     let mut wide = TestHarness::mount_with_size(Root::of::<WhiteboardTestRoot>(), Size::new(px(1280.0), px(760.0)));
     let stage = frame_rect(&wide, "wb-stage");
-    let top_left = frame_rect(&wide, "wb-top-left-hud");
+    assert!(wide.find_test_id("wb-top-left-hud").is_none(), "top-left HUD consolidated");
+    assert!(wide.find_test_id("wb-zoom-bar").is_none(), "zoom controls consolidated into bottom dock");
     let top_right = frame_rect(&wide, "wb-top-right-hud");
     let dock = frame_rect(&wide, "wb-bottom-dock");
-    let zoom = frame_rect(&wide, "wb-zoom-bar");
 
     assert!((top_right.1 - 12.0).abs() <= 1.5, "top-right HUD should sit at top 12px: {top_right:?}");
     assert!(
@@ -1031,24 +1004,8 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
         "top-right HUD should sit at right 12px: stage={stage:?} top_right={top_right:?}"
     );
     assert!(
-        (stage.3 - zoom.3 - 12.0).abs() <= 1.5,
-        "zoom bar should sit at bottom 12px: stage={stage:?} zoom={zoom:?}"
-    );
-    assert!(
-        (stage.2 - zoom.2 - 12.0).abs() <= 1.5,
-        "zoom bar should sit at right 12px: stage={stage:?} zoom={zoom:?}"
-    );
-    assert!(
-        (dock.3 - zoom.3).abs() <= 1.5,
-        "bottom dock and zoom bar should share the bottom baseline: dock={dock:?} zoom={zoom:?}"
-    );
-    assert!(
-        zoom.1 > top_right.3 + 200.0,
-        "zoom bar must be in bottom-right, not stacked under top-right HUD: top_right={top_right:?} zoom={zoom:?}"
-    );
-    assert!(
-        !rects_overlap(dock, zoom),
-        "bottom dock and zoom bar must never overlap: dock={dock:?} zoom={zoom:?}"
+        (stage.3 - dock.3 - 12.0).abs() <= 1.5,
+        "bottom dock should sit at bottom 12px: stage={stage:?} dock={dock:?}"
     );
     let dock_center_x = (dock.0 + dock.2) * 0.5;
     let stage_center_x = (stage.0 + stage.2) * 0.5;
@@ -1057,10 +1014,10 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
         "bottom dock should stay centered on wide viewports: dock_cx={dock_center_x} stage_cx={stage_center_x}"
     );
 
-    // Default empty camera pan_y clears the top-left HUD band, and fitted board content leaves breathing room under top-left HUD.
+    // Default empty camera pan_y clears the top HUD band, and fitted board content leaves breathing room under top HUD.
     assert!(
-        Camera::default().pan_y >= f64::from(top_left.3 + 10.0),
-        "default camera pan_y should clear top-left HUD ({top_left:?})"
+        Camera::default().pan_y >= f64::from(top_right.3 + 10.0),
+        "default camera pan_y should clear top HUD ({top_right:?})"
     );
     let canvas_id = wide.find_test_id("wb-canvas").expect("wb-canvas present");
     let min_el_top = wide
@@ -1073,46 +1030,33 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
         .map(|n| n.bounds.origin.y.0)
         .fold(f32::INFINITY, f32::min);
     assert!(
-        min_el_top >= top_left.3 + 12.0,
-        "initial fitted elements should leave breathing room below top-left HUD (min_el_top={min_el_top}, hud_bottom={})",
-        top_left.3
+        min_el_top >= top_right.3 + 12.0,
+        "initial fitted elements should leave breathing room below top HUD (min_el_top={min_el_top}, hud_bottom={})",
+        top_right.3
     );
 
-    // Expand minimap -> opens upward above zoom bar (never overflowing bottom or overlapping bottom dock).
+    // Expand minimap -> opens upward above bottom dock (never overflowing bottom or overlapping dock/top HUD).
     let minimap_btn = wide.find_test_id("wb-minimap-toggle").expect("wb-minimap-toggle present");
     assert!(wide.press(minimap_btn));
     let minimap_card = frame_rect(&wide, "wb-minimap-card");
-    let zoom_after = frame_rect(&wide, "wb-zoom-bar");
     let dock_after = frame_rect(&wide, "wb-bottom-dock");
     assert!(
-        minimap_card.3 <= zoom_after.1 + 0.5,
-        "expanded minimap must open above zoom bar: minimap={minimap_card:?} zoom={zoom_after:?}"
+        minimap_card.3 <= dock_after.1 + 0.5,
+        "expanded minimap must open above bottom dock: minimap={minimap_card:?} dock={dock_after:?}"
     );
     assert!(
         minimap_card.1 >= top_right.3 + 8.0,
         "expanded minimap must stay below top-right HUD: minimap={minimap_card:?} top_right={top_right:?}"
     );
-    assert!(
-        (minimap_card.2 - zoom_after.2).abs() <= 1.5,
-        "expanded minimap must stay right-aligned with zoom bar: minimap={minimap_card:?} zoom={zoom_after:?}"
-    );
-    assert!(
-        !rects_overlap(minimap_card, dock_after),
-        "expanded minimap must not overlap bottom dock: minimap={minimap_card:?} dock={dock_after:?}"
-    );
-    assert!(
-        !rects_overlap(dock_after, zoom_after),
-        "bottom dock and zoom bar must not overlap when minimap is open"
-    );
 
     // Light & dark theme switch keeps the exact HUD geometry intact.
     wide.set_dark(true);
     let minimap_dark = frame_rect(&wide, "wb-minimap-card");
-    let zoom_dark = frame_rect(&wide, "wb-zoom-bar");
-    assert!(minimap_dark.3 <= zoom_dark.1 + 0.5);
+    let dock_dark = frame_rect(&wide, "wb-bottom-dock");
+    assert!(minimap_dark.3 <= dock_dark.1 + 0.5);
 
     // 2. Narrower viewport (900x700) + right inspector drawer open + minimap expanded:
-    //    bottom dock, zoom bar, minimap card, and inspector sidebar must never overlap each other.
+    //    bottom dock, minimap card, and inspector sidebar must never overlap each other.
     let mut narrow = TestHarness::mount(Root::of::<WhiteboardTestRoot>());
     let inspector_btn = narrow.find_test_id("wb-inspector-toggle").expect("wb-inspector-toggle present");
     assert!(narrow.press(inspector_btn));
@@ -1122,32 +1066,27 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
     let narrow_stage = frame_rect(&narrow, "wb-stage");
     let inspector = frame_rect(&narrow, "wb-inspector");
     let narrow_dock = frame_rect(&narrow, "wb-bottom-dock");
-    let narrow_zoom = frame_rect(&narrow, "wb-zoom-bar");
     let narrow_minimap = frame_rect(&narrow, "wb-minimap-card");
 
     assert!(
-        narrow_zoom.2 <= inspector.0 + 0.5 && narrow_zoom.2 <= narrow_stage.2 + 0.5,
-        "zoom bar must stay left of open inspector: zoom={narrow_zoom:?} inspector={inspector:?}"
+        narrow_dock.2 <= inspector.0 + 0.5 && narrow_dock.2 <= narrow_stage.2 + 0.5,
+        "bottom dock must stay left of open inspector: dock={narrow_dock:?} inspector={inspector:?}"
     );
     assert!(
         narrow_minimap.2 <= inspector.0 + 0.5,
         "minimap card must stay left of open inspector: minimap={narrow_minimap:?} inspector={inspector:?}"
     );
     assert!(
-        narrow_minimap.3 <= narrow_zoom.1 + 0.5,
-        "minimap card must stay above zoom bar when inspector is open: minimap={narrow_minimap:?} zoom={narrow_zoom:?}"
-    );
-    assert!(
-        !rects_overlap(narrow_dock, narrow_zoom),
-        "bottom dock and zoom bar must not overlap when inspector is open: dock={narrow_dock:?} zoom={narrow_zoom:?}"
+        narrow_minimap.3 <= narrow_dock.1 + 0.5,
+        "minimap card must stay above bottom dock when inspector is open: minimap={narrow_minimap:?} dock={narrow_dock:?}"
     );
     assert!(
         !rects_overlap(narrow_dock, narrow_minimap),
         "bottom dock and minimap must not overlap when inspector is open: dock={narrow_dock:?} minimap={narrow_minimap:?}"
     );
     assert!(
-        !rects_overlap(narrow_zoom, inspector) && !rects_overlap(narrow_minimap, inspector),
-        "zoom HUD and minimap must not overlap inspector drawer"
+        !rects_overlap(narrow_dock, inspector) && !rects_overlap(narrow_minimap, inspector),
+        "bottom dock and minimap must not overlap inspector drawer"
     );
 }
 
@@ -1204,4 +1143,130 @@ fn vv_whiteboard_local_loro_replica_emits_incremental_delta_and_converges_with_r
     assert!(remote.entry_get_json("board/meta").is_some());
 
     WB_REMOTE_COLLAB_B64.with(|c| c.borrow_mut().clear());
+}
+
+#[test]
+fn whiteboard_arrow_label_collision_avoidance() {
+    use vibevalley_rich::engine::whiteboard::{
+        AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, BoardDoc, ElementId, ElementKind, ElementRecord, Rect2, ShapeKind, StrokeStyle, TextAlign, WbFill,
+        measure_text_span, resolve_arrow_label_positions,
+    };
+
+    let mut doc = BoardDoc::default();
+    let shape = |id: &str, x: f64, y: f64| {
+        ElementRecord::new(
+            id,
+            ElementKind::Shape {
+                x,
+                y,
+                w: 160.0,
+                h: 80.0,
+                shape: ShapeKind::Card,
+                title: id.to_owned(),
+                body: String::new(),
+                fill: WbFill::Default,
+                stroke: None,
+                stroke_style: StrokeStyle::Solid,
+                corner_radius: None,
+                sticker: None,
+                sticker_svg: None,
+                badge: None,
+                align: TextAlign::Left,
+            },
+        )
+    };
+    doc.elements.push(shape("n_lock", 316.0, 132.0));
+    doc.elements.push(shape("n_check", 350.0, 248.0));
+    doc.elements.push(shape("n_redis", 648.0, 132.0));
+    doc.elements.push(shape("n_pg", 648.0, 248.0));
+
+    let arrow = |id: &str, from_id: &str, to_id: &str, label: &str| {
+        ElementRecord::new(
+            id,
+            ElementKind::Arrow {
+                from: ArrowEndpoint::Bound {
+                    id: ElementId::from(from_id),
+                    side: Some(AnchorSide::E),
+                },
+                to: ArrowEndpoint::Bound {
+                    id: ElementId::from(to_id),
+                    side: Some(AnchorSide::W),
+                },
+                bends: Vec::new(),
+                curve: ArrowCurve::Smooth,
+                style: StrokeStyle::Solid,
+                start_head: ArrowHead::None,
+                end_head: ArrowHead::Arrow,
+                stroke: None,
+                stroke_width: 1.5,
+                label: Some(label.to_owned()),
+            },
+        )
+    };
+    doc.elements.push(arrow("e_3", "n_check", "n_redis", "正常计量"));
+    doc.elements.push(arrow("e_5", "n_lock", "n_pg", "鉴权落库"));
+
+    let lookup = doc.rect_lookup();
+    let positions = resolve_arrow_label_positions(&doc, &lookup);
+    let p3 = positions.get(&ElementId::from("e_3")).expect("e_3 label pos");
+    let p5 = positions.get(&ElementId::from("e_5")).expect("e_5 label pos");
+
+    let w3 = measure_text_span("正常计量", 11.5, true) + 16.0;
+    let w5 = measure_text_span("鉴权落库", 11.5, true) + 16.0;
+    let r3 = Rect2::new(p3.x - w3 * 0.5, p3.y - 11.0, w3, 22.0);
+    let r5 = Rect2::new(p5.x - w5 * 0.5, p5.y - 11.0, w5, 22.0);
+    assert!(!r3.intersects(r5), "arrow labels must not overlap: r3={r3:?} r5={r5:?}");
+}
+
+#[test]
+fn whiteboard_and_svg_stage_use_sans_serif_font_stack() {
+    use vibevalley_rich::engine::whiteboard::{BoardDoc, ElementKind, ElementRecord, TextAlign, TextVariant, export_svg};
+    use vibevalley_rich::prepare_svg_stage;
+
+    let mut doc = BoardDoc::default();
+    doc.elements.push(ElementRecord::new(
+        "t_title",
+        ElementKind::Text {
+            x: 40.0,
+            y: 20.0,
+            w: 400.0,
+            h: 44.0,
+            variant: TextVariant::Title,
+            label: "高并发鉴权架构".to_owned(),
+            highlight: None,
+            icon: None,
+            align: TextAlign::Left,
+            font_size: None,
+            fill: None,
+            color: None,
+        },
+    ));
+    let svg = export_svg(&doc, false);
+    for forbidden in ["Georgia", "Times New Roman", "Songti", "STSong"] {
+        assert!(!svg.contains(forbidden), "exported whiteboard SVG must not contain {forbidden}");
+    }
+
+    let stage_markup = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 190"><rect data-node="outbox" x="204" y="58" width="160" height="62" rx="10" fill="var(--vv-surface)"/><text x="284" y="86" text-anchor="middle" fill="var(--vv-ink)" font-size="13">Service Tx + Outbox</text></svg>"#;
+    let prepared = prepare_svg_stage(stage_markup, None, None, false).expect("prepare_svg_stage");
+    assert!(
+        prepared.svg.contains("font-family=\"PingFang SC"),
+        "SVG stage root must set sans-serif font-family: {}",
+        prepared.svg
+    );
+}
+
+#[test]
+fn whiteboard_badge_semantic_colors_and_orphan_wrap() {
+    use vibevalley_rich::engine::whiteboard::{WbFill, WhiteboardPalette, wrap_text};
+
+    let pal = WhiteboardPalette::light();
+    assert_ne!(pal.badge_colors(&WbFill::Leaf).0, pal.pill_bg, "completed leaf badge must not be red");
+    assert_ne!(pal.badge_colors(&WbFill::Water).0, pal.pill_bg, "water badge must not be red");
+    assert_ne!(pal.badge_colors(&WbFill::Default).0, pal.pill_bg, "neutral badge must not be red");
+    assert_eq!(pal.badge_colors(&WbFill::Berry).0, pal.pill_bg, "berry alert badge keeps coral/berry fill");
+
+    let lines = wrap_text("首批 6 名同学入职资料与保密协议审核完成", 204.0, 12.0, false, 4);
+    if let Some(last) = lines.last() {
+        assert!(last.chars().count() > 1, "wrap_text must not leave a 1-char orphan line: {lines:?}");
+    }
 }

@@ -1,16 +1,13 @@
-use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use vibevalley_i18n::t_in;
 
-use crate::engine::whiteboard::{
-    AlignOp, ArrowCurve, BoardAction, DistributeAxis, ExportFormat, GridStyle, Presence, StrokeStyle, WbFill, paint::parse_hex_hsla,
-};
+use crate::engine::whiteboard::{AlignOp, ArrowCurve, BoardAction, DistributeAxis, GridStyle, StrokeStyle, WbFill, paint::parse_hex_hsla};
 use crate::theme::AdaptiveUi;
 
-use super::chrome::{ICON_REDO, ICON_TIMER, ICON_UNDO, floating_pill, pill_divider, pill_icon_btn, pill_text_btn, presence_adaptive_color_for};
+use super::chrome::{ICON_REDO, ICON_UNDO, floating_pill, pill_divider, pill_icon_btn, pill_text_btn, presence_adaptive_color_for};
 use super::state::WbState;
 
-pub(super) fn build_top_left_hud(st: &WbState) -> impl IntoElement {
+pub(super) fn build_top_right_hud(st: &WbState) -> impl IntoElement {
     let st = st.clone();
     dynamic(move || {
         let snap = st.ui_snap.get();
@@ -49,7 +46,7 @@ pub(super) fn build_top_left_hud(st: &WbState) -> impl IntoElement {
         };
 
         let mut row = floating_pill()
-            .test_id("wb-top-left-hud")
+            .test_id("wb-top-right-hud")
             .child(
                 text(count_txt)
                     .test_id("wb-count")
@@ -104,139 +101,11 @@ pub(super) fn build_top_left_hud(st: &WbState) -> impl IntoElement {
                 },
             ));
         }
-        view().absolute().top(px(12.0)).left(px(12.0)).child(row).into_element()
-    })
-}
 
-pub(super) fn build_top_right_hud(st: &WbState) -> impl IntoElement {
-    let st = st.clone();
-    dynamic(move || {
-        let snap = st.ui_snap.get();
-        let l = st.loc_str();
-        let is_en = l.starts_with("en");
-        let mut row = floating_pill().test_id("wb-top-right-hud");
-
-        // Live collaborator presence pills (deduplicated, capped at 3 for narrow viewports).
-        if !snap.presences.is_empty() {
-            let mut unique: Vec<&Presence> = Vec::with_capacity(snap.presences.len());
-            for p in &snap.presences {
-                if !unique.iter().any(|u| u.id == p.id) {
-                    unique.push(p);
-                }
-            }
-            let shown_limit = 3usize;
-            for p in unique.iter().take(shown_limit) {
-                let following = snap.follow_actor.as_deref() == Some(p.id.as_str());
-                let pid = p.id.clone();
-                let label = if following { format!("✓ {}", p.name) } else { p.name.clone() };
-                let dot_color = presence_adaptive_color_for(p);
-                let a11y_label = if following {
-                    if is_en {
-                        format!("Stop following {}", p.name)
-                    } else {
-                        format!("停止跟随 {}", p.name)
-                    }
-                } else if is_en {
-                    format!("Follow {}", p.name)
-                } else {
-                    format!("跟随 {}", p.name)
-                };
-                row = row.child(
-                    view()
-                        .test_id(&format!("wb-presence-{}", p.id))
-                        .role(AccessibilityRole::Button)
-                        .label(SharedString::from(a11y_label))
-                        .accessibility_state(AccessibilityState {
-                            selected: following,
-                            ..AccessibilityState::default()
-                        })
-                        .flex_row()
-                        .items_center()
-                        .gap(px(4.0))
-                        .rounded(px(999.0))
-                        .px(px(7.0))
-                        .py(px(3.0))
-                        .bg(if following { AdaptiveUi::SELECTED } else { AdaptiveUi::SIDE })
-                        .border(px(1.0))
-                        .border_color(if following { dot_color } else { AdaptiveUi::LINE })
-                        .cursor_pointer()
-                        .hover(|s| s.bg(AdaptiveUi::HOVER))
-                        .on_press({
-                            let st = st.clone();
-                            move |_: &PressEvent| {
-                                let next = if following { None } else { Some(pid.clone()) };
-                                st.run_action(BoardAction::FollowActor(next));
-                            }
-                        })
-                        .child(view().size(px(6.5)).rounded(px(999.0)).bg(dot_color))
-                        .child(
-                            text(label)
-                                .text_size(px(11.0))
-                                .font_weight(if following { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                                .text_color(AdaptiveUi::INK),
-                        ),
-                );
-            }
-            if unique.len() > shown_limit {
-                let extra = unique.len() - shown_limit;
-                row = row.child(
-                    text(format!("+{extra}"))
-                        .test_id("wb-presence-more")
-                        .text_size(px(10.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(AdaptiveUi::MUTED)
-                        .px(px(4.0)),
-                );
-            }
-            row = row.child(pill_divider());
-        }
-
-        let rem = st.timer_secs.get();
-        let t_active = st.timer_running.get() || st.timer_open.get();
-        let timer_text = format!("{:02}:{:02}", rem / 60, rem % 60);
         row = row
-            .child(
-                view()
-                    .test_id("wb-timer-toggle")
-                    .role(AccessibilityRole::Button)
-                    .label(SharedString::from(if is_en { "Workshop timer" } else { "工作坊计时器" }))
-                    .flex_row()
-                    .items_center()
-                    .gap(px(5.0))
-                    .rounded(px(7.0))
-                    .px(px(7.0))
-                    .py(px(4.0))
-                    .bg(if t_active { AdaptiveUi::SELECTED } else { AdaptiveUi::PAGE })
-                    .cursor_pointer()
-                    .hover(|s| s.bg(AdaptiveUi::HOVER))
-                    .on_press({
-                        let st = st.clone();
-                        move |_: &PressEvent| {
-                            st.sticker_picker_open.set(false);
-                            st.template_picker_open.set(false);
-                            st.export_menu_open.set(false);
-                            st.timer_open.set(!st.timer_open.get_untracked());
-                        }
-                    })
-                    .child(
-                        svg(ImageSrc::svg_markup(ICON_TIMER))
-                            .size(px(14.0))
-                            .text_color(if t_active { AdaptiveUi::ACCENT } else { AdaptiveUi::MUTED }),
-                    )
-                    .child(
-                        text(timer_text)
-                            .text_size(px(11.5))
-                            .font_weight(if t_active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                            .text_color(if t_active { AdaptiveUi::INK } else { AdaptiveUi::MUTED }),
-                    ),
-            )
             .child(pill_divider())
-            .child(pill_text_btn("wb-export-svg", "SVG", false, false, {
-                let st = st.clone();
-                move || st.run_action(BoardAction::Export(ExportFormat::Svg))
-            }))
             .child(
-                pill_text_btn("wb-export-more", "⋯", st.export_menu_open.get(), false, {
+                pill_text_btn("wb-export-more", "⋯", st.export_menu_open.get() || st.timer_open.get(), false, {
                     let st = st.clone();
                     move || {
                         st.sticker_picker_open.set(false);
@@ -245,7 +114,7 @@ pub(super) fn build_top_right_hud(st: &WbState) -> impl IntoElement {
                         st.export_menu_open.set(!st.export_menu_open.get_untracked());
                     }
                 })
-                .label(SharedString::from(if is_en { "More exports" } else { "更多导出格式" })),
+                .label(SharedString::from(if is_en { "Export & timer" } else { "导出与计时器" })),
             )
             .child(pill_divider())
             .child(pill_text_btn(

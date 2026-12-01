@@ -35,7 +35,9 @@ pub use interaction::{
     AnimatedPresencePose, AnimationStepResult, BoardAction, ControllerEffect, ExportFormat, InlineEditTarget, InteractionMode, Modifiers, PointerButton,
     PointerInput, Tool, WhiteboardController, live_anchor_point,
 };
-pub use layout::{CardTextLayout, HighlightSpan, TableLayout, layout_card, layout_table, locate_highlight_span, measure_text_span, wrap_text};
+pub use layout::{
+    CardTextLayout, HighlightSpan, TableLayout, layout_card, layout_table, locate_highlight_span, measure_text_span, resolve_arrow_label_positions, wrap_text,
+};
 pub use model::{
     AnchorSide, ArrowCurve, ArrowEndpoint, ArrowHead, BoardDoc, BoardMeta, ElementId, ElementKind, ElementRecord, ExtraFields, GridStyle, InkMode,
     MilestoneKind, Point2, Presence, PresenceColor, PresenceKind, PresenceViewport, Rect2, ShapeKind, StrokePoint, StrokeStyle, TextAlign, TextVariant,

@@ -335,6 +335,40 @@ impl ArrowGeometry {
         let pts = self.sample_points();
         distance_to_polyline(&pts, pt)
     }
+
+    pub fn sample_at_with_tangent(&self, t: f64) -> (Point2, Vec2) {
+        let pts = self.sample_points();
+        if pts.is_empty() {
+            return (self.start, Vec2::new(1.0, 0.0));
+        }
+        if pts.len() == 1 {
+            return (pts[0], Vec2::new(1.0, 0.0));
+        }
+        let mut total = 0.0;
+        let mut seg_lens = Vec::with_capacity(pts.len() - 1);
+        for pair in pts.windows(2) {
+            let d = pair[0].distance(pair[1]);
+            seg_lens.push(d);
+            total += d;
+        }
+        if total <= 1e-6 {
+            return (pts[0], Vec2::new(1.0, 0.0));
+        }
+        let target = t.clamp(0.0, 1.0) * total;
+        let mut acc = 0.0;
+        for (i, &len) in seg_lens.iter().enumerate() {
+            if acc + len >= target || i + 1 == seg_lens.len() {
+                let local = if len > 1e-6 { ((target - acc) / len).clamp(0.0, 1.0) } else { 0.0 };
+                let a = pts[i];
+                let b = pts[i + 1];
+                let pt = Point2::new(a.x + (b.x - a.x) * local, a.y + (b.y - a.y) * local);
+                let dir = (b - a).normalized().unwrap_or(Vec2::new(1.0, 0.0));
+                return (pt, dir);
+            }
+            acc += len;
+        }
+        (self.end, self.end_dir)
+    }
 }
 
 pub fn distance_to_polyline(points: &[Point2], pt: Point2) -> f64 {

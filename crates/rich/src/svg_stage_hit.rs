@@ -147,7 +147,7 @@ impl StagePalette {
 
     fn css_style_block(&self) -> String {
         format!(
-            "<style type=\"text/css\">:root, svg {{ --vv-bg: {}; --vv-surface: {}; --vv-ink: {}; --vv-muted: {}; --vv-line: {}; --vv-accent: {}; --vv-accent-soft: {}; --vv-ok: {}; --vv-warn: {}; --vv-water: {}; }}</style>",
+            "<style type=\"text/css\">:root, svg {{ font-family: {DIAGRAM_FONT_SANS}; --vv-bg: {}; --vv-surface: {}; --vv-ink: {}; --vv-muted: {}; --vv-line: {}; --vv-accent: {}; --vv-accent-soft: {}; --vv-ok: {}; --vv-warn: {}; --vv-water: {}; }}</style>",
             self.bg, self.surface, self.ink, self.muted, self.line, self.accent, self.accent_soft, self.ok, self.warn, self.water
         )
     }
@@ -459,6 +459,7 @@ fn write_element(el: roxmltree::Node<'_, '_>, ctx: &mut RewriteCtx, is_root: boo
     out.push_str(tag);
 
     let mut has_xmlns = false;
+    let mut has_font_family = false;
     let mut emitted_id = false;
     let mut emitted_display = false;
     let mut emitted_opacity = false;
@@ -468,6 +469,9 @@ fn write_element(el: roxmltree::Node<'_, '_>, ctx: &mut RewriteCtx, is_root: boo
         let name = attr.name();
         if name == "xmlns" {
             has_xmlns = true;
+        }
+        if name == "font-family" {
+            has_font_family = true;
         }
         if name == "id" {
             emitted_id = true;
@@ -501,6 +505,9 @@ fn write_element(el: roxmltree::Node<'_, '_>, ctx: &mut RewriteCtx, is_root: boo
 
     if is_root && !has_xmlns {
         write_attr("xmlns", "http://www.w3.org/2000/svg", out);
+    }
+    if is_root && !has_font_family {
+        write_attr("font-family", DIAGRAM_FONT_SANS, out);
     }
     if !svg_id.is_empty() && !emitted_id {
         write_attr("id", &svg_id, out);

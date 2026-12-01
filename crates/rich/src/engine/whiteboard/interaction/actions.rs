@@ -665,7 +665,11 @@ impl WhiteboardController {
         let world_rect = match &el.kind {
             ElementKind::Arrow { from, to, bends, curve, .. } => {
                 let g = route_arrow(from, to, bends, *curve, &self.lookup)?;
-                Rect2::new(g.label_pos.x - 80.0, g.label_pos.y - 16.0, 160.0, 32.0)
+                let pos = crate::engine::whiteboard::layout::resolve_arrow_label_positions(&self.doc, &self.lookup)
+                    .get(id)
+                    .copied()
+                    .unwrap_or(g.label_pos);
+                Rect2::new(pos.x - 80.0, pos.y - 16.0, 160.0, 32.0)
             }
             ElementKind::Timeline { points, milestones, .. } => {
                 let idx = milestone_index?;

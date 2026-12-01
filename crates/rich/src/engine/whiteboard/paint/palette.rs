@@ -350,6 +350,18 @@ impl WhiteboardPalette {
         }
     }
 
+    pub fn badge_colors(&self, fill: &WbFill) -> (Hsla, Hsla) {
+        match fill {
+            WbFill::Berry => (self.pill_bg, self.pill_ink),
+            WbFill::Leaf => (self.tone_leaf.border, self.tone_leaf.ink),
+            WbFill::Water => (self.tone_water.border, self.tone_water.ink),
+            WbFill::Sun => (self.tone_sun.border, self.tone_sun.ink),
+            WbFill::Peach => (self.tone_peach.border, self.tone_peach.ink),
+            WbFill::Lavender => (self.tone_lavender.border, self.tone_lavender.ink),
+            WbFill::Default | WbFill::Side | WbFill::Custom(_) => (self.container_header_bg, self.ink),
+        }
+    }
+
     pub fn shape_tone(&self, shape: ShapeKind, fill: &WbFill) -> FillTone {
         if shape == ShapeKind::Sticky {
             match fill {

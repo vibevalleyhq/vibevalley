@@ -370,11 +370,18 @@ pub(super) fn build_export_popover(st: &WbState) -> impl IntoElement {
         }
         let l = st.loc_str();
         let is_en = l.starts_with("en");
-        let mut panel = floating_card().test_id("wb-export-popover").w(px(164.0)).p(px(5.0)).flex_col().gap(px(2.0));
+        let rem = st.timer_secs.get();
+        let timer_text = format!("{:02}:{:02}", rem / 60, rem % 60);
+        let mut panel = floating_card().test_id("wb-export-popover").w(px(188.0)).p(px(5.0)).flex_col().gap(px(2.0));
         let items = [
-            ("wb-export-png", if is_en { "PNG (2x)" } else { "PNG 2x" }, ExportFormat::Png),
-            ("wb-export-json", "JSON", ExportFormat::Json),
-            ("wb-export-canvas", ".canvas", ExportFormat::JsonCanvas),
+            ("wb-export-svg", if is_en { "Export SVG" } else { "导出 SVG" }, ExportFormat::Svg),
+            ("wb-export-png", if is_en { "Export PNG (2x)" } else { "导出 PNG 2x" }, ExportFormat::Png),
+            ("wb-export-json", if is_en { "Export JSON" } else { "导出 JSON" }, ExportFormat::Json),
+            (
+                "wb-export-canvas",
+                if is_en { "Export .canvas" } else { "导出 .canvas" },
+                ExportFormat::JsonCanvas,
+            ),
         ];
         for (tid, label, fmt) in items {
             panel = panel.child(
@@ -393,6 +400,49 @@ pub(super) fn build_export_popover(st: &WbState) -> impl IntoElement {
                     .child(text(label).text_size(px(12.0)).text_color(AdaptiveUi::INK)),
             );
         }
+        panel = panel.child(view().h(px(1.0)).mx(px(6.0)).my(px(2.0)).bg(AdaptiveUi::LINE)).child(
+            view()
+                .test_id("wb-timer-toggle")
+                .role(AccessibilityRole::Button)
+                .label(SharedString::from(if is_en { "Workshop timer" } else { "工作坊计时器" }))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .rounded(px(6.0))
+                .px(px(10.0))
+                .py(px(6.0))
+                .cursor_pointer()
+                .hover(|s| s.bg(AdaptiveUi::HOVER))
+                .on_press({
+                    let st = st.clone();
+                    move |_: &PressEvent| {
+                        st.export_menu_open.set(false);
+                        st.timer_open.set(true);
+                    }
+                })
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(
+                            svg(ImageSrc::svg_markup(super::chrome::ICON_TIMER))
+                                .size(px(13.0))
+                                .text_color(AdaptiveUi::MUTED),
+                        )
+                        .child(
+                            text(if is_en { "Timer" } else { "工作坊计时器" })
+                                .text_size(px(12.0))
+                                .text_color(AdaptiveUi::INK),
+                        ),
+                )
+                .child(
+                    text(timer_text)
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(AdaptiveUi::MUTED),
+                ),
+        );
         view().absolute().top(px(54.0)).right(px(12.0)).child(panel).into_element()
     })
 }

@@ -85,6 +85,8 @@ Every element under `elements.<id>` may carry:
 - `x`, `y`, `w`, `h` (`number`): canvas coordinates in world pixels
 - `z?` (`number`), `locked?` (`boolean`), `groupId?` (`string`), `parentId?` (`string`), `rotation?` (`number`, degrees), `opacity?` (`0..1`)
 - `fill?`: preset `"default"` | `"sun"` | `"peach"` | `"leaf"` | `"water"` | `"lavender"` | `"berry"` | `"side"`, or `#hex`
+  - Semantic palette: `"leaf"` = completed/ready/healthy; `"water"` = in-progress/active only (never for completed items); `"berry"` = alert/error/blocked only (never for normal metrics); `"sun"`/`"peach"` = pending/fallback; `"lavender"` = audit/observability; `"default"`/`"side"` = neutral.
+  - Card sizing: set `w >= 240` (or `max(240, textWidth + 32)`) so CJK body text does not wrap with a single orphan character.
 
 ## Supported Element Types
 

@@ -135,12 +135,12 @@ function computeFittedCamera(doc: BoardDocument, vw: number, vh: number): { read
   return { panX: vw * 0.5 - cx * zoom, panY: vh * 0.5 - cy * zoom, zoom };
 }
 
-function boardPeerCursorPosition(
+export function boardPeerCursorPosition(
   peer: PresenceWire,
   doc: BoardDocument,
   cam: { readonly panX: number; readonly panY: number; readonly zoom: number },
   stage: { readonly w: number; readonly h: number },
-): { readonly left: number; readonly top: number } {
+): { readonly left?: number; readonly right?: number; readonly top: number; readonly flipLeft: boolean } {
   const rawEl = peer.selector !== undefined ? doc.elements[peer.selector] : undefined;
   const el = rawEl !== undefined && peer.selector !== undefined ? parseBoardElement(peer.selector, rawEl, "cursor") : undefined;
   const x = el?.x ?? peer.x ?? 120;
@@ -151,9 +151,16 @@ function boardPeerCursorPosition(
   const wy = y + h - 10;
   const sx = wx * cam.zoom + cam.panX;
   const sy = wy * cam.zoom + cam.panY;
+  const top = Math.round(Math.max(52, Math.min(stage.h - 76, sy)));
+  const flipLeft = sx > stage.w - 280;
+  if (flipLeft) {
+    const right = Math.round(Math.max(16, Math.min(stage.w - 280, stage.w - sx)));
+    return { right, top, flipLeft: true };
+  }
   return {
-    left: Math.round(Math.max(16, Math.min(stage.w - 260, sx))),
-    top: Math.round(Math.max(52, Math.min(stage.h - 76, sy))),
+    left: Math.round(Math.max(16, sx)),
+    top,
+    flipLeft: false,
   };
 }
 
@@ -463,8 +470,9 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
                 <CollaboratorCursor
                   peer={peer()}
                   testIdPrefix="whiteboard-presence-badge"
+                  flipLeft={pos().flipLeft}
                   class="pointer-events-none absolute z-30"
-                  style={{ left: pos().left, top: pos().top }}
+                  style={pos().flipLeft ? { right: pos().right, top: pos().top } : { left: pos().left, top: pos().top }}
                 />
               );
             }}
