@@ -23,6 +23,7 @@ function emptyProviderStatus(): ProviderStatus {
     live: null,
     vision: null,
     scenePolicies: [],
+    chat: { ready: false, missing: "deepseekKey" },
   };
 }
 
@@ -65,6 +66,7 @@ function mountProviderHost(route: string, locale: "en" | "zh", initial?: Provide
       transcription: input.transcription,
       vision: input.vision,
       scenePolicies: input.scenePolicies,
+      chat: { ready: true },
       ...(input.webSearch !== undefined
         ? {
             webSearch: {
@@ -145,6 +147,7 @@ test("ModelsPage toggles native webSearch on orchestrator and saves deep search 
         verification: { status: "verified", checkedAt: SCENARIO_NOW },
       },
     ],
+    chat: { ready: true },
   };
   const { fake, getCurrent } = mountProviderHost("/settings/models", "en", initial);
 
@@ -159,15 +162,17 @@ test("ModelsPage toggles native webSearch on orchestrator and saves deep search 
   await fake.pumpUntil(app, () => app.count("id:models-policy-form") === 1 && app.count("id:models-deep-search-group") === 1);
 
   await app.press("id:scene-web-search-orchestrator");
+  await fake.pumpUntil(app, () => getCurrent().scenePolicies.find((p) => p.scene === "orchestrator")?.webSearch === true);
   await app.press("id:deep-search-engine-trigger");
   await fake.pumpUntil(app, () => app.count("text:Tavily Web Search") >= 1);
   await app.press("text:Tavily Web Search");
   await fake.pumpUntil(app, () => app.count("id:deep-search-key") === 1);
-  await app.type("id:deep-search-key >> id:secret", "tvly-test-8888");
-  await fake.pump(app);
-
-  await app.press("id:save");
   await fake.pumpUntil(app, () => getCurrent().webSearch?.engine === "tavily");
+  await app.type("id:deep-search-key >> id:secret", "tvly-test-8888");
+  // Typed fields save when they are left: there is no Save button on the page.
+  expect(app.count("id:save")).toBe(0);
+  await app.submit("id:deep-search-key >> id:secret");
+  await fake.pumpUntil(app, () => getCurrent().webSearch?.key.hint === "…8888");
 
   expect(getCurrent().scenePolicies.find((p) => p.scene === "orchestrator")?.webSearch).toBe(true);
   expect(getCurrent().webSearch?.engine).toBe("tavily");
@@ -189,6 +194,7 @@ test("ModelsPage scene rows: capability in the group heading, switch under the h
         verification: { status: "verified", checkedAt: SCENARIO_NOW },
       },
     ],
+    chat: { ready: true },
   };
   const { fake } = mountProviderHost("/settings/models", "en", initial);
   const app = await open("../../app/main.tsx", {

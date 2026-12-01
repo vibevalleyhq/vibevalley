@@ -3255,7 +3255,7 @@ export const catalogs = {
       reload: "重新加载",
       reloadAsk: "放弃未保存的修改，读取最新设置？",
       console: "开放平台",
-      empty: "还没有已配置并验证的模型商。请先前往「模型商」填写 API 密钥并拉取可用模型。",
+      empty: "还没有能对话的模型商。先到「模型商」填写 API 密钥。",
       emptyCta: "前往配置模型商",
       emptyScene: "暂无可用的「{capability}」模型",
       manageProviders: "管理模型商",
@@ -3361,6 +3361,10 @@ export const catalogs = {
       addProviderFirst: "先添加模型商",
       verifyNeedsKey: "先填入 API 密钥再验证",
       visionHint: "实时通话里理解摄像头与屏幕画面。",
+      apiKey: "API 密钥",
+      verifyToPick: "验证模型商并拉取模型后，可以为每个场景挑选模型",
+      keyFromConfig: "已读启动参数 {hint}，输入可覆盖",
+      keyFromConfigNoHint: "已读启动参数，输入可覆盖",
     },
     "web.remote": {
       title: "远程访问",
@@ -4036,7 +4040,6 @@ export const catalogs = {
         profile: "个人资料 头像 昵称 签名 avatar profile display name",
         general: "语言 language 启动 打开 工作台 农场",
         appearance: "主题 深色 浅色 暗色 dark light 界面大小 缩放 字体 字号 动画 无动画 动效 motion animation",
-        providers: "模型商 密钥 钥匙 API Key 凭据 验证 拉取 DeepSeek MiniMax MOSS OpenAI Anthropic",
         models: "模型 策略 场景 备选 回退 主助手 润色 听写 语音 实时 视觉 生图 ASR TTS",
         skills: "技能 skill skills 内置 安装 指南 提示词",
         memory: "记忆 memory 来源 source Nowledge EverOS 外部记忆 读 写",
@@ -4047,6 +4050,7 @@ export const catalogs = {
         remote: "远程 手机 局域网 LAN Wi-Fi 直连 Tailscale 配对 二维码 设备 iOS Android CLI 命令行 执行机 沙箱 监听 令牌 总控端 内嵌 远端",
         data: "家目录 设置文件 仓库 目录 存储 后端 数据 data storage",
         about: "版本 更新 命令行 CLI version update",
+        providerKey: "钥匙 密钥 Key API Key 凭据 令牌 token secret",
       },
       scope: { farm: "对整个 VibeValley", device: "只对这台设备" },
       general: {
@@ -4127,8 +4131,10 @@ export const catalogs = {
         uploading: "上传中…",
         clearCustom: "移除自定义头像",
         monogram: "首字母徽章",
-        presets: "内置角色头像",
         saved: "个人资料已保存",
+        previewName: "你",
+        previewGuide: "填写显示名称，队友和主助手会这样称呼你",
+        previewTaglineEmpty: "还没写个人简介",
       },
       mcp: {
         intro: "将 VibeValley 作为 MCP 服务一键接入本机编码工具，或复制标准配置片段。",
@@ -8040,7 +8046,7 @@ export const catalogs = {
       reload: "Reload",
       reloadAsk: "Discard unsaved changes and load the latest settings?",
       console: "Platform console",
-      empty: "No verified provider models available yet. Configure an API key under Model Providers to fetch models first.",
+      empty: "No provider can chat yet. Add an API key under Model Providers first.",
       emptyCta: "Go to Model Providers",
       emptyScene: "No {capability} model yet",
       manageProviders: "Manage providers",
@@ -8147,6 +8153,10 @@ export const catalogs = {
       addProviderFirst: "Add a provider first",
       verifyNeedsKey: "Enter an API key to verify",
       visionHint: "Understands camera and screen during live calls.",
+      apiKey: "API key",
+      verifyToPick: "Verify a provider and fetch its models to pick a model for each scene",
+      keyFromConfig: "From startup {hint}; type to override",
+      keyFromConfigNoHint: "From startup; type to override",
     },
     "web.remote": {
       title: "Remote Access",
@@ -8841,7 +8851,6 @@ export const catalogs = {
         profile: "profile avatar display name tagline bio",
         general: "language start workbench farm startup",
         appearance: "theme dark light size zoom scale font animation motion reduce",
-        providers: "providers credentials API key verify fetch DeepSeek MiniMax MOSS OpenAI Anthropic",
         models: "models policy scene fallback orchestrator chat polish ASR dictation TTS speech realtime vision image",
         skills: "skills skill built-in installed library prompt",
         memory: "memory source sources Nowledge EverOS external read write",
@@ -8853,6 +8862,7 @@ export const catalogs = {
           "remote mobile phone lan wifi local direct Tailscale pair pairing QR device iOS Android CLI machine sandbox listener token control plane embedded",
         data: "home folder settings repos data storage backend",
         about: "version update cli command line",
+        providerKey: "key api key secret token credential 密钥 钥匙",
       },
       scope: { farm: "For all of VibeValley", device: "This device only" },
       general: {
@@ -8933,8 +8943,10 @@ export const catalogs = {
         uploading: "Uploading…",
         clearCustom: "Remove custom",
         monogram: "Monogram",
-        presets: "Preset avatars",
         saved: "Profile saved",
+        previewName: "You",
+        previewGuide: "Add a display name so teammates and the assistant know what to call you",
+        previewTaglineEmpty: "No tagline yet",
       },
       mcp: {
         intro: "Connect VibeValley as an MCP server into your local coding agents with one click or copyable snippets.",
@@ -12855,6 +12867,7 @@ export interface Messages {
   "web.provider.addFallback": undefined;
   "web.provider.addProvider": undefined;
   "web.provider.addProviderFirst": undefined;
+  "web.provider.apiKey": undefined;
   "web.provider.baseUrl": undefined;
   "web.provider.baseUrlPlaceholder": { readonly url: string | number };
   "web.provider.baseUrlToggle": undefined;
@@ -12889,6 +12902,8 @@ export interface Messages {
   "web.provider.groupVoice": undefined;
   "web.provider.imageNotice": undefined;
   "web.provider.intro": undefined;
+  "web.provider.keyFromConfig": { readonly hint: string | number };
+  "web.provider.keyFromConfigNoHint": undefined;
   "web.provider.listSeparator": undefined;
   "web.provider.liveHint": undefined;
   "web.provider.manage": undefined;
@@ -12958,6 +12973,7 @@ export interface Messages {
   "web.provider.vendorHint.zhipu": undefined;
   "web.provider.verifiedBadge": { readonly n: string | number };
   "web.provider.verifyNeedsKey": undefined;
+  "web.provider.verifyToPick": undefined;
   "web.provider.verifying": undefined;
   "web.provider.visionHint": undefined;
   "web.provider.voiceDesignHint": undefined;
@@ -13777,8 +13793,10 @@ export interface Messages {
   "web.setting.profile.displayNamePlaceholder": undefined;
   "web.setting.profile.identity": undefined;
   "web.setting.profile.monogram": undefined;
-  "web.setting.profile.presets": undefined;
   "web.setting.profile.preview": undefined;
+  "web.setting.profile.previewGuide": undefined;
+  "web.setting.profile.previewName": undefined;
+  "web.setting.profile.previewTaglineEmpty": undefined;
   "web.setting.profile.saved": undefined;
   "web.setting.profile.tagline": undefined;
   "web.setting.profile.taglineHint": undefined;
@@ -13820,7 +13838,7 @@ export interface Messages {
   "web.setting.words.memory": undefined;
   "web.setting.words.models": undefined;
   "web.setting.words.profile": undefined;
-  "web.setting.words.providers": undefined;
+  "web.setting.words.providerKey": undefined;
   "web.setting.words.remote": undefined;
   "web.setting.words.skills": undefined;
   "web.setting.words.voice": undefined;

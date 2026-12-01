@@ -233,11 +233,20 @@ const settingRowCatalog = (): readonly Omit<SettingRowEntry, "section">[] => {
       sectionLabel: modelsLabel,
       href: "/settings/models",
     },
+    // The field, not fourteen vendor names: "key" lands on the API key input and flashes it.
+    {
+      id: "providers-api-key",
+      label: t("web.provider.apiKey"),
+      hint: t("web.setting.pages.providers"),
+      words: t("web.setting.words.providerKey"),
+      sectionLabel: modelsLabel,
+      href: "/settings/providers",
+    },
     ...PROVIDER_CATALOG.map((vendor) => ({
       id: `providers-${vendor.adapter}`,
       label: vendor.name,
       hint: t(`web.provider.vendorHint.${vendor.adapter}`),
-      words: `${t("web.setting.words.providers")} ${t("web.setting.words.voice")} ${vendor.adapter} ${vendor.name}`,
+      words: `${t("web.setting.nav.providers")} ${vendor.adapter} ${vendor.name}`,
       sectionLabel: modelsLabel,
       href: "/settings/providers",
     })),

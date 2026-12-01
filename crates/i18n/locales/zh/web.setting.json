@@ -94,7 +94,6 @@
     "profile": "个人资料 头像 昵称 签名 avatar profile display name",
     "general": "语言 language 启动 打开 工作台 农场",
     "appearance": "主题 深色 浅色 暗色 dark light 界面大小 缩放 字体 字号 动画 无动画 动效 motion animation",
-    "providers": "模型商 密钥 钥匙 API Key 凭据 验证 拉取 DeepSeek MiniMax MOSS OpenAI Anthropic",
     "models": "模型 策略 场景 备选 回退 主助手 润色 听写 语音 实时 视觉 生图 ASR TTS",
     "skills": "技能 skill skills 内置 安装 指南 提示词",
     "memory": "记忆 memory 来源 source Nowledge EverOS 外部记忆 读 写",
@@ -104,7 +103,8 @@
     "github": "GitHub Token gh PR 登录 直连",
     "remote": "远程 手机 局域网 LAN Wi-Fi 直连 Tailscale 配对 二维码 设备 iOS Android CLI 命令行 执行机 沙箱 监听 令牌 总控端 内嵌 远端",
     "data": "家目录 设置文件 仓库 目录 存储 后端 数据 data storage",
-    "about": "版本 更新 命令行 CLI version update"
+    "about": "版本 更新 命令行 CLI version update",
+    "providerKey": "钥匙 密钥 Key API Key 凭据 令牌 token secret"
   },
   "scope": {
     "farm": "对整个 VibeValley",
@@ -199,8 +199,10 @@
     "uploading": "上传中…",
     "clearCustom": "移除自定义头像",
     "monogram": "首字母徽章",
-    "presets": "内置角色头像",
-    "saved": "个人资料已保存"
+    "saved": "个人资料已保存",
+    "previewName": "你",
+    "previewGuide": "填写显示名称，队友和主助手会这样称呼你",
+    "previewTaglineEmpty": "还没写个人简介"
   },
   "mcp": {
     "intro": "将 VibeValley 作为 MCP 服务一键接入本机编码工具，或复制标准配置片段。",

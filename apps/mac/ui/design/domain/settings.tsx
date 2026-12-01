@@ -197,6 +197,8 @@ export function KeyRow(props: {
           placeholder={props.placeholder ?? t("web.base.form.keepEmpty")}
           value={props.value}
           onInput={(v) => props.onInput(v)}
+          onBlur={props.control?.onBlur}
+          onSubmit={props.control?.onBlur}
         />
       </View>
       <If when={props.status.source === "settings"}>

@@ -94,7 +94,6 @@
     "profile": "profile avatar display name tagline bio",
     "general": "language start workbench farm startup",
     "appearance": "theme dark light size zoom scale font animation motion reduce",
-    "providers": "providers credentials API key verify fetch DeepSeek MiniMax MOSS OpenAI Anthropic",
     "models": "models policy scene fallback orchestrator chat polish ASR dictation TTS speech realtime vision image",
     "skills": "skills skill built-in installed library prompt",
     "memory": "memory source sources Nowledge EverOS external read write",
@@ -104,7 +103,8 @@
     "github": "GitHub Token gh PR login",
     "remote": "remote mobile phone lan wifi local direct Tailscale pair pairing QR device iOS Android CLI machine sandbox listener token control plane embedded",
     "data": "home folder settings repos data storage backend",
-    "about": "version update cli command line"
+    "about": "version update cli command line",
+    "providerKey": "key api key secret token credential 密钥 钥匙"
   },
   "scope": {
     "farm": "For all of VibeValley",
@@ -199,8 +199,10 @@
     "uploading": "Uploading…",
     "clearCustom": "Remove custom",
     "monogram": "Monogram",
-    "presets": "Preset avatars",
-    "saved": "Profile saved"
+    "saved": "Profile saved",
+    "previewName": "You",
+    "previewGuide": "Add a display name so teammates and the assistant know what to call you",
+    "previewTaglineEmpty": "No tagline yet"
   },
   "mcp": {
     "intro": "Connect VibeValley as an MCP server into your local coding agents with one click or copyable snippets.",

@@ -73,3 +73,16 @@ test("A reading PageHeader's controls end on its page column's right edge", asyn
   expect(body.x).toBeGreaterThan(0);
   expect(Math.abs(right.x + right.width - (body.x + body.width))).toBeLessThanOrEqual(1);
 });
+
+test("regression: Split edge puts the list's heading on the same line as the detail card's top edge", async () => {
+  const app = await open("./layout.story.tsx", {
+    width: 900,
+    height: 1400,
+    colorScheme: "light",
+    platform: "macos",
+    clock: { time: SCENARIO_NOW },
+  });
+  const heading = app.layout("id:split-list >> text:Channels")!;
+  const card = app.layout("id:split-card")!;
+  expect(Math.abs(heading.y - card.y)).toBeLessThanOrEqual(1);
+});
