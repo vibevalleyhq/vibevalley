@@ -331,11 +331,14 @@ where
 /// blocking OS threads per client.
 async fn slice(
     State(state): State<HttpState>,
-    _auth: Authenticated,
+    Authenticated(ctx): Authenticated,
     Path(name): Path<String>,
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
+    if !ctx.has_remote_client_scope() {
+        return refuse(BizCode::Forbidden, "remote scope does not permit slice access");
+    }
     let Some(kind) = SliceKind::from_str(&name) else {
         return refuse(BizCode::RouteNotFound, format!("unknown slice {name}"));
     };
@@ -383,7 +386,10 @@ async fn slice(
     refuse(BizCode::ServiceUnavailable, format!("slice stream unavailable for {name}"))
 }
 
-async fn live(State(state): State<HttpState>, _auth: Authenticated) -> Response {
+async fn live(State(state): State<HttpState>, Authenticated(ctx): Authenticated) -> Response {
+    if !ctx.has_remote_client_scope() {
+        return refuse(BizCode::Forbidden, "remote scope does not permit live stream");
+    }
     if let Some(rx) = state.server.subscribe_live() {
         let stream = BroadcastStream::new(rx).filter_map(|next| {
             let event = match next {

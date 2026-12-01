@@ -184,9 +184,43 @@ where
     Some(rx)
 }
 
+/// Enforces remote device `scope` for `Caller::Remote` requests (fail-closed).
+///
+/// - `RemotePairing` (unauthenticated pairing handshake) may call only `remote.pair.exchange`.
+/// - `SCOPE_REMOTE_MACHINE` (`"remote:runtime"`) may call only `remote.whoami` and `server.health.get`
+///   (in addition to `/api/v1/machine/ws` which is gated separately by `MachineAuth`).
+/// - `SCOPE_REMOTE_CLIENT` (`"remote:default"`) may call any endpoint whose `can` includes `Caller::Remote`.
+/// - Any empty, unknown, or mismatched principal/scope is rejected with `403 Forbidden`.
+pub(crate) fn check_remote_scope(ctx: &CallerContext, op: &str) -> Option<Envelope> {
+    if ctx.caller != vibevalley_protocol::Caller::Remote {
+        return None;
+    }
+    match &ctx.principal {
+        CallerPrincipal::RemotePairing => {
+            if op == "remote.pair.exchange" {
+                None
+            } else {
+                Some(refusal(BizCode::Forbidden, format!("{op} requires an authenticated remote device")))
+            }
+        }
+        CallerPrincipal::RemoteDevice { scope, .. } if scope == vibevalley_protocol::SCOPE_REMOTE_MACHINE => {
+            if matches!(op, "remote.whoami" | "server.health.get") {
+                None
+            } else {
+                Some(refusal(BizCode::Forbidden, format!("remote scope `{scope}` does not permit {op}")))
+            }
+        }
+        CallerPrincipal::RemoteDevice { scope, .. } if scope == vibevalley_protocol::SCOPE_REMOTE_CLIENT => None,
+        CallerPrincipal::RemoteDevice { scope, .. } => Some(refusal(BizCode::Forbidden, format!("unknown remote scope `{scope}` for {op}"))),
+        CallerPrincipal::LocalOwner | CallerPrincipal::Connector { .. } => Some(refusal(BizCode::Forbidden, format!("invalid remote principal for {op}"))),
+    }
+}
+
 pub(crate) fn check_can(ctx: &CallerContext, op: &str, spec: &vibevalley_protocol::Endpoint) -> Option<Envelope> {
-    (ctx.caller != vibevalley_protocol::Caller::User && !spec.can.contains(&ctx.caller))
-        .then(|| refusal(BizCode::Forbidden, format!("{op} is not for the {:?}", ctx.caller)))
+    if ctx.caller != vibevalley_protocol::Caller::User && !spec.can.contains(&ctx.caller) {
+        return Some(refusal(BizCode::Forbidden, format!("{op} is not for the {:?}", ctx.caller)));
+    }
+    check_remote_scope(ctx, op)
 }
 
 pub(crate) fn normalize_payload(spec: &vibevalley_protocol::Endpoint, payload: Value) -> Value {
@@ -303,6 +337,9 @@ where
     };
     if ctx.caller != Caller::User && !spec.can.contains(&ctx.caller) {
         return Err(refusal(BizCode::Forbidden, format!("{name} is not for the {:?}", ctx.caller)));
+    }
+    if !ctx.has_remote_client_scope() {
+        return Err(refusal(BizCode::Forbidden, format!("remote scope does not permit subscription {name}")));
     }
     let p = if payload.is_null() { Value::Object(Default::default()) } else { payload };
     macro_rules! sub {
@@ -447,4 +484,72 @@ where
         }
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vibevalley_protocol::{Caller, EndpointId, SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE};
+
+    fn remote_ctx(principal: CallerPrincipal) -> CallerContext {
+        CallerContext {
+            caller: Caller::Remote,
+            principal,
+            client: None,
+            trace_id: 1,
+        }
+    }
+
+    #[test]
+    fn remote_scope_enforces_endpoint_allowlists_and_rejects_unknown_or_pairing() {
+        let issue_list = EndpointId::IssueList.spec();
+        let setting_update = EndpointId::SettingUpdate.spec();
+        let whoami = EndpointId::RemoteWhoami.spec();
+        let health = EndpointId::ServerHealthGet.spec();
+        let pair_exchange = EndpointId::RemotePairExchange.spec();
+
+        let client = remote_ctx(CallerPrincipal::RemoteDevice {
+            device_id: "dev-1".into(),
+            scope: SCOPE_REMOTE_CLIENT.into(),
+        });
+        assert!(check_can(&client, issue_list.op, issue_list).is_none());
+        assert!(check_can(&client, whoami.op, whoami).is_none());
+        // `setting.update` is `Caller::User`-only.
+        assert_eq!(
+            check_can(&client, setting_update.op, setting_update).unwrap().biz_code,
+            BizCode::Forbidden.code()
+        );
+
+        let machine = remote_ctx(CallerPrincipal::RemoteDevice {
+            device_id: "mach-1".into(),
+            scope: SCOPE_REMOTE_MACHINE.into(),
+        });
+        assert!(check_can(&machine, whoami.op, whoami).is_none());
+        assert!(check_can(&machine, health.op, health).is_none());
+        assert_eq!(check_can(&machine, issue_list.op, issue_list).unwrap().biz_code, BizCode::Forbidden.code());
+        assert_eq!(
+            check_can(&machine, setting_update.op, setting_update).unwrap().biz_code,
+            BizCode::Forbidden.code()
+        );
+
+        let pairing = remote_ctx(CallerPrincipal::RemotePairing);
+        assert!(check_can(&pairing, pair_exchange.op, pair_exchange).is_none());
+        assert_eq!(check_can(&pairing, issue_list.op, issue_list).unwrap().biz_code, BizCode::Forbidden.code());
+        assert_eq!(check_can(&pairing, whoami.op, whoami).unwrap().biz_code, BizCode::Forbidden.code());
+
+        let empty_scope = remote_ctx(CallerPrincipal::RemoteDevice {
+            device_id: "bad-1".into(),
+            scope: String::new(),
+        });
+        assert_eq!(check_can(&empty_scope, issue_list.op, issue_list).unwrap().biz_code, BizCode::Forbidden.code());
+
+        let unknown_scope = remote_ctx(CallerPrincipal::RemoteDevice {
+            device_id: "bad-2".into(),
+            scope: "remote:admin".into(),
+        });
+        assert_eq!(
+            check_can(&unknown_scope, issue_list.op, issue_list).unwrap().biz_code,
+            BizCode::Forbidden.code()
+        );
+    }
 }

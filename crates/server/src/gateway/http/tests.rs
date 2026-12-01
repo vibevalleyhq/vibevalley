@@ -617,6 +617,23 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
     // MachineAuth succeeded, then machine_bus() is None -> 503 ServiceUnavailable.
     assert_eq!(res.status().as_u16(), 503);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::ServiceUnavailable.code());
+
+    // Machine scope is rejected with 403 on slice and live HTTP routes.
+    let slice_res = agent()
+        .get(format!("{}/api/v1/slice/board?once=1", machine_local.url()))
+        .header("authorization", "Bearer vv_dev_machine")
+        .send()
+        .unwrap();
+    assert_eq!(slice_res.status().as_u16(), 403);
+    assert_eq!(slice_res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
+
+    let live_res = agent()
+        .get(format!("{}/api/v1/live", machine_local.url()))
+        .header("authorization", "Bearer vv_dev_machine")
+        .send()
+        .unwrap();
+    assert_eq!(live_res.status().as_u16(), 403);
+    assert_eq!(live_res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
 }
 
 #[test]

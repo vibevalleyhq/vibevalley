@@ -88,10 +88,7 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_query_token:
     if parts.uri.path().trim_end_matches('/') == "/api/v1/remote/pair/exchange" && remote_auth.is_some_and(|a| a.is_enabled()) {
         return Ok(CallerContext {
             caller: Caller::Remote,
-            principal: CallerPrincipal::RemoteDevice {
-                device_id: String::new(),
-                scope: String::new(),
-            },
+            principal: CallerPrincipal::RemotePairing,
             client: Some(ClientIdentity {
                 id: "remote-pairing".into(),
                 kind: ClientKind::RemoteDevice,

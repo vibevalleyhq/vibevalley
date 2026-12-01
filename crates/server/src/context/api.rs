@@ -97,6 +97,8 @@ pub struct ClientIdentity {
 pub enum CallerPrincipal {
     #[default]
     LocalOwner,
+    /// Unauthenticated pairing handshake on `/api/v1/remote/pair/exchange`.
+    RemotePairing,
     #[serde(rename_all = "camelCase")]
     RemoteDevice { device_id: String, scope: String },
     #[serde(rename_all = "camelCase")]
@@ -125,7 +127,7 @@ impl CallerContext {
         let principal = match caller {
             Caller::Remote => CallerPrincipal::RemoteDevice {
                 device_id: String::new(),
-                scope: String::new(),
+                scope: vibevalley_protocol::SCOPE_REMOTE_CLIENT.into(),
             },
             Caller::User | Caller::Orchestrator | Caller::Session => CallerPrincipal::LocalOwner,
         };
@@ -135,6 +137,12 @@ impl CallerContext {
             client: None,
             trace_id: 0,
         }
+    }
+
+    /// Returns `true` for local callers or remote devices carrying the full client scope (`remote:default`).
+    pub fn has_remote_client_scope(&self) -> bool {
+        self.caller != Caller::Remote
+            || matches!(&self.principal, CallerPrincipal::RemoteDevice { scope, .. } if scope == vibevalley_protocol::SCOPE_REMOTE_CLIENT)
     }
 }
 

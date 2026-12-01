@@ -769,6 +769,7 @@ mod workspace_tests {
 
 mod engine_tests {
     use std::sync::Arc;
+    use std::time::Duration;
 
     use parking_lot::Mutex;
     use tokio::sync::mpsc;
@@ -781,7 +782,7 @@ mod engine_tests {
 
     use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup, now};
     use crate::runtime::session::RuntimeDriver;
-    use crate::runtime::{RuntimeConfig, SessionEngine, runtime_host};
+    use crate::runtime::{RuntimeConfig, SessionEngine, reopen_sessions_async, runtime_host};
     use crate::service::Service;
 
     struct StubSession {
