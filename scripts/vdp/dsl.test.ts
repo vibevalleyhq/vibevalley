@@ -222,6 +222,7 @@ describe("vdp TS embedded DSL", () => {
       "note",
       "doc-editor",
       "doc-interaction",
+      "doc-tree",
       "base-interaction",
       "issues",
       "chat",
