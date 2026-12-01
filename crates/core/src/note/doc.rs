@@ -1611,12 +1611,18 @@ mod tests {
     fn an_opening_h1_that_repeats_the_title_is_marked_as_its_echo() {
         let h1 = |text: &str| DocBlock {
             id: "h".to_owned(),
-            kind: BlockKind::Heading { level: 1, text: text.to_owned() },
+            kind: BlockKind::Heading {
+                level: 1,
+                text: text.to_owned(),
+            },
             collapsed: None,
             children: None,
         };
         let title = "研发与人事协同总纲：网关高可用与 Q4 入职";
-        assert_eq!(title_echo_block_id(title, &[h1("研发与人事协同总纲：网关高可用改造与 Q4 入职规范")]).as_deref(), Some("h"));
+        assert_eq!(
+            title_echo_block_id(title, &[h1("研发与人事协同总纲：网关高可用改造与 Q4 入职规范")]).as_deref(),
+            Some("h")
+        );
         assert_eq!(title_echo_block_id("Release plan", &[h1("**Release** plan")]).as_deref(), Some("h"));
         assert_eq!(title_echo_block_id(title, &[h1("本周目标")]), None);
         assert_eq!(title_echo_block_id("", &[h1("Anything")]), None);

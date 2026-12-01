@@ -130,8 +130,14 @@ mod tests {
             assert_eq!(backspace_at_start(styled, Some(TextBlock::Prose), true), BackspaceAtStart::BecomeParagraph);
             assert_eq!(backspace_at_start(styled, None, false), BackspaceAtStart::BecomeParagraph);
         }
-        assert_eq!(backspace_at_start(TextBlock::Prose, Some(TextBlock::Bulleted), false), BackspaceAtStart::JoinPrevious);
-        assert_eq!(backspace_at_start(TextBlock::Prose, Some(TextBlock::Other), true), BackspaceAtStart::RemoveEmpty);
+        assert_eq!(
+            backspace_at_start(TextBlock::Prose, Some(TextBlock::Bulleted), false),
+            BackspaceAtStart::JoinPrevious
+        );
+        assert_eq!(
+            backspace_at_start(TextBlock::Prose, Some(TextBlock::Other), true),
+            BackspaceAtStart::RemoveEmpty
+        );
         assert_eq!(backspace_at_start(TextBlock::Prose, Some(TextBlock::Other), false), BackspaceAtStart::Nothing);
         assert_eq!(backspace_at_start(TextBlock::Prose, None, true), BackspaceAtStart::Nothing);
         assert_eq!(backspace_at_start(TextBlock::Other, Some(TextBlock::Prose), true), BackspaceAtStart::Nothing);
