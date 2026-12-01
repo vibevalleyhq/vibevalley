@@ -11,7 +11,7 @@ import { motionClass, popupTransition } from "../../../design/motion";
 import { Keyed } from "../../../infra/base/dom";
 import { ready, useAgents } from "../../../infra/query";
 import { docListOrdinals } from "../../../infra/rich";
-import { useVdpNode } from "../../../infra/vdpProbe";
+import { useVdpNode, VdpAnchor } from "../../../infra/vdpProbe";
 import { filterRemotePresences } from "../PresenceBadges";
 import { isOwnSuggestionAuthor, suggestionAuthorName } from "../suggestionAuthor";
 import { suggestionDiffLines } from "../suggestionDiff";
@@ -865,6 +865,7 @@ export function BlockItem(props: BlockItemProps) {
   };
 
   let blockRef: ViewRef | undefined;
+  let childrenRef: ViewRef | undefined;
   useVdpNode({
     testId: `doc-block-${props.block.id}`,
     role: "group",
@@ -1338,6 +1339,9 @@ export function BlockItem(props: BlockItemProps) {
             }
           >
             <View
+              ref={(el) => {
+                childrenRef = el;
+              }}
               testID={`doc-children-${props.block.id}`}
               onLayout={(e) =>
                 props.onBlockLayout?.(`${props.block.id}:children`, {
@@ -1349,6 +1353,7 @@ export function BlockItem(props: BlockItemProps) {
               }
               class={`min-w-0 gap-0 ${childIndentClass}`}
             >
+              <VdpAnchor testId={`doc-children-${props.block.id}`} role="list" getRef={() => childrenRef} />
               {renderChildBlocks(() => props.block.children ?? [], props)}
             </View>
           </If>

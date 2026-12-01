@@ -86,18 +86,6 @@ async function boundsOf(v: VdpScenarioContext, testId: string): Promise<VdpUiBou
   return node.bounds;
 }
 
-interface TextNode {
-  readonly text?: string | undefined;
-  readonly children?: readonly TextNode[] | undefined;
-}
-
-function textIn(nodes: readonly TextNode[]): string {
-  return nodes
-    .map((n) => `${n.text ?? ""} ${textIn(n.children ?? [])}`)
-    .join(" ")
-    .trim();
-}
-
 /** A child's marker, checkbox or first text sits on its parent's text edge. */
 async function checkOnParentEdge(v: VdpScenarioContext, theme: string, name: string, parentText: string, child: string): Promise<void> {
   const parent = await boundsOf(v, parentText);
@@ -129,7 +117,7 @@ export const docTreeScenario = defineScenario({
       await checkOnParentEdge(v, theme, "toggle-child", "doc-toggle-title-tr_g1", "doc-block-tr_g1p");
 
       const numbers = await Promise.all(
-        ["tr_n1", "tr_n2", "tr_n3", "tr_n2a", "tr_n2b", "tr_c1r_n"].map(async (id) => textIn((await v.query({ testId: `doc-list-marker-${id}` })).nodes)),
+        ["tr_n1", "tr_n2", "tr_n3", "tr_n2a", "tr_n2b", "tr_c1r_n"].map(async (id) => (await v.query({ testId: `doc-list-item-${id}` })).nodes[0]?.text ?? ""),
       );
       const numbersOk = numbers.join(",") === "1.,2.,3.,1.,2.,1.";
       v.check(`doc-tree-numbers-${theme}`, numbersOk, `markers: ${numbers.join(" ")}`);

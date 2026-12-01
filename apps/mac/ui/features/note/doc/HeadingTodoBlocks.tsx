@@ -1,9 +1,10 @@
-import { View } from "nsh";
+import { View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
 import { Checkbox } from "../../../design/Checkbox";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import { type BlockEditorTelemetryPatch, type FocusRequest, headingTextClass } from "./blockEditorShared";
 import { makeBlockId } from "./docOps";
 import { RichInlineField } from "./RichInlineField";
@@ -71,8 +72,16 @@ export function TodoBlockView(props: {
   readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
 }) {
+  let todoRef: ViewRef | undefined;
+  useVdpNode({ testId: `doc-todo-${props.block.id}`, role: "listitem", getRef: () => todoRef });
   return (
-    <View testID={`doc-todo-${props.block.id}`} class="min-w-0 flex-row items-start gap-2 py-0">
+    <View
+      ref={(el) => {
+        todoRef = el;
+      }}
+      testID={`doc-todo-${props.block.id}`}
+      class="min-w-0 flex-row items-start gap-2 py-0"
+    >
       <View class="h-6 shrink-0 flex-row items-center">
         <Checkbox
           checked={props.block.checked}

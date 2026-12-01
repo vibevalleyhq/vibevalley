@@ -1,9 +1,10 @@
-import { Text, View } from "nsh";
+import { Text, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
+import { useVdpNode } from "../../../infra/vdpProbe";
 import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
 import { RichInlineField } from "./RichInlineField";
 
@@ -37,12 +38,21 @@ export function ListItemBlockView(props: {
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
 }) {
   const ordered = () => props.block.type === "numbered";
+  const marker = () => listMarker(props.block, props.ordinal, props.depth);
+  let itemRef: ViewRef | undefined;
+  useVdpNode({ testId: `doc-list-item-${props.block.id}`, role: "listitem", text: marker, getRef: () => itemRef });
   return (
-    <View testID={`doc-list-item-${props.block.id}`} class="min-w-0 flex-row items-start gap-2">
+    <View
+      ref={(el) => {
+        itemRef = el;
+      }}
+      testID={`doc-list-item-${props.block.id}`}
+      class="min-w-0 flex-row items-start gap-2"
+    >
       {/* Same 16px marker slot as a todo's checkbox: a bullet sits on its center, numbers end at its right edge. */}
       <View class={`h-6 w-4 shrink-0 flex-row items-center ${ordered() ? "justify-end" : "justify-center"}`}>
         <Text testID={`doc-list-marker-${props.block.id}`} class="tabular-nums text-xs leading-5 text-muted">
-          {listMarker(props.block, props.ordinal, props.depth)}
+          {marker()}
         </Text>
       </View>
       <View class="min-w-0 flex-1">
