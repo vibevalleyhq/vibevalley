@@ -2577,7 +2577,7 @@ export const catalogs = {
         sessions: "{name} 记的",
         own: "它自己记的",
         intro:
-          "这个 agent 派出去的执行会话共用一份记忆。每一轮开始，和这一轮有关的几条放在它收到的话前面；一轮结束，它在汇报里写的「记住：」那几行，和这件活做到哪了，记进来。",
+          "这个角色派出去的执行会话共用一份记忆。每一轮开始，和这一轮有关的几条放在它收到的话前面；一轮结束，它在汇报里写的「记住：」那几行，和这件活做到哪了，记进来。",
         issues: "手上的工单",
         noIssues: "它的执行会话还没做完过一轮。",
         helper: "执行会话",
@@ -2622,6 +2622,8 @@ export const catalogs = {
         forget: "忘掉",
         recalled: "想起过 {n} 次",
         recalledLast: "想起过 {n} 次，上次 {last}",
+        unavailable: "读不到记忆：{why}",
+        retry: "重试",
       },
     },
     "web.note": {
@@ -7362,7 +7364,7 @@ export const catalogs = {
         sessions: "{name} remembered",
         own: "it remembered",
         intro:
-          'The helpers sent from this agent share one memory. At the start of each round, the few notes that bear on it go before what it hears; at the end, the "Remember:" lines in its report, and how far the ticket got, are kept.',
+          'The helpers sent from this role share one memory. At the start of each round, the few notes that bear on it go before what it hears; at the end, the "Remember:" lines in its report, and how far the ticket got, are kept.',
         issues: "Tickets in hand",
         noIssues: "Its helpers have not finished a round yet.",
         helper: "Helper",
@@ -7408,6 +7410,8 @@ export const catalogs = {
         forget: "Forget",
         recalled: "recalled {n} times",
         recalledLast: "recalled {n} times, last {last}",
+        unavailable: "Could not read the memory: {why}",
+        retry: "Retry",
       },
     },
     "web.note": {
@@ -12207,11 +12211,13 @@ export interface Messages {
   "web.memory.memory.recalledLast": { readonly last: string | number; readonly n: string | number };
   "web.memory.memory.repo": undefined;
   "web.memory.memory.repoHint": undefined;
+  "web.memory.memory.retry": undefined;
   "web.memory.memory.sessions": { readonly name: string | number };
   "web.memory.memory.sources": undefined;
   "web.memory.memory.sourcesNote": undefined;
   "web.memory.memory.told": undefined;
   "web.memory.memory.transcripts": undefined;
+  "web.memory.memory.unavailable": { readonly why: string | number };
   "web.memory.memory.unlisted": undefined;
   "web.memory.memory.where": undefined;
   "web.memory.memory.words": undefined;

@@ -4,7 +4,7 @@
     "orchestrators": "the assistant remembered for it",
     "sessions": "{name} remembered",
     "own": "it remembered",
-    "intro": "The helpers sent from this agent share one memory. At the start of each round, the few notes that bear on it go before what it hears; at the end, the \"Remember:\" lines in its report, and how far the ticket got, are kept.",
+    "intro": "The helpers sent from this role share one memory. At the start of each round, the few notes that bear on it go before what it hears; at the end, the \"Remember:\" lines in its report, and how far the ticket got, are kept.",
     "issues": "Tickets in hand",
     "noIssues": "Its helpers have not finished a round yet.",
     "helper": "Helper",
@@ -48,6 +48,8 @@
     "noteHintRepo": "A sentence that is clear at a glance next time. With no repo it holds for every repo.",
     "forget": "Forget",
     "recalled": "recalled {n} times",
-    "recalledLast": "recalled {n} times, last {last}"
+    "recalledLast": "recalled {n} times, last {last}",
+    "unavailable": "Could not read the memory: {why}",
+    "retry": "Retry"
   }
 }
