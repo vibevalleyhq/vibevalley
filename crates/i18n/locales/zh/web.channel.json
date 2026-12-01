@@ -89,8 +89,9 @@
   },
   "messages": {
     "label": "消息",
-    "containing": "含「{text}」的消息",
+    "containingCount": "含「{text}」的消息 · {n} 条",
     "start": "消息的开头",
+    "loadingOlder": "正在读取更早的消息…",
     "older": "更早的消息",
     "notFound": "没有找到",
     "thinking": "在想…",
@@ -278,6 +279,7 @@
     "teammateNote": "{code} · 不在此频道",
     "noteRef": "笔记"
   },
+  "noteWidth": "笔记的宽窄（拖动，双击回默认）",
   "threadWidth": "话题的宽窄（拖动，双击回默认）",
   "commands": {
     "issue": {

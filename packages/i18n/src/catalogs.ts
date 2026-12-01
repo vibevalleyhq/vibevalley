@@ -744,8 +744,9 @@ export const catalogs = {
       },
       messages: {
         label: "消息",
-        containing: "含「{text}」的消息",
+        containingCount: "含「{text}」的消息 · {n} 条",
         start: "消息的开头",
+        loadingOlder: "正在读取更早的消息…",
         older: "更早的消息",
         notFound: "没有找到",
         thinking: "在想…",
@@ -903,6 +904,7 @@ export const catalogs = {
         teammateNote: "{code} · 不在此频道",
         noteRef: "笔记",
       },
+      noteWidth: "笔记的宽窄（拖动，双击回默认）",
       threadWidth: "话题的宽窄（拖动，双击回默认）",
       commands: {
         issue: { name: "记一个工单", args: "标题", note: "记进备选，在这个频道的仓库里", needs: "/issue 后面写工单的标题" },
@@ -5420,8 +5422,9 @@ export const catalogs = {
       },
       messages: {
         label: "Messages",
-        containing: 'Messages with "{text}"',
+        containingCount: '{n} messages with "{text}"',
         start: "The start of the messages",
+        loadingOlder: "Loading earlier messages…",
         older: "Older messages",
         notFound: "Nothing found",
         thinking: "thinking…",
@@ -5583,6 +5586,7 @@ export const catalogs = {
         teammateNote: "{code} · not in this channel",
         noteRef: "Note",
       },
+      noteWidth: "Note width (drag; double-click to reset)",
       threadWidth: "Thread width (drag; double-click for the default)",
       commands: {
         issue: { name: "Write a ticket", args: "title", note: "Kept as a draft, in this channel's repository", needs: "Write the ticket's title after /issue" },
@@ -10349,7 +10353,7 @@ export interface Messages {
   "web.channel.members.open": undefined;
   "web.channel.members.title": undefined;
   "web.channel.members.user": undefined;
-  "web.channel.messages.containing": { readonly text: string | number };
+  "web.channel.messages.containingCount": { readonly n: string | number; readonly text: string | number };
   "web.channel.messages.deleted": undefined;
   "web.channel.messages.dispatch": undefined;
   "web.channel.messages.dropSend": undefined;
@@ -10359,6 +10363,7 @@ export interface Messages {
   "web.channel.messages.inThread": { readonly address: string | number };
   "web.channel.messages.label": undefined;
   "web.channel.messages.linked": { readonly number: string | number; readonly where: string | number };
+  "web.channel.messages.loadingOlder": undefined;
   "web.channel.messages.newBelow": { readonly n: string | number };
   "web.channel.messages.newMessages": undefined;
   "web.channel.messages.notFound": undefined;
@@ -10408,6 +10413,7 @@ export interface Messages {
   "web.channel.newChannel": undefined;
   "web.channel.newChat": undefined;
   "web.channel.nobodyOnIt": undefined;
+  "web.channel.noteWidth": undefined;
   "web.channel.orchestrator": undefined;
   "web.channel.orchestratorUnavailable": { readonly why: string | number };
   "web.channel.pins.failed": { readonly why: string | number };

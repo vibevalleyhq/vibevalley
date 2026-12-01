@@ -89,8 +89,9 @@
   },
   "messages": {
     "label": "Messages",
-    "containing": "Messages with \"{text}\"",
+    "containingCount": "{n} messages with \"{text}\"",
     "start": "The start of the messages",
+    "loadingOlder": "Loading earlier messages…",
     "older": "Older messages",
     "notFound": "Nothing found",
     "thinking": "thinking…",
@@ -278,6 +279,7 @@
     "teammateNote": "{code} · not in this channel",
     "noteRef": "Note"
   },
+  "noteWidth": "Note width (drag; double-click to reset)",
   "threadWidth": "Thread width (drag; double-click for the default)",
   "commands": {
     "issue": {

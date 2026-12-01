@@ -23,7 +23,7 @@ import { mix } from "../../../design/tone";
 import { useAgent, useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
-import { tookText, spentText, workbenchClock } from "../../../infra/base/format";
+import { clockText, tookText, spentText, workbenchClock } from "../../../infra/base/format";
 import { createSelector } from "../../../infra/base/selector";
 import { followed, useMessage } from "../../../infra/channelFollow";
 import { channelOf } from "../../../infra/channelMeta";
@@ -183,6 +183,9 @@ export function MessageList(props: {
     return from === undefined ? 0 : said().messages.filter((m) => m.number > from && !isHumanParticipant(m.from)).length;
   });
   const onScroll = (e: { offset: { y: number }; contentSize: { height: number }; size: { height: number } }) => {
+    // Near the top, the page before is read without a press; the follower drops a second ask while one is out.
+    const ch = untracked(id);
+    if (e.offset.y < olderPx && ch && untracked(hasOlder) && !untracked(searching)) void followed.loadOlder(ch);
     const away = e.contentSize.height - e.size.height - e.offset.y > awayPx;
     if (away && untracked(awayFrom) === undefined) awayFrom.set(untracked(newest));
     if (!away && untracked(awayFrom) !== undefined) awayFrom.set(undefined);
@@ -199,7 +202,7 @@ export function MessageList(props: {
               {searching()
                 ? search()?.state !== "done" && searchFailed() === undefined
                   ? t("web.channel.messages.searching")
-                  : t("web.channel.messages.containing", { text: (props.filter ?? "").trim() })
+                  : t("web.channel.messages.containingCount", { text: (props.filter ?? "").trim(), n: items().length })
                 : t("web.channel.messages.start")}
             </Text>
           }
@@ -213,7 +216,9 @@ export function MessageList(props: {
             }}
             class="rounded-sm px-2 py-1"
           >
-            <Text class="text-xs text-faint hover:text-ink">{t("web.channel.messages.older")}</Text>
+            <Text class="text-xs text-faint hover:text-ink">
+              {said().loadingOlder ? t("web.channel.messages.loadingOlder") : t("web.channel.messages.older")}
+            </Text>
           </View>
         </If>
       </View>
@@ -397,6 +402,8 @@ function PendingLines(props: { channel: string | undefined; messages: readonly C
 }
 
 const searchWaitMs = 200;
+/** Scrolled to within this of the top, the page before is read. */
+const olderPx = 120;
 /** Scrolled up this far from the newest, the way back shows. */
 const awayPx = 240;
 const litMs = 2500;
@@ -418,6 +425,8 @@ function Frame(props: {
   name: string;
   meta: string;
   continues?: boolean;
+  /** A continued message's time, shown in the empty face slot while the pointer is over it. */
+  clock?: string | undefined;
   /** Resets local hover state when a recycled `<List>` cell binds to another item. */
   resetKey?: string | undefined;
   /** The message it answers, quoted above it. */
@@ -447,7 +456,12 @@ function Frame(props: {
       </If>
       <View class="flex-row gap-3">
         <View class="w-10 shrink-0">
-          <If when={props.continues !== true}>
+          <If
+            when={props.continues !== true}
+            else={
+              <If when={hovered() ? props.clock : undefined}>{(clock) => <Text class="pt-1 text-right text-2xs text-faint tabular-nums">{clock()}</Text>}</If>
+            }
+          >
             <View class="relative h-9 w-9">
               {props.face}
               <If when={props.dot}>
@@ -573,6 +587,7 @@ function MessageRow(props: {
       name={props.m.actor.kind === "user" ? t("web.channel.messages.user") : props.m.name}
       meta={`${who() ? `${who()}  ` : ""}${workbenchClock(props.m.at)}${meta() ? `  ${meta()}` : ""}`}
       continues={props.continues}
+      clock={clockText(props.m.at)}
       resetKey={props.m.id}
       quote={props.m.replyTo !== undefined ? { channel: props.m.channel, number: props.m.replyTo } : undefined}
       tools={(hovered) => (

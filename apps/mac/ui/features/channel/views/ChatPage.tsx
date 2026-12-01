@@ -1,4 +1,4 @@
-import { computed, effect, signal, Text, untracked, View, windowSize } from "nsh";
+import { computed, effect, keymap, signal, Text, untracked, View, windowSize } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { type Channel } from "@vibevalley/protocol";
@@ -48,6 +48,7 @@ function Chat() {
   const channel = createMemo(() => topOf(chat(), shown()) ?? topsOf(chat())[0]);
   const thread = createMemo(() => (shown()?.type === "thread" ? shown() : undefined));
   const threadWidth = usePaneWidth("thread", 416, 320, 720);
+  const noteWidth = usePaneWidth("channelNote", 520, 360, 900);
   const drawer = signal(false);
   /** The one dialog over the page: a new channel or the search; opening one closes the other. */
   const dialog = signal<"none" | "new" | "search">("none");
@@ -107,7 +108,10 @@ function Chat() {
       </If>
       <If when={note()}>
         {(id) => (
-          <View class={`border-l border-line bg-page ${lg() ? "w-130 shrink-0" : "absolute inset-0 z-20"}`}>
+          <View class={`border-l border-line bg-page ${lg() ? "shrink-0" : "absolute inset-0 z-20"}`} style={lg() ? { width: noteWidth() } : undefined}>
+            <If when={lg()}>
+              <Splitter pane="channelNote" side="left" width={noteWidth()} min={360} max={900} label={t("web.channel.noteWidth")} />
+            </If>
             <Keyed key={id()}>{() => <NoteCanvas id={untracked(id)} onClose={closeNote} />}</Keyed>
           </View>
         )}
@@ -159,6 +163,23 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
       overlay.set("none");
       settings.set(false);
     }
+  });
+  // ⌘F opens the channel's search; Esc closes it while it is open.
+  const searchOpen = computed(() => search() !== undefined);
+  effect(() => {
+    if (!paneActive()) return;
+    return keymap.bind(
+      "mod+f",
+      () => {
+        search.set(untracked(search) ?? "");
+        tab.set("chat");
+      },
+      { when: "always" },
+    );
+  });
+  effect(() => {
+    if (!paneActive() || !searchOpen()) return;
+    return keymap.bind("escape", () => search.set(undefined), { when: "always" });
   });
   const membersOpen = signal(false);
   const mainWidth = signal(0);
@@ -254,7 +275,7 @@ function ChannelMain(props: { channel: Channel | undefined; point: number | unde
         </If>
         <View class="shrink-0 flex-row items-center gap-1">
           <If when={search() !== undefined}>
-            <View class="mr-1 w-44">
+            <View class="mr-1 w-56">
               <TextInput
                 testID="message-search"
                 autoFocus

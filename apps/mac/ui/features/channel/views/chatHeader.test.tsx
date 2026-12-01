@@ -164,3 +164,12 @@ test("Archiving a channel from its settings offers an undo toast that unarchives
   const undo = fake.calls.filter((c) => c.op === "channel.archive.set")[1]?.payload as { on?: boolean } | undefined;
   expect(undo?.on).toBe(false);
 });
+
+test("Mod+F opens the channel search and Escape closes it", async () => {
+  const { app, fake } = await mountChatAt(1280, 820, "en");
+  expect(app.count("id:message-search")).toBe(0);
+  await app.keyboard.press("mod+f");
+  await fake.pumpUntil(app, () => app.count("id:message-search") === 1);
+  await app.keyboard.press("escape");
+  await fake.pumpUntil(app, () => app.count("id:message-search") === 0);
+});

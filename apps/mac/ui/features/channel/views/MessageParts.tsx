@@ -324,6 +324,7 @@ export function Embeds(props: { embeds: readonly Embed[] }) {
                 <Text class="line-clamp-3 text-xs text-ink">{e().description}</Text>
               </If>
             </View>
+            <If when={e().image}>{(src) => <Image testID="embed-image" src={src()} class="size-16 shrink-0 rounded-sm object-cover" />}</If>
           </View>
         )}
       </Each>

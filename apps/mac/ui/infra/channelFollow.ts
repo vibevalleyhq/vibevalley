@@ -17,6 +17,8 @@ export interface Followed {
   readonly ready: boolean;
   /** Why the newest page could not be read; it is asked again a moment later, and this goes once it is in. */
   readonly error?: string;
+  /** An older page is on its way: a second ask waits for it. */
+  readonly loadingOlder?: true;
 }
 
 const empty: Followed = { messages: [], complete: false, ready: false };
@@ -150,14 +152,16 @@ export const followed = {
   },
   async loadOlder(id: string) {
     const e = entryOf(id);
-    if (e.followed.complete) return;
+    if (e.followed.complete || e.followed.loadingOlder) return;
+    set(e, { ...e.followed, loadingOlder: true });
     const page = await api.channel.message.list(omitUndefined({ id, before: e.followed.messages[0]?.number, limit: chatPage })).then(
       (got) => ({ got }),
       (error: unknown) => ({ error: reasonOf(error) }),
     );
-    if ("error" in page) return set(e, { ...e.followed, error: page.error });
-    const { error: _, ...was } = e.followed;
-    set(e, { ...was, messages: mergeChannelMessages(e.followed.messages, page.got), complete: page.got.length < chatPage });
+    const { loadingOlder: _loading, ...settled } = e.followed;
+    if ("error" in page) return set(e, { ...settled, error: page.error });
+    const { error: _, ...was } = settled;
+    set(e, { ...was, messages: mergeChannelMessages(settled.messages, page.got), complete: page.got.length < chatPage });
   },
   /** A message by its place, from a channel followed or read once for it: a thread's root. */
   message(channel: string, number: number, listener: () => void): ChatMessage | undefined {

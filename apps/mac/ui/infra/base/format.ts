@@ -51,6 +51,12 @@ export const durationText = (seconds: number): string => {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${two(Math.floor(s / 60))}:${two(s % 60)}`;
 };
 
+/** A moment's hour and minute, 24-hour (`09:05`). */
+export function clockText(at: number) {
+  const d = new Date(Math.round(at));
+  return `${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
 export function wallClockText(at: number) {
   const d = new Date(Math.round(at));
   return `${d.getHours()}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
