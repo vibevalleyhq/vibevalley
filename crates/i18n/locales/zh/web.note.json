@@ -156,13 +156,10 @@
     "baseRowsAll": "全部行",
     "baseRowsLimit": "显示 {n} 行",
     "reviewTemplateTitle": "问题—解法—三态视觉走查表",
-    "reviewDefaultColIssue": "问题描述",
     "reviewDefaultColSolution": "建议解法",
-    "reviewDefaultColModule": "模块",
     "reviewDefaultColBefore": "现状 Before 图",
     "reviewDefaultColProposed": "建议改法图",
     "reviewDefaultColAfter": "改后 After 验收图",
-    "reviewDefaultColStatus": "状态",
     "reviewModeSideBySide": "三态并排对照",
     "reviewModeSlider": "Before / After 滑杆",
     "reviewPrevRow": "上一条",
@@ -665,5 +662,38 @@
   "fallback": {
     "title": "内容渲染异常，已安全隔离",
     "retry": "重试"
+  },
+  "compareReview": {
+    "title": "走查",
+    "modes": {
+      "side": "并排",
+      "slider": "滑动",
+      "toggle": "按住切换",
+      "diff": "变化"
+    },
+    "before": "改前",
+    "after": "改后",
+    "noBefore": "还没有改前截图",
+    "noShots": "这一行还没有对比截图",
+    "holdHint": "按住图片或空格看改前",
+    "changed": "{pct}% 有变化",
+    "sizes": "改前 {bw}×{bh} · 改后 {aw}×{ah}",
+    "diffUnavailable": "算不出变化：{reason}",
+    "pass": "通过",
+    "fail": "不通过",
+    "note": "写证据",
+    "notePlaceholder": "证据：看到了什么、怎么验的",
+    "finding": "记走查发现",
+    "findingPlaceholder": "走查发现：哪里不对",
+    "save": "保存",
+    "prev": "上一行",
+    "next": "下一行",
+    "close": "关闭",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "counter": "{n} / {total}",
+    "keys": "J/K 或方向键换行 · 1–4 换模式 · P 通过 · F 不通过 · N 证据 · A 走查发现 · Esc 关闭",
+    "start": "开始走查",
+    "shots": "{n} 组对比"
   }
 }

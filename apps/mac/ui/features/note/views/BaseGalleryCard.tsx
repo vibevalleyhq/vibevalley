@@ -9,6 +9,7 @@ import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
 import { BaseCellControl } from "./BaseCell";
 import { baseCardShowsCell, firstMediaOfRow, ratingRangeOf, rowTitleOf } from "./baseModel";
+import { CompareHoldCover, compareShotsOf } from "./CompareShots";
 
 /** Collapsible Base decoration banner with accent surface, subtitle, icon, and vertical cover focal-Y drag. */
 export function BaseDecorationBanner(props: {
@@ -100,6 +101,14 @@ export function BaseGalleryCard(props: {
   const fitClass = computed(() => (props.gallery?.fit === "contain" ? "object-contain" : "object-cover"));
   const isBookAspect = computed(() => aspect() === "2:3");
 
+  /** A compare column as the cover: the card shows its first pair, the before while held down. */
+  const compareCover = computed(() => {
+    const explicit = props.gallery?.coverColumnId;
+    const col = props.columns.find((c) => c.kind === "compare" && (explicit === undefined || explicit === "" || c.id === explicit));
+    const pair = col ? compareShotsOf(props.row.cells[col.id])[0] : undefined;
+    return col && pair ? { colId: col.id, pair } : undefined;
+  });
+
   const rawCover = computed(() => {
     const explicitCol = props.gallery?.coverColumnId;
     if (explicitCol !== undefined && explicitCol !== "") {
@@ -126,6 +135,7 @@ export function BaseGalleryCard(props: {
       .filter(
         (c) =>
           c.kind !== "media" &&
+          c.kind !== "compare" &&
           c.kind !== "agentAction" &&
           c.id !== primary?.id &&
           (allowSet === undefined || allowSet.has(c.id)) &&
@@ -134,7 +144,7 @@ export function BaseGalleryCard(props: {
       .slice(0, 4);
   });
 
-  const hasCover = computed(() => rawCover() !== undefined);
+  const hasCover = computed(() => rawCover() !== undefined || compareCover() !== undefined);
 
   const coverBoxClass = computed(() => {
     // Without a cover a full-height placeholder only repeats the title; a short strip keeps cards scannable.
@@ -177,6 +187,16 @@ export function BaseGalleryCard(props: {
       style={props.width === undefined ? undefined : { width: props.width }}
     >
       <View role="button" testID={`base-gallery-cover-${props.row.id}`} onPress={props.onPeekRow} class={coverBoxClass()}>
+        <If when={compareCover()}>
+          {(cover) => (
+            <CompareHoldCover
+              rowId={props.row.id}
+              pair={cover().pair}
+              noteId={props.baseNoteId}
+              onPress={() => props.onOpenMedia?.(props.row.id, cover().colId)}
+            />
+          )}
+        </If>
         <VvResolvedMedia
           testID={`base-gallery-img-${props.row.id}`}
           src={() => coverUrl()}

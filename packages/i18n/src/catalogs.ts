@@ -2739,13 +2739,10 @@ export const catalogs = {
         baseRowsAll: "全部行",
         baseRowsLimit: "显示 {n} 行",
         reviewTemplateTitle: "问题—解法—三态视觉走查表",
-        reviewDefaultColIssue: "问题描述",
         reviewDefaultColSolution: "建议解法",
-        reviewDefaultColModule: "模块",
         reviewDefaultColBefore: "现状 Before 图",
         reviewDefaultColProposed: "建议改法图",
         reviewDefaultColAfter: "改后 After 验收图",
-        reviewDefaultColStatus: "状态",
         reviewModeSideBySide: "三态并排对照",
         reviewModeSlider: "Before / After 滑杆",
         reviewPrevRow: "上一条",
@@ -3198,6 +3195,34 @@ export const catalogs = {
         saveSource: "应用源码",
       },
       fallback: { title: "内容渲染异常，已安全隔离", retry: "重试" },
+      compareReview: {
+        title: "走查",
+        modes: { side: "并排", slider: "滑动", toggle: "按住切换", diff: "变化" },
+        before: "改前",
+        after: "改后",
+        noBefore: "还没有改前截图",
+        noShots: "这一行还没有对比截图",
+        holdHint: "按住图片或空格看改前",
+        changed: "{pct}% 有变化",
+        sizes: "改前 {bw}×{bh} · 改后 {aw}×{ah}",
+        diffUnavailable: "算不出变化：{reason}",
+        pass: "通过",
+        fail: "不通过",
+        note: "写证据",
+        notePlaceholder: "证据：看到了什么、怎么验的",
+        finding: "记走查发现",
+        findingPlaceholder: "走查发现：哪里不对",
+        save: "保存",
+        prev: "上一行",
+        next: "下一行",
+        close: "关闭",
+        zoomIn: "放大",
+        zoomOut: "缩小",
+        counter: "{n} / {total}",
+        keys: "J/K 或方向键换行 · 1–4 换模式 · P 通过 · F 不通过 · N 证据 · A 走查发现 · Esc 关闭",
+        start: "开始走查",
+        shots: "{n} 组对比",
+      },
     },
     "web.orchestrator": {
       looks: {
@@ -7491,13 +7516,10 @@ export const catalogs = {
         baseRowsAll: "All rows",
         baseRowsLimit: "{n} rows",
         reviewTemplateTitle: "Visual Review Matrix",
-        reviewDefaultColIssue: "Problem",
         reviewDefaultColSolution: "Proposed Fix",
-        reviewDefaultColModule: "Module",
         reviewDefaultColBefore: "Before",
         reviewDefaultColProposed: "Proposed",
         reviewDefaultColAfter: "After",
-        reviewDefaultColStatus: "Status",
         reviewModeSideBySide: "3-Stage Side by Side",
         reviewModeSlider: "Before / After Slider",
         reviewPrevRow: "Previous",
@@ -7957,6 +7979,34 @@ export const catalogs = {
         saveSource: "Apply Source",
       },
       fallback: { title: "Section isolated after a render error", retry: "Retry" },
+      compareReview: {
+        title: "Review",
+        modes: { side: "Side by side", slider: "Slider", toggle: "Hold to toggle", diff: "Difference" },
+        before: "Before",
+        after: "After",
+        noBefore: "No before shot yet",
+        noShots: "This row has no compare shots yet",
+        holdHint: "Hold the image or Space to see before",
+        changed: "{pct}% changed",
+        sizes: "Before {bw}×{bh} · After {aw}×{ah}",
+        diffUnavailable: "Cannot compute the difference: {reason}",
+        pass: "Pass",
+        fail: "Fail",
+        note: "Write evidence",
+        notePlaceholder: "Evidence: what you saw and how you checked",
+        finding: "Log a finding",
+        findingPlaceholder: "Finding: what is wrong",
+        save: "Save",
+        prev: "Previous row",
+        next: "Next row",
+        close: "Close",
+        zoomIn: "Zoom in",
+        zoomOut: "Zoom out",
+        counter: "{n} / {total}",
+        keys: "J/K or arrow keys for rows · 1–4 modes · P pass · F fail · N evidence · A finding · Esc close",
+        start: "Start review",
+        shots: "{n} compare groups",
+      },
     },
     "web.orchestrator": {
       looks: {
@@ -12329,6 +12379,35 @@ export interface Messages {
   "web.note.canvas.openPage": undefined;
   "web.note.card.open": { readonly title: string | number };
   "web.note.card.version": { readonly version: string | number };
+  "web.note.compareReview.after": undefined;
+  "web.note.compareReview.before": undefined;
+  "web.note.compareReview.changed": { readonly pct: string | number };
+  "web.note.compareReview.close": undefined;
+  "web.note.compareReview.counter": { readonly n: string | number; readonly total: string | number };
+  "web.note.compareReview.diffUnavailable": { readonly reason: string | number };
+  "web.note.compareReview.fail": undefined;
+  "web.note.compareReview.finding": undefined;
+  "web.note.compareReview.findingPlaceholder": undefined;
+  "web.note.compareReview.holdHint": undefined;
+  "web.note.compareReview.keys": undefined;
+  "web.note.compareReview.modes.diff": undefined;
+  "web.note.compareReview.modes.side": undefined;
+  "web.note.compareReview.modes.slider": undefined;
+  "web.note.compareReview.modes.toggle": undefined;
+  "web.note.compareReview.next": undefined;
+  "web.note.compareReview.noBefore": undefined;
+  "web.note.compareReview.noShots": undefined;
+  "web.note.compareReview.note": undefined;
+  "web.note.compareReview.notePlaceholder": undefined;
+  "web.note.compareReview.pass": undefined;
+  "web.note.compareReview.prev": undefined;
+  "web.note.compareReview.save": undefined;
+  "web.note.compareReview.shots": { readonly n: string | number };
+  "web.note.compareReview.sizes": { readonly ah: string | number; readonly aw: string | number; readonly bh: string | number; readonly bw: string | number };
+  "web.note.compareReview.start": undefined;
+  "web.note.compareReview.title": undefined;
+  "web.note.compareReview.zoomIn": undefined;
+  "web.note.compareReview.zoomOut": undefined;
   "web.note.cover.add": undefined;
   "web.note.cover.change": undefined;
   "web.note.cover.fromAi": undefined;
@@ -12440,11 +12519,8 @@ export interface Messages {
   "web.note.doc.repoFilter": undefined;
   "web.note.doc.reviewDefaultColAfter": undefined;
   "web.note.doc.reviewDefaultColBefore": undefined;
-  "web.note.doc.reviewDefaultColIssue": undefined;
-  "web.note.doc.reviewDefaultColModule": undefined;
   "web.note.doc.reviewDefaultColProposed": undefined;
   "web.note.doc.reviewDefaultColSolution": undefined;
-  "web.note.doc.reviewDefaultColStatus": undefined;
   "web.note.doc.reviewEmptyStage": undefined;
   "web.note.doc.reviewModeSideBySide": undefined;
   "web.note.doc.reviewModeSlider": undefined;

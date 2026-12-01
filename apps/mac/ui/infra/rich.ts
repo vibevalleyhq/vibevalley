@@ -6,7 +6,7 @@ import { nativeModule } from "nsh";
 import { setTranslator } from "@vibevalley/i18n";
 import type { DocBlock, WikiSegment } from "@vibevalley/protocol";
 
-import type { VvCoreModule, VvI18nModule, VvPinyinModule, VvRichComponents, VvRichExportModule } from "./rich.gen";
+import type { VvCoreModule, VvI18nModule, VvImageDiffMask, VvPinyinModule, VvRichComponents, VvRichExportModule } from "./rich.gen";
 
 export type * from "./rich.gen";
 
@@ -53,6 +53,11 @@ export function wikilinkSegments(text: string): readonly WikiSegment[] {
 /** Each sibling's number in a numbered list, counted by Rust (`VvCore.docListOrdinals`); 0 for a block that is not numbered. */
 export function docListOrdinals(siblings: readonly DocBlock[]): readonly number[] {
   return coreBridge()?.docListOrdinals?.(siblings.map((b) => b.type === "numbered")) ?? [];
+}
+
+/** The difference mask of a before and an after screenshot, by Rust (`VvRichExport.imageDiffMask`); none without it. */
+export function imageDiffMask(before: string, after: string, maxWidth: number): VvImageDiffMask | undefined {
+  return richNative()?.imageDiffMask?.(before, after, maxWidth);
 }
 
 /** Installs a synchronous `VvCore` stub for headless `nsh test` runs; returns a cleanup callback. */

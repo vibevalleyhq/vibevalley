@@ -1,5 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import type { BaseColumn, BaseViewKind, DocBlock, DocKpiItem } from "@vibevalley/protocol";
+import type { DocBlock, DocKpiItem } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import type { IconName } from "../../../../design/icons";
@@ -891,66 +891,4 @@ export function isTurnIntoActive(block: DocBlock, opt: TurnIntoOption): boolean 
 
 export function updateKpiItem(items: readonly DocKpiItem[], idx: number, patch: Partial<DocKpiItem>): DocKpiItem[] {
   return items.map((item, i) => (i === idx ? { ...item, ...patch } : item));
-}
-
-/** Builds a pre-configured `structure/base.json` payload for the `/review-table` Problem-Solution-3-Stage Visual Compare Base. */
-export function buildVisualReviewBaseDocument(): {
-  readonly version: 1;
-  readonly sheets: readonly [
-    {
-      readonly id: string;
-      readonly name: string;
-      readonly columns: readonly BaseColumn[];
-      readonly rows: readonly [];
-      readonly views: readonly { readonly id: string; readonly name: string; readonly kind: BaseViewKind; readonly groupBy?: string }[];
-    },
-  ];
-} {
-  const columns: readonly BaseColumn[] = [
-    { id: "c_issue", name: t("web.note.doc.reviewDefaultColIssue"), kind: "text", width: 220 },
-    { id: "c_solution", name: t("web.note.doc.reviewDefaultColSolution"), kind: "text", width: 220 },
-    {
-      id: "c_module",
-      name: t("web.note.doc.reviewDefaultColModule"),
-      kind: "select",
-      width: 128,
-      options: [
-        { value: "ui", label: "UI", color: "blue" },
-        { value: "core", label: "Core", color: "green" },
-        { value: "server", label: "Server", color: "amber" },
-        { value: "docs", label: "Docs", color: "stone" },
-      ],
-    },
-    { id: "c_before", name: t("web.note.doc.reviewDefaultColBefore"), kind: "media", width: 136 },
-    { id: "c_proposed", name: t("web.note.doc.reviewDefaultColProposed"), kind: "media", width: 136 },
-    { id: "c_after", name: t("web.note.doc.reviewDefaultColAfter"), kind: "media", width: 136 },
-    {
-      id: "c_status",
-      name: t("web.note.doc.reviewDefaultColStatus"),
-      kind: "select",
-      width: 112,
-      options: [
-        { value: "open", label: t("web.library.content.templates.seed.sheetUiReviewStOpen"), color: "amber" },
-        { value: "in_progress", label: t("web.library.content.templates.seed.sheetUiReviewStFixing"), color: "blue" },
-        { value: "resolved", label: t("web.library.content.templates.seed.sheetUiReviewStResolved"), color: "green" },
-      ],
-    },
-  ];
-  const views: readonly { readonly id: string; readonly name: string; readonly kind: BaseViewKind; readonly groupBy?: string }[] = [
-    { id: "v_table", name: t("web.note.base.table"), kind: "table" },
-    { id: "v_board", name: t("web.note.base.board"), kind: "board", groupBy: "c_status" },
-    { id: "v_gallery", name: t("web.note.base.gallery"), kind: "gallery" },
-  ];
-  return {
-    version: 1,
-    sheets: [
-      {
-        id: "sheet_review",
-        name: t("web.note.doc.reviewTemplateTitle"),
-        columns,
-        rows: [],
-        views,
-      },
-    ],
-  };
 }

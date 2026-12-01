@@ -1,9 +1,10 @@
-import { computed, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { AcceptanceProgress, Issue } from "@vibevalley/protocol";
 
-import { EmbeddedBaseView, type HostedBase } from "../../note";
+import { Button } from "../../../design/Button";
+import { AcceptanceReviewer, EmbeddedBaseView, type HostedBase } from "../../note";
 
 /** The tally of an acceptance table: passed over all, then what failed and what still waits. */
 export function AcceptanceProgressMark(props: { readonly progress: AcceptanceProgress }) {
@@ -26,15 +27,28 @@ export function AcceptanceProgressMark(props: { readonly progress: AcceptancePro
   );
 }
 
-/** The issue's acceptance table where its body embeds it: the tally over the table itself. */
+/** The issue's acceptance table where its body embeds it: the tally and the reviewer over the table itself. */
 export function AcceptanceTable(props: { readonly issue: Issue }) {
+  const reviewing = signal(false);
   return (
     <View testID="issue-acceptance" class="min-w-0 gap-2 py-1">
       <View class="min-h-6 flex-row items-center justify-between gap-2">
         <Text class="text-xs font-semibold text-muted">{t("web.issue.acceptance.title")}</Text>
-        <If when={props.issue.acceptance}>{(p) => <AcceptanceProgressMark progress={p()} />}</If>
+        <View class="flex-row items-center gap-2">
+          <If when={props.issue.acceptance}>{(p) => <AcceptanceProgressMark progress={p()} />}</If>
+          <Button size="compact" tone="quiet" icon="diff" testID="issue-acceptance-review" onPress={() => reviewing.set(true)}>
+            {t("web.note.compareReview.start")}
+          </Button>
+        </View>
       </View>
-      <If when={props.issue.acceptanceNoteId}>{(nid) => <EmbeddedBaseView noteId={nid()} testid="issue-acceptance-table" />}</If>
+      <If when={props.issue.acceptanceNoteId}>
+        {(nid) => (
+          <>
+            <EmbeddedBaseView noteId={nid()} testid="issue-acceptance-table" />
+            <AcceptanceReviewer noteId={nid()} open={reviewing()} onClose={() => reviewing.set(false)} />
+          </>
+        )}
+      </If>
     </View>
   );
 }

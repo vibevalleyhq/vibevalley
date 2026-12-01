@@ -29,6 +29,7 @@ path = "tests/widget_sandbox.rs"
 
 [dependencies]
 base64 = { workspace = true }
+image = { workspace = true }
 nsh-base = { workspace = true, features = ["editor", "rich-editor"] }
 nsh-core = { workspace = true, features = ["svg"] }
 percent-encoding = { workspace = true }

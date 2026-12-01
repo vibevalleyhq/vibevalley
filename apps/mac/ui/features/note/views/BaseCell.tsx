@@ -32,6 +32,7 @@ import {
   parseDateRangeCell,
   ratingRangeOf,
 } from "./baseModel";
+import { CompareThumbs } from "./CompareShots";
 
 /** The horizontal inset every grid cell's content sits at; the column header shares it so header text and cell text start on one edge. */
 export const BASE_CELL_INSET = "px-1.5";
@@ -856,6 +857,17 @@ export function BaseCellControl(props: BaseCellContext) {
             </View>
           </View>
         </Popover>
+      </If>
+
+      <If when={props.col.kind === "compare"}>
+        <CompareThumbs
+          rowId={props.rowId}
+          colId={props.col.id}
+          cell={props.cell}
+          noteId={props.baseNoteId}
+          dense={props.dense}
+          onOpen={() => props.onOpenMedia?.(props.rowId, props.col.id)}
+        />
       </If>
 
       <If when={props.col.kind === "media"}>

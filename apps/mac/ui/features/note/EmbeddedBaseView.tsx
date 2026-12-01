@@ -12,6 +12,7 @@ import { useRouter } from "../../infra/router";
 import { noteHref, useNote, useNotes } from "./NoteCard";
 import { createBaseHostActions, noteBaseQuery } from "./store";
 import { BaseView } from "./views/BaseView";
+import { CompareReviewer } from "./views/CompareReviewer";
 
 /** A Base drawn in full inside another page (an issue's acceptance table): its views, cells and rows stay editable. */
 export function EmbeddedBaseView(props: { readonly noteId: NoteId; readonly viewId?: string | undefined; readonly testid?: string | undefined }) {
@@ -44,10 +45,6 @@ export function EmbeddedBaseView(props: { readonly noteId: NoteId; readonly view
       <If when={note()} else={<SkeletonLines rows={["92%", "70%", "84%"]} gap="sm" />}>
         {(n) => {
           const actions = createBaseHostActions({ note: n, activeSheetId, queries, toast: (msg) => toast(msg) });
-          const guarded =
-            <T,>(run: (req: T) => Promise<void>) =>
-            (req: T): Promise<void> =>
-              run(req).catch((e: Error) => void toast(reasonOf(e), "bad"));
           return (
             <BaseView
               note={n()}
@@ -62,10 +59,10 @@ export function EmbeddedBaseView(props: { readonly noteId: NoteId; readonly view
                 activeSheetId.set(sid || undefined);
                 activeViewId.set(vid || undefined);
               }}
-              onUpsertRow={guarded(actions.upsertRow)}
-              onMutateColumn={guarded(actions.mutateColumn)}
-              onMutateView={guarded(actions.mutateView)}
-              onMutateRow={guarded(actions.mutateRow)}
+              onUpsertRow={actions.upsertRow}
+              onMutateColumn={actions.mutateColumn}
+              onMutateView={actions.mutateView}
+              onMutateRow={actions.mutateRow}
               onSetRowInTree={actions.setRowInTree}
               onRunAgentColumn={actions.runAgentColumn}
               onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))}
@@ -76,5 +73,35 @@ export function EmbeddedBaseView(props: { readonly noteId: NoteId; readonly view
         }}
       </If>
     </View>
+  );
+}
+
+/** The compare reviewer over a Base's rows from the first still pending, writing as the user (an acceptance table's 走查). */
+export function AcceptanceReviewer(props: { readonly noteId: NoteId; readonly open: boolean; readonly onClose: () => void }) {
+  const queries = useQueryClient();
+  const noteRes = useNote(() => props.noteId);
+  const snap = useQuery(() => noteBaseQuery({ id: props.noteId, sheetId: undefined, viewId: "v_table", query: "" }), { enabled: () => props.open });
+  const current = computed(() => ready(snap, undefined));
+  const note = computed(() => ready(noteRes, undefined));
+  const write = (run: () => Promise<void>) => void run().catch((e: Error) => toast(reasonOf(e), "bad"));
+  return (
+    <If when={note()}>
+      {(n) => {
+        const actions = createBaseHostActions({ note: n, activeSheetId: () => undefined, queries, toast: (msg) => toast(msg) });
+        return (
+          <CompareReviewer
+            open={props.open && current() !== undefined}
+            rows={current()?.rows ?? []}
+            columns={current()?.columns ?? []}
+            noteId={props.noteId}
+            writes={{
+              setCells: (rowId, cells) => write(() => actions.upsertRow({ id: props.noteId, rowId, cells: { ...cells }, origin: "user" })),
+              addRow: (cells) => write(() => actions.upsertRow({ id: props.noteId, cells: { ...cells }, origin: "user" })),
+            }}
+            onClose={props.onClose}
+          />
+        );
+      }}
+    </If>
   );
 }

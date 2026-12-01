@@ -66,6 +66,7 @@ import {
 import { BaseRowDrawer } from "./BaseRowDrawer";
 import { AddColumnPopover, ColumnSchemaPopover, type ColumnQuickActions } from "./BaseSchemaPopover";
 import { AddViewPopover, BaseFieldsPopover, BaseFilterPopover, BaseGroupPopover, BaseSortPopover } from "./BaseToolbarPopovers";
+import { CompareReviewer, type CompareReviewWrites } from "./CompareReviewer";
 
 const DAY_MS = 86_400_000;
 // Where a timeline row's track starts and ends inside the box: the row's px-3 plus the w-56 title column, and px-3.
@@ -115,6 +116,7 @@ export function BaseView(props: BaseViewProps) {
   const filterText = signal("");
   const selectedRowId = signal<string | undefined>(undefined);
   const reviewLightboxRowId = signal<string | undefined>(undefined);
+  const compareReviewRowId = signal<string | undefined>(undefined);
   const localViewKind = signal<BaseViewKind | undefined>(undefined);
   const timelineScale = signal<"week" | "month">("week");
   const runningColumnId = signal<string | undefined>(undefined);
@@ -696,6 +698,20 @@ export function BaseView(props: BaseViewProps) {
     ).catch((err) => toast(reasonOf(err), "bad"));
   };
 
+  /** A compare cell opens the compare reviewer at its row; any other media cell the review lightbox. */
+  const openMedia = (rowId: string, colId: string) => {
+    if (columns().find((c) => c.id === colId)?.kind === "compare") compareReviewRowId.set(rowId);
+    else reviewLightboxRowId.set(rowId);
+  };
+  const compareWrites: CompareReviewWrites = {
+    setCells: (rowId, cells) => {
+      const row = untracked(filteredRows).find((r) => r.id === rowId);
+      if (!row) return;
+      for (const [colId, value] of Object.entries(cells)) commitCell(row, colId, value);
+    },
+    addRow: (cells) => addRow(cells),
+  };
+
   const reviewLightboxIndex = computed(() => {
     const id = reviewLightboxRowId();
     if (id === undefined) return undefined;
@@ -1110,7 +1126,7 @@ export function BaseView(props: BaseViewProps) {
                                             onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
                                             onOpenNote={props.onOpenNote}
                                             onOpenIssue={props.onOpenIssue}
-                                            onOpenMedia={(rId) => reviewLightboxRowId.set(rId)}
+                                            onOpenMedia={openMedia}
                                           />
                                         </View>
                                       );
@@ -1426,7 +1442,7 @@ export function BaseView(props: BaseViewProps) {
                             onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
                             onOpenNote={props.onOpenNote}
                             onOpenIssue={props.onOpenIssue}
-                            onOpenMedia={(rId) => reviewLightboxRowId.set(rId)}
+                            onOpenMedia={openMedia}
                           />
                         )}
                       </Each>
@@ -1641,7 +1657,7 @@ export function BaseView(props: BaseViewProps) {
             onRunAgentRow={(colId, rowId) => runAgentColumn(colId, [rowId])}
             onOpenNote={props.onOpenNote}
             onOpenIssue={props.onOpenIssue}
-            onOpenMedia={(rId) => reviewLightboxRowId.set(rId)}
+            onOpenMedia={openMedia}
             onCreatePageForRow={props.onCreatePageForRow}
             onSetRowInTree={props.onSetRowInTree}
             onDeleteRow={
@@ -1658,6 +1674,15 @@ export function BaseView(props: BaseViewProps) {
           />
         </View>
 
+        <CompareReviewer
+          open={compareReviewRowId() !== undefined}
+          rows={filteredRows()}
+          columns={columns()}
+          noteId={props.note.id}
+          startRowId={compareReviewRowId()}
+          writes={compareWrites}
+          onClose={() => compareReviewRowId.set(undefined)}
+        />
         <VisualReviewLightbox
           rows={filteredRows()}
           columns={columns()}
