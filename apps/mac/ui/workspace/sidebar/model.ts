@@ -169,6 +169,20 @@ export function formatSummaryTooltip(base: string, summary: RailTally, collapsed
 type SidebarSession = SliceMap["sessions"]["sessions"][number];
 type SidebarIssue = SliceMap["board"]["issues"][number];
 
+/**
+ * Whether a session or issue (which name a registered repo) belongs to the folder at `rootPath`. Two folders can share a
+ * name (a clone and a copy elsewhere), so the name is resolved to its registered path; an unregistered name falls back to
+ * the session's working directory.
+ */
+function belongsTo(rootPath: string, repoPathByName: ReadonlyMap<string, string>, repo: string | undefined, cwd?: string): boolean {
+  const registered = repo === undefined ? undefined : repoPathByName.get(repo);
+  if (registered !== undefined) return registered === rootPath;
+  const dir = normPath(cwd);
+  return dir !== "" && (dir === rootPath || dir.startsWith(`${rootPath}/`));
+}
+
+const repoPathsByName = (repos: Iterable<VvRepo>): ReadonlyMap<string, string> => new Map([...repos].map((r) => [r.name, normPath(r.path)]));
+
 export function buildRepoTree(args: {
   readonly projects: readonly RailProject[];
   readonly vvRepos: readonly VvRepo[];
@@ -213,13 +227,14 @@ export function buildRepoTree(args: {
   }
 
   const vvPaths = new Set(vvRepos.map((r) => normPath(r.path)));
+  const repoPathByName = repoPathsByName(vvRepos);
   const issueMap = new Map(issues.map((i) => [i.id, i]));
 
   return roots.map((root) => {
     const mainProj = byPath.get(root.path);
     const mainSession = sessions.find((s) => {
       if (s.freeUser === true || s.orchestrator === true || s.phase._tag === "closed") return false;
-      if (s.repo !== root.name) return false;
+      if (!belongsTo(root.path, repoPathByName, s.repo, s.cwd)) return false;
       const cwd = normPath(s.cwd);
       return !cwd || cwd === root.path;
     });
@@ -241,7 +256,7 @@ export function buildRepoTree(args: {
 
     const sessionByPath = new Map<string, SidebarSession>();
     for (const s of sessions) {
-      if (s.repo !== root.name) continue;
+      if (!belongsTo(root.path, repoPathByName, s.repo, s.cwd)) continue;
       const wp = normPath(s.cwd);
       if (!wp || wp === root.path) continue;
       const prev = sessionByPath.get(wp);
@@ -251,7 +266,7 @@ export function buildRepoTree(args: {
     }
 
     for (const s of sessions) {
-      if (s.phase._tag === "closed" || s.repo !== root.name) continue;
+      if (s.phase._tag === "closed" || !belongsTo(root.path, repoPathByName, s.repo, s.cwd)) continue;
       const wp = normPath(s.cwd);
       if (!wp || seenGroupPaths.has(wp)) continue;
       seenGroupPaths.add(wp);
@@ -354,8 +369,11 @@ export function buildRepoDetailTarget(args: {
   const repo = orderedRepos.find((r) => r.path === path);
   if (!repo) return null;
   const vv = vvRepoByPath.get(repo.path);
-  const openIssues = issues.filter((i) => i.repo === repo.name && !isClosedIssueStatus(i.status)).length;
-  const activeSessions = sessions.filter((s) => s.freeUser !== true && s.orchestrator !== true && s.phase._tag === "working" && s.repo === repo.name).length;
+  const repoPathByName = repoPathsByName(vvRepoByPath.values());
+  const openIssues = issues.filter((i) => belongsTo(repo.path, repoPathByName, i.repo) && !isClosedIssueStatus(i.status)).length;
+  const activeSessions = sessions.filter(
+    (s) => s.freeUser !== true && s.orchestrator !== true && s.phase._tag === "working" && belongsTo(repo.path, repoPathByName, s.repo, s.cwd),
+  ).length;
   const totalTabs = repo.groups.reduce((sum, g) => sum + g.tabs.length, 0);
   return {
     projectId: repo.projectId,
