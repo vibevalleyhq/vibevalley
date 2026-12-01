@@ -50,7 +50,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 | Notion 工程原语 | VibeValley Note 落地实现 | 核心不变量 |
 |---|---|---|
-| **Block 数据模型** | `DocDocument { version: 1, blocks: Vec<DocBlock> }` 与封闭 30 元 `BlockKind` 联合（`#[serde(tag = "type")]`） | 每个块持有稳定 `id`、可选 `collapsed` 与嵌套 `children`，`children` 是文档里唯一的嵌套（列表子项、折叠块正文、分栏与栏内内容都在这里）；文本解析、word/slide 计数与链接提取全部在 Rust `crates/core/src/note/doc.rs` 完成，TS 不自解析 Markdown：粘贴拆块与批量复制为 Markdown 走 `vibevalley/rich` 的同步原生绑定 `markdownToBlocks` / `blocksToMarkdown`（`crates/rich/src/core_bridge.rs`），粘贴得到的块由编辑器换上新 `id`；表格单元格里 `\|` 是字面竖线、反引号代码段内的竖线不切列、`<br>` 是换行，往返不丢 |
+| **Block 数据模型** | `DocDocument { version: 1, blocks: Vec<DocBlock> }` 与封闭 30 元 `BlockKind` 联合（`#[serde(tag = "type")]`） | 每个块持有稳定 `id`、可选 `collapsed` 与嵌套 `children`，`children` 是文档里唯一的嵌套（列表子项、折叠块正文、分栏与栏内内容都在这里）；取值固定的字段（`callout.tone`、`kpi.items[].tone`、`chart.kind`、`table.alignments[]`、`media.mediaKind`、`issueList.status`）是契约枚举，写入非法值在解码时报错，`widget.props` 是对象而不是 JSON 字符串；模型格式说明 `format.md` 里的词表由同一组枚举生成（`just gen-protocol`）；文本解析、word/slide 计数与链接提取全部在 Rust `crates/core/src/note/doc.rs` 完成，TS 不自解析 Markdown：粘贴拆块与批量复制为 Markdown 走 `vibevalley/rich` 的同步原生绑定 `markdownToBlocks` / `blocksToMarkdown`（`crates/rich/src/core_bridge.rs`），粘贴得到的块由编辑器换上新 `id`；表格单元格里 `\|` 是字面竖线、反引号代码段内的竖线不切列、`<br>` 是换行，往返不丢 |
 | **Collection / DataSource vs View 解耦** | `BaseSheet`（`id`、`name`、`columns`、`rows`）与 `BaseViewConfig`（`id`、`name`、`kind`、`group_by`、`hidden_columns`、`filters`、`sorts`、`summaries`）正交分离 | 同一份 `BaseSheet` 数据源可同时投影为 `table`、`board`、`gallery`、`timeline` 四个视图；切换或新增视图不复制行数据 |
 | **Row = Page** | `BaseRow` 携带 `page_note_id: Option<NoteId>`，指向同空间的 `NoteType::Doc` 子笔记 | 每行既是一条结构化属性记录，也可关联一份完整 30 块 `doc` 页面；侧边 Peek 抽屉同时读写行属性与子页面正文 |
 | **禁止动态 SQL DDL** | 不为用户的每张表执行 `CREATE TABLE` / `ALTER TABLE`；模式与数据统一编码为类型化 `BaseSheet` JSON 存于 `"structure/base.json"` | 新增/重命名/删改列永远是一次文件协同写入与版本号推进，无 Schema 迁移锁表与 SQL 注入面 |
@@ -156,7 +156,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 | **Basic** | `quote` | `text`, `attribution?` | `> ...` + 末行 `> — <attribution>` 往返；提取 `text` 内出链；左侧 `3px` 暖线引导 |
 | **Basic** | `divider` | 无 | `---` / `***`；全宽 `1px` `border-line` 水平分隔线 |
 | **Structure** | `toggle` | `title` | `<details><summary>title</summary>...</details>`（展开时 `<details open>`）往返；正文是 `children`；`collapsed` 为折叠态；提取 `title` 与子块出链 |
-| **Structure** | `callout` | `tone`, `title?`, `text` | `tone` 映射 `info \| ok \| warn \| bad` 语义底色与图标框；提取 `title` 与 `text` 出链 |
+| **Structure** | `callout` | `tone`, `title?`, `text` | `tone` 是封闭枚举 `CalloutTone`（`info \| tip \| warn \| danger \| note`），映射语义底色与图标框；提取 `title` 与 `text` 出链 |
 | **Structure** | `code` | `language?`, `code` | 围栏代码块 ```` ```lang ````；不从代码体内提取链接；调用原生 `VvCodeBlock` 语法高亮与一键复制 |
 | **Structure** | `table` | `headers`, `rows: string[][]`, `alignments?`, `columnWidths?` | GFM 管道表（支持 `:---` / `:---:` / `---:` 对齐与持久化列宽）；提取表头与全部单元格出链；支持行列增删与 Tab/Shift+Tab 内联编辑 |
 | **Structure** | `bookmark` | `url`, `title?`, `description?` | 富链接卡片 `[title](url) — description`；展示域名徽标、标题与摘要，点击经宿主 `external` 打开 |

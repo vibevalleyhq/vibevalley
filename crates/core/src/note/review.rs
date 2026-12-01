@@ -605,7 +605,7 @@ mod tests {
             blocks: vec![DocBlock {
                 id: "b_media".to_owned(),
                 kind: BlockKind::Media {
-                    media_kind: "image".to_owned(),
+                    media_kind: vibevalley_protocol::MediaKind::Image,
                     src: "asset/light.png".to_owned(),
                     caption: Some("Light mode".to_owned()),
                     annotations: Some(vec![MediaAnnotation {

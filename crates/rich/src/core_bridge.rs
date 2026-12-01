@@ -103,14 +103,14 @@ impl VvCore {
     pub fn issue_list_issues(
         issues: Wire<Vec<Issue>>,
         repo: Option<String>,
-        status: Option<String>,
+        status: Option<Wire<IssueStatus>>,
         tag: Option<String>,
         limit: Option<u32>,
     ) -> Wire<Vec<Issue>> {
         Wire(note::doc::issue_list_issues(
             &issues.0,
             repo.as_deref(),
-            status.as_deref(),
+            status.map(|s| s.0),
             tag.as_deref(),
             limit,
         ))

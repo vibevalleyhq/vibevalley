@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use base64::Engine as _;
-use vibevalley_protocol::{BlockKind, DocBlock, DocKpiItem, EmbedKind, EmbedMeta, NoteExportPreset, SvgNodeAnnotation};
+use vibevalley_protocol::{BlockKind, CalloutTone, ColumnAlign, DocBlock, DocKpiItem, EmbedKind, EmbedMeta, MediaKind, NoteExportPreset, SvgNodeAnnotation};
 
 use vibevalley_pele::{RenderOptions as PeleOptions, ThemeMode as PeleThemeMode, ThemePalette as PelePalette};
 
@@ -234,7 +234,7 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
             );
         }
         BlockKind::Callout { tone, title, text } => {
-            let (bg, border, title_color) = callout_colors(tone);
+            let (bg, border, title_color) = callout_colors(*tone);
             let _ = write!(out, r#"<div class="callout" style="background:{bg};border-color:{border}">"#);
             if let Some(t) = non_empty(title.as_deref()) {
                 let _ = write!(out, r#"<span class="label" style="color:{title_color}">{}</span>"#, inline_html(t));
@@ -278,7 +278,7 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
             }
         }
         BlockKind::Chart { title, kind, labels, series } => {
-            let _ = write!(out, "<figure>{}</figure>", render_chart_svg(title.as_deref(), kind, labels, series));
+            let _ = write!(out, "<figure>{}</figure>", render_chart_svg(title.as_deref(), *kind, labels, series));
         }
         BlockKind::Diagram { title, source } => match vibevalley_pele::render(source, &print_diagram_options()) {
             Ok(rendered) => {
@@ -355,7 +355,7 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
                 asset_figure(after_label, after_asset, ctx)
             );
         }
-        BlockKind::Media { media_kind, src, caption, .. } => match note_asset_data_uri(src, ctx.input.note_dir).filter(|_| media_kind == "image") {
+        BlockKind::Media { media_kind, src, caption, .. } => match note_asset_data_uri(src, ctx.input.note_dir).filter(|_| *media_kind == MediaKind::Image) {
             Some(data) => {
                 let caption = non_empty(caption.as_deref())
                     .map(|c| format!("<figcaption>{}</figcaption>", esc(c)))
@@ -366,7 +366,7 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
                 let _ = write!(
                     out,
                     r#"<div class="box"><strong>{}:</strong> {}</div>"#,
-                    esc(media_kind),
+                    media_kind.as_str(),
                     esc(caption.as_deref().unwrap_or(src))
                 );
             }
@@ -392,7 +392,8 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
             let _ = write!(out, r#"<div class="box"><strong>Issue</strong> <code>{}</code></div>"#, esc(issue_id));
         }
         BlockKind::IssueList { repo, status, tag, .. } => {
-            let filters: Vec<String> = [("repo", repo), ("status", status), ("tag", tag)]
+            let status = status.map(|s| s.as_str().to_owned());
+            let filters: Vec<String> = [("repo", repo), ("status", &status), ("tag", tag)]
                 .into_iter()
                 .filter_map(|(k, v)| non_empty(v.as_deref()).map(|v| format!("{k}: {v}")))
                 .collect();
@@ -490,22 +491,19 @@ fn non_empty(s: Option<&str>) -> Option<&str> {
     s.map(str::trim).filter(|s| !s.is_empty())
 }
 
-fn callout_colors(tone: &str) -> (&'static str, &'static str, &'static str) {
-    match tone.trim().to_ascii_lowercase().as_str() {
-        "warn" | "warning" => ("#FFF9EA", "#E5A93C", "#94531F"),
-        "bad" | "danger" | "error" => ("#FDF2F0", "#A83A2C", "#A83A2C"),
-        "ok" | "good" | "success" => ("#F2F8EB", "#4D7A2A", "#3B6125"),
-        _ => ("#F3F7FB", "#2C6AA3", "#2C6AA3"),
+fn callout_colors(tone: CalloutTone) -> (&'static str, &'static str, &'static str) {
+    match tone {
+        CalloutTone::Warn => ("#FFF9EA", "#E5A93C", "#94531F"),
+        CalloutTone::Danger => ("#FDF2F0", "#A83A2C", "#A83A2C"),
+        CalloutTone::Tip => ("#F2F8EB", "#4D7A2A", "#3B6125"),
+        CalloutTone::Note => ("#F7F4EE", "#B8AC9A", "#6E6257"),
+        CalloutTone::Info => ("#F3F7FB", "#2C6AA3", "#2C6AA3"),
     }
 }
 
-fn table_html(out: &mut String, headers: &[String], rows: &[Vec<String>], alignments: Option<&[String]>, column_widths: Option<&[u32]>) {
+fn table_html(out: &mut String, headers: &[String], rows: &[Vec<String>], alignments: Option<&[ColumnAlign]>, column_widths: Option<&[u32]>) {
     let columns = headers.len().max(rows.iter().map(Vec::len).max().unwrap_or(0)).max(1);
-    let align = |index: usize| match alignments.and_then(|a| a.get(index)).map(String::as_str) {
-        Some("center") => "center",
-        Some("right") => "right",
-        _ => "left",
-    };
+    let align = |index: usize| alignments.and_then(|a| a.get(index)).copied().unwrap_or(ColumnAlign::Left).as_str();
     out.push_str("<table>");
     if let Some(widths) = column_widths.filter(|w| w.len() == columns && w.iter().all(|&w| w > 0)) {
         let total: u32 = widths.iter().sum();
@@ -873,7 +871,7 @@ mod tests {
                 "c",
                 BlockKind::Chart {
                     title: Some("Load".into()),
-                    kind: "bar".into(),
+                    kind: vibevalley_protocol::ChartKind::Bar,
                     labels: vec!["a".into(), "b".into()],
                     series: vec![vibevalley_protocol::DocChartSeries {
                         name: "s".into(),

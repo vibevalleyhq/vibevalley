@@ -198,7 +198,7 @@ export interface DesignRichNative {
       widgetId?: string;
       title?: string | null;
       source: string;
-      propsJson?: string | null;
+      props?: Readonly<Record<string, unknown>> | null;
       state?: DesignJsonObject | null;
       contextJson?: string | null;
       stateKey?: string | null;

@@ -91,8 +91,8 @@
             "id": "s3_kpi",
             "type": "kpi",
             "items": [
-              { "label": "{{$t:dashDoraP1}}", "value": "24", "delta": "+18%", "tone": "good" },
-              { "label": "{{$t:dashSloP2}}", "value": "22 ms", "delta": "-24%", "tone": "good" }
+              { "label": "{{$t:dashDoraP1}}", "value": "24", "delta": "+18%", "tone": "ok" },
+              { "label": "{{$t:dashSloP2}}", "value": "22 ms", "delta": "-24%", "tone": "ok" }
             ]
           }
         ]
@@ -115,9 +115,9 @@
             "id": "b2",
             "type": "kpi",
             "items": [
-              { "label": "{{$t:dashSloP1}}", "value": "99.98%", "delta": "+0.03%", "tone": "good" },
-              { "label": "{{$t:dashSloP2}}", "value": "24 ms", "delta": "-18%", "tone": "good" },
-              { "label": "{{$t:dashDoraP1}}", "value": "26", "delta": "+12%", "tone": "good" }
+              { "label": "{{$t:dashSloP1}}", "value": "99.98%", "delta": "+0.03%", "tone": "ok" },
+              { "label": "{{$t:dashSloP2}}", "value": "24 ms", "delta": "-18%", "tone": "ok" },
+              { "label": "{{$t:dashDoraP1}}", "value": "26", "delta": "+12%", "tone": "ok" }
             ]
           },
           {

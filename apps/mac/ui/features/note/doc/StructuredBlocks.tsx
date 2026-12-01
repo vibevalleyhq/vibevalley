@@ -2,7 +2,7 @@ import { Clipboard, computed, effect, PanResponder, Scroll, signal, Text, untrac
 import { ContextMenu, Editor, Input, Menu, MenuItem, MenuSeparator, Popover, type EditorRef } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
+import { CalloutToneValues, type DocBlock, type Issue, type IssueId, type Note, type NoteId } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
@@ -19,7 +19,6 @@ import type { FocusRequest } from "./blockEditorShared";
 import {
   addTableColumn,
   addTableRow,
-  CALLOUT_TONES,
   calloutToneLabel,
   calloutVisualOf,
   columnRatios,
@@ -180,7 +179,7 @@ export function CalloutBlockView(props: {
               </View>
             }
           >
-            <Each of={CALLOUT_TONES} key={(toneKey) => toneKey}>
+            <Each of={CalloutToneValues} key={(toneKey) => toneKey}>
               {(toneKey) => {
                 const active = () => visual().tone === toneKey();
                 return (

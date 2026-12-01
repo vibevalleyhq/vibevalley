@@ -11,6 +11,7 @@ import {
   type IssueId,
   ISSUE_STATUS_TONES,
   type IssueStatus,
+  IssueStatusValues,
   type MediaAnnotation,
   MediaInputKindValues,
   type Note,
@@ -19,6 +20,7 @@ import {
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
+import { Combobox } from "../../../design/Combobox";
 import { SearchField, TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
@@ -258,7 +260,7 @@ export function MediaBlockView(props: {
   const captionDraft = signal("");
   const annotations = computed(() => props.block.annotations ?? []);
   const resolvedSrc = useResolvedNoteMediaSrc(() => props.block.src);
-  const isImageKind = computed(() => props.block.mediaKind === "image" || props.block.mediaKind === "");
+  const isImageKind = computed(() => props.block.mediaKind === "image");
   const hasSrc = computed(() => props.block.src.trim().length > 0);
   const hasCaption = computed(() => (props.block.caption ?? "").trim().length > 0);
   const showCaptionRow = computed(() => hasCaption() || editingCaption());
@@ -1301,10 +1303,16 @@ export function IssueListBlockView(props: {
             placeholder={t("web.note.doc.repoFilter")}
             onInput={(v) => props.onUpdate({ ...props.block, repo: v || undefined })}
           />
-          <TextInput
-            value={props.block.status ?? ""}
+          <Combobox<IssueStatus | "">
+            label={t("web.note.doc.statusFilter")}
             placeholder={t("web.note.doc.statusFilter")}
-            onInput={(v) => props.onUpdate({ ...props.block, status: v || undefined })}
+            size="control"
+            text="xs"
+            clearable
+            options={IssueStatusValues.map((s) => ({ value: s, label: t(`shared.status.${s}`) }))}
+            value={props.block.status ?? ""}
+            onChange={(v) => props.onUpdate({ ...props.block, status: v === "" ? undefined : v })}
+            onClear={() => props.onUpdate({ ...props.block, status: undefined })}
           />
           <TextInput
             value={props.block.tag ?? ""}

@@ -2,13 +2,13 @@
 
 use std::fmt::Write as _;
 
-use vibevalley_protocol::DocChartSeries;
+use vibevalley_protocol::{ChartKind, DocChartSeries};
 
 const CHART_WIDTH: f64 = 640.0;
 const CHART_HEIGHT: f64 = 300.0;
 const SERIES_COLORS: [&str; 6] = ["#4D7A2A", "#2C6AA3", "#D9822B", "#A83A2C", "#6E56CF", "#0D9488"];
 
-pub(crate) fn render_chart_svg(title: Option<&str>, kind: &str, labels: &[String], series: &[DocChartSeries]) -> String {
+pub(crate) fn render_chart_svg(title: Option<&str>, kind: ChartKind, labels: &[String], series: &[DocChartSeries]) -> String {
     let mut svg = String::with_capacity(2048);
     let _ = writeln!(
         svg,
@@ -66,9 +66,9 @@ pub(crate) fn render_chart_svg(title: Option<&str>, kind: &str, labels: &[String
     };
     let zero_y = y_of(0.0);
 
-    match kind.trim().to_ascii_lowercase().as_str() {
-        "line" | "area" => {
-            let is_area = kind.trim().eq_ignore_ascii_case("area");
+    match kind {
+        ChartKind::Line | ChartKind::Area => {
+            let is_area = kind == ChartKind::Area;
             for (s_idx, s) in series.iter().enumerate() {
                 let color = SERIES_COLORS[s_idx % SERIES_COLORS.len()];
                 let mut pts = Vec::with_capacity(n_cats);
@@ -107,7 +107,7 @@ pub(crate) fn render_chart_svg(title: Option<&str>, kind: &str, labels: &[String
                 }
             }
         }
-        _ => {
+        ChartKind::Bar => {
             let n_series = series.len().max(1);
             let group_w = plot_w / n_cats as f64;
             let usable_w = (group_w * 0.68).max(8.0);
@@ -133,7 +133,7 @@ pub(crate) fn render_chart_svg(title: Option<&str>, kind: &str, labels: &[String
     }
 
     for c_idx in 0..labels.len() {
-        let x = if matches!(kind.trim().to_ascii_lowercase().as_str(), "line" | "area") && n_cats > 1 {
+        let x = if matches!(kind, ChartKind::Line | ChartKind::Area) && n_cats > 1 {
             left_pad + (c_idx as f64 / (n_cats - 1) as f64) * plot_w
         } else {
             left_pad + (c_idx as f64 + 0.5) * (plot_w / n_cats as f64)

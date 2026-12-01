@@ -299,7 +299,7 @@ export interface Handlers {
   readonly "note.collab.export": (a: T.NoteCollabExportRequest) => Promise<T.NoteCollabExportResult>;
   /** Import incremental Loro CRDT updates (or snapshot) into a note and optionally return missing server updates. */
   readonly "note.collab.import": (a: T.NoteCollabImportRequest) => Promise<T.NoteCollabImportResult>;
-  /** Saves or clears a note cover image (`asset/cover.<ext>` or derived capture). */
+  /** Saves or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture). */
   readonly "note.cover.set": (a: T.NoteCoverSetRequest) => Promise<T.NoteCover | null>;
   /** Imports an image into `asset/` from local path, attachment, media job, or safe URL. */
   readonly "note.asset.import": (a: T.NoteAssetImportRequest) => Promise<T.NoteAssetImportResult>;

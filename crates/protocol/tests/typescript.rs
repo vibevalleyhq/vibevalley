@@ -73,3 +73,24 @@ fn every_id_field_is_branded_in_typescript() {
         bare.join("\n")
     );
 }
+
+/// The model's doc format guide lists each closed block vocabulary from the enums themselves
+/// (`doc_vocabulary_markdown`); `VIBEVALLEY_WRITE_TS=1` (`just gen-protocol`) rewrites the block between its markers.
+#[test]
+fn doc_format_guide_lists_the_contract_vocabularies() {
+    const BEGIN: &str = "<!-- vocabulary:begin -->\n";
+    const END: &str = "<!-- vocabulary:end -->";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../server/assets/note/types/doc/references/format.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let start = text.find(BEGIN).expect("format.md lost its `<!-- vocabulary:begin -->` marker") + BEGIN.len();
+    let end = start + text[start..].find(END).expect("format.md lost its `<!-- vocabulary:end -->` marker");
+    let want = vibevalley_protocol::contract::note::doc_vocabulary_markdown();
+    if text[start..end] == want {
+        return;
+    }
+    assert!(
+        std::env::var_os("VIBEVALLEY_WRITE_TS").is_some(),
+        "crates/server/assets/note/types/doc/references/format.md lists stale block vocabularies.\nFix: just gen-protocol"
+    );
+    std::fs::write(&path, format!("{}{want}{}", &text[..start], &text[end..])).unwrap();
+}

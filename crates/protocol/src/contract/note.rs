@@ -173,7 +173,7 @@ pub struct NoteVersion {
 pub struct NoteCover {
     /// Absolute local filesystem path on the desktop host (for `file://` rendering).
     pub path: String,
-    /// Authenticated HTTP URL path for remote clients (e.g. `/api/v1/note/<id>/cover?seq=<seq>`).
+    /// Authenticated HTTP URL path for remote clients (e.g. `/api/v1/note/<id>/cover?v=<updatedAt>`).
     pub url: String,
     /// Stored cover MIME type (`image/png`, `image/jpeg`, or `image/webp`).
     pub mime: String,
@@ -181,7 +181,7 @@ pub struct NoteCover {
     pub seq: i64,
     pub width: Option<u32>,
     pub height: Option<u32>,
-    /// Note-relative asset path when persisted in `<note>/asset/cover.<ext>`.
+    /// Note-relative asset path when persisted in `<note>/asset/cover.<hash>.<ext>` (the hash names each replacement apart).
     pub asset_path: Option<String>,
     /// Normalized vertical crop focal point (`0.0..=1.0`).
     pub focal_y: Option<JsNumber>,
@@ -1941,6 +1941,72 @@ pub struct NoteEmbedUnfurlRequest {
 // Block Doc Projection & Blocks (#31, #38, #39)
 // ============================================================================
 
+/// Declares a closed doc-block vocabulary: one wire name per member, `ALL` in display order, and the line the model's
+/// format guide shows for it ([`doc_vocabulary_markdown`]).
+macro_rules! doc_vocabulary {
+    ($(#[$meta:meta])* $name:ident { $($variant:ident = $wire:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+        #[cfg_attr(feature = "ts-gen", derive(TS))]
+        pub enum $name {
+            $(#[serde(rename = $wire)] $variant),+
+        }
+
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            /// The string on the wire.
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $($name::$variant => $wire),+
+                }
+            }
+        }
+    };
+}
+
+doc_vocabulary! {
+    /// A callout's color and icon.
+    CalloutTone { Info = "info", Tip = "tip", Warn = "warn", Danger = "danger", Note = "note" }
+}
+
+doc_vocabulary! {
+    /// How a KPI item's delta reads: good, bad, a warning, or plain information.
+    KpiTone { Info = "info", Ok = "ok", Warn = "warn", Bad = "bad" }
+}
+
+doc_vocabulary! {
+    /// The chart families a `chart` block draws.
+    ChartKind { Bar = "bar", Line = "line", Area = "area" }
+}
+
+doc_vocabulary! {
+    /// Horizontal alignment of one `table` column.
+    ColumnAlign { Left = "left", Center = "center", Right = "right" }
+}
+
+doc_vocabulary! {
+    /// What a `media` block plays or shows.
+    MediaKind { Image = "image", Audio = "audio", Video = "video" }
+}
+
+/// The closed vocabularies of doc block fields, as the Markdown table `format.md` embeds between its
+/// `<!-- vocabulary:begin -->` / `<!-- vocabulary:end -->` markers (`just gen-protocol` writes it).
+pub fn doc_vocabulary_markdown() -> String {
+    fn row(field: &str, wires: impl IntoIterator<Item = &'static str>) -> String {
+        let values: Vec<String> = wires.into_iter().map(|w| format!("`{w}`")).collect();
+        format!("| {field} | {} |\n", values.join(", "))
+    }
+    let mut out = String::from("| Field | Allowed values |\n|---|---|\n");
+    out.push_str(&row("`callout.tone`", CalloutTone::ALL.iter().map(|v| v.as_str())));
+    out.push_str(&row("`kpi.items[].tone`", KpiTone::ALL.iter().map(|v| v.as_str())));
+    out.push_str(&row("`chart.kind`", ChartKind::ALL.iter().map(|v| v.as_str())));
+    out.push_str(&row("`table.alignments[]`", ColumnAlign::ALL.iter().map(|v| v.as_str())));
+    out.push_str(&row("`media.mediaKind`", MediaKind::ALL.iter().map(|v| v.as_str())));
+    out.push_str(&row("`issueList.status`", IssueStatus::ALL.iter().map(|v| v.as_str())));
+    out
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -1950,7 +2016,7 @@ pub struct DocKpiItem {
     pub label: String,
     pub value: String,
     pub delta: Option<String>,
-    pub tone: Option<String>,
+    pub tone: Option<KpiTone>,
 }
 
 #[skip_serializing_none]
@@ -1982,7 +2048,7 @@ pub enum BlockKind {
     #[serde(rename = "todo", rename_all = "camelCase")]
     Todo { checked: bool, text: String },
     #[serde(rename = "callout", rename_all = "camelCase")]
-    Callout { tone: String, title: Option<String>, text: String },
+    Callout { tone: CalloutTone, title: Option<String>, text: String },
     #[serde(rename = "code", rename_all = "camelCase")]
     Code { language: Option<String>, code: String },
     #[serde(rename = "kpi", rename_all = "camelCase")]
@@ -1990,7 +2056,7 @@ pub enum BlockKind {
     #[serde(rename = "chart", rename_all = "camelCase")]
     Chart {
         title: Option<String>,
-        kind: String,
+        kind: ChartKind,
         labels: Vec<String>,
         series: Vec<DocChartSeries>,
     },
@@ -2007,7 +2073,7 @@ pub enum BlockKind {
     },
     #[serde(rename = "media", rename_all = "camelCase")]
     Media {
-        media_kind: String,
+        media_kind: MediaKind,
         src: String,
         caption: Option<String>,
         annotations: Option<Vec<MediaAnnotation>>,
@@ -2033,7 +2099,7 @@ pub enum BlockKind {
     #[serde(rename = "issueList", rename_all = "camelCase")]
     IssueList {
         repo: Option<String>,
-        status: Option<String>,
+        status: Option<IssueStatus>,
         tag: Option<String>,
         limit: Option<u32>,
     },
@@ -2059,7 +2125,7 @@ pub enum BlockKind {
     Table {
         headers: Vec<String>,
         rows: Vec<Vec<String>>,
-        alignments: Option<Vec<String>>,
+        alignments: Option<Vec<ColumnAlign>>,
         column_widths: Option<Vec<u32>>,
         row_heights: Option<Vec<u32>>,
     },
@@ -2103,7 +2169,9 @@ pub enum BlockKind {
         widget_id: String,
         title: Option<String>,
         source: Option<String>,
-        props_json: Option<String>,
+        /// The object the widget script reads as its props.
+        #[cfg_attr(feature = "ts-gen", ts(optional, type = "Record<string, unknown>"))]
+        props: Option<serde_json::Map<String, serde_json::Value>>,
         state_key: Option<String>,
         height: Option<u32>,
     },
@@ -3222,6 +3290,11 @@ crate::typescript::module! {
     NoteAnnotationMutationResult,
     NoteReviewSyncRequest,
     NoteReviewSyncResult,
+    CalloutTone,
+    KpiTone,
+    ChartKind,
+    ColumnAlign,
+    MediaKind,
     DocKpiItem,
     DocChartSeries,
     SvgArtifactStep,

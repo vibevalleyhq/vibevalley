@@ -422,7 +422,7 @@ export abstract class VibeValleyApiMethods {
       get: (a: T.NoteReadRequest, options?: { signal?: AbortSignal }): Promise<T.NoteContent> => this.call("note.content.get", a, options),
     },
     cover: {
-      /** Saves or clears a note cover image (`asset/cover.<ext>` or derived capture). */
+      /** Saves or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture). */
       set: (a: T.NoteCoverSetRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCover | null> => this.call("note.cover.set", a, options),
     },
     doc: {

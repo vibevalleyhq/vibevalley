@@ -205,7 +205,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
           widgetId={props.block.widgetId}
           title={props.block.title ?? null}
           source={props.block.source ?? ""}
-          propsJson={props.block.propsJson ?? null}
+          props={props.block.props ?? null}
           state={widgetState()}
           stateKey={resolvedStateKey()}
           height={props.block.height ?? null}

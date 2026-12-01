@@ -1,6 +1,7 @@
 // Generated from crates/protocol/src/contract (vp run protocol:ts). Do not edit.
 
 import type { IssueId, MessageId, NoteId, SessionId, SuggestionId } from "../common/shapes.gen";
+import type { IssueStatus } from "../issue/shapes.gen";
 
 /**
  * Four consolidated note primitives (`doc`, `base`, `canvas`, `media`).
@@ -58,7 +59,7 @@ export type NoteCover = {
  */
 path: string,
 /**
- * Authenticated HTTP URL path for remote clients (e.g. `/api/v1/note/<id>/cover?seq=<seq>`).
+ * Authenticated HTTP URL path for remote clients (e.g. `/api/v1/note/<id>/cover?v=<updatedAt>`).
  */
 url: string,
 /**
@@ -70,7 +71,7 @@ mime: string,
  */
 seq: number, width?: number, height?: number,
 /**
- * Note-relative asset path when persisted in `<note>/asset/cover.<ext>`.
+ * Note-relative asset path when persisted in `<note>/asset/cover.<hash>.<ext>` (the hash names each replacement apart).
  */
 assetPath?: string,
 /**
@@ -519,7 +520,52 @@ baseNoteId?: NoteId, sheetId?: string, spawnIssueRepo?: string, direction?: Revi
 
 export type NoteReviewSyncResult = { docNoteId: NoteId, baseNoteId: NoteId, sheetId: string, createdBase: boolean, linkedCount: number, updatedAnnotations: number, updatedRows: number, summary: MediaAnnotationSummary, baseSnapshot: BaseViewSnapshot, };
 
-export type DocKpiItem = { label: string, value: string, delta?: string, tone?: string, };
+/**
+ * A callout's color and icon.
+ */
+export const CalloutToneValues = ["info", "tip", "warn", "danger", "note"] as const;
+/**
+ * A callout's color and icon.
+ */
+export type CalloutTone = (typeof CalloutToneValues)[number];
+
+/**
+ * How a KPI item's delta reads: good, bad, a warning, or plain information.
+ */
+export const KpiToneValues = ["info", "ok", "warn", "bad"] as const;
+/**
+ * How a KPI item's delta reads: good, bad, a warning, or plain information.
+ */
+export type KpiTone = (typeof KpiToneValues)[number];
+
+/**
+ * The chart families a `chart` block draws.
+ */
+export const ChartKindValues = ["bar", "line", "area"] as const;
+/**
+ * The chart families a `chart` block draws.
+ */
+export type ChartKind = (typeof ChartKindValues)[number];
+
+/**
+ * Horizontal alignment of one `table` column.
+ */
+export const ColumnAlignValues = ["left", "center", "right"] as const;
+/**
+ * Horizontal alignment of one `table` column.
+ */
+export type ColumnAlign = (typeof ColumnAlignValues)[number];
+
+/**
+ * What a `media` block plays or shows.
+ */
+export const MediaKindValues = ["image", "audio", "video"] as const;
+/**
+ * What a `media` block plays or shows.
+ */
+export type MediaKind = (typeof MediaKindValues)[number];
+
+export type DocKpiItem = { label: string, value: string, delta?: string, tone?: KpiTone, };
 
 export type DocChartSeries = { name: string, data: Array<number>, };
 
@@ -537,11 +583,15 @@ export type EmbedMeta = { provider: EmbedKind, canonicalUrl: string, embedUrl?: 
 
 export type NoteEmbedUnfurlRequest = { url: string, };
 
-export type BlockKind = { "type": "prose", text: string, } | { "type": "heading", level: number, text: string, } | { "type": "bulleted", text: string, } | { "type": "numbered", text: string, } | { "type": "todo", checked: boolean, text: string, } | { "type": "callout", tone: string, title?: string, text: string, } | { "type": "code", language?: string, code: string, } | { "type": "kpi", items: Array<DocKpiItem>, } | { "type": "chart", title?: string, kind: string, labels: Array<string>, series: Array<DocChartSeries>, } | { "type": "diagram", title?: string, source: string, } | { "type": "compare", title?: string, beforeLabel: string, afterLabel: string, beforeAsset: string, afterAsset: string, annotations?: Array<MediaAnnotation>, } | { "type": "media", mediaKind: string, src: string, caption?: string, annotations?: Array<MediaAnnotation>, } | { "type": "preview", entry: string, height?: number, title?: string, } | { "type": "baseEmbed", noteId: NoteId, sheetId?: string, viewId?: string, } | { "type": "issueCard", issueId: IssueId, } | { "type": "issueList", repo?: string, status?: string, tag?: string, limit?: number, } | { "type": "columns" } | { "type": "column",
+export type BlockKind = { "type": "prose", text: string, } | { "type": "heading", level: number, text: string, } | { "type": "bulleted", text: string, } | { "type": "numbered", text: string, } | { "type": "todo", checked: boolean, text: string, } | { "type": "callout", tone: CalloutTone, title?: string, text: string, } | { "type": "code", language?: string, code: string, } | { "type": "kpi", items: Array<DocKpiItem>, } | { "type": "chart", title?: string, kind: ChartKind, labels: Array<string>, series: Array<DocChartSeries>, } | { "type": "diagram", title?: string, source: string, } | { "type": "compare", title?: string, beforeLabel: string, afterLabel: string, beforeAsset: string, afterAsset: string, annotations?: Array<MediaAnnotation>, } | { "type": "media", mediaKind: MediaKind, src: string, caption?: string, annotations?: Array<MediaAnnotation>, } | { "type": "preview", entry: string, height?: number, title?: string, } | { "type": "baseEmbed", noteId: NoteId, sheetId?: string, viewId?: string, } | { "type": "issueCard", issueId: IssueId, } | { "type": "issueList", repo?: string, status?: IssueStatus, tag?: string, limit?: number, } | { "type": "columns" } | { "type": "column",
 /**
  * Flex ratio (e.g. `1`, `2`) normalized across sibling columns.
  */
-widthRatio?: number, } | { "type": "pageBreak", title?: string, speakerNotes?: string, } | { "type": "divider" } | { "type": "quote", text: string, attribution?: string, } | { "type": "toggle", title: string, } | { "type": "table", headers: Array<string>, rows: Array<Array<string>>, alignments?: Array<string>, columnWidths?: Array<number>, rowHeights?: Array<number>, } | { "type": "bookmark", url: string, title?: string, description?: string, } | { "type": "toc", maxLevel?: number, } | { "type": "math", expression: string, display?: boolean, } | { "type": "svgArtifact", title?: string, svgMarkup: string, steps?: Array<SvgArtifactStep>, annotations?: Array<SvgNodeAnnotation>, widgetSpec?: string, } | { "type": "embed", url: string, mode?: EmbedDisplayMode, meta?: EmbedMeta, caption?: string, } | { "type": "motionScene", title?: string, source: string, durationSecs?: number, posterTimeSecs?: number, height?: number, autoplay?: boolean, loopPlayback?: boolean, } | { "type": "widget", widgetId: string, title?: string, source?: string, propsJson?: string, stateKey?: string, height?: number, };
+widthRatio?: number, } | { "type": "pageBreak", title?: string, speakerNotes?: string, } | { "type": "divider" } | { "type": "quote", text: string, attribution?: string, } | { "type": "toggle", title: string, } | { "type": "table", headers: Array<string>, rows: Array<Array<string>>, alignments?: Array<ColumnAlign>, columnWidths?: Array<number>, rowHeights?: Array<number>, } | { "type": "bookmark", url: string, title?: string, description?: string, } | { "type": "toc", maxLevel?: number, } | { "type": "math", expression: string, display?: boolean, } | { "type": "svgArtifact", title?: string, svgMarkup: string, steps?: Array<SvgArtifactStep>, annotations?: Array<SvgNodeAnnotation>, widgetSpec?: string, } | { "type": "embed", url: string, mode?: EmbedDisplayMode, meta?: EmbedMeta, caption?: string, } | { "type": "motionScene", title?: string, source: string, durationSecs?: number, posterTimeSecs?: number, height?: number, autoplay?: boolean, loopPlayback?: boolean, } | { "type": "widget", widgetId: string, title?: string, source?: string,
+/**
+ * The object the widget script reads as its props.
+ */
+props?: Record<string, unknown>, stateKey?: string, height?: number, };
 
 export type DocBlock = { id: string,
 /**
@@ -551,11 +601,15 @@ collapsed?: boolean,
 /**
  * The only nesting in a doc: list sub-items, toggle bodies, columns and column content all live here.
  */
-children?: Array<DocBlock>, } & ({ "type": "prose", text: string, } | { "type": "heading", level: number, text: string, } | { "type": "bulleted", text: string, } | { "type": "numbered", text: string, } | { "type": "todo", checked: boolean, text: string, } | { "type": "callout", tone: string, title?: string, text: string, } | { "type": "code", language?: string, code: string, } | { "type": "kpi", items: Array<DocKpiItem>, } | { "type": "chart", title?: string, kind: string, labels: Array<string>, series: Array<DocChartSeries>, } | { "type": "diagram", title?: string, source: string, } | { "type": "compare", title?: string, beforeLabel: string, afterLabel: string, beforeAsset: string, afterAsset: string, annotations?: Array<MediaAnnotation>, } | { "type": "media", mediaKind: string, src: string, caption?: string, annotations?: Array<MediaAnnotation>, } | { "type": "preview", entry: string, height?: number, title?: string, } | { "type": "baseEmbed", noteId: NoteId, sheetId?: string, viewId?: string, } | { "type": "issueCard", issueId: IssueId, } | { "type": "issueList", repo?: string, status?: string, tag?: string, limit?: number, } | { "type": "columns" } | { "type": "column",
+children?: Array<DocBlock>, } & ({ "type": "prose", text: string, } | { "type": "heading", level: number, text: string, } | { "type": "bulleted", text: string, } | { "type": "numbered", text: string, } | { "type": "todo", checked: boolean, text: string, } | { "type": "callout", tone: CalloutTone, title?: string, text: string, } | { "type": "code", language?: string, code: string, } | { "type": "kpi", items: Array<DocKpiItem>, } | { "type": "chart", title?: string, kind: ChartKind, labels: Array<string>, series: Array<DocChartSeries>, } | { "type": "diagram", title?: string, source: string, } | { "type": "compare", title?: string, beforeLabel: string, afterLabel: string, beforeAsset: string, afterAsset: string, annotations?: Array<MediaAnnotation>, } | { "type": "media", mediaKind: MediaKind, src: string, caption?: string, annotations?: Array<MediaAnnotation>, } | { "type": "preview", entry: string, height?: number, title?: string, } | { "type": "baseEmbed", noteId: NoteId, sheetId?: string, viewId?: string, } | { "type": "issueCard", issueId: IssueId, } | { "type": "issueList", repo?: string, status?: IssueStatus, tag?: string, limit?: number, } | { "type": "columns" } | { "type": "column",
 /**
  * Flex ratio (e.g. `1`, `2`) normalized across sibling columns.
  */
-widthRatio?: number, } | { "type": "pageBreak", title?: string, speakerNotes?: string, } | { "type": "divider" } | { "type": "quote", text: string, attribution?: string, } | { "type": "toggle", title: string, } | { "type": "table", headers: Array<string>, rows: Array<Array<string>>, alignments?: Array<string>, columnWidths?: Array<number>, rowHeights?: Array<number>, } | { "type": "bookmark", url: string, title?: string, description?: string, } | { "type": "toc", maxLevel?: number, } | { "type": "math", expression: string, display?: boolean, } | { "type": "svgArtifact", title?: string, svgMarkup: string, steps?: Array<SvgArtifactStep>, annotations?: Array<SvgNodeAnnotation>, widgetSpec?: string, } | { "type": "embed", url: string, mode?: EmbedDisplayMode, meta?: EmbedMeta, caption?: string, } | { "type": "motionScene", title?: string, source: string, durationSecs?: number, posterTimeSecs?: number, height?: number, autoplay?: boolean, loopPlayback?: boolean, } | { "type": "widget", widgetId: string, title?: string, source?: string, propsJson?: string, stateKey?: string, height?: number, });
+widthRatio?: number, } | { "type": "pageBreak", title?: string, speakerNotes?: string, } | { "type": "divider" } | { "type": "quote", text: string, attribution?: string, } | { "type": "toggle", title: string, } | { "type": "table", headers: Array<string>, rows: Array<Array<string>>, alignments?: Array<ColumnAlign>, columnWidths?: Array<number>, rowHeights?: Array<number>, } | { "type": "bookmark", url: string, title?: string, description?: string, } | { "type": "toc", maxLevel?: number, } | { "type": "math", expression: string, display?: boolean, } | { "type": "svgArtifact", title?: string, svgMarkup: string, steps?: Array<SvgArtifactStep>, annotations?: Array<SvgNodeAnnotation>, widgetSpec?: string, } | { "type": "embed", url: string, mode?: EmbedDisplayMode, meta?: EmbedMeta, caption?: string, } | { "type": "motionScene", title?: string, source: string, durationSecs?: number, posterTimeSecs?: number, height?: number, autoplay?: boolean, loopPlayback?: boolean, } | { "type": "widget", widgetId: string, title?: string, source?: string,
+/**
+ * The object the widget script reads as its props.
+ */
+props?: Record<string, unknown>, stateKey?: string, height?: number, });
 
 export type DocView = { noteId: NoteId, title: string, blocks: Array<DocBlock>, slideCount: number, wordCount: number, extractedLinks: Array<NoteLinkRef>, annotationSummary?: MediaAnnotationSummary, };
 

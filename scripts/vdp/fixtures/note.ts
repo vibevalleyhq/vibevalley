@@ -169,7 +169,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           {
             id: "c3",
             type: "callout",
-            tone: "ok",
+            tone: "tip",
             title: "性能与一致性基线",
             text: "10 并发刷新同一租户仅触发 1 次上游换票请求；P99 响应稳定在 6.4ms 以内。",
           },
