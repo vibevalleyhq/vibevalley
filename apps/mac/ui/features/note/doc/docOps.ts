@@ -7,7 +7,7 @@ export { collectBlockIds, findBlockById };
 import type { IconName } from "../../../design/icons";
 import { matches } from "../../../infra/base/search";
 import { collectBlockIds, findBlockById, mapBlocks, walkBlocks } from "../../../infra/docBlocks";
-import { coreBridge, wikilinkSegments } from "../../../infra/rich";
+import { coreBridge, plainText, wikilinkSegments } from "../../../infra/rich";
 import { isValidHashIssueBoundary } from "./richInlineCodec";
 
 export type BlockType = DocBlock["type"];
@@ -1602,12 +1602,9 @@ function distributeProportionalWidths(weights: readonly number[], targetTotal: n
   return out;
 }
 
-/** Explicit widths wider than the container keep the horizontal scroll instead of shrinking. */
-const TABLE_MARKUP = /\*\*|__|~~|`|\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/gu;
-
-/** A cell's text as read: markdown marks dropped, a wiki link by its label, CJK characters counted twice. */
+/** A cell's text as read (Rust's plain text: marks dropped, a wiki link by its label), CJK characters counted twice. */
 function tableCellReadLength(raw: string): number {
-  const text = raw.replace(TABLE_MARKUP, (_, label: string | undefined) => label ?? "").trim();
+  const text = plainText(raw);
   let len = 0;
   for (const ch of text) len += /[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/u.test(ch) ? 2 : 1;
   return len;
@@ -1645,6 +1642,7 @@ export function effectiveTableAlignment(align: string | undefined, numeric: bool
   return numeric ? "right" : "left";
 }
 
+/** Explicit widths wider than the container keep the horizontal scroll instead of shrinking. */
 export function computeTableColumnWidths(
   colCount: number,
   explicitWidths: readonly number[] | undefined,
