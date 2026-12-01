@@ -290,7 +290,7 @@ impl Manager {
         })
     }
 
-    /// Saves, repositions, or clears a note cover image (`asset/cover.<ext>` or derived capture).
+    /// Saves, repositions, or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture).
     pub async fn set_cover_async(&self, req: &NoteCoverSetRequest) -> Result<Option<NoteCover>, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
         let _guard = self.note_lock(&req.id).await;

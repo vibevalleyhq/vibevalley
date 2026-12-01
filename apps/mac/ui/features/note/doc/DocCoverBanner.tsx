@@ -44,7 +44,7 @@ function clampFocal(v: number): number {
 }
 
 /**
- * Interactive cover banner and picker (`asset/cover.<ext>`, Papertrails presets,
+ * Interactive cover banner and picker (`asset/cover.<hash>.<ext>`, Papertrails presets,
  * file upload, media library, AI generation, vertical focalY repositioning, and clear).
  */
 export function DocCoverBanner(props: DocCoverBannerProps) {
@@ -66,15 +66,15 @@ export function DocCoverBanner(props: DocCoverBannerProps) {
   effect(() => {
     const nextId = props.note.id;
     const nextCover = props.note.cover;
-    if (nextId !== lastPropNoteId || nextCover !== lastPropCover) {
-      lastPropNoteId = nextId;
-      lastPropCover = nextCover;
-      optimisticCover.set(undefined);
-      if (nextId !== lastPropNoteId) {
-        pickerOpen.set(false);
-        libraryPickerOpen.set(false);
-        repositioning.set(false);
-      }
+    const noteChanged = nextId !== lastPropNoteId;
+    if (!noteChanged && nextCover === lastPropCover) return;
+    lastPropNoteId = nextId;
+    lastPropCover = nextCover;
+    optimisticCover.set(undefined);
+    if (noteChanged) {
+      pickerOpen.set(false);
+      libraryPickerOpen.set(false);
+      repositioning.set(false);
     }
   });
 
