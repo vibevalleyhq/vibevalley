@@ -32,6 +32,13 @@ function cellText(cell: BaseCellValue | undefined): string {
 }
 
 const baseCellBridgeStub: VvCoreBridge = {
+  // Mirrors Rust `card_shows_cell` for headless tests only; the app asks the native module.
+  baseCardShowsCell: (kind, cell) => {
+    if (cell === undefined || cell === null || cellText(cell).trim() === "") return false;
+    if (kind === "checkbox" && cell._tag === "bool") return cell.value;
+    if (kind === "rating" && cell._tag === "number") return cell.value > 0;
+    return true;
+  },
   baseCellText: (cell) => cellText(cell ?? undefined),
   baseCellNumber: (cell) => {
     const n = cell?._tag === "number" ? cell.value : Number(cellText(cell ?? undefined));

@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** Tabular labels and series extracted from a chart specification. */
 export interface VvChartTableData {
@@ -531,6 +531,8 @@ export interface VvCoreModule {
   issueListIssues: (issues: Issue[], repo?: string | null, status?: string | null, tag?: string | null, limit?: number | null) => Issue[];
   /** A base cell as display text; no cell is `""`. */
   baseCellText: (cell?: BaseCellValue | null) => string;
+  /** Whether a board or gallery card draws the cell (`vibevalley_core::note::base::card_shows_cell`). */
+  baseCardShowsCell: (kind: BaseColumnKind, cell?: BaseCellValue | null) => boolean;
   /** A base cell as a number; a cell that holds none is 0. */
   baseCellNumber: (cell?: BaseCellValue | null) => number;
   /** The values a multi-select or media cell holds. */

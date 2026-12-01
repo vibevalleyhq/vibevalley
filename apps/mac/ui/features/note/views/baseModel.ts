@@ -321,31 +321,7 @@ export function setBaseRowDensity(key: string, density: BaseRowDensity): void {
   });
 }
 
-/**
- * Whether a card has anything to show for the cell: what the server counts as empty (Rust `cell_is_empty`), plus an
- * unticked checkbox and an unrated rating, which a card would only draw as blank marks.
- */
+/** Whether a board or gallery card draws the cell, by Rust (`card_shows_cell`); headless tests without `VvCore` show it. */
 export function baseCardShowsCell(col: BaseColumn, cell: BaseCellValue | undefined): boolean {
-  if (cell === undefined) return false;
-  switch (cell._tag) {
-    case "text":
-      return cell.value.trim() !== "";
-    case "strings":
-      return cell.items.length > 0;
-    case "dateRange":
-      return cell.start.trim() !== "" || (cell.end ?? "").trim() !== "";
-    case "issueRef":
-      return cell.issueId.trim() !== "";
-    case "noteRef":
-      return cell.noteId.trim() !== "";
-    case "agentRef":
-      return cell.agentId.trim() !== "";
-    case "bool":
-      return col.kind !== "checkbox" || cell.value;
-    case "number":
-      return col.kind !== "rating" || cell.value > 0;
-    case "progress":
-    case "agentRun":
-      return true;
-  }
+  return coreBridge()?.baseCardShowsCell?.(col.kind, cell) ?? cell !== undefined;
 }

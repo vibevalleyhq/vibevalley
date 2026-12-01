@@ -7,7 +7,7 @@ use vibevalley_core::{brief, compare, note, repo, rules, tool_preview, trajector
 
 use crate::issue_chip;
 use vibevalley_protocol::{
-    ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment,
+    ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment,
     CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, SessionEventType, ToolPreview,
     WikiSegment,
 };
@@ -113,6 +113,11 @@ impl VvCore {
     /// A base cell as display text; no cell is `""`.
     pub fn base_cell_text(cell: Option<Wire<BaseCellValue>>) -> String {
         cell.map(|c| note::base::cell_as_text(&c.0)).unwrap_or_default()
+    }
+
+    /// Whether a board or gallery card draws the cell (`vibevalley_core::note::base::card_shows_cell`).
+    pub fn base_card_shows_cell(kind: Wire<BaseColumnKind>, cell: Option<Wire<BaseCellValue>>) -> bool {
+        note::base::card_shows_cell(kind.0, cell.as_ref().map(|c| &c.0))
     }
 
     /// A base cell as a number; a cell that holds none is 0.
