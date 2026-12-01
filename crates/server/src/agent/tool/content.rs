@@ -18,8 +18,7 @@ use vibevalley_protocol::{
 use super::registry::{ToolRegistry, Who, given};
 use crate::agent::mcp::ResourceReadArgs as McpResourceReadArgs;
 use crate::issue::NewIssue;
-use crate::note::base::ExecutedAgentCellOutcome;
-use crate::note::{AddedBy, Maker, Manager as NoteManager};
+use crate::note::{AddedBy, ExecutedAgentCellOutcome, Maker, Manager as NoteManager};
 
 fn text<T: serde::Serialize>(v: &T) -> Result<String, String> {
     serde_json::to_string(v).map_err(|e| e.to_string())

@@ -78,7 +78,7 @@ vibevalley-kit = { workspace = true, features = ["storage-fs", "storage-s3", "db
 vibevalley-machine = { workspace = true }
 vibevalley-mcp = { workspace = true }
 vibevalley-media = { version = "0.1.0", path = "../media" }
-vibevalley-note = { version = "0.1.0", path = "../note", features = ["unfurl"] }
+vibevalley-note = { version = "0.1.0", path = "../note", features = ["manager"] }
 vibevalley-oar = { workspace = true }
 vibevalley-export = { path = "../engines/export" }
 vibevalley-protocol = { version = "0.1.0", path = "../protocol" }

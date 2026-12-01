@@ -167,6 +167,18 @@ strip = "none"
 debug = false
 strip = "none"
 
+[profile.dev.package.vibevalley-rich]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-note]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-media]
+debug = false
+strip = "none"
+
 [profile.dev.package.vibevalley-store-sql]
 debug = false
 strip = "none"

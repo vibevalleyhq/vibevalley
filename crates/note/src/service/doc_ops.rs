@@ -1,19 +1,19 @@
 //! Structured Block Doc view projection and block-append endpoints (#38, #39).
 
-use vibevalley_note::acceptance::acceptance_progress_of_files;
-use vibevalley_note::collab::encode_frontiers;
-use vibevalley_note::doc::{DOC_SCHEMA_VERSION, DocDocument, append_block, parse_doc_document, project_doc_view, serialize_doc_document};
-use vibevalley_note::extract_note_preview;
+use vibevalley_core::SliceMask;
+use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_protocol::{
     ApiError, DocView, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteEvent, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteType,
 };
 
-use super::{Maker, Manager, NOTE_USER_ORIGIN, is_user_actor, q, refused};
-use crate::context::ApiResultExt as _;
-use crate::context::api::CallerContext;
-use crate::service::DbError;
+use super::{Maker, NOTE_USER_ORIGIN, NoteManager, is_user_actor, refused};
+use crate::acceptance::acceptance_progress_of_files;
+use crate::collab::encode_frontiers;
+use crate::doc::{DOC_SCHEMA_VERSION, DocDocument, append_block, parse_doc_document, project_doc_view, serialize_doc_document};
+use crate::extract_note_preview;
+use crate::store_types::NoteCommitInput;
 
-impl Manager {
+impl NoteManager {
     /// Projects `structure/doc.json` of a note into [`DocView`].
     pub async fn doc_view_async(&self, id: &str) -> Result<DocView, ApiError> {
         self.flush_pending_writes_async(id).await;
@@ -22,7 +22,7 @@ impl Manager {
         if ty != NoteType::Doc {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
         }
-        let raw_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let raw_files = self.storage.read_all_raw_async(&row.id, None).await?;
         Ok(project_doc_view(&row.id, &row.title, &raw_files))
     }
 
@@ -35,7 +35,7 @@ impl Manager {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
         }
 
-        let raw_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let raw_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let mut doc = if let Some(bytes) = raw_files.get("structure/doc.json")
             && let Ok(text) = std::str::from_utf8(bytes)
         {
@@ -46,7 +46,7 @@ impl Manager {
 
         append_block(&mut doc, req.block.clone(), req.after_block_id.as_deref());
         let encoded = serialize_doc_document(&doc).map_err(refused)?;
-        let meta = super::collab::commit_meta_for_maker(maker, Some("Append block".to_owned()), self.ctx.now());
+        let meta = super::collab_ops::commit_meta_for_maker(maker, Some("Append block".to_owned()), self.host.now());
         self.write_files_with_meta_async(
             maker,
             &NoteFileWriteRequest {
@@ -69,10 +69,6 @@ impl Manager {
         self.doc_view_async(&row.id).await
     }
 
-    pub(crate) async fn doc_apply_ops_for_caller_async(&self, ctx: &CallerContext, req: &NoteDocApplyOpsRequest) -> Result<DocView, ApiError> {
-        self.doc_apply_ops_async(&self.caller_meta(ctx).0, req).await
-    }
-
     /// Applies incremental [`DocMutationOp`] operations to a `doc` note cleanly via Loro CRDT.
     pub async fn doc_apply_ops_async(&self, maker: &Maker, req: &NoteDocApplyOpsRequest) -> Result<DocView, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
@@ -84,7 +80,7 @@ impl Manager {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
         }
 
-        let mut disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let mut disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         if req.ops.is_empty() {
             return Ok(project_doc_view(&row.id, &row.title, &disk_files));
         }
@@ -108,11 +104,10 @@ impl Manager {
             })
             .unwrap_or_default();
         let encoded = serialize_doc_document(&updated_doc).map_err(refused)?;
-        super::collab::write_doc_json_entry_only(&collab_doc, &encoded)?;
+        super::collab_ops::write_doc_json_entry_only(&collab_doc, &encoded)?;
 
         let written_metas = self
             .storage
-            .note
             .write_files_async(
                 &row.id,
                 ty,
@@ -127,47 +122,44 @@ impl Manager {
             )
             .await?;
 
-        let at = self.ctx.now();
-        let mut meta = super::collab::commit_meta_for_maker(maker, req.summary.clone().or_else(|| Some("Apply doc ops".to_owned())), at);
+        let at = self.host.now();
+        let mut meta = super::collab_ops::commit_meta_for_maker(maker, req.summary.clone().or_else(|| Some("Apply doc ops".to_owned())), at);
         if let Some(origin_override) = req.origin.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             meta.origin = origin_override.to_owned();
         }
         let frontiers = collab_doc.commit(&meta).internal_ctx("collab commit")?;
         let frontiers_b64 = encode_frontiers(&frontiers);
-        let doc_bytes = super::collab::export_doc_snapshot(&collab_doc)?;
+        let doc_bytes = super::collab_ops::export_doc_snapshot(&collab_doc)?;
         let new_seq = row.seq + 1;
         let written_paths: Vec<String> = written_metas.iter().map(|m| m.path.clone()).collect();
 
         disk_files.insert("structure/doc.json".to_owned(), encoded.into_bytes());
-        let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &disk_files);
-        let preview_tx = extract_note_preview(ty, &disk_files);
-        let acceptance_tx = acceptance_progress_of_files(ty, &disk_files);
+        let parsed_links = Self::extract_note_parsed_links(&row.id, &row.title, ty, &disk_files);
+        let preview = extract_note_preview(ty, &disk_files);
+        let acceptance = acceptance_progress_of_files(ty, &disk_files);
 
-        let svc = self.ctx.service.clone();
-        let svc_tx = svc.clone();
-        let id_tx = row.id.clone();
-        let frontiers_b64_tx = frontiers_b64.clone();
-        let written_paths_tx = written_paths.clone();
-        let actor = meta.author.clone();
-        let dirty_issue = svc
-            .transaction::<_, DbError>(move |tx| {
-                Box::pin(async move {
-                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
-                    svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
-                    if is_user_actor(&actor) {
-                        svc_tx.note.record_human_touched_paths_in_tx(tx, &id_tx, &written_paths_tx).await?;
-                    }
-                    svc_tx
-                        .note
-                        .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &written_paths_tx, &[], at)
-                        .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), acceptance_tx.as_ref(), &actor, at).await
-                })
+        let dirty_issue = self
+            .host
+            .commit_note_edit_async(NoteCommitInput {
+                note_id: row.id.clone(),
+                note_type: ty,
+                new_seq,
+                new_title: None,
+                doc_snapshot: doc_bytes,
+                actor: meta.author.clone(),
+                record_human_touched: is_user_actor(&meta.author),
+                frontiers: Some(frontiers_b64.clone()),
+                written_paths,
+                deleted_paths: Vec::new(),
+                parsed_links: Some(parsed_links),
+                preview: Some(preview),
+                acceptance,
+                accepted_suggestion: None,
+                at,
             })
-            .await
-            .map_err(q)?;
+            .await?;
         if dirty_issue {
-            self.ctx.mark_dirty(vibevalley_core::SliceMask::BOARD | vibevalley_core::SliceMask::INBOX);
+            self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
         }
 
         self.emit_change(

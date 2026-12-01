@@ -13,4 +13,4 @@ pub use outbox::{
     DeadLetterSummary, MemoryOutbox, OUTBOX_STATUS_DONE, OUTBOX_STATUS_FAILED, OUTBOX_STATUS_PENDING, OUTBOX_STATUS_PROCESSING, OutboxDeadLetter, OutboxError,
     OutboxItem, OutboxRetryPolicy, OutboxStatus, OutboxStore,
 };
-pub use stream::{BoundedSink, BoundedStream, LagGuard, OverflowPolicy, SinkStats, bounded_stream};
+pub use stream::{BoundedSink, BoundedStream, DEFAULT_SUBSCRIPTION_CAPACITY, LagGuard, OverflowPolicy, Sink, SinkStats, SubscriptionRx, bounded_stream};

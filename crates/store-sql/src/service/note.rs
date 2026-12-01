@@ -19,122 +19,44 @@ use super::with_write_tx;
 use crate::db::column::{DbJson, db_json, read_db_json};
 use crate::db::entity::{attachment, entity_link, media_job, media_library_item, note, note_change, note_collab, note_suggestion, note_version};
 use crate::db::enums::{DbEntityKind, DbLibraryOriginKind, DbNoteChangeKind, DbNoteType, DbSuggestionStatus};
-use crate::db::{Database, DbResult, Tx};
+use crate::db::{Database, DbError, DbResult, Tx};
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct NoteRow {
-    pub id: String,
-    pub title: String,
-    pub note_type: NoteType,
-    pub parent_id: Option<String>,
-    pub sort_order: i64,
-    pub in_tree: bool,
-    pub preview: Option<NotePreview>,
-    pub by_id: String,
-    pub by_name: String,
-    pub version: i64,
-    pub seq: i64,
-    pub human_touched_paths: Vec<String>,
-    pub created_at: i64,
-    pub updated_at: i64,
-}
-
-impl NoteRow {
-    fn from_model(r: note::Model) -> Self {
-        Self {
-            id: r.id,
-            title: r.title,
-            note_type: r.note_type.into(),
-            parent_id: r.parent_id,
-            sort_order: r.sort_order,
-            in_tree: r.in_tree,
-            preview: r.preview_json.map(DbJson::into_inner),
-            by_id: r.by_id,
-            by_name: r.by_name,
-            version: r.version,
-            seq: r.seq,
-            human_touched_paths: r.human_touched_paths.into_inner(),
-            created_at: r.created_at,
-            updated_at: r.updated_at,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct NewNote {
-    pub id: String,
-    pub title: String,
-    pub note_type: NoteType,
-    pub parent_id: Option<String>,
-    pub sort_order: i64,
-    pub in_tree: bool,
-    pub preview: Option<NotePreview>,
-    pub by_id: String,
-    pub by_name: String,
-    pub version: i64,
-    pub created_at: i64,
-}
-
-#[derive(Clone, Debug)]
-pub struct NewVersion {
-    pub note_id: String,
-    pub version: i64,
-    pub storage_id: String,
-    pub size: i64,
-    pub note: Option<String>,
-    pub by_id: String,
-    pub by_name: String,
-    pub created_at: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VersionRow {
-    pub version: i64,
-    pub storage_id: String,
-    pub size: i64,
-    pub note: Option<String>,
-    pub by_id: String,
-    pub by_name: String,
-    pub created_at: i64,
-}
-
-impl From<note_version::Model> for VersionRow {
-    fn from(r: note_version::Model) -> Self {
-        Self {
-            version: r.version,
-            storage_id: r.storage_id,
-            size: r.size,
-            note: r.note,
-            by_id: r.by_id,
-            by_name: r.by_name,
-            created_at: r.created_at,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct FileChangeRow {
-    pub seq: i64,
-    pub frontiers: Option<String>,
-    pub actor: String,
-    pub paths: Vec<String>,
-    pub deleted: Vec<String>,
-}
-
-#[derive(Clone, Debug)]
-pub struct StoredSuggestion {
-    pub wire: Suggestion,
-    pub origin: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CollabSnapshotRow {
-    pub note_id: String,
-    pub snapshot: Vec<u8>,
-    pub updated_at: i64,
-}
-
+pub use vibevalley_note::store_types::{
+    CollabSnapshotRow, FileChangeRow, NewNote, NewVersion, NoteCommitInput, NoteCreateCommit, NoteListFilter, NoteMetaUpdate, NoteRow, StoredSuggestion,
+    VersionRow,
+};
 pub use vibevalley_protocol::MediaJobRow;
+
+fn note_row_from_model(r: note::Model) -> NoteRow {
+    NoteRow {
+        id: r.id,
+        title: r.title,
+        note_type: r.note_type.into(),
+        parent_id: r.parent_id,
+        sort_order: r.sort_order,
+        in_tree: r.in_tree,
+        preview: r.preview_json.map(DbJson::into_inner),
+        by_id: r.by_id,
+        by_name: r.by_name,
+        version: r.version,
+        seq: r.seq,
+        human_touched_paths: r.human_touched_paths.into_inner(),
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+    }
+}
+
+fn version_row_from_model(r: note_version::Model) -> VersionRow {
+    VersionRow {
+        version: r.version,
+        storage_id: r.storage_id,
+        size: r.size,
+        note: r.note,
+        by_id: r.by_id,
+        by_name: r.by_name,
+        created_at: r.created_at,
+    }
+}
 
 fn media_job_row(r: media_job::Model) -> MediaJobRow {
     MediaJobRow {
@@ -230,7 +152,7 @@ fn decode_stored_suggestion(row: note_suggestion::Model) -> StoredSuggestion {
 }
 
 async fn get_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<NoteRow>> {
-    Ok(note::Entity::find_by_id(id.to_owned()).one(db).await?.map(NoteRow::from_model))
+    Ok(note::Entity::find_by_id(id.to_owned()).one(db).await?.map(note_row_from_model))
 }
 
 async fn update_note_field_impl<C: ConnectionTrait, V: Into<sea_orm::Value>>(db: &C, id: &str, col: note::Column, val: V, at: i64) -> DbResult<()> {
@@ -255,7 +177,7 @@ async fn list_notes_impl<C: ConnectionTrait>(db: &C, note_type: Option<NoteType>
     if let Some(limit) = limit {
         query = query.limit(limit);
     }
-    Ok(query.all(db).await?.into_iter().map(NoteRow::from_model).collect())
+    Ok(query.all(db).await?.into_iter().map(note_row_from_model).collect())
 }
 
 async fn list_linked_notes_impl<C: ConnectionTrait>(db: &C, source_kind: DbEntityKind, source_id: &str, note_type: Option<NoteType>) -> DbResult<Vec<NoteRow>> {
@@ -278,7 +200,7 @@ async fn list_linked_notes_impl<C: ConnectionTrait>(db: &C, source_kind: DbEntit
             q = q.filter(note::Column::NoteType.eq(DbNoteType::from(ty)));
         }
         let rows = q.all(db).await?;
-        out.extend(rows.into_iter().map(NoteRow::from_model));
+        out.extend(rows.into_iter().map(note_row_from_model));
     }
     out.sort_by(|a, b| {
         a.sort_order
@@ -333,14 +255,14 @@ async fn versions_impl<C: ConnectionTrait>(db: &C, note_id: &str) -> DbResult<Ve
         .order_by_asc(note_version::Column::Version)
         .all(db)
         .await?;
-    Ok(rows.into_iter().map(VersionRow::from).collect())
+    Ok(rows.into_iter().map(version_row_from_model).collect())
 }
 
 async fn version_impl<C: ConnectionTrait>(db: &C, note_id: &str, version: i64) -> DbResult<Option<VersionRow>> {
     Ok(note_version::Entity::find_by_id((note_id.to_owned(), version))
         .one(db)
         .await?
-        .map(VersionRow::from))
+        .map(version_row_from_model))
 }
 
 async fn add_suggestion_impl<C: ConnectionTrait>(db: &C, s: &StoredSuggestion) -> DbResult<()> {
@@ -552,7 +474,7 @@ impl NoteService {
             .order_by_asc(note::Column::Id)
             .all(self.db.read_conn())
             .await?;
-        Ok(rows.into_iter().map(NoteRow::from_model).collect())
+        Ok(rows.into_iter().map(note_row_from_model).collect())
     }
 
     pub async fn list(&self, note_type: Option<NoteType>, limit: i64) -> DbResult<Vec<NoteRow>> {
@@ -573,7 +495,7 @@ impl NoteService {
                 .await?;
             for row in rows {
                 let note_id = row.note_id.clone();
-                out.entry(note_id).or_default().push(VersionRow::from(row));
+                out.entry(note_id).or_default().push(version_row_from_model(row));
             }
         }
         Ok(out)
@@ -1026,5 +948,194 @@ impl NoteService {
 
     pub async fn save_media_job_in_tx(&self, tx: &Tx, row: &MediaJobRow) -> DbResult<()> {
         save_media_job_impl(tx, row).await
+    }
+}
+
+struct SyncNoteLinks<'a> {
+    note_id: &'a str,
+    ty: NoteType,
+    links: &'a [vibevalley_protocol::NoteLinkRef],
+    preview: Option<&'a NotePreview>,
+    acceptance: Option<&'a vibevalley_protocol::AcceptanceProgress>,
+    actor: &'a str,
+    at: i64,
+}
+
+impl super::Service {
+    async fn sync_note_links_in_tx(&self, tx: &Tx, input: SyncNoteLinks<'_>) -> DbResult<bool> {
+        self.link
+            .replace_parsed_links_in_tx(
+                tx,
+                &vibevalley_protocol::EntityRef::Note { id: input.note_id.to_owned() },
+                input.links,
+                input.actor,
+                input.at,
+            )
+            .await?;
+        if let Some(preview) = input.preview {
+            self.note.set_preview_in_tx(tx, input.note_id, Some(preview), input.at).await?;
+        }
+        if let Some(progress) = input.acceptance
+            && self.issue.set_acceptance_progress_in_tx(tx, input.note_id, progress).await?
+        {
+            return Ok(true);
+        }
+        if input.ty == NoteType::Doc
+            && let Some(owning_issue) = self.issue.find_by_body_note_id_in_tx(tx, input.note_id).await?
+        {
+            self.link
+                .replace_parsed_links_in_tx(
+                    tx,
+                    &vibevalley_protocol::EntityRef::Issue { id: owning_issue.id },
+                    input.links,
+                    input.actor,
+                    input.at,
+                )
+                .await?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    pub async fn create_note_commit(&self, commit: NoteCreateCommit) -> DbResult<()> {
+        let svc = self.clone();
+        self.transaction::<_, DbError>(move |tx| {
+            Box::pin(async move {
+                let note_id = commit.note.id.clone();
+                let ty = commit.note.note_type;
+                svc.note.add_in_tx(tx, commit.note).await?;
+                svc.note.add_version_in_tx(tx, commit.version).await?;
+                svc.note.upsert_collab_snapshot_in_tx(tx, &note_id, &commit.doc_snapshot, commit.at).await?;
+                svc.note.set_seq_in_tx(tx, &note_id, 1, commit.at).await?;
+                if let Some(iss) = commit.issue_id {
+                    svc.link
+                        .set_explicit_note_issue_in_tx(tx, &note_id, Some(&iss), &commit.actor, commit.at)
+                        .await?;
+                }
+                if let Some(ch) = commit.channel_id {
+                    svc.link.set_explicit_note_channel_in_tx(tx, &note_id, &ch, &commit.actor, commit.at).await?;
+                }
+                svc.note
+                    .add_file_change_in_tx(tx, &note_id, 1, &commit.actor, commit.frontiers.as_deref(), &commit.paths, &[], commit.at)
+                    .await?;
+                svc.sync_note_links_in_tx(
+                    tx,
+                    SyncNoteLinks {
+                        note_id: &note_id,
+                        ty,
+                        links: &commit.parsed_links,
+                        preview: commit.sync_preview.as_ref(),
+                        acceptance: None,
+                        actor: &commit.actor,
+                        at: commit.at,
+                    },
+                )
+                .await?;
+                Ok(())
+            })
+        })
+        .await
+    }
+
+    pub async fn commit_note_edit(&self, commit: NoteCommitInput) -> DbResult<bool> {
+        let svc = self.clone();
+        self.transaction::<_, DbError>(move |tx| {
+            Box::pin(async move {
+                svc.note
+                    .upsert_collab_snapshot_in_tx(tx, &commit.note_id, &commit.doc_snapshot, commit.at)
+                    .await?;
+                if let Some(ref new_title) = commit.new_title {
+                    svc.note.rename_in_tx(tx, &commit.note_id, new_title, commit.at).await?;
+                }
+                svc.note.set_seq_in_tx(tx, &commit.note_id, commit.new_seq, commit.at).await?;
+                if commit.record_human_touched {
+                    svc.note.record_human_touched_paths_in_tx(tx, &commit.note_id, &commit.written_paths).await?;
+                }
+                svc.note
+                    .add_file_change_in_tx(
+                        tx,
+                        &commit.note_id,
+                        commit.new_seq,
+                        &commit.actor,
+                        commit.frontiers.as_deref(),
+                        &commit.written_paths,
+                        &commit.deleted_paths,
+                        commit.at,
+                    )
+                    .await?;
+                if let Some((ref sug_id, ref resolver)) = commit.accepted_suggestion {
+                    svc.note
+                        .resolve_suggestion_in_tx(tx, sug_id, SuggestionStatus::Accepted, commit.at, resolver)
+                        .await?;
+                }
+                match commit.parsed_links {
+                    Some(ref links) => {
+                        svc.sync_note_links_in_tx(
+                            tx,
+                            SyncNoteLinks {
+                                note_id: &commit.note_id,
+                                ty: commit.note_type,
+                                links,
+                                preview: commit.preview.as_ref(),
+                                acceptance: commit.acceptance.as_ref(),
+                                actor: &commit.actor,
+                                at: commit.at,
+                            },
+                        )
+                        .await
+                    }
+                    None => {
+                        if let Some(ref preview) = commit.preview {
+                            svc.note.set_preview_in_tx(tx, &commit.note_id, Some(preview), commit.at).await?;
+                        }
+                        Ok(false)
+                    }
+                }
+            })
+        })
+        .await
+    }
+
+    pub async fn add_note_version(&self, ver: NewVersion) -> DbResult<()> {
+        let svc = self.clone();
+        self.transaction::<_, DbError>(move |tx| {
+            Box::pin(async move {
+                let note_id = ver.note_id.clone();
+                let next_ver = ver.version;
+                let at = ver.created_at;
+                svc.note.add_version_in_tx(tx, ver).await?;
+                svc.note.set_version_in_tx(tx, &note_id, next_ver, at).await
+            })
+        })
+        .await
+    }
+
+    pub async fn update_note_meta(&self, update: NoteMetaUpdate) -> Result<(), vibevalley_protocol::ApiError> {
+        let svc = self.clone();
+        self.transaction::<_, vibevalley_protocol::ApiError>(move |tx| {
+            Box::pin(async move {
+                if let Some(ref t) = update.new_title {
+                    svc.note.rename_in_tx(tx, &update.note_id, t, update.at).await?;
+                }
+                if let Some(in_tree) = update.in_tree {
+                    svc.note.set_in_tree_in_tx(tx, &update.note_id, in_tree, update.at).await?;
+                }
+                if let Some((ref next_parent, next_sort)) = update.tree_order
+                    && let Err(msg) = svc
+                        .note
+                        .set_parent_order_in_tx(tx, &update.note_id, next_parent.as_deref(), next_sort, update.at)
+                        .await?
+                {
+                    return Err(vibevalley_core::error::refused(vibevalley_protocol::BizCode::NoteRefused, msg));
+                }
+                if let Some(ref issue_opt) = update.explicit_issue {
+                    svc.link
+                        .set_explicit_note_issue_in_tx(tx, &update.note_id, issue_opt.as_deref(), "user:self", update.at)
+                        .await?;
+                }
+                Ok(())
+            })
+        })
+        .await
     }
 }

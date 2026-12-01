@@ -3,17 +3,32 @@ name = "vibevalley-note"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "VibeValley's unified 3+1 note primitives, structured block docs, Base projection engine, acceptance tables, and Loro CRDT collaboration kernel"
+description = "VibeValley's unified 3+1 note primitives, structured block docs, Base projection engine, acceptance tables, Loro CRDT collaboration kernel, directory storage, and NoteManager"
 
 [features]
 default = []
 unfurl = ["dep:parking_lot", "dep:percent-encoding", "dep:tokio-util", "dep:vibevalley-kit"]
+manager = [
+    "unfurl",
+    "dep:futures-util",
+    "dep:hex",
+    "dep:imagesize",
+    "dep:sha2",
+    "dep:tokio",
+    "dep:uuid",
+    "dep:vibevalley-core",
+    "vibevalley-kit/storage-fs",
+]
 
 [dependencies]
+vibevalley-core = { version = "0.1.0", path = "../core", optional = true }
 vibevalley-i18n = { version = "0.1.0", path = "../i18n" }
 vibevalley-kit = { workspace = true, features = ["net-client"], optional = true }
 vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
 base64 = { workspace = true }
+futures-util = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
+imagesize = { workspace = true, optional = true }
 loro = { workspace = true }
 parking_lot = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
@@ -21,6 +36,13 @@ regex = { workspace = true }
 roxmltree = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true, optional = true }
 thiserror = { workspace = true }
+tokio = { workspace = true, optional = true }
 tokio-util = { workspace = true, optional = true }
 url = { workspace = true }
+uuid = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

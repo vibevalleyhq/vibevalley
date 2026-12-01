@@ -2,30 +2,30 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use vibevalley_note::acceptance::acceptance_progress_of_files;
-use vibevalley_note::base::{
-    BaseDocument, cell_as_text, ensure_primary_column, format_agent_prompt, format_validation_errors, parse_base_document, primary_column, project_base_view,
-    row_primary_title, serialize_base_document, text_cell, upsert_row, validate_row_cells,
-};
-use vibevalley_note::collab::encode_frontiers;
-use vibevalley_note::doc::{DocDocument, serialize_doc_document};
-use vibevalley_note::extract_note_preview;
-use vibevalley_note::starter::base_document_for_template;
+use vibevalley_core::SliceMask;
+use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_protocol::{
     ApiError, BaseCellValue, BaseColumn, BaseColumnKind, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseMutateOp, BaseRow,
     BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, BaseSheet, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
     BaseViewSnapshot, DocBlock, NoteEvent, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteRequest, NoteType,
 };
 
-use super::collab::{export_doc_snapshot, upsert_file_for_write};
-use super::{Maker, Manager, NOTE_USER_ORIGIN, is_user_actor, new_id, q, refused};
-use crate::context::ApiResultExt as _;
-use crate::context::api::CallerContext;
-use crate::service::DbError;
+use super::collab_ops::{export_doc_snapshot, upsert_file_for_write};
+use super::{Maker, NOTE_USER_ORIGIN, NoteManager, is_user_actor, new_id, refused};
+use crate::acceptance::acceptance_progress_of_files;
+use crate::base::{
+    BaseDocument, cell_as_text, ensure_primary_column, format_agent_prompt, format_validation_errors, parse_base_document, primary_column, project_base_view,
+    row_primary_title, serialize_base_document, text_cell, upsert_row, validate_row_cells,
+};
+use crate::collab::encode_frontiers;
+use crate::doc::{DocDocument, serialize_doc_document};
+use crate::extract_note_preview;
+use crate::starter::base_document_for_template;
+use crate::store_types::{NoteCommitInput, NoteMetaUpdate};
 
 /// Prepared Agent Action target item passed to the issue/agent execution coordinator in `router/glue.rs`.
 #[derive(Debug, Clone)]
-pub(crate) struct PreparedAgentCellTask {
+pub struct PreparedAgentCellTask {
     pub row_id: String,
     pub row_title: String,
     pub rendered_prompt: String,
@@ -36,7 +36,7 @@ pub(crate) struct PreparedAgentCellTask {
 
 /// Prepared plan for `note.base.runAgentColumn`.
 #[derive(Debug, Clone)]
-pub(crate) struct PreparedAgentColumnRun {
+pub struct PreparedAgentColumnRun {
     pub note_id: String,
     pub sheet_id: String,
     pub column_id: String,
@@ -46,7 +46,7 @@ pub(crate) struct PreparedAgentColumnRun {
 
 /// Outcome recorded back into `structure/base.json` after executing each row task.
 #[derive(Debug, Clone)]
-pub(crate) struct ExecutedAgentCellOutcome {
+pub struct ExecutedAgentCellOutcome {
     pub row_id: String,
     pub column_id: String,
     pub target_column_id: Option<String>,
@@ -56,7 +56,7 @@ pub(crate) struct ExecutedAgentCellOutcome {
     pub spawned_issue_id: Option<String>,
 }
 
-impl Manager {
+impl NoteManager {
     pub(super) async fn load_base_doc_async(&self, id: &str) -> Result<BaseDocument, ApiError> {
         let row = self.row_async(id).await?;
         let ty = row.note_type;
@@ -65,7 +65,6 @@ impl Manager {
         }
         let bytes = self
             .storage
-            .note
             .read_raw_entry_async(&row.id, "structure/base.json")
             .await?
             .ok_or_else(|| refused("missing structure/base.json"))?;
@@ -83,7 +82,6 @@ impl Manager {
         }
         let bytes = self
             .storage
-            .note
             .read_raw_entry_async(&row.id, "structure/base.json")
             .await?
             .ok_or_else(|| refused("missing structure/base.json"))?;
@@ -102,7 +100,7 @@ impl Manager {
         let _guard = self.note_lock(note_id).await;
         let row = self.row_async(note_id).await?;
         let ty = row.note_type;
-        let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let before = disk_files
             .get("structure/base.json")
             .and_then(|b| std::str::from_utf8(b).ok())
@@ -114,7 +112,6 @@ impl Manager {
 
         let written_metas = self
             .storage
-            .note
             .write_files_async(
                 &row.id,
                 ty,
@@ -131,8 +128,8 @@ impl Manager {
 
         upsert_file_for_write(&collab_doc, "structure/base.json", "application/json", encoded.as_bytes())?;
 
-        let at = self.ctx.now();
-        let mut meta = super::collab::commit_meta_for_maker(maker, Some(summary.to_owned()), at);
+        let at = self.host.now();
+        let mut meta = super::collab_ops::commit_meta_for_maker(maker, Some(summary.to_owned()), at);
         if let Some(origin_override) = origin.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             meta.origin = origin_override.to_owned();
             if let Some(actor) = origin_override.strip_prefix("agent:").map(str::trim).filter(|s| !s.is_empty()) {
@@ -151,35 +148,32 @@ impl Manager {
 
         let mut fresh_files = disk_files;
         fresh_files.insert("structure/base.json".to_owned(), encoded.into_bytes());
-        let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_files);
-        let preview_tx = extract_note_preview(ty, &fresh_files);
-        let acceptance_tx = acceptance_progress_of_files(ty, &fresh_files);
+        let parsed_links = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_files);
+        let preview = extract_note_preview(ty, &fresh_files);
+        let acceptance = acceptance_progress_of_files(ty, &fresh_files);
 
-        let svc = self.ctx.service.clone();
-        let svc_tx = svc.clone();
-        let id_tx = row.id.clone();
-        let frontiers_b64_tx = frontiers_b64.clone();
-        let written_paths_tx = written_paths.clone();
-        let actor = meta.author.clone();
-        let dirty_issue = svc
-            .transaction::<_, DbError>(move |tx| {
-                Box::pin(async move {
-                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
-                    svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
-                    if is_user_actor(&actor) {
-                        svc_tx.note.record_human_touched_paths_in_tx(tx, &id_tx, &written_paths_tx).await?;
-                    }
-                    svc_tx
-                        .note
-                        .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &written_paths_tx, &[], at)
-                        .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), acceptance_tx.as_ref(), &actor, at).await
-                })
+        let dirty_issue = self
+            .host
+            .commit_note_edit_async(NoteCommitInput {
+                note_id: row.id.clone(),
+                note_type: ty,
+                new_seq,
+                new_title: None,
+                doc_snapshot: doc_bytes,
+                actor: meta.author.clone(),
+                record_human_touched: is_user_actor(&meta.author),
+                frontiers: Some(frontiers_b64.clone()),
+                written_paths,
+                deleted_paths: Vec::new(),
+                parsed_links: Some(parsed_links),
+                preview: Some(preview),
+                acceptance,
+                accepted_suggestion: None,
+                at,
             })
-            .await
-            .map_err(q)?;
+            .await?;
         if dirty_issue {
-            self.ctx.mark_dirty(vibevalley_core::SliceMask::BOARD | vibevalley_core::SliceMask::INBOX);
+            self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
         }
 
         self.emit_change(
@@ -214,15 +208,14 @@ impl Manager {
             };
             if let (Some(allowed_repo), BaseCellValue::IssueRef { issue_id }) = (constraints.allowed_repo.as_deref(), cell)
                 && !issue_id.trim().is_empty()
-                && let Some(iss) = self.ctx.service.issue.get(issue_id.trim()).await.map_err(q)?
+                && let Some(iss_repo) = self.host.issue_repo_async(issue_id.trim()).await?
             {
-                let matches_repo = iss
-                    .repo
+                let matches_repo = iss_repo
                     .as_deref()
                     .and_then(|r| std::path::Path::new(r).file_name())
                     .and_then(|n| n.to_str())
                     .is_some_and(|n| n == allowed_repo)
-                    || iss.repo.as_deref() == Some(allowed_repo);
+                    || iss_repo.as_deref() == Some(allowed_repo);
                 if !matches_repo {
                     return Err(refused(format!(
                         "[{} ({})]: issue '{}' does not belong to allowed repo '{allowed_repo}'",
@@ -233,7 +226,7 @@ impl Manager {
             if let (Some(allowed_types), BaseCellValue::NoteRef { note_id }) = (constraints.allowed_note_types.as_ref(), cell)
                 && !note_id.trim().is_empty()
                 && !allowed_types.is_empty()
-                && let Some(target_note) = self.ctx.service.note.get(note_id.trim()).await.map_err(q)?
+                && let Some(target_note) = self.host.get_note_async(note_id.trim()).await?
                 && !allowed_types.contains(&target_note.note_type)
             {
                 return Err(refused(format!(
@@ -254,21 +247,24 @@ impl Manager {
         if trimmed.is_empty() {
             return;
         }
-        let Ok(Some(row)) = self.ctx.service.note.get(doc_note_id).await else {
+        let Ok(Some(row)) = self.host.get_note_async(doc_note_id).await else {
             return;
         };
         if row.title == trimmed {
             return;
         }
         let ty = row.note_type;
-        let _ = self.storage.note.sync_manifest_title_async(&row.id, ty, trimmed).await;
-        let svc = self.ctx.service.clone();
-        let svc_tx = svc.clone();
-        let id_tx = row.id.clone();
-        let title_tx = trimmed.to_owned();
-        let at = self.ctx.now();
-        let _ = svc
-            .transaction::<_, DbError>(move |tx| Box::pin(async move { svc_tx.note.rename_in_tx(tx, &id_tx, &title_tx, at).await }))
+        let _ = self.storage.sync_manifest_title_async(&row.id, ty, trimmed).await;
+        let _ = self
+            .host
+            .update_note_meta_async(NoteMetaUpdate {
+                note_id: row.id,
+                new_title: Some(trimmed.to_owned()),
+                in_tree: None,
+                tree_order: None,
+                explicit_issue: None,
+                at: self.host.now(),
+            })
             .await;
     }
 
@@ -324,7 +320,7 @@ impl Manager {
                     blocks: blocks.to_vec(),
                 })
                 .map_err(refused)?;
-                let meta = super::collab::commit_meta_for_maker(maker, Some("Update row page blocks".to_owned()), self.ctx.now());
+                let meta = super::collab_ops::commit_meta_for_maker(maker, Some("Update row page blocks".to_owned()), self.host.now());
                 let _ = self
                     .write_files_with_meta_async(
                         maker,
@@ -385,7 +381,7 @@ impl Manager {
             return;
         };
         let mut changed = false;
-        let now = self.ctx.now();
+        let now = self.host.now();
         for sheet in &mut doc.sheets {
             let Some(pcol_id) = primary_column(sheet).map(|c| c.id.clone()) else {
                 continue;
@@ -415,7 +411,7 @@ impl Manager {
         self.flush_pending_writes_async(&req.id).await;
         let base_row = self.row_async(&req.id).await?;
         let mut doc = self.load_base_doc_async(&req.id).await?;
-        let now = self.ctx.now();
+        let now = self.host.now();
         let gen_id = new_id("row");
 
         let sheet_ref = match req.sheet_id.as_deref() {
@@ -469,7 +465,7 @@ impl Manager {
     }
 
     /// Validates target sheet & `AgentAction` column and prepares rendered prompts per target row.
-    pub(crate) async fn prepare_base_agent_column_async(&self, req: &BaseRunAgentColumnRequest) -> Result<PreparedAgentColumnRun, ApiError> {
+    pub async fn prepare_base_agent_column_async(&self, req: &BaseRunAgentColumnRequest) -> Result<PreparedAgentColumnRun, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
         let doc = self.load_base_doc_async(&req.id).await?;
         let sheet = match req.sheet_id.as_deref() {
@@ -529,14 +525,14 @@ impl Manager {
     }
 
     /// Commits [`ExecutedAgentCellOutcome`]s into `structure/base.json` and returns [`BaseRunAgentColumnResult`].
-    pub(crate) async fn apply_base_agent_column_outcomes_async(
+    pub async fn apply_base_agent_column_outcomes_async(
         &self,
         maker: &Maker,
         plan: &PreparedAgentColumnRun,
         outcomes: &[ExecutedAgentCellOutcome],
     ) -> Result<BaseRunAgentColumnResult, ApiError> {
         let mut doc = self.load_base_doc_async(&plan.note_id).await?;
-        let now = self.ctx.now();
+        let now = self.host.now();
         let sheet = doc
             .sheets
             .iter_mut()
@@ -571,7 +567,7 @@ impl Manager {
 
         if !updated_row_ids.is_empty() {
             let encoded = serialize_base_document(&doc).map_err(refused)?;
-            let meta = super::collab::commit_meta_for_maker(maker, Some("Run Base Agent Column".to_owned()), now);
+            let meta = super::collab_ops::commit_meta_for_maker(maker, Some("Run Base Agent Column".to_owned()), now);
             self.write_files_with_meta_async(
                 maker,
                 &NoteFileWriteRequest {
@@ -600,10 +596,6 @@ impl Manager {
             updated_row_ids,
             spawned_issue_ids,
         })
-    }
-
-    pub(crate) async fn base_create_for_caller_async(&self, ctx: &CallerContext, req: &BaseCreateRequest) -> Result<BaseCreateResult, ApiError> {
-        self.base_create_async(&self.caller_meta(ctx).0, req).await
     }
 
     /// Creates a new `base` note from a template or custom sheets, applying decoration and Row=Page Doc bindings.
@@ -655,10 +647,6 @@ impl Manager {
             })
             .await?;
         Ok(BaseCreateResult { note, snapshot })
-    }
-
-    pub(crate) async fn base_column_mutate_for_caller_async(&self, ctx: &CallerContext, req: &BaseColumnMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
-        self.base_column_mutate_async(&self.caller_meta(ctx).0, req).await
     }
 
     /// Atomically adds, updates, deletes, or reorders columns on a Base sheet.
@@ -804,10 +792,6 @@ impl Manager {
         .await
     }
 
-    pub(crate) async fn base_view_mutate_for_caller_async(&self, ctx: &CallerContext, req: &BaseViewMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
-        self.base_view_mutate_async(&self.caller_meta(ctx).0, req).await
-    }
-
     /// Atomically adds, updates, deletes, or reorders views and sheet decoration on a Base sheet.
     pub async fn base_view_mutate_async(&self, maker: &Maker, req: &BaseViewMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
@@ -905,16 +889,12 @@ impl Manager {
         .await
     }
 
-    pub(crate) async fn base_row_mutate_for_caller_async(&self, ctx: &CallerContext, req: &BaseRowMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
-        self.base_row_mutate_async(&self.caller_meta(ctx).0, req).await
-    }
-
     /// Atomically adds, updates, deletes, or reorders Base rows with schema validation and Row=Page Doc lifecycle.
     pub async fn base_row_mutate_async(&self, maker: &Maker, req: &BaseRowMutateRequest) -> Result<BaseViewSnapshot, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
         let base_row = self.row_async(&req.id).await?;
         let mut doc = self.load_base_doc_async(&req.id).await?;
-        let now = self.ctx.now();
+        let now = self.host.now();
 
         let sheet_idx = match req.sheet_id.as_deref() {
             Some(sid) => doc
@@ -1048,7 +1028,7 @@ impl Manager {
         }
 
         for doc_id in deleted_doc_ids {
-            if let Ok(Some(child_row)) = self.ctx.service.note.get(&doc_id).await
+            if let Ok(Some(child_row)) = self.host.get_note_async(&doc_id).await
                 && child_row.parent_id.as_deref() == Some(req.id.as_str())
                 && !child_row.in_tree
             {

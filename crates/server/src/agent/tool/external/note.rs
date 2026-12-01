@@ -23,8 +23,7 @@ use super::note_defs::{
 use super::{ReadMode, format_api_error, image_dimensions, is_multimodal_image_mime, issue_ref, non_empty_trimmed, write_exported_file_async};
 use crate::agent::tool::ToolRegistry;
 use crate::issue::NewIssue;
-use crate::note::base::ExecutedAgentCellOutcome;
-use crate::note::{Maker, Manager as NoteManager};
+use crate::note::{ExecutedAgentCellOutcome, Maker, Manager as NoteManager};
 
 const DEFAULT_MCP_ORIGIN: &str = "agent:mcp";
 

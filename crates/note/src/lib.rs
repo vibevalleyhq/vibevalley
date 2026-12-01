@@ -11,12 +11,19 @@ pub mod doc;
 pub mod dolly;
 pub mod edit_rules;
 pub mod embed;
+#[cfg(feature = "manager")]
+pub mod host;
 pub mod links;
 pub mod manifest;
 pub mod path;
 pub mod preview;
 pub mod review;
+#[cfg(feature = "manager")]
+pub mod service;
 pub mod starter;
+#[cfg(feature = "manager")]
+pub mod storage;
+pub mod store_types;
 #[cfg(feature = "unfurl")]
 pub mod unfurl;
 

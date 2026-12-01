@@ -5,9 +5,9 @@
 pub mod attachment;
 pub mod backend;
 pub mod media_input;
-pub mod note;
 pub mod retention;
 pub use vibevalley_media::validate;
+pub use vibevalley_note::storage as note;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -64,7 +64,7 @@ impl Storage {
     ) -> Result<Arc<Self>, ApiError> {
         let attachment = AttachmentStorage::open_with_backend(home, backend.clone(), ctx.clone());
         let media_input = MediaInputStorage::open_async(home, ctx.clone(), attachment.clone()).await?;
-        let note = NoteStorage::open_with_backend(home, backend.clone(), ctx.clone());
+        let note = NoteStorage::open_with_backend(home, backend.clone(), ctx.clock.clone());
         let housekeeper = Housekeeper::open_and_start(home, backend.clone(), attachment.clone(), ctx, policy);
         Ok(Arc::new(Self {
             backend,

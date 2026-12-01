@@ -22,8 +22,8 @@ Note（`Note`）是 VibeValley 统一的知识、块级文档与多维数据工�
 | `packages/protocol/src/schema.gen.ts`、`packages/protocol/src/endpoints.gen.ts` | 由 Rust 生成的前端 Zod Codec（`satisfies Codec<T.*>`）与端点表 |
 | `crates/core/src/rules/link.rs`、`crates/note/src/{lib,acceptance,annotation,review,doc,base,links,manifest,path,preview,starter}.rs` | 纯领域内核：规范单向关联构造成员 `CanonicalLink`（主语-宾语锁、对称序归一化、`Agent` 原因必填与系统槽位/硬阻塞拒绝）、路径与大小护栏、Manifest 编解码、4 原语骨架初始化、30 块 `Doc` 解析/投影/Markdown 往返、非破坏性 `MediaAnnotation` 坐标归一化/汇总/外链提取、验收表（`acceptance.rs`：固定列、两种预设、派发后标准锁定、按行写结果与对比、进度汇总）与 `BaseEmbed × MediaAnnotation` 双向对账（`review.rs`，每个标注是验收表里的一行走查发现）、Base 过滤/排序/分组/汇总/公式/提示词投影、`[[note:...]]`/`[[issue:...]]`/`[[channel:...]]`/`[[project:...]]`/`#N` 链接解析与轻量 `NotePreview` 提取 |
 | `crates/note/src/collab/doc.rs`、`crates/note/src/collab/presence.rs` | Loro 内容平面协同内核：`CollabDoc`（`texts`/`tree`/`entries`/`lists`）、`CommitMeta`、`TextRangeAnchor` 持久游标、浅快照压缩、按 `origin` 选择性撤销与 `PresenceHub`（`EphemeralStore`） |
-| `crates/server/src/note/mod.rs`、`crates/server/src/note/manager.rs`、`crates/server/src/note/collab.rs`、`crates/server/src/note/doc.rs`、`crates/server/src/note/base.rs`、`crates/server/src/note/annotation.rs`、`crates/server/src/note/types.rs` | 服务端领域协调器 `Manager`：`OriginWriteBatcher` 微批合并、目录与 Loro 快照双同步、人类触碰路径检测与 `Suggestion` 自动分流、Doc/Base 视图投影、非破坏性标注与走查清单双向同步（`note.annotation.{upsert,delete}`、`note.base.syncReview`）、Agent 列任务准备与嵌入式技能读取 |
-| `crates/server/src/router.rs`、`crates/server/src/orchestration/note.rs`、`crates/server/src/storage/note.rs` | 编译期穷尽路由分发、`NoteWorkflow`（`note.base.runAgentColumn` 跨 `issue` 派工协调、`entity.link.*` 校验与主讨论串同步、频道 `NoteCard` 公告与媒体库/素材库桥接）、`NoteStorage` 原子落盘/快照/预览缓存/封面存储 |
+| `crates/note/src/{host,storage}.rs`、`crates/note/src/service/{mod,collab_ops,doc_ops,base_ops,acceptance_ops,annotation_ops,asset_import}.rs`、`crates/server/src/note/{mod,export,types}.rs` | 领域协调器 `NoteManager`（经窄端口 `NoteHost` 解耦，零 `SeaORM`/`&Tx`/`Context`）与目录存储 `NoteStorage`：`OriginWriteBatcher` 微批合并、目录与 Loro 快照双同步、人类触碰路径检测与 `Suggestion` 自动分流、Doc/Base 视图投影、非破坏性标注与走查清单双向同步（`note.annotation.{upsert,delete}`、`note.base.syncReview`）、Agent 列任务准备；`server/src/note/` 仅留薄宿主适配 `ServerNoteHost`、HTML 导出与嵌入式技能读取 |
+| `crates/server/src/router.rs`、`crates/server/src/orchestration/note.rs` | 编译期穷尽路由分发与 `NoteWorkflow`（`note.base.runAgentColumn` 跨 `issue` 派工协调、`entity.link.*` 校验与主讨论串同步、频道 `NoteCard` 公告与媒体库/素材库桥接） |
 | `crates/store-sql/src/db/entity/{note,note_version,note_collab,note_change,note_suggestion,entity_link}.rs`、`crates/store-sql/src/service/{note,link}.rs` | 一表一文件实体定义、迁移 `m20261128_100001_replace_artifact_with_note.rs` / `m20261129_100003_batch4_entity_link_and_drop_issue_relations.rs` 与统一数据服务 `NoteService`（`ctx.service.note`）、`EntityLinkService`（`ctx.service.link`） |
 | `crates/server/src/agent/tool/content.rs`、`crates/server/src/agent/mcp/mode.rs`、`crates/cli/src/domains/content/note.rs`、`crates/server/src/agent/tool/external/note.rs`、`crates/server/src/agent/tool/external/note_defs.rs`、`crates/mcp/src/skills.rs` | 进程内 Agent 工具、按运行模式收窄的只读/写权限过滤、CLI `vibevalley note ...` 子命令、MCP `vv_note_*` / `vv_doc_*` / `vv_base_*` 工具与 SEP-2640 `skill://note/*` 目录 |
 | `crates/server/assets/note/types/`、`crates/rich/src/whiteboard/` | 4 种 `NoteType` 中英双语 `SKILL.md` / `SKILL.en.md` 与 `references/`；原生 `VvWhiteboard` 嵌入 `CollabDoc` |
@@ -63,7 +63,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 #### 2.1 目录化存储（`<home>/note/<id>/`）
 
-每个 `Note` 在 `NoteStorage`（`crates/server/src/storage/note.rs`）下独占一个目录，镜像可插拔 `StorageBackend`：
+每个 `Note` 在 `NoteStorage`（`crates/note/src/storage.rs`）下独占一个目录，镜像可插拔 `StorageBackend`：
 
 ```text
 <home>/

@@ -14,19 +14,20 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
+use vibevalley_core::error::internal;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
-use vibevalley_note::{
-    ASSET_FILE_MAX_BYTES, FILE_MAX_COUNT, MANIFEST_FILE, NotePathZone, STRUCTURE_DIR, canonical_json, default_manifest, extract_note_preview, infer_encoding,
-    infer_mime, is_text_mime, parse_manifest, preview_frame_asset, serialize_manifest, set_preview_frame_path, starter_directory, type_spec,
-    validate_deletable_path, validate_manifest, validate_note_path, validate_prefix,
-};
+use vibevalley_kit::core::time::SharedClock;
+use vibevalley_kit::storage::{LocalFsStorage as LocalFsBackend, StorageBackend, StorageKind};
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, NoteCover, NoteCoverSetRequest, NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NotePreview, NoteType,
 };
 
-use super::backend::{LocalFsBackend, StorageBackend, StorageKind};
-use crate::context::{Context, internal};
+use crate::{
+    ASSET_FILE_MAX_BYTES, FILE_MAX_COUNT, MANIFEST_FILE, NotePathZone, STRUCTURE_DIR, canonical_json, default_manifest, extract_note_preview, infer_encoding,
+    infer_mime, is_text_mime, parse_manifest, preview_frame_asset, serialize_manifest, set_preview_frame_path, starter_directory, type_spec,
+    validate_deletable_path, validate_manifest, validate_note_path, validate_prefix,
+};
 
 const COVER_META_FILE: &str = ".cover.json";
 const COVER_HASH_CHARS: usize = 12;
@@ -188,7 +189,7 @@ fn is_safe_cover_file(file: &str) -> bool {
 }
 
 fn refused(text: impl Into<String>) -> ApiError {
-    crate::context::refused(BizCode::NoteRefused, text)
+    vibevalley_core::error::refused(BizCode::NoteRefused, text)
 }
 
 fn missing_note_or_file(title: &str, path: &str) -> ApiError {
@@ -340,7 +341,7 @@ pub struct NoteStorage {
     live_root: PathBuf,
     snapshot_root: PathBuf,
     backend: Arc<dyn StorageBackend>,
-    ctx: Arc<Context>,
+    clock: SharedClock,
     preview_cache: Mutex<LruCache<String, (i64, NotePreview)>>,
     cover_cache: Mutex<LruCache<String, Option<NoteCover>>>,
     file_hash_cache: FileHashCache,
@@ -350,17 +351,17 @@ pub struct NoteStorage {
 pub type InitDirectoryResult = (Vec<NoteFileMeta>, BTreeMap<String, Vec<u8>>);
 
 impl NoteStorage {
-    pub fn open(home: &Path, ctx: Arc<Context>) -> Arc<Self> {
+    pub fn open(home: &Path, clock: SharedClock) -> Arc<Self> {
         let backend: Arc<dyn StorageBackend> = Arc::new(LocalFsBackend::new(home));
-        Self::open_with_backend(home, backend, ctx)
+        Self::open_with_backend(home, backend, clock)
     }
 
-    pub fn open_with_backend(home: &Path, backend: Arc<dyn StorageBackend>, ctx: Arc<Context>) -> Arc<Self> {
+    pub fn open_with_backend(home: &Path, backend: Arc<dyn StorageBackend>, clock: SharedClock) -> Arc<Self> {
         Arc::new(Self {
             live_root: home.join("note"),
             snapshot_root: home.join("note_snapshot"),
             backend,
-            ctx,
+            clock,
             preview_cache: Mutex::new(LruCache::new(NOTE_METADATA_CACHE_CAP)),
             cover_cache: Mutex::new(LruCache::new(NOTE_METADATA_CACHE_CAP)),
             file_hash_cache: Mutex::new(LruCache::new(FILE_HASH_CACHE_CAP)),
@@ -453,7 +454,7 @@ impl NoteStorage {
         initial_files: &[NoteFileWriteItem],
     ) -> Result<InitDirectoryResult, ApiError> {
         let root = self.note_dir(id);
-        let now_at = self.ctx.now();
+        let now_at = self.clock.now_ms();
         let starter = starter_directory(id, note_type, title);
         for rel_dir in &starter.dirs {
             tokio::fs::create_dir_all(root.join(rel_dir)).await.map_err(internal)?;
@@ -510,7 +511,7 @@ impl NoteStorage {
             validate_prefix(&prefix_owned).map_err(refused)?;
         }
         let root = self.note_dir(id);
-        let now_at = self.ctx.now();
+        let now_at = self.clock.now_ms();
         list_dir_files_async(
             Some(&self.file_hash_cache),
             &root,
@@ -527,7 +528,7 @@ impl NoteStorage {
             Some(sid) => self.snapshot_dir(note_id, sid),
             None => self.note_dir(note_id),
         };
-        let now_at = self.ctx.now();
+        let now_at = self.clock.now_ms();
         let abs = root.join(path);
         let Ok(meta) = tokio::fs::metadata(&abs).await else {
             return Err(missing_note_or_file(title, path));
@@ -589,7 +590,7 @@ impl NoteStorage {
     /// Reads all files as [`NoteFileContent`] (used for directory summary and version snapshots).
     pub async fn read_all_contents_async(&self, note_id: &str, title: &str, storage_id: Option<&str>) -> Result<Vec<NoteFileContent>, ApiError> {
         let metas = match storage_id {
-            Some(sid) => list_dir_files_async(Some(&self.file_hash_cache), &self.snapshot_dir(note_id, sid), None, self.ctx.now()).await?,
+            Some(sid) => list_dir_files_async(Some(&self.file_hash_cache), &self.snapshot_dir(note_id, sid), None, self.clock.now_ms()).await?,
             None => self.list_files_async(note_id, None).await?,
         };
         let mut out = Vec::with_capacity(metas.len());
@@ -602,7 +603,7 @@ impl NoteStorage {
     /// Validates, checks optimistic `expected_hash`, writes files atomically, and returns updated [`NoteFileMeta`].
     pub async fn write_files_async(&self, note_id: &str, note_type: NoteType, title: &str, items: &[NoteFileWriteItem]) -> Result<Vec<NoteFileMeta>, ApiError> {
         let root = self.note_dir(note_id);
-        let now_at = self.ctx.now();
+        let now_at = self.clock.now_ms();
         tokio::fs::create_dir_all(root.join(STRUCTURE_DIR)).await.map_err(internal)?;
         let mut decoded: Vec<(String, NotePathZone, Vec<u8>)> = Vec::with_capacity(items.len());
         let existing_map = collect_relative_files_async(&root).await.map_err(internal)?;
@@ -730,7 +731,7 @@ impl NoteStorage {
         files: &BTreeMap<String, Vec<u8>>,
     ) -> Result<(Vec<NoteFileMeta>, Vec<String>), ApiError> {
         let root = self.note_dir(note_id);
-        let now_at = self.ctx.now();
+        let now_at = self.clock.now_ms();
         for rel_dir in type_spec(note_type).default_dirs {
             tokio::fs::create_dir_all(root.join(rel_dir)).await.map_err(internal)?;
         }
@@ -1031,7 +1032,7 @@ impl NoteStorage {
 
     async fn clear_cover_async(&self, note_id: &str, note_type: NoteType, title: &str) -> Result<CoverMutation, ApiError> {
         let root = self.note_dir(note_id);
-        let now_at = self.ctx.now();
+        let now_at = self.clock.now_ms();
         let _ = tokio::fs::remove_file(root.join(COVER_META_FILE)).await;
         Self::cleanup_dot_cover_files_async(&root, None).await;
         let deleted_files = self.cleanup_asset_cover_files_async(note_id, &root, None).await?;
@@ -1061,7 +1062,7 @@ impl NoteStorage {
         let clamped = clamp_focal_y(focal_y)?.ok_or_else(|| refused("note.cover.set requires clear, focalY, assetPath, or data/mime"))?;
         let root = self.note_dir(note_id);
         let existing = self.cover_async(note_id).await.ok_or_else(|| refused("no existing cover to reposition"))?;
-        let now_at = self.ctx.now();
+        let now_at = self.clock.now_ms();
         let mut stored = if let Ok(raw) = tokio::fs::read_to_string(root.join(COVER_META_FILE)).await
             && let Ok(parsed) = serde_json::from_str::<StoredCoverMeta>(&raw)
         {
@@ -1138,7 +1139,7 @@ impl NoteStorage {
         } = input;
         let root = self.note_dir(note_id);
         tokio::fs::create_dir_all(root.join("asset")).await.map_err(internal)?;
-        let now_at = self.ctx.now();
+        let now_at = self.clock.now_ms();
         // The name carries the content hash: the desktop image layer keys decoded pixels by file path, so a
         // replaced cover under an unchanged name would keep showing the old picture.
         let rel = format!("asset/cover.{}.{ext}", &sha256_hex(bytes)[..COVER_HASH_CHARS]);
@@ -1307,7 +1308,7 @@ impl NoteStorage {
 
         let root = self.note_dir(note_id);
         tokio::fs::create_dir_all(&root).await.map_err(internal)?;
-        let updated_at = self.ctx.now();
+        let updated_at = self.clock.now_ms();
         let filename = format!(".cover-{seq}-{updated_at}.{ext}");
         let stored = StoredCoverMeta {
             file: filename.clone(),

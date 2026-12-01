@@ -974,10 +974,25 @@ fn is_unbounded_cache_field_line(line: &str) -> bool {
     compact_rhs.contains("Mutex<HashMap<") || compact_rhs.contains("RwLock<HashMap<")
 }
 
+fn is_domain_or_server_src_rs(path: &str) -> bool {
+    path.ends_with(".rs")
+        && [
+            "crates/server/src/",
+            "crates/store-sql/src/",
+            "crates/note/src/",
+            "crates/media/src/",
+            "crates/farm/src/",
+            "crates/work/src/",
+            "crates/execution/src/",
+        ]
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
+}
+
 fn collect_unbounded_cache_sites(files: &[SourceFile], excluded_targets: &BTreeSet<String>) -> Vec<BlockOnSite> {
     let mut sites = Vec::new();
     for file in files {
-        if !(file.path.starts_with("crates/server/src/") && file.path.ends_with(".rs")) {
+        if !is_domain_or_server_src_rs(&file.path) {
             continue;
         }
         if is_excluded_by_cfg_test(&file.path, excluded_targets) {
@@ -1002,7 +1017,7 @@ fn collect_unbounded_cache_sites(files: &[SourceFile], excluded_targets: &BTreeS
 fn collect_raw_interval_or_unbounded_sink_sites(files: &[SourceFile], excluded_targets: &BTreeSet<String>) -> Vec<BlockOnSite> {
     let mut sites = Vec::new();
     for file in files {
-        if !(file.path.starts_with("crates/server/src/") && file.path.ends_with(".rs")) {
+        if !is_domain_or_server_src_rs(&file.path) {
             continue;
         }
         if is_excluded_by_cfg_test(&file.path, excluded_targets) {
@@ -1609,7 +1624,7 @@ mod tests {
                 "struct Runner { locks: Mutex<HashMap<String, Weak<Mutex<()>>>> }\n",
             ),
             sf(
-                "crates/server/src/storage/note.rs",
+                "crates/note/src/storage.rs",
                 "struct Storage { preview_cache: RwLock<HashMap<String, usize>> }\n",
             ),
             sf(
@@ -1634,7 +1649,7 @@ mod tests {
                 "no-bespoke-key-lock@crates/machine/src/local.rs:1",
                 "no-bespoke-key-lock@crates/oar/src/session.rs:1",
                 "no-bespoke-key-lock@crates/server/src/issue/board.rs:1",
-                "no-unbounded-resident-cache@crates/server/src/storage/note.rs:1",
+                "no-unbounded-resident-cache@crates/note/src/storage.rs:1",
                 "no-raw-interval-or-unbounded-sink@crates/server/src/connector/feishu.rs:2",
                 "no-raw-interval-or-unbounded-sink@crates/server/src/connector/feishu.rs:3",
                 "no-raw-interval-or-unbounded-sink@crates/server/src/issue/pull/poll.rs:1",

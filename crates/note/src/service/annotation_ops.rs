@@ -1,24 +1,25 @@
 //! Non-destructive image annotation mutations (`#144`) and bidirectional
 //! `BaseEmbed × MediaAnnotation` review checklist sync (`#145`).
 
-use vibevalley_note::acceptance::acceptance_base_document;
-use vibevalley_note::annotation::{
-    collect_doc_annotations, delete_doc_block_annotation, delete_media_doc_annotation, doc_annotation_summary, find_first_base_embed,
-    mutate_doc_annotation_by_id, summarize_annotations, upsert_doc_block_annotation, upsert_media_doc_annotation,
-};
-use vibevalley_note::base::{BaseDocument, serialize_base_document};
-use vibevalley_note::doc::{DocDocument, append_block, parse_doc_document, serialize_doc_document};
-use vibevalley_note::review::{
-    apply_annotation_to_base_row, apply_base_row_patch_to_annotation, clear_annotation_ref_on_base_sheet, extract_annotation_patch_from_base_row,
-    reconcile_review_checklist,
-};
 use vibevalley_protocol::{
     AcceptancePreset, ApiError, BaseViewRequest, BlockKind, DocBlock, MediaAnnotation, NoteAnnotationDeleteRequest, NoteAnnotationMutationResult,
     NoteAnnotationUpsertRequest, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteRequest, NoteReviewSyncRequest, NoteReviewSyncResult, NoteType,
     ReviewSyncDirection,
 };
 
-use super::{Maker, Manager, NOTE_USER_ORIGIN, new_id, refused};
+use crate::acceptance::acceptance_base_document;
+use crate::annotation::{
+    collect_doc_annotations, delete_doc_block_annotation, delete_media_doc_annotation, doc_annotation_summary, find_first_base_embed,
+    mutate_doc_annotation_by_id, summarize_annotations, upsert_doc_block_annotation, upsert_media_doc_annotation,
+};
+use crate::base::{BaseDocument, serialize_base_document};
+use crate::doc::{DocDocument, append_block, parse_doc_document, serialize_doc_document};
+use crate::review::{
+    apply_annotation_to_base_row, apply_base_row_patch_to_annotation, clear_annotation_ref_on_base_sheet, extract_annotation_patch_from_base_row,
+    reconcile_review_checklist,
+};
+
+use super::{Maker, NOTE_USER_ORIGIN, NoteManager, new_id, refused};
 
 struct AnnotationBaseSyncTarget<'a> {
     doc_note_id: &'a str,
@@ -30,9 +31,9 @@ struct AnnotationBaseSyncTarget<'a> {
     origin: Option<String>,
 }
 
-impl Manager {
+impl NoteManager {
     async fn load_doc_for_note_async(&self, id: &str) -> Result<DocDocument, ApiError> {
-        let raw_files = self.storage.note.read_all_raw_async(id, None).await?;
+        let raw_files = self.storage.read_all_raw_async(id, None).await?;
         if let Some(bytes) = raw_files.get("structure/doc.json")
             && let Ok(text) = std::str::from_utf8(bytes)
         {
@@ -51,8 +52,8 @@ impl Manager {
         origin: Option<String>,
         summary: &str,
     ) -> Result<(), ApiError> {
-        let now = self.ctx.now();
-        let meta = super::collab::commit_meta_for_maker(maker, Some(summary.to_owned()), now);
+        let now = self.host.now();
+        let meta = super::collab_ops::commit_meta_for_maker(maker, Some(summary.to_owned()), now);
         self.write_files_with_meta_async(
             maker,
             &NoteFileWriteRequest {
@@ -85,7 +86,7 @@ impl Manager {
                 .ok_or_else(|| refused(format!("sheet {sid} not found")))?,
             None => base_doc.sheets.first_mut().ok_or_else(|| refused("base has no sheets"))?,
         };
-        let now = self.ctx.now();
+        let now = self.host.now();
         let gen_row_id = new_id("row");
         let (row_id, changed) = apply_annotation_to_base_row(
             sheet,
@@ -117,7 +118,7 @@ impl Manager {
         self.flush_pending_writes_async(&req.id).await;
         let row = self.row_async(&req.id).await?;
         let ty = row.note_type;
-        let now = self.ctx.now();
+        let now = self.host.now();
         let gen_id = new_id("ann");
 
         match ty {
@@ -193,7 +194,7 @@ impl Manager {
                 })
             }
             NoteType::Media => {
-                let raw_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+                let raw_files = self.storage.read_all_raw_async(&row.id, None).await?;
                 let raw = raw_files
                     .get("structure/media.json")
                     .and_then(|b| std::str::from_utf8(b).ok())
@@ -253,7 +254,7 @@ impl Manager {
         self.flush_pending_writes_async(&req.id).await;
         let row = self.row_async(&req.id).await?;
         let ty = row.note_type;
-        let now = self.ctx.now();
+        let now = self.host.now();
 
         match ty {
             NoteType::Doc => {
@@ -320,7 +321,7 @@ impl Manager {
                 })
             }
             NoteType::Media => {
-                let raw_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+                let raw_files = self.storage.read_all_raw_async(&row.id, None).await?;
                 let raw = raw_files
                     .get("structure/media.json")
                     .and_then(|b| std::str::from_utf8(b).ok())
@@ -366,7 +367,7 @@ impl Manager {
             (embed_id, req.sheet_id.clone().or(embed_sheet))
         } else {
             let checklist_title = format!("{} · Review Checklist", doc_row.title);
-            let template_doc = acceptance_base_document(AcceptancePreset::UiReview, &[], req.spawn_issue_repo.as_deref(), self.ctx.now());
+            let template_doc = acceptance_base_document(AcceptancePreset::UiReview, &[], req.spawn_issue_repo.as_deref(), self.host.now());
             let template_json = serialize_base_document(&template_doc).map_err(refused)?;
             let created = self
                 .create_async(
@@ -407,7 +408,7 @@ impl Manager {
 
         self.flush_pending_writes_async(&base_note_id).await;
         let mut base_doc = self.load_base_doc_async(&base_note_id).await?;
-        let now = self.ctx.now();
+        let now = self.host.now();
         let direction = req.direction.unwrap_or(ReviewSyncDirection::DocToBase);
 
         let outcome = reconcile_review_checklist(&doc_row.id, &mut doc, &mut base_doc, target_sheet_id.as_deref(), direction, now, || {
@@ -491,7 +492,7 @@ impl Manager {
             return;
         };
         let patch = extract_annotation_patch_from_base_row(sheet, row);
-        let now = self.ctx.now();
+        let now = self.host.now();
         let changed = mutate_doc_annotation_by_id(&mut doc.blocks, &aref.block_id, &aref.annotation_id, |ann| {
             apply_base_row_patch_to_annotation(ann, &patch, now)
         });

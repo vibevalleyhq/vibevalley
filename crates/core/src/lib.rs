@@ -11,6 +11,8 @@ pub mod compare;
 pub mod core;
 pub mod cron;
 pub mod deps;
+pub mod error;
+pub mod events;
 pub mod game;
 pub mod github;
 pub mod health;
@@ -36,6 +38,11 @@ pub use crate::core::{
     inbox_slice, ops_slice, reduce, sessions_slice, slice_bundle,
 };
 pub use crate::deps::{DagNode, DagProblem, blocked_issues, dag_id_valid, dag_problems, dependency_problems};
+pub use crate::error::{ApiResultExt, LookIn, internal, internal_ctx, missing, refused, refused_t};
+pub use crate::events::{
+    LiveSessionSnapshot, OUTBOX_CONNECTOR_NOTIFY, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxConnectorNotify, OutboxEvent,
+    OutboxSessionReported,
+};
 pub use crate::health::{MorningDigestInput, RepoHealthInput, assess_repo_health, assess_repos_health, build_morning_digest, suggest_backlog_triage};
 pub use crate::moves::{Move, Refusal, status_move, status_moves};
 pub use crate::projection::{

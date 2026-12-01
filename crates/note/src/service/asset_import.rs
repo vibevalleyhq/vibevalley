@@ -6,16 +6,16 @@ use std::time::Duration;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use sha2::{Digest, Sha256};
 use vibevalley_core::SliceMask;
-use vibevalley_note::{ASSET_FILE_MAX_BYTES, NotePathZone, validate_note_path};
+use vibevalley_kit::net::outbound::{PublicDownload, public_https};
 use vibevalley_protocol::{
     ApiError, BizCode, BlockKind, DocBlock, MediaJob, MediaPhase, NoteAssetImportRequest, NoteAssetImportResult, NoteCoverSetRequest,
     NoteDocAppendBlockRequest, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest,
 };
 
-use super::collab::commit_meta_for_maker;
-use super::{Maker, Manager, NOTE_USER_ORIGIN, new_id, refused};
-use crate::context::http::{PublicDownload, public_https};
-use crate::storage::note::{read_preset_asset_async, validate_image_bytes};
+use super::collab_ops::commit_meta_for_maker;
+use super::{Maker, NOTE_USER_ORIGIN, NoteManager, new_id, refused};
+use crate::storage::{read_preset_asset_async, validate_image_bytes};
+use crate::{ASSET_FILE_MAX_BYTES, NotePathZone, validate_note_path};
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -133,7 +133,7 @@ fn resolve_target_asset_path(target_path: Option<&str>, slug: &str, bytes: &[u8]
     Ok(stem_with_ext)
 }
 
-async fn load_source_async(mgr: &Manager, source: ImportSource<'_>) -> Result<LoadedSource, ApiError> {
+async fn load_source_async(mgr: &NoteManager, source: ImportSource<'_>) -> Result<LoadedSource, ApiError> {
     match source {
         ImportSource::SourcePath(raw) => {
             if raw.starts_with("preset:") {
@@ -171,13 +171,12 @@ async fn load_source_async(mgr: &Manager, source: ImportSource<'_>) -> Result<Lo
             })
         }
         ImportSource::AttachmentId(att_id) => {
-            let att = mgr
-                .storage
-                .by_id_async(att_id)
+            let (name, bytes) = mgr
+                .host
+                .read_attachment_for_import_async(att_id)
                 .await?
                 .ok_or_else(|| ApiError::new(BizCode::NotFound, format!("attachment not found: {att_id}")))?;
-            let (_mime, bytes) = mgr.storage.read_attachment_bytes(att_id).await?;
-            let slug = Path::new(&att.name).file_stem().and_then(|s| s.to_str()).unwrap_or("attachment").to_owned();
+            let slug = Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("attachment").to_owned();
             Ok(LoadedSource {
                 bytes,
                 slug,
@@ -186,7 +185,7 @@ async fn load_source_async(mgr: &Manager, source: ImportSource<'_>) -> Result<Lo
             })
         }
         ImportSource::MediaJobId(job_id) => {
-            let job = mgr.media.get_async(job_id).await?;
+            let job = mgr.host.media_job_async(job_id).await?;
             let MediaJob::MediaImageJob(img) = job else {
                 return Err(refused(format!("media job '{job_id}' is not an image job")));
             };
@@ -201,7 +200,11 @@ async fn load_source_async(mgr: &Manager, source: ImportSource<'_>) -> Result<Lo
             let att = img
                 .attachment
                 .ok_or_else(|| refused(format!("media job '{job_id}' has no output attachment")))?;
-            let (_mime, bytes) = mgr.storage.read_attachment_bytes(&att.id).await?;
+            let (_name, bytes) = mgr
+                .host
+                .read_attachment_for_import_async(&att.id)
+                .await?
+                .ok_or_else(|| ApiError::new(BizCode::NotFound, format!("attachment not found: {}", att.id)))?;
             Ok(LoadedSource {
                 bytes,
                 slug: format!("ai-{}", img.id),
@@ -233,7 +236,7 @@ async fn load_source_async(mgr: &Manager, source: ImportSource<'_>) -> Result<Lo
     }
 }
 
-pub(super) async fn import_asset_async(mgr: &Manager, req: &NoteAssetImportRequest) -> Result<NoteAssetImportResult, ApiError> {
+pub(super) async fn import_asset_async(mgr: &NoteManager, req: &NoteAssetImportRequest) -> Result<NoteAssetImportResult, ApiError> {
     let _row = mgr.row_async(&req.id).await?;
     let source = select_single_source(req)?;
     let loaded = load_source_async(mgr, source).await?;
@@ -256,7 +259,7 @@ pub(super) async fn import_asset_async(mgr: &Manager, req: &NoteAssetImportReque
         by: origin.clone(),
         run: None,
     };
-    let meta = commit_meta_for_maker(&maker, Some(format!("Import asset {asset_path}")), mgr.ctx.now());
+    let meta = commit_meta_for_maker(&maker, Some(format!("Import asset {asset_path}")), mgr.host.now());
 
     let write_res = mgr
         .write_files_with_meta_async(
@@ -277,7 +280,7 @@ pub(super) async fn import_asset_async(mgr: &Manager, req: &NoteAssetImportReque
             &meta,
         )
         .await?;
-    mgr.ctx.mark_dirty(SliceMask::COLLAB);
+    mgr.host.mark_dirty(SliceMask::COLLAB);
 
     let file = write_res
         .files

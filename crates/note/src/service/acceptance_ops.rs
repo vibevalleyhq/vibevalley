@@ -3,15 +3,16 @@
 //! records who verified a row.
 
 use std::collections::BTreeMap;
-use vibevalley_note::acceptance::{apply_acceptance_check, attach_compare_evidence, ensure_compare_column, is_acceptance_table, settle_acceptance_edit};
 
 use vibevalley_i18n::t;
-use vibevalley_note::base::{BaseDocument, parse_base_document, serialize_base_document};
 use vibevalley_protocol::{AcceptanceCheck, ApiError, BizCode, ComparePair, EvidenceSide, IssueEvidenceInput, NoteAssetImportRequest, NoteType};
+
+use crate::acceptance::{apply_acceptance_check, attach_compare_evidence, ensure_compare_column, is_acceptance_table, settle_acceptance_edit};
+use crate::base::{BaseDocument, parse_base_document, serialize_base_document};
 
 const BASE_FILE: &str = "structure/base.json";
 
-use super::{Maker, Manager, NOTE_USER_ORIGIN, refused};
+use super::{Maker, NOTE_USER_ORIGIN, NoteManager, refused};
 
 /// Where a piece of evidence comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +40,7 @@ impl EvidenceSource {
     }
 }
 
-impl Manager {
+impl NoteManager {
     /// The name a row's 验证人 cell records for `maker`.
     pub(super) fn verifier_name(maker: &Maker) -> String {
         if maker.by == NOTE_USER_ORIGIN {
@@ -61,15 +62,8 @@ impl Manager {
         let Some(before) = before.filter(|b| is_acceptance_table(b)) else {
             return Ok(());
         };
-        let dispatched = self
-            .ctx
-            .service
-            .issue
-            .find_by_acceptance_note_id(note_id)
-            .await
-            .map_err(super::q)?
-            .is_some_and(|issue| issue.executions().next().is_some());
-        settle_acceptance_edit(before, after, dispatched, &Self::verifier_name(maker), self.ctx.now()).map_err(|e| refused(e.message()))
+        let dispatched = self.host.is_acceptance_note_dispatched_async(note_id).await?;
+        settle_acceptance_edit(before, after, dispatched, &Self::verifier_name(maker), self.host.now()).map_err(|e| refused(e.message()))
     }
 
     /// Holds a raw write of a Base's files (a file write, an accepted suggestion, a restore, an undo, a collab import) to
@@ -138,7 +132,7 @@ impl Manager {
     /// name. Every row id must exist, or nothing is written.
     pub async fn acceptance_apply_checks_async(&self, maker: &Maker, note_id: &str, checks: &[AcceptanceCheck]) -> Result<(), ApiError> {
         let mut probe = self.load_base_doc_async(note_id).await?;
-        let now = self.ctx.now();
+        let now = self.host.now();
         for check in checks {
             apply_acceptance_check(
                 &mut probe,
@@ -181,18 +175,12 @@ impl Manager {
 
     /// `issue.evidence.attach`: an image on one side of a compare pair in a row of the issue's acceptance table.
     pub async fn issue_evidence_attach_async(&self, maker: &Maker, input: &IssueEvidenceInput) -> Result<Vec<ComparePair>, ApiError> {
-        let issue = self
-            .ctx
-            .service
-            .issue
-            .get_by_ref(&input.id)
-            .await
-            .map_err(super::q)?
+        let (issue_number, acceptance_note_id) = self
+            .host
+            .issue_acceptance_note_async(&input.id)
+            .await?
             .ok_or_else(|| ApiError::new(BizCode::NotFound, format!("issue {} not found", input.id)))?;
-        let note_id = issue
-            .acceptance_note_id
-            .clone()
-            .ok_or_else(|| refused(t("server.acceptance.noTable", &[("number", issue.number.into())])))?;
+        let note_id = acceptance_note_id.ok_or_else(|| refused(t("server.acceptance.noTable", &[("number", issue_number.into())])))?;
         let path = input.source_path.as_deref().map(str::trim).filter(|s| !s.is_empty());
         let attachment = input.attachment_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
         let source = match (path, attachment) {
@@ -202,14 +190,6 @@ impl Manager {
         };
         self.acceptance_attach_evidence_async(maker, &note_id, &input.row, input.side, input.label.as_deref(), source)
             .await
-    }
-
-    pub(crate) async fn issue_evidence_attach_for_caller_async(
-        &self,
-        ctx: &crate::context::api::CallerContext,
-        input: &IssueEvidenceInput,
-    ) -> Result<Vec<ComparePair>, ApiError> {
-        self.issue_evidence_attach_async(&self.caller_meta(ctx).0, input).await
     }
 
     /// Puts an image on one side of a compare pair in an acceptance table row and returns the row's pairs.
@@ -223,11 +203,11 @@ impl Manager {
         source: EvidenceSource,
     ) -> Result<Vec<ComparePair>, ApiError> {
         let mut probe = self.load_base_doc_async(note_id).await?;
-        attach_compare_evidence(&mut probe, row, side, label, "", self.ctx.now()).map_err(refused)?;
+        attach_compare_evidence(&mut probe, row, side, label, "", self.host.now()).map_err(refused)?;
         let asset = self.store_evidence_async(maker, note_id, source).await?;
         let mut doc = self.load_base_doc_async(note_id).await?;
         ensure_compare_column(&mut doc);
-        let shots = attach_compare_evidence(&mut doc, row, side, label, &asset, self.ctx.now()).map_err(refused)?;
+        let shots = attach_compare_evidence(&mut doc, row, side, label, &asset, self.host.now()).map_err(refused)?;
         self.save_base_doc_async(maker, note_id, &doc, Some(maker.by.clone()), "Attach acceptance evidence")
             .await?;
         Ok(shots)

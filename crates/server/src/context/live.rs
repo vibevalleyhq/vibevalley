@@ -5,121 +5,34 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use arc_swap::ArcSwap;
 use parking_lot::Mutex;
-use serde::Serialize;
-use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use vibevalley_core::LiveSessionOverlay;
+pub use vibevalley_core::events::LiveSessionSnapshot;
+pub use vibevalley_kit::queue::{DEFAULT_SUBSCRIPTION_CAPACITY, Sink, SubscriptionRx};
 use vibevalley_protocol::{
     CallState, CommitCount, ConnectorStatus, GameEffect, InboxItem, LiveEvent, LiveEventNotice, LiveEventRuntime, LiveEventSession, Machine, Millis,
-    NoticeLevel, Phase, Progress, RuntimeInfo, SessionEvent, SessionId, SessionSubagents, SessionTelemetry, Spent, ToolConnection,
+    NoticeLevel, Phase, Progress, RuntimeInfo, SessionEvent, SessionId,
 };
 
 pub const DEFAULT_LIVE_CAPACITY: usize = 512;
-pub const DEFAULT_SUBSCRIPTION_CAPACITY: usize = 256;
 const DEFAULT_FARM_EFFECT_CAPACITY: usize = 256;
 
 /// Ephemeral farm animation effect alias matching the protocol effect union.
 pub type FarmEffect = GameEffect;
 
-/// Bounded receiver carrying serialized JSON events for one subscription.
-pub type SubscriptionRx = mpsc::Receiver<Value>;
-
-/// Where a subscription's events go; ends when the subscriber stops (`stopped`),
-/// the consumer falls behind the bounded buffer, or the opener drops it.
-pub struct Sink {
-    pub events: mpsc::Sender<Value>,
-    /// Cancelled once the subscriber has stopped or was disconnected for backpressure.
-    pub stop: CancellationToken,
-    capacity: usize,
-    slow_disconnects: Arc<AtomicU64>,
-}
-
-impl Sink {
-    /// Creates a bounded subscription sink and its matching receiver.
-    pub fn new(capacity: usize, stop: CancellationToken) -> (Self, SubscriptionRx) {
-        let cap = capacity.max(1);
-        let (events, rx) = mpsc::channel(cap);
-        (
-            Self {
-                events,
-                stop,
-                capacity: cap,
-                slow_disconnects: Arc::new(AtomicU64::new(0)),
-            },
-            rx,
-        )
-    }
-
-    /// Creates a subscription sink with [`DEFAULT_SUBSCRIPTION_CAPACITY`].
-    pub fn with_default_capacity(stop: CancellationToken) -> (Self, SubscriptionRx) {
-        Self::new(DEFAULT_SUBSCRIPTION_CAPACITY, stop)
-    }
-
-    pub fn stopped(&self) -> bool {
-        self.stop.is_cancelled()
-    }
-
-    /// Count of slow-consumer overflow disconnects observed on this sink.
-    pub fn slow_disconnects(&self) -> u64 {
-        self.slow_disconnects.load(Ordering::Acquire)
-    }
-
-    /// Sends one serialized event without blocking; returns `false` once nobody
-    /// listens or when the bounded buffer fills (cancelling `stop` so the slow
-    /// consumer disconnects and reconnects cleanly).
-    pub fn send<T: Serialize>(&self, event: &T) -> bool {
-        if self.stopped() {
-            return false;
-        }
-        let Ok(value) = serde_json::to_value(event) else {
-            return false;
-        };
-        match self.events.try_send(value) {
-            Ok(()) => true,
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                self.slow_disconnects.fetch_add(1, Ordering::AcqRel);
-                tracing::warn!(capacity = self.capacity, "subscription sink full; disconnecting slow consumer");
-                self.stop.cancel();
-                false
-            }
-            Err(mpsc::error::TrySendError::Closed(_)) => {
-                self.stop.cancel();
-                false
-            }
-        }
-    }
-}
-
-/// Ephemeral telemetry snapshot for an active session while it is running in memory.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct LiveSessionSnapshot {
-    pub run_id: Option<String>,
-    pub phase: Option<Phase>,
-    pub channel: Option<Option<String>>,
-    pub brief: Option<String>,
-    pub spent: Option<Spent>,
-    pub tool_connections: Option<Vec<ToolConnection>>,
-    pub subagents: Option<SessionSubagents>,
-    pub telemetry: Option<SessionTelemetry>,
-    pub last_event_at: Option<Millis>,
-}
-
-impl LiveSessionSnapshot {
-    fn to_core_overlay(&self) -> LiveSessionOverlay {
-        LiveSessionOverlay {
-            phase: self.phase.clone(),
-            channel: self.channel.clone(),
-            brief: self.brief.clone(),
-            spent: self.spent.clone(),
-            subagents: self.subagents.as_ref().map(|s| Some(s.clone())),
-            tool_connections: self.tool_connections.clone(),
-            telemetry: self.telemetry.clone(),
-        }
+fn snapshot_to_core_overlay(snap: &LiveSessionSnapshot) -> LiveSessionOverlay {
+    LiveSessionOverlay {
+        phase: snap.phase.clone(),
+        channel: snap.channel.clone(),
+        brief: snap.brief.clone(),
+        spent: snap.spent.clone(),
+        subagents: snap.subagents.as_ref().map(|s| Some(s.clone())),
+        tool_connections: snap.tool_connections.clone(),
+        telemetry: snap.telemetry.clone(),
     }
 }
 
@@ -269,7 +182,7 @@ impl LiveState {
 
     /// Returns the `vibevalley_core` overlay for `session_id` without cloning the entire live session map.
     pub fn session_overlay(&self, session_id: &str) -> Option<LiveSessionOverlay> {
-        self.data.load().sessions.get(session_id).map(LiveSessionSnapshot::to_core_overlay)
+        self.data.load().sessions.get(session_id).map(snapshot_to_core_overlay)
     }
 
     /// Returns the live phase for `session_id` without cloning telemetry or subagent trees.
@@ -285,7 +198,12 @@ impl LiveState {
 
     /// Returns the `vibevalley_core` overlay map for projection.
     pub fn core_session_overlays(&self) -> BTreeMap<SessionId, LiveSessionOverlay> {
-        self.data.load().sessions.iter().map(|(k, v)| (k.clone(), v.to_core_overlay())).collect()
+        self.data
+            .load()
+            .sessions
+            .iter()
+            .map(|(k, v)| (k.clone(), snapshot_to_core_overlay(v)))
+            .collect()
     }
 
     /// Number of active sessions tracked in live state.

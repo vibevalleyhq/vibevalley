@@ -8,13 +8,10 @@ use std::time::Duration;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
+use vibevalley_core::SliceMask;
+use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_i18n::t;
-use vibevalley_note::acceptance::acceptance_progress_of_files;
-use vibevalley_note::collab::{
-    CollabDoc, CommitMeta, DocSnapshot, HistoryEntry, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, TextRangeAnchor, decode_frontiers,
-    decode_version_vector, encode_frontiers, encode_version_vector,
-};
-use vibevalley_note::{apply_json_merge_patch, extract_note_preview, infer_mime, is_text_mime, parse_manifest, serialize_manifest, validate_note_path};
+use vibevalley_kit::queue::Sink;
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, Note as Wire, NoteCollabExportRequest, NoteCollabExportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteEvent,
     NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NoteFileWriteRequest, NoteHistoryCompactRequest, NoteHistoryEntry,
@@ -23,10 +20,14 @@ use vibevalley_protocol::{
     NoteSuggestionCreateInput, NoteType, Suggestion, SuggestionEvent, SuggestionEventKind, SuggestionStatus, ViewportRect,
 };
 
-use super::{Maker, Manager, NOTE_USER_ORIGIN, encode_manifest_title_if_needed, is_user_actor, new_id, q, refused};
-use crate::context::{ApiResultExt as _, Sink};
-use crate::service::DbError;
-use crate::service::note::{NewNote, NewVersion, NoteRow, StoredSuggestion};
+use super::{Maker, NOTE_USER_ORIGIN, NoteManager, encode_manifest_title_if_needed, is_user_actor, new_id, refused};
+use crate::acceptance::acceptance_progress_of_files;
+use crate::collab::{
+    CollabDoc, CommitMeta, DocSnapshot, HistoryEntry, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, TextRangeAnchor, decode_frontiers,
+    decode_version_vector, encode_frontiers, encode_version_vector,
+};
+use crate::store_types::{NewNote, NewVersion, NoteCommitInput, NoteCreateCommit, NoteRow, StoredSuggestion};
+use crate::{apply_json_merge_patch, extract_note_preview, infer_mime, is_text_mime, parse_manifest, serialize_manifest, validate_note_path};
 
 const DEFAULT_PRESENCE_COLORS: [&str; 6] = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"];
 const PRESENCE_EVICT_INTERVAL: Duration = Duration::from_secs(2);
@@ -149,7 +150,7 @@ pub(super) fn commit_meta_for_actor(actor: &str, summary: Option<String>, at: i6
     }
 }
 
-pub(super) fn commit_meta_for_maker(maker: &Maker, summary: Option<String>, at: i64) -> CommitMeta {
+pub fn commit_meta_for_maker(maker: &Maker, summary: Option<String>, at: i64) -> CommitMeta {
     if is_user_actor(&maker.by) {
         CommitMeta::user(NOTE_USER_ORIGIN, summary, at)
     } else if maker.from != maker.by && !maker.from.is_empty() {
@@ -300,7 +301,7 @@ fn upsert_single_file_in_doc(doc: &CollabDoc, path: &str, mime: &str, bytes: &[u
         doc.text_update_diff(path, text).internal_ctx(&format!("collab text `{path}`"))?;
         doc.entry_put_text(path, mime, text).internal_ctx(&format!("collab entry `{path}`"))?;
         if path == "structure/doc.json"
-            && let Ok(parsed_doc) = vibevalley_note::doc::parse_doc_document(text)
+            && let Ok(parsed_doc) = crate::doc::parse_doc_document(text)
         {
             doc.sync_doc_blocks(&parsed_doc.blocks).internal_ctx("collab sync doc blocks")?;
         }
@@ -316,12 +317,12 @@ pub(super) fn export_doc_snapshot(doc: &CollabDoc) -> Result<Vec<u8>, ApiError> 
 }
 
 fn projected_doc_json_from_snapshot(snap: &DocSnapshot) -> Option<String> {
-    let blocks = vibevalley_note::collab::doc::doc_blocks_from_snapshot(snap)?;
-    let doc = vibevalley_note::doc::DocDocument {
-        version: vibevalley_note::doc::DOC_SCHEMA_VERSION,
+    let blocks = crate::collab::doc::doc_blocks_from_snapshot(snap)?;
+    let doc = crate::doc::DocDocument {
+        version: crate::doc::DOC_SCHEMA_VERSION,
         blocks,
     };
-    vibevalley_note::doc::serialize_doc_document(&doc).ok()
+    crate::doc::serialize_doc_document(&doc).ok()
 }
 
 fn snapshot_to_raw_files(snap: &DocSnapshot, disk_fallback: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
@@ -397,9 +398,9 @@ fn snapshot_to_file_contents(note_id: &str, snap: &DocSnapshot, disk_fallback: &
     out
 }
 
-impl Manager {
+impl NoteManager {
     pub(super) async fn load_or_bootstrap_doc_async(&self, row: &NoteRow, disk_files: &BTreeMap<String, Vec<u8>>) -> Result<(CollabDoc, bool), ApiError> {
-        if let Some(bytes) = self.ctx.service.note.collab_snapshot(&row.id).await.map_err(q)? {
+        if let Some(bytes) = self.host.collab_snapshot_async(&row.id).await? {
             let doc = CollabDoc::from_snapshot(&bytes).internal_ctx("collab load")?;
             return Ok((doc, false));
         }
@@ -434,7 +435,7 @@ impl Manager {
     }
 
     pub(super) async fn human_touched_paths_async(&self, note_id: &str) -> Result<HashSet<String>, ApiError> {
-        let row = self.ctx.service.note.get(note_id).await.map_err(q)?;
+        let row = self.host.get_note_async(note_id).await?;
         Ok(row
             .map(|r| r.human_touched_paths.into_iter().filter(|p| p != "manifest.json").collect())
             .unwrap_or_default())
@@ -470,8 +471,8 @@ impl Manager {
 
     pub(super) fn spawn_batch_flush_timer(self: &Arc<Self>, key: BatchKey, window: Duration) {
         let this = Arc::clone(self);
-        let cancel = self.ctx.token();
-        self.ctx.spawn("note.collab.batch", async move {
+        let cancel = self.host.task().token();
+        self.host.task().spawn_named("note.collab.batch", async move {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {},
@@ -483,7 +484,7 @@ impl Manager {
 
     pub async fn suggestions_async(&self, id: &str) -> Result<Vec<Suggestion>, ApiError> {
         let _ = self.row_async(id).await?;
-        let stored = self.ctx.service.note.stored_suggestions(id, SUGGESTIONS_LIMIT).await.map_err(q)?;
+        let stored = self.host.stored_suggestions_async(id, SUGGESTIONS_LIMIT).await?;
         Ok(stored.into_iter().map(|s| s.wire).collect())
     }
 
@@ -511,7 +512,7 @@ impl Manager {
             )));
         }
 
-        let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let current_bytes = disk_files.get(&path);
         let base_hash = req.base_hash.clone().or_else(|| current_bytes.map(|b| sha256_hex_bytes(b)));
 
@@ -531,20 +532,15 @@ impl Manager {
                 .map_err(|e| refused(format!("cannot anchor text range: {e}")))?;
             if bootstrapped {
                 let doc_bytes = export_doc_snapshot(&doc)?;
-                let now = self.ctx.now();
-                let svc = self.ctx.service.clone();
-                let svc_tx = svc.clone();
-                let id = row.id.clone();
-                svc.transaction::<_, DbError>(move |tx| Box::pin(async move { svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id, &doc_bytes, now).await }))
-                    .await
-                    .map_err(q)?;
+                let now = self.host.now();
+                self.host.upsert_collab_snapshot_async(&row.id, &doc_bytes, now).await?;
             }
             (Some(anchor.start_cursor), Some(anchor.end_cursor))
         } else {
             (req.cursor_start.clone(), req.cursor_end.clone())
         };
 
-        let at = self.ctx.now();
+        let at = self.host.now();
         let suggestion = Suggestion {
             id: new_id("sug"),
             note_id: row.id.clone(),
@@ -562,23 +558,17 @@ impl Manager {
             start_offset: req.start_offset,
             end_offset: req.end_offset,
         };
-        self.ctx
-            .service
-            .note
-            .add_suggestion(&StoredSuggestion {
+        self.host
+            .add_suggestion_async(&StoredSuggestion {
                 wire: suggestion.clone(),
                 origin: Some(commit_meta_for_actor(actor, req.change.summary.clone(), at).origin),
             })
-            .await
-            .map_err(q)?;
+            .await?;
 
         let all = self
-            .ctx
-            .service
-            .note
-            .stored_suggestions(&row.id, SUGGESTIONS_LIMIT)
-            .await
-            .map_err(q)?
+            .host
+            .stored_suggestions_async(&row.id, SUGGESTIONS_LIMIT)
+            .await?
             .into_iter()
             .map(|s| s.wire)
             .collect();
@@ -593,12 +583,9 @@ impl Manager {
         let row = self.row_async(&req.id).await?;
         let ty = row.note_type;
         let stored = self
-            .ctx
-            .service
-            .note
-            .stored_suggestion(&req.suggestion)
-            .await
-            .map_err(q)?
+            .host
+            .stored_suggestion_async(&req.suggestion)
+            .await?
             .filter(|s| s.wire.note_id == req.id)
             .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", req.suggestion.as_str().into())])))?;
 
@@ -609,9 +596,9 @@ impl Manager {
         let sug = &stored.wire;
         validate_note_path(&sug.path).map_err(refused)?;
         let path = sug.path.trim().to_string();
-        let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
-        let at = self.ctx.now();
+        let at = self.host.now();
         let meta = commit_meta_for_actor(
             resolver,
             sug.change.summary.clone().or_else(|| Some(format!("Accept suggestion {}", sug.id))),
@@ -639,7 +626,7 @@ impl Manager {
                     ));
                 }
             }
-            self.storage.note.delete_file_async(&row.id, ty, &row.title, &path).await?;
+            self.storage.delete_file_async(&row.id, ty, &row.title, &path).await?;
             let _ = doc.entry_delete(&path);
             deleted_paths.push(path.clone());
         } else if let (Some(cs), Some(ce), Some(content)) = (sug.cursor_start.as_deref(), sug.cursor_end.as_deref(), sug.change.content.as_deref()) {
@@ -660,7 +647,6 @@ impl Manager {
                 .internal_ctx(&format!("collab entry `{path}`"))?;
             let written = self
                 .storage
-                .note
                 .write_files_async(
                     &row.id,
                     ty,
@@ -701,7 +687,6 @@ impl Manager {
             let mime = guess_mime(&path, new_content.as_bytes());
             let written = self
                 .storage
-                .note
                 .write_files_async(
                     &row.id,
                     ty,
@@ -725,59 +710,32 @@ impl Manager {
         let new_seq = row.seq + 1;
         let paths_list: Vec<String> = changed_files_meta.iter().map(|m| m.path.clone()).collect();
 
-        let fresh_disk = self.storage.note.read_all_raw_async(&row.id, None).await?;
-        let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_disk);
-        let preview_tx = extract_note_preview(ty, &fresh_disk);
-        let acceptance_tx = acceptance_progress_of_files(ty, &fresh_disk);
-        let svc = self.ctx.service.clone();
-        let svc_tx = svc.clone();
-        let note_id = row.id.clone();
-        let sug_id = req.suggestion.clone();
-        let resolver_owned = resolver.to_string();
-        let frontiers_b64_tx = frontiers_b64.clone();
-        let meta_author = meta.author.clone();
-        let paths_list_tx = paths_list.clone();
-        let deleted_paths_tx = deleted_paths.clone();
-        let dirty_issue = svc
-            .transaction::<_, DbError>(move |tx| {
-                Box::pin(async move {
-                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &note_id, &doc_bytes, at).await?;
-                    svc_tx.note.set_seq_in_tx(tx, &note_id, new_seq, at).await?;
-                    svc_tx
-                        .note
-                        .add_file_change_in_tx(
-                            tx,
-                            &note_id,
-                            new_seq,
-                            &meta_author,
-                            Some(&frontiers_b64_tx),
-                            &paths_list_tx,
-                            &deleted_paths_tx,
-                            at,
-                        )
-                        .await?;
-                    svc_tx
-                        .note
-                        .resolve_suggestion_in_tx(tx, &sug_id, vibevalley_protocol::SuggestionStatus::Accepted, at, &resolver_owned)
-                        .await?;
-                    Self::sync_note_links_in_tx(
-                        &svc_tx,
-                        tx,
-                        &note_id,
-                        ty,
-                        &parsed_links_tx,
-                        Some(&preview_tx),
-                        acceptance_tx.as_ref(),
-                        &meta_author,
-                        at,
-                    )
-                    .await
-                })
+        let fresh_disk = self.storage.read_all_raw_async(&row.id, None).await?;
+        let parsed_links = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_disk);
+        let preview = extract_note_preview(ty, &fresh_disk);
+        let acceptance = acceptance_progress_of_files(ty, &fresh_disk);
+        let dirty_issue = self
+            .host
+            .commit_note_edit_async(NoteCommitInput {
+                note_id: row.id.clone(),
+                note_type: ty,
+                new_seq,
+                new_title: None,
+                doc_snapshot: doc_bytes,
+                actor: meta.author.clone(),
+                record_human_touched: false,
+                frontiers: Some(frontiers_b64.clone()),
+                written_paths: paths_list,
+                deleted_paths: deleted_paths.clone(),
+                parsed_links: Some(parsed_links),
+                preview: Some(preview),
+                acceptance,
+                accepted_suggestion: Some((req.suggestion.clone(), resolver.to_string())),
+                at,
             })
-            .await
-            .map_err(q)?;
+            .await?;
         if dirty_issue {
-            self.ctx.mark_dirty(vibevalley_core::SliceMask::BOARD | vibevalley_core::SliceMask::INBOX);
+            self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
         }
 
         self.emit_change(
@@ -791,23 +749,17 @@ impl Manager {
             },
         );
         let all = self
-            .ctx
-            .service
-            .note
-            .stored_suggestions(&row.id, SUGGESTIONS_LIMIT)
-            .await
-            .map_err(q)?
+            .host
+            .stored_suggestions_async(&row.id, SUGGESTIONS_LIMIT)
+            .await?
             .into_iter()
             .map(|s| s.wire)
             .collect();
         self.emit_suggestions(&row.id, all);
 
-        self.ctx
-            .service
-            .note
-            .stored_suggestion(&req.suggestion)
-            .await
-            .map_err(q)?
+        self.host
+            .stored_suggestion_async(&req.suggestion)
+            .await?
             .map(|s| s.wire)
             .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", req.suggestion.as_str().into())])))
     }
@@ -815,43 +767,31 @@ impl Manager {
     pub async fn reject_suggestion_async(&self, resolver: &str, id: &str, suggestion_id: &str) -> Result<Suggestion, ApiError> {
         let _ = self.row_async(id).await?;
         let stored = self
-            .ctx
-            .service
-            .note
-            .stored_suggestion(suggestion_id)
-            .await
-            .map_err(q)?
+            .host
+            .stored_suggestion_async(suggestion_id)
+            .await?
             .filter(|s| s.wire.note_id == id)
             .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", suggestion_id.into())])))?;
         if stored.wire.status != SuggestionStatus::Open {
             return Err(refused("Suggestion is already resolved"));
         }
-        let at = self.ctx.now();
-        self.ctx
-            .service
-            .note
-            .resolve_suggestion(suggestion_id, vibevalley_protocol::SuggestionStatus::Rejected, at, resolver)
-            .await
-            .map_err(q)?;
+        let at = self.host.now();
+        self.host
+            .resolve_suggestion_async(suggestion_id, SuggestionStatus::Rejected, at, resolver)
+            .await?;
 
         let all = self
-            .ctx
-            .service
-            .note
-            .stored_suggestions(id, SUGGESTIONS_LIMIT)
-            .await
-            .map_err(q)?
+            .host
+            .stored_suggestions_async(id, SUGGESTIONS_LIMIT)
+            .await?
             .into_iter()
             .map(|s| s.wire)
             .collect();
         self.emit_suggestions(id, all);
 
-        self.ctx
-            .service
-            .note
-            .stored_suggestion(suggestion_id)
-            .await
-            .map_err(q)?
+        self.host
+            .stored_suggestion_async(suggestion_id)
+            .await?
             .map(|s| s.wire)
             .ok_or_else(|| refused(t("server.note.suggestion.missing", &[("id", suggestion_id.into())])))
     }
@@ -859,7 +799,7 @@ impl Manager {
     pub async fn update_presence_async(&self, req: &NotePresenceUpdateRequest) -> Result<Vec<NotePresence>, ApiError> {
         let _ = self.row_async(&req.id).await?;
         let room = self.presence_room(&req.id);
-        let mut evicted_ids = room.hub.evict_stale(self.ctx.now());
+        let mut evicted_ids = room.hub.evict_stale(self.host.now());
         if !evicted_ids.is_empty() {
             let mut meta = room.meta.lock();
             for id in &evicted_ids {
@@ -872,7 +812,7 @@ impl Manager {
 
         if let Some(mut presence) = req.presence.clone() {
             if presence.updated_at <= 0 {
-                presence.updated_at = self.ctx.now();
+                presence.updated_at = self.host.now();
             }
             if presence.color.is_none() {
                 presence.color = Some(default_color_for(&presence.id));
@@ -906,7 +846,7 @@ impl Manager {
         self.flush_pending_writes_async(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
         let row = self.row_async(&req.id).await?;
-        let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let mut entries: Vec<NoteHistoryEntry> = doc.history().internal_ctx("collab history")?.iter().rev().map(history_entry_to_wire).collect();
         let limit = req.limit.unwrap_or(50).clamp(1, 500) as usize;
@@ -919,7 +859,7 @@ impl Manager {
         let _guard = self.note_lock(&req.id).await;
         let row = self.row_async(&req.id).await?;
         let ty = row.note_type;
-        let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let frontiers = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
         let snap = doc.checkout_snapshot(&frontiers).internal_ctx("collab preview")?;
@@ -945,10 +885,10 @@ impl Manager {
 
         let row = self.row_async(&req.id).await?;
         let ty = row.note_type;
-        let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let target = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
-        let at = self.ctx.now();
+        let at = self.host.now();
         let meta = commit_meta_for_maker(maker, req.note.clone().or_else(|| Some("Restore snapshot".into())), at);
 
         let new_frontiers = doc.restore_to(&target, &meta).internal_ctx("collab restore")?;
@@ -972,63 +912,37 @@ impl Manager {
             restored_files.get("manifest.json").map(Vec::as_slice).unwrap_or_default(),
         )?;
 
-        let (files_meta, deleted_paths) = self.storage.note.materialize_directory_async(&row.id, ty, &new_title, &restored_files).await?;
+        let (files_meta, deleted_paths) = self.storage.materialize_directory_async(&row.id, ty, &new_title, &restored_files).await?;
         let frontiers_b64 = encode_frontiers(&new_frontiers);
         let doc_bytes = export_doc_snapshot(&doc)?;
         let new_seq = row.seq + 1;
         let paths_list: Vec<String> = files_meta.iter().map(|m| m.path.clone()).collect();
 
-        let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &new_title, ty, &restored_files);
-        let preview_tx = extract_note_preview(ty, &restored_files);
-        let acceptance_tx = acceptance_progress_of_files(ty, &restored_files);
-        let svc = self.ctx.service.clone();
-        let svc_tx = svc.clone();
-        let id_tx = row.id.clone();
-        let frontiers_b64_tx = frontiers_b64.clone();
-        let meta_author = meta.author.clone();
-        let paths_list_tx = paths_list.clone();
-        let deleted_paths_tx = deleted_paths.clone();
-        let new_title_tx = new_title.clone();
-        let old_title = row.title.clone();
-        let dirty_issue = svc
-            .transaction::<_, DbError>(move |tx| {
-                Box::pin(async move {
-                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
-                    if new_title_tx != old_title {
-                        svc_tx.note.rename_in_tx(tx, &id_tx, &new_title_tx, at).await?;
-                    }
-                    svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
-                    svc_tx
-                        .note
-                        .add_file_change_in_tx(
-                            tx,
-                            &id_tx,
-                            new_seq,
-                            &meta_author,
-                            Some(&frontiers_b64_tx),
-                            &paths_list_tx,
-                            &deleted_paths_tx,
-                            at,
-                        )
-                        .await?;
-                    Self::sync_note_links_in_tx(
-                        &svc_tx,
-                        tx,
-                        &id_tx,
-                        ty,
-                        &parsed_links_tx,
-                        Some(&preview_tx),
-                        acceptance_tx.as_ref(),
-                        &meta_author,
-                        at,
-                    )
-                    .await
-                })
+        let parsed_links = Self::extract_note_parsed_links(&row.id, &new_title, ty, &restored_files);
+        let preview = extract_note_preview(ty, &restored_files);
+        let acceptance = acceptance_progress_of_files(ty, &restored_files);
+        let dirty_issue = self
+            .host
+            .commit_note_edit_async(NoteCommitInput {
+                note_id: row.id.clone(),
+                note_type: ty,
+                new_seq,
+                new_title: (new_title != row.title).then_some(new_title),
+                doc_snapshot: doc_bytes,
+                actor: meta.author.clone(),
+                record_human_touched: false,
+                frontiers: Some(frontiers_b64.clone()),
+                written_paths: paths_list,
+                deleted_paths: deleted_paths.clone(),
+                parsed_links: Some(parsed_links),
+                preview: Some(preview),
+                acceptance,
+                accepted_suggestion: None,
+                at,
             })
-            .await
-            .map_err(q)?;
+            .await?;
         if dirty_issue {
-            self.ctx.mark_dirty(vibevalley_core::SliceMask::BOARD | vibevalley_core::SliceMask::INBOX);
+            self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
         }
 
         self.emit_change(
@@ -1048,7 +962,7 @@ impl Manager {
         self.flush_pending_writes_async(&req.id).await;
         let row = self.row_async(&req.id).await?;
         let ty = row.note_type;
-        let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let target = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
         let forked = doc.fork_at(&target).internal_ctx("collab fork")?;
@@ -1069,14 +983,14 @@ impl Manager {
         {
             upsert_single_file_in_doc(&forked, "manifest.json", "application/json", manifest_text.as_bytes())?;
         }
-        let at = self.ctx.now();
+        let at = self.host.now();
         let meta = commit_meta_for_maker(maker, Some(format!("Fork from {}", row.id)), at);
         let frontiers = forked.commit(&meta).internal_ctx("collab fork commit")?;
         let frontiers_b64 = encode_frontiers(&frontiers);
         let forked_bytes = export_doc_snapshot(&forked)?;
 
-        let (files_meta, _) = self.storage.note.materialize_directory_async(&new_id, ty, &new_title, &forked_files).await?;
-        let (storage_id, size) = self.storage.note.snapshot_version_async(&new_id).await?;
+        let (files_meta, _) = self.storage.materialize_directory_async(&new_id, ty, &new_title, &forked_files).await?;
+        let (storage_id, size) = self.storage.snapshot_version_async(&new_id).await?;
 
         let channel_id = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
         let preview = extract_note_preview(ty, &forked_files);
@@ -1106,32 +1020,22 @@ impl Manager {
             created_at: at,
         };
 
-        let svc = self.ctx.service.clone();
-        let svc_tx = svc.clone();
-        let meta_author = meta.author.clone();
-        let meta_author_link = meta_author.clone();
         let parsed_links_fork = Self::extract_note_parsed_links(&new_id, &new_title, ty, &forked_files);
-        let preview_fork = preview;
-        svc.transaction::<_, DbError>(move |tx| {
-            Box::pin(async move {
-                let note_id = new_row.id.clone();
-                svc_tx.note.add_in_tx(tx, new_row).await?;
-                svc_tx.note.add_version_in_tx(tx, ver).await?;
-                svc_tx.note.upsert_collab_snapshot_in_tx(tx, &note_id, &forked_bytes, at).await?;
-                svc_tx.note.set_seq_in_tx(tx, &note_id, 1, at).await?;
-                if let Some(ch) = channel_id {
-                    svc_tx.link.set_explicit_note_channel_in_tx(tx, &note_id, &ch, &meta_author_link, at).await?;
-                }
-                svc_tx
-                    .note
-                    .add_file_change_in_tx(tx, &note_id, 1, &meta_author, Some(&frontiers_b64), &paths_list, &[], at)
-                    .await?;
-                Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_fork, Some(&preview_fork), None, &meta_author_link, at).await?;
-                Ok(())
+        self.host
+            .create_note_async(NoteCreateCommit {
+                note: new_row,
+                version: ver,
+                doc_snapshot: forked_bytes,
+                issue_id: None,
+                channel_id,
+                actor: meta.author,
+                frontiers: Some(frontiers_b64),
+                paths: paths_list,
+                parsed_links: parsed_links_fork,
+                sync_preview: Some(preview),
+                at,
             })
-        })
-        .await
-        .map_err(q)?;
+            .await?;
 
         self.get_async(&new_id).await
     }
@@ -1142,9 +1046,9 @@ impl Manager {
 
         let row = self.row_async(&req.id).await?;
         let ty = row.note_type;
-        let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
-        let at = self.ctx.now();
+        let at = self.host.now();
         let undo_meta = CommitMeta::undo(&maker.by, &req.origin, Some(format!("Undo {}", req.origin)), at);
 
         let reverted = doc.selective_undo_origin(&req.origin, &undo_meta).internal_ctx("collab undo origin")?;
@@ -1157,58 +1061,37 @@ impl Manager {
         self.settle_acceptance_file_async(maker, &row.id, ty, &disk_files, updated_files.get("structure/base.json").map(Vec::as_slice))
             .await?;
         encode_manifest_title_if_needed(&mut updated_files, ty, &row.title)?;
-        let (files_meta, deleted_paths) = self.storage.note.materialize_directory_async(&row.id, ty, &row.title, &updated_files).await?;
+        let (files_meta, deleted_paths) = self.storage.materialize_directory_async(&row.id, ty, &row.title, &updated_files).await?;
         let frontiers_b64 = encode_frontiers(&doc.frontiers());
         let doc_bytes = export_doc_snapshot(&doc)?;
         let new_seq = row.seq + 1;
         let paths_list: Vec<String> = files_meta.iter().map(|m| m.path.clone()).collect();
 
-        let svc = self.ctx.service.clone();
-        let svc_tx = svc.clone();
-        let id_tx = row.id.clone();
-        let frontiers_b64_tx = frontiers_b64.clone();
-        let undo_author = undo_meta.author.clone();
-        let paths_list_tx = paths_list.clone();
-        let deleted_paths_tx = deleted_paths.clone();
         let parsed_links_undo = Self::extract_note_parsed_links(&row.id, &row.title, ty, &updated_files);
         let preview_undo = extract_note_preview(ty, &updated_files);
         let acceptance_undo = acceptance_progress_of_files(ty, &updated_files);
-        let dirty_issue = svc
-            .transaction::<_, DbError>(move |tx| {
-                Box::pin(async move {
-                    svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
-                    svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
-                    svc_tx
-                        .note
-                        .add_file_change_in_tx(
-                            tx,
-                            &id_tx,
-                            new_seq,
-                            &undo_author,
-                            Some(&frontiers_b64_tx),
-                            &paths_list_tx,
-                            &deleted_paths_tx,
-                            at,
-                        )
-                        .await?;
-                    Self::sync_note_links_in_tx(
-                        &svc_tx,
-                        tx,
-                        &id_tx,
-                        ty,
-                        &parsed_links_undo,
-                        Some(&preview_undo),
-                        acceptance_undo.as_ref(),
-                        &undo_author,
-                        at,
-                    )
-                    .await
-                })
+        let dirty_issue = self
+            .host
+            .commit_note_edit_async(NoteCommitInput {
+                note_id: row.id.clone(),
+                note_type: ty,
+                new_seq,
+                new_title: None,
+                doc_snapshot: doc_bytes,
+                actor: undo_meta.author.clone(),
+                record_human_touched: false,
+                frontiers: Some(frontiers_b64.clone()),
+                written_paths: paths_list,
+                deleted_paths: deleted_paths.clone(),
+                parsed_links: Some(parsed_links_undo),
+                preview: Some(preview_undo),
+                acceptance: acceptance_undo,
+                accepted_suggestion: None,
+                at,
             })
-            .await
-            .map_err(q)?;
+            .await?;
         if dirty_issue {
-            self.ctx.mark_dirty(vibevalley_core::SliceMask::BOARD | vibevalley_core::SliceMask::INBOX);
+            self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
         }
 
         self.emit_change(
@@ -1229,11 +1112,11 @@ impl Manager {
         let _guard = self.note_lock(&req.id).await;
 
         let row = self.row_async(&req.id).await?;
-        let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let compacted = doc.compact_shallow_snapshot().internal_ctx("collab compact")?;
-        let at = self.ctx.now();
-        self.ctx.service.note.upsert_collab_snapshot(&row.id, &compacted, at).await.map_err(q)?;
+        let at = self.host.now();
+        self.host.upsert_collab_snapshot_async(&row.id, &compacted, at).await?;
         self.get_async(&row.id).await
     }
 
@@ -1242,12 +1125,12 @@ impl Manager {
         let _guard = self.note_lock(&req.id).await;
 
         let row = self.row_async(&req.id).await?;
-        let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, bootstrapped) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         if bootstrapped {
             let doc_bytes = export_doc_snapshot(&doc)?;
-            let now = self.ctx.now();
-            self.ctx.service.note.upsert_collab_snapshot(&row.id, &doc_bytes, now).await.map_err(q)?;
+            let now = self.host.now();
+            self.host.upsert_collab_snapshot_async(&row.id, &doc_bytes, now).await?;
         }
 
         let from_vv = match req.version_vector.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -1278,7 +1161,7 @@ impl Manager {
             None => None,
         };
 
-        let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
+        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, bootstrapped) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let imported_new_ops = doc
             .import_bytes_with_status(&update_bytes)
@@ -1306,11 +1189,11 @@ impl Manager {
         let mut changed_metas = Vec::new();
         let mut deleted_paths = Vec::new();
         let frontiers_b64 = encode_frontiers(&doc.frontiers());
-        let at = self.ctx.now();
+        let at = self.host.now();
 
         if !changed_paths.is_empty() || !removed_paths.is_empty() {
             encode_manifest_title_if_needed(&mut merged_files, ty, &row.title)?;
-            let (all_metas, materialized_deleted) = self.storage.note.materialize_directory_async(&row.id, ty, &row.title, &merged_files).await?;
+            let (all_metas, materialized_deleted) = self.storage.materialize_directory_async(&row.id, ty, &row.title, &merged_files).await?;
             changed_metas = all_metas.into_iter().filter(|m| changed_paths.contains(&m.path)).collect();
             deleted_paths = materialized_deleted;
             new_seq = row.seq + 1;
@@ -1332,50 +1215,31 @@ impl Manager {
                 .unwrap_or_else(|| maker.by.clone());
             let changed_paths_vec: Vec<String> = changed_metas.iter().map(|m| m.path.clone()).collect();
 
-            let svc = self.ctx.service.clone();
-            let svc_tx = svc.clone();
-            let id_tx = row.id.clone();
-            let frontiers_b64_tx = frontiers_b64.clone();
-            let deleted_paths_tx = deleted_paths.clone();
             let parsed_links_import = Self::extract_note_parsed_links(&row.id, &row.title, ty, &merged_files);
             let preview_import = extract_note_preview(ty, &merged_files);
             let acceptance_import = acceptance_progress_of_files(ty, &merged_files);
-            let dirty_issue = svc
-                .transaction::<_, DbError>(move |tx| {
-                    Box::pin(async move {
-                        svc_tx.note.upsert_collab_snapshot_in_tx(tx, &id_tx, &doc_bytes, at).await?;
-                        svc_tx.note.set_seq_in_tx(tx, &id_tx, new_seq, at).await?;
-                        svc_tx
-                            .note
-                            .add_file_change_in_tx(
-                                tx,
-                                &id_tx,
-                                new_seq,
-                                &effective_actor,
-                                Some(&frontiers_b64_tx),
-                                &changed_paths_vec,
-                                &deleted_paths_tx,
-                                at,
-                            )
-                            .await?;
-                        Self::sync_note_links_in_tx(
-                            &svc_tx,
-                            tx,
-                            &id_tx,
-                            ty,
-                            &parsed_links_import,
-                            Some(&preview_import),
-                            acceptance_import.as_ref(),
-                            &effective_actor,
-                            at,
-                        )
-                        .await
-                    })
+            let dirty_issue = self
+                .host
+                .commit_note_edit_async(NoteCommitInput {
+                    note_id: row.id.clone(),
+                    note_type: ty,
+                    new_seq,
+                    new_title: None,
+                    doc_snapshot: doc_bytes,
+                    actor: effective_actor,
+                    record_human_touched: false,
+                    frontiers: Some(frontiers_b64.clone()),
+                    written_paths: changed_paths_vec,
+                    deleted_paths: deleted_paths.clone(),
+                    parsed_links: Some(parsed_links_import),
+                    preview: Some(preview_import),
+                    acceptance: acceptance_import,
+                    accepted_suggestion: None,
+                    at,
                 })
-                .await
-                .map_err(q)?;
+                .await?;
             if dirty_issue {
-                self.ctx.mark_dirty(vibevalley_core::SliceMask::BOARD | vibevalley_core::SliceMask::INBOX);
+                self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
             }
 
             self.emit_change(
@@ -1390,7 +1254,7 @@ impl Manager {
             );
         } else if imported_new_ops || bootstrapped {
             let doc_bytes = export_doc_snapshot(&doc)?;
-            self.ctx.service.note.upsert_collab_snapshot(&row.id, &doc_bytes, at).await.map_err(q)?;
+            self.host.upsert_collab_snapshot_async(&row.id, &doc_bytes, at).await?;
         }
 
         let (server_update, server_snapshot) = match client_vv {
@@ -1413,26 +1277,19 @@ impl Manager {
         })
     }
 
-    pub async fn follow_files_async(self: &Arc<Self>, id: &str, after: i64, sink: Sink) -> Result<(), ApiError> {
+    pub async fn follow_files_async(&self, id: &str, after: i64, sink: Sink) -> Result<(), ApiError> {
         let row = self.row_async(id).await?;
         let mut rx = self.changes.subscribe();
 
         let mut last_seq = after;
         if row.seq > after {
-            let changes = self
-                .ctx
-                .service
-                .note
-                .file_changes_after(&row.id, after, CHANGE_EVENT_HISTORY_LIMIT + 1)
-                .await
-                .map_err(q)?;
+            let changes = self.host.file_changes_after_async(&row.id, after, CHANGE_EVENT_HISTORY_LIMIT + 1).await?;
             if changes.len() > CHANGE_EVENT_HISTORY_LIMIT as usize {
                 let _ = sink.send(&NoteEvent::Reset {});
                 last_seq = row.seq;
             } else {
                 let current_metas: HashMap<String, NoteFileMeta> = self
                     .storage
-                    .note
                     .list_files_async(&row.id, None)
                     .await?
                     .into_iter()
@@ -1453,8 +1310,7 @@ impl Manager {
         }
 
         let note_id = row.id;
-        let sink_task = self.ctx.clone();
-        sink_task.spawn("note.follow", async move {
+        self.host.task().spawn_named("note.follow", async move {
             loop {
                 tokio::select! {
                     biased;
@@ -1486,7 +1342,7 @@ impl Manager {
         Ok(())
     }
 
-    pub async fn follow_suggestions_async(self: &Arc<Self>, id: &str, sink: Sink) -> Result<(), ApiError> {
+    pub async fn follow_suggestions_async(&self, id: &str, sink: Sink) -> Result<(), ApiError> {
         let initial = self.suggestions_async(id).await?;
         let _ = sink.send(&SuggestionEvent {
             tag: SuggestionEventKind::Suggestions,
@@ -1494,7 +1350,7 @@ impl Manager {
         });
         let mut rx = self.suggestion_events.subscribe();
         let note_id = id.to_string();
-        self.ctx.spawn("note.suggestion.follow", async move {
+        self.host.task().spawn_named("note.suggestion.follow", async move {
             loop {
                 tokio::select! {
                     biased;
@@ -1514,22 +1370,24 @@ impl Manager {
         Ok(())
     }
 
-    pub async fn follow_presence_async(self: &Arc<Self>, id: &str, sink: Sink) -> Result<(), ApiError> {
+    pub async fn follow_presence_async(&self, id: &str, sink: Sink) -> Result<(), ApiError> {
         let _ = self.row_async(id).await?;
+        let Some(this) = self.me.upgrade() else {
+            return Ok(());
+        };
         let room = self.presence_room(id);
         let initial = self.presence_snapshot_of(&room);
         let _ = sink.send(&NotePresenceEvent::Snapshot { peers: initial });
         let mut rx = self.presence_events.subscribe();
         let note_id = id.to_string();
-        let this = self.clone();
-        self.ctx.spawn("note.presence.follow", async move {
+        self.host.task().spawn_named("note.presence.follow", async move {
             let mut ticker = vibevalley_kit::task::Ticker::periodic(PRESENCE_EVICT_INTERVAL);
             loop {
                 tokio::select! {
                     biased;
                     _ = sink.stop.cancelled() => return,
                     _ = ticker.tick() => {
-                        let evicted = room.hub.evict_stale(this.ctx.now());
+                        let evicted = room.hub.evict_stale(this.host.now());
                         if !evicted.is_empty() {
                             room.meta.lock().retain(|k, _| !evicted.contains(k));
                             for peer_id in evicted {

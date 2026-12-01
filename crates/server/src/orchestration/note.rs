@@ -20,8 +20,7 @@ use crate::channel::{ChannelMessageEvent, Chat};
 use crate::context::Context;
 use crate::context::api::CallerContext;
 use crate::issue::{Board, NewIssue};
-use crate::note::Manager as NoteManager;
-use crate::note::base::ExecutedAgentCellOutcome;
+use crate::note::{ExecutedAgentCellOutcome, Manager as NoteManager};
 
 fn channel_sender(from: &str) -> String {
     if from == "user" { crate::channel::local_user_id() } else { from.to_owned() }
