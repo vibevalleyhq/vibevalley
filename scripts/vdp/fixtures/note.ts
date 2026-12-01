@@ -1278,7 +1278,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           }),
           JSON.stringify({
             op: "set_node",
-            node: { id: "m_latency", kind: "metric", label: "Latency", value: "1.8 ms" },
+            node: { id: "m_latency", kind: "metric", label: "Latency (ms)", value: "round(qps / 65) / 10" },
           }),
           JSON.stringify({ op: "done" }),
         ].join("\n"),
