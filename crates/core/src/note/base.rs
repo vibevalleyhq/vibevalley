@@ -2838,7 +2838,11 @@ mod tests {
         .unwrap();
         assert_eq!(gallery_fallback.active_view_kind, BaseViewKind::Gallery);
         assert_eq!(gallery_fallback.rows.len(), 1);
-        assert_eq!(gallery_fallback.active_view.show_empty_fields, Some(true), "a kind fallback keeps the first view's card fields");
+        assert_eq!(
+            gallery_fallback.active_view.show_empty_fields,
+            Some(true),
+            "a kind fallback keeps the first view's card fields"
+        );
 
         let empty_view = project_base_view(
             "n_base",

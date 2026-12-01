@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::cmd::{Cmd, block_on, failure, nul_list, path_bytes, path_from_bytes, split_nul};
 use crate::diff::{self, ParsedFile};
 use crate::read;
-use crate::{Branch, Change, Commit, DiffTarget, FileDiff, GitError, Hunk, LineChanges, LineKind, MergeCheck, Repo, Result, Snapshot, Status, Worktree, status};
+use crate::{
+    Branch, Change, Commit, DiffTarget, FileDiff, GitError, Hunk, LineChanges, LineKind, MergeCheck, Repo, Result, Snapshot, Status, Worktree, status,
+};
 
 const SNAPSHOT_REFS: &str = "refs/vibevalley/snapshots";
 const PATHSPEC_STDIN: [&str; 2] = ["--pathspec-from-file=-", "--pathspec-file-nul"];

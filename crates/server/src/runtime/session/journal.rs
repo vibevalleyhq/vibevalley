@@ -1175,7 +1175,11 @@ mod tests {
         )
         .await;
         let recorded = tr.open_events("w1");
-        assert_eq!(recorded[0].send_key.as_deref(), Some("send-1"), "the recorded message carries the client's key back");
+        assert_eq!(
+            recorded[0].send_key.as_deref(),
+            Some("send-1"),
+            "the recorded message carries the client's key back"
+        );
         assert!(tr.next_deadline().is_some());
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
