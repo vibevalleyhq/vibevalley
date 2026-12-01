@@ -831,13 +831,14 @@ impl DioramaScene {
         self.latest_frame.as_ref().map(|f| (f.width, f.height, self.frame_gen, f.bgra.bytes()))
     }
 
-    pub fn hover_at(&mut self, nx: f32, ny: f32) {
+    pub fn hover_at(&mut self, nx: f32, ny: f32) -> bool {
         let aspect = self.view_size.0 / self.view_size.1.max(1.0);
         let hit = pick(&self.world, &self.bundle, nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0), aspect);
         let next = match hit {
             DioramaHit::Ground => None,
             other => Some(other),
         };
+        let changed = self.hovered != next;
         let building_changed = !matches!(
             (&self.hovered, &next),
             (Some(DioramaHit::Building { id: a, .. }), Some(DioramaHit::Building { id: b, .. })) if a == b
@@ -847,6 +848,7 @@ impl DioramaScene {
         if building_changed {
             self.refresh_anchors(true);
         }
+        changed
     }
 
     pub fn pan(&mut self, dx: f32, dy: f32) {

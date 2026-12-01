@@ -10,6 +10,7 @@ mod host_api;
 pub mod mcp_schema;
 mod native;
 pub mod relay;
+pub mod resource;
 pub mod secret;
 #[cfg(feature = "ts-gen")]
 pub mod typescript;
@@ -23,6 +24,7 @@ pub use ext::*;
 pub use host_api::*;
 pub use mcp_schema::mcp_input_schema;
 pub use native::*;
+pub use resource::*;
 pub use secret::Secret;
 pub use vdp::*;
 pub use wire::*;

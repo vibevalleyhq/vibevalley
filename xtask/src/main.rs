@@ -5,6 +5,7 @@ pub mod arch_audit;
 pub mod arch_metrics;
 mod boundaries;
 mod changed;
+mod clean_cache;
 mod deps;
 mod deps_budget;
 mod flow;
@@ -92,6 +93,11 @@ enum Cmd {
     /// Changed Rust crates and their reverse dependents.
     #[command(disable_help_flag = true)]
     Changed(Passthrough),
+    /// Remove local ephemeral build artifacts and flow logs (`--dry-run` to preview).
+    CleanCache {
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 /// A tool keeps its own option parser; everything after the subcommand goes to it unchanged.
@@ -197,6 +203,7 @@ fn dispatch(root: &Path, command: Cmd) -> Result<i32, String> {
         Cmd::Mutate(p) => qa::mutate::run(root, &p.args),
         Cmd::Uml(p) => qa::uml::run(root, &p.args),
         Cmd::Changed(p) => changed::run(root, &p.args),
+        Cmd::CleanCache { dry_run } => clean_cache::run(root, dry_run),
     }
 }
 

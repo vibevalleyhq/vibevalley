@@ -113,6 +113,11 @@ fn cache() -> &'static Mutex<LruCache<String, VvImageDiffMask>> {
     CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(CACHE_CAPACITY).expect("non-zero capacity"))))
 }
 
+/// Evicts all cached image-diff masks.
+pub fn clear_image_diff_cache() {
+    cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
+}
+
 fn failed(error: String) -> VvImageDiffMask {
     VvImageDiffMask {
         ok: false,

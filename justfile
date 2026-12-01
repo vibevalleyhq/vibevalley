@@ -393,6 +393,10 @@ xtask *args:
     cargo xtask {{ args }}
 
 [group('tool')]
+clean-cache *args:
+    cargo xtask clean-cache {{ args }}
+
+[group('tool')]
 vdp *args:
     vpx scripts/vdp/run.ts {{ args }}
 
