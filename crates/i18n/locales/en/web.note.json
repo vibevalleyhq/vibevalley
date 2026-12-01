@@ -49,6 +49,9 @@
     "outgoing": "Outgoing links ({n})",
     "backlinks": "Backlinks ({n})",
     "agentDiscovered": "Agent discovered · {reason}",
+    "missingNote": "Deleted note",
+    "missingIssue": "Deleted issue",
+    "missingEntity": "Deleted item",
     "removeLink": "Remove link",
     "relation": {
       "link": "link",
@@ -622,7 +625,7 @@
     "linkedControl": "Linked State"
   },
   "embed": {
-    "facadeNotice": "Click-to-load · Zero background WebView",
+    "facadeNotice": "Press to load the player; nothing loads until then",
     "loadPlayer": "Load Player",
     "unloadPlayer": "Unload Player",
     "openExternal": "Open Link",

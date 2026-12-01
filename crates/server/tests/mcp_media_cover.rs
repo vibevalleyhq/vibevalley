@@ -1,5 +1,5 @@
 //! End-to-end integration tests for Issue #199:
-//! - Directory-backed Note Cover lifecycle (`asset/cover.<ext>`, `manifest.json`, `focalY`, `clear`)
+//! - Directory-backed Note Cover lifecycle (`asset/cover.<hash>.<ext>`, `manifest.json`, `focalY`, `clear`)
 //! - `note.asset.import` across local file, attachment, completed `MediaImageJob`, and URL SSRF validation
 //! - Helper session media & cover tool unlock across Execution vs Drafting/ReadOnly modes
 //! - Streamable HTTP MCP multimodal image tools (`vv_note_read`, `vv_attachment_read`,
@@ -65,6 +65,17 @@ fn valid_png(width: u32, height: u32) -> Vec<u8> {
     chunk(b"IDAT", &z.finish().unwrap());
     chunk(b"IEND", &[]);
     b
+}
+
+/// Asserts `asset_path` is `asset/cover.<12 hex>.<ext>` and returns it.
+fn hashed_cover(asset_path: &Value, ext: &str) -> String {
+    let rel = asset_path.as_str().unwrap_or_default().to_owned();
+    let hash = rel
+        .strip_prefix("asset/cover.")
+        .and_then(|rest| rest.strip_suffix(&format!(".{ext}")))
+        .unwrap_or_else(|| panic!("cover path {rel:?} is not asset/cover.<hash>.{ext}"));
+    assert!(hash.len() == 12 && hash.chars().all(|c| c.is_ascii_hexdigit()), "{rel}");
+    rel
 }
 
 fn rpc(url: &str, token: Option<&str>, id: i64, method: &str, params: Value) -> Value {
@@ -143,18 +154,18 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     let preset_set = call("note.cover.set", json!({ "id": note_id, "assetPath": "preset:morning", "focalY": 0.25 }));
     assert_eq!(preset_set.biz_code, 0, "{}", preset_set.message);
     let cover = preset_set.data.unwrap();
-    assert_eq!(cover["assetPath"], "asset/cover.webp");
+    let preset_rel = hashed_cover(&cover["assetPath"], "webp");
     assert_eq!(cover["mime"], "image/webp");
     assert_eq!(cover["source"], "preset");
     assert_eq!(cover["focalY"], 0.25);
 
-    // Verify manifest.json and asset/cover.webp exist and GET /api/v1/note/{id}/cover serves it
+    // Verify manifest.json and the hashed cover exist and GET /api/v1/note/{id}/cover serves it
     let note_dir = dir.path().join("note").join(&note_id);
-    assert!(note_dir.join("asset/cover.webp").is_file());
+    assert!(note_dir.join(&preset_rel).is_file());
     let manifest: Value = serde_json::from_str(&std::fs::read_to_string(note_dir.join("manifest.json")).unwrap()).unwrap();
-    assert_eq!(manifest["meta"]["cover"]["assetPath"], "asset/cover.webp");
+    assert_eq!(manifest["meta"]["cover"]["assetPath"], preset_rel.as_str());
     assert_eq!(manifest["meta"]["cover"]["focalY"], 0.25);
-    assert!(manifest["files"].as_array().unwrap().iter().any(|v| v.as_str() == Some("asset/cover.webp")));
+    assert!(manifest["files"].as_array().unwrap().iter().any(|v| v.as_str() == Some(preset_rel.as_str())));
 
     let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
     let cover_http = client.get(format!("{base_url}/api/v1/note/{note_id}/cover")).send().unwrap();
@@ -181,21 +192,37 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     assert!(capture_cover["assetPath"].is_null(), "capture must not overwrite assetPath: {capture_cover}");
     assert_eq!(capture_cover["seq"], 99);
 
-    // 5. Upload source (`source: "upload"`) writes `asset/cover.png`
+    // 5. Upload source (`source: "upload"`) writes `asset/cover.<hash>.png`
     let upload_set = call(
         "note.cover.set",
         json!({ "id": note_id, "mime": "image/png", "data": png_b64, "source": "upload", "focalY": 0.4 }),
     );
     assert_eq!(upload_set.biz_code, 0, "{}", upload_set.message);
-    assert_eq!(upload_set.data.unwrap()["assetPath"], "asset/cover.png");
-    assert!(note_dir.join("asset/cover.png").is_file());
-    assert!(!note_dir.join("asset/cover.webp").exists());
+    let first_upload = upload_set.data.unwrap();
+    let upload_rel = hashed_cover(&first_upload["assetPath"], "png");
+    assert!(note_dir.join(&upload_rel).is_file());
+    assert!(!note_dir.join(&preset_rel).exists());
+
+    // regression (#264): a second cover with the same extension gets a new file path and URL, so the desktop
+    // image layer (keyed by path) shows the new picture; the old file is removed.
+    let other_png_b64 = base64::engine::general_purpose::STANDARD.encode(valid_png(32, 24));
+    let replaced = call(
+        "note.cover.set",
+        json!({ "id": note_id, "mime": "image/png", "data": other_png_b64, "source": "upload" }),
+    );
+    assert_eq!(replaced.biz_code, 0, "{}", replaced.message);
+    let replaced = replaced.data.unwrap();
+    let replaced_rel = hashed_cover(&replaced["assetPath"], "png");
+    assert_ne!(replaced_rel, upload_rel);
+    assert_ne!(replaced["path"], first_upload["path"]);
+    assert!(note_dir.join(&replaced_rel).is_file());
+    assert!(!note_dir.join(&upload_rel).exists());
 
     // 6. Clear cover removes `.cover*`, `asset/cover.*`, and `meta["cover"]`
     let cleared = call("note.cover.set", json!({ "id": note_id, "clear": true }));
     assert_eq!(cleared.biz_code, 0, "{}", cleared.message);
     assert!(cleared.data.unwrap().is_null());
-    assert!(!note_dir.join("asset/cover.png").exists());
+    assert!(!note_dir.join(&replaced_rel).exists());
     assert!(!note_dir.join(".cover.json").exists());
     let manifest_cleared: Value = serde_json::from_str(&std::fs::read_to_string(note_dir.join("manifest.json")).unwrap()).unwrap();
     assert!(manifest_cleared["meta"].get("cover").is_none());
@@ -236,7 +263,7 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     assert_eq!(imported_local.biz_code, 0, "{}", imported_local.message);
     let imp_data = imported_local.data.unwrap();
     assert_eq!(imp_data["assetPath"], "asset/imported-hero.png");
-    assert_eq!(imp_data["cover"]["assetPath"], "asset/cover.png");
+    hashed_cover(&imp_data["cover"]["assetPath"], "png");
     assert_eq!(imp_data["cover"]["focalY"], 0.6);
     assert!(imp_data["appendedBlockId"].as_str().is_some());
 
@@ -476,7 +503,7 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
     );
     assert_eq!(cover_preset["result"]["isError"], false, "{cover_preset}");
     let cover_json: Value = serde_json::from_str(cover_preset["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-    assert_eq!(cover_json["assetPath"], "asset/cover.webp");
+    hashed_cover(&cover_json["assetPath"], "webp");
     assert_eq!(cover_json["source"], "preset");
 
     // 2. Helper session in Execution mode with Media + Note toolsets can generate images and set cover

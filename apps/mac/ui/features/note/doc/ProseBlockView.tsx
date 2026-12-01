@@ -1,4 +1,4 @@
-import { computed, effect, signal, Text, untracked, View, windowSize, type ViewRef } from "nsh";
+import { computed, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, EmbedDisplayMode, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
@@ -8,19 +8,9 @@ import { Icon } from "../../../design/Icon";
 import { Pressable } from "../../../design/layout";
 import { api } from "../../../infra/api";
 import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
-import {
-  createDefaultBlock,
-  detectSlashTrigger,
-  detectWikilinkTrigger,
-  filterSlashCommands,
-  formatWikilinkToken,
-  makeBlockId,
-  matchMarkdownInputRule,
-  type SlashCommandItem,
-  stripSlashTrigger,
-} from "./docOps";
-import { RichInlineField, type RichInlineCaretContext, type RichInlineFieldRef } from "./RichInlineField";
-import { SlashMenu } from "./SlashMenu";
+import { detectWikilinkTrigger, formatWikilinkToken, makeBlockId, matchMarkdownInputRule, stripSlashTrigger } from "./docOps";
+import { useInlineSlash } from "./inlineSlash";
+import { RichInlineField, type RichInlineCaretContext } from "./RichInlineField";
 import { WikilinkMenu, type WikilinkSuggestion } from "./WikilinkMenu";
 
 type ProseBlockData = Extract<DocBlock, { type: "prose" }>;
@@ -43,23 +33,24 @@ export function ProseBlockView(props: {
   readonly onRequestAiImage?: ((afterBlockId: string) => void) | undefined;
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
 }) {
-  const caretCtx = signal<RichInlineCaretContext>({
-    plainBeforeCaret: untracked(() => props.block.text),
-    pmFrom: 1,
-    pmTo: 1,
-    pmPositions: [],
-    selectionEmpty: true,
-    onFirstLine: true,
-    onLastLine: true,
-    atStart: true,
-    atEnd: true,
+  // The link menu's trigger reads the slash state, so it is wired in once it exists; before that no menu is open.
+  let linkMenuOpen = () => false;
+  const slash = useInlineSlash({
+    blockId: () => props.block.id,
+    text: () => props.block.text,
+    focused: () => props.focused,
+    onText: (cleaned) => props.onUpdate({ ...props.block, text: cleaned }),
+    onReplace: (next) => props.onUpdate(next),
+    onInsertAfter: (next) => props.onInsertAfter(next),
+    alsoOpen: () => linkMenuOpen(),
+    onRequestAiImage: () => {
+      if (props.onRequestAiImage === undefined) return false;
+      props.onRequestAiImage(props.block.id);
+      return true;
+    },
   });
-  const nativeFocused = signal(false);
-  const menuDismissedAt = signal<string | undefined>(undefined);
+  const caretCtx = slash.caret;
   const dismissedUrlPrompt = signal<string | undefined>(undefined);
-  const popupPlacement = signal<"bottom" | "top">("bottom");
-  let fieldRef: RichInlineFieldRef | undefined;
-  let anchorRef: ViewRef | undefined;
 
   const standaloneUrl = computed(() => {
     const trimmed = props.block.text.trim();
@@ -70,7 +61,7 @@ export function ProseBlockView(props: {
   const showUrlConvertStrip = computed(() => {
     const url = standaloneUrl();
     if (!url) return false;
-    if (!props.focused && !nativeFocused()) return false;
+    if (!slash.editing()) return false;
     return dismissedUrlPrompt() !== url;
   });
 
@@ -86,80 +77,25 @@ export function ProseBlockView(props: {
       .catch(() => {});
   };
 
-  const slashTrigger = computed(() => {
-    if (!nativeFocused() && !props.focused) return undefined;
-    const ctx = caretCtx();
-    const hit = detectSlashTrigger(ctx.plainBeforeCaret, ctx.plainBeforeCaret.length);
-    if (!hit || menuDismissedAt() === `${ctx.plainBeforeCaret}@${ctx.pmTo}`) return undefined;
-    return hit;
-  });
-
   const wikiTrigger = computed(() => {
-    if (!nativeFocused() && !props.focused) return undefined;
+    if (!slash.editing()) return undefined;
     const ctx = caretCtx();
     const hit = detectWikilinkTrigger(ctx.plainBeforeCaret, ctx.plainBeforeCaret.length);
-    if (!hit || menuDismissedAt() === `${ctx.plainBeforeCaret}@${ctx.pmTo}`) return undefined;
+    if (!hit || slash.dismissed(ctx)) return undefined;
     return hit;
   });
 
-  const popupOpen = computed(() => slashTrigger() !== undefined || wikiTrigger() !== undefined);
-
-  effect(() => {
-    if (!popupOpen()) {
-      popupPlacement.set("bottom");
-      return;
-    }
-    void anchorRef?.measure().then((measured) => {
-      if (!measured) return;
-      const bottom = measured.pagePosition.y + measured.bounds.size.height;
-      const spaceBelow = windowSize().height - bottom;
-      const spaceAbove = measured.pagePosition.y;
-      popupPlacement.set(spaceBelow < 320 && spaceAbove > spaceBelow ? "top" : "bottom");
-    });
-  });
+  linkMenuOpen = () => wikiTrigger() !== undefined;
+  const popupOpen = slash.popupOpen;
 
   const handleInput = (val: string, ctx: RichInlineCaretContext) => {
-    caretCtx.set(ctx);
-    if (untracked(menuDismissedAt) !== undefined) {
-      menuDismissedAt.set(undefined);
-    }
+    slash.noteInput(ctx);
     const rule = matchMarkdownInputRule(val, props.block.id, false);
     if (rule) {
       props.onUpdate(rule.block);
       return;
     }
     props.onUpdate({ ...props.block, text: val });
-  };
-
-  const handleSlashSelect = (item: SlashCommandItem) => {
-    const trig = untracked(slashTrigger);
-    const ctx = untracked(caretCtx);
-    let cleaned = props.block.text;
-    if (trig) {
-      const pmFrom = ctx.pmPositions[trig.triggerIndex];
-      if (pmFrom !== undefined && fieldRef) {
-        cleaned = fieldRef.deleteRangeAndSync(pmFrom, ctx.pmTo);
-      } else {
-        cleaned = stripSlashTrigger(ctx.plainBeforeCaret, trig.triggerIndex, ctx.plainBeforeCaret.length);
-      }
-    }
-    if (item.action === "aiImage" && props.onRequestAiImage !== undefined) {
-      if (cleaned !== props.block.text) {
-        props.onUpdate({ ...props.block, text: cleaned });
-      }
-      props.onRequestAiImage(props.block.id);
-      return;
-    }
-    const created = createDefaultBlock(item.type, {
-      id: cleaned === "" ? props.block.id : makeBlockId(),
-      headingLevel: item.headingLevel,
-    });
-    if (cleaned === "") {
-      props.onUpdate(created);
-    } else {
-      props.onUpdate({ ...props.block, text: cleaned });
-      props.onInsertAfter(created);
-    }
   };
 
   const handleWikilinkSelect = (item: WikilinkSuggestion) => {
@@ -169,6 +105,7 @@ export function ProseBlockView(props: {
     const pmFrom = ctx.pmPositions[trig.startIndex] ?? ctx.pmTo;
 
     if (trig.mode === "embed") {
+      const fieldRef = slash.fieldRef();
       const cleaned = fieldRef
         ? fieldRef.deleteRangeAndSync(pmFrom, ctx.pmTo)
         : stripSlashTrigger(ctx.plainBeforeCaret, trig.startIndex, ctx.plainBeforeCaret.length);
@@ -185,6 +122,7 @@ export function ProseBlockView(props: {
       return;
     }
 
+    const fieldRef = slash.fieldRef();
     if (fieldRef) {
       if (trig.mode === "issue" && item.kind === "issue") {
         fieldRef.replaceRangeWithVvRef(pmFrom, ctx.pmTo, {
@@ -209,50 +147,23 @@ export function ProseBlockView(props: {
           raw: formatWikilinkToken("issue", item.issue.id, label),
         });
       }
-      menuDismissedAt.set(undefined);
-    }
-  };
-
-  const handleCapturedPopupKey = (key: string) => {
-    const ctx = untracked(caretCtx);
-    if (key === "Escape") {
-      menuDismissedAt.set(`${ctx.plainBeforeCaret}@${ctx.pmTo}`);
-      return;
-    }
-    if (key === "Enter" || key === "Tab") {
-      const slash = untracked(slashTrigger);
-      if (slash) {
-        const items = filterSlashCommands(slash.query);
-        const first = items.at(0);
-        if (first !== undefined) {
-          handleSlashSelect(first);
-        }
-      }
     }
   };
 
   return (
-    <View
-      ref={(el) => {
-        anchorRef = el;
-      }}
-      testID={`doc-prose-${props.block.id}`}
-      class="relative min-w-0"
-    >
+    <View ref={slash.anchorRef} testID={`doc-prose-${props.block.id}`} class="relative min-w-0">
       <Pressable
         role="region"
         testID={`doc-prose-rich-${props.block.id}`}
         text={() => props.block.text}
         onPress={() => {
           props.onFocus();
-          fieldRef?.focus("end");
+          slash.fieldRef()?.focus("end");
         }}
         class="min-w-0"
       >
         <RichInlineField
-          ref={(api) => {
-            fieldRef = api;
-          }}
+          ref={slash.field.ref}
           testID={`doc-block-input-${props.block.id}`}
           blockId={props.block.id}
           accessibilityLabel={props.block.text || t("web.note.blocks.start")}
@@ -268,19 +179,11 @@ export function ProseBlockView(props: {
           textClass="w-full min-w-0 text-base leading-7 text-ink"
           lineHeightPx={28}
           onFocus={() => {
-            nativeFocused.set(true);
+            slash.focus(true);
             props.onFocus();
           }}
-          onBlur={() => {
-            nativeFocused.set(false);
-          }}
-          onSelectionChange={(ctx) => {
-            const prev = untracked(caretCtx);
-            if (prev.pmFrom === ctx.pmFrom && prev.pmTo === ctx.pmTo && prev.plainBeforeCaret === ctx.plainBeforeCaret) {
-              return;
-            }
-            caretCtx.set(ctx);
-          }}
+          onBlur={() => slash.focus(false)}
+          onSelectionChange={slash.field.onSelectionChange}
           onUpdate={handleInput}
           onSplit={(beforeMd, afterMd) => {
             if (untracked(popupOpen)) return;
@@ -302,7 +205,7 @@ export function ProseBlockView(props: {
             else if (props.block.text === "") props.onDelete();
           }}
           onFocusAdjacent={props.onFocusAdjacent}
-          onCapturedPopupKey={handleCapturedPopupKey}
+          onCapturedPopupKey={slash.field.onCapturedPopupKey}
           onOpenNote={props.onOpenNote}
           onOpenIssue={props.onOpenIssue}
           onEditorTelemetry={props.onEditorTelemetry}
@@ -332,30 +235,17 @@ export function ProseBlockView(props: {
         </View>
       </If>
 
-      <SlashMenu
-        open={slashTrigger() !== undefined}
-        query={slashTrigger()?.query ?? ""}
-        placement={popupPlacement()}
-        testID={`doc-slash-menu-${props.block.id}`}
-        onSelect={handleSlashSelect}
-        onClose={() => {
-          const ctx = untracked(caretCtx);
-          menuDismissedAt.set(`${ctx.plainBeforeCaret}@${ctx.pmTo}`);
-        }}
-      />
+      {slash.menu(`doc-slash-menu-${props.block.id}`)}
       <WikilinkMenu
-        open={slashTrigger() === undefined && wikiTrigger() !== undefined}
+        open={slash.trigger() === undefined && wikiTrigger() !== undefined}
         mode={wikiTrigger()?.mode ?? "wikilink"}
         query={wikiTrigger()?.query ?? ""}
-        placement={popupPlacement()}
+        placement={slash.placement()}
         notes={props.notes}
         issues={props.issues}
         testID={`doc-wikilink-menu-${props.block.id}`}
         onSelect={handleWikilinkSelect}
-        onClose={() => {
-          const ctx = untracked(caretCtx);
-          menuDismissedAt.set(`${ctx.plainBeforeCaret}@${ctx.pmTo}`);
-        }}
+        onClose={slash.dismiss}
       />
     </View>
   );

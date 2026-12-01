@@ -175,7 +175,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           {
             id: "c3",
             type: "callout",
-            tone: "ok",
+            tone: "tip",
             title: "性能与一致性基线",
             text: "10 并发刷新同一租户仅触发 1 次上游换票请求；P99 响应稳定在 6.4ms 以内。",
           },
@@ -1284,7 +1284,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           }),
           JSON.stringify({
             op: "set_node",
-            node: { id: "m_latency", kind: "metric", label: "Latency", value: "1.8 ms" },
+            node: { id: "m_latency", kind: "metric", label: "Latency (ms)", value: "round(qps / 65) / 10" },
           }),
           JSON.stringify({ op: "done" }),
         ].join("\n"),
@@ -1324,7 +1324,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           authorName: "Elena Vance",
           authorHandle: "@elena_systems",
           publishedAt: "2026-11-28 10:42",
-          statsLabel: "14 replies · 38 reposts · 192 likes",
+          statsLabel: "14 条回复 · 38 次转发 · 192 次赞",
           siteName: "X",
         },
       },

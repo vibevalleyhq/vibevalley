@@ -4986,11 +4986,16 @@ export const NoteReviewSyncResult = z.object({
   summary: MediaAnnotationSummary,
   baseSnapshot: BaseViewSnapshot,
 }) satisfies Codec<T.NoteReviewSyncResult>;
+export const CalloutTone = z.enum(T.CalloutToneValues) satisfies Codec<T.CalloutTone>;
+export const KpiTone = z.enum(T.KpiToneValues) satisfies Codec<T.KpiTone>;
+export const ChartKind = z.enum(T.ChartKindValues) satisfies Codec<T.ChartKind>;
+export const ColumnAlign = z.enum(T.ColumnAlignValues) satisfies Codec<T.ColumnAlign>;
+export const MediaKind = z.enum(T.MediaKindValues) satisfies Codec<T.MediaKind>;
 export const DocKpiItem = z.object({
   label: z.string(),
   value: z.string(),
   delta: z.exactOptional(z.string()),
-  tone: z.exactOptional(z.string()),
+  tone: z.exactOptional(KpiTone),
 }) satisfies Codec<T.DocKpiItem>;
 export const DocChartSeries = z.object({
   name: z.string(),
@@ -5053,7 +5058,7 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
   text: z.string(),
 }), z.object({
   type: z.literal("callout"),
-  tone: z.string(),
+  tone: CalloutTone,
   title: z.exactOptional(z.string()),
   text: z.string(),
 }), z.object({
@@ -5066,7 +5071,7 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
 }), z.object({
   type: z.literal("chart"),
   title: z.exactOptional(z.string()),
-  kind: z.string(),
+  kind: ChartKind,
   labels: z.array(z.string()),
   series: z.array(DocChartSeries),
 }), z.object({
@@ -5083,7 +5088,7 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
   annotations: z.exactOptional(z.array(MediaAnnotation)),
 }), z.object({
   type: z.literal("media"),
-  mediaKind: z.string(),
+  mediaKind: MediaKind,
   src: z.string(),
   caption: z.exactOptional(z.string()),
   annotations: z.exactOptional(z.array(MediaAnnotation)),
@@ -5103,7 +5108,7 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
 }), z.object({
   type: z.literal("issueList"),
   repo: z.exactOptional(z.string()),
-  status: z.exactOptional(z.string()),
+  status: z.exactOptional(IssueStatus),
   tag: z.exactOptional(z.string()),
   limit: z.exactOptional(z.number()),
 }), z.object({
@@ -5128,7 +5133,7 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
   type: z.literal("table"),
   headers: z.array(z.string()),
   rows: z.array(z.array(z.string())),
-  alignments: z.exactOptional(z.array(z.string())),
+  alignments: z.exactOptional(z.array(ColumnAlign)),
   columnWidths: z.exactOptional(z.array(z.number())),
   rowHeights: z.exactOptional(z.array(z.number())),
 }), z.object({
@@ -5170,7 +5175,7 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
   widgetId: z.string(),
   title: z.exactOptional(z.string()),
   source: z.exactOptional(z.string()),
-  propsJson: z.exactOptional(z.string()),
+  props: z.exactOptional(z.record(z.string(), z.unknown())),
   stateKey: z.exactOptional(z.string()),
   height: z.exactOptional(z.number()),
 })]) satisfies Codec<T.BlockKind>;
@@ -5197,7 +5202,7 @@ export const DocBlock: Codec<T.DocBlock> = z.lazy((): Codec<T.DocBlock> => z.int
   text: z.string(),
 }), z.object({
   type: z.literal("callout"),
-  tone: z.string(),
+  tone: CalloutTone,
   title: z.exactOptional(z.string()),
   text: z.string(),
 }), z.object({
@@ -5210,7 +5215,7 @@ export const DocBlock: Codec<T.DocBlock> = z.lazy((): Codec<T.DocBlock> => z.int
 }), z.object({
   type: z.literal("chart"),
   title: z.exactOptional(z.string()),
-  kind: z.string(),
+  kind: ChartKind,
   labels: z.array(z.string()),
   series: z.array(DocChartSeries),
 }), z.object({
@@ -5227,7 +5232,7 @@ export const DocBlock: Codec<T.DocBlock> = z.lazy((): Codec<T.DocBlock> => z.int
   annotations: z.exactOptional(z.array(MediaAnnotation)),
 }), z.object({
   type: z.literal("media"),
-  mediaKind: z.string(),
+  mediaKind: MediaKind,
   src: z.string(),
   caption: z.exactOptional(z.string()),
   annotations: z.exactOptional(z.array(MediaAnnotation)),
@@ -5247,7 +5252,7 @@ export const DocBlock: Codec<T.DocBlock> = z.lazy((): Codec<T.DocBlock> => z.int
 }), z.object({
   type: z.literal("issueList"),
   repo: z.exactOptional(z.string()),
-  status: z.exactOptional(z.string()),
+  status: z.exactOptional(IssueStatus),
   tag: z.exactOptional(z.string()),
   limit: z.exactOptional(z.number()),
 }), z.object({
@@ -5272,7 +5277,7 @@ export const DocBlock: Codec<T.DocBlock> = z.lazy((): Codec<T.DocBlock> => z.int
   type: z.literal("table"),
   headers: z.array(z.string()),
   rows: z.array(z.array(z.string())),
-  alignments: z.exactOptional(z.array(z.string())),
+  alignments: z.exactOptional(z.array(ColumnAlign)),
   columnWidths: z.exactOptional(z.array(z.number())),
   rowHeights: z.exactOptional(z.array(z.number())),
 }), z.object({
@@ -5314,7 +5319,7 @@ export const DocBlock: Codec<T.DocBlock> = z.lazy((): Codec<T.DocBlock> => z.int
   widgetId: z.string(),
   title: z.exactOptional(z.string()),
   source: z.exactOptional(z.string()),
-  propsJson: z.exactOptional(z.string()),
+  props: z.exactOptional(z.record(z.string(), z.unknown())),
   stateKey: z.exactOptional(z.string()),
   height: z.exactOptional(z.number()),
 })])));
@@ -5326,6 +5331,7 @@ export const DocView = z.object({
   wordCount: z.number(),
   extractedLinks: z.array(NoteLinkRef),
   annotationSummary: z.exactOptional(MediaAnnotationSummary),
+  titleEchoBlockId: z.exactOptional(z.string()),
 }) satisfies Codec<T.DocView>;
 export const DocMutationOp = z.discriminatedUnion("op", [z.object({
   op: z.literal("insertBlock"),

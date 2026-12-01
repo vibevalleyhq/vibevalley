@@ -5,6 +5,10 @@
   "noVersion": "\"{title}\" has no version {version}; the latest is {latest}",
   "made": "Made \"{title}\"",
   "withNote": "{said}: {note}",
+  "embedStats": {
+    "video": "{views} views · {likes} likes",
+    "post": "{likes} likes · {replies} replies"
+  },
   "preview": {
     "remove": "Delete \"{title}\" and its {n} versions"
   },

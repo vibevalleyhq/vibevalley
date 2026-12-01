@@ -128,7 +128,7 @@ export const agentPlayScenario = defineScenario({
           {
             id: "ag_add_1",
             type: "callout",
-            tone: "ok",
+            tone: "tip",
             title: "防重放压测结论 (沈括新增)",
             text: "10 并发 Refresh Token 请求完成归并，仅签发 1 组新凭证，无重复撤销告警。",
           },

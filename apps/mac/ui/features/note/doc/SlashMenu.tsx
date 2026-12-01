@@ -5,6 +5,8 @@ import { t } from "@vibevalley/i18n";
 import { Icon } from "../../../design/Icon";
 import { FloatingPanel } from "../../../design/Layer";
 import { Kbd } from "../../../design/layout";
+import { useVdpNode } from "../../../infra/vdpProbe";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import { filterSlashCommands, groupSlashCommands, setPendingSlashColumnCount, slashCommandDesc, slashCommandLabel, type SlashCommandItem } from "./docOps";
 
 interface SlashMenuProps {
@@ -87,6 +89,8 @@ export function SlashMenu(props: SlashMenuProps) {
   });
 
   let anchor: ViewRef | undefined;
+  let surface: ViewRef | undefined;
+  useVdpNode({ testId: untracked(() => props.testID ?? "doc-slash-menu"), role: "menu", getRef: () => surface });
   return (
     <>
       {/* Where the panel hangs: under the block, or over it near the window's bottom. */}
@@ -105,7 +109,12 @@ export function SlashMenu(props: SlashMenuProps) {
         offset={4}
         onClose={() => props.onClose()}
       >
-        <View testID={props.testID ?? "doc-slash-menu"} class="w-96 overflow-hidden rounded-lg border border-line-strong bg-elevated shadow-float">
+        <View
+          ref={(el) => {
+            surface = el;
+          }}
+          testID={props.testID ?? "doc-slash-menu"}
+          class="w-96 overflow-hidden rounded-lg border border-line-strong bg-elevated shadow-float">
           <View class="flex-row items-center justify-between border-b border-line px-2.5 py-1.5">
             <Text class="text-2xs font-semibold text-muted">{t("web.note.doc.addBlock")}</Text>
             <If when={props.query.trim().length > 0}>
@@ -160,5 +169,26 @@ export function SlashMenu(props: SlashMenuProps) {
         </View>
       </FloatingPanel>
     </>
+  );
+}
+
+/** The menu's opaque panel, registered for VDP so a scenario can find the open menu. */
+function SlashMenuSurface(props: { readonly testID: string; readonly placement?: "bottom" | "top" | undefined; readonly children?: JSX.Element }) {
+  let surfaceRef: ViewRef | undefined;
+  useVdpNode({ testId: untracked(() => props.testID), role: "menu", getRef: () => surfaceRef });
+  return (
+    <View
+      ref={(el) => {
+        surfaceRef = el;
+      }}
+      testID={props.testID}
+      class={
+        props.placement === "top"
+          ? "absolute bottom-full left-0 z-30 mb-1 w-96 overflow-hidden rounded-lg border border-line-strong bg-elevated shadow-float"
+          : "absolute top-full left-0 z-30 mt-1 w-96 overflow-hidden rounded-lg border border-line-strong bg-elevated shadow-float"
+      }
+    >
+      {props.children}
+    </View>
   );
 }

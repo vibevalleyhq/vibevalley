@@ -481,8 +481,8 @@ export interface VvWidgetProps extends ComponentHostProps {
   title?: string | null;
   /** JavaScript widget source exporting `render(state, ctx)` or returning a `vv.ui` node. */
   source: string;
-  /** Optional JSON object string of read-only props exposed at `vv.context.props`. */
-  propsJson?: string | null;
+  /** Optional read-only props object exposed at `vv.context.props`. */
+  props?: Readonly<Record<string, unknown>> | null;
   /** Optional collaborative widget state object (`vv.state`). */
   state?: Readonly<Record<string, unknown>> | null;
   /** Optional JSON object string of host context (`note`, `base`, `issue`) for `vv.context`. */
@@ -546,7 +546,7 @@ export interface VvCoreModule {
   /** The number each sibling block shows in a numbered list, given whether each sibling is `numbered`, in order; 0 for a block that is not (`vibevalley_core::note::doc::list_ordinals`). */
   docListOrdinals: (numbered: boolean[]) => number[];
   /** The issues a doc `issueList` block with these fields shows. */
-  issueListIssues: (issues: Issue[], repo?: string | null, status?: string | null, tag?: string | null, limit?: number | null) => Issue[];
+  issueListIssues: (issues: Issue[], repo?: string | null, status?: IssueStatus | null, tag?: string | null, limit?: number | null) => Issue[];
   /** A base cell as display text; no cell is `""`. */
   baseCellText: (cell?: BaseCellValue | null) => string;
   /** Whether a board or gallery card draws the cell (`vibevalley_core::note::base::card_shows_cell`). */

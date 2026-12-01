@@ -113,6 +113,9 @@ interface BlockItemProps {
   readonly onSplitListItem?: ((id: string, beforeMarkdown: string, afterMarkdown: string) => void) | undefined;
   /** Tab nests `id` under the sibling above it; Shift-Tab (`outdent`) moves it out one level. */
   readonly onIndentBlock?: ((id: string, outdent: boolean) => void) | undefined;
+  readonly onPopupOpen?: ((id: string, open: boolean) => void) | undefined;
+  /** The opening H1 that repeats the note's title (`DocView.titleEchoBlockId`): drawn as one quiet line. */
+  readonly titleEchoBlockId?: string | undefined;
   readonly onUpdateBlock: (id: string, next: DocBlock) => void;
   readonly onReplaceDoc?: ((nextBlocks: readonly DocBlock[]) => void) | undefined;
   readonly onInsertBefore?: ((beforeId: string, newBlock: DocBlock) => void) | undefined;
@@ -314,6 +317,7 @@ function renderNestedChild(child: () => DocBlock, props: BlockItemProps, prevChi
       onMergeBackward={props.onMergeBackward}
       onSplitListItem={props.onSplitListItem}
       onIndentBlock={props.onIndentBlock}
+      onPopupOpen={props.onPopupOpen}
       onUpdateBlock={props.onUpdateBlock}
       onReplaceDoc={props.onReplaceDoc}
       onInsertBefore={props.onInsertBefore}
@@ -408,6 +412,7 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => (
             <HeadingBlockView
               block={b()}
+              echoesTitle={props.titleEchoBlockId === b().id}
               notes={props.notes}
               issues={props.issues}
               focused={props.focusedBlockId === b().id}
@@ -417,6 +422,7 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               onSplit={props.onSplitBlock ? (s, e) => props.onSplitBlock?.(b().id, s, e) : undefined}
               onMergeBackward={props.onMergeBackward ? () => props.onMergeBackward?.(b().id) : undefined}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
+              onReplace={(next) => props.onUpdateBlock(b().id, next)}
               onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
@@ -443,6 +449,8 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               onSplit={(before, after) => props.onSplitListItem?.(b().id, before, after)}
               onMergeBackward={props.onMergeBackward ? () => props.onMergeBackward?.(b().id) : undefined}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
+              onReplace={(next) => props.onUpdateBlock(b().id, next)}
+              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
               onEditorTelemetry={props.onEditorTelemetry}
@@ -458,12 +466,15 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               block={b()}
               notes={props.notes}
               issues={props.issues}
+              focused={props.focusedBlockId === b().id}
               focusRequest={props.focusRequest}
               onFocus={() => props.onFocusBlock?.(b().id)}
               onFocusAdjacent={(dir) => props.onFocusAdjacent?.(b().id, dir)}
               onSplit={(before, after) => props.onSplitListItem?.(b().id, before, after)}
               onMergeBackward={props.onMergeBackward ? () => props.onMergeBackward?.(b().id) : undefined}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
+              onReplace={(next) => props.onUpdateBlock(b().id, next)}
+              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
               onEditorTelemetry={props.onEditorTelemetry}
@@ -479,11 +490,14 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               block={b()}
               notes={props.notes}
               issues={props.issues}
+              focused={props.focusedBlockId === b().id}
               focusRequest={props.focusRequest}
               onFocus={() => props.onFocusBlock?.(b().id)}
               onFocusAdjacent={(dir) => props.onFocusAdjacent?.(b().id, dir)}
               onMergeBackward={props.onMergeBackward ? () => props.onMergeBackward?.(b().id) : undefined}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
+              onReplace={(next) => props.onUpdateBlock(b().id, next)}
+              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
               onEditorTelemetry={props.onEditorTelemetry}
@@ -528,9 +542,11 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               block={b()}
               notes={props.notes}
               issues={props.issues}
+              focused={props.focusedBlockId === b().id}
               focusRequest={props.focusRequest}
               onFocus={() => props.onFocusBlock?.(b().id)}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
+              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
             />
@@ -866,6 +882,7 @@ export function BlockItem(props: BlockItemProps) {
     onUndoFallback: () => props.onUndoFallback?.() ?? false,
     onRedoFallback: () => props.onRedoFallback?.() ?? false,
     onIndent: (blockId, outdent) => props.onIndentBlock?.(blockId, outdent),
+    onPopupOpen: (blockId, open) => props.onPopupOpen?.(blockId, open),
   };
 
   let blockRef: ViewRef | undefined;

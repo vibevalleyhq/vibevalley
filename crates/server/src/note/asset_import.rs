@@ -291,7 +291,7 @@ pub(super) async fn import_asset_async(mgr: &Manager, req: &NoteAssetImportReque
         let block = DocBlock {
             id: block_id.clone(),
             kind: BlockKind::Media {
-                media_kind: "image".to_owned(),
+                media_kind: vibevalley_protocol::MediaKind::Image,
                 src: asset_path.clone(),
                 caption,
                 annotations: None,

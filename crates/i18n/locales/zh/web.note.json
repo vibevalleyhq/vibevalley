@@ -49,6 +49,9 @@
     "outgoing": "引用去向 ({n})",
     "backlinks": "反向链接 ({n})",
     "agentDiscovered": "Agent 发现 · {reason}",
+    "missingNote": "已删除的笔记",
+    "missingIssue": "已删除的工单",
+    "missingEntity": "已删除的条目",
     "removeLink": "移除关联",
     "relation": {
       "link": "引用",
@@ -622,7 +625,7 @@
     "linkedControl": "联动状态"
   },
   "embed": {
-    "facadeNotice": "点击按需加载 · 零后台常驻网页视图",
+    "facadeNotice": "点按加载播放器，不点不联网",
     "loadPlayer": "加载播放器",
     "unloadPlayer": "收起播放器",
     "openExternal": "在浏览器打开",

@@ -82,12 +82,12 @@ pub fn VvMarkdown(props: VvMarkdownProps, cx: Scope<VvMarkdownEvent>) -> impl In
                 .into_element()
         },
         move |raw| {
-            let (title, source, props_json, state, task_mode) = decode_fenced_widget(raw);
+            let (title, source, widget_props, state, task_mode) = decode_fenced_widget(raw);
             vv_widget()
                 .widget_id("md_widget")
                 .title(title.map(SharedString::from))
                 .source(source)
-                .props_json(props_json.map(SharedString::from))
+                .props(widget_props)
                 .state(state)
                 .task_mode(task_mode)
                 .on_state_change(move |ev: &VvWidgetStateEvent| {
@@ -101,20 +101,21 @@ pub fn VvMarkdown(props: VvMarkdownProps, cx: Scope<VvMarkdownEvent>) -> impl In
     )
 }
 
-fn decode_fenced_widget(raw: &str) -> (Option<String>, String, Option<String>, Option<crate::wire::JsonObject>, bool) {
+fn decode_fenced_widget(raw: &str) -> (Option<String>, String, Option<crate::wire::JsonObject>, Option<crate::wire::JsonObject>, bool) {
     let trimmed = raw.trim();
     if trimmed.starts_with('{')
         && let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(trimmed)
         && let Some(src) = map.get("source").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty())
     {
         let title = map.get("title").and_then(|v| v.as_str()).map(str::to_owned);
-        let props_json = map.get("props").map(ToString::to_string);
-        let state = map
-            .get("state")
-            .and_then(|v| v.as_object())
-            .map(|obj| crate::wire::JsonObject(obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect()));
+        let object = |key: &str| {
+            map.get(key)
+                .and_then(|v| v.as_object())
+                .map(|obj| crate::wire::JsonObject(obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect()))
+        };
+        let (widget_props, state) = (object("props"), object("state"));
         let task_mode = map.get("taskMode").and_then(|v| v.as_bool()).unwrap_or(false);
-        return (title, src.to_owned(), props_json, state, task_mode);
+        return (title, src.to_owned(), widget_props, state, task_mode);
     }
     (None, raw.to_owned(), None, None, false)
 }

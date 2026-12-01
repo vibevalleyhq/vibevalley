@@ -1,5 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, DocKpiItem } from "@vibevalley/protocol";
+import type { CalloutTone, DocBlock, DocKpiItem } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import type { IconName } from "../../../../design/icons";
@@ -7,7 +7,6 @@ import { matches } from "../../../../infra/base/search";
 
 export type BlockType = DocBlock["type"];
 type SlashCategory = "basic" | "structure" | "data";
-type CalloutTone = "info" | "tip" | "warn" | "danger" | "note";
 
 type SlashI18nId =
   | "prose"
@@ -571,7 +570,7 @@ export function createDefaultBlock(
       return {
         id,
         type: "kpi",
-        items: [{ label: "Metric", value: "0", delta: "+0%", tone: "ok" }],
+        items: [{ label: "Metric", value: "0" }],
       };
     case "chart":
       return {
@@ -807,7 +806,7 @@ export function turnBlockInto(block: DocBlock, targetType: BlockType, opts?: { r
 }
 
 export function buildChartSpecJson(block: Extract<DocBlock, { type: "chart" }>, width = 640): string {
-  const kind = block.kind === "line" || block.kind === "area" ? block.kind : "bar";
+  const kind = block.kind;
   return JSON.stringify({
     type: kind,
     width,
@@ -816,25 +815,6 @@ export function buildChartSpecJson(block: Extract<DocBlock, { type: "chart" }>, 
     series: block.series,
     ...(kind === "line" ? { interpolation: "smooth", showPoints: true } : { cornerRadius: 4 }),
   });
-}
-
-export const CALLOUT_TONES: readonly CalloutTone[] = ["info", "tip", "warn", "danger", "note"];
-
-function normalizeCalloutTone(tone: string): CalloutTone {
-  switch (tone) {
-    case "tip":
-    case "ok":
-      return "tip";
-    case "warn":
-      return "warn";
-    case "danger":
-    case "bad":
-      return "danger";
-    case "note":
-      return "note";
-    default:
-      return "info";
-  }
 }
 
 interface CalloutVisual {
@@ -849,8 +829,7 @@ interface CalloutVisual {
 }
 
 // Water is reserved for "in progress" (docs/design/01-philosophy-and-tokens.md), so plain information stays neutral.
-export function calloutVisualOf(rawTone: string): CalloutVisual {
-  const tone = normalizeCalloutTone(rawTone);
+export function calloutVisualOf(tone: CalloutTone): CalloutVisual {
   switch (tone) {
     case "tip":
       return { tone, label: t("web.note.doc.calloutTones.tip"), icon: "check", iconTone: "leaf", barClass: "bg-leaf", tint: { token: "leaf", part: 0.07 } };
@@ -879,8 +858,8 @@ export function calloutVisualOf(rawTone: string): CalloutVisual {
   }
 }
 
-export function calloutToneLabel(rawTone: CalloutTone): string {
-  return calloutVisualOf(rawTone).label;
+export function calloutToneLabel(tone: CalloutTone): string {
+  return calloutVisualOf(tone).label;
 }
 
 export function isTurnIntoActive(block: DocBlock, opt: TurnIntoOption): boolean {

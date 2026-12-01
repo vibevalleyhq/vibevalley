@@ -60,7 +60,6 @@ export {
 export {
   type BlockType,
   buildChartSpecJson,
-  CALLOUT_TONES,
   calloutToneLabel,
   calloutVisualOf,
   createDefaultBlock,

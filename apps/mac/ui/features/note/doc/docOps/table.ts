@@ -1,8 +1,7 @@
-import type { DocBlock } from "@vibevalley/protocol";
+import { ColumnAlignValues, type ColumnAlign, type DocBlock } from "@vibevalley/protocol";
 
 import { plainText } from "../../../../infra/rich";
 
-type TableAlignment = "left" | "center" | "right" | "";
 type TableBlock = Extract<DocBlock, { type: "table" }>;
 
 export const DEFAULT_TABLE_COL_WIDTH = 180;
@@ -113,7 +112,7 @@ export function isNumericTableColumn(rows: readonly (readonly string[])[], col: 
 }
 
 /** Numbers line up on the right unless the column was centered or right-aligned on purpose. */
-export function effectiveTableAlignment(align: string | undefined, numeric: boolean): "left" | "center" | "right" {
+export function effectiveTableAlignment(align: ColumnAlign | undefined, numeric: boolean): ColumnAlign {
   if (align === "center" || align === "right") return align;
   return numeric ? "right" : "left";
 }
@@ -347,11 +346,9 @@ export function updateTableCell(block: TableBlock, rowIndex: number, colIndex: n
 }
 
 export function cycleTableAlignment(block: TableBlock, colIndex: number): TableBlock {
-  const order: readonly TableAlignment[] = ["left", "center", "right"];
   const current = block.alignments?.[colIndex] ?? "left";
-  const curIdx = order.findIndex((a) => a === current);
-  const nextAlign = order[(curIdx + 1) % order.length] ?? "left";
-  const base = block.headers.map((_, idx) => block.alignments?.[idx] ?? "left");
+  const nextAlign = ColumnAlignValues[(ColumnAlignValues.indexOf(current) + 1) % ColumnAlignValues.length] ?? "left";
+  const base = block.headers.map((_, idx): ColumnAlign => block.alignments?.[idx] ?? "left");
   base[colIndex] = nextAlign;
   return { ...block, alignments: base };
 }

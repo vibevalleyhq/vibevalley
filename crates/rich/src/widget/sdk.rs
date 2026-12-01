@@ -534,7 +534,7 @@ pub(crate) fn state_map_to_json(state: &BTreeMap<String, Value>) -> Value {
 }
 
 /// Parses a raw `contextJson` string into [`WidgetContextInfo`] with Papertrails theme defaults.
-pub(crate) fn build_widget_context(props_json: Option<&str>, context_json: Option<&str>, dark: bool, reduce_motion: bool) -> WidgetContextInfo {
+pub(crate) fn build_widget_context(props: Option<&crate::wire::JsonObject>, context_json: Option<&str>, dark: bool, reduce_motion: bool) -> WidgetContextInfo {
     let mut info = WidgetContextInfo {
         theme: WidgetThemeContext::for_mode(dark, reduce_motion),
         ..WidgetContextInfo::default()
@@ -546,10 +546,8 @@ pub(crate) fn build_widget_context(props_json: Option<&str>, context_json: Optio
         info.base = map.get("base").cloned();
         info.issue = map.get("issue").cloned();
     }
-    if let Some(raw_props) = props_json.map(str::trim).filter(|s| !s.is_empty())
-        && let Ok(parsed) = serde_json::from_str::<Value>(raw_props)
-    {
-        info.props = parsed;
+    if let Some(props) = props {
+        info.props = Value::Object(props.as_map().iter().map(|(k, v)| (k.clone(), v.clone())).collect());
     }
     info
 }

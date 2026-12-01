@@ -412,6 +412,23 @@ export const docEditorScenario = defineScenario({
       );
       await v.assertPresent(`doc-list-item-${newItemId}`);
 
+      // `/` opens the block menu in a todo and in a heading as it does in a paragraph (#265).
+      for (const blockId of ["ed_todo", "ed_h1"]) {
+        const box = await readBounds(v, `doc-block-input-${blockId}`);
+        await v.click(Math.round(box.x + 24), Math.round(box.y + 10));
+        await v.settle(40);
+        await v.key("end");
+        await v.type(" /");
+        await v.wait(`doc-slash-menu-${blockId}`);
+        if (blockId === "ed_todo") {
+          await v.shot(`02b-doc-editor-todo-slash-${primaryTheme}`, { label: `Slash Menu in a Todo (${primaryTheme})`, settleMs: 60 });
+        }
+        await v.key("escape");
+        await v.key("backspace");
+        await v.key("backspace");
+        await v.settle(40);
+      }
+
       const parentText = await readBounds(v, "doc-block-input-ed_list_2");
       const nestedItem = await readBounds(v, "doc-list-item-ed_list_2a");
       assertInvariant(

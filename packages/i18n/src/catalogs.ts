@@ -2642,6 +2642,9 @@ export const catalogs = {
         outgoing: "引用去向 ({n})",
         backlinks: "反向链接 ({n})",
         agentDiscovered: "Agent 发现 · {reason}",
+        missingNote: "已删除的笔记",
+        missingIssue: "已删除的工单",
+        missingEntity: "已删除的条目",
         removeLink: "移除关联",
         relation: {
           link: "引用",
@@ -3167,7 +3170,7 @@ export const catalogs = {
         linkedControl: "联动状态",
       },
       embed: {
-        facadeNotice: "点击按需加载 · 零后台常驻网页视图",
+        facadeNotice: "点按加载播放器，不点不联网",
         loadPlayer: "加载播放器",
         unloadPlayer: "收起播放器",
         openExternal: "在浏览器打开",
@@ -7443,6 +7446,9 @@ export const catalogs = {
         outgoing: "Outgoing links ({n})",
         backlinks: "Backlinks ({n})",
         agentDiscovered: "Agent discovered · {reason}",
+        missingNote: "Deleted note",
+        missingIssue: "Deleted issue",
+        missingEntity: "Deleted item",
         removeLink: "Remove link",
         relation: {
           link: "link",
@@ -7975,7 +7981,7 @@ export const catalogs = {
         linkedControl: "Linked State",
       },
       embed: {
-        facadeNotice: "Click-to-load · Zero background WebView",
+        facadeNotice: "Press to load the player; nothing loads until then",
         loadPlayer: "Load Player",
         unloadPlayer: "Unload Player",
         openExternal: "Open Link",
@@ -12737,6 +12743,9 @@ export interface Messages {
   "web.note.issue.unlinkedToast": { readonly title: string | number };
   "web.note.links.agentDiscovered": { readonly reason: string | number };
   "web.note.links.backlinks": { readonly n: string | number };
+  "web.note.links.missingEntity": undefined;
+  "web.note.links.missingIssue": undefined;
+  "web.note.links.missingNote": undefined;
   "web.note.links.outgoing": { readonly n: string | number };
   "web.note.links.relation.discusses": undefined;
   "web.note.links.relation.duplicate": undefined;

@@ -5,6 +5,7 @@ import { t } from "@vibevalley/i18n";
 import type {
   DocBlock,
   DocView,
+  EntityKind,
   EntityLink,
   EntityLinkListResult,
   Issue,
@@ -142,6 +143,22 @@ function relationLabel(rel: RelationKind): string {
   }
 }
 
+/** What a link row says when the server found no title for its other end: that end was deleted. Never its raw id. */
+function missingEntityLabel(kind: EntityKind): string {
+  switch (kind) {
+    case "note":
+      return t("web.note.links.missingNote");
+    case "issue":
+      return t("web.note.links.missingIssue");
+    case "channel":
+    case "project":
+    case "message":
+    case "session":
+    case "pull":
+      return t("web.note.links.missingEntity");
+  }
+}
+
 function LinkRowItem(props: {
   readonly link: EntityLink;
   readonly idPrefix: string;
@@ -163,7 +180,9 @@ function LinkRowItem(props: {
       class="flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-hover"
     >
       <Icon name={entityKind() === "note" ? "notes" : entityKind() === "channel" ? "chat" : "issues"} size={13} tone="muted" />
-      <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{props.link.title || entityId()}</Text>
+      <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${props.link.title ? "text-ink" : "text-faint"}`}>
+        {props.link.title || missingEntityLabel(entityKind())}
+      </Text>
       <If when={props.link.origin === "agent" ? props.link.reason : undefined}>
         {(reason) => (
           <View class="shrink-0 rounded-xs bg-side px-1.5 py-px">
@@ -197,6 +216,16 @@ export function BlockDocView(props: BlockDocViewProps) {
   const dirty = signal(false);
   const saving = signal(false);
   const linksOpen = signal(true);
+  // Blocks whose slash or link menu is open: collaborators' name labels step aside so they never sit on a menu.
+  const openPopups = signal<ReadonlySet<string>>(new Set());
+  const handlePopupOpen = (id: string, open: boolean) => {
+    const cur = untracked(openPopups);
+    if (cur.has(id) === open) return;
+    const next = new Set(cur);
+    if (open) next.add(id);
+    else next.delete(id);
+    openPopups.set(next);
+  };
   const coverOverride = signal<{ readonly cover?: NoteCover | undefined } | undefined>(undefined);
   const aiImagePromptState = signal<{ readonly afterBlockId?: string | undefined; readonly defaultSetAsCover?: boolean | undefined } | undefined>(undefined);
   const lightboxPicture = signal<Picture | undefined>(undefined);
@@ -1322,6 +1351,8 @@ export function BlockDocView(props: BlockDocViewProps) {
                       onMergeBackward={handleMergeBackward}
                       onSplitListItem={handleSplitListItem}
                       onIndentBlock={handleIndentBlock}
+                      onPopupOpen={handlePopupOpen}
+                      titleEchoBlockId={props.docView?.titleEchoBlockId}
                       onUpdateBlock={handleUpdateBlock}
                       onInsertBefore={handleInsertBefore}
                       onInsertAfter={handleInsertAfter}
@@ -1445,13 +1476,15 @@ export function BlockDocView(props: BlockDocViewProps) {
                       class="pointer-events-none absolute"
                       style={{ top: resolvedPlacement().caretTop, left: resolvedPlacement().caretLeft }}
                     />
-                    <CollaboratorCaretLabel
-                      peer={p()}
-                      testIdPrefix="doc-presence-badge"
-                      motionKey={`${p().nodeId ?? p().selector ?? ""}:${p().offset ?? 0}:${p().endOffset ?? ""}`}
-                      below={labelPlacement().below}
-                      style={{ top: labelPlacement().top, left: labelPlacement().left }}
-                    />
+                    <If when={openPopups().size === 0}>
+                      <CollaboratorCaretLabel
+                        peer={p()}
+                        testIdPrefix="doc-presence-badge"
+                        motionKey={`${p().nodeId ?? p().selector ?? ""}:${p().offset ?? 0}:${p().endOffset ?? ""}`}
+                        below={labelPlacement().below}
+                        style={{ top: labelPlacement().top, left: labelPlacement().left }}
+                      />
+                    </If>
                   </>
                 );
               }}
