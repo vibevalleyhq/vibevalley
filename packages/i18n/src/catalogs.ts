@@ -3245,7 +3245,6 @@ export const catalogs = {
         all: "全部角色",
         title: "主助手",
         intro: "主助手不当执行会话：听你说要做什么，派执行会话去做，盯着进度，转告结果。",
-        look: "长相是{name}。",
         profile: "改它的角色",
         runsLink: "查看轨迹",
         tabs: "主助手的",
@@ -3255,7 +3254,7 @@ export const catalogs = {
         about:
           "它收到的话、调的每个工具（点一行看参数和结果）、它说的话。新的在下面，一直留着最近的 1000 步。哪一轮做错了，在它收到的话上点「这一轮做错了」，写一句应该怎样，存成一条评测。",
       },
-      approval: { title: "待审批的工具调用", allow: "允许这次调用", deny: "拒绝这次调用", unavailable: "读不到待审批的工具调用：{why}" },
+      approval: { title: "待审批的工具调用", allow: "允许这次调用", deny: "拒绝这次调用", unavailable: "读不到待审批的工具调用：{why}", retry: "重试" },
     },
     "web.provider": {
       speechNotice: "在媒体库生成单人语音（WAV/MP3，非流式）；保存设置不触发生成。",
@@ -8040,7 +8039,6 @@ export const catalogs = {
         all: "All profiles",
         title: "Assistant",
         intro: "The assistant is not a helper: it hears what you want done, sends helpers to do it, watches progress and passes on results.",
-        look: "It looks like {name}.",
         profile: "Edit its profile",
         runsLink: "View runs",
         tabs: "The assistant's",
@@ -8055,6 +8053,7 @@ export const catalogs = {
         allow: "Allow this call",
         deny: "Deny this call",
         unavailable: "Could not load pending tool calls: {why}",
+        retry: "Retry",
       },
     },
     "web.provider": {
@@ -12856,6 +12855,7 @@ export interface Messages {
   "web.note.widget.timeoutError": undefined;
   "web.orchestrator.approval.allow": undefined;
   "web.orchestrator.approval.deny": undefined;
+  "web.orchestrator.approval.retry": undefined;
   "web.orchestrator.approval.title": undefined;
   "web.orchestrator.approval.unavailable": { readonly why: string | number };
   "web.orchestrator.looks.auntie.blurb": undefined;
@@ -12874,7 +12874,6 @@ export interface Messages {
   "web.orchestrator.orchestrator.all": undefined;
   "web.orchestrator.orchestrator.heard": undefined;
   "web.orchestrator.orchestrator.intro": undefined;
-  "web.orchestrator.orchestrator.look": { readonly name: string | number };
   "web.orchestrator.orchestrator.profile": undefined;
   "web.orchestrator.orchestrator.quiet": undefined;
   "web.orchestrator.orchestrator.runsLink": undefined;

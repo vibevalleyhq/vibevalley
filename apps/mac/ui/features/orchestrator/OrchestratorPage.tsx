@@ -65,7 +65,7 @@ function OrchestratorOf(props: { agent: string; tab: Tab }) {
         <Text class="text-xs text-muted group-hover:text-ink">{t("web.orchestrator.orchestrator.all")}</Text>
       </A>
       <View class="flex-row flex-wrap items-center gap-4">
-        <View class="size-18 shrink-0 items-center justify-center rounded-lg border border-line bg-side">
+        <View class="size-18 shrink-0 items-center justify-center rounded-lg bg-side">
           <OrchestratorFace size={64} agent={props.agent} />
         </View>
         <View class="min-w-0 flex-1 gap-1">
@@ -81,9 +81,7 @@ function OrchestratorOf(props: { agent: string; tab: Tab }) {
               )}
             </If>
           </View>
-          <Text class="text-sm leading-relaxed text-muted">
-            {`${t("web.orchestrator.orchestrator.intro")}${look() ? t("web.orchestrator.orchestrator.look", { name: look()?.name ?? "" }) : ""}`}
-          </Text>
+          <Text class="text-sm leading-relaxed text-muted">{t("web.orchestrator.orchestrator.intro")}</Text>
         </View>
         <View class="shrink-0 flex-row flex-wrap items-center gap-2">
           <A
@@ -117,7 +115,7 @@ function OrchestratorOf(props: { agent: string; tab: Tab }) {
   );
   return (
     <Scroll testID="orchestrator-page" class="h-full flex-1 bg-page" contentClass="px-5 pb-5">
-      <View class="w-full max-w-4xl gap-4">
+      <View class="w-full max-w-4xl gap-4 self-center">
         {head()}
         {bar()}
         <If when={at() === "memory"} else={<VoiceForm part="agent" />}>
