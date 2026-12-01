@@ -1015,6 +1015,7 @@ mod tests {
                     scope: vibevalley_protocol::SCOPE_REMOTE_CLIENT.into(),
                     created_at: 1000,
                     last_seen_at: None,
+                    expires_at: None,
                     revoked_at: None,
                 },
                 "token": token,

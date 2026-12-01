@@ -2,7 +2,7 @@ import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { ChatToolStepProjection, ToolPreview } from "@vibevalley/protocol";
+import type { ChatToolStepProjection, ToolAction, ToolPreview } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { CodeBlock } from "../../design/code/CodeBlock";
@@ -14,7 +14,7 @@ import { motionClass } from "../../design/motion";
 import { Dot } from "../../design/Tag";
 import { mix } from "../../design/tone";
 import { api, background } from "../../infra/api";
-import { useNow } from "../../infra/base/dom";
+import { useNow, variant } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
 import { coreBridge, richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
 import { useVdpNode } from "../../infra/vdpProbe";
@@ -36,7 +36,7 @@ import { ShellIconButton } from "../chrome";
 import { AttachmentThumbs } from "./AttachmentThumbs";
 import { CopyTextButton, EditPatch, ExitChip, FieldRows, LineCounts, PermissionPreview, TerminalBlock, WebBody } from "./ToolPreviews";
 
-function actionIconFor(action: SessionEvent["action"]): IconName {
+function actionIconFor(action: ToolAction | undefined): IconName {
   if (action !== undefined && action in actionIcon) return actionIcon[action];
   return "bolt";
 }
@@ -376,7 +376,7 @@ function PlanBody(props: { preview: Extract<ToolPreview, { kind: "plan" }> }) {
 }
 
 export function ToolCallCard(props: {
-  step: SessionEvent;
+  step: Extract<SessionEvent, { type: "tool/call" }>;
   durationMs?: number | undefined;
   embedded?: boolean | undefined;
   projected?: ChatToolStepProjection | undefined;
@@ -823,16 +823,18 @@ export function ActivityGroup(props: {
                     onToggleExpand={props.onToggleExpand}
                   />
                 </If>
-                <If when={entry().step.type === "tool/call"}>
-                  <ToolCallCard
-                    step={entry().step}
-                    durationMs={entry().durationMs}
-                    embedded
-                    projected={props.toolEntries?.get(entry().step.seq)}
-                    denied={props.deniedToolSeqs?.has(entry().step.seq)}
-                    expandedKeys={props.expandedKeys}
-                    onToggleExpand={props.onToggleExpand}
-                  />
+                <If when={variant(entry().step, "type", "tool/call")}>
+                  {(toolStep) => (
+                    <ToolCallCard
+                      step={toolStep()}
+                      durationMs={entry().durationMs}
+                      embedded
+                      projected={props.toolEntries?.get(toolStep().seq)}
+                      denied={props.deniedToolSeqs?.has(toolStep().seq)}
+                      expandedKeys={props.expandedKeys}
+                      onToggleExpand={props.onToggleExpand}
+                    />
+                  )}
                 </If>
                 <If when={entry().step.type === "memory/recalled"}>
                   <MemoryRecalledRow step={entry().step} embedded />
@@ -860,14 +862,15 @@ export function SubagentGroup(props: {
     () => props.expandedKeys,
     () => props.onToggleExpand,
   );
-  const open = computed(() => toggled() ?? props.item.task.ok === false);
+  const taskCall = () => (props.item.task.type === "tool/call" ? props.item.task : undefined);
+  const open = computed(() => toggled() ?? taskCall()?.ok === false);
   const brief = computed(() => {
     const p = props.toolEntries?.get(props.item.task.seq)?.preview;
     return p?.kind === "subagent" ? p : undefined;
   });
-  const running = () => props.item.task.ok === undefined && props.working;
-  const failed = () => props.item.task.ok === false;
-  const title = computed(() => brief()?.description ?? props.item.task.actionText ?? props.item.task.tool ?? "");
+  const running = () => taskCall()?.ok === undefined && props.working;
+  const failed = () => taskCall()?.ok === false;
+  const title = computed(() => brief()?.description ?? taskCall()?.actionText ?? taskCall()?.tool ?? "");
   return (
     <View testID={`chat-subagent-${props.item.task.seq}`} class="overflow-hidden rounded-lg border border-line bg-side">
       <View
@@ -930,16 +933,18 @@ export function SubagentGroup(props: {
                         onToggleExpand={props.onToggleExpand}
                       />
                     </If>
-                    <If when={entry().step.type === "tool/call"}>
-                      <ToolCallCard
-                        step={entry().step}
-                        durationMs={entry().durationMs}
-                        embedded
-                        projected={props.toolEntries?.get(entry().step.seq)}
-                        denied={props.deniedToolSeqs?.has(entry().step.seq)}
-                        expandedKeys={props.expandedKeys}
-                        onToggleExpand={props.onToggleExpand}
-                      />
+                    <If when={variant(entry().step, "type", "tool/call")}>
+                      {(toolStep) => (
+                        <ToolCallCard
+                          step={toolStep()}
+                          durationMs={entry().durationMs}
+                          embedded
+                          projected={props.toolEntries?.get(toolStep().seq)}
+                          denied={props.deniedToolSeqs?.has(toolStep().seq)}
+                          expandedKeys={props.expandedKeys}
+                          onToggleExpand={props.onToggleExpand}
+                        />
+                      )}
                     </If>
                     <If when={entry().step.type === "memory/recalled"}>
                       <MemoryRecalledRow step={entry().step} embedded />
@@ -954,7 +959,7 @@ export function SubagentGroup(props: {
               </Each>
             </View>
           </If>
-          <If when={props.item.task.output}>
+          <If when={taskCall()?.output}>
             {(result) => (
               <View testID={`chat-subagent-result-${props.item.task.seq}`} class="gap-1 px-3">
                 <Text class="text-2xs font-semibold text-muted">{t("web.shell.chat.subagentResult")}</Text>

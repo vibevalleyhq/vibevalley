@@ -2,4 +2,4 @@
 
 mod propagate;
 
-pub use propagate::{spawn_blocking_traced, spawn_traced};
+pub use propagate::{current_trace_id, spawn_blocking_traced, spawn_traced, with_trace_id};

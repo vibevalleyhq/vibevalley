@@ -1320,11 +1320,30 @@ async fn trace_id_propagates_to_voyage_jsonl_and_omits_none_or_zero() {
     session.prompt_with(text("turn-none"), TurnOptions::default()).await.unwrap();
     until(&mut rx, turn_finished).await;
 
-    session.prompt_with(text("turn-zero"), TurnOptions { trace_id: Some(0) }).await.unwrap();
+    session
+        .prompt_with(text("turn-zero"), TurnOptions { trace_id: Some("0".into()) })
+        .await
+        .unwrap();
     until(&mut rx, turn_finished).await;
 
-    session.prompt_with(text("turn-traced"), TurnOptions { trace_id: Some(777) }).await.unwrap();
-    session.queue_with(text("turn-queued"), TurnOptions { trace_id: Some(888) }).await.unwrap();
+    session
+        .prompt_with(
+            text("turn-traced"),
+            TurnOptions {
+                trace_id: Some("01ARZ3NDEKTSV4RRFFQ69G5FAV".into()),
+            },
+        )
+        .await
+        .unwrap();
+    session
+        .queue_with(
+            text("turn-queued"),
+            TurnOptions {
+                trace_id: Some("01ARZ3NDEKTSV4RRFFQ69G5FAW".into()),
+            },
+        )
+        .await
+        .unwrap();
     until(&mut rx, turn_finished).await;
     until(&mut rx, turn_finished).await;
 
@@ -1357,20 +1376,73 @@ async fn trace_id_propagates_to_voyage_jsonl_and_omits_none_or_zero() {
         assert!(json_line.get("traceId").is_none(), "traceId must be omitted for {unset}: {json_line}");
     }
 
-    for (label, expected) in [("turn-traced", 777_u64), ("turn-queued", 888_u64)] {
+    for (label, expected) in [("turn-traced", "01ARZ3NDEKTSV4RRFFQ69G5FAV"), ("turn-queued", "01ARZ3NDEKTSV4RRFFQ69G5FAW")] {
         let (rec, json_line) = line_for_text(label);
-        assert_eq!(rec.trace_id, Some(expected), "{label}");
+        assert_eq!(rec.trace_id.as_deref(), Some(expected), "{label}");
         assert_eq!(json_line["traceId"], serde_json::json!(expected), "{label}");
     }
 
     let mut zero_rec = crate::voyage::Record::new(crate::voyage::Kind::Frame, "s".into(), 1);
-    zero_rec.trace_id = Some(0);
+    zero_rec.trace_id = Some("0".into());
     let encoded = serde_json::to_string(&zero_rec).unwrap();
-    assert!(!encoded.contains("traceId"), "Some(0) must be omitted from JSON: {encoded}");
-    let decoded_zero: crate::voyage::Record = serde_json::from_str(r#"{"seq":0,"kind":"frame","sessionId":"s","agentPath":[],"traceId":0}"#).unwrap();
+    assert!(!encoded.contains("traceId"), "Some(\"0\") must be omitted from JSON: {encoded}");
+    let decoded_zero: crate::voyage::Record = serde_json::from_str(r#"{"seq":0,"kind":"frame","sessionId":"s","agentPath":[],"traceId":"0"}"#).unwrap();
     assert_eq!(decoded_zero.trace_id, None);
-    let decoded_nonzero: crate::voyage::Record = serde_json::from_str(r#"{"seq":0,"kind":"frame","sessionId":"s","agentPath":[],"traceId":42}"#).unwrap();
-    assert_eq!(decoded_nonzero.trace_id, Some(42));
+    let decoded_nonzero: crate::voyage::Record =
+        serde_json::from_str(r#"{"seq":0,"kind":"frame","sessionId":"s","agentPath":[],"traceId":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}"#).unwrap();
+    assert_eq!(decoded_nonzero.trace_id.as_deref(), Some("01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+}
+
+#[tokio::test]
+async fn session_level_trace_id_propagates_to_events_and_allows_turn_override() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session-traced.jsonl");
+    let runtime = ScriptedRuntime::new("s", Script::new().turn(vec![Step::text("{prompt}")]));
+    let session_trace = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    let turn_trace = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+    let session = runtime
+        .open(SessionOptions {
+            record_to: Some(path.clone()),
+            trace_id: Some(session_trace.into()),
+            ..opts()
+        })
+        .await
+        .unwrap();
+    let mut rx = session.events();
+
+    session.prompt(text("inherits-session")).await.unwrap();
+    until(&mut rx, turn_finished).await;
+
+    session
+        .prompt_with(
+            text("overrides-turn"),
+            TurnOptions {
+                trace_id: Some(turn_trace.into()),
+            },
+        )
+        .await
+        .unwrap();
+    until(&mut rx, turn_finished).await;
+
+    session.prompt(text("back-to-session")).await.unwrap();
+    until(&mut rx, turn_finished).await;
+    session.dispose().await;
+    until(&mut rx, |k| matches!(k, EventKind::SessionEnded)).await;
+
+    let mut reader = crate::voyage::Reader::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).unwrap();
+    let mut records = Vec::new();
+    while let Some(rec) = reader.read().unwrap() {
+        records.push(rec);
+    }
+    let trace_for = |needle: &str| {
+        records
+            .iter()
+            .find(|rec| rec.events.iter().any(|e| e["kind"] == "text_delta" && e["text"] == needle))
+            .and_then(|rec| rec.trace_id.clone())
+    };
+    assert_eq!(trace_for("inherits-session").as_deref(), Some(session_trace));
+    assert_eq!(trace_for("overrides-turn").as_deref(), Some(turn_trace));
+    assert_eq!(trace_for("back-to-session").as_deref(), Some(session_trace));
 }
 
 #[test]

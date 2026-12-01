@@ -87,6 +87,8 @@ export interface RemoteSession {
   /** Answers a session's interaction request and drops it from the pending list once the server took the answer. */
   readonly respondInteraction: (input: SessionRespondInteractionInput) => Promise<void>;
   readonly subscribe: Transport["subscribe"];
+  /** Mints (with short-lived local cache) a resource-scoped signed URL for a binary media/attachment route without exposing the device token. */
+  readonly signMediaUrl: (path: string) => Promise<string | undefined>;
   readonly dispose: () => void;
 }
 
@@ -401,8 +403,63 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
     }
   };
 
+  const signedMediaCache = new Map<string, { readonly url: string; readonly expiresAt: number }>();
+  const TOKEN_ROTATE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+  const SIGNED_URL_REFRESH_BUFFER_MS = 30_000;
+  let rotationInFlight = false;
+
+  const maybeRotateTokenSilently = (creds: StoredCredentials, activeTransport: Transport) => {
+    if (rotationInFlight || disposed) return;
+    rotationInFlight = true;
+    void trackTask(
+      (async () => {
+        try {
+          const whoami = await api.remote.whoami();
+          const expiresAt = whoami.device?.expiresAt;
+          if (disposed || transport !== activeTransport || expiresAt === undefined) return;
+          if (expiresAt - Date.now() > TOKEN_ROTATE_WINDOW_MS) return;
+          const rotated = await api.remote.device.rotate();
+          if (disposed || transport !== activeTransport) return;
+          const updated: StoredCredentials = {
+            ...creds,
+            token: rotated.token,
+            deviceName: rotated.device.name || creds.deviceName,
+          };
+          await saveCredentials(updated, tokenStore);
+          if (disposed || transport !== activeTransport) return;
+          credentials.set(updated);
+          connectWith(updated);
+        } catch (err: unknown) {
+          console.warn("[mobile/session] silent token rotation skipped", err);
+        } finally {
+          rotationInFlight = false;
+        }
+      })(),
+    );
+  };
+
+  const signMediaUrl = async (path: string): Promise<string | undefined> => {
+    if (disposed) return undefined;
+    const creds = untracked(credentials);
+    if (!creds || !transport) return undefined;
+    const normalizedPath = path.trim();
+    if (normalizedPath === "") return undefined;
+    const cached = signedMediaCache.get(normalizedPath);
+    if (cached && cached.expiresAt - Date.now() > SIGNED_URL_REFRESH_BUFFER_MS) {
+      return cached.url;
+    }
+    try {
+      const signed = await api.remote.media.sign({ path: normalizedPath });
+      signedMediaCache.set(normalizedPath, { url: signed.url, expiresAt: signed.expiresAt });
+      return signed.url;
+    } catch {
+      return undefined;
+    }
+  };
+
   const connectWith = (creds: StoredCredentials) => {
     teardownTransport();
+    signedMediaCache.clear();
     if (disposed) return;
     connectionState.set("connecting");
     const next = createHttpRemoteTransport({
@@ -410,7 +467,12 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
       token: creds.token,
       ...(options?.fetch ? { fetch: options.fetch } : {}),
       onConnectionChange: (state) => {
-        if (!disposed) connectionState.set(state);
+        if (!disposed) {
+          connectionState.set(state);
+          if (state === "connected") {
+            maybeRotateTokenSilently(creds, next);
+          }
+        }
       },
       onDecodeError: (error) => {
         logMobile("warn", "mobile/session", `remote decode error (${error.stream}:${error.topic}): ${error.reason}`);
@@ -698,6 +760,7 @@ export function createRemoteSession(options?: RemoteSessionOptions): RemoteSessi
     respondPermission,
     respondInteraction,
     subscribe,
+    signMediaUrl,
     dispose,
   };
 }

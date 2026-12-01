@@ -129,7 +129,7 @@ export function DevToolsApp() {
     if (current) snapshot.set({ ...current, overrides: next });
   };
 
-  const onJumpToTimeline = (target: { traceId?: number | undefined; timestampMs: number }) => {
+  const onJumpToTimeline = (target: { traceId?: string | undefined; timestampMs: number }) => {
     jumpSeq += 1;
     timelineFocus.set({
       ...(target.traceId !== undefined ? { traceId: target.traceId } : {}),
@@ -139,7 +139,7 @@ export function DevToolsApp() {
     activeTab.set("timeline");
   };
 
-  const onJumpToTrajectory = (target: { traceId?: number | undefined; timestampMs: number; summary: string }) => {
+  const onJumpToTrajectory = (target: { traceId?: string | undefined; timestampMs: number; summary: string }) => {
     jumpSeq += 1;
     trajectoryFocus.set({
       ...(target.traceId !== undefined ? { traceId: target.traceId } : {}),

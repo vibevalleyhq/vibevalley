@@ -518,6 +518,10 @@ export abstract class VibeValleyApiMethods {
     whoami: (options?: { signal?: AbortSignal }): Promise<T.RemoteWhoami> => this.call("remote.whoami", undefined, options),
     device: {
       revoke: (a: T.RemoteDeviceRevokeRequest, options?: { signal?: AbortSignal }): Promise<void> => this.call("remote.device.revoke", a, options),
+      rotate: (options?: { signal?: AbortSignal }): Promise<T.RemoteDeviceRotateResult> => this.call("remote.device.rotate", undefined, options),
+    },
+    media: {
+      sign: (a: T.RemoteMediaSignRequest, options?: { signal?: AbortSignal }): Promise<T.RemoteMediaSignResult> => this.call("remote.media.sign", a, options),
     },
     pair: {
       create: (options?: { signal?: AbortSignal }): Promise<T.RemotePairCode> => this.call("remote.pair.create", undefined, options),

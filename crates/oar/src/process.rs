@@ -581,10 +581,11 @@ pub fn recent_wire_traces() -> Vec<WireTraceSnapshot> {
 pub(crate) struct Trace {
     file: Option<Mutex<File>>,
     ring_slot: Arc<Mutex<SessionWireBuffer>>,
+    trace_id: Option<String>,
 }
 
 impl Trace {
-    fn open(label: &str, pid: u32) -> Self {
+    fn open(label: &str, pid: u32, trace_id: Option<String>) -> Self {
         let file = std::env::var_os("VIBEVALLEY_AGENTS_TRACE").and_then(|dir| {
             let dir = PathBuf::from(dir);
             std::fs::create_dir_all(&dir).ok()?;
@@ -594,6 +595,7 @@ impl Trace {
         Self {
             file: file.map(Mutex::new),
             ring_slot,
+            trace_id: crate::voyage::normalize_trace_id(trace_id),
         }
     }
 
@@ -604,7 +606,11 @@ impl Trace {
         if let Some(file) = &self.file {
             let parsed = serde_json::from_str::<serde_json::Value>(line).unwrap_or_else(|_| json!(line));
             let mut file = file.lock();
-            let _ = writeln!(file, "{}", json!({ "dir": direction, "line": parsed }));
+            if let Some(trace_id) = &self.trace_id {
+                let _ = writeln!(file, "{}", json!({ "dir": direction, "traceId": trace_id, "line": parsed }));
+            } else {
+                let _ = writeln!(file, "{}", json!({ "dir": direction, "line": parsed }));
+            }
         }
     }
 }
@@ -718,7 +724,9 @@ impl LineChild {
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().ok_or_else(|| AgentError::Io("child has no stdout".into()))?;
         let stderr = child.stderr.take();
-        let trace = Arc::new(Trace::open(spec.label, pid));
+        let trace_id = spec.options.and_then(|o| o.trace_id.clone());
+        let trace = Arc::new(Trace::open(spec.label, pid, trace_id.clone()));
+        tracing::info!(label = spec.label, pid, trace_id = trace_id.as_deref().unwrap_or(""), "oar.child.spawned");
         let (exit_tx, exit_rx) = watch::channel(None);
         let (stdout_eof_tx, stdout_eof_rx) = oneshot::channel::<()>();
 

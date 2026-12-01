@@ -25,7 +25,7 @@ const ChatRequest = z.object({
   messages: z.array(z.looseObject({ role: z.string(), content: z.unknown().optional(), tool_call_id: z.string().optional() })),
   tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional(),
 });
-const ServerReceipt = z.looseObject({ pid: z.number(), url: z.string() });
+const ServerReceipt = z.looseObject({ pid: z.number(), url: z.string(), token: z.string().optional() });
 const DumpState = z.object({
   diorama: z
     .object({
@@ -273,10 +273,13 @@ async function verify(app: string, cli: string, root: string): Promise<void> {
   };
 
   let address = "";
+  let localToken: string | undefined;
   const api = async (op: string, args: unknown): Promise<unknown> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (localToken) headers.Authorization = `Bearer ${localToken}`;
     const response = await fetch(`${address}/api/v1/${op.replaceAll(".", "/")}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(args),
       signal: AbortSignal.timeout(8_000),
     });
@@ -319,7 +322,8 @@ async function verify(app: string, cli: string, root: string): Promise<void> {
   try {
     const receipt = await until("server startup", ready);
     address = receipt.url;
-    save(join(root, "server.json"), receipt);
+    localToken = receipt.token;
+    save(join(root, "server.json"), { pid: receipt.pid, url: receipt.url });
     command("repo", "create", "field-project");
     command("runtime", "refresh", "pi");
     const doctor = z.array(DoctorItem).parse(command("doctor"));

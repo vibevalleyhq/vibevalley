@@ -22,10 +22,12 @@ const message = z.object({
 });
 const projects = z.object({ projects: z.array(z.object({ id: z.number(), root: z.string() })) });
 
-async function call(url: string, op: string, input: Record<string, unknown>): Promise<unknown> {
+async function call(url: string, op: string, input: Record<string, unknown>, token?: string): Promise<unknown> {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
   const response = await fetch(url + pathOf(op), {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers,
     body: JSON.stringify(input),
     signal: AbortSignal.timeout(10_000),
   });
@@ -44,31 +46,33 @@ async function until<T>(what: string, read: () => Promise<T | undefined>): Promi
   throw new Error(`Upgrade data not ready: ${what}`);
 }
 
-export async function seedUpdateIssue(url: string) {
-  await call(url, "repo.create", { name: "upgrade-repo" });
-  const { id } = issue.parse(await call(url, "issue.create", { title: "Upgrade sample 写版本A", repo: "upgrade-repo", agent: "docs" }));
-  await call(url, "issue.status.update", { id, status: "todo" });
-  await until("first run completed", async () => runs.parse(await call(url, "issue.run.list", { id })).find((r) => r.outcome === "completed"));
-  await call(url, "issue.comment.create", { id, text: reply, sendKey });
+export async function seedUpdateIssue(url: string, token?: string) {
+  await call(url, "repo.create", { name: "upgrade-repo" }, token);
+  const { id } = issue.parse(await call(url, "issue.create", { title: "Upgrade sample 写版本A", repo: "upgrade-repo", agent: "docs" }, token));
+  await call(url, "issue.status.update", { id, status: "todo" }, token);
+  await until("first run completed", async () => runs.parse(await call(url, "issue.run.list", { id }, token)).find((r) => r.outcome === "completed"));
+  await call(url, "issue.comment.create", { id, text: reply, sendKey }, token);
   return id;
 }
 
-export async function retainedUpdateData(url: string, id: string, dir: string) {
+export async function retainedUpdateData(url: string, id: string, dir: string, token?: string) {
   const recorded = await until("two completed runs", async () => {
-    const all = runs.parse(await call(url, "issue.run.list", { id }));
+    const all = runs.parse(await call(url, "issue.run.list", { id }, token));
     if (all.length > 2) throw new Error(`Issue ${id} ran ${all.length} times`);
     return all.length === 2 && all.every((r) => r.outcome === "completed") ? all : undefined;
   });
   const messages = await until("the user's reply and both worker reports", async () => {
-    const hits = z.array(z.object({ message })).parse(await call(url, "channel.message.search", { text: reply }));
+    const hits = z.array(z.object({ message })).parse(await call(url, "channel.message.search", { text: reply }, token));
     const input = hits.find((hit) => hit.message.sendKey === sendKey)?.message;
     if (!input) return undefined;
-    const history = z.array(message).parse(await call(url, "channel.message.list", { id: input.channel }));
+    const history = z.array(message).parse(await call(url, "channel.message.list", { id: input.channel }, token));
     const reports = history.filter((m) => m.kind === "report" && recorded.some((r) => m.from === r.session && (m.run == null || m.run === r.id)));
     if (reports.length > 2 || history.filter((m) => m.sendKey === sendKey).length !== 1) throw new Error("Duplicate update-test reply or report");
     return reports.length === 2 ? [input, ...reports] : undefined;
   });
-  const session = z.object({ id: z.string(), worktree: z.string(), branch: z.string() }).parse(await call(url, "session.get", { id: recorded[0]!.session }));
+  const session = z
+    .object({ id: z.string(), worktree: z.string(), branch: z.string() })
+    .parse(await call(url, "session.get", { id: recorded[0]!.session }, token));
   const git = (args: string[]) => execFileSync("git", ["-C", session.worktree, ...args], { encoding: "utf8" }).trim();
   const commits = git(["log", "--format=%H %s", "-2"]);
   if (!(commits.includes("版本 A") && commits.includes("版本 B"))) throw new Error(`Missing worker commits: ${commits}`);
@@ -81,5 +85,5 @@ export async function retainedUpdateData(url: string, id: string, dir: string) {
     });
     return dump === undefined ? undefined : projects.parse(JSON.parse(dump)).projects.find((p) => p.root === join(dir, "retained-project"));
   });
-  return { issue: issue.parse(await call(url, "issue.get", { id })), recorded, session, messages, commits, contents, project };
+  return { issue: issue.parse(await call(url, "issue.get", { id }, token)), recorded, session, messages, commits, contents, project };
 }

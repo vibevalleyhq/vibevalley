@@ -8,6 +8,7 @@ use axum::extract::{FromRequestParts, Query};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Uri};
 use axum::response::Response;
+use vibevalley_kit::core::constant_time_eq;
 use vibevalley_kit::net::gateway::remote as kit_remote;
 use vibevalley_protocol::{ApiError, BizCode, Caller, Envelope, SCOPE_REMOTE_MACHINE};
 
@@ -15,9 +16,26 @@ use crate::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, Client
 
 use super::shared::{HttpState, refuse, reply};
 
+pub(super) const LOCAL_TOKEN_PREFIX: &str = "vv_local_";
+
 #[derive(serde::Deserialize)]
 struct TokenQuery {
     token: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct SignedMediaQuery {
+    did: Option<String>,
+    exp: Option<i64>,
+    sig: Option<String>,
+}
+
+fn signed_media_query(uri: &Uri) -> Option<(String, i64, String)> {
+    let Query(q) = Query::<SignedMediaQuery>::try_from_uri(uri).ok()?;
+    let did = q.did.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())?;
+    let exp = q.exp?;
+    let sig = q.sig.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())?;
+    Some((did, exp, sig))
 }
 
 #[cfg(test)]
@@ -40,7 +58,7 @@ fn query_token(uri: &Uri) -> Option<String> {
     Query::<TokenQuery>::try_from_uri(uri).ok().and_then(|Query(q)| q.token)
 }
 
-fn http_caller_context(headers: &HeaderMap) -> CallerContext {
+fn http_caller_context(headers: &HeaderMap, principal: CallerPrincipal) -> CallerContext {
     let is_cli = headers
         .get("x-vibevalley-client")
         .and_then(|v| v.to_str().ok())
@@ -52,21 +70,37 @@ fn http_caller_context(headers: &HeaderMap) -> CallerContext {
     };
     CallerContext {
         caller: Caller::User,
-        principal: CallerPrincipal::LocalOwner,
+        principal,
         client: Some(ClientIdentity {
             id: id.into(),
             kind,
             label: label.into(),
         }),
-        trace_id: 0,
+        trace_id: vibevalley_protocol::new_trace_id(),
     }
 }
 
-async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_query_token: bool) -> Result<CallerContext, ApiError> {
-    let query_tok = allow_query_token.then(|| query_token(&parts.uri)).flatten();
-    let token = bearer_token(&parts.headers).or_else(|| query_tok.as_deref().map(str::trim).filter(|t| !t.is_empty()));
+pub(super) fn matches_local_token(state: &HttpState, token: &str) -> bool {
+    !state.is_remote
+        && state
+            .local_token
+            .as_ref()
+            .is_some_and(|expected| !expected.is_empty() && constant_time_eq(token.as_bytes(), expected.expose().as_bytes()))
+}
+
+async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query: bool) -> Result<CallerContext, ApiError> {
+    let normalized_path = parts.uri.path().trim_end_matches('/');
     let remote_auth = state.ports().remote;
-    if let Some(token) = token {
+    if let Some(token) = bearer_token(&parts.headers) {
+        if matches_local_token(state, token) {
+            if !from_the_farm(&parts.headers) {
+                return Err(ApiError::new(BizCode::Forbidden, "forbidden"));
+            }
+            return Ok(http_caller_context(&parts.headers, CallerPrincipal::LocalOwner));
+        }
+        if token.starts_with(LOCAL_TOKEN_PREFIX) {
+            return Err(ApiError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])));
+        }
         let Some(auth) = remote_auth else {
             return Err(ApiError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])));
         };
@@ -82,10 +116,43 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_query_token:
                 kind: ClientKind::RemoteDevice,
                 label: identity.name,
             }),
-            trace_id: 0,
+            trace_id: vibevalley_protocol::new_trace_id(),
         });
     }
-    if parts.uri.path().trim_end_matches('/') == "/api/v1/remote/pair/exchange" && remote_auth.is_some_and(|a| a.is_enabled()) {
+    if allow_signed_query {
+        if query_token(&parts.uri).as_deref().is_some_and(|t| !t.trim().is_empty()) {
+            return Err(ApiError::new(
+                BizCode::Unauthorized,
+                "long-lived tokens are not permitted in URL query parameters; use a signed media URL",
+            ));
+        }
+        if let Some((did, exp, sig)) = signed_media_query(&parts.uri) {
+            let Some(auth) = remote_auth else {
+                return Err(ApiError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])));
+            };
+            let identity = auth.verify_signed_media_url_async(normalized_path.to_string(), did, exp, sig).await?;
+            if identity.device_id == "local" {
+                if state.is_remote || !from_the_farm(&parts.headers) {
+                    return Err(ApiError::new(BizCode::Forbidden, "forbidden"));
+                }
+                return Ok(http_caller_context(&parts.headers, CallerPrincipal::LocalOwner));
+            }
+            return Ok(CallerContext {
+                caller: Caller::Remote,
+                principal: CallerPrincipal::RemoteDevice {
+                    device_id: identity.device_id.clone(),
+                    scope: identity.scope,
+                },
+                client: Some(ClientIdentity {
+                    id: identity.device_id,
+                    kind: ClientKind::RemoteDevice,
+                    label: identity.name,
+                }),
+                trace_id: vibevalley_protocol::new_trace_id(),
+            });
+        }
+    }
+    if normalized_path == "/api/v1/remote/pair/exchange" && remote_auth.is_some_and(|a| a.is_enabled()) {
         return Ok(CallerContext {
             caller: Caller::Remote,
             principal: CallerPrincipal::RemotePairing,
@@ -94,11 +161,11 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_query_token:
                 kind: ClientKind::RemoteDevice,
                 label: "Remote pairing".into(),
             }),
-            trace_id: 0,
+            trace_id: vibevalley_protocol::new_trace_id(),
         });
     }
-    if !state.is_remote && from_the_farm(&parts.headers) {
-        return Ok(http_caller_context(&parts.headers));
+    if !state.is_remote && from_the_farm(&parts.headers) && normalized_path == "/api/v1/server/health/get" {
+        return Ok(http_caller_context(&parts.headers, CallerPrincipal::LocalAnonymous));
     }
     Err(ApiError::new(BizCode::Forbidden, "forbidden"))
 }
@@ -114,7 +181,7 @@ impl FromRequestParts<HttpState> for Authenticated {
         authenticate_parts(state, parts, false)
             .await
             .map(Self)
-            .map_err(|err| reply(Envelope::failure(&err)))
+            .map_err(|err| reply(Envelope::failure(&err).with_trace_id(vibevalley_protocol::new_trace_id())))
     }
 }
 
@@ -129,7 +196,7 @@ impl FromRequestParts<HttpState> for AuthenticatedQuery {
         authenticate_parts(state, parts, true)
             .await
             .map(Self)
-            .map_err(|err| reply(Envelope::failure(&err)))
+            .map_err(|err| reply(Envelope::failure(&err).with_trace_id(vibevalley_protocol::new_trace_id())))
     }
 }
 

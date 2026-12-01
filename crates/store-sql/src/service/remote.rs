@@ -18,6 +18,7 @@ fn summary_from_model(row: remote_device::Model) -> RemoteDeviceSummary {
         scope: row.scope,
         created_at: row.created_at,
         last_seen_at: row.last_seen_at,
+        expires_at: row.expires_at,
         revoked_at: row.revoked_at,
     }
 }
@@ -41,6 +42,7 @@ impl RemoteService {
             scope: Set(device.scope.clone()),
             created_at: Set(device.created_at),
             last_seen_at: Set(device.last_seen_at),
+            expires_at: Set(device.expires_at),
             revoked_at: Set(device.revoked_at),
         }
         .insert(self.db.write_conn())
@@ -77,6 +79,28 @@ impl RemoteService {
             .exec(self.db.write_conn())
             .await?;
         Ok(())
+    }
+
+    pub async fn rotate_device_token(&self, id: &str, new_token_hash: &str, new_expires_at: Millis, at: Millis) -> DbResult<Option<RemoteDeviceSummary>> {
+        with_write_tx(&self.db, async |tx| {
+            let Some(device) = remote_device::Entity::find_by_id(id.to_owned()).one(tx).await? else {
+                return Ok(None);
+            };
+            if device.revoked_at.is_some() {
+                return Ok(None);
+            }
+            remote_device::Entity::update_many()
+                .col_expr(remote_device::Column::TokenHash, Expr::value(new_token_hash.to_owned()))
+                .col_expr(remote_device::Column::ExpiresAt, Expr::value(Some(new_expires_at)))
+                .col_expr(remote_device::Column::LastSeenAt, Expr::value(Some(at)))
+                .filter(remote_device::Column::Id.eq(id))
+                .filter(remote_device::Column::RevokedAt.is_null())
+                .exec(tx)
+                .await?;
+            let updated = remote_device::Entity::find_by_id(id.to_owned()).one(tx).await?;
+            Ok(updated.map(summary_from_model))
+        })
+        .await
     }
 
     pub async fn revoke_device(&self, id: &str, at: Millis) -> DbResult<bool> {

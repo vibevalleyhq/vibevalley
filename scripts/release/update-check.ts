@@ -87,7 +87,7 @@ Object.assign(env, {
 });
 let child: ChildProcess | undefined;
 let log = "";
-async function launch(timeout: number, onReady: (url: string, vdp: VdpWsClient) => Promise<void>) {
+async function launch(timeout: number, onReady: (url: string, vdp: VdpWsClient, token?: string) => Promise<void>) {
   child = spawn(join(app, "Contents/MacOS/vibevalley-mac"), [], { cwd: join(dir, "work"), env, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout?.on("data", (b: Buffer) => {
     log += b.toString();
@@ -114,8 +114,11 @@ async function launch(timeout: number, onReady: (url: string, vdp: VdpWsClient) 
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
       let url: string | undefined;
+      let token: string | undefined;
       try {
-        const receipt = z.object({ pid: z.number(), url: z.url() }).parse(JSON.parse(await readFile(join(dir, "home/server.json"), "utf8")));
+        const receipt = z
+          .object({ pid: z.number(), url: z.url(), token: z.string().optional() })
+          .parse(JSON.parse(await readFile(join(dir, "home/server.json"), "utf8")));
         if (receipt.pid === child?.pid && new URL(receipt.url).hostname === "127.0.0.1") {
           const response = await fetch(receipt.url + pathOf("server.health.get"), {
             method: "POST",
@@ -127,6 +130,7 @@ async function launch(timeout: number, onReady: (url: string, vdp: VdpWsClient) 
           if (response.ok && health.success) {
             await writeFile(join(dir, "health.json"), JSON.stringify({ ...health.data, pid: receipt.pid, url: receipt.url }));
             url = receipt.url;
+            token = receipt.token;
           }
         }
       } catch {
@@ -141,7 +145,7 @@ async function launch(timeout: number, onReady: (url: string, vdp: VdpWsClient) 
         });
         const vdp = await VdpWsClient.connect(endpoint, 15_000);
         try {
-          return await onReady(url, vdp);
+          return await onReady(url, vdp, token);
         } finally {
           vdp.close();
         }
@@ -156,11 +160,11 @@ async function launch(timeout: number, onReady: (url: string, vdp: VdpWsClient) 
 try {
   let retained: Awaited<ReturnType<typeof retainedUpdateData>> | undefined;
   let stagedReady = false;
-  await launch(150_000, async (url, vdp) => {
+  await launch(150_000, async (url, vdp, token) => {
     await vdp.call("Shell.dispatchAction", { action: { type: "activate_path", path: project } });
     await vdp.call("Shell.save", {});
-    const id = await seedUpdateIssue(url);
-    retained = await retainedUpdateData(url, id, dir);
+    const id = await seedUpdateIssue(url, token);
+    retained = await retainedUpdateData(url, id, dir, token);
     await writeFile(join(dir, "before-data.json"), JSON.stringify(retained, null, 2));
     allowUpdateFeed?.();
     const updateDeadline = Date.now() + 90_000;
@@ -199,8 +203,8 @@ try {
   });
   const DumpSchema = z.object({ loaded: z.boolean(), load_error: z.string().nullish(), workbench: view, sidebar: view });
   let dump: z.infer<typeof DumpSchema> | undefined;
-  await launch(40_000, async (url, vdp) => {
-    const restored = await retainedUpdateData(url, expected.issue.id, dir);
+  await launch(40_000, async (url, vdp, token) => {
+    const restored = await retainedUpdateData(url, expected.issue.id, dir, token);
     await writeFile(join(dir, "after-data.json"), JSON.stringify(restored, null, 2));
     if (JSON.stringify(restored) !== JSON.stringify(expected))
       throw new Error("Upgrade changed issue, conversation, workspace or Git data; compare before-data.json and after-data.json");

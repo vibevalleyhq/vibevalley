@@ -127,7 +127,7 @@ struct DiskBundle {
 }
 
 fn resolve_disk_bundle(workbench: bool, fallback_caps: &str) -> Option<DiskBundle> {
-    let override_dir = std::env::var_os("VIBEVALLEY_UI_BUNDLE").map(std::path::PathBuf::from);
+    let override_dir = vibevalley_protocol::env::var_os("VIBEVALLEY_UI_BUNDLE").map(std::path::PathBuf::from);
     let ui_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
     let dir = resolve_bundle_dir_from(override_dir.as_deref(), &ui_root, workbench)?;
     let raw_caps = std::fs::read_to_string(dir.join("capabilities.json")).unwrap_or_else(|_| fallback_caps.to_string());

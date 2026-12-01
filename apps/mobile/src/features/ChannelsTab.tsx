@@ -315,7 +315,7 @@ export function ChannelsTab(props: {
                 <RemoteAttachmentStrip
                   attachments={msg().attachments}
                   baseUrl={() => props.session.credentials()?.baseUrl}
-                  token={() => props.session.credentials()?.token}
+                  signMediaUrl={props.session.signMediaUrl}
                   testIDPrefix={`channel-message-${msg().id}`}
                 />
               </SectionCard>

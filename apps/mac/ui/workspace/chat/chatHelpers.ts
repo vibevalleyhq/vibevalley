@@ -112,8 +112,6 @@ export function computeDeniedToolSeqs(steps: readonly SessionEvent[]): ReadonlyS
   const deniedTools = new Set<string>();
   for (const step of steps) {
     if (step.type === "permission/resolved" && step.ok === false) {
-      if (step.call !== undefined) denied.add(step.call);
-      if (step.tool !== undefined) deniedTools.add(step.tool);
       if (step.permission?.tool !== undefined) deniedTools.add(step.permission.tool);
     } else if (step.type === "tool/call" && step.ok === false) {
       const toolName = step.tool ?? "";

@@ -147,7 +147,7 @@ function RailUpdateControl(props: { small: boolean; working: number }) {
     const update = currentHost().update;
     if (!update) return;
     installing.set(true);
-    void update.install().catch((e: unknown) => {
+    void update.install().catch((e) => {
       installing.set(false);
       toast(reasonOf(e), "bad");
     });

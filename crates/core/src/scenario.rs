@@ -1544,41 +1544,30 @@ fn default_media_jobs(now: Millis) -> Vec<MediaJob> {
 }
 
 fn session_event(seq: i64, time: Millis, r#type: SessionEventType, run: &str, text: &str) -> SessionEvent {
-    SessionEvent {
-        seq,
-        revision: 1,
-        time,
-        r#type,
-        run: Some(run.into()),
-        call: None,
-        under: None,
-        thread_id: None,
-        text: text.into(),
-        action: None,
-        action_text: None,
-        tool: None,
-        input: None,
-        output: None,
-        ok: None,
-        tokens: None,
-        connection: None,
-        permission: None,
-        interaction: None,
-        interaction_resolution: None,
-        attachments: None,
-        fix: None,
-        send_key: None,
-    }
+    let mut ev = SessionEvent::new(seq, 1, time, vibevalley_protocol::SessionEventKind::from_type_and_text(r#type, text.into()));
+    ev.run = Some(run.into());
+    ev
 }
 
 fn tool_call(seq: i64, time: Millis, run: &str, action: ToolAction, tool: &str, input: &str) -> SessionEvent {
-    SessionEvent {
-        action: Some(action),
-        tool: Some(tool.into()),
-        input: Some(input.into()),
-        action_text: Some(input.into()),
-        ..session_event(seq, time, SessionEventType::ToolCall, run, "")
-    }
+    let mut ev = SessionEvent::new(
+        seq,
+        1,
+        time,
+        vibevalley_protocol::SessionEventKind::ToolCall {
+            text: String::new(),
+            action: Some(action),
+            action_text: Some(input.into()),
+            tool: Some(tool.into()),
+            input: Some(input.into()),
+            output: None,
+            ok: None,
+            attachments: None,
+            connection: None,
+        },
+    );
+    ev.run = Some(run.into());
+    ev
 }
 
 /// The log of the session a scenario's run views read (`session.event.list`): one finished run, then for every density
@@ -1595,11 +1584,21 @@ pub fn session_events(density: Density) -> Vec<SessionEvent> {
         session_event(2, t0 + 1_000, T::UserMessage, "run-1", "修好登录过期：过期就回到登录页，说清楚为什么。"),
         session_event(3, t0 + 2_000, T::AssistantThinking, "run-1", "先检查鉴权中间件和登录跳转。"),
         tool_call(4, t0 + 4_000, "run-1", ToolAction::ReadFile, "read", "session.ts"),
-        SessionEvent {
-            call: Some(4),
-            output: Some("export function isExpired() {}".into()),
-            ok: Some(true),
-            ..session_event(5, t0 + 5_000, T::ToolResult, "run-1", "")
+        {
+            let mut ev = SessionEvent::new(
+                5,
+                1,
+                t0 + 5_000,
+                vibevalley_protocol::SessionEventKind::ToolResult {
+                    call: Some(4),
+                    text: String::new(),
+                    output: Some("export function isExpired() {}".into()),
+                    ok: Some(true),
+                    attachments: None,
+                },
+            );
+            ev.run = Some("run-1".into());
+            ev
         },
         session_event(6, t0 + 12_000, T::AssistantMessage, "run-1", "已修复过期跳转并补充回归测试。"),
     ];

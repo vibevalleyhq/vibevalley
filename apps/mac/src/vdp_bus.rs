@@ -59,7 +59,7 @@ where
 /// Captures `--remote-debugging-port` / `VIBEVALLEY_DEBUG_PORT` once at startup so
 /// hosted views created before the main window opens know whether VDP is enabled.
 pub fn configure_from_env_and_args() {
-    let env_port = std::env::var("VIBEVALLEY_DEBUG_PORT").ok();
+    let env_port = vibevalley_protocol::env::var("VIBEVALLEY_DEBUG_PORT");
     let port = parse_debug_port_from(std::env::args().skip(1), env_port.as_deref());
     *VDP_CONFIGURED_PORT.lock() = port;
     VDP_ENABLED.store(port.is_some(), Ordering::Release);

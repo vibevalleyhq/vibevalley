@@ -494,7 +494,7 @@ impl ClientRpc for Client {
             caller: Caller::User,
             principal: CallerPrincipal::LocalOwner,
             client: Some(self.identity.clone()),
-            trace_id: 0,
+            trace_id: vibevalley_protocol::new_trace_id(),
         };
         self.bridge.call_with(ctx, op, payload, move |envelope| {
             let wire = match serde_json::to_value(&envelope) {
@@ -538,7 +538,7 @@ impl ClientRpc for Client {
             caller: Caller::User,
             principal: CallerPrincipal::LocalOwner,
             client: Some(self.identity.clone()),
-            trace_id: 0,
+            trace_id: vibevalley_protocol::new_trace_id(),
         };
         let server = self.bridge.server.clone();
         let outlet = self.outlet.clone();
@@ -973,5 +973,51 @@ mod tests {
         assert_eq!(v_next["seq"], 2);
         let v_clean_3 = slots.parse(SliceKind::Farm, &clean).unwrap();
         assert!(Arc::ptr_eq(&v_clean_1, &v_clean_3), "most recent previous slot stays resident");
+    }
+
+    #[test]
+    fn bridge_client_call_assigns_non_empty_ulid_trace_id() {
+        struct TraceCaptureServer {
+            traces: parking_lot::Mutex<Vec<String>>,
+        }
+        impl Server for TraceCaptureServer {
+            fn call_with_raw(self: Arc<Self>, ctx: CallerContext, _op: String, _payload: Value) -> crate::gateway::api::BoxFuture<'static, Envelope> {
+                self.traces.lock().push(ctx.trace_id.clone());
+                Box::pin(async move { Envelope::ok(json!({ "ok": true })).with_trace_id(ctx.trace_id) })
+            }
+            fn slice_snapshot_json(&self, _: SliceKind) -> Arc<str> {
+                Arc::from("{}")
+            }
+            fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> {
+                tokio::sync::mpsc::channel(1).1
+            }
+            fn subscribe_with_raw(
+                self: Arc<Self>,
+                _ctx: CallerContext,
+                _name: String,
+                _payload: Value,
+            ) -> crate::gateway::api::BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
+                Box::pin(async { Err(refusal(BizCode::RouteNotFound, "unused")) })
+            }
+            fn unsubscribe(&self, _: u64) {}
+        }
+
+        let server = Arc::new(TraceCaptureServer {
+            traces: parking_lot::Mutex::new(Vec::new()),
+        });
+        let bridge = Bridge::new(server.clone(), 2);
+        let rec = Arc::new(Recorder::default());
+        let client = bridge.attach(test_identity("trace-view"), rec.clone());
+        client.call("1", "server.health.get".into(), json!({}));
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while rec.named("reply:1").is_empty() {
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for bridge reply");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let traces = server.traces.lock().clone();
+        assert_eq!(traces.len(), 1);
+        assert!(vibevalley_protocol::is_valid_trace_id(&traces[0]), "got {}", traces[0]);
+        let replies = rec.named("reply:1");
+        assert_eq!(replies[0]["traceId"].as_str(), Some(traces[0].as_str()));
     }
 }

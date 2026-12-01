@@ -18,9 +18,11 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
+use vibevalley_kit::core::Secret;
+use vibevalley_kit::net::gateway::remote::generate_prefixed_token;
 use vibevalley_protocol::{BizCode, Envelope, SliceKind};
 
-use super::auth::{Authenticated, AuthenticatedQuery, LocalOnly, bearer_token};
+use super::auth::{Authenticated, AuthenticatedQuery, LOCAL_TOKEN_PREFIX, LocalOnly, bearer_token, matches_local_token};
 use super::machine_ws;
 use super::media;
 use super::shared::{FileRangeSpec, FileServeError, HttpState, Shared, refuse, reply, serve_file_range};
@@ -32,18 +34,30 @@ const MAX_JSON_BODY_BYTES: usize = 16 * 1024 * 1024;
 /// True when explicit `VIBEVALLEY_REMOTE_ALLOW_ALL=1` permits binding any IP
 /// (e.g., `0.0.0.0` behind an explicit reverse proxy or LAN deployment).
 pub fn is_remote_allow_all() -> bool {
-    std::env::var("VIBEVALLEY_REMOTE_ALLOW_ALL").ok().as_deref() == Some("1")
+    vibevalley_protocol::env::var_flag("VIBEVALLEY_REMOTE_ALLOW_ALL")
 }
 
-/// True for addresses the remote listener is allowed to bind:
-/// loopback (`127.0.0.1` / `::1`), Tailscale CGNAT (`100.64.0.0/10`),
-/// private RFC1918 LAN IPv4, or IPv6 ULA (`fc00::/7`).
-/// Refuses unspecified (`0.0.0.0`, `::`) and public internet addresses unless
-/// `VIBEVALLEY_REMOTE_ALLOW_ALL=1` is set explicitly.
+/// True when explicit `VIBEVALLEY_REMOTE_ALLOW_LAN=1` permits binding plaintext
+/// RFC1918 private LAN IPv4 or IPv6 ULA (`fc00::/7`) addresses.
+pub fn is_remote_allow_lan() -> bool {
+    vibevalley_protocol::env::var_flag("VIBEVALLEY_REMOTE_ALLOW_LAN")
+}
+
+/// True for addresses the remote listener is allowed to bind by default:
+/// loopback (`127.0.0.1` / `::1`) or Tailscale CGNAT (`100.64.0.0/10`, WireGuard-encrypted).
+/// Refuses plaintext RFC1918 LAN, IPv6 ULA, unspecified (`0.0.0.0`, `::`), and public internet
+/// addresses unless LAN opt-in (`allowLan` / `VIBEVALLEY_REMOTE_ALLOW_LAN=1`) or
+/// `VIBEVALLEY_REMOTE_ALLOW_ALL=1` is explicitly enabled.
 pub fn is_allowed_remote_ip(ip: std::net::IpAddr) -> bool {
+    is_allowed_remote_ip_with_lan(ip, false)
+}
+
+/// Like [`is_allowed_remote_ip`], additionally permitting RFC1918 private LAN IPv4
+/// and IPv6 ULA (`fc00::/7`) when `allow_lan` is explicitly `true`.
+pub fn is_allowed_remote_ip_with_lan(ip: std::net::IpAddr, allow_lan: bool) -> bool {
     match ip {
-        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64),
-        std::net::IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00,
+        std::net::IpAddr::V4(v4) => v4.is_loopback() || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64) || (allow_lan && v4.is_private()),
+        std::net::IpAddr::V6(v6) => v6.is_loopback() || (allow_lan && (v6.segments()[0] & 0xfe00) == 0xfc00),
     }
 }
 
@@ -52,6 +66,7 @@ pub fn is_allowed_remote_ip(ip: std::net::IpAddr) -> bool {
 /// to await graceful drain.
 pub struct Listener {
     pub addr: SocketAddr,
+    local_token: Option<Secret>,
     shutdown: CancellationToken,
     task: Option<JoinHandle<()>>,
 }
@@ -59,6 +74,11 @@ pub struct Listener {
 impl Listener {
     pub fn url(&self) -> String {
         format!("http://{}", self.addr)
+    }
+
+    /// Random Bearer token required for authenticated loopback HTTP requests (`None` on remote listeners).
+    pub fn local_token(&self) -> Option<&str> {
+        self.local_token.as_ref().map(Secret::expose)
     }
 
     /// Gracefully stops the listener task and ends active SSE streams asynchronously.
@@ -95,14 +115,20 @@ pub fn serve_with_ports(server: Shared, ports: GatewayPorts, addr: SocketAddr) -
     bind_and_serve(server, Some(ports), addr, false)
 }
 
-/// Serves `server` for remote clients on `addr` (Tailscale CGNAT, loopback,
-/// or private LAN / ULA by default; any address when `VIBEVALLEY_REMOTE_ALLOW_ALL=1`).
+/// Serves `server` for remote clients on `addr` (Tailscale CGNAT or loopback by default;
+/// RFC1918 LAN / ULA when `VIBEVALLEY_REMOTE_ALLOW_LAN=1`; any address when `VIBEVALLEY_REMOTE_ALLOW_ALL=1`).
 /// Every request requires a valid paired-device Bearer token except `POST /api/v1/remote/pair/exchange`.
 pub fn serve_remote(server: Shared, addr: SocketAddr) -> std::io::Result<Listener> {
-    if !is_allowed_remote_ip(addr.ip()) && !is_remote_allow_all() {
+    serve_remote_with_lan(server, addr, false)
+}
+
+/// Like [`serve_remote`], allowing explicit opt-in to plaintext LAN binding via `allow_lan`.
+pub fn serve_remote_with_lan(server: Shared, addr: SocketAddr, allow_lan: bool) -> std::io::Result<Listener> {
+    let lan_enabled = allow_lan || is_remote_allow_lan();
+    if !is_allowed_remote_ip_with_lan(addr.ip(), lan_enabled) && !is_remote_allow_all() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "remote listener allows loopback, Tailscale, or private LAN addresses only",
+            "remote listener allows loopback or Tailscale addresses only (enable allowLan or VIBEVALLEY_REMOTE_ALLOW_LAN=1 for plaintext LAN)",
         ));
     }
     bind_and_serve(server, None, addr, true)
@@ -110,10 +136,10 @@ pub fn serve_remote(server: Shared, addr: SocketAddr) -> std::io::Result<Listene
 
 /// Like [`serve_remote`], explicitly supplying non-RPC [`GatewayPorts`].
 pub fn serve_remote_with_ports(server: Shared, ports: GatewayPorts, addr: SocketAddr) -> std::io::Result<Listener> {
-    if !is_allowed_remote_ip(addr.ip()) && !is_remote_allow_all() {
+    if !is_allowed_remote_ip_with_lan(addr.ip(), is_remote_allow_lan()) && !is_remote_allow_all() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "remote listener allows loopback, Tailscale, or private LAN addresses only",
+            "remote listener allows loopback or Tailscale addresses only (enable allowLan or VIBEVALLEY_REMOTE_ALLOW_LAN=1 for plaintext LAN)",
         ));
     }
     bind_and_serve(server, Some(ports), addr, true)
@@ -129,24 +155,32 @@ fn bind_and_serve(server: Shared, ports: Option<GatewayPorts>, addr: SocketAddr,
         tokio::net::TcpListener::from_std(std_listener)?
     };
     let shutdown = CancellationToken::new();
-    let app = router_with_shutdown(server, ports, shutdown.clone(), is_remote);
+    let local_token = (!is_remote).then(|| generate_prefixed_token(LOCAL_TOKEN_PREFIX));
+    let app = router_with_shutdown(server, ports, shutdown.clone(), is_remote, local_token.clone());
     let token = shutdown.clone();
     let task = handle.spawn(async move {
         let _ = axum::serve(listener, app).with_graceful_shutdown(token.cancelled_owned()).await;
     });
     Ok(Listener {
         addr,
+        local_token,
         shutdown,
         task: Some(task),
     })
 }
 
 pub fn router(server: Shared) -> Router {
-    router_with_shutdown(server, None, CancellationToken::new(), false)
+    router_with_shutdown(server, None, CancellationToken::new(), false, Some(generate_prefixed_token(LOCAL_TOKEN_PREFIX)))
 }
 
 pub fn router_with_ports(server: Shared, ports: GatewayPorts) -> Router {
-    router_with_shutdown(server, Some(ports), CancellationToken::new(), false)
+    router_with_shutdown(
+        server,
+        Some(ports),
+        CancellationToken::new(),
+        false,
+        Some(generate_prefixed_token(LOCAL_TOKEN_PREFIX)),
+    )
 }
 
 fn authenticated_api_routes() -> Router<HttpState> {
@@ -185,12 +219,13 @@ async fn trace_request(req: Request, next: Next) -> Response {
     next.run(req).instrument(span).await
 }
 
-fn router_with_shutdown(server: Shared, ports: Option<GatewayPorts>, shutdown: CancellationToken, is_remote: bool) -> Router {
+fn router_with_shutdown(server: Shared, ports: Option<GatewayPorts>, shutdown: CancellationToken, is_remote: bool, local_token: Option<Secret>) -> Router {
     let state = HttpState {
         server,
         ports,
         shutdown,
         is_remote,
+        local_token,
     };
     Router::new()
         .merge(authenticated_api_routes())
@@ -214,10 +249,17 @@ async fn not_allowed() -> Response {
 /// routable headers, answered as plain JSON): one message or a batch.
 /// Notifications alone are answered 202.
 async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderMap, body: Bytes) -> Response {
-    let token = bearer_token(&headers).unwrap_or("").to_string();
-    if token.starts_with("vv_dev_") {
+    let raw_token = bearer_token(&headers).unwrap_or("");
+    if raw_token.starts_with("vv_dev_") {
         return refuse(BizCode::Forbidden, "forbidden");
     }
+    let token = if matches_local_token(&state, raw_token) {
+        String::new()
+    } else if raw_token.starts_with(LOCAL_TOKEN_PREFIX) {
+        return refuse(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[]));
+    } else {
+        raw_token.to_string()
+    };
     let Some(door) = state.ports().mcp else {
         return refuse(BizCode::ServiceUnavailable, "no MCP here");
     };

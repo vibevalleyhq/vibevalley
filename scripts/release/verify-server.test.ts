@@ -22,9 +22,12 @@ test("sandbox owns isolation, readiness, validation failure and cleanup", async 
     "--input-type=module",
     "-e",
     `
+    import { readFileSync } from "node:fs";
+    import { join } from "node:path";
     import { spawn, spawnSync } from "node:child_process";
     const server = process.env.VIBEVALLEY_SERVER;
-    const created = await fetch(server + '/api/v1/issue/create', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'sandbox fixture'})});
+    const { token } = JSON.parse(readFileSync(join(process.env.VIBEVALLEY_HOME, "server.json"), "utf8"));
+    const created = await fetch(server + '/api/v1/issue/create', {method:'POST',headers:{'content-type':'application/json',authorization:'Bearer ' + token},body:JSON.stringify({title:'sandbox fixture'})});
     if (!created.ok) throw new Error('create failed: ' + await created.text());
     const issue = (await created.json()).data;
     const cli = spawnSync(process.env.VIBEVALLEY_VERIFY_CLI, ['issue', 'list', '--json'], {env:process.env, encoding:'utf8'});

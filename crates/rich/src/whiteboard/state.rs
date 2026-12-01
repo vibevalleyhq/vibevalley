@@ -37,9 +37,7 @@ pub(super) fn animations_disabled() -> bool {
     if reduce_motion() {
         return true;
     }
-    std::env::var("VIBEVALLEY_NO_ANIMATION")
-        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
-        .unwrap_or(false)
+    vibevalley_protocol::env::var_flag("VIBEVALLEY_NO_ANIMATION")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

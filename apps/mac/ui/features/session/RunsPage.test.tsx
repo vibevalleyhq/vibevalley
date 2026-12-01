@@ -245,26 +245,27 @@ test("RunsPage renders server-localized API-key errors with typed settings link 
 
 test("Trajectory supports click-to-inspect structured drawers, waterfall click-to-expand, round folding, and expand/collapse all", async () => {
   const fake = fakeHost(scenarios.typical, { route: "/runs?session=orchestrator", locale: "en" });
+  const trToolCall: Extract<SessionEvent, { type: "tool/call" }> = {
+    seq: 3,
+    run: "r1",
+    type: "tool/call",
+    tool: "run_command",
+    action: "run_command",
+    text: "Run check",
+    input: '{"command":"vp check"}',
+    time: SCENARIO_NOW - 18_000,
+    revision: 1,
+  };
   const trEvents: SessionEvent[] = [
     { seq: 1, run: "r1", type: "user/message", text: "Check build health", time: SCENARIO_NOW - 20_000, revision: 1 },
     { seq: 2, run: "r1", type: "assistant/thinking", text: "Let me inspect package scripts first.", time: SCENARIO_NOW - 19_000, revision: 1 },
-    {
-      seq: 3,
-      run: "r1",
-      type: "tool/call",
-      tool: "run_command",
-      action: "run_command",
-      text: "Run check",
-      input: '{"command":"vp check"}',
-      time: SCENARIO_NOW - 18_000,
-      revision: 1,
-    },
+    trToolCall,
     { seq: 4, run: "r1", type: "tool/result", call: 3, ok: true, output: "0 warnings", text: "", time: SCENARIO_NOW - 16_500, revision: 1 },
     { seq: 5, run: "r1", type: "assistant/message", text: "Build is green.", time: SCENARIO_NOW - 16_000, revision: 1 },
     { seq: 6, run: "r2", type: "user/message", text: "Any errors?", time: SCENARIO_NOW - 10_000, revision: 1 },
     { seq: 7, run: "r2", type: "assistant/message", text: "None found.", time: SCENARIO_NOW - 9_000, revision: 1 },
   ];
-  const trShown: SessionEvent[] = [trEvents[0], trEvents[1], { ...trEvents[2], ok: true, output: "0 warnings" }, trEvents[4], trEvents[5], trEvents[6]];
+  const trShown: SessionEvent[] = [trEvents[0], trEvents[1], { ...trToolCall, ok: true, output: "0 warnings" }, trEvents[4], trEvents[5], trEvents[6]];
   fake.respond("session.event.list", () => ({
     events: trEvents,
     hasMore: false,

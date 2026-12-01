@@ -185,7 +185,9 @@ pub(crate) async fn memory_create(
 }
 
 pub(crate) async fn session_send(c: &AppCore, ctx: &CallerContext, r: SessionSendInput) -> Result<vibevalley_protocol::Session, ApiError> {
-    c.runtime.send_workspace_endpoint_async(r, (ctx.trace_id != 0).then_some(ctx.trace_id)).await
+    c.runtime
+        .send_workspace_endpoint_async(r, vibevalley_protocol::normalize_trace_id(Some(ctx.trace_id.clone())))
+        .await
 }
 
 pub(crate) async fn setting_update(c: &AppCore, r: <ops::SettingUpdate as Op>::Input) -> Result<<ops::SettingUpdate as Op>::Result, ApiError> {

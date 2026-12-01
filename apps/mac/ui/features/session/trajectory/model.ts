@@ -110,15 +110,19 @@ export function stepTextOf(step: SessionEvent): string {
 }
 
 export function compactTokenBadge(step: SessionEvent): string | undefined {
-  if (!step.tokens) return undefined;
+  if (!("tokens" in step) || !step.tokens) return undefined;
   const totalIn = Math.round(step.tokens.input + step.tokens.cacheRead);
   const totalOut = Math.round(step.tokens.output);
   if (totalIn + totalOut <= 0) return undefined;
   return `${tokensText(totalIn)}/${tokensText(totalOut)}`;
 }
 
-export const haystack = (step: SessionEvent, tag: string) =>
-  [tag, stepTextOf(step), step.tool ?? "", step.input ?? "", step.output ?? ""].join("\n").toLowerCase();
+export const haystack = (step: SessionEvent, tag: string) => {
+  const tool = "tool" in step ? (step.tool ?? "") : "";
+  const input = "input" in step ? (step.input ?? "") : "";
+  const output = "output" in step ? (step.output ?? "") : "";
+  return [tag, stepTextOf(step), tool, input, output].join("\n").toLowerCase();
+};
 
 export function summaryText(s: TrajectorySummary) {
   const hit = cacheHit(s);

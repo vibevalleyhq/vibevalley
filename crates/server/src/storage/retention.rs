@@ -1252,7 +1252,7 @@ mod tests {
 
     #[tokio::test]
     async fn housekeeper_prunes_channel_deliveries_session_mailbox_note_changes_and_departed_events() {
-        use vibevalley_protocol::{ExecutionPolicy, PublishPlatform, PullRequestState, Session, SessionController, SessionEvent, SessionEventType};
+        use vibevalley_protocol::{ExecutionPolicy, PublishPlatform, PullRequestState, Session, SessionController, SessionEvent};
 
         use crate::service::channel::{NewDelivery, NewMessage};
         use crate::service::issue::UpsertPullInput;
@@ -1403,30 +1403,13 @@ mod tests {
             .unwrap();
 
         let make_session = |id: &str| Session::new(id, SessionController::IssueBoard, id, "scripted", ExecutionPolicy::SandboxDir, t0);
-        let make_ev = |seq: i64| SessionEvent {
-            seq,
-            revision: 1,
-            time: t0 + seq,
-            r#type: SessionEventType::AssistantMessage,
-            run: None,
-            call: None,
-            under: None,
-            thread_id: None,
-            text: format!("ev-{seq}"),
-            action: None,
-            action_text: None,
-            tool: None,
-            input: None,
-            output: None,
-            ok: None,
-            tokens: None,
-            connection: None,
-            permission: None,
-            interaction: None,
-            interaction_resolution: None,
-            attachments: None,
-            fix: None,
-            send_key: None,
+        let make_ev = |seq: i64| {
+            SessionEvent::new(
+                seq,
+                1,
+                t0 + seq,
+                vibevalley_protocol::SessionEventKind::AssistantMessage { text: format!("ev-{seq}") },
+            )
         };
         ctx.service.session.put(&make_session("sess-departed"), true).await.unwrap();
         ctx.service.session.put(&make_session("sess-active"), false).await.unwrap();

@@ -71,7 +71,7 @@ pub fn enter_bundle() {
     let exe = std::env::current_exe().ok();
     let bundle = exe.as_deref().and_then(Path::to_str).and_then(releases::bundle_of);
     if (bundle.is_some() || std::env::var_os("SHLVL").is_none())
-        && std::env::var_os("VIBEVALLEY_SKIP_LOGIN_PATH").is_none()
+        && !vibevalley_protocol::env::is_set("VIBEVALLEY_SKIP_LOGIN_PATH")
         && let Some(login_path) = resolve_login_shell_path(Duration::from_secs(2))
     {
         let merged = merge_path_entries(std::env::var_os("PATH").as_deref(), std::ffi::OsStr::new(&login_path));

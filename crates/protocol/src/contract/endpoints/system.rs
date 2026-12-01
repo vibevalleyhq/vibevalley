@@ -22,6 +22,8 @@ macro_rules! endpoints {
             RemotePairCreate "remote.pair.create" () -> (RemotePairCode) { module: "remote", can: [User] },
             RemotePairExchange "remote.pair.exchange" (RemotePairExchangeRequest) -> (RemotePairExchangeResult) { module: "remote", can: [User, Remote] },
             RemoteDeviceRevoke "remote.device.revoke" (RemoteDeviceRevokeRequest) -> () { module: "remote", about: ["id"], can: [User] },
+            RemoteDeviceRotate "remote.device.rotate" () -> (RemoteDeviceRotateResult) { module: "remote", can: [Remote] },
+            RemoteMediaSign "remote.media.sign" (RemoteMediaSignRequest) -> (RemoteMediaSignResult) { module: "remote", can: [User, Remote] },
             RemoteWhoami "remote.whoami" () -> (RemoteWhoami) { module: "remote", can: [User, Remote] },
             MachineList "machine.list" () -> (Vec<MachineInfo>) { module: "machine", can: [User, Remote] },
             GameShopList "game.shop.list" () -> (FarmShopView) { module: "game", can: [User, Remote] },

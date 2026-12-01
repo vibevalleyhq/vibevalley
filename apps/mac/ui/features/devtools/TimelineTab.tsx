@@ -22,7 +22,7 @@ export function TimelineTab(props: {
   refreshTick: () => number;
   onCleared?: () => void;
   focus?: () => TimelineJumpFocus | undefined;
-  onJumpToTrajectory?: (target: { traceId?: number | undefined; timestampMs: number; summary: string }) => void;
+  onJumpToTrajectory?: (target: { traceId?: string | undefined; timestampMs: number; summary: string }) => void;
 }) {
   const lane = signal<TimelineLaneFilter>("all");
   const search = signal("");
@@ -241,7 +241,7 @@ export function TimelineTab(props: {
                     <Text class="shrink-0 font-mono text-xs font-medium text-ink">{ev().kind}</Text>
                     <Text class="min-w-0 flex-1 truncate text-xs text-muted">{ev().summary}</Text>
                     <If when={ev().traceId !== undefined}>
-                      <Tag tone="neutral" label={t("web.devtools.timeline.correlationId", { id: ev().traceId ?? 0 })} />
+                      <Tag tone="neutral" label={t("web.devtools.timeline.correlationId", { id: ev().traceId ?? "" })} />
                     </If>
                     <If when={ev().durationUs !== undefined}>
                       <Text class="shrink-0 font-mono text-2xs tabular-nums text-muted">
@@ -257,7 +257,7 @@ export function TimelineTab(props: {
                       <View class="flex-row flex-wrap items-center justify-between gap-2">
                         <View class="flex-row flex-wrap items-center gap-2">
                           <If when={ev().traceId !== undefined}>
-                            <Text class="font-mono text-2xs text-muted">{t("web.devtools.timeline.correlationId", { id: ev().traceId ?? 0 })}</Text>
+                            <Text class="font-mono text-2xs text-muted">{t("web.devtools.timeline.correlationId", { id: ev().traceId ?? "" })}</Text>
                           </If>
                           <If when={ev().durationUs !== undefined}>
                             <Text class="font-mono text-2xs text-muted">{t("web.devtools.timeline.durationUs", { us: ev().durationUs ?? 0 })}</Text>

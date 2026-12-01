@@ -54,10 +54,15 @@ fn git(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
 
-fn call(url: &str, op: &str, input: Value) -> Value {
+fn call(listener: &vibevalley_server::gateway::http::Listener, op: &str, input: Value) -> Value {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
-    let response = client.post(format!("{url}/api/v1/{}", op.replace('.', "/"))).json(&input).send().unwrap();
+    let response = client
+        .post(format!("{}/api/v1/{}", listener.url(), op.replace('.', "/")))
+        .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
+        .json(&input)
+        .send()
+        .unwrap();
     let envelope: Value = response.json().unwrap();
     assert_eq!(envelope["bizCode"], 0, "{op}: {envelope}");
     envelope["data"].clone()
@@ -121,14 +126,14 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     let listener = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let url = listener.url();
     server.set_mcp_url(format!("{url}/mcp"));
-    call(&url, "repo.create", json!({ "name": "demo" }));
+    call(&listener, "repo.create", json!({ "name": "demo" }));
     let mut helper = vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "Worker".into();
     vibevalley_kit::rt::block_on(server.test_internals().agent.profile.store.save_async(helper)).unwrap();
-    let issue = call(&url, "issue.create", json!({ "title": "Write a file", "repo": "demo", "agent": "Worker" }));
+    let issue = call(&listener, "issue.create", json!({ "title": "Write a file", "repo": "demo", "agent": "Worker" }));
     let id = issue["id"].as_str().unwrap().to_string();
-    call(&url, "issue.status.update", json!({ "id": id, "status": "todo" }));
+    call(&listener, "issue.status.update", json!({ "id": id, "status": "todo" }));
     let first = until(&server, "first report", || {
         crate::support::board_issue(server.test_internals().board, &id).filter(|i| i.stage.state == IssueStageKind::Reviewing)
     });
@@ -155,27 +160,27 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
             .then_some(())
     });
     call(
-        &url,
+        &listener,
         "channel.message.send",
         json!({ "id": thread, "text": "Add the second file", "sendKey": "follow-up" }),
     );
     until(&server, "second report", || {
         crate::support::board_session(server.test_internals().board, &session).filter(|s| s.runs >= 2 && !s.phase.is_working())
     });
-    let runs = call(&url, "issue.run.list", json!({ "id": id }));
+    let runs = call(&listener, "issue.run.list", json!({ "id": id }));
     assert_eq!(runs.as_array().unwrap().len(), 2, "{runs}");
     assert!(runs.to_string().contains("committed round-2.txt"), "{runs}");
     assert_eq!(runs[0]["spent"], json!({"tokens":42}));
     assert_eq!(runs[1]["spent"], json!({"tokens":42}));
-    let timeline = call(&url, "issue.timeline.get", json!({"id":id}));
+    let timeline = call(&listener, "issue.timeline.get", json!({"id":id}));
     assert_eq!(timeline["spent"], json!({"tokens":84}));
-    let last = call(&url, "session.get", json!({"id":session}));
+    let last = call(&listener, "session.get", json!({"id":session}));
     assert_eq!(last["lastRun"]["spent"], json!({"tokens":42}));
-    let events = call(&url, "session.event.list", json!({ "id": session }));
+    let events = call(&listener, "session.event.list", json!({ "id": session }));
     assert!(events.to_string().contains("Add the second file"), "{events}");
-    let changes = call(&url, "issue.diff.get", json!({ "id": id }));
+    let changes = call(&listener, "issue.diff.get", json!({ "id": id }));
     assert!(changes.to_string().contains("round-2.txt"), "{changes}");
-    call(&url, "issue.status.update", json!({ "id": id, "status": "done" }));
+    call(&listener, "issue.status.update", json!({ "id": id, "status": "done" }));
     assert_eq!(
         crate::support::board_issue(server.test_internals().board, &id).unwrap().status,
         IssueStatus::Done
@@ -183,11 +188,15 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     assert!(dir.path().join("repos/demo/round-2.txt").exists());
     assert!(git(&dir.path().join("repos/demo"), &["log", "--oneline", "main"]).contains("round-2.txt"));
 
-    let draft = call(&url, "issue.create", json!({ "title": "Draft permissions", "repo": "demo", "agent": "Worker" }));
+    let draft = call(
+        &listener,
+        "issue.create",
+        json!({ "title": "Draft permissions", "repo": "demo", "agent": "Worker" }),
+    );
     let denied = server.router().call_as(Caller::Session, "issue.refine", json!({ "id": draft["id"] }));
     assert_eq!(denied.biz_code, BizCode::Forbidden.code());
     call(
-        &url,
+        &listener,
         "issue.comment.create",
         json!({"id":draft["id"], "text":"For the implementer", "sendKey":"queued-before-draft"}),
     );
@@ -222,7 +231,7 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
         answer(None),
     ]);
     call(
-        &url,
+        &listener,
         "channel.message.send",
         json!({ "id": server.test_internals().channel.default_channel(), "text": "Please dispatch the assistant task", "sendKey": "dispatch" }),
     );
@@ -235,7 +244,7 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
         crate::support::board_issue(server.test_internals().board, &assistant_issue.id).filter(|i| i.stage.state == IssueStageKind::Reviewing)
     });
     let cron = call(
-        &url,
+        &listener,
         "cron.create",
         json!({ "name": "Scheduled task", "text": "Write a scheduled file", "agent": "Worker", "repo": "demo", "when": { "kind": "once", "at": clock.now_ms() + 100 } }),
     );

@@ -39,7 +39,7 @@ import { CopyTextButton } from "./ToolPreviews";
 const AWAY_THRESHOLD_PX = 48;
 
 /** Where the conversation was summarized: a quiet rule across the feed, with what is left. */
-function CompactedMarker(props: { step: SessionEvent }) {
+function CompactedMarker(props: { step: Extract<SessionEvent, { type: "context/compacted" }> }) {
   const left = () => props.step.tokens?.contextUsed;
   return (
     <View testID={`chat-compacted-${props.step.seq}`} class="flex-row items-center gap-2 py-1">
@@ -351,29 +351,29 @@ export function ChatFeed(props: {
               >
                 {(single) => (
                   <View testID={`chat-step-${single().step.seq}`} class="gap-1.5">
-                    <If when={single().step.type === "user/message"}>
-                      <View
-                        class="group relative gap-1 rounded-lg border border-line bg-side px-3 py-2"
-                        style={
-                          props.steeredSeqs.has(single().step.seq) ? { borderLeftColor: mix("water", 0.9), backgroundColor: mix("water", 0.08) } : undefined
-                        }
-                      >
-                        <If when={props.steeredSeqs.has(single().step.seq)}>
-                          <View class="flex-row items-center gap-1.5">
-                            <View class="rounded-sm px-1.5 py-px" style={{ backgroundColor: mix("water", 0.14) }}>
-                              <Text class="text-2xs font-medium text-water">{t("web.shell.chat.steerTag")}</Text>
+                    <If when={variant(single().step, "type", "user/message")}>
+                      {(step) => (
+                        <View
+                          class="group relative gap-1 rounded-lg border border-line bg-side px-3 py-2"
+                          style={props.steeredSeqs.has(step().seq) ? { borderLeftColor: mix("water", 0.9), backgroundColor: mix("water", 0.08) } : undefined}
+                        >
+                          <If when={props.steeredSeqs.has(step().seq)}>
+                            <View class="flex-row items-center gap-1.5">
+                              <View class="rounded-sm px-1.5 py-px" style={{ backgroundColor: mix("water", 0.14) }}>
+                                <Text class="text-2xs font-medium text-water">{t("web.shell.chat.steerTag")}</Text>
+                              </View>
                             </View>
-                          </View>
-                        </If>
-                        <Text class="text-sm text-ink select-text">{single().step.text}</Text>
-                        <If when={single().step.attachments}>{(ids) => <AttachmentThumbs ids={ids()} />}</If>
-                        <MessageActionBar
-                          step={single().step}
-                          editable={single().step.seq > 0}
-                          onRetry={single().step.seq > 0 ? props.onRetryMessage : undefined}
-                          onEdit={single().step.seq > 0 ? props.onEditMessage : undefined}
-                        />
-                      </View>
+                          </If>
+                          <Text class="text-sm text-ink select-text">{step().text}</Text>
+                          <If when={step().attachments}>{(ids) => <AttachmentThumbs ids={ids()} />}</If>
+                          <MessageActionBar
+                            step={step()}
+                            editable={step().seq > 0}
+                            onRetry={step().seq > 0 ? props.onRetryMessage : undefined}
+                            onEdit={step().seq > 0 ? props.onEditMessage : undefined}
+                          />
+                        </View>
+                      )}
                     </If>
 
                     <If when={single().step.type === "assistant/thinking"}>
@@ -386,15 +386,17 @@ export function ChatFeed(props: {
                       />
                     </If>
 
-                    <If when={single().step.type === "tool/call"}>
-                      <ToolCallCard
-                        step={single().step}
-                        durationMs={single().durationMs}
-                        projected={props.toolEntriesBySeq.get(single().step.seq)}
-                        denied={props.deniedToolSeqs?.has(single().step.seq)}
-                        expandedKeys={props.expandedKeys}
-                        onToggleExpand={props.onToggleExpand}
-                      />
+                    <If when={variant(single().step, "type", "tool/call")}>
+                      {(step) => (
+                        <ToolCallCard
+                          step={step()}
+                          durationMs={single().durationMs}
+                          projected={props.toolEntriesBySeq.get(step().seq)}
+                          denied={props.deniedToolSeqs?.has(step().seq)}
+                          expandedKeys={props.expandedKeys}
+                          onToggleExpand={props.onToggleExpand}
+                        />
+                      )}
                     </If>
 
                     <If when={single().step.type === "memory/recalled"}>
@@ -413,41 +415,43 @@ export function ChatFeed(props: {
                       </View>
                     </If>
 
-                    <If when={single().step.type === "permission/resolved"}>
-                      <View
-                        testID={`chat-permission-resolved-${single().step.seq}`}
-                        class="flex-row items-center gap-2 rounded-md border border-line bg-side px-3 py-1.5"
-                      >
-                        <View class={`h-5 items-center justify-center rounded-sm px-1.5 ${single().step.ok === false ? "bg-warn-soft" : "bg-ok-soft"}`}>
-                          <Text class={`text-2xs font-semibold ${single().step.ok === false ? "text-warn-ink" : "text-ok-ink"}`}>
-                            {single().step.ok === false ? t("web.shell.chat.permissionDenied") : t("web.shell.chat.permissionAllowed")}
-                          </Text>
-                        </View>
-                        <If when={single().step.tool ?? single().step.permission?.tool}>
-                          {(toolName) => <Text class="shrink-0 font-mono text-xs text-ink">{toolName()}</Text>}
-                        </If>
-                        <If when={single().step.text}>
-                          <Text class="min-w-0 flex-1 truncate text-xs text-muted">{single().step.text}</Text>
-                        </If>
-                      </View>
-                    </If>
-
-                    <If when={single().step.type === "interaction/resolved"}>
-                      <View class="flex-row items-center gap-2 rounded-md border border-line bg-side px-3 py-1.5">
+                    <If when={variant(single().step, "type", "permission/resolved")}>
+                      {(step) => (
                         <View
-                          class={`h-5 items-center justify-center rounded-sm px-1.5 ${single().step.interactionResolution?.accepted === false ? "bg-bad-soft" : "bg-ok-soft"}`}
+                          testID={`chat-permission-resolved-${step().seq}`}
+                          class="flex-row items-center gap-2 rounded-md border border-line bg-side px-3 py-1.5"
                         >
-                          <Text class={`text-2xs font-semibold ${single().step.interactionResolution?.accepted === false ? "text-berry" : "text-ok-ink"}`}>
-                            {single().step.interactionResolution?.accepted === false
-                              ? t("web.shell.chat.interactionDeclined")
-                              : t("web.shell.chat.interactionAnswered")}
-                          </Text>
+                          <View class={`h-5 items-center justify-center rounded-sm px-1.5 ${step().ok === false ? "bg-warn-soft" : "bg-ok-soft"}`}>
+                            <Text class={`text-2xs font-semibold ${step().ok === false ? "text-warn-ink" : "text-ok-ink"}`}>
+                              {step().ok === false ? t("web.shell.chat.permissionDenied") : t("web.shell.chat.permissionAllowed")}
+                            </Text>
+                          </View>
+                          <If when={step().permission?.tool}>{(toolName) => <Text class="shrink-0 font-mono text-xs text-ink">{toolName()}</Text>}</If>
+                          <If when={step().text}>
+                            <Text class="min-w-0 flex-1 truncate text-xs text-muted">{step().text}</Text>
+                          </If>
                         </View>
-                        <Text class="min-w-0 flex-1 truncate text-xs text-muted">{single().step.interactionResolution?.choice ?? single().step.text}</Text>
-                      </View>
+                      )}
                     </If>
 
-                    <If when={single().step.type === "llm/usage" ? single().step.tokens?.costMicros : undefined}>
+                    <If when={variant(single().step, "type", "interaction/resolved")}>
+                      {(step) => (
+                        <View class="flex-row items-center gap-2 rounded-md border border-line bg-side px-3 py-1.5">
+                          <View
+                            class={`h-5 items-center justify-center rounded-sm px-1.5 ${step().interactionResolution?.accepted === false ? "bg-bad-soft" : "bg-ok-soft"}`}
+                          >
+                            <Text class={`text-2xs font-semibold ${step().interactionResolution?.accepted === false ? "text-berry" : "text-ok-ink"}`}>
+                              {step().interactionResolution?.accepted === false
+                                ? t("web.shell.chat.interactionDeclined")
+                                : t("web.shell.chat.interactionAnswered")}
+                            </Text>
+                          </View>
+                          <Text class="min-w-0 flex-1 truncate text-xs text-muted">{step().interactionResolution?.choice ?? step().text}</Text>
+                        </View>
+                      )}
+                    </If>
+
+                    <If when={variant(single().step, "type", "llm/usage")?.tokens?.costMicros}>
                       {(cost) => (
                         <View testID={`chat-turn-cost-${single().step.seq}`} class="flex-row items-center justify-end gap-2">
                           <If when={formatDurationMs(props.turnDurations?.get(single().step.seq))}>
@@ -462,25 +466,25 @@ export function ChatFeed(props: {
                       )}
                     </If>
 
-                    <If when={single().step.type === "hook/notice"}>
-                      <View testID={`chat-hook-${single().step.seq}`} class="flex-row items-start gap-2 rounded-md bg-warn-soft px-3 py-1.5">
-                        <Icon name="warn" size={12} tone="warn-ink" />
-                        <View class="min-w-0 flex-1 gap-0.5">
-                          <Text class="text-xs font-medium text-warn-ink">
-                            {single().step.ok === false
-                              ? t("web.shell.chat.hookBlocked", { hook: single().step.tool ?? "" })
-                              : t("web.shell.chat.hookFailed", { hook: single().step.tool ?? "" })}
-                          </Text>
-                          <If when={single().step.text}>
-                            <Text class="font-mono text-2xs text-warn-ink select-text">{single().step.text}</Text>
-                          </If>
+                    <If when={variant(single().step, "type", "hook/notice")}>
+                      {(step) => (
+                        <View testID={`chat-hook-${step().seq}`} class="flex-row items-start gap-2 rounded-md bg-warn-soft px-3 py-1.5">
+                          <Icon name="warn" size={12} tone="warn-ink" />
+                          <View class="min-w-0 flex-1 gap-0.5">
+                            <Text class="text-xs font-medium text-warn-ink">
+                              {step().ok === false
+                                ? t("web.shell.chat.hookBlocked", { hook: step().tool ?? "" })
+                                : t("web.shell.chat.hookFailed", { hook: step().tool ?? "" })}
+                            </Text>
+                            <If when={step().text}>
+                              <Text class="font-mono text-2xs text-warn-ink select-text">{step().text}</Text>
+                            </If>
+                          </View>
                         </View>
-                      </View>
+                      )}
                     </If>
 
-                    <If when={single().step.type === "context/compacted"}>
-                      <CompactedMarker step={single().step} />
-                    </If>
+                    <If when={variant(single().step, "type", "context/compacted")}>{(step) => <CompactedMarker step={step()} />}</If>
 
                     <If when={single().step.type === "run/error"}>
                       <RunErrorRow step={single().step} onRetry={props.onRetryError} />

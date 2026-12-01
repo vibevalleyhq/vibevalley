@@ -75,7 +75,7 @@ impl SessionEngine {
         Ok(())
     }
 
-    pub(crate) async fn send_workspace_endpoint_async(&self, input: SessionSendInput, trace_id: Option<u64>) -> Result<Session, ApiError> {
+    pub(crate) async fn send_workspace_endpoint_async(&self, input: SessionSendInput, trace_id: Option<String>) -> Result<Session, ApiError> {
         self.send_workspace_with_trace_async(input, trace_id).await.map_err(session_error)
     }
 

@@ -159,9 +159,9 @@ fn resolved_base_url(adapter: ProviderConnectionAdapter, base_url: Option<&str>)
         return url.trim_end_matches('/').to_string();
     }
     if adapter == ProviderConnectionAdapter::DeepSeek
-        && let Ok(env_url) = std::env::var("DEEPSEEK_BASE_URL")
+        && let Some(env_url) = vibevalley_protocol::env::var_trimmed("DEEPSEEK_BASE_URL")
     {
-        let trimmed = env_url.trim().trim_end_matches('/');
+        let trimmed = env_url.trim_end_matches('/');
         if !trimmed.is_empty() {
             return trimmed.to_string();
         }
@@ -405,31 +405,6 @@ struct Stored {
     remote: Option<crate::context::api::RemoteAccessConfig>,
 }
 
-fn fold_legacy_deepseek_key(stored: &mut Stored) {
-    let legacy = std::mem::take(&mut stored.deepseek_api_key);
-    if legacy.is_empty() {
-        return;
-    }
-    let providers = stored.providers.get_or_insert_with(Providers::default);
-    if let Some(existing) = providers.connections.iter_mut().find(|c| c.adapter == ProviderConnectionAdapter::DeepSeek) {
-        if existing.key.is_empty() {
-            existing.key = legacy;
-            existing.enabled = true;
-        }
-    } else {
-        providers.connections.push(Connection {
-            id: "deepseek".into(),
-            name: "DeepSeek".into(),
-            adapter: ProviderConnectionAdapter::DeepSeek,
-            enabled: true,
-            key: legacy,
-            base_url: None,
-            models: Vec::new(),
-            verification: None,
-        });
-    }
-}
-
 pub struct Setting {
     config: SettingConfig,
     file: PathBuf,
@@ -590,17 +565,29 @@ impl Setting {
     /// (`settings.json.bad`) and the settings start empty.
     pub async fn open_async(config: SettingConfig) -> Arc<Setting> {
         let file = config.home.join(vibevalley_protocol::home::SETTINGS_FILE);
-        let mut stored = match tokio::fs::read_to_string(&file).await {
+        let stored = match tokio::fs::read_to_string(&file).await {
             Ok(text) => match serde_json::from_str::<Stored>(&text) {
                 Ok(parsed) => parsed,
-                Err(_) => {
-                    let _ = tokio::fs::rename(&file, file.with_extension("json.bad")).await;
+                Err(err) => {
+                    let bad_path = file.with_extension("json.bad");
+                    tracing::error!(
+                        path = %file.display(),
+                        backup = %bad_path.display(),
+                        line = err.line(),
+                        column = err.column(),
+                        error = %err,
+                        "failed to parse settings.json; quarantined to settings.json.bad"
+                    );
+                    let _ = tokio::fs::rename(&file, &bad_path).await;
                     Stored::default()
                 }
             },
-            Err(_) => Stored::default(),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Stored::default(),
+            Err(err) => {
+                tracing::warn!(path = %file.display(), error = %err, "failed to read settings.json; starting with defaults");
+                Stored::default()
+            }
         };
-        fold_legacy_deepseek_key(&mut stored);
         register_cached_prices(stored.providers.as_ref());
         vibevalley_i18n::set_locale(stored.locale.unwrap_or(Locale::Zh).as_str());
         let setting = Arc::new(Setting {

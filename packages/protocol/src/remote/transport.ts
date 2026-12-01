@@ -70,7 +70,7 @@ function decodeApiErrorOrThrow(status: number, raw: unknown, text: string): Vibe
   const env = ApiErrorEnvelope.safeParse(raw);
   if (env.success) {
     const meta = BIZ_CODE_META[env.data.bizCode];
-    return new VibeValleyApiError(status === 200 ? meta.status : status, meta.kind, env.data.message, env.data.error, text, env.data.bizCode);
+    return new VibeValleyApiError(status === 200 ? meta.status : status, meta.kind, env.data.message, env.data.error, text, env.data.bizCode, env.data.traceId);
   }
   const msg = MessageEnvelopeSchema.safeParse(raw);
   const reason = msg.success ? msg.data.message : text.trim() || `HTTP ${status}`;

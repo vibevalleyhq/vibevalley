@@ -13,21 +13,24 @@ export interface ApiErrorEnvelopeShape {
   readonly bizCode: BizErrorCode;
   readonly message: string;
   readonly error?: ApiErrorDetail;
+  readonly traceId?: string;
 }
 
-/** Wire envelope for failed JSON HTTP responses: `{ bizCode, message, error? }`. */
+/** Wire envelope for failed JSON HTTP responses: `{ bizCode, message, error?, traceId? }`. */
 export const ApiErrorEnvelope: z.ZodType<ApiErrorEnvelopeShape> = z.object({
   bizCode: BizErrorCodeSchema,
   message: z.string(),
   error: z.exactOptional(ApiErrorDetailSchema),
+  traceId: z.exactOptional(z.string()),
 });
 
-/** VibeValley's response envelope: `{ bizCode, message, data?, error? }`. `bizCode` 0 is success. */
+/** VibeValley's response envelope: `{ bizCode, message, data?, error?, traceId? }`. `bizCode` 0 is success. */
 export interface Envelope<T = unknown> {
   readonly bizCode: number;
   readonly message: string;
   readonly data?: T;
   readonly error?: ApiErrorDetail;
+  readonly traceId?: string;
 }
 
 /** Shared wire envelope schema used by HTTP remote and desktop bridge transports. */
@@ -36,14 +39,16 @@ export const EnvelopeSchema: z.ZodType<Envelope> = z.object({
   message: z.string(),
   data: z.exactOptional(z.unknown()),
   error: z.exactOptional(ApiErrorDetailSchema),
+  traceId: z.exactOptional(z.string()),
 });
 
-/** Wire envelope for successful JSON HTTP responses carrying `data`: `{ bizCode: 0, message: "ok", data }`. */
+/** Wire envelope for successful JSON HTTP responses carrying `data`: `{ bizCode: 0, message: "ok", data, traceId? }`. */
 export const apiSuccessEnvelope = <A, I>(data: z.ZodType<A, I>) =>
   z.object({
     bizCode: z.literal(0),
     message: z.string(),
     data,
+    traceId: z.exactOptional(z.string()),
   });
 
 export interface Endpoint {

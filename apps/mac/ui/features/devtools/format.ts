@@ -19,7 +19,7 @@ export type DevToolsTab = "overview" | "routes" | "timeline" | "trajectory" | "s
 export type TimelineLaneFilter = "all" | DebugTimelineLane;
 
 export interface TimelineJumpFocus {
-  readonly traceId?: number | undefined;
+  readonly traceId?: string | undefined;
   readonly timestampMs?: number | undefined;
   readonly search?: string | undefined;
   readonly key: number;
@@ -27,7 +27,7 @@ export interface TimelineJumpFocus {
 
 export interface TrajectoryJumpFocus {
   readonly sessionId?: string | undefined;
-  readonly traceId?: number | undefined;
+  readonly traceId?: string | undefined;
   readonly timestampMs?: number | undefined;
   readonly key: number;
 }

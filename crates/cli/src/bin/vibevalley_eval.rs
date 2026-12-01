@@ -102,11 +102,8 @@ fn eval_err(err: impl std::fmt::Display) -> Failure {
 }
 
 fn resolve_deepseek_client() -> Result<Arc<dyn ModelClient>, Failure> {
-    let key = std::env::var("DEEPSEEK_API_KEY")
-        .ok()
-        .map(|k| k.trim().to_string())
-        .filter(|k| !k.is_empty())
-        .or_else(|| vibevalley_protocol::home::saved_deepseek_key(&vibevalley_protocol::home::home()));
+    let key =
+        vibevalley_protocol::env::var_trimmed("DEEPSEEK_API_KEY").or_else(|| vibevalley_protocol::home::saved_deepseek_key(&vibevalley_protocol::home::home()));
     let Some(key) = key else {
         return Err(Failure::new(
             exit::REFUSED,

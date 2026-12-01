@@ -53,13 +53,9 @@ fn flags() -> Result<Flags, String> {
     Ok(f)
 }
 
-fn env(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.is_empty())
-}
-
 fn main() {
     let home = vibevalley_server::home::home();
-    let verbose = env("VIBEVALLEY_DEBUG").as_deref() == Some("1");
+    let verbose = vibevalley_protocol::env::var_flag("VIBEVALLEY_DEBUG");
     if let Err(why) = vibevalley_server::log::init(home.clone(), verbose) {
         eprintln!("vibevalley: {why}");
         std::process::exit(1);
@@ -73,12 +69,10 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let flags = flags()?;
+    let env = vibevalley_protocol::env::Env::from_process().map_err(|e| e.to_string())?;
     let home = vibevalley_server::home::home();
-    let port: u16 = match env("VIBEVALLEY_PORT") {
-        Some(p) => p.parse().map_err(|_| format!("VIBEVALLEY_PORT is not a port: {p}"))?,
-        None => vibevalley_server::home::default_port(),
-    };
-    let mut config = vibevalley_server::Config::from_env(home.clone(), env!("CARGO_PKG_VERSION"));
+    let port: u16 = env.port.unwrap_or_else(vibevalley_server::home::default_port);
+    let mut config = vibevalley_server::Config::try_from_env(home.clone(), env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;
     if let Some(database_url) = flags.database_url {
         config.database_url = Some(database_url);
     }
@@ -96,7 +90,7 @@ fn run() -> Result<(), String> {
         let listener = vibevalley_server::gateway::serve(app.server(), addr).map_err(|e| format!("listening on {addr}: {e}"))?;
         let url = listener.url();
         app.set_mcp_url(format!("{url}/mcp"));
-        let announced = vibevalley_server::home::announce(&home, &url).map_err(|e| format!("server.json: {e}"))?;
+        let announced = vibevalley_server::home::announce(&home, &url, listener.local_token().unwrap_or("")).map_err(|e| format!("server.json: {e}"))?;
         eprintln!("vibevalley: listening on {url}");
         if flags.ready_json {
             println!("{}", serde_json::json!({ "url": url, "pid": std::process::id() }));

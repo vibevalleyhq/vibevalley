@@ -79,6 +79,7 @@ pub struct RemoteDeviceSummary {
     pub scope: String,
     pub created_at: Millis,
     pub last_seen_at: Option<Millis>,
+    pub expires_at: Option<Millis>,
     pub revoked_at: Option<Millis>,
 }
 
@@ -108,6 +109,8 @@ pub struct RemoteStatus {
 pub struct RemoteEnableRequest {
     pub bind_addr: Option<String>,
     pub port: Option<u16>,
+    /// Explicitly opts into plaintext RFC1918 LAN / IPv6 ULA binding (disabled by default).
+    pub allow_lan: Option<bool>,
 }
 
 #[skip_serializing_none]
@@ -165,6 +168,31 @@ pub struct RemoteWhoami {
     pub channel: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteDeviceRotateResult {
+    pub device: RemoteDeviceSummary,
+    pub token: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteMediaSignRequest {
+    /// Resource path under `/api/v1/` (e.g. `/api/v1/attachment/<id>`).
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteMediaSignResult {
+    /// Short-lived, resource-scoped signed URL path (`<path>?did=...&exp=...&sig=...`), never containing a long-lived device token.
+    pub url: String,
+    pub expires_at: Millis,
+}
+
 #[cfg(feature = "ts-gen")]
 crate::typescript::module! {
     "remote";
@@ -177,6 +205,9 @@ crate::typescript::module! {
         RemotePairExchangeRequest,
         RemotePairExchangeResult,
         RemoteDeviceRevokeRequest,
+        RemoteDeviceRotateResult,
+        RemoteMediaSignRequest,
+        RemoteMediaSignResult,
         RemoteWhoami,
     ];
     aliases: [];

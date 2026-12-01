@@ -161,12 +161,14 @@ pub struct SessionOptions {
     pub system_prompt: Option<String>,
     /// Structured metadata for remote machine dispatch (`RemoteRuntime`).
     pub remote_dispatch: Option<RemoteDispatchMeta>,
+    /// Session-level causal trace id (ULID) shared across oar events and child process logs.
+    pub trace_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TurnOptions {
-    /// Causal trace id propagated into recorded `voyage::Record` entries (`Some(0)` is treated as `None`).
-    pub trace_id: Option<u64>,
+    /// Causal trace id propagated into recorded `voyage::Record` entries (blank/`"0"` is treated as `None`).
+    pub trace_id: Option<String>,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

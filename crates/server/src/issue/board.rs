@@ -730,7 +730,7 @@ impl Board {
                     from,
                     to: updated.status,
                     assignee: effective_assignee(&updated),
-                    at: now(),
+                    at: self.ctx.now(),
                 });
             }
             Ok(updated)

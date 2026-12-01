@@ -521,6 +521,7 @@ impl Runtime for ScriptedRuntime {
                 .unwrap_or_else(|| format!("scripted-{}", self.opened.fetch_add(1, Ordering::SeqCst) + 1));
             let recorder = Recorder::start(file, &self.id, &session_id, &opts.cwd, opts.model.as_deref());
             let core = SessionCore::new(&self.id, &session_id, recorder);
+            core.set_session_trace_id(opts.trace_id.clone());
             core.emit_root(EventKind::SessionStarted {
                 session_id,
                 model: opts.model.clone(),

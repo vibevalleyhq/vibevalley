@@ -376,62 +376,17 @@ fn value_has_step_type_17(val: &Value) -> bool {
 }
 
 fn detect_redacted_session_event_errors(ev: &SessionEvent, out: &mut Vec<String>) {
-    match ev.r#type {
-        SessionEventType::RunError => {
-            let msg = if ev.text.trim().is_empty() {
-                "run/error".to_string()
-            } else {
-                ev.text.clone()
-            };
-            push_unique_error(out, msg);
-        }
-        SessionEventType::RunEnd if ev.text.eq_ignore_ascii_case("failed") => {
-            push_unique_error(out, "run/end: failed".into());
-        }
-        SessionEventType::RunStart
-        | SessionEventType::UserMessage
-        | SessionEventType::MemoryRecalled
-        | SessionEventType::AssistantThinking
-        | SessionEventType::AssistantMessage
-        | SessionEventType::ToolCall
-        | SessionEventType::ToolResult
-        | SessionEventType::PermissionRequest
-        | SessionEventType::PermissionResolved
-        | SessionEventType::InteractionRequest
-        | SessionEventType::InteractionResolved
-        | SessionEventType::LlmRetry
-        | SessionEventType::LlmUsage
-        | SessionEventType::ContextCompacted
-        | SessionEventType::HookNotice
-        | SessionEventType::RunEnd => {}
+    if ev.is_failure() {
+        push_unique_error(out, ev.summary().to_string());
     }
-    detect_redacted_text_silent_errors(&ev.text, out);
-    if let Some(output) = &ev.output {
+    detect_redacted_text_silent_errors(ev.text(), out);
+    if let Some(output) = ev.output() {
         detect_redacted_text_silent_errors(output, out);
     }
 }
 
 fn session_event_has_silent_error(ev: &SessionEvent) -> bool {
-    let is_error_type = match ev.r#type {
-        SessionEventType::RunError => true,
-        SessionEventType::RunEnd => ev.text.eq_ignore_ascii_case("failed"),
-        SessionEventType::RunStart
-        | SessionEventType::UserMessage
-        | SessionEventType::MemoryRecalled
-        | SessionEventType::AssistantThinking
-        | SessionEventType::AssistantMessage
-        | SessionEventType::ToolCall
-        | SessionEventType::ToolResult
-        | SessionEventType::PermissionRequest
-        | SessionEventType::PermissionResolved
-        | SessionEventType::InteractionRequest
-        | SessionEventType::InteractionResolved
-        | SessionEventType::LlmRetry
-        | SessionEventType::LlmUsage
-        | SessionEventType::ContextCompacted
-        | SessionEventType::HookNotice => false,
-    };
-    is_error_type || text_has_silent_error(&ev.text) || ev.output.as_deref().is_some_and(text_has_silent_error)
+    ev.is_failure() || text_has_silent_error(ev.text()) || ev.output().is_some_and(text_has_silent_error)
 }
 
 fn detect_voyage_record_errors(rec: &VoyageRecord, clean_raw: Option<&str>, redactor: &Redactor, count: &mut u32, out: &mut Vec<String>) {
@@ -649,7 +604,7 @@ fn raw_entry_of(rec: &VoyageRecord, clean_raw: Option<String>, redactor: &Redact
         kind: voyage_kind_str(rec.kind).to_string(),
         frame_type: (!rec.frame_type.is_empty()).then(|| rec.frame_type.clone()),
         agent_path: rec.agent_path.clone(),
-        trace_id: rec.trace_id.map(|t| t as i64),
+        trace_id: rec.trace_id.clone(),
         summary: redactor.redact_str(&summary_raw, count),
         payload,
         original_bytes,
@@ -712,32 +667,18 @@ fn should_start_session_turn(kind: SessionEventType, last: Option<TurnFlags>) ->
     match kind {
         SessionEventType::RunStart => last.has_prompt || last.has_run_end,
         SessionEventType::UserMessage => last.has_prompt || last.has_non_preamble,
-        SessionEventType::MemoryRecalled
-        | SessionEventType::AssistantThinking
-        | SessionEventType::AssistantMessage
-        | SessionEventType::ToolCall
-        | SessionEventType::ToolResult
-        | SessionEventType::PermissionRequest
-        | SessionEventType::PermissionResolved
-        | SessionEventType::InteractionRequest
-        | SessionEventType::InteractionResolved
-        | SessionEventType::LlmRetry
-        | SessionEventType::LlmUsage
-        | SessionEventType::RunError
-        | SessionEventType::ContextCompacted
-        | SessionEventType::HookNotice
-        | SessionEventType::RunEnd => false,
+        _ => false,
     }
 }
 
 fn turn_flags_of_detail(turn: &DebugTrajectoryTurn) -> TurnFlags {
     TurnFlags {
         has_prompt: turn.prompt.is_some(),
-        has_run_end: turn.events.iter().any(|e| e.r#type == SessionEventType::RunEnd),
+        has_run_end: turn.events.iter().any(|e| e.event_type() == SessionEventType::RunEnd),
         has_non_preamble: turn
             .events
             .iter()
-            .any(|e| !matches!(e.r#type, SessionEventType::RunStart | SessionEventType::MemoryRecalled)),
+            .any(|e| !matches!(e.event_type(), SessionEventType::RunStart | SessionEventType::MemoryRecalled)),
     }
 }
 
@@ -765,10 +706,10 @@ fn push_session_event_to_turns(
     {
         subagent_paths.insert(redactor.redact_str(tid, count));
     }
-    let start_new = should_start_session_turn(ev.r#type, turns.last().map(turn_flags_of_detail));
+    let start_new = should_start_session_turn(ev.event_type(), turns.last().map(turn_flags_of_detail));
     if start_new {
         let index = turns.len() as u32;
-        let prompt = (ev.r#type == SessionEventType::UserMessage).then(|| ev.text.clone());
+        let prompt = (ev.event_type() == SessionEventType::UserMessage).then(|| ev.text().to_string());
         turns.push(DebugTrajectoryTurn {
             index,
             prompt,
@@ -782,11 +723,11 @@ fn push_session_event_to_turns(
             trace_ids: Vec::new(),
         });
         turn_runs.push(ev.run.clone());
-    } else if ev.r#type == SessionEventType::UserMessage
+    } else if ev.event_type() == SessionEventType::UserMessage
         && let Some(cur) = turns.last_mut()
         && cur.prompt.is_none()
     {
-        cur.prompt = Some(ev.text.clone());
+        cur.prompt = Some(ev.text().to_string());
     }
     let Some(cur) = turns.last_mut() else {
         return;
@@ -798,7 +739,7 @@ fn push_session_event_to_turns(
         *slot = ev.run.clone();
     }
     cur.ended_at = Some(cur.ended_at.map_or(ev.time, |end| end.max(ev.time)));
-    if let Some(tokens) = &ev.tokens {
+    if let Some(tokens) = ev.tokens() {
         merge_tokens(&mut cur.tokens, tokens);
     }
     detect_redacted_session_event_errors(&ev, &mut cur.silent_errors);
@@ -909,7 +850,7 @@ fn build_turns(events: Vec<SessionEvent>, voyage: Option<&LoadedVoyage>, redacto
 
     for turn in &mut turns {
         turn.duration_ms = turn.ended_at.map(|end| (end - turn.started_at).max(0));
-        let trace_set: BTreeSet<i64> = turn.raw_entries.iter().filter_map(|e| e.trace_id).collect();
+        let trace_set: BTreeSet<String> = turn.raw_entries.iter().filter_map(|e| e.trace_id.clone()).collect();
         turn.trace_ids = trace_set.into_iter().collect();
     }
     (turns, subagent_paths)
@@ -951,7 +892,7 @@ struct SubagentNodeAccum {
     raw_count: u32,
     started_at: Option<i64>,
     ended_at: Option<i64>,
-    trace_ids: BTreeSet<i64>,
+    trace_ids: BTreeSet<String>,
 }
 
 fn touch_subagent_time(acc: &mut SubagentNodeAccum, ts: i64) {
@@ -1061,8 +1002,8 @@ fn build_subagent_nodes(
                 entry.turns.insert(turn.index);
                 entry.raw_count += 1;
                 touch_subagent_time(entry, raw.time);
-                if let Some(trace) = raw.trace_id {
-                    entry.trace_ids.insert(trace);
+                if let Some(trace) = raw.trace_id.as_ref() {
+                    entry.trace_ids.insert(trace.clone());
                 }
             }
         }
@@ -1099,8 +1040,8 @@ fn build_subagent_nodes(
                             entry.agent_name = agent_clean;
                         }
                         touch_subagent_time(entry, rec.received_at as i64);
-                        if let Some(trace) = rec.trace_id {
-                            entry.trace_ids.insert(trace as i64);
+                        if let Some(trace) = rec.trace_id.as_ref() {
+                            entry.trace_ids.insert(trace.clone());
                         }
                     }
                     OarEventKind::SubagentStatusChanged { thread_id, status, .. } => {
@@ -1281,17 +1222,17 @@ fn summarize_session_events(
 ) -> Vec<SummaryTurnMeta> {
     let mut turns: Vec<SummaryTurnMeta> = Vec::new();
     for ev in events {
-        let start_new = should_start_session_turn(ev.r#type, turns.last().map(turn_flags_of_summary));
+        let start_new = should_start_session_turn(ev.event_type(), turns.last().map(turn_flags_of_summary));
         if start_new {
             turns.push(SummaryTurnMeta {
                 started_at: ev.time,
                 run: ev.run.clone(),
-                has_prompt: ev.r#type == SessionEventType::UserMessage,
+                has_prompt: ev.event_type() == SessionEventType::UserMessage,
                 has_run_end: false,
                 has_non_preamble: false,
                 has_tokens: false,
             });
-        } else if ev.r#type == SessionEventType::UserMessage
+        } else if ev.event_type() == SessionEventType::UserMessage
             && let Some(cur) = turns.last_mut()
             && !cur.has_prompt
         {
@@ -1301,14 +1242,14 @@ fn summarize_session_events(
             if cur.run.is_none() && ev.run.is_some() {
                 cur.run = ev.run.clone();
             }
-            if ev.r#type == SessionEventType::RunEnd {
+            if ev.event_type() == SessionEventType::RunEnd {
                 cur.has_run_end = true;
             }
-            if !matches!(ev.r#type, SessionEventType::RunStart | SessionEventType::MemoryRecalled) {
+            if !matches!(ev.event_type(), SessionEventType::RunStart | SessionEventType::MemoryRecalled) {
                 cur.has_non_preamble = true;
             }
             *updated_at = (*updated_at).max(ev.time);
-            if let Some(tokens) = &ev.tokens {
+            if let Some(tokens) = ev.tokens() {
                 merge_tokens(total_tokens, tokens);
                 cur.has_tokens = true;
             }
@@ -1584,13 +1525,13 @@ pub(crate) async fn export_bundle_async(
                             }
                             if !turn.events.is_empty() {
                                 for ev in &turn.events {
-                                    match ev.r#type {
+                                    match ev.event_type() {
                                         SessionEventType::AssistantMessage => {
-                                            tx.append_entry_async(conv_id, "pi.assistant", &json!({ "text": ev.text })).await?;
+                                            tx.append_entry_async(conv_id, "pi.assistant", &json!({ "text": ev.text() })).await?;
                                             entries += 1;
                                         }
                                         SessionEventType::ToolCall => {
-                                            let tool_name = ev.tool.as_deref().unwrap_or("tool");
+                                            let tool_name = ev.tool().unwrap_or("tool");
                                             tx.append_entry_async(
                                                 conv_id,
                                                 "pi.assistant",
@@ -1599,7 +1540,7 @@ pub(crate) async fn export_bundle_async(
                                                     "toolCalls": [{
                                                         "id": format!("call-{}-{}", turn.index, ev.seq),
                                                         "toolName": tool_name,
-                                                        "argsJson": ev.input.as_deref().unwrap_or("{}"),
+                                                        "argsJson": ev.input().unwrap_or("{}"),
                                                     }]
                                                 }),
                                             )
@@ -1607,22 +1548,22 @@ pub(crate) async fn export_bundle_async(
                                             entries += 1;
                                         }
                                         SessionEventType::ToolResult => {
-                                            let tool_name = ev.tool.as_deref().unwrap_or("tool");
+                                            let tool_name = ev.tool().unwrap_or("tool");
                                             tx.append_entry_async(
                                                 conv_id,
                                                 "pi.tool_result",
                                                 &json!({
                                                     "toolCallId": format!("call-{}-{}", turn.index, ev.seq),
                                                     "toolName": tool_name,
-                                                    "ok": ev.ok.unwrap_or(true),
-                                                    "output": ev.output.as_deref().unwrap_or(&ev.text),
+                                                    "ok": ev.ok().unwrap_or(true),
+                                                    "output": ev.output().unwrap_or(ev.text()),
                                                 }),
                                             )
                                             .await?;
                                             entries += 1;
                                         }
                                         SessionEventType::RunError => {
-                                            tx.append_entry_async(conv_id, "pi.error", &json!({ "text": ev.text })).await?;
+                                            tx.append_entry_async(conv_id, "pi.error", &json!({ "text": ev.text() })).await?;
                                             entries += 1;
                                         }
                                         _ => {}

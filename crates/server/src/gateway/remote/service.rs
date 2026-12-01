@@ -3,25 +3,32 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use hmac::{Hmac, KeyInit, Mac};
 use parking_lot::Mutex;
+use sha2::Sha256;
 use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
+use vibevalley_kit::core::constant_time_eq;
 use vibevalley_kit::net::gateway::remote::{
     PairingConfig, PairingError, PairingStore, build_pair_deep_link, generate_prefixed_token, hash_token, verify_token_format,
 };
 use vibevalley_protocol::{
-    ApiError, BizCode, Caller, Millis, RemoteDeviceRevokeRequest, RemoteDeviceSummary, RemoteEnableRequest, RemotePairCode, RemotePairExchangeRequest,
-    RemotePairExchangeResult, RemotePlatform, RemoteStatus, RemoteWhoami, SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE,
+    ApiError, BizCode, Caller, Millis, RemoteDeviceRevokeRequest, RemoteDeviceRotateResult, RemoteDeviceSummary, RemoteEnableRequest, RemoteMediaSignRequest,
+    RemoteMediaSignResult, RemotePairCode, RemotePairExchangeRequest, RemotePairExchangeResult, RemotePlatform, RemoteStatus, RemoteWhoami,
+    SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE,
 };
 
 use super::lan;
 use super::tailscale::{self, TailscaleInfo};
 use crate::context::Context;
 use crate::gateway::api::{BoxFuture, CallerPrincipal, RemoteAccessConfig, RemoteAuth, RemoteConfigStore, RemoteDeviceIdentity, Server};
-use crate::gateway::http::{Listener, is_allowed_remote_ip, is_remote_allow_all, serve_remote};
+use crate::gateway::http::{Listener, is_allowed_remote_ip_with_lan, is_remote_allow_all, is_remote_allow_lan, serve_remote_with_lan};
 
 pub(super) const TOKEN_PREFIX: &str = "vv_dev_";
+pub(super) const DEVICE_TOKEN_TTL_MS: Millis = 90 * 24 * 60 * 60 * 1000;
+pub(super) const MEDIA_URL_TTL_MS: Millis = 5 * 60 * 1000;
+const MEDIA_URL_MAX_SKEW_MS: Millis = 60 * 1000;
 #[cfg(test)]
 pub(super) const CODE_ALPHABET: &[u8; 32] = vibevalley_kit::net::gateway::remote::DEFAULT_PAIR_CODE_ALPHABET;
 pub(super) const PAIR_CODE_LEN: usize = 6;
@@ -61,10 +68,7 @@ pub(super) fn default_scope_for_platform(platform: RemotePlatform) -> &'static s
 }
 
 fn env_bind_addr() -> Option<String> {
-    std::env::var("VIBEVALLEY_REMOTE_BIND")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    vibevalley_protocol::env::var_trimmed("VIBEVALLEY_REMOTE_BIND")
 }
 
 /// Manages the optional remote HTTP listener, one-time pairing codes, and paired device tokens.
@@ -77,6 +81,7 @@ pub struct Remote {
     listener: Mutex<Option<Listener>>,
     pairing: Mutex<PairingStore<Option<String>>>,
     last_seen_cache: Mutex<LruCache<String, Millis>>,
+    media_signing_key: Vec<u8>,
 }
 
 #[cfg(test)]
@@ -128,12 +133,51 @@ async fn probe_network_async() -> NetworkProbe {
     NetworkProbe { tailscale, lan_ip }
 }
 
-pub(super) fn resolve_auto_bind_ip(ts: &TailscaleInfo, lan_ip: Option<&str>) -> IpAddr {
+fn hmac_sha256_hex(key: &[u8], message: &str) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC-SHA256 accepts any key length");
+    mac.update(message.as_bytes());
+    let bytes = mac.finalize().into_bytes();
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{b:02x}");
+    }
+    hex
+}
+
+fn is_valid_segment(seg: &str) -> bool {
+    !seg.is_empty() && seg != "." && seg != ".." && !seg.contains('/') && !seg.contains('\\') && !seg.bytes().any(|b| b.is_ascii_control() || b == b' ')
+}
+
+/// Returns `true` only for the 5 binary media/attachment HTTP routes that support short-lived signed URLs.
+pub(super) fn is_signable_media_path(path: &str) -> bool {
+    if path.contains('?') || path.contains('#') {
+        return false;
+    }
+    let normalized = path.trim_end_matches('/');
+    let Some(rest) = normalized.strip_prefix("/api/v1/") else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    match parts.as_slice() {
+        ["attachment", id] => is_valid_segment(id),
+        ["note", id, "cover" | "export.html"] => is_valid_segment(id),
+        ["media", "input", id, "content"] | ["media", "speech", id, "stream"] => is_valid_segment(id),
+        _ => false,
+    }
+}
+
+fn is_device_expired(device: &RemoteDeviceSummary, now: Millis) -> bool {
+    let expires_at = device.expires_at.unwrap_or_else(|| device.created_at.saturating_add(DEVICE_TOKEN_TTL_MS));
+    now >= expires_at
+}
+
+pub(super) fn resolve_auto_bind_ip(ts: &TailscaleInfo, lan_ip: Option<&str>, allow_lan: bool) -> IpAddr {
     if ts.online
         && let Some(ip) = ts.ipv4.as_deref().and_then(|s| s.parse::<IpAddr>().ok())
     {
         ip
-    } else if let Some(ip) = lan_ip.and_then(|s| s.parse::<IpAddr>().ok()) {
+    } else if allow_lan && let Some(ip) = lan_ip.and_then(|s| s.parse::<IpAddr>().ok()) {
         ip
     } else {
         IpAddr::V4(Ipv4Addr::LOCALHOST)
@@ -150,6 +194,7 @@ async fn stop_listener_async(listener: Option<Listener>) {
 impl Remote {
     pub async fn open(ctx: Arc<Context>, config_store: Arc<dyn RemoteConfigStore>, version: String) -> Result<Arc<Self>, ApiError> {
         let persisted_enabled = config_store.get_remote_config().is_some_and(|cfg| cfg.enabled);
+        let media_signing_key = generate_prefixed_token("vv_sig_").expose().as_bytes().to_vec();
         Ok(Arc::new(Self {
             ctx,
             config_store,
@@ -159,6 +204,7 @@ impl Remote {
             listener: Mutex::new(None),
             pairing: Mutex::new(PairingStore::new(PAIRING_CONFIG)),
             last_seen_cache: Mutex::new(LruCache::new(LAST_SEEN_CACHE_CAP)),
+            media_signing_key,
         }))
     }
 
@@ -181,6 +227,7 @@ impl Remote {
             .filter(|s| !s.is_empty())
             .map(String::from)
             .or_else(env_bind_addr);
+        let allow_lan = cfg.allow_lan || is_remote_allow_lan();
         let ip = match requested_bind {
             Some(raw) => match raw.parse::<IpAddr>() {
                 Ok(ip) => ip,
@@ -191,12 +238,12 @@ impl Remote {
             },
             None => {
                 let probe = probe_network_async().await;
-                resolve_auto_bind_ip(&probe.tailscale, probe.lan_ip.as_deref())
+                resolve_auto_bind_ip(&probe.tailscale, probe.lan_ip.as_deref(), allow_lan)
             }
         };
         let port = if cfg.port == 0 { default_remote_port() } else { cfg.port };
         let addr = SocketAddr::new(ip, port);
-        match serve_remote(server, addr) {
+        match serve_remote_with_lan(server, addr, allow_lan) {
             Ok(listener) => {
                 *self.listener.lock() = Some(listener);
                 self.enabled.store(true, Ordering::Release);
@@ -264,16 +311,20 @@ impl Remote {
             .filter(|s| !s.is_empty())
             .map(String::from)
             .or_else(env_bind_addr);
+        let allow_lan = req.allow_lan.unwrap_or(false) || is_remote_allow_lan();
         let ip = match requested_bind {
             Some(raw) => raw.parse::<IpAddr>().map_err(|e| bind_failed(&raw, e))?,
-            None => resolve_auto_bind_ip(&probe.tailscale, probe.lan_ip.as_deref()),
+            None => resolve_auto_bind_ip(&probe.tailscale, probe.lan_ip.as_deref(), allow_lan),
         };
         let port = req
             .port
             .unwrap_or_else(|| stored.as_ref().map(|c| c.port).filter(|&p| p != 0).unwrap_or_else(default_remote_port));
         let target = SocketAddr::new(ip, port);
-        if !is_allowed_remote_ip(target.ip()) && !is_remote_allow_all() {
-            return Err(bind_failed(&target.to_string(), "address must be loopback, Tailscale, or private LAN"));
+        if !is_allowed_remote_ip_with_lan(target.ip(), allow_lan) && !is_remote_allow_all() {
+            return Err(bind_failed(
+                &target.to_string(),
+                "address must be loopback or Tailscale (set allowLan or VIBEVALLEY_REMOTE_ALLOW_LAN=1 for plaintext LAN)",
+            ));
         }
 
         let current_addr = self.listener.lock().as_ref().map(|l| l.addr);
@@ -283,6 +334,7 @@ impl Remote {
                     enabled: true,
                     bind_addr: Some(target.ip().to_string()),
                     port: target.port(),
+                    allow_lan,
                     updated_at: self.ctx.now(),
                 })
                 .await?;
@@ -297,7 +349,7 @@ impl Remote {
             stop_listener_async(old).await;
         }
 
-        let next = match serve_remote(server, target) {
+        let next = match serve_remote_with_lan(server, target, allow_lan) {
             Ok(listener) => listener,
             Err(err) => {
                 if need_drop_first {
@@ -308,6 +360,7 @@ impl Remote {
                             enabled: false,
                             bind_addr: stored.as_ref().and_then(|c| c.bind_addr.clone()),
                             port: stored.as_ref().map(|c| c.port).unwrap_or_else(default_remote_port),
+                            allow_lan: stored.as_ref().is_some_and(|c| c.allow_lan),
                             updated_at: self.ctx.now(),
                         })
                         .await
@@ -325,6 +378,7 @@ impl Remote {
                 enabled: true,
                 bind_addr: Some(actual.ip().to_string()),
                 port: actual.port(),
+                allow_lan,
                 updated_at: self.ctx.now(),
             })
             .await?;
@@ -343,11 +397,13 @@ impl Remote {
         let stored = self.config_store.get_remote_config();
         let bind_addr = stored.as_ref().and_then(|c| c.bind_addr.clone());
         let port = stored.as_ref().map(|c| c.port).filter(|&p| p != 0).unwrap_or_else(default_remote_port);
+        let allow_lan = stored.as_ref().is_some_and(|c| c.allow_lan);
         self.config_store
             .save_remote_config(RemoteAccessConfig {
                 enabled: false,
                 bind_addr,
                 port,
+                allow_lan,
                 updated_at: self.ctx.now(),
             })
             .await?;
@@ -432,6 +488,7 @@ impl Remote {
             scope: effective_scope,
             created_at: now,
             last_seen_at: None,
+            expires_at: Some(now.saturating_add(DEVICE_TOKEN_TTL_MS)),
             revoked_at: None,
         };
         self.ctx.service.remote.insert_device(&device, &token_hash).await.map_err(|err| {
@@ -459,10 +516,52 @@ impl Remote {
         Ok(())
     }
 
+    /// Silently rotates the calling paired device's Bearer token and extends its expiration window.
+    pub async fn rotate_device_token_async(&self, principal: &CallerPrincipal) -> Result<RemoteDeviceRotateResult, ApiError> {
+        let CallerPrincipal::RemoteDevice { device_id, .. } = principal else {
+            return Err(ApiError::new(BizCode::Forbidden, "device token rotation requires a paired remote device"));
+        };
+        if device_id.is_empty() {
+            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
+        }
+        let now = self.ctx.now();
+        let new_token = generate_device_token();
+        let new_hash = hash_token(&new_token);
+        let new_expires_at = now.saturating_add(DEVICE_TOKEN_TTL_MS);
+        let Some(device) = self.ctx.service.remote.rotate_device_token(device_id, &new_hash, new_expires_at, now).await? else {
+            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.revoked", &[])));
+        };
+        Ok(RemoteDeviceRotateResult { device, token: new_token })
+    }
+
+    /// Mints a short-lived, resource-scoped HMAC-SHA256 signed URL (`<path>?did=...&exp=...&sig=...`)
+    /// so media/attachment tags never embed long-lived Bearer tokens in URLs.
+    pub async fn sign_media_url_async(&self, principal: &CallerPrincipal, req: RemoteMediaSignRequest) -> Result<RemoteMediaSignResult, ApiError> {
+        let path = req.path.trim().trim_end_matches('/');
+        if !is_signable_media_path(path) {
+            return Err(ApiError::new(BizCode::InvalidInput, "path is not a signable media or attachment route"));
+        }
+        let did = match principal {
+            CallerPrincipal::RemoteDevice { device_id, scope } if !device_id.is_empty() && scope == SCOPE_REMOTE_CLIENT => device_id.as_str(),
+            CallerPrincipal::LocalOwner => "local",
+            _ => return Err(ApiError::new(BizCode::Forbidden, "caller cannot sign media URLs")),
+        };
+        let expires_at = self.ctx.now().saturating_add(MEDIA_URL_TTL_MS);
+        let sig = hmac_sha256_hex(&self.media_signing_key, &format!("{did}\n{path}\n{expires_at}"));
+        Ok(RemoteMediaSignResult {
+            url: format!("{path}?did={did}&exp={expires_at}&sig={sig}"),
+            expires_at,
+        })
+    }
+
     pub async fn whoami_async(&self, principal: &CallerPrincipal, caller: Caller) -> Result<RemoteWhoami, ApiError> {
         let device = match principal {
             CallerPrincipal::RemoteDevice { device_id, .. } if !device_id.is_empty() => self.ctx.service.remote.find_device_by_id(device_id).await?,
-            CallerPrincipal::LocalOwner | CallerPrincipal::RemotePairing | CallerPrincipal::RemoteDevice { .. } | CallerPrincipal::Connector { .. } => None,
+            CallerPrincipal::LocalOwner
+            | CallerPrincipal::LocalAnonymous
+            | CallerPrincipal::RemotePairing
+            | CallerPrincipal::RemoteDevice { .. }
+            | CallerPrincipal::Connector { .. } => None,
         };
         Ok(RemoteWhoami {
             device,
@@ -490,8 +589,11 @@ impl Remote {
         if !is_valid_scope(&device.scope) {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
         }
-
         let now = self.ctx.now();
+        if is_device_expired(&device, now) {
+            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
+        }
+
         let should_touch = {
             let mut cache = self.last_seen_cache.lock();
             match cache.get(&device.id) {
@@ -512,6 +614,51 @@ impl Remote {
             scope: device.scope,
         })
     }
+
+    async fn verify_signed_media_url_inner_async(
+        &self,
+        path: &str,
+        device_id: &str,
+        expires_at: Millis,
+        signature: &str,
+    ) -> Result<RemoteDeviceIdentity, ApiError> {
+        let normalized = path.trim_end_matches('/');
+        if !is_signable_media_path(normalized) {
+            return Err(ApiError::new(BizCode::Forbidden, "invalid signed media path"));
+        }
+        let now = self.ctx.now();
+        if now > expires_at || expires_at > now.saturating_add(MEDIA_URL_TTL_MS).saturating_add(MEDIA_URL_MAX_SKEW_MS) {
+            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
+        }
+        let expected = hmac_sha256_hex(&self.media_signing_key, &format!("{device_id}\n{normalized}\n{expires_at}"));
+        if !constant_time_eq(signature.as_bytes(), expected.as_bytes()) {
+            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
+        }
+        if device_id == "local" {
+            return Ok(RemoteDeviceIdentity {
+                device_id: "local".into(),
+                name: "Local".into(),
+                scope: SCOPE_REMOTE_CLIENT.into(),
+            });
+        }
+        if !self.enabled.load(Ordering::Acquire) {
+            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.disabled", &[])));
+        }
+        let Some(device) = self.ctx.service.remote.find_device_by_id(device_id).await? else {
+            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
+        };
+        if device.revoked_at.is_some() || is_device_expired(&device, now) {
+            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
+        }
+        if device.scope != SCOPE_REMOTE_CLIENT {
+            return Err(ApiError::new(BizCode::Forbidden, "signed media URL requires client scope"));
+        }
+        Ok(RemoteDeviceIdentity {
+            device_id: device.id,
+            name: device.name,
+            scope: device.scope,
+        })
+    }
 }
 
 impl RemoteAuth for Remote {
@@ -521,5 +668,15 @@ impl RemoteAuth for Remote {
 
     fn verify_bearer_async(self: Arc<Self>, token: String) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
         Box::pin(async move { self.verify_bearer_inner_async(&token).await })
+    }
+
+    fn verify_signed_media_url_async(
+        self: Arc<Self>,
+        path: String,
+        device_id: String,
+        expires_at: Millis,
+        signature: String,
+    ) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
+        Box::pin(async move { self.verify_signed_media_url_inner_async(&path, &device_id, expires_at, &signature).await })
     }
 }

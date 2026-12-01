@@ -332,6 +332,8 @@ impl Router {
             E::RemotePairCreate => ret!(ok_json(self.remote.pair_create()?)),
             E::RemotePairExchange => on!(p, RemotePairExchange, |r| self.remote.pair_exchange_async(r).await?),
             E::RemoteDeviceRevoke => void!(p, RemoteDeviceRevoke, |r| self.remote.revoke_device_async(r).await?),
+            E::RemoteDeviceRotate => ret!(ok_json(self.remote.rotate_device_token_async(&ctx.principal).await?)),
+            E::RemoteMediaSign => on!(p, RemoteMediaSign, |r| self.remote.sign_media_url_async(&ctx.principal, r).await?),
             E::RemoteWhoami => ret!(ok_json(self.remote.whoami_async(&ctx.principal, ctx.caller).await?)),
             E::MachineList => ret!(ok_json(c.machine.list())),
             E::GameShopList => ret!(ok_json(c.game.shop_list_async().await?)),

@@ -15,15 +15,7 @@ pub enum MediaInputKindArg {
     Audio,
 }
 
-impl From<MediaInputKindArg> for MediaInputKind {
-    fn from(value: MediaInputKindArg) -> Self {
-        match value {
-            MediaInputKindArg::Image => MediaInputKind::Image,
-            MediaInputKindArg::Video => MediaInputKind::Video,
-            MediaInputKindArg::Audio => MediaInputKind::Audio,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<MediaInputKindArg> for MediaInputKind { Image, Video, Audio });
 
 #[derive(Debug, Args)]
 #[command(arg_required_else_help = true, subcommand_required = true)]

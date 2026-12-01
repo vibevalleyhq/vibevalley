@@ -29,7 +29,7 @@ import { z } from "zod";
 import { VdpWsClient, waitForVdpEndpoint } from "@vibevalley/vdp";
 
 const Envelope = z.object({ bizCode: z.number(), message: z.string().optional(), data: z.unknown().optional() });
-const ReadyReceipt = z.object({ pid: z.number(), url: z.string() });
+const ReadyReceipt = z.object({ pid: z.number(), url: z.string(), token: z.string().optional() });
 const WindowView = z.object({
   loaded: z.boolean(),
   load_error: z.unknown().nullable().optional(),
@@ -165,19 +165,23 @@ function git(path: string, ...args: string[]): string {
 
 class Client {
   readonly url: string;
+  readonly token: string | undefined;
   readonly exe: string;
   readonly env: Record<string, string>;
 
-  constructor(url: string, exe: string, env: Record<string, string>) {
+  constructor(url: string, token: string | undefined, exe: string, env: Record<string, string>) {
     this.url = url;
+    this.token = token;
     this.exe = exe;
     this.env = env;
   }
 
   async call(op: string, payload: unknown = null): Promise<unknown> {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
     const response = await fetch(`${this.url}/api/v1/${op.replaceAll(".", "/")}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(12_000),
     });
@@ -281,19 +285,19 @@ async function withLaunch<T>(
 
   let vdp: VdpWsClient | undefined;
   try {
-    const readyUrl = await waitFor(stage, () => {
+    const ready = await waitFor(stage, () => {
       if (proc.exitCode !== null || proc.signalCode !== null) {
         throw new Error(`${stage}: app exited ${String(proc.exitCode ?? proc.signalCode)}`);
       }
       try {
-        const ready = ReadyReceipt.parse(JSON.parse(readFileSync(join(home, "server.json"), "utf8")));
-        return ready.pid === proc.pid ? ready.url : undefined;
+        const parsed = ReadyReceipt.parse(JSON.parse(readFileSync(join(home, "server.json"), "utf8")));
+        return parsed.pid === proc.pid ? parsed : undefined;
       } catch {
         return undefined;
       }
     });
 
-    const client = new Client(readyUrl, join(binaries, "vibevalley"), env);
+    const client = new Client(ready.url, ready.token, join(binaries, "vibevalley"), env);
     const serviceMs = Number((process.hrtime.bigint() - startedNs) / 1_000_000n);
 
     const endpoint = await waitForVdpEndpoint({
