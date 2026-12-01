@@ -155,7 +155,7 @@ function computeUnicodeTextDiff(blockId: string, prevText: string, nextText: str
   return { op: "textDiff", blockId, offset: prefix, deleteCount, insert };
 }
 
-export function withPrimaryText(block: DocBlock, text: string): DocBlock {
+function withPrimaryText(block: DocBlock, text: string): DocBlock {
   switch (block.type) {
     case "prose":
     case "heading":
