@@ -23,7 +23,7 @@ import { issueId, noteId } from "@vibevalley/protocol/schema";
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
-import { EditSession } from "../../design/Layer";
+import { EditSession, SelectionLayer } from "../../design/Layer";
 import { Pressable } from "../../design/layout";
 import { Lightbox, type Picture } from "../../design/Lightbox";
 import { Menu } from "../../design/Menu";
@@ -1249,6 +1249,15 @@ export function BlockDocView(props: BlockDocViewProps) {
             if (untracked(pointerSelecting)) pointerSelecting.set(undefined);
           }}
         >
+          <SelectionLayer
+            active={selectedBlockIds().size > 0}
+            name="doc-blocks"
+            inside={() => blocksListRef}
+            onClear={() => {
+              selectedBlockIds.set(new Set());
+              selectionAnchorId.set(undefined);
+            }}
+          />
           <View
             ref={(el) => {
               blocksListRef = el;

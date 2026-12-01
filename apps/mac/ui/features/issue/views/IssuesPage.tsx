@@ -1,7 +1,8 @@
-import { cleanup, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
+import { SelectionLayer } from "../../../design/Layer";
 import { motionDuration } from "../../../design/motion";
 import { isShortcutSheetOpen, openShortcutSheet } from "../../../design/ShortcutSheet";
 import { toast } from "../../../design/toasts";
@@ -198,7 +199,9 @@ export function IssuesPage(props: { rest: string }) {
   const effectiveHierarchy = (): HierarchyMode => look().hierarchy ?? "all";
   const visibleCards = createMemo(() => shown().filter((c) => hierarchyShows(effectiveHierarchy(), c, allIssues())));
   const orderedIds = createMemo(() => orderedVisibleCardIds(visibleCards(), look(), allIssues(), older(), board()?.boardSummary.schedule));
+  // The keyboard's row (j/k): a press outside the cards lets it go.
   const focusedId = signal<string | undefined>(undefined);
+  let cardsRegion: ViewRef | undefined;
   createEffect(
     () =>
       allIssues()
@@ -435,91 +438,104 @@ export function IssuesPage(props: { rest: string }) {
             <If when={filter().scope === "backlog"}>
               <BacklogTriagePanel />
             </If>
-            <If
-              when={look().view === "board"}
-              else={
-                <If
-                  when={look().view === "list"}
-                  else={
-                    <If
-                      when={look().view === "timeline"}
-                      else={
-                        <IssueCalendar
+            <SelectionLayer
+              active={focusedId() !== undefined && canNavigateBoard()}
+              name="issue-rows"
+              inside={() => cardsRegion}
+              onClear={() => focusedId.set(undefined)}
+            />
+            <View
+              ref={(el) => {
+                cardsRegion = el;
+              }}
+              class="min-h-0 min-w-0 flex-1"
+            >
+              <If
+                when={look().view === "board"}
+                else={
+                  <If
+                    when={look().view === "list"}
+                    else={
+                      <If
+                        when={look().view === "timeline"}
+                        else={
+                          <IssueCalendar
+                            cards={visibleCards()}
+                            allIssues={allIssues()}
+                            summary={board()?.boardSummary}
+                            filtered={filterAny(filter()) || effectiveHierarchy() !== "all"}
+                            loading={history.loading()}
+                            selected={returnTo()}
+                            density={look().density}
+                            fields={look().fields}
+                            onOpen={peek}
+                            onNew={startNew}
+                            onClearFilter={() => setFilter(noFilter)}
+                          />
+                        }
+                      >
+                        <IssueTimeline
                           cards={visibleCards()}
                           allIssues={allIssues()}
                           summary={board()?.boardSummary}
                           filtered={filterAny(filter()) || effectiveHierarchy() !== "all"}
                           loading={history.loading()}
-                          selected={returnTo()}
+                          selected={activeFocusId()}
                           density={look().density}
                           fields={look().fields}
                           onOpen={peek}
+                          onUpdateDates={updateScheduleDates}
                           onNew={startNew}
                           onClearFilter={() => setFilter(noFilter)}
                         />
-                      }
-                    >
-                      <IssueTimeline
-                        cards={visibleCards()}
-                        allIssues={allIssues()}
-                        summary={board()?.boardSummary}
-                        filtered={filterAny(filter()) || effectiveHierarchy() !== "all"}
-                        loading={history.loading()}
-                        selected={activeFocusId()}
-                        density={look().density}
-                        fields={look().fields}
-                        onOpen={peek}
-                        onUpdateDates={updateScheduleDates}
-                        onNew={startNew}
-                        onClearFilter={() => setFilter(noFilter)}
-                      />
-                    </If>
-                  }
-                >
-                  <IssueList
-                    cards={visibleCards()}
-                    allIssues={allIssues()}
-                    filtered={filterAny(filter()) || effectiveHierarchy() !== "all"}
-                    loading={history.loading()}
-                    selected={activeFocusId()}
-                    older={older()}
-                    grouping={look().grouping}
-                    groupBy={effectiveGroupBy()}
-                    hierarchy={effectiveHierarchy()}
-                    ordering={look().ordering}
-                    density={look().density}
-                    fields={look().fields}
-                    onOlder={() => older.set(!older())}
-                    onOpen={peek}
-                    onAdd={addInList}
-                    onClearFilter={() => setFilter(noFilter)}
-                  />
-                </If>
-              }
-            >
-              <IssueBoard
-                cards={visibleCards()}
-                allIssues={allIssues()}
-                summary={board()?.boardSummary}
-                filtered={filterAny(filter()) || effectiveHierarchy() !== "all"}
-                loading={history.loading()}
-                selected={activeFocusId()}
-                older={older()}
-                ordering={look().ordering}
-                groupBy={effectiveGroupBy()}
-                hierarchy={effectiveHierarchy()}
-                density={look().density}
-                fields={look().fields}
-                onOlder={() => older.set(!older())}
-                onOpen={peek}
-                onDrop={(c, to, before) => void drop(c, to, before)}
-                onRetry={(c) => void retry(c)}
-                onPutBack={(c) => c.move && moves.drop(c.move.key)}
-                onPlace={(c, before) => void place(c, before)}
-                onNew={(lane) => startNew(lane ? { status: lane } : {})}
-                onClearFilter={() => setFilter(noFilter)}
-              />
-            </If>
+                      </If>
+                    }
+                  >
+                    <IssueList
+                      cards={visibleCards()}
+                      allIssues={allIssues()}
+                      filtered={filterAny(filter()) || effectiveHierarchy() !== "all"}
+                      loading={history.loading()}
+                      selected={activeFocusId()}
+                      older={older()}
+                      grouping={look().grouping}
+                      groupBy={effectiveGroupBy()}
+                      hierarchy={effectiveHierarchy()}
+                      ordering={look().ordering}
+                      density={look().density}
+                      fields={look().fields}
+                      onOlder={() => older.set(!older())}
+                      onOpen={peek}
+                      onAdd={addInList}
+                      onClearFilter={() => setFilter(noFilter)}
+                    />
+                  </If>
+                }
+              >
+                <IssueBoard
+                  cards={visibleCards()}
+                  allIssues={allIssues()}
+                  summary={board()?.boardSummary}
+                  filtered={filterAny(filter()) || effectiveHierarchy() !== "all"}
+                  loading={history.loading()}
+                  selected={activeFocusId()}
+                  older={older()}
+                  ordering={look().ordering}
+                  groupBy={effectiveGroupBy()}
+                  hierarchy={effectiveHierarchy()}
+                  density={look().density}
+                  fields={look().fields}
+                  onOlder={() => older.set(!older())}
+                  onOpen={peek}
+                  onDrop={(c, to, before) => void drop(c, to, before)}
+                  onRetry={(c) => void retry(c)}
+                  onPutBack={(c) => c.move && moves.drop(c.move.key)}
+                  onPlace={(c, before) => void place(c, before)}
+                  onNew={(lane) => startNew(lane ? { status: lane } : {})}
+                  onClearFilter={() => setFilter(noFilter)}
+                />
+              </If>
+            </View>
           </>
         }
       >
