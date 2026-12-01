@@ -220,6 +220,7 @@
     "telemetryOutput": "Output",
     "telemetryReasoning": "Reasoning",
     "telemetryQuotaUnavailable": "Quota window not reported by this environment.",
+    "runtimesFailed": "Couldn't load the engines: {why}. Trying again shortly.",
     "sendFailed": "Send failed: {why}",
     "configFailed": "Failed to update config: {why}",
     "respondFailed": "Failed to submit reply: {why}",

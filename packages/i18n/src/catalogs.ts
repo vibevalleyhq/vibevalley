@@ -4465,6 +4465,7 @@ export const catalogs = {
         telemetryOutput: "输出",
         telemetryReasoning: "思考",
         telemetryQuotaUnavailable: "当前环境未上报配额窗口。",
+        runtimesFailed: "读不到可用的引擎：{why}，稍后再试",
         sendFailed: "发送失败：{why}",
         configFailed: "切换配置失败：{why}",
         respondFailed: "提交回复失败：{why}",
@@ -9287,6 +9288,7 @@ export const catalogs = {
         telemetryOutput: "Output",
         telemetryReasoning: "Reasoning",
         telemetryQuotaUnavailable: "Quota window not reported by this environment.",
+        runtimesFailed: "Couldn't load the engines: {why}. Trying again shortly.",
         sendFailed: "Send failed: {why}",
         configFailed: "Failed to update config: {why}",
         respondFailed: "Failed to submit reply: {why}",
@@ -13944,6 +13946,7 @@ export interface Messages {
   "web.shell.chat.runtime": undefined;
   "web.shell.chat.runtimeReady": undefined;
   "web.shell.chat.runtimeUnavailable": undefined;
+  "web.shell.chat.runtimesFailed": { readonly why: string | number };
   "web.shell.chat.send": undefined;
   "web.shell.chat.sendDisabledEmpty": undefined;
   "web.shell.chat.sendDisabledSending": undefined;

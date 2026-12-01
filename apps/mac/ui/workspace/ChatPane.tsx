@@ -74,6 +74,7 @@ function phaseFromSessionTag(tag: PhaseView["_tag"]): ChatPhase {
 
 const WATCH_RETRY_MIN_MS = 1_000;
 const WATCH_RETRY_MAX_MS = 15_000;
+const RUNTIMES_RETRY_MS = 5_000;
 
 export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | undefined }) {
   const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime, title: initialTitle } = readChatPaneParams();
@@ -107,7 +108,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const swarm = signal<SessionSwarmState | undefined>(undefined);
   const swarmOpen = signal(false);
   const sending = signal(false);
-  const responding = signal(false);
+  /** Cards being answered, by request id: answering one leaves the others free. */
+  const responding = signal<ReadonlySet<string>>(new Set());
   const errorText = signal<string | undefined>(undefined);
   const telemetryOpen = signal(false);
   const richPreview = signal<RichPreviewPayload | undefined>(undefined);
@@ -183,23 +185,37 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     expandedKeys.set(nextMap);
   };
 
-  if (host.available()) {
-    void fetchWorkspaceRuntimes().then((list) => {
-      runtimes.set(list);
-      const active = list.find((r) => r.id === untracked(runtime));
-      const curModel = untracked(model);
-      if (curModel === "") {
-        const chosen = preferredModelFor(active);
-        if (chosen !== undefined) {
-          model.set(chosen.id);
-          thoughtLevel.set(defaultThoughtLevelFor(chosen));
-        }
-      } else {
-        const chosen = active?.models.find((m) => m.id === curModel);
-        thoughtLevel.set(clampThoughtLevel(chosen, untracked(thoughtLevel)));
+  // A failed read says why in the error line and is tried again a little later, until the engines come.
+  let runtimesRetry: ReturnType<typeof setTimeout> | undefined;
+  let runtimesFailed: string | undefined;
+  cleanup(() => clearTimeout(runtimesRetry));
+  const loadRuntimes = async () => {
+    const res = await fetchWorkspaceRuntimes();
+    const failedText = res.ok ? undefined : t("web.shell.chat.runtimesFailed", { why: res.reason });
+    if (failedText !== undefined) {
+      errorText.set(failedText);
+      runtimesFailed = failedText;
+      runtimesRetry = setTimeout(() => void loadRuntimes(), RUNTIMES_RETRY_MS);
+      return;
+    }
+    if (runtimesFailed !== undefined && untracked(errorText) === runtimesFailed) errorText.set(undefined);
+    runtimesFailed = undefined;
+    const list = res.ok ? res.runtimes : [];
+    runtimes.set(list);
+    const active = list.find((r) => r.id === untracked(runtime));
+    const curModel = untracked(model);
+    if (curModel === "") {
+      const chosen = preferredModelFor(active);
+      if (chosen !== undefined) {
+        model.set(chosen.id);
+        thoughtLevel.set(defaultThoughtLevelFor(chosen));
       }
-    });
-  }
+    } else {
+      const chosen = active?.models.find((m) => m.id === curModel);
+      thoughtLevel.set(clampThoughtLevel(chosen, untracked(thoughtLevel)));
+    }
+  };
+  if (host.available()) void loadRuntimes();
 
   /** A placeholder's echo is the `user/message` that brings back its send key; a steer mark moves to the echo. */
   const settleEcho = (step: SessionEvent) => {
@@ -489,8 +505,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
 
   const answerInteraction = async (requestId: string, decision: InteractionAnswer) => {
     const sid = untracked(sessionId);
-    if (!sid || untracked(responding)) return;
-    responding.set(true);
+    if (!sid || untracked(responding).has(requestId)) return;
+    responding.set(new Set([...untracked(responding), requestId]));
     try {
       const res = await respondWorkspaceInteraction(sid, requestId, decision);
       if (!res.ok) {
@@ -500,14 +516,14 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         phase.set("working");
       }
     } finally {
-      responding.set(false);
+      responding.set(new Set([...untracked(responding)].filter((id) => id !== requestId)));
     }
   };
 
   const answerPermission = async (requestId: string, decision: SessionPermissionDecision, message?: string) => {
     const sid = untracked(sessionId);
-    if (!sid || untracked(responding)) return;
-    responding.set(true);
+    if (!sid || untracked(responding).has(requestId)) return;
+    responding.set(new Set([...untracked(responding), requestId]));
     try {
       const res = await respondWorkspacePermission(sid, requestId, decision, message);
       if (!res.ok) {
@@ -516,7 +532,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         pendingPermissions.set(untracked(pendingPermissions).filter((p) => p.requestId !== requestId));
       }
     } finally {
-      responding.set(false);
+      responding.set(new Set([...untracked(responding)].filter((id) => id !== requestId)));
     }
   };
 

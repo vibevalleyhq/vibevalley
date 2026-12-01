@@ -155,7 +155,8 @@ export function ChatFeed(props: {
   readonly onToggleExpand?: ((key: string, next: boolean) => void) | undefined;
   readonly pendingPermissions: readonly SessionPermissionRequest[];
   readonly pendingInteractions: readonly SessionInteractionRequest[];
-  readonly responding: boolean;
+  /** Request ids whose answer is on its way. */
+  readonly responding: ReadonlySet<string>;
   readonly repo?: string | undefined;
   readonly cwd?: string | undefined;
   readonly branch?: string | undefined;
@@ -277,13 +278,19 @@ export function ChatFeed(props: {
           {(perm) => (
             <If
               when={perm().plan}
-              else={<PermissionCard permission={perm()} busy={props.responding} onRespond={(d, msg) => props.onRespondPermission(perm().requestId, d, msg)} />}
+              else={
+                <PermissionCard
+                  permission={perm()}
+                  busy={props.responding.has(perm().requestId)}
+                  onRespond={(d, msg) => props.onRespondPermission(perm().requestId, d, msg)}
+                />
+              }
             >
               {(plan) => (
                 <PlanCard
                   permission={perm()}
                   plan={plan()}
-                  busy={props.responding}
+                  busy={props.responding.has(perm().requestId)}
                   onApprove={() => props.onRespondPermission(perm().requestId, "allowOnce")}
                   onKeepPlanning={(message) => props.onRespondPermission(perm().requestId, "deny", message)}
                 />
@@ -293,7 +300,13 @@ export function ChatFeed(props: {
         </Each>
 
         <Each of={props.pendingInteractions} key={(i) => i.requestId}>
-          {(inter) => <InteractionCard interaction={inter()} busy={props.responding} onRespond={(d) => props.onRespondInteraction(inter().requestId, d)} />}
+          {(inter) => (
+            <InteractionCard
+              interaction={inter()}
+              busy={props.responding.has(inter().requestId)}
+              onRespond={(d) => props.onRespondInteraction(inter().requestId, d)}
+            />
+          )}
         </Each>
       </View>
     </If>

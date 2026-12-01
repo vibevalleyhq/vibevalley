@@ -173,12 +173,9 @@ export function clampThoughtLevel(model: RuntimeModelOption | undefined, current
   return defaultThoughtLevelFor(model);
 }
 
-export async function fetchWorkspaceRuntimes(): Promise<readonly WorkspaceRuntimeOption[]> {
-  try {
-    return (await api.runtime.list()).map(toWorkspaceRuntime);
-  } catch {
-    return [];
-  }
+/** The engines the pane can open, or why they could not be read (the pane says so and asks again). */
+export async function fetchWorkspaceRuntimes(): Promise<Outcome<{ runtimes: readonly WorkspaceRuntimeOption[] }>> {
+  return outcome(api.runtime.list().then((list) => ({ runtimes: list.map(toWorkspaceRuntime) })));
 }
 
 type Outcome<T = object> = ({ readonly ok: true } & T) | { readonly ok: false; readonly reason: string };
