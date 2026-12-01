@@ -1842,7 +1842,15 @@ export const catalogs = {
         emptyHealth: "暂无已挂载仓库。",
         pendingCount: "{n} 项待确认",
       },
-      acceptance: { title: "验收", passed: "{passed}/{total} 通过", failed: "{n} 不通过", pending: "{n} 待验" },
+      acceptance: {
+        title: "验收",
+        passed: "{passed}/{total} 通过",
+        failed: "{n} 不通过",
+        pending: "{n} 待验",
+        setBefore: "设为改前图",
+        pickRow: "挂到验收表哪一行的改前",
+        beforeSet: "已挂到 {row} 的改前",
+      },
     },
     "web.library": {
       upload: "上传",
@@ -6583,7 +6591,15 @@ export const catalogs = {
         emptyHealth: "No mounted repositories yet.",
         pendingCount: "{n} pending",
       },
-      acceptance: { title: "Acceptance", passed: "{passed}/{total} passed", failed: "{n} failed", pending: "{n} pending" },
+      acceptance: {
+        title: "Acceptance",
+        passed: "{passed}/{total} passed",
+        failed: "{n} failed",
+        pending: "{n} pending",
+        setBefore: "Use as before",
+        pickRow: "Which acceptance row this is the before of",
+        beforeSet: "Attached as the before of {row}",
+      },
     },
     "web.library": {
       upload: "Upload",
@@ -10870,9 +10886,12 @@ export interface Messages {
   "web.inbox.tray.off": undefined;
   "web.inbox.tray.unread": { readonly n: string | number };
   "web.inbox.tray.working": { readonly n: number };
+  "web.issue.acceptance.beforeSet": { readonly row: string | number };
   "web.issue.acceptance.failed": { readonly n: string | number };
   "web.issue.acceptance.passed": { readonly passed: string | number; readonly total: string | number };
   "web.issue.acceptance.pending": { readonly n: string | number };
+  "web.issue.acceptance.pickRow": undefined;
+  "web.issue.acceptance.setBefore": undefined;
   "web.issue.acceptance.title": undefined;
   "web.issue.activity.date": { readonly d: string | number; readonly m: string | number };
   "web.issue.activity.dateYear": { readonly d: string | number; readonly m: string | number; readonly y: string | number };

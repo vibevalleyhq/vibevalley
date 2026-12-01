@@ -100,7 +100,7 @@
 
 - **建单与起草**：`IssueRequest.acceptance`（字符串列表）是表的第一批标准行，`acceptancePreset` 选通用或 UI 走查；派发前 `IssueUpdate.acceptance` 与起草的 `acceptance` 替换标准行，文字相同的行保留行 id 与结果。
 - **派活说明**：`vibevalley_core::prompts::issue_brief` 在正文后列出全部行（`- r1 [标准] …`），正文里的嵌入行不进说明；自动审查与结果评分读同一张表。
-- **回写**：帮工的 `issue_report.checks` 按行 id 写结果、证据和对比；`vv_issue_evidence` / `vibevalley issue evidence` 把截图挂到某行 before 或 after；人在详情页直接改表。派发后标准行锁定，由服务端拒绝。
+- **回写**：帮工的 `issue_report.checks` 按行 id 写结果、证据和对比；`vv_issue_evidence` / `vibevalley issue evidence` 把截图挂到某行 before 或 after；工单讨论里贴的图片可在消息下「设为改前图」挂到某行；人在详情页直接改表，或点「开始走查」逐行看对比并用 P / F 写结果。派发后标准行锁定，由服务端拒绝。
 - **没有兼容**：`criteria` / `checks` 已从契约、表结构（迁移 `m20261202_100001_issue_acceptance_table` 删列）、工具与页面删除；迁移前的工单没有验收表（`acceptanceNoteId` 为空）。
 
 ### 蓄水池和路由

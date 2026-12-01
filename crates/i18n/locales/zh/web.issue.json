@@ -630,6 +630,9 @@
     "title": "验收",
     "passed": "{passed}/{total} 通过",
     "failed": "{n} 不通过",
-    "pending": "{n} 待验"
+    "pending": "{n} 待验",
+    "setBefore": "设为改前图",
+    "pickRow": "挂到验收表哪一行的改前",
+    "beforeSet": "已挂到 {row} 的改前"
   }
 }

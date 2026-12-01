@@ -630,6 +630,9 @@
     "title": "Acceptance",
     "passed": "{passed}/{total} passed",
     "failed": "{n} failed",
-    "pending": "{n} pending"
+    "pending": "{n} pending",
+    "setBefore": "Use as before",
+    "pickRow": "Which acceptance row this is the before of",
+    "beforeSet": "Attached as the before of {row}"
   }
 }
