@@ -126,13 +126,13 @@ test("toWorkspaceRuntime preserves empty effortLevels for models on runtimes tha
   expect(withQuota.quotaPct).toBe(74);
   expect(withQuota.quotaText).toBe("5h window");
 
-  const withWindowFallback = toWorkspaceRuntime(
+  // What is left comes from the server's `quota`; usage windows alone are not read again on the page.
+  const windowsOnly = toWorkspaceRuntime(
     makeRuntimeInfo({
       usage: { status: "ok", subscription: null, windows: [{ label: "Gemini · 5h", usedPercent: 28, resetsAt: null }] },
     }),
   );
-  expect(withWindowFallback.quotaPct).toBe(72);
-  expect(withWindowFallback.quotaText).toBe("Gemini · 5h");
+  expect(windowsOnly.quotaPct).toBeUndefined();
 });
 
 test("preferredModelFor, defaultThoughtLevelFor, and clampThoughtLevel select and clamp model effort cleanly", () => {

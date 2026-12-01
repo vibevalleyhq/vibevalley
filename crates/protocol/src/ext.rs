@@ -20,6 +20,8 @@ pub const MEMORY_KEEP: usize = 300;
 /// orchestrator sends someone else if it can.
 pub const QUOTA_LOW: f64 = 15.0;
 pub const MAX_RUNNING: usize = 6;
+/// The thinking levels offered for a model of an engine that lists none of its own, lowest first.
+pub const DEFAULT_EFFORT_LEVELS: [EffortLevel; 3] = [EffortLevel::Low, EffortLevel::Medium, EffortLevel::High];
 
 /// The constants above that the page reads too, as (name, JSON value) for `common/shapes.gen.ts`.
 #[cfg(feature = "ts-gen")]
@@ -32,6 +34,7 @@ pub(crate) fn ts_constants() -> Vec<(&'static str, serde_json::Value)> {
         ("MEMORY_KEEP", MEMORY_KEEP.into()),
         ("QUOTA_LOW", QUOTA_LOW.into()),
         ("DAY_MS", DAY_MS.into()),
+        ("DEFAULT_EFFORT_LEVELS", serde_json::to_value(DEFAULT_EFFORT_LEVELS).unwrap_or_default()),
     ]
 }
 

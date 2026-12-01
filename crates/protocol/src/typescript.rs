@@ -346,10 +346,12 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
             decls.append(&mut m.decls);
             m.decls = decls;
             for (name, value) in crate::ext::ts_constants() {
+                // A list keeps its literal members, so a list of enum values types as those values.
+                let as_const = if value.is_array() { " as const" } else { "" };
                 let value = serde_json::to_string(&value).expect("serialize constant");
                 m.decls.push(Decl {
                     name: name.to_owned(),
-                    text: format!("export const {name} = {value};"),
+                    text: format!("export const {name} = {value}{as_const};"),
                     is_unit_enum: false,
                 });
             }

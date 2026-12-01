@@ -5,6 +5,15 @@ import type { Missing } from "../setting/shapes.gen";
 
 export type RuntimeQuota = { left?: number, text: string, };
 
+/**
+ * How hard a model thinks before answering, as engines name it; `ModelEntry.effort_levels` lists the ones a model takes.
+ */
+export const EffortLevelValues = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+/**
+ * How hard a model thinks before answering, as engines name it; `ModelEntry.effort_levels` lists the ones a model takes.
+ */
+export type EffortLevel = (typeof EffortLevelValues)[number];
+
 export type RuntimePreset = { id: string, label: string, blurb: string, look: Look, };
 
 export const RuntimeCapabilityValues = ["listModels", "accountUsage", "checkUpdate", "upgrade", "skills", "mcpServers", "tools", "compact", "codeMode"] as const;

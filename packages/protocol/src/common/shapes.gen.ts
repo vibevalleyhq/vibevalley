@@ -89,3 +89,5 @@ export const MEMORY_KEEP = 300;
 export const QUOTA_LOW = 15.0;
 
 export const DAY_MS = 86400000;
+
+export const DEFAULT_EFFORT_LEVELS = ["low","medium","high"] as const;

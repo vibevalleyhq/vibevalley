@@ -1,30 +1,31 @@
-import type {
-  ActivitySummary,
-  BoardTextToken,
-  ChatFeedItem,
-  Priority,
-  RuntimeInfo as ProtocolRuntimeInfo,
-  SessionChildStep,
-  SessionEvent,
-  SessionOpenWorkspaceInput,
-  SessionSetConfigInput,
-  SessionInteractionRequest,
-  SessionPermissionDecision,
-  SessionPermissionMode,
-  SessionPermissionRequest,
-  SessionSlashCommand,
-  SessionSwarmMember,
-  SessionSwarmMemberState,
-  SessionSwarmMessage,
-  SessionSwarmOverview,
-  SessionSwarmState,
-  SessionSwarmThread,
-  SessionWatchEvent,
-  SessionWorkspace,
-  TodoChecklist,
-  TodoStep,
+import {
+  type ActivitySummary,
+  type BoardTextToken,
+  type ChatFeedItem,
+  type RuntimeInfo as ProtocolRuntimeInfo,
+  type SessionChildStep,
+  type SessionEvent,
+  type SessionOpenWorkspaceInput,
+  type SessionSetConfigInput,
+  type SessionInteractionRequest,
+  type SessionPermissionDecision,
+  type SessionPermissionMode,
+  type SessionPermissionRequest,
+  type SessionSlashCommand,
+  type SessionSwarmMember,
+  type SessionSwarmMemberState,
+  type SessionSwarmMessage,
+  type SessionSwarmOverview,
+  type SessionSwarmState,
+  type SessionSwarmThread,
+  type SessionWatchEvent,
+  type SessionWorkspace,
+  type TodoChecklist,
+  type TodoStep,
+  DEFAULT_EFFORT_LEVELS,
+  type EffortLevel,
+  EffortLevelValues,
 } from "@vibevalley/protocol";
-import { PriorityValues } from "@vibevalley/protocol";
 
 import { api, reasonOf } from "../infra/api";
 import { attachmentData } from "../infra/attachment";
@@ -80,7 +81,7 @@ export async function keepPastedImage(file: File): Promise<Outcome<{ file: Compo
   );
 }
 
-export type ThoughtLevel = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type ThoughtLevel = EffortLevel;
 export type ChatPhase = "starting" | "ready" | "working" | "waiting" | "error";
 
 export interface RuntimeModelOption {
@@ -103,20 +104,8 @@ export interface WorkspaceRuntimeOption {
   readonly supportsConfig: boolean;
 }
 
-const DEFAULT_EFFORTS: readonly ThoughtLevel[] = PriorityValues.filter((p): p is Exclude<Priority, "urgent"> => p !== "urgent").toReversed();
-
 export function asThoughtLevel(value: string | undefined): ThoughtLevel | undefined {
-  switch (value) {
-    case "minimal":
-    case "low":
-    case "medium":
-    case "high":
-    case "xhigh":
-    case "max":
-      return value;
-    default:
-      return undefined;
-  }
+  return EffortLevelValues.find((level) => level === value);
 }
 
 export function toWorkspaceRuntime(rt: ProtocolRuntimeInfo): WorkspaceRuntimeOption {
@@ -125,7 +114,7 @@ export function toWorkspaceRuntime(rt: ProtocolRuntimeInfo): WorkspaceRuntimeOpt
   const hasPerModelEfforts = rawModels.some((m) => m.effortLevels.some((l) => asThoughtLevel(l) !== undefined));
   const models: RuntimeModelOption[] = rawModels.map((m) => {
     const levels = refusedEffort ? [] : m.effortLevels.map(asThoughtLevel).filter((v): v is ThoughtLevel => v !== undefined);
-    const effortLevels: readonly ThoughtLevel[] = levels.length > 0 ? levels : !hasPerModelEfforts && !refusedEffort ? DEFAULT_EFFORTS : [];
+    const effortLevels: readonly ThoughtLevel[] = levels.length > 0 ? levels : !hasPerModelEfforts && !refusedEffort ? DEFAULT_EFFORT_LEVELS : [];
     const parsedDefault = asThoughtLevel(m.defaultEffort);
     const defaultEffort = parsedDefault !== undefined && effortLevels.includes(parsedDefault) ? parsedDefault : undefined;
     return {
@@ -136,13 +125,8 @@ export function toWorkspaceRuntime(rt: ProtocolRuntimeInfo): WorkspaceRuntimeOpt
       isDefault: m.isDefault,
     };
   });
-  const firstWindow = rt.usage?.status === "ok" ? rt.usage.windows[0] : undefined;
-  const quotaPct =
-    rt.quota?.left !== undefined
-      ? Math.max(0, Math.min(100, Math.round(rt.quota.left)))
-      : firstWindow !== undefined
-        ? Math.max(0, Math.min(100, Math.round(100 - firstWindow.usedPercent)))
-        : undefined;
+  // The server works out what is left (`quota_of`); the page only rounds it for the chip.
+  const quotaPct = rt.quota?.left !== undefined ? Math.max(0, Math.min(100, Math.round(rt.quota.left))) : undefined;
   return {
     id: rt.id,
     name: rt.preset.label || rt.id,
@@ -150,7 +134,7 @@ export function toWorkspaceRuntime(rt: ProtocolRuntimeInfo): WorkspaceRuntimeOpt
     models,
     defaultModel: rt.settings.defaultModel.trim() || undefined,
     quotaPct,
-    quotaText: rt.quota?.text ?? firstWindow?.label,
+    quotaText: rt.quota?.text || undefined,
     supportsSteer: rt.support.steer,
     supportsConfig: rt.support.inSessionConfig ?? true,
   };

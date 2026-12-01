@@ -5753,6 +5753,7 @@ export const RepoTemplateListInput = z.object({
 export const RepoActivityGetInput = z.object({
   id: z.string(),
 }) satisfies Codec<T.RepoActivityGetInput>;
+export const EffortLevel = z.enum(T.EffortLevelValues) satisfies Codec<T.EffortLevel>;
 export const RuntimeRefreshInput = z.object({
   id: z.string(),
 }) satisfies Codec<T.RuntimeRefreshInput>;
