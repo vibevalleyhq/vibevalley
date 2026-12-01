@@ -1,5 +1,5 @@
 import { Clipboard, computed, effect, PanResponder, Scroll, signal, Text, untracked, View, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
-import { ContextMenu, Editor, Input, Menu, MenuItem, MenuSeparator, Popover, type EditorRef } from "nsh/base";
+import { ContextMenu, Editor, Input, MenuItem, MenuSeparator, type EditorRef } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
@@ -9,7 +9,9 @@ import { TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { Menu } from "../../../design/Menu";
 import { motionClass, popupTransition } from "../../../design/motion";
+import { Popover } from "../../../design/Popover";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";

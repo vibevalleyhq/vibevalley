@@ -1,5 +1,5 @@
 import { computed, effect, Scroll, signal, Text, untracked, View, WebView } from "nsh";
-import { Input, Popover } from "nsh/base";
+import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -24,6 +24,7 @@ import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { Pressable } from "../../../design/layout";
 import type { Picture } from "../../../design/Lightbox";
+import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";

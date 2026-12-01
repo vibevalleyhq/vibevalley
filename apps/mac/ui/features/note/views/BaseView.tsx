@@ -1,5 +1,4 @@
 import { computed, keymap, List, PanResponder, signal, Text, untracked, View } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -31,6 +30,7 @@ import { SearchField } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { Banner, Empty, Pressable, Scroll } from "../../../design/layout";
+import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import { Dot, type DotTone } from "../../../design/Tag";
 import { estimateLabelWidth } from "../../../design/textOverflow";

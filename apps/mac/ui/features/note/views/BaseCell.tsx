@@ -1,5 +1,5 @@
 import { computed, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
-import { Input, Popover } from "nsh/base";
+import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { Agent, BaseCellValue, BaseColumn, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
@@ -14,6 +14,7 @@ import { SearchField } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { Popover } from "../../../design/Popover";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";

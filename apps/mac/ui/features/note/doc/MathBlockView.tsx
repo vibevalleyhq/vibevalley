@@ -1,11 +1,12 @@
 import { computed, signal, Text, View } from "nsh";
-import { Editor, Popover } from "nsh/base";
+import { Editor } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Markdown } from "../../../design/Markdown";
+import { Popover } from "../../../design/Popover";
 import { richNative, type VvMathCheckResult } from "../../../infra/rich";
 
 type MathBlockData = Extract<DocBlock, { type: "math" }>;

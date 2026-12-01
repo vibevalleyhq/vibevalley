@@ -1,5 +1,5 @@
 import { computed, signal, Text, View } from "nsh";
-import { Menu, MenuItem, Popover } from "nsh/base";
+import { MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -21,8 +21,10 @@ import { Button } from "../../../design/Button";
 import { AgentReadinessNote, AgentSelect } from "../../../design/domain/AgentSelect";
 import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
+import { Menu } from "../../../design/Menu";
 import { menuRowClass } from "../../../design/MenuRow";
 import { motionClass } from "../../../design/motion";
+import { Popover } from "../../../design/Popover";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";

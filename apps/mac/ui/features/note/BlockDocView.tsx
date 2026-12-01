@@ -1,5 +1,5 @@
 import { cleanup, Clipboard, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
-import { Input, Menu, MenuItem } from "nsh/base";
+import { Input, MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type {
@@ -25,6 +25,7 @@ import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Pressable } from "../../design/layout";
 import { Lightbox, type Picture } from "../../design/Lightbox";
+import { Menu } from "../../design/Menu";
 import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, motionOff, popupTransition } from "../../design/motion";
 import { SkeletonLines } from "../../design/Skeleton";

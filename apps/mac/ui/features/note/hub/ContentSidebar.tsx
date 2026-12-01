@@ -1,5 +1,5 @@
 import { Picker, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
-import { Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { MenuItem, MenuSeparator } from "nsh/base";
 import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
@@ -9,6 +9,7 @@ import { noteId } from "@vibevalley/protocol/schema";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import type { IconName } from "../../../design/icons";
+import { Menu } from "../../../design/Menu";
 import { motionClass, popupTransition } from "../../../design/motion";
 import { readFiles } from "../../../design/picked";
 import { Bubble } from "../../../design/Tip";

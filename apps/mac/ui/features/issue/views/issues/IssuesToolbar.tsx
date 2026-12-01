@@ -1,5 +1,4 @@
 import { Text, View, windowSize } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { IssueScopeValues, IssueStatusValues } from "@vibevalley/protocol";
@@ -10,6 +9,7 @@ import { Icon } from "../../../../design/Icon";
 import { IconButton } from "../../../../design/IconButton";
 import { PageHeader } from "../../../../design/layout";
 import { motionClass } from "../../../../design/motion";
+import { Popover } from "../../../../design/Popover";
 import { Segmented } from "../../../../design/Segmented";
 import { CountPill } from "../../../../design/Tag";
 import { Bubble } from "../../../../design/Tip";

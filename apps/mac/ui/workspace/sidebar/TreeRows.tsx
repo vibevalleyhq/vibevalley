@@ -1,11 +1,12 @@
 import { Clipboard, computed, Image, Text, View, type ViewRef } from "nsh";
-import { Button, Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { Button, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { ActiveBar } from "../../design/layout";
+import { Menu } from "../../design/Menu";
 import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { homeRelativePath, middleEllipsis } from "../../design/textOverflow";

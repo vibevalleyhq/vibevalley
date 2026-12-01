@@ -1,5 +1,4 @@
 import { effect, keymap, signal, Text, View, type JSX } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
@@ -8,6 +7,7 @@ import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { motionClass } from "./motion";
+import { Popover } from "./Popover";
 import { Bubble } from "./Tip";
 import { mix, tone as toneColor } from "./tone";
 import { verb } from "./verbs";

@@ -1,9 +1,10 @@
 import { Clipboard, Text, View, type JSX } from "nsh";
-import { ContextMenu, Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { ContextMenu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
 import { Icon } from "../../design/Icon";
+import { Menu } from "../../design/Menu";
 import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Bubble } from "../../design/Tip";

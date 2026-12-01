@@ -1,10 +1,10 @@
 import { computed, Scroll, Text, View, windowSize } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry } from "@vibevalley/protocol";
 
 import { motionClass, popupTransition } from "../../design/motion";
+import { Popover } from "../../design/Popover";
 import { Bubble } from "../../design/Tip";
 import { formatTokens, formatUsd, type WorkspaceRuntimeOption } from "../chatSession";
 import { ContextBar } from "./ActivityWidgets";

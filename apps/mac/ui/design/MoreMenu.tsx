@@ -1,8 +1,9 @@
 import { computed, Text, View } from "nsh";
-import { Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { MenuItem, MenuSeparator } from "nsh/base";
 
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
+import { Menu } from "./Menu";
 import { motionClass, popupTransition } from "./motion";
 import { Bubble } from "./Tip";
 
