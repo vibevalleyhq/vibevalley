@@ -15,15 +15,7 @@ pub enum OriginArg {
     Fetched,
 }
 
-impl From<OriginArg> for LibraryOriginKind {
-    fn from(value: OriginArg) -> Self {
-        match value {
-            OriginArg::Generated => LibraryOriginKind::Generated,
-            OriginArg::Uploaded => LibraryOriginKind::Uploaded,
-            OriginArg::Fetched => LibraryOriginKind::Fetched,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<OriginArg> for LibraryOriginKind { Generated, Uploaded, Fetched });
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum FileKindArg {
@@ -33,16 +25,7 @@ pub enum FileKindArg {
     Other,
 }
 
-impl From<FileKindArg> for LibraryFileKind {
-    fn from(value: FileKindArg) -> Self {
-        match value {
-            FileKindArg::Image => LibraryFileKind::Image,
-            FileKindArg::Audio => LibraryFileKind::Audio,
-            FileKindArg::Video => LibraryFileKind::Video,
-            FileKindArg::Other => LibraryFileKind::Other,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<FileKindArg> for LibraryFileKind { Image, Audio, Video, Other });
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum SortArg {
@@ -51,15 +34,7 @@ pub enum SortArg {
     Size,
 }
 
-impl From<SortArg> for LibrarySort {
-    fn from(value: SortArg) -> Self {
-        match value {
-            SortArg::Recent => LibrarySort::Recent,
-            SortArg::Name => LibrarySort::Name,
-            SortArg::Size => LibrarySort::Size,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<SortArg> for LibrarySort { Recent, Name, Size });
 
 #[derive(Debug, Args)]
 #[command(arg_required_else_help = true, subcommand_required = true)]

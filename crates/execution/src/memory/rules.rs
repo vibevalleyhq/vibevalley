@@ -28,22 +28,7 @@ pub const PROFILE_MAX_CHARS: usize = 800;
 pub const EPISODE_MAX_CHARS: usize = 1000;
 pub const SEARCH_LIMIT: usize = 10;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MemoryKind {
-    Note,
-    Issue,
-    Profile,
-    Episode,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ActorKind {
-    User,
-    Agent,
-    System,
-}
+pub use vibevalley_protocol::{ActorKind, MemoryKind};
 
 /// VibeValley's `Memory` (packages/protocol/src/memory/shapes.ts), same
 /// wire shape.

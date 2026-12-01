@@ -600,11 +600,7 @@ pub fn cron_to_rules(c: &Cron) -> crate::cron::Cron {
         enabled: c.enabled,
         created: c.created,
         last_run: c.last_run,
-        by: match c.by {
-            vibevalley_protocol::ActorKind::User => crate::cron::ActorKind::User,
-            vibevalley_protocol::ActorKind::Agent => crate::cron::ActorKind::Agent,
-            vibevalley_protocol::ActorKind::System => crate::cron::ActorKind::System,
-        },
+        by: c.by,
         pending: c.pending,
     }
 }
@@ -622,11 +618,7 @@ pub fn cron_from_rules(c: crate::cron::Cron) -> Cron {
         enabled: c.enabled,
         created: c.created,
         last_run: c.last_run,
-        by: match c.by {
-            crate::cron::ActorKind::User => vibevalley_protocol::ActorKind::User,
-            crate::cron::ActorKind::Agent => vibevalley_protocol::ActorKind::Agent,
-            crate::cron::ActorKind::System => vibevalley_protocol::ActorKind::System,
-        },
+        by: c.by,
         pending: c.pending,
     }
 }

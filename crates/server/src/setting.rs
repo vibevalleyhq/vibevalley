@@ -41,85 +41,21 @@ pub fn default_base_url(adapter: ProviderConnectionAdapter) -> &'static str {
     }
 }
 
-/// What a provider account is bound to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Use {
-    Orchestrator,
-    Polish,
-    Image,
-    Understanding,
-    Speech,
-    Live,
-    Speakers,
-    VoiceDesign,
-    Transcription,
-    Vision,
-}
+/// What a provider account is bound to (alias of wire [`ProviderScene`]).
+pub type Use = ProviderScene;
 
-impl Use {
-    pub const ALL: [Use; 10] = [
-        Use::Orchestrator,
-        Use::Polish,
-        Use::Image,
-        Use::Understanding,
-        Use::Speech,
-        Use::Live,
-        Use::Speakers,
-        Use::VoiceDesign,
-        Use::Transcription,
-        Use::Vision,
-    ];
-
-    pub fn from_scene(scene: ProviderScene) -> Self {
-        match scene {
-            ProviderScene::Orchestrator => Use::Orchestrator,
-            ProviderScene::Polish => Use::Polish,
-            ProviderScene::Image => Use::Image,
-            ProviderScene::Understanding => Use::Understanding,
-            ProviderScene::Speech => Use::Speech,
-            ProviderScene::Live => Use::Live,
-            ProviderScene::Speakers => Use::Speakers,
-            ProviderScene::VoiceDesign => Use::VoiceDesign,
-            ProviderScene::Transcription => Use::Transcription,
-            ProviderScene::Vision => Use::Vision,
-        }
-    }
-
-    pub fn scene(self) -> ProviderScene {
-        match self {
-            Use::Orchestrator => ProviderScene::Orchestrator,
-            Use::Polish => ProviderScene::Polish,
-            Use::Image => ProviderScene::Image,
-            Use::Understanding => ProviderScene::Understanding,
-            Use::Speech => ProviderScene::Speech,
-            Use::Live => ProviderScene::Live,
-            Use::Speakers => ProviderScene::Speakers,
-            Use::VoiceDesign => ProviderScene::VoiceDesign,
-            Use::Transcription => ProviderScene::Transcription,
-            Use::Vision => ProviderScene::Vision,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        self.scene().as_str()
-    }
-
-    pub fn required_capability(self) -> ModelCapability {
-        self.scene().required_capability()
-    }
-
-    pub fn models(self) -> &'static [&'static str] {
-        match self {
-            Use::Orchestrator | Use::Polish => &[],
-            Use::Transcription => &TRANSCRIPTION_MODELS,
-            Use::Image => &IMAGE_MODELS,
-            Use::Understanding => &UNDERSTANDING_MODELS,
-            Use::Speech => &SPEECH_MODELS,
-            Use::Live => &LIVE_MODELS,
-            Use::Speakers => &SPEAKERS_MODELS,
-            Use::VoiceDesign => &VOICE_DESIGN_MODELS,
-            Use::Vision => &VISION_MODELS,
-        }
+/// Known built-in model list for a scene (empty when user-configured).
+pub fn scene_models(scene: ProviderScene) -> &'static [&'static str] {
+    match scene {
+        ProviderScene::Orchestrator | ProviderScene::Polish => &[],
+        ProviderScene::Transcription => &TRANSCRIPTION_MODELS,
+        ProviderScene::Image => &IMAGE_MODELS,
+        ProviderScene::Understanding => &UNDERSTANDING_MODELS,
+        ProviderScene::Speech => &SPEECH_MODELS,
+        ProviderScene::Live => &LIVE_MODELS,
+        ProviderScene::Speakers => &SPEAKERS_MODELS,
+        ProviderScene::VoiceDesign => &VOICE_DESIGN_MODELS,
+        ProviderScene::Vision => &VISION_MODELS,
     }
 }
 
@@ -233,25 +169,34 @@ fn resolved_base_url(adapter: ProviderConnectionAdapter, base_url: Option<&str>)
     default_base_url(adapter).to_string()
 }
 
+vibevalley_kit::mirror_enum!(
+    fn openai_dialect(ProviderConnectionAdapter) -> Option<OpenAiDialect> {
+        DeepSeek, MiniMax, Kimi, OpenRouter, Qwen, Zhipu, SiliconFlow, Doubao, OpenAi, Grok
+    }
+    extra {
+        ProviderConnectionAdapter::CustomOpenAi => Some(OpenAiDialect::Custom),
+        ProviderConnectionAdapter::Anthropic | ProviderConnectionAdapter::Gemini | ProviderConnectionAdapter::Moss => None,
+    }
+);
+
+vibevalley_kit::mirror_enum!(
+    fn to_search_provider(WebSearchEngine) -> SearchProviderKind {
+        Auto, Tavily, Exa, Brave, Bocha, Searxng
+    }
+);
+
 fn endpoint_for(adapter: ProviderConnectionAdapter, base_url: Option<&str>, key: Option<String>) -> Option<ProviderEndpoint> {
     let base_url = resolved_base_url(adapter, base_url);
-    let dialect = match adapter {
-        ProviderConnectionAdapter::Anthropic => return Some(ProviderEndpoint::Anthropic { base_url, key }),
-        ProviderConnectionAdapter::Gemini => return Some(ProviderEndpoint::Gemini { base_url, key }),
-        ProviderConnectionAdapter::Moss => return None,
-        ProviderConnectionAdapter::DeepSeek => OpenAiDialect::DeepSeek,
-        ProviderConnectionAdapter::MiniMax => OpenAiDialect::MiniMax,
-        ProviderConnectionAdapter::Kimi => OpenAiDialect::Kimi,
-        ProviderConnectionAdapter::OpenRouter => OpenAiDialect::OpenRouter,
-        ProviderConnectionAdapter::Qwen => OpenAiDialect::Qwen,
-        ProviderConnectionAdapter::Zhipu => OpenAiDialect::Zhipu,
-        ProviderConnectionAdapter::SiliconFlow => OpenAiDialect::SiliconFlow,
-        ProviderConnectionAdapter::Doubao => OpenAiDialect::Doubao,
-        ProviderConnectionAdapter::OpenAi => OpenAiDialect::OpenAi,
-        ProviderConnectionAdapter::Grok => OpenAiDialect::Grok,
-        ProviderConnectionAdapter::CustomOpenAi => OpenAiDialect::Custom,
-    };
-    Some(ProviderEndpoint::OpenAiCompat { base_url, dialect, key })
+    match adapter {
+        ProviderConnectionAdapter::Anthropic => Some(ProviderEndpoint::Anthropic { base_url, key }),
+        ProviderConnectionAdapter::Gemini => Some(ProviderEndpoint::Gemini { base_url, key }),
+        ProviderConnectionAdapter::Moss => None,
+        other => Some(ProviderEndpoint::OpenAiCompat {
+            base_url,
+            dialect: openai_dialect(other)?,
+            key,
+        }),
+    }
 }
 
 impl Providers {
@@ -304,7 +249,7 @@ impl Providers {
                 });
             }
         };
-        if let Some(primary) = self.binding(Use::from_scene(scene)) {
+        if let Some(primary) = self.binding(scene) {
             push_binding(primary);
         }
         for fb in self.fallbacks(scene) {
@@ -315,7 +260,7 @@ impl Providers {
 
     /// The account bound to `u` (or its first usable fallback), ready to call.
     pub fn account(&self, u: Use) -> Option<Account> {
-        self.scene_accounts(u.scene()).into_iter().next()
+        self.scene_accounts(u).into_iter().next()
     }
 
     /// A usable connection's account, whatever is bound to it now: a job goes on with the account it was asked with.
@@ -733,14 +678,7 @@ impl Setting {
         let Some(ws) = self.providers().web_search else {
             return SearchSettings::default();
         };
-        let engine = match ws.engine {
-            WebSearchEngine::Auto => SearchProviderKind::Auto,
-            WebSearchEngine::Tavily => SearchProviderKind::Tavily,
-            WebSearchEngine::Exa => SearchProviderKind::Exa,
-            WebSearchEngine::Brave => SearchProviderKind::Brave,
-            WebSearchEngine::Bocha => SearchProviderKind::Bocha,
-            WebSearchEngine::Searxng => SearchProviderKind::Searxng,
-        };
+        let engine = to_search_provider(ws.engine);
         SearchSettings {
             engine,
             api_key: (!ws.key.is_empty()).then(|| ws.key.expose().to_string()),
@@ -753,7 +691,7 @@ impl Setting {
         let providers = self.providers();
         let env_deepseek = self.config_deepseek_key().map(|s| s.expose().trim()).filter(|s| !s.is_empty());
         let requested = requested_model.trim();
-        let primary_binding = providers.binding(Use::from_scene(scene));
+        let primary_binding = providers.binding(scene);
         let web_search = providers
             .scene_policies
             .iter()

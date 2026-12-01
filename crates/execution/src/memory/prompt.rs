@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
-use vibevalley_protocol::{MemoryKind, MemorySearch};
+use vibevalley_protocol::MemorySearch;
 
 use super::rules as m;
 use super::store::{By, Memory, Note};
@@ -113,12 +113,7 @@ pub fn found_text(result: &MemorySearch, agent: &str, repo: &str, text: &str) ->
         let x = m::Memory {
             id: f.id.clone(),
             agent: f.agent.clone(),
-            kind: match f.kind {
-                MemoryKind::Issue => m::MemoryKind::Issue,
-                MemoryKind::Note => m::MemoryKind::Note,
-                MemoryKind::Profile => m::MemoryKind::Profile,
-                MemoryKind::Episode => m::MemoryKind::Episode,
-            },
+            kind: f.kind,
             text: f.text.clone(),
             author: m::ActorKind::System,
             repo: f.repo.clone(),

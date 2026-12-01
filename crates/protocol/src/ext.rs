@@ -90,6 +90,19 @@ impl From<ToolAction> for SessionAction {
     }
 }
 
+impl MachinePlatform {
+    /// Returns the platform of the host executing the current binary.
+    pub fn current() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::Macos
+        } else if cfg!(target_os = "linux") {
+            Self::Linux
+        } else {
+            Self::Other
+        }
+    }
+}
+
 impl IssueStatus {
     pub fn is_closed(self) -> bool {
         matches!(self, IssueStatus::Done | IssueStatus::Canceled)

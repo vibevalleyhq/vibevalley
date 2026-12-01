@@ -15,7 +15,7 @@ use vibevalley_protocol::{
     MachineWireFrame, Millis, RuntimeCapability,
 };
 
-use super::types::{Machine, MachineDescriptor, MachinePlatform as RtPlatform, MachineStatus as RtStatus};
+use super::types::{Machine, MachineDescriptor};
 use vibevalley_oar::BoxFuture;
 use vibevalley_oar::core::{EVENT_SUBSCRIBER_CAPACITY, HISTORY_LIMIT, RECORD_HISTORY_LIMIT, RECORD_SUBSCRIBER_CAPACITY, StatusFold};
 use vibevalley_oar::{
@@ -63,23 +63,6 @@ fn resolve_dispatch_meta(meta: Option<RemoteDispatchMeta>, mcp_servers: &[McpSer
         }
     }
     resolved
-}
-
-fn to_rt_platform(platform: MachinePlatform) -> RtPlatform {
-    match platform {
-        MachinePlatform::Macos => RtPlatform::Macos,
-        MachinePlatform::Linux => RtPlatform::Linux,
-        MachinePlatform::Container => RtPlatform::Container,
-        MachinePlatform::Other => RtPlatform::Other,
-    }
-}
-
-fn to_rt_status(status: MachineStatus) -> RtStatus {
-    match status {
-        MachineStatus::Online => RtStatus::Online,
-        MachineStatus::Offline => RtStatus::Offline,
-        MachineStatus::Draining => RtStatus::Draining,
-    }
 }
 
 fn capabilities_from_summary(summary: &MachineRuntimeSummary) -> Capabilities {
@@ -406,8 +389,8 @@ impl RemoteMachineInner {
         MachineDescriptor {
             machine_id: self.machine_id.clone(),
             label: meta.name.clone(),
-            platform: to_rt_platform(meta.platform),
-            status: to_rt_status(meta.status),
+            platform: meta.platform,
+            status: meta.status,
             ephemeral: meta.ephemeral,
             local: false,
         }

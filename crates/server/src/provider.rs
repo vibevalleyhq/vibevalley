@@ -268,7 +268,7 @@ fn wrong_model(u: Use) -> ApiError {
         Use::Understanding => refuse("server.provider.understandingModel"),
         Use::Speech => refuse("server.provider.speechModel"),
         Use::Orchestrator | Use::Polish | Use::Live | Use::Speakers | Use::VoiceDesign | Use::Transcription | Use::Vision => {
-            let capability = t(&format!("server.provider.use.{}", u.name()), &[]);
+            let capability = t(&format!("server.provider.use.{}", u.as_str()), &[]);
             ApiError::new(
                 BizCode::ProviderRefused,
                 t("server.provider.capabilityModel", &[("capability", capability.into())]),
@@ -295,7 +295,7 @@ fn validate_binding(next: &Providers, u: Use, b: &ProviderBinding) -> Result<(),
         return Err(wrong_model(u));
     }
     if conn.adapter == ProviderConnectionAdapter::Moss {
-        if !u.models().contains(&model) {
+        if !crate::setting::scene_models(u).contains(&model) {
             return Err(wrong_model(u));
         }
         return Ok(());
@@ -429,9 +429,8 @@ pub fn connections_over(current: &Providers, update: &ProviderUpdate) -> Result<
         }
     }
     for policy in &next.scene_policies {
-        let u = Use::from_scene(policy.scene);
         for fb in &policy.fallbacks {
-            validate_binding(&next, u, fb)?;
+            validate_binding(&next, policy.scene, fb)?;
         }
     }
     Ok(next)

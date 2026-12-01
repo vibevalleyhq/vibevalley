@@ -33,6 +33,7 @@ pub const SERVER_RAW_INTERVAL_OR_UNBOUNDED_SINK_CEILING: usize = 0;
 /// `crates/{server,core,agent}/src/` (issue #300: prompts belong in `crates/server/assets`,
 /// user-facing copy belongs in `crates/i18n/locales`).
 pub const CJK_LITERAL_CEILING: usize = 499;
+pub const MIRROR_ENUM_BRANCH_CEILING: usize = 111;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[allow(clippy::enum_variant_names)]
@@ -53,6 +54,7 @@ pub enum RustRatchetRule {
     NoTokioIoInGpuiTask,
     NoPlaintextSecretField,
     CjkLiteralCeiling,
+    MirrorEnumBranchCeiling,
 }
 
 impl RustRatchetRule {
@@ -74,6 +76,7 @@ impl RustRatchetRule {
             Self::NoTokioIoInGpuiTask => "no-tokio-io-in-gpui-task",
             Self::NoPlaintextSecretField => "no-plaintext-secret-field",
             Self::CjkLiteralCeiling => "cjk-literal-ceiling",
+            Self::MirrorEnumBranchCeiling => "mirror-enum-branch-ceiling",
         }
     }
 }
@@ -1214,7 +1217,89 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
         });
     }
 
+    let mirror_sites = collect_mirror_enum_branch_sites(&sorted, &excluded_server_tests);
+    if mirror_sites.len() > MIRROR_ENUM_BRANCH_CEILING {
+        violations.push(RatchetViolation {
+            rule: RustRatchetRule::MirrorEnumBranchCeiling,
+            file: "crates/".to_owned(),
+            line: 1,
+            message: format!(
+                "mirror enum branches (`A::X => B::X`) in `crates/` reached {}, exceeding ceiling {}",
+                mirror_sites.len(),
+                MIRROR_ENUM_BRANCH_CEILING
+            ),
+            fix: "Unify duplicate enums onto a shared leaf type (e.g. `vibevalley-protocol`), or generate exhaustive conversions with `vibevalley_kit::mirror_enum!`.".to_owned(),
+            see: "crates/kit/src/core/mirror.rs",
+            details: mirror_sites.iter().take(15).map(|s| format!("{}:{}: {}", s.file, s.line, s.snippet)).collect(),
+        });
+    }
+
     (block_on_sites.len(), violations)
+}
+
+fn is_mirror_enum_audited_path(rel_path: &str) -> bool {
+    rel_path.starts_with("crates/")
+        && rel_path.ends_with(".rs")
+        && !rel_path.ends_with("_tests.rs")
+        && !rel_path.ends_with("/tests.rs")
+        && !rel_path.contains("/tests/")
+        && !rel_path.ends_with("crates/kit/src/core/mirror.rs")
+}
+
+fn extract_unit_variant(segment: &str) -> Option<(&str, &str)> {
+    let trimmed = segment.trim().trim_end_matches([',', ';']).trim();
+    if trimmed.is_empty() || !trimmed.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':') {
+        return None;
+    }
+    let (ty, variant) = trimmed.rsplit_once("::")?;
+    if ty.is_empty() || !variant.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+        return None;
+    }
+    Some((ty, variant))
+}
+
+fn line_has_mirror_enum_branch(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or("");
+    let Some((lhs, rhs)) = code.split_once("=>") else {
+        return false;
+    };
+    let Some((lhs_ty, lhs_var)) = extract_unit_variant(lhs) else {
+        return false;
+    };
+    let Some((rhs_ty, rhs_var)) = extract_unit_variant(rhs) else {
+        return false;
+    };
+    lhs_var == rhs_var && lhs_ty != rhs_ty
+}
+
+struct MirrorEnumBranchSite {
+    file: String,
+    line: usize,
+    snippet: String,
+}
+
+fn collect_mirror_enum_branch_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<MirrorEnumBranchSite> {
+    let mut sites = Vec::new();
+    for file in files {
+        if !is_mirror_enum_audited_path(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
+            continue;
+        }
+        let cfg_test_start = first_cfg_test_line(&file.text);
+        for (idx, line) in file.text.lines().enumerate() {
+            let line_no = idx + 1;
+            if cfg_test_start.is_some_and(|start| line_no >= start) {
+                break;
+            }
+            if line_has_mirror_enum_branch(line) {
+                sites.push(MirrorEnumBranchSite {
+                    file: file.path.clone(),
+                    line: line_no,
+                    snippet: line.trim().chars().take(100).collect(),
+                });
+            }
+        }
+    }
+    sites
 }
 
 fn is_cjk_literal_audited_path(rel_path: &str) -> bool {
@@ -1882,5 +1967,14 @@ pub struct Sample {
         assert!(!line_has_cjk_in_string_literal("// 中文注释不算"));
         assert!(!line_has_cjk_in_string_literal("let x = \"english only\"; // 中文尾注释"));
         assert!(line_has_cjk_in_string_literal("let x = \"中文提示\";"));
+    }
+
+    #[test]
+    fn mirror_enum_branch_scanner_matches_same_variant_cross_type_arms() {
+        assert!(line_has_mirror_enum_branch("    ProviderScene::Orchestrator => Use::Orchestrator,"));
+        assert!(line_has_mirror_enum_branch("    Oar::RunCommand => ToolAction::RunCommand,"));
+        assert!(!line_has_mirror_enum_branch("    Foo::A => Foo::A,"));
+        assert!(!line_has_mirror_enum_branch("    Foo::A => Bar::B,"));
+        assert!(!line_has_mirror_enum_branch("    // Foo::A => Bar::A,"));
     }
 }

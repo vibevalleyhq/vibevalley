@@ -26,6 +26,12 @@ use crate::context::text::format_note_view_context;
 use crate::runtime::Step;
 use crate::service::session::{MailboxSource, MailboxStatus};
 
+vibevalley_kit::mirror_enum!(
+    fn route_source(Source) -> RouteSource {
+        User, Chat, Issue, Cron, Patrol, Call
+    }
+);
+
 impl Orchestrator {
     pub(super) fn record_worker_compaction_episode(&self, session_id: &str, level: &str, summary: &str) {
         if summary.trim().is_empty() {
@@ -377,18 +383,7 @@ impl Orchestrator {
         let (requests, batch): (Vec<_>, Vec<_>) = pending.into_iter().unzip();
         let Some(last) = batch.last().cloned() else { return Vec::new() };
         let has_user = batch.iter().any(|i| i.user);
-        let source = if has_user {
-            RouteSource::User
-        } else {
-            match last.source {
-                Source::User => RouteSource::User,
-                Source::Chat => RouteSource::Chat,
-                Source::Issue => RouteSource::Issue,
-                Source::Cron => RouteSource::Cron,
-                Source::Patrol => RouteSource::Patrol,
-                Source::Call => RouteSource::Call,
-            }
-        };
+        let source = if has_user { RouteSource::User } else { route_source(last.source) };
         let cron_id = batch.iter().rev().find_map(|i| i.cron_id.clone());
         let route = Route {
             agent: me.id.clone(),

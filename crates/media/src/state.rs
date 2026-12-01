@@ -81,32 +81,34 @@ impl Phase {
     }
 
     pub(super) fn shown(self) -> MediaPhase {
-        match self {
-            Phase::Authorized | Phase::Queued => MediaPhase::Queued,
-            Phase::Uploading | Phase::Generating => MediaPhase::Generating,
-            Phase::Downloading => MediaPhase::Downloading,
-            Phase::Ready | Phase::Incomplete => MediaPhase::Ready,
-            Phase::Failed => MediaPhase::Failed,
-            Phase::Unknown => MediaPhase::Unknown,
-            Phase::Canceled => MediaPhase::Canceled,
-            Phase::DownloadFailed => MediaPhase::DownloadFailed,
-        }
+        phase_to_media_phase(self)
     }
 
     pub(super) fn understanding(self) -> MediaUnderstandingPhase {
-        match self {
-            Phase::Authorized => MediaUnderstandingPhase::Authorized,
-            Phase::Queued => MediaUnderstandingPhase::Queued,
-            Phase::Uploading => MediaUnderstandingPhase::Uploading,
-            Phase::Generating | Phase::Downloading => MediaUnderstandingPhase::Generating,
-            Phase::Ready => MediaUnderstandingPhase::Ready,
-            Phase::Incomplete => MediaUnderstandingPhase::Incomplete,
-            Phase::Failed | Phase::DownloadFailed => MediaUnderstandingPhase::Failed,
-            Phase::Unknown => MediaUnderstandingPhase::Unknown,
-            Phase::Canceled => MediaUnderstandingPhase::Canceled,
-        }
+        phase_to_understanding_phase(self)
     }
 }
+
+vibevalley_kit::mirror_enum!(
+    fn phase_to_media_phase(Phase) -> MediaPhase {
+        Queued, Generating, Downloading, Ready, Failed, Unknown, Canceled, DownloadFailed
+    }
+    extra {
+        Phase::Authorized => MediaPhase::Queued,
+        Phase::Uploading => MediaPhase::Generating,
+        Phase::Incomplete => MediaPhase::Ready,
+    }
+);
+
+vibevalley_kit::mirror_enum!(
+    fn phase_to_understanding_phase(Phase) -> MediaUnderstandingPhase {
+        Authorized, Queued, Uploading, Generating, Ready, Incomplete, Failed, Unknown, Canceled
+    }
+    extra {
+        Phase::Downloading => MediaUnderstandingPhase::Generating,
+        Phase::DownloadFailed => MediaUnderstandingPhase::Failed,
+    }
+);
 
 pub(super) fn active(p: Phase) -> bool {
     matches!(p, Phase::Authorized | Phase::Queued | Phase::Uploading | Phase::Generating | Phase::Downloading)

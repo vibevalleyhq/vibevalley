@@ -25,16 +25,7 @@ pub enum NoteTypeArg {
     Media,
 }
 
-impl From<NoteTypeArg> for NoteType {
-    fn from(value: NoteTypeArg) -> Self {
-        match value {
-            NoteTypeArg::Doc => NoteType::Doc,
-            NoteTypeArg::Base => NoteType::Base,
-            NoteTypeArg::Canvas => NoteType::Canvas,
-            NoteTypeArg::Media => NoteType::Media,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<NoteTypeArg> for NoteType { Doc, Base, Canvas, Media });
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum FileEncodingArg {
@@ -42,14 +33,7 @@ pub enum FileEncodingArg {
     Base64,
 }
 
-impl From<FileEncodingArg> for NoteFileEncoding {
-    fn from(value: FileEncodingArg) -> Self {
-        match value {
-            FileEncodingArg::Utf8 => NoteFileEncoding::Utf8,
-            FileEncodingArg::Base64 => NoteFileEncoding::Base64,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<FileEncodingArg> for NoteFileEncoding { Utf8, Base64 });
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum LinkEntityKindArg {
@@ -62,19 +46,9 @@ pub enum LinkEntityKindArg {
     Pull,
 }
 
-impl From<LinkEntityKindArg> for EntityKind {
-    fn from(value: LinkEntityKindArg) -> Self {
-        match value {
-            LinkEntityKindArg::Channel => EntityKind::Channel,
-            LinkEntityKindArg::Message => EntityKind::Message,
-            LinkEntityKindArg::Issue => EntityKind::Issue,
-            LinkEntityKindArg::Project => EntityKind::Project,
-            LinkEntityKindArg::Note => EntityKind::Note,
-            LinkEntityKindArg::Session => EntityKind::Session,
-            LinkEntityKindArg::Pull => EntityKind::Pull,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<LinkEntityKindArg> for EntityKind {
+    Channel, Message, Issue, Project, Note, Session, Pull
+});
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum NoteExportFormatArg {

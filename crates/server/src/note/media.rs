@@ -16,7 +16,7 @@ use vibevalley_protocol::{
 };
 
 use crate::context::{Context, internal_ctx};
-use crate::setting::{Setting, Use};
+use crate::setting::Setting;
 use crate::storage::Storage;
 
 struct ServerMediaHost {
@@ -51,7 +51,7 @@ impl MediaHost for ServerMediaHost {
     }
 
     fn scene_account(&self, scene: ProviderScene) -> Option<SceneAccount> {
-        self.setting.providers().account(Use::from_scene(scene))
+        self.setting.providers().account(scene)
     }
 
     fn connection_account(&self, connection: &str, model: &str) -> Option<SceneAccount> {

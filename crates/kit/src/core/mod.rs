@@ -1,6 +1,7 @@
 //! Zero-I/O foundational primitives: wall clock, secrets, resilience, UTF-16 text, and orthogonal fault types.
 
 pub mod fault;
+pub mod mirror;
 pub mod resilience;
 pub mod secret;
 pub mod text;

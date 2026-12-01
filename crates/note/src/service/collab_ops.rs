@@ -165,23 +165,20 @@ fn default_color_for(id: &str) -> String {
     DEFAULT_PRESENCE_COLORS[hash % DEFAULT_PRESENCE_COLORS.len()].to_string()
 }
 
-fn presence_kind_to_core(kind: NotePresenceKind) -> PresenceKind {
-    match kind {
-        NotePresenceKind::Cursor => PresenceKind::Cursor,
-        NotePresenceKind::Selection => PresenceKind::Selection,
-        NotePresenceKind::Highlight => PresenceKind::Highlight,
-        NotePresenceKind::Viewport => PresenceKind::Viewport,
+vibevalley_kit::mirror_enum!(
+    fn presence_kind_to_core(NotePresenceKind) -> PresenceKind {
+        Cursor, Selection, Highlight, Viewport
     }
-}
+);
 
-fn presence_kind_from_core(kind: PresenceKind) -> NotePresenceKind {
-    match kind {
-        PresenceKind::Cursor | PresenceKind::BlockCursor => NotePresenceKind::Cursor,
-        PresenceKind::Selection => NotePresenceKind::Selection,
-        PresenceKind::Highlight => NotePresenceKind::Highlight,
-        PresenceKind::Viewport => NotePresenceKind::Viewport,
+vibevalley_kit::mirror_enum!(
+    fn presence_kind_from_core(PresenceKind) -> NotePresenceKind {
+        Cursor, Selection, Highlight, Viewport
     }
-}
+    extra {
+        PresenceKind::BlockCursor => NotePresenceKind::Cursor,
+    }
+);
 
 fn presence_to_payload(p: &NotePresence) -> PresencePayload {
     PresencePayload {

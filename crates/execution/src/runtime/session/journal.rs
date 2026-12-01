@@ -633,18 +633,14 @@ pub fn tool_detail(input: &serde_json::Value, cwd: &str) -> String {
     detail.replace(&prefix, "")
 }
 
-pub(super) fn tool_action(name: &str, input: &serde_json::Value) -> ToolAction {
-    use vibevalley_oar::ToolAction as Oar;
-    match vibevalley_oar::tool_action(name, input) {
-        Oar::RunCommand => ToolAction::RunCommand,
-        Oar::ReadFile => ToolAction::ReadFile,
-        Oar::EditFile => ToolAction::EditFile,
-        Oar::Search => ToolAction::Search,
-        Oar::Web => ToolAction::Web,
-        Oar::Mcp => ToolAction::Mcp,
-        Oar::Wait => ToolAction::Wait,
-        Oar::Other => ToolAction::Other,
+vibevalley_kit::mirror_enum!(
+    fn from_oar_tool_action(vibevalley_oar::ToolAction) -> ToolAction {
+        RunCommand, ReadFile, EditFile, Search, Web, Mcp, Wait, Other
     }
+);
+
+pub(super) fn tool_action(name: &str, input: &serde_json::Value) -> ToolAction {
+    from_oar_tool_action(vibevalley_oar::tool_action(name, input))
 }
 
 /// Nothing that leads out of the folder.

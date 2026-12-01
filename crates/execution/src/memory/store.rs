@@ -163,35 +163,13 @@ pub struct Memory {
     create_keys: AsyncRequestKeys<MemoryItem>,
 }
 
-fn to_rules_kind(kind: MemoryKind) -> m::MemoryKind {
-    match kind {
-        MemoryKind::Note => m::MemoryKind::Note,
-        MemoryKind::Issue => m::MemoryKind::Issue,
-        MemoryKind::Profile => m::MemoryKind::Profile,
-        MemoryKind::Episode => m::MemoryKind::Episode,
-    }
-}
-
-fn to_wire_kind(kind: m::MemoryKind) -> MemoryKind {
-    match kind {
-        m::MemoryKind::Note => MemoryKind::Note,
-        m::MemoryKind::Issue => MemoryKind::Issue,
-        m::MemoryKind::Profile => MemoryKind::Profile,
-        m::MemoryKind::Episode => MemoryKind::Episode,
-    }
-}
-
 pub(super) fn to_rules(x: MemoryItem) -> m::Memory {
     m::Memory {
         id: x.id,
         agent: x.agent,
-        kind: to_rules_kind(x.kind),
+        kind: x.kind,
         text: x.text,
-        author: match x.author {
-            ActorKind::User => m::ActorKind::User,
-            ActorKind::Agent => m::ActorKind::Agent,
-            ActorKind::System => m::ActorKind::System,
-        },
+        author: x.author,
         repo: x.repo,
         session: x.session,
         at: x.at,
@@ -210,13 +188,9 @@ fn to_wire(x: m::Memory) -> MemoryItem {
     MemoryItem {
         id: x.id,
         agent: x.agent,
-        kind: to_wire_kind(x.kind),
+        kind: x.kind,
         text: x.text,
-        author: match x.author {
-            m::ActorKind::User => ActorKind::User,
-            m::ActorKind::Agent => ActorKind::Agent,
-            m::ActorKind::System => ActorKind::System,
-        },
+        author: x.author,
         repo: x.repo,
         session: x.session,
         at: x.at,

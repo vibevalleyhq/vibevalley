@@ -29,18 +29,9 @@ pub enum IssueStatusArg {
     Canceled,
 }
 
-impl From<IssueStatusArg> for IssueStatus {
-    fn from(value: IssueStatusArg) -> Self {
-        match value {
-            IssueStatusArg::Backlog => IssueStatus::Backlog,
-            IssueStatusArg::Todo => IssueStatus::Todo,
-            IssueStatusArg::InProgress => IssueStatus::InProgress,
-            IssueStatusArg::InReview => IssueStatus::InReview,
-            IssueStatusArg::Done => IssueStatus::Done,
-            IssueStatusArg::Canceled => IssueStatus::Canceled,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<IssueStatusArg> for IssueStatus {
+    Backlog, Todo, InProgress, InReview, Done, Canceled
+});
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum PriorityArg {
@@ -50,16 +41,7 @@ pub enum PriorityArg {
     Low,
 }
 
-impl From<PriorityArg> for Priority {
-    fn from(value: PriorityArg) -> Self {
-        match value {
-            PriorityArg::Urgent => Priority::Urgent,
-            PriorityArg::High => Priority::High,
-            PriorityArg::Medium => Priority::Medium,
-            PriorityArg::Low => Priority::Low,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<PriorityArg> for Priority { Urgent, High, Medium, Low });
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum EvidenceSideArg {

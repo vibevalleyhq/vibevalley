@@ -27,24 +27,27 @@ use super::mailbox::MailboxSource;
 use crate::runtime::{Result, RuntimeError, Step};
 use crate::store_types::SessionConfig;
 
-pub(super) fn to_oar_permission(mode: SessionPermissionMode) -> PermissionMode {
-    match mode {
-        SessionPermissionMode::Ask => PermissionMode::Ask,
-        SessionPermissionMode::AcceptEdits => PermissionMode::AcceptEdits,
-        SessionPermissionMode::Bypass => PermissionMode::Bypass,
-        SessionPermissionMode::ReadOnly | SessionPermissionMode::Plan => PermissionMode::Plan,
+vibevalley_kit::mirror_enum!(
+    pub(super) fn to_oar_permission(SessionPermissionMode) -> PermissionMode {
+        Ask, AcceptEdits, Bypass, Plan
     }
-}
+    extra {
+        SessionPermissionMode::ReadOnly => PermissionMode::Plan,
+    }
+);
 
-/// The mode a runtime reports it switched to; its plan mode is `Plan` (never `ReadOnly`, which only we ask for).
-pub(super) fn from_oar_permission(mode: PermissionMode) -> SessionPermissionMode {
-    match mode {
-        PermissionMode::Ask => SessionPermissionMode::Ask,
-        PermissionMode::AcceptEdits => SessionPermissionMode::AcceptEdits,
-        PermissionMode::Bypass => SessionPermissionMode::Bypass,
-        PermissionMode::Plan => SessionPermissionMode::Plan,
+// The mode a runtime reports it switched to; its plan mode is `Plan` (never `ReadOnly`, which only we ask for).
+vibevalley_kit::mirror_enum!(
+    pub(super) fn from_oar_permission(PermissionMode) -> SessionPermissionMode {
+        Ask, AcceptEdits, Bypass, Plan
     }
-}
+);
+
+vibevalley_kit::mirror_enum!(
+    fn map_swarm_member_state(SwarmMemberState) -> SessionSwarmMemberState {
+        Working, Waiting, Stopped, Killed
+    }
+);
 
 /// A proposed plan as the permission card that approves it.
 pub(super) fn plan_request(request_id: String, plan: String) -> SessionPermissionRequest {
@@ -338,12 +341,7 @@ impl SessionEngine {
                 } else {
                     SessionSwarmRole::Worker
                 },
-                state: match m.state {
-                    SwarmMemberState::Working => SessionSwarmMemberState::Working,
-                    SwarmMemberState::Waiting => SessionSwarmMemberState::Waiting,
-                    SwarmMemberState::Stopped => SessionSwarmMemberState::Stopped,
-                    SwarmMemberState::Killed => SessionSwarmMemberState::Killed,
-                },
+                state: map_swarm_member_state(m.state),
                 wake_mode: m.wake_mode,
                 wait_since: m.wait_since.and_then(|v| i64::try_from(v).ok()),
                 model: m.model,

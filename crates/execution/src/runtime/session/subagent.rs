@@ -175,17 +175,11 @@ fn thread<'a>(summary: &'a mut SessionSubagents, id: &str, at: i64) -> &'a mut S
     &mut summary.threads[index]
 }
 
-fn wire_status(status: ObservedStatus) -> SubagentStatus {
-    match status {
-        ObservedStatus::PendingInit => SubagentStatus::PendingInit,
-        ObservedStatus::Running => SubagentStatus::Running,
-        ObservedStatus::Completed => SubagentStatus::Completed,
-        ObservedStatus::Interrupted => SubagentStatus::Interrupted,
-        ObservedStatus::Errored => SubagentStatus::Errored,
-        ObservedStatus::Shutdown => SubagentStatus::Shutdown,
-        ObservedStatus::NotFound => SubagentStatus::NotFound,
+vibevalley_kit::mirror_enum!(
+    fn wire_status(ObservedStatus) -> SubagentStatus {
+        PendingInit, Running, Completed, Interrupted, Errored, Shutdown, NotFound
     }
-}
+);
 
 pub(super) async fn read_back_async<'a, F>(summary: &mut SessionSubagents, mut read: F, confirmed_at: impl Fn() -> i64) -> bool
 where

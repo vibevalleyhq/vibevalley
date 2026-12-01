@@ -20,23 +20,12 @@ use super::Runtime;
 
 const MCP_SERVER_NAME: &str = "vibevalley";
 
-fn to_oar_host(host: McpHostId) -> OarMcpHostId {
-    match host {
-        McpHostId::Antigravity => OarMcpHostId::Antigravity,
-        McpHostId::Claude => OarMcpHostId::Claude,
-        McpHostId::Codex => OarMcpHostId::Codex,
-        McpHostId::Cursor => OarMcpHostId::Cursor,
+vibevalley_kit::mirror_enum!(
+    fn to_oar_host(McpHostId) -> OarMcpHostId,
+    fn from_oar_host(OarMcpHostId) -> McpHostId {
+        Antigravity, Claude, Codex, Cursor
     }
-}
-
-fn from_oar_host(host: OarMcpHostId) -> McpHostId {
-    match host {
-        OarMcpHostId::Antigravity => McpHostId::Antigravity,
-        OarMcpHostId::Claude => McpHostId::Claude,
-        OarMcpHostId::Codex => McpHostId::Codex,
-        OarMcpHostId::Cursor => McpHostId::Cursor,
-    }
-}
+);
 
 fn transport_kind(spec: &HostMcpTransport) -> McpServerTransportKind {
     match spec {
