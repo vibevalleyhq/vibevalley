@@ -313,6 +313,7 @@ async function main(argv: readonly string[]): Promise<void> {
             outDir: opts.outDir,
             keepSandbox: opts.keepSandbox,
             requireWorkbenchReady: true,
+            ...(scenarios.some((s) => s.testRuntimes === true) ? { extraEnv: { VIBEVALLEY_TEST_RUNTIMES: "1" } } : {}),
           },
           async ({ client, driver, pid }) => {
             const start = pid === undefined ? undefined : readProcessFootprint(pid);

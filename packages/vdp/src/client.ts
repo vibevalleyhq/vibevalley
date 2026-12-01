@@ -737,7 +737,8 @@ export function ensureUiBundlesBuilt(paths: VdpWorkspacePaths): void {
 }
 
 export function resolveVdpCargoBuildArgs(): string[] {
-  return ["build", "-p", "vibevalley-mac", "--features", "vibevalley-mac/shot"];
+  // `fake` only compiles the scripted engine in; it serves nothing unless VIBEVALLEY_TEST_RUNTIMES=1.
+  return ["build", "-p", "vibevalley-mac", "--features", "vibevalley-mac/shot,vibevalley-mac/fake"];
 }
 
 export function ensureVdpArtifactsBuilt(paths: VdpWorkspacePaths, opts: { readonly skipBuild: boolean }): void {
@@ -789,6 +790,8 @@ export async function withVdpWsSandbox<T>(
     readonly outDir: string;
     readonly keepSandbox: boolean;
     readonly requireWorkbenchReady?: boolean;
+    /** Set on top of the isolated environment (`VIBEVALLEY_TEST_RUNTIMES` for the scripted engine). */
+    readonly extraEnv?: Readonly<Record<string, string>>;
   },
   fn: (ctx: {
     readonly homeDir: string;
@@ -814,7 +817,7 @@ export async function withVdpWsSandbox<T>(
   for (const dir of [homeDir, workDir, payloadDir]) mkdirSync(dir, { recursive: true });
   mkdirSync(options.outDir, { recursive: true });
 
-  const appEnv = isolatedEnv(options.paths.root, homeDir, workDir, storeDb);
+  const appEnv = { ...isolatedEnv(options.paths.root, homeDir, workDir, storeDb), ...options.extraEnv };
   const logFd = openSync(sandboxLogPath, "w");
   let child: VdpChildProcess | undefined;
   let exitCode: number | null = null;

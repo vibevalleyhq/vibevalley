@@ -12,6 +12,7 @@ import { newSendKey } from "../infra/api";
 import { act, frame } from "../infra/bridge";
 import type { DictateSlot } from "../infra/dictation";
 import { readChatPaneParams } from "../infra/hostParams";
+import { useVdpNode } from "../infra/vdpProbe";
 import type { ComposerBranch } from "./chat/BranchChip";
 import { ChatComposer } from "./chat/ChatComposer";
 import { ChatFeed } from "./chat/ChatFeed";
@@ -684,6 +685,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     if (next.length > 0) tabTitle.set(next);
     editingTitle.set(false);
   };
+
+  useVdpNode({ testId: "workspace-chat-pane", role: "region" });
 
   return (
     <View testID="workspace-chat-pane" class="min-h-0 flex-1 bg-page">

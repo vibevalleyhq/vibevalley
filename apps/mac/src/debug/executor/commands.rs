@@ -39,7 +39,8 @@ pub(crate) fn exec_open_pane(shell: &mut Shell, params: &VdpShellOpenPaneParams,
         "terminal" => shell.new_terminal(None, window, cx),
         "chat" => {
             let runtime = extra.get("runtime").and_then(Value::as_str).map(str::to_string);
-            shell.new_chat(runtime, window, cx);
+            let session = extra.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
+            shell.open_chat_tab(runtime, session, window, cx);
         }
         "hosted" => {
             let module = extra

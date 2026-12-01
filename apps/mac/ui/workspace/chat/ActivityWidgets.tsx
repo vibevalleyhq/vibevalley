@@ -17,6 +17,7 @@ import { api, background } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
 import { coreBridge, richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
+import { useVdpNode } from "../../infra/vdpProbe";
 import {
   formatDurationMs,
   thinkingPreview,
@@ -388,6 +389,11 @@ export function ToolCallCard(props: {
     () => props.expandedKeys,
     () => props.onToggleExpand,
   );
+  useVdpNode({
+    testId: untracked(() => `chat-tool-toggle-${props.step.seq}`),
+    role: "tool-step",
+    onPress: () => setToggled(!(untracked(toggled) ?? false)),
+  });
   // The server projects every tool call it sends (`ChatToolStepProjection`); until its entry lands the card shows the raw call.
   const target = computed(() => props.projected?.target);
   const details = computed(
@@ -695,6 +701,12 @@ export function ActivityGroup(props: {
   const running = () => props.item.summary.runningCount > 0 || (props.item.trailing && props.working);
   const failed = () => props.item.summary.failedCount > 0;
   const label = computed(() => activitySummaryLabel(props.item.summary));
+  // VDP finds groups by this role (their keys come from Rust) and opens one by pressing it.
+  useVdpNode({
+    testId: untracked(() => `chat-activity-toggle-${props.item.key}`),
+    role: "activity-group",
+    onPress: () => setToggled(!untracked(open)),
+  });
 
   return (
     <View testID={`chat-activity-${props.item.key}`} class="overflow-hidden rounded-lg border border-line bg-side">

@@ -17,7 +17,7 @@ import {
 
 describe("vdp-client", () => {
   it("builds only vibevalley-mac with shot feature for WS VDP runs", () => {
-    expect(resolveVdpCargoBuildArgs()).toEqual(["build", "-p", "vibevalley-mac", "--features", "vibevalley-mac/shot"]);
+    expect(resolveVdpCargoBuildArgs()).toEqual(["build", "-p", "vibevalley-mac", "--features", "vibevalley-mac/shot,vibevalley-mac/fake"]);
   });
 
   it("normalizes explicit VDP URLs and discovers endpoints from debug.json or port", () => {
