@@ -1,6 +1,7 @@
 // Generated from crates/protocol/src/contract (vp run protocol:ts). Do not edit.
 
 import type { KeyStatus } from "../common/shapes.gen";
+import type { Readiness } from "../setting/shapes.gen";
 
 export const ModelCapabilityValues = ["chat", "asr", "tts", "realtime", "vision", "image"] as const;
 export type ModelCapability = (typeof ModelCapabilityValues)[number];
@@ -31,7 +32,11 @@ export type ProviderScene = (typeof ProviderSceneValues)[number];
 
 export type ProviderScenePolicy = { scene: ProviderScene, fallbacks: Array<ProviderBinding>, webSearch?: boolean, };
 
-export type ProviderStatus = { revision: number, connections: Array<ProviderConnection>, orchestrator: ProviderBinding | null, polish: ProviderBinding | null, image: ProviderBinding | null, live: ProviderBinding | null, speakers: ProviderBinding | null, voiceDesign: ProviderBinding | null, transcription: ProviderBinding | null, vision: ProviderBinding | null, understanding: ProviderBinding | null, speech: ProviderBinding | null, scenePolicies: Array<ProviderScenePolicy>, webSearch?: WebSearchConfig, };
+export type ProviderStatus = { revision: number, connections: Array<ProviderConnection>, orchestrator: ProviderBinding | null, polish: ProviderBinding | null, image: ProviderBinding | null, live: ProviderBinding | null, speakers: ProviderBinding | null, voiceDesign: ProviderBinding | null, transcription: ProviderBinding | null, vision: ProviderBinding | null, understanding: ProviderBinding | null, speech: ProviderBinding | null, scenePolicies: Array<ProviderScenePolicy>, webSearch?: WebSearchConfig,
+/**
+ * Whether the orchestrator can chat: the same verdict as `SettingsStatus.readiness.orchestrator` and `vibevalley doctor`.
+ */
+chat: Readiness, };
 
 export type ProviderConnectionUpdate = { id: string, name: string, adapter: ProviderConnectionAdapter, enabled: boolean,
 /**

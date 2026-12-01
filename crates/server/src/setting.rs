@@ -219,6 +219,31 @@ pub fn connection_has_chat(c: &Connection) -> bool {
     }
 }
 
+/// Keys the server was started with (flag or environment), outside `settings.json`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EnvKeys<'a> {
+    pub deepseek: Option<&'a str>,
+}
+
+/// The one verdict on whether the orchestrator can chat; settings, `vibevalley doctor` and the orchestrator all read it.
+///
+/// A bound connection decides alone. Unbound, any enabled keyed chat connection or a startup DeepSeek key will do,
+/// whether or not its models were listed or verified.
+pub fn chat_readiness(providers: &Providers, env: &EnvKeys) -> Readiness {
+    let env_deepseek = env.deepseek.is_some_and(|k| !k.trim().is_empty());
+    match providers.binding(Use::Orchestrator) {
+        Some(b) => match providers.connections.iter().find(|c| c.id == b.connection) {
+            Some(c) if !c.enabled => lacks(Missing::MossOff),
+            Some(c) if !c.key.is_empty() || (c.adapter == ProviderConnectionAdapter::DeepSeek && env_deepseek) => ready(),
+            Some(c) if c.adapter == ProviderConnectionAdapter::DeepSeek => lacks(Missing::DeepseekKey),
+            Some(_) => lacks(Missing::MossKey),
+            None => lacks(Missing::Binding),
+        },
+        None if env_deepseek || providers.connections.iter().any(connection_has_chat) => ready(),
+        None => lacks(Missing::DeepseekKey),
+    }
+}
+
 fn resolved_base_url(adapter: ProviderConnectionAdapter, base_url: Option<&str>) -> String {
     if let Some(url) = base_url.map(str::trim).filter(|u| !u.is_empty()) {
         return url.trim_end_matches('/').to_string();
@@ -330,31 +355,11 @@ impl Providers {
         })
     }
 
-    /// Whether `u` can run, and what it lacks.
+    /// Whether `u` can run, and what it lacks; chat goes through [`chat_readiness`] with no startup keys.
     pub fn readiness(&self, u: Use) -> Readiness {
         let lacks = |missing| Readiness::False { ready: LitFalse, missing };
         if u == Use::Orchestrator {
-            let Some(b) = self.binding(u) else {
-                return if self.connections.iter().any(connection_has_chat) {
-                    Readiness::True { ready: LitTrue }
-                } else {
-                    lacks(Missing::DeepseekKey)
-                };
-            };
-            let Some(c) = self.connections.iter().find(|c| c.id == b.connection) else {
-                return lacks(Missing::Binding);
-            };
-            if !c.enabled {
-                return lacks(Missing::MossOff);
-            }
-            if c.key.is_empty() {
-                return lacks(if c.adapter == ProviderConnectionAdapter::DeepSeek {
-                    Missing::DeepseekKey
-                } else {
-                    Missing::MossKey
-                });
-            }
-            return Readiness::True { ready: LitTrue };
+            return chat_readiness(self, &EnvKeys::default());
         }
 
         let req_cap = u.required_capability();
@@ -414,6 +419,7 @@ impl Providers {
                 key: ws.key.status(KeySource::Settings),
                 base_url: ws.base_url.clone(),
             }),
+            chat: chat_readiness(self, &EnvKeys::default()),
         }
     }
 }
@@ -731,18 +737,19 @@ impl Setting {
         (!self.config.deepseek_api_key.is_empty()).then(|| self.config.deepseek_api_key.clone())
     }
 
-    /// Whether any chat-capable provider connection or startup DeepSeek key is active.
-    pub fn has_any_chat_key(&self) -> bool {
-        if !self.config.deepseek_api_key.trim().is_empty() {
-            return true;
+    fn env_keys(&self) -> EnvKeys<'_> {
+        EnvKeys {
+            deepseek: self.config_deepseek_key(),
         }
-        let providers = self.providers();
-        providers.connections.iter().any(connection_has_chat) || providers.account(Use::Orchestrator).is_some()
     }
 
-    /// Compatibility alias for [`Self::has_any_chat_key`].
-    pub fn has_chat_key(&self) -> bool {
-        self.has_any_chat_key()
+    /// Whether the orchestrator can chat now ([`chat_readiness`] over the saved providers and startup keys).
+    pub fn chat_readiness(&self) -> Readiness {
+        chat_readiness(&self.providers(), &self.env_keys())
+    }
+
+    pub fn has_any_chat_key(&self) -> bool {
+        self.chat_readiness().is_ready()
     }
 
     /// Current web search engine configuration for agent web tools.
@@ -948,6 +955,7 @@ impl Setting {
                 });
             }
         }
+        status.chat = self.chat_readiness();
         status
     }
 
@@ -995,22 +1003,7 @@ impl Setting {
         };
         let voice = voice_over(self.voice_defaults(), &st.voice.clone().unwrap_or_default());
         let moss = |u| providers.readiness(u);
-        let orchestrator_readiness = match providers.binding(Use::Orchestrator) {
-            Some(b) => match providers.connections.iter().find(|conn| conn.id == b.connection) {
-                Some(conn) if !conn.enabled => lacks(Missing::MossOff),
-                Some(conn) if !conn.key.is_empty() || (conn.adapter == ProviderConnectionAdapter::DeepSeek && !c.deepseek_api_key.is_empty()) => ready(),
-                Some(conn) if conn.adapter == ProviderConnectionAdapter::DeepSeek => lacks(Missing::DeepseekKey),
-                Some(_) => lacks(Missing::MossKey),
-                None => lacks(Missing::Binding),
-            },
-            None => {
-                if providers.connections.iter().any(connection_has_chat) || !c.deepseek_api_key.is_empty() {
-                    ready()
-                } else {
-                    lacks(Missing::DeepseekKey)
-                }
-            }
-        };
+        let orchestrator_readiness = chat_readiness(&providers, &self.env_keys());
         let readiness = [
             (Feature::Orchestrator, orchestrator_readiness),
             (Feature::Image, moss(Use::Image)),

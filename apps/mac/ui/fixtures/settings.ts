@@ -54,6 +54,7 @@ const provider: ProviderStatus = {
   live: { connection: "moss-main", model: "moss-live" },
   vision: null,
   scenePolicies: [],
+  chat: { ready: true },
 };
 
 export const connectors: ConnectorStatus[] = [

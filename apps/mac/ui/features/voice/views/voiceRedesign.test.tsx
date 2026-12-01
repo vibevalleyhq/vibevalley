@@ -111,6 +111,7 @@ test("Voice Stage respects reduceMotion off, previews voice catalog, and navigat
       live: { connection: "moss", model: "moss-live-1.0" },
       vision: null,
       scenePolicies: [],
+      chat: { ready: false, missing: "deepseekKey" },
     }));
     f.respond("provider.voice.list", () => ({
       voices: [

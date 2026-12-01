@@ -5454,6 +5454,12 @@ export const ProviderScenePolicy = z.object({
   fallbacks: z.array(ProviderBinding),
   webSearch: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.ProviderScenePolicy>;
+export const Readiness = z.union([z.object({
+  ready: z.literal(true),
+}), z.object({
+  ready: z.literal(false),
+  missing: Missing,
+})]) satisfies Codec<T.Readiness>;
 export const ProviderStatus = z.object({
   revision: z.number(),
   connections: z.array(ProviderConnection),
@@ -5469,6 +5475,7 @@ export const ProviderStatus = z.object({
   speech: ProviderBinding.nullable(),
   scenePolicies: z.array(ProviderScenePolicy),
   webSearch: z.exactOptional(WebSearchConfig),
+  chat: Readiness,
 }) satisfies Codec<T.ProviderStatus>;
 export const ProviderConnectionUpdate = z.object({
   id: z.string(),
@@ -6334,12 +6341,6 @@ export const MemorySource = z.object({
 export const SpacePaths = z.object({
   repos: z.string(),
 }) satisfies Codec<T.SpacePaths>;
-export const Readiness = z.union([z.object({
-  ready: z.literal(true),
-}), z.object({
-  ready: z.literal(false),
-  missing: Missing,
-})]) satisfies Codec<T.Readiness>;
 export const Feature = z.enum(T.FeatureValues) satisfies Codec<T.Feature>;
 export const UserProfile = z.object({
   displayName: z.exactOptional(z.string()),

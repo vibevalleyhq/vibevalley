@@ -5,7 +5,6 @@ export {
   parseBindingValue,
   PROVIDER_CATALOG,
   requiredCapabilityForScene,
-  totalDiscoveredModelCount,
   vendorMeta,
   type ProviderVendorMeta,
 } from "./ProviderPage";

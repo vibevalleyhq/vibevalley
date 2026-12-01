@@ -298,3 +298,19 @@ fn non_deepseek_chat_provider_unlocks_orchestrator_readiness_even_unbound() {
         assert_eq!(after["readiness"]["call"], json!({ "ready": false, "missing": "mossAccount" }));
     });
 }
+
+#[test]
+fn regression_a_startup_deepseek_key_alone_reads_ready_everywhere() {
+    let dir = tempfile::tempdir().unwrap();
+    vibevalley_kit::rt::block_on(async {
+        let setting = Setting::open_async(config(dir.path())).await;
+        let status = serde_json::to_value(setting.status()).unwrap();
+        let providers = serde_json::to_value(setting.provider_status()).unwrap();
+        assert_eq!(status["readiness"]["orchestrator"], json!({ "ready": true }));
+        assert_eq!(providers["chat"], status["readiness"]["orchestrator"]);
+        assert!(setting.has_any_chat_key());
+        let synthesized = &providers["connections"][0];
+        assert_eq!(synthesized["key"]["source"], "config");
+        assert_eq!(synthesized["models"], json!([]));
+    });
+}

@@ -405,7 +405,7 @@ fn state_snapshot_and_doctor_verify_sse_and_channel() {
     assert!(doc_text.out.contains("home  ok"), "{}", doc_text.out);
     assert!(doc_text.out.contains("server  ok"), "{}", doc_text.out);
     assert!(doc_text.out.contains("state  ok  seq"), "{}", doc_text.out);
-    assert!(doc_text.out.contains("model  ok  settings"), "{}", doc_text.out);
+    assert!(doc_text.out.contains("model  ok  chat ready"), "{}", doc_text.out);
 
     let doc_json = srv.run(&["doctor", "--json"]).json();
     let checks = doc_json.as_array().unwrap();
