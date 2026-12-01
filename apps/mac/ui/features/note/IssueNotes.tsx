@@ -178,35 +178,31 @@ export function IssueNotes(props: IssueNotesProps) {
             {(n) => (
               <View
                 testID={`issue-note-row-${n().id}`}
-                class="w-full max-w-md flex-row items-center gap-2 rounded-lg border border-line bg-page px-3 py-2 hover:border-faint"
+                class="group relative w-full flex-row items-center gap-2 rounded-lg border border-line bg-page px-3 py-2 hover:border-faint"
               >
                 <A
                   href={noteHref(n().id, n().version > 0 ? n().version : undefined)}
-                  class="min-w-0 flex-1 flex-row items-center gap-2.5 rounded-sm focus-visible:outline-2 focus-visible:outline-focus"
+                  class="min-w-0 flex-1 flex-row items-center gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-focus"
                 >
-                  <View class="size-8 shrink-0 items-center justify-center rounded-md bg-side">
-                    <Icon name={noteIcon(n())} size={16} tone="muted" />
-                  </View>
-                  <View class="min-w-0 flex-1 gap-0.5">
-                    <View class="flex-row items-center gap-1.5">
-                      <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{n().title}</Text>
-                      <View class="shrink-0 rounded-xs bg-side px-1.5 py-px">
-                        <Text class="text-2xs font-medium text-muted">{noteTypeLabel(n().noteType)}</Text>
-                      </View>
-                    </View>
-                    <Text class="truncate text-2xs text-faint tabular-nums">
-                      {n().version > 0 ? t("web.note.card.version", { version: n().version }) : t("web.note.page.liveVersion")}
-                    </Text>
+                  <Icon name={noteIcon(n())} size={14} tone="muted" />
+                  <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{n().title}</Text>
+                  <If when={n().version > 1}>
+                    <Text class="shrink-0 text-2xs text-faint tabular-nums">{t("web.note.card.version", { version: n().version })}</Text>
+                  </If>
+                  <View class="shrink-0 rounded-xs bg-side px-1.5 py-px">
+                    <Text class="text-2xs font-medium text-muted">{noteTypeLabel(n().noteType)}</Text>
                   </View>
                 </A>
-                <IconButton
-                  icon="close"
-                  size={12}
-                  label={t("web.note.issue.unlink", { title: n().title })}
-                  testid={`issue-note-unlink-${n().id}`}
-                  disabled={act.busy()}
-                  onClick={() => unlinkNote(n().id, n().title)}
-                />
+                <View class="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm bg-page/95 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100">
+                  <IconButton
+                    icon="close"
+                    size={12}
+                    label={t("web.note.issue.unlink", { title: n().title })}
+                    testid={`issue-note-unlink-${n().id}`}
+                    disabled={act.busy()}
+                    onClick={() => unlinkNote(n().id, n().title)}
+                  />
+                </View>
               </View>
             )}
           </Each>

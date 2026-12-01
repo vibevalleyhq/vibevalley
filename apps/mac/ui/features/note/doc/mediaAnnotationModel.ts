@@ -160,6 +160,15 @@ export function translateNormalizedRect(rect: MediaAnnotationRect, dxPx: number,
   });
 }
 
+function rectIntersectionArea(a: PixelRect, b: PixelRect): number {
+  const x0 = Math.max(a.left, b.left);
+  const y0 = Math.max(a.top, b.top);
+  const x1 = Math.min(a.left + a.width, b.left + b.width);
+  const y1 = Math.min(a.top + a.height, b.top + b.height);
+  if (x1 <= x0 || y1 <= y0) return 0;
+  return (x1 - x0) * (y1 - y0);
+}
+
 /** Computes a non-overlapping popover anchor inside the container beside the selected annotation rect. */
 export function popoverPositionForRect(
   rectPx: PixelRect,
@@ -167,24 +176,54 @@ export function popoverPositionForRect(
   containerHeight: number,
   popoverWidth = 264,
   popoverHeight = 168,
+  avoidRects?: readonly PixelRect[],
 ): { readonly left: number; readonly top: number } {
   const pad = 8;
   const cw = Math.max(popoverWidth + pad * 2, containerWidth);
   const ch = Math.max(popoverHeight + pad * 2, containerHeight);
+  const clampLeft = (l: number) => Math.max(pad, Math.min(cw - popoverWidth - pad, l));
+  const clampTop = (t: number) => Math.max(pad, Math.min(ch - popoverHeight - pad, t));
+
   const rightSpace = cw - (rectPx.left + rectPx.width) - pad;
   const leftSpace = rectPx.left - pad;
+  const bottomSpace = ch - (rectPx.top + rectPx.height) - pad;
+  const topSpace = rectPx.top - pad;
 
-  let left: number;
-  if (rightSpace >= popoverWidth) {
-    left = rectPx.left + rectPx.width + 8;
-  } else if (leftSpace >= popoverWidth) {
-    left = rectPx.left - popoverWidth - 8;
-  } else {
-    left = Math.max(pad, Math.min(cw - popoverWidth - pad, rectPx.left));
+  const candidates: { readonly left: number; readonly top: number; readonly fits: boolean }[] = [
+    { left: rectPx.left + rectPx.width + pad, top: clampTop(rectPx.top), fits: rightSpace >= popoverWidth },
+    { left: rectPx.left - popoverWidth - pad, top: clampTop(rectPx.top), fits: leftSpace >= popoverWidth },
+    { left: clampLeft(rectPx.left), top: rectPx.top + rectPx.height + pad, fits: bottomSpace >= popoverHeight },
+    { left: clampLeft(rectPx.left), top: rectPx.top - popoverHeight - pad, fits: topSpace >= popoverHeight },
+  ];
+
+  const obstacles = avoidRects && avoidRects.length > 0 ? avoidRects : [rectPx];
+  let best: { readonly left: number; readonly top: number } | undefined;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  for (const cand of candidates) {
+    if (!cand.fits) continue;
+    const box: PixelRect = { left: cand.left, top: cand.top, width: popoverWidth, height: popoverHeight };
+    let overlap = 0;
+    for (const obs of obstacles) {
+      overlap += rectIntersectionArea(box, obs);
+    }
+    if (overlap === 0) {
+      return { left: Math.round(cand.left), top: Math.round(cand.top) };
+    }
+    if (overlap < bestScore) {
+      bestScore = overlap;
+      best = { left: cand.left, top: cand.top };
+    }
   }
 
-  const top = Math.max(pad, Math.min(ch - popoverHeight - pad, rectPx.top));
-  return { left: Math.round(left), top: Math.round(top) };
+  if (best !== undefined) {
+    return { left: Math.round(best.left), top: Math.round(best.top) };
+  }
+
+  return {
+    left: Math.round(clampLeft(rectPx.left)),
+    top: Math.round(clampTop(rectPx.top + rectPx.height + pad)),
+  };
 }
 
 export function severityVisualOf(severity: MediaAnnotationSeverity): SeverityVisual {

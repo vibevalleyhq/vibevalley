@@ -49,6 +49,11 @@ describe("mediaAnnotationModel: normalized geometry, Retina containment, and doc
     expect(rightPop.left).toBe(128);
     const flippedLeftPop = popoverPositionForRect({ left: 460, top: 40, width: 80, height: 40 }, 600, 300, 260, 140);
     expect(flippedLeftPop.left).toBe(192);
+    const avoidOtherPin = popoverPositionForRect({ left: 260, top: 40, width: 40, height: 40 }, 700, 400, 200, 120, [
+      { left: 260, top: 40, width: 40, height: 40 },
+      { left: 320, top: 40, width: 40, height: 40 },
+    ]);
+    expect(avoidOtherPin.left).toBe(52);
   });
 
   test("filters visibility, resolves severity tokens, and indexes doc blocks", () => {

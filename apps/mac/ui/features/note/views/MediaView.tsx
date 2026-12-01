@@ -25,6 +25,7 @@ import { toast } from "../../../design/toasts";
 import { mix, tone } from "../../../design/tone";
 import { api, background, reasonOf } from "../../../infra/api";
 import { playAudio } from "../../../infra/attachmentFile";
+import { durationText } from "../../../infra/base/format";
 import { asJsonObject, jsonArr, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../../infra/base/json";
 import { isOneOf } from "../../../infra/base/oneOf";
 import { useInterval } from "../../../infra/base/timer";
@@ -726,7 +727,7 @@ export function MediaView(props: MediaViewProps) {
         />
         <View class="shrink-0 flex-row items-center gap-2">
           <If when={mediaDoc().durationSec !== undefined && (mediaDoc().durationSec ?? 0) > 0}>
-            <Text class="text-2xs text-faint tabular-nums">{`${mediaDoc().durationSec ?? 0}s`}</Text>
+            <Text class="text-2xs text-faint tabular-nums">{durationText(mediaDoc().durationSec ?? 0)}</Text>
           </If>
         </View>
       </View>
@@ -754,7 +755,7 @@ export function MediaView(props: MediaViewProps) {
                         </View>
                         <View class="shrink-0 flex-row items-center gap-1.5">
                           <If when={item().durationSec !== undefined}>
-                            <Text class="text-2xs text-muted tabular-nums">{`${item().durationSec ?? 0}s`}</Text>
+                            <Text class="text-2xs text-muted tabular-nums">{durationText(item().durationSec ?? 0)}</Text>
                           </If>
                           <If when={item().issueId && props.onOpenIssue !== undefined ? item().issueId : undefined}>
                             {(issId) => (
@@ -766,7 +767,7 @@ export function MediaView(props: MediaViewProps) {
                           <If when={item().kind === "audio" && item().src !== ""}>
                             <Button
                               size="compact"
-                              tone={playing() ? "danger" : "primary"}
+                              tone={playing() ? "danger" : "plain"}
                               icon={playing() ? "stop" : "play"}
                               testID={`media-play-${item().id}`}
                               onPress={() => togglePlayItem(item())}
@@ -777,7 +778,7 @@ export function MediaView(props: MediaViewProps) {
                           <If when={item().kind === "video" && item().src !== ""}>
                             <Button
                               size="compact"
-                              tone="primary"
+                              tone="plain"
                               icon="play"
                               testID={`media-preview-${item().id}`}
                               onPress={() => {
@@ -843,9 +844,9 @@ export function MediaView(props: MediaViewProps) {
                           <Each of={item().transcript} key={(cue) => cue.id}>
                             {(cue) => (
                               <View class="flex-row items-start gap-2.5">
-                                <Text class="w-12 shrink-0 text-2xs leading-5 text-faint tabular-nums">{`${cue().startSec.toFixed(1)}s`}</Text>
+                                <Text class="w-12 shrink-0 text-2xs leading-5 text-faint tabular-nums">{durationText(cue().startSec)}</Text>
                                 <If when={cue().speaker}>
-                                  <Text class="w-14 shrink-0 truncate text-2xs leading-5 font-semibold text-accent">{cue().speaker}</Text>
+                                  <Text class="shrink-0 text-2xs leading-5 font-semibold text-accent">{cue().speaker}</Text>
                                 </If>
                                 <Text class="min-w-0 flex-1 text-xs leading-5 text-ink">{cue().text}</Text>
                               </View>
@@ -865,9 +866,9 @@ export function MediaView(props: MediaViewProps) {
               <Each of={mediaDoc().topTranscript} key={(cue) => cue.id}>
                 {(cue) => (
                   <View class="flex-row items-start gap-2.5">
-                    <Text class="w-12 shrink-0 text-2xs leading-5 text-faint tabular-nums">{`${cue().startSec.toFixed(1)}s`}</Text>
+                    <Text class="w-12 shrink-0 text-2xs leading-5 text-faint tabular-nums">{durationText(cue().startSec)}</Text>
                     <If when={cue().speaker}>
-                      <Text class="w-14 shrink-0 truncate text-2xs leading-5 font-semibold text-accent">{cue().speaker}</Text>
+                      <Text class="shrink-0 text-2xs leading-5 font-semibold text-accent">{cue().speaker}</Text>
                     </If>
                     <Text class="min-w-0 flex-1 text-xs leading-5 text-ink">{cue().text}</Text>
                   </View>

@@ -121,13 +121,13 @@ function PresenterSlideBlock(props: {
               <View class="w-1 shrink-0 self-stretch rounded-full" style={{ backgroundColor: tone(visual().iconTone) }} />
               <View class="min-w-0 flex-1 gap-1">
                 <View class="flex-row items-center gap-2">
-                  <Icon name={visual().icon} size={15} tone={visual().iconTone} />
-                  <If when={blk().title}>{(title) => <Text class={`min-w-0 flex-1 text-sm font-semibold ${visual().textClass}`}>{title()}</Text>}</If>
+                  <Icon name={visual().icon} size={16} tone={visual().iconTone} />
+                  <If when={blk().title}>{(title) => <Text class={`min-w-0 flex-1 text-lg font-semibold ${visual().textClass}`}>{title()}</Text>}</If>
                 </View>
                 <If when={blk().text.trim() !== ""}>
                   <InlineRichText
                     text={blk().text}
-                    textClass="text-sm"
+                    textClass="text-lg"
                     containerClass="px-0"
                     notes={props.notes}
                     issues={props.issues}
@@ -148,7 +148,7 @@ function PresenterSlideBlock(props: {
             <View class="min-w-0 flex-1 gap-1">
               <InlineRichText
                 text={blk().text}
-                textClass="text-sm italic"
+                textClass="text-lg italic"
                 toneClass="text-muted"
                 containerClass="px-0"
                 notes={props.notes}
@@ -156,7 +156,7 @@ function PresenterSlideBlock(props: {
                 onOpenNote={props.onOpenNote}
                 onOpenIssue={props.onOpenIssue}
               />
-              <If when={blk().attribution}>{(attr) => <Text class="text-xs text-faint">{`— ${attr()}`}</Text>}</If>
+              <If when={blk().attribution}>{(attr) => <Text class="text-sm text-faint">{`— ${attr()}`}</Text>}</If>
             </View>
           </View>
         )}
@@ -166,7 +166,7 @@ function PresenterSlideBlock(props: {
         {(blk) => (
           <View testID={`presenter-block-todo-${blk().id}`} class="flex-row items-start gap-2.5 py-0.5">
             <View
-              class={`mt-1 size-4 shrink-0 items-center justify-center rounded-xs border ${
+              class={`mt-1.5 size-4 shrink-0 items-center justify-center rounded-xs border ${
                 blk().checked ? "border-accent bg-accent" : "border-line-strong bg-page"
               }`}
             >
@@ -177,7 +177,7 @@ function PresenterSlideBlock(props: {
             <View class="min-w-0 flex-1">
               <InlineRichText
                 text={blk().text}
-                textClass={blk().checked ? "text-sm line-through" : "text-sm"}
+                textClass={blk().checked ? "text-lg line-through" : "text-lg"}
                 toneClass={blk().checked ? "text-muted" : "text-ink"}
                 containerClass="px-0"
                 notes={props.notes}
@@ -194,14 +194,14 @@ function PresenterSlideBlock(props: {
         {(blk) => (
           <View testID={`presenter-block-toggle-${blk().id}`} class="gap-1 py-0.5">
             <View class="flex-row items-center gap-1.5">
-              <Icon name="choose" size={12} tone="muted" />
-              <Text class="min-w-0 flex-1 text-sm font-semibold text-ink">{blk().title}</Text>
+              <Icon name="choose" size={14} tone="muted" />
+              <Text class="min-w-0 flex-1 text-lg font-semibold text-ink">{blk().title}</Text>
             </View>
             <If when={blk().text.trim() !== ""}>
               <View class="ml-2 border-l border-line pl-3">
                 <InlineRichText
                   text={blk().text}
-                  textClass="text-sm"
+                  textClass="text-lg"
                   toneClass="text-muted"
                   containerClass="px-0"
                   notes={props.notes}
@@ -218,27 +218,27 @@ function PresenterSlideBlock(props: {
       <If when={props.block.type === "code" ? props.block : undefined}>
         {(blk) => (
           <View testID={`presenter-block-code-${blk().id}`} class="gap-1.5 overflow-hidden rounded-md border border-line bg-code-bg px-3.5 py-2.5">
-            <If when={blk().language}>{(lang) => <Text class="font-mono text-2xs text-faint">{lang()}</Text>}</If>
-            <Text class="font-mono text-xs leading-relaxed text-code-ink">{blk().code}</Text>
+            <If when={blk().language}>{(lang) => <Text class="font-mono text-xs text-faint">{lang()}</Text>}</If>
+            <Text class="font-mono text-sm leading-relaxed text-code-ink">{blk().code}</Text>
           </View>
         )}
       </If>
 
       <If when={props.block.type === "list" ? props.block : undefined}>
         {(blk) => (
-          <View testID={`presenter-block-list-${blk().id}`} class="gap-1">
+          <View testID={`presenter-block-list-${blk().id}`} class="gap-1.5">
             <Each of={blk().items.slice(0, 6)} key="index">
               {(item, idx) => (
-                <View class="flex-row items-start gap-2">
-                  <View class="mt-2 w-4 shrink-0 items-center">
+                <View class="flex-row items-start gap-2.5">
+                  <View class="mt-2.5 w-4 shrink-0 items-center">
                     <If when={blk().ordered} else={<View class="size-1.5 rounded-full bg-muted" />}>
-                      <Text class="text-xs text-muted tabular-nums">{`${idx() + 1}.`}</Text>
+                      <Text class="text-sm text-muted tabular-nums">{`${idx() + 1}.`}</Text>
                     </If>
                   </View>
                   <View class="min-w-0 flex-1">
                     <InlineRichText
                       text={item()}
-                      textClass="text-sm"
+                      textClass="text-lg"
                       containerClass="px-0"
                       notes={props.notes}
                       issues={props.issues}
@@ -265,11 +265,11 @@ function PresenterSlideBlock(props: {
           >
             <Each of={blk().items} key="index">
               {(metric) => (
-                <View class="min-w-0 gap-0.5 overflow-hidden rounded-md border border-line bg-side px-3 py-2">
-                  <Text class="truncate text-2xs text-muted">{metric().label}</Text>
+                <View class="min-w-0 gap-1 overflow-hidden rounded-md border border-line bg-side px-3.5 py-2.5">
+                  <Text class="truncate text-xs text-muted">{metric().label}</Text>
                   <View class="max-w-full flex-row flex-wrap items-baseline gap-1.5">
-                    <Text class="text-base font-semibold text-ink tabular-nums">{metric().value}</Text>
-                    <If when={metric().delta}>{(delta) => <Text class="max-w-full truncate text-2xs text-accent tabular-nums">{delta()}</Text>}</If>
+                    <Text class="text-2xl font-semibold text-ink tabular-nums">{metric().value}</Text>
+                    <If when={metric().delta}>{(delta) => <Text class="max-w-full truncate text-xs text-accent tabular-nums">{delta()}</Text>}</If>
                   </View>
                 </View>
               )}
@@ -309,7 +309,7 @@ function PresenterSlideBlock(props: {
       <If when={!isSpecial() && summarizeBlock(props.block) !== ""}>
         <InlineRichText
           text={summarizeBlock(props.block)}
-          textClass="text-sm"
+          textClass="text-lg"
           containerClass="px-0"
           notes={props.notes}
           issues={props.issues}
@@ -416,6 +416,16 @@ function Presenter(props: { id: string; version: number }) {
   );
   const title = () => note.data()?.title ?? ready(docQuery, undefined)?.title ?? "";
   const notes = () => current()?.notes ?? "";
+  const stageBounds = signal({ width: 0, height: 0 });
+  const stageSize = computed(() => {
+    const b = stageBounds();
+    if (b.width <= 0 || b.height <= 0) return undefined;
+    const byWidthH = (b.width * 9) / 16;
+    if (byWidthH <= b.height) {
+      return { width: Math.floor(b.width), height: Math.floor(byWidthH) };
+    }
+    return { width: Math.floor((b.height * 16) / 9), height: Math.floor(b.height) };
+  });
 
   return (
     <View testID="presenter" accessibilityValue={{ now: at(), max: pages() }} class="h-full min-h-0 flex-1 bg-side">
@@ -423,37 +433,6 @@ function Presenter(props: { id: string; version: number }) {
         <IconButton icon="back" size={16} label={t("web.note.page.all")} testid="presenter-back" onClick={goBack} />
         <View class="h-4 w-px bg-line" />
         <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{title()}</Text>
-        <View class="flex-row items-center gap-1.5">
-          <IconButton
-            icon="previous"
-            size={16}
-            label={t("web.base.lightbox.prev")}
-            testid="presenter-previous"
-            disabled={at() === 0}
-            onClick={() => step(-1)}
-          />
-          <If
-            when={pages() > 0}
-            else={
-              <Text testID="presenter-status" class="px-1 text-xs text-muted">
-                {statusText()}
-              </Text>
-            }
-          >
-            <View class="min-w-14 items-center">
-              <Text testID="presenter-at" class="text-sm font-semibold text-ink tabular-nums">{`${at() + 1} / ${pages()}`}</Text>
-            </View>
-          </If>
-          <IconButton
-            icon="next"
-            size={16}
-            label={t("web.base.lightbox.next")}
-            testid="presenter-next"
-            disabled={at() >= pages() - 1}
-            onClick={() => step(1)}
-          />
-        </View>
-        <View class="mx-1 h-4 w-px bg-line" />
         <View class="flex-row items-center gap-1.5">
           <Text testID="presenter-clock" class="text-sm font-semibold text-ink tabular-nums">
             {elapsedText(now() - started())}
@@ -463,44 +442,86 @@ function Presenter(props: { id: string; version: number }) {
       </View>
 
       <View class="min-h-0 flex-1 gap-4 p-4 md:flex-row">
-        <View class="min-h-0 gap-3 md:flex-2">
-          <View testID="presenter-current" class="aspect-video w-full overflow-hidden rounded-lg border border-line bg-page shadow-raise">
-            <Scroll class="min-h-0 flex-1" contentClass="min-h-full justify-center gap-3 p-8">
-              <If when={current()}>
-                {(slide) => (
-                  <>
-                    <Text class="text-2xl font-semibold text-ink">{slide().title}</Text>
-                    <If when={slide().subtitle}>
-                      <InlineRichText
-                        text={slide().subtitle}
-                        textClass="text-base"
-                        toneClass="text-muted"
-                        containerClass="px-0"
-                        notes={notesList()}
-                        issues={issuesList()}
-                        onOpenNote={openNote}
-                        onOpenIssue={openIssue}
-                      />
-                    </If>
-                    <View class="gap-2.5 pt-2">
-                      <Each
-                        of={slide()
-                          .blocks.filter((b) => b.type !== "heading" && !(b.type === "prose" && b.text === slide().subtitle))
-                          .slice(0, 6)}
-                        key={(b) => b.id}
-                      >
-                        {(block) => (
-                          <PresenterSlideBlock block={block()} notes={notesList()} issues={issuesList()} onOpenNote={openNote} onOpenIssue={openIssue} />
-                        )}
-                      </Each>
-                    </View>
-                  </>
-                )}
-              </If>
-            </Scroll>
+        <View class="min-w-0 min-h-0 flex-1 gap-3">
+          <View
+            class="min-h-0 flex-1 items-center justify-center"
+            onLayout={(e) => stageBounds.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+          >
+            <View
+              testID="presenter-current"
+              class={
+                stageSize()
+                  ? "overflow-hidden rounded-lg border border-line bg-page shadow-raise"
+                  : "aspect-video w-full overflow-hidden rounded-lg border border-line bg-page shadow-raise"
+              }
+              style={stageSize()}
+            >
+              <Scroll class="min-h-0 flex-1" contentClass="min-h-full justify-center gap-4 p-10">
+                <If when={current()}>
+                  {(slide) => (
+                    <>
+                      <Text class="text-3xl leading-tight font-semibold text-ink">{slide().title}</Text>
+                      <If when={slide().subtitle}>
+                        <InlineRichText
+                          text={slide().subtitle}
+                          textClass="text-xl"
+                          toneClass="text-muted"
+                          containerClass="px-0"
+                          notes={notesList()}
+                          issues={issuesList()}
+                          onOpenNote={openNote}
+                          onOpenIssue={openIssue}
+                        />
+                      </If>
+                      <View class="gap-3 pt-2">
+                        <Each
+                          of={slide()
+                            .blocks.filter((b) => b.type !== "heading" && !(b.type === "prose" && b.text === slide().subtitle))
+                            .slice(0, 6)}
+                          key={(b) => b.id}
+                        >
+                          {(block) => (
+                            <PresenterSlideBlock block={block()} notes={notesList()} issues={issuesList()} onOpenNote={openNote} onOpenIssue={openIssue} />
+                          )}
+                        </Each>
+                      </View>
+                    </>
+                  )}
+                </If>
+              </Scroll>
+            </View>
           </View>
-          <View class="flex-row flex-wrap items-center justify-between gap-2 px-0.5">
+          <View class="shrink-0 flex-row flex-wrap items-center justify-between gap-2 px-0.5">
             <View class="flex-row items-center gap-1.5">
+              <IconButton
+                icon="previous"
+                size={16}
+                label={t("web.base.lightbox.prev")}
+                testid="presenter-previous"
+                disabled={at() === 0}
+                onClick={() => step(-1)}
+              />
+              <If
+                when={pages() > 0}
+                else={
+                  <Text testID="presenter-status" class="px-1 text-xs text-muted">
+                    {statusText()}
+                  </Text>
+                }
+              >
+                <View class="min-w-14 items-center">
+                  <Text testID="presenter-at" class="text-sm font-semibold text-ink tabular-nums">{`${at() + 1} / ${pages()}`}</Text>
+                </View>
+              </If>
+              <IconButton
+                icon="next"
+                size={16}
+                label={t("web.base.lightbox.next")}
+                testid="presenter-next"
+                disabled={at() >= pages() - 1}
+                onClick={() => step(1)}
+              />
+              <View class="mx-1 h-4 w-px bg-line" />
               <Kbd size="md">←</Kbd>
               <Kbd size="md">→</Kbd>
               <Text class="text-xs text-faint">{t("web.base.shortcuts.say.flip")}</Text>
@@ -512,7 +533,7 @@ function Presenter(props: { id: string; version: number }) {
           </View>
         </View>
 
-        <View class="min-h-0 gap-3 md:flex-1">
+        <View class="min-h-0 shrink-0 gap-3 md:w-72 lg:w-80">
           <View class="gap-1.5">
             <View class="flex-row items-center justify-between gap-2 px-0.5">
               <Text class="text-xs font-semibold text-muted">{t("web.base.lightbox.next")}</Text>
@@ -552,16 +573,28 @@ function Presenter(props: { id: string; version: number }) {
               )}
             </If>
           </View>
-          <View class="min-h-0 flex-1 overflow-hidden rounded-lg border border-line bg-page">
-            <View class="shrink-0 border-b border-line px-3.5 py-2">
-              <Text class="text-xs font-semibold text-muted">{t("web.note.page.rail")}</Text>
+          <If
+            when={notes().trim() !== ""}
+            else={
+              <View class="shrink-0 flex-row items-center justify-between gap-2 rounded-lg border border-line bg-page px-3.5 py-2">
+                <Text class="text-xs font-semibold text-muted">{t("web.note.page.rail")}</Text>
+                <Text testID="presenter-notes" class="text-xs text-faint">
+                  {pages() > 0 ? t("web.base.form.none") : ""}
+                </Text>
+              </View>
+            }
+          >
+            <View class="min-h-0 flex-1 overflow-hidden rounded-lg border border-line bg-page">
+              <View class="shrink-0 border-b border-line px-3.5 py-2">
+                <Text class="text-xs font-semibold text-muted">{t("web.note.page.rail")}</Text>
+              </View>
+              <Scroll class="min-h-0 flex-1" contentClass="p-3.5">
+                <Text testID="presenter-notes" class="text-sm leading-relaxed text-ink">
+                  {notes()}
+                </Text>
+              </Scroll>
             </View>
-            <Scroll class="min-h-0 flex-1" contentClass="p-3.5">
-              <Text testID="presenter-notes" class={notes() ? "text-sm leading-relaxed text-ink" : "text-sm text-faint"}>
-                {pages() > 0 ? notes() || t("web.base.form.none") : ""}
-              </Text>
-            </Scroll>
-          </View>
+          </If>
         </View>
       </View>
     </View>

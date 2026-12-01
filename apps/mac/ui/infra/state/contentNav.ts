@@ -1,7 +1,21 @@
 import { signal } from "nsh";
 import { z } from "zod";
 
+import { t } from "@vibevalley/i18n";
 import type { LibraryFileKind, LibraryItem, Note, NoteType } from "@vibevalley/protocol";
+
+export function noteTypeLabel(type: NoteType): string {
+  switch (type) {
+    case "doc":
+      return t("web.note.types.doc");
+    case "base":
+      return t("web.note.types.base");
+    case "canvas":
+      return t("web.note.types.canvas");
+    case "media":
+      return t("web.note.types.media");
+  }
+}
 
 import { defineAtom } from "./atom";
 import { defineStored } from "./stored";

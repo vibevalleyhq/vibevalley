@@ -10,6 +10,7 @@ import { withBoardIssues } from "../../fixtures/board";
 import { fakeHost, type FakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
 import { installWikilinkBridgeStub } from "../../fixtures/wikilinks";
+import { durationText } from "./items";
 import { cleanPreviewText } from "./NotePreview";
 import { noteMetaLine } from "./Tiles";
 
@@ -419,4 +420,11 @@ test("CanvasPreview fits content bounds without half-clipped container labels an
   expect(app.count("id:library-make-btn")).toBe(0);
   expect(app.count("id:library-upload")).toBe(0);
   expect(app.count("id:library-templates-btn")).toBe(0);
+});
+
+test("durationText formats seconds consistently as mm:ss", () => {
+  expect(durationText(0)).toBe("00:00");
+  expect(durationText(24)).toBe("00:24");
+  expect(durationText(142)).toBe("02:22");
+  expect(durationText(3661)).toBe("1:01:01");
 });

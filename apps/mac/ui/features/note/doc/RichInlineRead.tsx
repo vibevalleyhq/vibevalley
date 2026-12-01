@@ -13,7 +13,7 @@ import { markdownToRichNodes, type VvRefAttrs } from "./richInlineCodec";
  */
 export const RICH_INLINE_CONTENT_CLASS = "px-0 py-0";
 export const RICH_INLINE_TEXT_CLASS = "w-full min-w-0 text-sm leading-6 text-ink";
-export const RICH_INLINE_REF_CLASS = "rounded-sm bg-side px-1 text-xs font-medium text-ink underline";
+export const RICH_INLINE_REF_CLASS = "rounded-sm border border-line bg-side px-1.5 py-px text-xs font-medium text-ink";
 export const RICH_INLINE_MARK_CLASSES = {
   bold: "font-bold",
   italic: "italic",

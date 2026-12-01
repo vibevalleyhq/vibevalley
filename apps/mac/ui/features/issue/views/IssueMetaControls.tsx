@@ -467,8 +467,8 @@ export function RelationsPicker(props: {
       when={props.disabled === true}
       else={
         // The kind sits beside the picker on the label's line; a second line would carry no label.
-        <View class="min-w-0 flex-row items-start gap-1">
-          <View class="w-20 shrink-0">
+        <View class="min-w-0 flex-row items-center gap-1">
+          <View class="w-auto shrink-0">
             <Select
               label={t("web.issue.relations.title")}
               testid={`${testid()}-kind`}

@@ -23,6 +23,12 @@ export function tookText(ms: number) {
 
 const two = (n: number) => String(n).padStart(2, "0");
 
+/** Formats a duration in seconds as `mm:ss` (or `h:mm:ss` when >= 1 hour). */
+export const durationText = (seconds: number): string => {
+  const s = Math.max(0, Math.round(seconds));
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${two(Math.floor(s / 60))}:${two(s % 60)}`;
+};
+
 export function wallClockText(at: number) {
   const d = new Date(Math.round(at));
   return `${d.getHours()}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
