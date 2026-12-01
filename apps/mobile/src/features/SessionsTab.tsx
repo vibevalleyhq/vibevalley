@@ -1,7 +1,7 @@
 import { Clipboard, computed, effect, List, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { PhaseView, SessionEvent, SessionPermissionDecision, SessionView } from "@vibevalley/protocol";
+import { PHASE_TONES, type PhaseTone, type PhaseView, type SessionEvent, type SessionPermissionDecision, type SessionView } from "@vibevalley/protocol";
 
 import type { IconName } from "../../design/icons";
 import { Icon } from "../design/Icon";
@@ -28,20 +28,15 @@ interface OptimisticSessionEvent {
   readonly event: SessionEvent;
 }
 
-function phaseTone(phase: PhaseView): TagTone {
-  switch (phase._tag) {
-    case "working":
-      return "info";
-    case "done":
-      return "ok";
-    case "failed":
-      return "bad";
-    case "resting":
-      return "wait";
-    case "closed":
-      return "neutral";
-  }
-}
+const PHASE_TAG_TONE: Readonly<Record<PhaseTone, TagTone>> = {
+  water: "info",
+  leaf: "ok",
+  berry: "bad",
+  wheat: "wait",
+  muted: "neutral",
+};
+
+const phaseTone = (phase: PhaseView): TagTone => PHASE_TAG_TONE[PHASE_TONES[phase._tag]];
 
 function eventIcon(type: SessionEvent["type"]): IconName {
   switch (type) {

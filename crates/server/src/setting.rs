@@ -1162,4 +1162,37 @@ mod tests {
             TranscribeModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>()
         );
     }
+
+    #[test]
+    fn wire_enum_i18n_keys_exist_in_zh_and_en() {
+        use vibevalley_protocol::wire::WireEnum;
+        use vibevalley_protocol::{IssueStatus, PhaseKind, ProviderScene, ToolAction};
+
+        fn assert_all_keys<E: WireEnum>() {
+            for &variant in E::ALL_SLICE {
+                let key = variant.i18n_key_opt().expect("enum should declare i18n_prefix");
+                for locale in ["zh", "en"] {
+                    let translated = vibevalley_i18n::t_in(locale, key, &[]);
+                    assert_ne!(translated, key, "missing i18n key {key:?} in locale {locale:?}");
+                    assert!(!translated.trim().is_empty(), "empty i18n key {key:?} in locale {locale:?}");
+                }
+            }
+        }
+
+        assert_all_keys::<IssueStatus>();
+        assert_all_keys::<ToolAction>();
+        assert_all_keys::<ProviderScene>();
+
+        let locales_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n/locales");
+        for locale in ["zh", "en"] {
+            let raw = std::fs::read_to_string(locales_dir.join(locale).join("web.session.json")).expect("read web.session.json");
+            let json: serde_json::Value = serde_json::from_str(&raw).expect("parse web.session.json");
+            for kind in PhaseKind::ALL {
+                let key = kind.i18n_key();
+                let suffix = key.strip_prefix("web.session.").expect("web.session prefix");
+                let val = suffix.split('.').try_fold(&json, |node, part| node.get(part)).and_then(|v| v.as_str());
+                assert!(val.is_some_and(|s| !s.trim().is_empty()), "missing web i18n key {key:?} in locale {locale:?}");
+            }
+        }
+    }
 }

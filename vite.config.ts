@@ -327,6 +327,7 @@ export default defineConfig({
           "vibevalley/no-base-popup": "error",
           "vibevalley/no-blur-dismiss": "error",
           "vibevalley/no-empty-catch-callback": "error",
+      "vibevalley/no-enum-tone-switch": "error",
         },
       },
       {

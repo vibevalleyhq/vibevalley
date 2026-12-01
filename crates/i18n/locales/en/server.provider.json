@@ -4,11 +4,14 @@
   "use": {
     "orchestrator": "Assistant chat",
     "polish": "Text polish",
+    "speech": "speech synthesis",
     "speakers": "multi-speaker speech",
     "voiceDesign": "voice design",
     "transcription": "audio transcription",
     "vision": "realtime vision",
-    "live": "MOSS Live"
+    "live": "MOSS Live",
+    "image": "image generation",
+    "understanding": "media understanding"
   },
   "speechModel": "Choose a supported Flash or Pro speech model or snapshot.",
   "speechUnbound": "Select a speech model in Models & Model Policy first.",

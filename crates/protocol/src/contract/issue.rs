@@ -154,45 +154,19 @@ impl Priority {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum IssueStatus {
-    #[serde(rename = "backlog")]
-    Backlog,
-    #[serde(rename = "todo")]
-    Todo,
-    #[serde(rename = "in_progress")]
-    InProgress,
-    #[serde(rename = "in_review")]
-    InReview,
-    #[serde(rename = "done")]
-    Done,
-    #[serde(rename = "canceled")]
-    Canceled,
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    pub enum IssueStatus (i18n_prefix = "shared.status.") {
+        Backlog => "backlog",
+        Todo => "todo",
+        InProgress => "in_progress",
+        InReview => "in_review",
+        Done => "done",
+        Canceled => "canceled",
+    }
 }
 
 impl IssueStatus {
-    pub const ALL: [IssueStatus; 6] = [
-        IssueStatus::Backlog,
-        IssueStatus::Todo,
-        IssueStatus::InProgress,
-        IssueStatus::InReview,
-        IssueStatus::Done,
-        IssueStatus::Canceled,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            IssueStatus::Backlog => "backlog",
-            IssueStatus::Todo => "todo",
-            IssueStatus::InProgress => "in_progress",
-            IssueStatus::InReview => "in_review",
-            IssueStatus::Done => "done",
-            IssueStatus::Canceled => "canceled",
-        }
-    }
-
     /// Canonical display/behavior metadata for this status.
     pub const fn spec(self) -> &'static IssueStatusSpec {
         match self {
@@ -242,36 +216,14 @@ pub struct IssueMoveOption {
     pub does: IssueMove,
 }
 
-/// Semantic surface tone token for an [`IssueStatus`], shared across desktop and mobile UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum IssueStatusTone {
-    Faint,
-    Muted,
-    Water,
-    Wheat,
-    Leaf,
-}
-
-impl IssueStatusTone {
-    pub const ALL: [IssueStatusTone; 5] = [
-        IssueStatusTone::Faint,
-        IssueStatusTone::Muted,
-        IssueStatusTone::Water,
-        IssueStatusTone::Wheat,
-        IssueStatusTone::Leaf,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            IssueStatusTone::Faint => "faint",
-            IssueStatusTone::Muted => "muted",
-            IssueStatusTone::Water => "water",
-            IssueStatusTone::Wheat => "wheat",
-            IssueStatusTone::Leaf => "leaf",
-        }
+crate::wire_enum! {
+    /// Semantic surface tone token for an [`IssueStatus`], shared across desktop and mobile UI.
+    pub enum IssueStatusTone {
+        Faint => "faint",
+        Muted => "muted",
+        Water => "water",
+        Wheat => "wheat",
+        Leaf => "leaf",
     }
 }
 

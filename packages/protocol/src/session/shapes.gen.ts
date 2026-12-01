@@ -7,6 +7,45 @@ import type { Missing } from "../setting/shapes.gen";
 export const SessionActionValues = ["run_command", "read_file", "edit_file", "search", "web", "mcp", "wait", "other", "thinking", "speaking_text", "none"] as const;
 export type SessionAction = (typeof SessionActionValues)[number];
 
+/**
+ * Canonical session lifecycle phase tag (`Phase::_tag` / `PhaseView::_tag`).
+ */
+export const PhaseKindValues = ["working", "resting", "done", "failed", "closed"] as const;
+/**
+ * Canonical session lifecycle phase tag (`Phase::_tag` / `PhaseView::_tag`).
+ */
+export type PhaseKind = (typeof PhaseKindValues)[number];
+
+/**
+ * Semantic surface tone token for a [`PhaseKind`], shared across desktop and mobile UI.
+ */
+export const PhaseToneValues = ["water", "wheat", "leaf", "berry", "muted"] as const;
+/**
+ * Semantic surface tone token for a [`PhaseKind`], shared across desktop and mobile UI.
+ */
+export type PhaseTone = (typeof PhaseToneValues)[number];
+
+/**
+ * Canonical display metadata for one [`PhaseKind`]: semantic tone, default icon, and i18n key.
+ */
+export type PhaseSpec = { kind: PhaseKind, tone: PhaseTone, icon: string, i18nKey: string, };
+
+export const PHASE_TONES: Readonly<Record<PhaseKind, PhaseTone>> = {
+  "working": "water",
+  "resting": "wheat",
+  "done": "leaf",
+  "failed": "berry",
+  "closed": "muted",
+};
+
+export const PHASE_SPECS: Readonly<Record<PhaseKind, PhaseSpec>> = {
+  "working": { kind: "working", tone: "water", icon: "bolt", i18nKey: "web.session.hub.status.working" },
+  "resting": { kind: "resting", tone: "wheat", icon: "wait", i18nKey: "web.session.hub.status.resting" },
+  "done": { kind: "done", tone: "leaf", icon: "check", i18nKey: "web.session.hub.status.done" },
+  "failed": { kind: "failed", tone: "berry", icon: "cross", i18nKey: "web.session.hub.status.failed" },
+  "closed": { kind: "closed", tone: "muted", icon: "wait", i18nKey: "web.session.hub.status.closed" },
+};
+
 export const SessionControllerValues = ["user", "issueBoard", "channel", "daemon"] as const;
 export type SessionController = (typeof SessionControllerValues)[number];
 

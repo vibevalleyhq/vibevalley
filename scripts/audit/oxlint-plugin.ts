@@ -1978,9 +1978,55 @@ const noEmptyCatchCallback = defineRule({
   },
 });
 
+const TONE_LITERALS = new Set(["water", "wheat", "leaf", "berry", "muted", "faint", "ok", "bad", "wait", "info", "neutral"]);
+
+const noEnumToneSwitch = defineRule({
+  meta: {
+    messages: {
+      toneSwitch: says(
+        "switching on a wire status or phase tag outside design/ to return tone literals duplicates ISSUE_STATUS_TONES / PHASE_TONES and drifts across desktop and mobile (#283)",
+        "read ISSUE_STATUS_TONES / PHASE_TONES / PHASE_SPECS from @vibevalley/protocol and map tones with a typed Record lookup",
+        "packages/protocol/src/session/shapes.gen.ts",
+      ),
+    },
+  },
+  create(context) {
+    const filename = context.filename.replaceAll("\\", "/");
+    if (filename.includes("/design/")) return {};
+    return {
+      SwitchStatement(node) {
+        const disc = node.discriminant;
+        const isTagOrStatus =
+          (disc.type === "MemberExpression" && disc.property.type === "Identifier" && disc.property.name === "_tag") ||
+          (disc.type === "Identifier" && (disc.name === "status" || disc.name === "phase"));
+        if (!isTagOrStatus) return;
+        let returnCount = 0;
+        for (const c of node.cases) {
+          if (c.consequent.length === 0) continue;
+          const first = c.consequent[0];
+          if (
+            first?.type === "ReturnStatement" &&
+            first.argument?.type === "Literal" &&
+            typeof first.argument.value === "string" &&
+            TONE_LITERALS.has(first.argument.value)
+          ) {
+            returnCount += 1;
+          } else {
+            return;
+          }
+        }
+        if (returnCount >= 3) {
+          context.report({ node, messageId: "toneSwitch" });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "vibevalley" },
   rules: {
+    "no-enum-tone-switch": noEnumToneSwitch,
     "no-empty-catch-callback": noEmptyCatchCallback,
     "no-test-sleep": noTestSleep,
     "no-component-interval": noComponentInterval,

@@ -5887,6 +5887,14 @@ export const McpServerRemoveInput = z.object({
   host: McpHostId,
   name: z.string(),
 }) satisfies Codec<T.McpServerRemoveInput>;
+export const PhaseKind = z.enum(T.PhaseKindValues) satisfies Codec<T.PhaseKind>;
+export const PhaseTone = z.enum(T.PhaseToneValues) satisfies Codec<T.PhaseTone>;
+export const PhaseSpec = z.object({
+  kind: PhaseKind,
+  tone: PhaseTone,
+  icon: z.string(),
+  i18nKey: z.string(),
+}) satisfies Codec<T.PhaseSpec>;
 export const SessionPermissionDecision = z.enum(T.SessionPermissionDecisionValues) satisfies Codec<T.SessionPermissionDecision>;
 export const SessionSlashCommand = z.object({
   name: z.string(),

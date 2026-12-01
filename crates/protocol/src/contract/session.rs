@@ -8,64 +8,106 @@ use ts_rs::TS;
 use super::*;
 use crate::wire::JsNumber;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum SessionAction {
-    #[serde(rename = "run_command")]
-    RunCommand,
-    #[serde(rename = "read_file")]
-    ReadFile,
-    #[serde(rename = "edit_file")]
-    EditFile,
-    #[serde(rename = "search")]
-    Search,
-    #[serde(rename = "web")]
-    Web,
-    #[serde(rename = "mcp")]
-    Mcp,
-    #[serde(rename = "wait")]
-    Wait,
-    #[serde(rename = "other")]
-    Other,
-    #[serde(rename = "thinking")]
-    Thinking,
-    #[serde(rename = "speaking_text")]
-    SpeakingText,
-    #[serde(rename = "none")]
-    None,
+crate::wire_enum! {
+    pub enum SessionAction {
+        RunCommand => "run_command",
+        ReadFile => "read_file",
+        EditFile => "edit_file",
+        Search => "search",
+        Web => "web",
+        Mcp => "mcp",
+        Wait => "wait",
+        Other => "other",
+        Thinking => "thinking",
+        SpeakingText => "speaking_text",
+        None => "none",
+    }
 }
 
-impl SessionAction {
-    pub const ALL: [SessionAction; 11] = [
-        SessionAction::RunCommand,
-        SessionAction::ReadFile,
-        SessionAction::EditFile,
-        SessionAction::Search,
-        SessionAction::Web,
-        SessionAction::Mcp,
-        SessionAction::Wait,
-        SessionAction::Other,
-        SessionAction::Thinking,
-        SessionAction::SpeakingText,
-        SessionAction::None,
-    ];
+crate::wire_enum! {
+    /// Canonical session lifecycle phase tag (`Phase::_tag` / `PhaseView::_tag`).
+    pub enum PhaseKind (i18n_prefix = "web.session.hub.status.") {
+        Working => "working",
+        Resting => "resting",
+        Done => "done",
+        Failed => "failed",
+        Closed => "closed",
+    }
+}
 
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
+crate::wire_enum! {
+    /// Semantic surface tone token for a [`PhaseKind`], shared across desktop and mobile UI.
+    pub enum PhaseTone {
+        Water => "water",
+        Wheat => "wheat",
+        Leaf => "leaf",
+        Berry => "berry",
+        Muted => "muted",
+    }
+}
+
+/// Canonical display metadata for one [`PhaseKind`]: semantic tone, default icon, and i18n key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PhaseSpec {
+    pub kind: PhaseKind,
+    pub tone: PhaseTone,
+    #[cfg_attr(feature = "ts-gen", ts(type = "string"))]
+    pub icon: &'static str,
+    #[cfg_attr(feature = "ts-gen", ts(type = "string"))]
+    pub i18n_key: &'static str,
+}
+
+const PHASE_SPECS: [PhaseSpec; 5] = [
+    PhaseSpec {
+        kind: PhaseKind::Working,
+        tone: PhaseTone::Water,
+        icon: "bolt",
+        i18n_key: PhaseKind::Working.i18n_key(),
+    },
+    PhaseSpec {
+        kind: PhaseKind::Resting,
+        tone: PhaseTone::Wheat,
+        icon: "wait",
+        i18n_key: PhaseKind::Resting.i18n_key(),
+    },
+    PhaseSpec {
+        kind: PhaseKind::Done,
+        tone: PhaseTone::Leaf,
+        icon: "check",
+        i18n_key: PhaseKind::Done.i18n_key(),
+    },
+    PhaseSpec {
+        kind: PhaseKind::Failed,
+        tone: PhaseTone::Berry,
+        icon: "cross",
+        i18n_key: PhaseKind::Failed.i18n_key(),
+    },
+    PhaseSpec {
+        kind: PhaseKind::Closed,
+        tone: PhaseTone::Muted,
+        icon: "wait",
+        i18n_key: PhaseKind::Closed.i18n_key(),
+    },
+];
+
+impl PhaseKind {
+    /// Canonical display metadata for this phase.
+    pub const fn spec(self) -> &'static PhaseSpec {
         match self {
-            SessionAction::RunCommand => "run_command",
-            SessionAction::ReadFile => "read_file",
-            SessionAction::EditFile => "edit_file",
-            SessionAction::Search => "search",
-            SessionAction::Web => "web",
-            SessionAction::Mcp => "mcp",
-            SessionAction::Wait => "wait",
-            SessionAction::Other => "other",
-            SessionAction::Thinking => "thinking",
-            SessionAction::SpeakingText => "speaking_text",
-            SessionAction::None => "none",
+            PhaseKind::Working => &PHASE_SPECS[0],
+            PhaseKind::Resting => &PHASE_SPECS[1],
+            PhaseKind::Done => &PHASE_SPECS[2],
+            PhaseKind::Failed => &PHASE_SPECS[3],
+            PhaseKind::Closed => &PHASE_SPECS[4],
         }
     }
+}
+
+/// Canonical metadata table for all [`PhaseKind`] values (exported to TypeScript).
+pub const fn all_phase_specs() -> &'static [PhaseSpec] {
+    &PHASE_SPECS
 }
 
 #[skip_serializing_none]
@@ -491,137 +533,40 @@ pub struct SessionView {
     pub free_user: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum SessionEventType {
-    #[serde(rename = "run/start")]
-    RunStart,
-    #[serde(rename = "user/message")]
-    UserMessage,
-    #[serde(rename = "memory/recalled")]
-    MemoryRecalled,
-    #[serde(rename = "assistant/thinking")]
-    AssistantThinking,
-    #[serde(rename = "assistant/message")]
-    AssistantMessage,
-    #[serde(rename = "tool/call")]
-    ToolCall,
-    #[serde(rename = "tool/result")]
-    ToolResult,
-    #[serde(rename = "permission/request")]
-    PermissionRequest,
-    #[serde(rename = "permission/resolved")]
-    PermissionResolved,
-    #[serde(rename = "interaction/request")]
-    InteractionRequest,
-    #[serde(rename = "interaction/resolved")]
-    InteractionResolved,
-    #[serde(rename = "llm/retry")]
-    LlmRetry,
-    #[serde(rename = "llm/usage")]
-    LlmUsage,
-    #[serde(rename = "run/error")]
-    RunError,
-    #[serde(rename = "run/end")]
-    RunEnd,
-    /// The runtime summarized the conversation to free context; `text` says how much.
-    #[serde(rename = "context/compacted")]
-    ContextCompacted,
-    /// A hook the runtime ran blocked the agent (`ok: false`) or failed without blocking; `tool` names the hook, `text` what it said.
-    #[serde(rename = "hook/notice")]
-    HookNotice,
-}
-
-impl SessionEventType {
-    pub const ALL: [SessionEventType; 17] = [
-        SessionEventType::RunStart,
-        SessionEventType::UserMessage,
-        SessionEventType::MemoryRecalled,
-        SessionEventType::AssistantThinking,
-        SessionEventType::AssistantMessage,
-        SessionEventType::ToolCall,
-        SessionEventType::ToolResult,
-        SessionEventType::PermissionRequest,
-        SessionEventType::PermissionResolved,
-        SessionEventType::InteractionRequest,
-        SessionEventType::InteractionResolved,
-        SessionEventType::LlmRetry,
-        SessionEventType::LlmUsage,
-        SessionEventType::RunError,
-        SessionEventType::RunEnd,
-        SessionEventType::ContextCompacted,
-        SessionEventType::HookNotice,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SessionEventType::RunStart => "run/start",
-            SessionEventType::UserMessage => "user/message",
-            SessionEventType::MemoryRecalled => "memory/recalled",
-            SessionEventType::AssistantThinking => "assistant/thinking",
-            SessionEventType::AssistantMessage => "assistant/message",
-            SessionEventType::ToolCall => "tool/call",
-            SessionEventType::ToolResult => "tool/result",
-            SessionEventType::PermissionRequest => "permission/request",
-            SessionEventType::PermissionResolved => "permission/resolved",
-            SessionEventType::InteractionRequest => "interaction/request",
-            SessionEventType::InteractionResolved => "interaction/resolved",
-            SessionEventType::LlmRetry => "llm/retry",
-            SessionEventType::LlmUsage => "llm/usage",
-            SessionEventType::RunError => "run/error",
-            SessionEventType::RunEnd => "run/end",
-            SessionEventType::ContextCompacted => "context/compacted",
-            SessionEventType::HookNotice => "hook/notice",
-        }
+crate::wire_enum! {
+    pub enum SessionEventType {
+        RunStart => "run/start",
+        UserMessage => "user/message",
+        MemoryRecalled => "memory/recalled",
+        AssistantThinking => "assistant/thinking",
+        AssistantMessage => "assistant/message",
+        ToolCall => "tool/call",
+        ToolResult => "tool/result",
+        PermissionRequest => "permission/request",
+        PermissionResolved => "permission/resolved",
+        InteractionRequest => "interaction/request",
+        InteractionResolved => "interaction/resolved",
+        LlmRetry => "llm/retry",
+        LlmUsage => "llm/usage",
+        RunError => "run/error",
+        RunEnd => "run/end",
+        /// The runtime summarized the conversation to free context; `text` says how much.
+        ContextCompacted => "context/compacted",
+        /// A hook the runtime ran blocked the agent (`ok: false`) or failed without blocking; `tool` names the hook, `text` what it said.
+        HookNotice => "hook/notice",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ToolAction {
-    #[serde(rename = "run_command")]
-    RunCommand,
-    #[serde(rename = "read_file")]
-    ReadFile,
-    #[serde(rename = "edit_file")]
-    EditFile,
-    #[serde(rename = "search")]
-    Search,
-    #[serde(rename = "web")]
-    Web,
-    #[serde(rename = "mcp")]
-    Mcp,
-    #[serde(rename = "wait")]
-    Wait,
-    #[serde(rename = "other")]
-    Other,
-}
-
-impl ToolAction {
-    pub const ALL: [ToolAction; 8] = [
-        ToolAction::RunCommand,
-        ToolAction::ReadFile,
-        ToolAction::EditFile,
-        ToolAction::Search,
-        ToolAction::Web,
-        ToolAction::Mcp,
-        ToolAction::Wait,
-        ToolAction::Other,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ToolAction::RunCommand => "run_command",
-            ToolAction::ReadFile => "read_file",
-            ToolAction::EditFile => "edit_file",
-            ToolAction::Search => "search",
-            ToolAction::Web => "web",
-            ToolAction::Mcp => "mcp",
-            ToolAction::Wait => "wait",
-            ToolAction::Other => "other",
-        }
+crate::wire_enum! {
+    pub enum ToolAction (i18n_prefix = "shared.action.") {
+        RunCommand => "run_command",
+        ReadFile => "read_file",
+        EditFile => "edit_file",
+        Search => "search",
+        Web => "web",
+        Mcp => "mcp",
+        Wait => "wait",
+        Other => "other",
     }
 }
 
@@ -2095,7 +2040,7 @@ pub enum SessionWatchEvent {
 #[cfg(feature = "ts-gen")]
 crate::typescript::module! {
     "session";
-    types: [SessionAction,
+    types: [SessionAction, PhaseKind, PhaseTone, PhaseSpec,
     SessionController,
     ExecutionPolicy,
     ContextRef,
