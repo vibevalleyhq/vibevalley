@@ -4881,6 +4881,7 @@ export const BaseGalleryConfig = z.object({
   visibleColumns: z.exactOptional(z.array(z.string())),
   showSubtitle: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.BaseGalleryConfig>;
+export const BaseRowDensity = z.enum(T.BaseRowDensityValues) satisfies Codec<T.BaseRowDensity>;
 export const BaseSortRule = z.object({
   columnId: z.string(),
   desc: z.boolean(),
@@ -4904,6 +4905,8 @@ export const BaseViewConfig = z.object({
   summaries: z.exactOptional(z.array(BaseSummaryConfig)),
   gallery: z.exactOptional(BaseGalleryConfig),
   decoration: z.exactOptional(BaseDecoration),
+  rowDensity: z.exactOptional(BaseRowDensity),
+  showEmptyFields: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.BaseViewConfig>;
 export const BaseViewSnapshot = z.object({
   noteId: NoteId,

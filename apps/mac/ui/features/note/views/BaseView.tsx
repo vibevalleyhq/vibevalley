@@ -51,15 +51,12 @@ import {
   BASE_ROW_HEIGHT,
   baseCardShowsCell,
   baseCellAsText,
-  baseRowDensityKey,
-  baseRowDensityOf,
   columnKindIcon,
   columnWidthPx,
   findSelectOption,
   formatCompactDateCell,
   optionToneLook,
   rowTitleOf,
-  setBaseRowDensity,
   timelineViewOf,
   summaryOpLabel,
 } from "./baseModel";
@@ -183,9 +180,8 @@ export function BaseView(props: BaseViewProps) {
       },
   );
   const viewKind = computed((): BaseViewKind => localViewKind() ?? props.snapshot?.activeViewKind ?? activeView().kind);
-  const rowDensityKey = computed(() => baseRowDensityKey(props.note.id, activeView().id));
-  const rowDensity = computed(() => baseRowDensityOf(rowDensityKey()));
-  const rowHeight = computed(() => BASE_ROW_HEIGHT[rowDensity()]);
+  const rowHeight = computed(() => BASE_ROW_HEIGHT[activeView().rowDensity ?? "default"]);
+  const showEmptyFields = computed(() => activeView().showEmptyFields === true);
   const tableScrolledToEnd = signal(false);
   const tableScrollY = signal(0);
   const rawColumns = computed(() => props.snapshot?.columns ?? []);
@@ -442,10 +438,10 @@ export function BaseView(props: BaseViewProps) {
     const gColId = groupColumnId();
     return columns().filter((c) => c.kind !== "media" && c.kind !== "agentAction" && c.id !== tColId && c.id !== gColId);
   });
-  // A card leaves out the fields the row has nothing in, so each card shows up to three that say something.
+  // Unless the view asks for empty fields, a card leaves out the ones the row has nothing in, so each card shows up to three that say something.
   const previewColumnsOf = (row: BaseRow): readonly BaseColumn[] =>
     previewCandidates()
-      .filter((c) => baseCardShowsCell(c, row.cells[c.id]))
+      .filter((c) => showEmptyFields() || baseCardShowsCell(c, row.cells[c.id]))
       .slice(0, 3);
 
   const formatPreviewCell = (row: BaseRow, col: BaseColumn): string => {
@@ -806,8 +802,7 @@ export function BaseView(props: BaseViewProps) {
                 columns={rawColumns()}
                 canMutate={props.onMutateView !== undefined}
                 onMutateView={(req) => props.onMutateView?.(req)}
-                rowDensity={rowDensity()}
-                onRowDensityChange={viewKind() === "table" ? (d) => setBaseRowDensity(rowDensityKey(), d) : undefined}
+                viewKind={viewKind()}
               />
             </If>
             <If when={props.onMutateColumn !== undefined}>
@@ -1348,7 +1343,7 @@ export function BaseView(props: BaseViewProps) {
                                                 {(col) => (
                                                   <View class="flex-row items-center gap-2">
                                                     <Text class="w-16 shrink-0 truncate text-2xs text-faint">{col().name}</Text>
-                                                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{formatPreviewCell(r(), col())}</Text>
+                                                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{formatPreviewCell(r(), col()) || "—"}</Text>
                                                   </View>
                                                 )}
                                               </Each>
@@ -1411,6 +1406,7 @@ export function BaseView(props: BaseViewProps) {
                             columns={columns()}
                             titleColumnId={titleColumnId()}
                             gallery={activeView().gallery}
+                            showEmptyFields={showEmptyFields()}
                             width={galleryCardWidth()}
                             notes={props.notes}
                             issues={props.issues}

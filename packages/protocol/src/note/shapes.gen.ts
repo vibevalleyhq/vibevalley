@@ -573,6 +573,15 @@ export type BaseColumnKind = (typeof BaseColumnKindValues)[number];
 export const BaseViewKindValues = ["table", "board", "gallery", "timeline"] as const;
 export type BaseViewKind = (typeof BaseViewKindValues)[number];
 
+/**
+ * How tall a table view's rows are; every device showing the view uses the same.
+ */
+export const BaseRowDensityValues = ["compact", "default", "comfortable"] as const;
+/**
+ * How tall a table view's rows are; every device showing the view uses the same.
+ */
+export type BaseRowDensity = (typeof BaseRowDensityValues)[number];
+
 export const BaseSummaryOpValues = ["count", "countEmpty", "countFilled", "percentFilled", "unique", "sum", "avg", "min", "max"] as const;
 export type BaseSummaryOp = (typeof BaseSummaryOpValues)[number];
 
@@ -615,7 +624,15 @@ export type BaseGalleryCardSize = (typeof BaseGalleryCardSizeValues)[number];
 
 export type BaseGalleryConfig = { coverColumnId?: string, aspectRatio?: BaseGalleryAspectRatio, fit?: BaseGalleryFit, cardSize?: BaseGalleryCardSize, visibleColumns?: Array<string>, showSubtitle?: boolean, };
 
-export type BaseViewConfig = { id: string, name: string, kind: BaseViewKind, groupBy?: string, hiddenColumns?: Array<string>, columnOrder?: Array<string>, hideEmptyGroups?: boolean, filters?: Array<BaseFilterRule>, filterGroup?: BaseFilterGroup, sorts?: Array<BaseSortRule>, summaries?: Array<BaseSummaryConfig>, gallery?: BaseGalleryConfig, decoration?: BaseDecoration, };
+export type BaseViewConfig = { id: string, name: string, kind: BaseViewKind, groupBy?: string, hiddenColumns?: Array<string>, columnOrder?: Array<string>, hideEmptyGroups?: boolean, filters?: Array<BaseFilterRule>, filterGroup?: BaseFilterGroup, sorts?: Array<BaseSortRule>, summaries?: Array<BaseSummaryConfig>, gallery?: BaseGalleryConfig, decoration?: BaseDecoration,
+/**
+ * Table rows' height; absent is `default`.
+ */
+rowDensity?: BaseRowDensity,
+/**
+ * Board and gallery cards draw fields with no value too; absent hides them.
+ */
+showEmptyFields?: boolean, };
 
 export type BaseSheet = { id: string, name: string, columns: Array<BaseColumn>, rows: Array<BaseRow>, views: Array<BaseViewConfig>, decoration?: BaseDecoration, };
 

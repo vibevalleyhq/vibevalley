@@ -2927,6 +2927,7 @@ export const catalogs = {
         conjunctionAnd: "且",
         conjunctionOr: "或",
         hideEmptyGroups: "隐藏空分组",
+        showEmptyFields: "显示空字段",
         ascending: "升序",
         descending: "降序",
         noSorts: "暂未设置排序规则",
@@ -7709,6 +7710,7 @@ export const catalogs = {
         conjunctionAnd: "And",
         conjunctionOr: "Or",
         hideEmptyGroups: "Hide empty groups",
+        showEmptyFields: "Show empty fields",
         ascending: "Ascending",
         descending: "Descending",
         noSorts: "No sort rules yet",
@@ -12376,6 +12378,7 @@ export interface Messages {
   "web.note.base.rowsCount": { readonly n: string | number };
   "web.note.base.runAgentColumn": undefined;
   "web.note.base.runningAgentColumn": undefined;
+  "web.note.base.showEmptyFields": undefined;
   "web.note.base.sortAsc": undefined;
   "web.note.base.sortCount": { readonly n: string | number };
   "web.note.base.sortDesc": undefined;

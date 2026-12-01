@@ -245,6 +245,8 @@ fn base_row_page_ssot_strong_schema_and_views() {
                 "name": "Featured Shelf",
                 "kind": "gallery",
                 "hideEmptyGroups": true,
+                "rowDensity": "compact",
+                "showEmptyFields": true,
                 "filterGroup": {
                     "conjunction": "or",
                     "rules": [
@@ -255,7 +257,11 @@ fn base_row_page_ssot_strong_schema_and_views() {
         }),
     ));
     assert_eq!(mutated_view["activeView"]["name"], "Featured Shelf");
+    assert_eq!(mutated_view["activeView"]["rowDensity"], "compact");
+    assert_eq!(mutated_view["activeView"]["showEmptyFields"], true);
     assert_eq!(mutated_view["rows"].as_array().unwrap().len(), 1);
+    let reread = ok(call("note.base.view", json!({ "id": base_id, "sheetId": sheet_id, "viewId": view_id })));
+    assert_eq!(reread["activeView"]["rowDensity"], "compact", "the view keeps its row height for every device");
 }
 
 #[test]

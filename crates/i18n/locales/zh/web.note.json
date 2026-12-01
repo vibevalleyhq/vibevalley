@@ -332,6 +332,7 @@
     "conjunctionAnd": "且",
     "conjunctionOr": "或",
     "hideEmptyGroups": "隐藏空分组",
+    "showEmptyFields": "显示空字段",
     "ascending": "升序",
     "descending": "降序",
     "noSorts": "暂未设置排序规则",

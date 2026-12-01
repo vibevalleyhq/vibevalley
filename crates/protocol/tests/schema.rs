@@ -120,6 +120,7 @@ pub fn round_trip(name: &str, value: serde_json::Value) -> Option<Result<serde_j
         "BaseTemplateKind" => rt::<vibevalley_protocol::BaseTemplateKind>(value),
         "BaseUpsertRowRequest" => rt::<vibevalley_protocol::BaseUpsertRowRequest>(value),
         "BaseViewConfig" => rt::<vibevalley_protocol::BaseViewConfig>(value),
+        "BaseRowDensity" => rt::<vibevalley_protocol::BaseRowDensity>(value),
         "BaseViewKind" => rt::<vibevalley_protocol::BaseViewKind>(value),
         "BaseViewMutateRequest" => rt::<vibevalley_protocol::BaseViewMutateRequest>(value),
         "BaseViewRequest" => rt::<vibevalley_protocol::BaseViewRequest>(value),

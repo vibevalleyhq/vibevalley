@@ -332,6 +332,7 @@
     "conjunctionAnd": "And",
     "conjunctionOr": "Or",
     "hideEmptyGroups": "Hide empty groups",
+    "showEmptyFields": "Show empty fields",
     "ascending": "Ascending",
     "descending": "Descending",
     "noSorts": "No sort rules yet",

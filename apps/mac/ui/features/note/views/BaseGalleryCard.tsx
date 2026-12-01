@@ -80,6 +80,8 @@ export function BaseGalleryCard(props: {
   readonly columns: readonly BaseColumn[];
   readonly titleColumnId: string | undefined;
   readonly gallery?: BaseGalleryConfig | undefined;
+  /** The view draws fields with no value too. */
+  readonly showEmptyFields?: boolean | undefined;
   readonly notes: readonly Note[];
   readonly issues: readonly Issue[];
   readonly agents: readonly Agent[];
@@ -121,7 +123,7 @@ export function BaseGalleryCard(props: {
   const visiblePreviewColumns = computed(() => {
     const primary = props.columns.find((c) => c.isPrimary === true) ?? props.columns.find((c) => c.kind === "text");
     const allowSet = props.gallery?.visibleColumns !== undefined ? new Set(props.gallery.visibleColumns) : undefined;
-    // A card leaves out the fields this row has nothing in: an empty one would only draw a name over a blank.
+    // Unless the view asks for them, a card leaves out the fields this row has nothing in: an empty one would only draw a name over a blank.
     return props.columns
       .filter(
         (c) =>
@@ -129,7 +131,7 @@ export function BaseGalleryCard(props: {
           c.kind !== "agentAction" &&
           c.id !== primary?.id &&
           (allowSet === undefined || allowSet.has(c.id)) &&
-          baseCardShowsCell(c, props.row.cells[c.id]),
+          (props.showEmptyFields === true || baseCardShowsCell(c, props.row.cells[c.id])),
       )
       .slice(0, 4);
   });

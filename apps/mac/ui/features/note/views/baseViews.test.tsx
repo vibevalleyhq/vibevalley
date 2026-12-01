@@ -250,3 +250,25 @@ test("Base grid selects before editing, column headers open a quick menu, kind c
   await app.press("id:base-row-delete-sure");
   await app.waitFor("text:mutateRow:delete:r1");
 });
+
+test("Base row height and cards' empty fields are saved on the view, not on this machine", async () => {
+  setLocale("en");
+  const app = await open("./baseViews.story.tsx", { width: 1280, height: 840, colorScheme: "light", platform: "macos" });
+  await app.waitFor("id:base-table-row-r1");
+  expect(app.layout("id:base-table-row-r1")!.height).toBe(32);
+
+  await app.press("id:base-toolbar-fields");
+  await app.waitFor("id:base-row-density-compact");
+  expect(app.count("id:base-show-empty-fields")).toBe(0);
+  await app.press("id:base-row-density-comfortable");
+  await app.waitFor("text:mutateView:update:v_table");
+  await app.waitUntil(() => app.layout("id:base-table-row-r1")?.height === 40);
+
+  await app.press("id:base-view-switcher-board");
+  await app.waitFor("id:base-board-view");
+  await app.press("id:base-toolbar-fields");
+  await app.waitFor("id:base-show-empty-fields");
+  expect(app.count("id:base-row-density-compact")).toBe(0);
+  await app.press("id:base-show-empty-fields");
+  await app.waitFor("text:mutateView:update:board");
+});

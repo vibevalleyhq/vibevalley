@@ -100,6 +100,7 @@
             "rules": [{ "columnId": "c_title", "op": "notEmpty" }]
           },
           "sorts": [{ "columnId": "c_delta", "desc": false }],
+          "rowDensity": "compact",
           "summaries": [
             { "columnId": "c_title", "op": "count" },
             { "columnId": "c_delta", "op": "sum" }
@@ -110,7 +111,8 @@
           "name": "By Status",
           "kind": "board",
           "groupBy": "c_verdict",
-          "hideEmptyGroups": false
+          "hideEmptyGroups": false,
+          "showEmptyFields": false
         },
         {
           "id": "v_gallery",

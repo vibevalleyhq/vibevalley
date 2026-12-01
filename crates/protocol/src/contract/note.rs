@@ -2383,6 +2383,19 @@ impl BaseViewKind {
     pub const ALL: [BaseViewKind; 4] = [BaseViewKind::Table, BaseViewKind::Board, BaseViewKind::Gallery, BaseViewKind::Timeline];
 }
 
+/// How tall a table view's rows are; every device showing the view uses the same.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum BaseRowDensity {
+    #[serde(rename = "compact")]
+    Compact,
+    #[default]
+    #[serde(rename = "default")]
+    Default,
+    #[serde(rename = "comfortable")]
+    Comfortable,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 pub enum BaseSummaryOp {
@@ -2765,6 +2778,10 @@ pub struct BaseViewConfig {
     pub summaries: Option<Vec<BaseSummaryConfig>>,
     pub gallery: Option<BaseGalleryConfig>,
     pub decoration: Option<BaseDecoration>,
+    /// Table rows' height; absent is `default`.
+    pub row_density: Option<BaseRowDensity>,
+    /// Board and gallery cards draw fields with no value too; absent hides them.
+    pub show_empty_fields: Option<bool>,
 }
 
 #[skip_serializing_none]
@@ -3239,6 +3256,7 @@ crate::typescript::module! {
     NoteDocApplyOpsRequest,
     BaseColumnKind,
     BaseViewKind,
+    BaseRowDensity,
     BaseSummaryOp,
     BaseFilterOp,
     BaseFilterConjunction,

@@ -1186,6 +1186,8 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
                         summaries: base_cfg.summaries.clone(),
                         gallery: base_cfg.gallery.clone(),
                         decoration: base_cfg.decoration.clone(),
+                        row_density: base_cfg.row_density,
+                        show_empty_fields: base_cfg.show_empty_fields,
                     };
                     &resolved_owned
                 }
@@ -2789,6 +2791,7 @@ mod tests {
                         id: "v_table".to_owned(),
                         name: "Table".to_owned(),
                         kind: BaseViewKind::Table,
+                        show_empty_fields: Some(true),
                         ..Default::default()
                     },
                     BaseViewConfig {
@@ -2835,6 +2838,7 @@ mod tests {
         .unwrap();
         assert_eq!(gallery_fallback.active_view_kind, BaseViewKind::Gallery);
         assert_eq!(gallery_fallback.rows.len(), 1);
+        assert_eq!(gallery_fallback.active_view.show_empty_fields, Some(true), "a kind fallback keeps the first view's card fields");
 
         let empty_view = project_base_view(
             "n_base",
