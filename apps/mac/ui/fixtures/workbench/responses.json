@@ -3744,7 +3744,7 @@
   },
   "memory.delete": null,
   "host.assetsDir": {
-    "path": "/Users/lucasay/orca/projects/vibevalley/assets"
+    "path": "/private/tmp/vv-pr319-merge/assets"
   },
   "host.playSound": null,
   "note.list": [
