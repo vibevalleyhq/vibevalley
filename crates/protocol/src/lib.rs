@@ -2,6 +2,7 @@
 //! Every wire type serializes to exact camelCase JSON matching `packages/protocol`.
 
 pub mod contract;
+pub mod env;
 pub mod envelope;
 mod ext;
 pub mod home;

@@ -127,7 +127,7 @@ pub fn resolve_preset_asset_subpath(preset: &str) -> Option<&'static str> {
 
 fn find_preset_asset_file(sub: &str) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = std::env::var_os("VIBEVALLEY_ASSETS").filter(|v| !v.is_empty()).map(PathBuf::from) {
+    if let Some(dir) = vibevalley_protocol::env::var_path("VIBEVALLEY_ASSETS") {
         candidates.push(dir);
     }
     candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets"));

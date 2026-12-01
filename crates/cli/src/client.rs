@@ -240,12 +240,8 @@ pub struct Client {
 impl Client {
     pub fn new(server: Option<String>, token: Option<Secret>, dry_run: bool, json: bool) -> Self {
         let home = vibevalley_protocol::home::home();
-        let env_server = std::env::var("VIBEVALLEY_SERVER").ok();
-        let env_token = std::env::var("VIBEVALLEY_REMOTE_TOKEN")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .or_else(|| std::env::var("VIBEVALLEY_TOKEN").ok().filter(|v| !v.trim().is_empty()))
-            .map(Secret::new);
+        let env_server = vibevalley_protocol::env::var("VIBEVALLEY_SERVER");
+        let env_token = vibevalley_protocol::env::var_secret("VIBEVALLEY_REMOTE_TOKEN").or_else(|| vibevalley_protocol::env::var_secret("VIBEVALLEY_TOKEN"));
         let stored_auth = auth::load(&home).ok().flatten();
         let announced = vibevalley_protocol::home::announced_info(&home);
         Self::from_parts(home, server, env_server, token, env_token, stored_auth, announced, dry_run, json)

@@ -168,7 +168,7 @@ pub fn channel_from(env_channel: Option<&str>, exe_path: Option<&Path>, plist_xm
 
 /// The active release channel for the current process (`VIBEVALLEY_CHANNEL`, else packaged `.app` `Info.plist`, else `Dev`).
 pub fn current_channel() -> ReleaseChannel {
-    if let Some(channel) = std::env::var("VIBEVALLEY_CHANNEL").ok().as_deref().and_then(ReleaseChannel::parse) {
+    if let Some(channel) = crate::env::var("VIBEVALLEY_CHANNEL").as_deref().and_then(ReleaseChannel::parse) {
         return channel;
     }
     let exe = std::env::current_exe().ok();
@@ -237,7 +237,7 @@ struct SavedSettings {
 
 /// `VIBEVALLEY_HOME`, else `$HOME/<current_channel().home_dir_name()>`.
 pub fn home() -> PathBuf {
-    let env_home = std::env::var_os("VIBEVALLEY_HOME");
+    let env_home = crate::env::var_os("VIBEVALLEY_HOME");
     let user_home = std::env::var_os("HOME").map(PathBuf::from);
     home_from(env_home.as_deref(), user_home.as_deref(), current_channel())
 }
@@ -394,8 +394,8 @@ pub fn discover_debug_endpoints_in(homes: &[PathBuf]) -> Vec<VdpEndpointInfo> {
 pub fn discover_local_debug_endpoints(extra_homes: &[PathBuf]) -> Vec<VdpEndpointInfo> {
     let mut candidates = Vec::with_capacity(extra_homes.len() + 5);
     candidates.extend(extra_homes.iter().cloned());
-    if let Some(env_home) = std::env::var_os("VIBEVALLEY_HOME").filter(|h| !h.is_empty()) {
-        candidates.push(PathBuf::from(env_home));
+    if let Some(env_home) = crate::env::var_path("VIBEVALLEY_HOME") {
+        candidates.push(env_home);
     }
     for channel in [ReleaseChannel::Dev, ReleaseChannel::Alpha, ReleaseChannel::Beta, ReleaseChannel::Release] {
         candidates.push(home_for(channel));
@@ -436,7 +436,7 @@ pub fn computer_name() -> String {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
         let non_empty_env = |key: &str| std::env::var(key).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-        if let Some(name) = non_empty_env("VIBEVALLEY_SERVER_NAME") {
+        if let Some(name) = crate::env::var_trimmed("VIBEVALLEY_SERVER_NAME") {
             return name;
         }
         let read_cmd = |bin: &str, args: &[&str]| -> Option<String> {

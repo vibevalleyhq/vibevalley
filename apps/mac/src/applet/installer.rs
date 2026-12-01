@@ -58,7 +58,7 @@ pub fn sanitize_app_name(raw: &str) -> String {
 pub fn resolve_shim_binary() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().ok();
     resolve_shim_binary_from(
-        std::env::var_os("VIBEVALLEY_SHIM_BIN").as_deref(),
+        vibevalley_protocol::env::var_os("VIBEVALLEY_SHIM_BIN").as_deref(),
         exe.as_deref(),
         Path::new(env!("CARGO_MANIFEST_DIR")),
     )

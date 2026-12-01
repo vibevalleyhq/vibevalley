@@ -186,7 +186,7 @@ impl BridgeHub {
             }
         })
         .detach();
-        let server: Arc<dyn vibevalley_server::gateway::bridge::Server> = match std::env::var_os("VIBEVALLEY_FAKE_SERVER") {
+        let server: Arc<dyn vibevalley_server::gateway::bridge::Server> = match vibevalley_protocol::env::var_os("VIBEVALLEY_FAKE_SERVER") {
             Some(dir) => {
                 drop(running_tx);
                 cx.set_global(ActiveDesktopConnection(Arc::new(connection::Mode::Embedded)));
@@ -243,8 +243,10 @@ impl BridgeHub {
                         match vibevalley_server::create_app(config).await {
                             Ok(app) => {
                                 let server = app.server();
-                                let preference =
-                                    port_preference_from(std::env::var("VIBEVALLEY_PORT").ok().as_deref(), vibevalley_protocol::home::default_port());
+                                let preference = port_preference_from(
+                                    vibevalley_protocol::env::var("VIBEVALLEY_PORT").as_deref(),
+                                    vibevalley_protocol::home::default_port(),
+                                );
                                 // The loopback API: the CLI finds it through server.json, the helpers' MCP door is on it.
                                 let (listener, announced) = match preference.and_then(|pref| {
                                     bind_preferred_or_ephemeral(pref, |addr| vibevalley_server::gateway::http::serve(server.clone(), addr))

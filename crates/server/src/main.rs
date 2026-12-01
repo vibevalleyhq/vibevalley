@@ -53,12 +53,12 @@ fn flags() -> Result<Flags, String> {
     Ok(f)
 }
 
-fn env(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.is_empty())
-}
-
 fn main() {
-    let default_level = if env("VIBEVALLEY_DEBUG").as_deref() == Some("1") { "info" } else { "warn" };
+    let default_level = if vibevalley_protocol::env::var_flag("VIBEVALLEY_DEBUG") {
+        "info"
+    } else {
+        "warn"
+    };
     vibevalley_server::log::init(default_level);
     if let Err(why) = run() {
         eprintln!("vibevalley: {why}");
@@ -68,12 +68,10 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let flags = flags()?;
+    let env = vibevalley_protocol::env::Env::from_process().map_err(|e| e.to_string())?;
     let home = vibevalley_server::home::home();
-    let port: u16 = match env("VIBEVALLEY_PORT") {
-        Some(p) => p.parse().map_err(|_| format!("VIBEVALLEY_PORT is not a port: {p}"))?,
-        None => vibevalley_server::home::default_port(),
-    };
-    let mut config = vibevalley_server::Config::from_env(home.clone(), env!("CARGO_PKG_VERSION"));
+    let port: u16 = env.port.unwrap_or_else(vibevalley_server::home::default_port);
+    let mut config = vibevalley_server::Config::try_from_env(home.clone(), env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;
     if let Some(database_url) = flags.database_url {
         config.database_url = Some(database_url);
     }

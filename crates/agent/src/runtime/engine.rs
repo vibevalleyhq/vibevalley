@@ -58,10 +58,7 @@ impl VibeValleyRuntime {
         let dir = vibevalley_protocol::home::home().join("conversations");
         VibeValleyRuntime::new(
             Arc::new(|| {
-                std::env::var("DEEPSEEK_API_KEY")
-                    .ok()
-                    .map(|k| k.trim().to_string())
-                    .filter(|k| !k.is_empty())
+                vibevalley_protocol::env::var_trimmed("DEEPSEEK_API_KEY")
                     .or_else(|| vibevalley_protocol::home::saved_deepseek_key(&vibevalley_protocol::home::home()))
             }),
             dir,

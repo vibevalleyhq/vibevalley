@@ -11,7 +11,10 @@ pub fn socket_path(home: &Path) -> PathBuf {
 }
 
 pub fn apps_dir() -> PathBuf {
-    apps_dir_from(std::env::var_os("VIBEVALLEY_APPS_DIR").as_deref(), std::env::var_os("HOME").as_deref())
+    apps_dir_from(
+        vibevalley_protocol::env::var_os("VIBEVALLEY_APPS_DIR").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    )
 }
 
 pub(crate) fn apps_dir_from(env_override: Option<&OsStr>, user_home: Option<&OsStr>) -> PathBuf {

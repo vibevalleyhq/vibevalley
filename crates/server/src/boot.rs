@@ -34,11 +34,11 @@ pub struct Overrides {
 }
 
 pub(crate) fn apply_env_overrides(config: &mut Config) {
-    if config.registry.is_some() || config.model_client.is_some() || std::env::var("VIBEVALLEY_TEST_RUNTIMES").ok().as_deref() != Some("1") {
+    if config.registry.is_some() || config.model_client.is_some() || !vibevalley_protocol::env::var_flag("VIBEVALLEY_TEST_RUNTIMES") {
         return;
     }
     #[cfg(any(test, feature = "fake"))]
-    crate::fake::runtime::configure(config, std::env::var("VIBEVALLEY_TEST_MODEL_PORT").ok().filter(|v| !v.is_empty()).as_deref());
+    crate::fake::runtime::configure(config, vibevalley_protocol::env::var_trimmed("VIBEVALLEY_TEST_MODEL_PORT").as_deref());
     #[cfg(not(any(test, feature = "fake")))]
     eprintln!("vibevalley-server: VIBEVALLEY_TEST_RUNTIMES=1 ignored (built without `fake` feature)");
 }

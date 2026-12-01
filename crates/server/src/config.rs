@@ -70,7 +70,7 @@ impl Config {
     }
 
     pub fn default_work_root() -> PathBuf {
-        Self::work_root_from(std::env::var_os("VIBEVALLEY_WORK_ROOT"), std::env::var_os("HOME"))
+        Self::work_root_from(vibevalley_protocol::env::var_os("VIBEVALLEY_WORK_ROOT"), std::env::var_os("HOME"))
     }
 
     /// Config rooted under a single temporary or dedicated directory `dir`.
@@ -102,27 +102,44 @@ impl Config {
         }
     }
 
-    /// Reads the process environment (`VIBEVALLEY_*`, `DEEPSEEK_API_KEY`) so
-    /// standalone `vibevalley-server` and `vibevalley-mac` share one configuration path.
-    pub fn from_env(home: impl Into<PathBuf>, version: impl Into<String>) -> Config {
-        let env_str = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-        let csv = |name: &str| -> Vec<String> {
-            env_str(name)
-                .map(|s| s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect())
-                .unwrap_or_default()
-        };
-        let home = home.into();
+    /// Strictly decodes the process environment (`VIBEVALLEY_*`, `DEEPSEEK_API_KEY`, `GITHUB_TOKEN`)
+    /// through [`vibevalley_protocol::env::Env`], returning an error on invalid values instead of silently falling back.
+    pub fn try_from_env(home: impl Into<PathBuf>, version: impl Into<String>) -> Result<Config, vibevalley_protocol::env::EnvError> {
+        let env = vibevalley_protocol::env::Env::from_process()?;
+        Ok(Self::from_decoded_env(home, version, env))
+    }
+
+    fn from_decoded_env(home: impl Into<PathBuf>, version: impl Into<String>, env: vibevalley_protocol::env::Env) -> Config {
         Config {
             work_root: Self::default_work_root(),
             version: version.into(),
-            deepseek_api_key: env_str("DEEPSEEK_API_KEY").unwrap_or_default(),
-            github_token: env_str("GITHUB_TOKEN").map(|s| Secret::new(s.trim())).filter(|s| !s.is_empty()),
-            starters: csv("VIBEVALLEY_AGENT_STARTERS"),
-            git_emails: csv("VIBEVALLEY_GIT_EMAILS"),
-            poll_pulls: Some(env_str("VIBEVALLEY_GITHUB_PR_POLL_SECONDS").and_then(|s| s.parse::<u64>().ok()).unwrap_or(180)),
-            debug_enabled: env_str("VIBEVALLEY_DEBUG").as_deref() == Some("1"),
-            database_url: env_str("VIBEVALLEY_DATABASE_URL"),
-            ..Self::under(home)
+            deepseek_api_key: env.deepseek_api_key.expose().to_string(),
+            github_token: env.github_token,
+            starters: env.agent_starters,
+            git_emails: env.git_emails,
+            poll_pulls: Some(env.github_pr_poll_seconds),
+            debug_enabled: env.debug,
+            database_url: env.database_url,
+            ..Self::under(home.into())
+        }
+    }
+
+    /// Reads the process environment (`VIBEVALLEY_*`, `DEEPSEEK_API_KEY`) so
+    /// standalone `vibevalley-server` and `vibevalley-mac` share one configuration path.
+    pub fn from_env(home: impl Into<PathBuf>, version: impl Into<String>) -> Config {
+        let home = home.into();
+        let version = version.into();
+        match Self::try_from_env(home.clone(), version.clone()) {
+            Ok(cfg) => cfg,
+            Err(err) => {
+                tracing::error!(error = %err, "invalid environment configuration; falling back to defaults");
+                Config {
+                    work_root: Self::default_work_root(),
+                    version,
+                    poll_pulls: Some(180),
+                    ..Self::under(home)
+                }
+            }
         }
     }
 }

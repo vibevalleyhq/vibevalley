@@ -440,7 +440,7 @@ pub(super) fn route_to_bridge(bridge: &vibevalley_server::gateway::bridge::Clien
 
 fn load(app: &AppView, view: &str, cx: &mut Context<AppView>) {
     #[cfg(feature = "nsh-dev")]
-    if let Ok(url) = std::env::var("VIBEVALLEY_UI_DEV") {
+    if let Some(url) = vibevalley_protocol::env::var("VIBEVALLEY_UI_DEV") {
         app.connect_dev_server(url, cx);
         return;
     }

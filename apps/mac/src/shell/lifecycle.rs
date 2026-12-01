@@ -181,7 +181,7 @@ impl Shell {
             },
             overlays: NativeOverlays {
                 island: None,
-                launch: (std::env::var_os("VIBEVALLEY_NO_OPENING").is_none()
+                launch: (!vibevalley_protocol::env::is_set("VIBEVALLEY_NO_OPENING")
                     && ui_settings.effective_motion() != MotionChoice::Off
                     && !matches!(already_settled, Some(Err(_))))
                 .then(|| cx.new(crate::diorama::OpeningView::new)),

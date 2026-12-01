@@ -68,10 +68,7 @@ pub(super) fn default_scope_for_platform(platform: RemotePlatform) -> &'static s
 }
 
 fn env_bind_addr() -> Option<String> {
-    std::env::var("VIBEVALLEY_REMOTE_BIND")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    vibevalley_protocol::env::var_trimmed("VIBEVALLEY_REMOTE_BIND")
 }
 
 /// Manages the optional remote HTTP listener, one-time pairing codes, and paired device tokens.

@@ -167,9 +167,7 @@ const RELEASE_LOG_FILTER: &str =
 pub fn init() {
     let _ = log_ring();
     let default_spec = if crate::env::devtools_enabled() { "info" } else { RELEASE_LOG_FILTER };
-    let filter = std::env::var("VIBEVALLEY_LOG")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
+    let filter = vibevalley_protocol::env::var_trimmed("VIBEVALLEY_LOG")
         .or_else(|| std::env::var("RUST_LOG").ok().filter(|s| !s.trim().is_empty()))
         .and_then(|raw| EnvFilter::try_new(raw).ok())
         .unwrap_or_else(|| EnvFilter::new(default_spec));

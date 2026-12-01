@@ -46,6 +46,7 @@ pub enum RustRatchetRule {
     NoUnboundedResidentCache,
     NoRawIntervalOrUnboundedSink,
     NoTokioIoInGpuiTask,
+    NoScatteredVibeValleyEnv,
 }
 
 impl RustRatchetRule {
@@ -65,6 +66,7 @@ impl RustRatchetRule {
             Self::NoUnboundedResidentCache => "no-unbounded-resident-cache",
             Self::NoRawIntervalOrUnboundedSink => "no-raw-interval-or-unbounded-sink",
             Self::NoTokioIoInGpuiTask => "no-tokio-io-in-gpui-task",
+            Self::NoScatteredVibeValleyEnv => "no-scattered-vibevalley-env",
         }
     }
 }
@@ -1159,7 +1161,67 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
         }
     }
 
+    for file in &sorted {
+        if !is_crate_or_mac_rust(&file.path) || is_test_only_env_file(&file.path) || is_allowed_raw_env_file(&file.path) {
+            continue;
+        }
+        violations.extend(check_no_scattered_vibevalley_env(file));
+    }
+
     (block_on_sites.len(), violations)
+}
+
+fn is_test_only_env_file(path: &str) -> bool {
+    path.contains("/tests/") || path.ends_with("/tests.rs") || path.ends_with("_tests.rs")
+}
+
+fn is_allowed_raw_env_file(path: &str) -> bool {
+    matches!(
+        path,
+        "crates/protocol/src/env.rs" | "crates/kit/src/rt/runtime.rs" | "crates/oar/src/process.rs" | "apps/mac/build.rs"
+    )
+}
+
+fn check_no_scattered_vibevalley_env(file: &SourceFile) -> Vec<RatchetViolation> {
+    const NEEDLES: &[&str] = &[
+        "std::env::var(\"VIBEVALLEY_",
+        "std::env::var_os(\"VIBEVALLEY_",
+        "std::env::var(\"DEEPSEEK_",
+        "std::env::var_os(\"DEEPSEEK_",
+    ];
+    let index = LineIndex::new(&file.text);
+    let mut violations = Vec::new();
+    let mut seen_line = BTreeSet::new();
+    let test_boundary = file.text.find("#[cfg(test)]").unwrap_or(file.text.len());
+    let scan_slice = &file.text[..test_boundary];
+
+    for needle in NEEDLES {
+        let mut cursor = 0usize;
+        while let Some(rel) = scan_slice[cursor..].find(needle) {
+            let offset = cursor + rel;
+            cursor = offset + needle.len();
+            let line = index.line_at(offset);
+            if !seen_line.insert(line) {
+                continue;
+            }
+            violations.push(RatchetViolation {
+                rule: RustRatchetRule::NoScatteredVibeValleyEnv,
+                file: file.path.clone(),
+                line,
+                message: format!(
+                    "direct `std::env::var` for VIBEVALLEY_/DEEPSEEK_ is forbidden outside `crates/protocol/src/env.rs` ({})",
+                    index.snippet_at(line)
+                ),
+                fix:
+                    "Decode through `vibevalley_protocol::env::Env` or `vibevalley_protocol::env::{var, var_trimmed, var_os, var_path, var_flag, var_secret}`."
+                        .to_owned(),
+                see: SPINE_DOC,
+                details: Vec::new(),
+            });
+        }
+    }
+    violations.sort_by_key(|v| v.line);
+    violations
 }
 
 #[cfg(test)]
@@ -1674,5 +1736,27 @@ mod tests {
         assert_eq!(dirty_res.violations.len(), 1);
         assert_eq!(dirty_res.violations[0].rule, RustRatchetRule::NoBlockOnInAsyncServer);
         assert_eq!(run(&dirty.0), Ok(1));
+    }
+
+    #[test]
+    fn no_scattered_vibevalley_env_forbids_direct_std_env_var_outside_env_rs() {
+        let files = vec![
+            SourceFile {
+                path: "crates/protocol/src/env.rs".into(),
+                text: "pub fn ok() { let _ = std::env::var(\"VIBEVALLEY_PORT\"); }\n".into(),
+            },
+            SourceFile {
+                path: "crates/server/src/good.rs".into(),
+                text: "pub fn ok() { let _ = vibevalley_protocol::env::var(\"VIBEVALLEY_PORT\"); }\n".into(),
+            },
+            SourceFile {
+                path: "crates/server/src/bad.rs".into(),
+                text: "pub fn leak() { let _ = std::env::var(\"VIBEVALLEY_PORT\"); let _ = std::env::var(\"DEEPSEEK_API_KEY\"); }\n".into(),
+            },
+        ];
+        let violations = audit_rust_ratchets(&files, None);
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].rule, RustRatchetRule::NoScatteredVibeValleyEnv);
+        assert_eq!(violations[0].file, "crates/server/src/bad.rs");
     }
 }
