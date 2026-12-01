@@ -220,7 +220,7 @@
     "telemetryOutput": "输出",
     "telemetryReasoning": "思考",
     "telemetryQuotaUnavailable": "当前环境未上报配额窗口。",
-    "runtimesFailed": "读不到可用的引擎：{why}，稍后再试",
+    "runtimesFailed": "读不到可用的环境：{why}，稍后再试",
     "sendFailed": "发送失败：{why}",
     "configFailed": "切换配置失败：{why}",
     "respondFailed": "提交回复失败：{why}",
