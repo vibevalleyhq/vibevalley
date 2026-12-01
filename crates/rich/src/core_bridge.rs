@@ -93,6 +93,12 @@ impl VvCore {
         note::doc::blocks_to_markdown(&blocks.0)
     }
 
+    /// The number each sibling block shows in a numbered list, given whether each sibling is `numbered`, in order; 0
+    /// for a block that is not (`vibevalley_core::note::doc::list_ordinals`).
+    pub fn doc_list_ordinals(numbered: Vec<bool>) -> Vec<u32> {
+        note::doc::list_ordinals(numbered)
+    }
+
     /// The issues a doc `issueList` block with these fields shows.
     pub fn issue_list_issues(
         issues: Wire<Vec<Issue>>,

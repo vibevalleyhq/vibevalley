@@ -62,16 +62,12 @@ pub fn render_doc_html(input: &DocHtmlInput<'_>) -> String {
     match input.preset {
         NoteExportPreset::Doc => {
             body.push_str("<main>");
-            for block in input.blocks {
-                block_html(&mut body, block, &mut ctx);
-            }
+            blocks_html(&mut body, input.blocks, &mut ctx);
             body.push_str("</main>");
         }
         NoteExportPreset::Slides => {
             body.push_str(r#"<section class="slide">"#);
-            for block in input.blocks {
-                block_html(&mut body, block, &mut ctx);
-            }
+            blocks_html(&mut body, input.blocks, &mut ctx);
             body.push_str("</section>");
         }
     }
@@ -157,17 +153,11 @@ section.slide + section.slide { break-before: page; }
 
 fn collect_headings(blocks: &[DocBlock], out: &mut Vec<Heading>) {
     for block in blocks {
-        match &block.kind {
-            BlockKind::Heading { level, text } => out.push(Heading {
+        if let BlockKind::Heading { level, text } = &block.kind {
+            out.push(Heading {
                 level: (*level).clamp(1, 6),
                 text: text.clone(),
-            }),
-            BlockKind::Columns { columns } => {
-                for column in columns {
-                    collect_headings(&column.blocks, out);
-                }
-            }
-            _ => {}
+            });
         }
         if let Some(children) = &block.children {
             collect_headings(children, out);
@@ -189,6 +179,35 @@ fn toc_html(headings: &[Heading], max_level: u8) -> String {
     out
 }
 
+/// Renders sibling blocks; adjacent bulleted or numbered items share one `<ul>` or `<ol>`, each item holding its own
+/// children.
+fn blocks_html(out: &mut String, blocks: &[DocBlock], ctx: &mut Ctx<'_>) {
+    let list_tag = |kind: &BlockKind| match kind {
+        BlockKind::Bulleted { .. } => Some("ul"),
+        BlockKind::Numbered { .. } => Some("ol"),
+        _ => None,
+    };
+    let mut i = 0;
+    while i < blocks.len() {
+        let Some(tag) = list_tag(&blocks[i].kind) else {
+            block_html(out, &blocks[i], ctx);
+            i += 1;
+            continue;
+        };
+        let _ = write!(out, "<{tag}>");
+        while let Some(item) = blocks.get(i).filter(|b| list_tag(&b.kind) == Some(tag)) {
+            let (BlockKind::Bulleted { text } | BlockKind::Numbered { text }) = &item.kind else {
+                break;
+            };
+            let _ = write!(out, "<li>{}", inline_html(text));
+            blocks_html(out, item.children.as_deref().unwrap_or(&[]), ctx);
+            out.push_str("</li>");
+            i += 1;
+        }
+        let _ = write!(out, "</{tag}>");
+    }
+}
+
 fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
     match &block.kind {
         BlockKind::Prose { text } => {
@@ -202,13 +221,9 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
             ctx.next_heading += 1;
             let _ = write!(out, r#"<h{level} id="h-{index}">{}</h{level}>"#, inline_html(text));
         }
-        BlockKind::List { ordered, items } => {
-            let tag = if *ordered { "ol" } else { "ul" };
-            let _ = write!(out, "<{tag}>");
-            for item in items {
-                let _ = write!(out, "<li>{}</li>", inline_html(item));
-            }
-            let _ = write!(out, "</{tag}>");
+        BlockKind::Bulleted { .. } | BlockKind::Numbered { .. } => {
+            blocks_html(out, std::slice::from_ref(block), ctx);
+            return;
         }
         BlockKind::Todo { checked, text } => {
             let (class, mark) = if *checked { ("todo done", " checked") } else { ("todo", "") };
@@ -234,14 +249,9 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
             out.push_str("</blockquote>");
         }
         BlockKind::Divider => out.push_str("<hr>"),
-        BlockKind::Toggle { title, text } => {
+        BlockKind::Toggle { title } => {
             let _ = write!(out, "<details open><summary>{}</summary>", inline_html(title));
-            if !text.trim().is_empty() {
-                let _ = write!(out, "<p>{}</p>", inline_html(text));
-            }
-            for child in block.children.iter().flatten() {
-                block_html(out, child, ctx);
-            }
+            blocks_html(out, block.children.as_deref().unwrap_or(&[]), ctx);
             out.push_str("</details>");
             return;
         }
@@ -389,23 +399,28 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
             let summary = if filters.is_empty() { "all issues".to_owned() } else { filters.join(", ") };
             let _ = write!(out, r#"<div class="box"><strong>Issues:</strong> {}</div>"#, esc(&summary));
         }
-        BlockKind::Columns { columns } => {
+        BlockKind::Columns => {
+            let columns = block.children.as_deref().unwrap_or(&[]);
             let template: Vec<String> = columns
                 .iter()
                 .map(|c| {
-                    let ratio = c.width_ratio.map(|n| n.0).filter(|r| r.is_finite() && *r > 0.0).unwrap_or(1.0);
-                    format!("{ratio}fr")
+                    let ratio = match c.kind {
+                        BlockKind::Column { width_ratio } => width_ratio.map(|n| n.0).filter(|r| r.is_finite() && *r > 0.0),
+                        _ => None,
+                    };
+                    format!("{}fr", ratio.unwrap_or(1.0))
                 })
                 .collect();
             let _ = write!(out, r#"<div class="grid" style="grid-template-columns:{}">"#, template.join(" "));
-            for column in columns {
-                out.push_str("<div>");
-                for child in &column.blocks {
-                    block_html(out, child, ctx);
-                }
-                out.push_str("</div>");
-            }
+            blocks_html(out, columns, ctx);
             out.push_str("</div>");
+            return;
+        }
+        BlockKind::Column { .. } => {
+            out.push_str("<div>");
+            blocks_html(out, block.children.as_deref().unwrap_or(&[]), ctx);
+            out.push_str("</div>");
+            return;
         }
         BlockKind::Bookmark { url, title, description } => {
             let label = non_empty(title.as_deref()).unwrap_or(url);
@@ -436,11 +451,9 @@ fn block_html(out: &mut String, block: &DocBlock, ctx: &mut Ctx<'_>) {
         }
     }
 
-    if let Some(children) = &block.children {
+    if let Some(children) = block.children.as_deref().filter(|c| !c.is_empty()) {
         out.push_str(r#"<div class="children">"#);
-        for child in children {
-            block_html(out, child, ctx);
-        }
+        blocks_html(out, children, ctx);
         out.push_str("</div>");
     }
 }
@@ -901,5 +914,32 @@ mod tests {
         assert!(note_asset_data_uri("asset/a.png", Some(dir.path())).is_some_and(|u| u.starts_with("data:image/png;base64,")));
         assert_eq!(note_asset_data_uri("asset/../../etc/passwd.png", Some(dir.path())), None);
         assert_eq!(note_asset_data_uri("/etc/a.png", Some(dir.path())), None);
+    }
+
+    #[test]
+    fn regression_adjacent_list_items_share_one_list_and_nest_their_children() {
+        let mut parent = block("a", BlockKind::Bulleted { text: "a".into() });
+        parent.children = Some(vec![
+            block("a1", BlockKind::Numbered { text: "a1".into() }),
+            block("a2", BlockKind::Numbered { text: "a2".into() }),
+        ]);
+        let mut todo = block(
+            "t",
+            BlockKind::Todo {
+                checked: false,
+                text: "t".into(),
+            },
+        );
+        todo.children = Some(vec![block(
+            "t1",
+            BlockKind::Todo {
+                checked: true,
+                text: "sub".into(),
+            },
+        )]);
+        let blocks = [parent, block("b", BlockKind::Bulleted { text: "b".into() }), todo];
+        let html = render_doc_html(&input(&blocks, NoteExportPreset::Doc, false));
+        assert!(html.contains("<ul><li>a<ol><li>a1</li><li>a2</li></ol></li><li>b</li></ul>"), "{html}");
+        assert!(html.contains(r#"<div class="children"><div class="todo done">"#), "{html}");
     }
 }

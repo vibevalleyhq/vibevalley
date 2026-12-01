@@ -527,6 +527,8 @@ export interface VvCoreModule {
   markdownToBlocks: (markdown: string) => DocBlock[];
   /** Renders doc blocks as Markdown via `vibevalley_core::note::doc::blocks_to_markdown`. */
   blocksToMarkdown: (blocks: DocBlock[]) => string;
+  /** The number each sibling block shows in a numbered list, given whether each sibling is `numbered`, in order; 0 for a block that is not (`vibevalley_core::note::doc::list_ordinals`). */
+  docListOrdinals: (numbered: boolean[]) => number[];
   /** The issues a doc `issueList` block with these fields shows. */
   issueListIssues: (issues: Issue[], repo?: string | null, status?: string | null, tag?: string | null, limit?: number | null) => Issue[];
   /** A base cell as display text; no cell is `""`. */
