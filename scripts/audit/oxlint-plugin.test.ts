@@ -86,6 +86,29 @@ tester.run("no-cross-package-path", rule("no-cross-package-path"), {
   ],
 });
 
+tester.run("no-base-popup", rule("no-base-popup"), {
+  valid: ['import { Input, MenuItem } from "nsh/base";', 'import { Popover } from "../../design/Popover";', 'import { Menu } from "./design/Menu";'],
+  invalid: [
+    { code: 'import { Input, Popover } from "nsh/base";', errors: [{ messageId: "basePopup" }] },
+    { code: 'import { Menu, MenuItem } from "nsh/base";', errors: [{ messageId: "basePopup" }] },
+  ],
+});
+
+tester.run("no-blur-dismiss", rule("no-blur-dismiss"), {
+  valid: [
+    { code: "const v = <Input onBlur={() => focused.set(false)} />", filename: "a.tsx" },
+    { code: "const v = <Input onBlur={() => props.onComposerFocusChange(false)} />", filename: "a.tsx" },
+    { code: "const v = <Input onBlur={() => props.onCommitFocusChange(false)} />", filename: "a.tsx" },
+    { code: "const v = <Editor onBlur={callbacks.wrap(() => { focused.set(false); props.onBlur?.(); })} />", filename: "a.tsx" },
+  ],
+  invalid: [
+    { code: "const v = <Input onBlur={commitTitleRename} />", filename: "a.tsx", errors: [{ messageId: "blur" }] },
+    { code: "const v = <Input onBlur={() => props.onSave()} />", filename: "a.tsx", errors: [{ messageId: "blur" }] },
+    { code: "const v = <Input onBlur={() => props.onFinish(true)} />", filename: "a.tsx", errors: [{ messageId: "blur" }] },
+    { code: "const v = <Input onBlur={() => editing.set(false)} />", filename: "a.tsx", errors: [{ messageId: "blur" }] },
+  ],
+});
+
 tester.run("child-process-door", rule("child-process-door"), {
   valid: [{ code: 'import type { ChildProcess } from "node:child_process";', filename: "/repo/apps/site/test/a.ts" }, 'import { join } from "node:path";'],
   invalid: [

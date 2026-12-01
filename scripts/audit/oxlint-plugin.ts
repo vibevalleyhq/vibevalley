@@ -1873,6 +1873,79 @@ const vdpAnchorNoDuplicateTestId = defineRule({
   },
 });
 
+/** The popups whose dismissal the workbench's layer stack owns (apps/mac/ui/design/Layer.tsx). */
+const layeredPopups = new Set(["Popover", "Menu"]);
+
+const noBasePopup = defineRule({
+  meta: {
+    messages: {
+      basePopup: says(
+        "`{{name}}` from nsh/base closes on a press outside and also presses what is under the pointer, and it is not on the layer stack",
+        "import `{{name}}` from apps/mac/ui/design/{{name}}.tsx, which registers it as a layer that swallows the dismissing press",
+        "apps/mac/ui/design/Layer.tsx",
+      ),
+    },
+  },
+  create(context) {
+    return {
+      ImportDeclaration(node) {
+        if (node.source.value !== "nsh/base") return;
+        for (const spec of node.specifiers) {
+          if (spec.type !== "ImportSpecifier") continue;
+          const name = spec.imported.type === "Identifier" ? spec.imported.name : spec.imported.value;
+          if (layeredPopups.has(name)) context.report({ node: spec, messageId: "basePopup", data: { name } });
+        }
+      },
+    };
+  },
+});
+
+/** Names that say a handler ends an edit or closes something: an `onBlur` calling one commits or closes on blur. */
+const dismissWords = /^(?:on)?(?:commit|save|finish|submit|close|dismiss|done|cancel|apply|rename)|^(?:set)?editing$/iu;
+
+/** The first name under `node` that says it ends an edit; a name about the focus (`onCommitFocusChange`) follows it instead. */
+const blurDismissName = (node: unknown): string | undefined => {
+  if (node === null || typeof node !== "object") return undefined;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = blurDismissName(item);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if ("type" in node && node.type === "Identifier" && "name" in node && typeof node.name === "string") {
+    return dismissWords.test(node.name) && !/focus/iu.test(node.name) ? node.name : undefined;
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === "parent") continue;
+    const found = blurDismissName(child);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+};
+
+const noBlurDismiss = defineRule({
+  meta: {
+    messages: {
+      blur: says(
+        "`onBlur` calls `{{name}}`: an input keeps the focus when a press lands on a view that takes none, so the edit stays open, and several can be open at once",
+        "end the edit with `<EditSession>` (a press outside commits, Escape cancels), or a design `TextInput` with `onCommit`; keep `onBlur` for following the focus",
+        "apps/mac/ui/design/Layer.tsx",
+      ),
+    },
+  },
+  create(context) {
+    return {
+      JSXAttribute(node) {
+        if (node.name.type !== "JSXIdentifier" || node.name.name !== "onBlur") return;
+        if (node.value?.type !== "JSXExpressionContainer") return;
+        const name = blurDismissName(node.value.expression);
+        if (name !== undefined) context.report({ node, messageId: "blur", data: { name } });
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "vibevalley" },
   rules: {
@@ -1884,6 +1957,8 @@ export default definePlugin({
     "subpackage-layers": subpackageLayersRule,
     "ui-layer-boundaries": uiLayerBoundaries,
     "no-cross-package-path": noCrossPackagePath,
+    "no-base-popup": noBasePopup,
+    "no-blur-dismiss": noBlurDismiss,
     "child-process-door": childProcessDoor,
     "no-cargo-spawn": noCargoSpawn,
     "one-absent": oneAbsent,
