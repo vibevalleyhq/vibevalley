@@ -104,7 +104,7 @@
     "remote": "remote mobile phone lan wifi local direct Tailscale pair pairing QR device iOS Android CLI machine sandbox listener token control plane embedded",
     "data": "home folder settings repos data storage backend",
     "about": "version update cli command line",
-    "providerKey": "key api key secret token credential 密钥 钥匙"
+    "providerKey": "key api key secret token credential"
   },
   "scope": {
     "farm": "For all of VibeValley",

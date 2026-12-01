@@ -119,10 +119,6 @@
         "reworkLine": "Rework: {reworkRate} ({issues} issues, {findings} findings, {unresolved} unresolved)"
       }
     },
-    "profile": {
-      "defaultName": "Workspace User",
-      "defaultTagline": "Coordinating teammates and issues across your projects"
-    },
     "stats": {
       "working": "Active sessions",
       "waiting": "Needs response",

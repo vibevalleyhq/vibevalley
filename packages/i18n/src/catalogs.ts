@@ -464,7 +464,6 @@ export const catalogs = {
             reworkLine: "返工率：{reworkRate}（{issues} 张工单，{findings} 条问题，未解决 {unresolved} 条）",
           },
         },
-        profile: { defaultName: "工作台用户", defaultTagline: "在工作台与默认频道统筹队友与工单" },
         stats: { working: "运行中会话", waiting: "等你回应", issues: "待办与进行中", review: "待验收" },
         pulse: {
           title: "活跃环境与执行脉搏",
@@ -5135,7 +5134,6 @@ export const catalogs = {
             reworkLine: "Rework: {reworkRate} ({issues} issues, {findings} findings, {unresolved} unresolved)",
           },
         },
-        profile: { defaultName: "Workspace User", defaultTagline: "Coordinating teammates and issues across your projects" },
         stats: { working: "Active sessions", waiting: "Needs response", issues: "Open issues", review: "In review" },
         pulse: {
           title: "Live Execution Pulse",
@@ -8871,7 +8869,7 @@ export const catalogs = {
           "remote mobile phone lan wifi local direct Tailscale pair pairing QR device iOS Android CLI machine sandbox listener token control plane embedded",
         data: "home folder settings repos data storage backend",
         about: "version update cli command line",
-        providerKey: "key api key secret token credential 密钥 钥匙",
+        providerKey: "key api key secret token credential",
       },
       scope: { farm: "For all of VibeValley", device: "This device only" },
       general: {
@@ -9948,8 +9946,6 @@ export interface Messages {
   "web.base.dashboard.pending.todo": undefined;
   "web.base.dashboard.pending.waiting": undefined;
   "web.base.dashboard.pending.zeroTitle": undefined;
-  "web.base.dashboard.profile.defaultName": undefined;
-  "web.base.dashboard.profile.defaultTagline": undefined;
   "web.base.dashboard.pulse.active": { readonly n: string | number };
   "web.base.dashboard.pulse.empty": undefined;
   "web.base.dashboard.pulse.openRuns": undefined;
