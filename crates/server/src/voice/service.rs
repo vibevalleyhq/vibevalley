@@ -6,9 +6,10 @@ use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel, Validation, VoiceCall, VoiceFix, VoiceGrant};
+use vibevalley_realtime::moss::{LiveModel, Setup, ToolCall};
 
 use super::moss::{self, HttpTranscriber, Realtime, Transcriber, Verdict};
-use crate::context::api::LiveVoiceLine;
+use crate::context::api::{LiveVoiceLine, LiveVoiceOutbound};
 use crate::context::{Context, now};
 use crate::setting::{Account, Secret, Setting, Use};
 
@@ -71,13 +72,13 @@ struct MossShared {
 }
 
 enum MossPhase {
-    /// Commentary waits in `pending` until the session takes its settings.
+    /// Commentary waits in `pending` until the session becomes live.
     Waiting {
-        out: Option<mpsc::Sender<String>>,
+        out: Option<mpsc::Sender<LiveVoiceOutbound>>,
         pending: Vec<String>,
     },
     Ready {
-        out: mpsc::Sender<String>,
+        out: mpsc::Sender<LiveVoiceOutbound>,
     },
     Closed,
 }
@@ -112,7 +113,7 @@ pub struct MossToolRequest {
     pub question: String,
     shared: Arc<MossShared>,
     tools: Arc<Mutex<Tools>>,
-    out: mpsc::Sender<String>,
+    out: mpsc::Sender<LiveVoiceOutbound>,
 }
 
 impl MossToolRequest {
@@ -128,8 +129,10 @@ impl MossToolRequest {
         if matches!(*self.shared.phase.lock(), MossPhase::Closed) {
             return;
         }
-        tools.awaiting_ack.insert(self.call_id.clone());
-        let _ = self.out.try_send(moss::tool_output(&self.call_id, &answer));
+        let _ = self.out.try_send(LiveVoiceOutbound::ToolAnswer {
+            call_id: self.call_id,
+            output: answer,
+        });
     }
 }
 
@@ -196,6 +199,13 @@ impl Voice {
             .providers()
             .account(Use::Live)
             .ok_or_else(|| unavailable(t("server.voice.moss.noKey", &[]), Some(VoiceFix::Moss)))
+    }
+
+    fn live_model(account: &Account) -> Result<LiveModel, ApiError> {
+        account
+            .model
+            .parse::<LiveModel>()
+            .map_err(|err| unavailable(err.to_string(), Some(VoiceFix::Moss)))
     }
 
     /// An unused grant expires after its TTL; an active call keeps its own until it stops.
@@ -350,9 +360,10 @@ impl Voice {
         }
     }
 
-    fn deliver(&self, piece: &str, out: &mpsc::Sender<String>) {
-        for frame in moss::commentary(piece, || format!("brief-{}-{}", now(), self.commentary.fetch_add(1, Ordering::SeqCst))) {
-            let _ = out.try_send(frame);
+    fn deliver(&self, piece: &str, out: &mpsc::Sender<LiveVoiceOutbound>) {
+        for content in moss::commentary_chunks(piece) {
+            let event_id = format!("brief-{}-{}", now(), self.commentary.fetch_add(1, Ordering::SeqCst));
+            let _ = out.try_send(LiveVoiceOutbound::Commentary { event_id, content });
         }
     }
 
@@ -397,10 +408,11 @@ impl Voice {
         Validation { problem }
     }
 
-    /// Opens a MOSS Live socket framing handle along with a stream of inbound
+    /// Opens a MOSS Live session handle along with a stream of inbound
     /// MOSS tool-call requests to be answered by the caller (e.g. `orchestration::voice`).
     pub fn moss_line(self: &Arc<Self>) -> Result<(MossLine, mpsc::Receiver<MossToolRequest>), ApiError> {
         let account = self.live_account()?;
+        let model = Self::live_model(&account)?;
         let (out, outgoing) = mpsc::channel(MOSS_OUTGOING_CAP);
         let (tool_tx, tool_rx) = mpsc::channel(MOSS_TOOL_QUEUE_CAP);
         let shared = {
@@ -419,7 +431,7 @@ impl Voice {
         }
         Ok((
             MossLine {
-                url: format!("wss://api.mosi.cn/v1/realtime?model={}", account.model),
+                model,
                 key: account.key,
                 outgoing: Mutex::new(Some(outgoing)),
                 out,
@@ -467,58 +479,53 @@ impl Voice {
     /// Lightweight dictation-only MOSS Live WebSocket credentials (no tools or commentary).
     pub fn asr_line(&self) -> Result<MossAsrLine, ApiError> {
         let account = self.live_account()?;
+        let model = Self::live_model(&account)?;
         self.ensure_running()?;
-        Ok(MossAsrLine {
-            url: format!("wss://api.mosi.cn/v1/realtime?model={}", account.model),
-            key: account.key,
-        })
+        Ok(MossAsrLine { model, key: account.key })
     }
 }
 
 /// Minimal MOSS Live handle used strictly for streaming composer speech dictation.
 pub struct MossAsrLine {
-    pub url: String,
+    pub model: LiveModel,
     pub key: Secret,
 }
 
 impl LiveVoiceLine for MossAsrLine {
-    fn url(&self) -> &str {
-        &self.url
+    fn setup(&self) -> Setup {
+        moss::asr_setup(self.model)
     }
 
     fn bearer_token(&self) -> &str {
         self.key.expose()
     }
 
-    fn session_update(&self) -> String {
-        moss::asr_session_update()
-    }
-
-    fn take_outgoing(&self) -> Option<mpsc::Receiver<String>> {
+    fn take_outgoing(&self) -> Option<mpsc::Receiver<LiveVoiceOutbound>> {
         None
     }
 
-    fn heard(&self, _raw: &str) {}
+    fn on_ready(&self) {}
+
+    fn on_tool_call(&self, _call: ToolCall) {}
 }
 
 #[derive(Default)]
 struct Tools {
     enabled: bool,
     executed: HashSet<String>,
-    awaiting_ack: HashSet<String>,
     in_flight: usize,
 }
 
 /// The MOSS Live session of a farm call, without its socket: the host
-/// connects to `url` with `Authorization: Bearer <key>`, sends
-/// [`MossLine::session_update`] first and every frame that arrives on
-/// `outgoing`, and hands each text frame MOSS says to [`MossLine::heard`].
+/// drives [`vibevalley_realtime::moss::Session`] with [`MossLine::setup`],
+/// delivers [`MossLine::take_outgoing`] frames, notifies [`MossLine::on_ready`]
+/// once the session is live, and forwards [`MossLine::on_tool_call`].
 pub struct MossLine {
-    pub url: String,
+    pub model: LiveModel,
     pub key: Secret,
-    /// Frames for MOSS, in order (taken once by the socket driver).
-    pub outgoing: Mutex<Option<mpsc::Receiver<String>>>,
-    out: mpsc::Sender<String>,
+    /// Outbound commentary and tool answers for MOSS, in order (taken once by the socket driver).
+    pub outgoing: Mutex<Option<mpsc::Receiver<LiveVoiceOutbound>>>,
+    out: mpsc::Sender<LiveVoiceOutbound>,
     voice: Arc<Voice>,
     shared: Arc<MossShared>,
     tools: Arc<Mutex<Tools>>,
@@ -526,63 +533,59 @@ pub struct MossLine {
 }
 
 impl MossLine {
-    pub fn take_outgoing(&self) -> Option<mpsc::Receiver<String>> {
+    pub fn take_outgoing(&self) -> Option<mpsc::Receiver<LiveVoiceOutbound>> {
         self.outgoing.lock().take()
     }
 
-    /// The session's settings: the voice page's persona, how to open, and
-    /// the tool that asks the orchestrator.
-    pub fn session_update(&self) -> String {
+    /// The session's typed setup: model endpoint, voice page persona/greeting, and `ask_orchestrator`.
+    pub fn setup(&self) -> Setup {
         let voice = self.voice.setting.voice();
-        self.tools.lock().enabled = true;
-        moss::session_update(&voice.persona, &voice.greeting)
+        moss::call_setup(self.model, &voice.persona, &voice.greeting)
     }
 
     pub fn closed(&self) -> bool {
         matches!(*self.shared.phase.lock(), MossPhase::Closed)
     }
 
-    /// A text frame from MOSS: settings taken let the waiting commentary
-    /// go; tool calls are emitted on `tool_tx`; tool acks trigger responses.
-    fn hear_line(&self, raw: &str) {
-        if moss::session_updated(raw) {
-            let mut phase = self.shared.phase.lock();
-            if let MossPhase::Waiting { pending, .. } = &mut *phase {
-                for piece in std::mem::take(pending) {
-                    self.voice.deliver(&piece, &self.out);
-                }
-                *phase = MossPhase::Ready { out: self.out.clone() };
+    /// Marks the session live, enables tool execution, and flushes pending commentary.
+    pub fn on_ready(&self) {
+        self.tools.lock().enabled = true;
+        let mut phase = self.shared.phase.lock();
+        if let MossPhase::Waiting { pending, .. } = &mut *phase {
+            for piece in std::mem::take(pending) {
+                self.voice.deliver(&piece, &self.out);
             }
+            *phase = MossPhase::Ready { out: self.out.clone() };
         }
-        if let Some(call) = moss::tool_ack(raw)
-            && self.tools.lock().awaiting_ack.remove(&call)
+    }
+
+    /// Validates and dispatches one inbound MOSS Live tool call to orchestration.
+    pub fn on_tool_call(&self, call: ToolCall) {
+        let Some(question) = moss::parse_ask_orchestrator(&call) else {
+            return;
+        };
         {
-            let _ = self.out.try_send(moss::response_create(&call));
+            let mut tools = self.tools.lock();
+            if self.closed() || !tools.enabled || tools.executed.contains(&call.call_id) {
+                return;
+            }
+            if tools.executed.len() >= MOSS_TOOL_CALLS || tools.in_flight >= MOSS_TOOLS_AT_ONCE {
+                *self.shared.phase.lock() = MossPhase::Closed;
+                return;
+            }
+            tools.executed.insert(call.call_id.clone());
+            tools.in_flight += 1;
         }
-        for call in moss::tool_calls(raw) {
-            {
-                let mut tools = self.tools.lock();
-                if self.closed() || !tools.enabled || tools.executed.contains(&call.call_id) {
-                    continue;
-                }
-                if tools.executed.len() >= MOSS_TOOL_CALLS || tools.in_flight >= MOSS_TOOLS_AT_ONCE {
-                    *self.shared.phase.lock() = MossPhase::Closed;
-                    return;
-                }
-                tools.executed.insert(call.call_id.clone());
-                tools.in_flight += 1;
-            }
-            let req = MossToolRequest {
-                call_id: call.call_id,
-                question: call.question,
-                shared: self.shared.clone(),
-                tools: self.tools.clone(),
-                out: self.out.clone(),
-            };
-            if self.tool_tx.try_send(req).is_err() {
-                let mut tools = self.tools.lock();
-                tools.in_flight = tools.in_flight.saturating_sub(1);
-            }
+        let req = MossToolRequest {
+            call_id: call.call_id,
+            question,
+            shared: self.shared.clone(),
+            tools: self.tools.clone(),
+            out: self.out.clone(),
+        };
+        if self.tool_tx.try_send(req).is_err() {
+            let mut tools = self.tools.lock();
+            tools.in_flight = tools.in_flight.saturating_sub(1);
         }
     }
 }
@@ -618,23 +621,23 @@ impl Drop for MossLine {
 }
 
 impl LiveVoiceLine for MossLine {
-    fn url(&self) -> &str {
-        &self.url
+    fn setup(&self) -> Setup {
+        MossLine::setup(self)
     }
 
     fn bearer_token(&self) -> &str {
         self.key.expose()
     }
 
-    fn session_update(&self) -> String {
-        MossLine::session_update(self)
-    }
-
-    fn take_outgoing(&self) -> Option<mpsc::Receiver<String>> {
+    fn take_outgoing(&self) -> Option<mpsc::Receiver<LiveVoiceOutbound>> {
         MossLine::take_outgoing(self)
     }
 
-    fn heard(&self, raw: &str) {
-        self.hear_line(raw)
+    fn on_ready(&self) {
+        MossLine::on_ready(self)
+    }
+
+    fn on_tool_call(&self, call: ToolCall) {
+        MossLine::on_tool_call(self, call)
     }
 }

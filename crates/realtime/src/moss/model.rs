@@ -5,9 +5,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-pub const API_BASE: &str = "https://api.mosi.cn/v1";
-pub const LIVE_URL: &str = "wss://api.mosi.cn/v1/realtime";
-pub const INTERPRET_URL: &str = "wss://api.mosi.cn/v1/realtime/interpret";
+pub(crate) const API_BASE: &str = "https://api.mosi.cn/v1";
+pub(crate) const LIVE_URL: &str = "wss://api.mosi.cn/v1/realtime";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("`{0}` is not a MOSS model this client knows")]

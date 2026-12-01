@@ -14,7 +14,7 @@ crates/oar/                编码引擎驱动（vibevalley-oar）：Claude Code�
 crates/agent/              自研 Agent 内核（vibevalley-agent）：三协议族（OpenAICompat / Anthropic / Gemini）模型路由、持久执行引擎、扩展（Grader/Budget/Todo/Subagent/CodeMode）与工具循环
 crates/machine/            本机与受认证远程节点抽象（vibevalley-machine）：local、remote、sandbox、registry 与 teardown_gate
 crates/mcp/                无状态 MCP 客户端与本地服务注册（vibevalley-mcp）：Streamable HTTP 协议、脱敏、技能读取与配置
-crates/realtime/           厂商语音客户端（vibevalley-realtime）：moss/ 为 MOSS Live 类型化帧、tagged-v1 二进制帧、无 IO 会话状态机（握手、播放回执、打断、工具回合、指令额度）与 WebSocket 薄连接，以及语音 HTTP（合成、多人、音色设计、音色、转写、任务、文件）；尚未接入服务端与桌面（#260）
+crates/realtime/           厂商语音客户端（vibevalley-realtime）：对外仅暴露 `moss` 门面（`Moss`、`Setup`/`Session`/`Effect`/`LiveFrame`、`connect_async`、`pcm16_to_wav` 等音频工具与 `moss::http` 类型；内部线协议与分帧保持私有），已接入服务端 voice 与桌面端通话/听写（#260）
 crates/engines/            底层引擎：纯 Rust 正则（onig）、语法高亮（shiki）与图谱渲染（pele），供 crates/rich 使用；export 把 doc 笔记画成自包含可打印 HTML（PDF 由浏览器打印），供服务端使用
 crates/rich/               原生富内容组件与辅助（vibevalley-rich）：Markdown、代码块、图谱、画布、图表、GenUI 与拼音匹配（engine/ 含 canvas、chart、genui、pinyin、whiteboard）
 crates/server/             服务端（二进制 vibevalley-server）：扁平单数目录、浅层顶层装配：

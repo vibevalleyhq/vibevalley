@@ -14,9 +14,9 @@ use vibevalley_kit::core::Secret;
 use vibevalley_kit::net::outbound::install_tls;
 
 use super::error::{ApiError, Error};
-use super::live::ClientEvent;
+use super::live::LiveFrame;
 
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -38,6 +38,19 @@ pub enum Closed {
     },
     /// The connection ended without a close frame.
     Dropped,
+}
+
+impl Closed {
+    /// Returns a user-facing error message if the close was abnormal, or `None` for a clean close.
+    pub fn into_error(self, is_live: bool) -> Option<String> {
+        match self {
+            Self::Refused { reason } => Some(format!("MOSS refused the session: {reason}")),
+            Self::RetryLater { reason } => Some(format!("MOSS Live is busy, try again later: {reason}")),
+            Self::Other { code, reason } if code != 1000 && code != 1001 => Some(format!("MOSS Live closed ({code}): {reason}")),
+            Self::Dropped if !is_live => Some("MOSS closed the connection during setup".into()),
+            Self::Dropped | Self::Other { .. } => None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -79,11 +92,11 @@ pub async fn connect_async(url: &str, key: &Secret, cancel: &CancellationToken) 
 }
 
 impl LiveWriter {
-    pub async fn send_async(&mut self, event: &ClientEvent) -> Result<(), Error> {
-        self.write(Message::text(event.encode())).await
+    pub async fn send_async(&mut self, frame: &LiveFrame) -> Result<(), Error> {
+        self.write(Message::text(frame.to_json())).await
     }
 
-    /// One tagged uplink frame from [`super::frame`] or [`super::session::Session::uplink`].
+    /// One tagged uplink frame from [`super::Session::push_mic`].
     pub async fn send_binary_async(&mut self, frame: Vec<u8>) -> Result<(), Error> {
         self.write(Message::binary(frame)).await
     }

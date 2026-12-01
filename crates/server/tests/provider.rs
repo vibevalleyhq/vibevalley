@@ -436,5 +436,102 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
     });
 }
 
+#[test]
+fn moss_discovery_deduplicates_supplements_canonical_models_and_validates_scene_bindings() {
+    let home = tempfile::tempdir().unwrap();
+    vibevalley_kit::rt::block_on(async {
+        let setting = Setting::open_async(SettingConfig {
+            home: home.path().into(),
+            work_root: home.path().into(),
+            ..Default::default()
+        })
+        .await;
+
+        let fetch = mock_fetch(|req| {
+            if req.url == "https://api.mosi.cn/v1/models" {
+                let body = serde_json::to_vec(&json!({
+                    "object": "list",
+                    "data": [
+                        { "id": "moss-transcribe-diarize-pro", "owned_by": "moss" },
+                        { "id": "moss-transcribe-diarize-pro", "owned_by": "moss" },
+                        { "id": "moss-tts-2.0-flash-preview", "owned_by": "moss" },
+                        { "id": "moss-vl-realtime-1.0", "owned_by": "moss" }
+                    ]
+                }))
+                .unwrap();
+                return Ok(Response {
+                    status: 200,
+                    headers: vec![],
+                    body: Box::new(Cursor::new(body)),
+                });
+            }
+            Err(FetchError::Network("unexpected url".into()))
+        });
+
+        let provider = Provider::new(setting.clone(), fetch);
+        let saved = provider
+            .update_async(
+                &serde_json::from_value(json!({
+                    "revision": 0,
+                    "connections": [{ "id": "moss", "name": "MOSS", "adapter": "moss", "enabled": true, "key": "moss-key" }],
+                    "orchestrator": null, "polish": null, "speech": null, "understanding": null,
+                    "image": null, "live": null, "speakers": null, "voiceDesign": null,
+                    "transcription": null, "vision": null, "scenePolicies": []
+                }))
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let verified = provider
+            .verify_async(&ProviderVerifyRequest {
+                connection: "moss".into(),
+                revision: saved.revision,
+            })
+            .await
+            .unwrap();
+        let moss = verified.connections.iter().find(|c| c.id == "moss").unwrap();
+        assert_eq!(moss.verification.as_ref().unwrap().status, ProviderVerificationStatus::Verified);
+        assert_eq!(moss.models.iter().filter(|m| m.id == "moss-transcribe-diarize-pro").count(), 1);
+        assert!(moss.models.iter().any(|m| m.id == "moss-live-1.0"));
+        assert!(moss.models.iter().any(|m| m.id == "moss-image-base-1.0"));
+
+        // Canonical MOSS bindings (including moss-live-1.0, moss-image-base-1.0, moss-tts-2.0-flash-preview) succeed.
+        let bound = provider
+            .update_async(
+                &serde_json::from_value(json!({
+                    "revision": verified.revision,
+                    "connections": [{ "id": "moss", "name": "MOSS", "adapter": "moss", "enabled": true }],
+                    "orchestrator": null, "polish": null,
+                    "speech": { "connection": "moss", "model": "moss-tts-2.0-flash-preview" },
+                    "understanding": null,
+                    "image": { "connection": "moss", "model": "moss-image-base-1.0" },
+                    "live": { "connection": "moss", "model": "moss-live-1.0" },
+                    "speakers": null, "voiceDesign": null, "transcription": null, "vision": null,
+                    "scenePolicies": []
+                }))
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bound.live.as_ref().unwrap().model, "moss-live-1.0");
+        assert_eq!(bound.speech.as_ref().unwrap().model, "moss-tts-2.0-flash-preview");
+
+        // Cross-scene invalid MOSS bindings are still refused even after discovery.
+        for (scene, model) in [("speech", "moss-ttsd-1.0"), ("live", "moss-vl-realtime-1.0")] {
+            let mut body = json!({
+                "revision": bound.revision,
+                "connections": [{ "id": "moss", "name": "MOSS", "adapter": "moss", "enabled": true }],
+                "orchestrator": null, "polish": null, "speech": null, "understanding": null,
+                "image": null, "live": null, "speakers": null, "voiceDesign": null,
+                "transcription": null, "vision": null, "scenePolicies": []
+            });
+            body[scene] = json!({ "connection": "moss", "model": model });
+            let err = provider.update_async(&serde_json::from_value(body).unwrap()).await.unwrap_err();
+            assert_eq!(err.biz_code, BizCode::ProviderRefused);
+        }
+    });
+}
+
 #[path = "provider_routing.rs"]
 mod provider_routing;

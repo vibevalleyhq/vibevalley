@@ -9,12 +9,8 @@ use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, 
 use tokio_util::sync::CancellationToken;
 use vibevalley_kit::core::Secret;
 use vibevalley_kit::net::outbound::{MemoryFetch, MemoryResponse};
-use vibevalley_realtime::moss::connect::{Closed, Incoming};
-use vibevalley_realtime::moss::live::Endpoint;
-use vibevalley_realtime::moss::speech::{AudioFormat, Speech, SpeechChunk};
-use vibevalley_realtime::moss::task::TaskState;
-use vibevalley_realtime::moss::transcribe::{Source, TranscriptChunk, Transcription};
-use vibevalley_realtime::moss::{Effect, Error, ErrorCode, LiveModel, Moss, Session, Setup, SpeechModel, TranscribeModel};
+use vibevalley_realtime::moss::http::{AudioFormat, Source, Speech, SpeechChunk, TaskState, TranscriptChunk, Transcription};
+use vibevalley_realtime::moss::{Closed, Effect, Error, ErrorCode, Incoming, LiveModel, Moss, Session, Setup, SpeechModel, TranscribeModel};
 
 fn moss() -> (Arc<MemoryFetch>, Moss) {
     let fetch = Arc::new(MemoryFetch::new());
@@ -184,7 +180,7 @@ async fn a_call_over_a_real_socket_sets_up_plays_and_reports_receipts() {
     });
 
     let moss = Moss::with_fetch(Arc::new(MemoryFetch::new()), Secret::new("sk-test"));
-    let (mut session, first) = Session::new(Setup::new(Endpoint::new(LiveModel::Live))).unwrap();
+    let (mut session, first) = Session::new(Setup::call(LiveModel::Live)).unwrap();
     let cancel = CancellationToken::new();
     let (mut writer, mut reader) = moss.connect_live_async(&format!("ws://{address}"), &cancel).await.unwrap();
     writer.send_async(&first).await.unwrap();
@@ -204,7 +200,14 @@ async fn a_call_over_a_real_socket_sets_up_plays_and_reports_receipts() {
                         writer.send_async(&receipt).await.unwrap();
                     }
                 }
-                Effect::Ready { .. } | Effect::Heard(_) | Effect::Flush | Effect::ToolCall(_) | Effect::ToolCancelled(_) | Effect::Closing(_) => {}
+                Effect::Ready { .. }
+                | Effect::Flush
+                | Effect::ToolCall(_)
+                | Effect::ToolCancelled { .. }
+                | Effect::InputTranscript { .. }
+                | Effect::OutputTranscript { .. }
+                | Effect::Warning { .. }
+                | Effect::Closing { .. } => {}
             }
         }
     };

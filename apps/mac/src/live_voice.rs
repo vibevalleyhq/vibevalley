@@ -1,16 +1,16 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
-use serde::Deserialize;
-use serde_json::json;
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tokio_util::sync::CancellationToken;
 use vibevalley_protocol::HostLiveVoicePhase as Phase;
 pub use vibevalley_protocol::HostLiveVoiceState as State;
-use vibevalley_server::gateway::api::SharedLiveVoice;
+use vibevalley_realtime::moss::{
+    Effect, Error as RealtimeError, Incoming, LiveFrame, LiveReader, LiveWriter, SETUP_TIMEOUT, Session, Setup, ToolCall, connect_async, pcm16_frames_duration,
+};
+use vibevalley_server::gateway::api::{LiveVoiceOutbound, SharedLiveVoice};
 
 #[derive(Default)]
 struct Call {
@@ -86,11 +86,11 @@ pub fn mute(owner: &str, muted: bool) -> State {
 }
 
 trait Audio {
-    fn start(&mut self) -> Result<(), String>;
+    fn start(&mut self, output_sample_rate: u32) -> Result<(), String>;
     fn microphone(&mut self) -> Result<Vec<u8>, String>;
     fn append(&mut self, bytes: &[u8]) -> Result<(), String>;
     fn completed(&self) -> u64;
-    fn cut(&mut self) -> Result<(), String>;
+    fn cut(&mut self, output_sample_rate: u32) -> Result<(), String>;
     fn stop(&mut self);
 }
 
@@ -136,9 +136,9 @@ impl Audio for NativeAudio {
         crate::audio::capture_stop();
         crate::audio::stop();
     }
-    fn start(&mut self) -> Result<(), String> {
+    fn start(&mut self, output_sample_rate: u32) -> Result<(), String> {
         crate::audio::capture_start()?;
-        self.cut()
+        self.cut(output_sample_rate)
     }
     fn microphone(&mut self) -> Result<Vec<u8>, String> {
         crate::audio::capture_read()
@@ -149,11 +149,41 @@ impl Audio for NativeAudio {
     fn completed(&self) -> u64 {
         crate::audio::completed_frames()
     }
-    fn cut(&mut self) -> Result<(), String> {
+    fn cut(&mut self, output_sample_rate: u32) -> Result<(), String> {
         crate::audio::start_pcm(crate::audio::PcmFormat {
-            sample_rate: 48_000,
+            sample_rate: output_sample_rate,
             channels: 1,
         })
+    }
+}
+
+trait LiveSink: Send {
+    fn send_event<'a>(&'a mut self, event: &'a LiveFrame) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>>;
+    fn send_binary<'a>(&'a mut self, frame: Vec<u8>) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>>;
+    fn close(self) -> Pin<Box<dyn Future<Output = ()> + Send>>;
+}
+
+trait LiveSource: Send {
+    fn recv<'a>(&'a mut self) -> Pin<Box<dyn Future<Output = Result<Incoming, WireError>> + Send + 'a>>;
+}
+
+impl LiveSink for LiveWriter {
+    fn send_event<'a>(&'a mut self, event: &'a LiveFrame) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>> {
+        Box::pin(async move { self.send_async(event).await.map_err(|e| WireError::Failed(e.to_string())) })
+    }
+
+    fn send_binary<'a>(&'a mut self, frame: Vec<u8>) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>> {
+        Box::pin(async move { self.send_binary_async(frame).await.map_err(|e| WireError::Failed(e.to_string())) })
+    }
+
+    fn close(self) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        Box::pin(self.close_async())
+    }
+}
+
+impl LiveSource for LiveReader {
+    fn recv<'a>(&'a mut self) -> Pin<Box<dyn Future<Output = Result<Incoming, WireError>> + Send + 'a>> {
+        Box::pin(async move { self.recv_async().await.map_err(|e| WireError::Failed(e.to_string())) })
     }
 }
 
@@ -190,56 +220,33 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
         if cancel.is_cancelled() {
             return Ok(());
         }
-        let mut request = line.url().into_client_request().map_err(|_| "invalid MOSS address")?;
-        request.headers_mut().insert(
-            "Authorization",
-            format!("Bearer {}", line.bearer_token()).parse().map_err(|_| "invalid MOSS credentials")?,
-        );
-        let (socket, _) = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Ok(()),
-            result = tokio::time::timeout(Duration::from_secs(20), tokio_tungstenite::connect_async(request)) => {
-                result.map_err(|_| "MOSS connection timed out")?.map_err(|_| "MOSS connection failed")?
+        let setup = line.setup();
+        let url = setup.url();
+        let key = vibevalley_kit::core::Secret::new(line.bearer_token());
+        let outgoing = line.take_outgoing().ok_or("MOSS outgoing channel already taken")?;
+        let (writer, reader) = match connect_async(&url, &key, &cancel).await {
+            Ok(pair) => pair,
+            Err(RealtimeError::Cancelled) => return Ok(()),
+            Err(err) => {
+                tracing::warn!(url = %url, error = %err, "MOSS Live connection failed");
+                return Err(WireError::Failed(err.to_string()));
             }
         };
-        session(
-            socket,
-            SessionMessages {
-                update: line.session_update(),
-                outgoing: line.take_outgoing().ok_or("MOSS outgoing channel already taken")?,
+        let voice_events = voice.clone();
+        let agent_id = voice_call.agent_id.clone();
+        session_loop(
+            writer,
+            reader,
+            SessionDriver {
+                setup,
+                outgoing,
                 cancel: cancel.clone(),
             },
             NativeAudio { _lease: audio },
-            |raw, event| {
-                line.heard(raw);
-                match event {
-                    Event::InputTranscript { data } => {
-                        voice
-                            .heard(&voice_call.agent_id, &data.text, (!data.turn.is_empty()).then_some(data.turn.as_str()))
-                            .map_err(|e| e.message)?;
-                        call().lock().state.heard = data.text.clone();
-                    }
-                    Event::OutputTranscript { data } => {
-                        voice.said(&voice_call.agent_id, &data.text).map_err(|e| e.message)?;
-                        call().lock().state.said = data.text.clone();
-                    }
-                    _ => {}
-                }
-                Ok(())
-            },
-            || call().lock().state.muted,
-            || {
-                call().lock().state.phase = Phase::Live;
-            },
-            |raw_level| {
-                let mut current = call().lock();
-                if current.state.muted {
-                    current.state.mic_level = 0.0;
-                } else {
-                    let prev = current.state.mic_level;
-                    let next = if raw_level <= 0.001 { prev * 0.45 } else { prev * 0.5 + raw_level * 0.5 };
-                    current.state.mic_level = if next < 0.005 { 0.0 } else { next };
-                }
+            LiveCallHooks {
+                voice: &voice_events,
+                agent_id: &agent_id,
+                line: line.as_ref(),
             },
         )
         .await
@@ -249,233 +256,253 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
     let _ = tokio::task::spawn_blocking(move || voice.stop(&agent_id)).await;
     match result {
         Ok(()) | Err(WireError::Cancelled) => Ok(()),
-        Err(WireError::Failed(error)) => Err(error),
+        Err(WireError::Failed(error)) => {
+            tracing::warn!(error = %error, "MOSS Live call ended with error");
+            Err(error)
+        }
     }
 }
 
-#[derive(Deserialize)]
-struct Attached {
-    session_id: String,
-    memory_scope: String,
-    delegation: String,
-}
-#[derive(Deserialize)]
-struct Updated {
-    error: String,
-}
-#[derive(Clone, Deserialize)]
-struct Piece {
-    chunk_id: String,
-    run_id: String,
-    turn_id: String,
-}
-#[derive(Deserialize)]
-struct Turn {
-    #[serde(default)]
-    run_id: String,
-    #[serde(default)]
-    turn_id: String,
-}
-#[derive(Deserialize)]
-struct Transcript {
-    text: String,
-    #[serde(default)]
-    turn: String,
+enum Heard {
+    Input { text: String, turn: Option<String>, is_final: bool },
+    Output { text: String, is_final: bool },
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "action")]
-enum Event {
-    #[serde(rename = "session_attached")]
-    Attached { data: Attached },
-    #[serde(rename = "session.updated")]
-    Updated { data: Updated },
-    #[serde(rename = "response.audio.context")]
-    Audio { data: Piece },
-    #[serde(rename = "response.audio.done")]
-    AudioDone { data: Turn },
-    #[serde(rename = "response.audio.stop", alias = "response.interrupted")]
-    Cut { data: Turn },
-    #[serde(rename = "input.transcript.done")]
-    InputTranscript { data: Transcript },
-    #[serde(rename = "output.transcript.done")]
-    OutputTranscript { data: Transcript },
-    #[serde(rename = "session.closing")]
-    Closing,
-    #[serde(rename = "error")]
-    Error,
-    #[serde(other)]
-    Other,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Handshake {
-    Attaching,
-    Configuring,
-    Live,
-}
-
-struct Playing {
-    piece: Piece,
-    end: u64,
-}
-
-struct SessionMessages {
-    update: String,
-    outgoing: tokio::sync::mpsc::Receiver<String>,
+struct SessionDriver {
+    setup: Setup,
+    outgoing: tokio::sync::mpsc::Receiver<LiveVoiceOutbound>,
     cancel: CancellationToken,
 }
 
-async fn session<S, A: Audio>(
-    socket: S,
-    messages: SessionMessages,
-    audio: A,
-    mut heard: impl FnMut(&str, &Event) -> Result<(), WireError>,
-    muted: impl Fn() -> bool,
-    ready: impl Fn(),
-    mut on_mic_level: impl FnMut(f64),
-) -> Result<(), WireError>
-where
-    S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>>
-        + futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error>
-        + Unpin,
-{
-    let mut audio = HeldAudio(audio);
-    let SessionMessages { update, mut outgoing, cancel } = messages;
-    let (mut writer, mut reader) = socket.split();
-    async fn send<S>(writer: &mut S, cancel: &CancellationToken, message: Message) -> Result<(), WireError>
-    where
-        S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
-    {
-        tokio::select! {
-            biased;
-            () = cancel.cancelled() => Err(WireError::Cancelled),
-            result = tokio::time::timeout(Duration::from_secs(5), writer.send(message)) => {
-                result.map_err(|_| "MOSS send timed out")?.map_err(|_| WireError::Failed("MOSS connection ended".into()))
+trait CallHooks: Send {
+    fn on_heard(&mut self, _heard: Heard) -> Result<(), WireError> {
+        Ok(())
+    }
+    fn on_tool_call(&mut self, _call: ToolCall) {}
+    fn muted(&self) -> bool {
+        false
+    }
+    fn ready(&self) {}
+    fn on_mic_level(&mut self, _level: f64) {}
+}
+
+struct LiveCallHooks<'a> {
+    voice: &'a SharedLiveVoice,
+    agent_id: &'a str,
+    line: &'a dyn vibevalley_server::gateway::api::LiveVoiceLine,
+}
+
+impl CallHooks for LiveCallHooks<'_> {
+    fn on_heard(&mut self, heard: Heard) -> Result<(), WireError> {
+        match heard {
+            Heard::Input { text, turn, is_final: false } => {
+                let _ = turn;
+                call().lock().state.heard = text;
+            }
+            Heard::Input { text, turn, is_final: true } => {
+                let turn_ref = turn.as_deref().filter(|t| !t.is_empty());
+                self.voice.heard(self.agent_id, &text, turn_ref).map_err(|e| e.message)?;
+                call().lock().state.heard = text;
+            }
+            Heard::Output { text, is_final: false } => {
+                call().lock().state.said = text;
+            }
+            Heard::Output { text, is_final: true } => {
+                self.voice.said(self.agent_id, &text).map_err(|e| e.message)?;
+                call().lock().state.said = text;
             }
         }
+        Ok(())
     }
-    send(&mut writer, &cancel, Message::text(r#"{"action":"attach_session","memory_scope":"session"}"#)).await?;
-    let mut handshake = Handshake::Attaching;
-    let deadline = tokio::time::sleep(Duration::from_secs(20));
+
+    fn on_tool_call(&mut self, call_req: ToolCall) {
+        self.line.on_tool_call(call_req);
+    }
+
+    fn muted(&self) -> bool {
+        call().lock().state.muted
+    }
+
+    fn ready(&self) {
+        self.line.on_ready();
+        call().lock().state.phase = Phase::Live;
+    }
+
+    fn on_mic_level(&mut self, raw_level: f64) {
+        let mut current = call().lock();
+        if current.state.muted {
+            current.state.mic_level = 0.0;
+        } else {
+            let prev = current.state.mic_level;
+            let next = if raw_level <= 0.001 { prev * 0.45 } else { prev * 0.5 + raw_level * 0.5 };
+            current.state.mic_level = if next < 0.005 { 0.0 } else { next };
+        }
+    }
+}
+
+async fn send_event_or_cancel<W: LiveSink>(writer: &mut W, cancel: &CancellationToken, event: &LiveFrame) -> Result<(), WireError> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(WireError::Cancelled),
+        res = writer.send_event(event) => res,
+    }
+}
+
+async fn send_binary_or_cancel<W: LiveSink>(writer: &mut W, cancel: &CancellationToken, frame: Vec<u8>) -> Result<(), WireError> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(WireError::Cancelled),
+        res = writer.send_binary(frame) => res,
+    }
+}
+
+async fn session_loop<W: LiveSink, R: LiveSource, A: Audio, C: CallHooks>(
+    mut writer: W,
+    mut reader: R,
+    driver: SessionDriver,
+    audio: A,
+    mut hooks: C,
+) -> Result<(), WireError> {
+    let mut audio = HeldAudio(audio);
+    let SessionDriver { setup, mut outgoing, cancel } = driver;
+    let (mut session, first) = Session::new(setup).map_err(|e| WireError::Failed(e.to_string()))?;
+    send_event_or_cancel(&mut writer, &cancel, &first).await?;
+
+    let deadline = tokio::time::sleep(SETUP_TIMEOUT);
     tokio::pin!(deadline);
     let mut tick = tokio::time::interval(Duration::from_millis(20));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut piece: Option<Piece> = None;
-    let mut playing: VecDeque<Playing> = VecDeque::new();
-    let mut seen = HashSet::new();
-    let mut finished: HashMap<String, String> = HashMap::new();
-    let mut queued = 0u64;
-    let mut active: Option<(String, String)> = None;
-    let mut ended = HashSet::new();
-    let mut discard_audio = false;
-    let mut was_muted = false;
+
+    let mut output_rate: u32 = 48_000;
+    let mut played_base = Duration::ZERO;
+
     loop {
         tokio::select! {
             biased;
-            () = cancel.cancelled() => { audio.stop(); let _ = tokio::time::timeout(Duration::from_millis(500), writer.close()).await; return Ok(()); }
-            _ = &mut deadline, if handshake != Handshake::Live => return Err("MOSS session setup timed out".into()),
-            next = reader.next() => match next {
-                Some(Ok(Message::Text(raw))) => {
-                    if raw.len() > 64 * 1024 { return Err("MOSS text frame is too large".into()); }
-                    let event = serde_json::from_str::<Event>(&raw).map_err(|_| "invalid MOSS frame")?;
-                    match &event {
-                        Event::Attached { data } => {
-                            if handshake != Handshake::Attaching || data.session_id.is_empty() || data.memory_scope != "session" || data.delegation != "none" {
-                                return Err("MOSS session options were refused".into());
-                            }
-                            handshake = Handshake::Configuring;
-                            send(&mut writer, &cancel, Message::text(update.clone())).await?;
-                        }
-                        Event::Updated { data } => {
-                            if handshake != Handshake::Configuring || !data.error.is_empty() { return Err("MOSS configuration was refused".into()); }
-                            send(&mut writer, &cancel, Message::text(r#"{"action":"media.mode","binary_protocol":"tagged-v1"}"#)).await?;
-                            audio.start()?;
-                            if cancel.is_cancelled() { return Ok(()); }
-                            send(&mut writer, &cancel, Message::text(r#"{"action":"mic_state","enabled":true}"#)).await?;
-                            handshake = Handshake::Live;
-                            ready();
-                        }
-                        Event::Audio { data } if handshake == Handshake::Live => {
-                            if ended.contains(&data.run_id) { piece = None; discard_audio = true; continue; }
-                            if active.as_ref().is_some_and(|(run, turn)| run != &data.run_id || turn != &data.turn_id) {
-                                return Err("MOSS interleaved two audio runs".into());
-                            }
-                            if [&data.chunk_id, &data.run_id, &data.turn_id].iter().any(|s| s.is_empty() || s.len() > 256) || seen.len() >= 4096 || !seen.insert(data.chunk_id.clone()) {
-                                return Err("MOSS audio context is invalid or repeated".into());
-                            }
-                            active = Some((data.run_id.clone(), data.turn_id.clone()));
-                            discard_audio = false;
-                            piece = Some(data.clone());
-                        }
-                        Event::AudioDone { data } => {
-                            if !ended.contains(&data.run_id) && active.as_ref().is_some_and(|(run, turn)| run == &data.run_id && turn == &data.turn_id) {
-                                finished.insert(data.run_id.clone(), data.turn_id.clone());
-                            }
-                        }
-                        Event::Cut { data } => {
-                            let Some((run, turn)) = active.as_ref() else { continue };
-                            if !data.run_id.is_empty() && (&data.run_id != run || (!data.turn_id.is_empty() && &data.turn_id != turn)) { continue; }
-                            let (run, turn) = active.take().unwrap();
-                            ended.insert(run.clone());
-                            piece = None;
-                            discard_audio = true;
-                            audio.cut()?;
-                            queued = 0;
-                            playing.clear();
-                            finished.clear();
-                            send(&mut writer, &cancel, Message::text(json!({"action":"playback.stopped","run_id":run,"turn_id":turn,"played_audio_ms":0}).to_string())).await?;
-                        }
-                        Event::Closing => return Ok(()),
-                        Event::Error => return Err("MOSS refused the voice session".into()),
-                        Event::InputTranscript { data } | Event::OutputTranscript { data } if data.text.len() > 16000 => return Err("MOSS transcript is too large".into()),
-                        Event::Audio { .. } | Event::InputTranscript { .. } | Event::OutputTranscript { .. } | Event::Other => {}
-                    }
-                    heard(&raw, &event)?;
-                }
-                Some(Ok(Message::Binary(bytes))) if handshake == Handshake::Live => {
-                    if discard_audio { discard_audio = false; continue; }
-                    let Some(context) = piece.take() else { return Err("MOSS audio arrived without context".into()); };
-                    if bytes.is_empty() || bytes.len() % 2 != 0 || bytes.len() > 48_000 * 2 * 5 { return Err("MOSS PCM frame is invalid".into()); }
-                    audio.append(&bytes)?;
-                    queued += (bytes.len() / 2) as u64;
-                    playing.push_back(Playing { piece: context, end: queued });
-                }
-                Some(Ok(Message::Ping(bytes))) => send(&mut writer, &cancel, Message::Pong(bytes)).await?,
-                Some(Ok(Message::Pong(_) | Message::Frame(_))) => {},
-                Some(Ok(Message::Binary(_))) => return Err("MOSS audio arrived before setup".into()),
-                Some(Ok(Message::Close(_))) | None => return Ok(()),
-                Some(Err(_)) => return Err("MOSS connection failed".into()),
-            },
-            frame = outgoing.recv(), if handshake == Handshake::Live => {
-                if let Some(frame) = frame { send(&mut writer, &cancel, Message::text(frame)).await?; }
+            () = cancel.cancelled() => {
+                audio.stop();
+                writer.close().await;
+                return Ok(());
             }
-            _ = tick.tick(), if handshake == Handshake::Live => {
-                let is_muted = muted();
-                if is_muted != was_muted {
-                    send(&mut writer, &cancel, Message::text(json!({"action":"mic_state","enabled":!is_muted}).to_string())).await?;
-                    was_muted = is_muted;
+            _ = &mut deadline, if !session.is_live() => {
+                return Err("MOSS session setup timed out".into());
+            }
+            next = reader.recv() => match next {
+                Ok(Incoming::Text(raw)) => {
+                    let cur_played = if session.is_live() {
+                        pcm16_frames_duration(audio.completed(), output_rate)
+                    } else {
+                        Duration::ZERO
+                    };
+                    if session.is_live() {
+                        for receipt in session.on_played(played_base + cur_played) {
+                            send_event_or_cancel(&mut writer, &cancel, &receipt).await?;
+                        }
+                    }
+                    let effects = session.on_text(&raw).map_err(|e| WireError::Failed(e.to_string()))?;
+                    for effect in effects {
+                        match effect {
+                            Effect::Send(ev) => send_event_or_cancel(&mut writer, &cancel, &ev).await?,
+                            Effect::Ready { session_id, output_pcm_rate } => {
+                                let rate = output_pcm_rate
+                                    .ok_or_else(|| WireError::Failed("MOSS negotiated unsupported non-PCM output audio".into()))?;
+                                output_rate = rate;
+                                audio.start(rate)?;
+                                if cancel.is_cancelled() {
+                                    audio.stop();
+                                    writer.close().await;
+                                    return Ok(());
+                                }
+                                hooks.ready();
+                                tracing::info!(session_id = %session_id, output_rate = rate, "MOSS Live call live");
+                            }
+                            Effect::Play { audio: bytes, .. } => audio.append(&bytes)?,
+                            Effect::Flush => {
+                                played_base += cur_played;
+                                audio.cut(output_rate)?;
+                            }
+                            Effect::ToolCall(tc) => hooks.on_tool_call(tc),
+                            Effect::ToolCancelled { call_id, reason } => {
+                                tracing::debug!(call_id = %call_id, reason = ?reason, "MOSS cancelled tool call");
+                            }
+                            Effect::InputTranscript { text, turn, is_final } => {
+                                hooks.on_heard(Heard::Input { text, turn, is_final })?;
+                            }
+                            Effect::OutputTranscript { text, is_final } => {
+                                hooks.on_heard(Heard::Output { text, is_final })?;
+                            }
+                            Effect::Warning { code, message } => {
+                                tracing::warn!(code = %code, message = %message, "MOSS Live error event");
+                            }
+                            Effect::Closing { code, reason, reconnect } => {
+                                tracing::info!(code = ?code, reason = ?reason, reconnect = ?reconnect, "MOSS Live closing");
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
+                Ok(Incoming::Audio(bytes)) => {
+                    let effects = session.on_binary(&bytes).map_err(|e| WireError::Failed(e.to_string()))?;
+                    for effect in effects {
+                        match effect {
+                            Effect::Play { audio: pcm, .. } => audio.append(&pcm)?,
+                            Effect::Send(ev) => send_event_or_cancel(&mut writer, &cancel, &ev).await?,
+                            Effect::Flush => {
+                                played_base += pcm16_frames_duration(audio.completed(), output_rate);
+                                audio.cut(output_rate)?;
+                            }
+                            Effect::Ready { .. }
+                            | Effect::ToolCall(_)
+                            | Effect::ToolCancelled { .. }
+                            | Effect::InputTranscript { .. }
+                            | Effect::OutputTranscript { .. }
+                            | Effect::Warning { .. }
+                            | Effect::Closing { .. } => {}
+                        }
+                    }
+                }
+                Ok(Incoming::Closed(closed)) => {
+                    if let Some(err) = closed.into_error(session.is_live()) {
+                        return Err(WireError::Failed(err));
+                    }
+                    return Ok(());
+                }
+                Err(err) => return Err(err),
+            },
+            outbound = outgoing.recv(), if session.is_live() => {
+                if let Some(msg) = outbound {
+                    match msg {
+                        LiveVoiceOutbound::Commentary { event_id, content } => {
+                            match session.append_commentary(event_id, content) {
+                                Ok(checked) => send_event_or_cancel(&mut writer, &cancel, &checked).await?,
+                                Err(err) => tracing::warn!(error = %err, "dropped MOSS commentary frame"),
+                            }
+                        }
+                        LiveVoiceOutbound::ToolAnswer { call_id, output } => {
+                            match session.tool_output(&call_id, output) {
+                                Ok(Some(ev)) => send_event_or_cancel(&mut writer, &cancel, &ev).await?,
+                                Ok(None) => {}
+                                Err(err) => tracing::warn!(call_id = %call_id, error = %err, "dropped MOSS tool answer"),
+                            }
+                        }
+                    }
+                }
+            }
+            _ = tick.tick(), if session.is_live() => {
+                let is_muted = hooks.muted();
+                if let Some(ev) = session.set_mic(!is_muted) {
+                    send_event_or_cancel(&mut writer, &cancel, &ev).await?;
                 }
                 let mic_bytes = audio.microphone()?;
                 if !mic_bytes.is_empty() {
-                    on_mic_level(if is_muted { 0.0 } else { crate::audio::pcm16_rms_level(&mic_bytes) });
+                    hooks.on_mic_level(if is_muted { 0.0 } else { crate::audio::pcm16_rms_level(&mic_bytes) });
                 }
-                for frame in mic_bytes.as_chunks::<640>().0 {
-                    let mut tagged = vec![0u8; 641];
-                    if !is_muted { tagged[1..].copy_from_slice(frame); }
-                    send(&mut writer, &cancel, Message::Binary(tagged.into())).await?;
+                for tagged in session.push_mic(&mic_bytes) {
+                    send_binary_or_cancel(&mut writer, &cancel, tagged).await?;
                 }
-                let completed = audio.completed();
-                while playing.front().is_some_and(|p| p.end <= completed) {
-                    let p = playing.pop_front().unwrap().piece;
-                    send(&mut writer, &cancel, Message::text(json!({"action":"playback.chunk.completed","chunk_id":p.chunk_id,"run_id":p.run_id,"turn_id":p.turn_id}).to_string())).await?;
-                }
-                let done: Vec<_> = finished.keys().filter(|run| !playing.iter().any(|p| &p.piece.run_id == *run)).cloned().collect();
-                for run in done {
-                    let turn = finished.remove(&run).unwrap();
-                    ended.insert(run.clone());
-                    active = None;
-                    send(&mut writer, &cancel, Message::text(json!({"action":"playback.completed","run_id":run,"turn_id":turn}).to_string())).await?;
+                let pos = played_base + pcm16_frames_duration(audio.completed(), output_rate);
+                for receipt in session.on_played(pos) {
+                    send_event_or_cancel(&mut writer, &cancel, &receipt).await?;
                 }
             }
         }
@@ -484,24 +511,35 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::VecDeque;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    use futures_util::{SinkExt, StreamExt};
+    use serde_json::json;
+    use tokio_tungstenite::tungstenite::Message;
+    use vibevalley_realtime::moss::LiveModel;
+
+    use super::*;
 
     #[derive(Default)]
     struct Probe {
         started: AtomicBool,
+        sample_rate: AtomicU64,
         played: AtomicU64,
+        total_played: AtomicU64,
     }
     struct SyntheticAudio {
         probe: Arc<Probe>,
         sent: bool,
+        cap_frames: Option<u64>,
     }
     impl Audio for SyntheticAudio {
         fn stop(&mut self) {
             self.probe.started.store(false, Ordering::SeqCst);
         }
-        fn start(&mut self) -> Result<(), String> {
+        fn start(&mut self, output_sample_rate: u32) -> Result<(), String> {
+            self.probe.sample_rate.store(u64::from(output_sample_rate), Ordering::SeqCst);
             self.probe.started.store(true, Ordering::SeqCst);
             Ok(())
         }
@@ -514,17 +552,29 @@ mod tests {
             })
         }
         fn append(&mut self, bytes: &[u8]) -> Result<(), String> {
-            self.probe.played.fetch_add((bytes.len() / 2) as u64, Ordering::SeqCst);
+            let frames = (bytes.len() / 2) as u64;
+            self.probe.played.fetch_add(frames, Ordering::SeqCst);
+            self.probe.total_played.fetch_add(frames, Ordering::SeqCst);
             Ok(())
         }
         fn completed(&self) -> u64 {
-            self.probe.played.load(Ordering::SeqCst)
+            let played = self.probe.played.load(Ordering::SeqCst);
+            self.cap_frames.map_or(played, |cap| played.min(cap))
         }
-        fn cut(&mut self) -> Result<(), String> {
+        fn cut(&mut self, output_sample_rate: u32) -> Result<(), String> {
+            self.probe.sample_rate.store(u64::from(output_sample_rate), Ordering::SeqCst);
             self.probe.played.store(0, Ordering::SeqCst);
+            self.cap_frames = None;
             Ok(())
         }
     }
+
+    fn test_setup() -> Setup {
+        Setup::call(LiveModel::Live)
+    }
+
+    struct NoopHooks;
+    impl CallHooks for NoopHooks {}
 
     #[tokio::test]
     async fn regression_moss_handshake_tagged_microphone_and_playback_receipts_use_one_socket() {
@@ -536,7 +586,9 @@ mod tests {
             let (tcp, _) = listener.accept().await.unwrap();
             let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
             let attach = socket.next().await.unwrap().unwrap().into_text().unwrap();
-            assert_eq!(serde_json::from_str::<serde_json::Value>(&attach).unwrap()["action"], "attach_session");
+            let attach_json: serde_json::Value = serde_json::from_str(&attach).unwrap();
+            assert_eq!(attach_json["action"], "attach_session");
+            assert_eq!(attach_json["delegation"]["type"], "none");
             assert!(!server_probe.started.load(Ordering::SeqCst));
             socket
                 .send(Message::text(
@@ -544,9 +596,21 @@ mod tests {
                 ))
                 .await
                 .unwrap();
-            assert_eq!(socket.next().await.unwrap().unwrap().into_text().unwrap(), r#"{"action":"session.update"}"#);
+            let update = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&update).unwrap()["action"], "session.update");
             assert!(!server_probe.started.load(Ordering::SeqCst));
-            socket.send(Message::text(r#"{"action":"session.updated","data":{"error":""}}"#)).await.unwrap();
+            // Absent `error` field in `session.updated` must succeed.
+            socket.send(Message::text(r#"{"action":"session.updated","data":{}}"#)).await.unwrap();
+            let media_req = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&media_req).unwrap()["action"], "media.configure");
+            assert!(!server_probe.started.load(Ordering::SeqCst));
+            // Server negotiates 24 kHz PCM output.
+            socket
+                .send(Message::text(
+                    r#"{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":24000},"playback":"client"}}"#,
+                ))
+                .await
+                .unwrap();
             for action in ["media.mode", "mic_state"] {
                 let message = socket.next().await.unwrap().unwrap().into_text().unwrap();
                 assert_eq!(serde_json::from_str::<serde_json::Value>(&message).unwrap()["action"], action);
@@ -557,6 +621,7 @@ mod tests {
                 ))
                 .await
                 .unwrap();
+            // 20 ms of 24 kHz mono PCM16 = 960 bytes.
             socket.send(Message::Binary(vec![0; 960].into())).await.unwrap();
             socket
                 .send(Message::text(r#"{"action":"response.audio.done","data":{"run_id":"r","turn_id":"t"}}"#))
@@ -592,30 +657,32 @@ mod tests {
             }
             socket.send(Message::text(r#"{"action":"session.closing"}"#)).await.unwrap();
         });
-        let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}")).await.unwrap();
         let cancel = CancellationToken::new();
+        let (writer, reader) = connect_async(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
+            .await
+            .unwrap();
         let (_out, outgoing) = tokio::sync::mpsc::channel(16);
-        session(
-            socket,
-            SessionMessages {
-                update: r#"{"action":"session.update"}"#.into(),
+        session_loop(
+            writer,
+            reader,
+            SessionDriver {
+                setup: test_setup(),
                 outgoing,
                 cancel,
             },
             SyntheticAudio {
                 probe: probe.clone(),
                 sent: false,
+                cap_frames: None,
             },
-            |_, _| Ok(()),
-            || false,
-            || {},
-            |_| {},
+            NoopHooks,
         )
         .await
         .unwrap();
         server.await.unwrap();
         assert!(!probe.started.load(Ordering::SeqCst));
-        assert_eq!(probe.played.load(Ordering::SeqCst), 480);
+        assert_eq!(probe.sample_rate.load(Ordering::SeqCst), 24_000);
+        assert_eq!(probe.total_played.load(Ordering::SeqCst), 480);
     }
 
     #[tokio::test]
@@ -628,38 +695,40 @@ mod tests {
             socket.next().await.unwrap().unwrap();
             socket
                 .send(Message::text(
-                    r#"{"action":"session_attached","data":{"session_id":"s","memory_scope":"account","delegation":"none"}}"#,
+                    r#"{"action":"session_attached","data":{"session_id":"s","memory_scope":"user","delegation":"none"}}"#,
                 ))
                 .await
                 .unwrap();
         });
-        let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}")).await.unwrap();
         let cancel = CancellationToken::new();
+        let (writer, reader) = connect_async(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
+            .await
+            .unwrap();
         let (_out, outgoing) = tokio::sync::mpsc::channel(16);
         let probe = Arc::new(Probe::default());
-        let result = session(
-            socket,
-            SessionMessages {
-                update: String::new(),
+        let result = session_loop(
+            writer,
+            reader,
+            SessionDriver {
+                setup: test_setup(),
                 outgoing,
                 cancel,
             },
             SyntheticAudio {
                 probe: probe.clone(),
                 sent: false,
+                cap_frames: None,
             },
-            |_, _| Ok(()),
-            || false,
-            || {},
-            |_| {},
+            NoopHooks,
         )
         .await;
-        assert!(matches!(result, Err(WireError::Failed(error)) if error.contains("options")));
+        assert!(matches!(result, Err(WireError::Failed(error)) if error.contains("refused")));
         assert!(!probe.started.load(Ordering::SeqCst));
         server.await.unwrap();
     }
+
     #[tokio::test]
-    async fn regression_interrupted_moss_runs_ignore_late_audio_and_completion() {
+    async fn regression_interrupted_moss_runs_report_played_ms_drop_late_frames_and_keep_subsequent_runs_synced() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
@@ -675,93 +744,138 @@ mod tests {
             socket.next().await.unwrap().unwrap();
             socket.send(Message::text(r#"{"action":"session.updated","data":{"error":""}}"#)).await.unwrap();
             socket.next().await.unwrap().unwrap();
-            socket.next().await.unwrap().unwrap();
             socket
                 .send(Message::text(
-                    r#"{"action":"response.audio.context","data":{"chunk_id":"c","run_id":"r","turn_id":"t"}}"#,
+                    r#"{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":48000},"playback":"client"}}"#,
                 ))
                 .await
                 .unwrap();
+            socket.next().await.unwrap().unwrap();
+            socket.next().await.unwrap().unwrap();
+            // Send 200 ms of 48 kHz mono PCM (19200 bytes) for run r1 while player reports 100 ms (4800 frames) rendered.
             socket
-                .send(Message::text(r#"{"action":"response.interrupted","data":{"run_id":"r","turn_id":"t"}}"#))
+                .send(Message::text(
+                    r#"{"action":"response.audio.context","data":{"chunk_id":"c1","run_id":"r1","turn_id":"t"}}"#,
+                ))
+                .await
+                .unwrap();
+            socket.send(Message::Binary(vec![0; 19_200].into())).await.unwrap();
+            socket
+                .send(Message::text(r#"{"action":"response.interrupted","data":{"run_id":"r1","turn_id":"t"}}"#))
                 .await
                 .unwrap();
             let stopped = socket.next().await.unwrap().unwrap().into_text().unwrap();
-            assert_eq!(serde_json::from_str::<serde_json::Value>(&stopped).unwrap()["action"], "playback.stopped");
+            let stopped_json: serde_json::Value = serde_json::from_str(&stopped).unwrap();
+            assert_eq!(stopped_json["action"], "playback.stopped");
+            assert_eq!(stopped_json["run_id"], "r1");
+            assert_eq!(stopped_json["played_audio_ms"], 100);
+            // Late audio and done for interrupted r1 are ignored.
             socket
                 .send(Message::text(
-                    r#"{"action":"response.audio.context","data":{"chunk_id":"late","run_id":"r","turn_id":"t"}}"#,
+                    r#"{"action":"response.audio.context","data":{"chunk_id":"late","run_id":"r1","turn_id":"t"}}"#,
                 ))
                 .await
                 .unwrap();
             socket.send(Message::Binary(vec![0; 960].into())).await.unwrap();
             socket
-                .send(Message::text(r#"{"action":"response.audio.done","data":{"run_id":"r","turn_id":"t"}}"#))
+                .send(Message::text(r#"{"action":"response.audio.done","data":{"run_id":"r1","turn_id":"t"}}"#))
                 .await
                 .unwrap();
-            socket.send(Message::Ping(vec![1].into())).await.unwrap();
-            // Ping is behind every late frame, so its reply observes that processing finished.
-            assert!(matches!(socket.next().await.unwrap().unwrap(), Message::Pong(_)));
+            // Subsequent run r2 after audio.cut() resets completed() to 0 must still receipt via played_base!
+            socket
+                .send(Message::text(
+                    r#"{"action":"response.audio.context","data":{"chunk_id":"c2","run_id":"r2","turn_id":"t2"}}"#,
+                ))
+                .await
+                .unwrap();
+            socket.send(Message::Binary(vec![0; 1920].into())).await.unwrap();
+            socket
+                .send(Message::text(r#"{"action":"response.audio.done","data":{"run_id":"r2","turn_id":"t2"}}"#))
+                .await
+                .unwrap();
+            let mut got_chunk2 = false;
+            let mut got_done2 = false;
+            while !(got_chunk2 && got_done2) {
+                let text = tokio::time::timeout(Duration::from_secs(5), socket.next())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap()
+                    .into_text()
+                    .unwrap();
+                let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+                match v["action"].as_str().unwrap() {
+                    "playback.chunk.completed" if v["run_id"] == "r2" && v["chunk_id"] == "c2" => got_chunk2 = true,
+                    "playback.completed" if v["run_id"] == "r2" => got_done2 = true,
+                    unexpected => panic!("unexpected {unexpected}: {v}"),
+                }
+            }
             socket.send(Message::text(r#"{"action":"session.closing"}"#)).await.unwrap();
         });
-        let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}")).await.unwrap();
         let cancel = CancellationToken::new();
+        let (writer, reader) = connect_async(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
+            .await
+            .unwrap();
         let (_out, outgoing) = tokio::sync::mpsc::channel(16);
         let probe = Arc::new(Probe::default());
-        session(
-            socket,
-            SessionMessages {
-                update: String::new(),
+        session_loop(
+            writer,
+            reader,
+            SessionDriver {
+                setup: test_setup(),
                 outgoing,
                 cancel,
             },
             SyntheticAudio {
                 probe: probe.clone(),
                 sent: true,
+                cap_frames: Some(4_800),
             },
-            |_, _| Ok(()),
-            || false,
-            || {},
-            |_| {},
+            NoopHooks,
         )
         .await
         .unwrap();
         server.await.unwrap();
-        assert_eq!(probe.played.load(Ordering::SeqCst), 0);
+        assert_eq!(probe.total_played.load(Ordering::SeqCst), 9_600 + 960);
     }
-    struct SlowSocket {
-        reads: VecDeque<Message>,
+
+    struct SlowSink {
         sent: usize,
         blocked: tokio::sync::mpsc::Sender<()>,
     }
-    impl futures_util::Stream for SlowSocket {
-        type Item = Result<Message, tokio_tungstenite::tungstenite::Error>;
-        fn poll_next(mut self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<Option<Self::Item>> {
-            match self.reads.pop_front() {
-                Some(message) => std::task::Poll::Ready(Some(Ok(message))),
-                None => std::task::Poll::Pending,
-            }
+
+    impl LiveSink for SlowSink {
+        fn send_event<'a>(&'a mut self, _event: &'a LiveFrame) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>> {
+            Box::pin(async move {
+                self.sent += 1;
+                Ok(())
+            })
+        }
+
+        fn send_binary<'a>(&'a mut self, _frame: Vec<u8>) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>> {
+            Box::pin(async move {
+                let _ = self.blocked.try_send(());
+                std::future::pending::<Result<(), WireError>>().await
+            })
+        }
+
+        fn close(self) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+            Box::pin(async {})
         }
     }
-    impl futures_util::Sink<Message> for SlowSocket {
-        type Error = tokio_tungstenite::tungstenite::Error;
-        fn poll_ready(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
-            if self.sent >= 4 {
-                let _ = self.blocked.try_send(());
-                std::task::Poll::Pending
-            } else {
-                std::task::Poll::Ready(Ok(()))
-            }
-        }
-        fn start_send(mut self: std::pin::Pin<&mut Self>, _: Message) -> Result<(), Self::Error> {
-            self.sent += 1;
-            Ok(())
-        }
-        fn poll_flush(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
-            std::task::Poll::Ready(Ok(()))
-        }
-        fn poll_close(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
-            std::task::Poll::Pending
+
+    struct StubSource {
+        reads: VecDeque<Incoming>,
+    }
+
+    impl LiveSource for StubSource {
+        fn recv<'a>(&'a mut self) -> Pin<Box<dyn Future<Output = Result<Incoming, WireError>> + Send + 'a>> {
+            Box::pin(async move {
+                match self.reads.pop_front() {
+                    Some(msg) => Ok(msg),
+                    None => std::future::pending().await,
+                }
+            })
         }
     }
 
@@ -771,32 +885,31 @@ mod tests {
         let cancel = CancellationToken::new();
         let (_out, outgoing) = tokio::sync::mpsc::channel(16);
         let probe = Arc::new(Probe::default());
-        let socket = SlowSocket {
+        let writer = SlowSink { sent: 0, blocked };
+        let reader = StubSource {
             reads: VecDeque::from([
-                Message::text(r#"{"action":"session_attached","data":{"session_id":"s","memory_scope":"session","delegation":"none"}}"#),
-                Message::text(r#"{"action":"session.updated","data":{"error":""}}"#),
+                Incoming::Text(json!({"action":"session_attached","data":{"session_id":"s","memory_scope":"session","delegation":"none"}}).to_string()),
+                Incoming::Text(r#"{"action":"session.updated","data":{"error":""}}"#.into()),
+                Incoming::Text(r#"{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":48000},"playback":"client"}}"#.into()),
             ]),
-            sent: 0,
-            blocked,
         };
         let worker_probe = probe.clone();
         let worker_cancel = cancel.clone();
         let worker = tokio::spawn(async move {
-            session(
-                socket,
-                SessionMessages {
-                    update: String::new(),
+            session_loop(
+                writer,
+                reader,
+                SessionDriver {
+                    setup: test_setup(),
                     outgoing,
                     cancel: worker_cancel,
                 },
                 SyntheticAudio {
                     probe: worker_probe,
                     sent: false,
+                    cap_frames: None,
                 },
-                |_, _| Ok(()),
-                || false,
-                || {},
-                |_| {},
+                NoopHooks,
             )
             .await
         });

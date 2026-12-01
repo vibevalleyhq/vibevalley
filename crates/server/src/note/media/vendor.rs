@@ -675,8 +675,10 @@ impl Moss {
     }
 
     pub fn prepare_speech(model: &str, text: &str, voice: &str, format: &str) -> Result<MossBody, VendorError> {
-        let pro = model.starts_with("moss-tts-1.0-pro");
-        let pauses_ok = if pro {
+        let flash = model
+            .parse::<vibevalley_realtime::moss::SpeechModel>()
+            .is_ok_and(vibevalley_realtime::moss::SpeechModel::is_flash);
+        let pauses_ok = if !flash {
             !text.contains("[pause")
         } else {
             static PAUSE_ANY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\[pause[^\]]*\]").expect("regex"));
@@ -813,7 +815,10 @@ impl Moss {
 
     /// Streams SSE speech events into `tx`; ends with `Done` or fails.
     pub async fn speech_stream(&self, key: &str, body: &MossBody, stop: &Stop, tx: tokio::sync::mpsc::Sender<SpeechEvent>) -> Result<(), StreamError> {
-        let flash = body.0["model"].as_str().is_some_and(|m| m.starts_with("moss-tts-1.5-flash"));
+        let flash = body.0["model"]
+            .as_str()
+            .and_then(|m| m.parse::<vibevalley_realtime::moss::SpeechModel>().ok())
+            .is_some_and(vibevalley_realtime::moss::SpeechModel::is_flash);
         if !flash || body.0["response_format"] != "pcm" {
             return Err(StreamError::Vendor(invalid_input()));
         }

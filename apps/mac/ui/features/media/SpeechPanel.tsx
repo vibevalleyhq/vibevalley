@@ -46,7 +46,10 @@ export function SpeechPanel() {
   const text = signal("");
   const format = signal<MediaAudioFormat>("wav");
   const execution = signal<"synchronous" | "asynchronous" | "streaming">("synchronous");
-  const flashSupported = () => status()?.speech?.model.startsWith("moss-tts-1.5-flash") === true;
+  const flashSupported = () => {
+    const model = status()?.speech?.model ?? "";
+    return model.startsWith("moss-tts-1.5-flash") || model.startsWith("moss-tts-2.0-flash");
+  };
   const submitted = signal<{ request: MediaSpeechRequest; model: string; name: string } | undefined>(undefined);
   const error = signal<string | undefined>(undefined);
   const act = createAct((e) => error.set(e));

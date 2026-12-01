@@ -253,6 +253,9 @@ async fn answer_async(state: &Mutex<State>, r: Request, cancel: CancellationToke
         );
     }
     if path == format!("{MOSS}/audio/voices") && r.method == "GET" {
+        if auth == "Bearer test-live-refused" {
+            return json_response(401, &json!({ "error": { "code": "authentication_error", "message": "invalid key" } }));
+        }
         let last = query.contains("after");
         let account = if auth == "Bearer test-voice-second" { "second" } else { "first" };
         let speech = auth == "Bearer test-speech-a" || auth == "Bearer test-speech-b" || auth.starts_with("Bearer test-audio");
@@ -325,6 +328,13 @@ async fn answer_async(state: &Mutex<State>, r: Request, cancel: CancellationToke
     }
     if path == format!("{MOSS}/realtime") && r.method == "GET" {
         return empty(if auth == "Bearer test-live-refused" { 401 } else { 426 });
+    }
+    if path == format!("{MOSS}/audio/transcriptions") && r.method == "POST" && form {
+        let parts = multipart(&kind, &body);
+        if !parts.iter().any(|p| p.0 == "file" && p.1.is_some() && !p.2.is_empty()) {
+            return empty(400);
+        }
+        return json_response(200, &json!({ "text": "First synthetic speaker. Second synthetic speaker." }));
     }
     if path == format!("{MOSS}/audio/transcriptions") && r.method == "POST" && !form {
         let file = input["file_id"].as_str().unwrap_or("");

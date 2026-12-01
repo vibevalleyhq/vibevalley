@@ -46,7 +46,9 @@ pub const IMAGE_MODELS: [&str; 4] = [
 ];
 pub const LIVE_MODELS: [&str; 2] = ["moss-live-1.0", "moss-live-1.0-2026-11-02"];
 pub const SPEAKERS_MODELS: [&str; 2] = ["moss-ttsd-1.0", "moss-ttsd-1.0-2026-03-20"];
-pub const SPEECH_MODELS: [&str; 4] = [
+pub const SPEECH_MODELS: [&str; 6] = [
+    "moss-tts-2.0-flash-preview",
+    "moss-tts-2.0-flash-preview-2026-11-04",
     "moss-tts-1.5-flash",
     "moss-tts-1.5-flash-2026-06-26",
     "moss-tts-1.0-pro",
@@ -1224,4 +1226,26 @@ async fn write_private_async(file: &Path, text: &str) -> std::io::Result<()> {
     tokio::io::AsyncWriteExt::write_all(&mut f, text.as_bytes()).await?;
     f.sync_all().await?;
     tokio::fs::rename(&tmp, file).await
+}
+
+#[cfg(test)]
+mod tests {
+    use vibevalley_realtime::moss::{DialogueModel, LiveModel, SpeechModel, TranscribeModel, VoiceDesignModel};
+
+    use super::*;
+
+    #[test]
+    fn moss_model_allowlists_match_realtime_client_enums() {
+        assert_eq!(LIVE_MODELS.as_slice(), LiveModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>());
+        assert_eq!(SPEECH_MODELS.as_slice(), SpeechModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>());
+        assert_eq!(SPEAKERS_MODELS.as_slice(), DialogueModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>());
+        assert_eq!(
+            VOICE_DESIGN_MODELS.as_slice(),
+            VoiceDesignModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            TRANSCRIPTION_MODELS.as_slice(),
+            TranscribeModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>()
+        );
+    }
 }

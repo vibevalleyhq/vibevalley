@@ -9,8 +9,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use vibevalley_agent::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, Usage};
 use vibevalley_protocol::{BizCode, Caller, Envelope, VoiceFix};
+use vibevalley_realtime::moss::{Effect, Session, ToolCall};
 use vibevalley_server::app::{Overrides, create_app_with_overrides};
-use vibevalley_server::gateway::bridge::LiveVoiceLine as _;
+use vibevalley_server::gateway::bridge::{LiveVoiceLine as _, LiveVoiceOutbound};
 use vibevalley_server::setting::Secret;
 use vibevalley_server::voice::moss::{Realtime, Transcriber, Verdict, pcm16_to_wav};
 use vibevalley_server::{App, Config};
@@ -221,48 +222,56 @@ fn a_farm_call_runs_over_moss_live() {
     assert_eq!(again.biz_code, BizCode::VoiceUnavailable);
     assert_eq!(again.message, "这通电话已经在接通");
 
-    // The host's line: where to connect, with which key, and the session's settings.
+    // The host's line: where to connect, with which key, and the typed session setup.
     let line = f.voice().moss_line().unwrap();
+    let setup = line.setup();
+    let (mut session, _) = Session::new(setup.clone()).unwrap();
+    let effects = session
+        .on_text(r#"{"action":"session_attached","data":{"session_id":"s1","memory_scope":"session","delegation":"none"}}"#)
+        .unwrap();
+    let Some(Effect::Send(update_frame)) = effects.into_iter().next() else {
+        panic!("expected session.update frame");
+    };
+    let update: Value = serde_json::from_str(&update_frame.to_json()).unwrap();
     assert_eq!(
-        (line.url.as_str(), line.key.expose()),
+        (setup.url().as_str(), line.key.expose()),
         ("wss://api.mosi.cn/v1/realtime?model=moss-live-1.0", "test-key")
     );
     assert!(f.voice().moss_line().is_err());
     let mut outgoing = line.take_outgoing().unwrap();
-    let recv_timeout = |rx: &mut tokio::sync::mpsc::Receiver<String>, wait: Duration| -> Option<String> {
+    let recv_timeout = |rx: &mut tokio::sync::mpsc::Receiver<LiveVoiceOutbound>, wait: Duration| -> Option<LiveVoiceOutbound> {
         vibevalley_kit::rt::block_on(async { tokio::time::timeout(wait, rx.recv()).await.ok().flatten() })
     };
-    let update: Value = serde_json::from_str(&line.session_update()).unwrap();
     assert_eq!(update["session"]["persona"]["prompt"], "你是助手。");
     assert_eq!(update["session"]["tools"][0]["name"], "ask_orchestrator");
+    assert!(Session::new(setup).is_ok());
 
-    // Words for the call wait until MOSS has taken the settings.
+    // Words for the call wait until MOSS session becomes live.
     assert!(f.voice().speak("小吴的测试跑完了。"));
     assert!(outgoing.try_recv().is_err());
-    line.heard(r#"{"action":"session.updated","data":{"error":""}}"#);
-    let commentary: Value = serde_json::from_str(&outgoing.try_recv().unwrap()).unwrap();
-    assert_eq!(
-        (commentary["action"].as_str(), commentary["content"].as_str()),
-        (Some("session.commentary.append"), Some("小吴的测试跑完了。"))
-    );
+    line.on_ready();
+    assert!(matches!(
+        outgoing.try_recv().unwrap(),
+        LiveVoiceOutbound::Commentary { content, .. } if content == "小吴的测试跑完了。"
+    ));
     assert!(f.voice().speak("后面的直接送到。"));
-    assert!(outgoing.try_recv().unwrap().contains("后面的直接送到。"));
+    assert!(matches!(
+        outgoing.try_recv().unwrap(),
+        LiveVoiceOutbound::Commentary { content, .. } if content == "后面的直接送到。"
+    ));
 
-    // The model's tool call is put to the orchestrator, answered, and resumed once MOSS acks the output.
-    let asked = json!({
-        "action": "response.function_call_arguments.done",
-        "data": { "call_id": "c1", "name": "ask_orchestrator", "arguments": "{\"question\":\"现在有几张工单？\"}" }
-    })
-    .to_string();
-    line.heard(&asked);
-    line.heard(&asked);
-    let output: Value = serde_json::from_str(&recv_timeout(&mut outgoing, Duration::from_secs(30)).unwrap()).unwrap();
+    // The model's tool call is put to the orchestrator and answered via typed outbound.
+    let asked = ToolCall::new("c1", "ask_orchestrator", r#"{"question":"现在有几张工单？"}"#);
+    line.on_tool_call(asked.clone());
+    line.on_tool_call(asked);
+    let output = recv_timeout(&mut outgoing, Duration::from_secs(30)).unwrap();
     assert_eq!(
         output,
-        json!({ "action": "conversation.item.create", "item": { "type": "function_call_output", "call_id": "c1", "output": "一共三张，两张在做。" } })
+        LiveVoiceOutbound::ToolAnswer {
+            call_id: "c1".into(),
+            output: "一共三张，两张在做。".into(),
+        }
     );
-    line.heard(r#"{"action":"conversation.item.created","data":{"item":{"type":"function_call_output","call_id":"c1"}}}"#);
-    assert_eq!(outgoing.try_recv().unwrap(), r#"{"action":"response.create","response":{"call_ids":["c1"]}}"#);
     // Duplicate call_id is executed once.
     assert!(recv_timeout(&mut outgoing, Duration::from_millis(300)).is_none());
     assert_eq!(f.model.seen.lock().unwrap().len(), 1);
@@ -304,18 +313,19 @@ fn a_moss_call_answering_a_ring_speaks_what_rang() {
     f.moss();
     let line = f.voice().moss_line().unwrap();
     let mut outgoing = line.take_outgoing().unwrap();
-    let _ = line.session_update();
-    line.heard(r#"{"action":"session.updated","data":{"error":""}}"#);
+    let _ = line.setup();
+    line.on_ready();
 
     let grant = f.voice().grant().unwrap();
     let call = f.voice().start_with_about(&grant.channel, &grant.uid, Some("#3 等你验收")).unwrap();
-    let raw = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(30), outgoing.recv()).await })
+    let outbound = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(30), outgoing.recv()).await })
         .ok()
         .flatten()
         .expect("ring commentary delivered");
-    let frame: Value = serde_json::from_str(&raw).unwrap();
-    assert_eq!(frame["action"], "session.commentary.append");
-    assert_eq!(frame["content"], "#3 做完了，等你验收。");
+    assert!(matches!(
+        outbound,
+        LiveVoiceOutbound::Commentary { content, .. } if content == "#3 做完了，等你验收。"
+    ));
 
     let seen = f.model.seen.lock().unwrap();
     let input = seen[0].messages.last().unwrap().content.clone().unwrap_or_default();
@@ -349,9 +359,17 @@ fn asr_dictation_and_transcription_work_offline() {
     assert!(f.voice().can_transcribe());
 
     let line = f.voice().asr_line().unwrap();
-    assert_eq!(line.url(), "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0");
+    let setup = line.setup();
+    assert_eq!(setup.url(), "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0");
     assert_eq!(line.bearer_token(), "test-key");
-    let update: Value = serde_json::from_str(&line.session_update()).unwrap();
+    let (mut session, _) = Session::new(setup).unwrap();
+    let effects = session
+        .on_text(r#"{"action":"session_attached","data":{"session_id":"s1","memory_scope":"session","delegation":"none"}}"#)
+        .unwrap();
+    let Some(Effect::Send(update_frame)) = effects.into_iter().next() else {
+        panic!("expected session.update frame");
+    };
+    let update: Value = serde_json::from_str(&update_frame.to_json()).unwrap();
     assert_eq!(update["session"]["tools"], json!([]));
 
     let bad = vibevalley_kit::rt::block_on(f.voice().transcribe_wav_async(b"not-wav".to_vec())).unwrap_err();

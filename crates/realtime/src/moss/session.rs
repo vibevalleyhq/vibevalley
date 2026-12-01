@@ -13,10 +13,12 @@ use std::time::Duration;
 use super::error::Limit;
 use super::frame;
 use super::live::{
-    Attach, Attached, AudioContext, BinaryProtocol, ChunkRef, ClientContext, ClientEvent, Closing, DecodeError, EndStatus, Endpoint, ID_BYTES,
-    INSTRUCTIONS_CHARS, InputFormat, ItemKind, MediaConfig, MediaConfigured, MemoryScope, OutputFormat, PlaybackMode, ResponseCreate, ServerEvent,
-    SessionPatch, ToolCall, ToolCancel, ToolOutputItem, TurnRef, action_of, decode,
+    Append, AppendStatus, Attach, Attached, AudioContext, BinaryProtocol, ChunkRef, ClientContext, ClientEvent, DecodeError, EndStatus, Endpoint,
+    ExecutionMode, ID_BYTES, INSTRUCTIONS_CHARS, InputAudio, InputFormat, ItemKind, LiveFrame, MediaConfig, MediaConfigured, MemoryScope, OutputAudio,
+    OutputFormat, PERSONA_PROMPT_CHARS, Patch, Persona, PlaybackMode, ResponseCreate, ServerEvent, SessionPatch, Tool, ToolCall, ToolOutputItem, TurnRef,
+    action_of, decode,
 };
+use super::model::LiveModel;
 
 /// How long setup may take before the caller gives up.
 pub const SETUP_TIMEOUT: Duration = Duration::from_secs(20);
@@ -26,18 +28,18 @@ const REMEMBERED: usize = 512;
 /// Everything one session asks for. [`Session::resume`] hands it back with the session id filled in.
 #[derive(Debug, Clone)]
 pub struct Setup {
-    pub endpoint: Endpoint,
-    pub attach: Attach,
-    pub voice: Option<String>,
-    pub session: SessionPatch,
-    pub media: MediaConfig,
-    pub context: Option<ClientContext>,
+    pub(crate) endpoint: Endpoint,
+    pub(crate) attach: Attach,
+    pub(crate) voice: Option<String>,
+    pub(crate) session: SessionPatch,
+    pub(crate) media: MediaConfig,
+    pub(crate) context: Option<ClientContext>,
     /// Microphone state once live.
-    pub mic: bool,
+    pub(crate) mic: bool,
 }
 
 impl Setup {
-    pub fn new(endpoint: Endpoint) -> Self {
+    pub(crate) fn new(endpoint: Endpoint) -> Self {
         Self {
             endpoint,
             attach: Attach::default(),
@@ -48,10 +50,70 @@ impl Setup {
             mic: true,
         }
     }
+
+    /// Configures a two-way MOSS Live voice call (16 kHz PCM16 uplink, 48 kHz PCM16 downlink, client receipts).
+    pub fn call(model: LiveModel) -> Self {
+        let mut setup = Self::new(Endpoint::new(model));
+        setup.media = MediaConfig {
+            output_audio: Some(OutputAudio {
+                format: OutputFormat::Pcm16,
+                sample_rate: Some(48_000),
+                bitrate: None,
+            }),
+            input_audio: Some(InputAudio {
+                format: InputFormat::Pcm16,
+                sample_rate: Some(16_000),
+                bitrate: None,
+            }),
+            playback: Some(PlaybackMode::Client),
+        };
+        setup
+    }
+
+    /// Configures a dictation-only MOSS Live ASR session (16 kHz PCM16 uplink, server playback, no tools).
+    pub fn dictation(model: LiveModel) -> Self {
+        let mut setup = Self::new(Endpoint::new(model));
+        setup.session.tools = Some(Vec::new());
+        setup.media = MediaConfig {
+            output_audio: None,
+            input_audio: Some(InputAudio {
+                format: InputFormat::Pcm16,
+                sample_rate: Some(16_000),
+                bitrate: None,
+            }),
+            playback: Some(PlaybackMode::Server),
+        };
+        setup
+    }
+
+    pub fn with_persona(mut self, name: impl Into<String>, prompt: impl Into<String>) -> Self {
+        self.session.persona = Patch::Set(Persona {
+            name: name.into(),
+            aliases: Vec::new(),
+            prompt: prompt.into().chars().take(PERSONA_PROMPT_CHARS).collect(),
+        });
+        self
+    }
+
+    pub fn with_instructions(mut self, text: impl Into<String>) -> Self {
+        self.session.instructions = Some(text.into().chars().take(INSTRUCTIONS_CHARS).collect());
+        self
+    }
+
+    pub fn with_async_tool(mut self, name: impl Into<String>, description: impl Into<String>, parameters: &impl serde::Serialize) -> Result<Self, Limit> {
+        let tool =
+            Tool::function(name, description, parameters, ExecutionMode::AsyncEffect).map_err(|e| Limit::new("tool parameters", e, "valid JSON schema"))?;
+        self.session.tools.get_or_insert_with(Vec::new).push(tool);
+        Ok(self)
+    }
+
+    pub fn url(&self) -> String {
+        self.endpoint.url()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Phase {
+pub(crate) enum Phase {
     Attaching,
     Voicing,
     Configuring,
@@ -62,15 +124,14 @@ pub enum Phase {
 
 #[derive(Debug)]
 pub enum Effect {
-    Send(ClientEvent),
-    /// Setup is done; open the player for `media.output()`.
+    Send(LiveFrame),
+    /// Setup is done; open the player for `output_pcm_rate` when client playback uses PCM.
     Ready {
         session_id: String,
-        media: MediaConfigured,
+        output_pcm_rate: Option<u32>,
     },
     /// Queue this audio. Its receipt goes out once [`Session::on_played`] passes its end.
     Play {
-        chunk: ChunkRef,
         audio: Vec<u8>,
         length: Duration,
     },
@@ -78,11 +139,29 @@ pub enum Effect {
     Flush,
     ToolCall(ToolCall),
     /// Stop that call; a result that still arrives is dropped by [`Session::tool_output`].
-    ToolCancelled(ToolCancel),
-    /// Transcripts, speech activity, delegation, acknowledgements and errors, for the caller to show or act on.
-    Heard(ServerEvent),
+    ToolCancelled {
+        call_id: String,
+        reason: Option<String>,
+    },
+    InputTranscript {
+        text: String,
+        turn: Option<String>,
+        is_final: bool,
+    },
+    OutputTranscript {
+        text: String,
+        is_final: bool,
+    },
+    Warning {
+        code: String,
+        message: String,
+    },
     /// MOSS is closing the session; `reconnect` invites [`Session::resume`].
-    Closing(Closing),
+    Closing {
+        code: Option<String>,
+        reason: Option<String>,
+        reconnect: Option<bool>,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -99,8 +178,6 @@ pub enum SessionError {
     NotLive,
     #[error("MOSS never asked for tool call `{0}`")]
     UnknownCall(String),
-    #[error("the session sends `{0}` itself")]
-    Managed(&'static str),
 }
 
 fn protocol(what: impl Into<String>) -> SessionError {
@@ -184,12 +261,12 @@ impl Playback {
         });
     }
 
-    fn drain(&mut self, receipts: bool) -> Vec<ClientEvent> {
+    fn drain(&mut self, receipts: bool) -> Vec<LiveFrame> {
         let mut out = Vec::new();
         while self.queue.front().is_some_and(|q| q.end <= self.played) {
             let Some(done) = self.queue.pop_front() else { break };
             if receipts {
-                out.push(ClientEvent::ChunkPlayed(done.chunk));
+                out.push(LiveFrame(ClientEvent::ChunkPlayed(done.chunk)));
             }
         }
         let busy = |run: &str, queue: &VecDeque<Queued>, pending: &Option<AudioContext>| {
@@ -203,7 +280,7 @@ impl Playback {
             }
             self.ended.insert(turn.run_id.clone());
             if receipts {
-                out.push(ClientEvent::PlaybackCompleted(turn));
+                out.push(LiveFrame(ClientEvent::PlaybackCompleted(turn)));
             }
         }
         self.finished = waiting;
@@ -260,11 +337,11 @@ impl Playback {
         for (turn, heard) in stopped {
             self.ended.insert(turn.run_id.clone());
             if receipts {
-                out.push(Effect::Send(ClientEvent::PlaybackStopped {
+                out.push(Effect::Send(LiveFrame(ClientEvent::PlaybackStopped {
                     run_id: turn.run_id,
                     turn_id: turn.turn_id,
                     played_audio_ms: heard.as_millis() as u64,
-                }));
+                })));
             }
         }
         out
@@ -321,15 +398,14 @@ pub struct Session {
     resumed: bool,
     media: MediaConfigured,
     mic: bool,
-    instructions: usize,
-    appended: usize,
     playback: Playback,
     calls: Calls,
+    mic_buf: Vec<u8>,
 }
 
 impl Session {
     /// Checks `setup` against the documented limits and returns the session with its first frame.
-    pub fn new(setup: Setup) -> Result<(Self, ClientEvent), SessionError> {
+    pub fn new(setup: Setup) -> Result<(Self, LiveFrame), SessionError> {
         if setup.attach.memory_scope == MemoryScope::User && setup.endpoint.user.is_none() {
             return Err(Limit::new("memory_scope", "user", "a stable Endpoint user").into());
         }
@@ -344,8 +420,7 @@ impl Session {
         if let Some(context) = &setup.context {
             ClientEvent::ClientContext { context: context.clone() }.check()?;
         }
-        let first = ClientEvent::Attach(setup.attach.clone());
-        let instructions = setup.session.instructions.as_deref().map_or(0, |i| i.chars().count());
+        let first = LiveFrame(ClientEvent::Attach(setup.attach.clone()));
         Ok((
             Self {
                 setup,
@@ -354,10 +429,9 @@ impl Session {
                 resumed: false,
                 media: MediaConfigured::default(),
                 mic: false,
-                instructions,
-                appended: 0,
                 playback: Playback::default(),
                 calls: Calls::default(),
+                mic_buf: Vec::new(),
             },
             first,
         ))
@@ -374,8 +448,8 @@ impl Session {
         self.setup.endpoint.url()
     }
 
-    pub fn phase(&self) -> Phase {
-        self.phase
+    pub fn is_live(&self) -> bool {
+        self.phase == Phase::Live
     }
 
     pub fn session_id(&self) -> Option<&str> {
@@ -385,10 +459,6 @@ impl Session {
     /// MOSS continued the session asked for in `attach.session_id`.
     pub fn resumed(&self) -> bool {
         self.resumed
-    }
-
-    pub fn media(&self) -> &MediaConfigured {
-        &self.media
     }
 
     pub fn on_text(&mut self, raw: &str) -> Result<Vec<Effect>, SessionError> {
@@ -403,22 +473,26 @@ impl Session {
         self.on_event(event)
     }
 
-    pub fn on_event(&mut self, event: ServerEvent) -> Result<Vec<Effect>, SessionError> {
+    pub(crate) fn on_event(&mut self, event: ServerEvent) -> Result<Vec<Effect>, SessionError> {
         let mut out = Vec::new();
         match (self.phase, event) {
             (Phase::Closed, _) | (_, ServerEvent::Unknown) => {}
             (_, ServerEvent::Closing { data }) => {
                 self.phase = Phase::Closed;
-                out.push(Effect::Closing(data));
+                out.push(Effect::Closing {
+                    code: data.code,
+                    reason: data.reason,
+                    reconnect: data.reconnect,
+                });
             }
             (Phase::Attaching, ServerEvent::Attached { data }) => self.attached(data, &mut out)?,
-            (Phase::Voicing, ServerEvent::VoiceChanged { .. }) => self.configure(&mut out),
+            (Phase::Voicing, ServerEvent::VoiceChanged) => self.configure(&mut out),
             (Phase::Configuring, ServerEvent::SessionUpdated { data }) => {
                 if let Some(error) = data.error {
                     return Err(SessionError::Refused(error));
                 }
                 self.phase = Phase::Negotiating;
-                out.push(Effect::Send(ClientEvent::MediaConfigure(self.setup.media.clone())));
+                out.push(Effect::Send(LiveFrame(ClientEvent::MediaConfigure(self.setup.media.clone()))));
             }
             (Phase::Negotiating, ServerEvent::MediaConfigured { data }) => self.negotiated(data, &mut out)?,
             (Phase::Live, event) => self.live(event, &mut out)?,
@@ -432,7 +506,21 @@ impl Session {
                 | ServerEvent::SessionUpdated { .. }
                 | ServerEvent::MediaConfigured { .. },
             ) => return Err(protocol("a frame arrived out of setup order")),
-            (_, event) => out.push(Effect::Heard(event)),
+            (
+                _,
+                ServerEvent::VoiceChanged
+                | ServerEvent::SpeechStarted
+                | ServerEvent::InputTranscript { .. }
+                | ServerEvent::InputTranscriptDone { .. }
+                | ServerEvent::OutputTranscript { .. }
+                | ServerEvent::OutputTranscriptDone { .. }
+                | ServerEvent::AudioDone { .. }
+                | ServerEvent::AudioStop { .. }
+                | ServerEvent::ResponseEnded { .. }
+                | ServerEvent::Interrupted { .. }
+                | ServerEvent::ToolCancel { .. }
+                | ServerEvent::ItemCreated { .. },
+            ) => {}
         }
         Ok(out)
     }
@@ -448,8 +536,7 @@ impl Session {
         let output = self.media.output();
         let Some(ctx) = self.playback.pending.take() else {
             return match (output.format, self.playback.last.clone()) {
-                (OutputFormat::Mp3, Some(chunk)) => Ok(vec![Effect::Play {
-                    chunk,
+                (OutputFormat::Mp3, Some(_)) => Ok(vec![Effect::Play {
                     audio: audio.to_vec(),
                     length: Duration::ZERO,
                 }]),
@@ -467,12 +554,8 @@ impl Session {
             (None, None) => return Err(protocol("compressed audio arrived without duration_ms")),
         };
         let chunk = ctx.chunk();
-        self.playback.queue(chunk.clone(), length);
-        let mut out = vec![Effect::Play {
-            chunk,
-            audio: audio.to_vec(),
-            length,
-        }];
+        self.playback.queue(chunk, length);
+        let mut out = vec![Effect::Play { audio: audio.to_vec(), length }];
         if length.is_zero() {
             out.extend(self.receipts().into_iter().map(Effect::Send));
         }
@@ -480,13 +563,13 @@ impl Session {
     }
 
     /// The player has rendered `position` of the audio handed out by [`Effect::Play`]; returns the receipts now due.
-    pub fn on_played(&mut self, position: Duration) -> Vec<ClientEvent> {
+    pub fn on_played(&mut self, position: Duration) -> Vec<LiveFrame> {
         self.playback.played = self.playback.played.max(position);
         self.receipts()
     }
 
     /// Tags one uplink audio payload; a muted microphone streams PCM silence of the same length.
-    pub fn uplink(&self, audio: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn uplink(&self, audio: &[u8]) -> Option<Vec<u8>> {
         if self.phase != Phase::Live {
             return None;
         }
@@ -497,78 +580,66 @@ impl Session {
         (!opus).then(|| frame::silent_audio(audio.len()))
     }
 
-    pub fn set_mic(&mut self, enabled: bool) -> Option<ClientEvent> {
+    /// Buffers captured 16 kHz mono PCM16 bytes and yields tagged 20 ms (640-byte payload) uplink frames.
+    pub fn push_mic(&mut self, pcm: &[u8]) -> Vec<Vec<u8>> {
+        if self.phase != Phase::Live {
+            return Vec::new();
+        }
+        if !pcm.is_empty() {
+            self.mic_buf.extend_from_slice(pcm);
+        }
+        let mut frames = Vec::new();
+        while self.mic_buf.len() >= frame::UPLINK_FRAME_BYTES {
+            let chunk: Vec<u8> = self.mic_buf.drain(..frame::UPLINK_FRAME_BYTES).collect();
+            if let Some(tagged) = self.uplink(&chunk) {
+                frames.push(tagged);
+            }
+        }
+        frames
+    }
+
+    pub fn set_mic(&mut self, enabled: bool) -> Option<LiveFrame> {
         if self.phase != Phase::Live || self.mic == enabled {
             return None;
         }
         self.mic = enabled;
-        Some(ClientEvent::MicState { enabled })
+        Some(LiveFrame(ClientEvent::MicState { enabled }))
+    }
+
+    /// Encodes a validated `session.commentary.append` frame for the active session.
+    pub fn append_commentary(&mut self, event_id: impl Into<String>, content: impl Into<String>) -> Result<LiveFrame, SessionError> {
+        if self.phase != Phase::Live {
+            return Err(SessionError::NotLive);
+        }
+        let frame = ClientEvent::AppendCommentary(Append {
+            content: content.into(),
+            delegation_id: None,
+            event_id: Some(event_id.into()),
+            status: Some(AppendStatus::Completed),
+        });
+        frame.check()?;
+        Ok(LiveFrame(frame))
     }
 
     /// The answer to a call from [`Effect::ToolCall`]; `None` when MOSS already cancelled it.
     /// `response.create` follows by itself once MOSS confirms the item.
-    pub fn tool_output(&mut self, call_id: &str, output: impl Into<String>) -> Result<Option<ClientEvent>, SessionError> {
+    pub fn tool_output(&mut self, call_id: &str, output: impl Into<String>) -> Result<Option<LiveFrame>, SessionError> {
         if self.phase != Phase::Live {
             return Err(SessionError::NotLive);
         }
         if !self.calls.answer(call_id)? {
             return Ok(None);
         }
-        Ok(Some(ClientEvent::ToolOutput {
+        Ok(Some(LiveFrame(ClientEvent::ToolOutput {
             item: ToolOutputItem {
                 kind: ItemKind::FunctionCallOutput,
                 call_id: call_id.to_owned(),
                 output: output.into(),
             },
-        }))
+        })))
     }
 
-    /// Checks a frame the caller wants to send while live and returns it to send.
-    pub fn request(&mut self, event: ClientEvent) -> Result<ClientEvent, SessionError> {
-        if self.phase != Phase::Live {
-            return Err(SessionError::NotLive);
-        }
-        event.check()?;
-        match &event {
-            ClientEvent::Attach(_) => return Err(SessionError::Managed("attach_session")),
-            ClientEvent::MediaMode { .. } => return Err(SessionError::Managed("media.mode")),
-            ClientEvent::ChunkPlayed(_) | ClientEvent::PlaybackCompleted(_) | ClientEvent::PlaybackStopped { .. } => {
-                return Err(SessionError::Managed("playback receipts"));
-            }
-            ClientEvent::ToolOutput { .. } | ClientEvent::ResponseCreate { .. } => return Err(SessionError::Managed("tool results")),
-            ClientEvent::MicState { enabled } => self.mic = *enabled,
-            ClientEvent::SessionUpdate { session } => {
-                if let Some(i) = &session.instructions {
-                    let base = i.chars().count();
-                    Limit::count("session instructions with appends", base + self.appended, 0, INSTRUCTIONS_CHARS)?;
-                    self.instructions = base;
-                }
-            }
-            ClientEvent::AppendInstructions(a) => {
-                let total = self.instructions + self.appended + a.content.chars().count();
-                Limit::count("session instructions with appends", total, 0, INSTRUCTIONS_CHARS)?;
-                self.appended = total - self.instructions;
-            }
-            ClientEvent::ChangeVoice { .. }
-            | ClientEvent::MediaConfigure(_)
-            | ClientEvent::OutputConfigure(_)
-            | ClientEvent::ClientContext { .. }
-            | ClientEvent::VideoState { .. }
-            | ClientEvent::VideoFocus { .. }
-            | ClientEvent::AppendThinking(_)
-            | ClientEvent::AppendCommentary(_)
-            | ClientEvent::AttachFiles { .. }
-            | ClientEvent::SubmitDelegation { .. }
-            | ClientEvent::ListDelegations
-            | ClientEvent::CancelDelegation { .. }
-            | ClientEvent::ReviseToolTask { .. }
-            | ClientEvent::CancelToolTask { .. }
-            | ClientEvent::Ping { .. } => {}
-        }
-        Ok(event)
-    }
-
-    fn receipts(&mut self) -> Vec<ClientEvent> {
+    fn receipts(&mut self) -> Vec<LiveFrame> {
         let receipts = self.media.playback() == PlaybackMode::Client;
         self.playback.drain(receipts)
     }
@@ -588,7 +659,7 @@ impl Session {
         match &self.setup.voice {
             Some(voice) => {
                 self.phase = Phase::Voicing;
-                out.push(Effect::Send(ClientEvent::ChangeVoice { voice_name: voice.clone() }));
+                out.push(Effect::Send(LiveFrame(ClientEvent::ChangeVoice { voice_name: voice.clone() })));
             }
             None => self.configure(out),
         }
@@ -597,9 +668,9 @@ impl Session {
 
     fn configure(&mut self, out: &mut Vec<Effect>) {
         self.phase = Phase::Configuring;
-        out.push(Effect::Send(ClientEvent::SessionUpdate {
+        out.push(Effect::Send(LiveFrame(ClientEvent::SessionUpdate {
             session: self.setup.session.clone(),
-        }));
+        })));
     }
 
     fn negotiated(&mut self, data: MediaConfigured, out: &mut Vec<Effect>) -> Result<(), SessionError> {
@@ -609,16 +680,16 @@ impl Session {
         self.media = data.clone();
         self.phase = Phase::Live;
         self.mic = self.setup.mic;
-        out.push(Effect::Send(ClientEvent::MediaMode {
+        out.push(Effect::Send(LiveFrame(ClientEvent::MediaMode {
             binary_protocol: BinaryProtocol::TaggedV1,
-        }));
+        })));
         if let Some(context) = &self.setup.context {
-            out.push(Effect::Send(ClientEvent::ClientContext { context: context.clone() }));
+            out.push(Effect::Send(LiveFrame(ClientEvent::ClientContext { context: context.clone() })));
         }
-        out.push(Effect::Send(ClientEvent::MicState { enabled: self.mic }));
+        out.push(Effect::Send(LiveFrame(ClientEvent::MicState { enabled: self.mic })));
         out.push(Effect::Ready {
             session_id: self.session_id.clone().unwrap_or_default(),
-            media: data,
+            output_pcm_rate: data.output().pcm_rate(),
         });
         Ok(())
     }
@@ -634,15 +705,11 @@ impl Session {
                 out.extend(self.receipts().into_iter().map(Effect::Send));
             }
             ServerEvent::AudioStop { data } => out.extend(self.playback.cut(&data.run_id, receipts)),
-            ServerEvent::Interrupted { data } => {
-                out.extend(self.playback.cut(&data.run_id, receipts));
-                out.push(Effect::Heard(ServerEvent::Interrupted { data }));
-            }
+            ServerEvent::Interrupted { data } => out.extend(self.playback.cut(&data.run_id, receipts)),
             ServerEvent::ResponseEnded { data } => {
                 if matches!(data.status, EndStatus::Aborted | EndStatus::Failed) {
                     out.extend(self.playback.cut(&data.run_id, receipts));
                 }
-                out.push(Effect::Heard(ServerEvent::ResponseEnded { data }));
             }
             ServerEvent::ToolCall { data } => out.extend(self.calls.offer(data).map(Effect::ToolCall)),
             ServerEvent::ResponseDone { data } => {
@@ -652,26 +719,54 @@ impl Session {
             }
             ServerEvent::ToolCancel { data } => {
                 if self.calls.cancel(&data.call_id) {
-                    out.push(Effect::ToolCancelled(data));
+                    out.push(Effect::ToolCancelled {
+                        call_id: data.call_id,
+                        reason: data.reason,
+                    });
                 }
             }
             ServerEvent::ItemCreated { data } => {
                 if data.item.kind == ItemKind::FunctionCallOutput && self.calls.acknowledged(&data.item.call_id) {
-                    out.push(Effect::Send(ClientEvent::ResponseCreate {
+                    out.push(Effect::Send(LiveFrame(ClientEvent::ResponseCreate {
                         response: ResponseCreate {
                             call_ids: vec![data.item.call_id],
                         },
-                    }));
+                    })));
                 }
             }
             ServerEvent::MediaConfigured { data } => {
                 if data.error.is_none() {
-                    self.media = data.clone();
+                    self.media = data;
                 }
-                out.push(Effect::Heard(ServerEvent::MediaConfigured { data }));
             }
+            ServerEvent::InputTranscript { data } => out.push(Effect::InputTranscript {
+                text: data.text,
+                turn: data.turn,
+                is_final: false,
+            }),
+            ServerEvent::InputTranscriptDone { data } => out.push(Effect::InputTranscript {
+                text: data.text,
+                turn: data.turn,
+                is_final: true,
+            }),
+            ServerEvent::OutputTranscript { data } => out.push(Effect::OutputTranscript {
+                text: data.text,
+                is_final: false,
+            }),
+            ServerEvent::OutputTranscriptDone { data } => out.push(Effect::OutputTranscript {
+                text: data.text,
+                is_final: true,
+            }),
+            ServerEvent::Error { data } => out.push(Effect::Warning {
+                code: data.error.code.to_string(),
+                message: data.error.message,
+            }),
             ServerEvent::Attached { .. } => return Err(protocol("session_attached arrived twice")),
-            other => out.push(Effect::Heard(other)),
+            ServerEvent::SessionUpdated { .. }
+            | ServerEvent::VoiceChanged
+            | ServerEvent::SpeechStarted
+            | ServerEvent::Closing { .. }
+            | ServerEvent::Unknown => {}
         }
         Ok(())
     }
@@ -682,11 +777,11 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::moss::live::{Append, ExecutionMode, OutputAudio, Patch, Persona, Tool};
+    use crate::moss::live::OutputAudio;
     use crate::moss::model::LiveModel;
 
-    fn wire(e: &ClientEvent) -> Value {
-        serde_json::from_str(&e.encode()).unwrap()
+    fn wire(f: &LiveFrame) -> Value {
+        serde_json::from_str(&f.to_json()).unwrap()
     }
 
     fn sent(effects: &[Effect]) -> Vec<Value> {
@@ -704,19 +799,11 @@ mod tests {
     }
 
     fn setup() -> Setup {
-        let mut setup = Setup::new(Endpoint::new(LiveModel::Live));
-        setup.session = SessionPatch {
-            persona: Patch::Set(Persona {
-                name: "小谷".into(),
-                aliases: vec![],
-                prompt: "p".into(),
-            }),
-            instructions: Some("i".repeat(100)),
-            tools: Some(vec![
-                Tool::function("ask_orchestrator", "ask", &json!({ "type": "object" }), ExecutionMode::Sync).unwrap(),
-            ]),
-        };
-        setup
+        Setup::call(LiveModel::Live)
+            .with_persona("小谷", "p")
+            .with_instructions("i".repeat(100))
+            .with_async_tool("ask_orchestrator", "ask", &json!({ "type": "object" }))
+            .unwrap()
     }
 
     fn live(setup: Setup, media: Value) -> Session {
@@ -727,7 +814,7 @@ mod tests {
         );
         feed(&mut s, json!({ "action": "session.updated", "data": { "error": "" } }));
         feed(&mut s, json!({ "action": "media.configured", "data": media }));
-        assert_eq!(s.phase(), Phase::Live);
+        assert!(s.is_live());
         s
     }
 
@@ -744,7 +831,6 @@ mod tests {
         setup.voice = Some("voice-1".into());
         setup.context = Some(ClientContext {
             time_zone: "Asia/Shanghai".into(),
-            location: None,
         });
         let (mut s, first) = Session::new(setup).unwrap();
         assert_eq!(wire(&first)["action"], "attach_session");
@@ -763,11 +849,11 @@ mod tests {
         );
         let actions: Vec<_> = sent(&out).iter().map(|v| v["action"].as_str().unwrap().to_owned()).collect();
         assert_eq!(actions, ["media.mode", "client_context.update", "mic_state"]);
-        let Some(Effect::Ready { session_id, media }) = out.last() else {
+        let Some(Effect::Ready { session_id, output_pcm_rate }) = out.last() else {
             panic!("no Ready")
         };
         assert_eq!(session_id, "s1");
-        assert_eq!(media.output().pcm_rate(), Some(24_000));
+        assert_eq!(*output_pcm_rate, Some(24_000));
         assert_eq!(s.resume().attach.session_id.as_deref(), Some("s1"));
     }
 
@@ -841,14 +927,16 @@ mod tests {
         feed(&mut s, context("r1", "c3"));
         assert!(s.on_binary(&PCM_100MS).unwrap().is_empty());
         assert!(feed(&mut s, json!({ "action": "response.audio.done", "data": { "run_id": "r1", "turn_id": "t" } })).is_empty());
-        let out = feed(
-            &mut s,
-            json!({ "action": "response.interrupted", "data": { "run_id": "r1", "turn_id": "t", "text": "我" } }),
+        assert!(
+            feed(
+                &mut s,
+                json!({ "action": "response.interrupted", "data": { "run_id": "r1", "turn_id": "t", "text": "我" } }),
+            )
+            .is_empty()
         );
-        assert!(matches!(&out[..], [Effect::Heard(ServerEvent::Interrupted { .. })]));
         feed(&mut s, context("r2", "c1"));
         let out = s.on_binary(&PCM_100MS).unwrap();
-        assert!(matches!(&out[..], [Effect::Play { chunk, .. }] if chunk.run_id == "r2"));
+        assert!(matches!(&out[..], [Effect::Play { length, .. }] if *length == Duration::from_millis(100)));
         let due: Vec<_> = s.on_played(Duration::from_millis(230)).iter().map(wire).collect();
         assert_eq!(
             due,
@@ -868,7 +956,7 @@ mod tests {
         );
         s.on_binary(&[1, 2, 3]).unwrap();
         let tail = s.on_binary(&[4]).unwrap();
-        assert!(matches!(&tail[..], [Effect::Play { chunk, length, .. }] if chunk.chunk_id == "c" && length.is_zero()));
+        assert!(matches!(&tail[..], [Effect::Play { length, .. }] if length.is_zero()));
         feed(&mut s, json!({ "action": "response.audio.done", "data": { "run_id": "r", "turn_id": "t" } }));
         assert!(s.on_played(Duration::from_secs(1)).is_empty());
         let mut pcm = live(setup(), json!({}));
@@ -921,25 +1009,18 @@ mod tests {
             &mut s,
             json!({ "action": "response.function_call.cancel_requested", "data": { "call_id": "c9", "reason": "user" } }),
         );
-        assert!(matches!(&out[..], [Effect::ToolCancelled(c)] if c.call_id == "c9"));
+        assert!(matches!(&out[..], [Effect::ToolCancelled { call_id, .. }] if call_id == "c9"));
         assert!(s.tool_output("c9", "late").unwrap().is_none());
     }
 
     #[test]
-    fn caller_frames_are_checked_against_limits_and_the_instruction_budget() {
+    fn caller_frames_are_checked_against_limits() {
         let mut s = live(setup(), json!({}));
-        assert!(matches!(
-            s.request(ClientEvent::PlaybackCompleted(TurnRef::default())),
-            Err(SessionError::Managed(_))
-        ));
-        let mut append = Append::new("x".repeat(2000));
-        for _ in 0..7 {
-            s.request(ClientEvent::AppendInstructions(append.clone())).unwrap();
-        }
-        append.content = "x".repeat(1901);
-        assert!(matches!(s.request(ClientEvent::AppendInstructions(append)), Err(SessionError::Limit(_))));
-        assert!(s.request(ClientEvent::AppendInstructions(Append::new("x".repeat(1900)))).is_ok());
-        let media = MediaConfig {
+        assert!(s.append_commentary("ev-1", "进度更新").is_ok());
+        assert!(s.append_commentary("", "进度更新").is_err());
+        assert!(matches!(s.append_commentary("ev-2", "x".repeat(2001)), Err(SessionError::Limit(_))));
+        let mut bad_setup = setup();
+        bad_setup.media = MediaConfig {
             output_audio: Some(OutputAudio {
                 format: OutputFormat::Opus,
                 sample_rate: Some(24_000),
@@ -947,7 +1028,7 @@ mod tests {
             }),
             ..MediaConfig::default()
         };
-        assert!(matches!(s.request(ClientEvent::MediaConfigure(media)), Err(SessionError::Limit(_))));
+        assert!(matches!(Session::new(bad_setup), Err(SessionError::Limit(_))));
     }
 
     #[test]
@@ -957,6 +1038,11 @@ mod tests {
         assert_eq!(wire(&s.set_mic(false).unwrap()), json!({ "action": "mic_state", "enabled": false }));
         assert!(s.set_mic(false).is_none());
         assert_eq!(s.uplink(&[5, 5]).unwrap(), [0, 0, 0]);
+        assert!(s.push_mic(&[5u8; 320]).is_empty());
+        let frames = s.push_mic(&[5u8; 320]);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].len(), 641);
+        assert_eq!(&frames[0], &[0u8; 641]);
     }
 
     #[test]
@@ -966,8 +1052,8 @@ mod tests {
             &mut s,
             json!({ "action": "session.closing", "data": { "code": 4000, "reason": "drain", "reconnect": true } }),
         );
-        assert!(matches!(&out[..], [Effect::Closing(c)] if c.reconnect == Some(true) && c.code.as_deref() == Some("4000")));
-        assert_eq!(s.phase(), Phase::Closed);
+        assert!(matches!(&out[..], [Effect::Closing { code, reconnect, .. }] if *reconnect == Some(true) && code.as_deref() == Some("4000")));
+        assert!(!s.is_live());
         let (mut again, first) = Session::new(s.resume()).unwrap();
         assert_eq!(wire(&first)["session_id"], "s1");
         feed(&mut again, json!({ "action": "session_attached", "data": { "session_id": "s1" } }));

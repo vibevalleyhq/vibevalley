@@ -22,9 +22,9 @@ use vibevalley_kit::core::time::SharedClock;
 use vibevalley_protocol::Millis;
 
 pub use api::{
-    BoxFuture, CallerContext, CallerPrincipal, ClientIdentity, ClientKind, FaultGate, GatewayPorts, HostDebugBridge, LiveVoiceLine, LiveVoicePort, MachineBus,
-    MachineConnection, Mcp, RemoteAuth, RemoteDeviceIdentity, SharedFaultGate, SharedHostDebug, SharedLiveVoice, SharedMachineBus, SharedMcp, SharedRemoteAuth,
-    dispatch_mcp_message_async, dispatch_mcp_tunnel_async, refusal,
+    BoxFuture, CallerContext, CallerPrincipal, ClientIdentity, ClientKind, FaultGate, GatewayPorts, HostDebugBridge, LiveVoiceLine, LiveVoiceOutbound,
+    LiveVoicePort, MachineBus, MachineConnection, Mcp, RemoteAuth, RemoteDeviceIdentity, SharedFaultGate, SharedHostDebug, SharedLiveVoice, SharedMachineBus,
+    SharedMcp, SharedRemoteAuth, dispatch_mcp_message_async, dispatch_mcp_tunnel_async, refusal,
 };
 pub use error::{ApiResultExt, AsyncRequestKeys, LookIn, internal, internal_ctx, missing, refused, refused_t};
 pub use feed::{SliceFeed, SliceFrame, SliceSubscription, StateFeed, TypedSlice, encode_slice};
