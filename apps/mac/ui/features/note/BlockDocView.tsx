@@ -215,6 +215,16 @@ export function BlockDocView(props: BlockDocViewProps) {
   const dirty = signal(false);
   const saving = signal(false);
   const linksOpen = signal(true);
+  // Blocks whose slash or link menu is open: collaborators' name labels step aside so they never sit on a menu.
+  const openPopups = signal<ReadonlySet<string>>(new Set());
+  const handlePopupOpen = (id: string, open: boolean) => {
+    const cur = untracked(openPopups);
+    if (cur.has(id) === open) return;
+    const next = new Set(cur);
+    if (open) next.add(id);
+    else next.delete(id);
+    openPopups.set(next);
+  };
   const coverOverride = signal<{ readonly cover?: NoteCover | undefined } | undefined>(undefined);
   const aiImagePromptState = signal<{ readonly afterBlockId?: string | undefined; readonly defaultSetAsCover?: boolean | undefined } | undefined>(undefined);
   const lightboxPicture = signal<Picture | undefined>(undefined);
@@ -1316,6 +1326,8 @@ export function BlockDocView(props: BlockDocViewProps) {
                       onMergeBackward={handleMergeBackward}
                       onSplitListItem={handleSplitListItem}
                       onIndentBlock={handleIndentBlock}
+                      onPopupOpen={handlePopupOpen}
+                      titleEchoBlockId={props.docView?.titleEchoBlockId}
                       onUpdateBlock={handleUpdateBlock}
                       onInsertBefore={handleInsertBefore}
                       onInsertAfter={handleInsertAfter}
@@ -1439,13 +1451,15 @@ export function BlockDocView(props: BlockDocViewProps) {
                       class="pointer-events-none absolute"
                       style={{ top: resolvedPlacement().caretTop, left: resolvedPlacement().caretLeft }}
                     />
-                    <CollaboratorCaretLabel
-                      peer={p()}
-                      testIdPrefix="doc-presence-badge"
-                      motionKey={`${p().nodeId ?? p().selector ?? ""}:${p().offset ?? 0}:${p().endOffset ?? ""}`}
-                      below={labelPlacement().below}
-                      style={{ top: labelPlacement().top, left: labelPlacement().left }}
-                    />
+                    <If when={openPopups().size === 0}>
+                      <CollaboratorCaretLabel
+                        peer={p()}
+                        testIdPrefix="doc-presence-badge"
+                        motionKey={`${p().nodeId ?? p().selector ?? ""}:${p().offset ?? 0}:${p().endOffset ?? ""}`}
+                        below={labelPlacement().below}
+                        style={{ top: labelPlacement().top, left: labelPlacement().left }}
+                      />
+                    </If>
                   </>
                 );
               }}

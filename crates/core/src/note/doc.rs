@@ -1555,6 +1555,7 @@ pub fn project_doc_view(note_id: &str, title: &str, files: &BTreeMap<String, Vec
     let (word_count, page_breaks) = count_words(&blocks);
     let extracted_links = extract_doc_links(&blocks);
     let annotation_summary = doc_annotation_summary(&blocks);
+    let title_echo_block_id = title_echo_block_id(title, &blocks);
 
     DocView {
         note_id: note_id.to_owned(),
@@ -1564,7 +1565,40 @@ pub fn project_doc_view(note_id: &str, title: &str, files: &BTreeMap<String, Vec
         word_count,
         extracted_links,
         annotation_summary,
+        title_echo_block_id,
     }
+}
+
+/// How alike two titles must read (common characters over their mean length) for the H1 to count as a repeat.
+const TITLE_ECHO_LIKENESS: f64 = 0.8;
+
+/// The doc's first block when it is an H1 that repeats `title` (same words, give or take punctuation and a few
+/// characters): the title already says it, so the page folds it.
+pub fn title_echo_block_id(title: &str, blocks: &[DocBlock]) -> Option<String> {
+    let first = blocks.first()?;
+    let BlockKind::Heading { level: 1, text } = &first.kind else {
+        return None;
+    };
+    let squash = |s: &str| -> Vec<char> { s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() };
+    let (a, b) = (squash(title), squash(&crate::rules::plain_text(text)));
+    if a.is_empty() || b.is_empty() {
+        return None;
+    }
+    let likeness = 2.0 * common_subsequence_len(&a, &b) as f64 / (a.len() + b.len()) as f64;
+    (likeness >= TITLE_ECHO_LIKENESS).then(|| first.id.clone())
+}
+
+fn common_subsequence_len(a: &[char], b: &[char]) -> usize {
+    let mut row = vec![0usize; b.len() + 1];
+    for &ca in a {
+        let mut diag = 0;
+        for (j, &cb) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = if ca == cb { diag + 1 } else { above.max(row[j]) };
+            diag = above;
+        }
+    }
+    row[b.len()]
 }
 
 #[cfg(test)]
@@ -1572,6 +1606,21 @@ mod tests {
     use vibevalley_protocol::CalloutTone;
 
     use super::*;
+
+    #[test]
+    fn an_opening_h1_that_repeats_the_title_is_marked_as_its_echo() {
+        let h1 = |text: &str| DocBlock {
+            id: "h".to_owned(),
+            kind: BlockKind::Heading { level: 1, text: text.to_owned() },
+            collapsed: None,
+            children: None,
+        };
+        let title = "研发与人事协同总纲：网关高可用与 Q4 入职";
+        assert_eq!(title_echo_block_id(title, &[h1("研发与人事协同总纲：网关高可用改造与 Q4 入职规范")]).as_deref(), Some("h"));
+        assert_eq!(title_echo_block_id("Release plan", &[h1("**Release** plan")]).as_deref(), Some("h"));
+        assert_eq!(title_echo_block_id(title, &[h1("本周目标")]), None);
+        assert_eq!(title_echo_block_id("", &[h1("Anything")]), None);
+    }
 
     #[test]
     fn markdown_roundtrip_and_doc_view_projection() {

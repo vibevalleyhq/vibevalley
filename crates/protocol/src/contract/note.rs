@@ -2349,6 +2349,8 @@ pub struct DocView {
     pub word_count: u32,
     pub extracted_links: Vec<NoteLinkRef>,
     pub annotation_summary: Option<MediaAnnotationSummary>,
+    /// The opening H1 that repeats the note's title almost word for word; the page draws it as one quiet line.
+    pub title_echo_block_id: Option<String>,
 }
 
 #[skip_serializing_none]

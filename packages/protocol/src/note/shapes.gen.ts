@@ -611,7 +611,11 @@ widthRatio?: number, } | { "type": "pageBreak", title?: string, speakerNotes?: s
  */
 props?: Record<string, unknown>, stateKey?: string, height?: number, });
 
-export type DocView = { noteId: NoteId, title: string, blocks: Array<DocBlock>, slideCount: number, wordCount: number, extractedLinks: Array<NoteLinkRef>, annotationSummary?: MediaAnnotationSummary, };
+export type DocView = { noteId: NoteId, title: string, blocks: Array<DocBlock>, slideCount: number, wordCount: number, extractedLinks: Array<NoteLinkRef>, annotationSummary?: MediaAnnotationSummary,
+/**
+ * The opening H1 that repeats the note's title almost word for word; the page draws it as one quiet line.
+ */
+titleEchoBlockId?: string, };
 
 export type DocMutationOp = { "op": "insertBlock", block: DocBlock, parentId?: string, afterBlockId?: string, } | { "op": "updateBlock", block: DocBlock, } | { "op": "moveBlock", blockId: string, parentId?: string, afterBlockId?: string, } | { "op": "deleteBlock", blockId: string, } | { "op": "textDiff", blockId: string, offset: number, deleteCount: number, insert: string, };
 

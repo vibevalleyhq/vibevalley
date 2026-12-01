@@ -5277,6 +5277,7 @@ export const DocView = z.object({
   wordCount: z.number(),
   extractedLinks: z.array(NoteLinkRef),
   annotationSummary: z.exactOptional(MediaAnnotationSummary),
+  titleEchoBlockId: z.exactOptional(z.string()),
 }) satisfies Codec<T.DocView>;
 export const DocMutationOp = z.discriminatedUnion("op", [z.object({
   op: z.literal("insertBlock"),

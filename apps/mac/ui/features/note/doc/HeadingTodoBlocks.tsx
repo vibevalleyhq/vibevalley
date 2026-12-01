@@ -15,6 +15,8 @@ type TodoBlockData = Extract<DocBlock, { type: "todo" }>;
 
 export function HeadingBlockView(props: {
   readonly block: HeadingBlockData;
+  /** It repeats the note's title: one quiet line instead of a second title. */
+  readonly echoesTitle?: boolean | undefined;
   readonly notes?: readonly Note[] | undefined;
   readonly issues?: readonly Issue[] | undefined;
   readonly focused: boolean;
@@ -52,8 +54,10 @@ export function HeadingBlockView(props: {
         issues={props.issues}
         focused={props.focused}
         focusRequest={props.focusRequest}
-        lineHeightPx={props.block.level === 1 ? 32 : props.block.level === 2 ? 28 : 24}
-        textClass={`w-full min-w-0 text-ink ${headingTextClass(props.block.level)}`}
+        lineHeightPx={props.echoesTitle === true ? 20 : props.block.level === 1 ? 32 : props.block.level === 2 ? 28 : 24}
+        textClass={
+          props.echoesTitle === true ? "w-full min-w-0 text-sm font-medium text-muted" : `w-full min-w-0 text-ink ${headingTextClass(props.block.level)}`
+        }
         popupOpen={slash.popupOpen()}
         onFocus={() => {
           slash.focus(true);

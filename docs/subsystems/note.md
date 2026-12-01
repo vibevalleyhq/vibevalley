@@ -183,6 +183,9 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
    - 在块首或空格后键入 `/` 弹出锚定浮层（`z-20 bg-elevated border-line shadow-float`），按 `Basic`、`Structure & Media`、`VibeValley` 3 类分组展示除 `column` 外的 29 种块（含 `Icon`、中文标题、简短提示与输入快捷键如 `#`、`>`、`$$`）。
    - 支持拼音/英文/别名实时过滤，`ArrowUp`/`ArrowDown` 移动高亮，`Enter` 插入或就地转换当前空块并剥离 `/query` 文本，`Esc` 关闭浮层并保留原字符。
    - 段落、标题、列表项、待办、引用与标注正文共用同一个 `/` 触发与菜单（`doc/inlineSlash.tsx` 的 `useInlineSlash`）：块里只剩 `/query` 时就地换成所选块（标注除外，它的色调与标题不能丢），否则保留文字、在下方插入所选块。
+   - 列表项上回车、块首退格的规则在 Rust（`crates/core/src/note/edit_rules.rs`）：空列表项回车先移出一层、顶层再变成段落，块首退格先去掉标题/列表/待办/引用样式再与上一块合并；页面只查 `just gen-goldens` 写出的 `docOps/editRules.gen.json` 表并搬动块。
+   - 有菜单打开时，协作者光标的名牌让开（只留光标竖线），不压在菜单上。
+   - 开头的 H1 与笔记标题几乎同文时（`DocView.titleEchoBlockId`，Rust 按去标点后的公共字符占比 ≥ 0.8 判定），页面把它画成一行小字，不改内容。
 2. **`[[` Wikilink 与 `#` 工单自动补全**：
    - 输入 `[[` 触发跨实体浮层搜索（合并 `note.list` 笔记与 `BoardSlice` 工单），选中后插入 `[[note:<id>|<title>]]` 或 `[[issue:<id>|<title>]]`；输入 `![[` 可直接插入 `BaseEmbed` 或 `IssueCard` 嵌入块。
    - 输入 `#` 后接数字或关键词触发工单快选，生成 `#<number>` 行内可点击状态胶囊。
