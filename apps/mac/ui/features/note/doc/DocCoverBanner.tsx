@@ -1,5 +1,4 @@
 import { computed, effect, PanResponder, signal, Text, untracked, View, type ViewRef } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { LibraryItem, Note, NoteCover } from "@vibevalley/protocol";
@@ -8,6 +7,7 @@ import { Button } from "../../../design/Button";
 import { fileUrl } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { Pressable } from "../../../design/layout";
+import { Popover } from "../../../design/Popover";
 import { Slider } from "../../../design/Slider";
 import { toast } from "../../../design/toasts";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";

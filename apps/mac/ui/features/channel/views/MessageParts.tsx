@@ -1,4 +1,4 @@
-import { Clipboard, computed, Image, keymap, signal, Text, untracked, View } from "nsh";
+import { Clipboard, computed, Image, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { list, t } from "@vibevalley/i18n";
@@ -22,6 +22,7 @@ import { Field, Select, TextArea, TextInput } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import type { IconName } from "../../../design/icons";
+import { EditSession } from "../../../design/Layer";
 import { Lightbox } from "../../../design/Lightbox";
 import { Markdown } from "../../../design/Markdown";
 import { MoreMenu } from "../../../design/MoreMenu";
@@ -624,8 +625,6 @@ export function EditBox(props: { m: ChatMessage; onDone: () => void }) {
   const text = signal(was);
   const kept = signal<readonly string[]>(files.map((f) => f.id));
   const act = createAct();
-  // Escape leaves the edit, not an enclosing dialog: the newest binding runs.
-  keymap.bind("escape", () => done(), { when: "always" });
   const save = () => {
     const words = text().trim();
     const fewer = kept().length < files.length;
@@ -636,8 +635,16 @@ export function EditBox(props: { m: ChatMessage; onDone: () => void }) {
       done();
     });
   };
+  let box: ViewRef | undefined;
   return (
-    <View class="mt-0.5">
+    <View
+      ref={(el) => {
+        box = el;
+      }}
+      class="mt-0.5"
+    >
+      {/* A press outside saves, as Return does; Escape leaves the edit, not an enclosing dialog (the top layer takes it). */}
+      <EditSession active name="message-edit" inside={() => box} onCommit={save} onCancel={done} />
       <Input
         multiline
         submitBehavior="submit"

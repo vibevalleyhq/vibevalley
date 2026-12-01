@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, host, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, host, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection, PhaseView } from "@vibevalley/protocol";
@@ -7,6 +7,7 @@ import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
 import { formatGenUiAction } from "../design/code/GenUi";
 import { TextInput } from "../design/Field";
 import { Icon } from "../design/Icon";
+import { PaneLayer } from "../design/Layer";
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
 import { newSendKey } from "../infra/api";
 import { act, frame } from "../infra/bridge";
@@ -671,11 +672,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     }
   };
 
-  effect(() => {
-    if (!swarmOpen()) return;
-    return keymap.bind("escape", () => swarmOpen.set(false), { when: "always" });
-  });
-
   const startRename = () => {
     titleDraft.set(untracked(tabTitle) || currentRuntimeLabel() || t("web.shell.chat.title"));
     editingTitle.set(true);
@@ -708,6 +704,9 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
               value={titleDraft()}
               onInput={(v) => titleDraft.set(v)}
               onSubmit={commitRename}
+              onCommit={commitRename}
+              onCancel={() => editingTitle.set(false)}
+              autoFocus
               placeholder={t("web.shell.chat.tabTitlePlaceholder")}
               accessibilityLabel={t("web.shell.chat.tabTitlePlaceholder")}
               class="h-6 min-w-32 max-w-56"
@@ -728,6 +727,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         </View>
       </View>
 
+      <PaneLayer active={swarmOpen() && swarm() !== undefined} name="swarm" onClose={() => swarmOpen.set(false)} />
       <If when={swarmOpen() && swarm() !== undefined}>
         <SwarmPanel sessionId={sessionId()} swarm={swarm()!} onClose={() => swarmOpen.set(false)} />
       </If>

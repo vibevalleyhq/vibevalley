@@ -1,4 +1,4 @@
-import { computed, keymap, List, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, List, Scroll, signal, Text, untracked, View, type InputRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -8,6 +8,7 @@ import { Dialog } from "../../../design/Dialog";
 import { OrchestratorFace, UserFace } from "../../../design/domain/Face";
 import { Select, TextInput } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
+import { EditSession } from "../../../design/Layer";
 import { CountPill } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
@@ -440,18 +441,23 @@ function ThreadItem(props: { thread: Channel; title: string; onOpen: () => void 
 }
 
 function RenameBox(props: { value: string; label: string; onInput: (v: string) => void; onSave: () => void; onCancel: () => void }) {
-  keymap.bind("escape", () => props.onCancel(), { when: "always" });
+  let input: InputRef | undefined;
   return (
-    <Input
-      testID="thread-name"
-      autoFocus
-      value={props.value}
-      accessibilityLabel={props.label}
-      onChange={(e) => props.onInput(e.value)}
-      onSubmit={() => props.onSave()}
-      onBlur={() => props.onSave()}
-      class="my-1 min-w-0 flex-1 rounded-sm border border-focus bg-page px-2 py-1 text-sm text-ink"
-    />
+    <>
+      <EditSession active name="thread-rename" inside={() => input} onCommit={() => props.onSave()} onCancel={() => props.onCancel()} />
+      <Input
+        ref={(el) => {
+          input = el;
+        }}
+        testID="thread-name"
+        autoFocus
+        value={props.value}
+        accessibilityLabel={props.label}
+        onChange={(e) => props.onInput(e.value)}
+        onSubmit={() => props.onSave()}
+        class="my-1 min-w-0 flex-1 rounded-sm border border-focus bg-page px-2 py-1 text-sm text-ink"
+      />
+    </>
   );
 }
 

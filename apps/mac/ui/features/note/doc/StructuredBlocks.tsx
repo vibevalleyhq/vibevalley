@@ -1,5 +1,5 @@
 import { Clipboard, computed, effect, PanResponder, Scroll, signal, Text, untracked, View, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
-import { ContextMenu, Editor, Input, Menu, MenuItem, MenuSeparator, Popover, type EditorRef } from "nsh/base";
+import { Editor, Input, MenuItem, MenuSeparator, type EditorRef } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
@@ -9,7 +9,9 @@ import { TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { ContextMenu, Menu } from "../../../design/Menu";
 import { motionClass, popupTransition } from "../../../design/motion";
+import { Popover } from "../../../design/Popover";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
@@ -245,7 +247,7 @@ export function CodeBlockView(props: {
   readonly onUpdate: (next: CodeBlockData) => void;
 }) {
   const copied = signal(false);
-  const editing = signal(false);
+  const codeFocused = signal(false);
   const copyTimer = useTimeout();
   let editorRef: EditorRef | undefined;
   let lastFocusSeq = -1;
@@ -283,15 +285,15 @@ export function CodeBlockView(props: {
         folding={false}
         scrollBeyondLastLine={false}
         softWrap
-        activeLine={editing()}
+        activeLine={codeFocused()}
         // The default active-line fill is a gray close to code-bg and swallows syntax colors; a faint accent tint keeps them legible in both themes.
         styles={{ activeLine: { backgroundColor: mix("accent", 0.07) } }}
-        indentGuides={editing()}
+        indentGuides={codeFocused()}
         onFocus={() => {
-          editing.set(true);
+          codeFocused.set(true);
           props.onFocus?.();
         }}
-        onBlur={() => editing.set(false)}
+        onBlur={() => codeFocused.set(false)}
         onChange={(e) => props.onUpdate({ ...props.block, code: e.value })}
         class="w-full"
       />

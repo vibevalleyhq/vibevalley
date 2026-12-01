@@ -1,5 +1,5 @@
 import { computed, effect, signal, Text, View, type JSX } from "nsh";
-import { Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type DocBlock, type IssueId, type Note, NOTE_TYPES, type NoteId, type NoteType, type Suggestion, type SuggestionId } from "@vibevalley/protocol";
@@ -11,6 +11,7 @@ import { NoteStudioArt } from "../../design/EmptyArt";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Banner, Empty, PageHeader } from "../../design/layout";
+import { Menu } from "../../design/Menu";
 import { motionClass, popupTransition } from "../../design/motion";
 import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../../design/Skeleton";
 import { Tag } from "../../design/Tag";

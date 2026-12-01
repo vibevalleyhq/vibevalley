@@ -1,5 +1,5 @@
 import { computed, effect, signal, Text, untracked, View } from "nsh";
-import { Editor, Input, Popover } from "nsh/base";
+import { Editor, Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { BaseColumn, BaseRow, DocBlock } from "@vibevalley/protocol";
@@ -11,6 +11,7 @@ import { TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { Popover } from "../../../design/Popover";
 import { RichPreviewModal, type RichPreviewPayload } from "../../../design/RichPreviewModal";
 import { ready, useQuery } from "../../../infra/query";
 import { richNative } from "../../../infra/rich";

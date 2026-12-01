@@ -1,5 +1,5 @@
-import { computed, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
-import { Input, Popover } from "nsh/base";
+import { computed, keymap, Scroll, signal, Text, untracked, View, type InputRef, type ViewRef } from "nsh";
+import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { Agent, BaseCellValue, BaseColumn, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
@@ -14,6 +14,8 @@ import { SearchField } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { EditSession } from "../../../design/Layer";
+import { Popover } from "../../../design/Popover";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
@@ -358,13 +360,20 @@ export function BaseCellControl(props: BaseCellContext) {
   const shellClass = computed(() => {
     const base = "group/cell w-full min-w-0 flex-1 overflow-hidden rounded-sm";
     if ((props.errorMessage ?? "") !== "") return `${base} border border-bad bg-bad-soft/20`;
-    if (props.focused === true && !editing()) return `${base} ring-1 ring-focus bg-selected/30`;
+    // Selected and editing share one quiet frame, so starting to type moves nothing and darkens nothing.
+    if (props.focused === true || editing()) return `${base} outline-1 -outline-offset-1 outline-focus`;
     return base;
   });
+
+  const cancelTextEdit = () => editing.set(false);
+  const isTextLike = () => props.col.kind === "text" || props.col.kind === "number";
+  // The caret lands after the text, as in a spreadsheet cell, instead of the whole value selected in the accent color.
+  const caretAtEnd = (input: InputRef) => input.setSelection(untracked(draft).length);
 
   const canCreateOption = () => props.col.constraints?.allowCreateOption === true;
 
   let cellShellRef: ViewRef | undefined;
+  let textInput: InputRef | undefined;
   if (designHost.isProbeEnabled()) {
     const shellTestId = untracked(() => `base-cell-shell-${props.rowId}-${props.col.id}`);
     designHost.useProbe({
@@ -384,6 +393,7 @@ export function BaseCellControl(props: BaseCellContext) {
       tooltip={<If when={props.errorMessage}>{(msg) => <Bubble text={msg()} />}</If>}
       class={shellClass()}
     >
+      <EditSession active={editing() && isTextLike()} name="base-cell-edit" inside={() => cellShellRef} onCommit={commitTextEdit} onCancel={cancelTextEdit} />
       <If when={props.col.kind === "text"}>
         <If
           when={editing()}
@@ -404,16 +414,18 @@ export function BaseCellControl(props: BaseCellContext) {
         >
           <Input
             autoFocus
+            ref={(el) => {
+              textInput = el;
+            }}
             testID={`base-cell-input-${props.rowId}-${props.col.id}`}
             value={draft()}
             submitBehavior="submit"
             onChange={(e) => draft.set(e.value)}
             onSubmit={commitTextEdit}
-            onKeyPress={(e) => {
-              if (e.key === "Escape") editing.set(false);
+            onFocus={() => {
+              if (textInput !== undefined) caretAtEnd(textInput);
             }}
-            onBlur={commitTextEdit}
-            class="h-7 w-full rounded-sm border border-focus bg-page px-2 text-xs text-ink"
+            class={`h-7 w-full bg-transparent ${BASE_CELL_INSET} text-xs ${props.col.isPrimary === true ? "font-medium" : ""} text-ink`}
           />
         </If>
       </If>
@@ -438,16 +450,18 @@ export function BaseCellControl(props: BaseCellContext) {
         >
           <Input
             autoFocus
+            ref={(el) => {
+              textInput = el;
+            }}
             testID={`base-cell-input-${props.rowId}-${props.col.id}`}
             value={draft()}
             submitBehavior="submit"
             onChange={(e) => draft.set(e.value)}
             onSubmit={commitTextEdit}
-            onKeyPress={(e) => {
-              if (e.key === "Escape") editing.set(false);
+            onFocus={() => {
+              if (textInput !== undefined) caretAtEnd(textInput);
             }}
-            onBlur={commitTextEdit}
-            class="h-7 w-full rounded-sm border border-focus bg-page px-2 tabular-nums text-xs text-ink"
+            class={`h-7 w-full bg-transparent ${BASE_CELL_INSET} tabular-nums text-xs text-ink ${props.dense === true ? "text-right" : ""}`}
           />
         </If>
       </If>

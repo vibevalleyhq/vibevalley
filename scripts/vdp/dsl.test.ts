@@ -250,6 +250,7 @@ describe("vdp TS embedded DSL", () => {
       "doc-interaction",
       "doc-tree",
       "base-interaction",
+      "dismiss-layers",
       "issues",
       "chat",
       "chat-session",

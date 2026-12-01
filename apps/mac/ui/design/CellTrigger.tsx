@@ -1,7 +1,7 @@
 import { untracked, View, type JSX, type ViewRef } from "nsh";
-import { Popover } from "nsh/base";
 
 import { useDesignHost } from "./host";
+import { Popover } from "./Popover";
 
 export interface CellTriggerProps {
   readonly open: boolean;
@@ -49,6 +49,7 @@ export function CellTrigger(props: CellTriggerProps) {
 
   return (
     <Popover
+      layer="cell-picker"
       open={props.open}
       onOpenChange={changeOpen}
       placement={props.placement ?? "bottom"}

@@ -1,5 +1,4 @@
 import { computed, keymap, Scroll, signal, Text, View, windowSize } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type Channel, isHumanParticipant, type SessionView } from "@vibevalley/protocol";
@@ -8,6 +7,7 @@ import { OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
 import { ActiveBar, Kbd, SidebarSection } from "../../../design/layout";
 import { motionClass } from "../../../design/motion";
+import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import { type DotTone } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";

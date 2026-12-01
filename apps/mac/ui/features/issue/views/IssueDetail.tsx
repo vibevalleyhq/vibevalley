@@ -1,4 +1,4 @@
-import { Clipboard, computed, keymap, signal, Text, View } from "nsh";
+import { Clipboard, computed, signal, Text, View, type InputRef, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { list, t } from "@vibevalley/i18n";
@@ -10,6 +10,7 @@ import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import type { IconName } from "../../../design/icons";
+import { EditSession } from "../../../design/Layer";
 import { Markdown } from "../../../design/Markdown";
 import { motionClass } from "../../../design/motion";
 import { TextLink } from "../../../design/TextLink";
@@ -28,6 +29,7 @@ import { plainText } from "../../../infra/rich";
 import { Link as A, useRouter } from "../../../infra/router";
 import { createEffect, createMemo, untrack } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import { IssueBodyEditor, issueLinksQuery, IssueNotes, noteHref, useNotes } from "../../note";
 import { SubagentProgress } from "../../session";
 import { createIssueActs } from "../model/acts";
@@ -917,6 +919,8 @@ function IssueTitle(props: { shown: string; full: string; editable: boolean; sta
     },
     { defer: true },
   );
+  let titleTrigger: ViewRef | undefined;
+  useVdpNode({ testId: "issue-title-trigger", role: "button", getRef: () => titleTrigger });
   let typed = "";
   const finish = (keep: boolean) => {
     if (!editing()) return;
@@ -941,6 +945,9 @@ function IssueTitle(props: { shown: string; full: string; editable: boolean; sta
               }
             >
               <View
+                ref={(el) => {
+                  titleTrigger = el;
+                }}
                 role="button"
                 testID="issue-title-trigger"
                 accessibilityLabel={t("web.issue.detail.rename")}
@@ -985,24 +992,29 @@ function IssueTitle(props: { shown: string; full: string; editable: boolean; sta
 
 function TitleInput(props: { full: string; onInput: (v: string) => void; onFinish: (keep: boolean) => void }) {
   const draft = signal(untrack(() => props.full));
-  // Bound while the field is up: Escape lets the new title go.
-  keymap.bind("escape", () => props.onFinish(false), { when: "always" });
+  let input: InputRef | undefined;
+  // While the field is up, a press outside keeps the new title and Escape lets it go.
   return (
-    <Input
-      multiline
-      submitBehavior="submit"
-      testID="issue-title-input"
-      accessibilityLabel={t("web.issue.detail.rename")}
-      value={draft()}
-      autoFocus
-      class="-mx-2 w-full rounded-md border border-focus bg-page px-2 py-1 text-2xl leading-snug font-semibold text-ink placeholder:text-faint"
-      onChange={(e) => {
-        const clean = e.value.replace(/[\r\n]+/gu, " ");
-        draft.set(clean);
-        props.onInput(clean);
-      }}
-      onSubmit={() => props.onFinish(true)}
-      onBlur={() => props.onFinish(true)}
-    />
+    <>
+      <EditSession active name="issue-title" inside={() => input} onCommit={() => props.onFinish(true)} onCancel={() => props.onFinish(false)} />
+      <Input
+        ref={(el) => {
+          input = el;
+        }}
+        multiline
+        submitBehavior="submit"
+        testID="issue-title-input"
+        accessibilityLabel={t("web.issue.detail.rename")}
+        value={draft()}
+        autoFocus
+        class="-mx-2 w-full rounded-md border border-focus bg-page px-2 py-1 text-2xl leading-snug font-semibold text-ink placeholder:text-faint"
+        onChange={(e) => {
+          const clean = e.value.replace(/[\r\n]+/gu, " ");
+          draft.set(clean);
+          props.onInput(clean);
+        }}
+        onSubmit={() => props.onFinish(true)}
+      />
+    </>
   );
 }

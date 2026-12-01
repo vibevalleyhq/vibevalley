@@ -1,5 +1,5 @@
 import { computed, effect, keymap, signal, Text, untracked, View, type InputRef } from "nsh";
-import { Input, Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { Input, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry, TodoChecklist } from "@vibevalley/protocol";
@@ -7,6 +7,7 @@ import type { ChatTelemetry, TodoChecklist } from "@vibevalley/protocol";
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
+import { Menu } from "../../design/Menu";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Dot } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";

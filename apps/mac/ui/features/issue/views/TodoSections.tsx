@@ -1,4 +1,4 @@
-import { computed, effect, keymap, signal, Text, View } from "nsh";
+import { computed, effect, keymap, signal, Text, View, type InputRef, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -9,6 +9,7 @@ import { TextInput } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import type { IconName } from "../../../design/icons";
+import { EditSession } from "../../../design/Layer";
 import { CountPill, Tag, type TagTone } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
@@ -16,6 +17,7 @@ import { createAct } from "../../../infra/act";
 import { api } from "../../../infra/api";
 import { useQueryClient } from "../../../infra/query";
 import { untrack } from "../../../infra/solid";
+import { useVdpNode } from "../../../infra/vdpProbe";
 
 export const criteriaList = (text: string) =>
   text
@@ -76,20 +78,25 @@ function CriterionCellInput(props: {
   onCancel: () => void;
 }) {
   const draft = signal(untrack(() => props.initial));
-  keymap.bind("escape", () => props.onCancel(), { when: "always" });
+  let input: InputRef | undefined;
   return (
-    <Input
-      submitBehavior="submit"
-      autoFocus
-      testID={props.testid}
-      value={draft()}
-      onChange={(e) => draft.set(e.value.replace(/[\r\n]+/gu, " "))}
-      onSubmit={() => props.onCommit(draft())}
-      onBlur={() => props.onCommit(draft())}
-      placeholder={props.placeholder}
-      accessibilityLabel={props.accessibilityLabel}
-      class="w-full rounded-sm border border-focus bg-page px-1.5 py-0.5 text-sm leading-snug text-ink placeholder:text-faint"
-    />
+    <>
+      <EditSession active name="todo-criterion" inside={() => input} onCommit={() => props.onCommit(draft())} onCancel={() => props.onCancel()} />
+      <Input
+        ref={(el) => {
+          input = el;
+        }}
+        submitBehavior="submit"
+        autoFocus
+        testID={props.testid}
+        value={draft()}
+        onChange={(e) => draft.set(e.value.replace(/[\r\n]+/gu, " "))}
+        onSubmit={() => props.onCommit(draft())}
+        placeholder={props.placeholder}
+        accessibilityLabel={props.accessibilityLabel}
+        class="w-full rounded-sm border border-focus bg-page px-1.5 py-0.5 text-sm leading-snug text-ink placeholder:text-faint"
+      />
+    </>
   );
 }
 
@@ -372,6 +379,8 @@ export function TodoCriteriaSection(props: {
 /** Preview-first wrapping draft title with isomorphic view/edit box model (0px vertical shift). */
 export function TodoTitle(props: { value: string; editable: boolean; onCommit: (title: string) => void }) {
   const editing = signal(false);
+  let titleTrigger: ViewRef | undefined;
+  useVdpNode({ testId: "issue-title-trigger", role: "button", getRef: () => titleTrigger });
   let typed = "";
   const finish = (keep: boolean) => {
     if (!editing()) return;
@@ -394,6 +403,9 @@ export function TodoTitle(props: { value: string; editable: boolean; onCommit: (
           }
         >
           <View
+            ref={(el) => {
+              titleTrigger = el;
+            }}
             role="button"
             testID="issue-title-trigger"
             accessibilityLabel={t("web.issue.detail.rename")}
@@ -418,25 +430,30 @@ export function TodoTitle(props: { value: string; editable: boolean; onCommit: (
 
 function TodoTitleInput(props: { initial: string; onInput: (v: string) => void; onFinish: (keep: boolean) => void }) {
   const draft = signal(untrack(() => props.initial));
-  keymap.bind("escape", () => props.onFinish(false), { when: "always" });
+  let input: InputRef | undefined;
   return (
-    <Input
-      multiline
-      submitBehavior="submit"
-      autoFocus
-      testID="issue-title-input"
-      value={draft()}
-      onChange={(e) => {
-        const clean = e.value.replace(/[\r\n]+/gu, " ");
-        draft.set(clean);
-        props.onInput(clean);
-      }}
-      onSubmit={() => props.onFinish(true)}
-      onBlur={() => props.onFinish(true)}
-      placeholder={t("web.issue.todo.titleHint")}
-      accessibilityLabel={t("web.issue.todo.title")}
-      class="-mx-2 w-full rounded-md border border-focus bg-page px-2 py-1 text-2xl leading-snug font-semibold text-ink placeholder:text-faint"
-    />
+    <>
+      <EditSession active name="todo-title" inside={() => input} onCommit={() => props.onFinish(true)} onCancel={() => props.onFinish(false)} />
+      <Input
+        ref={(el) => {
+          input = el;
+        }}
+        multiline
+        submitBehavior="submit"
+        autoFocus
+        testID="issue-title-input"
+        value={draft()}
+        onChange={(e) => {
+          const clean = e.value.replace(/[\r\n]+/gu, " ");
+          draft.set(clean);
+          props.onInput(clean);
+        }}
+        onSubmit={() => props.onFinish(true)}
+        placeholder={t("web.issue.todo.titleHint")}
+        accessibilityLabel={t("web.issue.todo.title")}
+        class="-mx-2 w-full rounded-md border border-focus bg-page px-2 py-1 text-2xl leading-snug font-semibold text-ink placeholder:text-faint"
+      />
+    </>
   );
 }
 

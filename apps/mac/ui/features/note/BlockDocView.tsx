@@ -1,5 +1,5 @@
-import { cleanup, Clipboard, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
-import { Input, Menu, MenuItem } from "nsh/base";
+import { cleanup, Clipboard, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, type InputRef, type ScrollRef, type ViewRef } from "nsh";
+import { Input, MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type {
@@ -23,8 +23,10 @@ import { issueId, noteId } from "@vibevalley/protocol/schema";
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
+import { EditSession, SelectionLayer } from "../../design/Layer";
 import { Pressable } from "../../design/layout";
 import { Lightbox, type Picture } from "../../design/Lightbox";
+import { Menu } from "../../design/Menu";
 import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, motionOff, popupTransition } from "../../design/motion";
 import { SkeletonLines } from "../../design/Skeleton";
@@ -898,6 +900,8 @@ export function BlockDocView(props: BlockDocViewProps) {
     }
   };
 
+  const titleFocused = signal(false);
+  let titleInput: InputRef | undefined;
   const commitTitleRename = () => {
     const trimmed = untracked(titleDraft).trim();
     if (trimmed && trimmed !== props.note.title) {
@@ -1029,7 +1033,23 @@ export function BlockDocView(props: BlockDocViewProps) {
         />
 
         <View class="mb-2 flex-row items-center justify-between gap-3 pl-11 pr-1">
+          <EditSession
+            active={titleFocused()}
+            name="doc-title"
+            inside={() => titleInput}
+            onCommit={() => {
+              commitTitleRename();
+              titleInput?.blur();
+            }}
+            onCancel={() => {
+              titleDraft.set(untracked(() => props.note.title));
+              titleInput?.blur();
+            }}
+          />
           <Input
+            ref={(el) => {
+              titleInput = el;
+            }}
             testID="doc-title-input"
             accessibilityLabel={t("web.note.page.title")}
             value={titleDraft()}
@@ -1039,7 +1059,8 @@ export function BlockDocView(props: BlockDocViewProps) {
             submitBehavior="submit"
             onChange={(e) => titleDraft.set(e.value)}
             onSubmit={commitTitleRename}
-            onBlur={commitTitleRename}
+            onFocus={() => titleFocused.set(true)}
+            onBlur={() => titleFocused.set(false)}
             class="min-w-0 flex-1 bg-transparent px-0 text-3xl font-bold leading-tight text-ink placeholder:text-faint"
           />
           <View class="shrink-0 flex-row items-center gap-2">
@@ -1228,6 +1249,15 @@ export function BlockDocView(props: BlockDocViewProps) {
             if (untracked(pointerSelecting)) pointerSelecting.set(undefined);
           }}
         >
+          <SelectionLayer
+            active={selectedBlockIds().size > 0}
+            name="doc-blocks"
+            inside={() => blocksListRef}
+            onClear={() => {
+              selectedBlockIds.set(new Set());
+              selectionAnchorId.set(undefined);
+            }}
+          />
           <View
             ref={(el) => {
               blocksListRef = el;

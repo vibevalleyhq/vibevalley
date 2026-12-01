@@ -1,5 +1,4 @@
-import { computed, keymap, List, PanResponder, signal, Text, untracked, View } from "nsh";
-import { Menu, MenuItem, Popover } from "nsh/base";
+import { computed, keymap, List, PanResponder, signal, Text, untracked, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -31,7 +30,10 @@ import { Button } from "../../../design/Button";
 import { SearchField } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { SelectionLayer } from "../../../design/Layer";
 import { Banner, Empty, Pressable, Scroll } from "../../../design/layout";
+import { Menu, MenuItem } from "../../../design/Menu";
+import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import { Dot, type DotTone } from "../../../design/Tag";
 import { estimateLabelWidth } from "../../../design/textOverflow";
@@ -215,6 +217,8 @@ export function BaseView(props: BaseViewProps) {
     return dst !== undefined && dst !== src ? dst : undefined;
   });
 
+  // The grid and its header: a press there moves the cell focus itself; a press anywhere else lets it go.
+  let gridRegion: ViewRef | undefined;
   let estimatedRowHeight = 32;
   const colLayouts = new Map<string, BoxBounds>();
   const laneLayouts = new Map<string, BoxBounds>();
@@ -454,7 +458,6 @@ export function BaseView(props: BaseViewProps) {
         keymap.bind("right", () => navigateCell(cur.rowId, cur.colId, "right"), { when: "always" }),
         keymap.bind("tab", () => navigateCell(cur.rowId, cur.colId, "next"), { when: "always" }),
         keymap.bind("shift+tab", () => navigateCell(cur.rowId, cur.colId, "prev"), { when: "always" }),
-        keymap.bind("escape", () => focusedCell.set(undefined), { when: "always" }),
       ];
       return () => {
         for (const off of offs) off();
@@ -891,7 +894,13 @@ export function BaseView(props: BaseViewProps) {
         </If>
 
         <View class="min-h-0 min-w-0 flex-1 flex-row">
-          <View class="min-h-0 min-w-0 flex-1">
+          <SelectionLayer active={focusedCell() !== undefined} name="base-cells" inside={() => gridRegion} onClear={() => focusedCell.set(undefined)} />
+          <View
+            ref={(el) => {
+              gridRegion = el;
+            }}
+            class="min-h-0 min-w-0 flex-1"
+          >
             <If when={props.snapshot !== undefined} else={<Empty icon="log">{t("web.note.base.empty")}</Empty>}>
               <If when={viewKind() === "table"}>
                 <Scroll

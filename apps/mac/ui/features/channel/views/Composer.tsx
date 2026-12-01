@@ -1,4 +1,4 @@
-import { computed, effect, keymap, Picker, signal, Text, untracked, View, type InputRef, type JSX } from "nsh";
+import { computed, effect, keymap, Picker, signal, Text, untracked, View, type InputRef, type JSX, type ViewRef } from "nsh";
 import { Input, Progress } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -10,6 +10,7 @@ import { AttachmentTile } from "../../../design/domain/AttachmentTile";
 import { OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
+import { FloatingPanel } from "../../../design/Layer";
 import { motionClass } from "../../../design/motion";
 import { readFiles } from "../../../design/picked";
 import { Dot } from "../../../design/Tag";
@@ -25,6 +26,7 @@ import { createDictation } from "../../../infra/dictation";
 import { useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { useRouter } from "../../../infra/router";
 import { useIntents } from "../../../infra/state/intent";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import { activeNoteViewContext, clearActiveNoteViewContext, noteChatFocus } from "../../note";
 import { MicWaveform } from "../../voice";
 import {
@@ -257,6 +259,8 @@ export function Composer(props: {
     return () => offs.forEach((off) => off());
   });
   let inputRef: InputRef | undefined;
+  let composerRef: ViewRef | undefined;
+  useVdpNode({ testId: "composer-input", role: "textbox", getRef: () => inputRef });
   const initialPrefill = untracked(prefilled)?.seq ?? 0;
   effect(() => {
     const req = prefilled();
@@ -278,13 +282,27 @@ export function Composer(props: {
   };
 
   return (
-    <View testID="composer" class="border-t border-line px-4 pt-2.5 pb-3.5">
-      <If when={box.offered().length > 0}>
+    <View
+      ref={(el) => {
+        composerRef = el;
+      }}
+      testID="composer"
+      class="border-t border-line px-4 pt-2.5 pb-3.5"
+    >
+      <FloatingPanel
+        open={box.offered().length > 0}
+        name="mentions"
+        anchor={() => composerRef}
+        placement="top"
+        align="start"
+        offset={-8}
+        onClose={() => onKey("Escape")}
+      >
         <View
           role="listbox"
           accessibilityLabel={t("web.channel.composer.who")}
           testID="mentions"
-          class="absolute right-4 bottom-full left-4 z-30 -mb-2 max-h-72 max-w-90 rounded-lg border border-line bg-elevated p-1 shadow-float"
+          class="ml-4 max-h-72 w-90 rounded-lg border border-line bg-elevated p-1 shadow-float"
         >
           <Each of={box.offered()} key={(n) => n.token}>
             {(n, i) => (
@@ -356,7 +374,7 @@ export function Composer(props: {
             )}
           </Each>
         </View>
-      </If>
+      </FloatingPanel>
       <If when={problem()}>
         {(p) => (
           <Text role="alert" testID="chat-problem" class="mb-2 text-xs text-berry">

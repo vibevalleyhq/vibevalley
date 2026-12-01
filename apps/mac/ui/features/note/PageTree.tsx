@@ -1,11 +1,12 @@
 import { computed, List, signal, Text, untracked, View } from "nsh";
-import { Menu, MenuItem, MenuSeparator, Submenu } from "nsh/base";
+import { MenuItem, MenuSeparator, Submenu } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type Note, NOTE_TYPES, type NoteId, type NoteType } from "@vibevalley/protocol";
 
 import { SearchField } from "../../design/Field";
 import { Icon } from "../../design/Icon";
+import { Menu } from "../../design/Menu";
 import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Bubble } from "../../design/Tip";

@@ -1,5 +1,4 @@
 import { computed, Text, View, windowSize } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
@@ -7,6 +6,7 @@ import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { Kbd } from "../../../design/layout";
 import { motionClass } from "../../../design/motion";
+import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import {
   type BoardDensity,

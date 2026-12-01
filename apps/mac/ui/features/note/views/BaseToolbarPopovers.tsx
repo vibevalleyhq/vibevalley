@@ -1,5 +1,5 @@
 import { Scroll, signal, Text, untracked, View } from "nsh";
-import { Input, Popover } from "nsh/base";
+import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -23,6 +23,7 @@ import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
+import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import { Bubble } from "../../../design/Tip";
 

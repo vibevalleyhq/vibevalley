@@ -1,5 +1,5 @@
 import { computed, effect, PanResponder, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
-import { Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, Issue, IssueId, MediaAnnotation, Note, NoteId, NotePresence, SuggestionId } from "@vibevalley/protocol";
@@ -7,6 +7,7 @@ import type { DocBlock, Issue, IssueId, MediaAnnotation, Note, NoteId, NotePrese
 import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
 import type { Picture } from "../../../design/Lightbox";
+import { Menu } from "../../../design/Menu";
 import { motionClass, popupTransition } from "../../../design/motion";
 import { Keyed } from "../../../infra/base/dom";
 import { ready, useAgents } from "../../../infra/query";

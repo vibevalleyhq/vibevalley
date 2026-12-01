@@ -1,9 +1,9 @@
 import { Scroll, Text, View, windowSize, type JSX } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type ChatMessage, LOCAL_USER_PARTICIPANT } from "@vibevalley/protocol";
 
+import { Popover } from "../../../design/Popover";
 import { Bubble } from "../../../design/Tip";
 import { isOneOf } from "../../../infra/base/oneOf";
 
