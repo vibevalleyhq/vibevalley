@@ -17,7 +17,7 @@ impl Shell {
             self.publish_host_debug(cx);
         }
         let sidebar_ready = self.chrome.sidebar.read(cx).is_ready();
-        let inspector_ready = self.chrome.inspector_open && self.chrome.inspector.as_ref().is_some_and(|slot| slot.view.read(cx).is_ready());
+        let inspector_ready = self.shown_inspector().is_some_and(|slot| slot.view.read(cx).is_ready());
         if !sidebar_ready && !inspector_ready {
             return;
         }

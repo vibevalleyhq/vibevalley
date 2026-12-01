@@ -160,6 +160,7 @@ impl Shell {
                 main_window,
                 sidebar,
                 inspector: None,
+                inspector_retention: Default::default(),
                 workbench,
                 native_workspace: false,
                 native_diorama: None,
@@ -290,9 +291,6 @@ impl Shell {
                     this.chrome.sidebar_width = settings.sidebar_width;
                     this.chrome.sidebar_visible = settings.sidebar_visible;
                     this.chrome.inspector_open = settings.inspector_open;
-                    if !this.chrome.inspector_open {
-                        this.chrome.inspector = None;
-                    }
                     this.chrome.inspector_width = settings.inspector_width;
                     let saved_route = settings.last_route.clone();
                     let ui_size = settings.ui_font_size;

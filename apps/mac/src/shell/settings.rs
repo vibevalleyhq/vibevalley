@@ -70,9 +70,6 @@ impl Shell {
 
     pub fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
         self.chrome.inspector_open = !self.chrome.inspector_open;
-        if !self.chrome.inspector_open {
-            self.chrome.inspector = None;
-        }
         self.save_settings(cx);
         self.push_sidebar(cx);
         cx.notify();

@@ -43,10 +43,21 @@ pub struct Palette {
     pub(super) _sub: Subscription,
 }
 
-/// Lazily mounted right-side workspace inspector QuickJS surface; dropped immediately when closed.
+/// Lazily made right-side workspace inspector QuickJS surface. Closing hides it; it is dropped only after
+/// [`super::inspector::INSPECTOR_KEEP_ALIVE`] closed, so reopening shows the last content at once.
 pub struct InspectorSlot {
     pub view: Entity<HostedView>,
+    /// The view is drawn even without content: it did not show any within [`super::inspector::INSPECTOR_REVEAL_TIMEOUT`].
+    pub(super) reveal_anyway: bool,
     pub(super) _sub: Subscription,
+    pub(super) _observe: Subscription,
+}
+
+impl InspectorSlot {
+    /// Whether the panel draws the view rather than the placeholder that holds its place.
+    pub(super) fn revealed(&self, cx: &gpui::App) -> bool {
+        self.reveal_anyway || self.view.read(cx).has_content()
+    }
 }
 
 /// A project's git state as the sidebar shows it.
