@@ -9,7 +9,6 @@ use vibevalley_protocol::{AcceptancePreset, ActorRef, Assignment, Deliverable, I
 
 use super::board::Board;
 use super::store::{BoardError, Result};
-use crate::context::now;
 
 /// One child of a split (`IssueChildDraft`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -77,7 +76,7 @@ impl Board {
         let mut ids: HashMap<String, String> = HashMap::new();
         let mut made = Vec::new();
         let mut children = Vec::new();
-        let at = now();
+        let at = self.ctx.now();
         let max_number = all_issues.iter().map(|t| t.number).max().unwrap_or(0);
         for d in &drafts {
             let number = self.state.next_async("issue", max_number).await?;

@@ -295,15 +295,10 @@ async fn text_once_async(client: &reqwest::Client, url: &str, cache: Option<&Eta
 }
 
 pub(super) async fn text_cached(url: &str, cache: Option<&EtagCache>) -> Result<TextResponse, UpdateError> {
-    use backon::BackoffBuilder as _;
     text_with_backoff(
         url,
         cache,
-        backon::ExponentialBuilder::new()
-            .with_min_delay(Duration::from_millis(250))
-            .with_max_delay(Duration::from_secs(2))
-            .with_max_times(2)
-            .build(),
+        vibevalley_kit::core::RetryPolicy::new(2, Duration::from_millis(250), Duration::from_secs(2)).backoff(),
     )
     .await
 }
@@ -645,16 +640,11 @@ async fn download_with_backoff(
 }
 
 async fn download(url: &str, to: &Path, size: u64, on_progress: impl FnMut(DownloadProgress)) -> Result<(), UpdateError> {
-    use backon::BackoffBuilder as _;
     download_with_backoff(
         url,
         to,
         size,
-        backon::ExponentialBuilder::new()
-            .with_min_delay(Duration::from_millis(400))
-            .with_max_delay(Duration::from_secs(4))
-            .with_max_times(3)
-            .build(),
+        vibevalley_kit::core::RetryPolicy::new(3, Duration::from_millis(400), Duration::from_secs(4)).backoff(),
         on_progress,
     )
     .await
@@ -888,12 +878,7 @@ mod tests {
     }
 
     fn fast_backoff(max_times: usize) -> impl Iterator<Item = Duration> {
-        use backon::BackoffBuilder as _;
-        backon::ExponentialBuilder::new()
-            .with_min_delay(Duration::from_millis(1))
-            .with_max_delay(Duration::from_millis(5))
-            .with_max_times(max_times)
-            .build()
+        vibevalley_kit::core::RetryPolicy::new(max_times, Duration::from_millis(1), Duration::from_millis(5)).backoff()
     }
 
     #[tokio::test]

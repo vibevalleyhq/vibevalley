@@ -39,14 +39,6 @@ pub use task::{TaskGroup, Ticker};
 
 use crate::service::Service;
 
-/// Current Unix wall-clock timestamp in milliseconds.
-pub fn now() -> Millis {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis().min(Millis::MAX as u128) as Millis)
-        .unwrap_or(0)
-}
-
 /// Shared L0 execution context passed to server domain services, replacing
 /// multi-argument infrastructure plumbing.
 #[derive(Clone)]

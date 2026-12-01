@@ -12418,7 +12418,6 @@ name = "vibevalley-agent"
 version = "0.1.0"
 dependencies = [
  "axum",
- "backon",
  "futures-util",
  "globset",
  "ignore",
@@ -12647,7 +12646,6 @@ name = "vibevalley-mac"
 version = "0.1.0"
 dependencies = [
  "axum",
- "backon",
  "base64 0.23.1",
  "block2 0.6.2",
  "futures-util",
@@ -12900,7 +12898,6 @@ version = "0.1.0"
 dependencies = [
  "arc-swap",
  "axum",
- "backon",
  "base64 0.23.1",
  "crc32fast",
  "flate2",
@@ -13016,7 +13013,6 @@ version = "0.1.0"
 dependencies = [
  "arc-swap",
  "axum",
- "backon",
  "base64 0.23.1",
  "futures-util",
  "hex",

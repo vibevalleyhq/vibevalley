@@ -35,7 +35,7 @@ pub use vibevalley_protocol::home;
 pub use vibevalley_store_sql::{db, service};
 
 pub use crate::app::{App, Config, StartError, StartErrorKind, TestInternals, create_app};
-pub use crate::context::{Sink, SliceFeed, SliceFrame, SliceSubscription, install_tls, now};
+pub use crate::context::{Sink, SliceFeed, SliceFrame, SliceSubscription, install_tls};
 pub use crate::gateway::api::*;
 pub use crate::log::spawn_blocking_traced;
 pub use crate::router::Router;

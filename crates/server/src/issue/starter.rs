@@ -9,7 +9,6 @@ use vibevalley_protocol::{AcceptancePreset, Deliverable, Issue, Landing, Locale,
 
 use super::board::Board;
 use super::store::Result;
-use crate::context::now;
 
 const STARTER_SEED_KEY: &str = "starter_issues_seeded";
 
@@ -118,7 +117,7 @@ impl Board {
             return Ok(false);
         }
 
-        let base_at = now();
+        let base_at = self.ctx.now();
         let specs = starter_specs(locale);
         let mut issues = Vec::with_capacity(specs.len());
         for (idx, spec) in specs.into_iter().enumerate() {

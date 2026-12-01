@@ -47,18 +47,25 @@ pub(super) struct Run {
     pub(super) err: String,
 }
 
+const GH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+
 async fn run_async(program: &str, args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Run {
     let mut c = tokio::process::Command::new(program);
-    c.args(args).stdin(Stdio::null()).kill_on_drop(true);
+    c.args(args).stdin(Stdio::null());
     if let Some(cwd) = cwd {
         c.current_dir(cwd);
     }
     for (k, v) in env {
         c.env(k, v);
     }
-    match c.output().await {
+    match vibevalley_oar::run_output_with_timeout(c, GH_COMMAND_TIMEOUT, None).await {
+        Ok(o) if o.timed_out => Run {
+            ok: false,
+            out: String::new(),
+            err: format!("{program} timed out after {}s", GH_COMMAND_TIMEOUT.as_secs()),
+        },
         Ok(o) => Run {
-            ok: o.status.success(),
+            ok: o.code() == Some(0),
             out: String::from_utf8_lossy(&o.stdout).into_owned(),
             err: String::from_utf8_lossy(&o.stderr).into_owned(),
         },

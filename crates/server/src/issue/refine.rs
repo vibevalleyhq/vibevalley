@@ -149,19 +149,13 @@ impl Board {
             ref title, ref description, ..
         } = final_change
             && let Err(e) = self
-                .write_body_note_markdown_async(
-                    &issue.body_note_id,
-                    title,
-                    description,
-                    issue.acceptance_note_id.as_deref(),
-                    crate::context::now(),
-                )
+                .write_body_note_markdown_async(&issue.body_note_id, title, description, issue.acceptance_note_id.as_deref(), self.ctx.now())
                 .await
         {
             tracing::warn!(issue_id = %issue.id, error = %e, "issue.refine failed to write drafted body note");
         }
         if let Some(standards) = drafted_standards
-            && let Err(e) = self.replace_acceptance_standards_async(&issue, &standards, crate::context::now()).await
+            && let Err(e) = self.replace_acceptance_standards_async(&issue, &standards, self.ctx.now()).await
         {
             tracing::warn!(issue_id = %issue.id, error = %e, "issue.refine failed to write drafted acceptance standards");
         }

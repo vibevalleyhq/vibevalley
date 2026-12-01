@@ -1,8 +1,7 @@
 use std::time::Duration;
 
-use backon::ExponentialBackoff;
-use vibevalley_kit::core::resilience::RetryPolicy as KitRetryPolicy;
 pub use vibevalley_kit::core::resilience::parse_retry_after;
+use vibevalley_kit::core::resilience::{ExponentialBackoff, RetryPolicy as KitRetryPolicy};
 
 use crate::ai::stream::CancelToken;
 

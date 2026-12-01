@@ -9,7 +9,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 use super::redact::Redactor;
-use crate::context::{ApiResultExt as _, now};
+use crate::context::ApiResultExt as _;
 
 pub struct BundlePayloads {
     pub overview_json: String,
@@ -45,9 +45,9 @@ pub async fn export_bundle_async(home: &Path, redactor: &Redactor, payloads: Bun
     let zip_entries: Vec<(&str, &[u8])> = prepared.iter().map(|(n, b)| (*n, b.as_slice())).collect();
     let archive = write_zip_deflated(&zip_entries).internal_ctx("build debug bundle zip")?;
 
-    let dir = home.join("debug-bundles");
+    let dir = vibevalley_protocol::home::debug_bundles_dir(home);
     tokio::fs::create_dir_all(&dir).await.internal_ctx("create debug-bundles")?;
-    let stamp = now();
+    let stamp = vibevalley_kit::core::time::system_clock().now_ms();
     let file_name = format!("debug-bundle-{stamp}.zip");
     let final_path = dir.join(&file_name);
     let tmp_path = dir.join(format!(".{file_name}.tmp"));

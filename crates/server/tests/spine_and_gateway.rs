@@ -404,7 +404,7 @@ fn runtime_inbox_fact_folds_into_inbox_slice_and_clears() {
     let alert = InboxItem {
         id: "runtime:test-budget-1".into(),
         kind: InboxKind::BudgetReached,
-        at: vibevalley_server::now(),
+        at: vibevalley_kit::core::time::system_clock().now_ms(),
         from: InboxFrom::Runtime(InboxFromRuntime {}),
         who: "runtime".into(),
         text: "Paused at limit".into(),

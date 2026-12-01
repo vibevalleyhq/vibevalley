@@ -136,7 +136,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert_eq!(code.len(), 6);
     assert_eq!(pair["url"], remote_url);
     assert!(pair["pairUrl"].as_str().unwrap().starts_with("vibevalley://pair?url="));
-    assert!(pair["expiresAt"].as_i64().unwrap() > vibevalley_server::now());
+    assert!(pair["expiresAt"].as_i64().unwrap() > vibevalley_kit::core::time::system_clock().now_ms());
 
     let (exchange_status, exchange_body) = post_json(
         &format!("{remote_url}/api/v1/remote/pair/exchange"),

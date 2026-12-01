@@ -9,7 +9,6 @@ description = "VibeValley's L1 work collaboration domain crate: workspace reposi
 default = []
 service = [
     "dep:arc-swap",
-    "dep:backon",
     "dep:base64",
     "dep:futures-util",
     "dep:hex",
@@ -36,7 +35,6 @@ service = [
 
 [dependencies]
 arc-swap = { workspace = true, optional = true }
-backon = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 hex = { workspace = true, optional = true }

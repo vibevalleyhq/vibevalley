@@ -259,14 +259,8 @@ fn op_url(base_url: &str, op: &str) -> String {
     format!("{base_url}/api/v1/{path}")
 }
 
-fn sse_backoff() -> backon::ExponentialBackoff {
-    use backon::{BackoffBuilder as _, ExponentialBuilder};
-    ExponentialBuilder::new()
-        .with_factor(2.0)
-        .with_min_delay(SSE_MIN_BACKOFF)
-        .with_max_delay(SSE_MAX_BACKOFF)
-        .without_max_times()
-        .build()
+fn sse_backoff() -> vibevalley_kit::core::ExponentialBackoff {
+    vibevalley_kit::core::RetryPolicy::new(0, SSE_MIN_BACKOFF, SSE_MAX_BACKOFF).unbounded_backoff()
 }
 
 struct RemoteSlice {

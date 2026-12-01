@@ -39,13 +39,19 @@ fn validate_key(key: &str) -> Result<(), ApiError> {
 }
 
 fn cached_answer<T: Clone>(seen: &Answered<T>, key: &str) -> Option<T> {
-    seen.1.get(key).filter(|(expires, _)| *expires > super::now()).map(|(_, done)| done.clone())
+    seen.1
+        .get(key)
+        .filter(|(expires, _)| *expires > vibevalley_kit::core::time::system_clock().now_ms())
+        .map(|(_, done)| done.clone())
 }
 
 fn record_answer<T: Clone>(seen: &mut Answered<T>, key: &str, done: &T) {
     seen.0.retain(|k| k != key);
     seen.0.push(key.to_string());
-    seen.1.insert(key.to_string(), (super::now() + REQUEST_KEY_TTL_MS, done.clone()));
+    seen.1.insert(
+        key.to_string(),
+        (vibevalley_kit::core::time::system_clock().now_ms() + REQUEST_KEY_TTL_MS, done.clone()),
+    );
     while seen.0.len() > REQUEST_KEYS_KEPT {
         let old = seen.0.remove(0);
         seen.1.remove(&old);

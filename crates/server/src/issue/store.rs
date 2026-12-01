@@ -16,7 +16,7 @@ use vibevalley_protocol::{Issue, Millis, Session, SliceBundle};
 
 pub use super::types::{BoardConfig, BoardError, IssueChange, Result};
 pub(crate) use super::types::{best_pull_for_issue, best_pulls_by_issue, derive_all_issues, find_issue};
-use crate::context::{Context, now};
+use crate::context::Context;
 use crate::runtime::AtomicTxHook;
 pub use crate::runtime::{Opened, RuntimeBoxFuture, Step};
 use crate::service::{DatabaseConfig, Service, Tx};
@@ -244,7 +244,7 @@ impl IssueState {
             } else {
                 None
             };
-            let at = now();
+            let at = self.ctx.now();
             change.fold(&mut issue, at);
             let episode = record_episode.then(|| {
                 let agent = issue

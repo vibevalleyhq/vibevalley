@@ -17,9 +17,9 @@ use vibevalley_i18n::t;
 use vibevalley_protocol::{ApiError, Applied, BizCode, ChannelType, MessageKind, NoteViewContext, NoticeLevel, Outcome, ParticipantId, Session, SubjectKind};
 
 use crate::channel::{Chat, Committed, Meta, Note, Noticing, QueuedDelivery, Saying, Seat, ThreadSubject, meta_of};
+use crate::context::Context;
 use crate::context::error::{LookIn, missing, refused};
 use crate::context::text::{format_note_view_context, head};
-use crate::context::{Context, now};
 use crate::issue::Board;
 use crate::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, SessionLifecycleEvent};
 
@@ -350,7 +350,7 @@ impl IssueChat {
         for agent_id in &collaborators {
             if let Err(e) = self.board.dispatch_collaborator_async(issue_id, agent_id, &c.row.body, &c.row.id).await {
                 all_ok = false;
-                self.ctx.live.publish_notice(now(), NoticeLevel::Warn, e.to_string());
+                self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
             }
         }
         Some(all_ok && !explicit_primary_wake)
@@ -673,7 +673,7 @@ impl IssueChat {
             }
             Err(e) => {
                 let _ = self.channel.settle_delivery_async(delivery.id, false).await;
-                self.ctx.live.publish_notice(now(), NoticeLevel::Warn, e.to_string());
+                self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
             }
         }
     }
@@ -739,7 +739,7 @@ impl IssueChat {
             }
             Err(e) => {
                 let _ = self.channel.settle_delivery_async(delivery.id, false).await;
-                self.ctx.live.publish_notice(now(), NoticeLevel::Warn, e.to_string());
+                self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
             }
         }
     }

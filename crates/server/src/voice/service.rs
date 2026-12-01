@@ -9,8 +9,8 @@ use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel
 use vibevalley_realtime::moss::{LiveModel, Setup, ToolCall, TranscribeModel};
 
 use super::moss::{self, HttpTranscriber, Realtime, Transcriber, Verdict};
+use crate::context::Context;
 use crate::context::api::{LiveVoiceLine, LiveVoiceOutbound};
-use crate::context::{Context, now};
 use crate::setting::{Account, Secret, Setting, Use};
 
 /// How long an unused grant stays valid before expiring.
@@ -175,7 +175,7 @@ impl Voice {
     }
 
     pub fn warn(&self, what: &str, why: impl std::fmt::Display) {
-        self.ctx.live.publish_notice(now(), NoticeLevel::Warn, format!("{what}: {why}"));
+        self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, format!("{what}: {why}"));
     }
 
     pub(crate) fn stopped() -> ApiError {
@@ -212,25 +212,24 @@ impl Voice {
     }
 
     /// An unused grant expires after its TTL; an active call keeps its own until it stops.
-    fn prune(state: &mut State) {
-        let at = now();
+    fn prune(state: &mut State, at: i64) {
         state.grants.retain(|_, g| g.phase != GrantPhase::Issued || g.expires > at);
     }
 
     /// Issues a channel and uid naming a new MOSS Live call.
     pub fn grant(&self) -> Result<VoiceGrant, ApiError> {
         self.live_account()?;
-        let channel = new_channel(now());
+        let channel = new_channel(self.ctx.now());
         let uid = new_uid();
         let mut state = self.state.lock();
         if state.stopped {
             return Err(Self::stopped());
         }
-        Self::prune(&mut state);
+        Self::prune(&mut state, self.ctx.now());
         state.grants.insert(
             (channel.clone(), uid.clone()),
             Grant {
-                expires: now() + GRANT_TTL_SECONDS * 1000,
+                expires: self.ctx.now() + GRANT_TTL_SECONDS * 1000,
                 phase: GrantPhase::Issued,
             },
         );
@@ -242,7 +241,7 @@ impl Voice {
         let key = (channel.to_string(), uid.to_string());
         {
             let mut state = self.state.lock();
-            Self::prune(&mut state);
+            Self::prune(&mut state, self.ctx.now());
             let grant = state.grants.get_mut(&key).ok_or_else(|| unavailable(t("server.voice.grantGone", &[]), None))?;
             if grant.phase != GrantPhase::Issued {
                 return Err(unavailable(t("server.voice.connecting", &[]), None));
@@ -365,7 +364,7 @@ impl Voice {
 
     fn deliver(&self, piece: &str, out: &mpsc::Sender<LiveVoiceOutbound>) {
         for content in moss::commentary_chunks(piece) {
-            let event_id = format!("brief-{}-{}", now(), self.commentary.fetch_add(1, Ordering::SeqCst));
+            let event_id = format!("brief-{}-{}", self.ctx.now(), self.commentary.fetch_add(1, Ordering::SeqCst));
             let _ = out.try_send(LiveVoiceOutbound::Commentary { event_id, content });
         }
     }
