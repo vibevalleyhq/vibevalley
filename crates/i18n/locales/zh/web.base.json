@@ -312,6 +312,8 @@
       "issuePrev": "选上一张工单",
       "issuePeek": "预览选中的工单",
       "issueOpen": "打开选中的工单",
+      "issueStatus": "在详情里改状态",
+      "palette": "命令面板",
       "switcher": "跳到频道、话题、私聊",
       "sheet": "打开这张表",
       "close": "关掉对话框、菜单、浮层",

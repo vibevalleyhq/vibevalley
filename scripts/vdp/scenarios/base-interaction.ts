@@ -105,7 +105,7 @@ export const baseInteractionScenario = defineScenario({
     assertThat(!(await present(v, `base-cell-input-r1-${TITLE}`)), "Escape left the text editor open");
 
     // B1.1 for a select cell: a click selects, Enter opens the options.
-    await v.press(`base-cell-r1-${STAGE}`);
+    await v.press(`base-cell-select-r1-${STAGE}`);
     await v.settle(50);
     const popoverOnClick = await present(v, optionOf("r1"));
     v.check("base-select-click-selects", !popoverOnClick, "a single click opened the select options");

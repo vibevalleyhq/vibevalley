@@ -15,11 +15,11 @@ use vibevalley_kit::trace::spawn_blocking_traced;
 use super::connect::{LiveReader, LiveWriter, connect_async};
 use super::error::{ApiError, Error};
 use super::file::{Deleted, File, Upload, file_id_ok};
-use super::model::API_BASE;
+use super::model::{API_BASE, TranscribeModel};
 use super::speech::{AudioBytes, AudioUrl, Deliver, Dialogue, Speech, SpeechChunk, SpeechMode, VoiceDesign, speech_chunk};
 use super::sse::{SseDecoder, SseEvent};
 use super::task::{Submitted, SubmittedWire, Task, TaskWire, task_id_ok};
-use super::transcribe::{TranscribeMode, Transcript, TranscriptChunk, Transcription, transcript_chunk};
+use super::transcribe::{Source, TranscribeMode, Transcript, TranscriptChunk, Transcription, transcript_chunk};
 use super::voice::{PageWire, Voice, VoicePage, VoiceQuery, VoiceSample};
 
 const SHORT: Duration = Duration::from_secs(30);
@@ -55,9 +55,22 @@ impl Moss {
         &self.key
     }
 
-    /// Opens MOSS Live at `url` ([`super::live::Endpoint::url`] or [`super::session::Session::url`]) with this key.
+    /// Opens MOSS Live at `url` ([`super::Setup::url`] or [`super::Session::url`]) with this key.
     pub async fn connect_live_async(&self, url: &str, cancel: &CancellationToken) -> Result<(LiveWriter, LiveReader), Error> {
         connect_async(url, &self.key, cancel).await
+    }
+
+    /// One-shot batch transcription of a WAV clip via `POST /audio/transcriptions`.
+    pub async fn transcribe_wav_async(&self, model: TranscribeModel, wav: Vec<u8>, cancel: &CancellationToken) -> Result<String, Error> {
+        let request = Transcription::new(
+            model,
+            Source::File {
+                bytes: wav,
+                filename: "dictation.wav".into(),
+            },
+        );
+        let transcript = self.transcribe_async(request, cancel).await?;
+        Ok(transcript.text.trim().to_string())
     }
 
     /// One cheap authenticated read; a refused key comes back as [`Error::Api`] with [`ApiError::rejects_key`].

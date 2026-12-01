@@ -53,7 +53,7 @@ export function resolveReportVoiceTarget(
 ): ReportPlaybackRequest | undefined {
   if (!isWorkerReportMessage(message) || !provider?.speech) return undefined;
   const speechBinding = provider.speech;
-  if (!speechBinding.model.startsWith("moss-tts-1.5-flash")) return undefined;
+  if (!speechBinding.model.startsWith("moss-tts-1.5-flash") && !speechBinding.model.startsWith("moss-tts-2.0-flash")) return undefined;
   const conn = provider.connections.find((c) => c.id === speechBinding.connection);
   if (!conn || !conn.enabled || conn.key.source === null) return undefined;
 

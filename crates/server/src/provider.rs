@@ -294,6 +294,12 @@ fn validate_binding(next: &Providers, u: Use, b: &ProviderBinding) -> Result<(),
     if model.is_empty() || model.chars().any(char::is_whitespace) || model.encode_utf16().count() > 160 {
         return Err(wrong_model(u));
     }
+    if conn.adapter == ProviderConnectionAdapter::Moss {
+        if !u.models().contains(&model) {
+            return Err(wrong_model(u));
+        }
+        return Ok(());
+    }
     if !conn.models.is_empty() {
         let req_cap = u.required_capability();
         let supported = conn
@@ -303,8 +309,6 @@ fn validate_binding(next: &Providers, u: Use, b: &ProviderBinding) -> Result<(),
         if !supported {
             return Err(wrong_model(u));
         }
-    } else if conn.adapter == ProviderConnectionAdapter::Moss && !u.models().contains(&model) {
-        return Err(wrong_model(u));
     }
     Ok(())
 }
@@ -556,46 +560,77 @@ async fn fetch_models_for_adapter_async(
     if data.len() > 1000 {
         return Err(provider_refuse("server.provider.tooLarge", adapter));
     }
-    data.iter()
-        .map(|m| {
-            let raw_id = if adapter == ProviderConnectionAdapter::Gemini {
-                m["name"].as_str().map(|s| s.strip_prefix("models/").unwrap_or(s)).or_else(|| m["id"].as_str())
-            } else {
-                m["id"].as_str()
-            };
-            let Some(id) = raw_id.filter(|s| !s.is_empty()) else {
-                return Err(provider_refuse("server.provider.invalidResponse", adapter));
-            };
-            let owner = m["owned_by"].as_str().unwrap_or_else(|| adapter.as_str());
-            let context_window = m["inputTokenLimit"]
-                .as_i64()
-                .or_else(|| m["context_length"].as_i64())
-                .or_else(|| m["context_window"].as_i64())
-                .filter(|&n| n > 0);
-            let input_price_usd = parse_price_per_million(m.pointer("/pricing/prompt"));
-            let output_price_usd = parse_price_per_million(m.pointer("/pricing/completion"));
-            if input_price_usd.is_some() || output_price_usd.is_some() {
-                let cache_read = parse_price_per_million(m.pointer("/pricing/input_cache_read")).unwrap_or(0.0);
-                vibevalley_agent::ai::models::register_dynamic_price(
-                    id,
-                    context_window.and_then(|w| usize::try_from(w).ok()),
-                    vibevalley_agent::ai::models::Price {
-                        input: input_price_usd.unwrap_or(0.0),
-                        output: output_price_usd.unwrap_or(0.0),
-                        cache_read,
-                    },
-                );
+    let mut seen_ids = HashSet::new();
+    let mut models = Vec::with_capacity(data.len());
+    for m in data {
+        let raw_id = if adapter == ProviderConnectionAdapter::Gemini {
+            m["name"].as_str().map(|s| s.strip_prefix("models/").unwrap_or(s)).or_else(|| m["id"].as_str())
+        } else {
+            m["id"].as_str()
+        };
+        let Some(id) = raw_id.filter(|s| !s.is_empty()) else {
+            return Err(provider_refuse("server.provider.invalidResponse", adapter));
+        };
+        if !seen_ids.insert(id.to_string()) {
+            continue;
+        }
+        let owner = m["owned_by"].as_str().unwrap_or_else(|| adapter.as_str());
+        let context_window = m["inputTokenLimit"]
+            .as_i64()
+            .or_else(|| m["context_length"].as_i64())
+            .or_else(|| m["context_window"].as_i64())
+            .filter(|&n| n > 0);
+        let input_price_usd = parse_price_per_million(m.pointer("/pricing/prompt"));
+        let output_price_usd = parse_price_per_million(m.pointer("/pricing/completion"));
+        if input_price_usd.is_some() || output_price_usd.is_some() {
+            let cache_read = parse_price_per_million(m.pointer("/pricing/input_cache_read")).unwrap_or(0.0);
+            vibevalley_agent::ai::models::register_dynamic_price(
+                id,
+                context_window.and_then(|w| usize::try_from(w).ok()),
+                vibevalley_agent::ai::models::Price {
+                    input: input_price_usd.unwrap_or(0.0),
+                    output: output_price_usd.unwrap_or(0.0),
+                    cache_read,
+                },
+            );
+        }
+        models.push(ProviderModel {
+            id: id.into(),
+            owner: owner.into(),
+            capabilities: infer_model_capabilities(adapter, id),
+            context_window,
+            input_price_usd,
+            output_price_usd,
+        });
+    }
+    if adapter == ProviderConnectionAdapter::Moss {
+        const CANONICAL_MOSS_MODELS: [&str; 11] = [
+            "moss-live-1.0",
+            "moss-image-base-1.0",
+            "moss-image-sft-1.0",
+            "moss-tts-2.0-flash-preview",
+            "moss-tts-1.5-flash",
+            "moss-tts-1.0-pro",
+            "moss-ttsd-1.0",
+            "moss-voice-generator-1.0",
+            "moss-transcribe-diarize-pro",
+            "moss-vl-1.0",
+            "moss-vl-realtime-1.0",
+        ];
+        for id in CANONICAL_MOSS_MODELS {
+            if seen_ids.insert(id.to_string()) {
+                models.push(ProviderModel {
+                    id: id.into(),
+                    owner: "moss".into(),
+                    capabilities: infer_model_capabilities(ProviderConnectionAdapter::Moss, id),
+                    context_window: None,
+                    input_price_usd: None,
+                    output_price_usd: None,
+                });
             }
-            Ok(ProviderModel {
-                id: id.into(),
-                owner: owner.into(),
-                capabilities: infer_model_capabilities(adapter, id),
-                context_window,
-                input_price_usd,
-                output_price_usd,
-            })
-        })
-        .collect()
+        }
+    }
+    Ok(models)
 }
 
 pub struct Provider {

@@ -6,6 +6,7 @@ import type { DocBlock, Issue, IssueId, MediaAnnotation, Note, NoteId, NotePrese
 
 import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
+import { Region } from "../../../design/layout";
 import type { Picture } from "../../../design/Lightbox";
 import { Menu } from "../../../design/Menu";
 import { motionClass, popupTransition } from "../../../design/motion";
@@ -1385,78 +1386,91 @@ export function BlockItem(props: BlockItemProps) {
         </If>
         <If when={props.blockSuggestion}>
           {(sug) => (
-            <View
-              testID={`doc-block-suggestion-${sug().suggestion.id}`}
-              class="mt-1 gap-1.5 rounded-md border border-line bg-elevated px-2.5 py-2 shadow-float"
-            >
-              <View class="flex-row items-center justify-between gap-2">
-                <If
-                  when={!isOwnSuggestionAuthor(sug().suggestion.author)}
-                  else={
-                    <View class="min-w-0 flex-row items-center gap-1.5">
-                      <Icon name="diff" size={12} tone="muted" />
-                      <Text testID={`doc-suggestion-label-${sug().suggestion.id}`} class="text-2xs font-semibold text-muted">
-                        {t("web.note.doc.suggestionYours")}
-                      </Text>
-                    </View>
-                  }
+            // A Region reads its test id once: remount the card when the block's suggestion is replaced in place.
+            <Keyed key={sug().suggestion.id}>
+              {() => (
+                <Region
+                  testID={`doc-block-suggestion-${sug().suggestion.id}`}
+                  class="mt-1 gap-1.5 rounded-md border border-line bg-elevated px-2.5 py-2 shadow-float"
                 >
-                  <View class="min-w-0 flex-row items-center gap-1.5">
-                    <Icon name="diff" size={12} tone="warn-ink" />
-                    <Text testID={`doc-suggestion-label-${sug().suggestion.id}`} class="text-2xs font-semibold text-warn-ink">
-                      {t("web.note.doc.suggestionDiffLabel")}
-                    </Text>
-                    <Text class="truncate text-2xs text-muted">{suggestionAuthorName(sug().suggestion.author, ready(agentsQuery, []))}</Text>
+                  <View class="flex-row items-center justify-between gap-2">
+                    <If
+                      when={!isOwnSuggestionAuthor(sug().suggestion.author)}
+                      else={
+                        <View class="min-w-0 flex-row items-center gap-1.5">
+                          <Icon name="diff" size={12} tone="muted" />
+                          <Text testID={`doc-suggestion-label-${sug().suggestion.id}`} class="text-2xs font-semibold text-muted">
+                            {t("web.note.doc.suggestionYours")}
+                          </Text>
+                        </View>
+                      }
+                    >
+                      <View class="min-w-0 flex-row items-center gap-1.5">
+                        <Icon name="diff" size={12} tone="warn-ink" />
+                        <Text testID={`doc-suggestion-label-${sug().suggestion.id}`} class="text-2xs font-semibold text-warn-ink">
+                          {t("web.note.doc.suggestionDiffLabel")}
+                        </Text>
+                        <Text class="truncate text-2xs text-muted">{suggestionAuthorName(sug().suggestion.author, ready(agentsQuery, []))}</Text>
+                      </View>
+                    </If>
+                    <View class="shrink-0 flex-row items-center gap-1">
+                      <Button
+                        size="compact"
+                        tone="quiet"
+                        testID={`doc-suggestion-reject-${sug().suggestion.id}`}
+                        onPress={() => props.onRejectSuggestion?.(sug().suggestion.id)}
+                      >
+                        {isOwnSuggestionAuthor(sug().suggestion.author) ? t("web.note.doc.suggestionWithdraw") : t("web.note.doc.suggestionReject")}
+                      </Button>
+                      <Button
+                        size="compact"
+                        tone="primary"
+                        testID={`doc-suggestion-accept-${sug().suggestion.id}`}
+                        onPress={() => props.onAcceptSuggestion?.(sug().suggestion.id)}
+                      >
+                        {t("web.note.doc.suggestionAccept")}
+                      </Button>
+                    </View>
                   </View>
-                </If>
-                <View class="shrink-0 flex-row items-center gap-1">
-                  <Button
-                    size="compact"
-                    tone="quiet"
-                    testID={`doc-suggestion-reject-${sug().suggestion.id}`}
-                    onPress={() => props.onRejectSuggestion?.(sug().suggestion.id)}
+                  {/* Before → after: red is the current text with the span that goes away, green the suggested text with the span that comes in. */}
+                  <If
+                    when={sug().isDelete || sug().beforeText !== sug().afterText}
+                    else={<Text class="text-2xs text-muted">{t("web.note.doc.suggestionSameText")}</Text>}
                   >
-                    {isOwnSuggestionAuthor(sug().suggestion.author) ? t("web.note.doc.suggestionWithdraw") : t("web.note.doc.suggestionReject")}
-                  </Button>
-                  <Button
-                    size="compact"
-                    tone="primary"
-                    testID={`doc-suggestion-accept-${sug().suggestion.id}`}
-                    onPress={() => props.onAcceptSuggestion?.(sug().suggestion.id)}
-                  >
-                    {t("web.note.doc.suggestionAccept")}
-                  </Button>
-                </View>
-              </View>
-              {/* Before → after: red is the current text with the span that goes away, green the suggested text with the span that comes in. */}
-              <If
-                when={sug().isDelete || sug().beforeText !== sug().afterText}
-                else={<Text class="text-2xs text-muted">{t("web.note.doc.suggestionSameText")}</Text>}
-              >
-                <If when={diffOf(sug()).removed}>
-                  {(line) => (
-                    <View testID={`doc-suggestion-del-${sug().suggestion.id}`} class="rounded-xs bg-bad-soft px-2 py-0.5">
-                      <Text class="text-xs text-muted">
-                        {line().pre}
-                        <Text class="font-semibold text-berry line-through">{line().changed}</Text>
-                        {line().suf}
-                      </Text>
-                    </View>
-                  )}
-                </If>
-                <If when={diffOf(sug()).added}>
-                  {(line) => (
-                    <View testID={`doc-suggestion-add-${sug().suggestion.id}`} class="rounded-xs bg-ok-soft px-2 py-0.5">
-                      <Text class="text-xs text-muted">
-                        {line().pre}
-                        <Text class="font-semibold text-ok-ink underline">{line().changed}</Text>
-                        {line().suf}
-                      </Text>
-                    </View>
-                  )}
-                </If>
-              </If>
-            </View>
+                    <If when={diffOf(sug()).removed}>
+                      {(line) => (
+                        <Region
+                          testID={`doc-suggestion-del-${sug().suggestion.id}`}
+                          text={() => `${line().pre}${line().changed}${line().suf}`}
+                          class="rounded-xs bg-bad-soft px-2 py-0.5"
+                        >
+                          <Text class="text-xs text-muted">
+                            {line().pre}
+                            <Text class="font-semibold text-berry line-through">{line().changed}</Text>
+                            {line().suf}
+                          </Text>
+                        </Region>
+                      )}
+                    </If>
+                    <If when={diffOf(sug()).added}>
+                      {(line) => (
+                        <Region
+                          testID={`doc-suggestion-add-${sug().suggestion.id}`}
+                          text={() => `${line().pre}${line().changed}${line().suf}`}
+                          class="rounded-xs bg-ok-soft px-2 py-0.5"
+                        >
+                          <Text class="text-xs text-muted">
+                            {line().pre}
+                            <Text class="font-semibold text-ok-ink underline">{line().changed}</Text>
+                            {line().suf}
+                          </Text>
+                        </Region>
+                      )}
+                    </If>
+                  </If>
+                </Region>
+              )}
+            </Keyed>
           )}
         </If>
       </View>

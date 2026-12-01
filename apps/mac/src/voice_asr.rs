@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
-use serde::Deserialize;
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tokio_util::sync::CancellationToken;
 pub use vibevalley_protocol::HostAsrState as State;
 use vibevalley_protocol::{ApiError, BizCode, HostAsrPhase as Phase};
+use vibevalley_realtime::moss::{
+    Effect, Error as RealtimeError, Incoming, LiveFrame, LiveReader, LiveWriter, SETUP_TIMEOUT, Session, Setup, connect_async, pcm16_to_wav,
+};
 use vibevalley_server::gateway::api::{BoxFuture, LiveVoiceLine, LiveVoicePort, SharedLiveVoice};
 
 const PCM_SAMPLE_RATE: u32 = 16_000;
@@ -206,27 +206,6 @@ fn update_mic_level(raw_level: f64) {
         return;
     }
     current.state.mic_level = smooth_mic_level(current.state.mic_level, raw_level);
-}
-
-fn pcm16_to_wav(pcm: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
-    let data_len = u32::try_from(pcm.len()).unwrap_or(u32::MAX);
-    let block_align = channels.saturating_mul(2);
-    let byte_rate = sample_rate.saturating_mul(u32::from(block_align));
-    let mut wav = Vec::with_capacity(44 + pcm.len());
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&data_len.saturating_add(36).to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&channels.to_le_bytes());
-    wav.extend_from_slice(&sample_rate.to_le_bytes());
-    wav.extend_from_slice(&byte_rate.to_le_bytes());
-    wav.extend_from_slice(&block_align.to_le_bytes());
-    wav.extend_from_slice(&16u16.to_le_bytes());
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&data_len.to_le_bytes());
-    wav.extend_from_slice(pcm);
-    wav
 }
 
 /// Segments continuous 16 kHz mono PCM16 capture on VAD pauses and bounded max windows.
@@ -435,21 +414,29 @@ async fn run_stream(
     if stop_capture.is_cancelled() || abort.is_cancelled() {
         return Ok(());
     }
-    let mut request = line.url().into_client_request().map_err(|_| "invalid MOSS address".to_string())?;
-    request.headers_mut().insert(
-        "Authorization",
-        format!("Bearer {}", line.bearer_token())
-            .parse()
-            .map_err(|_| "invalid MOSS credentials".to_string())?,
-    );
-    let (socket, _) = tokio::select! {
-        biased;
-        () = abort.cancelled() => return Ok(()),
-        () = stop_capture.cancelled() => return Ok(()),
-        result = tokio::time::timeout(Duration::from_secs(20), tokio_tungstenite::connect_async(request)) => {
-            result.map_err(|_| "MOSS connection timed out".to_string())?.map_err(|_| "MOSS connection failed".to_string())?
+    let setup = line.setup();
+    let url = setup.url();
+    let key = vibevalley_kit::core::Secret::new(line.bearer_token());
+    let connect_cancel = stop_capture.child_token();
+    let connect_abort = abort.clone();
+    let connect_watcher = {
+        let connect_cancel = connect_cancel.clone();
+        tokio::spawn(async move {
+            connect_abort.cancelled().await;
+            connect_cancel.cancel();
+        })
+    };
+    let connected = connect_async(&url, &key, &connect_cancel).await;
+    connect_watcher.abort();
+    let (writer, reader) = match connected {
+        Ok(pair) => pair,
+        Err(RealtimeError::Cancelled) => return Ok(()),
+        Err(err) => {
+            tracing::warn!(url = %url, error = %err, "MOSS ASR stream connection failed");
+            return Err(err.to_string());
         }
     };
+
     let stream_cancel = stop_capture.child_token();
     let abort_watcher = {
         let stream_cancel = stream_cancel.clone();
@@ -459,29 +446,35 @@ async fn run_stream(
             stream_cancel.cancel();
         })
     };
-    let res = session(
-        socket,
-        line.session_update(),
+    let res = stream_session(
+        writer,
+        reader,
+        setup,
         NativeCapture { _lease: lease },
         stream_cancel,
-        || {
-            dictation().lock().state.phase = Phase::Listening;
-        },
-        update_mic_level,
-        |event| {
-            let mut current = dictation().lock();
-            match event {
-                TranscriptUpdate::Partial(delta) => current.state.partial.push_str(&delta),
-                TranscriptUpdate::Done(done) => {
-                    append_segment(&mut current.state.text, &done);
-                    current.state.partial.clear();
+        StreamHooks {
+            ready: || {
+                dictation().lock().state.phase = Phase::Listening;
+            },
+            on_mic_level: update_mic_level,
+            on_transcript: |event| {
+                let mut current = dictation().lock();
+                match event {
+                    TranscriptUpdate::Partial(snapshot) => current.state.partial = snapshot,
+                    TranscriptUpdate::Done(done) => {
+                        append_segment(&mut current.state.text, &done);
+                        current.state.partial.clear();
+                    }
                 }
-            }
+            },
         },
     )
     .await;
     abort_watcher.abort();
-    res?;
+    if let Err(err) = res {
+        tracing::warn!(error = %err, "MOSS ASR stream failed");
+        return Err(err);
+    }
     let raw = {
         let mut current = dictation().lock();
         if !current.state.partial.is_empty() {
@@ -721,181 +714,129 @@ async fn run_chunked_with<A: CaptureAudio, H: ChunkHooks>(
     Ok(())
 }
 
-#[derive(Deserialize)]
-struct Attached {
-    session_id: String,
-    memory_scope: String,
-    delegation: String,
-}
-
-#[derive(Deserialize)]
-struct Updated {
-    error: String,
-}
-
-#[derive(Deserialize)]
-struct Transcript {
-    #[serde(default)]
-    text: String,
-    #[serde(default)]
-    delta: String,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "action")]
-enum Event {
-    #[serde(rename = "session_attached")]
-    Attached { data: Attached },
-    #[serde(rename = "session.updated")]
-    Updated { data: Updated },
-    #[serde(rename = "input.transcript.delta")]
-    InputDelta { data: Transcript },
-    #[serde(rename = "input.transcript.done")]
-    InputDone { data: Transcript },
-    #[serde(rename = "session.closing")]
-    Closing,
-    #[serde(rename = "error")]
-    Error,
-    #[serde(other)]
-    Other,
-}
-
 enum TranscriptUpdate {
     Partial(String),
     Done(String),
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Handshake {
-    Attaching,
-    Configuring,
-    Listening,
+async fn send_event_or_cancel(writer: &mut LiveWriter, cancel: &CancellationToken, event: &LiveFrame) -> Result<bool, String> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Ok(false),
+        res = writer.send_async(event) => res.map(|()| true).map_err(|e| e.to_string()),
+    }
 }
 
-async fn session<S, A: CaptureAudio>(
-    socket: S,
-    update: String,
+async fn send_binary_or_cancel(writer: &mut LiveWriter, cancel: &CancellationToken, frame: Vec<u8>) -> Result<bool, String> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Ok(false),
+        res = writer.send_binary_async(frame) => res.map(|()| true).map_err(|e| e.to_string()),
+    }
+}
+
+struct StreamHooks<R, M, T> {
+    ready: R,
+    on_mic_level: M,
+    on_transcript: T,
+}
+
+async fn stream_session<A, R, M, T>(
+    mut writer: LiveWriter,
+    mut reader: LiveReader,
+    setup: Setup,
     audio: A,
     cancel: CancellationToken,
-    ready: impl Fn(),
-    mut on_mic_level: impl FnMut(f64),
-    mut on_transcript: impl FnMut(TranscriptUpdate),
+    mut hooks: StreamHooks<R, M, T>,
 ) -> Result<(), String>
 where
-    S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>>
-        + futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error>
-        + Unpin,
+    A: CaptureAudio,
+    R: Fn(),
+    M: FnMut(f64),
+    T: FnMut(TranscriptUpdate),
 {
     let mut audio = HeldCapture(audio);
-    let (mut writer, mut reader) = socket.split();
-    async fn send<S>(writer: &mut S, cancel: &CancellationToken, message: Message) -> Result<(), String>
-    where
-        S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
-    {
-        tokio::select! {
-            biased;
-            () = cancel.cancelled() => Err(String::new()),
-            result = tokio::time::timeout(Duration::from_secs(5), writer.send(message)) => {
-                result.map_err(|_| "MOSS send timed out".to_string())?.map_err(|_| "MOSS connection ended".to_string())
-            }
-        }
+    let (mut session, first) = Session::new(setup).map_err(|e| e.to_string())?;
+    if !send_event_or_cancel(&mut writer, &cancel, &first).await? {
+        writer.close_async().await;
+        return Ok(());
     }
-    match send(&mut writer, &cancel, Message::text(r#"{"action":"attach_session","memory_scope":"session"}"#)).await {
-        Ok(()) => {}
-        Err(e) if e.is_empty() => return Ok(()),
-        Err(e) => return Err(e),
-    }
-    let mut handshake = Handshake::Attaching;
-    let deadline = tokio::time::sleep(Duration::from_secs(20));
+
+    let deadline = tokio::time::sleep(SETUP_TIMEOUT);
     tokio::pin!(deadline);
     let mut tick = tokio::time::interval(Duration::from_millis(20));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
     loop {
         tokio::select! {
             biased;
             () = cancel.cancelled() => {
                 audio.0.stop();
-                let _ = tokio::time::timeout(Duration::from_millis(500), writer.close()).await;
+                writer.close_async().await;
                 return Ok(());
             }
-            _ = &mut deadline, if handshake != Handshake::Listening => return Err("MOSS session setup timed out".into()),
-            next = reader.next() => match next {
-                Some(Ok(Message::Text(raw))) => {
-                    if raw.len() > 64 * 1024 {
-                        return Err("MOSS text frame is too large".into());
-                    }
-                    let event = serde_json::from_str::<Event>(&raw).map_err(|_| "invalid MOSS frame".to_string())?;
-                    match event {
-                        Event::Attached { data } => {
-                            if handshake != Handshake::Attaching || data.session_id.is_empty() || data.memory_scope != "session" || data.delegation != "none" {
-                                return Err("MOSS session options were refused".into());
-                            }
-                            handshake = Handshake::Configuring;
-                            match send(&mut writer, &cancel, Message::text(update.clone())).await {
-                                Ok(()) => {}
-                                Err(e) if e.is_empty() => return Ok(()),
-                                Err(e) => return Err(e),
-                            }
-                        }
-                        Event::Updated { data } => {
-                            if handshake != Handshake::Configuring || !data.error.is_empty() {
-                                return Err("MOSS configuration was refused".into());
-                            }
-                            for frame in [
-                                r#"{"action":"media.mode","binary_protocol":"tagged-v1"}"#,
-                                r#"{"action":"mic_state","enabled":true}"#,
-                            ] {
-                                match send(&mut writer, &cancel, Message::text(frame)).await {
-                                    Ok(()) => {}
-                                    Err(e) if e.is_empty() => return Ok(()),
-                                    Err(e) => return Err(e),
+            _ = &mut deadline, if !session.is_live() => {
+                return Err("MOSS session setup timed out".into());
+            }
+            next = reader.recv_async() => match next {
+                Ok(Incoming::Text(raw)) => {
+                    let effects = session.on_text(&raw).map_err(|e| e.to_string())?;
+                    for effect in effects {
+                        match effect {
+                            Effect::Send(ev) => {
+                                if !send_event_or_cancel(&mut writer, &cancel, &ev).await? {
+                                    audio.0.stop();
+                                    writer.close_async().await;
+                                    return Ok(());
                                 }
                             }
-                            audio.0.start()?;
-                            if cancel.is_cancelled() {
-                                return Ok(());
+                            Effect::Ready { .. } => {
+                                audio.0.start()?;
+                                if cancel.is_cancelled() {
+                                    audio.0.stop();
+                                    writer.close_async().await;
+                                    return Ok(());
+                                }
+                                (hooks.ready)();
                             }
-                            handshake = Handshake::Listening;
-                            ready();
-                        }
-                        Event::InputDelta { data } => {
-                            let piece = if data.delta.is_empty() { data.text } else { data.delta };
-                            if piece.len() <= 16_000 && !piece.is_empty() {
-                                on_transcript(TranscriptUpdate::Partial(piece));
+                            Effect::InputTranscript { text, is_final: false, .. } => {
+                                if !text.is_empty() && text.len() <= 16_000 {
+                                    (hooks.on_transcript)(TranscriptUpdate::Partial(text));
+                                }
                             }
-                        }
-                        Event::InputDone { data } => {
-                            if data.text.len() > 16_000 {
-                                return Err("MOSS transcript is too large".into());
+                            Effect::InputTranscript { text, is_final: true, .. } => {
+                                if text.len() > 16_000 {
+                                    return Err("MOSS transcript is too large".into());
+                                }
+                                (hooks.on_transcript)(TranscriptUpdate::Done(text));
                             }
-                            on_transcript(TranscriptUpdate::Done(data.text));
+                            Effect::Warning { code, message } => {
+                                tracing::warn!(code = %code, message = %message, "MOSS ASR error event");
+                            }
+                            Effect::Closing { .. } => return Ok(()),
+                            Effect::Play { .. } | Effect::Flush | Effect::ToolCall(_) | Effect::ToolCancelled { .. } | Effect::OutputTranscript { .. } => {}
                         }
-                        Event::Closing => return Ok(()),
-                        Event::Error => return Err("MOSS refused the voice session".into()),
-                        Event::Other => {}
                     }
                 }
-                Some(Ok(Message::Ping(bytes))) => match send(&mut writer, &cancel, Message::Pong(bytes)).await {
-                    Ok(()) => {}
-                    Err(e) if e.is_empty() => return Ok(()),
-                    Err(e) => return Err(e),
-                },
-                Some(Ok(Message::Binary(_) | Message::Pong(_) | Message::Frame(_))) => {}
-                Some(Ok(Message::Close(_))) | None => return Ok(()),
-                Some(Err(_)) => return Err("MOSS connection failed".into()),
+                Ok(Incoming::Audio(_)) => {}
+                Ok(Incoming::Closed(closed)) => {
+                    if let Some(err) = closed.into_error(session.is_live()) {
+                        return Err(err);
+                    }
+                    return Ok(());
+                }
+                Err(err) => return Err(err.to_string()),
             },
-            _ = tick.tick(), if handshake == Handshake::Listening => {
+            _ = tick.tick(), if session.is_live() => {
                 let mic_bytes = audio.0.microphone()?;
                 if !mic_bytes.is_empty() {
-                    on_mic_level(crate::audio::pcm16_rms_level(&mic_bytes));
+                    (hooks.on_mic_level)(crate::audio::pcm16_rms_level(&mic_bytes));
                 }
-                for frame in mic_bytes.as_chunks::<640>().0 {
-                    let mut tagged = vec![0u8; 641];
-                    tagged[1..].copy_from_slice(frame);
-                    match send(&mut writer, &cancel, Message::Binary(tagged.into())).await {
-                        Ok(()) => {}
-                        Err(e) if e.is_empty() => return Ok(()),
-                        Err(e) => return Err(e),
+                for tagged in session.push_mic(&mic_bytes) {
+                    if !send_binary_or_cancel(&mut writer, &cancel, tagged).await? {
+                        audio.0.stop();
+                        writer.close_async().await;
+                        return Ok(());
                     }
                 }
             }
@@ -909,7 +850,10 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+    use futures_util::{SinkExt, StreamExt};
     use parking_lot::Mutex;
+    use tokio_tungstenite::tungstenite::Message;
+    use vibevalley_realtime::moss::LiveModel;
 
     use super::*;
 
@@ -924,19 +868,17 @@ mod tests {
 
     struct StubLine;
     impl LiveVoiceLine for StubLine {
-        fn url(&self) -> &str {
-            "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0"
+        fn setup(&self) -> Setup {
+            Setup::dictation(LiveModel::Live)
         }
         fn bearer_token(&self) -> &str {
             "test-key"
         }
-        fn session_update(&self) -> String {
-            "{}".into()
-        }
-        fn take_outgoing(&self) -> Option<tokio::sync::mpsc::Receiver<String>> {
+        fn take_outgoing(&self) -> Option<tokio::sync::mpsc::Receiver<vibevalley_server::gateway::api::LiveVoiceOutbound>> {
             None
         }
-        fn heard(&self, _raw: &str) {}
+        fn on_ready(&self) {}
+        fn on_tool_call(&self, _call: vibevalley_realtime::moss::ToolCall) {}
     }
 
     struct StubVoicePort {
@@ -1349,7 +1291,9 @@ mod tests {
             let (tcp, _) = listener.accept().await.unwrap();
             let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
             let attach = socket.next().await.unwrap().unwrap().into_text().unwrap();
-            assert_eq!(serde_json::from_str::<serde_json::Value>(&attach).unwrap()["action"], "attach_session");
+            let attach_json: serde_json::Value = serde_json::from_str(&attach).unwrap();
+            assert_eq!(attach_json["action"], "attach_session");
+            assert_eq!(attach_json["delegation"]["type"], "none");
             assert!(!server_started.load(Ordering::SeqCst));
             socket
                 .send(Message::text(
@@ -1359,7 +1303,10 @@ mod tests {
                 .unwrap();
             let update = socket.next().await.unwrap().unwrap().into_text().unwrap();
             assert_eq!(serde_json::from_str::<serde_json::Value>(&update).unwrap()["action"], "session.update");
-            socket.send(Message::text(r#"{"action":"session.updated","data":{"error":""}}"#)).await.unwrap();
+            socket.send(Message::text(r#"{"action":"session.updated","data":{}}"#)).await.unwrap();
+            let media_cfg = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&media_cfg).unwrap()["action"], "media.configure");
+            socket.send(Message::text(r#"{"action":"media.configured","data":{}}"#)).await.unwrap();
             for action in ["media.mode", "mic_state"] {
                 let msg = socket.next().await.unwrap().unwrap().into_text().unwrap();
                 assert_eq!(serde_json::from_str::<serde_json::Value>(&msg).unwrap()["action"], action);
@@ -1368,40 +1315,50 @@ mod tests {
             assert_eq!(audio.len(), 641);
             assert_eq!(audio[0], 0);
             socket
-                .send(Message::text(r#"{"action":"input.transcript.delta","data":{"delta":"你好"}}"#))
+                .send(Message::text(r#"{"action":"input.transcript.updated","data":{"text":"你好","turn":1}}"#))
                 .await
                 .unwrap();
             socket
-                .send(Message::text(r#"{"action":"input.transcript.done","data":{"text":"你好世界"}}"#))
+                .send(Message::text(r#"{"action":"input.transcript.updated","data":{"text":"你好世","turn":1}}"#))
+                .await
+                .unwrap();
+            socket
+                .send(Message::text(r#"{"action":"input.transcript.done","data":{"text":"你好世界","turn":1}}"#))
                 .await
                 .unwrap();
             socket.send(Message::text(r#"{"action":"session.closing"}"#)).await.unwrap();
         });
 
-        let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}")).await.unwrap();
         let cancel = CancellationToken::new();
+        let (writer, reader) = connect_async(&format!("ws://{addr}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
+            .await
+            .unwrap();
         let mut updates = Vec::new();
         let mut levels = Vec::new();
-        session(
-            socket,
-            r#"{"action":"session.update"}"#.into(),
+        stream_session(
+            writer,
+            reader,
+            Setup::dictation(LiveModel::Live),
             SyntheticCapture {
                 started: started.clone(),
                 sent: false,
             },
             cancel,
-            || {},
-            |lvl| levels.push(lvl),
-            |upd| updates.push(upd),
+            StreamHooks {
+                ready: || {},
+                on_mic_level: |lvl| levels.push(lvl),
+                on_transcript: |upd| updates.push(upd),
+            },
         )
         .await
         .unwrap();
         server.await.unwrap();
         assert!(!started.load(Ordering::SeqCst));
         assert!(levels.iter().any(|l| *l > 0.4));
-        assert_eq!(updates.len(), 2);
+        assert_eq!(updates.len(), 3);
         assert!(matches!(&updates[0], TranscriptUpdate::Partial(p) if p == "你好"));
-        assert!(matches!(&updates[1], TranscriptUpdate::Done(d) if d == "你好世界"));
+        assert!(matches!(&updates[1], TranscriptUpdate::Partial(p) if p == "你好世"));
+        assert!(matches!(&updates[2], TranscriptUpdate::Done(d) if d == "你好世界"));
     }
 
     #[test]

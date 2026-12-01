@@ -70,8 +70,10 @@ export function NativeCall() {
   const providers = useQuery(providerQuery);
   const mossReady = computed(() => {
     const status = ready(providers, undefined);
-    if (!status) return true;
-    return status.connections.some((c) => c.adapter === "moss" && c.enabled && c.key.source !== null);
+    if (!status) return false;
+    const binding = status.live;
+    if (!binding) return false;
+    return status.connections.some((c) => c.id === binding.connection && c.enabled && c.key.source !== null);
   });
   const state = signal<LiveVoiceSnapshot>(initialCallState);
   const error = signal<string | undefined>(undefined);
@@ -130,7 +132,7 @@ export function NativeCall() {
       case "stopping":
         return t("web.voice.moss.hangUp");
       case "idle":
-        return mossReady() ? t("web.voice.moss.readyPrompt") : t("web.setting.missing.mossAccount");
+        return ready(providers, undefined) ? (mossReady() ? t("web.voice.moss.readyPrompt") : t("web.setting.missing.mossAccount")) : t("web.base.form.asking");
     }
   };
 

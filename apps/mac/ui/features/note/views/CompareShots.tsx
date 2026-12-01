@@ -5,6 +5,7 @@ import { t } from "@vibevalley/i18n";
 import type { BaseCellValue, ComparePair, NoteId } from "@vibevalley/protocol";
 
 import { Icon } from "../../../design/Icon";
+import { Pressable } from "../../../design/layout";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
 
@@ -48,8 +49,7 @@ export function CompareThumbs(props: {
   return (
     <If when={first()} else={<Text class="px-1.5 text-xs text-faint">{props.dense === true ? "" : "—"}</Text>}>
       {(pair) => (
-        <View
-          role="button"
+        <Pressable
           testID={`base-cell-compare-${props.rowId}-${props.colId}`}
           accessibilityLabel={t("web.note.compareReview.shots", { n: shots().length })}
           onPress={() => props.onOpen?.()}
@@ -73,7 +73,7 @@ export function CompareThumbs(props: {
           <If when={shots().length > 1}>
             <Text class="text-2xs text-muted tabular-nums">{`+${shots().length - 1}`}</Text>
           </If>
-        </View>
+        </Pressable>
       )}
     </If>
   );

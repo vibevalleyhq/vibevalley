@@ -288,13 +288,20 @@ pub async fn dispatch_mcp_tunnel_async(mcp: Option<SharedMcp>, req: vibevalley_p
     }
 }
 
+/// Outbound message queued by the server onto an active MOSS Live call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiveVoiceOutbound {
+    Commentary { event_id: String, content: String },
+    ToolAnswer { call_id: String, output: String },
+}
+
 /// Live MOSS realtime line handle consumed by the desktop host audio pipeline.
 pub trait LiveVoiceLine: Send + Sync {
-    fn url(&self) -> &str;
+    fn setup(&self) -> vibevalley_realtime::moss::Setup;
     fn bearer_token(&self) -> &str;
-    fn session_update(&self) -> String;
-    fn take_outgoing(&self) -> Option<tokio::sync::mpsc::Receiver<String>>;
-    fn heard(&self, raw: &str);
+    fn take_outgoing(&self) -> Option<tokio::sync::mpsc::Receiver<LiveVoiceOutbound>>;
+    fn on_ready(&self);
+    fn on_tool_call(&self, call: vibevalley_realtime::moss::ToolCall);
 }
 
 /// Narrow live voice controller port consumed by the desktop host.

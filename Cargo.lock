@@ -12653,6 +12653,7 @@ dependencies = [
  "vibevalley-i18n",
  "vibevalley-kit",
  "vibevalley-protocol",
+ "vibevalley-realtime",
  "vibevalley-rich",
  "vibevalley-server",
  "vibevalley-terminal",
@@ -12853,6 +12854,7 @@ dependencies = [
  "vibevalley-mcp",
  "vibevalley-oar",
  "vibevalley-protocol",
+ "vibevalley-realtime",
  "vibevalley-server",
  "zip",
 ]

@@ -11,6 +11,7 @@ import { TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { Region } from "../../../design/layout";
 import { Popover } from "../../../design/Popover";
 import { RichPreviewModal, type RichPreviewPayload } from "../../../design/RichPreviewModal";
 import { ready, useQuery } from "../../../infra/query";
@@ -351,7 +352,7 @@ export function ChartBlockView(props: { readonly block: ChartBlockData; readonly
 
   return (
     // The chart draws its own frame and title, so the block adds no second card around it.
-    <View testID={`doc-chart-${props.block.id}`} class="group relative min-w-0 gap-2">
+    <Region testID={`doc-chart-${props.block.id}`} class="group relative min-w-0 gap-2">
       <View class="absolute top-2 right-2 z-10 flex-row items-center gap-1 rounded-md border border-line bg-elevated px-1 py-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
         <IconButton icon="enlarge" size={14} label={t("web.base.rich.expand")} onClick={openModal} testid={`doc-chart-expand-${props.block.id}`} />
         <IconButton
@@ -498,7 +499,7 @@ export function ChartBlockView(props: { readonly block: ChartBlockData; readonly
       </If>
 
       <RichPreviewModal payload={preview()} onClose={() => preview.set(undefined)} minZoom={25} maxZoom={400} />
-    </View>
+    </Region>
   );
 }
 

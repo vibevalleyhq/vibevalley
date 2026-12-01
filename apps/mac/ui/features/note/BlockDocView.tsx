@@ -1199,15 +1199,14 @@ export function BlockDocView(props: BlockDocViewProps) {
         else={
           // Until the structure loads an empty list means "not here yet", not "empty"; an add button here would insert into a full doc.
           <If when={props.docView !== undefined} else={<SkeletonLines testID="doc-loading" rows={4} gap="md" class={`py-4 ${contentInsetClass()}`} />}>
-            <View
-              role="button"
+            <Pressable
               testID="doc-empty-add-btn"
               accessibilityLabel={t("web.note.doc.addBlock")}
               onPress={handleAppendTail}
               class={`py-2 ${contentInsetClass()}`}
             >
               <Text class="text-base text-faint">{t("web.note.doc.emptyHint")}</Text>
-            </View>
+            </Pressable>
           </If>
         }
       >

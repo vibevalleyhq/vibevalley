@@ -18,6 +18,7 @@ import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
+import { Region } from "../../../design/layout";
 import { Popover } from "../../../design/Popover";
 import { Bubble } from "../../../design/Tip";
 import { verb } from "../../../design/verbs";
@@ -266,6 +267,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
     <>
       <Popover
         layer="base-column"
+        triggerTestId={`base-col-header-${props.column.id}`}
         open={open()}
         onOpenChange={(e) => {
           open.set(e.open);
@@ -286,7 +288,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
       >
         <If when={mode() === "menu" ? props.quick : undefined}>
           {(quick) => (
-            <View testID={`base-col-menu-${props.column.id}`} class="gap-0.5">
+            <Region testID={`base-col-menu-${props.column.id}`} role="menu" class="gap-0.5">
               <MenuRow
                 icon="moveUp"
                 label={t("web.note.base.colMenu.sortAsc")}
@@ -343,13 +345,13 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
                   />
                 </If>
               </If>
-            </View>
+            </Region>
           )}
         </If>
         <If when={mode() === "edit"}>
           {/* nsh does not clip overflow-y-auto children; a Scroll keeps long schemas inside the popup. */}
           <Scroll class="min-h-0 shrink" contentClass="gap-2.5 p-3">
-            <View testID={`base-schema-popover-${props.column.id}`} class="gap-2.5">
+            <Region testID={`base-schema-popover-${props.column.id}`} role="dialog" class="gap-2.5">
               <View class="gap-1">
                 <Text class="text-2xs font-semibold text-muted">{t("web.note.base.columnName")}</Text>
                 <Input
@@ -533,7 +535,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
                   {confirmingKind() ? t("web.note.base.confirmKindChange") : t("web.base.form.save")}
                 </Button>
               </View>
-            </View>
+            </Region>
           </Scroll>
         </If>
       </Popover>

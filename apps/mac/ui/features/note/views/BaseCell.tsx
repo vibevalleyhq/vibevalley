@@ -11,10 +11,11 @@ import { Checkbox } from "../../../design/Checkbox";
 import { DatePicker } from "../../../design/DatePicker";
 import { AgentFace } from "../../../design/domain/Face";
 import { SearchField } from "../../../design/Field";
-import { useDesignHost } from "../../../design/host";
+import { useDesignHost, useDesignProbe } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { EditSession } from "../../../design/Layer";
+import { Pressable } from "../../../design/layout";
 import { Popover } from "../../../design/Popover";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
@@ -262,6 +263,10 @@ export function BaseCellControl(props: BaseCellContext) {
     return true;
   };
 
+  const pressTextCell = () => {
+    if (!selectFirst()) startTextEdit();
+  };
+
   const startTextEdit = () => {
     if (props.busy) return;
     props.onFocusCell?.();
@@ -400,35 +405,41 @@ export function BaseCellControl(props: BaseCellContext) {
         <If
           when={editing()}
           else={
-            <View
-              role="button"
+            <Pressable
               testID={`base-cell-${props.rowId}-${props.col.id}`}
-              onPress={() => {
-                if (!selectFirst()) startTextEdit();
-              }}
+              text={textVal}
+              onPress={pressTextCell}
               class={`h-7 justify-center rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
             >
               <Text class={`truncate text-xs ${props.col.isPrimary === true ? "font-medium" : ""} ${textVal() ? "text-ink" : "text-faint"}`}>
                 {textVal() || emptyMark()}
               </Text>
-            </View>
+            </Pressable>
           }
         >
-          <Input
-            autoFocus
-            ref={(el) => {
-              textInput = el;
-            }}
-            testID={`base-cell-input-${props.rowId}-${props.col.id}`}
-            value={draft()}
-            submitBehavior="submit"
-            onChange={(e) => draft.set(e.value)}
-            onSubmit={commitTextEdit}
-            onFocus={() => {
-              if (textInput !== undefined) caretAtEnd(textInput);
-            }}
-            class={`h-7 w-full bg-transparent ${BASE_CELL_INSET} text-xs ${props.col.isPrimary === true ? "font-medium" : ""} text-ink`}
-          />
+          {() => {
+            useDesignProbe(
+              () => `base-cell-input-${props.rowId}-${props.col.id}`,
+              () => ({ role: "textbox", text: draft, getRef: () => textInput }),
+            );
+            return (
+              <Input
+                autoFocus
+                ref={(el) => {
+                  textInput = el;
+                }}
+                testID={`base-cell-input-${props.rowId}-${props.col.id}`}
+                value={draft()}
+                submitBehavior="submit"
+                onChange={(e) => draft.set(e.value)}
+                onSubmit={commitTextEdit}
+                onFocus={() => {
+                  if (textInput !== undefined) caretAtEnd(textInput);
+                }}
+                class={`h-7 w-full bg-transparent ${BASE_CELL_INSET} text-xs ${props.col.isPrimary === true ? "font-medium" : ""} text-ink`}
+              />
+            );
+          }}
         </If>
       </If>
 
@@ -436,35 +447,41 @@ export function BaseCellControl(props: BaseCellContext) {
         <If
           when={editing()}
           else={
-            <View
-              role="button"
+            <Pressable
               testID={`base-cell-${props.rowId}-${props.col.id}`}
-              onPress={() => {
-                if (!selectFirst()) startTextEdit();
-              }}
+              text={textVal}
+              onPress={pressTextCell}
               class={`h-7 justify-center rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
             >
               <Text class={`truncate text-xs tabular-nums ${props.dense === true ? "text-right" : ""} ${props.cell ? "text-ink" : "text-faint"}`}>
                 {props.cell ? numVal() : emptyMark()}
               </Text>
-            </View>
+            </Pressable>
           }
         >
-          <Input
-            autoFocus
-            ref={(el) => {
-              textInput = el;
-            }}
-            testID={`base-cell-input-${props.rowId}-${props.col.id}`}
-            value={draft()}
-            submitBehavior="submit"
-            onChange={(e) => draft.set(e.value)}
-            onSubmit={commitTextEdit}
-            onFocus={() => {
-              if (textInput !== undefined) caretAtEnd(textInput);
-            }}
-            class={`h-7 w-full bg-transparent ${BASE_CELL_INSET} tabular-nums text-xs text-ink ${props.dense === true ? "text-right" : ""}`}
-          />
+          {() => {
+            useDesignProbe(
+              () => `base-cell-input-${props.rowId}-${props.col.id}`,
+              () => ({ role: "textbox", text: draft, getRef: () => textInput }),
+            );
+            return (
+              <Input
+                autoFocus
+                ref={(el) => {
+                  textInput = el;
+                }}
+                testID={`base-cell-input-${props.rowId}-${props.col.id}`}
+                value={draft()}
+                submitBehavior="submit"
+                onChange={(e) => draft.set(e.value)}
+                onSubmit={commitTextEdit}
+                onFocus={() => {
+                  if (textInput !== undefined) caretAtEnd(textInput);
+                }}
+                class={`h-7 w-full bg-transparent ${BASE_CELL_INSET} tabular-nums text-xs text-ink ${props.dense === true ? "text-right" : ""}`}
+              />
+            );
+          }}
         </If>
       </If>
 
@@ -502,9 +519,10 @@ export function BaseCellControl(props: BaseCellContext) {
             <Scroll class="max-h-52" contentClass="gap-0.5">
               <Each of={selectOptions()} key={(opt) => opt.value}>
                 {(opt) => (
-                  <View
-                    role="button"
+                  <Pressable
+                    role="option"
                     testID={`base-cell-select-opt-${props.rowId}-${props.col.id}-${opt().value}`}
+                    text={() => opt().label ?? opt().value}
                     onPress={() => {
                       props.onCommitCell(props.col.id, { _tag: "text", value: opt().value });
                       popoverOpen.set(false);
@@ -515,7 +533,7 @@ export function BaseCellControl(props: BaseCellContext) {
                     <If when={textVal() === opt().value}>
                       <Icon name="check" size={12} tone="accent" />
                     </If>
-                  </View>
+                  </Pressable>
                 )}
               </Each>
               <If when={canCreateOption() && query().trim() !== "" && !selectOptions().some((o) => o.value === query().trim())}>
@@ -533,8 +551,7 @@ export function BaseCellControl(props: BaseCellContext) {
               </If>
             </Scroll>
             <If when={textVal()}>
-              <View
-                role="button"
+              <Pressable
                 testID={`base-cell-select-clear-${props.rowId}-${props.col.id}`}
                 onPress={() => {
                   props.onCommitCell(props.col.id, { _tag: "text", value: "" });
@@ -544,7 +561,7 @@ export function BaseCellControl(props: BaseCellContext) {
               >
                 <Icon name="close" size={12} tone="faint" />
                 <Text class="text-xs text-muted">{t("web.note.base.clearValue")}</Text>
-              </View>
+              </Pressable>
             </If>
           </View>
         </CellTrigger>

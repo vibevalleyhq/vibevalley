@@ -30,6 +30,7 @@ test("the board's keys are listed on ? and behind the toolbar's keyboard button"
   await fake.pumpUntil(app, () => app.count("id:shortcuts") === 1);
   expect(app.texts()).toContain(t("web.base.shortcuts.place.issues"));
   expect(app.texts()).toContain(t("web.base.shortcuts.say.issueNext"));
+  expect(app.texts()).toContain(t("web.base.shortcuts.say.issueStatus"));
   await app.keyboard.press("escape");
   await fake.pumpUntil(app, () => app.count("id:shortcuts") === 0);
 

@@ -312,6 +312,8 @@
       "issuePrev": "Select the previous issue",
       "issuePeek": "Preview the selected issue",
       "issueOpen": "Open the selected issue",
+      "issueStatus": "Change the status in the detail",
+      "palette": "Command palette",
       "switcher": "Jump to a channel, thread or direct message",
       "sheet": "Open this sheet",
       "close": "Close a dialog, menu or popover",

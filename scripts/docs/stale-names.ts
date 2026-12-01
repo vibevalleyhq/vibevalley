@@ -6,6 +6,7 @@ const TS_DIRS = ["apps/mac/ui/app", "apps/mac/ui/features", "apps/mac/ui/design"
 // The native port keeps oar's and its own Rust/workspace words where rules do not name `dirs`.
 const NATIVE_DIRS = ["crates", "apps/mac/src", "apps/mac/ui"];
 const DIRS = [...TS_DIRS, ...NATIVE_DIRS];
+const GLOB_DIRS = ["packages/protocol/src", ...NATIVE_DIRS];
 
 interface Rule {
   /** What the hit is. */
@@ -421,6 +422,7 @@ const RULES: readonly Rule[] = [
 // A catalog says what the user reads, in the glossary's words (docs/README.md).
 const userWords = (source: string) => source.startsWith("crates/i18n/locales/");
 const han = /\p{Script=Han}/u;
+const COMPILED_RULES = RULES.map((rule) => ({ ...rule, hasHan: han.test(rule.pattern.source) }));
 
 function placeOf(ns: string): string {
   if (ns === "shared") return "packages/protocol/src/words.ts";
@@ -443,15 +445,22 @@ function placeOf(ns: string): string {
 
 export function staleNamesIn(source: string, text: string): string[] {
   const hits: string[] = [];
-  const lines = text.split("\n");
   const isCatalog = userWords(source);
   const file = source.startsWith("crates/i18n/locales/") ? placeOf(source.split("/").pop()!.slice(0, -".json".length)) : source;
+  const defaultInScope = isCatalog || TS_DIRS.some((dir) => file.startsWith(dir + "/"));
+  const scopedRules = COMPILED_RULES.filter((rule) => {
+    const inScope = rule.dirs ? rule.dirs.some((dir) => file.startsWith(dir + "/")) : defaultInScope;
+    if (!inScope) return false;
+    if (rule.except?.test(file) === true) return false;
+    if (isCatalog && !rule.hasHan) return false;
+    return true;
+  });
+  const matchedRules = scopedRules.filter((rule) => rule.pattern.test(text));
+  if (matchedRules.length === 0) return hits;
+
+  const lines = text.split("\n");
   for (const [i, line] of lines.entries()) {
-    for (const rule of RULES) {
-      const inScope = rule.dirs ? rule.dirs.some((dir) => file.startsWith(dir + "/")) : isCatalog || TS_DIRS.some((dir) => file.startsWith(dir + "/"));
-      if (!inScope) continue;
-      if (rule.except?.test(file) === true) continue;
-      if (isCatalog && !han.test(rule.pattern.source)) continue;
+    for (const rule of matchedRules) {
       if (rule.pattern.test(line)) hits.push(`${source}:${i + 1}: ${rule.name} — ${rule.says}`);
     }
   }
@@ -467,7 +476,7 @@ if (import.meta.main) {
   const catalogs = globSync("crates/i18n/locales/*/*.json", { cwd: root }).toSorted();
   const files = [
     ...new Set(
-      DIRS.flatMap((dir) =>
+      GLOB_DIRS.flatMap((dir) =>
         globSync(`${dir}/**/*.{ts,tsx,rs}`, {
           cwd: root,
           exclude: (f) => f.includes("node_modules") || f.endsWith("/build") || f.endsWith("/build-shell"),

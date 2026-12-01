@@ -599,6 +599,43 @@ export function Pressable(props: {
   );
 }
 
+/** Non-interactive view whose `testID` auto-registers with VDP (as a `region` unless `role` says otherwise); the id is read once, so key the caller when it changes. */
+export function Region(props: {
+  testID?: string | undefined;
+  role?: ViewProps["role"];
+  text?: (() => string | undefined) | undefined;
+  class?: string | undefined;
+  style?: ViewProps["style"];
+  children?: JSX.Element;
+}) {
+  let viewRef: ViewRef | undefined;
+  const probed = useDesignProbe(
+    () => props.testID,
+    () => ({
+      role: props.role ?? "region",
+      ...(props.text !== undefined ? { text: props.text } : {}),
+      getRef: () => viewRef,
+    }),
+  );
+  return (
+    <View
+      ref={
+        probed
+          ? (el) => {
+              viewRef = el;
+            }
+          : undefined
+      }
+      role={props.role}
+      testID={props.testID}
+      class={props.class}
+      style={props.style}
+    >
+      {props.children}
+    </View>
+  );
+}
+
 /** Scroll container whose `testID` auto-registers with VDP as a `region`. */
 export function Scroll(props: BaseScrollProps) {
   let scrollRef: ViewRef | undefined;

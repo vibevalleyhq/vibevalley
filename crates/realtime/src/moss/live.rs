@@ -6,25 +6,39 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::value::RawValue;
 
 use super::error::{Limit, codes};
-use super::model::{INTERPRET_URL, LIVE_URL, LiveModel};
+use super::model::{LIVE_URL, LiveModel};
 
 /// Our cap on one inbound text frame; MOSS transcripts top out near 16 000 characters.
-pub const TEXT_FRAME_MAX: usize = 256 * 1024;
-pub const PERSONA_PROMPT_CHARS: usize = 8000;
+pub(crate) const TEXT_FRAME_MAX: usize = 256 * 1024;
+pub(crate) const PERSONA_PROMPT_CHARS: usize = 8000;
 /// Session instructions plus every `session.instructions.append`, cumulative.
-pub const INSTRUCTIONS_CHARS: usize = 16_000;
-pub const TOOLS_MAX: usize = 128;
-pub const TOOL_NAME_CHARS: usize = 64;
-pub const APPEND_CHARS: usize = 2000;
-pub const EVENT_ID_BYTES: usize = 256;
-pub const OBJECTIVE_BYTES: usize = 16_000;
-pub const DELEGATION_FILES_MAX: usize = 8;
+pub(crate) const INSTRUCTIONS_CHARS: usize = 16_000;
+pub(crate) const TOOLS_MAX: usize = 128;
+pub(crate) const TOOL_NAME_CHARS: usize = 64;
+pub(crate) const APPEND_CHARS: usize = 2000;
+pub(crate) const EVENT_ID_BYTES: usize = 256;
 /// Ids MOSS hands out (session, run, turn, chunk, call); longer ones are a protocol fault.
-pub const ID_BYTES: usize = 256;
+pub(crate) const ID_BYTES: usize = 256;
+
+/// Splits text into MOSS-bounded commentary/instruction chunks (at most `APPEND_CHARS` each).
+pub fn split_instruction_chunks(text: &str) -> Vec<String> {
+    let characters: Vec<char> = text.trim().chars().collect();
+    characters.chunks(APPEND_CHARS).map(|chunk| chunk.iter().collect()).collect()
+}
+
+/// An encoded-on-demand outbound MOSS Live control frame produced by [`super::Session`].
+#[derive(Debug, Clone)]
+pub struct LiveFrame(pub(crate) ClientEvent);
+
+impl LiveFrame {
+    pub fn to_json(&self) -> String {
+        self.0.encode()
+    }
+}
 
 /// `wss://…/v1/realtime`: the API key goes in the `Authorization` header, never the query.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Endpoint {
+pub(crate) struct Endpoint {
     pub model: LiveModel,
     /// Stable end-user id; required for [`MemoryScope::User`] and must stay the same on reconnect.
     pub user: Option<String>,
@@ -48,91 +62,9 @@ impl Endpoint {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum InterpretLanguage {
-    Zh,
-    En,
-    Ja,
-    Ko,
-    De,
-    Fr,
-    Es,
-    Ru,
-    It,
-    Pt,
-    Tr,
-    El,
-    Id,
-    Ms,
-}
-
-impl InterpretLanguage {
-    fn code(self) -> &'static str {
-        match self {
-            Self::Zh => "zh",
-            Self::En => "en",
-            Self::Ja => "ja",
-            Self::Ko => "ko",
-            Self::De => "de",
-            Self::Fr => "fr",
-            Self::Es => "es",
-            Self::Ru => "ru",
-            Self::It => "it",
-            Self::Pt => "pt",
-            Self::Tr => "tr",
-            Self::El => "el",
-            Self::Id => "id",
-            Self::Ms => "ms",
-        }
-    }
-}
-
-/// `wss://…/v1/realtime/interpret`: one speaker per connection, answers nothing, only translates.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Interpret {
-    OneWay {
-        model: LiveModel,
-        target: InterpretLanguage,
-        source: Option<InterpretLanguage>,
-        voice: Option<String>,
-    },
-    /// Both directions between two named languages.
-    TwoWay {
-        model: LiveModel,
-        target: InterpretLanguage,
-        source: InterpretLanguage,
-        voice: Option<String>,
-    },
-}
-
-impl Interpret {
-    pub fn url(&self) -> String {
-        let (model, target, source, two_way, voice) = match self {
-            Self::OneWay { model, target, source, voice } => (model, target, *source, false, voice),
-            Self::TwoWay { model, target, source, voice } => (model, target, Some(*source), true, voice),
-        };
-        let mut url = url::Url::parse(INTERPRET_URL).expect("INTERPRET_URL parses");
-        {
-            let mut q = url.query_pairs_mut();
-            q.append_pair("model", model.as_str()).append_pair("target", target.code());
-            if let Some(source) = source {
-                q.append_pair("source", source.code());
-            }
-            if two_way {
-                q.append_pair("bidirectional", "1");
-            }
-            if let Some(voice) = voice {
-                q.append_pair("voice", voice);
-            }
-        }
-        url.into()
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum MemoryScope {
+pub(crate) enum MemoryScope {
     #[default]
     Session,
     User,
@@ -140,18 +72,16 @@ pub enum MemoryScope {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Delegation {
+pub(crate) enum Delegation {
     #[default]
     None,
-    /// MOSS runs delegated work in its managed sandbox.
     Server,
-    /// MOSS hands delegated work to this client via `session.delegation.created`.
     Client,
 }
 
 /// First frame on every connection; `session_id` resumes an earlier session.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
-pub struct Attach {
+pub(crate) struct Attach {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     pub memory_scope: MemoryScope,
@@ -170,9 +100,10 @@ fn delegation_object<S: Serializer>(d: &Delegation, s: S) -> Result<S::Ok, S::Er
 
 /// A field `session.update` may leave alone, reset to the server default (`null`), or set.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum Patch<T> {
+pub(crate) enum Patch<T> {
     #[default]
     Keep,
+    #[allow(dead_code, reason = "explicit protocol reset variant exercised in unit tests")]
     Reset,
     Set(T),
 }
@@ -193,7 +124,7 @@ impl<T: Serialize> Serialize for Patch<T> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Persona {
+pub(crate) struct Persona {
     pub name: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
@@ -202,19 +133,17 @@ pub struct Persona {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ExecutionMode {
-    /// Answer within about two seconds; the model waits on the result.
+pub(crate) enum ExecutionMode {
     #[default]
     Sync,
-    /// The model acknowledges and moves on; the read-only result arrives later.
+    #[allow(dead_code, reason = "protocol execution mode exercised in unit tests")]
     AsyncQuery,
-    /// As `AsyncQuery`, for calls that change something.
     AsyncEffect,
 }
 
 /// A function the voice model may call; keep the list stable for a session's whole life.
 #[derive(Debug, Clone, Serialize)]
-pub struct Tool {
+pub(crate) struct Tool {
     #[serde(rename = "type")]
     kind: &'static str,
     name: String,
@@ -226,7 +155,6 @@ pub struct Tool {
 }
 
 impl Tool {
-    /// `parameters` is the JSON Schema of the call's arguments object.
     pub fn function(
         name: impl Into<String>,
         description: impl Into<String>,
@@ -243,13 +171,10 @@ impl Tool {
         })
     }
 
+    #[cfg(test)]
     pub fn read_only(mut self) -> Self {
         self.read_only = true;
         self
-    }
-
-    pub fn name(&self) -> &str {
-        &self.name
     }
 
     fn check(&self) -> Result<(), Limit> {
@@ -263,7 +188,7 @@ impl Tool {
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
-pub struct SessionPatch {
+pub(crate) struct SessionPatch {
     #[serde(skip_serializing_if = "Patch::is_keep")]
     pub persona: Patch<Persona>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -297,14 +222,7 @@ impl SessionPatch {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Profile {
-    Standard,
-    Low,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum OutputFormat {
+pub(crate) enum OutputFormat {
     Pcm16,
     Opus,
     Mp3,
@@ -312,13 +230,13 @@ pub enum OutputFormat {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum InputFormat {
+pub(crate) enum InputFormat {
     Pcm16,
     Opus,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OutputAudio {
+pub(crate) struct OutputAudio {
     pub format: OutputFormat,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<u32>,
@@ -371,7 +289,7 @@ impl OutputAudio {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InputAudio {
+pub(crate) struct InputAudio {
     pub format: InputFormat,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<u32>,
@@ -400,74 +318,9 @@ impl InputAudio {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum VideoCodec {
-    Vp9,
-    Vp8,
-    H264,
-}
-
-/// Encoded video the client streams; MOSS takes the first codec in `codecs` it supports.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct VideoStream {
-    pub codecs: Vec<VideoCodec>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fps: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bitrate_kbps: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub keyframe_interval_ms: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_long_side: Option<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize)]
-pub struct Video {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stream: Option<VideoStream>,
-    /// Still frames MOSS samples from the stream.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_long_side: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub jpeg_quality: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub interval_ms: Option<u32>,
-}
-
-impl Video {
-    fn check(&self) -> Result<(), Limit> {
-        if let Some(s) = &self.stream {
-            Limit::count("video codecs", s.codecs.len(), 1, 3)?;
-            if let Some(v) = s.fps {
-                Limit::range("video fps", v, 1, 30)?;
-            }
-            if let Some(v) = s.bitrate_kbps {
-                Limit::range("video bitrate kbps", v, 16, 4000)?;
-            }
-            if let Some(v) = s.keyframe_interval_ms {
-                Limit::range("video keyframe interval ms", v, 1000, 60_000)?;
-            }
-            if let Some(v) = s.max_long_side {
-                Limit::range("video stream long side", v, 128, 1920)?;
-            }
-        }
-        if let Some(v) = self.max_long_side {
-            Limit::range("video still long side", v, 128, 1920)?;
-        }
-        if let Some(v) = self.jpeg_quality {
-            Limit::range("video jpeg quality", v, 0.1, 1.0)?;
-        }
-        if let Some(v) = self.interval_ms {
-            Limit::range("video still interval ms", v, 200, 10_000)?;
-        }
-        Ok(())
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum PlaybackMode {
+pub(crate) enum PlaybackMode {
     /// The client's player reports real progress with `playback.*` receipts.
     #[default]
     Client,
@@ -477,15 +330,11 @@ pub enum PlaybackMode {
 
 /// `media.configure`; every field left `None` keeps the current setting. Resend after each reconnect.
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
-pub struct MediaConfig {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub profile: Option<Profile>,
+pub(crate) struct MediaConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_audio: Option<OutputAudio>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_audio: Option<InputAudio>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub video: Option<Video>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playback: Option<PlaybackMode>,
 }
@@ -498,76 +347,27 @@ impl MediaConfig {
         if let Some(i) = &self.input_audio {
             i.check()?;
         }
-        if let Some(v) = &self.video {
-            v.check()?;
-        }
         Ok(())
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum BinaryProtocol {
-    /// Uplink audio carries a `0x00` tag byte, video `0x05`/`0x06` plus a header ([`super::frame`]).
+pub(crate) enum BinaryProtocol {
+    /// Uplink audio carries a `0x00` tag byte ([`super::frame`]).
     #[default]
     #[serde(rename = "tagged-v1")]
     TaggedV1,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub struct OutputControl {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub volume_db: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub speed: Option<f32>,
-}
-
-impl OutputControl {
-    fn check(&self) -> Result<(), Limit> {
-        if self.volume_db.is_none() && self.speed.is_none() {
-            return Err(Limit::new("media.output.configure", "empty", "volume_db or speed"));
-        }
-        if let Some(v) = self.volume_db {
-            Limit::range("volume_db", v, -20.0, 16.0)?;
-        }
-        if let Some(v) = self.speed {
-            Limit::range("speech speed", v, 0.5, 1.5)?;
-        }
-        Ok(())
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ClientContext {
+pub(crate) struct ClientContext {
     /// IANA name such as `Asia/Shanghai`; MOSS assumes Beijing time without it.
     pub time_zone: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub location: Option<Location>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-pub struct Location {
-    pub latitude: f64,
-    pub longitude: f64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum VideoSource {
-    Camera,
-    Screen,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum VideoFocus {
-    Camera,
-    Screen,
-    Auto,
 }
 
 /// One reply's audio: `run_id` names the reply, `turn_id` the user turn it answers.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-pub struct TurnRef {
+pub(crate) struct TurnRef {
     #[serde(default)]
     pub run_id: String,
     #[serde(default)]
@@ -575,7 +375,7 @@ pub struct TurnRef {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
-pub struct ChunkRef {
+pub(crate) struct ChunkRef {
     pub run_id: String,
     pub turn_id: String,
     pub chunk_id: String,
@@ -583,15 +383,17 @@ pub struct ChunkRef {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum AppendStatus {
+pub(crate) enum AppendStatus {
     Completed,
+    #[allow(dead_code, reason = "protocol commentary status variant")]
     InProgress,
+    #[allow(dead_code, reason = "protocol commentary status variant")]
     Failed,
 }
 
-/// `session.{thinking,commentary,instructions}.append`.
+/// `session.{commentary,instructions}.append`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Append {
+pub(crate) struct Append {
     pub content: String,
     /// `None` speaks for the session; `Some` reports on one delegation.
     pub delegation_id: Option<String>,
@@ -603,6 +405,7 @@ pub struct Append {
 }
 
 impl Append {
+    #[cfg(test)]
     pub fn new(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
@@ -628,7 +431,7 @@ fn check_event_id(id: Option<&str>) -> Result<(), Limit> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ItemKind {
+pub(crate) enum ItemKind {
     FunctionCallOutput,
     Message,
     #[default]
@@ -637,7 +440,7 @@ pub enum ItemKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ToolOutputItem {
+pub(crate) struct ToolOutputItem {
     #[serde(rename = "type")]
     pub kind: ItemKind,
     pub call_id: String,
@@ -645,13 +448,13 @@ pub struct ToolOutputItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ResponseCreate {
+pub(crate) struct ResponseCreate {
     pub call_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "action")]
-pub enum ClientEvent {
+pub(crate) enum ClientEvent {
     #[serde(rename = "attach_session")]
     Attach(Attach),
     #[serde(rename = "change_voice")]
@@ -662,16 +465,10 @@ pub enum ClientEvent {
     MediaConfigure(MediaConfig),
     #[serde(rename = "media.mode")]
     MediaMode { binary_protocol: BinaryProtocol },
-    #[serde(rename = "media.output.configure")]
-    OutputConfigure(OutputControl),
     #[serde(rename = "client_context.update")]
     ClientContext { context: ClientContext },
     #[serde(rename = "mic_state")]
     MicState { enabled: bool },
-    #[serde(rename = "video.state")]
-    VideoState { source: VideoSource, enabled: bool },
-    #[serde(rename = "video.stream_focus")]
-    VideoFocus { source: VideoFocus },
     #[serde(rename = "playback.chunk.completed")]
     ChunkPlayed(ChunkRef),
     #[serde(rename = "playback.completed")]
@@ -682,34 +479,8 @@ pub enum ClientEvent {
     ToolOutput { item: ToolOutputItem },
     #[serde(rename = "response.create")]
     ResponseCreate { response: ResponseCreate },
-    #[serde(rename = "session.thinking.append")]
-    AppendThinking(Append),
     #[serde(rename = "session.commentary.append")]
     AppendCommentary(Append),
-    #[serde(rename = "session.instructions.append")]
-    AppendInstructions(Append),
-    #[serde(rename = "session.files.attach")]
-    AttachFiles { event_id: String, file_ids: Vec<String> },
-    #[serde(rename = "session.delegation.submit")]
-    SubmitDelegation { event_id: String, objective: String },
-    #[serde(rename = "session.delegation.list")]
-    ListDelegations,
-    #[serde(rename = "session.delegation.cancel")]
-    CancelDelegation { delegation_id: String },
-    /// `arguments` follows the tool's parameter schema.
-    #[serde(rename = "session.tool_task.revise")]
-    ReviseToolTask {
-        task_id: String,
-        expected_revision: u32,
-        arguments: Box<RawValue>,
-    },
-    #[serde(rename = "session.tool_task.cancel")]
-    CancelToolTask { task_id: String, expected_revision: u32 },
-    #[serde(rename = "ping")]
-    Ping {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        timestamp: Option<u64>,
-    },
 }
 
 impl ClientEvent {
@@ -723,32 +494,16 @@ impl ClientEvent {
             Self::ChangeVoice { voice_name } => Limit::chars("voice_name", voice_name, 1, ID_BYTES),
             Self::SessionUpdate { session } => session.check(),
             Self::MediaConfigure(m) => m.check(),
-            Self::OutputConfigure(o) => o.check(),
             Self::ClientContext { context } => Limit::chars("time_zone", &context.time_zone, 1, 64),
-            Self::AppendThinking(a) | Self::AppendCommentary(a) | Self::AppendInstructions(a) => a.check(),
-            Self::AttachFiles { event_id, file_ids } => {
-                check_event_id(Some(event_id))?;
-                Limit::count("attached files", file_ids.len(), 1, DELEGATION_FILES_MAX)
-            }
-            Self::SubmitDelegation { event_id, objective } => {
-                check_event_id(Some(event_id))?;
-                Limit::bytes("delegation objective", objective.len(), OBJECTIVE_BYTES)
-            }
+            Self::AppendCommentary(a) => a.check(),
             Self::Attach(_)
             | Self::MediaMode { .. }
             | Self::MicState { .. }
-            | Self::VideoState { .. }
-            | Self::VideoFocus { .. }
             | Self::ChunkPlayed(_)
             | Self::PlaybackCompleted(_)
             | Self::PlaybackStopped { .. }
             | Self::ToolOutput { .. }
-            | Self::ResponseCreate { .. }
-            | Self::ListDelegations
-            | Self::CancelDelegation { .. }
-            | Self::ReviseToolTask { .. }
-            | Self::CancelToolTask { .. }
-            | Self::Ping { .. } => Ok(()),
+            | Self::ResponseCreate { .. } => Ok(()),
         }
     }
 }
@@ -807,26 +562,8 @@ fn delegation_echo<'de, D: Deserializer<'de>>(d: D) -> Result<Delegation, D::Err
     })
 }
 
-/// Delegation context items are documented only as "recent items"; strings stay strings, anything else keeps its JSON text.
-fn texts<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
-    Ok(Vec::<serde_json::Value>::deserialize(d)?
-        .into_iter()
-        .map(|v| match v {
-            serde_json::Value::String(s) => s,
-            other => other.to_string(),
-        })
-        .collect())
-}
-
-fn text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    Ok(Option::<serde_json::Value>::deserialize(d)?.map(|v| match v {
-        serde_json::Value::String(s) => s,
-        other => other.to_string(),
-    }))
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Attached {
+pub(crate) struct Attached {
     pub session_id: String,
     #[serde(default)]
     pub memory_scope: MemoryScope,
@@ -834,50 +571,20 @@ pub struct Attached {
     pub delegation: Delegation,
 }
 
-/// `session.updated`, `client_context.updated`: `error` empty or absent means accepted.
+/// `session.updated`: `error` empty or absent means accepted.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-pub struct Acknowledged {
+pub(crate) struct Acknowledged {
     #[serde(default, deserialize_with = "problem")]
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-pub struct VoiceChanged {
-    #[serde(default)]
-    pub name: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub struct NegotiatedVideo {
-    pub codec: VideoCodec,
-    #[serde(default)]
-    pub fps: Option<u32>,
-    #[serde(default)]
-    pub bitrate_kbps: Option<u32>,
-    #[serde(default)]
-    pub keyframe_interval_ms: Option<u32>,
-    #[serde(default)]
-    pub max_long_side: Option<u32>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-pub struct VideoEcho {
-    /// Absent when no codec was agreed; continue voice-only.
-    #[serde(default)]
-    pub stream: Option<NegotiatedVideo>,
-}
-
 /// `media.configured`: what MOSS actually uses. Trust this over what was asked.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-pub struct MediaConfigured {
-    #[serde(default)]
-    pub profile: Option<Profile>,
+pub(crate) struct MediaConfigured {
     #[serde(default)]
     pub output_audio: Option<OutputAudio>,
     #[serde(default)]
     pub input_audio: Option<InputAudio>,
-    #[serde(default)]
-    pub video: Option<VideoEcho>,
     #[serde(default)]
     pub playback: Option<PlaybackMode>,
     #[serde(default, deserialize_with = "problem")]
@@ -894,50 +601,23 @@ impl MediaConfigured {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-pub struct ContextUpdated {
-    #[serde(default)]
-    pub accepted: bool,
-    #[serde(default, deserialize_with = "problem")]
-    pub error: Option<String>,
-}
-
 /// `input.transcript.*`: a full snapshot of the user's words; overwrite, never append.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct InputTranscript {
+pub(crate) struct InputTranscript {
     pub text: String,
     #[serde(default, deserialize_with = "lenient")]
     pub turn: Option<String>,
-    /// Interpretation only: the prefix that will not change any more.
-    #[serde(default)]
-    pub stable_text: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct RevisedTranscript {
-    #[serde(default, deserialize_with = "lenient")]
-    pub turn: Option<String>,
-    pub text: String,
-    #[serde(default)]
-    pub previous: Option<String>,
 }
 
 /// `output.transcript.*`: a full snapshot of the reply's words.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct OutputTranscript {
+pub(crate) struct OutputTranscript {
     pub text: String,
-    #[serde(default)]
-    pub run_id: String,
-    #[serde(default)]
-    pub turn_id: String,
-    /// Interpretation only: the source turn this translates.
-    #[serde(default, deserialize_with = "lenient")]
-    pub source_turn: Option<String>,
 }
 
 /// `response.audio.context`: the next binary frame is this chunk's audio.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct AudioContext {
+pub(crate) struct AudioContext {
     pub run_id: String,
     #[serde(default)]
     pub turn_id: String,
@@ -965,18 +645,14 @@ impl AudioContext {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-pub struct AudioStop {
+pub(crate) struct AudioStop {
     #[serde(default)]
     pub run_id: String,
-    #[serde(default)]
-    pub turn_id: String,
-    #[serde(default)]
-    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum EndStatus {
+pub(crate) enum EndStatus {
     Completed,
     Aborted,
     Failed,
@@ -986,27 +662,18 @@ pub enum EndStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ResponseEnded {
+pub(crate) struct ResponseEnded {
     #[serde(default)]
     pub run_id: String,
-    #[serde(default)]
-    pub turn_id: String,
     #[serde(default)]
     pub status: EndStatus,
 }
 
 /// Terminal for a reply that had started speaking, or that failed to play.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-pub struct Interrupted {
+pub(crate) struct Interrupted {
     #[serde(default)]
     pub run_id: String,
-    #[serde(default)]
-    pub turn_id: String,
-    /// What the reply had said up to the cut.
-    #[serde(default)]
-    pub text: Option<String>,
-    #[serde(default)]
-    pub reason: Option<String>,
 }
 
 /// One function call the voice model wants run.
@@ -1016,17 +683,17 @@ pub struct ToolCall {
     pub name: String,
     /// JSON text of the arguments object.
     pub arguments: String,
-    #[serde(default)]
-    pub execution_mode: Option<ExecutionMode>,
-    #[serde(default)]
-    pub task_id: Option<String>,
-    #[serde(default)]
-    pub revision: Option<u32>,
-    #[serde(default)]
-    pub arguments_sha256: Option<String>,
 }
 
 impl ToolCall {
+    pub fn new(call_id: impl Into<String>, name: impl Into<String>, arguments: impl Into<String>) -> Self {
+        Self {
+            call_id: call_id.into(),
+            name: name.into(),
+            arguments: arguments.into(),
+        }
+    }
+
     pub fn arguments<T: DeserializeOwned>(&self) -> Result<T, serde_json::Error> {
         serde_json::from_str(&self.arguments)
     }
@@ -1034,11 +701,8 @@ impl ToolCall {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ResponseStatus {
+pub(crate) enum ResponseStatus {
     Completed,
-    Failed,
-    Cancelled,
-    Incomplete,
     #[default]
     #[serde(other)]
     Other,
@@ -1046,10 +710,8 @@ pub enum ResponseStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ItemStatus {
+pub(crate) enum ItemStatus {
     Completed,
-    InProgress,
-    Incomplete,
     #[default]
     #[serde(other)]
     Other,
@@ -1057,7 +719,7 @@ pub enum ItemStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type")]
-pub enum OutputItem {
+pub(crate) enum OutputItem {
     #[serde(rename = "function_call")]
     FunctionCall {
         #[serde(default)]
@@ -1070,7 +732,7 @@ pub enum OutputItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ResponseSummary {
+pub(crate) struct ResponseSummary {
     #[serde(default)]
     pub status: ResponseStatus,
     #[serde(default)]
@@ -1079,7 +741,7 @@ pub struct ResponseSummary {
 
 /// `response.done`: may repeat calls already sent as `response.function_call_arguments.done`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ResponseDone {
+pub(crate) struct ResponseDone {
     pub response: ResponseSummary,
 }
 
@@ -1099,18 +761,14 @@ impl ResponseDone {
 
 /// Stop the call and drop its late result; this does not confirm the work stopped.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ToolCancel {
+pub(crate) struct ToolCancel {
     pub call_id: String,
-    #[serde(default)]
-    pub task_id: Option<String>,
-    #[serde(default)]
-    pub revision: Option<u32>,
     #[serde(default)]
     pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct CreatedItem {
+pub(crate) struct CreatedItem {
     #[serde(default, rename = "type")]
     pub kind: ItemKind,
     #[serde(default)]
@@ -1118,115 +776,12 @@ pub struct CreatedItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ItemCreated {
+pub(crate) struct ItemCreated {
     pub item: CreatedItem,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ToolTask {
-    pub task_id: String,
-    pub revision: u32,
-    #[serde(default)]
-    pub state: String,
-    #[serde(default)]
-    pub arguments_sha256: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DelegationPurpose {
-    #[default]
-    Task,
-    Reasoning,
-    #[serde(other)]
-    Other,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct DelegationRef {
-    pub id: String,
-}
-
-/// Client delegation: run `objective` in our own backend and report with `session.*.append`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct DelegationCreated {
-    pub delegation: DelegationRef,
-    pub objective: String,
-    #[serde(default, deserialize_with = "texts")]
-    pub context: Vec<String>,
-    #[serde(default)]
-    pub purpose: DelegationPurpose,
-    #[serde(default)]
-    pub timeout_ms: Option<u64>,
-    #[serde(default)]
-    pub owner_turn_id: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct DelegationCancelled {
-    pub delegation_id: String,
-    #[serde(default)]
-    pub reason: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum Admission {
-    Admit,
-    Reject,
-    Duplicate,
-    Supplement,
-    Cancel,
-    #[serde(other)]
-    Other,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct DelegationSubmitted {
-    #[serde(default)]
-    pub client_event_id: String,
-    #[serde(default)]
-    pub delegation_id: Option<String>,
-    pub admission: Admission,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DelegationStatus {
-    Accepted,
-    Running,
-    Succeeded,
-    Failed,
-    Cancelled,
-    #[serde(other)]
-    Other,
-}
-
-/// Server delegation progress. Only `status: failed` means the task failed; a refused request does not.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct DelegationUpdated {
-    pub task_id: String,
-    pub status: DelegationStatus,
-    #[serde(default)]
-    pub sequence: Option<u64>,
-    #[serde(default)]
-    pub message: Option<String>,
-    #[serde(default)]
-    pub progress: Option<f64>,
-    #[serde(default, deserialize_with = "text")]
-    pub result: Option<String>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-pub struct Receipt {
-    #[serde(default)]
-    pub client_event_id: Option<String>,
-    #[serde(default)]
-    pub delegation_id: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-pub struct Closing {
+pub(crate) struct Closing {
     #[serde(default, deserialize_with = "lenient")]
     pub code: Option<String>,
     #[serde(default)]
@@ -1234,14 +789,6 @@ pub struct Closing {
     /// MOSS invites a reconnect with the same `session_id`.
     #[serde(default)]
     pub reconnect: Option<bool>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-pub struct Pong {
-    #[serde(default)]
-    pub client_timestamp: Option<u64>,
-    #[serde(default)]
-    pub server_recv_timestamp: Option<u64>,
 }
 
 codes! {
@@ -1278,23 +825,20 @@ codes! {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct LiveError {
+pub(crate) struct LiveError {
     pub code: LiveErrorCode,
     #[serde(default)]
     pub message: String,
-    /// The `event_id` of the request this answers, when it had one.
-    #[serde(default)]
-    pub client_event_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ErrorFrame {
+pub(crate) struct ErrorFrame {
     pub error: LiveError,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "action")]
-pub enum ServerEvent {
+pub(crate) enum ServerEvent {
     #[serde(rename = "session_attached")]
     Attached { data: Attached },
     #[serde(rename = "session.updated")]
@@ -1303,44 +847,22 @@ pub enum ServerEvent {
         data: Acknowledged,
     },
     #[serde(rename = "voice_changed")]
-    VoiceChanged {
-        #[serde(default)]
-        data: VoiceChanged,
-    },
+    VoiceChanged,
     #[serde(rename = "media.configured")]
     MediaConfigured {
         #[serde(default)]
         data: MediaConfigured,
     },
-    #[serde(rename = "media.output.configured")]
-    OutputConfigured {
-        #[serde(default)]
-        data: OutputControl,
-    },
-    #[serde(rename = "client_context.updated")]
-    ContextUpdated {
-        #[serde(default)]
-        data: ContextUpdated,
-    },
     #[serde(rename = "input.speech.started")]
     SpeechStarted,
-    #[serde(rename = "input.speech.stopped")]
-    SpeechStopped,
     #[serde(rename = "input.transcript.updated")]
     InputTranscript { data: InputTranscript },
     #[serde(rename = "input.transcript.done")]
     InputTranscriptDone { data: InputTranscript },
-    #[serde(rename = "input.transcript.revised")]
-    InputTranscriptRevised { data: RevisedTranscript },
     #[serde(rename = "output.transcript.updated")]
     OutputTranscript { data: OutputTranscript },
     #[serde(rename = "output.transcript.done")]
     OutputTranscriptDone { data: OutputTranscript },
-    #[serde(rename = "response.audio.started")]
-    AudioStarted {
-        #[serde(default)]
-        data: TurnRef,
-    },
     #[serde(rename = "response.audio.context")]
     AudioContext { data: AudioContext },
     #[serde(rename = "response.audio.done")]
@@ -1369,47 +891,10 @@ pub enum ServerEvent {
     ToolCancel { data: ToolCancel },
     #[serde(rename = "conversation.item.created")]
     ItemCreated { data: ItemCreated },
-    #[serde(rename = "session.tool_task.updated")]
-    ToolTaskUpdated { data: ToolTask },
-    #[serde(rename = "session.delegation.created")]
-    DelegationCreated { data: DelegationCreated },
-    #[serde(rename = "session.delegation.cancelled")]
-    DelegationCancelled { data: DelegationCancelled },
-    #[serde(rename = "session.delegation.submitted")]
-    DelegationSubmitted { data: DelegationSubmitted },
-    #[serde(rename = "session.delegation.updated")]
-    DelegationUpdated { data: DelegationUpdated },
-    #[serde(rename = "session.delegation.listed")]
-    DelegationListed,
-    #[serde(rename = "session.files.attached")]
-    FilesAttached {
-        #[serde(default)]
-        data: Receipt,
-    },
-    #[serde(rename = "session.thinking.appended")]
-    ThinkingAppended {
-        #[serde(default)]
-        data: Receipt,
-    },
-    #[serde(rename = "session.commentary.appended")]
-    CommentaryAppended {
-        #[serde(default)]
-        data: Receipt,
-    },
-    #[serde(rename = "session.instructions.appended")]
-    InstructionsAppended {
-        #[serde(default)]
-        data: Receipt,
-    },
     #[serde(rename = "session.closing")]
     Closing {
         #[serde(default)]
         data: Closing,
-    },
-    #[serde(rename = "pong")]
-    Pong {
-        #[serde(default)]
-        data: Pong,
     },
     #[serde(rename = "error")]
     Error { data: ErrorFrame },
@@ -1427,7 +912,7 @@ pub enum DecodeError {
 }
 
 /// Decodes one inbound text frame.
-pub fn decode(raw: &str) -> Result<ServerEvent, DecodeError> {
+pub(crate) fn decode(raw: &str) -> Result<ServerEvent, DecodeError> {
     if raw.len() > TEXT_FRAME_MAX {
         return Err(DecodeError::TooLarge(raw.len()));
     }
@@ -1438,7 +923,7 @@ pub fn decode(raw: &str) -> Result<ServerEvent, DecodeError> {
 }
 
 /// The `action` of a frame, for logs about frames [`decode`] could not type.
-pub fn action_of(raw: &str) -> Option<String> {
+pub(crate) fn action_of(raw: &str) -> Option<String> {
     #[derive(Deserialize)]
     struct Head {
         action: String,
@@ -1485,8 +970,6 @@ mod tests {
             }),
             json!({ "action": "playback.stopped", "run_id": "r", "turn_id": "t", "played_audio_ms": 120 })
         );
-        assert_eq!(wire(&ClientEvent::ListDelegations), json!({ "action": "session.delegation.list" }));
-        assert_eq!(wire(&ClientEvent::Ping { timestamp: None }), json!({ "action": "ping" }));
     }
 
     #[test]
@@ -1546,15 +1029,9 @@ mod tests {
             ..MediaConfig::default()
         };
         assert!(ClientEvent::MediaConfigure(mp3).check().is_err());
-        assert!(ClientEvent::OutputConfigure(OutputControl::default()).check().is_err());
-        assert!(
-            ClientEvent::OutputConfigure(OutputControl {
-                volume_db: None,
-                speed: Some(1.6)
-            })
-            .check()
-            .is_err()
-        );
+        let chunks = split_instruction_chunks(&format!(" {} ", "字".repeat(4500)));
+        let sizes: Vec<usize> = chunks.iter().map(|c| c.chars().count()).collect();
+        assert_eq!(sizes, [2000, 2000, 500]);
     }
 
     #[test]
@@ -1619,15 +1096,5 @@ mod tests {
         assert_eq!(e.url(), "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0");
         e.user = Some("u 1".into());
         assert_eq!(e.url(), "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0&user=u+1");
-        let two_way = Interpret::TwoWay {
-            model: LiveModel::Live,
-            target: InterpretLanguage::En,
-            source: InterpretLanguage::Zh,
-            voice: None,
-        };
-        assert_eq!(
-            two_way.url(),
-            "wss://api.mosi.cn/v1/realtime/interpret?model=moss-live-1.0&target=en&source=zh&bidirectional=1"
-        );
     }
 }

@@ -86,10 +86,11 @@ vibevalley-mcp = { workspace = true }
 vibevalley-oar = { workspace = true }
 vibevalley-export = { path = "../engines/export" }
 vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
+vibevalley-realtime = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]
 reqwest = { workspace = true, features = ["blocking"] }
-sqlx = { workspace = true, features = ["runtime-tokio"] }
+sqlx = { workspace = true }
 tempfile = { workspace = true }
 vibevalley-server = { path = ".", features = ["fake"] }
