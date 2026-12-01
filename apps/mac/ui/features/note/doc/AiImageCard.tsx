@@ -7,13 +7,13 @@ import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";
 import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
+import { Pressable } from "../../../design/layout";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { api, reasonOf } from "../../../infra/api";
 import { useAttachmentUrl } from "../../../infra/attachmentFile";
 import { useOpsSlice } from "../../../infra/frame";
 import { useQueryClient } from "../../../infra/query";
-import { VdpAnchor } from "../../../infra/vdpProbe";
 
 export interface AiImageCardProps {
   readonly note: Note;
@@ -223,8 +223,7 @@ export function AiImageCard(props: AiImageCardProps) {
 
   return (
     <>
-      <VdpAnchor testId="doc-ai-image-card" role="region" />
-      <View testID="doc-ai-image-card" class="mb-2 gap-2.5 rounded-xl border border-line bg-side p-3">
+      <Pressable role="region" testID="doc-ai-image-card" class="mb-2 gap-2.5 rounded-xl border border-line bg-side p-3">
         <View class="flex-row items-center justify-between gap-2">
           <View class="flex-row items-center gap-1.5">
             <Icon name="generate" size={14} tone="accent" />
@@ -364,7 +363,7 @@ export function AiImageCard(props: AiImageCardProps) {
             </View>
           </View>
         </If>
-      </View>
+      </Pressable>
     </>
   );
 }

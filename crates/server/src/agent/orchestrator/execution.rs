@@ -584,7 +584,10 @@ impl Execution {
                     for e in tx.entries_async(conv, 1).await? {
                         match e.kind.as_str() {
                             "pi.user" => {
-                                let payload = serde_json::from_value::<UserEntryPayload>(e.payload).unwrap_or_default();
+                                let payload = serde_json::from_value::<UserEntryPayload>(e.payload).map_err(|err| {
+                                    tracing::error!(seq = e.seq, error = %err, "failed to decode UserEntryPayload");
+                                    err
+                                })?;
                                 out.push(EvalEntry::TurnStarted { input: payload.text });
                             }
                             "pi.assistant" | "pi.tool_result" => {
@@ -597,7 +600,10 @@ impl Execution {
                                 out.extend(tr.messages().into_iter().map(EvalEntry::Message));
                             }
                             "pi.compaction" => {
-                                let payload = serde_json::from_value::<CompactionEntryPayload>(e.payload).unwrap_or_default();
+                                let payload = serde_json::from_value::<CompactionEntryPayload>(e.payload).map_err(|err| {
+                                    tracing::error!(seq = e.seq, error = %err, "failed to decode CompactionEntryPayload");
+                                    err
+                                })?;
                                 out.push(EvalEntry::Compacted { summary: payload.summary });
                             }
                             _ => (),
@@ -615,10 +621,15 @@ impl Execution {
             .read_with_async(conv, |tx, conv| {
                 Box::pin(async move {
                     let found = tx.visible_entries_async(conv).await?.into_iter().rev().find(|e| e.kind == "pi.compaction");
-                    Ok(found.map(|e| {
-                        let payload = serde_json::from_value::<CompactionEntryPayload>(e.payload).unwrap_or_default();
-                        (e.seq, payload.summary)
-                    }))
+                    found
+                        .map(|e| {
+                            let payload = serde_json::from_value::<CompactionEntryPayload>(e.payload).map_err(|err| {
+                                tracing::error!(seq = e.seq, error = %err, "failed to decode CompactionEntryPayload");
+                                err
+                            })?;
+                            Ok((e.seq, payload.summary))
+                        })
+                        .transpose()
                 })
             })
             .await

@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
+import { type z } from "zod";
 
+import { NoteId } from "@vibevalley/protocol/schema";
 import {
   type VdpDriver,
   defineScenario,
@@ -43,9 +44,26 @@ function createFakeHarness(
       if (method === "Server.invoke") {
         const rpcMethod = typeof params.method === "string" ? params.method : "";
         if (rpcMethod === "note.create") {
-          return { bizCode: 0, message: "ok", data: { id: "n_created", title: "Demo" } };
+          return {
+            bizCode: 0,
+            message: "ok",
+            data: {
+              id: "n_created",
+              title: "Demo",
+              noteType: "doc",
+              sortOrder: 0,
+              inTree: false,
+              by: "user:self",
+              byName: "User",
+              version: 1,
+              seq: 0,
+              versions: [],
+              at: 0,
+              updated: 0,
+            },
+          };
         }
-        if (rpcMethod === "fail.method") {
+        if (rpcMethod === "note.get") {
           return { bizCode: 4001, message: "invalid payload" };
         }
         return { bizCode: 0, message: "ok", data: {} };
@@ -134,7 +152,7 @@ describe("vdp TS embedded DSL", () => {
         id: "demo",
         description: "Demo scenario",
         async run(v: VdpScenarioContext) {
-          const created = await v.rpc("note.create", { title: "Demo", noteType: "doc" }, z.object({ id: z.string(), title: z.string() }));
+          const created = await v.rpc("note.create", { title: "Demo", noteType: "doc" });
           expect(created.id).toBe("n_created");
 
           const clicked = await v.clickTestId("box-with-bounds", { offsetX: 5, offsetY: -4 });
@@ -145,7 +163,7 @@ describe("vdp TS embedded DSL", () => {
           });
 
           await expect(v.clickTestId("box-no-bounds")).rejects.toThrow(/none with bounds/u);
-          await expect(v.rpc("fail.method", {})).rejects.toThrow(/bizCode=4001/u);
+          await expect(v.rpc("note.get", { id: NoteId.parse("missing") })).rejects.toThrow(/bizCode=4001/u);
 
           await v.forThemes(["light", "dark"], async (theme) => {
             await v.nav(`/notes/${created.id}`);

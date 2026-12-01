@@ -972,11 +972,11 @@ mod tests {
                             NewNote {
                                 id: "note-ret".into(),
                                 title: "Ret Note".into(),
-                                note_type: "doc".into(),
+                                note_type: vibevalley_protocol::NoteType::Doc,
                                 parent_id: None,
                                 sort_order: 0,
                                 in_tree: true,
-                                preview_json: None,
+                                preview: None,
                                 by_id: "user".into(),
                                 by_name: "User".into(),
                                 version: 1,

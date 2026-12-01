@@ -9,6 +9,7 @@ import { GenUi } from "../../../design/code/GenUi";
 import { TextInput } from "../../../design/Field";
 import { followDesignHref, useDesignHost, type DesignGenUiActionEvent, type DesignJsonObject, type DesignSvgNodeSelectEvent } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
+import { Pressable } from "../../../design/layout";
 import { parseJsonValueObject } from "../../../infra/base/json";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { BlockFrame } from "./BlockFrame";
@@ -214,32 +215,30 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
 
         <If when={steps().length > 0}>
           <View class="flex-row flex-wrap items-center gap-1.5">
-            <View
+            <Pressable
               role="button"
               testID={`doc-svg-step-${props.block.id}-0`}
               onPress={() => handleSelectStep(0)}
               class={`rounded-md border px-2.5 py-1 ${activeStep() === 0 ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
             >
-              <VdpAnchor testId={`doc-svg-step-${props.block.id}-0`} role="button" onPress={() => handleSelectStep(0)} />
               <Text class={`text-2xs font-medium ${activeStep() === 0 ? "text-ink" : "text-muted"}`}>{t("web.note.svgStage.allSteps")}</Text>
-            </View>
+            </Pressable>
             <Each of={steps()} key={(s) => String(s.step)}>
               {(s) => {
                 const isSelected = () => activeStep() === s().step;
                 return (
-                  <View
+                  <Pressable
                     role="button"
                     testID={`doc-svg-step-${props.block.id}-${s().step}`}
                     onPress={() => handleSelectStep(s().step)}
                     class={`rounded-md border px-2.5 py-1 ${isSelected() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
                   >
-                    <VdpAnchor testId={`doc-svg-step-${props.block.id}-${s().step}`} role="button" onPress={() => handleSelectStep(s().step)} />
                     <Text class={`text-2xs font-medium ${isSelected() ? "text-ink" : "text-muted"}`}>
                       {s().title.trim()
                         ? t("web.note.svgStage.stepPrefix", { step: s().step, title: s().title })
                         : t("web.note.svgStage.stepLabel", { step: s().step })}
                     </Text>
-                  </View>
+                  </Pressable>
                 );
               }}
             </Each>
@@ -251,7 +250,6 @@ function SvgArtifactBlockBody(props: SvgArtifactBlockViewProps) {
         {/* Without steps there is nothing to switch, so the hint to switch steps stays away until a node is picked. */}
         <If when={steps().length > 0 || activeAnnotation() !== undefined}>
           <View testID={`doc-svg-annotation-${props.block.id}`} class="min-w-0 gap-1 border-t border-line pt-2.5">
-            <VdpAnchor testId={`doc-svg-annotation-${props.block.id}`} role="region" />
             <If
               when={activeAnnotation()}
               else={

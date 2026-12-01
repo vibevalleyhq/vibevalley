@@ -347,7 +347,10 @@ impl Board {
         let state = Arc::new(IssueState::new(ctx.clone()));
         let triage_path = config.data_dir.join("triage.json");
         let triage_store: TriageStore = match tokio::fs::read_to_string(&triage_path).await {
-            Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+            Ok(raw) => serde_json::from_str(&raw).unwrap_or_else(|err| {
+                tracing::error!(path = %triage_path.display(), error = %err, "issue.board failed to decode triage.json");
+                TriageStore::default()
+            }),
             Err(_) => TriageStore::default(),
         };
         let board = Arc::new(Board {
@@ -752,10 +755,9 @@ impl Board {
                     return Err(BoardError::Other(format!("note {existing_id} not found")));
                 };
                 let summary = existing_note
-                    .preview_json
-                    .as_deref()
-                    .and_then(|raw| serde_json::from_str::<vibevalley_protocol::NotePreview>(raw).ok())
-                    .map(|p| vibevalley_core::note::summary_from_note_preview(&p))
+                    .preview
+                    .as_ref()
+                    .map(vibevalley_core::note::summary_from_note_preview)
                     .unwrap_or_default();
                 (existing_note.id, summary)
             } else {
@@ -1608,15 +1610,17 @@ impl Board {
     }
 
     async fn load_auto_review_async(&self, issue_id: &str) -> AutoReviewDoc {
-        self.ctx
-            .service
-            .issue
-            .get_auto_review(issue_id)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|raw| serde_json::from_str::<AutoReviewDoc>(&raw).ok())
-            .unwrap_or_default()
+        match self.ctx.service.issue.get_auto_review(issue_id).await {
+            Ok(Some(raw)) => serde_json::from_str::<AutoReviewDoc>(&raw).unwrap_or_else(|err| {
+                tracing::error!(issue_id, error = %err, "issue.board failed to decode auto_review state");
+                AutoReviewDoc::default()
+            }),
+            Ok(None) => AutoReviewDoc::default(),
+            Err(err) => {
+                tracing::error!(issue_id, error = %err, "issue.board failed to load auto_review state");
+                AutoReviewDoc::default()
+            }
+        }
     }
 
     async fn save_auto_review_async(&self, issue_id: &str, doc: &AutoReviewDoc) {

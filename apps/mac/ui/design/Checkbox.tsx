@@ -1,5 +1,7 @@
+import type { ViewRef } from "nsh";
 import { Checkbox as Base } from "nsh/base";
 
+import { useDesignProbe } from "./host";
 import { Icon } from "./Icon";
 
 /** A box to tick: the same box on every system and in both themes, ticked in the accent colour. */
@@ -15,8 +17,27 @@ export function Checkbox(props: {
 }) {
   const on = () => props.checked || props.indeterminate === true;
   const disabled = () => props.disabled === true;
+  let boxRef: ViewRef | undefined;
+  const probed = useDesignProbe(
+    () => props.testid,
+    () => ({
+      role: "checkbox",
+      text: () => props.label,
+      getRef: () => boxRef,
+      onPress: () => {
+        if (!disabled()) props.onChange(!props.checked);
+      },
+    }),
+  );
   return (
     <Base
+      ref={
+        probed
+          ? (el) => {
+              boxRef = el;
+            }
+          : undefined
+      }
       checked={props.checked}
       indeterminate={props.indeterminate}
       disabled={props.disabled}

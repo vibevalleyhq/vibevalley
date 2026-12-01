@@ -39,6 +39,7 @@ export abstract class VibeValleyApiMethods {
     create: (a: T.AttachmentUpload, options?: { signal?: AbortSignal }): Promise<T.Attachment> => this.call("attachment.create", a, options),
     /** Local regular file imported directly into CAS without base64 framing (`Caller::User` only). */
     importPath: (a: T.AttachmentImportPathInput, options?: { signal?: AbortSignal }): Promise<T.Attachment> => this.call("attachment.importPath", a, options),
+    /** A kept attachment's file: its absolute path and media type. */
     file: (a: T.AttachmentFileInput, options?: { signal?: AbortSignal }): Promise<T.AttachmentFile> => this.call("attachment.file", a, options),
   };
 

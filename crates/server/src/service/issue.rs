@@ -10,13 +10,15 @@ use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, 
 use vibevalley_core::note::doc::{DOC_SCHEMA_VERSION, DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_core::note::{extract_note_preview, summary_from_note_preview};
 use vibevalley_protocol::{
-    CodeReview, DeliveryEvidence, DeliveryReceipt, EntityKind, Issue, IssueRefining, JsNumber, NotePreview, NoteType, ProjectCheckReceipt, PublishPlatform,
-    PullRequest, PullRequestState, RelationKind,
+    DeliveryEvidence, EntityKind, Issue, IssueRefining, JsNumber, NotePreview, NoteType, PublishPlatform, PullRequest, PullRequestState, RelationKind,
 };
 
 use super::{MAX_SQL_BIND_PARAMS, batch_chunk_rows, with_write_tx};
-use crate::db::column::{db_json, db_word, read_db_json, read_db_word};
+use crate::db::column::DbJson;
+use crate::db::entity::issue::{StoredAutoReview, StoredDeliveryEvidence};
+pub use crate::db::entity::pull::KnownPullEvent;
 use crate::db::entity::{issue, note, pull};
+use crate::db::enums::{DbNoteType, DbPullRequestState};
 use crate::db::{Database, DbError, DbResult, Tx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,16 +38,6 @@ pub struct PullRecord {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KnownPullEvent {
-    pub key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bot_round_key: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bot_round: Option<i64>,
-}
-
 #[derive(Debug, Clone)]
 pub struct UpsertPullInput {
     pub platform: PublishPlatform,
@@ -59,47 +51,18 @@ pub struct UpsertPullInput {
     pub at: i64,
 }
 
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StoredDeliveryEvidence {
-    #[serde(default)]
-    reviews: Vec<CodeReview>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    check: Option<ProjectCheckReceipt>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    merged_commit: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    receipt: Option<DeliveryReceipt>,
-}
-
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StoredAutoReview {
-    #[serde(flatten)]
-    rest: serde_json::Map<String, serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    refining: Option<IssueRefining>,
-}
-
-fn read_stored_auto_review(raw: Option<String>) -> Option<StoredAutoReview> {
-    raw.and_then(|s| serde_json::from_str::<StoredAutoReview>(&s).ok())
-}
-
-fn merge_auto_review_refining(existing_raw: Option<String>, refining: Option<&IssueRefining>) -> DbResult<Option<String>> {
-    let mut stored = read_stored_auto_review(existing_raw).unwrap_or_default();
+fn merge_auto_review_refining(existing: Option<StoredAutoReview>, refining: Option<&IssueRefining>) -> Option<DbJson<StoredAutoReview>> {
+    let mut stored = existing.unwrap_or_default();
     stored.refining = refining.cloned();
     if stored.rest.is_empty() && stored.refining.is_none() {
-        return Ok(None);
+        return None;
     }
-    db_json(&stored).map(Some)
+    Some(DbJson(stored))
 }
 
-fn read_issue(r: issue::Model, note_preview_json: Option<&str>) -> DbResult<Issue> {
+fn read_issue(r: issue::Model, note_preview: Option<&NotePreview>) -> Issue {
     let mut item = Issue::new(r.id, r.number, r.title, r.created_at);
-    item.description = note_preview_json
-        .and_then(|raw| serde_json::from_str::<NotePreview>(raw).ok())
-        .map(|p| summary_from_note_preview(&p))
-        .unwrap_or_default();
+    item.description = note_preview.map(summary_from_note_preview).unwrap_or_default();
     item.repo = r.repo;
     item.machine_id = r.machine_id;
     item.parent = r.parent;
@@ -107,30 +70,30 @@ fn read_issue(r: issue::Model, note_preview_json: Option<&str>) -> DbResult<Issu
     item.queued_at = r.queued_at;
     item.closed_at = r.closed_at;
     item.reviewed_at = r.reviewed_at;
-    item.priority = read_db_word(r.priority)?;
-    item.status = read_db_word(r.status)?;
-    item.deliver = read_db_word(r.deliver)?;
-    item.canceled = r.canceled.map(read_db_word).transpose()?;
-    item.delivered = r.delivered.map(read_db_word).transpose()?;
-    item.mandate = read_db_json(r.mandate)?;
-    item.blocked_by = read_db_json(r.blocked_by)?;
-    item.criteria = read_db_json(r.criteria)?;
-    item.checks = read_db_json(r.checks)?;
-    item.findings = read_db_json(r.findings)?;
-    item.questions = read_db_json(r.questions)?;
-    item.assignments = read_db_json(r.assignments)?;
-    item.attachments = read_db_json(r.attachments)?;
-    item.tags = read_db_json(r.tags_json)?;
+    item.priority = r.priority.into();
+    item.status = r.status.into();
+    item.deliver = r.deliver.into();
+    item.canceled = r.canceled.map(Into::into);
+    item.delivered = r.delivered.map(Into::into);
+    item.mandate = r.mandate.into_inner();
+    item.blocked_by = r.blocked_by.into_inner();
+    item.criteria = r.criteria.into_inner();
+    item.checks = r.checks.into_inner();
+    item.findings = r.findings.into_inner();
+    item.questions = r.questions.into_inner();
+    item.assignments = r.assignments.into_inner();
+    item.attachments = r.attachments.into_inner();
+    item.tags = r.tags_json.into_inner();
     item.start_at = r.start_at.map(JsNumber::from);
     item.due_at = r.due_at.map(JsNumber::from);
-    item.owner = r.owner.map(read_db_json).transpose()?;
+    item.owner = r.owner.map(DbJson::into_inner);
     item.body_note_id = r.body_note_id;
-    item.constraints = r.constraints.map(read_db_json).transpose()?;
-    item.conflict = r.conflict.map(read_db_json).transpose()?;
-    item.last_run = r.last_run.map(read_db_json).transpose()?;
-    item.answer = r.answer.map(read_db_json).transpose()?;
-    item.refining = read_stored_auto_review(r.auto_review).and_then(|s| s.refining);
-    if let Some(stored) = r.delivery_evidence.map(read_db_json::<StoredDeliveryEvidence>).transpose()? {
+    item.constraints = r.constraints.map(DbJson::into_inner);
+    item.conflict = r.conflict.map(DbJson::into_inner);
+    item.last_run = r.last_run.map(DbJson::into_inner);
+    item.answer = r.answer.map(DbJson::into_inner);
+    item.refining = r.auto_review.and_then(|s| s.into_inner().refining);
+    if let Some(stored) = r.delivery_evidence.map(DbJson::into_inner) {
         item.delivery_receipt = stored.receipt;
         if !stored.reviews.is_empty() || stored.check.is_some() || stored.merged_commit.is_some() {
             item.delivery_evidence = Some(DeliveryEvidence {
@@ -140,25 +103,25 @@ fn read_issue(r: issue::Model, note_preview_json: Option<&str>) -> DbResult<Issu
             });
         }
     }
-    Ok(item)
+    item
 }
 
-fn read_pull(r: pull::Model) -> DbResult<PullRecord> {
-    Ok(PullRecord {
+fn read_pull(r: pull::Model) -> PullRecord {
+    PullRecord {
         id: r.id,
-        platform: read_db_word(r.platform)?,
+        platform: r.platform.into(),
         repo: r.repo,
         number: r.number,
         url: r.url,
         branch: r.branch,
         base: r.base,
-        state: read_db_word(r.state)?,
+        state: r.state.into(),
         issue_id: r.issue_id,
         check_fingerprint: r.check_fingerprint,
         check_revision: r.check_revision,
         created_at: r.created_at,
         updated_at: r.updated_at,
-    })
+    }
 }
 
 async fn all_issues_impl<C: ConnectionTrait>(db: &C) -> DbResult<Vec<Issue>> {
@@ -169,7 +132,7 @@ async fn all_issues_impl<C: ConnectionTrait>(db: &C) -> DbResult<Vec<Issue>> {
         .await?
         .into_iter()
         .map(|(r, n)| read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref())))
-        .collect::<DbResult<_>>()?;
+        .collect();
     super::link::hydrate_issue_links(db, &mut items).await?;
     Ok(items)
 }
@@ -179,8 +142,7 @@ async fn get_issue_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option
         .find_also_related(note::Entity)
         .one(db)
         .await?
-        .map(|(r, n)| read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref())))
-        .transpose()?;
+        .map(|(r, n)| read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref())));
     let Some(mut item) = found else {
         return Ok(None);
     };
@@ -190,7 +152,7 @@ async fn get_issue_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option
 
 const ISSUE_BATCH_ROWS: usize = batch_chunk_rows(36);
 
-fn preview_json_for_markdown(description: &str) -> DbResult<String> {
+fn preview_for_markdown(description: &str) -> NotePreview {
     let doc_json = serialize_doc_document(&DocDocument {
         version: DOC_SCHEMA_VERSION,
         blocks: markdown_to_blocks(description),
@@ -198,8 +160,7 @@ fn preview_json_for_markdown(description: &str) -> DbResult<String> {
     .unwrap_or_else(|_| "{\"version\":1,\"blocks\":[]}\n".to_owned());
     let mut files = std::collections::BTreeMap::new();
     files.insert("structure/doc.json".to_owned(), doc_json.into_bytes());
-    let preview = extract_note_preview(NoteType::Doc, &files);
-    db_json(&preview)
+    extract_note_preview(NoteType::Doc, &files)
 }
 
 async fn ensure_issue_body_notes_impl<C: ConnectionTrait>(db: &C, issues: &[&Issue]) -> DbResult<()> {
@@ -226,20 +187,20 @@ async fn ensure_issue_body_notes_impl<C: ConnectionTrait>(db: &C, issues: &[&Iss
     for (note_id, iss) in unique_refs {
         match existing_seq.get(note_id).copied() {
             None => {
-                let preview_json = preview_json_for_markdown(&iss.description)?;
+                let preview = preview_for_markdown(&iss.description);
                 note::ActiveModel {
                     id: Set(note_id.to_owned()),
                     title: Set(iss.title.clone()),
-                    note_type: Set("doc".to_owned()),
+                    note_type: Set(DbNoteType::Doc),
                     parent_id: Set(None),
                     sort_order: Set(0),
                     in_tree: Set(false),
-                    preview_json: Set(Some(preview_json)),
+                    preview_json: Set(Some(DbJson(preview))),
                     by_id: Set("user:self".to_owned()),
                     by_name: Set("User".to_owned()),
                     version: Set(0),
                     seq: Set(0),
-                    human_touched_paths: Set("[]".to_owned()),
+                    human_touched_paths: Set(DbJson(Vec::new())),
                     created_at: Set(iss.created_at),
                     updated_at: Set(iss.created_at),
                 }
@@ -247,10 +208,10 @@ async fn ensure_issue_body_notes_impl<C: ConnectionTrait>(db: &C, issues: &[&Iss
                 .await?;
             }
             Some(0) => {
-                let preview_json = preview_json_for_markdown(&iss.description)?;
+                let preview = preview_for_markdown(&iss.description);
                 Update::many(note::Entity)
                     .col_expr(note::Column::Title, Expr::value(iss.title.clone()))
-                    .col_expr(note::Column::PreviewJson, Expr::value(Some(preview_json)))
+                    .col_expr(note::Column::PreviewJson, Expr::value(Some(DbJson(preview))))
                     .filter(note::Column::Id.eq(note_id))
                     .filter(note::Column::Seq.eq(0))
                     .exec(db)
@@ -275,46 +236,46 @@ fn stored_delivery_evidence(t: &Issue) -> Option<StoredDeliveryEvidence> {
     })
 }
 
-fn issue_active_model(t: &Issue, existing_auto_review: Option<String>) -> DbResult<issue::ActiveModel> {
-    let delivery_evidence = stored_delivery_evidence(t).as_ref().map(db_json).transpose()?;
-    let auto_review = merge_auto_review_refining(existing_auto_review, t.refining.as_ref())?;
-    Ok(issue::ActiveModel {
+fn issue_active_model(t: &Issue, existing_auto_review: Option<StoredAutoReview>) -> issue::ActiveModel {
+    let delivery_evidence = stored_delivery_evidence(t).map(DbJson);
+    let auto_review = merge_auto_review_refining(existing_auto_review, t.refining.as_ref());
+    issue::ActiveModel {
         id: Set(t.id.clone()),
         number: Set(t.number),
         title: Set(t.title.clone()),
         repo: Set(t.repo.clone()),
         machine_id: Set(t.machine_id.clone()),
-        priority: Set(db_word(&t.priority)?),
-        status: Set(db_word(&t.status)?),
+        priority: Set(t.priority.into()),
+        status: Set(t.status.into()),
         rank: Set(t.rank),
-        deliver: Set(db_word(&t.deliver)?),
+        deliver: Set(t.deliver.into()),
         parent: Set(t.parent.clone()),
         created_at: Set(t.created_at),
         queued_at: Set(t.queued_at),
         closed_at: Set(t.closed_at),
         reviewed_at: Set(t.reviewed_at),
-        canceled: Set(t.canceled.as_ref().map(db_word).transpose()?),
-        delivered: Set(t.delivered.as_ref().map(db_word).transpose()?),
-        mandate: Set(db_json(&t.mandate)?),
-        constraints: Set(t.constraints.as_ref().map(db_json).transpose()?),
-        conflict: Set(t.conflict.as_ref().map(db_json).transpose()?),
-        last_run: Set(t.last_run.as_ref().map(db_json).transpose()?),
-        answer: Set(t.answer.as_ref().map(db_json).transpose()?),
+        canceled: Set(t.canceled.map(Into::into)),
+        delivered: Set(t.delivered.map(Into::into)),
+        mandate: Set(DbJson(t.mandate.clone())),
+        constraints: Set(t.constraints.clone().map(DbJson)),
+        conflict: Set(t.conflict.clone().map(DbJson)),
+        last_run: Set(t.last_run.clone().map(DbJson)),
+        answer: Set(t.answer.clone().map(DbJson)),
         delivery_evidence: Set(delivery_evidence),
-        blocked_by: Set(db_json(&t.blocked_by)?),
-        criteria: Set(db_json(&t.criteria)?),
-        checks: Set(db_json(&t.checks)?),
-        findings: Set(db_json(&t.findings)?),
-        questions: Set(db_json(&t.questions)?),
-        assignments: Set(db_json(&t.assignments)?),
-        attachments: Set(db_json(&t.attachments)?),
-        tags_json: Set(db_json(&t.tags)?),
+        blocked_by: Set(DbJson(t.blocked_by.clone())),
+        criteria: Set(DbJson(t.criteria.clone())),
+        checks: Set(DbJson(t.checks.clone())),
+        findings: Set(DbJson(t.findings.clone())),
+        questions: Set(DbJson(t.questions.clone())),
+        assignments: Set(DbJson(t.assignments.clone())),
+        attachments: Set(DbJson(t.attachments.clone())),
+        tags_json: Set(DbJson(t.tags.clone())),
         start_at: Set(t.start_at.map(|v| v.get().round() as i64)),
         due_at: Set(t.due_at.map(|v| v.get().round() as i64)),
-        owner: Set(t.owner.as_ref().map(db_json).transpose()?),
+        owner: Set(t.owner.clone().map(DbJson)),
         body_note_id: Set(t.body_note_id.clone()),
         auto_review: Set(auto_review),
-    })
+    }
 }
 
 fn issue_on_conflict() -> OnConflict {
@@ -360,14 +321,15 @@ fn issue_on_conflict() -> OnConflict {
 
 async fn put_issue_impl<C: ConnectionTrait>(db: &C, t: &Issue) -> DbResult<()> {
     ensure_issue_body_notes_impl(db, &[t]).await?;
-    let existing_auto_review: Option<String> = issue::Entity::find_by_id(t.id.clone())
+    let existing_auto_review: Option<StoredAutoReview> = issue::Entity::find_by_id(t.id.clone())
         .select_only()
         .column(issue::Column::AutoReview)
-        .into_tuple::<Option<String>>()
+        .into_tuple::<Option<DbJson<StoredAutoReview>>>()
         .one(db)
         .await?
-        .flatten();
-    let model = issue_active_model(t, existing_auto_review)?;
+        .flatten()
+        .map(DbJson::into_inner);
+    let model = issue_active_model(t, existing_auto_review);
     issue::Entity::insert(model).on_conflict(issue_on_conflict()).exec(db).await?;
     Ok(())
 }
@@ -392,18 +354,18 @@ async fn put_issues_batch_impl<C: ConnectionTrait>(db: &C, issues: &[Issue]) -> 
     let on_conflict = issue_on_conflict();
     for chunk in deduped.chunks(ISSUE_BATCH_ROWS) {
         let ids: Vec<String> = chunk.iter().map(|item| item.id.clone()).collect();
-        let existing_rows: Vec<(String, Option<String>)> = issue::Entity::find()
+        let existing_rows: Vec<(String, Option<DbJson<StoredAutoReview>>)> = issue::Entity::find()
             .select_only()
             .columns([issue::Column::Id, issue::Column::AutoReview])
             .filter(issue::Column::Id.is_in(ids))
             .into_tuple()
             .all(db)
             .await?;
-        let mut existing_map: HashMap<String, Option<String>> = existing_rows.into_iter().collect();
+        let mut existing_map: HashMap<String, Option<StoredAutoReview>> = existing_rows.into_iter().map(|(id, ar)| (id, ar.map(DbJson::into_inner))).collect();
         let models: Vec<issue::ActiveModel> = chunk
             .iter()
             .map(|item| issue_active_model(item, existing_map.remove(&item.id).flatten()))
-            .collect::<DbResult<_>>()?;
+            .collect();
         issue::Entity::insert_many(models)
             .on_conflict(on_conflict.clone())
             .exec_without_returning(db)
@@ -437,17 +399,17 @@ async fn upsert_pull_impl<C: ConnectionTrait>(db: &C, input: UpsertPullInput) ->
     let clear_events = input.state != PullRequestState::Open;
     let model = pull::ActiveModel {
         id: Set(uuid::Uuid::now_v7().to_string()),
-        platform: Set(db_word(&input.platform)?),
+        platform: Set(input.platform.into()),
         repo: Set(input.repo),
         number: Set(input.number),
         url: Set(input.url),
         branch: Set(input.branch),
         base: Set(input.base),
-        state: Set(db_word(&input.state)?),
+        state: Set(input.state.into()),
         issue_id: Set(input.issue_id),
         check_fingerprint: Set(String::new()),
         check_revision: Set(0),
-        known_events: Set("[]".into()),
+        known_events: Set(DbJson(Vec::new())),
         created_at: Set(input.at),
         updated_at: Set(input.at),
     };
@@ -469,24 +431,23 @@ async fn upsert_pull_impl<C: ConnectionTrait>(db: &C, input: UpsertPullInput) ->
             ])),
         );
     if clear_events {
-        on_conflict.value(pull::Column::KnownEvents, Expr::value("[]"));
+        on_conflict.value(pull::Column::KnownEvents, Expr::value(DbJson(Vec::<KnownPullEvent>::new())));
     }
     let saved = pull::Entity::insert(model).on_conflict(on_conflict).exec_with_returning(db).await?;
-    read_pull(saved)
+    Ok(read_pull(saved))
 }
 
 async fn set_pull_state_impl<C: ConnectionTrait>(db: &C, id: &str, state: PullRequestState, at: i64) -> DbResult<PullRecord> {
-    let state_word = db_word(&state)?;
     let mut update = Update::many(pull::Entity)
-        .col_expr(pull::Column::State, Expr::value(state_word))
+        .col_expr(pull::Column::State, Expr::value(DbPullRequestState::from(state)))
         .col_expr(pull::Column::UpdatedAt, Expr::value(at))
         .filter(pull::Column::Id.eq(id));
     if state != PullRequestState::Open {
-        update = update.col_expr(pull::Column::KnownEvents, Expr::value("[]"));
+        update = update.col_expr(pull::Column::KnownEvents, Expr::value(DbJson(Vec::<KnownPullEvent>::new())));
     }
     let rows = update.exec_with_returning(db).await?;
     let saved = rows.into_iter().next().ok_or_else(|| DbError::not_found(format!("pull {id} not found")))?;
-    read_pull(saved)
+    Ok(read_pull(saved))
 }
 
 async fn observe_pull_checks_impl<C: ConnectionTrait>(db: &C, id: &str, fingerprint: &str, revision: i64, at: i64) -> DbResult<PullRecord> {
@@ -498,7 +459,7 @@ async fn observe_pull_checks_impl<C: ConnectionTrait>(db: &C, id: &str, fingerpr
         .exec_with_returning(db)
         .await?;
     let saved = rows.into_iter().next().ok_or_else(|| DbError::not_found(format!("pull {id} not found")))?;
-    read_pull(saved)
+    Ok(read_pull(saved))
 }
 
 #[derive(Clone)]
@@ -534,7 +495,7 @@ impl IssueService {
                 .one(self.db.read_conn())
                 .await?
             {
-                let mut item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()))?;
+                let mut item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
                 super::link::hydrate_issue_links(self.db.read_conn(), std::slice::from_mut(&mut item)).await?;
                 return Ok(Some(item));
             }
@@ -550,7 +511,7 @@ impl IssueService {
                 .one(self.db.read_conn())
                 .await?
         {
-            let mut item = read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref()))?;
+            let mut item = read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref()));
             super::link::hydrate_issue_links(self.db.read_conn(), std::slice::from_mut(&mut item)).await?;
             return Ok(Some(item));
         }
@@ -572,7 +533,7 @@ impl IssueService {
                     .all(self.db.read_conn())
                     .await?;
                 for (row, note_opt) in rows {
-                    let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()))?;
+                    let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
                     if visited.insert(item.id.clone()) {
                         next.push(item.id.clone());
                         out.push(item);
@@ -644,13 +605,12 @@ impl IssueService {
     }
 
     async fn find_by_body_note_id_impl<C: ConnectionTrait>(conn: &C, note_id: &str) -> DbResult<Option<Issue>> {
-        issue::Entity::find()
+        Ok(issue::Entity::find()
             .filter(issue::Column::BodyNoteId.eq(note_id))
             .find_also_related(note::Entity)
             .one(conn)
             .await?
-            .map(|(r, n)| read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref())))
-            .transpose()
+            .map(|(r, n)| read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref()))))
     }
 
     pub(crate) async fn find_by_body_note_id_in_tx(&self, tx: &Tx, note_id: &str) -> DbResult<Option<Issue>> {
@@ -685,54 +645,61 @@ impl IssueService {
     }
 
     pub(crate) async fn get_auto_review(&self, issue_id: &str) -> DbResult<Option<String>> {
-        let found: Option<Option<String>> = issue::Entity::find_by_id(issue_id.to_owned())
+        let found: Option<Option<DbJson<StoredAutoReview>>> = issue::Entity::find_by_id(issue_id.to_owned())
             .select_only()
             .column(issue::Column::AutoReview)
             .into_tuple()
             .one(self.db.read_conn())
             .await?;
-        Ok(found.flatten())
+        found
+            .flatten()
+            .map(|ar| serde_json::to_string(&ar.0).map_err(|e| DbError::custom(e.to_string())))
+            .transpose()
     }
 
     pub(crate) async fn set_auto_review(&self, issue_id: &str, raw: Option<&str>) -> DbResult<()> {
+        let incoming = raw
+            .map(|r| {
+                serde_json::from_str::<StoredAutoReview>(r).map_err(|err| {
+                    tracing::error!(issue_id, error = %err, "failed to decode auto_review payload");
+                    DbError::custom(err.to_string())
+                })
+            })
+            .transpose()?;
         with_write_tx(&self.db, async |tx| {
-            let existing: Option<String> = issue::Entity::find_by_id(issue_id.to_owned())
+            let existing: Option<DbJson<StoredAutoReview>> = issue::Entity::find_by_id(issue_id.to_owned())
                 .select_only()
                 .column(issue::Column::AutoReview)
-                .into_tuple::<Option<String>>()
+                .into_tuple::<Option<DbJson<StoredAutoReview>>>()
                 .one(tx)
                 .await?
                 .flatten();
-            let refining = read_stored_auto_review(existing).and_then(|s| s.refining);
-            let next = match raw {
-                Some(r) => merge_auto_review_refining(Some(r.to_owned()), refining.as_ref())?,
-                None => merge_auto_review_refining(None, refining.as_ref())?,
-            };
+            let refining = existing.and_then(|s| s.into_inner().refining);
+            let next = merge_auto_review_refining(incoming, refining.as_ref());
             super::update_col_by_id::<issue::Entity, _, _>(tx, issue::Column::Id, issue_id, issue::Column::AutoReview, next).await
         })
         .await
     }
 
     pub(crate) async fn find_pull(&self, repo: &str, number: i64) -> DbResult<Option<PullRecord>> {
-        pull::Entity::find()
+        Ok(pull::Entity::find()
             .filter(pull::Column::Repo.eq(repo))
             .filter(pull::Column::Number.eq(number))
             .one(self.db.read_conn())
             .await?
-            .map(read_pull)
-            .transpose()
+            .map(read_pull))
     }
 
     pub(crate) async fn open_pulls(&self) -> DbResult<Vec<PullRecord>> {
-        pull::Entity::find()
-            .filter(pull::Column::State.eq("open"))
+        Ok(pull::Entity::find()
+            .filter(pull::Column::State.eq(DbPullRequestState::Open))
             .order_by_asc(pull::Column::CreatedAt)
             .order_by_asc(pull::Column::Id)
             .all(self.db.read_conn())
             .await?
             .into_iter()
             .map(read_pull)
-            .collect()
+            .collect())
     }
 
     pub(crate) async fn pull_of_issue(&self, issue_id: &str) -> DbResult<Option<PullRequest>> {
@@ -742,7 +709,7 @@ impl IssueService {
             .await?
             .into_iter()
             .map(read_pull)
-            .collect::<DbResult<_>>()?;
+            .collect();
         let mut best: Option<&PullRecord> = None;
         for row in &rows {
             if best.is_none_or(|curr| prefers_pull_for_issue(row, curr)) {
@@ -763,7 +730,7 @@ impl IssueService {
                 .all(self.db.read_conn())
                 .await?;
             for model in rows {
-                let row = read_pull(model)?;
+                let row = read_pull(model);
                 let Some(issue_id) = row.issue_id.as_deref() else {
                     continue;
                 };
@@ -779,14 +746,14 @@ impl IssueService {
     }
 
     pub(crate) async fn list_pulls(&self) -> DbResult<Vec<PullRecord>> {
-        pull::Entity::find()
+        Ok(pull::Entity::find()
             .order_by_asc(pull::Column::CreatedAt)
             .order_by_asc(pull::Column::Id)
             .all(self.db.read_conn())
             .await?
             .into_iter()
             .map(read_pull)
-            .collect()
+            .collect())
     }
 
     pub(crate) async fn upsert_pull(&self, input: UpsertPullInput) -> DbResult<PullRecord> {
@@ -802,30 +769,30 @@ impl IssueService {
     }
 
     pub(crate) async fn known_pull_events(&self, pull_id: &str) -> DbResult<Vec<KnownPullEvent>> {
-        let Some(raw) = pull::Entity::find_by_id(pull_id.to_owned())
+        let Some(events) = pull::Entity::find_by_id(pull_id.to_owned())
             .select_only()
             .column(pull::Column::KnownEvents)
-            .into_tuple::<String>()
+            .into_tuple::<DbJson<Vec<KnownPullEvent>>>()
             .one(self.db.read_conn())
             .await?
         else {
             return Ok(Vec::new());
         };
-        read_db_json(raw)
+        Ok(events.into_inner())
     }
 
     pub(crate) async fn keep_pull_event(&self, pull_id: &str, key: &str, bot_round_key: Option<&str>, bot_round: Option<i64>) -> DbResult<()> {
         with_write_tx(&self.db, async |tx| {
-            let Some(raw) = pull::Entity::find_by_id(pull_id.to_owned())
+            let Some(events_col) = pull::Entity::find_by_id(pull_id.to_owned())
                 .select_only()
                 .column(pull::Column::KnownEvents)
-                .into_tuple::<String>()
+                .into_tuple::<DbJson<Vec<KnownPullEvent>>>()
                 .one(tx)
                 .await?
             else {
                 return Ok(());
             };
-            let mut events: Vec<KnownPullEvent> = read_db_json(raw)?;
+            let mut events = events_col.into_inner();
             if events.iter().any(|e| e.key == key) {
                 return Ok(());
             }
@@ -835,7 +802,7 @@ impl IssueService {
                 bot_round,
             });
             Update::many(pull::Entity)
-                .col_expr(pull::Column::KnownEvents, Expr::value(db_json(&events)?))
+                .col_expr(pull::Column::KnownEvents, Expr::value(DbJson(events)))
                 .filter(pull::Column::Id.eq(pull_id))
                 .exec(tx)
                 .await?;
@@ -856,7 +823,7 @@ async fn list_board_window_impl(conn: &impl ConnectionTrait, keep_closed: usize,
         .all(conn)
         .await?;
     for (row, note_opt) in open_rows {
-        let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()))?;
+        let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
         by_id.insert(item.id.clone(), item);
     }
 
@@ -872,7 +839,7 @@ async fn list_board_window_impl(conn: &impl ConnectionTrait, keep_closed: usize,
             .all(conn)
             .await?;
         for (row, note_opt) in recent_closed {
-            let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()))?;
+            let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
             by_id.insert(item.id.clone(), item);
         }
     }
@@ -890,7 +857,7 @@ async fn list_board_window_impl(conn: &impl ConnectionTrait, keep_closed: usize,
                 .all(conn)
                 .await?;
             for (row, note_opt) in rows {
-                let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()))?;
+                let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
                 if expanded.insert(item.id.clone()) {
                     next.push(item.id.clone());
                 }
@@ -909,7 +876,7 @@ async fn list_board_window_impl(conn: &impl ConnectionTrait, keep_closed: usize,
             .all(conn)
             .await?;
         for (row, note_opt) in rows {
-            let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()))?;
+            let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
             by_id.insert(item.id.clone(), item);
         }
     }
@@ -945,7 +912,7 @@ impl super::Service {
         let mut needed: HashSet<String> = session_ids.iter().cloned().collect();
         if !issue_ids.is_empty() {
             for chunk in issue_ids.chunks(MAX_SQL_BIND_PARAMS) {
-                let rows: Vec<Option<String>> = issue::Entity::find()
+                let rows: Vec<Option<DbJson<StoredAutoReview>>> = issue::Entity::find()
                     .select_only()
                     .column(issue::Column::AutoReview)
                     .filter(issue::Column::Id.is_in(chunk.iter().cloned()))
@@ -953,11 +920,9 @@ impl super::Service {
                     .into_tuple()
                     .all(self.database.read_conn())
                     .await?;
-                for raw in rows.into_iter().flatten() {
-                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
-                        && let Some(sid) = val.get("refining").and_then(|r| r.get("session")).and_then(|s| s.as_str())
-                    {
-                        needed.insert(sid.to_owned());
+                for stored in rows.into_iter().flatten() {
+                    if let Some(refining) = stored.into_inner().refining {
+                        needed.insert(refining.session);
                     }
                 }
             }

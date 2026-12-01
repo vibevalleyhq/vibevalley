@@ -22,7 +22,7 @@ use vibevalley_protocol::{
     NoteSuggestionCreateInput, NoteType, Suggestion, SuggestionEvent, SuggestionEventKind, SuggestionStatus, ViewportRect,
 };
 
-use super::{Maker, Manager, NOTE_USER_ORIGIN, encode_manifest_title_if_needed, is_user_actor, new_id, note_type_of, q, refused};
+use super::{Maker, Manager, NOTE_USER_ORIGIN, encode_manifest_title_if_needed, is_user_actor, new_id, q, refused};
 use crate::context::{ApiResultExt as _, Sink};
 use crate::service::DbError;
 use crate::service::note::{NewNote, NewVersion, NoteRow, StoredSuggestion};
@@ -590,7 +590,7 @@ impl Manager {
         let _guard = self.note_lock(&req.id).await;
 
         let row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         let stored = self
             .ctx
             .service
@@ -707,7 +707,7 @@ impl Manager {
 
         let fresh_disk = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_disk);
-        let preview_json_tx = Self::extract_note_preview_json(ty, &fresh_disk);
+        let preview_tx = extract_note_preview(ty, &fresh_disk);
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let note_id = row.id.clone();
@@ -735,8 +735,11 @@ impl Manager {
                             at,
                         )
                         .await?;
-                    svc_tx.note.resolve_suggestion_in_tx(tx, &sug_id, "accepted", at, &resolver_owned).await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_tx, preview_json_tx.as_deref(), &meta_author, at).await
+                    svc_tx
+                        .note
+                        .resolve_suggestion_in_tx(tx, &sug_id, vibevalley_protocol::SuggestionStatus::Accepted, at, &resolver_owned)
+                        .await?;
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_tx, Some(&preview_tx), &meta_author, at).await
                 })
             })
             .await
@@ -795,7 +798,7 @@ impl Manager {
         self.ctx
             .service
             .note
-            .resolve_suggestion(suggestion_id, "rejected", at, resolver)
+            .resolve_suggestion(suggestion_id, vibevalley_protocol::SuggestionStatus::Rejected, at, resolver)
             .await
             .map_err(q)?;
 
@@ -883,7 +886,7 @@ impl Manager {
         self.flush_pending_writes_async(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
         let row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let frontiers = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
@@ -909,7 +912,7 @@ impl Manager {
         let _guard = self.note_lock(&req.id).await;
 
         let row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let target = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
@@ -942,7 +945,7 @@ impl Manager {
         let paths_list: Vec<String> = files_meta.iter().map(|m| m.path.clone()).collect();
 
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &new_title, ty, &restored_files);
-        let preview_json_tx = Self::extract_note_preview_json(ty, &restored_files);
+        let preview_tx = extract_note_preview(ty, &restored_files);
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
         let id_tx = row.id.clone();
@@ -973,7 +976,7 @@ impl Manager {
                             at,
                         )
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, preview_json_tx.as_deref(), &meta_author, at).await
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), &meta_author, at).await
                 })
             })
             .await
@@ -998,7 +1001,7 @@ impl Manager {
     pub async fn history_fork_async(&self, maker: &Maker, req: &NoteHistoryForkRequest) -> Result<Wire, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
         let row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let target = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
@@ -1030,17 +1033,17 @@ impl Manager {
         let (storage_id, size) = self.storage.note.snapshot_version_async(&new_id).await?;
 
         let channel_id = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-        let preview_json = serde_json::to_string(&extract_note_preview(ty, &forked_files)).ok();
+        let preview = extract_note_preview(ty, &forked_files);
         let by_name = self.actor_name(&maker.by);
         let paths_list: Vec<String> = files_meta.iter().map(|m| m.path.clone()).collect();
         let new_row = NewNote {
             id: new_id.clone(),
             title: new_title.clone(),
-            note_type: ty.as_str().to_string(),
+            note_type: ty,
             parent_id: row.parent_id.clone(),
             sort_order: row.sort_order,
             in_tree: row.in_tree,
-            preview_json,
+            preview: Some(preview.clone()),
             by_id: maker.by.clone(),
             by_name: by_name.clone(),
             version: 1,
@@ -1062,7 +1065,7 @@ impl Manager {
         let meta_author = meta.author.clone();
         let meta_author_link = meta_author.clone();
         let parsed_links_fork = Self::extract_note_parsed_links(&new_id, &new_title, ty, &forked_files);
-        let preview_json_fork = Self::extract_note_preview_json(ty, &forked_files);
+        let preview_fork = preview;
         svc.transaction::<_, DbError>(move |tx| {
             Box::pin(async move {
                 let note_id = new_row.id.clone();
@@ -1077,17 +1080,7 @@ impl Manager {
                     .note
                     .add_file_change_in_tx(tx, &note_id, 1, &meta_author, Some(&frontiers_b64), &paths_list, &[], at)
                     .await?;
-                Self::sync_note_links_in_tx(
-                    &svc_tx,
-                    tx,
-                    &note_id,
-                    ty,
-                    &parsed_links_fork,
-                    preview_json_fork.as_deref(),
-                    &meta_author_link,
-                    at,
-                )
-                .await?;
+                Self::sync_note_links_in_tx(&svc_tx, tx, &note_id, ty, &parsed_links_fork, Some(&preview_fork), &meta_author_link, at).await?;
                 Ok(())
             })
         })
@@ -1102,7 +1095,7 @@ impl Manager {
         let _guard = self.note_lock(&req.id).await;
 
         let row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
         let at = self.ctx.now();
@@ -1130,7 +1123,7 @@ impl Manager {
         let paths_list_tx = paths_list.clone();
         let deleted_paths_tx = deleted_paths.clone();
         let parsed_links_undo = Self::extract_note_parsed_links(&row.id, &row.title, ty, &updated_files);
-        let preview_json_undo = Self::extract_note_preview_json(ty, &updated_files);
+        let preview_undo = extract_note_preview(ty, &updated_files);
         let dirty_issue = svc
             .transaction::<_, DbError>(move |tx| {
                 Box::pin(async move {
@@ -1149,7 +1142,7 @@ impl Manager {
                             at,
                         )
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_undo, preview_json_undo.as_deref(), &undo_author, at).await
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_undo, Some(&preview_undo), &undo_author, at).await
                 })
             })
             .await
@@ -1218,7 +1211,7 @@ impl Manager {
         let _guard = self.note_lock(&req.id).await;
 
         let row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         let update_bytes = BASE64.decode(req.update.trim()).map_err(|e| refused(format!("invalid base64 update: {e}")))?;
         let client_vv = match req.client_version_vector.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(encoded) => Some(decode_version_vector(encoded).map_err(|e| refused(format!("invalid clientVersionVector: {e}")))?),
@@ -1283,7 +1276,7 @@ impl Manager {
             let frontiers_b64_tx = frontiers_b64.clone();
             let deleted_paths_tx = deleted_paths.clone();
             let parsed_links_import = Self::extract_note_parsed_links(&row.id, &row.title, ty, &merged_files);
-            let preview_json_import = Self::extract_note_preview_json(ty, &merged_files);
+            let preview_import = extract_note_preview(ty, &merged_files);
             let dirty_issue = svc
                 .transaction::<_, DbError>(move |tx| {
                     Box::pin(async move {
@@ -1302,17 +1295,7 @@ impl Manager {
                                 at,
                             )
                             .await?;
-                        Self::sync_note_links_in_tx(
-                            &svc_tx,
-                            tx,
-                            &id_tx,
-                            ty,
-                            &parsed_links_import,
-                            preview_json_import.as_deref(),
-                            &effective_actor,
-                            at,
-                        )
-                        .await
+                        Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_import, Some(&preview_import), &effective_actor, at).await
                     })
                 })
                 .await

@@ -19,7 +19,7 @@ import { omitUndefined } from "../../../infra/base/omit";
 import { ready, useQueryClient } from "../../../infra/query";
 import { createMemo } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
-import { useVdpNode, VdpAnchor } from "../../../infra/vdpProbe";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import { IssueBodyEditor, IssueNotes, useNotes } from "../../note";
 import { createIssueActs } from "../model/acts";
 import { useIssues } from "../model/history";
@@ -437,7 +437,6 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
 
       <If when={children().length > 0}>
         <View testID="family-dag-section" class="mt-7 border-t border-line pt-5">
-          <VdpAnchor testId="family-dag-section" role="region" />
           <View class="mb-2 flex-row items-center justify-between gap-2">
             <View class="flex-row items-center gap-1.5">
               <Icon name="branch" size={13} tone="muted" />

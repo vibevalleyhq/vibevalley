@@ -16,7 +16,7 @@ use vibevalley_protocol::{
     NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteRequest, NoteReviewSyncRequest, NoteReviewSyncResult, NoteType, ReviewSyncDirection,
 };
 
-use super::{Maker, Manager, NOTE_USER_ORIGIN, new_id, note_type_of, refused};
+use super::{Maker, Manager, NOTE_USER_ORIGIN, new_id, refused};
 
 struct AnnotationBaseSyncTarget<'a> {
     doc_note_id: &'a str,
@@ -114,7 +114,7 @@ impl Manager {
     pub async fn annotation_upsert_async(&self, maker: &Maker, req: &NoteAnnotationUpsertRequest) -> Result<NoteAnnotationMutationResult, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
         let row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         let now = self.ctx.now();
         let gen_id = new_id("ann");
 
@@ -250,7 +250,7 @@ impl Manager {
     pub async fn annotation_delete_async(&self, maker: &Maker, req: &NoteAnnotationDeleteRequest) -> Result<NoteAnnotationMutationResult, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
         let row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         let now = self.ctx.now();
 
         match ty {
@@ -349,7 +349,7 @@ impl Manager {
     pub async fn base_sync_review_async(&self, maker: &Maker, req: &NoteReviewSyncRequest) -> Result<NoteReviewSyncResult, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
         let doc_row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&doc_row.note_type)?;
+        let ty = doc_row.note_type;
         if ty != NoteType::Doc {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", doc_row.id, ty.as_str())));
         }
@@ -482,7 +482,7 @@ impl Manager {
         let Ok(doc_row) = self.row_async(&aref.note_id).await else {
             return;
         };
-        if note_type_of(&doc_row.note_type).ok() != Some(NoteType::Doc) {
+        if doc_row.note_type != NoteType::Doc {
             return;
         }
         let Ok(mut doc) = self.load_doc_for_note_async(&aref.note_id).await else {

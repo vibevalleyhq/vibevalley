@@ -2,10 +2,10 @@
 //! dividers, and per group a tab bar over the active tab's pane.
 
 use gpui::{
-    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    Window, canvas, div, px, relative,
+    AnyElement, App, Context, Div, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas, div, px, relative,
 };
-use vibevalley_workspace::{Axis, Group, Layout, Node, PaneKind, Tab, TabId};
+use vibevalley_workspace::{Axis, Group, GroupId, Layout, Node, PaneKind, ProjectId, Tab, TabId};
 
 use crate::host_types::{chat_runtime_label, shell_name};
 use crate::icon::{TOOLTIP_SHOW_DELAY, gpui_icon, gpui_tooltip};
@@ -167,7 +167,6 @@ pub fn tab_title(shell: &Shell, tab: &Tab, cx: &App) -> String {
 
 fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let colors = Ui::get(cx).colors.clone();
-    let hover_bg = colors.hover;
     let focused = layout.focused == g.id;
     let group_id = g.id;
     let pid = shell.workspace.ws.active_id().unwrap_or_default();
@@ -178,6 +177,86 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
     let sidebar_visible = shell.chrome.sidebar_visible;
     let inspector_open = shell.chrome.inspector_open;
 
+    let tabs_wrap = div()
+        .h_full()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_row()
+        .items_center()
+        .child(render_tabs_row(
+            shell,
+            g,
+            pid,
+            focused,
+            multi_group,
+            is_first_group,
+            sidebar_visible,
+            &colors,
+            cx,
+        ))
+        .child(render_new_tab_slot(shell, group_id, is_last_group, &colors, cx));
+
+    let hook_badge_slot = render_terminal_hooks_slot(shell, g, pid, is_last_group, &colors, cx);
+
+    let mut bar = div()
+        .h(px(44.0))
+        .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .bg(colors.surface)
+        .border_b_1()
+        .border_color(colors.border)
+        .child(tabs_wrap)
+        .children(hook_badge_slot);
+
+    if is_last_group {
+        bar = bar.child(render_inspector_toggle(inspector_open, &colors, cx));
+    }
+
+    let content = render_group_content(shell, g, pid);
+
+    div()
+        .id(("group", group_id as usize))
+        .relative()
+        .size_full()
+        .flex()
+        .flex_col()
+        .capture_any_mouse_down(cx.listener(move |shell, _, _, cx| {
+            let mut changed = shell.workspace.chat_menu_group.take().is_some();
+            if shell.workspace.terminal_hooks_menu_group.take().is_some() {
+                changed = true;
+            }
+            if let Some(p) = shell.workspace.ws.active_mut()
+                && p.layout.focused != group_id
+            {
+                p.layout.focus_group(group_id);
+                changed = true;
+            }
+            if changed {
+                cx.notify();
+            }
+        }))
+        .child(bar)
+        .child(div().flex_1().min_h_0().child(content))
+        .into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_tabs_row(
+    shell: &mut Shell,
+    g: &Group,
+    pid: ProjectId,
+    focused: bool,
+    multi_group: bool,
+    is_first_group: bool,
+    sidebar_visible: bool,
+    colors: &Palette,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let hover_bg = colors.hover;
+    let group_id = g.id;
     let mut tabs_row = div()
         .id(("tabbar", group_id as usize))
         .h_full()
@@ -205,7 +284,7 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
                 .border_color(transparent())
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
-                .tooltip(gpui_tooltip("Show sidebar ⌘B", &colors))
+                .tooltip(gpui_tooltip("Show sidebar ⌘B", colors))
                 .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
                 .child(gpui_icon("sidebar", 14.0, colors.muted))
                 .on_mouse_down(
@@ -285,7 +364,7 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
                 .border_1()
                 .text_size(px(12.0))
                 .cursor_pointer()
-                .tab_style(active, &colors)
+                .tab_style(active, colors)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(
                     MouseButton::Middle,
@@ -318,7 +397,7 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
                         .rounded(px(4.0))
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover_bg))
-                        .tooltip(gpui_tooltip("Close tab ⌘W", &colors))
+                        .tooltip(gpui_tooltip("Close tab ⌘W", colors))
                         .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
                         .child(gpui_icon("close", 11.0, if active { colors.muted } else { colors.faint }))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -329,6 +408,11 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
                 ),
         );
     }
+    tabs_row
+}
+
+fn render_new_tab_slot(shell: &mut Shell, group_id: GroupId, is_last_group: bool, colors: &Palette, cx: &mut Context<Shell>) -> Div {
+    let hover_bg = colors.hover;
     let menu_open = shell.workspace.chat_menu_group == Some(group_id);
     let new_btn = div()
         .id(("new-tab", group_id as usize))
@@ -340,7 +424,7 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
         .rounded(px(6.0))
         .border_1()
         .cursor_pointer()
-        .tooltip(gpui_tooltip("New terminal / chat", &colors))
+        .tooltip(gpui_tooltip("New terminal / chat", colors))
         .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
         .on_mouse_down(
             MouseButton::Left,
@@ -365,458 +449,459 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
             .child(gpui_icon("add", 13.0, colors.muted))
     };
 
-    let chat_menu = menu_open.then(|| {
-        let choices = [("antigravity", "Antigravity"), ("claude", "Claude Code"), ("codex", "Codex")];
-        let mut panel = div()
-            .id(("chat-runtime-menu", group_id as usize))
-            .w(px(216.0))
-            .p(px(4.0))
-            .rounded(px(8.0))
-            .border_1()
-            .border_color(colors.border)
-            .bg(colors.elevated)
-            .shadow_md()
-            .flex()
-            .flex_col()
-            .gap(px(2.0))
-            .occlude()
-            .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
-                if shell.workspace.chat_menu_group.take().is_some() {
-                    cx.notify();
-                }
-            }))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .id(("new-terminal-item", group_id as usize))
-                    .h(px(28.0))
-                    .px(px(8.0))
-                    .rounded(px(6.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .text_size(px(12.5))
-                    .text_color(colors.text)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover_bg))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(gpui_icon("terminal", 13.0, colors.muted))
-                            .child(vibevalley_i18n::t("desktop.workspace.newTerminal", &[])),
-                    )
-                    .child(div().text_size(px(11.0)).text_color(colors.faint).child("⌘T"))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |shell, _, window, cx| {
-                        shell.workspace.chat_menu_group = None;
-                        if let Some(p) = shell.workspace.ws.active_mut() {
-                            p.layout.focus_group(group_id);
-                        }
-                        shell.new_terminal(None, window, cx);
-                    })),
-            )
-            .child(div().my(px(2.0)).mx(px(4.0)).h(px(1.0)).bg(colors.border))
-            .child(
-                div()
-                    .px(px(8.0))
-                    .py(px(3.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .text_size(px(11.0))
-                    .text_color(colors.faint)
-                    .child(vibevalley_i18n::t("desktop.workspace.newChat", &[]))
-                    .child(vibevalley_i18n::t("desktop.workspace.chooseRuntime", &[])),
-            );
-        for (idx, (rt_id, rt_label)) in choices.iter().enumerate() {
-            let rt_owned = (*rt_id).to_string();
-            panel = panel.child(
-                div()
-                    .id(("chat-runtime", (group_id as usize) * 8 + idx))
-                    .h(px(28.0))
-                    .px(px(8.0))
-                    .rounded(px(6.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .text_size(px(12.5))
-                    .text_color(colors.text)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover_bg))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(gpui_icon("chat", 13.0, colors.accent))
-                            .child(vibevalley_i18n::t("desktop.workspace.newChatWith", &[("runtime", (*rt_label).into())])),
-                    )
-                    .children((idx == 0).then(|| div().text_size(px(11.0)).text_color(colors.faint).child("⇧⌘T")))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |shell, _, window, cx| {
-                        shell.workspace.chat_menu_group = None;
-                        if let Some(p) = shell.workspace.ws.active_mut() {
-                            p.layout.focus_group(group_id);
-                        }
-                        shell.new_chat(Some(rt_owned.clone()), window, cx);
-                    })),
-            );
-        }
-        gpui::deferred(
-            gpui::anchored()
-                .anchor(gpui::Anchor::TopLeft)
-                .offset(gpui::point(px(0.0), px(30.0)))
-                .snap_to_window_with_margin(gpui::Edges::all(px(8.0)))
-                .child(panel),
-        )
-        .with_priority(1)
-    });
+    let chat_menu = menu_open.then(|| render_chat_menu(group_id, colors, cx));
 
-    let new_btn_slot = div()
+    div()
         .relative()
         .ml(px(2.0))
         .mr(px(if is_last_group { 2.0 } else { 6.0 }))
         .flex_none()
         .child(new_btn)
-        .children(chat_menu);
+        .children(chat_menu)
+}
 
-    let tabs_wrap = div()
-        .h_full()
-        .flex_1()
-        .min_w_0()
+fn render_chat_menu(group_id: GroupId, colors: &Palette, cx: &mut Context<Shell>) -> AnyElement {
+    let hover_bg = colors.hover;
+    let choices = [("antigravity", "Antigravity"), ("claude", "Claude Code"), ("codex", "Codex")];
+    let mut panel = div()
+        .id(("chat-runtime-menu", group_id as usize))
+        .w(px(216.0))
+        .p(px(4.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.elevated)
+        .shadow_md()
         .flex()
-        .flex_row()
-        .items_center()
-        .child(tabs_row)
-        .child(new_btn_slot);
-
-    let hook_badge_slot = g.active_tab().and_then(|active_tab| {
-        let PaneKind::Terminal { .. } = &active_tab.kind else {
-            return None;
-        };
-        let active_tab_id = active_tab.id;
-        let model = shell.terminal_hook_menu_model(pid, active_tab, cx)?;
-        let badge_label = crate::terminal::hook_badge_label(&model.status);
-        let badge_tooltip = crate::terminal::hook_badge_tooltip(&model.status);
-        let hooks_open = shell.workspace.terminal_hooks_menu_group == Some(group_id);
-        let has_active = badge_label.is_some();
-        let pending = model.status.pending_restart;
-        let mut trigger = div()
-            .id(("terminal-hooks-btn", group_id as usize))
-            .h(px(24.0))
-            .flex_none()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .gap(px(4.0))
-            .rounded(px(5.0))
-            .border_1()
-            .cursor_pointer()
-            .tooltip(gpui_tooltip(badge_tooltip, &colors))
-            .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |shell, _, _, cx| {
-                    cx.stop_propagation();
-                    shell.workspace.chat_menu_group = None;
-                    shell.workspace.terminal_hooks_menu_group = if hooks_open { None } else { Some(group_id) };
-                    cx.notify();
-                }),
-            );
-        trigger = if let Some(label) = badge_label {
-            trigger
-                .px(px(7.0))
-                .bg(if hooks_open { colors.elevated } else { colors.selected })
-                .border_color(if pending { colors.warning } else { colors.border })
-                .child(gpui_icon("plug", 12.0, if pending { colors.warning } else { colors.accent }))
-                .child(div().text_size(px(11.0)).text_color(colors.text).child(label))
-                .children(pending.then(|| div().size(px(5.0)).rounded_full().bg(colors.warning)))
-        } else {
-            trigger
-                .w(px(24.0))
-                .bg(if hooks_open { colors.elevated } else { transparent() })
-                .border_color(if hooks_open { colors.border } else { transparent() })
-                .hover(move |s| s.bg(hover_bg))
-                .child(gpui_icon("plug", 13.0, if hooks_open { colors.text } else { colors.muted }))
-        };
-
-        let popover = hooks_open.then(|| {
-            let mut panel = div()
-                .id(("terminal-hooks-popover", group_id as usize))
-                .w(px(284.0))
-                .p(px(8.0))
-                .rounded(px(8.0))
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.elevated)
-                .shadow_md()
-                .flex()
-                .flex_col()
-                .gap(px(4.0))
-                .occlude()
-                .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
-                    if shell.workspace.terminal_hooks_menu_group.take().is_some() {
-                        cx.notify();
-                    }
-                }))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                .child(
-                    div()
-                        .px(px(4.0))
-                        .pb(px(4.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .text_color(colors.text)
-                                .child(vibevalley_i18n::t("desktop.terminal.hooks.title", &[])),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .text_color(colors.muted)
-                                .child(vibevalley_i18n::t("desktop.terminal.hooks.subtitle", &[])),
-                        ),
-                )
-                .child(div().h(px(1.0)).bg(colors.border))
-                .child(
-                    div()
-                        .px(px(4.0))
-                        .pt(px(2.0))
-                        .text_size(px(11.0))
-                        .text_color(colors.faint)
-                        .child(vibevalley_i18n::t("desktop.terminal.hooks.tabSection", &[])),
-                );
-
-            for (idx, entry) in model.entries.iter().enumerate() {
-                let hook_id = entry.id.clone();
-                let source_label = match entry.source {
-                    Some(vibevalley_terminal::HookSource::Workspace) => vibevalley_i18n::t("desktop.terminal.hooks.sourceWorkspace", &[]),
-                    Some(vibevalley_terminal::HookSource::Tab) => vibevalley_i18n::t("desktop.terminal.hooks.sourceTab", &[]),
-                    None => vibevalley_i18n::t("desktop.terminal.hooks.sourceOff", &[]),
-                };
-                let row = div()
-                    .id(("terminal-hook-tab-toggle", (group_id as usize) * 32 + idx))
-                    .h(px(28.0))
-                    .px(px(6.0))
-                    .rounded(px(6.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover_bg))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(gpui_icon(
-                                if entry.tab_enabled { "ticked" } else { "plug" },
-                                13.0,
-                                if entry.tab_enabled { colors.accent } else { colors.faint },
-                            ))
-                            .child(div().text_size(px(12.5)).text_color(colors.text).child(entry.label.clone())),
-                    )
-                    .child(
-                        div()
-                            .px(px(5.0))
-                            .py(px(1.0))
-                            .rounded(px(4.0))
-                            .bg(if entry.tab_enabled { colors.selected } else { colors.surface })
-                            .text_size(px(10.5))
-                            .text_color(if entry.tab_enabled { colors.accent } else { colors.faint })
-                            .child(source_label),
-                    )
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |shell, _, _, cx| {
-                        shell.toggle_terminal_tab_hook(pid, active_tab_id, &hook_id, cx);
-                    }));
-                panel = panel.child(row);
+        .flex_col()
+        .gap(px(2.0))
+        .occlude()
+        .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
+            if shell.workspace.chat_menu_group.take().is_some() {
+                cx.notify();
             }
-
-            panel = panel.child(div().my(px(2.0)).h(px(1.0)).bg(colors.border)).child(
-                div()
-                    .px(px(4.0))
-                    .pt(px(2.0))
-                    .text_size(px(11.0))
-                    .text_color(colors.faint)
-                    .child(vibevalley_i18n::t("desktop.terminal.hooks.workspaceSection", &[])),
-            );
-
-            for (idx, entry) in model.entries.iter().enumerate() {
-                let hook_id = entry.id.clone();
-                let label = vibevalley_i18n::t(
-                    "desktop.terminal.hooks.workspaceToggle",
-                    &[("hook", entry.label.clone().into()), ("repo", model.repo_name.clone().into())],
-                );
-                panel = panel.child(
-                    div()
-                        .id(("terminal-hook-ws-toggle", (group_id as usize) * 32 + idx))
-                        .min_h(px(28.0))
-                        .px(px(6.0))
-                        .py(px(4.0))
-                        .rounded(px(6.0))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(6.0))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(hover_bg))
-                        .child(gpui_icon(
-                            if entry.workspace_enabled { "ticked" } else { "folder" },
-                            13.0,
-                            if entry.workspace_enabled { colors.accent } else { colors.muted },
-                        ))
-                        .child(div().flex_1().text_size(px(11.5)).text_color(colors.text).child(label))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |shell, _, _, cx| {
-                            shell.toggle_workspace_terminal_hook(pid, &hook_id, cx);
-                        })),
-                );
-            }
-
-            let summary = if has_active {
-                let names = crate::terminal::hook_names_csv(&model.status.active_hooks);
-                vibevalley_i18n::t("desktop.terminal.hooks.activeSummary", &[("hooks", names.into())])
-            } else {
-                vibevalley_i18n::t("desktop.terminal.hooks.disabledSummary", &[])
-            };
-            panel = panel.child(div().my(px(2.0)).h(px(1.0)).bg(colors.border)).child(
-                div()
-                    .px(px(4.0))
-                    .py(px(2.0))
-                    .text_size(px(11.0))
-                    .text_color(if has_active { colors.muted } else { colors.faint })
-                    .child(summary),
-            );
-
-            if pending {
-                panel = panel.child(
-                    div()
-                        .mt(px(2.0))
-                        .p(px(6.0))
-                        .rounded(px(6.0))
-                        .bg(colors.surface)
-                        .border_1()
-                        .border_color(colors.warning)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(px(11.0))
-                                .text_color(colors.warning)
-                                .child(vibevalley_i18n::t("desktop.terminal.hooks.pendingRestart", &[])),
-                        )
-                        .child(
-                            div()
-                                .id(("terminal-hook-restart", group_id as usize))
-                                .px(px(8.0))
-                                .py(px(3.0))
-                                .rounded(px(5.0))
-                                .bg(colors.accent)
-                                .text_size(px(11.0))
-                                .text_color(colors.on_accent)
-                                .cursor_pointer()
-                                .child(vibevalley_i18n::t("desktop.terminal.hooks.restartAction", &[]))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(move |shell, _, _, cx| {
-                                    shell.restart_terminal_tab(pid, active_tab_id, cx);
-                                })),
-                        ),
-                );
-            }
-
-            gpui::deferred(
-                gpui::anchored()
-                    .anchor(gpui::Anchor::TopRight)
-                    .offset(gpui::point(px(0.0), px(30.0)))
-                    .snap_to_window_with_margin(gpui::Edges::all(px(8.0)))
-                    .child(panel),
-            )
-            .with_priority(1)
-        });
-
-        Some(
+        }))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .child(
             div()
-                .relative()
-                .mr(px(if is_last_group { 2.0 } else { 6.0 }))
-                .flex_none()
-                .child(trigger)
-                .children(popover),
+                .id(("new-terminal-item", group_id as usize))
+                .h(px(28.0))
+                .px(px(8.0))
+                .rounded(px(6.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .text_size(px(12.5))
+                .text_color(colors.text)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover_bg))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(gpui_icon("terminal", 13.0, colors.muted))
+                        .child(vibevalley_i18n::t("desktop.workspace.newTerminal", &[])),
+                )
+                .child(div().text_size(px(11.0)).text_color(colors.faint).child("⌘T"))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |shell, _, window, cx| {
+                    shell.workspace.chat_menu_group = None;
+                    if let Some(p) = shell.workspace.ws.active_mut() {
+                        p.layout.focus_group(group_id);
+                    }
+                    shell.new_terminal(None, window, cx);
+                })),
         )
-    });
+        .child(div().my(px(2.0)).mx(px(4.0)).h(px(1.0)).bg(colors.border))
+        .child(
+            div()
+                .px(px(8.0))
+                .py(px(3.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .text_size(px(11.0))
+                .text_color(colors.faint)
+                .child(vibevalley_i18n::t("desktop.workspace.newChat", &[]))
+                .child(vibevalley_i18n::t("desktop.workspace.chooseRuntime", &[])),
+        );
+    for (idx, (rt_id, rt_label)) in choices.iter().enumerate() {
+        let rt_owned = (*rt_id).to_string();
+        panel = panel.child(
+            div()
+                .id(("chat-runtime", (group_id as usize) * 8 + idx))
+                .h(px(28.0))
+                .px(px(8.0))
+                .rounded(px(6.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .text_size(px(12.5))
+                .text_color(colors.text)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover_bg))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(gpui_icon("chat", 13.0, colors.accent))
+                        .child(vibevalley_i18n::t("desktop.workspace.newChatWith", &[("runtime", (*rt_label).into())])),
+                )
+                .children((idx == 0).then(|| div().text_size(px(11.0)).text_color(colors.faint).child("⇧⌘T")))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |shell, _, window, cx| {
+                    shell.workspace.chat_menu_group = None;
+                    if let Some(p) = shell.workspace.ws.active_mut() {
+                        p.layout.focus_group(group_id);
+                    }
+                    shell.new_chat(Some(rt_owned.clone()), window, cx);
+                })),
+        );
+    }
+    gpui::deferred(
+        gpui::anchored()
+            .anchor(gpui::Anchor::TopLeft)
+            .offset(gpui::point(px(0.0), px(30.0)))
+            .snap_to_window_with_margin(gpui::Edges::all(px(8.0)))
+            .child(panel),
+    )
+    .with_priority(1)
+    .into_any_element()
+}
 
-    let mut bar = div()
-        .h(px(44.0))
+fn render_terminal_hooks_slot(shell: &mut Shell, g: &Group, pid: ProjectId, is_last_group: bool, colors: &Palette, cx: &mut Context<Shell>) -> Option<Div> {
+    let hover_bg = colors.hover;
+    let group_id = g.id;
+    let active_tab = g.active_tab()?;
+    let PaneKind::Terminal { .. } = &active_tab.kind else {
+        return None;
+    };
+    let active_tab_id = active_tab.id;
+    let model = shell.terminal_hook_menu_model(pid, active_tab, cx)?;
+    let badge_label = crate::terminal::hook_badge_label(&model.status);
+    let badge_tooltip = crate::terminal::hook_badge_tooltip(&model.status);
+    let hooks_open = shell.workspace.terminal_hooks_menu_group == Some(group_id);
+    let pending = model.status.pending_restart;
+    let mut trigger = div()
+        .id(("terminal-hooks-btn", group_id as usize))
+        .h(px(24.0))
         .flex_none()
         .flex()
         .flex_row()
         .items_center()
-        .bg(colors.surface)
-        .border_b_1()
-        .border_color(colors.border)
-        .child(tabs_wrap)
-        .children(hook_badge_slot);
+        .justify_center()
+        .gap(px(4.0))
+        .rounded(px(5.0))
+        .border_1()
+        .cursor_pointer()
+        .tooltip(gpui_tooltip(badge_tooltip, colors))
+        .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |shell, _, _, cx| {
+                cx.stop_propagation();
+                shell.workspace.chat_menu_group = None;
+                shell.workspace.terminal_hooks_menu_group = if hooks_open { None } else { Some(group_id) };
+                cx.notify();
+            }),
+        );
+    let has_active = badge_label.is_some();
+    trigger = if let Some(label) = badge_label {
+        trigger
+            .px(px(7.0))
+            .bg(if hooks_open { colors.elevated } else { colors.selected })
+            .border_color(if pending { colors.warning } else { colors.border })
+            .child(gpui_icon("plug", 12.0, if pending { colors.warning } else { colors.accent }))
+            .child(div().text_size(px(11.0)).text_color(colors.text).child(label))
+            .children(pending.then(|| div().size(px(5.0)).rounded_full().bg(colors.warning)))
+    } else {
+        trigger
+            .w(px(24.0))
+            .bg(if hooks_open { colors.elevated } else { transparent() })
+            .border_color(if hooks_open { colors.border } else { transparent() })
+            .hover(move |s| s.bg(hover_bg))
+            .child(gpui_icon("plug", 13.0, if hooks_open { colors.text } else { colors.muted }))
+    };
 
-    if is_last_group {
-        let inspector_btn = div()
-            .id("toggle-inspector")
-            .size(px(26.0))
-            .ml(px(4.0))
-            .mr(px(6.0))
+    let popover = hooks_open.then(|| render_terminal_hooks_popover(&model, group_id, pid, active_tab_id, has_active, colors, cx));
+
+    Some(
+        div()
+            .relative()
+            .mr(px(if is_last_group { 2.0 } else { 6.0 }))
             .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(6.0))
-            .border_1()
-            .cursor_pointer()
-            .tooltip(gpui_tooltip("Toggle inspector", &colors))
-            .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|s, _, _, cx| {
-                    cx.stop_propagation();
-                    s.toggle_inspector(cx);
-                }),
-            );
-        let inspector_btn = if inspector_open {
-            inspector_btn
-                .bg(colors.elevated)
-                .border_color(colors.border)
-                .child(gpui_icon("sidebarRight", 14.0, colors.text))
-        } else {
-            inspector_btn
-                .bg(transparent())
-                .border_color(transparent())
-                .hover(move |s| s.bg(hover_bg))
-                .child(gpui_icon("sidebarRight", 14.0, colors.muted))
+            .child(trigger)
+            .children(popover),
+    )
+}
+
+fn render_terminal_hooks_popover(
+    model: &super::panes::hooks::TerminalHookMenuModel,
+    group_id: GroupId,
+    pid: ProjectId,
+    active_tab_id: TabId,
+    has_active: bool,
+    colors: &Palette,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let hover_bg = colors.hover;
+    let pending = model.status.pending_restart;
+    let mut panel = div()
+        .id(("terminal-hooks-popover", group_id as usize))
+        .w(px(284.0))
+        .p(px(8.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.elevated)
+        .shadow_md()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .occlude()
+        .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
+            if shell.workspace.terminal_hooks_menu_group.take().is_some() {
+                cx.notify();
+            }
+        }))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .child(
+            div()
+                .px(px(4.0))
+                .pb(px(4.0))
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .text_color(colors.text)
+                        .child(vibevalley_i18n::t("desktop.terminal.hooks.title", &[])),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(colors.muted)
+                        .child(vibevalley_i18n::t("desktop.terminal.hooks.subtitle", &[])),
+                ),
+        )
+        .child(div().h(px(1.0)).bg(colors.border))
+        .child(
+            div()
+                .px(px(4.0))
+                .pt(px(2.0))
+                .text_size(px(11.0))
+                .text_color(colors.faint)
+                .child(vibevalley_i18n::t("desktop.terminal.hooks.tabSection", &[])),
+        );
+
+    for (idx, entry) in model.entries.iter().enumerate() {
+        let hook_id = entry.id.clone();
+        let source_label = match entry.source {
+            Some(vibevalley_terminal::HookSource::Workspace) => vibevalley_i18n::t("desktop.terminal.hooks.sourceWorkspace", &[]),
+            Some(vibevalley_terminal::HookSource::Tab) => vibevalley_i18n::t("desktop.terminal.hooks.sourceTab", &[]),
+            None => vibevalley_i18n::t("desktop.terminal.hooks.sourceOff", &[]),
         };
-        bar = bar.child(inspector_btn);
+        let row = div()
+            .id(("terminal-hook-tab-toggle", (group_id as usize) * 32 + idx))
+            .h(px(28.0))
+            .px(px(6.0))
+            .rounded(px(6.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(8.0))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover_bg))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(gpui_icon(
+                        if entry.tab_enabled { "ticked" } else { "plug" },
+                        13.0,
+                        if entry.tab_enabled { colors.accent } else { colors.faint },
+                    ))
+                    .child(div().text_size(px(12.5)).text_color(colors.text).child(entry.label.clone())),
+            )
+            .child(
+                div()
+                    .px(px(5.0))
+                    .py(px(1.0))
+                    .rounded(px(4.0))
+                    .bg(if entry.tab_enabled { colors.selected } else { colors.surface })
+                    .text_size(px(10.5))
+                    .text_color(if entry.tab_enabled { colors.accent } else { colors.faint })
+                    .child(source_label),
+            )
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |shell, _, _, cx| {
+                shell.toggle_terminal_tab_hook(pid, active_tab_id, &hook_id, cx);
+            }));
+        panel = panel.child(row);
     }
-    let content: AnyElement = match g.active_tab() {
+
+    panel = panel.child(div().my(px(2.0)).h(px(1.0)).bg(colors.border)).child(
+        div()
+            .px(px(4.0))
+            .pt(px(2.0))
+            .text_size(px(11.0))
+            .text_color(colors.faint)
+            .child(vibevalley_i18n::t("desktop.terminal.hooks.workspaceSection", &[])),
+    );
+
+    for (idx, entry) in model.entries.iter().enumerate() {
+        let hook_id = entry.id.clone();
+        let label = vibevalley_i18n::t(
+            "desktop.terminal.hooks.workspaceToggle",
+            &[("hook", entry.label.clone().into()), ("repo", model.repo_name.clone().into())],
+        );
+        panel = panel.child(
+            div()
+                .id(("terminal-hook-ws-toggle", (group_id as usize) * 32 + idx))
+                .min_h(px(28.0))
+                .px(px(6.0))
+                .py(px(4.0))
+                .rounded(px(6.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover_bg))
+                .child(gpui_icon(
+                    if entry.workspace_enabled { "ticked" } else { "folder" },
+                    13.0,
+                    if entry.workspace_enabled { colors.accent } else { colors.muted },
+                ))
+                .child(div().flex_1().text_size(px(11.5)).text_color(colors.text).child(label))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.toggle_workspace_terminal_hook(pid, &hook_id, cx);
+                })),
+        );
+    }
+
+    let summary = if has_active {
+        let names = crate::terminal::hook_names_csv(&model.status.active_hooks);
+        vibevalley_i18n::t("desktop.terminal.hooks.activeSummary", &[("hooks", names.into())])
+    } else {
+        vibevalley_i18n::t("desktop.terminal.hooks.disabledSummary", &[])
+    };
+    panel = panel.child(div().my(px(2.0)).h(px(1.0)).bg(colors.border)).child(
+        div()
+            .px(px(4.0))
+            .py(px(2.0))
+            .text_size(px(11.0))
+            .text_color(if has_active { colors.muted } else { colors.faint })
+            .child(summary),
+    );
+
+    if pending {
+        panel = panel.child(
+            div()
+                .mt(px(2.0))
+                .p(px(6.0))
+                .rounded(px(6.0))
+                .bg(colors.surface)
+                .border_1()
+                .border_color(colors.warning)
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(11.0))
+                        .text_color(colors.warning)
+                        .child(vibevalley_i18n::t("desktop.terminal.hooks.pendingRestart", &[])),
+                )
+                .child(
+                    div()
+                        .id(("terminal-hook-restart", group_id as usize))
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(5.0))
+                        .bg(colors.accent)
+                        .text_size(px(11.0))
+                        .text_color(colors.on_accent)
+                        .cursor_pointer()
+                        .child(vibevalley_i18n::t("desktop.terminal.hooks.restartAction", &[]))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |shell, _, _, cx| {
+                            shell.restart_terminal_tab(pid, active_tab_id, cx);
+                        })),
+                ),
+        );
+    }
+
+    gpui::deferred(
+        gpui::anchored()
+            .anchor(gpui::Anchor::TopRight)
+            .offset(gpui::point(px(0.0), px(30.0)))
+            .snap_to_window_with_margin(gpui::Edges::all(px(8.0)))
+            .child(panel),
+    )
+    .with_priority(1)
+    .into_any_element()
+}
+
+fn render_inspector_toggle(inspector_open: bool, colors: &Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let hover_bg = colors.hover;
+    let inspector_btn = div()
+        .id("toggle-inspector")
+        .size(px(26.0))
+        .ml(px(4.0))
+        .mr(px(6.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.0))
+        .border_1()
+        .cursor_pointer()
+        .tooltip(gpui_tooltip("Toggle inspector", colors))
+        .tooltip_show_delay(TOOLTIP_SHOW_DELAY)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|s, _, _, cx| {
+                cx.stop_propagation();
+                s.toggle_inspector(cx);
+            }),
+        );
+    if inspector_open {
+        inspector_btn
+            .bg(colors.elevated)
+            .border_color(colors.border)
+            .child(gpui_icon("sidebarRight", 14.0, colors.text))
+    } else {
+        inspector_btn
+            .bg(transparent())
+            .border_color(transparent())
+            .hover(move |s| s.bg(hover_bg))
+            .child(gpui_icon("sidebarRight", 14.0, colors.muted))
+    }
+}
+
+fn render_group_content(shell: &Shell, g: &Group, pid: ProjectId) -> AnyElement {
+    match g.active_tab() {
         Some(Tab {
             kind: PaneKind::Terminal { terminal_id, .. },
             ..
@@ -829,32 +914,7 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
             None => div().into_any_element(),
         },
         None => div().into_any_element(),
-    };
-
-    div()
-        .id(("group", group_id as usize))
-        .relative()
-        .size_full()
-        .flex()
-        .flex_col()
-        .capture_any_mouse_down(cx.listener(move |shell, _, _, cx| {
-            let mut changed = shell.workspace.chat_menu_group.take().is_some();
-            if shell.workspace.terminal_hooks_menu_group.take().is_some() {
-                changed = true;
-            }
-            if let Some(p) = shell.workspace.ws.active_mut()
-                && p.layout.focused != group_id
-            {
-                p.layout.focus_group(group_id);
-                changed = true;
-            }
-            if changed {
-                cx.notify();
-            }
-        }))
-        .child(bar)
-        .child(div().flex_1().min_h_0().child(content))
-        .into_any_element()
+    }
 }
 
 fn transparent() -> Hsla {

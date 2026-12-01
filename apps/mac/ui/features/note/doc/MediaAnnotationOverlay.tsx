@@ -8,7 +8,7 @@ import { TextArea, TextInput } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { mix, tone } from "../../../design/tone";
-import { VdpAnchor } from "../../../infra/vdpProbe";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import { resolveIssueRef } from "./docOps";
 import {
   ANNOTATION_SEVERITIES,
@@ -78,7 +78,6 @@ function AnnotationInspectorCard(props: AnnotationInspectorCardProps) {
       class={props.class ?? "w-full gap-2 rounded-lg border border-line bg-elevated p-2.5 shadow-raise"}
       style={props.style}
     >
-      <VdpAnchor testId={`media-annot-popover-${props.ann.id}`} role="dialog" text={() => `${props.ann.title} ${props.ann.body ?? ""}`} />
       <View class="flex-row items-center justify-between gap-1.5">
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
           <View class={`h-5 min-w-5 items-center justify-center rounded-full px-1 ${isResolved() ? "bg-leaf" : visual().badgeBgClass}`}>
@@ -412,6 +411,17 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
             },
           });
 
+          const handlePinPress = () => {
+            const next = untracked(() => props.selectedId) === ann().id ? undefined : ann().id;
+            props.onSelect?.(next);
+            if (next === undefined) editingId.set(undefined);
+          };
+          useVdpNode({
+            testId: `media-annot-pin-${untracked(() => ann().id)}`,
+            role: "button",
+            text: () => `#${ann().number} ${ann().title}`,
+            onPress: handlePinPress,
+          });
           return (
             <View
               {...movePan.panHandlers}
@@ -423,11 +433,7 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
               onMouseLeave={() => {
                 if (untracked(hoveredId) === ann().id) hoveredId.set(undefined);
               }}
-              onPress={() => {
-                const next = untracked(() => props.selectedId) === ann().id ? undefined : ann().id;
-                props.onSelect?.(next);
-                if (next === undefined) editingId.set(undefined);
-              }}
+              onPress={handlePinPress}
               class={`absolute rounded-xs border-2 ${isResolved() ? "border-dashed" : ""} ${isActive() ? "shadow-raise" : ""}`}
               style={{
                 left: px().left,
@@ -440,12 +446,6 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
                 zIndex: isActive() ? 15 : 5,
               }}
             >
-              <VdpAnchor
-                testId={`media-annot-pin-${ann().id}`}
-                role="button"
-                text={() => `#${ann().number} ${ann().title}`}
-                onPress={() => props.onSelect?.(ann().id)}
-              />
               <View
                 class={`absolute -top-2.5 -left-2.5 h-5 min-w-5 flex-row items-center justify-center rounded-full border border-page px-1 shadow-raise ${
                   isResolved() ? "bg-leaf" : visual().badgeBgClass
@@ -684,7 +684,6 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
         }
         style={stageStyle()}
       >
-        <VdpAnchor testId={`media-annot-stage-${props.scopeId}`} role="img" />
         <If
           when={
             totalCount() === 0 &&

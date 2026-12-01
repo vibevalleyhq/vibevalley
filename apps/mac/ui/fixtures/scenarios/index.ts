@@ -10,13 +10,15 @@ import {
 } from "@vibevalley/protocol";
 import { SessionEventPage as SessionEventPageSchema, SliceBundle as SliceBundleSchema } from "@vibevalley/protocol/schema";
 
+import type { FixtureResponses } from "../../infra/fixtures";
+import { settings as baseSettings } from "../chat";
 import denseEvents from "../trajectory/dense.json";
 import edgeEvents from "../trajectory/edge.json";
 import emptyEvents from "../trajectory/empty.json";
 import extremeEvents from "../trajectory/extreme.json";
 import minimalEvents from "../trajectory/minimal.json";
 import typicalEvents from "../trajectory/typical.json";
-import workbenchResponsesJson from "../workbench/responses.json";
+import { responses as baseResponses } from "../workbench";
 import denseRaw from "./dense/state.json";
 import edgeRaw from "./edge/state.json";
 import emptyRaw from "./empty/state.json";
@@ -29,7 +31,6 @@ export const SCENARIO_NOW = 1_795_194_443_624;
 export type ScenarioDensity = "empty" | "minimal" | "typical" | "dense" | "extreme" | "edge";
 
 const MIN_MS = 60_000;
-const baseResponses = workbenchResponsesJson as Record<string, unknown>;
 
 function buildHistory(bundle: SliceBundle): IssueHistory[] {
   const byId = new Map<string, (typeof bundle.sessions.sessions)[number]>(bundle.sessions.sessions.map((s) => [s.id, s]));
@@ -129,10 +130,10 @@ function buildMessages(density: ScenarioDensity, now: number): ChatMessage[] {
   return [...anchored, ...extra];
 }
 
-function responsesFor(density: ScenarioDensity, bundle: SliceBundle): Record<string, unknown> {
+function responsesFor(density: ScenarioDensity, bundle: SliceBundle): FixtureResponses {
   const assetsDir = { path: decodeURI(new URL("../../../../../assets", import.meta.url).pathname) };
-  const baseSettings = (baseResponses["setting.get"] as Record<string, unknown> | undefined) ?? {};
   const messages = buildMessages(density, SCENARIO_NOW);
+  const firstIssue = bundle.board.issues[0];
 
   if (density === "empty") {
     return {
@@ -150,10 +151,8 @@ function responsesFor(density: ScenarioDensity, bundle: SliceBundle): Record<str
       "issue.triage.list": [],
       "issue.run.list": [],
       "issue.timeline.get": { milestones: [] },
-      "issue.diff.get": { files: [], truncated: false },
+      "issue.diff.get": { repo: "", base: "", commits: [], files: [], uncommitted: [], conflicts: [], behind: 0 },
       "issue.conversation.get": null,
-      "issue.answer": null,
-      "issue.status.update": { seq: bundle.seq + 1 },
       "issue.comment.create": { seq: bundle.seq + 1 },
       "session.approval.list": [],
       "channel.message.list": [],
@@ -164,7 +163,7 @@ function responsesFor(density: ScenarioDensity, bundle: SliceBundle): Record<str
       "note.list": [],
       "note.suggestion.list": [],
       "library.item.list": [],
-      "memory.list": { memories: [] },
+      "memory.list": { memories: [], sources: [] },
       "setting.get": { ...baseSettings, deepseekApiKey: { source: null } },
     };
   }
@@ -185,8 +184,7 @@ function responsesFor(density: ScenarioDensity, bundle: SliceBundle): Record<str
       ],
       spent: { tokens: 182_400, cny: 0.42 },
     },
-    "issue.answer": null,
-    "issue.status.update": { seq: bundle.seq + 1 },
+    ...(firstIssue !== undefined ? { "issue.status.update": { ...firstIssue, seq: bundle.seq + 1 } } : {}),
     "issue.comment.create": { seq: bundle.seq + 1 },
     "channel.message.list": messages,
     "channel.pin.list": messages.filter((m) => m.pinned !== undefined),
@@ -235,7 +233,7 @@ const rawBundles: Record<ScenarioDensity, SliceBundle> = {
   edge: asBundle(edgeRaw),
 };
 
-export const scenarios: Record<ScenarioDensity, { state: SliceBundle; responses: Record<string, unknown> }> = {
+export const scenarios: Record<ScenarioDensity, { state: SliceBundle; responses: FixtureResponses }> = {
   empty: { state: rawBundles.empty, responses: responsesFor("empty", rawBundles.empty) },
   minimal: { state: rawBundles.minimal, responses: responsesFor("minimal", rawBundles.minimal) },
   typical: { state: rawBundles.typical, responses: responsesFor("typical", rawBundles.typical) },

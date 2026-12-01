@@ -2,45 +2,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { z } from "zod";
-
+import type { DeliveryReceipt } from "@vibevalley/protocol";
 import type { VdpRpcTransport, VdpScenarioContext } from "@vibevalley/vdp";
-
-const CreatedIssueSchema = z.object({
-  id: z.string().min(1),
-  number: z.number().int().positive(),
-  title: z.string(),
-});
-
-const CreatedChannelSchema = z.string().min(1);
-
-const RepoSummarySchema = z.object({
-  name: z.string().min(1),
-  path: z.string().optional(),
-});
-
-const AgentSummarySchema = z.object({
-  id: z.string().min(1),
-  name: z.string(),
-  role: z.string(),
-});
-
-const AgentTemplateSchema = z.object({
-  id: z.string().min(1),
-  role: z.string(),
-  name: z.string(),
-  installed: z.array(z.string()),
-});
-
-const ChatMessageSummarySchema = z.object({
-  id: z.string().min(1),
-  text: z.string(),
-});
-
-const CreatedCronSchema = z.object({
-  id: z.string().min(1),
-  name: z.string(),
-});
 
 const DAY_MS = 86_400_000;
 
@@ -94,10 +57,10 @@ const seededByTransport = new WeakMap<VdpRpcTransport, Promise<WorkspaceCoreIds>
 async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<WorkspaceCoreIds> {
   const nowMs = Date.now();
 
-  const repoGateway = await v.rpc("repo.create", { name: "core-gateway" }, RepoSummarySchema);
-  const repoConsole = await v.rpc("repo.create", { name: "console-web" }, RepoSummarySchema);
-  const repoHandbook = await v.rpc("repo.create", { name: "people-handbook" }, RepoSummarySchema);
-  const repoInfra = await v.rpc("repo.create", { name: "infra-deploy" }, RepoSummarySchema);
+  const repoGateway = await v.rpc("repo.create", { name: "core-gateway" });
+  const repoConsole = await v.rpc("repo.create", { name: "console-web" });
+  const repoHandbook = await v.rpc("repo.create", { name: "people-handbook" });
+  const repoInfra = await v.rpc("repo.create", { name: "infra-deploy" });
   const repoNames = [repoGateway.name, repoConsole.name, repoHandbook.name, repoInfra.name];
 
   seedRepoGitCommits(repoGateway.path, [
@@ -183,19 +146,19 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     },
   ]);
 
-  const existingAgents = await v.rpc("agent.list", undefined, z.array(AgentSummarySchema));
+  const existingAgents = await v.rpc("agent.list");
   const agentIds = existingAgents.map((a) => a.id);
-  const templates = await v.rpc("agent.template.list", undefined, z.array(AgentTemplateSchema));
+  const templates = await v.rpc("agent.template.list");
   let installedExtra = 0;
   for (const tpl of templates) {
     if (installedExtra >= 3) break;
-    if (tpl.role === "helper" && tpl.installed.length === 0) {
-      const installed = await v.rpc("agent.template.install", { id: tpl.id }, AgentSummarySchema);
+    if (tpl.role === "worker" && tpl.installed.length === 0) {
+      const installed = await v.rpc("agent.template.install", { id: tpl.id });
       agentIds.push(installed.id);
       installedExtra += 1;
     }
   }
-  const helperAgentId = existingAgents.find((a) => a.role === "helper")?.id ?? agentIds.find((id) => id !== "orchestrator" && !id.startsWith("ext-"));
+  const helperAgentId = existingAgents.find((a) => a.role === "worker")?.id ?? agentIds.find((id) => id !== "orchestrator" && !id.startsWith("ext-"));
 
   const teammates = [
     {
@@ -236,338 +199,254 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
   ] as const;
 
   for (const mate of teammates) {
-    const saved = await v.rpc("agent.register", { ...mate }, AgentSummarySchema);
+    const saved = await v.rpc("agent.register", { ...mate, tags: [...mate.tags] });
     if (!agentIds.includes(saved.id)) agentIds.push(saved.id);
   }
 
-  const issue1 = await v.rpc(
-    "issue.create",
-    {
-      title: "网关 OAuth2 PKCE 令牌轮换与多租户限流改造",
-      priority: "high",
-      repo: repoGateway.name,
-      ...(helperAgentId ? { agent: helperAgentId } : {}),
-      owner: { kind: "agent", id: "ext-arch" },
-      tags: ["Backend", "Gateway", "Security"],
-      startAt: dayOffsetMs(nowMs, -4),
-      dueAt: dayOffsetMs(nowMs, 4),
-      description:
-        "## 改造目标\n统一多租户 `Refresh Token` 并发刷新锁，补齐网关 Redis 滑动窗口限流与连接池慢查询导出。\n\n- 消除并发刷新引发的双重失效\n- 429 响应携带标准化 `Retry-After` 与 TraceId",
-      criteria: [
-        "10 并发刷新同一 Refresh Token 仅触发 1 次上游签发",
-        "Redis 不可用时自动降级为本地令牌桶且 P99 < 12ms",
-        "控制台正常渲染会话续期与 429 提示弹窗",
-      ],
-    },
-    CreatedIssueSchema,
-  );
+  const issue1 = await v.rpc("issue.create", {
+    title: "网关 OAuth2 PKCE 令牌轮换与多租户限流改造",
+    priority: "high",
+    repo: repoGateway.name,
+    ...(helperAgentId ? { agent: helperAgentId } : {}),
+    owner: { kind: "agent", id: "ext-arch" },
+    tags: ["Backend", "Gateway", "Security"],
+    startAt: dayOffsetMs(nowMs, -4),
+    dueAt: dayOffsetMs(nowMs, 4),
+    description:
+      "## 改造目标\n统一多租户 `Refresh Token` 并发刷新锁，补齐网关 Redis 滑动窗口限流与连接池慢查询导出。\n\n- 消除并发刷新引发的双重失效\n- 429 响应携带标准化 `Retry-After` 与 TraceId",
+    criteria: ["10 并发刷新同一 Refresh Token 仅触发 1 次上游签发", "Redis 不可用时自动降级为本地令牌桶且 P99 < 12ms", "控制台正常渲染会话续期与 429 提示弹窗"],
+  });
 
-  const issue2 = await v.rpc(
-    "issue.create",
-    {
-      title: "实现 Refresh Token 并发防重放锁与 Redis 降级限流",
-      priority: "urgent",
-      repo: repoGateway.name,
-      parent: issue1.id,
-      owner: { kind: "agent", id: "ext-arch" },
-      tags: ["Rust", "OAuth2", "P0"],
-      startAt: dayOffsetMs(nowMs, -3),
-      dueAt: dayOffsetMs(nowMs, 1),
-      description: "## 实现要点\n通过 `KeyLock` 串行化同租户刷新请求，并在下游鉴权超时时返回可恢复降级状态。",
-      criteria: ["并发压测无竞态重放告警", "单测覆盖 Redis 断连降级分支"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue2 = await v.rpc("issue.create", {
+    title: "实现 Refresh Token 并发防重放锁与 Redis 降级限流",
+    priority: "urgent",
+    repo: repoGateway.name,
+    parent: issue1.id,
+    owner: { kind: "agent", id: "ext-arch" },
+    tags: ["Rust", "OAuth2", "P0"],
+    startAt: dayOffsetMs(nowMs, -3),
+    dueAt: dayOffsetMs(nowMs, 1),
+    description: "## 实现要点\n通过 `KeyLock` 串行化同租户刷新请求，并在下游鉴权超时时返回可恢复降级状态。",
+    criteria: ["并发压测无竞态重放告警", "单测覆盖 Redis 断连降级分支"],
+  });
 
-  const issue3 = await v.rpc(
-    "issue.create",
-    {
-      title: "补齐 PostgreSQL 连接池空闲回收与慢查询指标导出",
-      priority: "high",
-      repo: repoGateway.name,
-      parent: issue1.id,
-      owner: { kind: "agent", id: "ext-arch" },
-      tags: ["Postgres", "Metrics"],
-      startAt: dayOffsetMs(nowMs, -6),
-      dueAt: dayOffsetMs(nowMs, -2),
-      description: "## 验收范围\n增加 `pg_pool_idle_reaped_total` 指标并将空闲超时回收延迟压到 2ms 内。",
-      criteria: ["Prometheus /metrics 暴露连接池饱和度与等待时长"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue3 = await v.rpc("issue.create", {
+    title: "补齐 PostgreSQL 连接池空闲回收与慢查询指标导出",
+    priority: "high",
+    repo: repoGateway.name,
+    parent: issue1.id,
+    owner: { kind: "agent", id: "ext-arch" },
+    tags: ["Postgres", "Metrics"],
+    startAt: dayOffsetMs(nowMs, -6),
+    dueAt: dayOffsetMs(nowMs, -2),
+    description: "## 验收范围\n增加 `pg_pool_idle_reaped_total` 指标并将空闲超时回收延迟压到 2ms 内。",
+    criteria: ["Prometheus /metrics 暴露连接池饱和度与等待时长"],
+  });
 
-  const issue4 = await v.rpc(
-    "issue.create",
-    {
-      title: "排查晚高峰 Webhook 投递队列偶发积压与死信重放死锁",
-      priority: "urgent",
-      repo: repoGateway.name,
-      owner: { kind: "agent", id: "ext-arch" },
-      tags: ["Outbox", "Latency", "P0"],
-      startAt: dayOffsetMs(nowMs, -5),
-      dueAt: dayOffsetMs(nowMs, -1),
-      description: "## 现场现象\n晚 8 点批处理回调峰值时，死信重放任务与常规 outbox 工人竞争同一行锁导致延时抖动。",
-      criteria: ["批量重放改为分片游标拉取，单批锁定行 <= 50"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue4 = await v.rpc("issue.create", {
+    title: "排查晚高峰 Webhook 投递队列偶发积压与死信重放死锁",
+    priority: "urgent",
+    repo: repoGateway.name,
+    owner: { kind: "agent", id: "ext-arch" },
+    tags: ["Outbox", "Latency", "P0"],
+    startAt: dayOffsetMs(nowMs, -5),
+    dueAt: dayOffsetMs(nowMs, -1),
+    description: "## 现场现象\n晚 8 点批处理回调峰值时，死信重放任务与常规 outbox 工人竞争同一行锁导致延时抖动。",
+    criteria: ["批量重放改为分片游标拉取，单批锁定行 <= 50"],
+  });
 
-  const issue5 = await v.rpc(
-    "issue.create",
-    {
-      title: "打通 macOS 客户端 Developer ID 自动签名与公证流水线",
-      priority: "high",
-      repo: repoInfra.name,
-      ...(helperAgentId ? { agent: helperAgentId } : {}),
-      owner: { kind: "agent", id: "ext-qa" },
-      tags: ["Release", "macOS", "CI/CD"],
-      startAt: dayOffsetMs(nowMs, -1),
-      dueAt: dayOffsetMs(nowMs, 3),
-      description: "## 流水线改造\n在 `release.yml` 中接入 `notarytool` 凭据校验、自动装订 Ticket 与 DMG SHA256 清单归档。",
-      criteria: ["Alpha / Beta tag 自动产出已公证 dmg 与 zip"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue5 = await v.rpc("issue.create", {
+    title: "打通 macOS 客户端 Developer ID 自动签名与公证流水线",
+    priority: "high",
+    repo: repoInfra.name,
+    ...(helperAgentId ? { agent: helperAgentId } : {}),
+    owner: { kind: "agent", id: "ext-qa" },
+    tags: ["Release", "macOS", "CI/CD"],
+    startAt: dayOffsetMs(nowMs, -1),
+    dueAt: dayOffsetMs(nowMs, 3),
+    description: "## 流水线改造\n在 `release.yml` 中接入 `notarytool` 凭据校验、自动装订 Ticket 与 DMG SHA256 清单归档。",
+    criteria: ["Alpha / Beta tag 自动产出已公证 dmg 与 zip"],
+  });
 
-  const issue6 = await v.rpc(
-    "issue.create",
-    {
-      title: "审计日志表按月分区归档并压缩 90 天前冷数据至对象存储",
-      priority: "medium",
-      repo: repoGateway.name,
-      tags: ["Postgres", "Archive"],
-      startAt: dayOffsetMs(nowMs, 2),
-      dueAt: dayOffsetMs(nowMs, 7),
-      description: "## 目标\n自动按自然月预建 `audit_log_YYYY_MM` 分区，并将超 90 天只读分区导出为 Parquet 归档。",
-      criteria: ["历史审计查询保留只读联邦视图透明访问"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue6 = await v.rpc("issue.create", {
+    title: "审计日志表按月分区归档并压缩 90 天前冷数据至对象存储",
+    priority: "medium",
+    repo: repoGateway.name,
+    tags: ["Postgres", "Archive"],
+    startAt: dayOffsetMs(nowMs, 2),
+    dueAt: dayOffsetMs(nowMs, 7),
+    description: "## 目标\n自动按自然月预建 `audit_log_YYYY_MM` 分区，并将超 90 天只读分区导出为 Parquet 归档。",
+    criteria: ["历史审计查询保留只读联邦视图透明访问"],
+  });
 
-  const issue7 = await v.rpc(
-    "issue.create",
-    {
-      title: "导出月度考勤与加班汇总 CSV 时兼容 Excel 与 WPS UTF-8 BOM",
-      priority: "medium",
-      repo: repoConsole.name,
-      tags: ["HR", "Console", "Export"],
-      startAt: dayOffsetMs(nowMs, 3),
-      dueAt: dayOffsetMs(nowMs, 9),
-      description: "## 背景\n行政同学用本地 Excel 打开考勤统计表出现中文表头乱码，需要在导出流首部写入 UTF-8 BOM。",
-      criteria: ["macOS Numbers / Windows Excel / WPS 直接双击无乱码"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue7 = await v.rpc("issue.create", {
+    title: "导出月度考勤与加班汇总 CSV 时兼容 Excel 与 WPS UTF-8 BOM",
+    priority: "medium",
+    repo: repoConsole.name,
+    tags: ["HR", "Console", "Export"],
+    startAt: dayOffsetMs(nowMs, 3),
+    dueAt: dayOffsetMs(nowMs, 9),
+    description: "## 背景\n行政同学用本地 Excel 打开考勤统计表出现中文表头乱码，需要在导出流首部写入 UTF-8 BOM。",
+    criteria: ["macOS Numbers / Windows Excel / WPS 直接双击无乱码"],
+  });
 
-  const issue8 = await v.rpc(
-    "issue.create",
-    {
-      title: "维护旧版串口考勤机同步脚本（已切换企业微信考勤直连）",
-      priority: "low",
-      repo: repoConsole.name,
-      tags: ["Admin", "Cleanup"],
-      startAt: dayOffsetMs(nowMs, -7),
-      dueAt: dayOffsetMs(nowMs, -3),
-      description: "公司各楼层已完成云考勤打卡机替换，停止维护串口协议同步服务。",
-      criteria: ["归档旧仓库脚本并下线对应定时任务"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue8 = await v.rpc("issue.create", {
+    title: "维护旧版串口考勤机同步脚本（已切换企业微信考勤直连）",
+    priority: "low",
+    repo: repoConsole.name,
+    tags: ["Admin", "Cleanup"],
+    startAt: dayOffsetMs(nowMs, -7),
+    dueAt: dayOffsetMs(nowMs, -3),
+    description: "公司各楼层已完成云考勤打卡机替换，停止维护串口协议同步服务。",
+    criteria: ["归档旧仓库脚本并下线对应定时任务"],
+  });
 
-  const issue9 = await v.rpc(
-    "issue.create",
-    {
-      title: "制定春节前后值班补贴标准与异地返岗弹性办公细则",
-      priority: "medium",
-      repo: repoHandbook.name,
-      tags: ["HR", "Policy", "Admin"],
-      startAt: dayOffsetMs(nowMs, 4),
-      dueAt: dayOffsetMs(nowMs, 11),
-      description: "## 制度范围\n明确核心研发 Oncall 值班餐补/调休换算口径，以及跨省返岗前 3 天远程居家申请流程。",
-      criteria: ["人事与技术负责人会签并通过全员公告发布"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue9 = await v.rpc("issue.create", {
+    title: "制定春节前后值班补贴标准与异地返岗弹性办公细则",
+    priority: "medium",
+    repo: repoHandbook.name,
+    tags: ["HR", "Policy", "Admin"],
+    startAt: dayOffsetMs(nowMs, 4),
+    dueAt: dayOffsetMs(nowMs, 11),
+    description: "## 制度范围\n明确核心研发 Oncall 值班餐补/调休换算口径，以及跨省返岗前 3 天远程居家申请流程。",
+    criteria: ["人事与技术负责人会签并通过全员公告发布"],
+  });
 
-  const issue10 = await v.rpc(
-    "issue.create",
-    {
-      title: "控制台接入 429 退避重试提示与会话续期弹窗",
-      priority: "medium",
-      repo: repoConsole.name,
-      parent: issue1.id,
-      blockedBy: [issue2.id],
-      owner: { kind: "agent", id: "ext-fe" },
-      tags: ["Frontend", "Auth", "UX"],
-      startAt: dayOffsetMs(nowMs, 1),
-      dueAt: dayOffsetMs(nowMs, 5),
-      description: "## 前端交互\n收到 `Retry-After` 时显示倒计时横幅，刷新成功后自动重放失败只读查询。",
-      criteria: ["不丢失表单已填草稿状态"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue10 = await v.rpc("issue.create", {
+    title: "控制台接入 429 退避重试提示与会话续期弹窗",
+    priority: "medium",
+    repo: repoConsole.name,
+    parent: issue1.id,
+    blockedBy: [issue2.id],
+    owner: { kind: "agent", id: "ext-fe" },
+    tags: ["Frontend", "Auth", "UX"],
+    startAt: dayOffsetMs(nowMs, 1),
+    dueAt: dayOffsetMs(nowMs, 5),
+    description: "## 前端交互\n收到 `Retry-After` 时显示倒计时横幅，刷新成功后自动重放失败只读查询。",
+    criteria: ["不丢失表单已填草稿状态"],
+  });
 
-  const issue11 = await v.rpc(
-    "issue.create",
-    {
-      title: "2026 Q4 秋招收尾与 12 月首批新员工集中入职统筹",
-      priority: "high",
-      repo: repoHandbook.name,
-      owner: { kind: "agent", id: "ext-hr" },
-      tags: ["HR", "Recruiting", "Onboarding"],
-      startAt: dayOffsetMs(nowMs, -3),
-      dueAt: dayOffsetMs(nowMs, 5),
-      description: "## 统筹清单\n协调技术面试官终面结论、薪酬定级审批、6 位 12 月 2 日入职同学电脑采购及导师带教安排。",
-      criteria: ["所有 Offer 完成电子签回执", "入职前 2 个工作日配齐办公电脑与工牌"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue11 = await v.rpc("issue.create", {
+    title: "2026 Q4 秋招收尾与 12 月首批新员工集中入职统筹",
+    priority: "high",
+    repo: repoHandbook.name,
+    owner: { kind: "agent", id: "ext-hr" },
+    tags: ["HR", "Recruiting", "Onboarding"],
+    startAt: dayOffsetMs(nowMs, -3),
+    dueAt: dayOffsetMs(nowMs, 5),
+    description: "## 统筹清单\n协调技术面试官终面结论、薪酬定级审批、6 位 12 月 2 日入职同学电脑采购及导师带教安排。",
+    criteria: ["所有 Offer 完成电子签回执", "入职前 2 个工作日配齐办公电脑与工牌"],
+  });
 
-  const issue12 = await v.rpc(
-    "issue.create",
-    {
-      title: "完成后端与前端秋招终面评议汇总及薪酬定级审批",
-      priority: "high",
-      repo: repoHandbook.name,
-      parent: issue11.id,
-      owner: { kind: "agent", id: "ext-hr" },
-      tags: ["HR", "Recruiting", "Offer"],
-      startAt: dayOffsetMs(nowMs, -8),
-      dueAt: dayOffsetMs(nowMs, -2),
-      description: "## 审批情况\n汇总 14 位校招终面评语表、定级薪资包，并由部门负责人审批用印。",
-      criteria: ["全部 9 份正式 Offer 签发归档"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue12 = await v.rpc("issue.create", {
+    title: "完成后端与前端秋招终面评议汇总及薪酬定级审批",
+    priority: "high",
+    repo: repoHandbook.name,
+    parent: issue11.id,
+    owner: { kind: "agent", id: "ext-hr" },
+    tags: ["HR", "Recruiting", "Offer"],
+    startAt: dayOffsetMs(nowMs, -8),
+    dueAt: dayOffsetMs(nowMs, -2),
+    description: "## 审批情况\n汇总 14 位校招终面评语表、定级薪资包，并由部门负责人审批用印。",
+    criteria: ["全部 9 份正式 Offer 签发归档"],
+  });
 
-  const issue13 = await v.rpc(
-    "issue.create",
-    {
-      title: "核对首批 6 名新员工 MacBook Pro 序列号、门禁卡与邮箱开通",
-      priority: "high",
-      repo: repoHandbook.name,
-      parent: issue11.id,
-      owner: { kind: "agent", id: "ext-ops" },
-      tags: ["IT", "Admin", "Onboarding"],
-      startAt: dayOffsetMs(nowMs, -1),
-      dueAt: dayOffsetMs(nowMs, 2),
-      description: "## 备货与账号\n登记资产编码写入行政台账，预开通企业邮箱、GitHub 组织权限及四楼工位网络端口。",
-      criteria: ["6 台 M4 Pro 设备完成资产贴标与预装基线镜像"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue13 = await v.rpc("issue.create", {
+    title: "核对首批 6 名新员工 MacBook Pro 序列号、门禁卡与邮箱开通",
+    priority: "high",
+    repo: repoHandbook.name,
+    parent: issue11.id,
+    owner: { kind: "agent", id: "ext-ops" },
+    tags: ["IT", "Admin", "Onboarding"],
+    startAt: dayOffsetMs(nowMs, -1),
+    dueAt: dayOffsetMs(nowMs, 2),
+    description: "## 备货与账号\n登记资产编码写入行政台账，预开通企业邮箱、GitHub 组织权限及四楼工位网络端口。",
+    criteria: ["6 台 M4 Pro 设备完成资产贴标与预装基线镜像"],
+  });
 
-  const issue14 = await v.rpc(
-    "issue.create",
-    {
-      title: "更新首周入职导师带教计划表与保密协议电子签归档",
-      priority: "medium",
-      repo: repoHandbook.name,
-      parent: issue11.id,
-      owner: { kind: "agent", id: "ext-hr" },
-      tags: ["HR", "Mentor", "Compliance"],
-      startAt: dayOffsetMs(nowMs, 0),
-      dueAt: dayOffsetMs(nowMs, 4),
-      description: "## 带教与合规\n为每位研发新人匹配跨组 Buddy，并在电子签系统归档竞业与保密协议副本。",
-      criteria: ["100% 新人完成入职导师双选确认"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue14 = await v.rpc("issue.create", {
+    title: "更新首周入职导师带教计划表与保密协议电子签归档",
+    priority: "medium",
+    repo: repoHandbook.name,
+    parent: issue11.id,
+    owner: { kind: "agent", id: "ext-hr" },
+    tags: ["HR", "Mentor", "Compliance"],
+    startAt: dayOffsetMs(nowMs, 0),
+    dueAt: dayOffsetMs(nowMs, 4),
+    description: "## 带教与合规\n为每位研发新人匹配跨组 Buddy，并在电子签系统归档竞业与保密协议副本。",
+    criteria: ["100% 新人完成入职导师双选确认"],
+  });
 
-  const issue15 = await v.rpc(
-    "issue.create",
-    {
-      title: "11 月研发与产品中心差旅报销单据抽检及供应商对账",
-      priority: "high",
-      repo: repoHandbook.name,
-      owner: { kind: "agent", id: "ext-ops" },
-      tags: ["Finance", "Admin", "Audit"],
-      startAt: dayOffsetMs(nowMs, -2),
-      dueAt: dayOffsetMs(nowMs, 1),
-      description: "## 对账内容\n核验机票酒店电子发票真伪、超出城市限额特批记录及云厂商 11 月账单明细。",
-      criteria: ["25 日截单前完成全部 42 笔报销单复核"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue15 = await v.rpc("issue.create", {
+    title: "11 月研发与产品中心差旅报销单据抽检及供应商对账",
+    priority: "high",
+    repo: repoHandbook.name,
+    owner: { kind: "agent", id: "ext-ops" },
+    tags: ["Finance", "Admin", "Audit"],
+    startAt: dayOffsetMs(nowMs, -2),
+    dueAt: dayOffsetMs(nowMs, 1),
+    description: "## 对账内容\n核验机票酒店电子发票真伪、超出城市限额特批记录及云厂商 11 月账单明细。",
+    criteria: ["25 日截单前完成全部 42 笔报销单复核"],
+  });
 
-  const issue16 = await v.rpc(
-    "issue.create",
-    {
-      title: "员工请假与调休审批流支持跨自然月自动折算年假余额",
-      priority: "medium",
-      repo: repoConsole.name,
-      owner: { kind: "agent", id: "ext-fe" },
-      tags: ["HR", "Console", "Workflow"],
-      startAt: dayOffsetMs(nowMs, -1),
-      dueAt: dayOffsetMs(nowMs, 3),
-      description: "## 规则修正\n解决跨月请假拆分时法定年假与加班调休扣减顺序偶发颠倒的问题。",
-      criteria: ["跨 11/30-12/03 连续请假按先调休后年假精确扣减"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue16 = await v.rpc("issue.create", {
+    title: "员工请假与调休审批流支持跨自然月自动折算年假余额",
+    priority: "medium",
+    repo: repoConsole.name,
+    owner: { kind: "agent", id: "ext-fe" },
+    tags: ["HR", "Console", "Workflow"],
+    startAt: dayOffsetMs(nowMs, -1),
+    dueAt: dayOffsetMs(nowMs, 3),
+    description: "## 规则修正\n解决跨月请假拆分时法定年假与加班调休扣减顺序偶发颠倒的问题。",
+    criteria: ["跨 11/30-12/03 连续请假按先调休后年假精确扣减"],
+  });
 
-  const issue17 = await v.rpc(
-    "issue.create",
-    {
-      title: "修复 WebSocket 心跳断线重连后订阅偏移量重复推送",
-      priority: "urgent",
-      repo: repoGateway.name,
-      owner: { kind: "agent", id: "ext-arch" },
-      tags: ["WebSocket", "Bugfix"],
-      startAt: dayOffsetMs(nowMs, -7),
-      dueAt: dayOffsetMs(nowMs, -3),
-      description: "## 修复内容\n重连握手携带客户端最后确认 `lastSeq`，服务端从 `lastSeq + 1` 恢复增量广播。",
-      criteria: ["弱网断线重连零重复事件与零遗漏"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue17 = await v.rpc("issue.create", {
+    title: "修复 WebSocket 心跳断线重连后订阅偏移量重复推送",
+    priority: "urgent",
+    repo: repoGateway.name,
+    owner: { kind: "agent", id: "ext-arch" },
+    tags: ["WebSocket", "Bugfix"],
+    startAt: dayOffsetMs(nowMs, -7),
+    dueAt: dayOffsetMs(nowMs, -3),
+    description: "## 修复内容\n重连握手携带客户端最后确认 `lastSeq`，服务端从 `lastSeq + 1` 恢复增量广播。",
+    criteria: ["弱网断线重连零重复事件与零遗漏"],
+  });
 
-  const issue18 = await v.rpc(
-    "issue.create",
-    {
-      title: "发布 2026 年度绩效互评（360 环评）时间窗口与职级答辩说明",
-      priority: "medium",
-      repo: repoHandbook.name,
-      owner: { kind: "agent", id: "ext-hr" },
-      tags: ["HR", "Performance", "Announcement"],
-      startAt: dayOffsetMs(nowMs, -6),
-      dueAt: dayOffsetMs(nowMs, -2),
-      description: "## 周期安排\n12 月 5 日开启同事互评提名，12 月 18 日完成直属主管面谈与职级委员会晋升材料提交。",
-      criteria: ["全员手册页面上线答辩模板与评分维度 FAQ"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue18 = await v.rpc("issue.create", {
+    title: "发布 2026 年度绩效互评（360 环评）时间窗口与职级答辩说明",
+    priority: "medium",
+    repo: repoHandbook.name,
+    owner: { kind: "agent", id: "ext-hr" },
+    tags: ["HR", "Performance", "Announcement"],
+    startAt: dayOffsetMs(nowMs, -6),
+    dueAt: dayOffsetMs(nowMs, -2),
+    description: "## 周期安排\n12 月 5 日开启同事互评提名，12 月 18 日完成直属主管面谈与职级委员会晋升材料提交。",
+    criteria: ["全员手册页面上线答辩模板与评分维度 FAQ"],
+  });
 
-  const issue19 = await v.rpc(
-    "issue.create",
-    {
-      title: "四楼东侧研发工区人体工学椅与 4K 显示器增补签收",
-      priority: "low",
-      repo: repoHandbook.name,
-      owner: { kind: "agent", id: "ext-ops" },
-      tags: ["Admin", "Facilities"],
-      startAt: dayOffsetMs(nowMs, -8),
-      dueAt: dayOffsetMs(nowMs, -4),
-      description: "## 资产入库\n完成 12 台 27 寸 4K 显示器及 8 把工学椅到货验收、贴码与工位摆放。",
-      criteria: ["行政资产系统录入全部序列号"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue19 = await v.rpc("issue.create", {
+    title: "四楼东侧研发工区人体工学椅与 4K 显示器增补签收",
+    priority: "low",
+    repo: repoHandbook.name,
+    owner: { kind: "agent", id: "ext-ops" },
+    tags: ["Admin", "Facilities"],
+    startAt: dayOffsetMs(nowMs, -8),
+    dueAt: dayOffsetMs(nowMs, -4),
+    description: "## 资产入库\n完成 12 台 27 寸 4K 显示器及 8 把工学椅到货验收、贴码与工位摆放。",
+    criteria: ["行政资产系统录入全部序列号"],
+  });
 
-  const issue20 = await v.rpc(
-    "issue.create",
-    {
-      title: "演练主从数据库故障自动切换（Failover）与只读降级开关",
-      priority: "low",
-      repo: repoInfra.name,
-      tags: ["SRE", "Postgres", "DR"],
-      startAt: dayOffsetMs(nowMs, 5),
-      dueAt: dayOffsetMs(nowMs, 12),
-      description: "## 演练清单\n在预发环境模拟主库掉线，验证只读降级提示条渲染与 30 秒内主从切换恢复。",
-      criteria: ["RTO < 30s 且零数据提交静默丢失"],
-    },
-    CreatedIssueSchema,
-  );
+  const issue20 = await v.rpc("issue.create", {
+    title: "演练主从数据库故障自动切换（Failover）与只读降级开关",
+    priority: "low",
+    repo: repoInfra.name,
+    tags: ["SRE", "Postgres", "DR"],
+    startAt: dayOffsetMs(nowMs, 5),
+    dueAt: dayOffsetMs(nowMs, 12),
+    description: "## 演练清单\n在预发环境模拟主库掉线，验证只读降级提示条渲染与 30 秒内主从切换恢复。",
+    criteria: ["RTO < 30s 且零数据提交静默丢失"],
+  });
 
   // Move non-backlog issues through valid unsent workflow states so every column & Retro metric is richly populated.
   for (const id of [issue1.id, issue4.id, issue5.id, issue10.id, issue11.id, issue14.id]) {
@@ -578,7 +457,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     await v.rpc("issue.status.update", { id, status: "in_review" });
   }
 
-  const doneTransitions: ReadonlyArray<{ readonly id: string; readonly receipt: Record<string, unknown> }> = [
+  const doneTransitions: ReadonlyArray<{ readonly id: string; readonly receipt: DeliveryReceipt }> = [
     {
       id: issue3.id,
       receipt: {
@@ -633,7 +512,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     });
   }
 
-  await v.rpc("issue.status.update", { id: issue8.id, status: "canceled", reason: "dismissed" });
+  await v.rpc("issue.status.update", { id: issue8.id, status: "canceled", text: "dismissed" });
 
   await v.rpc("issue.triage.suggest", {
     issueId: issue6.id,
@@ -654,55 +533,35 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     patch: { ...(helperAgentId ? { agent: helperAgentId } : {}), tags: ["HR", "Policy", "Q1"] },
   });
 
-  const backendChannelId = await v.rpc(
-    "channel.create",
-    {
-      name: "backend-arch",
-      repo: repoGateway.name,
-      description: "网关 OAuth2 PKCE、PostgreSQL 连接池、Outbox 性能与上线评审",
-    },
-    CreatedChannelSchema,
-  );
+  const backendChannelId = await v.rpc("channel.create", {
+    name: "backend-arch",
+    repo: repoGateway.name,
+    description: "网关 OAuth2 PKCE、PostgreSQL 连接池、Outbox 性能与上线评审",
+  });
 
-  const hrChannelId = await v.rpc(
-    "channel.create",
-    {
-      name: "people-onboarding",
-      repo: repoHandbook.name,
-      description: "2026 秋招 Offer 进度、12 月新员工集中入职与导师带教协同",
-    },
-    CreatedChannelSchema,
-  );
+  const hrChannelId = await v.rpc("channel.create", {
+    name: "people-onboarding",
+    repo: repoHandbook.name,
+    description: "2026 秋招 Offer 进度、12 月新员工集中入职与导师带教协同",
+  });
 
-  const adminChannelId = await v.rpc(
-    "channel.create",
-    {
-      name: "admin-finance",
-      repo: repoHandbook.name,
-      description: "月度差旅报销截单、考勤休假折算、办公设备采购与工位安排",
-    },
-    CreatedChannelSchema,
-  );
+  const adminChannelId = await v.rpc("channel.create", {
+    name: "admin-finance",
+    repo: repoHandbook.name,
+    description: "月度差旅报销截单、考勤休假折算、办公设备采购与工位安排",
+  });
 
-  const releaseChannelId = await v.rpc(
-    "channel.create",
-    {
-      name: "release-oncall",
-      repo: repoInfra.name,
-      description: "macOS 客户端签名公证、双周封板检查与线上值班交接",
-    },
-    CreatedChannelSchema,
-  );
+  const releaseChannelId = await v.rpc("channel.create", {
+    name: "release-oncall",
+    repo: repoInfra.name,
+    description: "macOS 客户端签名公证、双周封板检查与线上值班交接",
+  });
 
-  const consoleChannelId = await v.rpc(
-    "channel.create",
-    {
-      name: "product-console",
-      repo: repoConsole.name,
-      description: "企业审批台、请假调休流、CSV 导出兼容与设计走查",
-    },
-    CreatedChannelSchema,
-  );
+  const consoleChannelId = await v.rpc("channel.create", {
+    name: "product-console",
+    repo: repoConsole.name,
+    description: "企业审批台、请假调休流、CSV 导出兼容与设计走查",
+  });
 
   await v.rpc("channel.message.send", {
     id: backendChannelId,
@@ -717,7 +576,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     text: "```rust\nlet _guard = RefreshLock::acquire(&tenant_id);\n// Coalesce concurrent token rotation within KeyLock<TenantId>\nlet next = oauth.rotate_once(refresh_token).await?;\n```\n并发刷新冲突率已归零，请林徽同步联调控制台 #10 的 429 退避重试横幅。",
   });
 
-  const backendMsgs = await v.rpc("channel.message.list", { id: backendChannelId, limit: 10 }, z.array(ChatMessageSummarySchema));
+  const backendMsgs = await v.rpc("channel.message.list", { id: backendChannelId, limit: 10 });
   const backendPin = backendMsgs.at(-1);
   const backendLatest = backendMsgs[0];
   if (backendPin) {
@@ -741,7 +600,7 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     text: `后端组 沈括、前端组 林徽、架构组 周密 已确认担任首批新人一对一导师；保密协议电子签催办已在 #${issue14.number} 跟进，周四上午统一安排入职破冰分享。`,
   });
 
-  const hrMsgs = await v.rpc("channel.message.list", { id: hrChannelId, limit: 10 }, z.array(ChatMessageSummarySchema));
+  const hrMsgs = await v.rpc("channel.message.list", { id: hrChannelId, limit: 10 });
   const hrPin = hrMsgs.at(-1);
   if (hrPin) {
     await v.rpc("channel.pin.set", { id: hrPin.id, on: true });
@@ -766,54 +625,38 @@ async function performSeedWorkspaceCore(v: VdpScenarioContext): Promise<Workspac
     text: `请假跨自然月折算修复已在 #${issue16.number} 提交测试；考勤月结 CSV 的 UTF-8 BOM 支持见 #${issue7.number}，待产品评审确认后随本周小版本合入。`,
   });
 
-  const cronStandup = await v.rpc(
-    "cron.create",
-    {
-      name: "研发晨会阻塞与超期工单播报",
-      text: "汇总昨日已合并 PR、当日逾期任务与待评审清单，推送至 #backend-arch。",
-      channel: backendChannelId,
-      repo: repoGateway.name,
-      when: { kind: "daily", time: "09:30" },
-      tz: "Asia/Shanghai",
-    },
-    CreatedCronSchema,
-  );
-  const cronOnboarding = await v.rpc(
-    "cron.create",
-    {
-      name: "每周一新人入职与 Offer 回执追踪",
-      text: "统计下两周拟入职名单、电脑门禁就绪率及待签署 Offer 进度，发布至 #people-onboarding。",
-      channel: hrChannelId,
-      repo: repoHandbook.name,
-      when: { kind: "weekly", days: [1], time: "10:00" },
-      tz: "Asia/Shanghai",
-    },
-    CreatedCronSchema,
-  );
-  const cronFinance = await v.rpc(
-    "cron.create",
-    {
-      name: "月结考勤与差旅发票截止提醒",
-      text: "提醒全员在 25 日前提交当月考勤异常处理与差旅报销发票。",
-      channel: adminChannelId,
-      repo: repoHandbook.name,
-      when: { kind: "cron", expr: "0 10 23 * *" },
-      tz: "Asia/Shanghai",
-    },
-    CreatedCronSchema,
-  );
-  const cronFailover = await v.rpc(
-    "cron.create",
-    {
-      name: "周五预发环境高并发与主从切换压测",
-      text: "按每周压测基线触发 OAuth2 令牌轮换与降级演练采样。",
-      channel: releaseChannelId,
-      repo: repoInfra.name,
-      when: { kind: "weekly", days: [5], time: "16:30" },
-      tz: "Asia/Shanghai",
-    },
-    CreatedCronSchema,
-  );
+  const cronStandup = await v.rpc("cron.create", {
+    name: "研发晨会阻塞与超期工单播报",
+    text: "汇总昨日已合并 PR、当日逾期任务与待评审清单，推送至 #backend-arch。",
+    channel: backendChannelId,
+    repo: repoGateway.name,
+    when: { kind: "daily", time: "09:30" },
+    tz: "Asia/Shanghai",
+  });
+  const cronOnboarding = await v.rpc("cron.create", {
+    name: "每周一新人入职与 Offer 回执追踪",
+    text: "统计下两周拟入职名单、电脑门禁就绪率及待签署 Offer 进度，发布至 #people-onboarding。",
+    channel: hrChannelId,
+    repo: repoHandbook.name,
+    when: { kind: "weekly", days: [1], time: "10:00" },
+    tz: "Asia/Shanghai",
+  });
+  const cronFinance = await v.rpc("cron.create", {
+    name: "月结考勤与差旅发票截止提醒",
+    text: "提醒全员在 25 日前提交当月考勤异常处理与差旅报销发票。",
+    channel: adminChannelId,
+    repo: repoHandbook.name,
+    when: { kind: "cron", expr: "0 10 23 * *" },
+    tz: "Asia/Shanghai",
+  });
+  const cronFailover = await v.rpc("cron.create", {
+    name: "周五预发环境高并发与主从切换压测",
+    text: "按每周压测基线触发 OAuth2 令牌轮换与降级演练采样。",
+    channel: releaseChannelId,
+    repo: repoInfra.name,
+    when: { kind: "weekly", days: [5], time: "16:30" },
+    tz: "Asia/Shanghai",
+  });
   await v.rpc("cron.update", { id: cronFailover.id, enabled: false });
 
   return {

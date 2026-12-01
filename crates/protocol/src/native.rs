@@ -1,101 +1,39 @@
 //! Endpoints only the native app serves (not in packages/protocol). They sit
 //! beside the generated table: [`crate::endpoint`] finds them too.
 
-use crate::wire::{Caller, Endpoint, Op};
+macro_rules! define_native_endpoints {
+    (default_module: $default_module:literal, $($items:tt)*) => {
+        $crate::wire::define_endpoint_table_and_ops! {
+            pub const NATIVE_ENDPOINTS,
+            native_ops,
+            [crate],
+            default_module: $default_module,
+            $($items)*
+        }
 
-pub const NATIVE_ENDPOINTS: &[Endpoint] = &[
-    Endpoint {
-        op: "media.input.file",
-        doc: "",
-        module: "media",
-        about: &[],
-        can: &[Caller::User],
-        dry_run: None,
-        input: Some("MediaInputFileInput"),
-        result: Some("AttachmentFile"),
-    },
-    Endpoint {
-        op: "media.input.uploadFile",
-        doc: "",
-        module: "media",
-        about: &[],
-        can: &[Caller::User],
-        dry_run: None,
-        input: Some("MediaInputUploadFileInput"),
-        result: Some("MediaInput"),
-    },
+        $crate::wire::define_endpoint_id_enum! {
+            NativeEndpointId,
+            [NATIVE_ENDPOINTS],
+            [native_ops],
+            "Compile-time exhaustive identifier for every endpoint in [`NATIVE_ENDPOINTS`].",
+            $($items)*
+        }
+    };
+}
+
+define_native_endpoints! {
+    default_module: "media",
+    MediaInputFile "media.input.file" (MediaInputFileInput) -> (AttachmentFile) { can: [User] },
+    MediaInputUploadFile "media.input.uploadFile" (MediaInputUploadFileInput) -> (MediaInput) { can: [User] },
     // POST /api/v1/attachment/file stays blocked as a native endpoint; GET /api/v1/attachment/{id}
     // authorizes authenticated remote read-only downloads through this spec.
-    Endpoint {
-        op: "attachment.file",
-        doc: "",
-        module: "attachment",
-        about: &[],
-        can: &[Caller::User, Caller::Remote],
-        dry_run: None,
-        input: Some("AttachmentFileInput"),
-        result: Some("AttachmentFile"),
-    },
-];
-
-/// Compile-time exhaustive identifier for every endpoint in [`NATIVE_ENDPOINTS`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(usize)]
-pub enum NativeEndpointId {
-    MediaInputFile = 0,
-    MediaInputUploadFile = 1,
-    AttachmentFile = 2,
+    /// A kept attachment's file: its absolute path and media type.
+    AttachmentFile "attachment.file" (AttachmentFileInput) -> (AttachmentFile) { module: "attachment", can: [User, Remote] },
 }
 
 impl NativeEndpointId {
-    pub const ALL: &'static [Self] = &[Self::MediaInputFile, Self::MediaInputUploadFile, Self::AttachmentFile];
-
-    pub fn from_op(op: &str) -> Option<Self> {
-        match op {
-            "media.input.file" => Some(Self::MediaInputFile),
-            "media.input.uploadFile" => Some(Self::MediaInputUploadFile),
-            "attachment.file" => Some(Self::AttachmentFile),
-            _ => None,
-        }
-    }
-
     pub const fn op(self) -> &'static str {
-        match self {
-            Self::MediaInputFile => "media.input.file",
-            Self::MediaInputUploadFile => "media.input.uploadFile",
-            Self::AttachmentFile => "attachment.file",
-        }
-    }
-
-    pub const fn spec(self) -> &'static Endpoint {
-        &NATIVE_ENDPOINTS[self as usize]
-    }
-}
-
-pub mod native_ops {
-    use super::*;
-    use crate::{AttachmentFileInput, MediaInputFileInput, MediaInputUploadFileInput};
-
-    pub struct MediaInputFile;
-    impl Op for MediaInputFile {
-        const NAME: &'static str = "media.input.file";
-        type Input = MediaInputFileInput;
-        type Result = crate::AttachmentFile;
-    }
-
-    pub struct MediaInputUploadFile;
-    impl Op for MediaInputUploadFile {
-        const NAME: &'static str = "media.input.uploadFile";
-        type Input = MediaInputUploadFileInput;
-        type Result = crate::MediaInput;
-    }
-
-    /// A kept attachment's file: its absolute path and media type.
-    pub struct AttachmentFile;
-    impl Op for AttachmentFile {
-        const NAME: &'static str = "attachment.file";
-        type Input = AttachmentFileInput;
-        type Result = crate::AttachmentFile;
+        self.as_op()
     }
 }
 
@@ -126,5 +64,6 @@ mod tests {
 
         assert_eq!(NativeEndpointId::from_op(""), None);
         assert_eq!(NativeEndpointId::from_op("unknown.op"), None);
+        NativeEndpointId::assert_all_specs_match_ops();
     }
 }

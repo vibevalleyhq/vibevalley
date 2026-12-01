@@ -2,11 +2,12 @@
 
 use vibevalley_core::collab::encode_frontiers;
 use vibevalley_core::note::doc::{DOC_SCHEMA_VERSION, DocDocument, append_block, parse_doc_document, project_doc_view, serialize_doc_document};
+use vibevalley_core::note::extract_note_preview;
 use vibevalley_protocol::{
     ApiError, DocView, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteEvent, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteType,
 };
 
-use super::{Maker, Manager, NOTE_USER_ORIGIN, is_user_actor, note_type_of, q, refused};
+use super::{Maker, Manager, NOTE_USER_ORIGIN, is_user_actor, q, refused};
 use crate::context::ApiResultExt as _;
 use crate::context::api::CallerContext;
 use crate::service::DbError;
@@ -16,7 +17,7 @@ impl Manager {
     pub async fn doc_view_async(&self, id: &str) -> Result<DocView, ApiError> {
         self.flush_pending_writes_async(id).await;
         let row = self.row_async(id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         if ty != NoteType::Doc {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
         }
@@ -28,7 +29,7 @@ impl Manager {
     pub async fn doc_append_block_async(&self, maker: &Maker, req: &NoteDocAppendBlockRequest) -> Result<DocView, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
         let row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         if ty != NoteType::Doc {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
         }
@@ -77,7 +78,7 @@ impl Manager {
         let _guard = self.note_lock(&req.id).await;
 
         let row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         if ty != NoteType::Doc {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
         }
@@ -138,7 +139,7 @@ impl Manager {
 
         disk_files.insert("structure/doc.json".to_owned(), encoded.into_bytes());
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &disk_files);
-        let preview_json_tx = Self::extract_note_preview_json(ty, &disk_files);
+        let preview_tx = extract_note_preview(ty, &disk_files);
 
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
@@ -158,7 +159,7 @@ impl Manager {
                         .note
                         .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &written_paths_tx, &[], at)
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, preview_json_tx.as_deref(), &actor, at).await
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), &actor, at).await
                 })
             })
             .await

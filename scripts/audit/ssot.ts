@@ -356,10 +356,82 @@ export const RULES: readonly Rule[] = [
     id: "unknown-above-transport",
     holds: "code above the transport rarely sees `unknown` (ratchet: caught errors and outside inputs only)",
     fix: "type the value at its source: the generated contract, a typed host op, or a decoder at the outside-process boundary",
-    budget: 197,
+    budget: 196,
     scan: () => grep(appCode(), /\bunknown\b/u),
   },
+  {
+    id: "no-z-object-in-vdp-scripts",
+    holds: "VDP scripts use typed protocol RPCs (`v.rpc`) instead of hand-written `z.object` schemas",
+    fix: "remove the `z.object` schema and rely on `v.rpc<K extends Op>`",
+    budget: 0,
+    scan: () =>
+      grep(
+        files(["scripts/vdp/**/*.{ts,tsx}"], (p) => !isVendored(p)),
+        /\bz\.object\b/u,
+      ),
+  },
+  {
+    id: "no-untyped-fixture-responses",
+    holds: "UI fixture response tables are typed as `FixtureResponses` instead of `Record<string, unknown>`",
+    fix: "type `responses: FixtureResponses` from `apps/mac/ui/infra/fixtures.ts`",
+    budget: 0,
+    scan: () =>
+      grep(
+        files(["apps/mac/ui/fixtures/**/*.{ts,tsx}"], (p) => !isVendored(p)),
+        /responses\s*:\s*Record<\s*string\s*,\s*unknown\s*>/u,
+      ),
+  },
+  {
+    id: "vdp-scenario-ids-registered",
+    holds: "every literal VDP id used in `scripts/vdp/scenarios/` exists as a UI `testID` or `VdpAnchor`/`useVdpNode` in `apps/mac/ui/`",
+    fix: "add `testID` on an auto-registering primitive (`Button`, `Pressable`, `Scroll`, etc.) or a non-interactive `<VdpAnchor>`",
+    budget: 0,
+    scan: () => scanUnregisteredVdpScenarioIds(),
+  },
 ];
+
+function scanUnregisteredVdpScenarioIds(): Hit[] {
+  const uiFiles = files(["apps/mac/ui/**/*.{ts,tsx}"], (p) => !isTest(p) && !isVendored(p));
+  const exactIds = new Set<string>();
+  const prefixes: string[] = [];
+
+  for (const f of uiFiles) {
+    for (const m of f.text.matchAll(/(?:testID|testid|triggerTestId|toggleTestID|testId)\s*(?:=|:)\s*["']([^"']+)["']/gu)) {
+      if (m[1]) {
+        exactIds.add(m[1]);
+        if (m[0].startsWith("testid")) prefixes.push(`${m[1]}-`);
+      }
+    }
+    for (const m of f.text.matchAll(/testIdPrefix\s*(?:=|:)\s*["']([^"']+)["']/gu)) {
+      if (m[1]) prefixes.push(`${m[1]}-`);
+    }
+    for (const m of f.text.matchAll(/`([a-z0-9][a-z0-9-]*-)\$\{/gu)) {
+      if (m[1]) prefixes.push(m[1]);
+    }
+  }
+
+  const scenarioFiles = files(["scripts/vdp/scenarios/**/*.ts"], (p) => !isVendored(p));
+  const hits: Hit[] = [];
+  for (const f of scenarioFiles) {
+    f.text.split("\n").forEach((text, i) => {
+      const code = text.trimStart();
+      if (code.startsWith("//") || code.startsWith("*")) return;
+      for (const m of text.matchAll(/\bv\.(?:press|wait|clickTestId)\(\s*["']([^"']+)["']/gu)) {
+        const id = m[1];
+        if (id && !exactIds.has(id) && !prefixes.some((p) => id.startsWith(p))) {
+          hits.push({ file: f.path, line: i + 1, text: `unregistered VDP id "${id}"` });
+        }
+      }
+      for (const m of text.matchAll(/\bv\.query\(\s*\{\s*testId\s*:\s*["']([^"']+)["']/gu)) {
+        const id = m[1];
+        if (id && !exactIds.has(id) && !prefixes.some((p) => id.startsWith(p))) {
+          hits.push({ file: f.path, line: i + 1, text: `unregistered VDP id "${id}"` });
+        }
+      }
+    });
+  }
+  return hits;
+}
 
 export interface Verdict {
   readonly id: string;

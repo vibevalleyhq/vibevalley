@@ -268,13 +268,12 @@ export function useVdpNode(registration: VdpNodeRegistration): void {
   cleanup(registerVdpNode(registration));
 }
 
-/** Non-visual reactive anchor that registers a VDP node while mounted inside JSX branches. */
+/** Non-visual reactive anchor that registers a non-interactive VDP region/figure node while mounted inside JSX branches. */
 export function VdpAnchor(props: {
   readonly testId: string;
   readonly role?: string | undefined;
   readonly text?: (() => string | undefined) | undefined;
   readonly getRef?: (() => ViewRef | undefined) | undefined;
-  readonly onPress?: (() => void | Promise<void>) | undefined;
 }) {
   if (!isVdpEnabled()) return null;
   const role = props.role;
@@ -284,7 +283,6 @@ export function VdpAnchor(props: {
     ...(role !== undefined ? { role } : {}),
     ...(props.text !== undefined ? { text: props.text } : {}),
     ...(getRef !== undefined ? { getRef } : {}),
-    ...(props.onPress !== undefined ? { onPress: () => props.onPress?.() } : {}),
   });
   return null;
 }

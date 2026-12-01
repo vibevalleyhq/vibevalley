@@ -4,41 +4,39 @@ use std::sync::Arc;
 
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Update};
-use vibevalley_protocol::{ActorKind, Cron, CronWhen};
+use vibevalley_protocol::Cron;
 
 use super::with_write_tx;
-use crate::db::column::{db_json, db_word, read_db_json, read_db_word};
+use crate::db::column::DbJson;
 use crate::db::entity::cron;
 use crate::db::{Database, DbResult};
 
-fn read(r: cron::Model) -> DbResult<Cron> {
-    let when: CronWhen = read_db_json(r.spec)?;
-    let by: ActorKind = read_db_word(r.set_by)?;
-    Ok(Cron {
+fn read(r: cron::Model) -> Cron {
+    Cron {
         id: r.id,
         name: r.name,
         text: r.body,
         channel: r.channel_id,
         agent: r.agent,
         repo: r.repo,
-        when,
+        when: r.spec.into_inner(),
         tz: r.tz,
         enabled: r.enabled,
         created: r.created_at,
         last_run: r.last_run,
-        by,
+        by: r.set_by.into(),
         pending: r.pending,
-    })
+    }
 }
 
 async fn list_impl<C: ConnectionTrait>(db: &C) -> DbResult<Vec<Cron>> {
-    cron::Entity::find()
+    Ok(cron::Entity::find()
         .order_by_asc(cron::Column::Id)
         .all(db)
         .await?
         .into_iter()
         .map(read)
-        .collect()
+        .collect())
 }
 
 async fn upsert_impl<C: ConnectionTrait>(db: &C, c: &Cron, issue_id: Option<&str>) -> DbResult<()> {
@@ -50,12 +48,12 @@ async fn upsert_impl<C: ConnectionTrait>(db: &C, c: &Cron, issue_id: Option<&str
         agent: Set(c.agent.clone()),
         repo: Set(c.repo.clone()),
         issue_id: Set(issue_id.map(str::to_owned)),
-        spec: Set(db_json(&c.when)?),
+        spec: Set(DbJson(c.when.clone())),
         tz: Set(c.tz.clone()),
         enabled: Set(c.enabled),
         created_at: Set(c.created),
         last_run: Set(c.last_run),
-        set_by: Set(db_word(&c.by)?),
+        set_by: Set(c.by.into()),
         pending: Set(c.pending),
     };
     let on_conflict = OnConflict::column(cron::Column::Id)

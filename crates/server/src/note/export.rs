@@ -8,7 +8,7 @@ use vibevalley_export::{DocHtmlInput, render_doc_html};
 use vibevalley_i18n::t;
 use vibevalley_protocol::{ApiError, BizCode, NoteExportHtmlRequest, NoteExportHtmlResult, NoteType};
 
-use super::{Manager, note_type_of, q, refused};
+use super::{Manager, q, refused};
 use crate::context::ApiResultExt as _;
 
 fn sanitize_export_stem(id: &str) -> String {
@@ -43,7 +43,7 @@ pub(super) async fn export_html_async(mgr: &Manager, req: &NoteExportHtmlRequest
     }
 
     let row = mgr.row_async(&req.id).await?;
-    let ty = note_type_of(&row.note_type)?;
+    let ty = row.note_type;
     if ty != NoteType::Doc {
         return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
     }

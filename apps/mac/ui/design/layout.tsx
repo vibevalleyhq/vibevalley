@@ -1,10 +1,10 @@
-import { computed, effect, signal, Scroll, Text, untracked, View, type JSX } from "nsh";
+import { computed, effect, signal, Scroll as BaseScroll, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Switch } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
 import { TextInput, type TextInputProps } from "./Field";
-import { followDesignHref, useDesignHost } from "./host";
+import { followDesignHref, useDesignHost, useDesignProbe } from "./host";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { motionClass, motionEnter } from "./motion";
@@ -151,10 +151,27 @@ export function SidebarSection(props: {
     if (props.onToggle) props.onToggle();
     else internal.set(!internal());
   };
+  let toggleRef: ViewRef | undefined;
+  const probed = useDesignProbe(
+    () => props.toggleTestID,
+    () => ({
+      role: "button",
+      text: () => props.title,
+      getRef: () => toggleRef,
+      onPress: toggle,
+    }),
+  );
   return (
     <View testID={props.testID} accessibilityLabel={props.title} class={`gap-0.5 ${props.class ?? ""}`}>
       <View class="h-7 flex-row items-center gap-1">
         <View
+          ref={
+            probed
+              ? (el) => {
+                  toggleRef = el;
+                }
+              : undefined
+          }
           role="button"
           testID={props.toggleTestID}
           accessibilityState={{ expanded: expanded() }}
@@ -226,10 +243,25 @@ export function ActiveBar(props: { tall?: boolean; class?: string | undefined })
 export function ListRow(props: { to: string; item?: string; active?: boolean; title: string; line?: string; leading?: JSX.Element; trailing?: JSX.Element }) {
   const designHost = useDesignHost();
   const active = () => props.active === true;
+  const testId = () => (props.item === undefined ? "list-row" : `list-row-${props.item}`);
+  let rowRef: ViewRef | undefined;
+  const probed = useDesignProbe(testId, () => ({
+    role: "link",
+    text: () => props.title,
+    getRef: () => rowRef,
+    onPress: () => followDesignHref(designHost, props.to),
+  }));
   return (
     <View
+      ref={
+        probed
+          ? (el) => {
+              rowRef = el;
+            }
+          : undefined
+      }
       role="link"
-      testID={props.item === undefined ? "list-row" : `list-row-${props.item}`}
+      testID={testId()}
       accessibilityLabel={props.title}
       accessibilityState={{ selected: active() }}
       onPress={() => followDesignHref(designHost, props.to)}
@@ -414,8 +446,27 @@ function ToggleSwitch(props: {
   testid?: string | undefined;
   class?: string | undefined;
 }) {
+  let switchRef: ViewRef | undefined;
+  const probed = useDesignProbe(
+    () => props.testid,
+    () => ({
+      role: "switch",
+      text: () => props.ariaLabel,
+      getRef: () => switchRef,
+      onPress: () => {
+        if (props.disabled !== true) props.onChange(!props.checked);
+      },
+    }),
+  );
   return (
     <Switch
+      ref={
+        probed
+          ? (el) => {
+              switchRef = el;
+            }
+          : undefined
+      }
       testID={props.testid}
       checked={props.checked}
       disabled={props.disabled}
@@ -481,6 +532,106 @@ export function Toggle(props: {
   );
 }
 
+type ViewProps = Parameters<typeof View>[0];
+type ViewPressEvent = Parameters<NonNullable<ViewProps["onPress"]>>[0];
+type BaseScrollProps = Parameters<typeof BaseScroll>[0];
+
+/** Interactive view primitive whose `testID` auto-registers with VDP using its own `onPress`. */
+export function Pressable(props: {
+  testID?: string | undefined;
+  role?: ViewProps["role"];
+  text?: (() => string | undefined) | undefined;
+  disabled?: boolean | undefined;
+  accessibilityLabel?: string | undefined;
+  accessibilityState?: ViewProps["accessibilityState"];
+  tooltip?: JSX.Element | undefined;
+  onPress?: ((e?: ViewPressEvent) => void) | undefined;
+  onLayout?: ViewProps["onLayout"];
+  hitSlop?: ViewProps["hitSlop"];
+  class?: string | undefined;
+  style?: ViewProps["style"];
+  hoverStyle?: ViewProps["hoverStyle"];
+  ref?: ((el: ViewRef) => void) | undefined;
+  children?: JSX.Element;
+}) {
+  let viewRef: ViewRef | undefined;
+  const probed = useDesignProbe(
+    () => props.testID,
+    () => ({
+      role: props.role ?? "button",
+      text: props.text ?? (() => props.accessibilityLabel),
+      getRef: () => viewRef,
+      ...(props.onPress !== undefined
+        ? {
+            onPress: () => {
+              if (props.disabled !== true) props.onPress?.();
+            },
+          }
+        : {}),
+    }),
+  );
+  return (
+    <View
+      ref={
+        probed || props.ref !== undefined
+          ? (el) => {
+              viewRef = el;
+              props.ref?.(el);
+            }
+          : undefined
+      }
+      role={props.role ?? "button"}
+      testID={props.testID}
+      disabled={props.disabled}
+      accessibilityLabel={props.accessibilityLabel}
+      accessibilityState={props.accessibilityState}
+      tooltip={props.tooltip}
+      onPress={props.onPress !== undefined ? (e) => props.onPress?.(e) : undefined}
+      onLayout={props.onLayout}
+      hitSlop={props.hitSlop}
+      class={props.class}
+      style={props.style}
+      hoverStyle={props.hoverStyle}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+/** Scroll container whose `testID` auto-registers with VDP as a `region`. */
+export function Scroll(props: BaseScrollProps) {
+  let scrollRef: ViewRef | undefined;
+  const probed = useDesignProbe(
+    () => props.testID,
+    () => ({
+      role: "region",
+      getRef: () => scrollRef,
+    }),
+  );
+  return (
+    <BaseScroll
+      ref={
+        probed || props.ref !== undefined
+          ? (el) => {
+              scrollRef = el;
+              if (typeof props.ref === "function") props.ref(el);
+            }
+          : undefined
+      }
+      testID={props.testID}
+      horizontal={props.horizontal}
+      class={props.class}
+      contentClass={props.contentClass}
+      contentStyle={props.contentStyle}
+      style={props.style}
+      onScroll={props.onScroll}
+      onLayout={props.onLayout}
+    >
+      {props.children}
+    </BaseScroll>
+  );
+}
+
 /** A key: hidden until the eye is pressed. */
 export function SecretInput(props: TextInputProps) {
   const shown = signal(false);
@@ -488,7 +639,7 @@ export function SecretInput(props: TextInputProps) {
   return (
     <View class="flex-row items-center">
       <TextInput {...props} masked={!shown()} class={`pr-8 font-mono ${props.class ?? ""}`} />
-      <View
+      <Pressable
         role="button"
         testID="reveal"
         accessibilityState={{ selected: shown() }}
@@ -498,7 +649,7 @@ export function SecretInput(props: TextInputProps) {
         class="absolute top-1 right-1 size-6 items-center justify-center rounded-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       >
         <Icon name={shown() ? "hide" : "show"} size={14} tone="muted" />
-      </View>
+      </Pressable>
     </View>
   );
 }

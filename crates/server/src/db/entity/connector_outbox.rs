@@ -1,5 +1,7 @@
 use sea_orm::entity::prelude::*;
 
+use crate::db::enums::DbConnectorOutboxState;
+
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
 #[sea_orm(table_name = "connector_outbox")]
 pub struct Model {
@@ -9,7 +11,7 @@ pub struct Model {
     pub message_id: String,
     #[sea_orm(column_type = "Text")]
     pub body: String,
-    pub state: String,
+    pub state: DbConnectorOutboxState,
     pub ext_id: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
     pub error: Option<String>,

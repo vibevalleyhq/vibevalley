@@ -3,6 +3,8 @@
 // frame carries them (ConnectorsPage.stories' connected WeChat).
 import type { ConnectorStatus, ProviderStatus } from "@vibevalley/protocol";
 
+import type { FixtureResponses } from "../infra/fixtures";
+
 const now = Date.now();
 const min = 60_000;
 const day = 24 * 60 * min;
@@ -70,7 +72,7 @@ export const connectors: ConnectorStatus[] = [
   { id: "feishu", state: "waiting", qr: "https://open.feishu.cn/qr/story-sample", pairCode: "", pending: 0, error: "" },
 ];
 
-export const responses: Record<string, unknown> = {
+export const responses: FixtureResponses = {
   "provider.get": provider,
   "provider.update": provider,
   "provider.verify": provider,

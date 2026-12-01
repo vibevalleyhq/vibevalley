@@ -1,5 +1,5 @@
 // The chat and settings pages' part of the workbench fixture (merged by
-// workbench.ts): answers by op, as vibevalley_bridge::fake reads responses.json,
+// workbench.ts): answers by op, as crates/server/src/gateway/bridge/fake.rs reads responses.json,
 // and the chat for the state frame (`chatState`, `crons`). The messages are
 // VibeValley's MessageList.stories.tsx rows (talk, reports, rich, edited /
 // pinned / deleted), the cron its Tabs.stories.tsx card.
@@ -16,6 +16,8 @@ import {
   type SettingsStatus,
 } from "@vibevalley/protocol";
 import { messageId } from "@vibevalley/protocol/schema";
+
+import type { FixtureResponses } from "../infra/fixtures";
 
 const now = Date.now();
 const min = 60_000;
@@ -150,7 +152,7 @@ const voice = {
 const features: readonly Feature[] = FeatureValues;
 const readiness = Object.fromEntries(features.map((f): [Feature, Readiness] => [f, { ready: true }])) as Record<Feature, Readiness>;
 
-const settings: SettingsStatus = {
+export const settings: SettingsStatus = {
   file: "~/.vibevalley/settings.json",
   home: "~/.vibevalley",
   paths: { repos: "~/.vibevalley/repos" },
@@ -166,7 +168,7 @@ const settings: SettingsStatus = {
 
 const github: GitHubStatus = { installed: true, version: "2.62.0", loggedIn: true, account: "lucas", authMode: "gh", reason: "", checkedAt: now };
 
-export const responses: Record<string, unknown> = {
+export const responses: FixtureResponses = {
   "channel.message.list": messages,
   "channel.pin.list": messages.filter((m) => m.pinned !== undefined),
   "channel.message.search": [],
@@ -177,7 +179,7 @@ export const responses: Record<string, unknown> = {
   "github.get": github,
   "github.refresh": github,
   // VibeValley's own: where the server keeps an attachment (every id answers the same file here).
-  "attachment.file": { path: "/Users/farmer/.vibevalley/attachments/login.png", type: "image/png" },
+  "attachment.file": { path: "/Users/farmer/.vibevalley/attachments/login.png", type: "image/png", name: "login.png" },
   "host.readFile": { data: "aGVsbG8=", type: "text/plain", name: "notes.txt" },
   "attachment.create": { id: "a9", name: "notes.txt", type: "text/plain", size: 5 },
   // The app plays sounds itself (nsh has no audio on GPUI).

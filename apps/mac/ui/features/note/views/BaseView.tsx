@@ -1,4 +1,4 @@
-import { computed, keymap, List, PanResponder, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, keymap, List, PanResponder, signal, Text, untracked, View } from "nsh";
 import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -30,7 +30,7 @@ import { Button } from "../../../design/Button";
 import { SearchField } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
-import { Banner, Empty } from "../../../design/layout";
+import { Banner, Empty, Pressable, Scroll } from "../../../design/layout";
 import { Segmented } from "../../../design/Segmented";
 import { Dot, type DotTone } from "../../../design/Tag";
 import { estimateLabelWidth } from "../../../design/textOverflow";
@@ -42,7 +42,7 @@ import { createSettled } from "../../../infra/base/dom";
 import { createSelector } from "../../../infra/base/selector";
 import { ready, useAgents } from "../../../infra/query";
 import { createEffect } from "../../../infra/solid";
-import { useVdpNode, VdpAnchor } from "../../../infra/vdpProbe";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import { NoteMediaProvider } from "../doc/resolveMediaSrc";
 import { VisualReviewLightbox } from "../doc/VisualReviewLightbox";
 import { BASE_CELL_INSET, BaseCellControl, type BaseCellNavDirection } from "./BaseCell";
@@ -846,787 +846,776 @@ export function BaseView(props: BaseViewProps) {
           <View class="min-h-0 min-w-0 flex-1">
             <If when={props.snapshot !== undefined} else={<Empty icon="log">{t("web.note.base.empty")}</Empty>}>
               <If when={viewKind() === "table"}>
-                <>
-                  <VdpAnchor testId="base-table-view" role="region" />
-                  <Scroll
-                    testID="base-table-view"
-                    class="min-h-0 flex-1"
-                    contentClass="pb-3"
-                    onScroll={(e) => {
-                      const y = Math.max(0, Math.round(e.offset.y));
-                      if (y !== untracked(tableScrollY)) tableScrollY.set(y);
-                    }}
-                  >
-                    <If when={filteredRows().length > 0} else={<Empty icon="log">{t("web.note.base.empty")}</Empty>}>
-                      <View
-                        class="relative w-full"
-                        onLayout={(e) => {
-                          const w = Math.floor(e.bounds.size.width);
-                          if (w > 0 && w !== untracked(tableViewportWidth)) tableViewportWidth.set(w);
+                <Scroll
+                  testID="base-table-view"
+                  class="min-h-0 flex-1"
+                  contentClass="pb-3"
+                  onScroll={(e) => {
+                    const y = Math.max(0, Math.round(e.offset.y));
+                    if (y !== untracked(tableScrollY)) tableScrollY.set(y);
+                  }}
+                >
+                  <If when={filteredRows().length > 0} else={<Empty icon="log">{t("web.note.base.empty")}</Empty>}>
+                    <View
+                      class="relative w-full"
+                      onLayout={(e) => {
+                        const w = Math.floor(e.bounds.size.width);
+                        if (w > 0 && w !== untracked(tableViewportWidth)) tableViewportWidth.set(w);
+                      }}
+                    >
+                      <Scroll
+                        horizontal
+                        testID="base-table-scroll"
+                        class="w-full"
+                        contentClass={`min-w-full flex-row ${tableOverflows() ? "pr-6" : ""}`}
+                        onScroll={(e) => {
+                          const atEnd = e.offset.x + e.size.width >= e.contentSize.width - 2;
+                          if (atEnd !== untracked(tableScrolledToEnd)) tableScrolledToEnd.set(atEnd);
                         }}
                       >
-                        <Scroll
-                          horizontal
-                          testID="base-table-scroll"
-                          class="w-full"
-                          contentClass={`min-w-full flex-row ${tableOverflows() ? "pr-6" : ""}`}
-                          onScroll={(e) => {
-                            const atEnd = e.offset.x + e.size.width >= e.contentSize.width - 2;
-                            if (atEnd !== untracked(tableScrolledToEnd)) tableScrolledToEnd.set(atEnd);
-                          }}
-                        >
-                          <View class="bg-page" style={{ minWidth: totalTableWidth() }}>
-                            {/* Sticky positioning follows the nearest scroll view, the horizontal one here, so the header follows the vertical offset itself. */}
+                        <View class="bg-page" style={{ minWidth: totalTableWidth() }}>
+                          {/* Sticky positioning follows the nearest scroll view, the horizontal one here, so the header follows the vertical offset itself. */}
+                          <View
+                            testID="base-table-header"
+                            class="relative z-30 min-h-7 flex-row items-center border-b border-line bg-page px-3"
+                            style={{ transform: [{ translateY: tableScrollY() }] }}
+                          >
+                            <View class="w-10 shrink-0 justify-center">
+                              <Text class="text-2xs text-faint">#</Text>
+                            </View>
+                            <Each of={columns()} key={(col) => col.id}>
+                              {(col) => {
+                                const isFrozen = () => col().frozen === true || col().isPrimary === true;
+                                const startWidth = signal(0);
+                                const resizePan = PanResponder.create({
+                                  onStartShouldSetPanResponder: () => props.onMutateColumn !== undefined,
+                                  onMoveShouldSetPanResponder: (_, g) => props.onMutateColumn !== undefined && Math.abs(g.dx) > 2,
+                                  onPanResponderGrant: () => {
+                                    startWidth.set(colWidthOf(col()));
+                                  },
+                                  onPanResponderMove: (_, g) => {
+                                    const nextW = Math.max(72, Math.min(480, Math.round(untracked(startWidth) + g.dx)));
+                                    const cur = new Map(untracked(liveColWidths));
+                                    cur.set(col().id, nextW);
+                                    liveColWidths.set(cur);
+                                  },
+                                  onPanResponderRelease: () => {
+                                    const finalW = untracked(liveColWidths).get(col().id);
+                                    if (finalW !== undefined && props.onMutateColumn) {
+                                      void Promise.resolve(
+                                        props.onMutateColumn({
+                                          id: props.note.id,
+                                          sheetId: untracked(sheetId),
+                                          op: "update",
+                                          columnId: col().id,
+                                          column: { ...col(), width: finalW },
+                                        }),
+                                      );
+                                    }
+                                  },
+                                });
+
+                                const colReorderPan = PanResponder.create({
+                                  onStartShouldSetPanResponder: () => false,
+                                  onMoveShouldSetPanResponder: (_, g) =>
+                                    props.onMutateView !== undefined && Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy),
+                                  onPanResponderGrant: () => {
+                                    draggingColId.set(col().id);
+                                    dropColTargetId.set(undefined);
+                                  },
+                                  onPanResponderMove: (_, g) => {
+                                    const own = colLayouts.get(col().id);
+                                    if (!own) return;
+                                    const cx = own.x + own.width / 2 + g.dx;
+                                    let bestId: string | undefined;
+                                    for (const [cid, b] of colLayouts) {
+                                      if (cx >= b.x && cx <= b.x + b.width) {
+                                        bestId = cid;
+                                        break;
+                                      }
+                                    }
+                                    dropColTargetId.set(bestId);
+                                  },
+                                  onPanResponderRelease: () => {
+                                    const src = untracked(draggingColId);
+                                    const dst = untracked(dropColTargetId);
+                                    draggingColId.set(undefined);
+                                    dropColTargetId.set(undefined);
+                                    if (src && dst && src !== dst) reorderColumn(src, dst);
+                                  },
+                                });
+
+                                // The name starts on the cell inset like the values below it (numbers end on it), and the kind icon
+                                // sits at the far end, so it never pushes the name off the column's edge.
+                                const alignsEnd = () => col().kind === "number";
+                                const headerTrigger = (
+                                  <View
+                                    role="button"
+                                    testID={`base-col-header-${col().id}`}
+                                    class={`h-6 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
+                                  >
+                                    <If when={alignsEnd()}>
+                                      <Icon name={columnKindIcon(col().kind)} size={11} tone="faint" />
+                                    </If>
+                                    <Text class={`min-w-0 flex-1 truncate text-xs font-medium text-muted ${alignsEnd() ? "text-right" : ""}`}>
+                                      {`${col().name}${col().constraints?.required === true ? " *" : ""}`}
+                                    </Text>
+                                    <If when={!alignsEnd()}>
+                                      <Icon name={columnKindIcon(col().kind)} size={11} tone="faint" />
+                                    </If>
+                                  </View>
+                                );
+
+                                return (
+                                  <View
+                                    {...colReorderPan.panHandlers}
+                                    onLayout={(e) => {
+                                      colLayouts.set(col().id, {
+                                        x: e.bounds.origin.x,
+                                        y: e.bounds.origin.y,
+                                        width: e.bounds.size.width,
+                                        height: e.bounds.size.height,
+                                      });
+                                    }}
+                                    class={`relative shrink-0 grow-0 flex-row items-center justify-between gap-1 overflow-hidden px-1.5 ${
+                                      isFrozen() ? "sticky left-0 z-10 border-r border-line bg-page" : ""
+                                    } ${dropColTargetId() === col().id && draggingColId() !== col().id ? "bg-selected" : ""}`}
+                                    style={{ width: colWidthOf(col()) }}
+                                  >
+                                    <If when={props.onMutateColumn !== undefined} else={headerTrigger}>
+                                      <ColumnSchemaPopover
+                                        noteId={props.note.id}
+                                        sheetId={sheetId()}
+                                        column={col()}
+                                        canMutate={props.onMutateColumn !== undefined}
+                                        onMutateColumn={(req) => props.onMutateColumn?.(req)}
+                                        trigger={headerTrigger}
+                                        quick={quickActionsFor(col())}
+                                      />
+                                    </If>
+                                    <If when={col().kind === "agentAction"}>
+                                      <Button
+                                        size="compact"
+                                        tone="plain"
+                                        icon="play"
+                                        testID={`base-run-column-${col().id}`}
+                                        disabled={isGlobalBusy() || runningColumnId() === col().id}
+                                        onPress={() => runAgentColumn(col().id)}
+                                      >
+                                        {runningColumnId() === col().id ? t("web.note.base.runningAgentColumn") : t("web.note.base.runAgentColumn")}
+                                      </Button>
+                                    </If>
+                                    <View
+                                      testID={`base-col-resize-${col().id}`}
+                                      {...resizePan.panHandlers}
+                                      class="absolute top-0 right-0 bottom-0 w-1 hover:bg-focus"
+                                    />
+                                  </View>
+                                );
+                              }}
+                            </Each>
+                          </View>
+
+                          <List testID="base-table-rows" viewport="parent" each={filteredRows()} keyExtractor={(r) => r.id} estimatedItemSize={rowHeight()}>
+                            {(row, idx) => {
+                              const selected = () => isRowSelected(row().id);
+                              const isDropTarget = () => isRowDropTarget(row().id);
+                              const rowDragPan = PanResponder.create({
+                                onStartShouldSetPanResponder: () => props.onMutateRow !== undefined,
+                                onMoveShouldSetPanResponder: (_, g) => props.onMutateRow !== undefined && Math.abs(g.dy) > 3,
+                                onPanResponderGrant: () => {
+                                  draggingRowId.set(row().id);
+                                  dropRowTargetId.set(undefined);
+                                },
+                                onPanResponderMove: (_, g) => {
+                                  const list = untracked(filteredRows);
+                                  if (list.length === 0) return;
+                                  const step = Math.max(24, estimatedRowHeight);
+                                  const targetIdx = Math.max(0, Math.min(list.length - 1, untracked(idx) + Math.round(g.dy / step)));
+                                  dropRowTargetId.set(list[targetIdx]?.id);
+                                },
+                                onPanResponderRelease: () => {
+                                  const src = untracked(draggingRowId);
+                                  const dst = untracked(dropRowTargetId);
+                                  draggingRowId.set(undefined);
+                                  dropRowTargetId.set(undefined);
+                                  if (src && dst && src !== dst) reorderRow(src, dst);
+                                },
+                              });
+
+                              return (
+                                <View
+                                  testID={`base-table-row-${row().id}`}
+                                  onLayout={(e) => {
+                                    if (e.bounds.size.height > 0) estimatedRowHeight = e.bounds.size.height;
+                                  }}
+                                  style={{ minHeight: rowHeight() }}
+                                  class={`group relative flex-row items-center border-t border-line px-3 ${
+                                    selected() ? "bg-selected" : "bg-page hover:bg-hover"
+                                  } ${isDropTarget() ? "border-t-2 border-t-focus" : ""}`}
+                                >
+                                  <View class="relative w-10 shrink-0 flex-row items-center">
+                                    <Pressable
+                                      role="button"
+                                      testID={`base-row-open-${row().id}`}
+                                      onPress={() => selectedRowId.set(row().id)}
+                                      class="h-6 min-w-0 flex-1 justify-center rounded-xs hover:bg-selected"
+                                    >
+                                      <Text class="text-2xs text-faint tabular-nums">{String(idx() + 1)}</Text>
+                                    </Pressable>
+                                    <If when={props.onMutateRow !== undefined}>
+                                      <View
+                                        testID={`base-row-drag-${row().id}`}
+                                        {...rowDragPan.panHandlers}
+                                        class="absolute top-1 right-0 z-10 size-4 items-center justify-center rounded-xs opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-selected"
+                                      >
+                                        <Icon name="more" size={11} tone="faint" />
+                                      </View>
+                                    </If>
+                                  </View>
+
+                                  <Each of={columns()} key={(col) => col.id}>
+                                    {(col) => {
+                                      const isFrozen = () => col().frozen === true || col().isPrimary === true;
+                                      return (
+                                        <View
+                                          class={`shrink-0 grow-0 overflow-hidden px-1.5 ${
+                                            isFrozen() ? "sticky left-0 z-10 border-r border-line bg-page" : ""
+                                          }`}
+                                          style={{ width: colWidthOf(col()) }}
+                                        >
+                                          <BaseCellControl
+                                            rowId={row().id}
+                                            col={col()}
+                                            cell={row().cells[col().id]}
+                                            baseNoteId={props.note.id}
+                                            notesById={notesById()}
+                                            issuesById={issuesById()}
+                                            agentsById={agentsById()}
+                                            notes={props.notes}
+                                            issues={props.issues}
+                                            agents={agents()}
+                                            busy={isGlobalBusy() || (col().kind === "agentAction" && runningColumnId() === col().id)}
+                                            dense
+                                            focused={isCellFocused(`${row().id}:${col().id}`)}
+                                            errorMessage={cellErrors().get(`${row().id}:${col().id}`)}
+                                            onFocusCell={() => focusedCell.set({ rowId: row().id, colId: col().id })}
+                                            onNavigateCell={(dir) => navigateCell(row().id, col().id, dir)}
+                                            onEditingChange={(v) => cellEditing.set(v)}
+                                            editRequested={isCellEditRequested(`${row().id}:${col().id}`)}
+                                            onEditRequestHandled={() => editRequestKey.set(undefined)}
+                                            onCommitCell={(colId, next) => commitCell(row(), colId, next)}
+                                            onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
+                                            onOpenNote={props.onOpenNote}
+                                            onOpenIssue={props.onOpenIssue}
+                                            onOpenMedia={(rId) => reviewLightboxRowId.set(rId)}
+                                          />
+                                        </View>
+                                      );
+                                    }}
+                                  </Each>
+
+                                  <View class="absolute top-0 right-1.5 bottom-0 z-20 justify-center">
+                                    <View class="pointer-events-auto flex-row items-center gap-1 rounded-sm bg-elevated px-1 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
+                                      <If when={row().noteId}>
+                                        <Icon name="notes" size={12} tone="accent" />
+                                      </If>
+                                      <IconButton
+                                        icon="open"
+                                        size={12}
+                                        label={t("web.issue.peek.expand")}
+                                        testid={`base-row-peek-${row().id}`}
+                                        onClick={() => selectedRowId.set(row().id)}
+                                      />
+                                    </View>
+                                  </View>
+                                </View>
+                              );
+                            }}
+                          </List>
+
+                          <View
+                            role="button"
+                            testID="base-add-row-inline"
+                            accessibilityLabel={t("web.note.base.addRow")}
+                            onPress={() => {
+                              if (!untracked(isGlobalBusy)) addRow();
+                            }}
+                            class="h-8 flex-row items-center gap-1.5 border-t border-line px-3 hover:bg-hover"
+                          >
+                            <Icon name="add" size={12} tone="faint" />
+                            <Text class="text-xs text-faint">{t("web.note.base.addRowInline")}</Text>
+                          </View>
+
+                          <If when={summaries().length > 0 || props.onMutateView !== undefined}>
+                            {/* Until a column has a summary the row stays blank; hovering a cell offers one. */}
                             <View
-                              testID="base-table-header"
-                              class="relative z-30 min-h-7 flex-row items-center border-b border-line bg-page px-3"
-                              style={{ transform: [{ translateY: tableScrollY() }] }}
+                              testID="base-table-summary"
+                              class={`min-h-8 flex-row items-center border-t border-line px-3 ${summaries().length > 0 ? "bg-side" : ""}`}
                             >
                               <View class="w-10 shrink-0 justify-center">
-                                <Text class="text-2xs text-faint">#</Text>
+                                <If when={summaries().length > 0}>
+                                  <Text class="text-2xs font-semibold text-muted">Σ</Text>
+                                </If>
                               </View>
                               <Each of={columns()} key={(col) => col.id}>
                                 {(col) => {
-                                  const isFrozen = () => col().frozen === true || col().isPrimary === true;
-                                  const startWidth = signal(0);
-                                  const resizePan = PanResponder.create({
-                                    onStartShouldSetPanResponder: () => props.onMutateColumn !== undefined,
-                                    onMoveShouldSetPanResponder: (_, g) => props.onMutateColumn !== undefined && Math.abs(g.dx) > 2,
-                                    onPanResponderGrant: () => {
-                                      startWidth.set(colWidthOf(col()));
-                                    },
-                                    onPanResponderMove: (_, g) => {
-                                      const nextW = Math.max(72, Math.min(480, Math.round(untracked(startWidth) + g.dx)));
-                                      const cur = new Map(untracked(liveColWidths));
-                                      cur.set(col().id, nextW);
-                                      liveColWidths.set(cur);
-                                    },
-                                    onPanResponderRelease: () => {
-                                      const finalW = untracked(liveColWidths).get(col().id);
-                                      if (finalW !== undefined && props.onMutateColumn) {
-                                        void Promise.resolve(
-                                          props.onMutateColumn({
-                                            id: props.note.id,
-                                            sheetId: untracked(sheetId),
-                                            op: "update",
-                                            columnId: col().id,
-                                            column: { ...col(), width: finalW },
-                                          }),
-                                        );
-                                      }
-                                    },
-                                  });
-
-                                  const colReorderPan = PanResponder.create({
-                                    onStartShouldSetPanResponder: () => false,
-                                    onMoveShouldSetPanResponder: (_, g) =>
-                                      props.onMutateView !== undefined && Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy),
-                                    onPanResponderGrant: () => {
-                                      draggingColId.set(col().id);
-                                      dropColTargetId.set(undefined);
-                                    },
-                                    onPanResponderMove: (_, g) => {
-                                      const own = colLayouts.get(col().id);
-                                      if (!own) return;
-                                      const cx = own.x + own.width / 2 + g.dx;
-                                      let bestId: string | undefined;
-                                      for (const [cid, b] of colLayouts) {
-                                        if (cx >= b.x && cx <= b.x + b.width) {
-                                          bestId = cid;
-                                          break;
-                                        }
-                                      }
-                                      dropColTargetId.set(bestId);
-                                    },
-                                    onPanResponderRelease: () => {
-                                      const src = untracked(draggingColId);
-                                      const dst = untracked(dropColTargetId);
-                                      draggingColId.set(undefined);
-                                      dropColTargetId.set(undefined);
-                                      if (src && dst && src !== dst) reorderColumn(src, dst);
-                                    },
-                                  });
-
-                                  // The name starts on the cell inset like the values below it (numbers end on it), and the kind icon
-                                  // sits at the far end, so it never pushes the name off the column's edge.
-                                  const alignsEnd = () => col().kind === "number";
-                                  const headerTrigger = (
+                                  const sum = () => summaryByCol().get(col().id);
+                                  const summaryTrigger = (
                                     <View
                                       role="button"
-                                      testID={`base-col-header-${col().id}`}
-                                      class={`h-6 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
+                                      testID={`base-summary-cell-${col().id}`}
+                                      class={`group relative h-6 w-full justify-center rounded-sm ${BASE_CELL_INSET} hover:bg-hover focus-visible:bg-hover`}
                                     >
-                                      <If when={alignsEnd()}>
-                                        <Icon name={columnKindIcon(col().kind)} size={11} tone="faint" />
-                                      </If>
-                                      <Text class={`min-w-0 flex-1 truncate text-xs font-medium text-muted ${alignsEnd() ? "text-right" : ""}`}>
-                                        {`${col().name}${col().constraints?.required === true ? " *" : ""}`}
-                                      </Text>
-                                      <If when={!alignsEnd()}>
-                                        <Icon name={columnKindIcon(col().kind)} size={11} tone="faint" />
+                                      <If
+                                        when={sum()}
+                                        else={
+                                          <Text class="absolute inset-x-1.5 truncate text-2xs text-faint opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100">
+                                            {t("web.note.base.addSummary")}
+                                          </Text>
+                                        }
+                                      >
+                                        {(res) => (
+                                          <Text class={`truncate text-xs font-semibold text-ink tabular-nums ${col().kind === "number" ? "text-right" : ""}`}>
+                                            {`${summaryOpLabel(res().op)}: ${res().value}`}
+                                          </Text>
+                                        )}
                                       </If>
                                     </View>
                                   );
-
                                   return (
-                                    <View
-                                      {...colReorderPan.panHandlers}
-                                      onLayout={(e) => {
-                                        colLayouts.set(col().id, {
-                                          x: e.bounds.origin.x,
-                                          y: e.bounds.origin.y,
-                                          width: e.bounds.size.width,
-                                          height: e.bounds.size.height,
-                                        });
-                                      }}
-                                      class={`relative shrink-0 grow-0 flex-row items-center justify-between gap-1 overflow-hidden px-1.5 ${
-                                        isFrozen() ? "sticky left-0 z-10 border-r border-line bg-page" : ""
-                                      } ${dropColTargetId() === col().id && draggingColId() !== col().id ? "bg-selected" : ""}`}
-                                      style={{ width: colWidthOf(col()) }}
-                                    >
-                                      <If when={props.onMutateColumn !== undefined} else={headerTrigger}>
-                                        <ColumnSchemaPopover
-                                          noteId={props.note.id}
-                                          sheetId={sheetId()}
-                                          column={col()}
-                                          canMutate={props.onMutateColumn !== undefined}
-                                          onMutateColumn={(req) => props.onMutateColumn?.(req)}
-                                          trigger={headerTrigger}
-                                          quick={quickActionsFor(col())}
-                                        />
-                                      </If>
-                                      <If when={col().kind === "agentAction"}>
-                                        <Button
-                                          size="compact"
-                                          tone="plain"
-                                          icon="play"
-                                          testID={`base-run-column-${col().id}`}
-                                          disabled={isGlobalBusy() || runningColumnId() === col().id}
-                                          onPress={() => runAgentColumn(col().id)}
+                                    <View class="shrink-0 grow-0 overflow-hidden px-1.5" style={{ width: colWidthOf(col()) }}>
+                                      <If when={props.onMutateView !== undefined} else={summaryTrigger}>
+                                        <Popover
+                                          open={summaryPickerColId() === col().id}
+                                          onOpenChange={(e) => summaryPickerColId.set(e.open ? col().id : undefined)}
+                                          placement="top"
+                                          align="start"
+                                          offset={4}
+                                          popupClass="w-44 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float"
+                                          trigger={summaryTrigger}
                                         >
-                                          {runningColumnId() === col().id ? t("web.note.base.runningAgentColumn") : t("web.note.base.runAgentColumn")}
-                                        </Button>
+                                          <View class="gap-0.5">
+                                            <View
+                                              role="button"
+                                              onPress={() => {
+                                                setColumnSummaryOp(col().id, undefined);
+                                                summaryPickerColId.set(undefined);
+                                              }}
+                                              class="h-6 justify-center rounded-sm px-2 hover:bg-hover"
+                                            >
+                                              <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
+                                            </View>
+                                            <Each of={BaseSummaryOpValues} key={(op) => op}>
+                                              {(op) => (
+                                                <View
+                                                  role="button"
+                                                  onPress={() => {
+                                                    setColumnSummaryOp(col().id, op());
+                                                    summaryPickerColId.set(undefined);
+                                                  }}
+                                                  class="h-6 flex-row items-center justify-between rounded-sm px-2 hover:bg-hover"
+                                                >
+                                                  <Text class="text-xs text-ink">{summaryOpLabel(op())}</Text>
+                                                  <If when={sum()?.op === op()}>
+                                                    <Icon name="check" size={11} tone="accent" />
+                                                  </If>
+                                                </View>
+                                              )}
+                                            </Each>
+                                          </View>
+                                        </Popover>
                                       </If>
-                                      <View
-                                        testID={`base-col-resize-${col().id}`}
-                                        {...resizePan.panHandlers}
-                                        class="absolute top-0 right-0 bottom-0 w-1 hover:bg-focus"
-                                      />
                                     </View>
                                   );
                                 }}
                               </Each>
                             </View>
+                          </If>
+                        </View>
+                      </Scroll>
+                      <If when={tableOverflows() && !tableScrolledToEnd()}>
+                        <View
+                          testID="base-table-overflow-fade"
+                          class="pointer-events-none absolute top-0 right-0 bottom-0 z-40 w-10"
+                          style={{ backgroundImage: `linear-gradient(to right, ${mix("page", 0)}, ${mix("page", 0.92)})` }}
+                        />
+                      </If>
+                    </View>
+                  </If>
+                </Scroll>
+              </If>
 
-                            <List testID="base-table-rows" viewport="parent" each={filteredRows()} keyExtractor={(r) => r.id} estimatedItemSize={rowHeight()}>
-                              {(row, idx) => {
-                                const selected = () => isRowSelected(row().id);
-                                const isDropTarget = () => isRowDropTarget(row().id);
-                                const rowDragPan = PanResponder.create({
-                                  onStartShouldSetPanResponder: () => props.onMutateRow !== undefined,
-                                  onMoveShouldSetPanResponder: (_, g) => props.onMutateRow !== undefined && Math.abs(g.dy) > 3,
-                                  onPanResponderGrant: () => {
-                                    draggingRowId.set(row().id);
-                                    dropRowTargetId.set(undefined);
-                                  },
-                                  onPanResponderMove: (_, g) => {
-                                    const list = untracked(filteredRows);
-                                    if (list.length === 0) return;
-                                    const step = Math.max(24, estimatedRowHeight);
-                                    const targetIdx = Math.max(0, Math.min(list.length - 1, untracked(idx) + Math.round(g.dy / step)));
-                                    dropRowTargetId.set(list[targetIdx]?.id);
-                                  },
-                                  onPanResponderRelease: () => {
-                                    const src = untracked(draggingRowId);
-                                    const dst = untracked(dropRowTargetId);
-                                    draggingRowId.set(undefined);
-                                    dropRowTargetId.set(undefined);
-                                    if (src && dst && src !== dst) reorderRow(src, dst);
-                                  },
-                                });
-
-                                return (
-                                  <View
-                                    testID={`base-table-row-${row().id}`}
-                                    onLayout={(e) => {
-                                      if (e.bounds.size.height > 0) estimatedRowHeight = e.bounds.size.height;
-                                    }}
-                                    style={{ minHeight: rowHeight() }}
-                                    class={`group relative flex-row items-center border-t border-line px-3 ${
-                                      selected() ? "bg-selected" : "bg-page hover:bg-hover"
-                                    } ${isDropTarget() ? "border-t-2 border-t-focus" : ""}`}
-                                  >
-                                    <View class="relative w-10 shrink-0 flex-row items-center">
-                                      <View
-                                        role="button"
-                                        testID={`base-row-open-${row().id}`}
-                                        onPress={() => selectedRowId.set(row().id)}
-                                        class="h-6 min-w-0 flex-1 justify-center rounded-xs hover:bg-selected"
-                                      >
-                                        <VdpAnchor testId={`base-row-open-${row().id}`} role="button" onPress={() => selectedRowId.set(row().id)} />
-                                        <Text class="text-2xs text-faint tabular-nums">{String(idx() + 1)}</Text>
-                                      </View>
-                                      <If when={props.onMutateRow !== undefined}>
-                                        <View
-                                          testID={`base-row-drag-${row().id}`}
-                                          {...rowDragPan.panHandlers}
-                                          class="absolute top-1 right-0 z-10 size-4 items-center justify-center rounded-xs opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-selected"
-                                        >
-                                          <Icon name="more" size={11} tone="faint" />
-                                        </View>
-                                      </If>
-                                    </View>
-
-                                    <Each of={columns()} key={(col) => col.id}>
-                                      {(col) => {
-                                        const isFrozen = () => col().frozen === true || col().isPrimary === true;
-                                        return (
-                                          <View
-                                            class={`shrink-0 grow-0 overflow-hidden px-1.5 ${
-                                              isFrozen() ? "sticky left-0 z-10 border-r border-line bg-page" : ""
-                                            }`}
-                                            style={{ width: colWidthOf(col()) }}
-                                          >
-                                            <BaseCellControl
-                                              rowId={row().id}
-                                              col={col()}
-                                              cell={row().cells[col().id]}
-                                              baseNoteId={props.note.id}
-                                              notesById={notesById()}
-                                              issuesById={issuesById()}
-                                              agentsById={agentsById()}
-                                              notes={props.notes}
-                                              issues={props.issues}
-                                              agents={agents()}
-                                              busy={isGlobalBusy() || (col().kind === "agentAction" && runningColumnId() === col().id)}
-                                              dense
-                                              focused={isCellFocused(`${row().id}:${col().id}`)}
-                                              errorMessage={cellErrors().get(`${row().id}:${col().id}`)}
-                                              onFocusCell={() => focusedCell.set({ rowId: row().id, colId: col().id })}
-                                              onNavigateCell={(dir) => navigateCell(row().id, col().id, dir)}
-                                              onEditingChange={(v) => cellEditing.set(v)}
-                                              editRequested={isCellEditRequested(`${row().id}:${col().id}`)}
-                                              onEditRequestHandled={() => editRequestKey.set(undefined)}
-                                              onCommitCell={(colId, next) => commitCell(row(), colId, next)}
-                                              onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
-                                              onOpenNote={props.onOpenNote}
-                                              onOpenIssue={props.onOpenIssue}
-                                              onOpenMedia={(rId) => reviewLightboxRowId.set(rId)}
-                                            />
-                                          </View>
-                                        );
-                                      }}
-                                    </Each>
-
-                                    <View class="absolute top-0 right-1.5 bottom-0 z-20 justify-center">
-                                      <View class="pointer-events-auto flex-row items-center gap-1 rounded-sm bg-elevated px-1 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
-                                        <If when={row().noteId}>
-                                          <Icon name="notes" size={12} tone="accent" />
-                                        </If>
-                                        <IconButton
-                                          icon="open"
-                                          size={12}
-                                          label={t("web.issue.peek.expand")}
-                                          testid={`base-row-peek-${row().id}`}
-                                          onClick={() => selectedRowId.set(row().id)}
-                                        />
-                                      </View>
-                                    </View>
-                                  </View>
-                                );
-                              }}
-                            </List>
-
-                            <View
-                              role="button"
-                              testID="base-add-row-inline"
-                              accessibilityLabel={t("web.note.base.addRow")}
-                              onPress={() => {
-                                if (!untracked(isGlobalBusy)) addRow();
-                              }}
-                              class="h-8 flex-row items-center gap-1.5 border-t border-line px-3 hover:bg-hover"
-                            >
-                              <Icon name="add" size={12} tone="faint" />
-                              <Text class="text-xs text-faint">{t("web.note.base.addRowInline")}</Text>
+              <If when={viewKind() === "board"}>
+                <Pressable
+                  role="region"
+                  testID="base-board-view"
+                  class="relative min-h-0 flex-1"
+                  onLayout={(e) => {
+                    const w = Math.floor(e.bounds.size.width);
+                    if (w !== untracked(boardViewportWidth)) boardViewportWidth.set(w);
+                  }}
+                >
+                  <Scroll horizontal testID="base-board-view" class="min-h-0 flex-1" contentClass="flex-row items-start gap-3 p-3">
+                    <Each of={boardGroups()} key={(g) => g.key}>
+                      {(group) => {
+                        const opt = () => {
+                          const col = groupColumn();
+                          return col ? findSelectOption(col, group().key) : undefined;
+                        };
+                        const toneLook = () => optionToneLook(opt()?.color);
+                        return (
+                          <View
+                            testID={`base-board-lane-${group().key}`}
+                            onLayout={(e) => {
+                              laneLayouts.set(group().key, {
+                                x: e.bounds.origin.x,
+                                y: e.bounds.origin.y,
+                                width: e.bounds.size.width,
+                                height: e.bounds.size.height,
+                              });
+                            }}
+                            class={`w-64 shrink-0 gap-2 rounded-lg p-1.5 ${dropLaneKey() === group().key ? "bg-selected" : "bg-side"}`}
+                          >
+                            <View class="h-6 flex-row items-center gap-1.5 px-1.5">
+                              <If when={groupColumn() !== undefined}>
+                                <Dot tone={toneLook().dot} size={7} ring={false} />
+                              </If>
+                              <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{laneLabel(group())}</Text>
+                              <Text class="text-2xs text-faint tabular-nums">{String(group().count)}</Text>
                             </View>
 
-                            <If when={summaries().length > 0 || props.onMutateView !== undefined}>
-                              {/* Until a column has a summary the row stays blank; hovering a cell offers one. */}
-                              <View
-                                testID="base-table-summary"
-                                class={`min-h-8 flex-row items-center border-t border-line px-3 ${summaries().length > 0 ? "bg-side" : ""}`}
-                              >
-                                <View class="w-10 shrink-0 justify-center">
-                                  <If when={summaries().length > 0}>
-                                    <Text class="text-2xs font-semibold text-muted">Σ</Text>
-                                  </If>
-                                </View>
-                                <Each of={columns()} key={(col) => col.id}>
-                                  {(col) => {
-                                    const sum = () => summaryByCol().get(col().id);
-                                    const summaryTrigger = (
-                                      <View
-                                        role="button"
-                                        testID={`base-summary-cell-${col().id}`}
-                                        class={`group relative h-6 w-full justify-center rounded-sm ${BASE_CELL_INSET} hover:bg-hover focus-visible:bg-hover`}
-                                      >
-                                        <If
-                                          when={sum()}
-                                          else={
-                                            <Text class="absolute inset-x-1.5 truncate text-2xs text-faint opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100">
-                                              {t("web.note.base.addSummary")}
-                                            </Text>
-                                          }
+                            <View class="gap-2">
+                              <Each of={group().rowIds} key={(id) => id}>
+                                {(rowId) => {
+                                  const row = () => rowsById().get(rowId());
+                                  const cardPan = PanResponder.create({
+                                    onStartShouldSetPanResponder: () => false,
+                                    onMoveShouldSetPanResponder: (_, g) => Math.hypot(g.dx, g.dy) > 8,
+                                    onPanResponderGrant: () => {
+                                      draggingCard.set({ rowId: rowId(), fromLane: group().key });
+                                      dropLaneKey.set(group().key);
+                                    },
+                                    onPanResponderMove: (_, g) => {
+                                      const ownLane = laneLayouts.get(group().key);
+                                      if (!ownLane) return;
+                                      const px = ownLane.x + ownLane.width / 2 + g.dx;
+                                      let hitLane = group().key;
+                                      for (const [lKey, b] of laneLayouts) {
+                                        if (px >= b.x && px <= b.x + b.width) {
+                                          hitLane = lKey;
+                                          break;
+                                        }
+                                      }
+                                      dropLaneKey.set(hitLane);
+                                    },
+                                    onPanResponderRelease: () => {
+                                      const drag = untracked(draggingCard);
+                                      const targetLane = untracked(dropLaneKey);
+                                      draggingCard.set(undefined);
+                                      dropLaneKey.set(undefined);
+                                      const targetRow = rowsById().get(rowId());
+                                      const gid = groupColumnId();
+                                      const lane = targetLane === undefined ? undefined : boardGroups().find((g) => g.key === targetLane);
+                                      if (drag && lane && targetLane !== drag.fromLane && targetRow && gid !== undefined) {
+                                        if (lane.uncategorized === true) commitCell(targetRow, gid, undefined);
+                                        else if (lane.cell) commitCell(targetRow, gid, lane.cell);
+                                      }
+                                    },
+                                  });
+
+                                  return (
+                                    <If when={row()}>
+                                      {(r) => (
+                                        <View
+                                          role="button"
+                                          testID={`base-board-card-${r().id}`}
+                                          {...cardPan.panHandlers}
+                                          onPress={() => selectedRowId.set(r().id)}
+                                          class={`gap-1.5 rounded-md border p-2.5 ${
+                                            isRowSelected(r().id) ? "border-accent bg-selected" : "border-line bg-page hover:border-faint"
+                                          }`}
                                         >
-                                          {(res) => (
-                                            <Text class={`truncate text-xs font-semibold text-ink tabular-nums ${col().kind === "number" ? "text-right" : ""}`}>
-                                              {`${summaryOpLabel(res().op)}: ${res().value}`}
-                                            </Text>
-                                          )}
-                                        </If>
-                                      </View>
-                                    );
-                                    return (
-                                      <View class="shrink-0 grow-0 overflow-hidden px-1.5" style={{ width: colWidthOf(col()) }}>
-                                        <If when={props.onMutateView !== undefined} else={summaryTrigger}>
-                                          <Popover
-                                            open={summaryPickerColId() === col().id}
-                                            onOpenChange={(e) => summaryPickerColId.set(e.open ? col().id : undefined)}
-                                            placement="top"
-                                            align="start"
-                                            offset={4}
-                                            popupClass="w-44 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float"
-                                            trigger={summaryTrigger}
-                                          >
-                                            <View class="gap-0.5">
-                                              <View
-                                                role="button"
-                                                onPress={() => {
-                                                  setColumnSummaryOp(col().id, undefined);
-                                                  summaryPickerColId.set(undefined);
-                                                }}
-                                                class="h-6 justify-center rounded-sm px-2 hover:bg-hover"
-                                              >
-                                                <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
-                                              </View>
-                                              <Each of={BaseSummaryOpValues} key={(op) => op}>
-                                                {(op) => (
-                                                  <View
-                                                    role="button"
-                                                    onPress={() => {
-                                                      setColumnSummaryOp(col().id, op());
-                                                      summaryPickerColId.set(undefined);
-                                                    }}
-                                                    class="h-6 flex-row items-center justify-between rounded-sm px-2 hover:bg-hover"
-                                                  >
-                                                    <Text class="text-xs text-ink">{summaryOpLabel(op())}</Text>
-                                                    <If when={sum()?.op === op()}>
-                                                      <Icon name="check" size={11} tone="accent" />
-                                                    </If>
+                                          <View class="flex-row items-center justify-between gap-2">
+                                            <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{rowTitleOf(r(), titleColumnId())}</Text>
+                                            <If when={r().noteId}>
+                                              <Icon name="notes" size={12} tone="accent" />
+                                            </If>
+                                          </View>
+                                          <If when={previewColumnsOf(r()).length > 0}>
+                                            <View class="gap-1">
+                                              <Each of={previewColumnsOf(r())} key={(c) => c.id}>
+                                                {(col) => (
+                                                  <View class="flex-row items-center gap-2">
+                                                    <Text class="w-16 shrink-0 truncate text-2xs text-faint">{col().name}</Text>
+                                                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{formatPreviewCell(r(), col())}</Text>
                                                   </View>
                                                 )}
                                               </Each>
                                             </View>
-                                          </Popover>
-                                        </If>
-                                      </View>
-                                    );
-                                  }}
-                                </Each>
-                              </View>
-                            </If>
+                                          </If>
+                                        </View>
+                                      )}
+                                    </If>
+                                  );
+                                }}
+                              </Each>
+                            </View>
+                            <View
+                              role="button"
+                              testID={`base-board-add-${group().key}`}
+                              accessibilityLabel={t("web.note.base.addRow")}
+                              onPress={() => {
+                                if (untracked(isGlobalBusy)) return;
+                                const gid = groupColumnId();
+                                const cell = group().cell;
+                                addRow(gid !== undefined && cell ? { [gid]: cell } : undefined);
+                              }}
+                              class="h-7 flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-hover"
+                            >
+                              <Icon name="add" size={12} tone="faint" />
+                              <Text class="text-xs text-faint">{t("web.note.base.addRowInline")}</Text>
+                            </View>
                           </View>
-                        </Scroll>
-                        <If when={tableOverflows() && !tableScrolledToEnd()}>
-                          <View
-                            testID="base-table-overflow-fade"
-                            class="pointer-events-none absolute top-0 right-0 bottom-0 z-40 w-10"
-                            style={{ backgroundImage: `linear-gradient(to right, ${mix("page", 0)}, ${mix("page", 0.92)})` }}
-                          />
-                        </If>
-                      </View>
-                    </If>
+                        );
+                      }}
+                    </Each>
                   </Scroll>
-                </>
+                  <If when={boardOverflows()}>
+                    <View
+                      testID="base-board-overflow-hint"
+                      class="pointer-events-none absolute top-0 right-0 bottom-0 w-10 items-center justify-center"
+                      style={{ backgroundColor: mix("page", 0.7) }}
+                    >
+                      <Icon name="next" size={14} tone="faint" />
+                    </View>
+                  </If>
+                </Pressable>
               </If>
 
-              <If when={viewKind() === "board"}>
-                <>
-                  <VdpAnchor testId="base-board-view" role="region" />
-                  <View
-                    class="relative min-h-0 flex-1"
-                    onLayout={(e) => {
-                      const w = Math.floor(e.bounds.size.width);
-                      if (w !== untracked(boardViewportWidth)) boardViewportWidth.set(w);
-                    }}
-                  >
-                    <Scroll horizontal testID="base-board-view" class="min-h-0 flex-1" contentClass="flex-row items-start gap-3 p-3">
-                      <Each of={boardGroups()} key={(g) => g.key}>
-                        {(group) => {
-                          const opt = () => {
-                            const col = groupColumn();
-                            return col ? findSelectOption(col, group().key) : undefined;
+              <If when={viewKind() === "gallery"}>
+                <Scroll testID="base-gallery-view" class="min-h-0 flex-1" contentClass="p-3">
+                  <If when={filteredRows().length > 0} else={<Empty icon="image">{t("web.note.base.empty")}</Empty>}>
+                    <View
+                      class="w-full flex-row flex-wrap items-start gap-3"
+                      onLayout={(e) => {
+                        const w = Math.floor(e.bounds.size.width) + 2 * GALLERY_GAP;
+                        if (w !== untracked(galleryViewportWidth)) galleryViewportWidth.set(w);
+                      }}
+                    >
+                      <Each of={filteredRows()} key={(r) => r.id}>
+                        {(row) => (
+                          <BaseGalleryCard
+                            baseNoteId={props.note.id}
+                            row={row()}
+                            columns={columns()}
+                            titleColumnId={titleColumnId()}
+                            gallery={activeView().gallery}
+                            width={galleryCardWidth()}
+                            notes={props.notes}
+                            issues={props.issues}
+                            agents={agents()}
+                            notesById={notesById()}
+                            issuesById={issuesById()}
+                            agentsById={agentsById()}
+                            busy={isGlobalBusy()}
+                            onPeekRow={() => selectedRowId.set(row().id)}
+                            onCommitCell={(colId, next) => commitCell(row(), colId, next)}
+                            onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
+                            onOpenNote={props.onOpenNote}
+                            onOpenIssue={props.onOpenIssue}
+                            onOpenMedia={(rId) => reviewLightboxRowId.set(rId)}
+                          />
+                        )}
+                      </Each>
+                    </View>
+                  </If>
+                </Scroll>
+              </If>
+
+              <If when={viewKind() === "timeline"}>
+                <Scroll testID="base-timeline-view" class="min-h-0 flex-1" contentClass="gap-3 p-3">
+                  <View class="flex-row items-center justify-between gap-2">
+                    <Text class="text-xs font-medium text-muted">
+                      {timelineData().dateColumnId
+                        ? (columnsById().get(timelineData().dateColumnId ?? "")?.name ?? t("web.note.base.timeline"))
+                        : t("web.note.base.timeline")}
+                    </Text>
+                    <Segmented
+                      testid="base-timeline-scale"
+                      label={t("web.issue.timeline.scale.label")}
+                      value={timelineScale()}
+                      onChange={(s) => timelineScale.set(s)}
+                      options={[
+                        { value: "week", label: t("web.issue.timeline.scale.week") },
+                        { value: "month", label: t("web.issue.timeline.scale.month") },
+                      ]}
+                    />
+                  </View>
+
+                  <If when={timelineData().bars.length > 0} else={<Empty icon="clock">{t("web.note.base.empty")}</Empty>}>
+                    <View class="relative overflow-hidden rounded-lg border border-line bg-page">
+                      <View class="flex-row items-center border-b border-line bg-side px-3 py-2">
+                        <View class="w-56 shrink-0">
+                          <Text class="text-xs font-semibold text-muted">{t("web.note.page.title")}</Text>
+                        </View>
+                        <View
+                          class="relative h-5 min-w-0 flex-1 flex-row items-center"
+                          onLayout={(e) => {
+                            const w = Math.floor(e.bounds.size.width);
+                            if (w > 40) timelineTrackWidth.set(w);
+                          }}
+                        >
+                          <Each of={timelineData().ticks} key={(tk) => tk.key}>
+                            {(tk) => (
+                              <Text class="absolute text-2xs text-faint tabular-nums" style={{ left: `${tk().leftPct}%` }}>
+                                {tk().label}
+                              </Text>
+                            )}
+                          </Each>
+                        </View>
+                      </View>
+
+                      <Each of={timelineData().bars} key={(b) => b.row.id}>
+                        {(bar) => {
+                          const selected = () => isRowSelected(bar().row.id);
+                          const activeDraft = () => {
+                            const d = timelineDraft();
+                            return d && d.rowId === bar().row.id ? d : undefined;
                           };
-                          const toneLook = () => optionToneLook(opt()?.color);
+                          const barLeft = () => activeDraft()?.leftPct ?? bar().leftPct;
+                          const barWidth = () => activeDraft()?.widthPct ?? bar().widthPct;
+                          const barTone = () => timelineBarTone(bar().row);
+                          // The title goes in the bar when it fits whole; otherwise beside it, never cut on the bar.
+                          const titleFitsInBar = () => estimateLabelWidth(bar().title) + 16 <= (barWidth() / 100) * timelineTrackWidth();
+                          const labelOnLeft = () => barLeft() + barWidth() > 70;
+                          const barTip = () => `${bar().title} · ${bar().dateLabel}`;
+
+                          const makeTimelinePan = (mode: "move" | "start" | "end") =>
+                            PanResponder.create({
+                              onStartShouldSetPanResponder: () => mode !== "move" && timelineData().dateColumnId !== undefined,
+                              onMoveShouldSetPanResponder: (_, g) => timelineData().dateColumnId !== undefined && Math.abs(g.dx) > 4,
+                              onPanResponderMove: (_, g) => {
+                                const w = Math.max(100, untracked(timelineTrackWidth));
+                                const deltaPct = (g.dx / w) * 100;
+                                const b = bar();
+                                if (mode === "move") {
+                                  const leftPct = Math.max(0, Math.min(100 - b.widthPct, b.leftPct + deltaPct));
+                                  timelineDraft.set({ rowId: b.row.id, leftPct, widthPct: b.widthPct });
+                                } else if (mode === "start") {
+                                  const maxLeft = b.leftPct + b.widthPct - 4;
+                                  const leftPct = Math.max(0, Math.min(maxLeft, b.leftPct + deltaPct));
+                                  timelineDraft.set({ rowId: b.row.id, leftPct, widthPct: b.leftPct + b.widthPct - leftPct });
+                                } else {
+                                  const widthPct = Math.max(4, Math.min(100 - b.leftPct, b.widthPct + deltaPct));
+                                  timelineDraft.set({ rowId: b.row.id, leftPct: b.leftPct, widthPct });
+                                }
+                              },
+                              onPanResponderRelease: (_, g) => {
+                                timelineDraft.set(undefined);
+                                const dateColId = timelineData().dateColumnId;
+                                if (!dateColId) return;
+                                const tl = timelineData();
+                                const w = Math.max(100, untracked(timelineTrackWidth));
+                                const spanMs = Math.max(DAY_MS, tl.maxMs - tl.minMs);
+                                const deltaDays = Math.round((g.dx / w) * (spanMs / DAY_MS));
+                                if (deltaDays === 0) return;
+
+                                const b = bar();
+                                let nextStart = b.startMs;
+                                let nextEnd = b.endMs - DAY_MS;
+                                if (mode === "move") {
+                                  nextStart += deltaDays * DAY_MS;
+                                  nextEnd += deltaDays * DAY_MS;
+                                } else if (mode === "start") {
+                                  nextStart = Math.min(nextEnd, nextStart + deltaDays * DAY_MS);
+                                } else {
+                                  nextEnd = Math.max(nextStart, nextEnd + deltaDays * DAY_MS);
+                                }
+                                const sStr = formatUtcIsoDay(nextStart);
+                                const eStr = formatUtcIsoDay(nextEnd);
+                                const col = columnsById().get(dateColId);
+                                if (col?.constraints?.isRange === true || b.row.cells[dateColId]?._tag === "dateRange") {
+                                  commitCell(b.row, dateColId, { _tag: "dateRange", start: sStr, end: eStr });
+                                } else {
+                                  const serialized = sStr === eStr ? sStr : `${sStr} ${BASE_DATE_RANGE_SEPARATORS[0]} ${eStr}`;
+                                  commitCell(b.row, dateColId, { _tag: "text", value: serialized });
+                                }
+                              },
+                            });
+
+                          const movePan = makeTimelinePan("move");
+                          const startPan = makeTimelinePan("start");
+                          const endPan = makeTimelinePan("end");
+
                           return (
                             <View
-                              testID={`base-board-lane-${group().key}`}
-                              onLayout={(e) => {
-                                laneLayouts.set(group().key, {
-                                  x: e.bounds.origin.x,
-                                  y: e.bounds.origin.y,
-                                  width: e.bounds.size.width,
-                                  height: e.bounds.size.height,
-                                });
-                              }}
-                              class={`w-64 shrink-0 gap-2 rounded-lg p-1.5 ${dropLaneKey() === group().key ? "bg-selected" : "bg-side"}`}
+                              role="button"
+                              testID={`base-timeline-row-${bar().row.id}`}
+                              onPress={() => selectedRowId.set(bar().row.id)}
+                              class={`flex-row items-center border-t border-line px-3 py-2 ${selected() ? "bg-selected" : "bg-page hover:bg-hover"}`}
                             >
-                              <View class="h-6 flex-row items-center gap-1.5 px-1.5">
-                                <If when={groupColumn() !== undefined}>
-                                  <Dot tone={toneLook().dot} size={7} ring={false} />
+                              <View class="w-56 shrink-0 flex-row items-center gap-1.5 pr-3">
+                                <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{bar().title}</Text>
+                                <If when={bar().row.noteId}>
+                                  <Icon name="notes" size={11} tone="accent" />
                                 </If>
-                                <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{laneLabel(group())}</Text>
-                                <Text class="text-2xs text-faint tabular-nums">{String(group().count)}</Text>
                               </View>
-
-                              <View class="gap-2">
-                                <Each of={group().rowIds} key={(id) => id}>
-                                  {(rowId) => {
-                                    const row = () => rowsById().get(rowId());
-                                    const cardPan = PanResponder.create({
-                                      onStartShouldSetPanResponder: () => false,
-                                      onMoveShouldSetPanResponder: (_, g) => Math.hypot(g.dx, g.dy) > 8,
-                                      onPanResponderGrant: () => {
-                                        draggingCard.set({ rowId: rowId(), fromLane: group().key });
-                                        dropLaneKey.set(group().key);
-                                      },
-                                      onPanResponderMove: (_, g) => {
-                                        const ownLane = laneLayouts.get(group().key);
-                                        if (!ownLane) return;
-                                        const px = ownLane.x + ownLane.width / 2 + g.dx;
-                                        let hitLane = group().key;
-                                        for (const [lKey, b] of laneLayouts) {
-                                          if (px >= b.x && px <= b.x + b.width) {
-                                            hitLane = lKey;
-                                            break;
-                                          }
-                                        }
-                                        dropLaneKey.set(hitLane);
-                                      },
-                                      onPanResponderRelease: () => {
-                                        const drag = untracked(draggingCard);
-                                        const targetLane = untracked(dropLaneKey);
-                                        draggingCard.set(undefined);
-                                        dropLaneKey.set(undefined);
-                                        const targetRow = rowsById().get(rowId());
-                                        const gid = groupColumnId();
-                                        const lane = targetLane === undefined ? undefined : boardGroups().find((g) => g.key === targetLane);
-                                        if (drag && lane && targetLane !== drag.fromLane && targetRow && gid !== undefined) {
-                                          if (lane.uncategorized === true) commitCell(targetRow, gid, undefined);
-                                          else if (lane.cell) commitCell(targetRow, gid, lane.cell);
-                                        }
-                                      },
-                                    });
-
-                                    return (
-                                      <If when={row()}>
-                                        {(r) => (
-                                          <View
-                                            role="button"
-                                            testID={`base-board-card-${r().id}`}
-                                            {...cardPan.panHandlers}
-                                            onPress={() => selectedRowId.set(r().id)}
-                                            class={`gap-1.5 rounded-md border p-2.5 ${
-                                              isRowSelected(r().id) ? "border-accent bg-selected" : "border-line bg-page hover:border-faint"
-                                            }`}
-                                          >
-                                            <View class="flex-row items-center justify-between gap-2">
-                                              <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{rowTitleOf(r(), titleColumnId())}</Text>
-                                              <If when={r().noteId}>
-                                                <Icon name="notes" size={12} tone="accent" />
-                                              </If>
-                                            </View>
-                                            <If when={previewColumnsOf(r()).length > 0}>
-                                              <View class="gap-1">
-                                                <Each of={previewColumnsOf(r())} key={(c) => c.id}>
-                                                  {(col) => (
-                                                    <View class="flex-row items-center gap-2">
-                                                      <Text class="w-16 shrink-0 truncate text-2xs text-faint">{col().name}</Text>
-                                                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{formatPreviewCell(r(), col())}</Text>
-                                                    </View>
-                                                  )}
-                                                </Each>
-                                              </View>
-                                            </If>
-                                          </View>
-                                        )}
-                                      </If>
-                                    );
+                              <View class="relative h-7 min-w-0 flex-1 justify-center">
+                                <View
+                                  {...movePan.panHandlers}
+                                  testID={`base-timeline-bar-${bar().row.id}`}
+                                  tooltip={<Bubble text={barTip()} />}
+                                  class="absolute h-5 flex-row items-center overflow-hidden rounded-sm border px-2"
+                                  style={{
+                                    left: `${barLeft()}%`,
+                                    width: `${barWidth()}%`,
+                                    borderColor: selected() ? tone("accent") : barTone() === "idle" ? tone("line-strong") : mix(barTone(), 0.6),
+                                    backgroundColor: mix(barTone(), barTone() === "idle" ? 0.18 : 0.22),
                                   }}
-                                </Each>
-                              </View>
-                              <View
-                                role="button"
-                                testID={`base-board-add-${group().key}`}
-                                accessibilityLabel={t("web.note.base.addRow")}
-                                onPress={() => {
-                                  if (untracked(isGlobalBusy)) return;
-                                  const gid = groupColumnId();
-                                  const cell = group().cell;
-                                  addRow(gid !== undefined && cell ? { [gid]: cell } : undefined);
-                                }}
-                                class="h-7 flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-hover"
-                              >
-                                <Icon name="add" size={12} tone="faint" />
-                                <Text class="text-xs text-faint">{t("web.note.base.addRowInline")}</Text>
+                                >
+                                  <View
+                                    testID={`base-timeline-resize-start-${bar().row.id}`}
+                                    {...startPan.panHandlers}
+                                    class="absolute top-0 bottom-0 left-0 w-1.5"
+                                  />
+                                  <If when={titleFitsInBar()}>
+                                    <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{bar().title}</Text>
+                                  </If>
+                                  <View
+                                    testID={`base-timeline-resize-end-${bar().row.id}`}
+                                    {...endPan.panHandlers}
+                                    class="absolute top-0 right-0 bottom-0 w-1.5"
+                                  />
+                                </View>
+                                <If when={!titleFitsInBar() && activeDraft() === undefined}>
+                                  <Text
+                                    testID={`base-timeline-label-${bar().row.id}`}
+                                    class={`pointer-events-none absolute truncate text-2xs text-muted ${labelOnLeft() ? "pr-1.5 text-right" : "pl-1.5"}`}
+                                    style={
+                                      labelOnLeft()
+                                        ? { right: `${100 - barLeft()}%`, maxWidth: `${barLeft()}%` }
+                                        : { left: `${barLeft() + barWidth()}%`, maxWidth: `${100 - barLeft() - barWidth()}%` }
+                                    }
+                                  >
+                                    {bar().title}
+                                  </Text>
+                                </If>
                               </View>
                             </View>
                           );
                         }}
                       </Each>
-                    </Scroll>
-                    <If when={boardOverflows()}>
-                      <View
-                        testID="base-board-overflow-hint"
-                        class="pointer-events-none absolute top-0 right-0 bottom-0 w-10 items-center justify-center"
-                        style={{ backgroundColor: mix("page", 0.7) }}
-                      >
-                        <Icon name="next" size={14} tone="faint" />
-                      </View>
-                    </If>
-                  </View>
-                </>
-              </If>
-
-              <If when={viewKind() === "gallery"}>
-                <>
-                  <VdpAnchor testId="base-gallery-view" role="region" />
-                  <Scroll testID="base-gallery-view" class="min-h-0 flex-1" contentClass="p-3">
-                    <If when={filteredRows().length > 0} else={<Empty icon="image">{t("web.note.base.empty")}</Empty>}>
-                      <View
-                        class="w-full flex-row flex-wrap items-start gap-3"
-                        onLayout={(e) => {
-                          const w = Math.floor(e.bounds.size.width) + 2 * GALLERY_GAP;
-                          if (w !== untracked(galleryViewportWidth)) galleryViewportWidth.set(w);
-                        }}
-                      >
-                        <Each of={filteredRows()} key={(r) => r.id}>
-                          {(row) => (
-                            <BaseGalleryCard
-                              baseNoteId={props.note.id}
-                              row={row()}
-                              columns={columns()}
-                              titleColumnId={titleColumnId()}
-                              gallery={activeView().gallery}
-                              width={galleryCardWidth()}
-                              notes={props.notes}
-                              issues={props.issues}
-                              agents={agents()}
-                              notesById={notesById()}
-                              issuesById={issuesById()}
-                              agentsById={agentsById()}
-                              busy={isGlobalBusy()}
-                              onPeekRow={() => selectedRowId.set(row().id)}
-                              onCommitCell={(colId, next) => commitCell(row(), colId, next)}
-                              onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
-                              onOpenNote={props.onOpenNote}
-                              onOpenIssue={props.onOpenIssue}
-                              onOpenMedia={(rId) => reviewLightboxRowId.set(rId)}
-                            />
-                          )}
-                        </Each>
-                      </View>
-                    </If>
-                  </Scroll>
-                </>
-              </If>
-
-              <If when={viewKind() === "timeline"}>
-                <>
-                  <VdpAnchor testId="base-timeline-view" role="region" />
-                  <Scroll testID="base-timeline-view" class="min-h-0 flex-1" contentClass="gap-3 p-3">
-                    <View class="flex-row items-center justify-between gap-2">
-                      <Text class="text-xs font-medium text-muted">
-                        {timelineData().dateColumnId
-                          ? (columnsById().get(timelineData().dateColumnId ?? "")?.name ?? t("web.note.base.timeline"))
-                          : t("web.note.base.timeline")}
-                      </Text>
-                      <Segmented
-                        testid="base-timeline-scale"
-                        label={t("web.issue.timeline.scale.label")}
-                        value={timelineScale()}
-                        onChange={(s) => timelineScale.set(s)}
-                        options={[
-                          { value: "week", label: t("web.issue.timeline.scale.week") },
-                          { value: "month", label: t("web.issue.timeline.scale.month") },
-                        ]}
-                      />
+                      <If when={timelineTodayPct()}>
+                        {(pct) => (
+                          <View class="pointer-events-none absolute top-0 bottom-0" style={{ left: TIMELINE_TRACK_LEFT, right: TIMELINE_TRACK_RIGHT }}>
+                            <View testID="base-timeline-today" class="absolute top-0 bottom-0 w-px bg-accent" style={{ left: `${pct()}%` }} />
+                          </View>
+                        )}
+                      </If>
                     </View>
-
-                    <If when={timelineData().bars.length > 0} else={<Empty icon="clock">{t("web.note.base.empty")}</Empty>}>
-                      <View class="relative overflow-hidden rounded-lg border border-line bg-page">
-                        <View class="flex-row items-center border-b border-line bg-side px-3 py-2">
-                          <View class="w-56 shrink-0">
-                            <Text class="text-xs font-semibold text-muted">{t("web.note.page.title")}</Text>
-                          </View>
-                          <View
-                            class="relative h-5 min-w-0 flex-1 flex-row items-center"
-                            onLayout={(e) => {
-                              const w = Math.floor(e.bounds.size.width);
-                              if (w > 40) timelineTrackWidth.set(w);
-                            }}
-                          >
-                            <Each of={timelineData().ticks} key={(tk) => tk.key}>
-                              {(tk) => (
-                                <Text class="absolute text-2xs text-faint tabular-nums" style={{ left: `${tk().leftPct}%` }}>
-                                  {tk().label}
-                                </Text>
-                              )}
-                            </Each>
-                          </View>
-                        </View>
-
-                        <Each of={timelineData().bars} key={(b) => b.row.id}>
-                          {(bar) => {
-                            const selected = () => isRowSelected(bar().row.id);
-                            const activeDraft = () => {
-                              const d = timelineDraft();
-                              return d && d.rowId === bar().row.id ? d : undefined;
-                            };
-                            const barLeft = () => activeDraft()?.leftPct ?? bar().leftPct;
-                            const barWidth = () => activeDraft()?.widthPct ?? bar().widthPct;
-                            const barTone = () => timelineBarTone(bar().row);
-                            // The title goes in the bar when it fits whole; otherwise beside it, never cut on the bar.
-                            const titleFitsInBar = () => estimateLabelWidth(bar().title) + 16 <= (barWidth() / 100) * timelineTrackWidth();
-                            const labelOnLeft = () => barLeft() + barWidth() > 70;
-                            const barTip = () => `${bar().title} · ${bar().dateLabel}`;
-
-                            const makeTimelinePan = (mode: "move" | "start" | "end") =>
-                              PanResponder.create({
-                                onStartShouldSetPanResponder: () => mode !== "move" && timelineData().dateColumnId !== undefined,
-                                onMoveShouldSetPanResponder: (_, g) => timelineData().dateColumnId !== undefined && Math.abs(g.dx) > 4,
-                                onPanResponderMove: (_, g) => {
-                                  const w = Math.max(100, untracked(timelineTrackWidth));
-                                  const deltaPct = (g.dx / w) * 100;
-                                  const b = bar();
-                                  if (mode === "move") {
-                                    const leftPct = Math.max(0, Math.min(100 - b.widthPct, b.leftPct + deltaPct));
-                                    timelineDraft.set({ rowId: b.row.id, leftPct, widthPct: b.widthPct });
-                                  } else if (mode === "start") {
-                                    const maxLeft = b.leftPct + b.widthPct - 4;
-                                    const leftPct = Math.max(0, Math.min(maxLeft, b.leftPct + deltaPct));
-                                    timelineDraft.set({ rowId: b.row.id, leftPct, widthPct: b.leftPct + b.widthPct - leftPct });
-                                  } else {
-                                    const widthPct = Math.max(4, Math.min(100 - b.leftPct, b.widthPct + deltaPct));
-                                    timelineDraft.set({ rowId: b.row.id, leftPct: b.leftPct, widthPct });
-                                  }
-                                },
-                                onPanResponderRelease: (_, g) => {
-                                  timelineDraft.set(undefined);
-                                  const dateColId = timelineData().dateColumnId;
-                                  if (!dateColId) return;
-                                  const tl = timelineData();
-                                  const w = Math.max(100, untracked(timelineTrackWidth));
-                                  const spanMs = Math.max(DAY_MS, tl.maxMs - tl.minMs);
-                                  const deltaDays = Math.round((g.dx / w) * (spanMs / DAY_MS));
-                                  if (deltaDays === 0) return;
-
-                                  const b = bar();
-                                  let nextStart = b.startMs;
-                                  let nextEnd = b.endMs - DAY_MS;
-                                  if (mode === "move") {
-                                    nextStart += deltaDays * DAY_MS;
-                                    nextEnd += deltaDays * DAY_MS;
-                                  } else if (mode === "start") {
-                                    nextStart = Math.min(nextEnd, nextStart + deltaDays * DAY_MS);
-                                  } else {
-                                    nextEnd = Math.max(nextStart, nextEnd + deltaDays * DAY_MS);
-                                  }
-                                  const sStr = formatUtcIsoDay(nextStart);
-                                  const eStr = formatUtcIsoDay(nextEnd);
-                                  const col = columnsById().get(dateColId);
-                                  if (col?.constraints?.isRange === true || b.row.cells[dateColId]?._tag === "dateRange") {
-                                    commitCell(b.row, dateColId, { _tag: "dateRange", start: sStr, end: eStr });
-                                  } else {
-                                    const serialized = sStr === eStr ? sStr : `${sStr} ${BASE_DATE_RANGE_SEPARATORS[0]} ${eStr}`;
-                                    commitCell(b.row, dateColId, { _tag: "text", value: serialized });
-                                  }
-                                },
-                              });
-
-                            const movePan = makeTimelinePan("move");
-                            const startPan = makeTimelinePan("start");
-                            const endPan = makeTimelinePan("end");
-
-                            return (
-                              <View
-                                role="button"
-                                testID={`base-timeline-row-${bar().row.id}`}
-                                onPress={() => selectedRowId.set(bar().row.id)}
-                                class={`flex-row items-center border-t border-line px-3 py-2 ${selected() ? "bg-selected" : "bg-page hover:bg-hover"}`}
-                              >
-                                <View class="w-56 shrink-0 flex-row items-center gap-1.5 pr-3">
-                                  <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{bar().title}</Text>
-                                  <If when={bar().row.noteId}>
-                                    <Icon name="notes" size={11} tone="accent" />
-                                  </If>
-                                </View>
-                                <View class="relative h-7 min-w-0 flex-1 justify-center">
-                                  <View
-                                    {...movePan.panHandlers}
-                                    testID={`base-timeline-bar-${bar().row.id}`}
-                                    tooltip={<Bubble text={barTip()} />}
-                                    class="absolute h-5 flex-row items-center overflow-hidden rounded-sm border px-2"
-                                    style={{
-                                      left: `${barLeft()}%`,
-                                      width: `${barWidth()}%`,
-                                      borderColor: selected() ? tone("accent") : barTone() === "idle" ? tone("line-strong") : mix(barTone(), 0.6),
-                                      backgroundColor: mix(barTone(), barTone() === "idle" ? 0.18 : 0.22),
-                                    }}
-                                  >
-                                    <View
-                                      testID={`base-timeline-resize-start-${bar().row.id}`}
-                                      {...startPan.panHandlers}
-                                      class="absolute top-0 bottom-0 left-0 w-1.5"
-                                    />
-                                    <If when={titleFitsInBar()}>
-                                      <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{bar().title}</Text>
-                                    </If>
-                                    <View
-                                      testID={`base-timeline-resize-end-${bar().row.id}`}
-                                      {...endPan.panHandlers}
-                                      class="absolute top-0 right-0 bottom-0 w-1.5"
-                                    />
-                                  </View>
-                                  <If when={!titleFitsInBar() && activeDraft() === undefined}>
-                                    <Text
-                                      testID={`base-timeline-label-${bar().row.id}`}
-                                      class={`pointer-events-none absolute truncate text-2xs text-muted ${labelOnLeft() ? "pr-1.5 text-right" : "pl-1.5"}`}
-                                      style={
-                                        labelOnLeft()
-                                          ? { right: `${100 - barLeft()}%`, maxWidth: `${barLeft()}%` }
-                                          : { left: `${barLeft() + barWidth()}%`, maxWidth: `${100 - barLeft() - barWidth()}%` }
-                                      }
-                                    >
-                                      {bar().title}
-                                    </Text>
-                                  </If>
-                                </View>
-                              </View>
-                            );
-                          }}
-                        </Each>
-                        <If when={timelineTodayPct()}>
-                          {(pct) => (
-                            <View class="pointer-events-none absolute top-0 bottom-0" style={{ left: TIMELINE_TRACK_LEFT, right: TIMELINE_TRACK_RIGHT }}>
-                              <View testID="base-timeline-today" class="absolute top-0 bottom-0 w-px bg-accent" style={{ left: `${pct()}%` }} />
-                            </View>
-                          )}
-                        </If>
-                      </View>
-                    </If>
-                  </Scroll>
-                </>
+                  </If>
+                </Scroll>
               </If>
             </If>
           </View>

@@ -1,15 +1,7 @@
-import { z } from "zod";
-
 import { defineScenario, type VdpScenarioContext } from "@vibevalley/vdp";
 
 // #224 base regressions: selecting a cell is not editing it, the keyboard and an open popover agree on the cell,
 // a column header offers its quick menu before its settings, and a new row is empty and ready to type in.
-
-const CreatedNoteSchema = z.object({ id: z.string().min(1) });
-const CellSchema = z.object({ value: z.unknown() }).partial();
-const ViewSchema = z.object({
-  rows: z.array(z.object({ id: z.string(), cells: z.record(z.string(), CellSchema) })),
-});
 
 const SHEET = "s_rollout";
 const TITLE = "c_title";
@@ -60,11 +52,7 @@ export const baseInteractionScenario = defineScenario({
     const theme = v.defaultThemes[0] ?? "light";
     await v.resize(v.viewport.width, v.viewport.height);
     await v.theme(theme);
-    const note = await v.rpc(
-      "note.create",
-      { title: "Base interaction regressions", noteType: "base", content: JSON.stringify(baseDoc, null, 2) },
-      CreatedNoteSchema,
-    );
+    const note = await v.rpc("note.create", { title: "Base interaction regressions", noteType: "base", content: JSON.stringify(baseDoc, null, 2) });
     await v.nav(`/notes/${note.id}`);
     await v.waitRoute(`/notes/${note.id}`);
     await v.wait("base-table-view");
@@ -122,14 +110,15 @@ export const baseInteractionScenario = defineScenario({
     await v.settle(50);
 
     // B1.5: a new row has no placeholder title and its title cell takes the typing.
-    const before = await v.rpc("note.base.view", { id: note.id, sheetId: SHEET, viewId: "v_table" }, ViewSchema);
+    const before = await v.rpc("note.base.view", { id: note.id, sheetId: SHEET, viewId: "v_table" });
     await v.press((await present(v, "base-add-row-inline")) ? "base-add-row-inline" : "base-add-row");
     await v.settle(120);
-    const after = await v.rpc("note.base.view", { id: note.id, sheetId: SHEET, viewId: "v_table" }, ViewSchema);
+    const after = await v.rpc("note.base.view", { id: note.id, sheetId: SHEET, viewId: "v_table" });
     const added = after.rows.find((r) => !before.rows.some((b) => b.id === r.id));
     assertThat(added !== undefined, "adding a row added none");
     const title = added?.cells[TITLE];
-    const placeholder = typeof title?.value === "string" && title.value.trim() !== "";
+    const titleValue = title?._tag === "text" ? title.value : undefined;
+    const placeholder = typeof titleValue === "string" && titleValue.trim() !== "";
     v.check("base-new-row-has-no-placeholder", !placeholder, `new row title: ${JSON.stringify(title)}`);
     assertThat(!placeholder, `the new row was written with placeholder data: ${JSON.stringify(title)}`);
     const focused = await present(v, `base-cell-input-${added?.id ?? ""}-${TITLE}`);
@@ -138,9 +127,10 @@ export const baseInteractionScenario = defineScenario({
     await v.type("Roll back plan");
     await v.key("enter");
     await v.settle(120);
-    const typed = await v.rpc("note.base.view", { id: note.id, sheetId: SHEET, viewId: "v_table" }, ViewSchema);
+    const typed = await v.rpc("note.base.view", { id: note.id, sheetId: SHEET, viewId: "v_table" });
     const saved = typed.rows.find((r) => r.id === added?.id)?.cells[TITLE];
-    assertThat(saved?.value === "Roll back plan", `typing into the new row did not save it: ${JSON.stringify(saved)}`);
+    const savedValue = saved?._tag === "text" ? saved.value : undefined;
+    assertThat(savedValue === "Roll back plan", `typing into the new row did not save it: ${JSON.stringify(saved)}`);
     await v.assertClean(`base-interaction-${theme}`);
     await v.shot(`02-base-interaction-new-row-${theme}`, { label: `New row typed in (${theme})`, settleMs: 60 });
   },

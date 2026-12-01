@@ -1,16 +1,6 @@
-import { z } from "zod";
-
 import { defineScenario, flattenLayoutDump } from "@vibevalley/vdp";
 
 import { buildWalkthroughMockupPngDataUri, seedNoteShowcase } from "../fixtures/note.ts";
-
-const IssueBodyRefSchema = z.object({
-  bodyNoteId: z.string().min(1),
-});
-
-const CreatedAttachmentSchema = z.object({
-  id: z.string().min(1),
-});
 
 // A realistic UI mockup, so card covers and attachment thumbnails look like real screenshots instead of a flat colour block.
 const COVER_PNG_BASE64 = buildWalkthroughMockupPngDataUri().replace(/^data:image\/png;base64,/u, "");
@@ -25,8 +15,8 @@ export const issuesScenario = defineScenario({
     const primaryTheme = v.defaultThemes[0] ?? "light";
     const includeDarkSample = v.defaultThemes.length > 1 && v.defaultThemes.includes("dark");
 
-    const detailIssue = await v.rpc("issue.get", { id: detailIssueId }, IssueBodyRefSchema);
-    const createdAtt = await v.rpc("attachment.create", { name: "audit-shot.png", type: "image/png", data: COVER_PNG_BASE64 }, CreatedAttachmentSchema);
+    const detailIssue = await v.rpc("issue.get", { id: detailIssueId });
+    const createdAtt = await v.rpc("attachment.create", { name: "audit-shot.png", type: "image/png", data: COVER_PNG_BASE64 });
     const parentId = ids.issueIds[0]!;
     await v.rpc("issue.update", { id: parentId, attachments: [createdAtt.id] });
     const rfcDoc = {
@@ -82,6 +72,9 @@ export const issuesScenario = defineScenario({
         },
       ],
     };
+    if (detailIssue.bodyNoteId === undefined) {
+      throw new Error(`Expected issue ${detailIssueId} to have a bodyNoteId`);
+    }
     await v.rpc("note.file.write", {
       id: detailIssue.bodyNoteId,
       files: [{ path: "structure/doc.json", content: JSON.stringify(rfcDoc, null, 2) }],

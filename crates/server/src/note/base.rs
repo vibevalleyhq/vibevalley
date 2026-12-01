@@ -8,6 +8,7 @@ use vibevalley_core::note::base::{
     row_primary_title, serialize_base_document, text_cell, upsert_row, validate_row_cells,
 };
 use vibevalley_core::note::doc::{DocDocument, serialize_doc_document};
+use vibevalley_core::note::extract_note_preview;
 use vibevalley_core::note::starter::base_document_for_template;
 use vibevalley_protocol::{
     ApiError, BaseCellValue, BaseColumn, BaseColumnKind, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseMutateOp, BaseRow,
@@ -16,7 +17,7 @@ use vibevalley_protocol::{
 };
 
 use super::collab::{export_doc_snapshot, upsert_file_for_write};
-use super::{Maker, Manager, NOTE_USER_ORIGIN, is_user_actor, new_id, note_type_of, q, refused};
+use super::{Maker, Manager, NOTE_USER_ORIGIN, is_user_actor, new_id, q, refused};
 use crate::context::ApiResultExt as _;
 use crate::context::api::CallerContext;
 use crate::service::DbError;
@@ -57,7 +58,7 @@ pub(crate) struct ExecutedAgentCellOutcome {
 impl Manager {
     pub(super) async fn load_base_doc_async(&self, id: &str) -> Result<BaseDocument, ApiError> {
         let row = self.row_async(id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         if ty != NoteType::Base {
             return Err(refused(format!("note `{}` is `{}`, expected `base`", row.id, ty.as_str())));
         }
@@ -75,7 +76,7 @@ impl Manager {
     pub async fn base_view_async(&self, req: &BaseViewRequest) -> Result<BaseViewSnapshot, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
         let row = self.row_async(&req.id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         if ty != NoteType::Base {
             return Err(refused(format!("note `{}` is `{}`, expected `base`", row.id, ty.as_str())));
         }
@@ -93,7 +94,7 @@ impl Manager {
         let encoded = serialize_base_document(doc).map_err(refused)?;
         let _guard = self.note_lock(note_id).await;
         let row = self.row_async(note_id).await?;
-        let ty = note_type_of(&row.note_type)?;
+        let ty = row.note_type;
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let (collab_doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
 
@@ -137,7 +138,7 @@ impl Manager {
         let mut fresh_files = disk_files;
         fresh_files.insert("structure/base.json".to_owned(), encoded.into_bytes());
         let parsed_links_tx = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_files);
-        let preview_json_tx = Self::extract_note_preview_json(ty, &fresh_files);
+        let preview_tx = extract_note_preview(ty, &fresh_files);
 
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
@@ -157,7 +158,7 @@ impl Manager {
                         .note
                         .add_file_change_in_tx(tx, &id_tx, new_seq, &actor, Some(&frontiers_b64_tx), &written_paths_tx, &[], at)
                         .await?;
-                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, preview_json_tx.as_deref(), &actor, at).await
+                    Self::sync_note_links_in_tx(&svc_tx, tx, &id_tx, ty, &parsed_links_tx, Some(&preview_tx), &actor, at).await
                 })
             })
             .await
@@ -218,15 +219,14 @@ impl Manager {
                 && !note_id.trim().is_empty()
                 && !allowed_types.is_empty()
                 && let Some(target_note) = self.ctx.service.note.get(note_id.trim()).await.map_err(q)?
-                && let Ok(target_ty) = note_type_of(&target_note.note_type)
-                && !allowed_types.contains(&target_ty)
+                && !allowed_types.contains(&target_note.note_type)
             {
                 return Err(refused(format!(
                     "[{} ({})]: note '{}' has type '{}', expected one of {:?}",
                     col.id,
                     col.name,
                     note_id,
-                    target_ty.as_str(),
+                    target_note.note_type.as_str(),
                     allowed_types.iter().map(|t| t.as_str()).collect::<Vec<_>>()
                 )));
             }
@@ -245,9 +245,7 @@ impl Manager {
         if row.title == trimmed {
             return;
         }
-        let Ok(ty) = note_type_of(&row.note_type) else {
-            return;
-        };
+        let ty = row.note_type;
         let _ = self.storage.note.sync_manifest_title_async(&row.id, ty, trimmed).await;
         let svc = self.ctx.service.clone();
         let svc_tx = svc.clone();
@@ -365,7 +363,7 @@ impl Manager {
         let Ok(parent_row) = self.row_async(parent_base_id).await else {
             return;
         };
-        if note_type_of(&parent_row.note_type).ok() != Some(NoteType::Base) {
+        if parent_row.note_type != NoteType::Base {
             return;
         }
         let Ok(mut doc) = self.load_base_doc_async(parent_base_id).await else {

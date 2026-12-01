@@ -1,11 +1,11 @@
-import { computed, Text, untracked, View, type PressEvent, type ViewRef } from "nsh";
+import { computed, Text, untracked, View, type PressEvent } from "nsh";
 
 import { ISSUE_STATUS_TONES, type Issue, type IssueId, type Note, type NoteId } from "@vibevalley/protocol";
 import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../../../design/Icon";
+import { Pressable } from "../../../design/layout";
 import { Dot } from "../../../design/Tag";
-import { VdpAnchor } from "../../../infra/vdpProbe";
 import {
   estimateInlineRichTextOffset,
   type InlineSegment,
@@ -86,7 +86,6 @@ export function InlineRichText(props: InlineRichTextProps) {
   const runs = computed(() => groupInlineDisplayRuns(parseInlineLinkSegments(props.text)));
   const notesById = computed(() => new Map(props.notes.map((n) => [n.id, n])));
   const noteTitlesByRawId = computed(() => new Map<string, string>(props.notes.map((n) => [String(n.id), n.title])));
-  let containerRef: ViewRef | undefined;
   let lastWidth = 620;
 
   const handlePressContainer = (e?: PressEvent) => {
@@ -105,56 +104,30 @@ export function InlineRichText(props: InlineRichTextProps) {
     <If
       when={props.text.length > 0}
       else={
-        <View
-          ref={(el) => {
-            containerRef = el;
-          }}
+        <Pressable
           role="button"
           testID={props.testID}
+          text={() => props.text}
           onLayout={(e) => {
             if (e.bounds.size.width > 0) lastWidth = e.bounds.size.width;
           }}
-          onPress={() => props.onPressText?.(0)}
+          onPress={props.onPressText ? () => props.onPressText?.(0) : undefined}
           class="min-h-6 w-full justify-center px-1"
         >
-          <If when={props.testID}>
-            {(tid) => (
-              <VdpAnchor
-                testId={tid()}
-                role="button"
-                text={() => props.text}
-                getRef={() => containerRef}
-                onPress={props.onPressText ? () => props.onPressText?.(0) : undefined}
-              />
-            )}
-          </If>
           <Text class={`leading-6 text-faint ${props.textClass ?? "text-sm"}`}>{props.placeholder ?? ""}</Text>
-        </View>
+        </Pressable>
       }
     >
-      <View
-        ref={(el) => {
-          containerRef = el;
-        }}
-        role={props.onPressText ? "button" : undefined}
+      <Pressable
+        role={props.onPressText ? "button" : "text"}
         testID={props.testID}
+        text={() => props.text}
         onLayout={(e) => {
           if (e.bounds.size.width > 0) lastWidth = e.bounds.size.width;
         }}
-        onPress={(e) => handlePressContainer(e)}
+        onPress={props.onPressText ? (e) => handlePressContainer(e) : undefined}
         class={`min-h-6 w-full flex-row flex-wrap items-center gap-y-0.5 ${props.containerClass ?? "px-1"}`}
       >
-        <If when={props.testID}>
-          {(tid) => (
-            <VdpAnchor
-              testId={tid()}
-              role={props.onPressText ? "button" : "text"}
-              text={() => props.text}
-              getRef={() => containerRef}
-              onPress={props.onPressText ? () => props.onPressText?.(undefined) : undefined}
-            />
-          )}
-        </If>
         <Each of={runs()} key={(_, idx) => String(idx)}>
           {(run) => (
             <If
@@ -268,7 +241,7 @@ export function InlineRichText(props: InlineRichTextProps) {
             </If>
           )}
         </Each>
-      </View>
+      </Pressable>
     </If>
   );
 }

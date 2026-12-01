@@ -1,10 +1,4 @@
-import { z } from "zod";
-
 import { defineScenario } from "@vibevalley/vdp";
-
-const WorkspaceSessionSchema = z.object({
-  id: z.string().min(1),
-});
 
 export const chatSessionScenario = defineScenario({
   id: "chat-session",
@@ -17,15 +11,11 @@ export const chatSessionScenario = defineScenario({
     await v.nav("/workspace");
     await v.waitRoute("/workspace");
 
-    const opened = await v.rpc(
-      "session.openWorkspace",
-      {
-        runtime: "scripted",
-        permissionMode: "ask",
-        title: "Scripted Chat Session",
-      },
-      WorkspaceSessionSchema,
-    );
+    const opened = await v.rpc("session.openWorkspace", {
+      runtime: "scripted",
+      permissionMode: "ask",
+      title: "Scripted Chat Session",
+    });
 
     await v.rpc("session.send", {
       id: opened.id,

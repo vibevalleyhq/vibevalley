@@ -10,7 +10,6 @@ import { IconButton } from "../../../design/IconButton";
 import { createAct } from "../../../infra/act";
 import { api } from "../../../infra/api";
 import { onCleanup } from "../../../infra/solid";
-import { VdpAnchor } from "../../../infra/vdpProbe";
 import { LinkCard } from "./LinkCard";
 
 type EmbedBlockData = Extract<DocBlock, { type: "embed" }>;
@@ -132,8 +131,6 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
   return (
     // No frame of its own: the card, the post or the player inside is the block's single hairline.
     <View testID={`doc-embed-${props.block.id}`} class="relative min-w-0 gap-1.5">
-      <VdpAnchor testId={`doc-embed-${props.block.id}`} role="region" />
-
       <If when={loading()}>
         <View class="flex-row items-center gap-1.5">
           <Text class="text-2xs text-muted">{t("web.note.embed.loadingMeta")}</Text>
@@ -172,7 +169,6 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
                 onClick={() => void refreshMetadata()}
                 testid={`doc-embed-refresh-${props.block.id}`}
               />
-              <VdpAnchor testId={`doc-embed-open-${props.block.id}`} role="button" />
               <IconButton
                 icon="open"
                 size={12}
@@ -253,12 +249,10 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
                         onClick={() => void refreshMetadata()}
                         testid={`doc-embed-refresh-${props.block.id}`}
                       />
-                      <VdpAnchor testId={`doc-embed-open-${props.block.id}`} role="button" />
                       <Button size="compact" tone="quiet" testID={`doc-embed-open-${props.block.id}`} onPress={openExternalLink}>
                         {t("web.note.embed.openExternal")}
                       </Button>
                       <If when={embedUrl() !== undefined}>
-                        <VdpAnchor testId={`doc-embed-load-${props.block.id}`} role="button" />
                         <Button
                           size="compact"
                           tone="primary"
@@ -279,7 +273,6 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
               <View class="flex-row items-center justify-between gap-2 border-b border-line px-2.5 py-1.5">
                 <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{props.block.meta?.title ?? providerLabel(provider())}</Text>
                 <View class="shrink-0 flex-row items-center gap-1.5">
-                  <VdpAnchor testId={`doc-embed-open-${props.block.id}`} role="button" />
                   <Button size="compact" tone="quiet" testID={`doc-embed-open-${props.block.id}`} onPress={openExternalLink}>
                     {t("web.note.embed.openExternal")}
                   </Button>
@@ -320,7 +313,6 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
                 onClick={() => void refreshMetadata()}
                 testid={`doc-embed-refresh-${props.block.id}`}
               />
-              <VdpAnchor testId={`doc-embed-open-${props.block.id}`} role="button" />
               <IconButton
                 icon="open"
                 size={12}

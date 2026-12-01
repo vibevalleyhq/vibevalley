@@ -1,6 +1,8 @@
 import type { Milestone, Run } from "@vibevalley/protocol";
+import { SessionEventPage as SessionEventPageSchema } from "@vibevalley/protocol/schema";
 
 import { min, now, sampleChanges, sampleSession, working } from "../features/issue/model/issue.samples";
+import type { FixtureResponses } from "../infra/fixtures";
 import typicalTrajectory from "./trajectory/typical.json";
 
 const milestones: Milestone[] = [
@@ -40,8 +42,8 @@ const runs: Run[] = [
   },
 ];
 
-/** `{ op: data }` as vibevalley_bridge::fake reads responses.json. */
-export const responses: Record<string, unknown> = {
+/** `{ op: data }` as crates/server/src/gateway/bridge/fake.rs reads responses.json. */
+export const responses: FixtureResponses = {
   // The sample's first hunk header counts 7 and 11 lines for 2 and 7: corrected, so the review draws it with DiffView.
   "issue.diff.get": {
     ...sampleChanges,
@@ -52,7 +54,7 @@ export const responses: Record<string, unknown> = {
   "issue.conversation.get": null,
   // The same login-expiry session's log as the typical scenario's: a finished run and one still working, with the
   // trajectory the server projects for it.
-  "session.event.list": typicalTrajectory,
+  "session.event.list": SessionEventPageSchema.parse(typicalTrajectory),
 };
 
 const lastRun = (outcome: "completed" | "failed" | "interrupted", summary: string) => ({ outcome, summary, at: now - 6 * min });

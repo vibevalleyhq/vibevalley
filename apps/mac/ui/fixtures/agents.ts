@@ -1,5 +1,5 @@
 // The agents, runtimes and repos pages' part of the workbench fixture
-// (merged by workbench.ts): answers by op, as vibevalley_bridge::fake reads
+// (merged by workbench.ts): answers by op, as crates/server/src/gateway/bridge/fake.rs reads
 // responses.json. From VibeValley's own story data: the profile card
 // (features/agent/AgentsPage.stories.tsx) and the runtime detail
 // (features/runtime/RuntimesPage.stories.tsx); the helpers are the
@@ -17,6 +17,8 @@ import {
   type Skill,
   ToolsetValues,
 } from "@vibevalley/protocol";
+
+import type { FixtureResponses } from "../infra/fixtures";
 
 const now = Date.now();
 const hour = 3_600_000;
@@ -381,7 +383,7 @@ const validations: AgentValidation[] = [
   { id: "xiaolin", problems: [{ field: "persona", level: "warn", text: "还没写人设" }] },
 ];
 
-export const responses: Record<string, unknown> = {
+export const responses: FixtureResponses = {
   "agent.list": agents,
   "session.approval.list": [],
   "agent.template.list": templates,

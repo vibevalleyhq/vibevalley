@@ -7,6 +7,7 @@ import type { LibraryItem, Note, NoteCover } from "@vibevalley/protocol";
 import { Button } from "../../../design/Button";
 import { fileUrl } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
+import { Pressable } from "../../../design/layout";
 import { Slider } from "../../../design/Slider";
 import { toast } from "../../../design/toasts";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
@@ -15,7 +16,6 @@ import { api } from "../../../infra/api";
 import { pickFile } from "../../../infra/attachmentFile";
 import { libraryQuery } from "../../../infra/libraryQuery";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
-import { VdpAnchor } from "../../../infra/vdpProbe";
 import { useResolvedNoteMediaSrc } from "./resolveMediaSrc";
 
 export interface DocCoverBannerProps {
@@ -292,16 +292,16 @@ export function DocCoverBanner(props: DocCoverBannerProps) {
               offset={6}
               popupClass="rounded-lg border border-line bg-elevated p-3 shadow-float"
               trigger={
-                <View
+                <Pressable
                   role="button"
                   testID="doc-cover-add"
                   accessibilityLabel={t("web.note.cover.add")}
+                  onPress={() => pickerOpen.set(!untracked(pickerOpen))}
                   class="flex-row items-center gap-1.5 rounded-md px-2 py-1 hover:bg-hover"
                 >
-                  <VdpAnchor testId="doc-cover-add" role="button" onPress={() => pickerOpen.set(!untracked(pickerOpen))} />
                   <Icon name="image" size={13} tone="faint" />
                   <Text class="text-xs font-medium text-muted">{t("web.note.cover.add")}</Text>
-                </View>
+                </Pressable>
               }
             >
               {renderPickerContent()}
@@ -310,89 +310,86 @@ export function DocCoverBanner(props: DocCoverBannerProps) {
         }
       >
         {(src) => (
-          <>
-            <VdpAnchor testId="doc-cover-strip" role="region" />
-            <View
-              ref={(el) => {
-                stripRef = el;
-              }}
-              {...dragPan.panHandlers}
-              testID="doc-cover-strip"
-              class="group relative mb-2 h-40 overflow-hidden rounded-xl border border-line bg-side"
-            >
-              <VvResolvedMedia
-                testID={`doc-cover-img-${props.note.id}`}
-                parentId="doc-cover-strip"
-                src={() => src()}
-                accessibilityLabel={props.note.title}
-                class="h-40 w-full"
-                style={{ objectFit: "cover", objectPosition: `50% ${Math.round(activeFocalY() * 100)}%` }}
-              />
-              <View class="absolute top-2 right-2 z-10 flex-row items-center gap-1.5 rounded-lg border border-line bg-elevated/90 p-1 shadow-float opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-                <If
-                  when={repositioning()}
-                  else={
-                    <>
-                      <Popover
-                        open={pickerOpen()}
-                        onOpenChange={(e) => {
-                          pickerOpen.set(e.open);
-                          if (!e.open) libraryPickerOpen.set(false);
-                        }}
-                        placement="bottom"
-                        align="end"
-                        offset={6}
-                        popupClass="rounded-lg border border-line bg-elevated p-3 shadow-float"
-                        trigger={
-                          <View role="button" testID="doc-cover-change" class="flex-row items-center gap-1 rounded-md px-2 py-1 hover:bg-hover">
-                            <Icon name="image" size={12} tone="muted" />
-                            <Text class="text-xs font-medium text-ink">{t("web.note.cover.change")}</Text>
-                          </View>
-                        }
-                      >
-                        {renderPickerContent()}
-                      </Popover>
-                      <View
-                        role="button"
-                        testID="doc-cover-reposition"
-                        onPress={handleStartReposition}
-                        class="flex-row items-center gap-1 rounded-md px-2 py-1 hover:bg-hover"
-                      >
-                        <Icon name="moveUp" size={12} tone="muted" />
-                        <Text class="text-xs font-medium text-ink">{t("web.note.cover.reposition")}</Text>
-                      </View>
-                      <View
-                        role="button"
-                        testID="doc-cover-remove"
-                        onPress={handleRemove}
-                        class="flex-row items-center gap-1 rounded-md px-2 py-1 hover:bg-bad-soft"
-                      >
-                        <Icon name="delete" size={12} tone="berry" />
-                        <Text class="text-xs font-medium text-berry">{t("web.note.cover.remove")}</Text>
-                      </View>
-                    </>
-                  }
-                >
-                  <View class="flex-row items-center gap-2 px-1">
-                    <View class="w-28">
-                      <Slider
-                        value={draftFocalY()}
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        label={t("web.note.cover.reposition")}
-                        testid="doc-cover-focal-slider"
-                        onChange={(v) => draftFocalY.set(clampFocal(v))}
-                      />
+          <View
+            ref={(el) => {
+              stripRef = el;
+            }}
+            {...dragPan.panHandlers}
+            testID="doc-cover-strip"
+            class="group relative mb-2 h-40 overflow-hidden rounded-xl border border-line bg-side"
+          >
+            <VvResolvedMedia
+              testID={`doc-cover-img-${props.note.id}`}
+              parentId="doc-cover-strip"
+              src={() => src()}
+              accessibilityLabel={props.note.title}
+              class="h-40 w-full"
+              style={{ objectFit: "cover", objectPosition: `50% ${Math.round(activeFocalY() * 100)}%` }}
+            />
+            <View class="absolute top-2 right-2 z-10 flex-row items-center gap-1.5 rounded-lg border border-line bg-elevated/90 p-1 shadow-float opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+              <If
+                when={repositioning()}
+                else={
+                  <>
+                    <Popover
+                      open={pickerOpen()}
+                      onOpenChange={(e) => {
+                        pickerOpen.set(e.open);
+                        if (!e.open) libraryPickerOpen.set(false);
+                      }}
+                      placement="bottom"
+                      align="end"
+                      offset={6}
+                      popupClass="rounded-lg border border-line bg-elevated p-3 shadow-float"
+                      trigger={
+                        <View role="button" testID="doc-cover-change" class="flex-row items-center gap-1 rounded-md px-2 py-1 hover:bg-hover">
+                          <Icon name="image" size={12} tone="muted" />
+                          <Text class="text-xs font-medium text-ink">{t("web.note.cover.change")}</Text>
+                        </View>
+                      }
+                    >
+                      {renderPickerContent()}
+                    </Popover>
+                    <View
+                      role="button"
+                      testID="doc-cover-reposition"
+                      onPress={handleStartReposition}
+                      class="flex-row items-center gap-1 rounded-md px-2 py-1 hover:bg-hover"
+                    >
+                      <Icon name="moveUp" size={12} tone="muted" />
+                      <Text class="text-xs font-medium text-ink">{t("web.note.cover.reposition")}</Text>
                     </View>
-                    <Button size="compact" tone="primary" testID="doc-cover-reposition-done" onPress={handleDoneReposition}>
-                      {t("web.note.cover.repositionDone")}
-                    </Button>
+                    <View
+                      role="button"
+                      testID="doc-cover-remove"
+                      onPress={handleRemove}
+                      class="flex-row items-center gap-1 rounded-md px-2 py-1 hover:bg-bad-soft"
+                    >
+                      <Icon name="delete" size={12} tone="berry" />
+                      <Text class="text-xs font-medium text-berry">{t("web.note.cover.remove")}</Text>
+                    </View>
+                  </>
+                }
+              >
+                <View class="flex-row items-center gap-2 px-1">
+                  <View class="w-28">
+                    <Slider
+                      value={draftFocalY()}
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      label={t("web.note.cover.reposition")}
+                      testid="doc-cover-focal-slider"
+                      onChange={(v) => draftFocalY.set(clampFocal(v))}
+                    />
                   </View>
-                </If>
-              </View>
+                  <Button size="compact" tone="primary" testID="doc-cover-reposition-done" onPress={handleDoneReposition}>
+                    {t("web.note.cover.repositionDone")}
+                  </Button>
+                </View>
+              </If>
             </View>
-          </>
+          </View>
         )}
       </If>
     </View>

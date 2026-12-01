@@ -279,7 +279,13 @@ pub struct Meta {
 
 /// `metaOf`: one that does not read is none.
 pub fn meta_of(raw: Option<&str>) -> Meta {
-    raw.and_then(|r| serde_json::from_str(r).ok()).unwrap_or_default()
+    let Some(raw) = raw else {
+        return Meta::default();
+    };
+    serde_json::from_str(raw).unwrap_or_else(|err| {
+        tracing::error!(error = %err, "failed to decode channel message meta");
+        Meta::default()
+    })
 }
 
 /// `metaText`: empty strings, false and empty lists left out.
@@ -309,7 +315,13 @@ pub(super) fn reactions_of(raw: Option<&str>) -> Vec<(String, Vec<String>)> {
             d.deserialize_map(V)
         }
     }
-    raw.and_then(|r| serde_json::from_str::<InOrder>(r).ok()).map(|r| r.0).unwrap_or_default()
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    serde_json::from_str::<InOrder>(raw).map(|r| r.0).unwrap_or_else(|err| {
+        tracing::error!(error = %err, "failed to decode channel message reactions");
+        Vec::new()
+    })
 }
 
 pub(super) fn reactions_text(r: &[(String, Vec<String>)]) -> Option<String> {
