@@ -570,10 +570,69 @@ pub struct ChannelSummary {
     pub unread_under: BTreeMap<String, i64>,
 }
 
+/// One message as the channel feed folder needs it (`vibevalley_core::channel::fold_feed`): no text or payloads cross the bridge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FeedFoldEntry {
+    /// Who said it; empty for a notice, which never joins a run.
+    pub sender: String,
+    pub at: i64,
+    /// Calendar day bucket (local `YYYY-M-D`): a new day starts with a day line.
+    pub day_key: String,
+    pub is_reply: bool,
+    pub has_reactions: bool,
+    pub starts_thread: bool,
+}
+
+/// How the feed draws one message, in the order the entries came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FeedFoldRow {
+    /// Drawn under the previous message's sender header.
+    pub continues: bool,
+    /// A day line goes above it.
+    pub new_day: bool,
+}
+
+/// What a quick-switcher row leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum SwitchTargetKind {
+    #[serde(rename = "channel")]
+    Channel,
+    #[serde(rename = "direct")]
+    Direct,
+    #[serde(rename = "thread")]
+    Thread,
+    /// A teammate with no direct channel yet: choosing it opens one.
+    #[serde(rename = "profile")]
+    Profile,
+}
+
+/// One quick-switcher row (`vibevalley_core::channel::rank_switch_targets` orders them).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SwitchTarget {
+    pub kind: SwitchTargetKind,
+    /// Channel id, or profile id when no direct channel exists yet.
+    pub id: String,
+    pub label: String,
+    pub hint: String,
+    pub unread: i64,
+    pub at: i64,
+}
+
 #[cfg(feature = "ts-gen")]
 crate::typescript::module! {
     "channel";
     types: [MessageKind,
+    FeedFoldEntry,
+    FeedFoldRow,
+    SwitchTargetKind,
+    SwitchTarget,
     ChannelSummary,
     Notify,
     Embed,

@@ -3,11 +3,22 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import { agentParticipant, type Channel, type Chat, LOCAL_USER_PARTICIPANT, type MessageId, type SettingsStatus, type SliceBundle } from "@vibevalley/protocol";
+import {
+  agentParticipant,
+  type Channel,
+  type Chat,
+  type FeedFoldEntry,
+  LOCAL_USER_PARTICIPANT,
+  type MessageId,
+  type SettingsStatus,
+  type SliceBundle,
+} from "@vibevalley/protocol";
 
 import { fakeHost, type FakeHost } from "../../../fixtures/fakeHost";
 import { SCENARIO_NOW, type ScenarioDensity, scenarios } from "../../../fixtures/scenarios";
-import { channelLabel, channelTime, feedOf, sidebarChannelsOf } from "../model/places";
+import { channelTime } from "../../../infra/base/format";
+import { setCoreBridgeForTest } from "../../../infra/rich";
+import { channelLabel, feedOf, sidebarChannelsOf } from "../model/places";
 
 const min = 60_000;
 const day = 24 * 60 * min;
@@ -271,7 +282,7 @@ test("Chat displays server-localized runtime API-key error in channel sidebar pr
   expect(app.shows(`id:thread-general:1 >> text:${t("shared.join.labeled", { label: "Ada #4", text: localized })}`)).toBe(true);
 });
 
-test("feedOf does not fold a follow-up message directly under a reacted message", () => {
+test("feedOf hands Rust each message's fold facts and keeps its rows; without VvCore every message stands alone", () => {
   setLocale("zh");
   const first = {
     id: "m1" as MessageId,
@@ -293,10 +304,29 @@ test("feedOf does not fold a follow-up message directly under a reacted message"
   };
   const second = { ...first, id: "m2" as MessageId, number: 2, text: "第二段", at: SCENARIO_NOW - min, reactions: [] };
   const third = { ...second, id: "m3" as MessageId, number: 3, text: "第三段", at: SCENARIO_NOW - 30_000 };
-  const items = feedOf(undefined, [first, second, third], "", new Date(SCENARIO_NOW));
-  expect(items[0]?.continues).toBe(false);
-  expect(items[1]?.continues).toBe(false);
-  expect(items[2]?.continues).toBe(true);
+  expect(feedOf(undefined, [first, second, third], "", new Date(SCENARIO_NOW)).map((i) => i.continues)).toEqual([false, false, false]);
+  let seen: readonly FeedFoldEntry[] = [];
+  const restore = setCoreBridgeForTest({
+    foldChannelFeed: (entries) => {
+      seen = entries;
+      return entries.map((_, i) => ({ continues: i === 2, newDay: i === 0 }));
+    },
+  });
+  try {
+    const items = feedOf(undefined, [first, second, third], "", new Date(SCENARIO_NOW));
+    expect(seen.map((e) => [e.sender, e.hasReactions, e.isReply, e.startsThread])).toEqual([
+      [LOCAL_USER_PARTICIPANT, true, false, false],
+      [LOCAL_USER_PARTICIPANT, false, false, false],
+      [LOCAL_USER_PARTICIPANT, false, false, false],
+    ]);
+    expect(items.map((i) => [i.continues, i.day !== undefined])).toEqual([
+      [false, true],
+      [false, false],
+      [true, false],
+    ]);
+  } finally {
+    restore();
+  }
 });
 
 test("Chat does not carry stale cross-page note context pill when navigating from /notes to /chat", async () => {

@@ -7,6 +7,50 @@ import type { NoteCard, NoteViewContext } from "../note/shapes.gen";
 export const MessageKindValues = ["chat", "dispatch", "report", "notice"] as const;
 export type MessageKind = (typeof MessageKindValues)[number];
 
+/**
+ * One message as the channel feed folder needs it (`vibevalley_core::channel::fold_feed`): no text or payloads cross the bridge.
+ */
+export type FeedFoldEntry = {
+/**
+ * Who said it; empty for a notice, which never joins a run.
+ */
+sender: string, at: number,
+/**
+ * Calendar day bucket (local `YYYY-M-D`): a new day starts with a day line.
+ */
+dayKey: string, isReply: boolean, hasReactions: boolean, startsThread: boolean, };
+
+/**
+ * How the feed draws one message, in the order the entries came.
+ */
+export type FeedFoldRow = {
+/**
+ * Drawn under the previous message's sender header.
+ */
+continues: boolean,
+/**
+ * A day line goes above it.
+ */
+newDay: boolean, };
+
+/**
+ * What a quick-switcher row leads to.
+ */
+export const SwitchTargetKindValues = ["channel", "direct", "thread", "profile"] as const;
+/**
+ * What a quick-switcher row leads to.
+ */
+export type SwitchTargetKind = (typeof SwitchTargetKindValues)[number];
+
+/**
+ * One quick-switcher row (`vibevalley_core::channel::rank_switch_targets` orders them).
+ */
+export type SwitchTarget = { kind: SwitchTargetKind,
+/**
+ * Channel id, or profile id when no direct channel exists yet.
+ */
+id: string, label: string, hint: string, unread: number, at: number, };
+
 export type ChannelSummary = { unreadTotal: number, unreadUnder: { [key in string]: number }, };
 
 export const NotifyValues = ["all", "mentions", "none"] as const;

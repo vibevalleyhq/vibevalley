@@ -287,3 +287,170 @@ mod tests {
         assert_eq!(kept, golden, "{path} is stale: run `just gen-goldens`");
     }
 }
+
+/// Messages by the same sender within this many milliseconds share one header.
+const RUN_MS: i64 = 5 * 60_000;
+
+/// Which messages join the run above them and which start a new day: a run breaks at a reply, after a message
+/// with reactions or a thread, at a notice, after five minutes, and at a new day.
+pub fn fold_feed(entries: &[FeedFoldEntry]) -> Vec<FeedFoldRow> {
+    let mut day: Option<&str> = None;
+    entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let new_day = day != Some(e.day_key.as_str());
+            day = Some(e.day_key.as_str());
+            let continues = !new_day
+                && i.checked_sub(1).and_then(|p| entries.get(p)).is_some_and(|before| {
+                    !e.is_reply
+                        && !before.has_reactions
+                        && !before.starts_thread
+                        && !e.sender.is_empty()
+                        && before.sender == e.sender
+                        && e.at - before.at < RUN_MS
+                        && before.day_key == e.day_key
+                });
+            FeedFoldRow { continues, new_day }
+        })
+        .collect()
+}
+
+/// The switcher's rows for `query`, best first, as indices into `targets`: a leading `#` keeps channels and threads,
+/// `@` keeps people (full-width `＃` and `＠` too); labels that start with the words come first, then the most unread,
+/// the newest, and the id. `spelled` says whether a label contains the words (case and pinyin are its business).
+pub fn rank_switch_targets(targets: &[SwitchTarget], query: &str, max: usize, spelled: impl Fn(&str, &str) -> bool) -> Vec<u32> {
+    let typed = query.trim().to_lowercase();
+    let typed = typed.strip_prefix('＃').map_or_else(|| typed.clone(), |rest| format!("#{rest}"));
+    let typed = typed.strip_prefix('＠').map_or_else(|| typed.clone(), |rest| format!("@{rest}"));
+    let only = typed.chars().next().filter(|c| *c == '#' || *c == '@');
+    let words = if only.is_some() { &typed[1..] } else { typed.as_str() };
+    let starts = |t: &SwitchTarget| {
+        let label = t.label.to_lowercase();
+        let bare = label.strip_prefix(['#', '@']).unwrap_or(&label);
+        u8::from(words.is_empty() || !bare.starts_with(words))
+    };
+    let mut kept: Vec<u32> = (0..targets.len() as u32)
+        .filter(|&i| {
+            let t = &targets[i as usize];
+            let kind_ok = match only {
+                Some('#') => matches!(t.kind, SwitchTargetKind::Channel | SwitchTargetKind::Thread),
+                Some(_) => matches!(t.kind, SwitchTargetKind::Direct | SwitchTargetKind::Profile),
+                None => true,
+            };
+            kind_ok && spelled(&t.label, words)
+        })
+        .collect();
+    kept.sort_by(|&a, &b| {
+        let (a, b) = (&targets[a as usize], &targets[b as usize]);
+        starts(a)
+            .cmp(&starts(b))
+            .then(b.unread.cmp(&a.unread))
+            .then(b.at.cmp(&a.at))
+            .then(compare_text(&a.id, &b.id))
+    });
+    kept.truncate(max);
+    kept
+}
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+
+    fn target(kind: SwitchTargetKind, id: &str, label: &str, unread: i64, at: i64) -> SwitchTarget {
+        SwitchTarget {
+            kind,
+            id: id.into(),
+            label: label.into(),
+            hint: String::new(),
+            unread,
+            at,
+        }
+    }
+
+    fn ranked(targets: &[SwitchTarget], query: &str) -> Vec<String> {
+        let contains = |text: &str, q: &str| text.to_lowercase().contains(q);
+        rank_switch_targets(targets, query, 12, contains)
+            .into_iter()
+            .map(|i| targets[i as usize].id.clone())
+            .collect()
+    }
+
+    #[test]
+    fn prefixes_pick_kinds_and_starting_labels_rank_first() {
+        let all = [
+            target(SwitchTargetKind::Channel, "c1", "#design", 0, 10),
+            target(SwitchTargetKind::Channel, "c2", "#redesign", 3, 20),
+            target(SwitchTargetKind::Direct, "d1", "@Dana", 1, 5),
+            target(SwitchTargetKind::Profile, "p1", "@Desi", 0, 0),
+            target(SwitchTargetKind::Thread, "t1", "Design review", 0, 30),
+        ];
+        assert_eq!(ranked(&all, "des"), vec!["t1", "c1", "p1", "c2"]);
+        assert_eq!(ranked(&all, "#des"), vec!["t1", "c1", "c2"]);
+        assert_eq!(ranked(&all, "＠d"), vec!["d1", "p1"]);
+        assert_eq!(ranked(&all, ""), vec!["c2", "d1", "t1", "c1", "p1"]);
+    }
+}
+
+#[cfg(test)]
+mod feed_tests {
+    use super::*;
+
+    fn entry(sender: &str, at: i64, day: &str) -> FeedFoldEntry {
+        FeedFoldEntry {
+            sender: sender.into(),
+            at,
+            day_key: day.into(),
+            is_reply: false,
+            has_reactions: false,
+            starts_thread: false,
+        }
+    }
+
+    fn folded(entries: &[FeedFoldEntry]) -> Vec<(bool, bool)> {
+        fold_feed(entries).iter().map(|r| (r.continues, r.new_day)).collect()
+    }
+
+    #[test]
+    fn a_sender_run_shares_a_header_until_a_break() {
+        let min = 60_000;
+        let mut reply = entry("a", 3 * min, "d1");
+        reply.is_reply = true;
+        let mut reacted = entry("a", 4 * min, "d1");
+        reacted.has_reactions = true;
+        let rows = folded(&[
+            entry("a", 0, "d1"),
+            entry("a", min, "d1"),
+            entry("b", 2 * min, "d1"),
+            reply,
+            reacted,
+            entry("a", 5 * min, "d1"),
+            entry("a", 20 * min, "d1"),
+            entry("", 21 * min, "d1"),
+            entry("", 22 * min, "d1"),
+            entry("a", 23 * min, "d2"),
+        ]);
+        assert_eq!(
+            rows,
+            vec![
+                (false, true),
+                (true, false),
+                (false, false),
+                (false, false),
+                (true, false),
+                (false, false),
+                (false, false),
+                (false, false),
+                (false, false),
+                (false, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_message_after_a_thread_starts_its_own_header() {
+        let mut root = entry("a", 0, "d1");
+        root.starts_thread = true;
+        assert_eq!(folded(&[root, entry("a", 1, "d1")]), vec![(false, true), (false, false)]);
+    }
+}

@@ -170,6 +170,27 @@ export const AttachmentFile = z.object({
   name: z.string(),
 }) satisfies Codec<T.AttachmentFile>;
 export const MessageKind = z.enum(T.MessageKindValues) satisfies Codec<T.MessageKind>;
+export const FeedFoldEntry = z.object({
+  sender: z.string(),
+  at: z.number(),
+  dayKey: z.string(),
+  isReply: z.boolean(),
+  hasReactions: z.boolean(),
+  startsThread: z.boolean(),
+}) satisfies Codec<T.FeedFoldEntry>;
+export const FeedFoldRow = z.object({
+  continues: z.boolean(),
+  newDay: z.boolean(),
+}) satisfies Codec<T.FeedFoldRow>;
+export const SwitchTargetKind = z.enum(T.SwitchTargetKindValues) satisfies Codec<T.SwitchTargetKind>;
+export const SwitchTarget = z.object({
+  kind: SwitchTargetKind,
+  id: z.string(),
+  label: z.string(),
+  hint: z.string(),
+  unread: z.number(),
+  at: z.number(),
+}) satisfies Codec<T.SwitchTarget>;
 export const ChannelSummary = z.object({
   unreadTotal: z.number(),
   unreadUnder: z.record(z.string(), z.number()),

@@ -23,7 +23,7 @@ import { mix } from "../../../design/tone";
 import { useAgent, useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
-import { tookText, spentText } from "../../../infra/base/format";
+import { tookText, spentText, workbenchClock } from "../../../infra/base/format";
 import { createSelector } from "../../../infra/base/selector";
 import { followed, useMessage } from "../../../infra/channelFollow";
 import { channelOf } from "../../../infra/channelMeta";
@@ -37,7 +37,7 @@ import { NoteCard } from "../../note";
 import { RunSteps } from "../../session";
 import { chatSay, editingId, pendingLines, prefillComposer, setEditingId } from "../model/composing";
 import { useMarkedFollowed, useMarkRead } from "../model/marks";
-import { feedOf, firstUnreadId, orchestratorTyping, workbenchClock, messagePath, chatPath, parentAt, unreadIn } from "../model/places";
+import { feedOf, firstUnreadId, orchestratorTyping, messagePath, chatPath, parentAt, unreadIn } from "../model/places";
 import { Attachments, EditBox, Embeds, handleChannelGenUiAction, LinkedMessages, MessageBody, MessageTools, Reactions, ReplyQuote } from "./MessageParts";
 import { Dot, PhaseGlyph, SenderFace, ThinkingDots, phaseDot, sessionPhaseText, dutyShort, runtimeLabel } from "./presence";
 

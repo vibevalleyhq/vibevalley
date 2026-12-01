@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, SwitchTarget, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** Tabular labels and series extracted from a chart specification. */
 export interface VvChartTableData {
@@ -551,6 +551,10 @@ export interface VvCoreModule {
   nextAnnotationNumber: (annotations: MediaAnnotation[]) => number;
   /** Groups merged issue activity entries by calendar day and folds runs of 3+ quiet milestones (`vibevalley_core::brief::fold_activity`). */
   foldActivity: (entries: ActivityFoldEntry[], commentsOnly: boolean, expanded: string[]) => ActivityFoldRow[];
+  /** Which channel messages join the run above them and which start a day (`vibevalley_core::channel::fold_feed`). */
+  foldChannelFeed: (entries: FeedFoldEntry[]) => FeedFoldRow[];
+  /** The quick switcher's rows for `query`, best first, as indices into `targets`, matched by case and pinyin (`vibevalley_core::channel::rank_switch_targets`). */
+  rankSwitchTargets: (targets: SwitchTarget[], query: string, max: number) => number[];
   /** True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_core::note::path::is_text_file`). */
   isTextMime: (mime: string, path: string) => boolean;
   /** Formats closed issue status text from status and optional delivery/cancel reason (`vibevalley_core::rules::closed_text_parts`). */

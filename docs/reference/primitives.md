@@ -85,6 +85,10 @@
 | `spentText` | `base/format.ts` |  |
 | `roughSpanText` | `base/format.ts` | How long, in rough words: floored to under a minute, minutes, hours or days. Not the short span of a presence line. |
 | `formatTokens` | `base/format.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
+| `dayKeyOf` | `base/format.ts` | The local calendar day of a moment, as a bucket key (`YYYY-M-D`). |
+| `dayLabel` | `base/format.ts` | A day line's words: today, yesterday, or month and day. |
+| `workbenchClock` | `base/format.ts` | A 12-hour clock with its morning or afternoon word. |
+| `channelTime` | `base/format.ts` | A list row's time: the clock today, yesterday, month/day this year, the full date before. |
 | `isObject` | `base/guards.ts` | Not null, not an array: a record to read keys of. |
 | `isObjectOrArray` | `base/guards.ts` | An object or an array. |
 | `parseJsonValueObject` | `base/json.ts` | Parses `raw` as a JSON object with recursive `JsonValue` values (for `DesignJsonObject` state). |

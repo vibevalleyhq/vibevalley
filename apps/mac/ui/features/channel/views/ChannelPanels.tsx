@@ -15,6 +15,7 @@ import { createAct } from "../../../infra/act";
 import { useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
 import { Keyed, useNow } from "../../../infra/base/dom";
+import { workbenchClock } from "../../../infra/base/format";
 import { channelOf, defaultOf } from "../../../infra/channelMeta";
 import { orchestratorMood, useBoardSlice, useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { ready, settingsQuery, useQuery } from "../../../infra/query";
@@ -23,18 +24,7 @@ import { useLatest } from "../../../infra/state/atom";
 import { useIntents } from "../../../infra/state/intent";
 import { NoteCard } from "../../note";
 import { archiveSet, markState, notifySet, sameMessage, setMark, useMarkedChat } from "../model/marks";
-import {
-  channelLabel,
-  chatPath,
-  directPeerOf,
-  issueThreadOf,
-  messagePath,
-  threadOwnerOf,
-  threadsIn,
-  threadTitle,
-  topsOf,
-  workbenchClock,
-} from "../model/places";
+import { channelLabel, chatPath, directPeerOf, issueThreadOf, messagePath, threadOwnerOf, threadsIn, threadTitle, topsOf } from "../model/places";
 import { BarButton, orchestratorMoodLabels } from "./ChannelSidebar";
 import { Composer, FileDrop } from "./Composer";
 import { notifyOptions } from "./Dialogs";

@@ -11,10 +11,12 @@ import {
   type Issue,
   type Session,
   type SessionView,
+  type SwitchTarget,
 } from "@vibevalley/protocol";
 
-import { compareStrings, or, spelled } from "../../../infra/base/search";
+import { dayKeyOf, dayLabel } from "../../../infra/base/format";
 import { channelLabel, channelName, channelOf, defaultOf, topsOf } from "../../../infra/channelMeta";
+import { coreBridge } from "../../../infra/rich";
 
 export { channelLabel, channelName, topsOf };
 
@@ -146,44 +148,35 @@ export function threadTitle(thread: Channel, issues: Issue[] = [], sessions: Ses
 interface FeedItem {
   message: ChatMessage;
   thread?: Channel;
-  /** True when grouped under the previous message's sender header (same day, within 5 minutes, non-reply). */
+  /** Drawn under the previous message's sender header, as Rust's `fold_feed` decides. */
   continues: boolean;
   day?: string;
 }
 
-const runMs = 5 * 60000;
-
-const senderOf = (m: ChatMessage) => (m.kind === "notice" ? "" : m.from);
-
+/** The channel's messages as the list draws them; without `VvCore` (headless tests) each message stands alone. */
 export function feedOf(chat: Chat | undefined, said: readonly ChatMessage[], filter = "", now = new Date()): FeedItem[] {
   const threads = new Map<string, Channel>();
   for (const c of chat?.channels ?? []) if (c.type === "thread" && c.root) threads.set(c.root, c);
   const q = filter.trim().toLowerCase();
   const messages = said.filter((m) => !q || m.text.toLowerCase().includes(q));
-  let day = "";
+  const rows = coreBridge()?.foldChannelFeed?.(
+    messages.map((m) => ({
+      sender: m.kind === "notice" ? "" : m.from,
+      at: Math.round(m.at),
+      dayKey: dayKeyOf(m.at),
+      isReply: m.replyTo !== undefined,
+      hasReactions: m.reactions.length > 0,
+      startsThread: threads.has(m.id),
+    })),
+  );
   return messages.map((m, i) => {
-    const label = dayLabel(m.at, now);
-    const before = i > 0 ? messages[i - 1] : undefined;
     const thread = threads.get(m.id);
-    const item: FeedItem = {
+    return {
       message: m,
       ...(thread ? { thread } : {}),
-      continues:
-        !!before &&
-        m.replyTo === undefined &&
-        before.reactions.length === 0 &&
-        !threads.has(before.id) &&
-        senderOf(before) === senderOf(m) &&
-        senderOf(m) !== "" &&
-        m.at - before.at < runMs &&
-        dayLabel(before.at, now) === label,
+      continues: rows?.[i]?.continues ?? false,
+      ...(rows?.[i]?.newDay === true ? { day: dayLabel(m.at, now) } : {}),
     };
-    if (label !== day) {
-      day = label;
-      item.day = label;
-      item.continues = false;
-    }
-    return item;
   });
 }
 
@@ -202,47 +195,6 @@ export function orchestratorTyping(
       };
   }
   return undefined;
-}
-
-const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-
-function dayLabel(at: number, now = new Date()) {
-  const d = new Date(Math.round(at));
-  if (sameDay(d, now)) return t("web.base.time.today");
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (sameDay(d, yesterday)) return t("web.base.time.yesterday");
-  return t("web.base.time.monthDay", { month: d.getMonth() + 1, day: d.getDate() });
-}
-
-export function workbenchClock(at: number) {
-  const d = new Date(Math.round(at));
-  const h12 = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
-  return t("web.base.time.clock", { am: d.getHours() < 12, hh: String(h12).padStart(2, "0"), mm: String(d.getMinutes()).padStart(2, "0") });
-}
-
-export function channelTime(at: number | undefined, now = Date.now()): string {
-  if (at === undefined || at <= 0) return "";
-  const d = new Date(Math.round(at));
-  const ref = new Date(Math.round(now));
-  if (sameDay(d, ref)) {
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  }
-  const yesterday = new Date(ref);
-  yesterday.setDate(ref.getDate() - 1);
-  if (sameDay(d, yesterday)) return t("web.base.time.yesterday");
-  if (d.getFullYear() === ref.getFullYear()) return `${d.getMonth() + 1}/${d.getDate()}`;
-  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
-}
-
-export interface SwitchTarget {
-  readonly kind: "channel" | "direct" | "thread" | "profile";
-  /** Channel id, or profile id when no direct channel exists yet. */
-  readonly id: string;
-  readonly label: string;
-  readonly hint: string;
-  readonly unread: number;
-  readonly at: number;
 }
 
 const switchMax = 12;
@@ -282,15 +234,7 @@ export function switchTargets(
       .filter((p) => !peers.has(agentParticipant(p.id)))
       .map((p): SwitchTarget => ({ kind: "profile", id: p.id, label: `@${p.name}`, hint: t("web.channel.switcher.newDirect"), unread: 0, at: 0 })),
   ];
-  // Normalize full-width Chinese IME `#` and `@` prefixes.
-  const typed = query.trim().toLowerCase().replace(/^＃/u, "#").replace(/^＠/u, "@");
-  const only = typed.startsWith("#") ? "hash" : typed.startsWith("@") ? "at" : undefined;
-  const words = only ? typed.slice(1) : typed;
-  const kept = targets.filter((target) => {
-    if (only === "hash" && target.kind !== "channel" && target.kind !== "thread") return false;
-    if (only === "at" && target.kind !== "direct" && target.kind !== "profile") return false;
-    return spelled(target.label, words);
-  });
-  const starts = (target: SwitchTarget) => (words !== "" && target.label.toLowerCase().replace(/^[#@]/u, "").startsWith(words) ? 0 : 1);
-  return kept.toSorted((a, b) => or(starts(a) - starts(b), b.unread - a.unread, b.at - a.at, compareStrings(a.id, b.id))).slice(0, switchMax);
+  // Rust ranks them, matching pinyin; without `VvCore` (headless tests) they keep the sidebar's order.
+  const ranked = coreBridge()?.rankSwitchTargets?.(targets, query, switchMax);
+  return ranked === undefined ? targets.slice(0, switchMax) : ranked.flatMap((i) => targets[i] ?? []);
 }

@@ -2,6 +2,7 @@ import { signal, Text, untracked, View } from "nsh";
 import { Command } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
+import type { SwitchTarget } from "@vibevalley/protocol";
 
 import { Dialog } from "../../../design/Dialog";
 import { OrchestratorFace } from "../../../design/domain/Face";
@@ -17,7 +18,7 @@ import { useBoardSlice, useCollabSlice, useSessionsSlice } from "../../../infra/
 import { useRouter } from "../../../infra/router";
 import { createMemo } from "../../../infra/solid";
 import { defineAtom } from "../../../infra/state/atom";
-import { chatPath, directPeerOf, type SwitchTarget, switchTargets } from "../model/places";
+import { chatPath, directPeerOf, switchTargets } from "../model/places";
 import { Count, HelperFace } from "./presence";
 
 const shown = defineAtom(false);

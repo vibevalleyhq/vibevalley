@@ -32,6 +32,7 @@ import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
 import { api, background, reasonOf } from "../../../infra/api";
 import { fileUrl, openAttachment, playAudio, useAttachmentFile } from "../../../infra/attachmentFile";
+import { workbenchClock } from "../../../infra/base/format";
 import { useMessage } from "../../../infra/channelFollow";
 import { channelOf } from "../../../infra/channelMeta";
 import { useCollabSlice } from "../../../infra/frame";
@@ -44,7 +45,7 @@ import { pendingNewIssue } from "../../../infra/state/issueDraft";
 import { noteHref, noteTypeLabel } from "../../note";
 import { chatSay, drafts, type Said } from "../model/composing";
 import { pinSet, reactionSet, sameMessage, sameReaction, setMark, markUnread, unreadMark } from "../model/marks";
-import { workbenchClock, type LinkedMessage, channelLabel, linkedMessages, messagePath } from "../model/places";
+import { type LinkedMessage, channelLabel, linkedMessages, messagePath } from "../model/places";
 import { buildPromotedIssueDraft, buildPromotedNoteDraft } from "../model/promote";
 import { quickReactions, reactionOn, EmojiPopover } from "./EmojiPicker";
 
