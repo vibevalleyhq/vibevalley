@@ -32,7 +32,8 @@
 | 资产门类 | 源目录与同步脚本 | 成品输出位置与消费方式 |
 | --- | --- | --- |
 | **3D 纸雕场景（`diorama`）** | `vibevalley-assets` + `design/diorama.sh` | 同步 `manifest.json`、`meshes.bin`、`lights.json`、`foley.json` 与 `print/`、`stock/` 贴图到 `assets/diorama/`。六张 1024 px 材质使用一张 3072 × 2048 BC1 图集，完整农场包预算 16 MiB |
-| **品牌、通道图标与开场画** | `vibevalley-assets` 仓（`render_brand.swift`）+ `scripts/gen/mac-branding.ts` + `design/sync-assets.sh` | 产出 `apps/mac/resources/{appicon-*.png,icon*.icns,dmg-background.png}`、`assets/icons/app-{32,64,256}.png` 与 `assets/brand/{opening-*.webp,tray-*.png}` |
+| **品牌、通道图标与开场画** | `vibevalley-assets` 仓（`render_brand.swift`）+ `scripts/gen/mac-branding.ts` + `design/sync-assets.sh` | 产出 `apps/mac/resources/{appicon-*.png,icon*.icns}`、`assets/icons/app-{32,64,256}.png` 与 `assets/brand/{opening-*.webp,tray-*.png}` |
+| **DMG 安装器背景** | 手工静态图 `apps/mac/resources/dmg-background.png`（不由脚本生成） | 照 `scripts/release/dmg-layout.ts` 的 Finder 窗口：2 倍尺寸（1360×880）、144 DPI，应用与「应用程序」两个图标位和下方标签处保持留白；`scripts/release/package-platform.test.ts` 查尺寸与 DPI |
 | **官网首图与场景切片** | 素材仓的 `render_shots --mode publication`、`build_tile_kit.py` 与 `pack_all.sh` | 四个时段各有独立横竖构图。浏览器按屏幕方向与像素密度取档，产物见 [官网素材](apps/site/README.md) |
 | **角色头像与引擎徽标** | `vibevalley-assets` 仓（`build_avatars.py` / `build_engines.py`）+ `design/sync-assets.sh` | 同步至 `assets/avatars/`（14 角色、8 物种、6 主助手、用户与 1x/2x 导航肖像）及 `assets/engines/`（10 引擎 + 3 连接器）；工作台经 `apps/mac/ui/design/art.ts` 调 `host.assetsDir` 拼接 `file://` URL |
 | **工作台线条图标** | `crates/rich/src/icon.rs`、`apps/mac/ui/design/icons.ts`、`scripts/gen/icons.ts` | 97 枚 `reicon` SVG 路径静态下沉至原生 `crates/rich/src/icon.rs`（`VvIcon`，无锁 `OnceLock<Vec<Path>>` 缓存）；TS 侧 `icons.ts` 仅保留纯类型 `IconName` 与 `actionIcon` 映射供 `<Icon name>` 调用，移动端与非 GPUI 载体经 `iconPaths.gen.ts` 矢量回退 |
