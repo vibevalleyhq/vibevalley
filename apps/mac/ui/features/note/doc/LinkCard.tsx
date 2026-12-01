@@ -1,4 +1,4 @@
-import { Image, Text, View, type JSX } from "nsh";
+import { Image, signal, Text, View, type JSX } from "nsh";
 
 import { Icon } from "../../../design/Icon";
 
@@ -18,6 +18,9 @@ export function LinkCard(props: {
   readonly onOpen: () => void;
   readonly actions?: JSX.Element | undefined;
 }) {
+  // A favicon that does not load falls back to the link icon instead of leaving a gap before the title.
+  const faviconFailed = signal<string | undefined>(undefined);
+  const favicon = () => (props.faviconUrl !== undefined && props.faviconUrl !== faviconFailed() ? props.faviconUrl : undefined);
   return (
     <View testID={props.testID} class="group relative min-w-0">
       <View
@@ -29,8 +32,15 @@ export function LinkCard(props: {
       >
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="min-w-0 flex-row items-center gap-2 pr-16">
-            <If when={props.faviconUrl} else={<Icon name="link" size={14} tone="muted" />}>
-              {(fav) => <Image src={fav()} accessibilityLabel={props.domain ?? props.title} class="size-3.5 shrink-0 rounded-xs object-contain" />}
+            <If when={favicon()} else={<Icon name="link" size={14} tone="muted" />}>
+              {(fav) => (
+                <Image
+                  src={fav()}
+                  accessibilityLabel={props.domain ?? props.title}
+                  onError={() => faviconFailed.set(fav())}
+                  class="size-3.5 shrink-0 rounded-xs object-contain"
+                />
+              )}
             </If>
             <Text class="min-w-0 shrink truncate text-sm font-medium text-ink">{props.title}</Text>
             <If when={props.domain}>{(domain) => <Text class="max-w-48 shrink-0 truncate text-xs text-faint">{domain()}</Text>}</If>
