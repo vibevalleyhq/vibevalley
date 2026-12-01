@@ -1,8 +1,7 @@
 import { split } from "nsh";
-import { Menu as BaseMenu, type MenuProps } from "nsh/base";
+import { ContextMenu as BaseContextMenu, Menu as BaseMenu, type ContextMenuProps, type MenuProps } from "nsh/base";
 
-import { FloatingLayer, useOpenState } from "./Layer";
-import { layers } from "./layerStack";
+import { usePlatformPopup } from "./Layer";
 
 export { MenuItem, MenuSeparator, Submenu } from "nsh/base";
 
@@ -12,24 +11,31 @@ export { MenuItem, MenuSeparator, Submenu } from "nsh/base";
  */
 export function Menu(props: MenuProps & { readonly layer?: string | undefined }) {
   const [own, rest] = split(props, ["open", "defaultOpen", "onOpenChange", "layer"]);
-  const state = useOpenState({
+  const popup = usePlatformPopup(() => own.layer ?? "menu", {
     open: () => own.open ?? undefined,
     defaultOpen: () => own.defaultOpen,
     onOpenChange: (e) => own.onOpenChange?.(e),
   });
   return (
     <>
-      <If when={state.open()}>
-        <FloatingLayer name={own.layer ?? "menu"} onDismiss={() => state.change({ open: false, reason: "pressOutside" })} />
-      </If>
-      <BaseMenu
-        {...rest}
-        open={state.open()}
-        onOpenChange={(e) => {
-          if (!e.open && e.reason === "pressOutside") layers.spendPress();
-          state.change(e);
-        }}
-      />
+      {popup.layer}
+      <BaseMenu {...rest} open={popup.open()} onOpenChange={popup.onOpenChange} />
+    </>
+  );
+}
+
+/** The workbench's right-click menu: `nsh/base`'s `ContextMenu` on the layer stack, as `Menu`. */
+export function ContextMenu(props: ContextMenuProps & { readonly layer?: string | undefined }) {
+  const [own, rest] = split(props, ["open", "onOpenChange", "layer"]);
+  const popup = usePlatformPopup(() => own.layer ?? "context-menu", {
+    open: () => own.open ?? undefined,
+    defaultOpen: () => undefined,
+    onOpenChange: (e) => own.onOpenChange?.(e),
+  });
+  return (
+    <>
+      {popup.layer}
+      <BaseContextMenu {...rest} open={popup.open()} onOpenChange={popup.onOpenChange} />
     </>
   );
 }

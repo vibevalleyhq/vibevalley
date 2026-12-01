@@ -4,7 +4,7 @@ import { Input, Select as Base } from "nsh/base";
 import { t } from "@vibevalley/i18n";
 
 import { Icon } from "./Icon";
-import { EditSession } from "./Layer";
+import { EditSession, usePlatformPopup } from "./Layer";
 import { motionClass, popupTransition } from "./motion";
 import { Bubble, Hint } from "./Tip";
 import { mix } from "./tone";
@@ -259,86 +259,90 @@ export function Select<V extends string>(props: {
     if (tinted()) return "font-medium text-ok-ink";
     return "text-ink";
   };
+  const popup = usePlatformPopup(() => "select", { open: () => props.open, defaultOpen: () => undefined, onOpenChange: (e) => props.onOpenChange?.(e.open) });
   return (
-    <Base
-      testID={props.testid}
-      accessibilityLabel={props.label}
-      value={props.value}
-      disabled={props.disabled}
-      items={selectItems()}
-      searchable={props.searchable}
-      open={props.open}
-      onOpenChange={(e) => props.onOpenChange?.(e.open)}
-      searchPlaceholder={props.searchPlaceholder ?? (props.searchable === true ? t("web.shell.palette.mode.search") : undefined)}
-      searchAccessibilityLabel={props.searchPlaceholder ?? props.label}
-      searchTestID={props.testid ? `${props.testid}-search` : undefined}
-      searchClass="mb-1 h-7 rounded-md border border-line bg-page px-2 text-xs text-ink placeholder:text-faint hover:border-faint focus:border-focus"
-      groupClass="px-2 pt-1.5 pb-0.5 text-2xs font-semibold text-faint"
-      empty={
-        <If when={props.emptyText ?? (props.searchable === true ? t("web.base.table.empty") : undefined)}>
-          {(msg) => (
-            <View class="items-center px-2 py-3">
-              <Text class="text-xs text-muted">{msg()}</Text>
-            </View>
-          )}
-        </If>
-      }
-      onChange={(e) => {
-        const v = e.value ?? "";
-        if (offered(v)) props.onChange(v);
-      }}
-      cover={false}
-      placement="bottom"
-      offset={4}
-      align="start"
-      popupClass={`min-w-40 max-h-72 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")} ${props.popupClass ?? ""}`}
-      popupStartingClass={popupTransition("opacity-0")}
-      popupEndingClass={popupTransition("opacity-0")}
-      listClass="gap-0.5"
-      itemClass={
-        props.itemClass ??
-        "group min-h-7 flex-row items-center gap-2 rounded-md px-2 py-1 focus:bg-hover hover:bg-hover selected:bg-selected disabled:opacity-50"
-      }
-      renderItem={(entry) => (
-        <View class="min-w-0 flex-1 flex-row items-center gap-2">
-          <If
-            when={props.renderOption !== undefined}
-            else={<Text class={`min-w-0 flex-1 truncate ${textClass()} text-ink group-selected:font-medium group-disabled:text-faint`}>{entry.title}</Text>}
-          >
-            <View class="min-w-0 flex-1">
-              {props.renderOption?.({ value: entry.value, title: entry.title, disabled: entry.disabled, group: entry.group ?? undefined })}
-            </View>
+    <>
+      {popup.layer}
+      <Base
+        open={popup.open()}
+        onOpenChange={popup.onOpenChange}
+        testID={props.testid}
+        accessibilityLabel={props.label}
+        value={props.value}
+        disabled={props.disabled}
+        items={selectItems()}
+        searchable={props.searchable}
+        searchPlaceholder={props.searchPlaceholder ?? (props.searchable === true ? t("web.shell.palette.mode.search") : undefined)}
+        searchAccessibilityLabel={props.searchPlaceholder ?? props.label}
+        searchTestID={props.testid ? `${props.testid}-search` : undefined}
+        searchClass="mb-1 h-7 rounded-md border border-line bg-page px-2 text-xs text-ink placeholder:text-faint hover:border-faint focus:border-focus"
+        groupClass="px-2 pt-1.5 pb-0.5 text-2xs font-semibold text-faint"
+        empty={
+          <If when={props.emptyText ?? (props.searchable === true ? t("web.base.table.empty") : undefined)}>
+            {(msg) => (
+              <View class="items-center px-2 py-3">
+                <Text class="text-xs text-muted">{msg()}</Text>
+              </View>
+            )}
           </If>
-          <View class="size-3.5 shrink-0 items-center justify-center opacity-0 group-selected:opacity-100">
-            <Icon name="ticked" size={12} tone="accent" />
+        }
+        onChange={(e) => {
+          const v = e.value ?? "";
+          if (offered(v)) props.onChange(v);
+        }}
+        cover={false}
+        placement="bottom"
+        offset={4}
+        align="start"
+        popupClass={`min-w-40 max-h-72 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")} ${props.popupClass ?? ""}`}
+        popupStartingClass={popupTransition("opacity-0")}
+        popupEndingClass={popupTransition("opacity-0")}
+        listClass="gap-0.5"
+        itemClass={
+          props.itemClass ??
+          "group min-h-7 flex-row items-center gap-2 rounded-md px-2 py-1 focus:bg-hover hover:bg-hover selected:bg-selected disabled:opacity-50"
+        }
+        renderItem={(entry) => (
+          <View class="min-w-0 flex-1 flex-row items-center gap-2">
+            <If
+              when={props.renderOption !== undefined}
+              else={<Text class={`min-w-0 flex-1 truncate ${textClass()} text-ink group-selected:font-medium group-disabled:text-faint`}>{entry.title}</Text>}
+            >
+              <View class="min-w-0 flex-1">
+                {props.renderOption?.({ value: entry.value, title: entry.title, disabled: entry.disabled, group: entry.group ?? undefined })}
+              </View>
+            </If>
+            <View class="size-3.5 shrink-0 items-center justify-center opacity-0 group-selected:opacity-100">
+              <Icon name="ticked" size={12} tone="accent" />
+            </View>
           </View>
-        </View>
-      )}
-      class={props.class}
-      trigger={
-        <View
-          testID={props.testid ? `${props.testid}-trigger` : undefined}
-          accessibilityState={{ busy: props.state === "pending", invalid: props.state === "failed" }}
-          class={[
-            "min-w-0 flex-row items-center gap-1.5 rounded-md border",
-            props.size === "control" ? "h-7 px-2" : "h-8 px-2.5",
-            triggerSurface(),
-            disabled() ? "opacity-50" : "aria-expanded:border-focus focus-visible:outline-2 focus-visible:outline-focus",
-          ].join(" ")}
-          style={triggerStyle()}
-        >
-          <If when={props.renderValue !== undefined} else={<Text class={`min-w-0 flex-1 truncate ${textClass()} ${labelColor()}`}>{shown()}</Text>}>
-            <View class="min-w-0 flex-1">{props.renderValue?.({ value: () => props.value, label: shown })}</View>
-          </If>
-          <If when={props.state === "pending"}>
-            <Icon name="wait" size={12} tone="warn-ink" />
-          </If>
-          <If when={props.state === "failed"}>
-            <Icon name="cross" size={12} />
-          </If>
-          <Icon name="choose" size={12} tone={props.state === "failed" ? "berry" : tinted() ? "ok-ink" : "muted"} />
-        </View>
-      }
-    />
+        )}
+        class={props.class}
+        trigger={
+          <View
+            testID={props.testid ? `${props.testid}-trigger` : undefined}
+            accessibilityState={{ busy: props.state === "pending", invalid: props.state === "failed" }}
+            class={[
+              "min-w-0 flex-row items-center gap-1.5 rounded-md border",
+              props.size === "control" ? "h-7 px-2" : "h-8 px-2.5",
+              triggerSurface(),
+              disabled() ? "opacity-50" : "aria-expanded:border-focus focus-visible:outline-2 focus-visible:outline-focus",
+            ].join(" ")}
+            style={triggerStyle()}
+          >
+            <If when={props.renderValue !== undefined} else={<Text class={`min-w-0 flex-1 truncate ${textClass()} ${labelColor()}`}>{shown()}</Text>}>
+              <View class="min-w-0 flex-1">{props.renderValue?.({ value: () => props.value, label: shown })}</View>
+            </If>
+            <If when={props.state === "pending"}>
+              <Icon name="wait" size={12} tone="warn-ink" />
+            </If>
+            <If when={props.state === "failed"}>
+              <Icon name="cross" size={12} />
+            </If>
+            <Icon name="choose" size={12} tone={props.state === "failed" ? "berry" : tinted() ? "ok-ink" : "muted"} />
+          </View>
+        }
+      />
+    </>
   );
 }

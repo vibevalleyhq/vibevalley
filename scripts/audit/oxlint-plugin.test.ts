@@ -91,6 +91,8 @@ tester.run("no-base-popup", rule("no-base-popup"), {
   invalid: [
     { code: 'import { Input, Popover } from "nsh/base";', errors: [{ messageId: "basePopup" }] },
     { code: 'import { Menu, MenuItem } from "nsh/base";', errors: [{ messageId: "basePopup" }] },
+    { code: 'import { ContextMenu, Select } from "nsh/base";', errors: [{ messageId: "basePopup" }, { messageId: "basePopup" }] },
+    { code: 'import { Combobox, DatePicker } from "nsh/base";', errors: [{ messageId: "basePopup" }, { messageId: "basePopup" }] },
   ],
 });
 

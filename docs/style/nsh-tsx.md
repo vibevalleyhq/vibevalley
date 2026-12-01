@@ -134,5 +134,5 @@ export function PendingApprovals(props: { conversationId: string }) {
 | `vibevalley/no-component-interval` | 组件内直接调用 `setInterval` | 改用 `useNow(ms)` 或 `useInterval` |
 | `vibevalley/nsh-no-direct-storage-in-event` | 输入或拖拽事件回调内直接同步写入 `localStorage` / `Storage` | 改用 `drafts.text` 缓冲、`createPersistentStorage` 合并或带相等性守卫的 `prefs` |
 | `vibevalley/nsh-keymap-no-text-signal` | `keymap.bind` 所在的 `effect` 内直接读取原始文本信号（如 `text()`、`draft()`） | 抽成 `computed()` 布尔条件（如 `isEmpty`、`menuOpen`）作为 `effect` 守卫 |
-| `vibevalley/no-base-popup` | `design/` 之外从 `nsh/base` 引入 `Popover` / `Menu`（关闭时按下落到下方，也不在层栈上） | 从 `design/Popover.tsx`、`design/Menu.tsx` 引入（[层栈](docs/subsystems/app.md#页面状态与数据流)） |
+| `vibevalley/no-base-popup` | `design/` 之外从 `nsh/base` 引入 `Popover`、`Menu`、`ContextMenu`、`Select`、`Combobox`、`DatePicker`（关闭时按下落到下方，也不在层栈上） | 从 `design/Popover.tsx`、`design/Menu.tsx`（含 `ContextMenu`）、`design/Field.tsx` 的 `Select`、`design/Combobox.tsx`、`design/DatePicker.tsx` 引入（[层栈](docs/subsystems/app.md#页面状态与数据流)） |
 | `vibevalley/no-blur-dismiss` | `design/` 之外在 `onBlur` 里提交、保存、关闭或结束编辑 | 用 `design/Layer.tsx` 的 `<EditSession>`，或给 design `TextInput` 传 `onCommit`；`onBlur` 只跟踪焦点 |

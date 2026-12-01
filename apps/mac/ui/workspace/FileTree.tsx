@@ -1,13 +1,14 @@
 // The file tree: nsh's Tree over the frame Rust keeps (directories load as
 // they expand), with git status colors.
 import { Clipboard, computed, keymap, signal, Text, View } from "nsh";
-import { Button, ContextMenu, MenuItem, MenuSeparator, Tree } from "nsh/base";
+import { Button, MenuItem, MenuSeparator, Tree } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { HostFileTreeFrame, HostTreeItem } from "@vibevalley/protocol";
 
 import { Icon } from "../design/Icon";
 import { IconButton } from "../design/IconButton";
+import { ContextMenu } from "../design/Menu";
 import { motionClass } from "../design/motion";
 import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../design/Skeleton";
 import { api, background } from "../infra/api";

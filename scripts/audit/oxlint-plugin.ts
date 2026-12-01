@@ -1874,14 +1874,14 @@ const vdpAnchorNoDuplicateTestId = defineRule({
 });
 
 /** The popups whose dismissal the workbench's layer stack owns (apps/mac/ui/design/Layer.tsx). */
-const layeredPopups = new Set(["Popover", "Menu"]);
+const layeredPopups = new Set(["Popover", "Menu", "ContextMenu", "Select", "Combobox", "DatePicker"]);
 
 const noBasePopup = defineRule({
   meta: {
     messages: {
       basePopup: says(
         "`{{name}}` from nsh/base closes on a press outside and also presses what is under the pointer, and it is not on the layer stack",
-        "import `{{name}}` from apps/mac/ui/design/{{name}}.tsx, which registers it as a layer that swallows the dismissing press",
+        "import the design wrapper (design/Popover.tsx; design/Menu.tsx for Menu and ContextMenu; design/Field.tsx Select, design/Combobox.tsx, design/DatePicker.tsx), which registers it as a layer that swallows the dismissing press",
         "apps/mac/ui/design/Layer.tsx",
       ),
     },

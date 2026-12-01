@@ -164,3 +164,25 @@ export function useOpenState(given: {
   };
   return { open, change };
 }
+
+/**
+ * A popup the platform opens and closes itself (`Menu`, `ContextMenu`, `Select`, `Combobox`, `DatePicker`): its open
+ * state, and the layer that goes right before it while it is open. The backdrop swallows the press that closes it;
+ * a press the popup took itself is spent, so the layer under it does not hear the same press.
+ */
+export function usePlatformPopup(
+  name: () => string,
+  given: { readonly open: () => boolean | undefined; readonly defaultOpen: () => boolean | undefined; readonly onOpenChange: (e: OpenChange) => void },
+) {
+  const state = useOpenState(given);
+  const onOpenChange = (e: OpenChange) => {
+    if (!e.open && e.reason === "pressOutside") layers.spendPress();
+    state.change(e);
+  };
+  const layer = (
+    <If when={state.open()}>
+      <FloatingLayer name={name()} onDismiss={() => state.change({ open: false, reason: "pressOutside" })} />
+    </If>
+  );
+  return { open: state.open, onOpenChange, layer };
+}
