@@ -33,6 +33,8 @@ const againMaxMs = 30_000;
 interface Entry {
   followed: Followed;
   readonly listeners: Set<() => void>;
+  /** Told of changes without keeping the channel followed (a quoted message). */
+  readonly watchers: Set<() => void>;
   stop: (() => void) | undefined;
   retry?: ReturnType<typeof setTimeout>;
   /** Moves on each start and stop: a late answer to an earlier one is dropped. */
@@ -66,7 +68,7 @@ const idleKept = 8;
 
 const entryOf = (id: string) => {
   let e = entries.get(id);
-  if (!e) entries.set(id, (e = { followed: empty, listeners: new Set(), epoch: 0, stop: undefined }));
+  if (!e) entries.set(id, (e = { followed: empty, listeners: new Set(), watchers: new Set(), epoch: 0, stop: undefined }));
   return e;
 };
 
@@ -88,6 +90,7 @@ const leave = (id: string) => {
 const set = (e: Entry, followed: Followed) => {
   e.followed = followed;
   for (const l of e.listeners) l();
+  for (const w of e.watchers) w();
 };
 
 const halt = (e: Entry) => {
@@ -167,6 +170,16 @@ export const followed = {
       leave(id);
     };
   },
+  /** Told when a channel someone follows changes, without following it: showing one quoted message reads only it. */
+  watch(id: string, listener: () => void): () => void {
+    const e = entryOf(id);
+    e.watchers.add(listener);
+    return () => {
+      e.watchers.delete(listener);
+      // An entry made only to watch goes with its last watcher; one followed or kept read stays.
+      if (e.listeners.size === 0 && e.watchers.size === 0 && !e.followed.ready && !idle.includes(id)) entries.delete(id);
+    };
+  },
   async loadOlder(id: string) {
     const e = entryOf(id);
     if (e.followed.complete || e.followed.loadingOlder) return;
@@ -232,8 +245,8 @@ export function useMessage(at: Accessor<{ channel: string; number: number } | un
     if (!p) return setMessage(undefined);
     const read = () => setMessage(followed.message(p.channel, p.number, read));
     read();
-    // The channel may come to have it as it is read.
-    return followed.subscribe(p.channel, read);
+    // A channel followed for its own page may come to have it; showing it alone does not follow the channel.
+    return followed.watch(p.channel, read);
   });
   return message;
 }
