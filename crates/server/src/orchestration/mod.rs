@@ -33,9 +33,9 @@ use crate::voice::Voice;
 
 pub use connector::ConnectorWorkflow;
 pub use connector_digest::{
-    DigestEntry, IssueReplyAction, PermissionReplyAction, PersonalEvent, PersonalEventKind, PushTarget, ReplyParseError, digest, format_personal_event,
-    format_personal_event_in, is_pairing, parse_digest_entry, parse_issue_reply, parse_permission_reply, parse_push_issue_message_id, parse_push_message_id,
-    parse_push_perm_message_id, personal_event_for_issue, personal_event_for_run, short_id, split_text, user_line,
+    DigestEntry, IssueReplyAction, PermissionReplyAction, PersonalEvent, PersonalEventKind, PushCategory, PushTarget, ReplyIntent, ReplyParseError, digest,
+    format_personal_event, format_personal_event_in, is_pairing, parse_digest_entry, parse_issue_reply, parse_permission_reply, parse_push_issue_message_id,
+    parse_push_message_id, parse_push_perm_message_id, personal_event_for_issue, personal_event_for_run, short_id, split_text, user_line,
 };
 pub use cron::{CronWorkflow, DigestCronRequest};
 pub use cron_digest::{

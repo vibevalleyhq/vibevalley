@@ -17,9 +17,9 @@ use vibevalley_protocol::{
 };
 
 use super::connector_digest::{
-    IssueReplyAction, PermissionReplyAction, PersonalEvent, PersonalEventKind, PushTarget, ReplyParseError, issue_target_label, parse_issue_reply,
-    parse_permission_reply, parse_push_issue_message_id, parse_push_message_id, parse_push_perm_message_id, personal_event_for_issue, personal_event_for_run,
-    user_line_for_type,
+    IssueReplyAction, PermissionReplyAction, PersonalEvent, PersonalEventKind, PushCategory, PushTarget, ReplyParseError, issue_target_label,
+    parse_issue_reply, parse_permission_reply, parse_push_issue_message_id, parse_push_message_id, parse_push_perm_message_id, personal_event_for_issue,
+    personal_event_for_run, user_line_for_type,
 };
 use super::cron_digest::DigestTargets;
 use super::notify::{NotifyDecision, NotifyOptions, NotifyRouter};
@@ -61,17 +61,16 @@ pub async fn handoff_async(chat: &Chat, message: &str) -> Result<Handoff, ApiErr
     Ok(Handoff::Unseen)
 }
 
-fn issue_matches_category(issue: &Issue, category: &str) -> bool {
+fn issue_matches_category(issue: &Issue, category: PushCategory) -> bool {
     if issue.status.is_closed() {
         return false;
     }
     match category {
-        "asking" => issue.stage.state == IssueStageKind::Asking,
-        "reviewing" => issue.stage.state == IssueStageKind::Reviewing,
-        "conflict" => issue.stage.state == IssueStageKind::Stuck && issue.stage.stuck == Some(StuckReason::Conflict),
-        "interrupted" => issue.stage.state == IssueStageKind::Stuck && issue.stage.stuck == Some(StuckReason::Interrupted),
-        "failed" => issue.stage.state == IssueStageKind::Stuck && issue.stage.stuck == Some(StuckReason::Failed),
-        _ => true,
+        PushCategory::Asking => issue.stage.state == IssueStageKind::Asking,
+        PushCategory::Reviewing => issue.stage.state == IssueStageKind::Reviewing,
+        PushCategory::Conflict => issue.stage.state == IssueStageKind::Stuck && issue.stage.stuck == Some(StuckReason::Conflict),
+        PushCategory::Interrupted => issue.stage.state == IssueStageKind::Stuck && issue.stage.stuck == Some(StuckReason::Interrupted),
+        PushCategory::Failed => issue.stage.state == IssueStageKind::Stuck && issue.stage.stuck == Some(StuckReason::Failed),
     }
 }
 
@@ -97,7 +96,7 @@ struct HostAdapter {
 }
 
 impl HostAdapter {
-    async fn handle_issue_quote_reply_async(&self, req: &InboundDispatch, push_msg_id: &str, issue_id: &str, category: &str) -> InboundHandled {
+    async fn handle_issue_quote_reply_async(&self, req: &InboundDispatch, push_msg_id: &str, issue_id: &str, category: PushCategory) -> InboundHandled {
         let issue = match self.board.issue_async(issue_id).await {
             Ok(Some(issue)) => issue,
             Ok(None) => {

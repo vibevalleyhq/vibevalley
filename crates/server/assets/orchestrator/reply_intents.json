@@ -1,0 +1,26 @@
+{
+  "accept": {
+    "en": ["accept", "ok", "approve", "approved", "lgtm", "pass", "yes"],
+    "zh": ["通过", "同意", "确认", "确认通过", "通过验收", "验收通过"]
+  },
+  "reject": {
+    "en": ["reject", "changes", "rework"],
+    "zh": ["打回", "拒绝", "退回"]
+  },
+  "retry": {
+    "en": ["retry", "resume", "rerun"],
+    "zh": ["重试", "恢复", "继续", "接着做", "接着修"]
+  },
+  "permissionAllowAlways": {
+    "en": ["allow always", "always", "always allow"],
+    "zh": ["始终允许", "总是允许"]
+  },
+  "permissionAllowOnce": {
+    "en": ["allow", "allow once", "approve", "ok", "yes"],
+    "zh": ["允许", "同意", "批准", "一次允许"]
+  },
+  "permissionDeny": {
+    "en": ["deny", "reject", "no"],
+    "zh": ["拒绝", "禁止", "不允许", "不同意"]
+  }
+}

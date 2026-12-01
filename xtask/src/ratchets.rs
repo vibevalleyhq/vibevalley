@@ -29,6 +29,11 @@ pub const SERVER_UNBOUNDED_CACHE_CEILING: usize = 0;
 /// calls under `crates/server/src/`.
 pub const SERVER_RAW_INTERVAL_OR_UNBOUNDED_SINK_CEILING: usize = 0;
 
+/// Shrink-only ceiling for non-test lines containing CJK string literals across
+/// `crates/{server,core,agent}/src/` (issue #300: prompts belong in `crates/server/assets`,
+/// user-facing copy belongs in `crates/i18n/locales`).
+pub const CJK_LITERAL_CEILING: usize = 499;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[allow(clippy::enum_variant_names)]
 pub enum RustRatchetRule {
@@ -47,6 +52,7 @@ pub enum RustRatchetRule {
     NoRawIntervalOrUnboundedSink,
     NoTokioIoInGpuiTask,
     NoPlaintextSecretField,
+    CjkLiteralCeiling,
 }
 
 impl RustRatchetRule {
@@ -67,6 +73,7 @@ impl RustRatchetRule {
             Self::NoRawIntervalOrUnboundedSink => "no-raw-interval-or-unbounded-sink",
             Self::NoTokioIoInGpuiTask => "no-tokio-io-in-gpui-task",
             Self::NoPlaintextSecretField => "no-plaintext-secret-field",
+            Self::CjkLiteralCeiling => "cjk-literal-ceiling",
         }
     }
 }
@@ -1190,7 +1197,87 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
         }
     }
 
+    let cjk_sites = collect_cjk_literal_sites(&sorted, &excluded_server_tests);
+    if cjk_sites.len() > CJK_LITERAL_CEILING {
+        let first = &cjk_sites[0];
+        violations.push(RatchetViolation {
+            rule: RustRatchetRule::CjkLiteralCeiling,
+            file: first.file.clone(),
+            line: first.line,
+            message: format!(
+                "`crates/{{server,core,agent}}/src/` has {} non-test line(s) with CJK string literals, exceeding shrink-only ceiling {CJK_LITERAL_CEILING}",
+                cjk_sites.len()
+            ),
+            fix: "Move user-facing text into `crates/i18n/locales/` and model prompts into `crates/server/assets/`.".to_owned(),
+            see: "AGENTS.md",
+            details: cjk_sites.iter().take(15).map(|s| format!("{}:{}: {}", s.file, s.line, s.snippet)).collect(),
+        });
+    }
+
     (block_on_sites.len(), violations)
+}
+
+fn is_cjk_literal_audited_path(rel_path: &str) -> bool {
+    if !rel_path.ends_with(".rs") || rel_path.ends_with("_tests.rs") || rel_path.ends_with("/tests.rs") || rel_path.contains("/tests/") {
+        return false;
+    }
+    const PREFIXES: &[&str] = &["crates/server/src/", "crates/core/src/", "crates/agent/src/"];
+    PREFIXES.iter().any(|p| rel_path.starts_with(p))
+}
+
+fn line_has_cjk_in_string_literal(line: &str) -> bool {
+    let mut in_str = false;
+    let mut escaped = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if !in_str {
+            if c == '/' && chars.peek() == Some(&'/') {
+                break;
+            }
+            if c == '"' {
+                in_str = true;
+            }
+        } else if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            in_str = false;
+        } else if ('\u{4E00}'..='\u{9FFF}').contains(&c) {
+            return true;
+        }
+    }
+    false
+}
+
+struct CjkLiteralSite {
+    file: String,
+    line: usize,
+    snippet: String,
+}
+
+fn collect_cjk_literal_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<CjkLiteralSite> {
+    let mut sites = Vec::new();
+    for file in files {
+        if !is_cjk_literal_audited_path(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
+            continue;
+        }
+        let cfg_test_start = first_cfg_test_line(&file.text);
+        for (idx, line) in file.text.lines().enumerate() {
+            let line_no = idx + 1;
+            if cfg_test_start.is_some_and(|start| line_no >= start) {
+                break;
+            }
+            if line_has_cjk_in_string_literal(line) {
+                sites.push(CjkLiteralSite {
+                    file: file.path.clone(),
+                    line: line_no,
+                    snippet: line.trim().chars().take(100).collect(),
+                });
+            }
+        }
+    }
+    sites
 }
 
 fn is_secret_field_audited_path(rel_path: &str) -> bool {
@@ -1788,5 +1875,12 @@ pub struct Sample {
                 "no-plaintext-secret-field@crates/server/src/sample_cfg.rs:3",
             ]
         );
+    }
+
+    #[test]
+    fn cjk_literal_scanner_ignores_comments_and_tests_and_counts_literals() {
+        assert!(!line_has_cjk_in_string_literal("// 中文注释不算"));
+        assert!(!line_has_cjk_in_string_literal("let x = \"english only\"; // 中文尾注释"));
+        assert!(line_has_cjk_in_string_literal("let x = \"中文提示\";"));
     }
 }

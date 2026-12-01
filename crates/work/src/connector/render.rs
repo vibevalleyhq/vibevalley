@@ -107,7 +107,7 @@ pub fn parse_digest_entry(message_id: &str, body: &str) -> DigestEntry {
     };
 
     let first_para_lines = first_paragraph_lines(rest);
-    let is_perm = message_id.starts_with("push:perm:") || first_para_lines.first().is_some_and(|l| l.starts_with("工具：") || l.starts_with("Tool: "));
+    let is_perm = message_id.starts_with("push:perm:");
     let raw_summary = if is_perm {
         first_para_lines.into_iter().take(2).collect::<Vec<_>>().join(" · ")
     } else {
