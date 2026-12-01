@@ -975,9 +975,8 @@ export const catalogs = {
         noPending: "没有",
         paused: "登录过期了，{clock} 后再试；也可以断开重新连。",
         whichChannel: "接在哪个频道",
-        qqBefore: "在",
-        qqPlatform: "QQ 开放平台",
-        qqAfter: "建一个机器人，打开单聊消息，把它的 AppID 和 AppSecret 填在这里。",
+        qqIntro: "在 QQ 开放平台建一个机器人，打开单聊消息，把它的 AppID 和 AppSecret 填在这里。",
+        qqPlatform: "打开 QQ 开放平台",
         secretHint: "只存在这台电脑的数据库里，不会再显示。",
         secret: "机器人密钥",
         connectQq: "连接 QQ 机器人",
@@ -5665,9 +5664,8 @@ export const catalogs = {
         noPending: "None",
         paused: "The sign-in expired: retrying after {clock}; or disconnect and connect again.",
         whichChannel: "Which channel it connects to",
-        qqBefore: "Make a bot on",
-        qqPlatform: "the QQ open platform",
-        qqAfter: ", turn on direct messages, and fill in its AppID and AppSecret here.",
+        qqIntro: "Make a bot on the QQ open platform, turn on direct messages, and fill in its AppID and AppSecret here.",
+        qqPlatform: "Open the QQ open platform",
         secretHint: "Kept only in this computer's database, and never shown again.",
         secret: "The bot's secret",
         connectQq: "Connect the QQ bot",
@@ -10499,8 +10497,7 @@ export interface Messages {
   "web.connector.connectors.pending": undefined;
   "web.connector.connectors.pendingCount": { readonly n: string | number };
   "web.connector.connectors.phoneDigits": undefined;
-  "web.connector.connectors.qqAfter": undefined;
-  "web.connector.connectors.qqBefore": undefined;
+  "web.connector.connectors.qqIntro": undefined;
   "web.connector.connectors.qqPlatform": undefined;
   "web.connector.connectors.qr": { readonly app: string | number };
   "web.connector.connectors.scan": { readonly app: string | number };
