@@ -626,7 +626,7 @@
     "linkedControl": "Linked State"
   },
   "embed": {
-    "facadeNotice": "Click-to-load · Zero background WebView",
+    "facadeNotice": "Press to load the player; nothing loads until then",
     "loadPlayer": "Load Player",
     "unloadPlayer": "Unload Player",
     "openExternal": "Open Link",

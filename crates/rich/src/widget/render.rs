@@ -102,7 +102,8 @@ pub fn VvWidget(props: VvWidgetProps, cx: Scope<VvWidgetEvent>) -> impl IntoElem
                         Err(fault) => active_fault.set(Some(fault)),
                     }
                 });
-                let mut box_el = frame_box(AdaptiveUi::LINE, AdaptiveUi::PAGE, 8.0, 12.0)
+                // No frame of its own: the host block draws the one frame, so the widget's cards are the only boxes inside.
+                let mut box_el = vstack(8.0)
                     .test_id("widget-surface")
                     .max_w(relative(1.0));
                 if let Some(h) = props.height.get().filter(|&v| v > 0) {

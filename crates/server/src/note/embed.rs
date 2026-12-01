@@ -10,6 +10,7 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use vibevalley_core::note::embed::{enrich_embed_from_html, parse_embed_url};
+use vibevalley_i18n::t;
 use vibevalley_kit::cache::TtlCache;
 use vibevalley_kit::core::time::SharedClock;
 use vibevalley_kit::net::outbound::{Fetch, Request, is_forbidden_ip, pinned_public_client, read_max, resolve_public_v4};
@@ -230,7 +231,7 @@ impl Unfurler {
                     if let Some(stat) = data.stat {
                         let views = stat.view.unwrap_or(0);
                         let likes = stat.like.unwrap_or(0);
-                        meta.stats_label = Some(format!("{views} views · {likes} likes"));
+                        meta.stats_label = Some(t("server.note.embedStats.video", &[("views", count(views)), ("likes", count(likes))]));
                     }
                 } else if is_html_type(&media_type) {
                     let html = String::from_utf8_lossy(&body);
@@ -475,7 +476,7 @@ fn apply_twitter_json(meta: &mut EmbedMeta, body: &[u8]) -> bool {
         if meta.favorite_count_present(syn.favorite_count, syn.conversation_count) {
             let fav = syn.favorite_count.unwrap_or(0);
             let rep = syn.conversation_count.unwrap_or(0);
-            meta.stats_label = Some(format!("{fav} likes · {rep} replies"));
+            meta.stats_label = Some(t("server.note.embedStats.post", &[("likes", count(fav)), ("replies", count(rep))]));
         }
         if let (Some(name), Some(handle)) = (&meta.author_name, &meta.author_handle) {
             meta.title = Some(format!("{name} ({handle})"));
@@ -538,4 +539,9 @@ fn strip_html_tags(raw: &str) -> String {
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A provider's counter as a dictionary value.
+fn count(n: u64) -> vibevalley_i18n::Value {
+    i64::try_from(n).unwrap_or(i64::MAX).into()
 }

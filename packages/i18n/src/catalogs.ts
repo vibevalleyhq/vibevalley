@@ -3182,7 +3182,7 @@ export const catalogs = {
         linkedControl: "联动状态",
       },
       embed: {
-        facadeNotice: "点击按需加载 · 零后台常驻网页视图",
+        facadeNotice: "点按加载播放器，不点不联网",
         loadPlayer: "加载播放器",
         unloadPlayer: "收起播放器",
         openExternal: "在浏览器打开",
@@ -7964,7 +7964,7 @@ export const catalogs = {
         linkedControl: "Linked State",
       },
       embed: {
-        facadeNotice: "Click-to-load · Zero background WebView",
+        facadeNotice: "Press to load the player; nothing loads until then",
         loadPlayer: "Load Player",
         unloadPlayer: "Unload Player",
         openExternal: "Open Link",

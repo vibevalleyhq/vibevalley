@@ -1318,7 +1318,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           authorName: "Elena Vance",
           authorHandle: "@elena_systems",
           publishedAt: "2026-11-28 10:42",
-          statsLabel: "14 replies · 38 reposts · 192 likes",
+          statsLabel: "14 条回复 · 38 次转发 · 192 次赞",
           siteName: "X",
         },
       },
