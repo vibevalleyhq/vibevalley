@@ -93,8 +93,8 @@ agent 加功能时只在局部补，不会顺手提炼；提炼要单独一道�
    - **三拍节奏**：
      - **内环（`<= 10s`）**：迭代中只跑受影响 crate 的 `cargo test -p <crate>`、`just check --only rust`，或 `just check --only mac` + `just vdp <场景> --ui-only`；
      - **波次收尾**：并行协作按互斥文件域分片，每个波次合批后立刻做一次原子提交，并跑 `just deadcode` 清掉新引入的死导出与无用文件；
-     - **外环（终检）**：合入或提 PR 前执行一次全量 `just pr`（`check` 的全部步骤加 `mobile`、全量 nextest 与 `deadcode`）与真实沙箱 / VDP 验收。
+     - **外环（终检）**：合入或提 PR 前执行一次受影响 crate 的 `cargo test -p <crate>` 与快速按改动裁剪的 `just pr`（`check` 的全部步骤加 `deadcode`，`rust-fmt` + 裁剪 `rust-clippy`，不含 `rust-nextest`）及真实沙箱 / VDP 验收；发版或 S0 契约大改前跑全量 `just release-check`（含 `rust-nextest default`、`rust-doctest`、沙箱与全套审计）。
 3. **S0–S2 稳定环分级准入（Stability Rings）**：
-   - **S0（冻土契约层）**：`crates/protocol`、数据库表结构与迁移、顶层 `service/` 公共边界与底层不可变不变量。严禁静默漂移与兼容垫片，改动必附爆炸半径支点验证（[references/blast-radius.md](.agents/skills/vv-governance/references/blast-radius.md)）与全套契约及 `just pr` 检查。
+   - **S0（冻土契约层）**：`crates/protocol`、数据库表结构与迁移、顶层 `service/` 公共边界与底层不可变不变量。严禁静默漂移与兼容垫片，改动必附爆炸半径支点验证（[references/blast-radius.md](.agents/skills/vv-governance/references/blast-radius.md)）与全套契约及 `just release-check`（或 `just pr --all`）检查。
    - **S1（核心黄金路径）**：服务端启动、工单派发与交付、Note 实时协同、桌面原生壳与 VDP 核心场景。合批必须绑定确定性冒烟命令或 VDP 真实渲染断言，禁止仅凭纯文本自评放行。
    - **S2（外环隔离域）**：实验视图、非核心扩展面板与边缘渠道适配。通过外环 ErrorBoundary 与模块边界舱壁隔离，确保故障不扩散到 S0 / S1。

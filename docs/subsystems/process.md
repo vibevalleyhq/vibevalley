@@ -22,7 +22,7 @@
 | `scripts/audit/oxlint-plugin.ts`、`deadcode.ts`、`patrol.ts` 与 `xtask/src/{boundaries,ratchets,arch_audit}.rs` | 仓库自定义 lint 规则、`arch-audit` 边界与并发棘轮、`knip` 死代码检查、确定性巡检扫描与台账工具（`just patrol`） |
 | `xtask/src/{trace,map,deps,ssot}.rs`、`xtask/src/qa/` | 纯 Rust 零新依赖跨层导航/SSOT 巡检与 QA 门禁套件（`crap`、`dry`、`mutate`、`uml`、`viewer`） |
 | `scripts/release/regression.ts`、`verify-server.ts` | PR 回归测试修改门禁、启动隔离沙箱服务端 |
-| `justfile` 与 `xtask/`（`xtask/src/flow/`） | 每个命令一个原子，`cargo xtask flow` 把它们编排成 `just check`、`just pr`、`just gen` 等视图（分阶段、按道并行、按改动裁剪、复用通过过的步骤）；`just rust-loom`（四个并发内核模型检验）、`just gen-protocol-check`（TS 契约）、`just patrol`（确定性传感器巡检） |
+| `justfile` 与 `xtask/`（`xtask/src/flow/`） | 每个命令一个原子，`cargo xtask flow` 把它们编排成两级门禁：`just check` / `just pr`（快速按改动裁剪的小门禁：分阶段、按道并行、按 crate 裁剪 `rust-clippy` 与 `rust-fmt`，不跑 `rust-nextest`，复用通过过的步骤）与 `just release-check`（全量无裁剪的大门禁：含 `rust-nextest default`、`rust-doctest`、沙箱与全套审计），另有 `just gen`、`just rust-loom`、`just gen-protocol-check`、`just patrol` |
 | `scripts/audit/comment-review.ts` | 调用模型审查新增注释 |
 | `.agents/skills/` | 仓库 skills（含 `vv-governance/references/{interrogate,blast-radius,benchmark-checklist}.md` 与 `vv-patrol/`；`.claude/skills` 软链至此） |
 | `design/sync-assets.sh`、`design/diorama.sh` | 从独立 `vibevalley-assets` 仓同步 Papertrails 纸雕、品牌、图标、头像、引擎与官网轻量产物并重生成 macOS 通道图标 |
@@ -84,7 +84,7 @@
 ## 和谁打交道
 
 - **根目录 `AGENTS.md` 与 `docs/`**：由 `just check --only docs,gen` 校验链接、路径、用语表和生成文档同步。
-- **CI 与 Git Hooks**：提交前跑 `vp check --fix --deny-warnings`；CI 的 `check` job 跑 `vp check`、文档检查、`scripts/` 的测试、`deadcode` 和 `scripts/release/regression.ts`；Rust 工作区和原生页面由合并前本机的 `just pr` 检查，CI 不再起 macOS 机器。
+- **CI 与 Git Hooks**：提交前跑 `vp check --fix --deny-warnings`；CI 的 `check` job 跑 `vp check`、文档检查、`scripts/` 的测试、`deadcode` 和 `scripts/release/regression.ts`；Rust 工作区和原生页面由提 PR 前本机的 `just pr`（快速按改动裁剪）及发版前 `just release-check`（全量门禁）检查，CI 不再起 macOS 机器。
 - **验收 Skill**：`.agents/skills/vv-acceptance/` 提供隔离服务端沙箱（`scripts/release/verify-server.ts`）与实机验证分册。
 
 ## 为什么这样

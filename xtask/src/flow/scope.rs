@@ -30,44 +30,152 @@ const RUST: &[&str] = &[
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
-    ".config/",
     ".cargo/",
     "assets/",
     "apps/mac/ui/fixtures/",
 ];
 /// Paths that are not a crate but change what every Rust test sees.
-const RUST_SHARED: &[&str] = &[
-    "Cargo.toml",
-    "Cargo.lock",
-    "rust-toolchain.toml",
-    ".config/",
-    ".cargo/",
-    "assets/",
-    "apps/mac/ui/fixtures/",
-];
+const RUST_SHARED: &[&str] = &["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/", "assets/", "apps/mac/ui/fixtures/"];
 const NODE: &[&str] = &[
     "package.json",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "vite.config.ts",
     "tsconfig.json",
-    "justfile",
+    "tsconfig.base.json",
 ];
+const XTASK: &[&str] = &["xtask/", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/"];
 const PACKAGES: &[&str] = &["packages/", "crates/protocol/golden/", "apps/mac/ui/"];
 const PAGES: &[&str] = &["packages/", "design/", "assets/", "crates/i18n/locales/"];
 const MAC: &[&str] = &["apps/mac/ui/"];
 const MOBILE: &[&str] = &["apps/mobile/"];
 const SITE: &[&str] = &["apps/site/", "assets/"];
 const RELEASE: &[&str] = &["scripts/release/"];
+const TS_WORKSPACES: &[&str] = &["scripts/", "packages/", "apps/mac/ui/", "apps/mobile/", "apps/site/"];
+const SCRIPTS_TEST: &[&str] = &[
+    "scripts/",
+    "packages/",
+    "design/",
+    "docs/style/code.md",
+    "crates/protocol/src/contract/note.rs",
+    "crates/server/assets/",
+    "apps/mac/ui/nsh.json",
+    "apps/mac/ui/design/theme.json",
+    "apps/mobile/nsh.json",
+    "apps/mobile/design/theme.json",
+    "apps/site/src/ui/global.css",
+];
+const AUDIT_RUST_CODE: &[&str] = &[
+    "crates/",
+    "apps/mac/src/",
+    "apps/mac/crates/",
+    "apps/mac/Cargo.toml",
+    "xtask/",
+    "Cargo.toml",
+    "Cargo.lock",
+];
+const AUDIT_SSOT_RUST: &[&str] = &[
+    "crates/",
+    "apps/mac/",
+    "apps/mobile/",
+    "packages/i18n/src/catalogs.ts",
+    "packages/protocol/src/client.ts",
+    "scripts/",
+    "xtask/",
+];
+const AUDIT_CONTRACT: &[&str] = &[
+    "apps/mac/ui/",
+    "apps/mobile/src/",
+    "packages/protocol/",
+    "scripts/audit/ssot.ts",
+    "scripts/gen/api-client.ts",
+];
+const DEADCODE: &[&str] = &["knip.ts", "scripts/", "packages/", "apps/mac/ui/", "apps/mobile/", "apps/site/"];
+const GEN_PROTOCOL: &[&str] = &[
+    "crates/protocol/",
+    "packages/protocol/",
+    "xtask/src/main.rs",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+];
+const GEN_CAPABILITIES: &[&str] = &[
+    "scripts/gen/capabilities.ts",
+    "scripts/gen/capabilities-zh.json",
+    "packages/protocol/src/api.ts",
+    "docs/reference/capabilities.md",
+];
+const GEN_PRIMITIVES: &[&str] = &[
+    "scripts/gen/primitives.ts",
+    "packages/protocol/src/ui/",
+    "apps/mac/ui/infra/",
+    "docs/reference/primitives.md",
+];
+const GEN_ICONS: &[&str] = &[
+    "scripts/gen/icons.ts",
+    "crates/rich/src/icon.rs",
+    "apps/mac/ui/design/icons.ts",
+    "apps/mac/ui/design/iconPaths.gen.ts",
+    "apps/mobile/design/",
+];
+const GEN_RICH: &[&str] = &[
+    "crates/rich/",
+    "scripts/gen/rich.ts",
+    "apps/mac/ui/infra/rich.gen.ts",
+    "xtask/src/main.rs",
+    "Cargo.toml",
+    "Cargo.lock",
+];
+const GEN_TOKENS: &[&str] = &[
+    "scripts/gen/tokens.ts",
+    "design/tokens.json",
+    "apps/mac/ui/design/theme.json",
+    "apps/mac/ui/nsh.json",
+    "apps/mac/src/theme_tokens.rs",
+    "apps/site/src/ui/global.css",
+    "apps/mobile/nsh.json",
+    "apps/mobile/design/theme.json",
+];
+const GEN_I18N: &[&str] = &[
+    "scripts/gen/i18n.ts",
+    "scripts/gen/i18n-uses.ts",
+    "crates/i18n/",
+    "packages/i18n/",
+    "docs/README.md",
+    "apps/mac/ui/",
+    "apps/mobile/",
+    "packages/protocol/",
+];
+const DOCS_SKILLS: &[&str] = &[".agents/skills/", ".claude/", "scripts/docs/skills.ts"];
+const DOCS_LINKS: &[&str] = &["docs/", "AGENTS.md", "README.md", ".agents/", "scripts/docs/doc-links.ts"];
+const DOCS_GLOSSARY: &[&str] = &["docs/README.md", "crates/i18n/", "scripts/docs/glossary.ts"];
 
 impl StepId {
     pub fn inputs(self) -> Inputs {
         use Inputs::{Everything, Paths};
         match self {
-            StepId::RustClippy | StepId::RustNextest | StepId::RustDoctest | StepId::RustLoom => Paths(&[RUST]),
+            StepId::RustFmt | StepId::RustClippy | StepId::RustDoctest | StepId::RustLoom => Paths(&[RUST]),
+            StepId::RustNextest => Paths(&[RUST, &[".config/nextest.toml"]]),
+            StepId::BuildXtask => Paths(&[XTASK]),
             StepId::BuildServerFake | StepId::BuildCli | StepId::AuditDepsBudget => Paths(&[RUST]),
             StepId::VerifyServerTest => Paths(&[RUST, RELEASE, NODE]),
+            StepId::AuditBoundaries | StepId::AuditRatchets | StepId::AuditArch => Paths(&[AUDIT_RUST_CODE]),
+            StepId::AuditUml => Paths(&[AUDIT_RUST_CODE, MAC, &["packages/"]]),
+            StepId::AuditDepsUi => Paths(&[MAC, &["xtask/"]]),
+            StepId::AuditRustSsot => Paths(&[AUDIT_SSOT_RUST]),
+            StepId::AuditContract => Paths(&[AUDIT_CONTRACT, NODE]),
+            StepId::Deadcode => Paths(&[DEADCODE, NODE]),
+            StepId::GenProtocolCheck => Paths(&[GEN_PROTOCOL]),
+            StepId::GenCapabilitiesCheck => Paths(&[GEN_CAPABILITIES, NODE]),
+            StepId::GenPrimitivesCheck => Paths(&[GEN_PRIMITIVES, NODE]),
+            StepId::GenIconsCheck => Paths(&[GEN_ICONS, NODE]),
+            StepId::GenRichCheck => Paths(&[GEN_RICH, NODE]),
+            StepId::GenTokensCheck => Paths(&[GEN_TOKENS, NODE]),
+            StepId::GenI18nCheck => Paths(&[GEN_I18N, NODE]),
+            StepId::PackagesBuild | StepId::PackagesBuiltTypes => Paths(&[&["packages/", "scripts/audit/built-types.ts"], NODE]),
             StepId::PackagesTest => Paths(&[PACKAGES, NODE]),
+            StepId::TsCheck => Paths(&[TS_WORKSPACES, NODE]),
+            StepId::ScriptsTest => Paths(&[SCRIPTS_TEST, NODE]),
             StepId::MacNshCheck
             | StepId::MacBuildApp
             | StepId::MacBuildShell
@@ -77,24 +185,10 @@ impl StepId {
             | StepId::GenWorkbenchCheck => Paths(&[MAC, PAGES, NODE]),
             StepId::MobileNshCheck | StepId::MobileBuild | StepId::MobileTests | StepId::MobileLint => Paths(&[MOBILE, PAGES, NODE]),
             StepId::SiteCheck | StepId::SiteBuild => Paths(&[SITE, NODE]),
-            StepId::RustFmt
-            | StepId::BuildXtask
-            | StepId::AuditBoundaries
-            | StepId::AuditRatchets
-            | StepId::AuditArch
-            | StepId::AuditUml
-            | StepId::AuditDepsUi
-            | StepId::AuditRustSsot
-            | StepId::AuditContract
-            | StepId::Deadcode
-            | StepId::GenProtocolCheck
-            | StepId::GenCapabilitiesCheck
-            | StepId::GenPrimitivesCheck
-            | StepId::GenIconsCheck
-            | StepId::GenRichCheck
-            | StepId::GenTokensCheck
-            | StepId::GenI18nCheck
-            | StepId::GenProtocol
+            StepId::DocsSkills => Paths(&[DOCS_SKILLS, NODE]),
+            StepId::DocsLinks => Paths(&[DOCS_LINKS, NODE]),
+            StepId::DocsGlossary => Paths(&[DOCS_GLOSSARY, NODE]),
+            StepId::GenProtocol
             | StepId::GenCapabilities
             | StepId::GenPrimitives
             | StepId::GenIcons
@@ -105,14 +199,7 @@ impl StepId {
             | StepId::GenScenarios
             | StepId::GenWorkbench
             | StepId::GenFixturesFmt
-            | StepId::PackagesBuild
-            | StepId::PackagesBuiltTypes
-            | StepId::TsCheck
-            | StepId::ScriptsTest
-            | StepId::DocsSkills
-            | StepId::DocsLinks
             | StepId::DocsStaleNames
-            | StepId::DocsGlossary
             | StepId::FixRust
             | StepId::FixTs => Everything,
         }
@@ -139,19 +226,26 @@ pub fn changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
     changed::collect_changed_files(root, base)
 }
 
-/// The nextest filterset for a change: the changed crates and every crate that depends on them, or all tests when
-/// the change reaches every crate (Cargo config, the toolchain, files the tests read outside the crates).
-pub fn nextest_filter(root: &Path, changed: &[String]) -> Result<String, String> {
+/// The changed workspace crates and their transitive reverse dependents, or `all: true` when a shared file
+/// (Cargo config, the toolchain, files the tests read outside the crates) changed.
+pub fn changed_rust_packages(root: &Path, changed: &[String]) -> Result<changed::ChangedPackagesResult, String> {
     if changed.iter().any(|f| RUST_SHARED.iter().any(|p| covers(p, f))) {
-        return Ok("all()".to_owned());
+        return Ok(changed::ChangedPackagesResult {
+            all: true,
+            packages: Vec::new(),
+        });
     }
     let raw = changed::run_capture("cargo", &["metadata", "--no-deps", "--format-version", "1"], root)?;
     let metadata: changed::CargoMetadata = serde_json::from_str(&raw).map_err(|e| format!("flow: cannot read cargo metadata: {e}"))?;
-    let result = changed::parse_changed_packages(&metadata, changed, &root.to_string_lossy());
+    Ok(changed::parse_changed_packages(&metadata, changed, &root.to_string_lossy()))
+}
+
+/// The nextest filterset for a resolved `ChangedPackagesResult`.
+pub fn nextest_filter_from(result: &changed::ChangedPackagesResult) -> String {
     if result.all || result.packages.is_empty() {
-        return Ok("all()".to_owned());
+        return "all()".to_owned();
     }
-    Ok(result.packages.iter().map(|p| format!("package({p})")).collect::<Vec<_>>().join(" | "))
+    result.packages.iter().map(|p| format!("package({p})")).collect::<Vec<_>>().join(" | ")
 }
 
 /// A fingerprint of what a step reads as it is on disk now: each file's path and git blob id, with the ids of files
@@ -222,16 +316,66 @@ mod tests {
     fn a_rust_change_runs_rust_and_not_the_pages() {
         let change = files(&["crates/core/src/status.rs"]);
         assert_eq!(reason(StepId::RustNextest, &change).as_deref(), Some("crates/core/src/status.rs changed"));
+        assert!(reason(StepId::RustFmt, &change).is_some());
+        assert!(reason(StepId::RustClippy, &change).is_some());
+        assert!(reason(StepId::AuditBoundaries, &change).is_some());
         assert_eq!(reason(StepId::MacTests, &change), None);
         assert_eq!(reason(StepId::MobileTests, &change), None);
+        assert_eq!(reason(StepId::TsCheck, &change), None);
+        assert_eq!(reason(StepId::ScriptsTest, &change), None);
+        assert_eq!(reason(StepId::Deadcode, &change), None);
+        assert_eq!(reason(StepId::DocsLinks, &change), None);
     }
 
     #[test]
-    fn a_docs_change_runs_only_what_reads_everything() {
+    fn a_mac_ui_change_skips_rust_mobile_and_docs() {
+        let change = files(&["apps/mac/ui/features/issue/IssuePage.tsx"]);
+        assert!(reason(StepId::MacTests, &change).is_some());
+        assert!(reason(StepId::TsCheck, &change).is_some());
+        assert!(reason(StepId::Deadcode, &change).is_some());
+        assert_eq!(reason(StepId::RustNextest, &change), None);
+        assert_eq!(reason(StepId::RustClippy, &change), None);
+        assert_eq!(reason(StepId::RustFmt, &change), None);
+        assert_eq!(reason(StepId::MobileTests, &change), None);
+        assert_eq!(reason(StepId::ScriptsTest, &change), None);
+        assert_eq!(reason(StepId::DocsLinks, &change), None);
+    }
+
+    #[test]
+    fn flow_and_justfile_edits_do_not_trigger_generators_or_pages() {
+        let flow_change = files(&["xtask/src/flow/mod.rs"]);
+        assert_eq!(reason(StepId::GenProtocolCheck, &flow_change), None);
+        assert_eq!(reason(StepId::GenRichCheck, &flow_change), None);
+        assert_eq!(reason(StepId::MacTests, &flow_change), None);
+        assert_eq!(reason(StepId::MobileTests, &flow_change), None);
+
+        let just_change = files(&["justfile"]);
+        assert_eq!(reason(StepId::GenProtocolCheck, &just_change), None);
+        assert_eq!(reason(StepId::GenRichCheck, &just_change), None);
+        assert_eq!(reason(StepId::MacTests, &just_change), None);
+        assert_eq!(reason(StepId::MobileTests, &just_change), None);
+        assert_eq!(reason(StepId::PackagesBuild, &just_change), None);
+
+        let release_script_change = files(&["scripts/release/build.ts", "scripts/release/release.ts"]);
+        assert!(reason(StepId::TsCheck, &release_script_change).is_some());
+        assert!(reason(StepId::ScriptsTest, &release_script_change).is_some());
+        assert_eq!(reason(StepId::MacTests, &release_script_change), None);
+        assert_eq!(reason(StepId::MobileTests, &release_script_change), None);
+        assert_eq!(reason(StepId::RustClippy, &release_script_change), None);
+        assert_eq!(reason(StepId::RustNextest, &release_script_change), None);
+    }
+
+    #[test]
+    fn a_docs_change_runs_only_docs_and_everything_steps() {
         let change = files(&["docs/subsystems/core.md"]);
         assert_eq!(reason(StepId::RustNextest, &change), None);
+        assert_eq!(reason(StepId::RustClippy, &change), None);
         assert_eq!(reason(StepId::MacTests, &change), None);
+        assert_eq!(reason(StepId::MobileTests, &change), None);
+        assert_eq!(reason(StepId::TsCheck, &change), None);
+        assert_eq!(reason(StepId::ScriptsTest, &change), None);
         assert!(reason(StepId::DocsLinks, &change).is_some());
+        assert!(reason(StepId::DocsStaleNames, &change).is_some());
     }
 
     #[test]
