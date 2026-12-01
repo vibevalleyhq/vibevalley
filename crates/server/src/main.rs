@@ -58,8 +58,12 @@ fn env(name: &str) -> Option<String> {
 }
 
 fn main() {
-    let default_level = if env("VIBEVALLEY_DEBUG").as_deref() == Some("1") { "info" } else { "warn" };
-    vibevalley_server::log::init(default_level);
+    let home = vibevalley_server::home::home();
+    let verbose = env("VIBEVALLEY_DEBUG").as_deref() == Some("1");
+    if let Err(why) = vibevalley_server::log::init(home, verbose) {
+        eprintln!("vibevalley: {why}");
+        std::process::exit(1);
+    }
     if let Err(why) = run() {
         eprintln!("vibevalley: {why}");
         std::process::exit(1);

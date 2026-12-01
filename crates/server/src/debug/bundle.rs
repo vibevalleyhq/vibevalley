@@ -19,11 +19,12 @@ pub struct BundlePayloads {
     pub state_cache_json: String,
     pub overrides_json: String,
     pub trajectories_json: String,
+    pub oar_wire_json: String,
 }
 
 pub async fn export_bundle_async(home: &Path, redactor: &Redactor, payloads: BundlePayloads, prior_redactions: u32) -> Result<DebugBundleResult, ApiError> {
     let mut redacted_count = prior_redactions;
-    let raw_entries: [(&str, String); 7] = [
+    let raw_entries: [(&str, String); 8] = [
         ("overview.json", payloads.overview_json),
         ("routes.json", payloads.routes_json),
         ("timeline.json", payloads.timeline_json),
@@ -31,6 +32,7 @@ pub async fn export_bundle_async(home: &Path, redactor: &Redactor, payloads: Bun
         ("state-cache.json", payloads.state_cache_json),
         ("overrides.json", payloads.overrides_json),
         ("trajectories.json", payloads.trajectories_json),
+        ("oar-wire.json", payloads.oar_wire_json),
     ];
 
     let mut prepared: Vec<(&str, Vec<u8>)> = Vec::with_capacity(raw_entries.len());

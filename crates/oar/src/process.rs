@@ -479,11 +479,108 @@ pub(crate) fn secret(dir: &Path, name: &str, data: &[u8]) -> Result<String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// Raw wire capture for debugging and for refreshing test fixtures: with
-/// `VIBEVALLEY_AGENTS_TRACE=<dir>` every line to and from a child is appended to
-/// `<dir>/<label>-<pid>.jsonl` as `{"dir":"send"|"recv","line":...}`.
+const MAX_WIRE_TRACE_SESSIONS: usize = 8;
+const MAX_WIRE_TRACE_LINES_PER_SESSION: usize = 400;
+const MAX_WIRE_TRACE_BYTES_PER_SESSION: usize = 128 * 1024;
+
+/// A single captured wire line sent to or received from an oar subprocess.
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+pub struct WireTraceEntry {
+    pub dir: String,
+    pub line: String,
+}
+
+/// Snapshot of recent redacted wire traffic for one oar subprocess session.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WireTraceSnapshot {
+    pub label: String,
+    pub pid: u32,
+    pub entries: Vec<WireTraceEntry>,
+}
+
+struct SessionWireBuffer {
+    label: String,
+    pid: u32,
+    bytes: usize,
+    entries: VecDeque<WireTraceEntry>,
+}
+
+impl SessionWireBuffer {
+    fn new(label: String, pid: u32) -> Self {
+        Self {
+            label,
+            pid,
+            bytes: 0,
+            entries: VecDeque::new(),
+        }
+    }
+
+    fn push(&mut self, dir: &str, line: String) {
+        let entry_bytes = dir.len() + line.len();
+        self.entries.push_back(WireTraceEntry { dir: dir.to_owned(), line });
+        self.bytes = self.bytes.saturating_add(entry_bytes);
+        while self.entries.len() > MAX_WIRE_TRACE_LINES_PER_SESSION || (self.bytes > MAX_WIRE_TRACE_BYTES_PER_SESSION && self.entries.len() > 1) {
+            if let Some(evicted) = self.entries.pop_front() {
+                self.bytes = self.bytes.saturating_sub(evicted.dir.len() + evicted.line.len());
+            }
+        }
+    }
+
+    fn snapshot(&self) -> WireTraceSnapshot {
+        WireTraceSnapshot {
+            label: self.label.clone(),
+            pid: self.pid,
+            entries: self.entries.iter().cloned().collect(),
+        }
+    }
+}
+
+struct WireTraceRing {
+    max_sessions: usize,
+    sessions: VecDeque<Arc<Mutex<SessionWireBuffer>>>,
+}
+
+impl WireTraceRing {
+    fn new(max_sessions: usize) -> Self {
+        Self {
+            max_sessions: max_sessions.max(1),
+            sessions: VecDeque::with_capacity(max_sessions),
+        }
+    }
+
+    fn register(&mut self, label: &str, pid: u32) -> Arc<Mutex<SessionWireBuffer>> {
+        let buf = Arc::new(Mutex::new(SessionWireBuffer::new(label.to_owned(), pid)));
+        if self.sessions.len() >= self.max_sessions {
+            self.sessions.pop_front();
+        }
+        self.sessions.push_back(buf.clone());
+        buf
+    }
+
+    fn snapshots(&self) -> Vec<WireTraceSnapshot> {
+        self.sessions.iter().map(|s| s.lock().snapshot()).collect()
+    }
+}
+
+static WIRE_RING: std::sync::OnceLock<Mutex<WireTraceRing>> = std::sync::OnceLock::new();
+
+fn wire_ring() -> &'static Mutex<WireTraceRing> {
+    WIRE_RING.get_or_init(|| Mutex::new(WireTraceRing::new(MAX_WIRE_TRACE_SESSIONS)))
+}
+
+/// Returns bounded, redacted wire-traffic snapshots for the most recent oar sessions
+/// (enabled by default for diagnostic bundles even without `VIBEVALLEY_AGENTS_TRACE`).
+pub fn recent_wire_traces() -> Vec<WireTraceSnapshot> {
+    wire_ring().lock().snapshots()
+}
+
+/// Raw wire capture for debugging and diagnostics: always records into a bounded
+/// in-memory ring of the last [`MAX_WIRE_TRACE_SESSIONS`] sessions (redacted via
+/// `vibevalley_kit::core::secret::global_redactor`), and when `VIBEVALLEY_AGENTS_TRACE=<dir>`
+/// is set also appends to `<dir>/<label>-<pid>.jsonl`.
 pub(crate) struct Trace {
     file: Option<Mutex<File>>,
+    ring_slot: Arc<Mutex<SessionWireBuffer>>,
 }
 
 impl Trace {
@@ -493,10 +590,17 @@ impl Trace {
             std::fs::create_dir_all(&dir).ok()?;
             File::create(dir.join(format!("{}-{pid}.jsonl", label.replace([':', '/'], "-")))).ok()
         });
-        Self { file: file.map(Mutex::new) }
+        let ring_slot = wire_ring().lock().register(label, pid);
+        Self {
+            file: file.map(Mutex::new),
+            ring_slot,
+        }
     }
 
     pub(crate) fn log(&self, direction: &str, line: &str) {
+        let mut count = 0u32;
+        let clean = vibevalley_kit::core::secret::global_redactor().redact_str(line, &mut count);
+        self.ring_slot.lock().push(direction, clean);
         if let Some(file) = &self.file {
             let parsed = serde_json::from_str::<serde_json::Value>(line).unwrap_or_else(|_| json!(line));
             let mut file = file.lock();
@@ -1029,5 +1133,33 @@ mod tests {
             "non-abort-killed exit should emit Error: {collected:?}"
         );
         assert!(wall.elapsed() < Duration::from_secs(1), "virtual clock took {:?}", wall.elapsed());
+    }
+
+    #[test]
+    fn wire_trace_ring_captures_bounded_redacted_sessions_by_default() {
+        let mut ring = WireTraceRing::new(2);
+        let s1 = ring.register("claude", 101);
+        s1.lock().push("send", "hello-1".into());
+        let s2 = ring.register("codex", 102);
+        s2.lock().push("recv", "hello-2".into());
+        let s3 = ring.register("acp", 103);
+        s3.lock().push("send", "hello-3".into());
+
+        let snaps = ring.snapshots();
+        assert_eq!(snaps.len(), 2);
+        assert_eq!(snaps[0].pid, 102);
+        assert_eq!(snaps[1].pid, 103);
+
+        // Verify Trace::open + Trace::log writes redacted lines into the global ring by default.
+        let trace = Trace::open("test-wire-redact", 99999);
+        trace.log("send", r#"{"apiKey":"sk-fake-wire-secret-1234"}"#);
+        let global = recent_wire_traces();
+        let entry = global
+            .iter()
+            .find(|s| s.label == "test-wire-redact" && s.pid == 99999)
+            .expect("wire trace session recorded by default");
+        let text = &entry.entries.last().expect("entry").line;
+        assert!(text.contains("[REDACTED]"), "expected redaction in: {text}");
+        assert!(!text.contains("sk-fake-wire-secret-1234"), "secret leaked: {text}");
     }
 }

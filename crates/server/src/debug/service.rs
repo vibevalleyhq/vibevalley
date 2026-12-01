@@ -421,6 +421,7 @@ impl DebugKit {
         .await;
 
         let ser = |val_res: Result<String, serde_json::Error>| crate::context::ApiResultExt::map_internal(val_res);
+        let oar_wire = vibevalley_oar::recent_wire_traces();
         let payloads = BundlePayloads {
             overview_json: ser(serde_json::to_string(&overview))?,
             routes_json: ser(serde_json::to_string(&routes))?,
@@ -429,6 +430,7 @@ impl DebugKit {
             state_cache_json: ser(serde_json::to_string(&state_cache))?,
             overrides_json: ser(serde_json::to_string(&overrides))?,
             trajectories_json: ser(serde_json::to_string(&trajectories))?,
+            oar_wire_json: ser(serde_json::to_string(&oar_wire))?,
         };
         bundle::export_bundle_async(&self.home, &redactor, payloads, prior_redactions).await
     }

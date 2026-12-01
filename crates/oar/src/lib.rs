@@ -31,7 +31,10 @@ mod types;
 pub mod voyage;
 
 pub use crate::core::{EVENT_SUBSCRIBER_CAPACITY, OarObserver, RECORD_SUBSCRIBER_CAPACITY, StatusFold, derive_status, has_observer, rejection, set_observer};
-pub use crate::process::{CommandOutput, reap_orphan_process_group, reap_process_group, run_output_with_timeout, spawn_in_process_group};
+pub use crate::process::{
+    CommandOutput, WireTraceEntry, WireTraceSnapshot, reap_orphan_process_group, reap_process_group, recent_wire_traces, run_output_with_timeout,
+    spawn_in_process_group,
+};
 pub use crate::record::{RecordHeader, read_record_with_header};
 pub use accounting::TokenTotals;
 pub use mcp_install::{
