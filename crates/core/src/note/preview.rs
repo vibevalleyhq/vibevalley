@@ -164,18 +164,10 @@ fn collect_doc_summary(
                     excerpt_parts.push(clean);
                 }
             }
-            BlockKind::Toggle { title, text } => {
-                let clean = collapse_whitespace(if title.trim().is_empty() { text } else { title });
+            BlockKind::Toggle { title: text } | BlockKind::Bulleted { text } | BlockKind::Numbered { text } => {
+                let clean = collapse_whitespace(text);
                 if !clean.is_empty() && excerpt_parts.len() < 4 {
                     excerpt_parts.push(clean);
-                }
-            }
-            BlockKind::List { items, .. } => {
-                for item in items.iter().take(2) {
-                    let clean = collapse_whitespace(item);
-                    if !clean.is_empty() && excerpt_parts.len() < 4 {
-                        excerpt_parts.push(clean);
-                    }
                 }
             }
             BlockKind::Todo { checked, text } => {
@@ -194,11 +186,6 @@ fn collect_doc_summary(
             }
             BlockKind::PageBreak { .. } => {
                 *slide_count += 1;
-            }
-            BlockKind::Columns { columns } => {
-                for col in columns {
-                    collect_doc_summary(&col.blocks, heading, excerpt_parts, outline, block_count, slide_count);
-                }
             }
             BlockKind::Kpi { items } => {
                 let mut kpi_parts = Vec::new();
@@ -361,6 +348,8 @@ fn collect_doc_summary(
             | BlockKind::Bookmark { .. }
             | BlockKind::Toc { .. }
             | BlockKind::Math { .. }
+            | BlockKind::Columns
+            | BlockKind::Column { .. }
             | BlockKind::Divider => {}
         }
         if let Some(children) = &block.children {

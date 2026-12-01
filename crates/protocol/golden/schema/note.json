@@ -616,17 +616,6 @@
    ]
   }
  ],
- "DocColumn": [
-  {
-   "blocks": [
-    {
-     "id": "b-col-1",
-     "type": "prose",
-     "text": "Column text"
-    }
-   ]
-  }
- ],
  "BlockKind": [
   {
    "type": "prose",

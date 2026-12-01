@@ -20,7 +20,7 @@ use loro::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use vibevalley_protocol::{BlockKind, DocBlock, DocColumn, DocMutationOp, JsNumber};
+use vibevalley_protocol::{BlockKind, DocBlock, DocMutationOp};
 
 use crate::collab::CollabError;
 
@@ -994,28 +994,28 @@ impl CollabDoc {
 
     /// Synchronizes an entire `DocBlock` forest into 1:1 `"tree"` nodes + `block:<id>` `LoroText`s.
     pub fn sync_doc_blocks(&self, blocks: &[DocBlock]) -> Result<(), CollabError> {
-        let mut raw_desired: Vec<(DocBlock, Option<String>, Option<usize>, usize)> = Vec::new();
-        collect_desired_blocks(blocks, None, None, &mut raw_desired);
+        let mut raw_desired: Vec<(DocBlock, Option<String>, usize)> = Vec::new();
+        collect_desired_blocks(blocks, None, &mut raw_desired);
 
         // Retain the latest entry per block id so dirty raw JSON with duplicate IDs never violates tree invariants.
         let mut last_idx_by_id: HashMap<String, usize> = HashMap::with_capacity(raw_desired.len());
-        for (idx, (b, _, _, _)) in raw_desired.iter().enumerate() {
+        for (idx, (b, _, _)) in raw_desired.iter().enumerate() {
             last_idx_by_id.insert(b.id.clone(), idx);
         }
-        let mut desired: Vec<(DocBlock, Option<String>, Option<usize>, usize)> = raw_desired
+        let mut desired: Vec<(DocBlock, Option<String>, usize)> = raw_desired
             .into_iter()
             .enumerate()
-            .filter(|(idx, (b, _, _, _))| last_idx_by_id.get(&b.id) == Some(idx))
+            .filter(|(idx, (b, _, _))| last_idx_by_id.get(&b.id) == Some(idx))
             .map(|(_, entry)| entry)
             .collect();
-        let mut per_parent_seq: HashMap<(Option<String>, Option<usize>), usize> = HashMap::new();
-        for (_, pid, ci, sib) in &mut desired {
-            let counter = per_parent_seq.entry((pid.clone(), *ci)).or_insert(0);
+        let mut per_parent_seq: HashMap<Option<String>, usize> = HashMap::new();
+        for (_, pid, sib) in &mut desired {
+            let counter = per_parent_seq.entry(pid.clone()).or_insert(0);
             *sib = *counter;
             *counter += 1;
         }
 
-        let desired_ids: HashSet<String> = desired.iter().map(|(b, _, _, _)| b.id.clone()).collect();
+        let desired_ids: HashSet<String> = desired.iter().map(|(b, _, _)| b.id.clone()).collect();
         let tree = self.tree();
 
         // Delete removed doc_block nodes from leaves upward (or simply skip already-deleted descendants).
@@ -1052,8 +1052,8 @@ impl CollabDoc {
         }
 
         // Upsert every desired block in pre-order (parents before children) and fix sibling order.
-        for (block, parent_id, col_index, sibling_index) in &desired {
-            self.upsert_doc_block_node(block, parent_id.as_deref(), *col_index, Some(*sibling_index))?;
+        for (block, parent_id, sibling_index) in &desired {
+            self.upsert_doc_block_node(block, parent_id.as_deref(), Some(*sibling_index))?;
         }
         Ok(())
     }
@@ -1065,10 +1065,9 @@ impl CollabDoc {
                 DocMutationOp::InsertBlock {
                     block,
                     parent_id,
-                    column_index,
                     after_block_id,
                 } => {
-                    self.insert_doc_block_tree(block, parent_id.as_deref(), *column_index, after_block_id.as_deref())?;
+                    self.insert_doc_block_tree(block, parent_id.as_deref(), after_block_id.as_deref())?;
                 }
                 DocMutationOp::UpdateBlock { block } => {
                     if self.find_tree_id(&block.id).is_none() {
@@ -1080,10 +1079,9 @@ impl CollabDoc {
                 DocMutationOp::MoveBlock {
                     block_id,
                     parent_id,
-                    column_index,
                     after_block_id,
                 } => {
-                    self.move_doc_block_tree(block_id, parent_id.as_deref(), *column_index, after_block_id.as_deref())?;
+                    self.move_doc_block_tree(block_id, parent_id.as_deref(), after_block_id.as_deref())?;
                 }
                 DocMutationOp::DeleteBlock { block_id } => {
                     if let Some(tid) = self.find_tree_id(block_id) {
@@ -1107,18 +1105,9 @@ impl CollabDoc {
         Ok(())
     }
 
-    fn doc_block_col_index(&self, tid: TreeID) -> Option<u32> {
-        let meta = self.tree().get_meta(tid).ok()?;
-        let LoroValue::Map(map) = meta.get_deep_value() else {
-            return None;
-        };
-        match map.get("colIndex") {
-            Some(LoroValue::I64(c)) if *c >= 0 => Some(*c as u32),
-            _ => None,
-        }
-    }
-
-    fn resolve_target_insert_index(&self, parent: TreeParentId, column_index: Option<u32>, after_block_id: Option<&str>, exclude_tid: Option<TreeID>) -> usize {
+    /// Where a node lands among `parent`'s live children: right after `after_block_id`, first when there is none, last
+    /// when it is not a sibling there.
+    fn resolve_target_insert_index(&self, parent: TreeParentId, after_block_id: Option<&str>, exclude_tid: Option<TreeID>) -> usize {
         let tree = self.tree();
         let children: Vec<TreeID> = tree
             .children(parent)
@@ -1126,54 +1115,29 @@ impl CollabDoc {
             .into_iter()
             .filter(|t| Some(*t) != exclude_tid && !tree.is_node_deleted(t).unwrap_or(true))
             .collect();
-
-        if let Some(aid) = after_block_id
-            && let Some(after_tid) = self.find_tree_id(aid)
-            && let Some(pos) = children.iter().position(|t| *t == after_tid)
-        {
-            return pos + 1;
-        }
-        if after_block_id.is_none() {
-            if let Some(col_idx) = column_index {
-                if let Some(pos) = children.iter().position(|t| self.doc_block_col_index(*t) == Some(col_idx)) {
-                    return pos;
-                }
-                if let Some(pos) = children.iter().position(|t| self.doc_block_col_index(*t).is_some_and(|c| c > col_idx)) {
-                    return pos;
-                }
-                return children.len();
-            }
-            return 0;
-        }
-        children.len()
+        let Some(aid) = after_block_id else { return 0 };
+        self.find_tree_id(aid)
+            .and_then(|after_tid| children.iter().position(|t| *t == after_tid))
+            .map_or(children.len(), |pos| pos + 1)
     }
 
-    fn insert_doc_block_tree(
-        &self,
-        block: &DocBlock,
-        parent_id: Option<&str>,
-        column_index: Option<u32>,
-        after_block_id: Option<&str>,
-    ) -> Result<(), CollabError> {
+    fn insert_doc_block_tree(&self, block: &DocBlock, parent_id: Option<&str>, after_block_id: Option<&str>) -> Result<(), CollabError> {
         let parent = match parent_id {
             Some(pid) => TreeParentId::Node(self.find_tree_id(pid).ok_or_else(|| CollabError::NotFound(pid.to_string()))?),
             None => TreeParentId::Root,
         };
         let tree = self.tree();
-        let tid = if let Some(existing) = self.find_tree_id(&block.id) {
-            let idx = self.resolve_target_insert_index(parent, column_index, after_block_id, Some(existing));
+        if let Some(existing) = self.find_tree_id(&block.id) {
+            let idx = self.resolve_target_insert_index(parent, after_block_id, Some(existing));
             self.move_tree_node_to_index(existing, parent, idx)?;
-            existing
         } else {
-            let idx = self.resolve_target_insert_index(parent, column_index, after_block_id, None);
+            let idx = self.resolve_target_insert_index(parent, after_block_id, None);
             let count = tree.children(parent).map_or(0, |c| c.len());
             let created = tree.create_at(parent, idx.min(count))?;
             let meta = tree.get_meta(created)?;
             meta.insert("id", block.id.as_str())?;
             meta.insert("kind", DOC_BLOCK_NODE_KIND)?;
-            created
-        };
-        self.set_node_col_index(tid, column_index.map(|c| c as usize))?;
+        }
         self.write_doc_block_payload(block)?;
         self.sync_block_nested_children(block)?;
         Ok(())
@@ -1195,14 +1159,13 @@ impl CollabDoc {
         Ok(())
     }
 
-    fn move_doc_block_tree(&self, block_id: &str, parent_id: Option<&str>, column_index: Option<u32>, after_block_id: Option<&str>) -> Result<(), CollabError> {
+    fn move_doc_block_tree(&self, block_id: &str, parent_id: Option<&str>, after_block_id: Option<&str>) -> Result<(), CollabError> {
         let tree = self.tree();
         let target = self.find_tree_id(block_id).ok_or_else(|| CollabError::NotFound(block_id.to_string()))?;
         let parent = match parent_id {
             Some(pid) => TreeParentId::Node(self.find_tree_id(pid).ok_or_else(|| CollabError::NotFound(pid.to_string()))?),
             None => TreeParentId::Root,
         };
-        self.set_node_col_index(target, column_index.map(|c| c as usize))?;
 
         if let Some(aid) = after_block_id
             && let Some(after_tid) = self.find_tree_id(aid)
@@ -1214,12 +1177,12 @@ impl CollabDoc {
             return Ok(());
         }
 
-        let idx = self.resolve_target_insert_index(parent, column_index, after_block_id, Some(target));
+        let idx = self.resolve_target_insert_index(parent, after_block_id, Some(target));
         self.move_tree_node_to_index(target, parent, idx)?;
         Ok(())
     }
 
-    fn upsert_doc_block_node(&self, block: &DocBlock, parent_id: Option<&str>, col_index: Option<usize>, index: Option<usize>) -> Result<TreeID, CollabError> {
+    fn upsert_doc_block_node(&self, block: &DocBlock, parent_id: Option<&str>, index: Option<usize>) -> Result<TreeID, CollabError> {
         let tree = self.tree();
         let parent = match parent_id {
             Some(pid) => TreeParentId::Node(self.find_tree_id(pid).ok_or_else(|| CollabError::NotFound(pid.to_string()))?),
@@ -1243,20 +1206,8 @@ impl CollabDoc {
             meta.insert("kind", DOC_BLOCK_NODE_KIND)?;
             tid
         };
-        self.set_node_col_index(tid, col_index)?;
         self.write_doc_block_payload(block)?;
         Ok(tid)
-    }
-
-    fn set_node_col_index(&self, tid: TreeID, col_index: Option<usize>) -> Result<(), CollabError> {
-        let meta = self.tree().get_meta(tid)?;
-        match col_index {
-            Some(ci) => meta.insert("colIndex", ci as i64)?,
-            None => {
-                let _ = meta.delete("colIndex");
-            }
-        }
-        Ok(())
     }
 
     fn write_doc_block_payload(&self, block: &DocBlock) -> Result<(), CollabError> {
@@ -1273,25 +1224,9 @@ impl CollabDoc {
         obj.remove("id");
         obj.remove("children");
 
-        if let Some(primary) = doc_block_primary_text(&block.kind) {
-            if let Some(text_field) = primary_text_json_key(&block.kind) {
-                obj.remove(text_field);
-            }
+        if let (Some(primary), Some(text_field)) = (block.kind.primary_text(), block.kind.primary_text_key()) {
+            obj.remove(text_field);
             self.text_update_diff(&block_text_key(&block.id), primary)?;
-        }
-
-        if let BlockKind::Columns { columns } = &block.kind {
-            obj.remove("columns");
-            obj.insert("columnCount".into(), Value::Number((columns.len() as u64).into()));
-            let mut ratios = serde_json::Map::new();
-            for (idx, col) in columns.iter().enumerate() {
-                if let Some(r) = col.width_ratio
-                    && let Some(num) = serde_json::Number::from_f64(r.get())
-                {
-                    ratios.insert(idx.to_string(), Value::Number(num));
-                }
-            }
-            obj.insert("colRatios".into(), Value::Object(ratios));
         }
 
         let attrs = meta.ensure_mergeable_map("attrs")?;
@@ -1300,24 +1235,9 @@ impl CollabDoc {
     }
 
     fn sync_block_nested_children(&self, block: &DocBlock) -> Result<(), CollabError> {
-        let mut desired: Vec<(DocBlock, Option<String>, Option<usize>, usize)> = Vec::new();
-        if let BlockKind::Columns { columns } = &block.kind {
-            let mut sib = 0usize;
-            for (c_idx, col) in columns.iter().enumerate() {
-                for child in &col.blocks {
-                    collect_desired_blocks(std::slice::from_ref(child), Some(&block.id), Some(c_idx), &mut desired);
-                    if let Some(last) = desired
-                        .iter_mut()
-                        .find(|(b, pid, _, _)| b.id == child.id && pid.as_deref() == Some(block.id.as_str()))
-                    {
-                        last.3 = sib;
-                    }
-                    sib += 1;
-                }
-            }
-        }
+        let mut desired: Vec<(DocBlock, Option<String>, usize)> = Vec::new();
         if let Some(children) = &block.children {
-            collect_desired_blocks(children, Some(&block.id), None, &mut desired);
+            collect_desired_blocks(children, Some(&block.id), &mut desired);
         }
 
         let Some(parent_tid) = self.find_tree_id(&block.id) else {
@@ -1326,8 +1246,8 @@ impl CollabDoc {
         let tree = self.tree();
         let desired_direct: HashSet<String> = desired
             .iter()
-            .filter(|(_, pid, _, _)| pid.as_deref() == Some(block.id.as_str()))
-            .map(|(b, _, _, _)| b.id.clone())
+            .filter(|(_, pid, _)| pid.as_deref() == Some(block.id.as_str()))
+            .map(|(b, _, _)| b.id.clone())
             .collect();
 
         if let Some(existing_children) = tree.children(parent_tid) {
@@ -1346,102 +1266,19 @@ impl CollabDoc {
             }
         }
 
-        for (child, pid, c_idx, sib_idx) in &desired {
-            self.upsert_doc_block_node(child, pid.as_deref(), *c_idx, Some(*sib_idx))?;
+        for (child, pid, sib_idx) in &desired {
+            self.upsert_doc_block_node(child, pid.as_deref(), Some(*sib_idx))?;
         }
         Ok(())
     }
 }
 
-fn doc_block_primary_text(kind: &BlockKind) -> Option<&str> {
-    match kind {
-        BlockKind::Prose { text }
-        | BlockKind::Heading { text, .. }
-        | BlockKind::Todo { text, .. }
-        | BlockKind::Quote { text, .. }
-        | BlockKind::Callout { text, .. }
-        | BlockKind::Toggle { text, .. } => Some(text.as_str()),
-        BlockKind::Code { code, .. } => Some(code.as_str()),
-        BlockKind::Math { expression, .. } => Some(expression.as_str()),
-        BlockKind::Diagram { source, .. } => Some(source.as_str()),
-        BlockKind::List { .. }
-        | BlockKind::Kpi { .. }
-        | BlockKind::Chart { .. }
-        | BlockKind::Compare { .. }
-        | BlockKind::Media { .. }
-        | BlockKind::Preview { .. }
-        | BlockKind::BaseEmbed { .. }
-        | BlockKind::IssueCard { .. }
-        | BlockKind::IssueList { .. }
-        | BlockKind::Columns { .. }
-        | BlockKind::PageBreak { .. }
-        | BlockKind::Divider
-        | BlockKind::Table { .. }
-        | BlockKind::Bookmark { .. }
-        | BlockKind::Toc { .. }
-        | BlockKind::SvgArtifact { .. }
-        | BlockKind::Embed { .. }
-        | BlockKind::MotionScene { .. }
-        | BlockKind::Widget { .. } => None,
-    }
-}
-
-fn primary_text_json_key(kind: &BlockKind) -> Option<&'static str> {
-    match kind {
-        BlockKind::Prose { .. }
-        | BlockKind::Heading { .. }
-        | BlockKind::Todo { .. }
-        | BlockKind::Quote { .. }
-        | BlockKind::Callout { .. }
-        | BlockKind::Toggle { .. } => Some("text"),
-        BlockKind::Code { .. } => Some("code"),
-        BlockKind::Math { .. } => Some("expression"),
-        BlockKind::Diagram { .. } => Some("source"),
-        BlockKind::List { .. }
-        | BlockKind::Kpi { .. }
-        | BlockKind::Chart { .. }
-        | BlockKind::Compare { .. }
-        | BlockKind::Media { .. }
-        | BlockKind::Preview { .. }
-        | BlockKind::BaseEmbed { .. }
-        | BlockKind::IssueCard { .. }
-        | BlockKind::IssueList { .. }
-        | BlockKind::Columns { .. }
-        | BlockKind::PageBreak { .. }
-        | BlockKind::Divider
-        | BlockKind::Table { .. }
-        | BlockKind::Bookmark { .. }
-        | BlockKind::Toc { .. }
-        | BlockKind::SvgArtifact { .. }
-        | BlockKind::Embed { .. }
-        | BlockKind::MotionScene { .. }
-        | BlockKind::Widget { .. } => None,
-    }
-}
-
-fn collect_desired_blocks(
-    blocks: &[DocBlock],
-    parent_id: Option<&str>,
-    col_index: Option<usize>,
-    out: &mut Vec<(DocBlock, Option<String>, Option<usize>, usize)>,
-) {
+/// Every block of `blocks` in pre-order with its parent id and its index among its siblings.
+fn collect_desired_blocks(blocks: &[DocBlock], parent_id: Option<&str>, out: &mut Vec<(DocBlock, Option<String>, usize)>) {
     for (idx, block) in blocks.iter().enumerate() {
-        out.push((block.clone(), parent_id.map(str::to_owned), col_index, idx));
-        if let BlockKind::Columns { columns } = &block.kind {
-            let mut col_sib = 0usize;
-            for (c_idx, col) in columns.iter().enumerate() {
-                for child in &col.blocks {
-                    let start = out.len();
-                    collect_desired_blocks(std::slice::from_ref(child), Some(&block.id), Some(c_idx), out);
-                    if let Some(entry) = out.get_mut(start) {
-                        entry.3 = col_sib;
-                    }
-                    col_sib += 1;
-                }
-            }
-        }
+        out.push((block.clone(), parent_id.map(str::to_owned), idx));
         if let Some(children) = &block.children {
-            collect_desired_blocks(children, Some(&block.id), None, out);
+            collect_desired_blocks(children, Some(&block.id), out);
         }
     }
 }
@@ -1501,74 +1338,23 @@ fn rebuild_doc_block_from_snapshot(
 ) -> Option<DocBlock> {
     let mut obj = serde_json::Map::new();
     obj.insert("id".into(), Value::String(node.id.clone()));
-
-    let mut col_count_opt: Option<usize> = None;
-    let mut col_ratios_map: Option<&serde_json::Map<String, Value>> = None;
     for (k, v) in &node.attrs {
-        if k == "columnCount" {
-            col_count_opt = v.as_u64().map(|n| n as usize);
-            continue;
-        }
-        if k == "colRatios" {
-            col_ratios_map = v.as_object();
-            continue;
-        }
         obj.insert(k.clone(), v.clone());
     }
 
     let block_type = obj.get("type").and_then(Value::as_str).unwrap_or("").to_string();
-    let text_val = texts.get(&block_text_key(&node.id)).cloned().unwrap_or_default();
-    match block_type.as_str() {
-        "prose" | "heading" | "todo" | "quote" | "callout" | "toggle" => {
-            obj.insert("text".into(), Value::String(text_val));
-        }
-        "code" => {
-            obj.insert("code".into(), Value::String(text_val));
-        }
-        "math" => {
-            obj.insert("expression".into(), Value::String(text_val));
-        }
-        "diagram" => {
-            obj.insert("source".into(), Value::String(text_val));
-        }
-        _ => {}
+    if let Some(text_field) = BlockKind::primary_text_key_for_type(&block_type) {
+        let text_val = texts.get(&block_text_key(&node.id)).cloned().unwrap_or_default();
+        obj.insert(text_field.into(), Value::String(text_val));
     }
 
     let child_nodes = children_by_parent.get(&Some(node.id.as_str())).map(Vec::as_slice).unwrap_or(&[]);
-    if block_type == "columns" {
-        let count = col_count_opt.unwrap_or(2).max(1);
-        let mut columns = Vec::with_capacity(count);
-        for idx in 0..count {
-            let width_ratio = col_ratios_map
-                .and_then(|m| m.get(&idx.to_string()))
-                .and_then(Value::as_f64)
-                .filter(|v| v.is_finite() && *v > 0.0)
-                .map(JsNumber);
-            columns.push(DocColumn {
-                blocks: Vec::new(),
-                width_ratio,
-            });
-        }
-        for child_node in child_nodes {
-            let c_idx = child_node
-                .attrs
-                .get("__colIndex")
-                .and_then(Value::as_u64)
-                .map(|n| (n as usize).min(count - 1))
-                .unwrap_or(0);
-            if let Some(child_block) = rebuild_doc_block_from_snapshot(child_node, children_by_parent, texts) {
-                columns[c_idx].blocks.push(child_block);
-            }
-        }
-        obj.insert("columns".into(), serde_json::to_value(columns).unwrap_or_else(|_| Value::Array(vec![])));
-    } else if !child_nodes.is_empty() {
-        let children: Vec<DocBlock> = child_nodes
-            .iter()
-            .filter_map(|cn| rebuild_doc_block_from_snapshot(cn, children_by_parent, texts))
-            .collect();
-        if !children.is_empty() {
-            obj.insert("children".into(), serde_json::to_value(children).unwrap_or_else(|_| Value::Array(vec![])));
-        }
+    let children: Vec<DocBlock> = child_nodes
+        .iter()
+        .filter_map(|cn| rebuild_doc_block_from_snapshot(cn, children_by_parent, texts))
+        .collect();
+    if !children.is_empty() {
+        obj.insert("children".into(), serde_json::to_value(children).unwrap_or_else(|_| Value::Array(vec![])));
     }
 
     serde_json::from_value(Value::Object(obj)).ok()
@@ -1788,7 +1574,7 @@ fn collect_tree_preorder(
         }
         let logical_id = tid_to_logical.get(&tid).cloned().unwrap_or_else(|| tid.to_string());
         let order_key = tree.fractional_index(tid).unwrap_or_default();
-        let (kind, block_type, mut attrs) = match meta_cache.get(&tid) {
+        let (kind, block_type, attrs) = match meta_cache.get(&tid) {
             Some(LoroValue::Map(m)) => {
                 let kind = match m.get("kind") {
                     Some(LoroValue::String(s)) => Some(s.to_string()),
@@ -1804,9 +1590,6 @@ fn collect_tree_preorder(
                         attrs_map.insert(k.clone(), loro_to_json(v));
                     }
                 }
-                if let Some(LoroValue::I64(ci)) = m.get("colIndex") {
-                    attrs_map.insert("__colIndex".to_string(), Value::Number((*ci).into()));
-                }
                 (kind, block_type, attrs_map)
             }
             _ => (None, None, BTreeMap::new()),
@@ -1820,8 +1603,6 @@ fn collect_tree_preorder(
             kind: kind.clone(),
             attrs: attrs.clone(),
         });
-
-        attrs.remove("__colIndex");
 
         if let Some(bt) = block_type {
             out_blocks.push(BlockNodeSnapshot {

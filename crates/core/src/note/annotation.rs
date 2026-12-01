@@ -203,11 +203,6 @@ fn collect_doc_annotations_rec(blocks: &[DocBlock], out: &mut Vec<DocAnnotationE
                     });
                 }
             }
-            BlockKind::Columns { columns } => {
-                for col in columns {
-                    collect_doc_annotations_rec(&col.blocks, out);
-                }
-            }
             _ => {}
         }
         if let Some(children) = &block.children {
@@ -240,13 +235,6 @@ pub fn find_first_base_embed(blocks: &[DocBlock]) -> Option<(String, Option<Stri
             BlockKind::BaseEmbed { note_id, sheet_id, .. } if !note_id.trim().is_empty() => {
                 return Some((note_id.clone(), sheet_id.clone()));
             }
-            BlockKind::Columns { columns } => {
-                for col in columns {
-                    if let Some(found) = find_first_base_embed(&col.blocks) {
-                        return Some(found);
-                    }
-                }
-            }
             _ => {}
         }
         if let Some(children) = &block.children
@@ -265,13 +253,6 @@ fn find_block_annotations_mut<'a>(blocks: &'a mut [DocBlock], block_id: &str) ->
                 BlockKind::Media { annotations, .. } | BlockKind::Compare { annotations, .. } => Some(annotations),
                 _ => None,
             };
-        }
-        if let BlockKind::Columns { columns } = &mut block.kind {
-            for col in columns {
-                if let Some(found) = find_block_annotations_mut(&mut col.blocks, block_id) {
-                    return Some(found);
-                }
-            }
         }
         if let Some(children) = &mut block.children
             && let Some(found) = find_block_annotations_mut(children, block_id)

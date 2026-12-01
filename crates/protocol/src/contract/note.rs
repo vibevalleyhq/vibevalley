@@ -1964,17 +1964,6 @@ pub struct DocChartSeries {
 }
 
 #[skip_serializing_none]
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct DocColumn {
-    pub blocks: Vec<DocBlock>,
-    /// Optional column flex ratio (e.g. `1`, `2`) normalized across sibling columns.
-    pub width_ratio: Option<JsNumber>,
-}
-
-#[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
@@ -1984,8 +1973,12 @@ pub enum BlockKind {
     Prose { text: String },
     #[serde(rename = "heading", rename_all = "camelCase")]
     Heading { level: u8, text: String },
-    #[serde(rename = "list", rename_all = "camelCase")]
-    List { ordered: bool, items: Vec<String> },
+    /// One bulleted list item; nested items are its `children`.
+    #[serde(rename = "bulleted", rename_all = "camelCase")]
+    Bulleted { text: String },
+    /// One numbered list item; its number counts the adjacent `numbered` siblings before it.
+    #[serde(rename = "numbered", rename_all = "camelCase")]
+    Numbered { text: String },
     #[serde(rename = "todo", rename_all = "camelCase")]
     Todo { checked: bool, text: String },
     #[serde(rename = "callout", rename_all = "camelCase")]
@@ -2044,16 +2037,24 @@ pub enum BlockKind {
         tag: Option<String>,
         limit: Option<u32>,
     },
-    #[serde(rename = "columns", rename_all = "camelCase")]
-    Columns { columns: Vec<DocColumn> },
+    /// A row of columns: its `children` are `column` blocks and nothing else.
+    #[serde(rename = "columns")]
+    Columns,
+    /// One column inside `columns`; its `children` are the column's content.
+    #[serde(rename = "column", rename_all = "camelCase")]
+    Column {
+        /// Flex ratio (e.g. `1`, `2`) normalized across sibling columns.
+        width_ratio: Option<JsNumber>,
+    },
     #[serde(rename = "pageBreak", rename_all = "camelCase")]
     PageBreak { title: Option<String>, speaker_notes: Option<String> },
     #[serde(rename = "divider")]
     Divider,
     #[serde(rename = "quote", rename_all = "camelCase")]
     Quote { text: String, attribution: Option<String> },
+    /// A collapsible heading line; the body is its `children`, hidden while the block is `collapsed`.
     #[serde(rename = "toggle", rename_all = "camelCase")]
-    Toggle { title: String, text: String },
+    Toggle { title: String },
     #[serde(rename = "table", rename_all = "camelCase")]
     Table {
         headers: Vec<String>,
@@ -2118,7 +2119,6 @@ pub enum DocMutationOp {
     InsertBlock {
         block: DocBlock,
         parent_id: Option<String>,
-        column_index: Option<u32>,
         after_block_id: Option<String>,
     },
     #[serde(rename = "updateBlock", rename_all = "camelCase")]
@@ -2127,7 +2127,6 @@ pub enum DocMutationOp {
     MoveBlock {
         block_id: String,
         parent_id: Option<String>,
-        column_index: Option<u32>,
         after_block_id: Option<String>,
     },
     #[serde(rename = "deleteBlock", rename_all = "camelCase")]
@@ -2154,6 +2153,105 @@ pub struct NoteDocApplyOpsRequest {
     pub summary: Option<String>,
 }
 
+impl BlockKind {
+    /// Returns the primary editable text field for single-text [`BlockKind`]s.
+    pub fn primary_text(&self) -> Option<&str> {
+        match self {
+            Self::Prose { text }
+            | Self::Heading { text, .. }
+            | Self::Bulleted { text }
+            | Self::Numbered { text }
+            | Self::Todo { text, .. }
+            | Self::Quote { text, .. }
+            | Self::Callout { text, .. }
+            | Self::Toggle { title: text } => Some(text.as_str()),
+            Self::Code { code, .. } => Some(code.as_str()),
+            Self::Math { expression, .. } => Some(expression.as_str()),
+            Self::Diagram { source, .. } => Some(source.as_str()),
+            Self::Kpi { .. }
+            | Self::Chart { .. }
+            | Self::Compare { .. }
+            | Self::Media { .. }
+            | Self::Preview { .. }
+            | Self::BaseEmbed { .. }
+            | Self::IssueCard { .. }
+            | Self::IssueList { .. }
+            | Self::Columns
+            | Self::Column { .. }
+            | Self::PageBreak { .. }
+            | Self::Divider
+            | Self::Table { .. }
+            | Self::Bookmark { .. }
+            | Self::Toc { .. }
+            | Self::SvgArtifact { .. }
+            | Self::Embed { .. }
+            | Self::MotionScene { .. }
+            | Self::Widget { .. } => None,
+        }
+    }
+
+    /// The JSON field that holds a block's primary text (see [`BlockKind::primary_text`]), which collaborative storage keeps as
+    /// a `LoroText` instead of a plain attribute.
+    pub fn primary_text_key(&self) -> Option<&'static str> {
+        self.primary_text()?;
+        Some(match self {
+            Self::Toggle { .. } => "title",
+            Self::Code { .. } => "code",
+            Self::Math { .. } => "expression",
+            Self::Diagram { .. } => "source",
+            _ => "text",
+        })
+    }
+
+    /// [`BlockKind::primary_text_key`] for a block's wire `type` name, for rebuilding a block from stored attributes.
+    pub fn primary_text_key_for_type(block_type: &str) -> Option<&'static str> {
+        match block_type {
+            "prose" | "heading" | "bulleted" | "numbered" | "todo" | "quote" | "callout" => Some("text"),
+            "toggle" => Some("title"),
+            "code" => Some("code"),
+            "math" => Some("expression"),
+            "diagram" => Some("source"),
+            _ => None,
+        }
+    }
+
+    /// Returns a mutable reference to the primary editable text field for single-text [`BlockKind`]s.
+    pub fn primary_text_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Prose { text }
+            | Self::Heading { text, .. }
+            | Self::Bulleted { text }
+            | Self::Numbered { text }
+            | Self::Todo { text, .. }
+            | Self::Quote { text, .. }
+            | Self::Callout { text, .. }
+            | Self::Toggle { title: text } => Some(text),
+            Self::Code { code, .. } => Some(code),
+            Self::Math { expression, .. } => Some(expression),
+            Self::Diagram { source, .. } => Some(source),
+            Self::Kpi { .. }
+            | Self::Chart { .. }
+            | Self::Compare { .. }
+            | Self::Media { .. }
+            | Self::Preview { .. }
+            | Self::BaseEmbed { .. }
+            | Self::IssueCard { .. }
+            | Self::IssueList { .. }
+            | Self::Columns
+            | Self::Column { .. }
+            | Self::PageBreak { .. }
+            | Self::Divider
+            | Self::Table { .. }
+            | Self::Bookmark { .. }
+            | Self::Toc { .. }
+            | Self::SvgArtifact { .. }
+            | Self::Embed { .. }
+            | Self::MotionScene { .. }
+            | Self::Widget { .. } => None,
+        }
+    }
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -2163,7 +2261,9 @@ pub struct DocBlock {
     pub id: String,
     #[serde(flatten)]
     pub kind: BlockKind,
+    /// Hides `children` in the editor; any block may carry it.
     pub collapsed: Option<bool>,
+    /// The only nesting in a doc: list sub-items, toggle bodies, columns and column content all live here.
     pub children: Option<Vec<DocBlock>>,
 }
 
@@ -3124,7 +3224,6 @@ crate::typescript::module! {
     NoteReviewSyncResult,
     DocKpiItem,
     DocChartSeries,
-    DocColumn,
     SvgArtifactStep,
     SvgNodeAnnotation,
     EmbedKind,

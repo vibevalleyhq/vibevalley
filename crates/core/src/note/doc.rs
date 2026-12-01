@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use vibevalley_protocol::{
-    BlockKind, CompareImage, CompareSpec, DocBlock, DocColumn, DocMutationOp, DocView, EntityKind, Issue, IssueFilter, JsNumber, NoteLinkRef, RelationKind,
+    BlockKind, CompareImage, CompareSpec, DocBlock, DocMutationOp, DocView, EntityKind, Issue, IssueFilter, JsNumber, NoteLinkRef, RelationKind,
 };
 
 use crate::compare::parse_compare_spec;
@@ -352,6 +352,118 @@ pub fn issue_list_issues(all: &[Issue], repo: Option<&str>, status: Option<&str>
     crate::status::pick_issues(all, &filter, 0)
 }
 
+/// The lines of a `::: column` body up to its closing `:::`, skipping fenced code and nested directives; returns the
+/// body and the index after the closing line.
+fn take_fenced_body<'a>(lines: &[&'a str], mut i: usize) -> (Vec<&'a str>, usize) {
+    let mut body = Vec::new();
+    let mut in_fence = false;
+    let mut nested_depth = 0usize;
+    while i < lines.len() {
+        let cur = lines[i];
+        let cur_trimmed = cur.trim();
+        if cur_trimmed.starts_with("```") {
+            in_fence = !in_fence;
+        }
+        if !in_fence {
+            if cur_trimmed.starts_with("::: ") {
+                nested_depth += 1;
+            } else if cur_trimmed == ":::" {
+                if nested_depth == 0 {
+                    return (body, i + 1);
+                }
+                nested_depth -= 1;
+            }
+        }
+        body.push(cur);
+        i += 1;
+    }
+    (body, i)
+}
+
+/// Reads one Markdown list line (`- a`, `* a`, `1. a`, `2) a`, `- [ ] a`, `- [x] a`) as its indent width and item.
+fn parse_list_line(line: &str) -> Option<(usize, BlockKind)> {
+    let indent: usize = line
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .map(|c| if c == '\t' { 4 } else { 1 })
+        .sum();
+    let trimmed = line.trim();
+    if let Some(rest) = trimmed.strip_prefix("- [x] ").or_else(|| trimmed.strip_prefix("- [X] ")) {
+        return Some((
+            indent,
+            BlockKind::Todo {
+                checked: true,
+                text: rest.trim().to_owned(),
+            },
+        ));
+    }
+    if let Some(rest) = trimmed.strip_prefix("- [ ] ") {
+        return Some((
+            indent,
+            BlockKind::Todo {
+                checked: false,
+                text: rest.trim().to_owned(),
+            },
+        ));
+    }
+    if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+        return Some((indent, BlockKind::Bulleted { text: rest.trim().to_owned() }));
+    }
+    let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+    if (1..=9).contains(&digits)
+        && let Some(rest) = trimmed[digits..].strip_prefix(". ").or_else(|| trimmed[digits..].strip_prefix(") "))
+    {
+        return Some((indent, BlockKind::Numbered { text: rest.trim().to_owned() }));
+    }
+    None
+}
+
+/// Turns list items read in line order into a tree: an item indented deeper than the item before it becomes a child.
+fn nest_list_items(items: Vec<(usize, DocBlock)>) -> Vec<DocBlock> {
+    let mut out: Vec<(DocBlock, Vec<(usize, DocBlock)>)> = Vec::new();
+    let mut base: Option<usize> = None;
+    for (indent, block) in items {
+        match (base, out.last_mut()) {
+            (Some(b), Some((_, nested))) if indent > b => nested.push((indent, block)),
+            _ => {
+                base = Some(base.map_or(indent, |b| b.min(indent)));
+                out.push((block, Vec::new()));
+            }
+        }
+    }
+    out.into_iter()
+        .map(|(mut block, nested)| {
+            if !nested.is_empty() {
+                block.children = Some(nest_list_items(nested));
+            }
+            block
+        })
+        .collect()
+}
+
+/// Whether `kind` is one item of a Markdown list (bulleted, numbered or todo).
+fn is_list_item(kind: &BlockKind) -> bool {
+    matches!(kind, BlockKind::Bulleted { .. } | BlockKind::Numbered { .. } | BlockKind::Todo { .. })
+}
+
+/// The number each sibling shows: a `numbered` block counts on from the `numbered` block right before it, starting
+/// at 1; every other block is 0 and breaks the count.
+pub fn list_ordinals<I: IntoIterator<Item = bool>>(numbered: I) -> Vec<u32> {
+    let mut run = 0u32;
+    numbered
+        .into_iter()
+        .map(|is_numbered| {
+            run = if is_numbered { run + 1 } else { 0 };
+            run
+        })
+        .collect()
+}
+
+/// [`list_ordinals`] for one sibling list of blocks.
+pub fn block_list_ordinals(siblings: &[DocBlock]) -> Vec<u32> {
+    list_ordinals(siblings.iter().map(|b| matches!(b.kind, BlockKind::Numbered { .. })))
+}
+
 /// Converts Markdown lines into a flat sequence of [`DocBlock`]s.
 pub fn markdown_to_blocks(md: &str) -> Vec<DocBlock> {
     let mut idx = 1usize;
@@ -377,6 +489,7 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
         }
         if trimmed == "::: columns" || trimmed.starts_with("::: columns ") {
             i += 1;
+            let columns_id = next_id(idx);
             let mut columns = Vec::new();
             while i < lines.len() {
                 let col_line = lines[i].trim();
@@ -390,34 +503,16 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
                 }
                 if col_line == "::: column" || col_line.starts_with("::: column ") || col_line.starts_with("::: column{") {
                     let width_ratio = parse_column_width_ratio(col_line);
+                    let column_id = next_id(idx);
                     i += 1;
-                    let mut col_lines = Vec::new();
-                    let mut in_fence = false;
-                    let mut nested_depth = 0usize;
-                    while i < lines.len() {
-                        let cur = lines[i];
-                        let cur_trimmed = cur.trim();
-                        if cur_trimmed.starts_with("```") {
-                            in_fence = !in_fence;
-                        }
-                        if !in_fence {
-                            if cur_trimmed.starts_with("::: ") {
-                                nested_depth += 1;
-                            } else if cur_trimmed == ":::" {
-                                if nested_depth == 0 {
-                                    i += 1;
-                                    break;
-                                }
-                                nested_depth -= 1;
-                            }
-                        }
-                        col_lines.push(cur);
-                        i += 1;
-                    }
+                    let (col_lines, next) = take_fenced_body(lines, i);
+                    i = next;
                     let col_blocks = parse_markdown_lines(&col_lines, idx);
-                    columns.push(DocColumn {
-                        blocks: col_blocks,
-                        width_ratio,
+                    columns.push(DocBlock {
+                        id: column_id,
+                        kind: BlockKind::Column { width_ratio },
+                        collapsed: None,
+                        children: (!col_blocks.is_empty()).then_some(col_blocks),
                     });
                     continue;
                 }
@@ -425,12 +520,55 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
             }
             if !columns.is_empty() {
                 blocks.push(DocBlock {
-                    id: next_id(idx),
-                    kind: BlockKind::Columns { columns },
+                    id: columns_id,
+                    kind: BlockKind::Columns,
                     collapsed: None,
-                    children: None,
+                    children: Some(columns),
                 });
             }
+            continue;
+        }
+        if let Some(title) = trimmed.strip_prefix("<details") {
+            let open = title.trim_start().starts_with("open");
+            i += 1;
+            let mut summary = String::new();
+            let mut body = Vec::new();
+            let mut depth = 0usize;
+            let mut in_fence = false;
+            while i < lines.len() {
+                let cur = lines[i];
+                let t = cur.trim();
+                i += 1;
+                if t.starts_with("```") {
+                    in_fence = !in_fence;
+                }
+                if !in_fence {
+                    if t.starts_with("<details") {
+                        depth += 1;
+                    } else if t == "</details>" {
+                        if depth == 0 {
+                            break;
+                        }
+                        depth -= 1;
+                    } else if depth == 0
+                        && summary.is_empty()
+                        && body.is_empty()
+                        && let Some(inner) = t.strip_prefix("<summary>").and_then(|r| r.strip_suffix("</summary>"))
+                    {
+                        summary = inner.trim().to_owned();
+                        continue;
+                    }
+                }
+                body.push(cur);
+            }
+            let toggle_id = next_id(idx);
+            let children = parse_markdown_lines(&body, idx);
+            blocks.push(DocBlock {
+                id: toggle_id,
+                kind: BlockKind::Toggle { title: summary },
+                collapsed: (!open).then_some(true),
+                children: (!children.is_empty()).then_some(children),
+            });
             continue;
         }
         if trimmed == "---" || trimmed == "***" {
@@ -683,53 +821,31 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
             i += 1;
             continue;
         }
-        if let Some(rest) = trimmed.strip_prefix("- [x] ").or_else(|| trimmed.strip_prefix("- [X] ")) {
-            blocks.push(DocBlock {
-                id: next_id(idx),
-                kind: BlockKind::Todo {
-                    checked: true,
-                    text: rest.trim().to_owned(),
-                },
-                collapsed: None,
-                children: None,
-            });
-            i += 1;
-            continue;
-        }
-        if let Some(rest) = trimmed.strip_prefix("- [ ] ") {
-            blocks.push(DocBlock {
-                id: next_id(idx),
-                kind: BlockKind::Todo {
-                    checked: false,
-                    text: rest.trim().to_owned(),
-                },
-                collapsed: None,
-                children: None,
-            });
-            i += 1;
-            continue;
-        }
-        if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+        if parse_list_line(line).is_some() {
             let mut items = Vec::new();
             while i < lines.len() {
-                let t = lines[i].trim();
-                if let Some(rest) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* "))
-                    && !rest.starts_with("[ ] ")
-                    && !rest.starts_with("[x] ")
-                    && !rest.starts_with("[X] ")
-                {
-                    items.push(rest.trim().to_owned());
+                if let Some((indent, kind)) = parse_list_line(lines[i]) {
+                    items.push((
+                        indent,
+                        DocBlock {
+                            id: next_id(idx),
+                            kind,
+                            collapsed: None,
+                            children: None,
+                        },
+                    ));
                     i += 1;
-                } else {
-                    break;
+                    continue;
                 }
+                // A blank line inside a list keeps the run going when another item follows it.
+                let next_item = lines[i..].iter().position(|l| !l.trim().is_empty());
+                if lines[i].trim().is_empty() && next_item.is_some_and(|off| parse_list_line(lines[i + off]).is_some()) {
+                    i += next_item.unwrap_or(0);
+                    continue;
+                }
+                break;
             }
-            blocks.push(DocBlock {
-                id: next_id(idx),
-                kind: BlockKind::List { ordered: false, items },
-                collapsed: None,
-                children: None,
-            });
+            blocks.extend(nest_list_items(items));
             continue;
         }
 
@@ -745,8 +861,8 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
                 || t.starts_with("::: columns ")
                 || t.starts_with("> ")
                 || t == ">"
-                || t.starts_with("- ")
-                || t.starts_with("* ")
+                || parse_list_line(lines[i]).is_some()
+                || t.starts_with("<details")
                 || t == "---"
                 || t == "***"
                 || parse_standalone_markdown_image(t).is_some()
@@ -770,7 +886,61 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
     blocks
 }
 
-fn push_block_markdown(block: &DocBlock, out: &mut Vec<String>) {
+/// Indents every non-empty line of `text` by `pad` spaces.
+fn indent_lines(text: &str, pad: usize) -> String {
+    let prefix = " ".repeat(pad);
+    text.lines()
+        .map(|l| if l.is_empty() { String::new() } else { format!("{prefix}{l}") })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// One list item and its nested children as Markdown lines; children indent under the item's marker.
+fn list_item_markdown(block: &DocBlock, ordinal: u32) -> String {
+    let (marker, text) = match &block.kind {
+        BlockKind::Bulleted { text } => ("- ".to_owned(), text),
+        BlockKind::Numbered { text } => (format!("{}. ", ordinal.max(1)), text),
+        BlockKind::Todo { checked, text } => (if *checked { "- [x] " } else { "- [ ] " }.to_owned(), text),
+        _ => return String::new(),
+    };
+    let mut out = format!("{marker}{text}");
+    if let Some(children) = block.children.as_deref().filter(|c| !c.is_empty()) {
+        let pad = if matches!(block.kind, BlockKind::Numbered { .. }) { marker.len() } else { 2 };
+        out.push('\n');
+        out.push_str(&indent_lines(&blocks_to_markdown(children), pad));
+    }
+    out
+}
+
+/// A rendered Markdown part and whether it is a list item, which joins its list neighbours with a single newline.
+struct MarkdownPart {
+    list_item: bool,
+    text: String,
+}
+
+fn push_block_markdown(block: &DocBlock, ordinal: u32, out: &mut Vec<MarkdownPart>) {
+    if is_list_item(&block.kind) {
+        out.push(MarkdownPart {
+            list_item: true,
+            text: list_item_markdown(block, ordinal),
+        });
+        return;
+    }
+    let mut parts = Vec::new();
+    let mut children_inline = false;
+    push_block_body_markdown(block, &mut parts, &mut children_inline);
+    out.extend(parts.into_iter().map(|text| MarkdownPart { list_item: false, text }));
+    if !children_inline && let Some(children) = &block.children {
+        let ordinals = block_list_ordinals(children);
+        for (child, n) in children.iter().zip(ordinals) {
+            push_block_markdown(child, n, out);
+        }
+    }
+}
+
+/// Writes a non-list block's own Markdown; sets `children_inline` when that Markdown already holds its children.
+fn push_block_body_markdown(block: &DocBlock, out: &mut Vec<String>, children_inline: &mut bool) {
+    let children = block.children.as_deref().unwrap_or(&[]);
     match &block.kind {
         BlockKind::Prose { text } => {
             if !text.trim().is_empty() {
@@ -781,18 +951,7 @@ fn push_block_markdown(block: &DocBlock, out: &mut Vec<String>) {
             let hashes = "#".repeat(usize::from((*level).clamp(1, 6)));
             out.push(format!("{hashes} {text}"));
         }
-        BlockKind::List { ordered, items } => {
-            let lines: Vec<String> = items
-                .iter()
-                .enumerate()
-                .map(|(idx, item)| if *ordered { format!("{}. {item}", idx + 1) } else { format!("- {item}") })
-                .collect();
-            out.push(lines.join("\n"));
-        }
-        BlockKind::Todo { checked, text } => {
-            let mark = if *checked { "x" } else { " " };
-            out.push(format!("- [{mark}] {text}"));
-        }
+        BlockKind::Bulleted { .. } | BlockKind::Numbered { .. } | BlockKind::Todo { .. } => {}
         BlockKind::Callout { title, text, .. } => {
             if let Some(t) = title {
                 out.push(format!("> **{t}**\n> {text}"));
@@ -870,15 +1029,22 @@ fn push_block_markdown(block: &DocBlock, out: &mut Vec<String>) {
         BlockKind::Preview { title, entry, .. } => {
             out.push(format!("<!-- preview:{} ({entry}) -->", title.as_deref().unwrap_or("preview")));
         }
-        BlockKind::Columns { columns } => {
+        BlockKind::Columns => {
+            *children_inline = true;
             let mut lines = vec!["::: columns".to_owned()];
-            for col in columns {
-                let header = match col.width_ratio {
+            for col in children {
+                let width_ratio = match col.kind {
+                    BlockKind::Column { width_ratio } => width_ratio,
+                    _ => None,
+                };
+                lines.push(match width_ratio {
                     Some(ratio) => format!("::: column width={}", format_column_width_ratio(ratio)),
                     None => "::: column".to_owned(),
+                });
+                let inner = match col.kind {
+                    BlockKind::Column { .. } => blocks_to_markdown(col.children.as_deref().unwrap_or(&[])),
+                    _ => blocks_to_markdown(std::slice::from_ref(col)),
                 };
-                lines.push(header);
-                let inner = blocks_to_markdown(&col.blocks);
                 if !inner.is_empty() {
                     lines.push(inner);
                 }
@@ -887,6 +1053,7 @@ fn push_block_markdown(block: &DocBlock, out: &mut Vec<String>) {
             lines.push(":::".to_owned());
             out.push(lines.join("\n"));
         }
+        BlockKind::Column { .. } => {}
         BlockKind::Quote { text, attribution } => {
             let mut lines: Vec<String> = text.lines().map(|l| format!("> {l}")).collect();
             if lines.is_empty() {
@@ -897,12 +1064,14 @@ fn push_block_markdown(block: &DocBlock, out: &mut Vec<String>) {
             }
             out.push(lines.join("\n"));
         }
-        BlockKind::Toggle { title, text } => {
-            let body = text.trim();
+        BlockKind::Toggle { title } => {
+            *children_inline = true;
+            let open = if block.collapsed == Some(true) { "<details>" } else { "<details open>" };
+            let body = blocks_to_markdown(children);
             if body.is_empty() {
-                out.push(format!("<details>\n<summary>{title}</summary>\n</details>"));
+                out.push(format!("{open}\n<summary>{title}</summary>\n</details>"));
             } else {
-                out.push(format!("<details>\n<summary>{title}</summary>\n\n{body}\n</details>"));
+                out.push(format!("{open}\n<summary>{title}</summary>\n\n{body}\n</details>"));
             }
         }
         BlockKind::Table { headers, rows, alignments, .. } => {
@@ -976,52 +1145,48 @@ fn push_block_markdown(block: &DocBlock, out: &mut Vec<String>) {
             out.push(format!("```widget\n{raw}\n```"));
         }
     }
-    if let Some(children) = &block.children {
-        for child in children {
-            push_block_markdown(child, out);
-        }
-    }
 }
 
-/// Renders structured [`DocBlock`]s into readable Markdown (used for AI export / link extraction).
+/// Renders structured [`DocBlock`]s into readable Markdown (used for AI export / link extraction). Adjacent list
+/// items form one tight list and nest by indent; toggles and columns hold their children; other blocks' children
+/// follow them.
 pub fn blocks_to_markdown(blocks: &[DocBlock]) -> String {
     let mut parts = Vec::new();
-    for block in blocks {
-        push_block_markdown(block, &mut parts);
+    for (block, n) in blocks.iter().zip(block_list_ordinals(blocks)) {
+        push_block_markdown(block, n, &mut parts);
     }
-    parts.join("\n\n")
+    let mut out = String::new();
+    let mut prev_list = false;
+    for part in parts.into_iter().filter(|p| !p.text.is_empty()) {
+        if !out.is_empty() {
+            out.push_str(if prev_list && part.list_item { "\n" } else { "\n\n" });
+        }
+        out.push_str(&part.text);
+        prev_list = part.list_item;
+    }
+    out
 }
 
-/// Visits every [`DocBlock`] in pre-order, traversing `Columns { columns }` and `children`.
+/// Visits every [`DocBlock`] in pre-order, parents before their `children`.
 pub fn visit_blocks<F>(blocks: &[DocBlock], f: &mut F)
 where
     F: FnMut(&DocBlock),
 {
     for block in blocks {
         f(block);
-        if let BlockKind::Columns { columns } = &block.kind {
-            for col in columns {
-                visit_blocks(&col.blocks, f);
-            }
-        }
         if let Some(children) = &block.children {
             visit_blocks(children, f);
         }
     }
 }
 
-/// Visits every [`DocBlock`] mutably in pre-order, traversing `Columns { columns }` and `children`.
+/// Visits every [`DocBlock`] mutably in pre-order, parents before their `children`.
 pub fn visit_blocks_mut<F>(blocks: &mut [DocBlock], f: &mut F)
 where
     F: FnMut(&mut DocBlock),
 {
     for block in blocks {
         f(block);
-        if let BlockKind::Columns { columns } = &mut block.kind {
-            for col in columns {
-                visit_blocks_mut(&mut col.blocks, f);
-            }
-        }
         if let Some(children) = &mut block.children {
             visit_blocks_mut(children, f);
         }
@@ -1042,17 +1207,19 @@ fn collect_block_links(block: &DocBlock, out: &mut Vec<NoteLinkRef>) {
             relation: RelationKind::Embed,
             title: None,
         }),
-        BlockKind::Prose { text } | BlockKind::Heading { text, .. } | BlockKind::Todo { text, .. } | BlockKind::Quote { text, .. } => {
+        BlockKind::Prose { text }
+        | BlockKind::Heading { text, .. }
+        | BlockKind::Bulleted { text }
+        | BlockKind::Numbered { text }
+        | BlockKind::Todo { text, .. }
+        | BlockKind::Quote { text, .. }
+        | BlockKind::Toggle { title: text } => {
             out.extend(extract_markdown_links(text));
         }
         BlockKind::Callout { title, text, .. } => {
             if let Some(title_text) = title {
                 out.extend(extract_markdown_links(title_text));
             }
-            out.extend(extract_markdown_links(text));
-        }
-        BlockKind::Toggle { title, text } => {
-            out.extend(extract_markdown_links(title));
             out.extend(extract_markdown_links(text));
         }
         BlockKind::Table { headers, rows, .. } => {
@@ -1063,11 +1230,6 @@ fn collect_block_links(block: &DocBlock, out: &mut Vec<NoteLinkRef>) {
                 for cell in row {
                     out.extend(extract_markdown_links(cell));
                 }
-            }
-        }
-        BlockKind::List { items, .. } => {
-            for item in items {
-                out.extend(extract_markdown_links(item));
             }
         }
         BlockKind::Media { annotations, .. } | BlockKind::Compare { annotations, .. } => {
@@ -1085,7 +1247,8 @@ fn collect_block_links(block: &DocBlock, out: &mut Vec<NoteLinkRef>) {
                 }
             }
         }
-        BlockKind::Columns { .. }
+        BlockKind::Columns
+        | BlockKind::Column { .. }
         | BlockKind::Code { .. }
         | BlockKind::Kpi { .. }
         | BlockKind::Chart { .. }
@@ -1116,13 +1279,6 @@ fn insert_block_rec(blocks: &mut Vec<DocBlock>, block: &DocBlock, after_id: &str
             blocks.insert(idx + 1, block.clone());
             return true;
         }
-        if let BlockKind::Columns { columns } = &mut blocks[idx].kind {
-            for col in columns {
-                if insert_block_rec(&mut col.blocks, block, after_id) {
-                    return true;
-                }
-            }
-        }
         if let Some(children) = &mut blocks[idx].children
             && insert_block_rec(children, block, after_id)
         {
@@ -1132,86 +1288,11 @@ fn insert_block_rec(blocks: &mut Vec<DocBlock>, block: &DocBlock, after_id: &str
     false
 }
 
-/// Returns the primary editable text field for single-text [`BlockKind`]s.
-pub fn block_primary_text(kind: &BlockKind) -> Option<&str> {
-    match kind {
-        BlockKind::Prose { text }
-        | BlockKind::Heading { text, .. }
-        | BlockKind::Todo { text, .. }
-        | BlockKind::Quote { text, .. }
-        | BlockKind::Callout { text, .. }
-        | BlockKind::Toggle { text, .. } => Some(text.as_str()),
-        BlockKind::Code { code, .. } => Some(code.as_str()),
-        BlockKind::Math { expression, .. } => Some(expression.as_str()),
-        BlockKind::Diagram { source, .. } => Some(source.as_str()),
-        BlockKind::List { .. }
-        | BlockKind::Kpi { .. }
-        | BlockKind::Chart { .. }
-        | BlockKind::Compare { .. }
-        | BlockKind::Media { .. }
-        | BlockKind::Preview { .. }
-        | BlockKind::BaseEmbed { .. }
-        | BlockKind::IssueCard { .. }
-        | BlockKind::IssueList { .. }
-        | BlockKind::Columns { .. }
-        | BlockKind::PageBreak { .. }
-        | BlockKind::Divider
-        | BlockKind::Table { .. }
-        | BlockKind::Bookmark { .. }
-        | BlockKind::Toc { .. }
-        | BlockKind::SvgArtifact { .. }
-        | BlockKind::Embed { .. }
-        | BlockKind::MotionScene { .. }
-        | BlockKind::Widget { .. } => None,
-    }
-}
-
-/// Returns a mutable reference to the primary editable text field for single-text [`BlockKind`]s.
-pub fn block_primary_text_mut(kind: &mut BlockKind) -> Option<&mut String> {
-    match kind {
-        BlockKind::Prose { text }
-        | BlockKind::Heading { text, .. }
-        | BlockKind::Todo { text, .. }
-        | BlockKind::Quote { text, .. }
-        | BlockKind::Callout { text, .. }
-        | BlockKind::Toggle { text, .. } => Some(text),
-        BlockKind::Code { code, .. } => Some(code),
-        BlockKind::Math { expression, .. } => Some(expression),
-        BlockKind::Diagram { source, .. } => Some(source),
-        BlockKind::List { .. }
-        | BlockKind::Kpi { .. }
-        | BlockKind::Chart { .. }
-        | BlockKind::Compare { .. }
-        | BlockKind::Media { .. }
-        | BlockKind::Preview { .. }
-        | BlockKind::BaseEmbed { .. }
-        | BlockKind::IssueCard { .. }
-        | BlockKind::IssueList { .. }
-        | BlockKind::Columns { .. }
-        | BlockKind::PageBreak { .. }
-        | BlockKind::Divider
-        | BlockKind::Table { .. }
-        | BlockKind::Bookmark { .. }
-        | BlockKind::Toc { .. }
-        | BlockKind::SvgArtifact { .. }
-        | BlockKind::Embed { .. }
-        | BlockKind::MotionScene { .. }
-        | BlockKind::Widget { .. } => None,
-    }
-}
-
 fn remove_block_rec(blocks: &mut Vec<DocBlock>, target_id: &str) -> Option<DocBlock> {
     if let Some(pos) = blocks.iter().position(|b| b.id == target_id) {
         return Some(blocks.remove(pos));
     }
     for block in blocks.iter_mut() {
-        if let BlockKind::Columns { columns } = &mut block.kind {
-            for col in columns {
-                if let Some(found) = remove_block_rec(&mut col.blocks, target_id) {
-                    return Some(found);
-                }
-            }
-        }
         if let Some(children) = &mut block.children
             && let Some(found) = remove_block_rec(children, target_id)
         {
@@ -1221,68 +1302,38 @@ fn remove_block_rec(blocks: &mut Vec<DocBlock>, target_id: &str) -> Option<DocBl
     None
 }
 
-fn insert_at_target(blocks: &mut Vec<DocBlock>, block: DocBlock, parent_id: Option<&str>, column_index: Option<u32>, after_block_id: Option<&str>) -> bool {
-    if let Some(pid) = parent_id {
-        for cur in blocks.iter_mut() {
-            if cur.id == pid {
-                if let BlockKind::Columns { columns } = &mut cur.kind {
-                    if columns.is_empty() {
-                        columns.push(DocColumn {
-                            blocks: Vec::new(),
-                            width_ratio: None,
-                        });
-                    }
-                    let idx = (column_index.unwrap_or(0) as usize).min(columns.len() - 1);
-                    let list = &mut columns[idx].blocks;
-                    if let Some(aid) = after_block_id
-                        && let Some(pos) = list.iter().position(|b| b.id == aid)
-                    {
-                        list.insert(pos + 1, block);
-                    } else if after_block_id.is_none() {
-                        list.insert(0, block);
-                    } else {
-                        list.push(block);
-                    }
-                    return true;
-                }
-                let children = cur.children.get_or_insert_with(Vec::new);
-                if let Some(aid) = after_block_id
-                    && let Some(pos) = children.iter().position(|b| b.id == aid)
-                {
-                    children.insert(pos + 1, block);
-                } else if after_block_id.is_none() {
-                    children.insert(0, block);
-                } else {
-                    children.push(block);
-                }
-                return true;
-            }
-            if let BlockKind::Columns { columns } = &mut cur.kind {
-                for col in columns {
-                    if insert_at_target(&mut col.blocks, block.clone(), Some(pid), column_index, after_block_id) {
-                        return true;
-                    }
+/// Inserts `block` as a child of `parent_id` (or at the top level) right after `after_block_id`, or first when
+/// `after_block_id` is none; false when the parent is missing.
+fn insert_at_target(blocks: &mut Vec<DocBlock>, block: DocBlock, parent_id: Option<&str>, after_block_id: Option<&str>) -> bool {
+    let Some(pid) = parent_id else {
+        match after_block_id {
+            Some(aid) => {
+                if let Some(pos) = blocks.iter().position(|b| b.id == aid) {
+                    blocks.insert(pos + 1, block);
+                } else if !insert_block_rec(blocks, &block, aid) {
+                    blocks.push(block);
                 }
             }
-            if let Some(children) = &mut cur.children
-                && insert_at_target(children, block.clone(), Some(pid), column_index, after_block_id)
-            {
-                return true;
-            }
+            None => blocks.insert(0, block),
         }
-        return false;
-    }
-
-    if let Some(aid) = after_block_id {
-        if let Some(pos) = blocks.iter().position(|b| b.id == aid) {
-            blocks.insert(pos + 1, block);
-        } else if !insert_block_rec(blocks, &block, aid) {
-            blocks.push(block);
+        return true;
+    };
+    let mut block = Some(block);
+    let mut inserted = false;
+    visit_blocks_mut(blocks, &mut |cur| {
+        if inserted || cur.id != pid {
+            return;
         }
-    } else {
-        blocks.insert(0, block);
-    }
-    true
+        let Some(block) = block.take() else { return };
+        let children = cur.children.get_or_insert_with(Vec::new);
+        match after_block_id.map(|aid| children.iter().position(|b| b.id == aid)) {
+            Some(Some(pos)) => children.insert(pos + 1, block),
+            Some(None) => children.push(block),
+            None => children.insert(0, block),
+        }
+        inserted = true;
+    });
+    inserted
 }
 
 /// Applies granular [`DocMutationOp`]s onto `blocks` in place.
@@ -1292,11 +1343,10 @@ pub fn apply_doc_ops_to_blocks(blocks: &mut Vec<DocBlock>, ops: &[DocMutationOp]
             DocMutationOp::InsertBlock {
                 block,
                 parent_id,
-                column_index,
                 after_block_id,
             } => {
                 let _ = remove_block_rec(blocks, &block.id);
-                if !insert_at_target(blocks, block.clone(), parent_id.as_deref(), *column_index, after_block_id.as_deref()) {
+                if !insert_at_target(blocks, block.clone(), parent_id.as_deref(), after_block_id.as_deref()) {
                     return Err(format!("target parent `{}` not found", parent_id.as_deref().unwrap_or("")));
                 }
             }
@@ -1315,13 +1365,12 @@ pub fn apply_doc_ops_to_blocks(blocks: &mut Vec<DocBlock>, ops: &[DocMutationOp]
             DocMutationOp::MoveBlock {
                 block_id,
                 parent_id,
-                column_index,
                 after_block_id,
             } => {
                 let Some(moved) = remove_block_rec(blocks, block_id) else {
                     return Err(format!("block `{block_id}` not found for move"));
                 };
-                if !insert_at_target(blocks, moved, parent_id.as_deref(), *column_index, after_block_id.as_deref()) {
+                if !insert_at_target(blocks, moved, parent_id.as_deref(), after_block_id.as_deref()) {
                     return Err(format!("target parent `{}` not found", parent_id.as_deref().unwrap_or("")));
                 }
             }
@@ -1338,7 +1387,7 @@ pub fn apply_doc_ops_to_blocks(blocks: &mut Vec<DocBlock>, ops: &[DocMutationOp]
                 visit_blocks_mut(blocks, &mut |cur| {
                     if !found
                         && cur.id == *block_id
-                        && let Some(text) = block_primary_text_mut(&mut cur.kind)
+                        && let Some(text) = cur.kind.primary_text_mut()
                     {
                         let char_len = text.chars().count();
                         let start_ch = (*offset as usize).min(char_len);
@@ -1384,7 +1433,12 @@ fn count_single_block_words(block: &DocBlock) -> (u32, u32) {
     let mut words = 0u32;
     let mut breaks = 0u32;
     match &block.kind {
-        BlockKind::Prose { text } | BlockKind::Heading { text, .. } | BlockKind::Todo { text, .. } => {
+        BlockKind::Prose { text }
+        | BlockKind::Heading { text, .. }
+        | BlockKind::Bulleted { text }
+        | BlockKind::Numbered { text }
+        | BlockKind::Todo { text, .. }
+        | BlockKind::Toggle { title: text } => {
             words += text.split_whitespace().count() as u32;
         }
         BlockKind::Quote { text, attribution } => {
@@ -1392,10 +1446,6 @@ fn count_single_block_words(block: &DocBlock) -> (u32, u32) {
             if let Some(attr) = attribution {
                 words += attr.split_whitespace().count() as u32;
             }
-        }
-        BlockKind::Toggle { title, text } => {
-            words += title.split_whitespace().count() as u32;
-            words += text.split_whitespace().count() as u32;
         }
         BlockKind::Table { headers, rows, .. } => {
             for h in headers {
@@ -1422,11 +1472,6 @@ fn count_single_block_words(block: &DocBlock) -> (u32, u32) {
             words += text.split_whitespace().count() as u32;
             if let Some(t) = title {
                 words += t.split_whitespace().count() as u32;
-            }
-        }
-        BlockKind::List { items, .. } => {
-            for item in items {
-                words += item.split_whitespace().count() as u32;
             }
         }
         BlockKind::Code { code, .. } => {
@@ -1464,7 +1509,8 @@ fn count_single_block_words(block: &DocBlock) -> (u32, u32) {
                 words += t.split_whitespace().count() as u32;
             }
         }
-        BlockKind::Columns { .. }
+        BlockKind::Columns
+        | BlockKind::Column { .. }
         | BlockKind::Kpi { .. }
         | BlockKind::Chart { .. }
         | BlockKind::Diagram { .. }
@@ -1646,10 +1692,16 @@ mod tests {
             id: "b_toggle".to_owned(),
             kind: BlockKind::Toggle {
                 title: "Details [[note:n10]]".to_owned(),
-                text: "Hidden body".to_owned(),
             },
             collapsed: Some(true),
-            children: None,
+            children: Some(vec![DocBlock {
+                id: "b_toggle_body".to_owned(),
+                kind: BlockKind::Prose {
+                    text: "Hidden body".to_owned(),
+                },
+                collapsed: None,
+                children: None,
+            }]),
         });
         blocks.push(DocBlock {
             id: "b_bm".to_owned(),
@@ -1831,77 +1883,75 @@ mod tests {
         assert_eq!(reparsed[2].kind, blocks[2].kind);
     }
 
+    fn blk(id: &str, kind: BlockKind, children: Vec<DocBlock>) -> DocBlock {
+        DocBlock {
+            id: id.to_owned(),
+            kind,
+            collapsed: None,
+            children: (!children.is_empty()).then_some(children),
+        }
+    }
+
+    fn prose(id: &str, text: &str) -> DocBlock {
+        blk(id, BlockKind::Prose { text: text.to_owned() }, Vec::new())
+    }
+
+    fn two_columns() -> DocBlock {
+        blk(
+            "cols1",
+            BlockKind::Columns,
+            vec![
+                blk(
+                    "col_a",
+                    BlockKind::Column {
+                        width_ratio: Some(JsNumber(1.0)),
+                    },
+                    vec![prose("c1_b1", "Left")],
+                ),
+                blk(
+                    "col_b",
+                    BlockKind::Column {
+                        width_ratio: Some(JsNumber(2.5)),
+                    },
+                    vec![prose("c2_b1", "Right")],
+                ),
+            ],
+        )
+    }
+
+    /// The kinds of a block tree with ids dropped, so a Markdown round trip (which renumbers ids) compares equal.
+    fn shape(blocks: &[DocBlock]) -> Vec<(BlockKind, Vec<(BlockKind, usize)>)> {
+        blocks
+            .iter()
+            .map(|b| {
+                let kids = b.children.as_deref().unwrap_or(&[]);
+                (
+                    b.kind.clone(),
+                    kids.iter().map(|k| (k.kind.clone(), k.children.as_ref().map_or(0, Vec::len))).collect(),
+                )
+            })
+            .collect()
+    }
+
     #[test]
     fn append_block_hits_inside_columns_and_visit_blocks_traverses_all() {
+        let mut toggle = blk("tg1", BlockKind::Toggle { title: "T".to_owned() }, vec![prose("tg_c1", "Child")]);
+        toggle.collapsed = Some(false);
         let mut doc = DocDocument {
             version: 1,
-            blocks: vec![
-                DocBlock {
-                    id: "cols1".to_owned(),
-                    kind: BlockKind::Columns {
-                        columns: vec![
-                            DocColumn {
-                                blocks: vec![DocBlock {
-                                    id: "c1_b1".to_owned(),
-                                    kind: BlockKind::Prose { text: "Left".to_owned() },
-                                    collapsed: None,
-                                    children: None,
-                                }],
-                                width_ratio: Some(JsNumber(1.0)),
-                            },
-                            DocColumn {
-                                blocks: vec![DocBlock {
-                                    id: "c2_b1".to_owned(),
-                                    kind: BlockKind::Prose { text: "Right".to_owned() },
-                                    collapsed: None,
-                                    children: None,
-                                }],
-                                width_ratio: Some(JsNumber(2.0)),
-                            },
-                        ],
-                    },
-                    collapsed: None,
-                    children: None,
-                },
-                DocBlock {
-                    id: "tg1".to_owned(),
-                    kind: BlockKind::Toggle {
-                        title: "T".to_owned(),
-                        text: "B".to_owned(),
-                    },
-                    collapsed: Some(false),
-                    children: Some(vec![DocBlock {
-                        id: "tg_c1".to_owned(),
-                        kind: BlockKind::Prose { text: "Child".to_owned() },
-                        collapsed: None,
-                        children: None,
-                    }]),
-                },
-            ],
+            blocks: vec![two_columns(), toggle],
         };
 
-        append_block(
-            &mut doc,
-            DocBlock {
-                id: "c2_b2".to_owned(),
-                kind: BlockKind::Prose {
-                    text: "Inserted in col 2".to_owned(),
-                },
-                collapsed: None,
-                children: None,
-            },
-            Some("c2_b1"),
-        );
+        append_block(&mut doc, prose("c2_b2", "Inserted in col 2"), Some("c2_b1"));
 
-        let BlockKind::Columns { columns } = &doc.blocks[0].kind else {
-            panic!("expected columns");
-        };
-        assert_eq!(columns[1].blocks.len(), 2);
-        assert_eq!(columns[1].blocks[1].id, "c2_b2");
+        let right = &doc.blocks[0].children.as_ref().unwrap()[1];
+        let right_kids = right.children.as_ref().unwrap();
+        assert_eq!(right_kids.len(), 2);
+        assert_eq!(right_kids[1].id, "c2_b2");
 
         let mut visited_ids = Vec::new();
         visit_blocks(&doc.blocks, &mut |b| visited_ids.push(b.id.clone()));
-        assert_eq!(visited_ids, vec!["cols1", "c1_b1", "c2_b1", "c2_b2", "tg1", "tg_c1"]);
+        assert_eq!(visited_ids, vec!["cols1", "col_a", "c1_b1", "col_b", "c2_b1", "c2_b2", "tg1", "tg_c1"]);
 
         visit_blocks_mut(&mut doc.blocks, &mut |b| {
             if b.id == "tg_c1"
@@ -1915,79 +1965,163 @@ mod tests {
 
     #[test]
     fn columns_container_directive_roundtrips_markdown_losslessly() {
-        let blocks = vec![DocBlock {
-            id: "cols_rt".to_owned(),
-            kind: BlockKind::Columns {
-                columns: vec![
-                    DocColumn {
-                        blocks: vec![
-                            DocBlock {
-                                id: "col1_h".to_owned(),
-                                kind: BlockKind::Heading {
-                                    level: 2,
-                                    text: "Left [[note:n1]]".to_owned(),
-                                },
-                                collapsed: None,
-                                children: None,
-                            },
-                            DocBlock {
-                                id: "col1_p".to_owned(),
-                                kind: BlockKind::Prose {
-                                    text: "Column one body".to_owned(),
-                                },
-                                collapsed: None,
-                                children: None,
-                            },
-                        ],
-                        width_ratio: Some(JsNumber(1.0)),
-                    },
-                    DocColumn {
-                        blocks: vec![DocBlock {
-                            id: "col2_c".to_owned(),
-                            kind: BlockKind::Code {
-                                language: Some("rust".to_owned()),
-                                code: "let x = \":::\";".to_owned(),
-                            },
-                            collapsed: None,
-                            children: None,
-                        }],
-                        width_ratio: Some(JsNumber(2.5)),
-                    },
-                ],
+        let mut blocks = vec![two_columns()];
+        blocks[0].children.as_mut().unwrap()[1].children.as_mut().unwrap().push(blk(
+            "col2_c",
+            BlockKind::Code {
+                language: Some("rust".to_owned()),
+                code: "let x = \":::\";".to_owned(),
             },
-            collapsed: None,
-            children: None,
-        }];
+            Vec::new(),
+        ));
 
         let md = blocks_to_markdown(&blocks);
         assert!(md.contains("::: columns"));
         assert!(md.contains("::: column width=1"));
         assert!(md.contains("::: column width=2.5"));
-        assert!(!md.contains("<div"));
 
         let reparsed = markdown_to_blocks(&md);
-        assert_eq!(reparsed.len(), 1);
-        let BlockKind::Columns { columns } = &reparsed[0].kind else {
-            panic!("expected columns block, got {:?}", reparsed[0].kind);
-        };
-        assert_eq!(columns.len(), 2);
-        assert_eq!(columns[0].width_ratio, Some(JsNumber(1.0)));
-        assert_eq!(columns[1].width_ratio, Some(JsNumber(2.5)));
-        assert_eq!(columns[0].blocks.len(), 2);
-        assert_eq!(columns[0].blocks[0].kind, blocks[0].kind.clone_col_block(0, 0));
-        assert_eq!(columns[0].blocks[1].kind, blocks[0].kind.clone_col_block(0, 1));
-        assert_eq!(columns[1].blocks.len(), 1);
-        assert_eq!(columns[1].blocks[0].kind, blocks[0].kind.clone_col_block(1, 0));
+        assert_eq!(shape(&reparsed), shape(&blocks));
+        let right = &reparsed[0].children.as_ref().unwrap()[1];
+        assert_eq!(
+            right.children.as_ref().unwrap()[1].kind,
+            blocks[0].children.as_ref().unwrap()[1].children.as_ref().unwrap()[1].kind
+        );
     }
 
-    trait CloneColBlockExt {
-        fn clone_col_block(&self, col: usize, idx: usize) -> BlockKind;
+    #[test]
+    fn regression_nested_markdown_lists_parse_into_children_and_roundtrip() {
+        let md = "- a\n  - b\n    - c\n- d\n\n1. one\n   1. inner\n2. two\n\n- [ ] task\n  - [x] sub task";
+        let blocks = markdown_to_blocks(md);
+        let kinds: Vec<_> = blocks.iter().map(|b| b.kind.clone()).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                BlockKind::Bulleted { text: "a".to_owned() },
+                BlockKind::Bulleted { text: "d".to_owned() },
+                BlockKind::Numbered { text: "one".to_owned() },
+                BlockKind::Numbered { text: "two".to_owned() },
+                BlockKind::Todo {
+                    checked: false,
+                    text: "task".to_owned()
+                },
+            ]
+        );
+        let b = &blocks[0].children.as_ref().unwrap()[0];
+        assert_eq!(b.kind, BlockKind::Bulleted { text: "b".to_owned() });
+        assert_eq!(b.children.as_ref().unwrap()[0].kind, BlockKind::Bulleted { text: "c".to_owned() });
+        assert_eq!(blocks[2].children.as_ref().unwrap()[0].kind, BlockKind::Numbered { text: "inner".to_owned() });
+        assert_eq!(
+            blocks[4].children.as_ref().unwrap()[0].kind,
+            BlockKind::Todo {
+                checked: true,
+                text: "sub task".to_owned()
+            }
+        );
+
+        let exported = blocks_to_markdown(&blocks);
+        assert_eq!(exported, "- a\n  - b\n    - c\n- d\n1. one\n   1. inner\n2. two\n- [ ] task\n  - [x] sub task");
+        let again = markdown_to_blocks(&exported);
+        assert_eq!(shape(&again), shape(&blocks));
+        assert_eq!(
+            again[0].children.as_ref().unwrap()[0].children.as_ref().unwrap()[0].kind,
+            BlockKind::Bulleted { text: "c".to_owned() }
+        );
     }
 
-    impl CloneColBlockExt for BlockKind {
-        fn clone_col_block(&self, col: usize, idx: usize) -> BlockKind {
-            let BlockKind::Columns { columns } = self else { panic!("not columns") };
-            columns[col].blocks[idx].kind.clone()
+    #[test]
+    fn regression_toggle_markdown_keeps_title_children_and_collapsed() {
+        let mut toggle = blk(
+            "t",
+            BlockKind::Toggle { title: "More".to_owned() },
+            vec![prose("p", "Body"), blk("l", BlockKind::Bulleted { text: "item".to_owned() }, Vec::new())],
+        );
+        toggle.collapsed = Some(true);
+        let md = blocks_to_markdown(std::slice::from_ref(&toggle));
+        assert_eq!(md, "<details>\n<summary>More</summary>\n\nBody\n\n- item\n</details>");
+        let back = markdown_to_blocks(&md);
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].kind, toggle.kind);
+        assert_eq!(back[0].collapsed, Some(true));
+        assert_eq!(shape(&back), shape(std::slice::from_ref(&toggle)));
+    }
+
+    #[test]
+    fn regression_numbered_ordinals_count_adjacent_numbered_siblings() {
+        let n = |id: &str| blk(id, BlockKind::Numbered { text: id.to_owned() }, Vec::new());
+        let siblings = vec![n("a"), n("b"), prose("p", "break"), n("c"), n("d"), n("e")];
+        assert_eq!(block_list_ordinals(&siblings), vec![1, 2, 0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn regression_apply_ops_moves_one_list_item_under_another() {
+        let item = |id: &str| blk(id, BlockKind::Bulleted { text: id.to_owned() }, Vec::new());
+        let mut blocks = vec![item("a"), item("b"), item("c")];
+        apply_doc_ops_to_blocks(
+            &mut blocks,
+            &[DocMutationOp::MoveBlock {
+                block_id: "c".to_owned(),
+                parent_id: Some("a".to_owned()),
+                after_block_id: None,
+            }],
+        )
+        .unwrap();
+        assert_eq!(blocks.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(blocks[0].children.as_ref().unwrap()[0].id, "c");
+
+        apply_doc_ops_to_blocks(
+            &mut blocks,
+            &[DocMutationOp::MoveBlock {
+                block_id: "c".to_owned(),
+                parent_id: None,
+                after_block_id: Some("b".to_owned()),
+            }],
+        )
+        .unwrap();
+        assert_eq!(blocks.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert!(blocks[0].children.as_ref().is_none_or(Vec::is_empty));
+    }
+
+    #[test]
+    fn primary_text_key_by_type_matches_the_key_by_kind() {
+        let kinds = [
+            BlockKind::Prose { text: String::new() },
+            BlockKind::Heading { level: 1, text: String::new() },
+            BlockKind::Bulleted { text: String::new() },
+            BlockKind::Numbered { text: String::new() },
+            BlockKind::Todo {
+                checked: false,
+                text: String::new(),
+            },
+            BlockKind::Quote {
+                text: String::new(),
+                attribution: None,
+            },
+            BlockKind::Callout {
+                tone: "info".to_owned(),
+                title: None,
+                text: String::new(),
+            },
+            BlockKind::Toggle { title: String::new() },
+            BlockKind::Code {
+                language: None,
+                code: String::new(),
+            },
+            BlockKind::Math {
+                expression: String::new(),
+                display: None,
+            },
+            BlockKind::Diagram {
+                title: None,
+                source: String::new(),
+            },
+            BlockKind::Columns,
+            BlockKind::Column { width_ratio: None },
+            BlockKind::Divider,
+        ];
+        for kind in kinds {
+            let ty = serde_json::to_value(&kind).unwrap()["type"].as_str().unwrap().to_owned();
+            assert_eq!(BlockKind::primary_text_key_for_type(&ty), kind.primary_text_key(), "{ty}");
         }
     }
 }
