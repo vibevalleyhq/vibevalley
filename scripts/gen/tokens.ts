@@ -307,7 +307,7 @@ function rsColor(hex: string): string {
 }
 
 function renderUiPaletteMode(name: string, mode: SemanticMode): string {
-  const fields = UI_PALETTE_TOKENS.map(([field, token]) => `        ${field}: ${rsColor(mode[token] as string)}.to_hsla(),`).join("\n");
+  const fields = UI_PALETTE_TOKENS.map(([field, token]) => `        ${field}: ${rsColor(mode[token])}.to_hsla(),`).join("\n");
   return `    pub const ${name}: Self = Self {\n${fields}\n    };`;
 }
 

@@ -17,7 +17,7 @@ describe("design/tokens.json generator", () => {
     expect(dark).toContain(`page: rgb(0x${tokens.semantic.dark.page.slice(1)}).to_hsla()`);
     expect(dark).toContain(`muted: rgb(0x${tokens.semantic.dark.muted.slice(1)}).to_hsla()`);
     for (const field of ["page", "side", "ink", "muted", "faint", "line", "accent", "code_surface", "inline_code_bg"]) {
-      expect(rs.match(new RegExp(`\\b${field}: `, "g"))?.length).toBe(2);
+      expect(rs.match(new RegExp(`\\b${field}: `, "gu"))?.length).toBe(2);
     }
   });
 
