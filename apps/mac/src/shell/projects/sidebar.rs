@@ -3,6 +3,8 @@ use vibevalley_protocol::host_frames;
 use vibevalley_workspace::PaneKind;
 
 use crate::hosted::frames::{self, RailProject};
+use crate::panes::PaneEntity;
+use crate::shell::slots::ProjectView;
 
 use super::super::Shell;
 use super::SidebarTopics;
@@ -145,17 +147,7 @@ impl Shell {
             None => frames::empty_file_tree(!self.workspace.loaded),
         });
         let git = (inspector_ready && topics.git).then(|| match active_pv {
-            Some(pv) => frames::git_panel(&frames::GitView {
-                status: pv.status.as_ref(),
-                branches: &pv.branches,
-                worktrees: &pv.worktrees,
-                worktree_activity: &pv.worktree_activity,
-                current_root: pv.repo_root.as_deref(),
-                log: &pv.log,
-                lines: pv.lines,
-                error: pv.git_error.as_deref(),
-                busy: pv.git_busy,
-            }),
+            Some(pv) => git_frame(pv),
             None => frames::empty_git_panel(!self.workspace.loaded),
         });
         if let Some(r) = rail {
@@ -179,5 +171,39 @@ impl Shell {
                 }
             });
         }
+        if topics.git {
+            self.push_git_to_chat_panes(cx);
+        }
     }
+
+    /// Each workspace chat pane shows its own project's branch, uncommitted lines and last commit, whether or not
+    /// the inspector is open or that project is active.
+    pub(in crate::shell) fn push_git_to_chat_panes(&self, cx: &mut Context<Self>) {
+        for ((pid, _), slot) in &self.workspace.panes {
+            let PaneEntity::Hosted(view) = &slot.entity else { continue };
+            if view.read(cx).view_name() != CHAT_PANE_VIEW {
+                continue;
+            }
+            let Some(pv) = self.workspace.projects.get(pid) else { continue };
+            let frame = git_frame(pv);
+            view.update(cx, |v, cx| v.push::<host_frames::Git>(&frame, cx));
+        }
+    }
+}
+
+/// The hosted view name of a workspace chat pane.
+pub(in crate::shell) const CHAT_PANE_VIEW: &str = "workspace-chat";
+
+fn git_frame(pv: &ProjectView) -> vibevalley_protocol::HostGitPanelFrame {
+    frames::git_panel(&frames::GitView {
+        status: pv.status.as_ref(),
+        branches: &pv.branches,
+        worktrees: &pv.worktrees,
+        worktree_activity: &pv.worktree_activity,
+        current_root: pv.repo_root.as_deref(),
+        log: &pv.log,
+        lines: pv.lines,
+        error: pv.git_error.as_deref(),
+        busy: pv.git_busy,
+    })
 }

@@ -778,7 +778,12 @@ impl Shell {
         cx.subscribe_in(view, window, move |this, view, event: &HostedEvent, window, cx| match event {
             HostedEvent::Action(a) => this.on_action(a.clone(), window, cx),
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
-            HostedEvent::Ready => view.read(cx).push_update_state(&crate::update::state(), cx),
+            HostedEvent::Ready => {
+                view.read(cx).push_update_state(&crate::update::state(), cx);
+                if view.read(cx).view_name() == super::projects::CHAT_PANE_VIEW {
+                    this.push_git_to_chat_panes(cx);
+                }
+            }
         })
     }
 
