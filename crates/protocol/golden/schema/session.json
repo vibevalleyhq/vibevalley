@@ -404,28 +404,11 @@
  ],
  "SessionEvent": [
   {
-   "action": "run_command",
-   "actionText": "s843",
-   "call": 840,
-   "connection": {
-    "reason": "s852",
-    "server": "s851",
-    "status": "unknown"
-   },
-   "input": "s845",
-   "ok": false,
-   "output": "s846",
    "revision": 837,
    "run": "s839",
    "seq": 836,
    "text": "s842",
    "time": 838,
-   "tokens": {
-    "cacheRead": 849,
-    "input": 848,
-    "output": 850
-   },
-   "tool": "s844",
    "type": "run/start",
    "under": 841
   },

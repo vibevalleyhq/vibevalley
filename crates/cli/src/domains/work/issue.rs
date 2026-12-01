@@ -1046,13 +1046,17 @@ async fn observe(client: &Client, id: &str, follow: bool) -> Done {
 fn watch_text(row: &IssueWatch) -> String {
     match row {
         IssueWatch::Event { session, event } => {
-            let mut parts = vec![session.clone(), format!("{}.{}", event.seq, event.revision), event.r#type.as_str().to_string()];
-            for p in [&event.action_text, &Some(event.text.clone()), &event.input, &event.output] {
-                if let Some(p) = p.as_ref().filter(|p| !p.is_empty()) {
-                    parts.push(p.clone());
+            let mut parts = vec![
+                session.clone(),
+                format!("{}.{}", event.seq, event.revision),
+                event.event_type().as_str().to_string(),
+            ];
+            for p in [event.action_text(), Some(event.text()), event.input(), event.output()] {
+                if let Some(p) = p.filter(|p| !p.is_empty()) {
+                    parts.push(p.to_string());
                 }
             }
-            if let Some(ok) = event.ok {
+            if let Some(ok) = event.ok() {
                 parts.push(ok.to_string());
             }
             parts.join(" ")

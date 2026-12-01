@@ -48,31 +48,14 @@ fn assert_no_temp_btree_sort(plan: &[String], label: &str) {
 }
 
 fn make_event(seq: i64, kind: SessionEventType, run: &str, text: &str) -> SessionEvent {
-    SessionEvent {
+    let mut ev = SessionEvent::new(
         seq,
-        revision: 1,
-        time: 10_000 + seq,
-        r#type: kind,
-        run: Some(run.to_owned()),
-        call: None,
-        under: None,
-        thread_id: None,
-        text: text.to_owned(),
-        action: None,
-        action_text: None,
-        tool: None,
-        input: None,
-        output: None,
-        ok: None,
-        tokens: None,
-        connection: None,
-        permission: None,
-        interaction: None,
-        interaction_resolution: None,
-        attachments: None,
-        fix: None,
-        send_key: None,
-    }
+        1,
+        10_000 + seq,
+        vibevalley_protocol::SessionEventKind::from_type_and_text(kind, text.to_owned()),
+    );
+    ev.run = Some(run.to_owned());
+    ev
 }
 
 fn make_session(id: &str, hired_at: i64) -> Session {
@@ -368,7 +351,7 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
         })
         .collect();
     // Ensure a couple of explicit run/error events with non-empty text
-    events[0].text = "transient timeout".to_owned();
+    *events[0].text_mut() = "transient timeout".to_owned();
     svc.session.upsert_events_batch(&[("sess-bench".to_owned(), events)]).await.unwrap();
 
     let t1 = Instant::now();

@@ -116,29 +116,29 @@ pub fn merge_steps(mut log: Vec<SessionEvent>, incoming: &[SessionEvent], limit:
 fn filter_shown_events(log: &[SessionEvent], hidden: impl Fn(SessionEventType) -> bool) -> Vec<SessionEvent> {
     let mut results: HashMap<i64, &SessionEvent> = HashMap::new();
     for e in log {
-        if e.r#type == SessionEventType::ToolResult
-            && let Some(call_seq) = e.call
-        {
+        if let Some(call_seq) = e.call() {
             results.insert(call_seq, e);
         }
     }
     let mut out = Vec::with_capacity(log.len());
     for e in log {
-        if hidden(e.r#type) {
+        if hidden(e.event_type()) {
             continue;
         }
-        if e.r#type == SessionEventType::ToolCall
+        if e.event_type() == SessionEventType::ToolCall
             && let Some(res) = results.get(&e.seq)
         {
             let mut merged = e.clone();
-            if res.output.is_some() {
-                merged.output = res.output.clone();
-            }
-            if res.ok.is_some() {
-                merged.ok = res.ok;
-            }
-            if res.attachments.is_some() {
-                merged.attachments = res.attachments.clone();
+            if let vibevalley_protocol::SessionEventKind::ToolCall { output, ok, attachments, .. } = &mut merged.kind {
+                if let Some(res_out) = res.output() {
+                    *output = Some(res_out.to_string());
+                }
+                if let Some(res_ok) = res.ok() {
+                    *ok = Some(res_ok);
+                }
+                if let Some(res_att) = res.attachments() {
+                    *attachments = Some(res_att.to_vec());
+                }
             }
             out.push(merged);
             continue;
@@ -172,7 +172,7 @@ pub fn runs_of(steps: &[SessionEvent]) -> Vec<TrajectoryRunView> {
             });
         }
         let view = views.last_mut().expect("non-empty run view");
-        if view.asked.is_none() && view.steps.is_empty() && s.r#type == SessionEventType::UserMessage && s.under.is_none() {
+        if view.asked.is_none() && view.steps.is_empty() && s.event_type() == SessionEventType::UserMessage && s.under.is_none() {
             view.asked = Some(s.clone());
         } else {
             view.steps.push(s.clone());
@@ -203,7 +203,7 @@ pub fn step_durations_of(log: &[SessionEvent], end_ms: i64) -> Vec<TrajectorySte
         let run_end = if idx + 1 == views.len() { end_ms.max(last_time) } else { last_time };
         for (i, step) in all.iter().enumerate() {
             if matches!(
-                step.r#type,
+                step.event_type(),
                 SessionEventType::LlmUsage | SessionEventType::RunError | SessionEventType::ToolCall
             ) {
                 continue;
@@ -216,7 +216,7 @@ pub fn step_durations_of(log: &[SessionEvent], end_ms: i64) -> Vec<TrajectorySte
     let mut open_calls: BTreeMap<i64, (i64, Option<&str>)> = BTreeMap::new();
     let mut run_ends: HashMap<Option<&str>, i64> = HashMap::new();
     for e in log {
-        if matches!(e.r#type, SessionEventType::RunStart | SessionEventType::RunEnd) {
+        if matches!(e.event_type(), SessionEventType::RunStart | SessionEventType::RunEnd) {
             continue;
         }
         let run_key = e.run.as_deref();
@@ -224,10 +224,9 @@ pub fn step_durations_of(log: &[SessionEvent], end_ms: i64) -> Vec<TrajectorySte
         if e.time > *entry {
             *entry = e.time;
         }
-        if e.r#type == SessionEventType::ToolCall {
+        if e.event_type() == SessionEventType::ToolCall {
             open_calls.insert(e.seq, (e.time, run_key));
-        } else if e.r#type == SessionEventType::ToolResult
-            && let Some(call_seq) = e.call
+        } else if let Some(call_seq) = e.call()
             && let Some((call_time, _)) = open_calls.remove(&call_seq)
         {
             durations.insert(call_seq, (e.time - call_time).max(0));
@@ -281,7 +280,7 @@ pub fn waterfall_shares(durations: &[f64]) -> Vec<f64> {
 pub fn waterfall_of(log: &[SessionEvent], end_ms: i64) -> TrajectoryWaterfall {
     let top: Vec<SessionEvent> = log
         .iter()
-        .filter(|e| e.under.is_none() && !matches!(e.r#type, SessionEventType::RunStart | SessionEventType::RunEnd))
+        .filter(|e| e.under.is_none() && !matches!(e.event_type(), SessionEventType::RunStart | SessionEventType::RunEnd))
         .cloned()
         .collect();
     let views = runs_of(&top);
@@ -314,7 +313,7 @@ pub fn waterfall_of(log: &[SessionEvent], end_ms: i64) -> TrajectoryWaterfall {
         };
 
         for (i, e) in steps.iter().enumerate() {
-            match e.r#type {
+            match e.event_type() {
                 SessionEventType::UserMessage => {
                     close_open(prev, &mut open, &mut spans);
                     spans.push(TrajectoryLaneSpan {
@@ -330,7 +329,7 @@ pub fn waterfall_of(log: &[SessionEvent], end_ms: i64) -> TrajectoryWaterfall {
                         let start = if e.time - waiting > MODEL_WAIT_LIMIT_MS { e.time } else { waiting };
                         open = Some((start, e.seq));
                     }
-                    if e.r#type == SessionEventType::ToolCall {
+                    if e.event_type() == SessionEventType::ToolCall {
                         calls.insert(e.seq, e.time);
                     }
                 }
@@ -340,7 +339,7 @@ pub fn waterfall_of(log: &[SessionEvent], end_ms: i64) -> TrajectoryWaterfall {
                 }
                 SessionEventType::ToolResult => {
                     close_open(prev, &mut open, &mut spans);
-                    if let Some(call_seq) = e.call
+                    if let Some(call_seq) = e.call()
                         && let Some(start) = calls.remove(&call_seq)
                     {
                         spans.push(TrajectoryLaneSpan {
@@ -352,20 +351,10 @@ pub fn waterfall_of(log: &[SessionEvent], end_ms: i64) -> TrajectoryWaterfall {
                     }
                     waiting = e.time;
                 }
-                SessionEventType::MemoryRecalled => {
-                    if open.is_none() {
-                        waiting = e.time;
-                    }
+                SessionEventType::MemoryRecalled if open.is_none() => {
+                    waiting = e.time;
                 }
-                SessionEventType::LlmRetry
-                | SessionEventType::PermissionRequest
-                | SessionEventType::PermissionResolved
-                | SessionEventType::InteractionRequest
-                | SessionEventType::InteractionResolved
-                | SessionEventType::ContextCompacted
-                | SessionEventType::HookNotice
-                | SessionEventType::RunEnd
-                | SessionEventType::RunStart => {}
+                _ => {}
             }
             prev = e.time;
         }
@@ -398,7 +387,7 @@ pub fn summary_of(log: &[SessionEvent], end_ms: i64) -> TrajectorySummary {
     let mut cache_read = 0_i64;
     let mut output = 0_i64;
     for e in log {
-        if let Some(tok) = &e.tokens {
+        if let Some(tok) = e.tokens() {
             input += tok.input;
             cache_read += tok.cache_read;
             output += tok.output;
@@ -406,7 +395,7 @@ pub fn summary_of(log: &[SessionEvent], end_ms: i64) -> TrajectorySummary {
     }
     TrajectorySummary {
         runs: runs_of(&shown).len() as i64,
-        steps: shown.iter().filter(|e| e.r#type != SessionEventType::LlmUsage).count() as i64,
+        steps: shown.iter().filter(|e| e.event_type() != SessionEventType::LlmUsage).count() as i64,
         model_ms: sum_lane(TrajectoryWaterfallLane::Model),
         tool_ms: sum_lane(TrajectoryWaterfallLane::Tool),
         input,
@@ -418,7 +407,7 @@ pub fn summary_of(log: &[SessionEvent], end_ms: i64) -> TrajectorySummary {
 /// Formats a `tool/call`'s input: `$ <command>` when it has a JSON `command` field,
 /// pretty-printed JSON for objects, otherwise raw trimmed text.
 pub fn readable_input(step: &SessionEvent) -> String {
-    let raw = step.input.as_deref().map_or("", str::trim);
+    let raw = step.input().map_or("", str::trim);
     if raw.is_empty() {
         return String::new();
     }
@@ -578,11 +567,7 @@ fn with_run_summaries(mut views: Vec<TrajectoryRunView>, events: &[SessionEvent]
     }
     let mut raw: Vec<Vec<SessionEvent>> = vec![Vec::new(); views.len()];
     for e in events {
-        let key = if e.r#type == SessionEventType::ToolResult {
-            e.call.unwrap_or(e.seq)
-        } else {
-            e.seq
-        };
+        let key = e.call().unwrap_or(e.seq);
         if let Some(&i) = view_of.get(&key) {
             raw[i].push(e.clone());
         }
@@ -607,10 +592,10 @@ pub fn project_trajectory(events: &[SessionEvent], end_ms: i64) -> SessionTrajec
         .map(|s| {
             let readable = readable_input(s);
             let collapsed = matches!(
-                s.r#type,
+                s.event_type(),
                 SessionEventType::UserMessage | SessionEventType::AssistantMessage | SessionEventType::AssistantThinking | SessionEventType::RunError
             )
-            .then(|| collapsed_step_summary_raw(s.r#type, &s.text));
+            .then(|| collapsed_step_summary_raw(s.event_type(), s.text()));
             TrajectoryStepMeta {
                 seq: s.seq,
                 duration_ms: duration_map.get(&s.seq).copied().unwrap_or(0),
@@ -784,19 +769,19 @@ pub fn latest_session_todos(steps: &[SessionEvent]) -> Option<TodoChecklist> {
     steps
         .iter()
         .rev()
-        .find_map(|s| parse_todo_checklist(s.seq, s.r#type, s.tool.as_deref(), s.input.as_deref()))
+        .find_map(|s| parse_todo_checklist(s.seq, s.event_type(), s.tool(), s.input()))
 }
 
 fn is_intermediate_step(step: &SessionEvent) -> bool {
     matches!(
-        step.r#type,
+        step.event_type(),
         SessionEventType::AssistantThinking | SessionEventType::ToolCall | SessionEventType::MemoryRecalled
     ) && !is_subagent_call(step)
 }
 
 /// A call that runs a subagent (`Task`, newer `Agent`): the steps it runs carry its `seq` in `under`.
 pub fn is_subagent_call(step: &SessionEvent) -> bool {
-    step.r#type == SessionEventType::ToolCall && matches!(step.tool.as_deref(), Some("Task" | "Agent"))
+    step.event_type() == SessionEventType::ToolCall && matches!(step.tool(), Some("Task" | "Agent"))
 }
 
 /// For each of `steps`, the index of the outermost subagent call it runs under (following `under` through nested
@@ -816,17 +801,17 @@ pub(crate) fn subagent_roots(steps: &[SessionEvent]) -> Vec<Option<usize>> {
 }
 
 fn extract_command_text(step: &SessionEvent) -> Option<String> {
-    if step.r#type != SessionEventType::ToolCall || step.action != Some(ToolAction::RunCommand) {
+    if step.event_type() != SessionEventType::ToolCall || step.action() != Some(ToolAction::RunCommand) {
         return None;
     }
-    let raw = step.input.as_deref().map_or("", str::trim);
+    let raw = step.input().map_or("", str::trim);
     if !raw.is_empty()
         && let Ok(obj) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw)
         && let Some(cmd) = first_string_field(&obj, &["command", "CommandLine", "cmd"])
     {
         return Some(collapse_whitespace(&cmd).trim().to_string());
     }
-    let collapsed = collapse_whitespace(&step.text);
+    let collapsed = collapse_whitespace(step.text());
     let fallback = collapsed.trim().strip_prefix('$').map_or(collapsed.trim(), str::trim_start);
     (!fallback.is_empty()).then(|| fallback.to_string())
 }
@@ -846,20 +831,20 @@ fn summarize_activity(run: &[ActivityStep], end_time: i64) -> ActivitySummary {
     let mut latest_any_cmd: Option<ActivityCommandPreview> = None;
 
     for ActivityStep { step, .. } in run {
-        if step.r#type == SessionEventType::AssistantThinking {
+        if step.event_type() == SessionEventType::AssistantThinking {
             thinking_count += 1;
             continue;
         }
-        if step.r#type != SessionEventType::ToolCall {
+        if step.event_type() != SessionEventType::ToolCall {
             continue;
         }
-        match step.ok {
+        match step.ok() {
             None => running_count += 1,
             Some(false) => failed_count += 1,
             Some(true) => {}
         }
 
-        match step.action {
+        match step.action() {
             Some(ToolAction::ReadFile) => read_count += 1,
             Some(ToolAction::Search | ToolAction::Web) => search_count += 1,
             Some(ToolAction::EditFile) => edit_count += 1,
@@ -869,8 +854,8 @@ fn summarize_activity(run: &[ActivityStep], end_time: i64) -> ActivitySummary {
                     let preview = ActivityCommandPreview {
                         seq: step.seq,
                         command,
-                        running: step.ok.is_none(),
-                        failed: step.ok == Some(false),
+                        running: step.ok().is_none(),
+                        failed: step.ok() == Some(false),
                     };
                     if preview.running {
                         latest_running_cmd = Some(preview.clone());
@@ -881,7 +866,7 @@ fn summarize_activity(run: &[ActivityStep], end_time: i64) -> ActivitySummary {
             Some(ToolAction::Mcp | ToolAction::Wait | ToolAction::Other) | None => other_tool_count += 1,
         }
 
-        if let Some(target) = extract_tool_target(step.action, step.tool.as_deref(), step.input.as_deref(), &step.text)
+        if let Some(target) = extract_tool_target(step.action(), step.tool(), step.input(), step.text())
             && target.can_diff
         {
             if let Some(existing) = edited_by_path.get_mut(&target.path) {
@@ -953,7 +938,7 @@ pub(crate) fn group_chat_steps_from(steps: &[SessionEvent], start: usize) -> (Ve
         let trailing = end_idx + 1 == steps.len();
         starts.push(first_idx);
         // A lone tool call is still a group, so one command reads like the runs around it; a lone thought stays a step.
-        if buf.len() == 1 && first.step.r#type != SessionEventType::ToolCall {
+        if buf.len() == 1 && first.step.event_type() != SessionEventType::ToolCall {
             items.push(ChatFeedItem::Step {
                 key: format!("s:{}", first.step.seq),
                 step: first.step.clone(),
@@ -1034,12 +1019,12 @@ fn subagent_item(steps: &[SessionEvent], roots: &[Option<usize>], at: usize) -> 
 
 /// Extracts scannable headline, formatted input, and output line count for a tool step.
 pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
-    let raw = step.input.as_deref().map_or("", str::trim);
+    let raw = step.input().map_or("", str::trim);
     let obj = (!raw.is_empty())
         .then(|| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw).ok())
         .flatten();
-    let target = extract_tool_target(step.action, step.tool.as_deref(), step.input.as_deref(), &step.text);
-    let output = step.output.as_deref().unwrap_or("");
+    let target = extract_tool_target(step.action(), step.tool(), step.input(), step.text());
+    let output = step.output().unwrap_or("");
     let output_lines = if output.is_empty() { 0 } else { output.split('\n').count() as i64 };
 
     let mut formatted_input = obj
@@ -1048,10 +1033,10 @@ pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
         .unwrap_or_else(|| raw.to_string());
 
     let mut headline = target.as_ref().map(|t| t.path.clone()).unwrap_or_else(|| {
-        if !step.text.is_empty() {
-            step.text.clone()
+        if !step.text().is_empty() {
+            step.text().to_string()
         } else {
-            step.tool.clone().unwrap_or_default()
+            step.tool().unwrap_or_default().to_string()
         }
     });
 
@@ -1060,17 +1045,17 @@ pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
         && let Some(description) = first_string_field(m, &["description"])
     {
         headline = description;
-    } else if matches!(step.tool.as_deref(), Some("BashOutput" | "KillShell" | "KillBash"))
+    } else if matches!(step.tool(), Some("BashOutput" | "KillShell" | "KillBash"))
         && let Some(m) = &obj
         && let Some(shell) = first_string_field(m, &["bash_id", "shell_id"])
     {
         headline = shell;
-    } else if let Some(todo) = parse_todo_checklist(step.seq, step.r#type, step.tool.as_deref(), step.input.as_deref()) {
+    } else if let Some(todo) = parse_todo_checklist(step.seq, step.event_type(), step.tool(), step.input()) {
         headline = match todo.active_step {
             Some(active) => format!("{}/{} · {}", todo.done_count, todo.total_count, active.title),
             None => format!("{}/{}", todo.done_count, todo.total_count),
         };
-    } else if step.action == Some(ToolAction::RunCommand)
+    } else if step.action() == Some(ToolAction::RunCommand)
         && let Some(m) = &obj
         && let Some(cmd) = first_string_field(m, &["command", "CommandLine", "cmd"])
     {
@@ -1080,7 +1065,7 @@ pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
             Some(c) => format!("$ {cmd}\ncwd: {c}"),
             None => format!("$ {cmd}"),
         };
-    } else if step.action == Some(ToolAction::Search)
+    } else if step.action() == Some(ToolAction::Search)
         && let Some(m) = &obj
         && let Some(query) = first_string_field(m, &["query", "Query", "pattern", "Pattern"])
     {
@@ -1089,7 +1074,7 @@ pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
             Some(p) => format!("{query} in {p}"),
             None => query,
         };
-    } else if matches!(step.action, Some(ToolAction::ReadFile | ToolAction::EditFile))
+    } else if matches!(step.action(), Some(ToolAction::ReadFile | ToolAction::EditFile))
         && let Some(t) = &target
     {
         let start_line = t
@@ -1101,7 +1086,7 @@ pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
             (Some(s), _) => format!("{}:{s}", t.path),
             _ => t.path.clone(),
         };
-    } else if step.action == Some(ToolAction::Web)
+    } else if step.action() == Some(ToolAction::Web)
         && let Some(m) = &obj
         && let Some(web_target) = first_string_field(m, &["url", "Url", "query", "Query"])
     {
@@ -1147,13 +1132,13 @@ pub fn compute_telemetry(steps: &[SessionEvent], latest_tokens: Option<&EventTok
     let mut cost_micros = 0_i64;
     let mut last_turn_cost_micros = None;
     for step in steps {
-        if step.r#type == SessionEventType::UserMessage && step.under.is_none() {
+        if step.event_type() == SessionEventType::UserMessage && step.under.is_none() {
             turns += 1;
         }
-        if step.r#type == SessionEventType::ToolCall {
+        if step.event_type() == SessionEventType::ToolCall {
             tool_count += 1;
         }
-        if let Some(tok) = &step.tokens {
+        if let Some(tok) = step.tokens() {
             has_data = true;
             fold(tok);
             if let Some(cost) = tok.cost_micros.filter(|c| *c >= 0) {
@@ -1249,10 +1234,10 @@ pub fn parse_board_tokens(text: &str) -> Vec<BoardTextToken> {
 pub(crate) fn chat_tool_entry(s: &SessionEvent) -> ChatToolStepProjection {
     ChatToolStepProjection {
         seq: s.seq,
-        target: extract_tool_target(s.action, s.tool.as_deref(), s.input.as_deref(), &s.text),
+        target: extract_tool_target(s.action(), s.tool(), s.input(), s.text()),
         details: format_tool_details(s),
-        todo: parse_todo_checklist(s.seq, s.r#type, s.tool.as_deref(), s.input.as_deref()),
-        preview: tool_preview(s.tool.as_deref(), s.input.as_deref(), s.output.as_deref(), s.ok),
+        todo: parse_todo_checklist(s.seq, s.event_type(), s.tool(), s.input()),
+        preview: tool_preview(s.tool(), s.input(), s.output(), s.ok()),
     }
 }
 
@@ -1264,7 +1249,7 @@ pub fn project_chat_session(events: &[SessionEvent], latest_tokens: Option<&Even
     let telemetry = compute_telemetry(events, latest_tokens, default_window);
     let tool_entries = visible_steps
         .iter()
-        .filter(|s| s.r#type == SessionEventType::ToolCall)
+        .filter(|s| s.event_type() == SessionEventType::ToolCall)
         .map(chat_tool_entry)
         .collect();
     ChatSessionProjection {
@@ -1281,31 +1266,48 @@ mod tests {
     use super::*;
 
     fn step(seq: i64, r#type: SessionEventType) -> SessionEvent {
-        SessionEvent {
+        SessionEvent::new(
             seq,
-            revision: 1,
-            time: 1_700_000_000_000 + seq * 1_000,
-            r#type,
-            run: None,
-            call: None,
-            under: None,
-            thread_id: None,
-            text: String::new(),
-            action: None,
-            action_text: None,
-            tool: None,
-            input: None,
-            output: None,
-            ok: None,
-            tokens: None,
-            connection: None,
-            permission: None,
-            interaction: None,
-            interaction_resolution: None,
-            attachments: None,
-            fix: None,
-            send_key: None,
-        }
+            1,
+            1_700_000_000_000 + seq * 1_000,
+            vibevalley_protocol::SessionEventKind::from_type_and_text(r#type, String::new()),
+        )
+    }
+
+    fn tool_call_step(seq: i64, action: Option<ToolAction>, tool: Option<&str>, input: Option<&str>, ok: Option<bool>, under: Option<i64>) -> SessionEvent {
+        let mut ev = SessionEvent::new(
+            seq,
+            1,
+            1_700_000_000_000 + seq * 1_000,
+            vibevalley_protocol::SessionEventKind::ToolCall {
+                text: String::new(),
+                action,
+                action_text: None,
+                tool: tool.map(Into::into),
+                input: input.map(Into::into),
+                output: None,
+                ok,
+                attachments: None,
+                connection: None,
+            },
+        );
+        ev.under = under;
+        ev
+    }
+
+    fn tool_result_step(seq: i64, call: i64, ok: Option<bool>) -> SessionEvent {
+        SessionEvent::new(
+            seq,
+            1,
+            1_700_000_000_000 + seq * 1_000,
+            vibevalley_protocol::SessionEventKind::ToolResult {
+                call: Some(call),
+                text: String::new(),
+                output: None,
+                ok,
+                attachments: None,
+            },
+        )
     }
 
     #[test]
@@ -1337,8 +1339,9 @@ mod tests {
 
     #[test]
     fn projection_gives_each_run_its_own_summary_and_waterfall_share() {
-        let mut result = at(3, SessionEventType::ToolResult, Some("r1"), 4_000);
-        result.call = Some(2);
+        let mut result = tool_result_step(3, 2, None);
+        result.run = Some("r1".into());
+        result.time = 4_000;
         let log = [
             at(1, SessionEventType::UserMessage, Some("r1"), 1_000),
             at(2, SessionEventType::ToolCall, Some("r1"), 2_000),
@@ -1457,8 +1460,9 @@ mod tests {
 
     #[test]
     fn summary_counts_model_and_tool_time_of_a_finished_run() {
-        let mut result = at(4, SessionEventType::ToolResult, Some("r1"), 15_500);
-        result.call = Some(3);
+        let mut result = tool_result_step(4, 3, None);
+        result.run = Some("r1".into());
+        result.time = 15_500;
         let log = [
             at(1, SessionEventType::UserMessage, Some("r1"), 10_000),
             at(2, SessionEventType::AssistantThinking, Some("r1"), 12_000),
@@ -1486,13 +1490,11 @@ mod tests {
         let mut s4 = step(4, SessionEventType::ToolCall);
         s4.run = Some("r1".into());
         s4.time = 2_200;
-        let mut s5 = step(5, SessionEventType::ToolResult);
+        let mut s5 = tool_result_step(5, 3, None);
         s5.run = Some("r1".into());
-        s5.call = Some(3);
         s5.time = 2_800;
-        let mut s6 = step(6, SessionEventType::ToolResult);
+        let mut s6 = tool_result_step(6, 4, None);
         s6.run = Some("r1".into());
-        s6.call = Some(4);
         s6.time = 3_700;
         let mut s7 = step(7, SessionEventType::AssistantMessage);
         s7.run = Some("r1".into());
@@ -1558,23 +1560,27 @@ mod tests {
         assert!(extract_tool_target(Some(ToolAction::RunCommand), None, Some(r#"{"command":"cargo test"}"#), "").is_none());
 
         let mut u = step(1, SessionEventType::UserMessage);
-        u.text = "Upgrade ACP".into();
-        let mut tc = step(2, SessionEventType::ToolCall);
-        tc.action = Some(ToolAction::ReadFile);
-        let mut tr = step(3, SessionEventType::ToolResult);
-        tr.call = Some(2);
-        tr.ok = Some(true);
-        let mut lu = step(4, SessionEventType::LlmUsage);
-        lu.tokens = Some(EventTokens {
-            input: 76_000,
-            cache_read: 62_400,
-            output: 6_800,
-            cache_write: None,
-            reasoning: Some(2_100),
-            context_used: Some(76_000),
-            context_window: Some(200_000),
-            cost_micros: None,
-        });
+        *u.text_mut() = "Upgrade ACP".into();
+        let tc = tool_call_step(2, Some(ToolAction::ReadFile), None, None, None, None);
+        let tr = tool_result_step(3, 2, Some(true));
+        let lu = SessionEvent::new(
+            4,
+            1,
+            1_700_000_004_000,
+            vibevalley_protocol::SessionEventKind::LlmUsage {
+                text: String::new(),
+                tokens: Some(EventTokens {
+                    input: 76_000,
+                    cache_read: 62_400,
+                    output: 6_800,
+                    cache_write: None,
+                    reasoning: Some(2_100),
+                    context_used: Some(76_000),
+                    context_window: Some(200_000),
+                    cost_micros: None,
+                }),
+            },
+        );
         let tel = compute_telemetry(&[u, tc, tr, lu], None, 200_000);
         assert!(tel.has_data);
         assert_eq!(tel.turns, 1);
@@ -1625,29 +1631,40 @@ mod tests {
     #[test]
     fn groups_chat_steps_and_parses_todo_checklists() {
         let mut s5 = step(5, SessionEventType::AssistantThinking);
-        s5.text = "Planning edits".into();
-        let mut s6 = step(6, SessionEventType::ToolCall);
-        s6.action = Some(ToolAction::ReadFile);
-        s6.input = Some(r#"{"path":"src/a.rs","start_line":10}"#.into());
-        s6.ok = Some(true);
-        let mut s7 = step(7, SessionEventType::ToolCall);
-        s7.action = Some(ToolAction::Search);
-        s7.input = Some(r#"{"query":"Handshake","path":"src"}"#.into());
-        s7.ok = Some(true);
-        let mut s8 = step(8, SessionEventType::ToolCall);
-        s8.action = Some(ToolAction::EditFile);
-        s8.tool = Some("replace_file_content".into());
-        s8.input = Some(r#"{"path":"src/a.rs","StartLine":15}"#.into());
-        s8.ok = Some(true);
-        let mut s9 = step(9, SessionEventType::ToolCall);
-        s9.action = Some(ToolAction::EditFile);
-        s9.tool = Some("replace_file_content".into());
-        s9.input = Some(r#"{"path":"src/a.rs","StartLine":42}"#.into());
-        s9.ok = Some(true);
-        let mut s10 = step(10, SessionEventType::ToolCall);
-        s10.action = Some(ToolAction::RunCommand);
-        s10.input = Some(r#"{"command":"cargo test"}"#.into());
-        s10.ok = Some(false);
+        *s5.text_mut() = "Planning edits".into();
+        let s6 = tool_call_step(
+            6,
+            Some(ToolAction::ReadFile),
+            None,
+            Some(r#"{"path":"src/a.rs","start_line":10}"#),
+            Some(true),
+            None,
+        );
+        let s7 = tool_call_step(
+            7,
+            Some(ToolAction::Search),
+            None,
+            Some(r#"{"query":"Handshake","path":"src"}"#),
+            Some(true),
+            None,
+        );
+        let s8 = tool_call_step(
+            8,
+            Some(ToolAction::EditFile),
+            Some("replace_file_content"),
+            Some(r#"{"path":"src/a.rs","StartLine":15}"#),
+            Some(true),
+            None,
+        );
+        let s9 = tool_call_step(
+            9,
+            Some(ToolAction::EditFile),
+            Some("replace_file_content"),
+            Some(r#"{"path":"src/a.rs","StartLine":42}"#),
+            Some(true),
+            None,
+        );
+        let s10 = tool_call_step(10, Some(ToolAction::RunCommand), None, Some(r#"{"command":"cargo test"}"#), Some(false), None);
 
         let items = group_chat_steps(&[
             step(1, SessionEventType::UserMessage),
@@ -1696,15 +1713,15 @@ mod tests {
             other => panic!("expected activity cluster, got {other:?}"),
         }
 
-        let todo_step = SessionEvent {
-            tool: Some("update_steps".into()),
-            action: Some(ToolAction::Other),
-            input: Some(
-                r#"{"steps":[{"status":"done","title":"Step 1"},{"status":"in_progress","title":"Step 2"},{"status":"failed","title":"Step 3"}]}"#.into(),
-            ),
-            ..step(1, SessionEventType::ToolCall)
-        };
-        let checklist = parse_todo_checklist(todo_step.seq, todo_step.r#type, todo_step.tool.as_deref(), todo_step.input.as_deref()).expect("todo checklist");
+        let todo_step = tool_call_step(
+            1,
+            Some(ToolAction::Other),
+            Some("update_steps"),
+            Some(r#"{"steps":[{"status":"done","title":"Step 1"},{"status":"in_progress","title":"Step 2"},{"status":"failed","title":"Step 3"}]}"#),
+            None,
+            None,
+        );
+        let checklist = parse_todo_checklist(todo_step.seq, todo_step.event_type(), todo_step.tool(), todo_step.input()).expect("todo checklist");
         assert_eq!(checklist.done_count, 1);
         assert_eq!(checklist.in_progress_count, 1);
         assert_eq!(checklist.failed_count, 1);
@@ -1750,49 +1767,42 @@ mod tests {
     }
 
     fn tool(seq: i64, name: &str, input: &str, under: Option<i64>) -> SessionEvent {
-        SessionEvent {
-            tool: Some(name.into()),
-            input: Some(input.into()),
-            under,
-            ..step(seq, SessionEventType::ToolCall)
-        }
+        tool_call_step(seq, None, Some(name), Some(input), None, under)
     }
 
     #[test]
     fn a_subagent_call_folds_the_steps_it_ran_into_one_group() {
-        let task = SessionEvent {
-            output: Some("Found 3 callers.".into()),
-            ok: Some(true),
-            ..tool(
-                2,
-                "Task",
-                r#"{"description":"Find callers","prompt":"List every caller of foo()","subagent_type":"Explore"}"#,
-                None,
-            )
-        };
+        let mut task = tool(
+            2,
+            "Task",
+            r#"{"description":"Find callers","prompt":"List every caller of foo()","subagent_type":"Explore"}"#,
+            None,
+        );
+        if let vibevalley_protocol::SessionEventKind::ToolCall { output, ok, .. } = &mut task.kind {
+            *output = Some("Found 3 callers.".into());
+            *ok = Some(true);
+        }
+        let mut u1 = step(1, SessionEventType::UserMessage);
+        *u1.text_mut() = "find foo".into();
+        let mut t4 = step(4, SessionEventType::AssistantThinking);
+        *t4.text_mut() = "looking".into();
+        t4.under = Some(2);
+        let mut m6 = step(6, SessionEventType::AssistantMessage);
+        *m6.text_mut() = "3 callers".into();
         let steps = vec![
-            SessionEvent {
-                text: "find foo".into(),
-                ..step(1, SessionEventType::UserMessage)
-            },
+            u1,
             task,
-            SessionEvent {
-                action: Some(ToolAction::Search),
-                ..tool(3, "Grep", r#"{"pattern":"foo\\(","path":"src"}"#, Some(2))
-            },
-            SessionEvent {
-                text: "looking".into(),
-                under: Some(2),
-                ..step(4, SessionEventType::AssistantThinking)
-            },
-            SessionEvent {
-                action: Some(ToolAction::ReadFile),
-                ..tool(5, "Read", r#"{"file_path":"src/a.rs"}"#, Some(2))
-            },
-            SessionEvent {
-                text: "3 callers".into(),
-                ..step(6, SessionEventType::AssistantMessage)
-            },
+            tool_call_step(
+                3,
+                Some(ToolAction::Search),
+                Some("Grep"),
+                Some(r#"{"pattern":"foo\\(","path":"src"}"#),
+                None,
+                Some(2),
+            ),
+            t4,
+            tool_call_step(5, Some(ToolAction::ReadFile), Some("Read"), Some(r#"{"file_path":"src/a.rs"}"#), None, Some(2)),
+            m6,
         ];
         let items = group_chat_steps(&steps);
         let kinds: Vec<&str> = items

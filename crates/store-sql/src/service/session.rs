@@ -518,7 +518,7 @@ async fn upsert_events_batch_impl<C: ConnectionTrait>(db: &C, writes: &[(String,
     let mut rows: Vec<SessionEventWriteRow<'_>> = Vec::with_capacity(total_events);
     for (session_id, events) in writes {
         for e in events {
-            let event_type = e.r#type.as_str().to_owned();
+            let event_type = e.event_type().as_str().to_owned();
             let payload = DbJson(e.clone());
             let key = (session_id.as_str(), e.seq);
             if let Some(&idx) = index_by_key.get(&key) {

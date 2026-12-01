@@ -64,7 +64,7 @@ impl Orchestrator {
                 LookIn::Session,
             ));
         };
-        if asked.r#type != SessionEventType::UserMessage {
+        if asked.event_type() != SessionEventType::UserMessage {
             return Err(refused(
                 BizCode::Refused,
                 t("server.session.host.notAsked", &[("on", on.into()), ("label", label.into())]),
@@ -73,13 +73,13 @@ impl Orchestrator {
         // The same words asked twice are two turns: the one meant is as far along among them as its step is in the log.
         let nth = log
             .iter()
-            .filter(|e| e.seq < on && e.r#type == SessionEventType::UserMessage && e.text == asked.text)
+            .filter(|e| e.seq < on && e.event_type() == SessionEventType::UserMessage && e.text() == asked.text())
             .count();
         let entries = self.execution.entries_async(&id).await.map_err(|e| refused(BizCode::Refused, e.to_string()))?;
         let turns = entries
             .iter()
             .enumerate()
-            .filter(|(_, e)| matches!(e, execution::EvalEntry::TurnStarted { input } if input.contains(&asked.text)));
+            .filter(|(_, e)| matches!(e, execution::EvalEntry::TurnStarted { input } if input.contains(asked.text())));
         let Some((at, execution::EvalEntry::TurnStarted { input })) = turns.clone().nth(nth).or_else(|| turns.clone().next_back()) else {
             return Err(refused(
                 BizCode::Refused,

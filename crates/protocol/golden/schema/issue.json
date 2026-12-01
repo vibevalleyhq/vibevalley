@@ -1286,28 +1286,11 @@
   {
    "events": [
     {
-     "action": "run_command",
-     "actionText": "s1314",
-     "call": 1311,
-     "connection": {
-      "reason": "s1323",
-      "server": "s1322",
-      "status": "unknown"
-     },
-     "input": "s1316",
-     "ok": true,
-     "output": "s1317",
      "revision": 1308,
      "run": "s1310",
      "seq": 1307,
      "text": "s1313",
      "time": 1309,
-     "tokens": {
-      "cacheRead": 1320,
-      "input": 1319,
-      "output": 1321
-     },
-     "tool": "s1315",
      "type": "run/start",
      "under": 1312
     }
@@ -1592,28 +1575,11 @@
   },
   {
    "event": {
-    "action": "edit_file",
-    "actionText": "s1444",
-    "call": 1441,
-    "connection": {
-     "reason": "s1453",
-     "server": "s1452",
-     "status": "ready"
-    },
-    "input": "s1446",
-    "ok": true,
-    "output": "s1447",
     "revision": 1438,
     "run": "s1440",
     "seq": 1437,
     "text": "s1443",
     "time": 1439,
-    "tokens": {
-     "cacheRead": 1450,
-     "input": 1449,
-     "output": 1451
-    },
-    "tool": "s1445",
     "type": "memory/recalled",
     "under": 1442
    },

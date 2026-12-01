@@ -28,9 +28,18 @@ export function Row(props: {
 }) {
   const step = () => props.spec.step;
   const tagTone = createMemo(() => tagToneOf(step()));
-  const tool = () => step().type === "tool/call";
-  const running = () => tool() && step().ok === undefined;
-  const failed = () => (tool() && step().ok === false) || step().type === "run/error";
+  const toolStep = () => {
+    const s = step();
+    return s.type === "tool/call" ? s : undefined;
+  };
+  const running = () => {
+    const t0 = toolStep();
+    return t0 !== undefined && t0.ok === undefined;
+  };
+  const failed = () => {
+    const s = step();
+    return (s.type === "tool/call" && s.ok === false) || s.type === "run/error" || (s.type === "run/end" && s.outcome === "failed");
+  };
   const sub = () => step().under !== undefined;
   const bodyText = createMemo(() => stepTextOf(step()));
   const summaryLine = createMemo(() => {
@@ -87,14 +96,14 @@ export function Row(props: {
         </If>
         <View class="min-w-0 flex-1">
           <If
-            when={tool()}
+            when={toolStep()}
             else={
               <Text class={`truncate text-sm ${failed() ? "text-berry" : step().type === "llm/usage" ? "text-muted tabular-nums" : "text-ink"}`}>
                 {summaryLine()}
               </Text>
             }
           >
-            <ToolLine step={step()} failed={failed()} />
+            {(ts) => <ToolLine step={ts()} failed={failed()} />}
           </If>
         </View>
         <View class="relative shrink-0 flex-row items-center gap-1.5">
@@ -109,7 +118,7 @@ export function Row(props: {
           <If when={!failed() && running()}>
             <Dot tone="water" size={6} ring={false} />
           </If>
-          <If when={!failed() && tool() && step().ok === true}>
+          <If when={!failed() && toolStep()?.ok === true}>
             <Icon name="check" size={12} />
           </If>
           <If when={!failed() && step().type === "llm/retry"}>
@@ -135,21 +144,24 @@ function StepDrawer(props: { step: SessionEvent; tag: string; body: string; dura
   return (
     <View testID={`step-drawer-${String(props.step.seq)}`} class="border-t border-line py-2.5 pr-3.5 pl-8" style={{ backgroundColor: mix("side", 0.7) }}>
       <If
-        when={props.step.type === "tool/call"}
+        when={props.step.type === "tool/call" ? props.step : undefined}
         else={
-          <If when={props.step.type === "run/error"} else={<BodyDetail step={props.step} tag={props.tag} body={props.body} durationMs={props.durationMs} />}>
-            <ErrorDetail step={props.step} />
+          <If
+            when={props.step.type === "run/error" ? props.step : undefined}
+            else={<BodyDetail step={props.step} tag={props.tag} body={props.body} durationMs={props.durationMs} />}
+          >
+            {(errStep) => <ErrorDetail step={errStep()} />}
           </If>
         }
       >
-        <ToolDetail step={props.step} durationMs={props.durationMs} readableInput={props.readableInput} />
+        {(toolStep) => <ToolDetail step={toolStep()} durationMs={props.durationMs} readableInput={props.readableInput} />}
       </If>
     </View>
   );
 }
 
 /** `what {args} → result`, the args and result in the code font. */
-function ToolLine(props: { step: SessionEvent; failed: boolean }) {
+function ToolLine(props: { step: Extract<SessionEvent, { type: "tool/call" }>; failed: boolean }) {
   const args = () => singleLine(props.step.input ?? "").trim();
   const out = () => singleLine(props.step.output ?? "").trim();
   return (
@@ -185,7 +197,7 @@ function CopyStepButton(props: { testID: string; copied: boolean; label?: string
   );
 }
 
-function ToolDetail(props: { step: SessionEvent; durationMs: number | undefined; readableInput?: string | undefined }) {
+function ToolDetail(props: { step: Extract<SessionEvent, { type: "tool/call" }>; durationMs: number | undefined; readableInput?: string | undefined }) {
   const { copied: copiedSlot, copy: copyPayload, reset: resetCopied } = useCopySlot<"input" | "output">({ toast: true });
   createEffect(() => props.step.seq, resetCopied, { defer: true });
   const input = () => props.readableInput ?? props.step.input?.trim() ?? "";
@@ -253,7 +265,7 @@ function ToolDetail(props: { step: SessionEvent; durationMs: number | undefined;
   );
 }
 
-function ErrorDetail(props: { step: SessionEvent }) {
+function ErrorDetail(props: { step: Extract<SessionEvent, { type: "run/error" }> }) {
   const { copied, copy, reset: resetCopied } = useCopy({ toast: true });
   createEffect(() => props.step.seq, resetCopied, { defer: true });
   const settingsHref = () => fixHrefOf(props.step.fix);

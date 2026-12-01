@@ -147,18 +147,18 @@ fn session_line(session: &Session) -> String {
 }
 
 fn event_line(event: &SessionEvent) -> String {
-    let tool = event.tool.as_deref().or_else(|| event.action.map(|a| a.as_str())).unwrap_or("");
-    let detail = [&event.text, event.input.as_deref().unwrap_or(""), event.output.as_deref().unwrap_or("")]
+    let tool = event.tool().or_else(|| event.action().map(|a| a.as_str())).unwrap_or("");
+    let detail = [event.text(), event.input().unwrap_or(""), event.output().unwrap_or("")]
         .into_iter()
         .map(one_line)
         .find(|s| !s.is_empty())
         .unwrap_or_default();
-    let ok = match event.ok {
+    let ok = match event.ok() {
         Some(true) => "ok",
         Some(false) => "fail",
         None => "",
     };
-    line(&[&event.seq.to_string(), event.r#type.as_str(), tool, &detail, ok])
+    line(&[&event.seq.to_string(), event.event_type().as_str(), tool, &detail, ok])
 }
 
 pub async fn run(client: &Client, cmd: SessionCmd) -> Done {

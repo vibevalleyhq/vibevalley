@@ -14,8 +14,8 @@ use tokio_util::sync::CancellationToken;
 use vibevalley_core::rules::cut;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
-    EventTokens, Outcome, SessionEvent, SessionEventListInput, SessionEventPage, SessionEventType, SessionInteractionRequest, SessionInteractionResolution,
-    SessionPermissionRequest, ToolAction,
+    EventTokens, Outcome, SessionEvent, SessionEventKind, SessionEventListInput, SessionEventPage, SessionEventType, SessionInteractionRequest,
+    SessionInteractionResolution, SessionPermissionRequest, ToolAction,
 };
 
 use crate::runtime::{RuntimeHost, Step};
@@ -45,31 +45,7 @@ fn clip_output(text: &str) -> String {
 }
 
 fn blank(kind: SessionEventType, text: String) -> SessionEvent {
-    SessionEvent {
-        seq: 0,
-        revision: 0,
-        time: 0,
-        r#type: kind,
-        run: None,
-        call: None,
-        under: None,
-        thread_id: None,
-        text,
-        action: None,
-        action_text: None,
-        tool: None,
-        input: None,
-        output: None,
-        ok: None,
-        tokens: None,
-        connection: None,
-        permission: None,
-        interaction: None,
-        interaction_resolution: None,
-        attachments: None,
-        fix: None,
-        send_key: None,
-    }
+    SessionEvent::of(SessionEventKind::from_type_and_text(kind, text))
 }
 
 /// Maps a typed OAR error code into localized user-facing copy and its settings remediation target.
@@ -325,7 +301,7 @@ impl Journal {
 
     pub fn run_started(&mut self, id: &str) {
         self.run = Some(id.to_string());
-        self.add(blank(SessionEventType::RunStart, String::new()), &[]);
+        self.add(SessionEvent::of(SessionEventKind::RunStart { text: String::new() }), &[]);
     }
 
     pub fn run_ended(&mut self, id: &str, outcome: Outcome) {
@@ -333,15 +309,17 @@ impl Journal {
             return;
         }
         let text = outcome.as_str().to_string();
-        self.add(blank(SessionEventType::RunEnd, text), &[]);
+        self.add(SessionEvent::of(SessionEventKind::RunEnd { outcome: Some(outcome), text }), &[]);
         self.run = None;
         self.started.retain(|k, _| self.calls.contains_key(k));
     }
 
     pub fn asked(&mut self, text: &str, attachments: Vec<String>, send_key: Option<String>, from: From) {
-        let mut step = blank(SessionEventType::UserMessage, cut(text.trim(), ASKED_MAX));
-        step.attachments = (!attachments.is_empty()).then_some(attachments);
-        step.send_key = send_key;
+        let step = SessionEvent::of(SessionEventKind::UserMessage {
+            text: cut(text.trim(), ASKED_MAX),
+            attachments: (!attachments.is_empty()).then_some(attachments),
+            send_key,
+        });
         self.add(step, from);
     }
 
@@ -352,11 +330,13 @@ impl Journal {
             .steps
             .iter_mut()
             .rev()
-            .find(|s| s.r#type == SessionEventType::ToolResult && s.call == Some(n))
+            .find(|s| matches!(&s.kind, SessionEventKind::ToolResult { call: Some(c), .. } if *c == n))
         else {
             return;
         };
-        result.attachments.get_or_insert_with(Vec::new).extend(attachments);
+        if let SessionEventKind::ToolResult { attachments: slot, .. } = &mut result.kind {
+            slot.get_or_insert_with(Vec::new).extend(attachments);
+        }
         result.revision += 1;
         let seq = result.seq;
         self.changed(seq);
@@ -365,9 +345,11 @@ impl Journal {
 
     /// A hook blocked the agent or failed: a quiet row naming it and what it said.
     pub fn hook_notice(&mut self, hook: &str, blocked: bool, message: &str, from: From) {
-        let mut step = blank(SessionEventType::HookNotice, message.to_string());
-        step.tool = (!hook.is_empty()).then(|| hook.to_string());
-        step.ok = blocked.then_some(false);
+        let step = SessionEvent::of(SessionEventKind::HookNotice {
+            text: message.to_string(),
+            tool: (!hook.is_empty()).then(|| hook.to_string()),
+            ok: blocked.then_some(false),
+        });
         self.add(step, from);
         self.urgent = true;
     }
@@ -383,10 +365,10 @@ impl Journal {
             units,
             truncated,
         } = &mut self.draft
-            && event.r#type == kind
+            && event.event_type() == kind
             && *w == who
         {
-            if append_capped(&mut event.text, units, truncated, text, TEXT_MAX) {
+            if append_capped(event.text_mut(), units, truncated, text, TEXT_MAX) {
                 event.revision += 1;
                 let n = event.seq;
                 self.changed(n);
@@ -429,17 +411,22 @@ impl Journal {
     }
 
     pub fn tool_started(&mut self, call: &str, text: String, action: ToolAction, tool: &str, input: Option<String>, from: From) {
-        let mut step = blank(SessionEventType::ToolCall, text);
-        step.action_text = Some(t(&format!("shared.action.{}", action.as_str()), &[]));
-        step.action = Some(action);
-        step.tool = Some(tool.to_string());
         let key = call_key(from, call);
-        let n = match input {
-            Some(input) => {
-                step.input = Some(cut(&input, INPUT_MAX));
-                self.add(step, from)
-            }
-            None => self.make_draft(step, from, Some(key.clone()), 0, false),
+        let step = SessionEvent::of(SessionEventKind::ToolCall {
+            text,
+            action: Some(action),
+            action_text: Some(t(&format!("shared.action.{}", action.as_str()), &[])),
+            tool: Some(tool.to_string()),
+            input: input.as_deref().map(|s| cut(s, INPUT_MAX)),
+            output: None,
+            ok: None,
+            attachments: None,
+            connection: None,
+        });
+        let n = if input.is_some() {
+            self.add(step, from)
+        } else {
+            self.make_draft(step, from, Some(key.clone()), 0, false)
         };
         self.calls.insert(key.clone(), n);
         self.started.insert(key, n);
@@ -449,12 +436,13 @@ impl Journal {
     pub fn tool_ended(&mut self, call: &str, output: &str, ok: bool, from: From) {
         let key = call_key(from, call);
         let Some(n) = self.calls.remove(&key) else { return };
-        let mut step = blank(SessionEventType::ToolResult, String::new());
-        step.call = Some(n);
-        step.ok = Some(ok);
-        if !output.trim().is_empty() {
-            step.output = Some(clip_output(output.trim_end()));
-        }
+        let step = SessionEvent::of(SessionEventKind::ToolResult {
+            call: Some(n),
+            text: String::new(),
+            output: (!output.trim().is_empty()).then(|| clip_output(output.trim_end())),
+            ok: Some(ok),
+            attachments: None,
+        });
         self.add(step, from);
         self.prune_started();
     }
@@ -464,8 +452,14 @@ impl Journal {
     }
 
     pub fn note_with_fix(&mut self, kind: SessionEventType, text: &str, fix: Option<vibevalley_protocol::Missing>, from: From) {
-        let mut step = blank(kind, text.to_string());
-        step.fix = fix;
+        let step = match kind {
+            SessionEventType::RunError => SessionEvent::of(SessionEventKind::RunError {
+                text: text.to_string(),
+                connection: None,
+                fix,
+            }),
+            other => blank(other, text.to_string()),
+        };
         self.add(step, from);
         if matches!(kind, SessionEventType::RunError) {
             self.urgent = true;
@@ -474,13 +468,14 @@ impl Journal {
 
     /// The context was summarized: `text` is the trigger (`manual`/`auto`), `tokens.contextUsed` what is left.
     pub fn compacted(&mut self, trigger: &str, tokens_after: Option<u64>, from: From) {
-        let mut step = blank(SessionEventType::ContextCompacted, trigger.to_string());
-        if let Some(after) = tokens_after {
-            step.tokens = Some(EventTokens {
-                context_used: Some(i64::try_from(after).unwrap_or(i64::MAX)),
-                ..Default::default()
-            });
-        }
+        let tokens = tokens_after.map(|after| EventTokens {
+            context_used: Some(i64::try_from(after).unwrap_or(i64::MAX)),
+            ..Default::default()
+        });
+        let step = SessionEvent::of(SessionEventKind::ContextCompacted {
+            text: trigger.to_string(),
+            tokens,
+        });
         self.add(step, from);
         self.urgent = true;
     }
@@ -491,7 +486,7 @@ impl Journal {
             .steps
             .iter()
             .rev()
-            .filter_map(|s| s.interaction.as_ref())
+            .filter_map(|s| s.interaction())
             .find(|i| i.request_id == request_id)
             .map(|i| i.options.as_slice())
             .unwrap_or_default();
@@ -503,10 +498,12 @@ impl Journal {
     }
 
     pub fn permission_requested(&mut self, request: SessionPermissionRequest, from: From) {
-        let mut step = blank(SessionEventType::PermissionRequest, request.summary.clone());
-        step.tool = Some(request.tool.clone());
-        step.input = request.input.clone();
-        step.permission = Some(request);
+        let step = SessionEvent::of(SessionEventKind::PermissionRequest {
+            text: request.summary.clone(),
+            tool: Some(request.tool.clone()),
+            input: request.input.clone(),
+            permission: Some(request),
+        });
         self.add(step, from);
         self.urgent = true;
     }
@@ -519,22 +516,26 @@ impl Journal {
                 (message.as_deref().map(str::trim).filter(|m| !m.is_empty()).unwrap_or("deny").to_string(), false)
             }
         };
-        let mut step = blank(SessionEventType::PermissionResolved, text);
-        step.ok = Some(allowed);
-        step.permission = Some(SessionPermissionRequest {
-            request_id: request_id.to_string(),
-            tool: String::new(),
-            summary: String::new(),
-            input: None,
-            plan: None,
+        let step = SessionEvent::of(SessionEventKind::PermissionResolved {
+            text,
+            ok: Some(allowed),
+            permission: Some(SessionPermissionRequest {
+                request_id: request_id.to_string(),
+                tool: String::new(),
+                summary: String::new(),
+                input: None,
+                plan: None,
+            }),
         });
         self.add(step, from);
         self.urgent = true;
     }
 
     pub fn interaction_requested(&mut self, request: SessionInteractionRequest, from: From) {
-        let mut step = blank(SessionEventType::InteractionRequest, request.question.clone());
-        step.interaction = Some(request);
+        let step = SessionEvent::of(SessionEventKind::InteractionRequest {
+            text: request.question.clone(),
+            interaction: Some(request),
+        });
         self.add(step, from);
         self.urgent = true;
     }
@@ -547,16 +548,20 @@ impl Journal {
                 "cancelled".to_string()
             }
         });
-        let mut step = blank(SessionEventType::InteractionResolved, text);
-        step.ok = Some(resolution.accepted);
-        step.interaction_resolution = Some(resolution);
+        let step = SessionEvent::of(SessionEventKind::InteractionResolved {
+            text,
+            ok: Some(resolution.accepted),
+            interaction_resolution: Some(resolution),
+        });
         self.add(step, from);
         self.urgent = true;
     }
 
     pub fn usage(&mut self, tokens: EventTokens, from: From) {
-        let mut step = blank(SessionEventType::LlmUsage, String::new());
-        step.tokens = Some(tokens);
+        let step = SessionEvent::of(SessionEventKind::LlmUsage {
+            text: String::new(),
+            tokens: Some(tokens),
+        });
         self.add(step, from);
         self.urgent = true;
     }

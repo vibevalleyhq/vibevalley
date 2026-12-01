@@ -258,34 +258,17 @@ mod batch_tests {
     use super::connector::ConnectorInboundRow;
     use super::memory::NewMemory;
     use super::*;
-    use vibevalley_protocol::{ActorKind, ConnectorID, EntityKind, EntityRef, Issue, MemoryKind, NoteLinkRef, RelationKind, SessionEvent, SessionEventType};
+    use vibevalley_protocol::{ActorKind, ConnectorID, EntityKind, EntityRef, Issue, MemoryKind, NoteLinkRef, RelationKind, SessionEvent};
 
     fn make_event(seq: i64, run: Option<&str>, text: &str) -> SessionEvent {
-        SessionEvent {
+        let mut ev = SessionEvent::new(
             seq,
-            revision: 1,
-            time: 1_000 + seq,
-            r#type: SessionEventType::AssistantMessage,
-            run: run.map(str::to_owned),
-            call: None,
-            under: None,
-            thread_id: None,
-            text: text.to_owned(),
-            action: None,
-            action_text: None,
-            tool: None,
-            input: None,
-            output: None,
-            ok: None,
-            tokens: None,
-            connection: None,
-            permission: None,
-            interaction: None,
-            interaction_resolution: None,
-            attachments: None,
-            fix: None,
-            send_key: None,
-        }
+            1,
+            1_000 + seq,
+            vibevalley_protocol::SessionEventKind::AssistantMessage { text: text.to_owned() },
+        );
+        ev.run = run.map(str::to_owned);
+        ev
     }
 
     async fn assert_large_batch_writes(svc: &Service) {
@@ -318,12 +301,12 @@ mod batch_tests {
 
         let s1_loaded = svc.session.list_events_after("sess-1", "run-1", -1, 500).await.unwrap();
         assert_eq!(s1_loaded.len(), 350);
-        assert_eq!(s1_loaded[42].text, "s1-updated-again-42");
+        assert_eq!(s1_loaded[42].text(), "s1-updated-again-42");
         assert_eq!(s1_loaded[42].run, None); // payload has None, while DB run_id column stayed "run-1" so run filter matched it!
 
         let s2_loaded = svc.session.list_events_after("sess-2", "run-2", -1, 500).await.unwrap();
         assert_eq!(s2_loaded.len(), 260);
-        assert_eq!(s2_loaded[259].text, "s2-event-259");
+        assert_eq!(s2_loaded[259].text(), "s2-event-259");
 
         // 2. issue.put_batch: >70 issues crossing multiple 24-row chunks + duplicate ID in same batch + subsequent update.
         let mut issues: Vec<Issue> = (1..=75).map(|n| Issue::new(format!("iss-{n}"), n, format!("Issue #{n}"), 10_000 + n)).collect();

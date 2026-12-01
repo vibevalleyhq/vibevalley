@@ -555,29 +555,41 @@ export function SessionsTab(props: {
         header={renderTrajectoryHeader()}
         empty={<EmptyPanel testID="session-events-empty" icon="log" message={t("web.remote.session.empty")} />}
       >
-        {(ev) => (
-          <SectionCard testID={`session-event-${String(ev().seq)}`} class="gap-1.5">
-            <View class="flex-row items-center gap-2">
-              <Icon name={eventIcon(ev().type)} size={14} tone="muted" />
-              <Text class="min-w-0 flex-1 truncate font-mono text-xs font-medium text-muted">{ev().tool ?? ev().actionText ?? ev().type}</Text>
-              <Text class="font-mono text-2xs text-faint">#{String(ev().seq)}</Text>
-            </View>
-            <If when={ev().text}>
-              {(text) => (
-                <If when={isMarkdownEvent(ev().type)} else={<Text class="text-sm text-ink">{text()}</Text>}>
-                  <MarkdownText testID={`session-event-md-${String(ev().seq)}`} text={text()} size="sm" />
-                </If>
-              )}
-            </If>
-            <If when={ev().output}>
-              {(output) => (
-                <View class="rounded-md bg-code-bg px-2.5 py-2">
-                  <Text class="font-mono text-xs text-code-ink">{output()}</Text>
-                </View>
-              )}
-            </If>
-          </SectionCard>
-        )}
+        {(ev) => {
+          const eventTitle = () => {
+            const e = ev();
+            if (e.type === "tool/call") return e.tool ?? e.actionText ?? e.type;
+            if ("tool" in e && e.tool) return e.tool;
+            return e.type;
+          };
+          const eventOutput = () => {
+            const e = ev();
+            return "output" in e ? e.output : undefined;
+          };
+          return (
+            <SectionCard testID={`session-event-${String(ev().seq)}`} class="gap-1.5">
+              <View class="flex-row items-center gap-2">
+                <Icon name={eventIcon(ev().type)} size={14} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate font-mono text-xs font-medium text-muted">{eventTitle()}</Text>
+                <Text class="font-mono text-2xs text-faint">#{String(ev().seq)}</Text>
+              </View>
+              <If when={ev().text}>
+                {(text) => (
+                  <If when={isMarkdownEvent(ev().type)} else={<Text class="text-sm text-ink">{text()}</Text>}>
+                    <MarkdownText testID={`session-event-md-${String(ev().seq)}`} text={text()} size="sm" />
+                  </If>
+                )}
+              </If>
+              <If when={eventOutput()}>
+                {(output) => (
+                  <View class="rounded-md bg-code-bg px-2.5 py-2">
+                    <Text class="font-mono text-xs text-code-ink">{output()}</Text>
+                  </View>
+                )}
+              </If>
+            </SectionCard>
+          );
+        }}
       </List>
 
       <View class="flex-row items-center gap-2 border-t border-line bg-side px-3.5 py-2.5">

@@ -1035,28 +1035,11 @@
  "LiveEvent": [
   {
    "activity": {
-    "action": "run_command",
-    "actionText": "s6061",
-    "call": 6058,
-    "connection": {
-     "reason": "s6070",
-     "server": "s6069",
-     "status": "unknown"
-    },
-    "input": "s6063",
-    "ok": false,
-    "output": "s6064",
     "revision": 6055,
     "run": "s6057",
     "seq": 6054,
     "text": "s6060",
     "time": 6056,
-    "tokens": {
-     "cacheRead": 6067,
-     "input": 6066,
-     "output": 6068
-    },
-    "tool": "s6062",
     "type": "run/start",
     "under": 6059
    },

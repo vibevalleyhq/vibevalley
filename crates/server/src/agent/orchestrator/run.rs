@@ -57,7 +57,7 @@ impl<'a> Run<'a> {
             .trajectory()
             .events_async(&me.id, Some(&run))
             .await
-            .is_some_and(|steps| steps.iter().any(|step| step.r#type == SessionEventType::RunStart));
+            .is_some_and(|steps| steps.iter().any(|step| step.event_type() == SessionEventType::RunStart));
         let recorder = Self::open_recorder_async(o, &me.id, model).await;
         let r = Run {
             o,
@@ -116,7 +116,7 @@ impl<'a> Run<'a> {
             .trajectory()
             .events_async(&self.me.id, Some(&self.run))
             .await
-            .is_none_or(|events| !events.iter().any(|e| e.r#type == SessionEventType::UserMessage))
+            .is_none_or(|events| !events.iter().any(|e| e.event_type() == SessionEventType::UserMessage))
         {
             self.step(Step::Asked {
                 text: text.into(),

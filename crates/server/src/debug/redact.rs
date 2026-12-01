@@ -286,23 +286,7 @@ impl Redactor {
     }
 
     pub fn redact_session_event(&self, mut ev: SessionEvent, count: &mut u32) -> SessionEvent {
-        ev.text = self.redact_owned(ev.text, count);
-        ev.input = self.redact_opt_str(ev.input, count);
-        ev.output = self.redact_opt_str(ev.output, count);
-        if let Some(perm) = &mut ev.permission {
-            perm.summary = self.redact_owned(std::mem::take(&mut perm.summary), count);
-            perm.input = self.redact_opt_str(perm.input.take(), count);
-        }
-        if let Some(interaction) = &mut ev.interaction {
-            interaction.question = self.redact_owned(std::mem::take(&mut interaction.question), count);
-            for opt in &mut interaction.options {
-                opt.label = self.redact_owned(std::mem::take(&mut opt.label), count);
-                opt.description = self.redact_opt_str(opt.description.take(), count);
-            }
-        }
-        if let Some(res) = &mut ev.interaction_resolution {
-            res.choice = self.redact_opt_str(res.choice.take(), count);
-        }
+        ev.kind.redact_strings(|s| self.redact_owned(s, count));
         ev
     }
 

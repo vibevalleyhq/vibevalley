@@ -1768,7 +1768,6 @@ export const EventTokens = z.object({
   contextWindow: z.exactOptional(z.number()),
   costMicros: z.exactOptional(z.number()),
 }) satisfies Codec<T.EventTokens>;
-export const SessionEventType = z.enum(T.SessionEventTypeValues) satisfies Codec<T.SessionEventType>;
 export const SessionInteractionOption = z.object({
   id: z.string(),
   label: z.string(),
@@ -1795,15 +1794,32 @@ export const SessionPermissionRequest = z.object({
   input: z.exactOptional(z.string()),
   plan: z.exactOptional(z.string()),
 }) satisfies Codec<T.SessionPermissionRequest>;
-export const SessionEvent = z.object({
+export const SessionEvent = z.intersection(z.object({
   seq: z.number(),
   revision: z.number(),
   time: z.number(),
-  type: SessionEventType,
   run: z.exactOptional(z.string()),
-  call: z.exactOptional(z.number()),
   under: z.exactOptional(z.number()),
   threadId: z.exactOptional(z.string()),
+}), z.discriminatedUnion("type", [z.object({
+  type: z.literal("run/start"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("user/message"),
+  text: z.string(),
+  attachments: z.exactOptional(z.array(z.string())),
+  sendKey: z.exactOptional(z.string()),
+}), z.object({
+  type: z.literal("memory/recalled"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("assistant/thinking"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("assistant/message"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("tool/call"),
   text: z.string(),
   action: z.exactOptional(ToolAction),
   actionText: z.exactOptional(z.string()),
@@ -1811,15 +1827,61 @@ export const SessionEvent = z.object({
   input: z.exactOptional(z.string()),
   output: z.exactOptional(z.string()),
   ok: z.exactOptional(z.boolean()),
-  tokens: z.exactOptional(EventTokens),
-  connection: z.exactOptional(ToolConnection),
-  permission: z.exactOptional(SessionPermissionRequest),
-  interaction: z.exactOptional(SessionInteractionRequest),
-  interactionResolution: z.exactOptional(SessionInteractionResolution),
   attachments: z.exactOptional(z.array(z.string())),
+  connection: z.exactOptional(ToolConnection),
+}), z.object({
+  type: z.literal("tool/result"),
+  call: z.exactOptional(z.number()),
+  text: z.string(),
+  output: z.exactOptional(z.string()),
+  ok: z.exactOptional(z.boolean()),
+  attachments: z.exactOptional(z.array(z.string())),
+}), z.object({
+  type: z.literal("permission/request"),
+  text: z.string(),
+  tool: z.exactOptional(z.string()),
+  input: z.exactOptional(z.string()),
+  permission: z.exactOptional(SessionPermissionRequest),
+}), z.object({
+  type: z.literal("permission/resolved"),
+  text: z.string(),
+  ok: z.exactOptional(z.boolean()),
+  permission: z.exactOptional(SessionPermissionRequest),
+}), z.object({
+  type: z.literal("interaction/request"),
+  text: z.string(),
+  interaction: z.exactOptional(SessionInteractionRequest),
+}), z.object({
+  type: z.literal("interaction/resolved"),
+  text: z.string(),
+  ok: z.exactOptional(z.boolean()),
+  interactionResolution: z.exactOptional(SessionInteractionResolution),
+}), z.object({
+  type: z.literal("llm/retry"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("llm/usage"),
+  text: z.string(),
+  tokens: z.exactOptional(EventTokens),
+}), z.object({
+  type: z.literal("run/error"),
+  text: z.string(),
+  connection: z.exactOptional(ToolConnection),
   fix: z.exactOptional(Missing),
-  sendKey: z.exactOptional(z.string()),
-}) satisfies Codec<T.SessionEvent>;
+}), z.object({
+  type: z.literal("run/end"),
+  outcome: z.exactOptional(Outcome),
+  text: z.string(),
+}), z.object({
+  type: z.literal("context/compacted"),
+  text: z.string(),
+  tokens: z.exactOptional(EventTokens),
+}), z.object({
+  type: z.literal("hook/notice"),
+  text: z.string(),
+  tool: z.exactOptional(z.string()),
+  ok: z.exactOptional(z.boolean()),
+})])) satisfies Codec<T.SessionEvent>;
 export const LiveEventSession = z.object({
   type: z.literal("event"),
   at: z.number(),
@@ -5900,6 +5962,88 @@ export const McpServerRemoveInput = z.object({
   host: McpHostId,
   name: z.string(),
 }) satisfies Codec<T.McpServerRemoveInput>;
+export const SessionEventType = z.enum(T.SessionEventTypeValues) satisfies Codec<T.SessionEventType>;
+export const SessionEventKind = z.discriminatedUnion("type", [z.object({
+  type: z.literal("run/start"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("user/message"),
+  text: z.string(),
+  attachments: z.exactOptional(z.array(z.string())),
+  sendKey: z.exactOptional(z.string()),
+}), z.object({
+  type: z.literal("memory/recalled"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("assistant/thinking"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("assistant/message"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("tool/call"),
+  text: z.string(),
+  action: z.exactOptional(ToolAction),
+  actionText: z.exactOptional(z.string()),
+  tool: z.exactOptional(z.string()),
+  input: z.exactOptional(z.string()),
+  output: z.exactOptional(z.string()),
+  ok: z.exactOptional(z.boolean()),
+  attachments: z.exactOptional(z.array(z.string())),
+  connection: z.exactOptional(ToolConnection),
+}), z.object({
+  type: z.literal("tool/result"),
+  call: z.exactOptional(z.number()),
+  text: z.string(),
+  output: z.exactOptional(z.string()),
+  ok: z.exactOptional(z.boolean()),
+  attachments: z.exactOptional(z.array(z.string())),
+}), z.object({
+  type: z.literal("permission/request"),
+  text: z.string(),
+  tool: z.exactOptional(z.string()),
+  input: z.exactOptional(z.string()),
+  permission: z.exactOptional(SessionPermissionRequest),
+}), z.object({
+  type: z.literal("permission/resolved"),
+  text: z.string(),
+  ok: z.exactOptional(z.boolean()),
+  permission: z.exactOptional(SessionPermissionRequest),
+}), z.object({
+  type: z.literal("interaction/request"),
+  text: z.string(),
+  interaction: z.exactOptional(SessionInteractionRequest),
+}), z.object({
+  type: z.literal("interaction/resolved"),
+  text: z.string(),
+  ok: z.exactOptional(z.boolean()),
+  interactionResolution: z.exactOptional(SessionInteractionResolution),
+}), z.object({
+  type: z.literal("llm/retry"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("llm/usage"),
+  text: z.string(),
+  tokens: z.exactOptional(EventTokens),
+}), z.object({
+  type: z.literal("run/error"),
+  text: z.string(),
+  connection: z.exactOptional(ToolConnection),
+  fix: z.exactOptional(Missing),
+}), z.object({
+  type: z.literal("run/end"),
+  outcome: z.exactOptional(Outcome),
+  text: z.string(),
+}), z.object({
+  type: z.literal("context/compacted"),
+  text: z.string(),
+  tokens: z.exactOptional(EventTokens),
+}), z.object({
+  type: z.literal("hook/notice"),
+  text: z.string(),
+  tool: z.exactOptional(z.string()),
+  ok: z.exactOptional(z.boolean()),
+})]) satisfies Codec<T.SessionEventKind>;
 export const SessionPermissionDecision = z.enum(T.SessionPermissionDecisionValues) satisfies Codec<T.SessionPermissionDecision>;
 export const SessionSlashCommand = z.object({
   name: z.string(),

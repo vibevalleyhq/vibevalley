@@ -39,7 +39,7 @@ const lineKinds: Record<LineKind, { readonly bgClass: string; readonly text: str
   error: { bgClass: "bg-bad-soft", text: "text-berry", iconTone: "berry" },
 };
 
-function usageLineText(step: SessionEvent): string {
+function usageLineText(step: Extract<SessionEvent, { type: "llm/usage" }>): string {
   if (step.text) return step.text;
   if (!step.tokens) return "";
   return t("web.session.trajectory.tokens", {
@@ -359,14 +359,14 @@ export function WorkLogStep(props: { step: SessionEvent; now: number; readableIn
           <Folded text={props.step.text} lines={8} markdown />
         </Box>
       </If>
-      <If when={type() === "tool/call"}>
-        <ToolStep step={props.step} now={props.now} readableInput={props.readableInput} />
+      <If when={props.step.type === "tool/call" ? props.step : undefined}>
+        {(toolStep) => <ToolStep step={toolStep()} now={props.now} readableInput={props.readableInput} />}
       </If>
       <If when={type() === "llm/retry"}>
         <Line mark="retry" step={props.step} now={props.now} kind="retry" />
       </If>
-      <If when={type() === "llm/usage"}>
-        <Line mark="spend" step={props.step} now={props.now} kind="usage" text={usageLineText(props.step)} />
+      <If when={props.step.type === "llm/usage" ? props.step : undefined}>
+        {(usageStep) => <Line mark="spend" step={usageStep()} now={props.now} kind="usage" text={usageLineText(usageStep())} />}
       </If>
       <If when={type() === "run/error"}>
         <Line mark="cross" step={props.step} now={props.now} kind="error" />
@@ -393,7 +393,7 @@ function WorkLogCopyButton(props: { testID: string; copied: boolean; onCopy: () 
   );
 }
 
-function ToolStep(props: { step: SessionEvent; now: number; readableInput?: string | undefined }) {
+function ToolStep(props: { step: Extract<SessionEvent, { type: "tool/call" }>; now: number; readableInput?: string | undefined }) {
   const open = signal(false);
   const { copied: copiedSlot, copy: copyPayload, reset: resetCopied } = useCopySlot<"input" | "output">({ toast: true });
   createEffect(

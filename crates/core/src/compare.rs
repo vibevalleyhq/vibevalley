@@ -256,7 +256,7 @@ pub fn card_preview_of(issue: &Issue) -> Option<BoardCardPreview> {
 
 #[cfg(test)]
 mod tests {
-    use vibevalley_protocol::Attachment;
+    use vibevalley_protocol::{Attachment, CompareAnnotation};
 
     use super::*;
 

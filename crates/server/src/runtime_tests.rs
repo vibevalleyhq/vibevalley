@@ -106,8 +106,8 @@ mod journal_tests {
         }
         let events = journal.entries();
         assert_eq!(events.len(), 1);
-        assert_eq!(events[0].text.len(), TEXT_MAX + '…'.len_utf8());
-        assert!(events[0].text.ends_with('…'));
+        assert_eq!(events[0].text().len(), TEXT_MAX + '…'.len_utf8());
+        assert!(events[0].text().ends_with('…'));
         assert_eq!(events[0].revision, TEXT_MAX as i64);
 
         let mut cjk = Journal::new(vec![]);
@@ -116,8 +116,8 @@ mod journal_tests {
         cjk.said(&chunk, &[]);
         cjk.said(&chunk, &[]);
         let ev = &cjk.entries()[0];
-        assert_eq!(ev.text.chars().count(), TEXT_MAX + 1);
-        assert!(ev.text.ends_with('…'));
+        assert_eq!(ev.text().chars().count(), TEXT_MAX + 1);
+        assert!(ev.text().ends_with('…'));
     }
 
     #[test]
@@ -179,18 +179,14 @@ mod journal_tests {
         )
         .await;
         let recorded = tr.open_events("w1");
-        assert_eq!(
-            recorded[0].send_key.as_deref(),
-            Some("send-1"),
-            "the recorded message carries the client's key back"
-        );
+        assert_eq!(recorded[0].send_key(), Some("send-1"), "the recorded message carries the client's key back");
         assert!(tr.next_deadline().is_some());
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
         let mut saw_push = false;
         loop {
             match tokio::time::timeout_at(deadline, live_rx.recv()).await {
-                Ok(Ok(LiveEvent::Event(ev))) if ev.id == "w1" && ev.activity.text == "hello" => {
+                Ok(Ok(LiveEvent::Event(ev))) if ev.id == "w1" && ev.activity.text() == "hello" => {
                     saw_push = true;
                     break;
                 }
@@ -313,7 +309,7 @@ mod journal_tests {
         match event {
             LiveEvent::Event(ev) => {
                 assert_eq!(ev.id, "w-vclock");
-                assert_eq!(ev.activity.text, "virtual");
+                assert_eq!(ev.activity.text(), "virtual");
             }
             other => panic!("unexpected live event: {other:?}"),
         }
