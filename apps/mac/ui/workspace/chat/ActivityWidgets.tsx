@@ -315,7 +315,7 @@ export function ThinkingBlock(props: {
         onPress={() => setToggled(!open())}
         class={
           embedded()
-            ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2.5 pl-4 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+            ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2.5 pl-5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
             : "h-7 flex-row items-center gap-1.5 px-2.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
         }
       >
@@ -338,12 +338,22 @@ export function ThinkingBlock(props: {
         </If>
       </View>
       <If when={open()}>
-        <View class={embedded() ? "mx-2.5 mb-1 gap-1.5 rounded-md border border-line bg-side px-2.5 py-1.5" : "gap-1.5 border-t border-line bg-page px-3 py-2"}>
-          <View class="flex-row items-center justify-end">
+        <If
+          when={embedded()}
+          else={
+            <View class="gap-1.5 border-t border-line bg-page px-3 py-2">
+              <View class="flex-row items-center justify-end">
+                <CopyTextButton text={props.step.text} />
+              </View>
+              <Text class="text-xs leading-5 text-muted select-text">{props.step.text}</Text>
+            </View>
+          }
+        >
+          <View class="mr-2.5 mb-1.5 ml-10 flex-row items-start gap-1.5">
+            <Text class="min-w-0 flex-1 text-xs leading-5 text-muted select-text">{props.step.text}</Text>
             <CopyTextButton text={props.step.text} />
           </View>
-          <Text class="text-xs leading-5 text-muted select-text">{props.step.text}</Text>
-        </View>
+        </If>
       </If>
     </View>
   );
@@ -439,6 +449,12 @@ export function ToolCallCard(props: {
         : failed()
           ? t("web.shell.chat.toolFailed")
           : t("web.shell.chat.toolOk");
+  // Inside an activity group the input is plain text and the output is the step's one code box, framed only when it failed.
+  const inputBoxClass = () => (embedded() ? "max-h-24" : "max-h-36 rounded-md border border-line bg-code-bg px-2.5 py-2");
+  const outputBoxClass = () => {
+    if (embedded()) return `max-h-48 rounded-md px-2 py-1.5 ${failed() ? "border border-berry bg-bad-soft" : "bg-code-bg"}`;
+    return `max-h-48 rounded-md border px-2.5 py-2 ${failed() ? "border-berry bg-bad-soft" : "border-line bg-side"}`;
+  };
   const iconTone = () => {
     if (denied()) return "warn-ink";
     if (failed()) return "berry";
@@ -554,8 +570,10 @@ export function ToolCallCard(props: {
                                           <Text class="text-2xs font-semibold text-muted">{t("web.shell.chat.toolInput")}</Text>
                                           <CopyTextButton text={details().formattedInput} />
                                         </View>
-                                        <Scroll class="max-h-36 rounded-md border border-line bg-code-bg px-2.5 py-2">
-                                          <Text class="font-mono text-xs text-code-ink select-text">{details().formattedInput}</Text>
+                                        <Scroll class={inputBoxClass()}>
+                                          <Text class={`font-mono text-xs select-text ${embedded() ? "text-muted" : "text-code-ink"}`}>
+                                            {details().formattedInput}
+                                          </Text>
                                         </Scroll>
                                       </View>
                                     </If>
@@ -580,9 +598,7 @@ export function ToolCallCard(props: {
                                             </View>
                                             <CopyTextButton text={out()} />
                                           </View>
-                                          <Scroll
-                                            class={`max-h-48 rounded-md border px-2.5 py-2 ${failed() ? "border-berry bg-bad-soft" : "border-line bg-side"}`}
-                                          >
+                                          <Scroll class={outputBoxClass()}>
                                             <Text class={`font-mono text-xs select-text ${failed() ? "text-berry" : "text-ink"}`}>{out()}</Text>
                                           </Scroll>
                                         </View>
@@ -596,7 +612,7 @@ export function ToolCallCard(props: {
                                     <FieldRows fields={m().fields} />
                                     <If when={props.step.output}>
                                       {(out) => (
-                                        <Scroll class="max-h-48 rounded-md border border-line bg-side px-2.5 py-2">
+                                        <Scroll class={outputBoxClass()}>
                                           <Text class={`font-mono text-xs select-text ${failed() ? "text-berry" : "text-ink"}`}>{out()}</Text>
                                         </Scroll>
                                       )}
