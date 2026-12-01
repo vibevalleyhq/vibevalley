@@ -361,7 +361,7 @@ export function BaseCellControl(props: BaseCellContext) {
     const base = "group/cell w-full min-w-0 flex-1 overflow-hidden rounded-sm";
     if ((props.errorMessage ?? "") !== "") return `${base} border border-bad bg-bad-soft/20`;
     // Selected and editing share one quiet frame, so starting to type moves nothing and darkens nothing.
-    if (props.focused === true || editing()) return `${base} ring-1 ring-focus`;
+    if (props.focused === true || editing()) return `${base} outline-1 -outline-offset-1 outline-focus`;
     return base;
   });
 
