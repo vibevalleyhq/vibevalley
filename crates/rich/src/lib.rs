@@ -130,3 +130,35 @@ pub fn registry() -> Registry {
         .module::<VvRichExport>();
     set
 }
+
+/// Evicts every bounded rich-content LRU cache (canvas, chart, diagram, code highlight,
+/// SVG stage, whiteboard stickers, math formulas, and image-diff masks) to release memory
+/// when leaving heavy views or under memory pressure.
+pub fn clear_all_rich_caches() {
+    clear_canvas_cache();
+    clear_chart_cache();
+    clear_diagram_cache();
+    clear_code_highlight_cache();
+    clear_svg_stage_cache();
+    engine::whiteboard::stickers::clear_sticker_cache();
+    math::clear_math_cache();
+    image_diff::clear_image_diff_cache();
+}
+
+#[cfg(test)]
+mod rich_cache_tests {
+    use super::*;
+
+    #[test]
+    fn clear_all_rich_caches_resets_live_entries() {
+        let _ = render_diagram_with_max_width("graph TD\nA-->B", false, Some(600.0));
+        assert!(diagram_cache_stats().entries >= 1);
+        clear_all_rich_caches();
+        assert_eq!(diagram_cache_stats().entries, 0);
+        assert_eq!(code_highlight_cache_stats().entries, 0);
+        assert_eq!(canvas_cache_stats().entries, 0);
+        assert_eq!(chart_cache_stats().entries, 0);
+        assert_eq!(svg_stage_cache_stats().entries, 0);
+        assert_eq!(engine::whiteboard::stickers::sticker_cache_stats().entries, 0);
+    }
+}

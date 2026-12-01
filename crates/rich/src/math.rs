@@ -61,6 +61,11 @@ fn formula_cache() -> &'static Mutex<LruCache<FormulaKey, Option<Arc<DisplayList
     CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(FORMULA_CACHE_CAPACITY).expect("non-zero capacity"))))
 }
 
+/// Evicts all cached math formula display lists.
+pub fn clear_math_cache() {
+    formula_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
+}
+
 fn formula_hash(tex: &str, display: bool) -> u64 {
     hash_str(tex) ^ u64::from(display)
 }
