@@ -91,6 +91,8 @@ export interface RichInlineBlockBridge {
   readonly onRedoFallback?: (() => boolean) | undefined;
   /** Tab nests the block under the sibling above it, Shift-Tab moves it out one level; a field's own `onTab` wins. */
   readonly onIndent?: ((blockId: string, outdent: boolean) => void) | undefined;
+  /** A field's menu (slash, link) opened or closed: the doc keeps collaborators' name labels off it while open. */
+  readonly onPopupOpen?: ((blockId: string, open: boolean) => void) | undefined;
 }
 
 export const RichInlineBlockBridgeContext = createContext<RichInlineBlockBridge | undefined>(undefined);
@@ -1038,6 +1040,13 @@ export function RichInlineField(props: RichInlineFieldProps) {
     if (!req || !props.blockId || req.blockId !== props.blockId || req.seq === handledFocusSeq) return;
     handledFocusSeq = req.seq;
     focusAt(req.caret);
+  });
+
+  effect(() => {
+    const blockId = props.blockId;
+    if (blockId === undefined || props.popupOpen !== true) return;
+    bridge?.onPopupOpen?.(blockId, true);
+    return () => bridge?.onPopupOpen?.(blockId, false);
   });
 
   const unused = computed(() => editing() && !nativeFocused() && props.popupOpen !== true);

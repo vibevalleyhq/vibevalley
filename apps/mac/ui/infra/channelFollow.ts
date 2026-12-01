@@ -17,6 +17,8 @@ export interface Followed {
   readonly ready: boolean;
   /** Why the newest page could not be read; it is asked again a moment later, and this goes once it is in. */
   readonly error?: string;
+  /** An older page is on its way: a second ask waits for it. */
+  readonly loadingOlder?: true;
 }
 
 const empty: Followed = { messages: [], complete: false, ready: false };
@@ -24,16 +26,23 @@ const empty: Followed = { messages: [], complete: false, ready: false };
 /** Where a channel's follower goes on from: the newest change it has. */
 const revisionOf = (messages: readonly ChatMessage[]) => messages.reduce((n, m) => Math.max(n, m.revision), 0);
 
-/** Following again after the line broke or the farm ended it. */
+/** Following again after the line broke or the farm ended it: from a second, doubling to half a minute. */
 const againMs = 1000;
+const againMaxMs = 30_000;
 
 interface Entry {
   followed: Followed;
   readonly listeners: Set<() => void>;
+  /** Told of changes without keeping the channel followed (a quoted message). */
+  readonly watchers: Set<() => void>;
   stop: (() => void) | undefined;
   retry?: ReturnType<typeof setTimeout>;
   /** Moves on each start and stop: a late answer to an earlier one is dropped. */
   epoch: number;
+  /** Tries since the line last held: the wait before the next doubles with each. */
+  misses?: number;
+  /** A reset is being read: the newest page replaces what is shown instead of joining it. */
+  replacing?: boolean;
 }
 
 const entries = new Map<string, Entry>();
@@ -59,11 +68,18 @@ const idleKept = 8;
 
 const entryOf = (id: string) => {
   let e = entries.get(id);
-  if (!e) entries.set(id, (e = { followed: empty, listeners: new Set(), epoch: 0, stop: undefined }));
+  if (!e) entries.set(id, (e = { followed: empty, listeners: new Set(), watchers: new Set(), epoch: 0, stop: undefined }));
   return e;
 };
 
+/** A channel left keeps only its newest pages read; scrolling back reads the rest again. */
+const idleMessagesKept = 2 * chatPage;
+
 const leave = (id: string) => {
+  const e = entries.get(id);
+  if (e && e.followed.messages.length > idleMessagesKept) {
+    e.followed = { ...e.followed, messages: e.followed.messages.slice(-idleMessagesKept), complete: false };
+  }
   idle.push(id);
   while (idle.length > idleKept) {
     const gone = idle.shift();
@@ -74,6 +90,7 @@ const leave = (id: string) => {
 const set = (e: Entry, followed: Followed) => {
   e.followed = followed;
   for (const l of e.listeners) l();
+  for (const w of e.watchers) w();
 };
 
 const halt = (e: Entry) => {
@@ -87,10 +104,12 @@ function again(id: string, e: Entry) {
   e.stop = undefined;
   if (e.listeners.size === 0) return;
   clearTimeout(e.retry);
-  e.retry = setTimeout(() => void (e.listeners.size > 0 && start(id, e)), againMs);
+  e.misses = (e.misses ?? 0) + 1;
+  e.retry = setTimeout(() => void (e.listeners.size > 0 && start(id, e)), Math.min(againMs * 2 ** (e.misses - 1), againMaxMs));
 }
 
 function onEvent(id: string, e: Entry, ev: ChannelEvent) {
+  e.misses = 0;
   switch (ev._tag) {
     case "Message": {
       const single = singleKey(id, ev.message.number);
@@ -102,9 +121,10 @@ function onEvent(id: string, e: Entry, ev: ChannelEvent) {
       return set(e, { ...e.followed, messages: mergeChannelMessages(e.followed.messages, [ev.message]) });
     }
     case "Reset":
-      // Too far behind to catch up: the newest page again, and on from there.
+      // Too far behind to catch up: the newest page again, and on from there; what is shown stays until it is in.
       halt(e);
-      set(e, empty);
+      e.replacing = true;
+      set(e, { ...e.followed, ready: false });
       return void start(id, e);
   }
 }
@@ -121,7 +141,9 @@ async function start(id: string, e: Entry) {
       set(e, { ...e.followed, error: page.error });
       return again(id, e);
     }
-    set(e, { messages: mergeChannelMessages(e.followed.messages, page.got), complete: page.got.length < chatPage, ready: true });
+    const kept = e.replacing === true ? [] : e.followed.messages;
+    e.replacing = false;
+    set(e, { messages: mergeChannelMessages(kept, page.got), complete: page.got.length < chatPage, ready: true });
   }
   e.stop = followChannel(
     id,
@@ -148,16 +170,28 @@ export const followed = {
       leave(id);
     };
   },
+  /** Told when a channel someone follows changes, without following it: showing one quoted message reads only it. */
+  watch(id: string, listener: () => void): () => void {
+    const e = entryOf(id);
+    e.watchers.add(listener);
+    return () => {
+      e.watchers.delete(listener);
+      // An entry made only to watch goes with its last watcher; one followed or kept read stays.
+      if (e.listeners.size === 0 && e.watchers.size === 0 && !e.followed.ready && !idle.includes(id)) entries.delete(id);
+    };
+  },
   async loadOlder(id: string) {
     const e = entryOf(id);
-    if (e.followed.complete) return;
+    if (e.followed.complete || e.followed.loadingOlder) return;
+    set(e, { ...e.followed, loadingOlder: true });
     const page = await api.channel.message.list(omitUndefined({ id, before: e.followed.messages[0]?.number, limit: chatPage })).then(
       (got) => ({ got }),
       (error: unknown) => ({ error: reasonOf(error) }),
     );
-    if ("error" in page) return set(e, { ...e.followed, error: page.error });
-    const { error: _, ...was } = e.followed;
-    set(e, { ...was, messages: mergeChannelMessages(e.followed.messages, page.got), complete: page.got.length < chatPage });
+    const { loadingOlder: _loading, ...settled } = e.followed;
+    if ("error" in page) return set(e, { ...settled, error: page.error });
+    const { error: _, ...was } = settled;
+    set(e, { ...was, messages: mergeChannelMessages(settled.messages, page.got), complete: page.got.length < chatPage });
   },
   /** A message by its place, from a channel followed or read once for it: a thread's root. */
   message(channel: string, number: number, listener: () => void): ChatMessage | undefined {
@@ -211,8 +245,8 @@ export function useMessage(at: Accessor<{ channel: string; number: number } | un
     if (!p) return setMessage(undefined);
     const read = () => setMessage(followed.message(p.channel, p.number, read));
     read();
-    // The channel may come to have it as it is read.
-    return followed.subscribe(p.channel, read);
+    // A channel followed for its own page may come to have it; showing it alone does not follow the channel.
+    return followed.watch(p.channel, read);
   });
   return message;
 }

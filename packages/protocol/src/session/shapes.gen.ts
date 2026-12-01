@@ -167,7 +167,11 @@ attachments?: Array<string>,
 /**
  * Settings fix target when this step reports a known configuration gap (such as a missing API key).
  */
-fix?: Missing, };
+fix?: Missing,
+/**
+ * On a `user/message`: the key the client sent it with (`SessionSendInput.send_key`), so the client can tell its own echo apart.
+ */
+sendKey?: string, };
 
 export const RunTriggerKindValues = ["issue", "comment", "cron", "refine", "runtime"] as const;
 export type RunTriggerKind = (typeof RunTriggerKindValues)[number];
@@ -396,7 +400,11 @@ export type SessionCloseWorkspaceInput = { id: string, };
 
 export type SessionWorkspace = { id: SessionId, session: Session, title?: string, model?: string, effort?: string, permissionMode: SessionPermissionMode, };
 
-export type SessionSendInput = { id: string, text: string, attachments?: Array<string>, contextFiles?: Array<SessionContextFile>, };
+export type SessionSendInput = { id: string, text: string, attachments?: Array<string>, contextFiles?: Array<SessionContextFile>,
+/**
+ * Chosen by the client for this message; the `user/message` step it records carries it back.
+ */
+sendKey?: string, };
 
 export type SessionRespondPermissionInput = { id: string, requestId: string, decision: SessionPermissionDecision, message?: string, };
 

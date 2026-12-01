@@ -1,10 +1,10 @@
 import { computed, Scroll, Text, View, windowSize } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatTelemetry } from "@vibevalley/protocol";
 
 import { motionClass, popupTransition } from "../../design/motion";
+import { Popover } from "../../design/Popover";
 import { Bubble } from "../../design/Tip";
 import { formatTokens, formatUsd, type WorkspaceRuntimeOption } from "../chatSession";
 import { ContextBar } from "./ActivityWidgets";
@@ -52,7 +52,7 @@ export function TelemetryPopover(props: {
         open={props.open}
         onOpenChange={(e) => props.onOpenChange(e.open)}
         placement="top"
-        align="end"
+        align="start"
         offset={8}
         popupClass={`w-72 flex-col overflow-hidden rounded-xl border border-line bg-elevated p-2.5 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`}
         popupStyle={{ maxHeight: Math.min(420, Math.max(200, Math.round(windowSize().height * 0.7))) }}

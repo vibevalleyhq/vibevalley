@@ -29,7 +29,7 @@ export const issuesScenario = defineScenario({
             { label: "并发刷新耗时 P99", value: "6.4 ms", delta: "较上周 -3.1 ms", tone: "ok" },
             { label: "重放拦截准确率", value: "100%", delta: "10 并发压测零泄漏", tone: "ok" },
             { label: "Redis 降级切换", value: "< 1.5 ms", delta: "本地令牌桶兜底", tone: "info" },
-            { label: "控制台联动单", value: "#10", delta: "429 退避提示待联调", tone: "neutral" },
+            { label: "控制台联动单", value: "#10", delta: "429 退避提示待联调", tone: "info" },
           ],
         },
         {

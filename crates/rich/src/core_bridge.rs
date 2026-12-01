@@ -8,8 +8,8 @@ use vibevalley_core::{brief, compare, note, repo, rules, tool_preview, trajector
 use crate::issue_chip;
 use vibevalley_protocol::{
     ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken,
-    CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect,
-    SessionEventType, ToolPreview, WikiSegment,
+    CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation,
+    MediaAnnotationRect, SessionEventType, SwitchTarget, ToolPreview, WikiSegment,
 };
 
 use crate::wire::Wire;
@@ -103,14 +103,14 @@ impl VvCore {
     pub fn issue_list_issues(
         issues: Wire<Vec<Issue>>,
         repo: Option<String>,
-        status: Option<String>,
+        status: Option<Wire<IssueStatus>>,
         tag: Option<String>,
         limit: Option<u32>,
     ) -> Wire<Vec<Issue>> {
         Wire(note::doc::issue_list_issues(
             &issues.0,
             repo.as_deref(),
-            status.as_deref(),
+            status.map(|s| s.0),
             tag.as_deref(),
             limit,
         ))
@@ -165,6 +165,17 @@ impl VvCore {
     /// (`vibevalley_core::brief::fold_activity`).
     pub fn fold_activity(entries: Wire<Vec<ActivityFoldEntry>>, comments_only: bool, expanded: Vec<String>) -> Wire<Vec<ActivityFoldRow>> {
         Wire(brief::fold_activity(&entries.0, comments_only, &expanded))
+    }
+
+    /// Which channel messages join the run above them and which start a day (`vibevalley_core::channel::fold_feed`).
+    pub fn fold_channel_feed(entries: Wire<Vec<FeedFoldEntry>>) -> Wire<Vec<FeedFoldRow>> {
+        Wire(vibevalley_core::channel::fold_feed(&entries.0))
+    }
+
+    /// The quick switcher's rows for `query`, best first, as indices into `targets`, matched by case and pinyin
+    /// (`vibevalley_core::channel::rank_switch_targets`).
+    pub fn rank_switch_targets(targets: Wire<Vec<SwitchTarget>>, query: String, max: u32) -> Vec<u32> {
+        vibevalley_core::channel::rank_switch_targets(&targets.0, &query, max as usize, crate::engine::pinyin::match_continuous)
     }
 
     /// True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_core::note::path::is_text_file`).

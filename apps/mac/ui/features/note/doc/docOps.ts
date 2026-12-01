@@ -60,8 +60,6 @@ export {
 export {
   type BlockType,
   buildChartSpecJson,
-  buildVisualReviewBaseDocument,
-  CALLOUT_TONES,
   calloutToneLabel,
   calloutVisualOf,
   createDefaultBlock,

@@ -53,6 +53,13 @@ function connectionNote(saved: ProviderConnection | undefined): string {
   return t("web.provider.unverifiedBadge");
 }
 
+/** A key read from startup flags or the environment is not in the field; say so and how to override it. */
+function configKeyNote(saved: ProviderConnection | undefined): string | undefined {
+  if (saved?.key.source !== "config") return undefined;
+  const hint = saved.key.hint;
+  return hint ? t("web.provider.keyFromConfig", { hint }) : t("web.provider.keyFromConfigNoHint");
+}
+
 function defaultConnectionDraft(rowId: string, vendor: ProviderVendorMeta, name?: string): ProviderConnectionUpdate {
   return {
     id: rowId,
@@ -401,16 +408,16 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
 
               <KeyRow
                 testid={`provider-key-${rowId()}`}
-                label="API Key"
+                label={t("web.provider.apiKey")}
                 hint={t(`web.provider.vendorHint.${vendor().adapter}`)}
                 status={saved()?.key ?? { source: null }}
                 value={typeof entry()?.key === "string" ? entry()!.key! : ""}
                 onInput={(val) => (val ? upsertDraft(rowId(), vendor(), { enabled: true, key: val }) : keepKey(rowId(), isExtra()))}
                 removing={isKeyRemoving()}
                 onRemove={(remove) => (remove ? upsertDraft(rowId(), vendor(), { key: null }) : keepKey(rowId(), isExtra()))}
-                placeholder={vendor().keyPlaceholder}
+                placeholder={configKeyNote(saved()) ?? vendor().keyPlaceholder}
                 link={{ href: vendor().consoleUrl, label: vendor().consoleLabel }}
-                mark={false}
+                mark={saved()?.key.source === "config"}
                 after={
                   <Button
                     size="compact"

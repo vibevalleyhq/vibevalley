@@ -25,7 +25,8 @@ function pngChunk(type: string, data: Uint8Array): Buffer {
   return Buffer.concat([len, typeBytes, data, crc]);
 }
 
-export function buildWalkthroughMockupPngDataUri(): string {
+/** A UI mockup screenshot as a PNG data URI; `after` draws the same screen with a wider card gap and a new banner, as a fix would. */
+export function buildWalkthroughMockupPngDataUri(variant: "before" | "after" = "before"): string {
   const width = 640;
   const height = 360;
   const stride = 1 + width * 4;
@@ -85,6 +86,11 @@ export function buildWalkthroughMockupPngDataUri(): string {
   fillRect(310, 268, 66, 14, 251, 240, 217);
   fillRect(190, 308, 96, 10, 44, 40, 36);
   fillRect(310, 306, 62, 14, 232, 240, 222);
+  if (variant === "after") {
+    fillRect(384, 64, 20, 110, 250, 248, 244);
+    fillRect(172, 176, 444, 14, 77, 122, 42);
+    fillRect(518, 11, 98, 22, 44, 106, 163);
+  }
 
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
@@ -169,7 +175,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           {
             id: "c3",
             type: "callout",
-            tone: "ok",
+            tone: "tip",
             title: "性能与一致性基线",
             text: "10 并发刷新同一租户仅触发 1 次上游换票请求；P99 响应稳定在 6.4ms 以内。",
           },
@@ -1278,7 +1284,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           }),
           JSON.stringify({
             op: "set_node",
-            node: { id: "m_latency", kind: "metric", label: "Latency", value: "1.8 ms" },
+            node: { id: "m_latency", kind: "metric", label: "Latency (ms)", value: "round(qps / 65) / 10" },
           }),
           JSON.stringify({ op: "done" }),
         ].join("\n"),
@@ -1318,7 +1324,7 @@ async function performSeedNoteShowcase(v: VdpScenarioContext): Promise<NoteShowc
           authorName: "Elena Vance",
           authorHandle: "@elena_systems",
           publishedAt: "2026-11-28 10:42",
-          statsLabel: "14 replies · 38 reposts · 192 likes",
+          statsLabel: "14 条回复 · 38 次转发 · 192 次赞",
           siteName: "X",
         },
       },

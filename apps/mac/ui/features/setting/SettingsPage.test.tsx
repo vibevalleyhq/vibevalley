@@ -112,6 +112,16 @@ test("SettingsPage row-level instant search finds hits, jumps on click/Enter wit
   expect(zhApp.app.count("id:settings-search-hit-skills-catalog")).toBe(0);
 });
 
+test("regression: searching 钥匙 / 密钥 / Key lands on the API key field, not a list of every vendor", async () => {
+  const { app } = await mountSettings("/settings/general", "zh");
+  for (const term of ["钥匙", "密钥", "Key"]) {
+    if (app.value("id:settings-search") !== "") await app.press("id:settings-search-clear");
+    await app.type("id:settings-search", term);
+    expect(app.count("id:settings-search-hit-providers-api-key")).toBe(1);
+    expect(app.count("id:settings-search-hit-providers-deepseek")).toBe(0);
+  }
+});
+
 test("SettingsPage splits Profile, General and Appearance into their own pages under clear group names (zh & en)", async () => {
   const zh = await mountSettings("/settings/profile", "zh");
   await zh.fake.pumpUntil(zh.app, () => zh.app.count("id:profile-settings-page") === 1);
@@ -399,6 +409,7 @@ test("SettingsPage splits Scene Policy (/settings/models) and Provider Keys (/se
     live: null,
     vision: null,
     scenePolicies: [],
+    chat: { ready: false, missing: "deepseekKey" },
   };
   let currentProvider: Record<string, unknown> = emptyProvider;
   const fake = fakeHost(scenarios.typical, { route: "/settings/models", locale: "zh" });
@@ -443,6 +454,7 @@ test("SettingsPage splits Scene Policy (/settings/models) and Provider Keys (/se
           ...(prev?.verification !== undefined ? { verification: prev.verification } : {}),
         };
       }),
+      chat: input.connections.some((c) => typeof c.key === "string") || prevConns.some((c) => c.key.source !== null) ? { ready: true } : emptyProvider.chat,
     };
     return currentProvider;
   });
@@ -521,7 +533,8 @@ test("SettingsPage splits Scene Policy (/settings/models) and Provider Keys (/se
   await app.press("text:deepseek-reasoner >> nth=1");
   await fake.pumpUntil(app, () => app.count("id:scene-fallback-item-orchestrator-0") === 1);
 
-  await app.press("id:save");
+  // Each pick saves on its own: no page-level Save button.
+  expect(app.count("id:save")).toBe(0);
   await fake.pumpUntil(app, () => (currentProvider.orchestrator as { model?: string } | null)?.model === "deepseek-chat");
   expect((currentProvider.scenePolicies as { scene: string; fallbacks: { model: string }[] }[])[0]?.fallbacks[0]?.model).toBe("deepseek-reasoner");
 });

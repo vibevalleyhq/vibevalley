@@ -8,6 +8,7 @@ import type {
   AttachmentFile,
   CompareMarkdownSegment,
   CompareSpec,
+  DocBlock,
   HostMotionChoice,
   Missing,
   QrMatrix,
@@ -198,7 +199,8 @@ export interface DesignRichNative {
       widgetId?: string;
       title?: string | null;
       source: string;
-      propsJson?: string | null;
+      /** The widget block's props object, as the contract types it. */
+      props?: Extract<DocBlock, { type: "widget" }>["props"] | null;
       state?: DesignJsonObject | null;
       contextJson?: string | null;
       stateKey?: string | null;

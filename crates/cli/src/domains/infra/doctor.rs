@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use clap::Args;
 use serde::Serialize;
-use vibevalley_protocol::{BoardSlice, Installation, KeySource, Next, ops};
+use vibevalley_protocol::{BoardSlice, Feature, Installation, Missing, Next, Readiness, SettingsStatus, ops};
 
 use crate::client::{Client, Done, Failure, ServerSource, decode_failure, exit};
 use crate::output::line;
@@ -47,7 +47,6 @@ enum DoctorCheck {
     Model {
         check: &'static str,
         ok: bool,
-        from: KeySource,
     },
     Failed {
         check: &'static str,
@@ -77,7 +76,7 @@ impl DoctorCheck {
             DoctorCheck::Server { ok, version, .. } => line(&["server", if *ok { "ok" } else { "fail" }, version]),
             DoctorCheck::State { seq, .. } => line(&["state", "ok", &format!("seq {seq}")]),
             DoctorCheck::Runtimes { installed, .. } => line(&["runtimes", "ok", &installed.join(", ")]),
-            DoctorCheck::Model { from, .. } => line(&["model", "ok", from.as_str()]),
+            DoctorCheck::Model { .. } => line(&["model", "ok", "chat ready"]),
             DoctorCheck::Failed { check, why, .. } => line(&[check, "fail", why]),
         }
     }
@@ -178,21 +177,7 @@ pub async fn run(client: &Client, cmd: DoctorCmd) -> Done {
     });
 
     let settings = client.ask::<ops::SettingGet>(&()).await?;
-    checks.push(match settings.deepseek_api_key.source {
-        Some(source) => DoctorCheck::Model {
-            check: "model",
-            ok: true,
-            from: source,
-        },
-        None => failed(
-            "model",
-            "no DeepSeek API key configured".into(),
-            vec![Next {
-                say: "Set DEEPSEEK_API_KEY or run `vibevalley setting update --deepseek-key <key>`".into(),
-                run: None,
-            }],
-        ),
-    });
+    checks.push(model_check(&settings));
 
     let wrong: Vec<&str> = checks.iter().filter_map(DoctorCheck::failed_name).collect();
     client.output.show(&checks, |cs| render(cs));
@@ -200,5 +185,63 @@ pub async fn run(client: &Client, cmd: DoctorCmd) -> Done {
         Ok(())
     } else {
         Err(Failure::new(exit::OTHER, "Doctor", format!("checks failed: {}", wrong.join(", "))))
+    }
+}
+
+/// Reads the server's own chat verdict (`chat_readiness`) instead of guessing from which keys are set.
+fn model_check(settings: &SettingsStatus) -> DoctorCheck {
+    match settings.readiness.get(&Feature::Orchestrator) {
+        Some(Readiness::True { .. }) => DoctorCheck::Model { check: "model", ok: true },
+        Some(Readiness::False { missing, .. }) => failed(
+            "model",
+            format!("orchestrator cannot chat: missing {}", missing.as_str()),
+            vec![Next {
+                say: match missing {
+                    Missing::DeepseekKey => {
+                        "Add a chat model provider in Settings, set DEEPSEEK_API_KEY, or run `vibevalley setting update --deepseek-key <key>`"
+                    }
+                    Missing::Binding => "Pick an orchestrator model under Settings > Models",
+                    Missing::MossOff => "Turn the bound provider back on under Settings > Providers",
+                    Missing::MossKey | Missing::MossAccount => "Add an API key to the bound provider under Settings > Providers",
+                }
+                .into(),
+                run: None,
+            }],
+        ),
+        None => failed("model", "server reported no orchestrator readiness".into(), Vec::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vibevalley_protocol::{LitFalse, LitTrue};
+
+    fn status_with(readiness: Readiness) -> SettingsStatus {
+        let mut status: SettingsStatus = serde_json::from_value(serde_json::json!({
+            "file": "", "home": "", "paths": { "repos": "" }, "version": "test", "locale": "zh",
+            "deepseekApiKey": {}, "githubToken": {},
+            "voice": { "persona": "", "greeting": "" }, "voiceDefaults": { "persona": "", "greeting": "" },
+            "readiness": {}, "memorySources": [], "storageBackend": "sqlite"
+        }))
+        .unwrap();
+        status.readiness.insert(Feature::Orchestrator, readiness);
+        status
+    }
+
+    #[test]
+    fn regression_doctor_passes_when_only_a_non_deepseek_provider_is_ready() {
+        let status = status_with(Readiness::True { ready: LitTrue });
+        assert!(status.deepseek_api_key.source.is_none());
+        assert!(model_check(&status).failed_name().is_none());
+    }
+
+    #[test]
+    fn doctor_fails_with_the_servers_missing_reason() {
+        let status = status_with(Readiness::False {
+            ready: LitFalse,
+            missing: Missing::Binding,
+        });
+        assert_eq!(model_check(&status).failed_name(), Some("model"));
     }
 }

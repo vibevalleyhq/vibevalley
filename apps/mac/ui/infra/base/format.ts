@@ -51,6 +51,12 @@ export const durationText = (seconds: number): string => {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${two(Math.floor(s / 60))}:${two(s % 60)}`;
 };
 
+/** A moment's hour and minute, 24-hour (`09:05`). */
+export function clockText(at: number) {
+  const d = new Date(Math.round(at));
+  return `${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
 export function wallClockText(at: number) {
   const d = new Date(Math.round(at));
   return `${d.getHours()}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
@@ -109,4 +115,41 @@ export function formatTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/u, "")}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/u, "")}k`;
   return String(Math.round(n));
+}
+
+const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+/** The local calendar day of a moment, as a bucket key (`YYYY-M-D`). */
+export const dayKeyOf = (at: number) => {
+  const d = new Date(Math.round(at));
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+};
+
+/** A day line's words: today, yesterday, or month and day. */
+export function dayLabel(at: number, now = new Date()) {
+  const d = new Date(Math.round(at));
+  if (sameDay(d, now)) return t("web.base.time.today");
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(d, yesterday)) return t("web.base.time.yesterday");
+  return t("web.base.time.monthDay", { month: d.getMonth() + 1, day: d.getDate() });
+}
+
+/** A 12-hour clock with its morning or afternoon word. */
+export function workbenchClock(at: number) {
+  const d = new Date(Math.round(at));
+  const h12 = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
+  return t("web.base.time.clock", { am: d.getHours() < 12, hh: two(h12), mm: two(d.getMinutes()) });
+}
+
+/** A list row's time: the clock today, yesterday, month/day this year, the full date before. */
+export function channelTime(at: number | undefined, now = Date.now()): string {
+  if (at === undefined || at <= 0) return "";
+  const d = new Date(Math.round(at));
+  const ref = new Date(Math.round(now));
+  if (sameDay(d, ref)) return `${two(d.getHours())}:${two(d.getMinutes())}`;
+  const yesterday = new Date(ref);
+  yesterday.setDate(ref.getDate() - 1);
+  if (sameDay(d, yesterday)) return t("web.base.time.yesterday");
+  return d.getFullYear() === ref.getFullYear() ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 }

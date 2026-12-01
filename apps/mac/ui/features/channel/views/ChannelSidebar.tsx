@@ -1,5 +1,4 @@
 import { computed, keymap, Scroll, signal, Text, View, windowSize } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type Channel, isHumanParticipant, type SessionView } from "@vibevalley/protocol";
@@ -8,6 +7,7 @@ import { OrchestratorFace } from "../../../design/domain/Face";
 import { Icon } from "../../../design/Icon";
 import { ActiveBar, Kbd, SidebarSection } from "../../../design/layout";
 import { motionClass } from "../../../design/motion";
+import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import { type DotTone } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
@@ -16,13 +16,14 @@ import { createAct } from "../../../infra/act";
 import { useAgent, useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
+import { channelTime } from "../../../infra/base/format";
 import { orchestratorMood, type OrchestratorMood, useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { ready, settingsQuery, useAgents, useQuery } from "../../../infra/query";
 import { fixOf } from "../../../infra/readiness";
 import { useRouter } from "../../../infra/router";
 import { runsHref } from "../../session";
 import { useMarkedChat } from "../model/marks";
-import { archivedOf, type ChatFilter, channelName, channelTime, chatPath, directPeerOf, sidebarChannelsOf, unreadTotal, unreadUnder } from "../model/places";
+import { archivedOf, type ChatFilter, channelName, chatPath, directPeerOf, sidebarChannelsOf, unreadTotal, unreadUnder } from "../model/places";
 import { Count, Dot, dutyShort, HelperFace, orchestratorDotTone, phaseDot, sessionPhaseText } from "./presence";
 import { switcher } from "./QuickSwitcher";
 
@@ -175,7 +176,12 @@ export function Sidebar(props: { channel: Channel | undefined; thread: Channel |
             <View
               testID="chat-new"
               accessibilityLabel={t("web.channel.newChat")}
-              tooltip={<Bubble text={t("web.channel.newChat")} />}
+              // No tip while its menu is open: the bubble would sit over the menu it names.
+              tooltip={
+                <If when={!menuOpen()}>
+                  <Bubble text={t("web.channel.newChat")} />
+                </If>
+              }
               class={`h-6 w-6 shrink-0 items-center justify-center rounded-md ${motionClass("transition-transform duration-120 ease-out")} hover:bg-hover active:translate-y-px ${
                 menuOpen() ? "bg-selected" : ""
               }`}

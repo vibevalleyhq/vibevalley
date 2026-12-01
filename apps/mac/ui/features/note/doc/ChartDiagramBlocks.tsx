@@ -1,8 +1,8 @@
 import { computed, effect, signal, Text, untracked, View } from "nsh";
-import { Editor, Input, Popover } from "nsh/base";
+import { Editor, Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { BaseColumn, BaseRow, DocBlock } from "@vibevalley/protocol";
+import { type BaseColumn, type BaseRow, type ChartKind, ChartKindValues, type DocBlock, type KpiTone, KpiToneValues } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Chart } from "../../../design/code/Chart";
@@ -11,6 +11,7 @@ import { TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { Popover } from "../../../design/Popover";
 import { RichPreviewModal, type RichPreviewPayload } from "../../../design/RichPreviewModal";
 import { ready, useQuery } from "../../../infra/query";
 import { richNative } from "../../../infra/rich";
@@ -24,10 +25,7 @@ type KpiBlockData = Extract<DocBlock, { type: "kpi" }>;
 type ChartBlockData = Extract<DocBlock, { type: "chart" }>;
 type DiagramBlockData = Extract<DocBlock, { type: "diagram" }>;
 
-const CHART_KINDS = ["bar", "line", "area"] as const;
 // The model's format (crates/server/assets/note/types/doc/references/format.md) names these four.
-const KPI_TONE_OPTIONS = ["info", "ok", "warn", "bad"] as const;
-type KpiTone = (typeof KPI_TONE_OPTIONS)[number];
 
 /** Parses pasted CSV or TSV text into chart category labels and numeric series. */
 export function parseChartCsvTsv(raw: string):
@@ -119,17 +117,16 @@ export function aggregateBaseRowsToChart(
   };
 }
 
-function kpiDeltaTextClass(tone: string | undefined): string {
+function kpiDeltaTextClass(tone: KpiTone | undefined): string {
   switch (tone) {
     case "ok":
-    case "good":
       return "text-ok-ink";
     case "bad":
-    case "danger":
       return "text-berry";
     case "warn":
       return "text-warn-ink";
-    default:
+    case "info":
+    case undefined:
       return "text-muted";
   }
 }
@@ -147,13 +144,13 @@ function kpiToneLabel(tone: KpiTone): string {
   }
 }
 
-function chartKindLabel(kind: string): string {
+function chartKindLabel(kind: ChartKind): string {
   switch (kind) {
     case "line":
       return t("web.note.doc.chartKindLine");
     case "area":
       return t("web.note.doc.chartKindArea");
-    default:
+    case "bar":
       return t("web.note.doc.chartKindBar");
   }
 }
@@ -214,7 +211,7 @@ export function KpiBlockView(props: { readonly block: KpiBlockData; readonly onU
                       onInput={(v) => props.onUpdate({ ...props.block, items: updateKpiItem(props.block.items, idx(), { delta: v || undefined }) })}
                     />
                     <View class="flex-row flex-wrap gap-1">
-                      <Each of={KPI_TONE_OPTIONS} key={(toneKey) => toneKey}>
+                      <Each of={KpiToneValues} key={(toneKey) => toneKey}>
                         {(toneKey) => (
                           <Button
                             size="compact"
@@ -377,7 +374,7 @@ export function ChartBlockView(props: { readonly block: ChartBlockData; readonly
             onInput={(v) => props.onUpdate({ ...props.block, title: v.trim() ? v : undefined })}
           />
           <View class="flex-row items-center gap-1">
-            <Each of={CHART_KINDS} key={(kind) => kind}>
+            <Each of={ChartKindValues} key={(kind) => kind}>
               {(kind) => (
                 <Button
                   size="compact"

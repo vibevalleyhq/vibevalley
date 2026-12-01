@@ -220,9 +220,6 @@ export const discoveredModelsForCapability = (status: ProviderStatus, capability
   return out;
 };
 
-export const totalDiscoveredModelCount = (status: ProviderStatus): number =>
-  status.connections.reduce((sum, conn) => (conn.enabled && conn.key.source !== null ? sum + conn.models.length : sum), 0);
-
 export const editableProviderUpdate = (status: ProviderStatus): ProviderUpdate => ({
   revision: status.revision,
   connections: status.connections.map(({ key: _key, models: _models, verification: _verification, baseUrl, ...rest }) => ({

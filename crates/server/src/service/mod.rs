@@ -286,6 +286,7 @@ mod batch_tests {
             interaction_resolution: None,
             attachments: None,
             fix: None,
+            send_key: None,
         }
     }
 
@@ -500,7 +501,7 @@ mod batch_tests {
         .unwrap();
         conn.execute_raw(Statement::from_string(
             backend,
-            "INSERT INTO issue (id, number, title, priority, status, deliver, created_at, mandate, blocked_by, criteria, checks, findings, questions, assignments, attachments, tags_json, body_note_id, auto_review) VALUES ('iss-bad', 999, 'Bad', 'medium', 'todo', 'change', 1, '{\"strength\":\"explicit\",\"maxBotReviewRounds\":3,\"autoSubmitPr\":false}', '[]', '[]', '[]', '[]', '[]', '[]', '[]', '[]', 'note-for-bad-issue', '{not-json')",
+            "INSERT INTO issue (id, number, title, priority, status, deliver, created_at, mandate, blocked_by, findings, questions, assignments, attachments, tags_json, body_note_id, auto_review) VALUES ('iss-bad', 999, 'Bad', 'medium', 'todo', 'change', 1, '{\"strength\":\"explicit\",\"maxBotReviewRounds\":3,\"autoSubmitPr\":false}', '[]', '[]', '[]', '[]', '[]', '[]', 'note-for-bad-issue', '{not-json')",
         ))
         .await
         .unwrap();

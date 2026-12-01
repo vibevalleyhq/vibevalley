@@ -169,7 +169,7 @@ function ChatFeedBench() {
         }}
         pendingPermissions={permissions}
         pendingInteractions={[]}
-        responding={false}
+        responding={new Set()}
         onRetryMessage={(s) => answered.set(`retry:${s.seq}`)}
         onEditMessage={(s) => answered.set(`edit:${s.seq}`)}
         onRetryError={() => answered.set("retry-error")}

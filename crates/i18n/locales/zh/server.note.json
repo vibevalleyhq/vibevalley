@@ -5,6 +5,10 @@
   "noVersion": "「{title}」没有第 {version} 稿，最新是第 {latest} 稿",
   "made": "做了「{title}」",
   "withNote": "{said}：{note}",
+  "embedStats": {
+    "video": "{views} 次播放 · {likes} 次赞",
+    "post": "{likes} 次赞 · {replies} 条回复"
+  },
   "preview": {
     "remove": "删掉「{title}」和它的 {n} 稿"
   },

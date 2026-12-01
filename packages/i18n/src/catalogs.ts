@@ -464,7 +464,6 @@ export const catalogs = {
             reworkLine: "返工率：{reworkRate}（{issues} 张工单，{findings} 条问题，未解决 {unresolved} 条）",
           },
         },
-        profile: { defaultName: "工作台用户", defaultTagline: "在工作台与默认频道统筹队友与工单" },
         stats: { working: "运行中会话", waiting: "等你回应", issues: "待办与进行中", review: "待验收" },
         pulse: {
           title: "活跃环境与执行脉搏",
@@ -723,13 +722,13 @@ export const catalogs = {
       },
       issues: {
         emptyTitle: "还没有工单",
-        empty: "这个频道里还没有工单。在频道里跟主助手说一件要做的事，它会派执行会话，工单就列在这里。",
+        empty: "这个频道里还没有工单。跟主助手说一件要做的事，它派活后工单列在这里。",
         openBoard: "打开工单看板",
         thread: "工单话题",
       },
       crons: {
         emptyTitle: "还没有定时任务",
-        empty: "还没有定时任务：跟主助手说「每天九点跑一遍测试」。",
+        empty: "跟主助手说一句就能定，到点它会照做。",
         next: "下次 {next}",
         direct: "直接派 {agent}",
         byOrchestrator: "主助手定的",
@@ -741,11 +740,13 @@ export const catalogs = {
         approveWhich: "同意定时任务「{name}」",
         approve: "同意",
         refuseWhich: "忽略定时任务「{name}」",
+        example: "每天九点跑一遍测试",
       },
       messages: {
         label: "消息",
-        containing: "含「{text}」的消息",
+        containingCount: "含「{text}」的消息 · {n} 条",
         start: "消息的开头",
+        loadingOlder: "正在读取更早的消息…",
         older: "更早的消息",
         notFound: "没有找到",
         thinking: "在想…",
@@ -903,6 +904,7 @@ export const catalogs = {
         teammateNote: "{code} · 不在此频道",
         noteRef: "笔记",
       },
+      noteWidth: "笔记的宽窄（拖动，双击回默认）",
       threadWidth: "话题的宽窄（拖动，双击回默认）",
       commands: {
         issue: { name: "记一个工单", args: "标题", note: "记进备选，在这个频道的仓库里", needs: "/issue 后面写工单的标题" },
@@ -1539,7 +1541,6 @@ export const catalogs = {
         tellWorking: "运行中也会实时收到这条说明",
         tellIdle: "发送后将继续新的一轮",
         progress: "验收标准",
-        met: "已达成 {met} / {of}",
         noCriteria: "{answer, select, true {暂未设置验收标准，交回后按结论验收。} other {暂未设置验收标准，交回后按改动验收。}}",
         rejected: "上次打回意见",
         made: "交付结果",
@@ -1570,9 +1571,6 @@ export const catalogs = {
         took: "耗时",
         resolved: "已解决的验收意见",
         answerTo: "回答：{question}",
-        result: { met: "已达成", unmet: "未达成", unsure: "待确认" },
-        ticked: "已核对：{criterion}",
-        unsaid: "待验证",
         noRuns: "暂无运行记录。",
         runCount: "{n} 轮",
         orchestratorStuck: "主助手这一轮未完成回复：请在频道中查看详情",
@@ -1606,22 +1604,6 @@ export const catalogs = {
         title: "标题",
         descriptionHint: "工单说明：背景动机、实现范围、排除边界及涉及文件（起草时自动生成）",
         description: "说明",
-        criteria: "验收标准",
-        criteriaHint: "每行一条验收标准（支持「验收项 | 验证依据」）",
-        criteriaTable: {
-          colCheck: "核对",
-          colItem: "验收项",
-          colStatus: "状态",
-          colProof: "验证依据",
-          statusDone: "已勾选",
-          statusPending: "待核对",
-          proofEmpty: "—",
-          addRow: "添加一行",
-          removeRow: "删除行",
-          itemPlaceholder: "输入一条验收标准后按回车…",
-          proofPlaceholder: "补充验证依据或预期结果…",
-          batchEdit: "批量编辑",
-        },
         talk: "与执行会话沟通",
         answerTo: "回答：{question}",
         answerHint: "填写问题回复",
@@ -1649,7 +1631,6 @@ export const catalogs = {
         edit: "编辑",
         doneEditing: "完成编辑",
         addDescription: "添加说明…",
-        addCriteria: "添加验收标准",
         polish: "让角色继续润色",
         markReady: "标为待办",
         removeQuestion: "删除 #{n}？",
@@ -1660,7 +1641,6 @@ export const catalogs = {
         reopen: "重新打开",
         reopenTo: "重新打开到「{status}」",
         reopenWhere: "重新打开到哪一列",
-        criterionToggle: "切换验收标准「{criterion}」",
       },
       peek: { expand: "展开全屏", close: "关闭预览", compareBadge: "对比" },
       boardLabels: {
@@ -1863,6 +1843,15 @@ export const catalogs = {
         runsLine: "共 {total} 次运行（完成 {completed} · 失败 {failed} · 中断 {interrupted}）",
         emptyHealth: "暂无已挂载仓库。",
         pendingCount: "{n} 项待确认",
+      },
+      acceptance: {
+        title: "验收",
+        passed: "{passed}/{total} 通过",
+        failed: "{n} 不通过",
+        pending: "{n} 待验",
+        setBefore: "设为改前图",
+        pickRow: "挂到验收表哪一行的改前",
+        beforeSet: "已挂到 {row} 的改前",
       },
     },
     "web.library": {
@@ -2653,6 +2642,9 @@ export const catalogs = {
         outgoing: "引用去向 ({n})",
         backlinks: "反向链接 ({n})",
         agentDiscovered: "Agent 发现 · {reason}",
+        missingNote: "已删除的笔记",
+        missingIssue: "已删除的工单",
+        missingEntity: "已删除的条目",
         removeLink: "移除关联",
         relation: {
           link: "引用",
@@ -2760,13 +2752,10 @@ export const catalogs = {
         baseRowsAll: "全部行",
         baseRowsLimit: "显示 {n} 行",
         reviewTemplateTitle: "问题—解法—三态视觉走查表",
-        reviewDefaultColIssue: "问题描述",
         reviewDefaultColSolution: "建议解法",
-        reviewDefaultColModule: "模块",
         reviewDefaultColBefore: "现状 Before 图",
         reviewDefaultColProposed: "建议改法图",
         reviewDefaultColAfter: "改后 After 验收图",
-        reviewDefaultColStatus: "状态",
         reviewModeSideBySide: "三态并排对照",
         reviewModeSlider: "Before / After 滑杆",
         reviewPrevRow: "上一条",
@@ -2926,6 +2915,7 @@ export const catalogs = {
         conjunctionAnd: "且",
         conjunctionOr: "或",
         hideEmptyGroups: "隐藏空分组",
+        showEmptyFields: "显示空字段",
         ascending: "升序",
         descending: "降序",
         noSorts: "暂未设置排序规则",
@@ -2967,6 +2957,7 @@ export const catalogs = {
           rating: "评分",
           progress: "进度",
           url: "网址",
+          compare: "对比",
         },
         ratingStar: "{n} 星",
         editValue: "编辑",
@@ -3179,7 +3170,7 @@ export const catalogs = {
         linkedControl: "联动状态",
       },
       embed: {
-        facadeNotice: "点击按需加载 · 零后台常驻网页视图",
+        facadeNotice: "点按加载播放器，不点不联网",
         loadPlayer: "加载播放器",
         unloadPlayer: "收起播放器",
         openExternal: "在浏览器打开",
@@ -3218,6 +3209,35 @@ export const catalogs = {
         saveSource: "应用源码",
       },
       fallback: { title: "内容渲染异常，已安全隔离", retry: "重试" },
+      compareReview: {
+        title: "走查",
+        modes: { side: "并排", slider: "滑动", toggle: "按住切换", diff: "变化" },
+        before: "改前",
+        after: "改后",
+        noBefore: "还没有改前截图",
+        noShots: "这一行还没有对比截图",
+        holdHint: "按住图片或空格看改前",
+        changed: "{pct}% 有变化",
+        sizes: "改前 {bw}×{bh} · 改后 {aw}×{ah}",
+        diffUnavailable: "算不出变化：{reason}",
+        pass: "通过",
+        fail: "不通过",
+        note: "写证据",
+        notePlaceholder: "证据：看到了什么、怎么验的",
+        finding: "记走查发现",
+        findingPlaceholder: "走查发现：哪里不对",
+        save: "保存",
+        prev: "上一行",
+        next: "下一行",
+        close: "关闭",
+        zoomIn: "放大",
+        zoomOut: "缩小",
+        counter: "{n} / {total}",
+        keys: "J/K 或方向键换行 · 1–4 换模式 · P 通过 · F 不通过 · N 证据 · A 走查发现 · Esc 关闭",
+        drawHint: "在改后图上框出问题",
+        start: "开始走查",
+        shots: "{n} 组对比",
+      },
     },
     "web.orchestrator": {
       looks: {
@@ -3255,7 +3275,7 @@ export const catalogs = {
       reload: "重新加载",
       reloadAsk: "放弃未保存的修改，读取最新设置？",
       console: "开放平台",
-      empty: "还没有已配置并验证的模型商。请先前往「模型商」填写 API 密钥并拉取可用模型。",
+      empty: "还没有能对话的模型商。先到「模型商」填写 API 密钥。",
       emptyCta: "前往配置模型商",
       emptyScene: "暂无可用的「{capability}」模型",
       manageProviders: "管理模型商",
@@ -3361,6 +3381,10 @@ export const catalogs = {
       addProviderFirst: "先添加模型商",
       verifyNeedsKey: "先填入 API 密钥再验证",
       visionHint: "实时通话里理解摄像头与屏幕画面。",
+      apiKey: "API 密钥",
+      verifyToPick: "验证模型商并拉取模型后，可以为每个场景挑选模型",
+      keyFromConfig: "已读启动参数 {hint}，输入可覆盖",
+      keyFromConfigNoHint: "已读启动参数，输入可覆盖",
     },
     "web.remote": {
       title: "远程访问",
@@ -4036,7 +4060,6 @@ export const catalogs = {
         profile: "个人资料 头像 昵称 签名 avatar profile display name",
         general: "语言 language 启动 打开 工作台 农场",
         appearance: "主题 深色 浅色 暗色 dark light 界面大小 缩放 字体 字号 动画 无动画 动效 motion animation",
-        providers: "模型商 密钥 钥匙 API Key 凭据 验证 拉取 DeepSeek MiniMax MOSS OpenAI Anthropic",
         models: "模型 策略 场景 备选 回退 主助手 润色 听写 语音 实时 视觉 生图 ASR TTS",
         skills: "技能 skill skills 内置 安装 指南 提示词",
         memory: "记忆 memory 来源 source Nowledge EverOS 外部记忆 读 写",
@@ -4047,6 +4070,7 @@ export const catalogs = {
         remote: "远程 手机 局域网 LAN Wi-Fi 直连 Tailscale 配对 二维码 设备 iOS Android CLI 命令行 执行机 沙箱 监听 令牌 总控端 内嵌 远端",
         data: "家目录 设置文件 仓库 目录 存储 后端 数据 data storage",
         about: "版本 更新 命令行 CLI version update",
+        providerKey: "钥匙 密钥 Key API Key 凭据 令牌 token secret",
       },
       scope: { farm: "对整个 VibeValley", device: "只对这台设备" },
       general: {
@@ -4127,8 +4151,10 @@ export const catalogs = {
         uploading: "上传中…",
         clearCustom: "移除自定义头像",
         monogram: "首字母徽章",
-        presets: "内置角色头像",
         saved: "个人资料已保存",
+        previewName: "你",
+        previewGuide: "填写显示名称，队友和主助手会这样称呼你",
+        previewTaglineEmpty: "还没写个人简介",
       },
       mcp: {
         intro: "将 VibeValley 作为 MCP 服务一键接入本机编码工具，或复制标准配置片段。",
@@ -4387,9 +4413,11 @@ export const catalogs = {
         runtime: "编码环境",
         model: "模型",
         thoughtLevel: "思考深度",
+        thoughtMinimal: "最少",
         thoughtLow: "低",
         thoughtMedium: "中",
         thoughtHigh: "高",
+        thoughtXhigh: "超高",
         thoughtMax: "极深",
         statusWaiting: "等待确认",
         emptyTitle: "在当前项目直接对话",
@@ -4454,6 +4482,7 @@ export const catalogs = {
         telemetryOutput: "输出",
         telemetryReasoning: "思考",
         telemetryQuotaUnavailable: "当前环境未上报配额窗口。",
+        runtimesFailed: "读不到可用的环境：{why}，稍后再试",
         sendFailed: "发送失败：{why}",
         configFailed: "切换配置失败：{why}",
         respondFailed: "提交回复失败：{why}",
@@ -4522,6 +4551,9 @@ export const catalogs = {
         sendDisabledEmpty: "输入内容或添加文件后发送",
         composerHints: "Enter 发送 · Shift+Enter 换行 · / 命令 · @ 文件 · ↑ 编辑上一条",
         steerHints: "Enter 插入引导 · Esc 停止",
+        branchLines: "未提交改动 +{added} −{removed}",
+        branchClean: "没有未提交的改动",
+        branchLastCommit: "上次提交 {ago}",
         emptyExample1: "解释一下这个模块的工作原理",
         emptyExample2: "排查并修复潜在的边界问题",
         emptyExample3: "为最近的改动补充单元测试",
@@ -5122,7 +5154,6 @@ export const catalogs = {
             reworkLine: "Rework: {reworkRate} ({issues} issues, {findings} findings, {unresolved} unresolved)",
           },
         },
-        profile: { defaultName: "Workspace User", defaultTagline: "Coordinating teammates and issues across your projects" },
         stats: { working: "Active sessions", waiting: "Needs response", issues: "Open issues", review: "In review" },
         pulse: {
           title: "Live Execution Pulse",
@@ -5387,13 +5418,13 @@ export const catalogs = {
       },
       issues: {
         emptyTitle: "No tickets yet",
-        empty: "No tickets in this channel yet. Tell the assistant something to do in a channel; it sends a helper, and the ticket is listed here.",
+        empty: "No issues in this channel yet. Ask the assistant for something to be done; the issues it hands out show up here.",
         openBoard: "Open issues board",
         thread: "Ticket thread",
       },
       crons: {
         emptyTitle: "No scheduled tasks",
-        empty: 'No scheduled tasks: tell the assistant "run the tests every day at nine".',
+        empty: "Ask the assistant in this channel and it runs on schedule.",
         next: "next {next}",
         direct: "straight to {agent}",
         byOrchestrator: "set by the assistant",
@@ -5405,11 +5436,13 @@ export const catalogs = {
         approveWhich: 'Approve the scheduled task "{name}"',
         approve: "Approve",
         refuseWhich: 'Dismiss the scheduled task "{name}"',
+        example: "Run the tests every day at 9am",
       },
       messages: {
         label: "Messages",
-        containing: 'Messages with "{text}"',
+        containingCount: '{n} messages with "{text}"',
         start: "The start of the messages",
+        loadingOlder: "Loading earlier messages…",
         older: "Older messages",
         notFound: "Nothing found",
         thinking: "thinking…",
@@ -5571,6 +5604,7 @@ export const catalogs = {
         teammateNote: "{code} · not in this channel",
         noteRef: "Note",
       },
+      noteWidth: "Note width (drag; double-click to reset)",
       threadWidth: "Thread width (drag; double-click for the default)",
       commands: {
         issue: { name: "Write a ticket", args: "title", note: "Kept as a draft, in this channel's repository", needs: "Write the ticket's title after /issue" },
@@ -6274,7 +6308,6 @@ export const catalogs = {
         tellWorking: "Delivered to the helper while running",
         tellIdle: "Sends a follow-up round",
         progress: "Acceptance criteria",
-        met: "{met} / {of} met",
         noCriteria:
           "{answer, select, true {No criteria configured yet; evaluate by the final answer.} other {No criteria configured yet; evaluate by the delivered changes.}}",
         rejected: "Sent back last time",
@@ -6306,9 +6339,6 @@ export const catalogs = {
         took: "Duration",
         resolved: "Resolved review notes",
         answerTo: "Answer: {question}",
-        result: { met: "Met", unmet: "Unmet", unsure: "Unsure" },
-        ticked: "Checked: {criterion}",
-        unsaid: "Pending",
         noRuns: "No runs yet.",
         runCount: "{n, plural, one {# round} other {# rounds}}",
         orchestratorStuck: "The assistant did not finish answering this round: check its channel",
@@ -6342,22 +6372,6 @@ export const catalogs = {
         title: "Title",
         descriptionHint: "Description: motivation, scope, non-goals, and target files",
         description: "Description",
-        criteria: "Acceptance criteria",
-        criteriaHint: 'One per line (supports "Criterion | Verification basis")',
-        criteriaTable: {
-          colCheck: "Done",
-          colItem: "Criterion",
-          colStatus: "Status",
-          colProof: "Basis",
-          statusDone: "Checked",
-          statusPending: "Pending",
-          proofEmpty: "—",
-          addRow: "Add row",
-          removeRow: "Remove row",
-          itemPlaceholder: "Add acceptance criterion and press Enter…",
-          proofPlaceholder: "Add verification basis…",
-          batchEdit: "Bulk edit",
-        },
         talk: "Talk it through with the helper",
         answerTo: "Answer: {question}",
         answerHint: "Answer its questions",
@@ -6385,7 +6399,6 @@ export const catalogs = {
         edit: "Edit",
         doneEditing: "Done",
         addDescription: "Add description…",
-        addCriteria: "Add acceptance criteria",
         polish: "Refine with helper",
         markReady: "Mark as Todo",
         removeQuestion: "Delete #{n}?",
@@ -6396,7 +6409,6 @@ export const catalogs = {
         reopen: "Reopen",
         reopenTo: "Reopen in {status}",
         reopenWhere: "Where to reopen",
-        criterionToggle: 'Toggle criterion "{criterion}"',
       },
       peek: { expand: "Open full screen", close: "Close preview", compareBadge: "Compare" },
       boardLabels: {
@@ -6599,6 +6611,15 @@ export const catalogs = {
         runsLine: "{total} runs ({completed} completed, {failed} failed, {interrupted} interrupted)",
         emptyHealth: "No mounted repositories yet.",
         pendingCount: "{n} pending",
+      },
+      acceptance: {
+        title: "Acceptance",
+        passed: "{passed}/{total} passed",
+        failed: "{n} failed",
+        pending: "{n} pending",
+        setBefore: "Use as before",
+        pickRow: "Which acceptance row this is the before of",
+        beforeSet: "Attached as the before of {row}",
       },
     },
     "web.library": {
@@ -7425,6 +7446,9 @@ export const catalogs = {
         outgoing: "Outgoing links ({n})",
         backlinks: "Backlinks ({n})",
         agentDiscovered: "Agent discovered · {reason}",
+        missingNote: "Deleted note",
+        missingIssue: "Deleted issue",
+        missingEntity: "Deleted item",
         removeLink: "Remove link",
         relation: {
           link: "link",
@@ -7532,13 +7556,10 @@ export const catalogs = {
         baseRowsAll: "All rows",
         baseRowsLimit: "{n} rows",
         reviewTemplateTitle: "Visual Review Matrix",
-        reviewDefaultColIssue: "Problem",
         reviewDefaultColSolution: "Proposed Fix",
-        reviewDefaultColModule: "Module",
         reviewDefaultColBefore: "Before",
         reviewDefaultColProposed: "Proposed",
         reviewDefaultColAfter: "After",
-        reviewDefaultColStatus: "Status",
         reviewModeSideBySide: "3-Stage Side by Side",
         reviewModeSlider: "Before / After Slider",
         reviewPrevRow: "Previous",
@@ -7698,6 +7719,7 @@ export const catalogs = {
         conjunctionAnd: "And",
         conjunctionOr: "Or",
         hideEmptyGroups: "Hide empty groups",
+        showEmptyFields: "Show empty fields",
         ascending: "Ascending",
         descending: "Descending",
         noSorts: "No sort rules yet",
@@ -7739,6 +7761,7 @@ export const catalogs = {
           rating: "Rating",
           progress: "Progress",
           url: "URL",
+          compare: "Compare",
         },
         ratingStar: "{n} stars",
         editValue: "Edit",
@@ -7958,7 +7981,7 @@ export const catalogs = {
         linkedControl: "Linked State",
       },
       embed: {
-        facadeNotice: "Click-to-load · Zero background WebView",
+        facadeNotice: "Press to load the player; nothing loads until then",
         loadPlayer: "Load Player",
         unloadPlayer: "Unload Player",
         openExternal: "Open Link",
@@ -7997,6 +8020,35 @@ export const catalogs = {
         saveSource: "Apply Source",
       },
       fallback: { title: "Section isolated after a render error", retry: "Retry" },
+      compareReview: {
+        title: "Review",
+        modes: { side: "Side by side", slider: "Slider", toggle: "Hold to toggle", diff: "Difference" },
+        before: "Before",
+        after: "After",
+        noBefore: "No before shot yet",
+        noShots: "This row has no compare shots yet",
+        holdHint: "Hold the image or Space to see before",
+        changed: "{pct}% changed",
+        sizes: "Before {bw}×{bh} · After {aw}×{ah}",
+        diffUnavailable: "Cannot compute the difference: {reason}",
+        pass: "Pass",
+        fail: "Fail",
+        note: "Write evidence",
+        notePlaceholder: "Evidence: what you saw and how you checked",
+        finding: "Log a finding",
+        findingPlaceholder: "Finding: what is wrong",
+        save: "Save",
+        prev: "Previous row",
+        next: "Next row",
+        close: "Close",
+        zoomIn: "Zoom in",
+        zoomOut: "Zoom out",
+        counter: "{n} / {total}",
+        keys: "J/K or arrow keys for rows · 1–4 modes · P pass · F fail · N evidence · A finding · Esc close",
+        drawHint: "Draw a box on the after shot",
+        start: "Start review",
+        shots: "{n} compare groups",
+      },
     },
     "web.orchestrator": {
       looks: {
@@ -8040,7 +8092,7 @@ export const catalogs = {
       reload: "Reload",
       reloadAsk: "Discard unsaved changes and load the latest settings?",
       console: "Platform console",
-      empty: "No verified provider models available yet. Configure an API key under Model Providers to fetch models first.",
+      empty: "No provider can chat yet. Add an API key under Model Providers first.",
       emptyCta: "Go to Model Providers",
       emptyScene: "No {capability} model yet",
       manageProviders: "Manage providers",
@@ -8147,6 +8199,10 @@ export const catalogs = {
       addProviderFirst: "Add a provider first",
       verifyNeedsKey: "Enter an API key to verify",
       visionHint: "Understands camera and screen during live calls.",
+      apiKey: "API key",
+      verifyToPick: "Verify a provider and fetch its models to pick a model for each scene",
+      keyFromConfig: "From startup {hint}; type to override",
+      keyFromConfigNoHint: "From startup; type to override",
     },
     "web.remote": {
       title: "Remote Access",
@@ -8841,7 +8897,6 @@ export const catalogs = {
         profile: "profile avatar display name tagline bio",
         general: "language start workbench farm startup",
         appearance: "theme dark light size zoom scale font animation motion reduce",
-        providers: "providers credentials API key verify fetch DeepSeek MiniMax MOSS OpenAI Anthropic",
         models: "models policy scene fallback orchestrator chat polish ASR dictation TTS speech realtime vision image",
         skills: "skills skill built-in installed library prompt",
         memory: "memory source sources Nowledge EverOS external read write",
@@ -8853,6 +8908,7 @@ export const catalogs = {
           "remote mobile phone lan wifi local direct Tailscale pair pairing QR device iOS Android CLI machine sandbox listener token control plane embedded",
         data: "home folder settings repos data storage backend",
         about: "version update cli command line",
+        providerKey: "key api key secret token credential",
       },
       scope: { farm: "For all of VibeValley", device: "This device only" },
       general: {
@@ -8933,8 +8989,10 @@ export const catalogs = {
         uploading: "Uploading…",
         clearCustom: "Remove custom",
         monogram: "Monogram",
-        presets: "Preset avatars",
         saved: "Profile saved",
+        previewName: "You",
+        previewGuide: "Add a display name so teammates and the assistant know what to call you",
+        previewTaglineEmpty: "No tagline yet",
       },
       mcp: {
         intro: "Connect VibeValley as an MCP server into your local coding agents with one click or copyable snippets.",
@@ -9195,9 +9253,11 @@ export const catalogs = {
         runtime: "Environment",
         model: "Model",
         thoughtLevel: "Thinking",
+        thoughtMinimal: "Min",
         thoughtLow: "Low",
         thoughtMedium: "Med",
         thoughtHigh: "High",
+        thoughtXhigh: "X-High",
         thoughtMax: "Max",
         statusWaiting: "Needs reply",
         emptyTitle: "Direct coding chat in this project",
@@ -9262,6 +9322,7 @@ export const catalogs = {
         telemetryOutput: "Output",
         telemetryReasoning: "Reasoning",
         telemetryQuotaUnavailable: "Quota window not reported by this environment.",
+        runtimesFailed: "Couldn't load the environments: {why}. Trying again shortly.",
         sendFailed: "Send failed: {why}",
         configFailed: "Failed to update config: {why}",
         respondFailed: "Failed to submit reply: {why}",
@@ -9330,6 +9391,9 @@ export const catalogs = {
         sendDisabledEmpty: "Type a message or attach a file to send",
         composerHints: "Enter send · Shift+Enter newline · / commands · @ files · ↑ edit last",
         steerHints: "Enter steer · Esc stop",
+        branchLines: "Uncommitted +{added} −{removed}",
+        branchClean: "No uncommitted changes",
+        branchLastCommit: "Last commit {ago}",
         emptyExample1: "Explain how this module works",
         emptyExample2: "Find and fix any edge-case bugs",
         emptyExample3: "Write unit tests for recent changes",
@@ -9922,8 +9986,6 @@ export interface Messages {
   "web.base.dashboard.pending.todo": undefined;
   "web.base.dashboard.pending.waiting": undefined;
   "web.base.dashboard.pending.zeroTitle": undefined;
-  "web.base.dashboard.profile.defaultName": undefined;
-  "web.base.dashboard.profile.defaultTagline": undefined;
   "web.base.dashboard.pulse.active": { readonly n: string | number };
   "web.base.dashboard.pulse.empty": undefined;
   "web.base.dashboard.pulse.openRuns": undefined;
@@ -10238,6 +10300,7 @@ export interface Messages {
   "web.channel.crons.direct": { readonly agent: string | number };
   "web.channel.crons.empty": undefined;
   "web.channel.crons.emptyTitle": undefined;
+  "web.channel.crons.example": undefined;
   "web.channel.crons.label": { readonly name: string | number };
   "web.channel.crons.next": { readonly next: string | number };
   "web.channel.crons.off": undefined;
@@ -10326,7 +10389,7 @@ export interface Messages {
   "web.channel.members.open": undefined;
   "web.channel.members.title": undefined;
   "web.channel.members.user": undefined;
-  "web.channel.messages.containing": { readonly text: string | number };
+  "web.channel.messages.containingCount": { readonly n: string | number; readonly text: string | number };
   "web.channel.messages.deleted": undefined;
   "web.channel.messages.dispatch": undefined;
   "web.channel.messages.dropSend": undefined;
@@ -10336,6 +10399,7 @@ export interface Messages {
   "web.channel.messages.inThread": { readonly address: string | number };
   "web.channel.messages.label": undefined;
   "web.channel.messages.linked": { readonly number: string | number; readonly where: string | number };
+  "web.channel.messages.loadingOlder": undefined;
   "web.channel.messages.newBelow": { readonly n: string | number };
   "web.channel.messages.newMessages": undefined;
   "web.channel.messages.notFound": undefined;
@@ -10385,6 +10449,7 @@ export interface Messages {
   "web.channel.newChannel": undefined;
   "web.channel.newChat": undefined;
   "web.channel.nobodyOnIt": undefined;
+  "web.channel.noteWidth": undefined;
   "web.channel.orchestrator": undefined;
   "web.channel.orchestratorUnavailable": { readonly why: string | number };
   "web.channel.pins.failed": { readonly why: string | number };
@@ -10860,6 +10925,13 @@ export interface Messages {
   "web.inbox.tray.off": undefined;
   "web.inbox.tray.unread": { readonly n: string | number };
   "web.inbox.tray.working": { readonly n: number };
+  "web.issue.acceptance.beforeSet": { readonly row: string | number };
+  "web.issue.acceptance.failed": { readonly n: string | number };
+  "web.issue.acceptance.passed": { readonly passed: string | number; readonly total: string | number };
+  "web.issue.acceptance.pending": { readonly n: string | number };
+  "web.issue.acceptance.pickRow": undefined;
+  "web.issue.acceptance.setBefore": undefined;
+  "web.issue.acceptance.title": undefined;
   "web.issue.activity.date": { readonly d: string | number; readonly m: string | number };
   "web.issue.activity.dateYear": { readonly d: string | number; readonly m: string | number; readonly y: string | number };
   "web.issue.activity.empty": undefined;
@@ -11015,7 +11087,6 @@ export interface Messages {
   "web.issue.detail.helper": undefined;
   "web.issue.detail.job": undefined;
   "web.issue.detail.made": undefined;
-  "web.issue.detail.met": { readonly met: string | number; readonly of: string | number };
   "web.issue.detail.model": undefined;
   "web.issue.detail.next": undefined;
   "web.issue.detail.noAnswer": undefined;
@@ -11038,9 +11109,6 @@ export interface Messages {
   "web.issue.detail.rename": undefined;
   "web.issue.detail.repo": undefined;
   "web.issue.detail.resolved": undefined;
-  "web.issue.detail.result.met": undefined;
-  "web.issue.detail.result.unmet": undefined;
-  "web.issue.detail.result.unsure": undefined;
   "web.issue.detail.reviewed": undefined;
   "web.issue.detail.runCount": { readonly n: number };
   "web.issue.detail.runs": undefined;
@@ -11052,11 +11120,9 @@ export interface Messages {
   "web.issue.detail.tellIdle": undefined;
   "web.issue.detail.tellSection": undefined;
   "web.issue.detail.tellWorking": undefined;
-  "web.issue.detail.ticked": { readonly criterion: string | number };
   "web.issue.detail.time": undefined;
   "web.issue.detail.took": undefined;
   "web.issue.detail.trail": undefined;
-  "web.issue.detail.unsaid": undefined;
   "web.issue.detail.unsure": undefined;
   "web.issue.detail.waiting": undefined;
   "web.issue.detail.who": undefined;
@@ -11343,27 +11409,11 @@ export interface Messages {
   "web.issue.timeline.weekday.thu": undefined;
   "web.issue.timeline.weekday.tue": undefined;
   "web.issue.timeline.weekday.wed": undefined;
-  "web.issue.todo.addCriteria": undefined;
   "web.issue.todo.addDescription": undefined;
   "web.issue.todo.againHint": undefined;
   "web.issue.todo.answerHint": undefined;
   "web.issue.todo.answerTo": { readonly question: string | number };
   "web.issue.todo.create": undefined;
-  "web.issue.todo.criteria": undefined;
-  "web.issue.todo.criteriaHint": undefined;
-  "web.issue.todo.criteriaTable.addRow": undefined;
-  "web.issue.todo.criteriaTable.batchEdit": undefined;
-  "web.issue.todo.criteriaTable.colCheck": undefined;
-  "web.issue.todo.criteriaTable.colItem": undefined;
-  "web.issue.todo.criteriaTable.colProof": undefined;
-  "web.issue.todo.criteriaTable.colStatus": undefined;
-  "web.issue.todo.criteriaTable.itemPlaceholder": undefined;
-  "web.issue.todo.criteriaTable.proofEmpty": undefined;
-  "web.issue.todo.criteriaTable.proofPlaceholder": undefined;
-  "web.issue.todo.criteriaTable.removeRow": undefined;
-  "web.issue.todo.criteriaTable.statusDone": undefined;
-  "web.issue.todo.criteriaTable.statusPending": undefined;
-  "web.issue.todo.criterionToggle": { readonly criterion: string | number };
   "web.issue.todo.description": undefined;
   "web.issue.todo.descriptionHint": undefined;
   "web.issue.todo.doneEditing": undefined;
@@ -12326,6 +12376,7 @@ export interface Messages {
   "web.note.base.kinds.agentAction": undefined;
   "web.note.base.kinds.agentRef": undefined;
   "web.note.base.kinds.checkbox": undefined;
+  "web.note.base.kinds.compare": undefined;
   "web.note.base.kinds.date": undefined;
   "web.note.base.kinds.formula": undefined;
   "web.note.base.kinds.issueRef": undefined;
@@ -12355,6 +12406,7 @@ export interface Messages {
   "web.note.base.rowsCount": { readonly n: string | number };
   "web.note.base.runAgentColumn": undefined;
   "web.note.base.runningAgentColumn": undefined;
+  "web.note.base.showEmptyFields": undefined;
   "web.note.base.sortAsc": undefined;
   "web.note.base.sortCount": { readonly n: string | number };
   "web.note.base.sortDesc": undefined;
@@ -12386,6 +12438,36 @@ export interface Messages {
   "web.note.canvas.openPage": undefined;
   "web.note.card.open": { readonly title: string | number };
   "web.note.card.version": { readonly version: string | number };
+  "web.note.compareReview.after": undefined;
+  "web.note.compareReview.before": undefined;
+  "web.note.compareReview.changed": { readonly pct: string | number };
+  "web.note.compareReview.close": undefined;
+  "web.note.compareReview.counter": { readonly n: string | number; readonly total: string | number };
+  "web.note.compareReview.diffUnavailable": { readonly reason: string | number };
+  "web.note.compareReview.drawHint": undefined;
+  "web.note.compareReview.fail": undefined;
+  "web.note.compareReview.finding": undefined;
+  "web.note.compareReview.findingPlaceholder": undefined;
+  "web.note.compareReview.holdHint": undefined;
+  "web.note.compareReview.keys": undefined;
+  "web.note.compareReview.modes.diff": undefined;
+  "web.note.compareReview.modes.side": undefined;
+  "web.note.compareReview.modes.slider": undefined;
+  "web.note.compareReview.modes.toggle": undefined;
+  "web.note.compareReview.next": undefined;
+  "web.note.compareReview.noBefore": undefined;
+  "web.note.compareReview.noShots": undefined;
+  "web.note.compareReview.note": undefined;
+  "web.note.compareReview.notePlaceholder": undefined;
+  "web.note.compareReview.pass": undefined;
+  "web.note.compareReview.prev": undefined;
+  "web.note.compareReview.save": undefined;
+  "web.note.compareReview.shots": { readonly n: string | number };
+  "web.note.compareReview.sizes": { readonly ah: string | number; readonly aw: string | number; readonly bh: string | number; readonly bw: string | number };
+  "web.note.compareReview.start": undefined;
+  "web.note.compareReview.title": undefined;
+  "web.note.compareReview.zoomIn": undefined;
+  "web.note.compareReview.zoomOut": undefined;
   "web.note.cover.add": undefined;
   "web.note.cover.change": undefined;
   "web.note.cover.fromAi": undefined;
@@ -12497,11 +12579,8 @@ export interface Messages {
   "web.note.doc.repoFilter": undefined;
   "web.note.doc.reviewDefaultColAfter": undefined;
   "web.note.doc.reviewDefaultColBefore": undefined;
-  "web.note.doc.reviewDefaultColIssue": undefined;
-  "web.note.doc.reviewDefaultColModule": undefined;
   "web.note.doc.reviewDefaultColProposed": undefined;
   "web.note.doc.reviewDefaultColSolution": undefined;
-  "web.note.doc.reviewDefaultColStatus": undefined;
   "web.note.doc.reviewEmptyStage": undefined;
   "web.note.doc.reviewModeSideBySide": undefined;
   "web.note.doc.reviewModeSlider": undefined;
@@ -12664,6 +12743,9 @@ export interface Messages {
   "web.note.issue.unlinkedToast": { readonly title: string | number };
   "web.note.links.agentDiscovered": { readonly reason: string | number };
   "web.note.links.backlinks": { readonly n: string | number };
+  "web.note.links.missingEntity": undefined;
+  "web.note.links.missingIssue": undefined;
+  "web.note.links.missingNote": undefined;
   "web.note.links.outgoing": { readonly n: string | number };
   "web.note.links.relation.discusses": undefined;
   "web.note.links.relation.duplicate": undefined;
@@ -12855,6 +12937,7 @@ export interface Messages {
   "web.provider.addFallback": undefined;
   "web.provider.addProvider": undefined;
   "web.provider.addProviderFirst": undefined;
+  "web.provider.apiKey": undefined;
   "web.provider.baseUrl": undefined;
   "web.provider.baseUrlPlaceholder": { readonly url: string | number };
   "web.provider.baseUrlToggle": undefined;
@@ -12889,6 +12972,8 @@ export interface Messages {
   "web.provider.groupVoice": undefined;
   "web.provider.imageNotice": undefined;
   "web.provider.intro": undefined;
+  "web.provider.keyFromConfig": { readonly hint: string | number };
+  "web.provider.keyFromConfigNoHint": undefined;
   "web.provider.listSeparator": undefined;
   "web.provider.liveHint": undefined;
   "web.provider.manage": undefined;
@@ -12958,6 +13043,7 @@ export interface Messages {
   "web.provider.vendorHint.zhipu": undefined;
   "web.provider.verifiedBadge": { readonly n: string | number };
   "web.provider.verifyNeedsKey": undefined;
+  "web.provider.verifyToPick": undefined;
   "web.provider.verifying": undefined;
   "web.provider.visionHint": undefined;
   "web.provider.voiceDesignHint": undefined;
@@ -13777,8 +13863,10 @@ export interface Messages {
   "web.setting.profile.displayNamePlaceholder": undefined;
   "web.setting.profile.identity": undefined;
   "web.setting.profile.monogram": undefined;
-  "web.setting.profile.presets": undefined;
   "web.setting.profile.preview": undefined;
+  "web.setting.profile.previewGuide": undefined;
+  "web.setting.profile.previewName": undefined;
+  "web.setting.profile.previewTaglineEmpty": undefined;
   "web.setting.profile.saved": undefined;
   "web.setting.profile.tagline": undefined;
   "web.setting.profile.taglineHint": undefined;
@@ -13820,7 +13908,7 @@ export interface Messages {
   "web.setting.words.memory": undefined;
   "web.setting.words.models": undefined;
   "web.setting.words.profile": undefined;
-  "web.setting.words.providers": undefined;
+  "web.setting.words.providerKey": undefined;
   "web.setting.words.remote": undefined;
   "web.setting.words.skills": undefined;
   "web.setting.words.voice": undefined;
@@ -13834,6 +13922,9 @@ export interface Messages {
   "web.shell.chat.activitySteps": { readonly n: string | number };
   "web.shell.chat.activityThinking": { readonly n: string | number };
   "web.shell.chat.attachFile": undefined;
+  "web.shell.chat.branchClean": undefined;
+  "web.shell.chat.branchLastCommit": { readonly ago: string | number };
+  "web.shell.chat.branchLines": { readonly added: string | number; readonly removed: string | number };
   "web.shell.chat.chooseModel": undefined;
   "web.shell.chat.compactFailed": { readonly why: string | number };
   "web.shell.chat.compacted": undefined;
@@ -13905,6 +13996,7 @@ export interface Messages {
   "web.shell.chat.runtime": undefined;
   "web.shell.chat.runtimeReady": undefined;
   "web.shell.chat.runtimeUnavailable": undefined;
+  "web.shell.chat.runtimesFailed": { readonly why: string | number };
   "web.shell.chat.send": undefined;
   "web.shell.chat.sendDisabledEmpty": undefined;
   "web.shell.chat.sendDisabledSending": undefined;
@@ -13949,6 +14041,8 @@ export interface Messages {
   "web.shell.chat.thoughtLow": undefined;
   "web.shell.chat.thoughtMax": undefined;
   "web.shell.chat.thoughtMedium": undefined;
+  "web.shell.chat.thoughtMinimal": undefined;
+  "web.shell.chat.thoughtXhigh": undefined;
   "web.shell.chat.title": undefined;
   "web.shell.chat.todoTitle": undefined;
   "web.shell.chat.todoToolLabel": undefined;

@@ -116,7 +116,7 @@ pub fn preset(density: Density) -> SliceBundle {
             let mut i = issue("i1", 1, "修复登录过期跳转", Priority::High, b.now() - HOUR_MS);
             i.repo = Some("~/vibevalley".into());
             i.description = "会话过期后自动回到登录页并保留提示。".into();
-            i.criteria = vec!["过期会话回到登录页".into()];
+            acceptance(&mut i, 0, 0, 1);
             assign(&mut i, "laozhou", &s.id, b.now() - 3 * MIN_MS);
 
             let msg1 = message(
@@ -373,7 +373,7 @@ fn build_typical(b: &mut ScenarioBuilder) {
     let mut i18 = issue("i18", 18, "修好登录过期跳转", Priority::Urgent, now - 5 * HOUR_MS);
     i18.repo = Some("vibevalley".into());
     i18.description = "过期的会话目前一直报错转圈，应在过期时自动跳回登录页并提示原因。".into();
-    i18.criteria = vec!["过期回到登录页".into(), "展示过期原因提示".into(), "补齐回归测试".into()];
+    acceptance(&mut i18, 1, 0, 2);
     assign(&mut i18, "laozhou", "w1", now - 20 * MIN_MS);
 
     let mut i33 = issue("i33", 33, "选择新终端标签的默认 Shell", Priority::Medium, now - 6 * HOUR_MS);
@@ -386,19 +386,7 @@ fn build_typical(b: &mut ScenarioBuilder) {
 
     let mut i31 = issue("i31", 31, "补齐看板列表视图与 Esc 聚焦恢复", Priority::High, now - 7 * HOUR_MS);
     i31.repo = Some("vibevalley".into());
-    i31.criteria = vec!["列表视图按状态分组".into(), "Esc 回到对应泳道卡片".into()];
-    i31.checks = vec![
-        CriterionCheck {
-            criterion: 0,
-            result: CheckResult::Met,
-            proof: "ListView 分组测试通过".into(),
-        },
-        CriterionCheck {
-            criterion: 1,
-            result: CheckResult::Met,
-            proof: "keyboard escape 回归通过".into(),
-        },
-    ];
+    acceptance(&mut i31, 2, 0, 0);
     assign(&mut i31, "laozhou", "w3", now - 2 * HOUR_MS);
 
     let mut i34 = issue("i34", 34, "像素画布首次加载字体回退", Priority::Low, now - 8 * HOUR_MS);
@@ -1312,6 +1300,18 @@ fn spent(tokens: i64, cny: f64) -> Spent {
     }
 }
 
+/// Gives a scenario issue an acceptance table tallied as `passed`, `failed` and `pending` rows.
+fn acceptance(issue: &mut Issue, passed: i64, failed: i64, pending: i64) {
+    issue.acceptance_note_id = Some(format!("note_acc_{}", issue.id));
+    issue.acceptance = Some(vibevalley_protocol::AcceptanceProgress {
+        passed,
+        failed,
+        pending,
+        not_applicable: 0,
+        total: passed + failed + pending,
+    });
+}
+
 fn issue(id: &str, number: i64, title: &str, priority: Priority, created_at: Millis) -> Issue {
     let mut t = Issue::new(id, number, title, created_at);
     t.priority = priority;
@@ -1567,6 +1567,7 @@ fn session_event(seq: i64, time: Millis, r#type: SessionEventType, run: &str, te
         interaction_resolution: None,
         attachments: None,
         fix: None,
+        send_key: None,
     }
 }
 
@@ -1973,7 +1974,6 @@ mod tests {
                 runs: 1,
                 spent: None,
                 questions: item.questions.clone(),
-                checks: vec![],
                 answer: None,
             }),
             Fact::IssueChanged(FactIssueChanged {

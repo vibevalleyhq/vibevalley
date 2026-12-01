@@ -734,13 +734,14 @@ fn loopback_external_mcp_serves_all_34_vv_tools_over_streamable_http() {
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    assert_eq!(names.len(), 45, "expected 45 external vv_* tools, got {names:?}");
+    assert_eq!(names.len(), 46, "expected 46 external vv_* tools, got {names:?}");
     for expected in [
         "vv_agent_list",
         "vv_agent_register",
         "vv_issue_list",
         "vv_issue_create",
         "vv_issue_update",
+        "vv_issue_evidence",
         "vv_issue_comment",
         "vv_attachment_upload",
         "vv_attachment_read",

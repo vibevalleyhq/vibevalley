@@ -32,8 +32,7 @@ function makeIssueFixture(overrides: Partial<Omit<Issue, "id">> & { id: string; 
     moves: movesFrom("in_review", ["todo", "done", "canceled"], true),
     priority: "medium",
     deliver: "change",
-    criteria: ["Header displays the full issue title", "Unchecked criterion circle remains visible"],
-    checks: [],
+    acceptance: { passed: 0, failed: 0, pending: 2, notApplicable: 0, total: 2 },
     questions: [],
     findings: [],
     assignments: [],
@@ -123,8 +122,8 @@ test("IssueDetail shows full unclamped title, omits empty repo crumb, renders se
   expect(app.count("id:issue-copy-id >> text:#4")).toBe(1);
   expect(app.count("id:issue-trail")).toBe(0);
   expect(app.count(`id:issue-topbar >> text:${t("web.issue.detail.noRepo")}`)).toBe(0);
-  // Unchecked criteria circles are rendered with testID.
-  expect(app.count("id:criterion-unsaid")).toBe(2);
+  // The acceptance tally shows what still waits.
+  expect(texts).toContain(`${t("web.issue.acceptance.passed", { passed: 0, total: 2 })} · ${t("web.issue.acceptance.pending", { n: 2 })}`);
   // Empty attachments section collapses into compact attach button without orphaned count.
   expect(app.count("id:issue-attachments")).toBe(1);
   expect(app.count("id:issue-attach-file")).toBe(1);
@@ -133,13 +132,13 @@ test("IssueDetail shows full unclamped title, omits empty repo crumb, renders se
   expect(texts.join("\n")).not.toContain("no API key is set");
   expect(texts).toContain(t("web.issue.error.missingApiKey"));
   expect(app.count("id:issue-error-settings")).toBe(1);
-  // Active ask action card is elevated above the issue description, and criteria render a progress bar.
+  // Active ask action card is elevated above the issue description, and the acceptance tally renders a progress bar.
   const askBox = app.layout("id:issue-ask");
   const reqBox = app.layout("id:issue-requirement");
   expect(askBox).toBeDefined();
   expect(reqBox).toBeDefined();
   expect(askBox!.y + askBox!.height).toBeLessThanOrEqual(reqBox!.y);
-  expect(app.count("id:issue-progress-bar")).toBe(1);
+  expect(app.count("id:acceptance-progress-bar")).toBe(1);
   // Comment composer is always available on issue detail even before a thread channel is materialized.
   expect(app.count("id:issue-comment-composer")).toBe(1);
 
@@ -1668,7 +1667,7 @@ test("External teammates are searchable and selectable in OwnerPicker, shown wit
   });
 });
 
-test("IssueDetail persists Criteria toggles via issue.update, renders Markdown AnswerView and visual DeliveryReceiptCard", async () => {
+test("IssueDetail shows the acceptance tally, renders Markdown AnswerView and visual DeliveryReceiptCard", async () => {
   setLocale("zh");
   const session = makeFailedSession("s-criteria", "waiting for review");
   session.lastRun = { outcome: "completed", summary: "Ready for check", at: SCENARIO_NOW - 30_000 };
@@ -1689,8 +1688,7 @@ test("IssueDetail persists Criteria toggles via issue.update, renders Markdown A
     ],
     assignedAgent: "laozhou",
     sessions: [session.id],
-    criteria: ["Fix **image** alignment for #91", "[x] Preserve keyboard shortcuts"],
-    checks: [{ criterion: 1, result: "met", proof: "Verified in #91" }],
+    acceptance: { passed: 1, failed: 1, pending: 0, notApplicable: 0, total: 2 },
     attachments: [{ id: "att-shot-1", name: "after.png", type: "image/png", size: 2048 }],
     answer: {
       conclusion: "## Root cause\n\nResolved `MediaBlock` URI decoding.",
@@ -1721,10 +1719,6 @@ test("IssueDetail persists Criteria toggles via issue.update, renders Markdown A
     const id = (payload as { id?: string } | undefined)?.id ?? "";
     return { path: `/tmp/${id}.png`, type: "image/png", name: `${id}.png` };
   });
-  fake.respond("issue.update", (payload: unknown) => {
-    const p = payload as { id: string; criteria?: string[] };
-    return { ...issue, criteria: p.criteria ?? issue.criteria, seq: 31 };
-  });
 
   const app = await open("../../../app/main.tsx", {
     width: 1200,
@@ -1734,25 +1728,16 @@ test("IssueDetail persists Criteria toggles via issue.update, renders Markdown A
     clock: { time: SCENARIO_NOW },
     host: fake.options,
   });
-  await fake.pumpUntil(app, () => app.count("id:criterion") === 2 && app.count("id:delivery-receipt") === 1);
+  await fake.pumpUntil(app, () => app.count("id:acceptance-progress") === 1 && app.count("id:delivery-receipt") === 1);
 
   // DeliveryReceiptCard renders visual diff badge and verification gallery thumbnail
   expect(app.count("id:delivery-receipt-visual-diff-badge")).toBe(1);
   expect(app.count("id:delivery-receipt-gallery")).toBe(1);
   expect(app.count("id:delivery-receipt-gallery-item-att-shot-1")).toBe(1);
 
-  // AnswerView renders Markdown and Criteria shows agent check + human verified tag
+  // AnswerView renders Markdown, and the progress head reads the acceptance table's tally from the board.
   expect(app.count("id:issue-answer")).toBe(1);
-  expect(app.count("id:criterion-human-verified")).toBe(1);
-
-  // Toggling unchecked criterion persists [x] via issue.update
-  await app.press("id:criterion-tick >> nth=0");
-  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.update"));
-  const updateCall = fake.calls.findLast((c) => c.op === "issue.update");
-  expect(updateCall?.payload).toMatchObject({
-    id: issue.id,
-    criteria: ["[x] Fix **image** alignment for #91", "[x] Preserve keyboard shortcuts"],
-  });
+  expect(app.texts()).toContain(`${t("web.issue.acceptance.passed", { passed: 1, total: 2 })} · ${t("web.issue.acceptance.failed", { n: 1 })}`);
 });
 
 test("IssueDetail keeps close in the top bar's more menu, shows the parent in the top bar breadcrumb, and marks read-only rows", async () => {

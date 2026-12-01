@@ -67,13 +67,13 @@
   },
   "issues": {
     "emptyTitle": "No tickets yet",
-    "empty": "No tickets in this channel yet. Tell the assistant something to do in a channel; it sends a helper, and the ticket is listed here.",
+    "empty": "No issues in this channel yet. Ask the assistant for something to be done; the issues it hands out show up here.",
     "openBoard": "Open issues board",
     "thread": "Ticket thread"
   },
   "crons": {
     "emptyTitle": "No scheduled tasks",
-    "empty": "No scheduled tasks: tell the assistant \"run the tests every day at nine\".",
+    "empty": "Ask the assistant in this channel and it runs on schedule.",
     "next": "next {next}",
     "direct": "straight to {agent}",
     "byOrchestrator": "set by the assistant",
@@ -84,12 +84,14 @@
     "removeAsk": "Delete the scheduled task “{name}”?",
     "approveWhich": "Approve the scheduled task \"{name}\"",
     "approve": "Approve",
-    "refuseWhich": "Dismiss the scheduled task \"{name}\""
+    "refuseWhich": "Dismiss the scheduled task \"{name}\"",
+    "example": "Run the tests every day at 9am"
   },
   "messages": {
     "label": "Messages",
-    "containing": "Messages with \"{text}\"",
+    "containingCount": "{n} messages with \"{text}\"",
     "start": "The start of the messages",
+    "loadingOlder": "Loading earlier messages…",
     "older": "Older messages",
     "notFound": "Nothing found",
     "thinking": "thinking…",
@@ -277,6 +279,7 @@
     "teammateNote": "{code} · not in this channel",
     "noteRef": "Note"
   },
+  "noteWidth": "Note width (drag; double-click to reset)",
   "threadWidth": "Thread width (drag; double-click for the default)",
   "commands": {
     "issue": {

@@ -12,8 +12,8 @@ import { buildSandboxedHtml } from "./noteFiles";
 
 installBaseCellBridgeStub();
 
-test("baseModel covers all 15 BaseColumnKinds, joins the server timeline to rows, and builds sandboxed HTML", () => {
-  expect(BaseColumnKindValues).toHaveLength(15);
+test("baseModel covers all 16 BaseColumnKinds, joins the server timeline to rows, and builds sandboxed HTML", () => {
+  expect(BaseColumnKindValues).toHaveLength(16);
   for (const kind of BaseColumnKindValues) expect(columnKindIcon(kind)).toBeTruthy();
 
   const firstRow: BaseRow = {
@@ -97,8 +97,9 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
   await app.press("id:base-run-column-c_action");
   await app.waitFor("text:run:c_action:all");
 
-  // Add a row via `+ Add row`.
-  await app.press("id:base-add-row");
+  // The table adds a row from its last line; the toolbar has no second way.
+  expect(app.count("id:base-add-row")).toBe(0);
+  await app.press("id:base-add-row-inline");
   await app.waitFor("text:upsert:new");
   expect(app.count("id:base-table-row-r-3")).toBe(1);
 
@@ -249,4 +250,45 @@ test("Base grid selects before editing, column headers open a quick menu, kind c
   expect(app.texts()).toContain(t("web.note.base.deleteRowConfirm"));
   await app.press("id:base-row-delete-sure");
   await app.waitFor("text:mutateRow:delete:r1");
+});
+
+test("Base row height and cards' empty fields are saved on the view, not on this machine", async () => {
+  setLocale("en");
+  const app = await open("./baseViews.story.tsx", { width: 1280, height: 840, colorScheme: "light", platform: "macos" });
+  await app.waitFor("id:base-table-row-r1");
+  expect(app.layout("id:base-table-row-r1")!.height).toBe(32);
+
+  await app.press("id:base-toolbar-fields");
+  await app.waitFor("id:base-row-density-compact");
+  expect(app.count("id:base-show-empty-fields")).toBe(0);
+  await app.press("id:base-row-density-comfortable");
+  await app.waitFor("text:mutateView:update:v_table");
+  await app.waitUntil(() => app.layout("id:base-table-row-r1")?.height === 40);
+  // The open popover is a layer: close it before switching views, as a press outside would only close it.
+  await app.press("id:base-toolbar-fields");
+  await app.waitUntil(() => app.count("id:base-row-density-compact") === 0);
+
+  await app.press("id:base-view-switcher-board");
+  await app.waitFor("id:base-board-view");
+  await app.press("id:base-toolbar-fields");
+  await app.waitFor("id:base-show-empty-fields");
+  expect(app.count("id:base-row-density-compact")).toBe(0);
+  await app.press("id:base-show-empty-fields");
+  await app.waitFor("text:mutateView:update:board");
+});
+
+test("Base row number is the drag handle: a press selects the row, a hover shows the grip, a drag reorders", async () => {
+  setLocale("en");
+  const app = await open("./baseViews.story.tsx", { width: 1280, height: 840, colorScheme: "light", platform: "macos" });
+  await app.waitFor("id:base-table-row-r1");
+  expect(app.layout("id:base-row-drag-r1")!.width).toBe(32);
+  expect(app.count("id:base-row-grip")).toBe(2);
+
+  await app.press("id:base-row-open-r1");
+  await app.waitFor("id:base-row-drawer");
+  await app.press("id:base-row-drawer-close");
+  await app.waitFor("id:base-table-view");
+
+  await app.drag("id:base-row-drag-r1", { x: 0, y: 40 });
+  await app.waitFor("text:mutateRow:reorder:r2,r1");
 });

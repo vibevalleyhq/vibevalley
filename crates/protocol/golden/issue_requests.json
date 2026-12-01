@@ -1,26 +1,23 @@
 [
- {
-  "title": "t"
- },
- {
-  "constraints": {
-   "scope": [],
-   "acceptance": false
+  {
+    "title": "t"
   },
-  "title": "child",
-  "parent": "i1",
-  "blockedBy": [
-   "i2"
-  ],
-  "description": "d",
-  "repo": "demo",
-  "agent": "lab",
-  "priority": "urgent",
-  "deliver": "pull_request",
-  "autoSubmitPr": true,
-  "criteria": [
-   "c"
-  ],
-  "requestKey": "k"
- }
+  {
+    "constraints": {
+      "scope": [],
+      "acceptance": false
+    },
+    "title": "child",
+    "parent": "i1",
+    "blockedBy": [
+      "i2"
+    ],
+    "description": "d",
+    "repo": "demo",
+    "agent": "lab",
+    "priority": "urgent",
+    "deliver": "pull_request",
+    "autoSubmitPr": true,
+    "requestKey": "k"
+  }
 ]

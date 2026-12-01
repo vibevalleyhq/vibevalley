@@ -178,7 +178,7 @@ export function IssueBoard(props: BoardProps) {
     scrolledInitialLane = true;
   });
   return (
-    <View testID="issue-board" ref={drag.setRoot} class={`min-h-0 min-w-0 flex-1 overflow-hidden py-3 ${narrow() ? "px-4" : "px-3"}`}>
+    <View testID="issue-board" ref={drag.setRoot} class={`min-h-0 min-w-0 flex-1 overflow-hidden ${narrow() ? "p-4" : "py-4 px-3"}`}>
       <If when={narrow()}>
         <View accessibilityLabel={t("web.issue.board.whichLane")} class="mb-2.5 flex-row gap-0.5 rounded-md border border-line bg-side p-0.5">
           <Each of={lanes} key={(l) => l}>

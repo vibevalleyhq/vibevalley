@@ -744,6 +744,12 @@ export class VdpScenarioContext {
     return { x, y, bounds };
   }
 
+  /** Opens a workspace pane (`terminal`, `chat` with `runtime` and `sessionId`, `hosted` with `module`). */
+  async openPane(kind: string, params?: Readonly<Record<string, unknown>>): Promise<void> {
+    await this.transport.call("Shell.openPane", { kind, ...(params !== undefined ? { params } : {}) });
+    this.trace(`openPane:${kind}`);
+  }
+
   async key(keys: string): Promise<void> {
     await this.transport.call("Input.dispatchKey", { keys });
     this.trace(`key:${keys}`);
@@ -843,6 +849,8 @@ export class VdpScenarioContext {
 export interface VdpScenario {
   readonly id: string;
   readonly description: string;
+  /** Needs the scripted engine (`pi`): the run starts the app with VIBEVALLEY_TEST_RUNTIMES=1, which serves only it. */
+  readonly testRuntimes?: true;
   readonly run: (v: VdpScenarioContext) => Promise<void>;
 }
 

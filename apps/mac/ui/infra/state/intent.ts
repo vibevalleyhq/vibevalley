@@ -82,6 +82,11 @@ function intentsIn<I, R>(registry: Registry, type: IntentType<I, R>): Intents<I,
   return runner;
 }
 
+/** A type's intents in the page's registry, for a caller that only starts them (no list to watch). */
+export function useIntentRunner<I, R>(type: IntentType<I, R>): Intents<I, R> {
+  return intentsIn(useRegistry(), type);
+}
+
 /** A type's intents in the page's registry, with the list as an accessor. */
 export function useIntents<I, R>(type: IntentType<I, R>): Intents<I, R> & { readonly list: Accessor<readonly Intent<I, R>[]> } {
   const registry = useRegistry();

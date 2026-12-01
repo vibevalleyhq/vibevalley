@@ -29,8 +29,6 @@ pub fn configure(config: &mut crate::Config, model_port: Option<&str>) {
 const BRIEF_BREAK: &str = "\n\n---\n\n";
 /// Opening phrase marking a read-only answer round.
 const ANSWER_OPENING: &str = "这一轮你只查清楚、回答问题";
-/// Heading marking acceptance criteria in the prompt.
-const CRITERIA_HEAD: &str = "验收标准（";
 /// Hold delay for slow/idle scripted turns.
 const HOLD_MS: u64 = 1_500;
 
@@ -83,7 +81,7 @@ fn draft(ask: &TurnAsk, input: &str) -> Vec<Step> {
             String::new()
         });
     }
-    let (title, criteria, questions) = if input.contains("用户的回答：用 8797") {
+    let (title, standards, questions) = if input.contains("用户的回答：用 8797") {
         ("看板拖卡改用 8797 端口", r#"["拖到待办就开工", "端口是 8797"]"#, "")
     } else {
         ("看板拖卡改用 issue.status", r#"["拖到待办就开工"]"#, "要问用户：用 8787 还是 8797？\n\n")
@@ -91,7 +89,7 @@ fn draft(ask: &TurnAsk, input: &str) -> Vec<Step> {
     say(
         &mut steps,
         format!(
-            "看过代码了。\n\n{questions}```json\n{{\"title\": \"{title}\", \"why\": \"看板还在调旧接口\", \"todo\": [\"改 board.dart\"], \"criteria\": {criteria}, \"notDoing\": [], \"files\": [\"board.dart\"]}}\n```\n\n结论：草稿写好了"
+            "看过代码了。\n\n{questions}```json\n{{\"title\": \"{title}\", \"why\": \"看板还在调旧接口\", \"todo\": [\"改 board.dart\"], \"acceptance\": {standards}, \"notDoing\": [], \"files\": [\"board.dart\"]}}\n```\n\n结论：草稿写好了"
         ),
     );
     steps
@@ -183,26 +181,6 @@ fn turn(ask: &TurnAsk) -> Result<Vec<Step>, String> {
         notes += "\n\n要问用户：用 8787 还是 8797？";
         if input.contains("给选项") {
             notes += "（选项：用 8787｜用 8797）";
-        }
-    }
-    // Remember each cwd's brief so follow-up answers still report criteria checks.
-    static BRIEFS: parking_lot::Mutex<Option<std::collections::HashMap<std::path::PathBuf, String>>> = parking_lot::Mutex::new(None);
-    let brief = {
-        let mut briefs = BRIEFS.lock();
-        let briefs = briefs.get_or_insert_with(Default::default);
-        if ask.prompt.contains(CRITERIA_HEAD) {
-            briefs.insert(ask.cwd.clone(), ask.prompt.clone());
-        }
-        briefs.get(&ask.cwd).cloned().unwrap_or_default()
-    };
-    if let Some(at) = brief.find(CRITERIA_HEAD) {
-        let criteria = brief[at..]
-            .lines()
-            .filter(|l| l.split_once(". ").is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())))
-            .count();
-        if criteria > 0 {
-            let lines: Vec<String> = (1..=criteria).map(|i| format!("标准 {i}：做到了 —— 跑了 echo hi")).collect();
-            notes += &format!("\n\n{}", lines.join("\n"));
         }
     }
     let persona = if persona.is_empty() { "无" } else { "已配置" };

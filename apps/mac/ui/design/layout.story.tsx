@@ -2,7 +2,7 @@ import "../infra/polyfill";
 import { mount, signal, Text, View } from "nsh";
 
 import { Button } from "./Button";
-import { Empty, PageHeader, pageColumn } from "./layout";
+import { Empty, ListCard, PageHeader, pageColumn, Split } from "./layout";
 import { Tag } from "./Tag";
 
 function EmptyStory() {
@@ -66,6 +66,18 @@ function EmptyStory() {
         <Empty variant="zero" compact testid="empty-zero" icon="check" title="All caught up" description="Nothing needs attention." />
         <Empty variant="error" compact testid="empty-error" icon="warn" title="Failed to load" description="Check connection." />
         <Empty variant="firstRun" compact testid="empty-gated" icon="issues" title="No issues yet" pending={pending()} delayMs={200} />
+      </View>
+      <View class="h-40">
+        <Split
+          edge
+          list={
+            <ListCard bare title="Channels" testid="split-list">
+              <Text>WeChat</Text>
+            </ListCard>
+          }
+        >
+          <View testID="split-card" class="h-20 rounded-lg border border-line" />
+        </Split>
       </View>
     </View>
   );

@@ -1,0 +1,48 @@
+{
+  "title": "验收表",
+  "sheet": "验收",
+  "col": {
+    "standard": "标准",
+    "kind": "类型",
+    "method": "验证方式",
+    "result": "结果",
+    "proof": "证据",
+    "compare": "对比",
+    "media": "附件",
+    "module": "模块",
+    "severity": "严重度",
+    "verifier": "验证人",
+    "verifiedAt": "验证时间",
+    "toIssue": "转工单"
+  },
+  "kind": {
+    "standard": "标准",
+    "supplement": "补充",
+    "finding": "走查发现"
+  },
+  "method": {
+    "test": "自动测试",
+    "vdp": "VDP 截图",
+    "manual": "人工"
+  },
+  "result": {
+    "pending": "待验",
+    "pass": "通过",
+    "fail": "不通过",
+    "na": "不适用"
+  },
+  "view": {
+    "table": "表格",
+    "gallery": "走查",
+    "board": "按结果"
+  },
+  "heading": "验收标准",
+  "defaultLabel": "默认",
+  "locked": "工单已派发，验收表第 {row} 行的「标准」不能再改；需要补充请新加一行",
+  "removed": "工单已派发，验收表第 {row} 行是派发时的标准，不能删除",
+  "standardColumn": "工单已派发，验收表的「标准」列不能删除或改类型",
+  "noRow": "验收表里没有行 {row}",
+  "noTable": "工单 #{number} 没有验收表",
+  "evidenceSource": "要给一个来源：本机图片路径（sourcePath）或附件 id（attachmentId），只给一个",
+  "checkPasses": "`{check}` 通过"
+}

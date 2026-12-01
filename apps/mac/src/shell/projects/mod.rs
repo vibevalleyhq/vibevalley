@@ -1,6 +1,7 @@
 mod git;
 mod lifecycle;
 mod sidebar;
+pub(in crate::shell) use sidebar::CHAT_PANE_VIEW;
 #[cfg(test)]
 mod tests;
 

@@ -21,8 +21,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "draft",
           "acts": []
@@ -67,8 +65,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "queued",
           "acts": []
@@ -106,8 +102,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "queued",
           "acts": []
@@ -152,8 +146,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "queued",
           "acts": []
@@ -206,8 +198,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "working",
           "acts": []
@@ -292,8 +282,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "reviewing",
           "acts": []
@@ -373,8 +361,6 @@
         "questions": [],
         "description": "",
         "blockedBy": [],
-        "criteria": [],
-        "checks": [],
         "stage": {
           "state": "done",
           "acts": []
@@ -3363,7 +3349,10 @@
       "model": "moss-live"
     },
     "vision": null,
-    "scenePolicies": []
+    "scenePolicies": [],
+    "chat": {
+      "ready": true
+    }
   },
   "provider.update": {
     "revision": 3,
@@ -3479,7 +3468,10 @@
       "model": "moss-live"
     },
     "vision": null,
-    "scenePolicies": []
+    "scenePolicies": [],
+    "chat": {
+      "ready": true
+    }
   },
   "provider.verify": {
     "revision": 3,
@@ -3595,7 +3587,10 @@
       "model": "moss-live"
     },
     "vision": null,
-    "scenePolicies": []
+    "scenePolicies": [],
+    "chat": {
+      "ready": true
+    }
   },
   "voice.moss.verify": {
     "problem": ""

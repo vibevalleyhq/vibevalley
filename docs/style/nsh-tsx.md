@@ -108,7 +108,7 @@ export function PendingApprovals(props: { conversationId: string }) {
    - **Workspace Chat**（`apps/mac/ui/workspace/ChatPane.tsx`）：立即清空 `draft` 与 `attachedFiles`，分配负局部序号 `seq = --localSeq` 记入 `inFlightOptimistic` 并通过 `mergeChatSteps` 插入 `user/message` 占位，新建会话期间将阶段置为 `"starting"`。
    - **Channel Chat**（`apps/mac/ui/features/channel/model/composing.ts`、`apps/mac/ui/features/channel/views/MessageList.tsx`）：`createComposer` 立即执行 `edit("", 0)` 与 `ways.sent?.()`，未确认发送经 `chatSay`（`defineIntent`）与 `pendingLines` 渲染 `"sending"` / `"failed"` 占位，待服务端带相同 `sendKey` 的消息到达 `followed` 后自动替换。
    - **FarmPhone**（`apps/mac/ui/farm/FarmPhone.tsx`）与 **Mobile**（`apps/mobile/src/features/ChannelsTab.tsx`）：同样遵循发送即时清空草稿、请求期间不阻塞连续输入体验的乐观交互约定。
-2. **防慢启动初始空 `history` 擦除在途占位**：会话尚未就绪或慢启动时，服务端首次推送的 `history` 可能为空列表。`WorkspaceChatPane` 在处理 `history` 事件时应保留仍在 `inFlightOptimistic` 且尚未被 `incomingUserTexts` 回显的本地负 `seq` 占位，仅清理已落地或被回显替代的占位，防止消息闪失。
+2. **防慢启动初始空 `history` 擦除在途占位**：会话尚未就绪或慢启动时，服务端首次推送的 `history` 可能为空列表。`WorkspaceChatPane` 在处理 `history` 事件时应保留仍在 `inFlightOptimistic` 且尚未按 `sendKey` 配到回显的本地负 `seq` 占位，仅清理已落地或被回显替代的占位，防止消息闪失。
 3. **失败恢复草稿但不覆盖新输入**：发送失败执行回滚（如 `ChatPane.tsx` 的 `rollbackOptimistic` 或 `FarmPhone.tsx` 的 `catch` 分支）删除失败占位并恢复原草稿时，应先校验当前输入仍为空（`untracked(draft) === ""` / `untracked(input) === ""`）且附件列表为空后再回填，严禁覆盖用户在等待期间重新键入的新内容。
 4. **`sendKey` 幂等**：所有频道发送与失败重试（`composing.ts` 的 `chatSay`、`FarmPhone.tsx` 的 `pendingKey` 等）应生成并复用稳定的 `sendKey`（`newSendKey()`），失败重试沿用原 `sendKey`，确保网络超时重试不会产生重复消息。
 
@@ -134,3 +134,5 @@ export function PendingApprovals(props: { conversationId: string }) {
 | `vibevalley/no-component-interval` | 组件内直接调用 `setInterval` | 改用 `useNow(ms)` 或 `useInterval` |
 | `vibevalley/nsh-no-direct-storage-in-event` | 输入或拖拽事件回调内直接同步写入 `localStorage` / `Storage` | 改用 `drafts.text` 缓冲、`createPersistentStorage` 合并或带相等性守卫的 `prefs` |
 | `vibevalley/nsh-keymap-no-text-signal` | `keymap.bind` 所在的 `effect` 内直接读取原始文本信号（如 `text()`、`draft()`） | 抽成 `computed()` 布尔条件（如 `isEmpty`、`menuOpen`）作为 `effect` 守卫 |
+| `vibevalley/no-base-popup` | `design/` 之外从 `nsh/base` 引入 `Popover`、`Menu`、`ContextMenu`、`Select`、`Combobox`、`DatePicker`（关闭时按下落到下方，也不在层栈上） | 从 `design/Popover.tsx`、`design/Menu.tsx`（含 `ContextMenu`）、`design/Field.tsx` 的 `Select`、`design/Combobox.tsx`、`design/DatePicker.tsx` 引入（[层栈](docs/subsystems/app.md#页面状态与数据流)） |
+| `vibevalley/no-blur-dismiss` | `design/` 之外在 `onBlur` 里提交、保存、关闭或结束编辑 | 用 `design/Layer.tsx` 的 `<EditSession>`，或给 design `TextInput` 传 `onCommit`；`onBlur` 只跟踪焦点 |

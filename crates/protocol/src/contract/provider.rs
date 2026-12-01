@@ -390,6 +390,9 @@ pub struct ProviderStatus {
     #[serde(default)]
     pub scene_policies: Vec<ProviderScenePolicy>,
     pub web_search: Option<WebSearchConfig>,
+    /// Whether the orchestrator can chat: the same verdict as `SettingsStatus.readiness.orchestrator` and `vibevalley doctor`.
+    #[serde(default)]
+    pub chat: Readiness,
 }
 
 #[skip_serializing_none]

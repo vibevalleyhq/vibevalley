@@ -1,5 +1,5 @@
 import { context, effect, keymap, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
-import { Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { Issue } from "@vibevalley/protocol";
@@ -9,6 +9,7 @@ import { useCopy } from "../../../design/copy";
 import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { Menu } from "../../../design/Menu";
 import { motionClass, popupTransition } from "../../../design/motion";
 import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";

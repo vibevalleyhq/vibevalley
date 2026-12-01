@@ -101,8 +101,6 @@
             "options": []
           }
         ],
-        "criteria": [],
-        "checks": [],
         "lastRun": {
           "startedAt": 1795032463964,
           "endedAt": 1795032464028,
@@ -161,8 +159,6 @@
         "deliver": "change",
         "findings": [],
         "questions": [],
-        "criteria": [],
-        "checks": [],
         "lastRun": {
           "startedAt": 1795032463754,
           "endedAt": 1795032463823,

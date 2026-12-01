@@ -218,6 +218,7 @@ impl Shell {
                 worktrees: Vec::new(),
                 worktree_activity: HashMap::new(),
                 log: Vec::new(),
+                lines: None,
                 git_error: None,
                 git_busy: false,
                 index: None,

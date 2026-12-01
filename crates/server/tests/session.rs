@@ -122,7 +122,7 @@ fn a_log_is_kept_read_back_and_only_grows() {
     let tr = Trajectory::open(ctx.clone());
     tr.with_log("w1", |j| {
         j.run_started("r7");
-        j.asked("加分页", vec![], &[]);
+        j.asked("加分页", vec![], None, &[]);
         bash(j, "c1", "ls", Some("{}"), &[]);
         j.tool_ended("c1", "a\nb", true, &[]);
         j.run_ended("r7", vibevalley_protocol::Outcome::Completed);

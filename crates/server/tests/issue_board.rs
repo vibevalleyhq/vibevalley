@@ -17,7 +17,7 @@ fn new(title: &str, repo: Option<&Path>) -> NewIssue {
     NewIssue {
         title: title.into(),
         description: format!("{title}, please."),
-        criteria: vec!["it is there".into()],
+        acceptance: vec!["it is there".into()],
         repo: repo.map(Path::to_path_buf),
         agent: "t".into(),
         ..Default::default()
@@ -63,7 +63,10 @@ fn an_issue_runs_directly_in_repo_records_commit_receipt_and_completes() {
     );
     assert!(!w.dir.path().join("worktrees").exists());
     assert!(prompts.lock().unwrap()[0].starts_with("Add the feature"));
-    assert!(prompts.lock().unwrap()[0].contains("1. it is there"));
+    assert!(
+        prompts.lock().unwrap()[0].contains("- r1 [标准] it is there"),
+        "the brief names the acceptance row by id"
+    );
     let inbox = board_bundle(&w.board).inbox.items;
     assert_eq!(inbox.len(), 1);
     assert_eq!(inbox[0].kind, vibevalley_protocol::InboxKind::Review);

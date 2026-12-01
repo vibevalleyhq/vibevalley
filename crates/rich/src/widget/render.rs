@@ -53,7 +53,7 @@ pub fn VvWidget(props: VvWidgetProps, cx: Scope<VvWidgetEvent>) -> impl IntoElem
     });
 
     view().test_id("vv-widget").flex_col().my(px(4.0)).max_w(relative(1.0)).child(dynamic(move || {
-        let (source, props_json, context_json) = (props.source.get(), props.props_json.get(), props.context_json.get());
+        let (source, widget_props, context_json) = (props.source.get(), props.props.get(), props.context_json.get());
         let limits = if props.task_mode.get() {
             WidgetLimits::for_task_mode()
         } else {
@@ -64,13 +64,13 @@ pub fn VvWidget(props: VvWidgetProps, cx: Scope<VvWidgetEvent>) -> impl IntoElem
         if let Some(fault) = active_fault.get() {
             return render_fault_boundary(&fault, &props, &state_snapshot, local_state, active_fault, cx);
         }
-        let ctx_info = build_widget_context(props_json.as_deref(), context_json.as_deref(), dark(), false);
+        let ctx_info = build_widget_context(widget_props.as_ref(), context_json.as_deref(), dark(), false);
         match eval_widget_render(source.as_str(), &state_snapshot, &ctx_info, limits) {
             Ok(outcome) => {
                 let dispatcher: EventDispatcher = Rc::new(move |handler_id: &str, event_val: Option<Value>| {
                     let cur_state = local_state.get_untracked();
                     let cur_ctx = build_widget_context(
-                        props.props_json.get_untracked().as_deref(),
+                        props.props.get_untracked().as_ref(),
                         props.context_json.get_untracked().as_deref(),
                         dark(),
                         false,
@@ -102,9 +102,8 @@ pub fn VvWidget(props: VvWidgetProps, cx: Scope<VvWidgetEvent>) -> impl IntoElem
                         Err(fault) => active_fault.set(Some(fault)),
                     }
                 });
-                let mut box_el = frame_box(AdaptiveUi::LINE, AdaptiveUi::PAGE, 8.0, 12.0)
-                    .test_id("widget-surface")
-                    .max_w(relative(1.0));
+                // No frame of its own: the host block draws the one frame, so the widget's cards are the only boxes inside.
+                let mut box_el = vstack(8.0).test_id("widget-surface").max_w(relative(1.0));
                 if let Some(h) = props.height.get().filter(|&v| v > 0) {
                     box_el = box_el.min_h(px(h as f32));
                 }

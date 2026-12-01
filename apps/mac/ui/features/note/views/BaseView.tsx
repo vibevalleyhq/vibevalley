@@ -1,5 +1,4 @@
-import { computed, keymap, List, PanResponder, signal, Text, untracked, View } from "nsh";
-import { Popover } from "nsh/base";
+import { computed, keymap, List, PanResponder, signal, Text, untracked, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -16,6 +15,7 @@ import {
   type BaseRunAgentColumnResult,
   type BaseSummaryOp,
   type BaseUpsertRowRequest,
+  type BaseSheetMeta,
   type BaseViewConfig,
   type BaseViewKind,
   type BaseViewMutateRequest,
@@ -30,7 +30,10 @@ import { Button } from "../../../design/Button";
 import { SearchField } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { SelectionLayer } from "../../../design/Layer";
 import { Banner, Empty, Pressable, Scroll } from "../../../design/layout";
+import { Menu, MenuItem } from "../../../design/Menu";
+import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import { Dot, type DotTone } from "../../../design/Tag";
 import { estimateLabelWidth } from "../../../design/textOverflow";
@@ -51,21 +54,19 @@ import {
   BASE_ROW_HEIGHT,
   baseCardShowsCell,
   baseCellAsText,
-  baseRowDensityKey,
-  baseRowDensityOf,
   columnKindIcon,
   columnWidthPx,
   findSelectOption,
   formatCompactDateCell,
   optionToneLook,
   rowTitleOf,
-  setBaseRowDensity,
   timelineViewOf,
   summaryOpLabel,
 } from "./baseModel";
 import { BaseRowDrawer } from "./BaseRowDrawer";
 import { AddColumnPopover, ColumnSchemaPopover, type ColumnQuickActions } from "./BaseSchemaPopover";
 import { AddViewPopover, BaseFieldsPopover, BaseFilterPopover, BaseGroupPopover, BaseSortPopover } from "./BaseToolbarPopovers";
+import { CompareReviewer, type CompareReviewWrites } from "./CompareReviewer";
 
 const DAY_MS = 86_400_000;
 // Where a timeline row's track starts and ends inside the box: the row's px-3 plus the w-56 title column, and px-3.
@@ -110,11 +111,73 @@ interface BaseViewProps {
   readonly onCreatePageForRow?: ((row: BaseRow) => Promise<NoteId | undefined>) | undefined;
 }
 
+/** The sheet's name beside the view switch; with more than one sheet it opens a list to change to another. */
+function SheetPicker(props: { readonly sheets: readonly BaseSheetMeta[]; readonly active: BaseSheetMeta; readonly onPick: (id: string) => void }) {
+  const title = () => (
+    <View testID="base-sheet-picker" class="h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-hover aria-expanded:bg-selected">
+      <Text class="text-sm font-semibold text-ink">{props.active.name}</Text>
+      <Text class="text-2xs text-faint tabular-nums">{String(props.active.rowCount)}</Text>
+      <If when={props.sheets.length > 1}>
+        <Icon name="expand" size={10} tone="muted" />
+      </If>
+    </View>
+  );
+  return (
+    <If when={props.sheets.length > 1} else={title()}>
+      <Menu
+        placement="bottom"
+        align="start"
+        offset={4}
+        popupClass="min-w-44 max-h-80 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float"
+        trigger={title()}
+      >
+        <Each of={props.sheets} key={(sh) => sh.id}>
+          {(sh) => (
+            <MenuItem
+              testID={`base-sheet-${sh().id}`}
+              onSelect={() => props.onPick(sh().id)}
+              class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+            >
+              <Text class={`min-w-0 flex-1 truncate text-sm ${sh().id === props.active.id ? "text-ink" : "text-muted"}`}>{sh().name}</Text>
+              <Text class="text-2xs text-faint tabular-nums">{String(sh().rowCount)}</Text>
+            </MenuItem>
+          )}
+        </Each>
+      </Menu>
+    </If>
+  );
+}
+
+/** Two columns of three dots: no reicon draws a grip, and a ⋯ would read as a menu. Shown in place of the row number while the row is hovered. */
+function RowGrip() {
+  const dot = "size-0.5 rounded-full bg-faint";
+  return (
+    <View
+      testID="base-row-grip"
+      class="pointer-events-none absolute inset-0 items-center justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+    >
+      <View class="flex-row gap-0.5">
+        <View class="gap-0.5">
+          <View class={dot} />
+          <View class={dot} />
+          <View class={dot} />
+        </View>
+        <View class="gap-0.5">
+          <View class={dot} />
+          <View class={dot} />
+          <View class={dot} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function BaseView(props: BaseViewProps) {
   const allAgents = useAgents();
   const filterText = signal("");
   const selectedRowId = signal<string | undefined>(undefined);
   const reviewLightboxRowId = signal<string | undefined>(undefined);
+  const compareReviewRowId = signal<string | undefined>(undefined);
   const localViewKind = signal<BaseViewKind | undefined>(undefined);
   const timelineScale = signal<"week" | "month">("week");
   const runningColumnId = signal<string | undefined>(undefined);
@@ -156,6 +219,8 @@ export function BaseView(props: BaseViewProps) {
     return dst !== undefined && dst !== src ? dst : undefined;
   });
 
+  // The grid and its header: a press there moves the cell focus itself; a press anywhere else lets it go.
+  let gridRegion: ViewRef | undefined;
   let estimatedRowHeight = 32;
   const colLayouts = new Map<string, BoxBounds>();
   const laneLayouts = new Map<string, BoxBounds>();
@@ -183,9 +248,8 @@ export function BaseView(props: BaseViewProps) {
       },
   );
   const viewKind = computed((): BaseViewKind => localViewKind() ?? props.snapshot?.activeViewKind ?? activeView().kind);
-  const rowDensityKey = computed(() => baseRowDensityKey(props.note.id, activeView().id));
-  const rowDensity = computed(() => baseRowDensityOf(rowDensityKey()));
-  const rowHeight = computed(() => BASE_ROW_HEIGHT[rowDensity()]);
+  const rowHeight = computed(() => BASE_ROW_HEIGHT[activeView().rowDensity ?? "default"]);
+  const showEmptyFields = computed(() => activeView().showEmptyFields === true);
   const tableScrolledToEnd = signal(false);
   const tableScrollY = signal(0);
   const rawColumns = computed(() => props.snapshot?.columns ?? []);
@@ -211,6 +275,7 @@ export function BaseView(props: BaseViewProps) {
 
   const summaries = computed(() => props.snapshot?.summaries ?? []);
   const sheets = computed(() => props.snapshot?.sheets ?? []);
+  const activeSheet = computed(() => sheets().find((sh) => sh.id === sheetId()) ?? sheets()[0]);
   const namedViews = computed(() => props.snapshot?.views ?? []);
 
   const columnsById = computed(() => new Map(columns().map((c) => [c.id, c])));
@@ -395,7 +460,6 @@ export function BaseView(props: BaseViewProps) {
         keymap.bind("right", () => navigateCell(cur.rowId, cur.colId, "right"), { when: "always" }),
         keymap.bind("tab", () => navigateCell(cur.rowId, cur.colId, "next"), { when: "always" }),
         keymap.bind("shift+tab", () => navigateCell(cur.rowId, cur.colId, "prev"), { when: "always" }),
-        keymap.bind("escape", () => focusedCell.set(undefined), { when: "always" }),
       ];
       return () => {
         for (const off of offs) off();
@@ -442,10 +506,10 @@ export function BaseView(props: BaseViewProps) {
     const gColId = groupColumnId();
     return columns().filter((c) => c.kind !== "media" && c.kind !== "agentAction" && c.id !== tColId && c.id !== gColId);
   });
-  // A card leaves out the fields the row has nothing in, so each card shows up to three that say something.
+  // Unless the view asks for empty fields, a card leaves out the ones the row has nothing in, so each card shows up to three that say something.
   const previewColumnsOf = (row: BaseRow): readonly BaseColumn[] =>
     previewCandidates()
-      .filter((c) => baseCardShowsCell(c, row.cells[c.id]))
+      .filter((c) => showEmptyFields() || baseCardShowsCell(c, row.cells[c.id]))
       .slice(0, 3);
 
   const formatPreviewCell = (row: BaseRow, col: BaseColumn): string => {
@@ -496,6 +560,8 @@ export function BaseView(props: BaseViewProps) {
       case "media":
       case "multiSelect":
         return 120;
+      case "compare":
+        return 140;
       case "url":
       case "noteRef":
       case "issueRef":
@@ -694,6 +760,29 @@ export function BaseView(props: BaseViewProps) {
     ).catch((err) => toast(reasonOf(err), "bad"));
   };
 
+  /** A compare cell opens the compare reviewer at its row; any other media cell the review lightbox. */
+  const openMedia = (rowId: string, colId: string) => {
+    if (columns().find((c) => c.id === colId)?.kind === "compare") compareReviewRowId.set(rowId);
+    else reviewLightboxRowId.set(rowId);
+  };
+  const compareWrites: CompareReviewWrites = {
+    setCells: (rowId, cells) => {
+      const row = untracked(filteredRows).find((r) => r.id === rowId);
+      if (!row) return;
+      for (const [colId, value] of Object.entries(cells)) commitCell(row, colId, value);
+    },
+    addRow: (cells, rowId) =>
+      void Promise.resolve(
+        props.onUpsertRow({
+          id: props.note.id,
+          ...(sheetId() ? { sheetId: sheetId() } : {}),
+          ...(rowId ? { rowId } : {}),
+          cells: { ...cells },
+          origin: "user",
+        }),
+      ).catch((err) => toast(reasonOf(err), "bad")),
+  };
+
   const reviewLightboxIndex = computed(() => {
     const id = reviewLightboxRowId();
     if (id === undefined) return undefined;
@@ -716,30 +805,20 @@ export function BaseView(props: BaseViewProps) {
 
         <View class="shrink-0 gap-2 border-b border-line bg-side px-3 py-2">
           <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
-            <If when={sheets().length > 0}>
-              <View testID="base-sheet-tabs" class="flex-row items-center gap-1">
-                <Each of={sheets()} key={(s) => s.id}>
-                  {(sh) => {
-                    const active = () => sh().id === sheetId();
-                    return (
-                      <View
-                        role="tab"
-                        testID={`base-sheet-tab-${sh().id}`}
-                        accessibilityState={{ selected: active() }}
-                        onPress={() => {
-                          localViewKind.set(undefined);
-                          props.onSelectView(sh().id, "");
-                        }}
-                        class="group h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-hover"
-                      >
-                        <Text class={`text-sm font-semibold ${active() ? "text-ink" : "text-muted group-hover:text-ink"}`}>{sh().name}</Text>
-                        <Text class="text-2xs text-faint tabular-nums">{String(sh().rowCount)}</Text>
-                      </View>
-                    );
-                  }}
-                </Each>
-              </View>
-              <View class="mx-1 h-4 w-px bg-line" />
+            <If when={activeSheet()}>
+              {(sheet) => (
+                <>
+                  <SheetPicker
+                    sheets={sheets()}
+                    active={sheet()}
+                    onPick={(id) => {
+                      localViewKind.set(undefined);
+                      props.onSelectView(id, "");
+                    }}
+                  />
+                  <View class="mx-1 h-4 w-px bg-line" />
+                </>
+              )}
             </If>
 
             <Segmented
@@ -806,12 +885,8 @@ export function BaseView(props: BaseViewProps) {
                 columns={rawColumns()}
                 canMutate={props.onMutateView !== undefined}
                 onMutateView={(req) => props.onMutateView?.(req)}
-                rowDensity={rowDensity()}
-                onRowDensityChange={viewKind() === "table" ? (d) => setBaseRowDensity(rowDensityKey(), d) : undefined}
+                viewKind={viewKind()}
               />
-            </If>
-            <If when={props.onMutateColumn !== undefined}>
-              <AddColumnPopover noteId={props.note.id} sheetId={sheetId()} disabled={isGlobalBusy()} onMutateColumn={(req) => props.onMutateColumn?.(req)} />
             </If>
             <SearchField
               quiet
@@ -826,9 +901,12 @@ export function BaseView(props: BaseViewProps) {
             <Text testID="base-rows-count" class="text-2xs text-muted tabular-nums">
               {t("web.note.base.rowsCount", { n: filteredRows().length })}
             </Text>
-            <Button size="control" tone="primary" icon="add" testID="base-add-row" disabled={isGlobalBusy()} onPress={() => addRow()}>
-              {t("web.note.base.addRow")}
-            </Button>
+            {/* The table adds rows from its own last line; the other views have no such line. */}
+            <If when={viewKind() !== "table"}>
+              <Button size="control" tone="primary" icon="add" testID="base-add-row" disabled={isGlobalBusy()} onPress={() => addRow()}>
+                {t("web.note.base.addRow")}
+              </Button>
+            </If>
           </View>
         </View>
 
@@ -843,7 +921,13 @@ export function BaseView(props: BaseViewProps) {
         </If>
 
         <View class="min-h-0 min-w-0 flex-1 flex-row">
-          <View class="min-h-0 min-w-0 flex-1">
+          <SelectionLayer active={focusedCell() !== undefined} name="base-cells" inside={() => gridRegion} onClear={() => focusedCell.set(undefined)} />
+          <View
+            ref={(el) => {
+              gridRegion = el;
+            }}
+            class="min-h-0 min-w-0 flex-1"
+          >
             <If when={props.snapshot !== undefined} else={<Empty icon="log">{t("web.note.base.empty")}</Empty>}>
               <If when={viewKind() === "table"}>
                 <Scroll
@@ -880,7 +964,7 @@ export function BaseView(props: BaseViewProps) {
                             class="relative z-30 min-h-7 flex-row items-center border-b border-line bg-page px-3"
                             style={{ transform: [{ translateY: tableScrollY() }] }}
                           >
-                            <View class="w-10 shrink-0 justify-center">
+                            <View class="w-8 shrink-0 items-center justify-center">
                               <Text class="text-2xs text-faint">#</Text>
                             </View>
                             <Each of={columns()} key={(col) => col.id}>
@@ -1014,14 +1098,22 @@ export function BaseView(props: BaseViewProps) {
                                 );
                               }}
                             </Each>
+                            <If when={props.onMutateColumn !== undefined}>
+                              <AddColumnPopover
+                                noteId={props.note.id}
+                                sheetId={sheetId()}
+                                disabled={isGlobalBusy()}
+                                onMutateColumn={(req) => props.onMutateColumn?.(req)}
+                              />
+                            </If>
                           </View>
 
                           <List testID="base-table-rows" viewport="parent" each={filteredRows()} keyExtractor={(r) => r.id} estimatedItemSize={rowHeight()}>
                             {(row, idx) => {
                               const selected = () => isRowSelected(row().id);
                               const isDropTarget = () => isRowDropTarget(row().id);
+                              // The row number is the handle: a press selects the row, a vertical drag past a few points moves it.
                               const rowDragPan = PanResponder.create({
-                                onStartShouldSetPanResponder: () => props.onMutateRow !== undefined,
                                 onMoveShouldSetPanResponder: (_, g) => props.onMutateRow !== undefined && Math.abs(g.dy) > 3,
                                 onPanResponderGrant: () => {
                                   draggingRowId.set(row().id);
@@ -1054,24 +1146,22 @@ export function BaseView(props: BaseViewProps) {
                                     selected() ? "bg-selected" : "bg-page hover:bg-hover"
                                   } ${isDropTarget() ? "border-t-2 border-t-focus" : ""}`}
                                 >
-                                  <View class="relative w-10 shrink-0 flex-row items-center">
+                                  <View testID={`base-row-drag-${row().id}`} {...rowDragPan.panHandlers} class="w-8 shrink-0 flex-row items-center">
                                     <Pressable
                                       role="button"
                                       testID={`base-row-open-${row().id}`}
                                       onPress={() => selectedRowId.set(row().id)}
-                                      class="h-6 min-w-0 flex-1 justify-center rounded-xs hover:bg-selected"
+                                      class="relative h-6 min-w-0 flex-1 items-center justify-center rounded-xs hover:bg-selected"
                                     >
-                                      <Text class="text-2xs text-faint tabular-nums">{String(idx() + 1)}</Text>
-                                    </Pressable>
-                                    <If when={props.onMutateRow !== undefined}>
                                       <View
-                                        testID={`base-row-drag-${row().id}`}
-                                        {...rowDragPan.panHandlers}
-                                        class="absolute top-1 right-0 z-10 size-4 items-center justify-center rounded-xs opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-selected"
+                                        class={`absolute inset-0 items-center justify-center ${props.onMutateRow !== undefined ? "group-hover:opacity-0 group-focus-within:opacity-0" : ""}`}
                                       >
-                                        <Icon name="more" size={11} tone="faint" />
+                                        <Text class="text-2xs text-faint tabular-nums">{String(idx() + 1)}</Text>
                                       </View>
-                                    </If>
+                                      <If when={props.onMutateRow !== undefined}>
+                                        <RowGrip />
+                                      </If>
+                                    </Pressable>
                                   </View>
 
                                   <Each of={columns()} key={(col) => col.id}>
@@ -1108,7 +1198,7 @@ export function BaseView(props: BaseViewProps) {
                                             onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
                                             onOpenNote={props.onOpenNote}
                                             onOpenIssue={props.onOpenIssue}
-                                            onOpenMedia={(rId) => reviewLightboxRowId.set(rId)}
+                                            onOpenMedia={openMedia}
                                           />
                                         </View>
                                       );
@@ -1153,7 +1243,7 @@ export function BaseView(props: BaseViewProps) {
                               testID="base-table-summary"
                               class={`min-h-8 flex-row items-center border-t border-line px-3 ${summaries().length > 0 ? "bg-side" : ""}`}
                             >
-                              <View class="w-10 shrink-0 justify-center">
+                              <View class="w-8 shrink-0 items-center justify-center">
                                 <If when={summaries().length > 0}>
                                   <Text class="text-2xs font-semibold text-muted">Σ</Text>
                                 </If>
@@ -1348,7 +1438,7 @@ export function BaseView(props: BaseViewProps) {
                                                 {(col) => (
                                                   <View class="flex-row items-center gap-2">
                                                     <Text class="w-16 shrink-0 truncate text-2xs text-faint">{col().name}</Text>
-                                                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{formatPreviewCell(r(), col())}</Text>
+                                                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{formatPreviewCell(r(), col()) || "—"}</Text>
                                                   </View>
                                                 )}
                                               </Each>
@@ -1411,6 +1501,7 @@ export function BaseView(props: BaseViewProps) {
                             columns={columns()}
                             titleColumnId={titleColumnId()}
                             gallery={activeView().gallery}
+                            showEmptyFields={showEmptyFields()}
                             width={galleryCardWidth()}
                             notes={props.notes}
                             issues={props.issues}
@@ -1424,7 +1515,7 @@ export function BaseView(props: BaseViewProps) {
                             onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
                             onOpenNote={props.onOpenNote}
                             onOpenIssue={props.onOpenIssue}
-                            onOpenMedia={(rId) => reviewLightboxRowId.set(rId)}
+                            onOpenMedia={openMedia}
                           />
                         )}
                       </Each>
@@ -1639,7 +1730,7 @@ export function BaseView(props: BaseViewProps) {
             onRunAgentRow={(colId, rowId) => runAgentColumn(colId, [rowId])}
             onOpenNote={props.onOpenNote}
             onOpenIssue={props.onOpenIssue}
-            onOpenMedia={(rId) => reviewLightboxRowId.set(rId)}
+            onOpenMedia={openMedia}
             onCreatePageForRow={props.onCreatePageForRow}
             onSetRowInTree={props.onSetRowInTree}
             onDeleteRow={
@@ -1656,6 +1747,15 @@ export function BaseView(props: BaseViewProps) {
           />
         </View>
 
+        <CompareReviewer
+          open={compareReviewRowId() !== undefined}
+          rows={filteredRows()}
+          columns={columns()}
+          noteId={props.note.id}
+          startRowId={compareReviewRowId()}
+          writes={compareWrites}
+          onClose={() => compareReviewRowId.set(undefined)}
+        />
         <VisualReviewLightbox
           rows={filteredRows()}
           columns={columns()}

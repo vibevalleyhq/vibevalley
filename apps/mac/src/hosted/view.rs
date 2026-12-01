@@ -39,6 +39,8 @@ pub struct HostedView {
     /// Last rev the view reported applied, per topic (updated directly on the engine thread).
     applied: Arc<parking_lot::Mutex<HashMap<String, u64>>>,
     ready: bool,
+    /// The surface committed a tree after the script applied a pushed frame: what it draws is no longer the bare first render.
+    has_content: bool,
     /// The view's engine (its QuickJS VM) runs; `false` only for a [`HostedView::deferred`] view before [`HostedView::start`].
     started: bool,
     errors: Vec<String>,
@@ -251,6 +253,8 @@ impl HostedView {
             }
         })
         .detach();
+        // nsh notifies the app view after each commit to its surface.
+        cx.observe(&app, |this: &mut Self, _, cx| this.on_commit(cx)).detach();
         cx.spawn(async move |this, cx| {
             while let Some(message) = err_rx.recv().await {
                 if this.update(cx, |view, _| view.errors.push(message)).is_err() {
@@ -265,6 +269,7 @@ impl HostedView {
             outbox: Outbox::default(),
             applied,
             ready: false,
+            has_content: false,
             started: start,
             errors: Vec::new(),
             _bridge: client,
@@ -305,6 +310,21 @@ impl HostedView {
 
     pub fn is_ready(&self) -> bool {
         self.ready
+    }
+
+    /// Whether the view has drawn a frame pushed by the host (see [`HostedView::has_content`]); notifies its observers once it has.
+    fn on_commit(&mut self, cx: &mut Context<Self>) {
+        if self.has_content || !self.ready || self.applied.lock().is_empty() {
+            return;
+        }
+        self.has_content = true;
+        cx.notify();
+    }
+
+    /// The view has committed a tree that shows at least one frame the host pushed after `Ready`, so mounting it no
+    /// longer shows an empty first render.
+    pub fn has_content(&self) -> bool {
+        self.has_content
     }
 
     pub fn view_name(&self) -> &str {

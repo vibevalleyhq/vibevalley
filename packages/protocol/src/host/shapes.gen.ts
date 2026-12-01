@@ -30,7 +30,11 @@ export type HostGitWorktree = { path: string, branch?: string, main: boolean, lo
 
 export type HostGitCommit = { id: string, short: string, summary: string, author: string, time: number, };
 
-export type HostGitPanelFrame = { repo: boolean, branch?: string, head?: string, upstream?: string, ahead?: number, behind?: number, staged?: Array<HostGitFileRow>, changes?: Array<HostGitFileRow>, conflicts?: Array<HostGitFileRow>, branches?: Array<HostGitBranch>, worktrees?: Array<HostGitWorktree>, log?: Array<HostGitCommit>, error?: string, busy: boolean, };
+export type HostGitPanelFrame = { repo: boolean, branch?: string, head?: string, upstream?: string, ahead?: number, behind?: number, staged?: Array<HostGitFileRow>, changes?: Array<HostGitFileRow>, conflicts?: Array<HostGitFileRow>, branches?: Array<HostGitBranch>, worktrees?: Array<HostGitWorktree>, log?: Array<HostGitCommit>,
+/**
+ * Lines the uncommitted changes add and remove against `HEAD`.
+ */
+added?: number, removed?: number, error?: string, busy: boolean, };
 
 export const HostPaletteModeValues = ["commands", "files", "search"] as const;
 export type HostPaletteMode = (typeof HostPaletteModeValues)[number];

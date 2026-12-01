@@ -39,7 +39,8 @@ pub(crate) fn exec_open_pane(shell: &mut Shell, params: &VdpShellOpenPaneParams,
         "terminal" => shell.new_terminal(None, window, cx),
         "chat" => {
             let runtime = extra.get("runtime").and_then(Value::as_str).map(str::to_string);
-            shell.new_chat(runtime, window, cx);
+            let session = extra.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
+            shell.open_chat_tab(runtime, session, window, cx);
         }
         "hosted" => {
             let module = extra
@@ -286,6 +287,8 @@ fn run_shell_command(shell: &mut Shell, cmd: &str, window: &mut Window, cx: &mut
         "close_palette" => shell.close_palette(window, cx),
         "query" => shell.on_action(Action::PaletteQuery { query: arg.into() }, window, cx),
         "toggle_theme" => shell.toggle_theme(cx),
+        "toggle_sidebar" => shell.toggle_sidebar(cx),
+        "toggle_inspector" => shell.toggle_inspector(cx),
         "save" => shell.save_now(cx),
         "send" => {
             let _ = exec_send_terminal_input(

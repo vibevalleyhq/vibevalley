@@ -1,11 +1,12 @@
 import { computed, signal, Text, View } from "nsh";
-import { Menu, MenuItem } from "nsh/base";
+import { MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
 import { Icon } from "../../design/Icon";
 import { Banner, Empty } from "../../design/layout";
+import { Menu } from "../../design/Menu";
 import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../../design/Skeleton";

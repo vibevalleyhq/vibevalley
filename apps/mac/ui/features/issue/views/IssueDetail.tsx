@@ -1,4 +1,4 @@
-import { Clipboard, computed, keymap, signal, Text, View } from "nsh";
+import { Clipboard, computed, signal, Text, View, type InputRef, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { list, t } from "@vibevalley/i18n";
@@ -10,6 +10,7 @@ import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import type { IconName } from "../../../design/icons";
+import { EditSession } from "../../../design/Layer";
 import { Markdown } from "../../../design/Markdown";
 import { motionClass } from "../../../design/motion";
 import { TextLink } from "../../../design/TextLink";
@@ -18,17 +19,18 @@ import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
 import { useAgent } from "../../../infra/agents";
-import { api, background, reasonOf } from "../../../infra/api";
+import { api, background } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { dateClockText, shortMomentText } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
 import { useIssueChanges } from "../../../infra/issueActions";
 import { ready, useQuery } from "../../../infra/query";
 import { plainText } from "../../../infra/rich";
-import { Link as A, useRouter } from "../../../infra/router";
+import { Link as A } from "../../../infra/router";
 import { createEffect, createMemo, untrack } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
-import { IssueBodyEditor, issueLinksQuery, IssueNotes, noteHref, useNotes } from "../../note";
+import { useVdpNode } from "../../../infra/vdpProbe";
+import { IssueBodyEditor, issueLinksQuery, IssueNotes, useNotes } from "../../note";
 import { SubagentProgress } from "../../session";
 import { createIssueActs } from "../model/acts";
 import type { Tone } from "../model/cards";
@@ -40,6 +42,7 @@ import { blockerIssuesOf, closedStatusOf, readOnlyNote, relationIssuesOf } from 
 import { issueMove, movedIssue } from "../model/moves";
 import { issueState } from "../model/overview";
 import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../model/write";
+import { acceptanceHost, AcceptanceProgressMark } from "./AcceptanceTable";
 import { ActLines } from "./ActLines";
 import { changedToast } from "./changeToast";
 import { ChangesBody, ChangesHead, ConflictFiles } from "./CloseDialog";
@@ -59,10 +62,9 @@ import {
   TagEditor,
   useOwnerLabel,
 } from "./IssueMetaControls";
-import { AnswerView, Criteria, DeliveryReceiptCard, OrchestratorIssueDetail, Question } from "./IssueSections";
+import { AnswerView, DeliveryReceiptCard, OrchestratorIssueDetail, Question } from "./IssueSections";
 import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
 import { Fold, IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, ReadOnlyValue, SheetLabel, useIssueDanger } from "./Sheet";
-import { parseCriterion, toggleCriterionLine } from "./TodoSections";
 
 export { OrchestratorIssueDetail };
 
@@ -84,7 +86,6 @@ export function IssueDetail(props: {
   onOpen?: ((id: string) => void) | undefined;
   onParent?: (() => void) | undefined;
 }) {
-  const router = useRouter();
   const chrome = IssueChromeContext();
   const issues = useIssues();
   const notesQuery = useNotes(() => ({}));
@@ -219,48 +220,6 @@ export function IssueDetail(props: {
   const extraProjects = computed(() => (live().projects ?? []).filter((p) => p !== s().repo));
   const discussesChannels = computed(() => (ready(issueLinks, undefined)?.backlinks ?? []).filter((l) => l.kind === "discusses" && l.sourceKind === "channel"));
   const attachAct = createAct();
-  const criteriaAct = createAct();
-  const criteriaOverride = signal<{ readonly issueId: string; readonly criteria: readonly string[] } | undefined>(undefined);
-  createEffect(
-    () => [live().id, live().criteria] as const,
-    ([curId, serverCriteria]) => {
-      const ov = untrack(criteriaOverride);
-      if (ov && (ov.issueId !== curId || (ov.criteria.length === serverCriteria.length && ov.criteria.every((v, i) => v === serverCriteria[i])))) {
-        criteriaOverride.set(undefined);
-      }
-    },
-    { defer: true },
-  );
-  const liveCriteria = computed(() => {
-    const ov = criteriaOverride();
-    return ov && ov.issueId === live().id ? ov.criteria : live().criteria;
-  });
-  const effectiveCriteriaRows = computed(() =>
-    liveCriteria().map((text, idx) => {
-      const base = s().criteria[idx];
-      return { text, ...(base?.result ? { result: base.result } : {}), ...(base?.proof ? { proof: base.proof } : {}) };
-    }),
-  );
-  const effectiveMet = computed(() => effectiveCriteriaRows().filter((r) => r.result === "met" || parseCriterion(r.text).checked).length);
-  const toggleCriterion = async (index: number) => {
-    if (!s().open || criteriaAct.busy()) return;
-    const prevLines = untrack(liveCriteria);
-    if (index < 0 || index >= prevLines.length) return;
-    const nextLines = prevLines.map((line, idx) => (idx === index ? toggleCriterionLine(line) : line));
-    const prevOverride = untrack(criteriaOverride);
-    criteriaOverride.set({ issueId: props.issue.id, criteria: nextLines });
-    try {
-      const updated = await criteriaAct.run(() => api.issue.update({ id: props.issue.id, criteria: nextLines }));
-      if (updated === undefined) {
-        criteriaOverride.set(prevOverride);
-      } else {
-        criteriaOverride.set({ issueId: props.issue.id, criteria: updated.criteria });
-      }
-    } catch (err) {
-      criteriaOverride.set(prevOverride);
-      toast(reasonOf(err), "bad");
-    }
-  };
   const hasAttachmentsSection = computed(() => s().open || (live().attachments?.length ?? 0) > 0);
   const addAttachment = (file: Attachment) => {
     const current = (live().attachments ?? []).map((a) => a.id);
@@ -275,7 +234,6 @@ export function IssueDetail(props: {
   const hasAboveProgress = computed(
     () => Boolean(s().ask) || Boolean(failedCheck()) || s().description !== "" || Boolean(live().bodyNoteId) || s().open || hasAttachmentsSection(),
   );
-  const progressBarPx = computed(() => (effectiveCriteriaRows().length === 0 ? 0 : Math.round((effectiveMet() / effectiveCriteriaRows().length) * 96)));
   const main = (
     <>
       <If when={s().ask}>
@@ -395,6 +353,7 @@ export function IssueDetail(props: {
         notes={allNotes()}
         onOpenIssue={openIssue}
         onBodyNoteHref={(href) => chrome?.setBodyNoteHref(href)}
+        hostedBase={acceptanceHost(() => live())}
         sectionTitle={t("web.issue.detail.full")}
         emptyLabel={t("web.issue.todo.addDescription")}
         testid="issue-requirement"
@@ -412,14 +371,7 @@ export function IssueDetail(props: {
       <View accessibilityLabel={t("web.issue.detail.progress")} testID="issue-progress" class={hasAboveProgress() ? "mt-7 border-t border-line pt-5" : ""}>
         <View class="mb-2.5 min-h-6 flex-row items-center justify-between gap-2">
           <Text class="text-xs font-semibold text-muted">{t("web.issue.detail.progress")}</Text>
-          <If when={effectiveCriteriaRows().length > 0}>
-            <View class="flex-row items-center gap-2">
-              <Text class="text-xs text-muted tabular-nums">{t("web.issue.detail.met", { met: effectiveMet(), of: effectiveCriteriaRows().length })}</Text>
-              <View testID="issue-progress-bar" class="h-1.5 w-24 overflow-hidden rounded-full bg-line">
-                <View class="h-full rounded-full bg-leaf" style={{ width: progressBarPx() }} />
-              </View>
-            </View>
-          </If>
+          <If when={live().acceptance}>{(p) => <AcceptanceProgressMark progress={p()} />}</If>
         </View>
         <If when={s().doing}>
           <Text class="mb-2 text-sm text-water">{s().doing}</Text>
@@ -427,21 +379,8 @@ export function IssueDetail(props: {
         <If when={s().inFamily}>
           <Text class="mb-2 text-xs text-muted">{s().parentText}</Text>
         </If>
-        <If
-          when={effectiveCriteriaRows().length > 0}
-          else={<Text class="text-sm text-muted">{t("web.issue.detail.noCriteria", { answer: live().deliver === "answer" })}</Text>}
-        >
-          <Criteria
-            rows={effectiveCriteriaRows()}
-            checking={s().stage.state === "reviewing" && props.issue.reviewedAt === undefined}
-            editable={s().open}
-            busy={criteriaAct.busy()}
-            issues={issues()}
-            notes={allNotes()}
-            onToggle={toggleCriterion}
-            onOpenIssue={openIssue}
-            onOpenNote={(nid) => router.navigate(noteHref(nid))}
-          />
+        <If when={(live().acceptance?.total ?? 0) === 0}>
+          <Text class="text-sm text-muted">{t("web.issue.detail.noCriteria", { answer: live().deliver === "answer" })}</Text>
         </If>
         <If when={s().openFindings.length > 0}>
           <View class="mt-2.5 rounded-lg border border-line bg-bad-soft px-3.5 py-2.5">
@@ -917,6 +856,8 @@ function IssueTitle(props: { shown: string; full: string; editable: boolean; sta
     },
     { defer: true },
   );
+  let titleTrigger: ViewRef | undefined;
+  useVdpNode({ testId: "issue-title-trigger", role: "button", getRef: () => titleTrigger });
   let typed = "";
   const finish = (keep: boolean) => {
     if (!editing()) return;
@@ -941,6 +882,9 @@ function IssueTitle(props: { shown: string; full: string; editable: boolean; sta
               }
             >
               <View
+                ref={(el) => {
+                  titleTrigger = el;
+                }}
                 role="button"
                 testID="issue-title-trigger"
                 accessibilityLabel={t("web.issue.detail.rename")}
@@ -985,24 +929,29 @@ function IssueTitle(props: { shown: string; full: string; editable: boolean; sta
 
 function TitleInput(props: { full: string; onInput: (v: string) => void; onFinish: (keep: boolean) => void }) {
   const draft = signal(untrack(() => props.full));
-  // Bound while the field is up: Escape lets the new title go.
-  keymap.bind("escape", () => props.onFinish(false), { when: "always" });
+  let input: InputRef | undefined;
+  // While the field is up, a press outside keeps the new title and Escape lets it go.
   return (
-    <Input
-      multiline
-      submitBehavior="submit"
-      testID="issue-title-input"
-      accessibilityLabel={t("web.issue.detail.rename")}
-      value={draft()}
-      autoFocus
-      class="-mx-2 w-full rounded-md border border-focus bg-page px-2 py-1 text-2xl leading-snug font-semibold text-ink placeholder:text-faint"
-      onChange={(e) => {
-        const clean = e.value.replace(/[\r\n]+/gu, " ");
-        draft.set(clean);
-        props.onInput(clean);
-      }}
-      onSubmit={() => props.onFinish(true)}
-      onBlur={() => props.onFinish(true)}
-    />
+    <>
+      <EditSession active name="issue-title" inside={() => input} onCommit={() => props.onFinish(true)} onCancel={() => props.onFinish(false)} />
+      <Input
+        ref={(el) => {
+          input = el;
+        }}
+        multiline
+        submitBehavior="submit"
+        testID="issue-title-input"
+        accessibilityLabel={t("web.issue.detail.rename")}
+        value={draft()}
+        autoFocus
+        class="-mx-2 w-full rounded-md border border-focus bg-page px-2 py-1 text-2xl leading-snug font-semibold text-ink placeholder:text-faint"
+        onChange={(e) => {
+          const clean = e.value.replace(/[\r\n]+/gu, " ");
+          draft.set(clean);
+          props.onInput(clean);
+        }}
+        onSubmit={() => props.onFinish(true)}
+      />
+    </>
   );
 }

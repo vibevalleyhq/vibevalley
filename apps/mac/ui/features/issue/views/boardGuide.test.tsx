@@ -62,8 +62,6 @@ function makeTodoIssue(id: string, title: string, assignedAgent?: string): Issue
     priority: "medium",
     deliver: "change",
     repo: "vibevalley",
-    criteria: [],
-    checks: [],
     questions: [],
     findings: [],
     assignments: assignedAgent ? [{ id: `assign-${id}`, issue: id as IssueId, agent: assignedAgent, assignedAt: SCENARIO_NOW - 240_000, executions: [] }] : [],
@@ -547,6 +545,22 @@ test("list rows line their repo and owner cells up in fixed columns", async () =
       expect(box.width).toBe(first.width);
     }
   }
+});
+
+test("regression: the list keeps one centered column width on wide windows instead of stretching", async () => {
+  setLocale("zh");
+  const widths: number[] = [];
+  for (const width of [1440, 1920]) {
+    const { app, fake } = await mountBoard("typical", undefined, { width, height: 900 });
+    await app.press("id:issue-view-list");
+    await fake.pumpUntil(app, () => app.count("id:issue-card") > 0);
+    const list = app.layout("id:issue-list")!;
+    const column = app.layout("id:issue-list-column")!;
+    widths.push(column.width);
+    expect(column.width).toBe(1024);
+    expect(Math.abs(column.x - list.x - (list.x + list.width - (column.x + column.width)))).toBeLessThanOrEqual(1);
+  }
+  expect(widths[0]).toBe(widths[1]);
 });
 
 test("the new-issue tag picker suggests the workspace's tags as the server ranks them", async () => {

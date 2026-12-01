@@ -77,7 +77,12 @@ pub enum Step {
     /// The round ends with `outcome` (`runEnded`).
     RunEnded { run: String, outcome: Outcome },
     /// Words sent to the agent (`asked`), with the attachment ids of the images sent along.
-    Asked { text: String, attachments: Vec<String> },
+    Asked {
+        text: String,
+        attachments: Vec<String>,
+        /// The client's key for the message (`SessionSendInput.send_key`); only a workspace send has one.
+        send_key: Option<String>,
+    },
     /// What the agent did.
     Agent(vibevalley_oar::Event),
     /// Images a finished tool call `call` (of the agent at `from`) returned, kept as attachments.

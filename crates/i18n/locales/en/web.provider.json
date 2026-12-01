@@ -9,7 +9,7 @@
   "reload": "Reload",
   "reloadAsk": "Discard unsaved changes and load the latest settings?",
   "console": "Platform console",
-  "empty": "No verified provider models available yet. Configure an API key under Model Providers to fetch models first.",
+  "empty": "No provider can chat yet. Add an API key under Model Providers first.",
   "emptyCta": "Go to Model Providers",
   "emptyScene": "No {capability} model yet",
   "manageProviders": "Manage providers",
@@ -121,5 +121,9 @@
   "sceneGroupTitle": "{group} · {capabilities}",
   "addProviderFirst": "Add a provider first",
   "verifyNeedsKey": "Enter an API key to verify",
-  "visionHint": "Understands camera and screen during live calls."
+  "visionHint": "Understands camera and screen during live calls.",
+  "apiKey": "API key",
+  "verifyToPick": "Verify a provider and fetch its models to pick a model for each scene",
+  "keyFromConfig": "From startup {hint}; type to override",
+  "keyFromConfigNoHint": "From startup; type to override"
 }

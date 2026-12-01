@@ -1100,3 +1100,18 @@ fn stash_push_captures_tracked_and_untracked_changes_and_skips_clean_trees() {
     assert!(!f.repo.has_uncommitted().unwrap());
     assert!(!f.root().join("untracked_handoff.txt").exists());
 }
+
+#[test]
+fn line_changes_add_up_staged_and_unstaged_edits_against_head() {
+    let empty = Fixture::empty();
+    empty.write("new.txt", "x\n");
+    assert_eq!(empty.repo.line_changes().unwrap(), LineChanges::default());
+
+    let f = Fixture::new();
+    assert_eq!(f.repo.line_changes().unwrap(), LineChanges::default());
+    f.write("a.txt", numbered(28) + "extra 1\nextra 2\nextra 3\n");
+    f.write(SPACED, "one\nTWO\nthree\n");
+    f.git(&["add", SPACED]);
+    f.write("untracked.txt", "not counted\n");
+    assert_eq!(f.repo.line_changes().unwrap(), LineChanges { added: 4, removed: 3 });
+}

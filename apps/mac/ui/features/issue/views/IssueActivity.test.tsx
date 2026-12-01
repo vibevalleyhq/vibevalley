@@ -36,8 +36,6 @@ function makeIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; number:
     moves: movesFrom("in_review", ["todo", "done", "canceled"], true),
     priority: "medium",
     deliver: "change",
-    criteria: ["Chronological stream merges milestones, comments, and run steps"],
-    checks: [],
     questions: [],
     findings: [],
     assignments: [],

@@ -775,6 +775,7 @@ impl SessionEngine {
                 Step::Asked {
                     text: logged_text,
                     attachments: images,
+                    send_key: input.send_key,
                 },
             )
             .await;
@@ -798,6 +799,7 @@ impl SessionEngine {
             Step::Asked {
                 text: logged_text,
                 attachments: images,
+                send_key: input.send_key,
             },
         )
         .await;
@@ -1423,6 +1425,7 @@ mod tests {
                     text: "investigate".into(),
                     attachments: None,
                     context_files: None,
+                    send_key: Some("send-1".into()),
                 },
                 None,
             )

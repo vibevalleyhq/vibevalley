@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, Entity, Subscription};
 use vibevalley_files::{FileIndex, Watcher};
-use vibevalley_git::{Branch, Commit, Status, Worktree};
+use vibevalley_git::{Branch, Commit, LineChanges, Status, Worktree};
 use vibevalley_workspace::PaneKind;
 
 use crate::hosted::HostedView;
@@ -24,6 +24,7 @@ pub struct ProjectView {
     pub worktrees: Vec<Worktree>,
     pub worktree_activity: HashMap<PathBuf, frames::WorktreeActivity>,
     pub log: Vec<Commit>,
+    pub lines: Option<LineChanges>,
     pub git_error: Option<String>,
     pub git_busy: bool,
     pub index: Option<Arc<FileIndex>>,
@@ -42,10 +43,21 @@ pub struct Palette {
     pub(super) _sub: Subscription,
 }
 
-/// Lazily mounted right-side workspace inspector QuickJS surface; dropped immediately when closed.
+/// Lazily made right-side workspace inspector QuickJS surface. Closing hides it; it is dropped only after
+/// [`super::inspector::INSPECTOR_KEEP_ALIVE`] closed, so reopening shows the last content at once.
 pub struct InspectorSlot {
     pub view: Entity<HostedView>,
+    /// The view is drawn even without content: it did not show any within [`super::inspector::INSPECTOR_REVEAL_TIMEOUT`].
+    pub(super) reveal_anyway: bool,
     pub(super) _sub: Subscription,
+    pub(super) _observe: Subscription,
+}
+
+impl InspectorSlot {
+    /// Whether the panel draws the view rather than the placeholder that holds its place.
+    pub(super) fn revealed(&self, cx: &gpui::App) -> bool {
+        self.reveal_anyway || self.view.read(cx).has_content()
+    }
 }
 
 /// A project's git state as the sidebar shows it.

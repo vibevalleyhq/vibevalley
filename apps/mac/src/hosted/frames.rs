@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use vibevalley_files::{Entry, EntryKind, FuzzyMatch, SearchHit};
-use vibevalley_git::{Branch, Change, Commit, Status, Worktree};
+use vibevalley_git::{Branch, Change, Commit, LineChanges, Status, Worktree};
 pub use vibevalley_protocol::HostPaletteMode as PaletteMode;
 use vibevalley_protocol::{
     HostFileTreeFrame, HostGitBranch, HostGitCommit, HostGitFileRow, HostGitPanelFrame, HostGitWorktree, HostPaletteCommand, HostPaletteFileMatch,
@@ -232,6 +232,7 @@ pub struct GitView<'a> {
     pub worktree_activity: &'a HashMap<PathBuf, WorktreeActivity>,
     pub current_root: Option<&'a Path>,
     pub log: &'a [Commit],
+    pub lines: Option<LineChanges>,
     pub error: Option<&'a str>,
     pub busy: bool,
 }
@@ -327,6 +328,8 @@ pub fn git_panel(v: &GitView<'_>) -> HostGitPanelFrame {
                 })
                 .collect(),
         ),
+        added: v.lines.map(|l| l.added),
+        removed: v.lines.map(|l| l.removed),
         error: v.error.map(str::to_string),
         busy: v.busy,
     }
@@ -602,6 +605,7 @@ mod tests {
             worktree_activity: &empty_activity,
             current_root: None,
             log: &[],
+            lines: None,
             error: None,
             busy: false,
         }));
@@ -621,6 +625,7 @@ mod tests {
             worktree_activity: &empty_activity,
             current_root: None,
             log: &[],
+            lines: None,
             error: Some("not a repo"),
             busy: false,
         }));

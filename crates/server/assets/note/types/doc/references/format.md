@@ -30,6 +30,21 @@ Every block in `blocks` (or passed as `block` to `note_doc_append_block` / `vv_d
 - `collapsed` (`boolean`, optional): fold state; any block may carry it and it hides that block's `children` (commonly `true` on `toggle` blocks holding long logs).
 - `children` (`DocBlock[]`, optional): the only nesting in a doc. Sub-items of a list item, the body of a `toggle`, the `column` blocks of `columns` and each column's content all live here; every block may have children.
 
+### Closed vocabularies
+
+These fields take one of a fixed set of values; anything else is rejected when the block is written, with an error naming the bad value and the allowed ones.
+
+<!-- vocabulary:begin -->
+| Field | Allowed values |
+|---|---|
+| `callout.tone` | `info`, `tip`, `warn`, `danger`, `note` |
+| `kpi.items[].tone` | `info`, `ok`, `warn`, `bad` |
+| `chart.kind` | `bar`, `line`, `area` |
+| `table.alignments[]` | `left`, `center`, `right` |
+| `media.mediaKind` | `image`, `audio`, `video` |
+| `issueList.status` | `backlog`, `todo`, `in_progress`, `in_review`, `done`, `canceled` |
+<!-- vocabulary:end -->
+
 ### Nesting rules
 
 - A list is a run of sibling item blocks, one block per item: `bulleted`, `numbered` or `todo`. Nested items go in the item's `children`.
@@ -112,9 +127,9 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 | `type` | Required Fields | Optional Fields | Notes |
 |---|---|---|---|
 | `toggle` | `title: string` | wrapper `collapsed?: boolean`, `children?: DocBlock[]` | Collapsible section; body in `children`; use `collapsed: true` for verbose build/test logs |
-| `callout` | `tone: "info"\|"ok"\|"warn"\|"bad"`, `text: string` | `title?: string` | Highlighted banner; use at top for Attention / user decisions |
+| `callout` | `tone` (closed vocabulary), `text: string` | `title?: string` | Highlighted banner; use at top for Attention / user decisions |
 | `code` | `code: string` | `language?: string` | Syntax-highlighted code block; links are not extracted from code |
-| `table` | `headers: string[]`, `rows: string[][]` | `alignments?: ("left"\|"center"\|"right")[]` | Simple static table; use `NoteType::Base` + `baseEmbed` for multi-view/formula datasets |
+| `table` | `headers: string[]`, `rows: string[][]` | `alignments?` (one closed-vocabulary value per column) | Simple static table; use `NoteType::Base` + `baseEmbed` for multi-view/formula datasets |
 | `bookmark` | `url: string` | `title?: string`, `description?: string` | Rich external link card |
 | `toc` | — | `maxLevel?: number` | Dynamic table of contents from `heading` blocks (default `1..=3`) |
 | `math` | `expression: string` | `display?: boolean` | LaTeX math block (`display: true`) or inline formula |
@@ -193,15 +208,15 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 
 | `type` | Required Fields | Optional Fields | Notes |
 |---|---|---|---|
-| `kpi` | `items: { label, value, delta?, tone? }[]` | — | Tabular metric cards (`tone`: `info\|ok\|warn\|bad`) |
-| `chart` | `kind: string`, `labels: string[]`, `series: { name: string, data: number[] }[]` | `title?: string` | Native `vv_chart` (`bar`, `line`, `area`, `pie`, `donut`, `scatter`, `combo`, `heatmap`, `sparkline`) |
+| `kpi` | `items: { label, value, delta?, tone? }[]` | — | Tabular metric cards; `tone` is a closed vocabulary; leave `delta` out when there is no change to report |
+| `chart` | `kind` (closed vocabulary), `labels: string[]`, `series: { name: string, data: number[] }[]` | `title?: string` | Native `vv_chart` |
 | `diagram` | `source: string` | `title?: string` | Native Mermaid diagram (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) |
 | `compare` | `beforeLabel`, `afterLabel`, `beforeAsset`, `afterAsset` (`string`) | `title?: string` | Visual before/after slider using relative `asset/...` paths |
-| `media` | `mediaKind: "image"\|"audio"\|"video"`, `src: string` | `caption?: string` | Media embed pointing to `asset/...` or attachment URL |
+| `media` | `mediaKind` (closed vocabulary), `src: string` | `caption?: string` | Media embed pointing to `asset/...` or attachment URL |
 | `preview` | `entry: string` | `height?: number`, `title?: string` | Sandboxed HTML preview pointing to `structure/...` (no `allow-same-origin`) |
 | `baseEmbed` | `noteId: string` | `sheetId?: string`, `viewId?: string` | Embeds a live `NoteType::Base` view; writes `LinkRelation::Embed` edge |
 | `issueCard` | `issueId: string` | — | Live single-issue status card; writes `LinkRelation::Embed` edge |
-| `issueList` | — | `repo?: string`, `status?: string`, `tag?: string`, `limit?: number` | Live filtered issue list from `BoardSlice` |
+| `issueList` | — | `repo?: string`, `status?` (closed vocabulary), `tag?: string`, `limit?: number` | Live filtered issue list from `BoardSlice` |
 
 ```json
 {
@@ -291,7 +306,7 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 | `svgArtifact` | `svgMarkup: string` | `title?: string`, `steps?: SvgArtifactStep[]`, `annotations?: SvgNodeAnnotation[]`, `widgetSpec?: string` | Native `VvSvgStage` interactive architecture stage with walkthrough stepper and bidirectional `VvGenUi` state sync |
 | `embed` | `url: string` | `mode?: "card"\|"player"`, `meta?: EmbedMeta`, `caption?: string` | Rich external embed (YouTube/Bilibili click-to-load facade, zero-WebView X/Twitter card, GitHub/Figma/Web OpenGraph card) |
 | `motionScene` | `source: string` | `title?: string`, `durationSecs?: number`, `posterTimeSecs?: number`, `height?: number`, `autoplay?: boolean`, `loopPlayback?: boolean` | Deterministic 2D + SVG Dolly motion timeline block |
-| `widget` | `widgetId: string` | `title?: string`, `source?: string`, `propsJson?: string`, `stateKey?: string`, `height?: number` | Sandboxed QuickJS + `VvGenUi` interactive widget block |
+| `widget` | `widgetId: string` | `title?: string`, `source?: string`, `props?: object`, `stateKey?: string`, `height?: number` | Sandboxed QuickJS + `VvGenUi` interactive widget block |
 
 #### Papertrails Explainable Architecture SVG Specification (`svgArtifact`)
 

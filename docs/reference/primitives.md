@@ -75,6 +75,7 @@
 | `formatDurationMs` | `base/format.ts` |  |
 | `tookText` | `base/format.ts` |  |
 | `durationText` | `base/format.ts` | Formats a duration in seconds as `mm:ss` (or `h:mm:ss` when >= 1 hour). |
+| `clockText` | `base/format.ts` | A moment's hour and minute, 24-hour (`09:05`). |
 | `wallClockText` | `base/format.ts` |  |
 | `numberText` | `base/format.ts` | A whole number without its .0, as the server writes ids and counts. |
 | `momentText` | `base/format.ts` | A moment as a date and a time of day. |
@@ -85,6 +86,10 @@
 | `spentText` | `base/format.ts` |  |
 | `roughSpanText` | `base/format.ts` | How long, in rough words: floored to under a minute, minutes, hours or days. Not the short span of a presence line. |
 | `formatTokens` | `base/format.ts` | Formats a token count compactly (e.g. `62.4k`, `1M`). |
+| `dayKeyOf` | `base/format.ts` | The local calendar day of a moment, as a bucket key (`YYYY-M-D`). |
+| `dayLabel` | `base/format.ts` | A day line's words: today, yesterday, or month and day. |
+| `workbenchClock` | `base/format.ts` | A 12-hour clock with its morning or afternoon word. |
+| `channelTime` | `base/format.ts` | A list row's time: the clock today, yesterday, month/day this year, the full date before. |
 | `isObject` | `base/guards.ts` | Not null, not an array: a record to read keys of. |
 | `isObjectOrArray` | `base/guards.ts` | An object or an array. |
 | `parseJsonValueObject` | `base/json.ts` | Parses `raw` as a JSON object with recursive `JsonValue` values (for `DesignJsonObject` state). |
@@ -102,7 +107,7 @@
 | `compareStrings` | `base/search.ts` |  |
 | `or` | `base/search.ts` |  |
 | `createSelector` | `base/selector.ts` | Solid's `createSelector`: `isSelected(key)` is true while `source()` equals `key`, and a change of `source` wakes |
-| `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden. |
+| `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden or `when` says no. |
 | `useTimeout` | `base/timer.ts` | A timeout to set from a handler: setting it again replaces the one waiting, and the reactive owner's end clears it. |
 | `typedMarks` | `base/typedMarks.ts` | The text with the marks just typed before the caret as the syntax they stand for. undefined when there are none. |
 | `call` | `bridge.ts` | One op by name, answered by the server or the shell. Never rejects for a refusal: that is an envelope with a non-zero |
@@ -215,6 +220,7 @@
 | `githubRepositoryName` | `rich.ts` | The repository name of a GitHub home URL the user typed, by Rust; none for anything else or without `VvCore`. |
 | `wikilinkSegments` | `rich.ts` | Cuts `text` at wikilinks via Rust (`VvCore.wikilinkSegments`); headless tests without `VvCore` keep text whole. |
 | `docListOrdinals` | `rich.ts` | Each sibling's number in a numbered list, counted by Rust (`VvCore.docListOrdinals`); 0 for a block that is not numbered. |
+| `imageDiffMask` | `rich.ts` | The difference mask of a before and an after screenshot, computed by Rust off the UI thread (`VvRichExport.imageDiffMask`); none without it. |
 | `setCoreBridgeForTest` | `rich.ts` | Installs a synchronous `VvCore` stub for headless `nsh test` runs; returns a cleanup callback. |
 | `installNativeI18n` | `rich.ts` | Routes `@vibevalley/i18n` through native Rust `VvI18n` when the host registers it. |
 | `appHistory` | `router/context.tsx` | The one history of the app's page, for code outside the tree (the host's "open this route"). |
@@ -301,6 +307,7 @@
 | `defineIntent` | `state/intent.ts` |  |
 | `defineIntent` | `state/intent.ts` |  |
 | `defineIntent` | `state/intent.ts` |  |
+| `useIntentRunner` | `state/intent.ts` | A type's intents in the page's registry, for a caller that only starts them (no list to watch). |
 | `useIntents` | `state/intent.ts` | A type's intents in the page's registry, with the list as an accessor. |
 | `pendingNewIssue` | `state/issueDraft.ts` | Prefilled issue draft handed off from a channel message when promoting to an issue. |
 | `ScaleValues` | `state/prefs.ts` | The workbench's size, in percent; the farm keeps its own whole-number scaling. |

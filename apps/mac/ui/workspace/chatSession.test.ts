@@ -126,13 +126,13 @@ test("toWorkspaceRuntime preserves empty effortLevels for models on runtimes tha
   expect(withQuota.quotaPct).toBe(74);
   expect(withQuota.quotaText).toBe("5h window");
 
-  const withWindowFallback = toWorkspaceRuntime(
+  // What is left comes from the server's `quota`; usage windows alone are not read again on the page.
+  const windowsOnly = toWorkspaceRuntime(
     makeRuntimeInfo({
       usage: { status: "ok", subscription: null, windows: [{ label: "Gemini · 5h", usedPercent: 28, resetsAt: null }] },
     }),
   );
-  expect(withWindowFallback.quotaPct).toBe(72);
-  expect(withWindowFallback.quotaText).toBe("Gemini · 5h");
+  expect(windowsOnly.quotaPct).toBeUndefined();
 });
 
 test("preferredModelFor, defaultThoughtLevelFor, and clampThoughtLevel select and clamp model effort cleanly", () => {
@@ -197,20 +197,20 @@ test("preferredModelFor, defaultThoughtLevelFor, and clampThoughtLevel select an
   expect(clampThoughtLevel(neon, undefined)).toBe("high");
 });
 
-test("fetchWorkspaceRuntimes returns server preset labels without hardcoded fallback runtimes", async () => {
+test("fetchWorkspaceRuntimes returns server preset labels, and a refusal as a reason instead of an empty list", async () => {
   const prev = link();
   try {
     setLink({
       ...prev,
       call: async () => ({ bizCode: 100009, message: "unavailable" }),
     });
-    expect(await fetchWorkspaceRuntimes()).toEqual([]);
+    expect(await fetchWorkspaceRuntimes()).toMatchObject({ ok: false });
 
     setLink({
       ...prev,
       call: async () => ({ bizCode: 0, message: "ok", data: [] }),
     });
-    expect(await fetchWorkspaceRuntimes()).toEqual([]);
+    expect(await fetchWorkspaceRuntimes()).toEqual({ ok: true, runtimes: [] });
 
     setLink({
       ...prev,
@@ -229,7 +229,8 @@ test("fetchWorkspaceRuntimes returns server preset labels without hardcoded fall
         ],
       }),
     });
-    const list = await fetchWorkspaceRuntimes();
+    const got = await fetchWorkspaceRuntimes();
+    const list = got.ok ? got.runtimes : [];
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: "custom-engine", name: "Custom Engine", available: true });
   } finally {

@@ -1,5 +1,5 @@
 import { computed, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
-import { Input, Popover } from "nsh/base";
+import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -18,6 +18,7 @@ import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { Select } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
+import { Popover } from "../../../design/Popover";
 import { Bubble } from "../../../design/Tip";
 import { verb } from "../../../design/verbs";
 import { columnKindIcon, optionToneLook } from "./baseModel";
@@ -56,6 +57,8 @@ function columnKindLabel(kind: BaseColumnKind): string {
       return t("web.note.base.kinds.progress");
     case "url":
       return t("web.note.base.kinds.url");
+    case "compare":
+      return t("web.note.base.kinds.compare");
   }
 }
 
@@ -262,6 +265,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
   return (
     <>
       <Popover
+        layer="base-column"
         open={open()}
         onOpenChange={(e) => {
           open.set(e.open);
@@ -613,10 +617,10 @@ export function AddColumnPopover(props: {
           role="button"
           testID="base-add-column"
           accessibilityLabel={t("web.note.base.addColumn")}
-          class="h-7 shrink-0 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-hover"
+          tooltip={<Bubble text={t("web.note.base.addColumn")} />}
+          class="size-6 shrink-0 items-center justify-center rounded-sm hover:bg-hover"
         >
           <Icon name="add" size={12} tone="muted" />
-          <Text class="text-xs font-medium text-muted">{t("web.note.base.addColumn")}</Text>
         </View>
       }
     >

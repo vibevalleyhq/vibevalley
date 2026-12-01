@@ -111,6 +111,22 @@ pub enum Readiness {
     False { ready: LitFalse, missing: Missing },
 }
 
+impl Readiness {
+    pub fn is_ready(&self) -> bool {
+        matches!(self, Readiness::True { .. })
+    }
+}
+
+/// Not ready until a chat key is known: a status built without the settings must not claim chat works.
+impl Default for Readiness {
+    fn default() -> Self {
+        Readiness::False {
+            ready: LitFalse,
+            missing: Missing::DeepseekKey,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 pub enum Feature {

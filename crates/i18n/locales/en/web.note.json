@@ -49,6 +49,9 @@
     "outgoing": "Outgoing links ({n})",
     "backlinks": "Backlinks ({n})",
     "agentDiscovered": "Agent discovered · {reason}",
+    "missingNote": "Deleted note",
+    "missingIssue": "Deleted issue",
+    "missingEntity": "Deleted item",
     "removeLink": "Remove link",
     "relation": {
       "link": "link",
@@ -156,13 +159,10 @@
     "baseRowsAll": "All rows",
     "baseRowsLimit": "{n} rows",
     "reviewTemplateTitle": "Visual Review Matrix",
-    "reviewDefaultColIssue": "Problem",
     "reviewDefaultColSolution": "Proposed Fix",
-    "reviewDefaultColModule": "Module",
     "reviewDefaultColBefore": "Before",
     "reviewDefaultColProposed": "Proposed",
     "reviewDefaultColAfter": "After",
-    "reviewDefaultColStatus": "Status",
     "reviewModeSideBySide": "3-Stage Side by Side",
     "reviewModeSlider": "Before / After Slider",
     "reviewPrevRow": "Previous",
@@ -332,6 +332,7 @@
     "conjunctionAnd": "And",
     "conjunctionOr": "Or",
     "hideEmptyGroups": "Hide empty groups",
+    "showEmptyFields": "Show empty fields",
     "ascending": "Ascending",
     "descending": "Descending",
     "noSorts": "No sort rules yet",
@@ -372,7 +373,8 @@
       "formula": "Formula",
       "rating": "Rating",
       "progress": "Progress",
-      "url": "URL"
+      "url": "URL",
+      "compare": "Compare"
     },
     "ratingStar": "{n} stars",
     "editValue": "Edit"
@@ -623,7 +625,7 @@
     "linkedControl": "Linked State"
   },
   "embed": {
-    "facadeNotice": "Click-to-load · Zero background WebView",
+    "facadeNotice": "Press to load the player; nothing loads until then",
     "loadPlayer": "Load Player",
     "unloadPlayer": "Unload Player",
     "openExternal": "Open Link",
@@ -664,5 +666,39 @@
   "fallback": {
     "title": "Section isolated after a render error",
     "retry": "Retry"
+  },
+  "compareReview": {
+    "title": "Review",
+    "modes": {
+      "side": "Side by side",
+      "slider": "Slider",
+      "toggle": "Hold to toggle",
+      "diff": "Difference"
+    },
+    "before": "Before",
+    "after": "After",
+    "noBefore": "No before shot yet",
+    "noShots": "This row has no compare shots yet",
+    "holdHint": "Hold the image or Space to see before",
+    "changed": "{pct}% changed",
+    "sizes": "Before {bw}×{bh} · After {aw}×{ah}",
+    "diffUnavailable": "Cannot compute the difference: {reason}",
+    "pass": "Pass",
+    "fail": "Fail",
+    "note": "Write evidence",
+    "notePlaceholder": "Evidence: what you saw and how you checked",
+    "finding": "Log a finding",
+    "findingPlaceholder": "Finding: what is wrong",
+    "save": "Save",
+    "prev": "Previous row",
+    "next": "Next row",
+    "close": "Close",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "counter": "{n} / {total}",
+    "keys": "J/K or arrow keys for rows · 1–4 modes · P pass · F fail · N evidence · A finding · Esc close",
+    "drawHint": "Draw a box on the after shot",
+    "start": "Start review",
+    "shots": "{n} compare groups"
   }
 }

@@ -8,6 +8,7 @@ import { Button } from "../../design/Button";
 import { USER_AVATAR_PRESETS, UserAvatar } from "../../design/domain/Face";
 import { SettingRow, SettingsGroup } from "../../design/domain/settings";
 import { TextInput } from "../../design/Field";
+import { Icon } from "../../design/Icon";
 import { Banner, Quiet } from "../../design/layout";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
@@ -23,8 +24,9 @@ function presetImageUrl(dir: string | undefined, preset: string): string | undef
   return roleAvatarUrl(dir, preset);
 }
 
-// Points: a tile's side and the gap between tiles.
+// Points: a tile's smallest and largest side and the gap between tiles; tiles grow to fill the row.
 const AVATAR_TILE = 44;
+const AVATAR_TILE_MAX = 72;
 const AVATAR_GAP = 8;
 
 /** Row lengths as even as the width allows, so the last row is never a lone tile. */
@@ -75,13 +77,16 @@ function ProfileForm(props: { status: SettingsStatus }) {
     return out;
   });
 
-  const tileCount = USER_AVATAR_PRESETS.length + 1;
-  const gridStyle = computed(() => {
+  // The monogram, every preset, and the upload tile at the end.
+  const tileCount = USER_AVATAR_PRESETS.length + (host.available() ? 2 : 1);
+  const tileSide = computed(() => {
     const w = gridWidth();
-    if (w <= 0) return undefined;
+    if (w <= 0) return AVATAR_TILE;
     const cols = avatarGridColumns(w, tileCount);
-    return { width: cols * (AVATAR_TILE + AVATAR_GAP) - AVATAR_GAP };
+    return Math.max(AVATAR_TILE, Math.min(AVATAR_TILE_MAX, Math.floor((w - (cols - 1) * AVATAR_GAP) / cols)));
   });
+  const tileStyle = computed(() => ({ width: tileSide(), height: tileSide() }));
+  const imageSide = computed(() => Math.round(tileSide() * 0.82));
 
   const commit = () => {
     const next: ProfileValues = {
@@ -142,11 +147,11 @@ function ProfileForm(props: { status: SettingsStatus }) {
         <View class="flex-row items-center gap-3.5 px-4 py-3.5">
           <UserAvatar size={44} profile={previewProfile()} />
           <View class="min-w-0 flex-1 gap-0.5">
-            <Text testID="profile-preview-name" class="truncate text-base font-semibold text-ink">
-              {displayName().trim() || t("web.base.dashboard.profile.defaultName")}
+            <Text testID="profile-preview-name" class={`truncate text-base font-semibold ${displayName().trim() ? "text-ink" : "text-muted"}`}>
+              {displayName().trim() || t("web.setting.profile.previewName")}
             </Text>
             <Text testID="profile-preview-tagline" class="truncate text-xs text-muted">
-              {tagline().trim() || t("web.base.dashboard.profile.defaultTagline")}
+              {tagline().trim() || (displayName().trim() ? t("web.setting.profile.previewTaglineEmpty") : t("web.setting.profile.previewGuide"))}
             </Text>
           </View>
         </View>
@@ -154,14 +159,14 @@ function ProfileForm(props: { status: SettingsStatus }) {
 
       <SettingsGroup title={t("web.setting.profile.identity")}>
         <SettingRow label={t("web.setting.profile.displayName")} hint={t("web.setting.profile.displayNameHint")}>
-          <View class="w-64 max-w-full">
+          <View class="w-72 max-w-full">
             <TextInput
               testID="profile-display-name"
               accessibilityLabel={t("web.setting.profile.displayName")}
               placeholder={t("web.setting.profile.displayNamePlaceholder")}
               value={displayName()}
               onInput={(v) => displayName.set(v)}
-              onBlur={commit}
+              onCommit={commit}
               onSubmit={commit}
             />
           </View>
@@ -174,49 +179,36 @@ function ProfileForm(props: { status: SettingsStatus }) {
               placeholder={t("web.setting.profile.taglinePlaceholder")}
               value={tagline()}
               onInput={(v) => tagline.set(v)}
-              onBlur={commit}
+              onCommit={commit}
               onSubmit={commit}
             />
           </View>
         </SettingRow>
       </SettingsGroup>
 
-      <SettingsGroup title={t("web.setting.profile.avatar")}>
-        <SettingRow label={t("web.setting.profile.avatar")} hint={t("web.setting.profile.avatarHint")}>
-          <View class="flex-row items-center gap-2">
-            <If when={host.available()}>
-              <Button
-                tone="plain"
-                size="compact"
-                icon="upload"
-                testID="profile-avatar-upload"
-                disabled={uploading() || act.busy()}
-                onPress={() => void uploadAvatar()}
-              >
-                {uploading() ? t("web.setting.profile.uploading") : t("web.setting.profile.upload")}
-              </Button>
-            </If>
+      {/* One heading: the grid is the picker, and uploading is its last tile. */}
+      <SettingsGroup title={t("web.setting.profile.avatar")} testid="profile-avatar">
+        <View class="gap-3 px-4 py-3.5">
+          <View class="flex-row items-center justify-between gap-3">
+            <Text class="min-w-0 flex-1 text-xs leading-snug text-muted">{t("web.setting.profile.avatarHint")}</Text>
             <If when={avatarAttachmentId() !== ""}>
-              <Button tone="danger" size="compact" icon="delete" testID="profile-avatar-clear" disabled={act.busy()} onPress={() => pick("", avatarPreset())}>
+              <Button tone="quiet" size="compact" icon="delete" testID="profile-avatar-clear" disabled={act.busy()} onPress={() => pick("", avatarPreset())}>
                 {t("web.setting.profile.clearCustom")}
               </Button>
             </If>
           </View>
-        </SettingRow>
-        <SettingRow label={t("web.setting.profile.presets")} wide last>
           <View class="min-w-0 w-full" onLayout={(e) => gridWidth.set(e.bounds.size.width)}>
-            <View testID="profile-preset-grid" class="max-w-full flex-row flex-wrap items-center gap-2" style={gridStyle()}>
+            <View testID="profile-preset-grid" class="max-w-full flex-row flex-wrap items-center gap-2">
               <View
                 role="button"
                 testID="profile-preset-monogram"
                 accessibilityLabel={t("web.setting.profile.monogram")}
                 tooltip={<Bubble text={t("web.setting.profile.monogram")} />}
                 onPress={() => pick("", "monogram")}
-                class={`size-11 items-center justify-center overflow-hidden rounded-md border ${
-                  avatarAttachmentId() === "" && avatarPreset() === "monogram" ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
-                }`}
+                style={tileStyle()}
+                class={`items-center justify-center overflow-hidden rounded-md border ${avatarAttachmentId() === "" && avatarPreset() === "monogram" ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
               >
-                <UserAvatar size={36} profile={{ displayName: displayName().trim(), avatarPreset: "monogram" }} />
+                <UserAvatar size={imageSide()} profile={{ displayName: displayName().trim(), avatarPreset: "monogram" }} />
               </View>
               <Each of={USER_AVATAR_PRESETS} key={(p) => p}>
                 {(preset) => {
@@ -228,20 +220,32 @@ function ProfileForm(props: { status: SettingsStatus }) {
                       testID={`profile-preset-${preset()}`}
                       accessibilityLabel={preset()}
                       onPress={() => pick("", preset())}
-                      class={`size-11 items-center justify-center overflow-hidden rounded-md border ${
-                        active() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
-                      }`}
+                      style={tileStyle()}
+                      class={`items-center justify-center overflow-hidden rounded-md border ${active() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
                     >
                       <If when={url()} else={<Text class="text-xs font-medium text-muted">{preset().slice(0, 2)}</Text>}>
-                        {(src) => <Image src={src()} class="size-9 object-cover" />}
+                        {(src) => <Image src={src()} class="object-cover" style={{ width: imageSide(), height: imageSide() }} />}
                       </If>
                     </View>
                   );
                 }}
               </Each>
+              <If when={host.available()}>
+                <View
+                  role="button"
+                  testID="profile-avatar-upload"
+                  accessibilityLabel={t("web.setting.profile.upload")}
+                  tooltip={<Bubble text={uploading() ? t("web.setting.profile.uploading") : t("web.setting.profile.upload")} />}
+                  onPress={() => void uploadAvatar()}
+                  style={tileStyle()}
+                  class={`items-center justify-center overflow-hidden rounded-md border ${avatarAttachmentId() !== "" ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"}`}
+                >
+                  <Icon name="upload" size={16} tone="muted" />
+                </View>
+              </If>
             </View>
           </View>
-        </SettingRow>
+        </View>
       </SettingsGroup>
     </View>
   );

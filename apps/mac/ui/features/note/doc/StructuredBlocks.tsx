@@ -1,15 +1,17 @@
 import { Clipboard, computed, effect, PanResponder, Scroll, signal, Text, untracked, View, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
-import { ContextMenu, Editor, Input, Menu, MenuItem, MenuSeparator, Popover, type EditorRef } from "nsh/base";
+import { Editor, Input, MenuItem, MenuSeparator, type EditorRef } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
+import { CalloutToneValues, type DocBlock, type Issue, type IssueId, type Note, type NoteId } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
+import { ContextMenu, Menu } from "../../../design/Menu";
 import { motionClass, popupTransition } from "../../../design/motion";
+import { Popover } from "../../../design/Popover";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
@@ -19,7 +21,6 @@ import type { FocusRequest } from "./blockEditorShared";
 import {
   addTableColumn,
   addTableRow,
-  CALLOUT_TONES,
   calloutToneLabel,
   calloutVisualOf,
   columnRatios,
@@ -51,6 +52,7 @@ import {
   updateTableCell,
   updateTableHeader,
 } from "./docOps";
+import { useInlineSlash } from "./inlineSlash";
 import { LinkCard } from "./LinkCard";
 import { RichInlineField, type RichInlineFieldRef } from "./RichInlineField";
 
@@ -140,12 +142,22 @@ export function CalloutBlockView(props: {
   readonly block: CalloutBlockData;
   readonly notes: readonly Note[];
   readonly issues: readonly Issue[];
+  readonly focused: boolean;
   readonly focusRequest?: FocusRequest | undefined;
   readonly onFocus?: (() => void) | undefined;
   readonly onUpdate: (next: CalloutBlockData) => void;
+  readonly onInsertAfter: (newBlock: DocBlock) => void;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
 }) {
+  // A pick never replaces the callout (its tone and title would go): the chosen block lands below it.
+  const slash = useInlineSlash({
+    blockId: () => props.block.id,
+    text: () => props.block.text,
+    focused: () => props.focused,
+    onText: (text) => props.onUpdate({ ...props.block, text }),
+    onInsertAfter: (next) => props.onInsertAfter(next),
+  });
   const toneOpen = signal(false);
   const visual = () => calloutVisualOf(props.block.tone);
   const tint = () => visual().tint;
@@ -180,7 +192,7 @@ export function CalloutBlockView(props: {
               </View>
             }
           >
-            <Each of={CALLOUT_TONES} key={(toneKey) => toneKey}>
+            <Each of={CalloutToneValues} key={(toneKey) => toneKey}>
               {(toneKey) => {
                 const active = () => visual().tone === toneKey();
                 return (
@@ -218,19 +230,33 @@ export function CalloutBlockView(props: {
             onOpenIssue={props.onOpenIssue}
           />
         </View>
-        <RichInlineField
-          testID={`doc-callout-text-${props.block.id}`}
-          blockId={props.block.id}
-          value={props.block.text}
-          placeholder={t("web.note.doc.calloutPlaceholder")}
-          notes={props.notes}
-          issues={props.issues}
-          focusRequest={props.focusRequest}
-          onFocus={props.onFocus}
-          onUpdate={(nextText) => props.onUpdate({ ...props.block, text: nextText })}
-          onOpenNote={props.onOpenNote}
-          onOpenIssue={props.onOpenIssue}
-        />
+        <View ref={slash.anchorRef} class="relative min-w-0">
+          <RichInlineField
+            ref={slash.field.ref}
+            testID={`doc-callout-text-${props.block.id}`}
+            blockId={props.block.id}
+            value={props.block.text}
+            placeholder={t("web.note.doc.calloutPlaceholder")}
+            notes={props.notes}
+            issues={props.issues}
+            focusRequest={props.focusRequest}
+            popupOpen={slash.popupOpen()}
+            onFocus={() => {
+              slash.focus(true);
+              props.onFocus?.();
+            }}
+            onBlur={() => slash.focus(false)}
+            onSelectionChange={slash.field.onSelectionChange}
+            onCapturedPopupKey={slash.field.onCapturedPopupKey}
+            onUpdate={(nextText, ctx) => {
+              slash.noteInput(ctx);
+              props.onUpdate({ ...props.block, text: nextText });
+            }}
+            onOpenNote={props.onOpenNote}
+            onOpenIssue={props.onOpenIssue}
+          />
+          {slash.menu(`doc-slash-menu-${props.block.id}`)}
+        </View>
       </View>
     </View>
   );
@@ -245,7 +271,7 @@ export function CodeBlockView(props: {
   readonly onUpdate: (next: CodeBlockData) => void;
 }) {
   const copied = signal(false);
-  const editing = signal(false);
+  const codeFocused = signal(false);
   const copyTimer = useTimeout();
   let editorRef: EditorRef | undefined;
   let lastFocusSeq = -1;
@@ -283,15 +309,15 @@ export function CodeBlockView(props: {
         folding={false}
         scrollBeyondLastLine={false}
         softWrap
-        activeLine={editing()}
+        activeLine={codeFocused()}
         // The default active-line fill is a gray close to code-bg and swallows syntax colors; a faint accent tint keeps them legible in both themes.
         styles={{ activeLine: { backgroundColor: mix("accent", 0.07) } }}
-        indentGuides={editing()}
+        indentGuides={codeFocused()}
         onFocus={() => {
-          editing.set(true);
+          codeFocused.set(true);
           props.onFocus?.();
         }}
-        onBlur={() => editing.set(false)}
+        onBlur={() => codeFocused.set(false)}
         onChange={(e) => props.onUpdate({ ...props.block, code: e.value })}
         class="w-full"
       />

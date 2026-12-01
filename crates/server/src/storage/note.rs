@@ -29,6 +29,7 @@ use super::backend::{LocalFsBackend, StorageBackend, StorageKind};
 use crate::context::{Context, internal};
 
 const COVER_META_FILE: &str = ".cover.json";
+const COVER_HASH_CHARS: usize = 12;
 const PREVIEW_CACHE_FILE: &str = ".preview.json";
 const PREVIEW_CACHE_VERSION: u32 = 1;
 const COVER_MAX_BYTES: usize = 2 * 1024 * 1024;
@@ -163,7 +164,7 @@ fn clamp_focal_y(raw: Option<JsNumber>) -> Result<Option<f64>, ApiError> {
 fn cover_wire(note_id: &str, canonical_path: &Path, meta: &StoredCoverMeta) -> NoteCover {
     NoteCover {
         path: canonical_path.to_string_lossy().into_owned(),
-        url: format!("/api/v1/note/{note_id}/cover?seq={}", meta.seq),
+        url: format!("/api/v1/note/{note_id}/cover?v={}", meta.updated_at),
         mime: meta.mime.clone(),
         seq: meta.seq,
         width: meta.width,
@@ -1138,7 +1139,9 @@ impl NoteStorage {
         let root = self.note_dir(note_id);
         tokio::fs::create_dir_all(root.join("asset")).await.map_err(internal)?;
         let now_at = self.ctx.now();
-        let rel = format!("asset/cover.{ext}");
+        // The name carries the content hash: the desktop image layer keys decoded pixels by file path, so a
+        // replaced cover under an unchanged name would keep showing the old picture.
+        let rel = format!("asset/cover.{}.{ext}", &sha256_hex(bytes)[..COVER_HASH_CHARS]);
         let abs = root.join(&rel);
 
         let files_map = collect_relative_files_async(&root).await.map_err(internal)?;
@@ -1194,7 +1197,7 @@ impl NoteStorage {
         })
     }
 
-    /// Sets, repositions, or clears a note cover image (`asset/cover.<ext>` or derived capture).
+    /// Sets, repositions, or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture).
     pub async fn mutate_cover_async(
         &self,
         note_id: &str,

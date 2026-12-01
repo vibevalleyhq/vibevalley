@@ -19,9 +19,9 @@ pub struct VvWidgetProps {
     pub title: Prop<Option<SharedString>>,
     /// JavaScript widget source exporting `render(state, ctx)` or returning a `vv.ui` node.
     pub source: Prop<SharedString>,
-    /// Optional JSON object string of read-only props exposed at `vv.context.props`.
+    /// Optional read-only props object exposed at `vv.context.props`.
     #[prop(default)]
-    pub props_json: Prop<Option<SharedString>>,
+    pub props: Prop<Option<JsonObject>>,
     /// Optional collaborative widget state object (`vv.state`).
     #[prop(default)]
     pub state: Prop<Option<JsonObject>>,

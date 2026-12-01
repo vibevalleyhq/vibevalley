@@ -21,10 +21,10 @@ use vibevalley_core::rules::farm_of;
 use vibevalley_i18n::t;
 use vibevalley_kit::queue::{BoundedSink, OverflowPolicy, bounded_stream};
 use vibevalley_protocol::{
-    AchievementList, Actor, AgentRole, ApiError, BizCode, CheckResult, ChooseTitleRequest, Doing, FarmShopView, Issue, IssueTemplate, LedgerEntry,
-    LedgerEntryCalled, LedgerEntryCheckPassed, LedgerEntryConflicted, LedgerEntryDailySettled, LedgerEntryDelivered, LedgerEntryFailed, LedgerEntryHandoff,
-    LedgerEntryHarvested, LedgerEntryHired, LedgerEntryMoment, LedgerEntryPurchased, LedgerEntryReviewCompleted, LedgerEntryReviewed, LedgerEntryTitled,
-    LedgerEntryTold, Millis, Outcome, ProjectCheckStatus, RepoStack, Session, SessionClose, SessionId, SessionPlay, ShopPurchaseRequest,
+    AchievementList, Actor, AgentRole, ApiError, BizCode, ChooseTitleRequest, Doing, FarmShopView, Issue, IssueTemplate, LedgerEntry, LedgerEntryCalled,
+    LedgerEntryCheckPassed, LedgerEntryConflicted, LedgerEntryDailySettled, LedgerEntryDelivered, LedgerEntryFailed, LedgerEntryHandoff, LedgerEntryHarvested,
+    LedgerEntryHired, LedgerEntryMoment, LedgerEntryPurchased, LedgerEntryReviewCompleted, LedgerEntryReviewed, LedgerEntryTitled, LedgerEntryTold, Millis,
+    Outcome, ProjectCheckStatus, RepoStack, Session, SessionClose, SessionId, SessionPlay, ShopPurchaseRequest,
 };
 
 use crate::context::Context;
@@ -628,7 +628,7 @@ impl Game {
             && check.status == ProjectCheckStatus::Passed
         {
             self.on_issue_check_passed(&format!("{}:{}", issue.id, check.candidate_commit));
-        } else if !issue.checks.is_empty() && issue.checks.iter().all(|c| c.result == CheckResult::Met) {
+        } else if issue.acceptance.is_some_and(all_passed) {
             self.on_issue_check_passed(&format!("{}:criteria", issue.id));
         }
         let day = local_day(self.ctx.now());
@@ -660,7 +660,7 @@ impl Game {
             && check.status == ProjectCheckStatus::Passed
         {
             self.on_issue_check_passed(&format!("{}:{}", issue.id, check.candidate_commit));
-        } else if !issue.checks.is_empty() && issue.checks.iter().all(|c| c.result == CheckResult::Met) {
+        } else if issue.acceptance.is_some_and(all_passed) {
             self.on_issue_check_passed(&format!("{}:checks", issue.id));
         }
     }
@@ -729,6 +729,11 @@ impl Game {
         self.ctx.mark_dirty(SliceMask::FARM);
         Ok(view)
     }
+}
+
+/// Every row of the acceptance table passed or does not apply, and there is at least one.
+fn all_passed(p: vibevalley_protocol::AcceptanceProgress) -> bool {
+    p.total > 0 && p.failed == 0 && p.pending == 0
 }
 
 #[cfg(test)]

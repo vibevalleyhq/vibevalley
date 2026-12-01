@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, host, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, host, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { ChatFeedItem, ChatSessionProjection, ChatToolStepProjection, PhaseView } from "@vibevalley/protocol";
@@ -7,10 +7,14 @@ import { applyChatDelta, EMPTY_CHAT } from "@vibevalley/protocol/store";
 import { formatGenUiAction } from "../design/code/GenUi";
 import { TextInput } from "../design/Field";
 import { Icon } from "../design/Icon";
+import { PaneLayer } from "../design/Layer";
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
+import { newSendKey } from "../infra/api";
 import { act, frame } from "../infra/bridge";
 import type { DictateSlot } from "../infra/dictation";
 import { readChatPaneParams } from "../infra/hostParams";
+import { useVdpNode } from "../infra/vdpProbe";
+import type { ComposerBranch } from "./chat/BranchChip";
 import { ChatComposer } from "./chat/ChatComposer";
 import { ChatFeed } from "./chat/ChatFeed";
 import {
@@ -50,6 +54,7 @@ import {
   type SessionPermissionRequest,
   type SessionSlashCommand,
   type SessionSwarmState,
+  type SessionWatchEvent,
   type ThoughtLevel,
   type WorkspaceRuntimeOption,
 } from "./chatSession";
@@ -68,6 +73,10 @@ function phaseFromSessionTag(tag: PhaseView["_tag"]): ChatPhase {
       return "ready";
   }
 }
+
+const WATCH_RETRY_MIN_MS = 1_000;
+const WATCH_RETRY_MAX_MS = 15_000;
+const RUNTIMES_RETRY_MS = 5_000;
 
 export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | undefined }) {
   const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime, title: initialTitle } = readChatPaneParams();
@@ -101,13 +110,15 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const swarm = signal<SessionSwarmState | undefined>(undefined);
   const swarmOpen = signal(false);
   const sending = signal(false);
-  const responding = signal(false);
+  /** Cards being answered, by request id: answering one leaves the others free. */
+  const responding = signal<ReadonlySet<string>>(new Set());
   const errorText = signal<string | undefined>(undefined);
   const telemetryOpen = signal(false);
   const richPreview = signal<RichPreviewPayload | undefined>(undefined);
   let localSeq = 0;
   let lastSentText = "";
-  const inFlightOptimistic = new Map<number, string>();
+  /** Placeholders whose send has not returned yet, by local seq. */
+  const inFlightOptimistic = new Set<number>();
 
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
   const flushDraft = () => {
@@ -144,6 +155,19 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const turnDurations = computed(() => computeTurnDurations(shownSteps()));
   const mentionFiles = computed(() => flattenTreeFiles(filesFrame()?.items ?? []));
   const currentBranch = computed(() => gitFrame()?.branch);
+  const composerBranch = computed((): ComposerBranch | undefined => {
+    const git = gitFrame();
+    const name = git?.branch;
+    if (git == null || name === undefined) return undefined;
+    const newest = git.log?.[0];
+    return {
+      name,
+      path: git.worktrees?.find((w) => w.current)?.path ?? (cwd || undefined),
+      added: git.added,
+      removed: git.removed,
+      lastCommitAt: newest === undefined ? undefined : newest.time * 1000,
+    };
+  });
   const feedItems = computed((): readonly ChatFeedItem[] => {
     const base = chat().feedItems;
     const local = localSteps();
@@ -163,116 +187,166 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     expandedKeys.set(nextMap);
   };
 
-  if (host.available()) {
-    void fetchWorkspaceRuntimes().then((list) => {
-      runtimes.set(list);
-      const active = list.find((r) => r.id === untracked(runtime));
-      const curModel = untracked(model);
-      if (curModel === "") {
-        const chosen = preferredModelFor(active);
-        if (chosen !== undefined) {
-          model.set(chosen.id);
-          thoughtLevel.set(defaultThoughtLevelFor(chosen));
-        }
-      } else {
-        const chosen = active?.models.find((m) => m.id === curModel);
-        thoughtLevel.set(clampThoughtLevel(chosen, untracked(thoughtLevel)));
+  // A failed read says why in the error line and is tried again a little later, until the engines come.
+  let runtimesRetry: ReturnType<typeof setTimeout> | undefined;
+  let runtimesFailed: string | undefined;
+  cleanup(() => clearTimeout(runtimesRetry));
+  const loadRuntimes = async () => {
+    const res = await fetchWorkspaceRuntimes();
+    const failedText = res.ok ? undefined : t("web.shell.chat.runtimesFailed", { why: res.reason });
+    if (failedText !== undefined) {
+      errorText.set(failedText);
+      runtimesFailed = failedText;
+      runtimesRetry = setTimeout(() => void loadRuntimes(), RUNTIMES_RETRY_MS);
+      return;
+    }
+    if (runtimesFailed !== undefined && untracked(errorText) === runtimesFailed) errorText.set(undefined);
+    runtimesFailed = undefined;
+    const list = res.ok ? res.runtimes : [];
+    runtimes.set(list);
+    const active = list.find((r) => r.id === untracked(runtime));
+    const curModel = untracked(model);
+    if (curModel === "") {
+      const chosen = preferredModelFor(active);
+      if (chosen !== undefined) {
+        model.set(chosen.id);
+        thoughtLevel.set(defaultThoughtLevelFor(chosen));
       }
-    });
-  }
+    } else {
+      const chosen = active?.models.find((m) => m.id === curModel);
+      thoughtLevel.set(clampThoughtLevel(chosen, untracked(thoughtLevel)));
+    }
+  };
+  if (host.available()) void loadRuntimes();
 
+  /** A placeholder's echo is the `user/message` that brings back its send key; a steer mark moves to the echo. */
+  const settleEcho = (step: SessionEvent) => {
+    if (step.type !== "user/message" || step.sendKey === undefined) return;
+    const echo = untracked(localSteps).find((s) => s.sendKey === step.sendKey);
+    if (echo === undefined) return;
+    inFlightOptimistic.delete(echo.seq);
+    localSteps.set(untracked(localSteps).filter((s) => s !== echo));
+    const steered = untracked(steeredSeqs);
+    if (steered.has(echo.seq)) {
+      const next = new Set(steered);
+      next.delete(echo.seq);
+      next.add(step.seq);
+      steeredSeqs.set(next);
+    }
+  };
+
+  const onWatchEvent = (ev: SessionWatchEvent) => {
+    switch (ev.kind) {
+      case "state": {
+        phase.set(phaseFromSessionTag(ev.session.phase._tag));
+        if (ev.model !== undefined) model.set(ev.model);
+        const activeModelId = ev.model ?? untracked(model);
+        const info = untracked(currentModels).find((m) => m.id === activeModelId);
+        const nextEffort = asThoughtLevel(ev.effort);
+        if (nextEffort !== undefined) {
+          thoughtLevel.set(info !== undefined ? clampThoughtLevel(info, nextEffort) : nextEffort);
+        } else if (ev.effort === undefined || (info !== undefined && info.effortLevels.length === 0)) {
+          thoughtLevel.set(undefined);
+        }
+        permissionMode.set(ev.permissionMode);
+        commands.set(ev.commands ?? []);
+        pendingPermissions.set(ev.pendingPermissions);
+        pendingInteractions.set(ev.pendingInteractions);
+        swarm.set(ev.swarm);
+        if (ev.swarm === undefined) swarmOpen.set(false);
+        break;
+      }
+      case "history": {
+        chat.set(ev.projection);
+        // A placeholder the history already echoes is done; one still in flight stays until its echo comes.
+        for (const step of ev.projection.visibleSteps) settleEcho(step);
+        localSteps.set(untracked(localSteps).filter((s) => inFlightOptimistic.has(s.seq)));
+        break;
+      }
+      case "event": {
+        const step = ev.event;
+        chat.set(applyChatDelta(untracked(chat), ev.delta));
+        settleEcho(step);
+        switch (step.type) {
+          case "run/start":
+            phase.set("working");
+            break;
+          case "run/end":
+            phase.set("ready");
+            break;
+          case "run/error":
+            phase.set("error");
+            break;
+          case "interaction/request":
+            if (step.interaction !== undefined) {
+              const req = step.interaction;
+              pendingInteractions.set([...untracked(pendingInteractions).filter((i) => i.requestId !== req.requestId), req]);
+            }
+            break;
+          case "interaction/resolved":
+            if (step.interactionResolution !== undefined) {
+              const rid = step.interactionResolution.requestId;
+              pendingInteractions.set(untracked(pendingInteractions).filter((i) => i.requestId !== rid));
+            }
+            break;
+          case "permission/request":
+            if (step.permission !== undefined) {
+              const req = step.permission;
+              pendingPermissions.set([...untracked(pendingPermissions).filter((p) => p.requestId !== req.requestId), req]);
+            }
+            break;
+          case "permission/resolved":
+            if (step.permission !== undefined) {
+              const rid = step.permission.requestId;
+              pendingPermissions.set(untracked(pendingPermissions).filter((p) => p.requestId !== rid));
+            }
+            break;
+          default:
+            break;
+        }
+        break;
+      }
+      case "missing": {
+        sessionId.set("");
+        swarm.set(undefined);
+        swarmOpen.set(false);
+        phase.set("ready");
+        if (host.available() && tabId > 0) {
+          act({ type: "bind_chat_session", tab_id: tabId, session_id: "", runtime: untracked(runtime) });
+        }
+        break;
+      }
+    }
+  };
+
+  // The watch ends when the connection drops; a new one starts with the full history, so nothing in between is lost.
   effect(() => {
     const sid = sessionId();
     if (!sid || !host.available()) return;
-    return watchWorkspaceSession(sid, (ev) => {
-      switch (ev.kind) {
-        case "state": {
-          phase.set(phaseFromSessionTag(ev.session.phase._tag));
-          if (ev.model !== undefined) model.set(ev.model);
-          const activeModelId = ev.model ?? untracked(model);
-          const info = untracked(currentModels).find((m) => m.id === activeModelId);
-          const nextEffort = asThoughtLevel(ev.effort);
-          if (nextEffort !== undefined) {
-            thoughtLevel.set(info !== undefined ? clampThoughtLevel(info, nextEffort) : nextEffort);
-          } else if (ev.effort === undefined || (info !== undefined && info.effortLevels.length === 0)) {
-            thoughtLevel.set(undefined);
-          }
-          permissionMode.set(ev.permissionMode);
-          commands.set(ev.commands ?? []);
-          pendingPermissions.set(ev.pendingPermissions);
-          pendingInteractions.set(ev.pendingInteractions);
-          swarm.set(ev.swarm);
-          if (ev.swarm === undefined) swarmOpen.set(false);
-          break;
-        }
-        case "history": {
-          chat.set(ev.projection);
-          // A placeholder the history already echoes is done; one still in flight stays until its echo comes.
-          const echoed = new Set(ev.projection.visibleSteps.filter((e) => e.type === "user/message").map((e) => e.text));
-          localSteps.set(untracked(localSteps).filter((s) => inFlightOptimistic.has(s.seq) && !echoed.has(s.text)));
-          break;
-        }
-        case "event": {
-          const step = ev.event;
-          chat.set(applyChatDelta(untracked(chat), ev.delta));
-          if (step.type === "user/message") {
-            const echo = untracked(localSteps).find((s) => s.text === step.text);
-            if (echo !== undefined) {
-              inFlightOptimistic.delete(echo.seq);
-              localSteps.set(untracked(localSteps).filter((s) => s !== echo));
-            }
-          }
-          switch (step.type) {
-            case "run/start":
-              phase.set("working");
-              break;
-            case "run/end":
-              phase.set("ready");
-              break;
-            case "run/error":
-              phase.set("error");
-              break;
-            case "interaction/request":
-              if (step.interaction !== undefined) {
-                const req = step.interaction;
-                pendingInteractions.set([...untracked(pendingInteractions).filter((i) => i.requestId !== req.requestId), req]);
-              }
-              break;
-            case "interaction/resolved":
-              if (step.interactionResolution !== undefined) {
-                const rid = step.interactionResolution.requestId;
-                pendingInteractions.set(untracked(pendingInteractions).filter((i) => i.requestId !== rid));
-              }
-              break;
-            case "permission/request":
-              if (step.permission !== undefined) {
-                const req = step.permission;
-                pendingPermissions.set([...untracked(pendingPermissions).filter((p) => p.requestId !== req.requestId), req]);
-              }
-              break;
-            case "permission/resolved":
-              if (step.permission !== undefined) {
-                const rid = step.permission.requestId;
-                pendingPermissions.set(untracked(pendingPermissions).filter((p) => p.requestId !== rid));
-              }
-              break;
-            default:
-              break;
-          }
-          break;
-        }
-        case "missing": {
-          sessionId.set("");
-          swarm.set(undefined);
-          swarmOpen.set(false);
-          phase.set("ready");
-          if (host.available() && tabId > 0) {
-            act({ type: "bind_chat_session", tab_id: tabId, session_id: "", runtime: untracked(runtime) });
-          }
-          break;
-        }
-      }
-    });
+    let stopWatch: (() => void) | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let delayMs = WATCH_RETRY_MIN_MS;
+    let disposed = false;
+    const watch = () => {
+      stopWatch = watchWorkspaceSession(
+        sid,
+        (ev) => {
+          delayMs = WATCH_RETRY_MIN_MS;
+          onWatchEvent(ev);
+        },
+        () => {
+          if (disposed) return;
+          retry = setTimeout(watch, delayMs);
+          delayMs = Math.min(delayMs * 2, WATCH_RETRY_MAX_MS);
+        },
+      );
+    };
+    watch();
+    return () => {
+      disposed = true;
+      if (retry !== undefined) clearTimeout(retry);
+      stopWatch?.();
+    };
   });
 
   const ensureSession = async (): Promise<string | undefined> => {
@@ -352,8 +426,9 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       attachedFiles.set([]);
     }
     const seq = --localSeq;
+    const sendKey = newSendKey();
     const displayText = text.length > 0 ? text : `[${files.map((f) => f.name).join(", ")}]`;
-    inFlightOptimistic.set(seq, displayText);
+    inFlightOptimistic.add(seq);
     if (isSteer) {
       const next = new Set(untracked(steeredSeqs));
       next.add(seq);
@@ -362,7 +437,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     const kept = files.flatMap((f) => (f.attachmentId !== undefined ? [f.attachmentId] : []));
     localSteps.set([
       ...untracked(localSteps),
-      { seq, revision: 1, time: Date.now(), type: "user/message", text: displayText, ...(kept.length > 0 ? { attachments: kept } : {}) },
+      { seq, revision: 1, time: Date.now(), type: "user/message", text: displayText, sendKey, ...(kept.length > 0 ? { attachments: kept } : {}) },
     ]);
     phase.set(untracked(sessionId) ? "working" : "starting");
 
@@ -394,6 +469,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       const res = await sendWorkspaceMessage(
         sid,
         text,
+        sendKey,
         files.filter((f) => f.attachmentId === undefined).map((f) => ({ path: f.path })),
         kept,
       );
@@ -431,8 +507,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
 
   const answerInteraction = async (requestId: string, decision: InteractionAnswer) => {
     const sid = untracked(sessionId);
-    if (!sid || untracked(responding)) return;
-    responding.set(true);
+    if (!sid || untracked(responding).has(requestId)) return;
+    responding.set(new Set([...untracked(responding), requestId]));
     try {
       const res = await respondWorkspaceInteraction(sid, requestId, decision);
       if (!res.ok) {
@@ -442,14 +518,14 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         phase.set("working");
       }
     } finally {
-      responding.set(false);
+      responding.set(new Set([...untracked(responding)].filter((id) => id !== requestId)));
     }
   };
 
   const answerPermission = async (requestId: string, decision: SessionPermissionDecision, message?: string) => {
     const sid = untracked(sessionId);
-    if (!sid || untracked(responding)) return;
-    responding.set(true);
+    if (!sid || untracked(responding).has(requestId)) return;
+    responding.set(new Set([...untracked(responding), requestId]));
     try {
       const res = await respondWorkspacePermission(sid, requestId, decision, message);
       if (!res.ok) {
@@ -458,7 +534,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         pendingPermissions.set(untracked(pendingPermissions).filter((p) => p.requestId !== requestId));
       }
     } finally {
-      responding.set(false);
+      responding.set(new Set([...untracked(responding)].filter((id) => id !== requestId)));
     }
   };
 
@@ -469,12 +545,10 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       act({ type: "open_route", path: payload });
       return;
     }
+    // The action's words go out on their own; what the user is typing stays in the composer.
     if (action !== "state_change") {
       const text = formatGenUiAction(ev);
-      if (text) {
-        draft.set(text);
-        void send();
-      }
+      if (text) void send(text);
     }
   };
 
@@ -598,11 +672,6 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     }
   };
 
-  effect(() => {
-    if (!swarmOpen()) return;
-    return keymap.bind("escape", () => swarmOpen.set(false), { when: "always" });
-  });
-
   const startRename = () => {
     titleDraft.set(untracked(tabTitle) || currentRuntimeLabel() || t("web.shell.chat.title"));
     editingTitle.set(true);
@@ -612,6 +681,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     if (next.length > 0) tabTitle.set(next);
     editingTitle.set(false);
   };
+
+  useVdpNode({ testId: "workspace-chat-pane", role: "region" });
 
   return (
     <View testID="workspace-chat-pane" class="min-h-0 flex-1 bg-page">
@@ -633,6 +704,9 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
               value={titleDraft()}
               onInput={(v) => titleDraft.set(v)}
               onSubmit={commitRename}
+              onCommit={commitRename}
+              onCancel={() => editingTitle.set(false)}
+              autoFocus
               placeholder={t("web.shell.chat.tabTitlePlaceholder")}
               accessibilityLabel={t("web.shell.chat.tabTitlePlaceholder")}
               class="h-6 min-w-32 max-w-56"
@@ -650,17 +724,10 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
               </View>
             )}
           </If>
-          <If when={currentBranch()}>
-            {(branch) => (
-              <View testID="chat-pane-branch" class="max-w-32 flex-row items-center gap-1 rounded-sm bg-side px-1.5 py-0.5">
-                <Icon name="branch" size={10} tone="muted" />
-                <Text class="truncate font-mono text-2xs text-muted">{branch()}</Text>
-              </View>
-            )}
-          </If>
         </View>
       </View>
 
+      <PaneLayer active={swarmOpen() && swarm() !== undefined} name="swarm" onClose={() => swarmOpen.set(false)} />
       <If when={swarmOpen() && swarm() !== undefined}>
         <SwarmPanel sessionId={sessionId()} swarm={swarm()!} onClose={() => swarmOpen.set(false)} />
       </If>
@@ -735,6 +802,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
         swarmOpen={swarmOpen()}
         onToggleSwarm={() => swarmOpen.set(!swarmOpen())}
         telemetry={telemetry()}
+        branch={composerBranch()}
         telemetryOpen={telemetryOpen()}
         onTelemetryOpenChange={(open) => telemetryOpen.set(open)}
         permissionMode={permissionMode()}

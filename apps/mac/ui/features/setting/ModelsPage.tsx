@@ -17,9 +17,9 @@ import { KeyRow, SettingRow, SettingsGroup, SettingsPage } from "../../design/do
 import { Select, TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
-import { SaveBar } from "../../design/KeyField";
 import { Banner, Quiet, Toggle } from "../../design/layout";
 import { SkeletonLines } from "../../design/Skeleton";
+import { Tag } from "../../design/Tag";
 import { TextLink } from "../../design/TextLink";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
@@ -33,7 +33,6 @@ import {
   encodeBindingValue,
   parseBindingValue,
   requiredCapabilityForScene,
-  totalDiscoveredModelCount,
   vendorMeta,
 } from "../provider";
 import { SettingsReadiness } from "./SettingsReadiness";
@@ -155,7 +154,8 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
   const act = createAct((why) => error.set(why));
 
   const dirty = computed(() => !same(draft(), editableProviderUpdate(base())));
-  const discoveredTotal = computed(() => totalDiscoveredModelCount(base()));
+  const chatReady = computed(() => base().chat.ready);
+  const chatSource = computed(() => chatSourceText(base()));
   const showSearchKey = () => searchEngine() !== "auto" && searchEngine() !== "searxng";
   const showSearchBaseUrl = () => searchEngine() === "searxng" || searchBaseUrlOpen() || Boolean(draft().webSearch?.baseUrl ?? base().webSearch?.baseUrl);
 
@@ -187,6 +187,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
     const nextPolicies = binding ? current.scenePolicies : upsertScenePolicy(current.scenePolicies, scene, { fallbacks: [] });
     draft.set({ ...current, [scene]: binding, scenePolicies: nextPolicies });
     error.set(undefined);
+    commit();
   };
 
   const webSearchFor = (scene: ProviderScene): boolean => draft().scenePolicies.find((p) => p.scene === scene)?.webSearch === true;
@@ -198,6 +199,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
       scenePolicies: upsertScenePolicy(current.scenePolicies, scene, { webSearch: enabled ? true : undefined }),
     });
     error.set(undefined);
+    commit();
   };
 
   const fallbacksFor = (scene: ProviderScene): readonly ProviderBinding[] => draft().scenePolicies.find((p) => p.scene === scene)?.fallbacks ?? [];
@@ -206,6 +208,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
     const current = draft();
     draft.set({ ...current, scenePolicies: upsertScenePolicy(current.scenePolicies, scene, { fallbacks: nextFallbacks }) });
     error.set(undefined);
+    commit();
   };
 
   const searchEngine = (): WebSearchEngine => draft().webSearch?.engine ?? base().webSearch?.engine ?? "auto";
@@ -237,6 +240,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
     const prev = currentSearchBase();
     const next: WebSearchUpdate = { ...prev, engine };
     commitSearchDraft(next);
+    commit();
   };
 
   const setSearchKey = (raw: string) => {
@@ -257,6 +261,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
       const { key: _k, ...rest } = prev;
       commitSearchDraft(rest);
     }
+    commit();
   };
 
   const setSearchBaseUrl = (raw: string) => {
@@ -298,6 +303,11 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
     );
   };
 
+  // Every setting saves as it changes (selects and toggles at once, typed fields on blur): no page-level Save.
+  const commit = () => {
+    if (dirty() && !act.busy()) void save();
+  };
+
   const save = () => {
     const input = draft();
     return act.run(async () => {
@@ -332,9 +342,11 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
     return options;
   };
 
+  const anyPickable = computed(() => SCENE_GROUPS.some((g) => g.scenes.some((x) => optionsForScene(x.scene).length > 0)));
+
   return (
     <View testID="models-policy-form" class="gap-5">
-      <If when={discoveredTotal() === 0}>
+      <If when={!chatReady()}>
         <SettingsGroup testid="models-empty-cta">
           <SettingRow icon="plug" label={t("web.setting.nav.providers")} hint={t("web.provider.empty")} last>
             <ButtonLink href="/settings/providers" tone="primary" icon="key" testID="models-go-providers">
@@ -344,14 +356,26 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
         </SettingsGroup>
       </If>
 
-      {/* With no verified model every scene picker would be disabled; list what can be routed instead of ten dead rows. */}
+      {/* Nothing pickable yet: list what can be routed instead of ten dead rows. Chat may still work off an unlisted key. */}
       <If
-        when={discoveredTotal() > 0}
+        when={anyPickable()}
         else={
           <SettingsGroup testid="models-scene-summary" title={t("web.provider.scenesLater")}>
-            <Text class="px-4 py-3 text-xs leading-relaxed text-muted">
-              {SCENE_GROUPS.flatMap((g) => g.scenes.map((x) => t(`web.provider.use.${x.scene}`))).join(t("web.provider.listSeparator"))}
-            </Text>
+            <If when={chatReady() ? chatSource() : undefined}>
+              {(source) => (
+                <SettingRow testid="models-chat-source" label={t("web.provider.use.orchestrator")} hint={t("web.provider.verifyToPick")}>
+                  <Text class="text-sm text-ink">{source()}</Text>
+                  <TextLink href="/settings/providers" size="sm">
+                    {t("web.provider.discover")}
+                  </TextLink>
+                </SettingRow>
+              )}
+            </If>
+            <View class="flex-row flex-wrap gap-1.5 px-4 py-3" style={{ opacity: chatReady() ? 1 : 0.6 }}>
+              <Each of={SCENE_GROUPS.flatMap((g) => g.scenes.map((x) => x.scene))} key={(scene) => scene}>
+                {(scene) => <Tag label={t(`web.provider.use.${scene()}`)} tone="neutral" />}
+              </Each>
+            </View>
           </SettingsGroup>
         }
       >
@@ -509,14 +533,9 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
         testid="models-deep-search-group"
         title={t("web.provider.searchSectionTitle")}
         action={
-          <IconButton
-            icon="settings"
-            size={12}
-            testid="deep-search-baseurl-toggle"
-            label={t("web.provider.baseUrlToggle")}
-            pressed={showSearchBaseUrl()}
-            onClick={() => searchBaseUrlOpen.set(!showSearchBaseUrl())}
-          />
+          <Button size="compact" tone="quiet" testID="deep-search-baseurl-toggle" onPress={() => searchBaseUrlOpen.set(!showSearchBaseUrl())}>
+            {t("web.provider.baseUrlToggle")}
+          </Button>
         }
       >
         <SettingRow label={t("web.provider.searchEngineLabel")} hint={t("web.provider.searchSectionIntro")} last={!showSearchKey() && !showSearchBaseUrl()}>
@@ -537,8 +556,9 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
         <If when={showSearchKey()}>
           <KeyRow
             testid="deep-search-key"
-            label="API Key"
+            label={t("web.provider.apiKey")}
             status={base().webSearch?.key ?? { source: null }}
+            control={{ onBlur: commit }}
             value={typeof draft().webSearch?.key === "string" ? draft().webSearch!.key! : ""}
             onInput={(val) => setSearchKey(val)}
             removing={draft().webSearch?.key === null}
@@ -563,30 +583,33 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
                 }
                 disabled={act.busy()}
                 onInput={(val) => setSearchBaseUrl(val)}
+                onCommit={commit}
               />
             </View>
           </SettingRow>
         </If>
       </SettingsGroup>
 
-      <SaveBar
-        dirty={dirty()}
-        busy={act.busy()}
-        onSave={() => void save()}
-        onUndo={() => accept(base())}
-        left={
-          <If when={error()}>
-            {(why) => (
-              <View class="flex-row items-center gap-1.5 self-start rounded-md bg-bad-soft px-2.5 py-1">
-                <Icon name="cross" size={12} />
-                <Text testID="provider-error" role="alert" class="min-w-0 text-xs font-medium text-berry">
-                  {why()}
-                </Text>
-              </View>
-            )}
-          </If>
-        }
-      />
+      <If when={error()}>
+        {(why) => (
+          <View class="flex-row items-center gap-1.5 self-start rounded-md bg-bad-soft px-2.5 py-1">
+            <Icon name="cross" size={12} />
+            <Text testID="provider-error" role="alert" class="min-w-0 text-xs font-medium text-berry">
+              {why()}
+            </Text>
+          </View>
+        )}
+      </If>
     </View>
   );
+}
+
+/** "DeepSeek · 来自启动参数 · 未验证": which connection chat would use when nothing is bound and no model was listed. */
+function chatSourceText(status: ProviderStatus): string | undefined {
+  const bound = status.orchestrator ? status.connections.find((c) => c.id === status.orchestrator?.connection) : undefined;
+  const conn = bound ?? status.connections.find((c) => c.enabled && c.key.source !== null);
+  if (!conn || conn.key.source === null) return undefined;
+  const parts = [conn.name || vendorMeta(conn.adapter).name, t(`web.base.form.from.${conn.key.source}`)];
+  if (conn.verification?.status !== "verified") parts.push(t("web.provider.unverifiedBadge"));
+  return parts.join(" · ");
 }

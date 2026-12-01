@@ -23,7 +23,7 @@ import { mix } from "../../../design/tone";
 import { useAgent, useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
-import { tookText, spentText } from "../../../infra/base/format";
+import { clockText, tookText, spentText, workbenchClock } from "../../../infra/base/format";
 import { createSelector } from "../../../infra/base/selector";
 import { followed, useMessage } from "../../../infra/channelFollow";
 import { channelOf } from "../../../infra/channelMeta";
@@ -32,12 +32,12 @@ import { plainText } from "../../../infra/rich";
 import { useRouter, Link as A } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
 import { useLatest } from "../../../infra/state/atom";
-import { useIntents } from "../../../infra/state/intent";
+import { useIntentRunner, useIntents } from "../../../infra/state/intent";
 import { NoteCard } from "../../note";
 import { RunSteps } from "../../session";
 import { chatSay, editingId, pendingLines, prefillComposer, setEditingId } from "../model/composing";
 import { useMarkedFollowed, useMarkRead } from "../model/marks";
-import { feedOf, orchestratorTyping, workbenchClock, messagePath, chatPath, parentAt, unreadIn } from "../model/places";
+import { feedOf, firstUnreadId, orchestratorTyping, messagePath, chatPath, parentAt, unreadIn } from "../model/places";
 import { Attachments, EditBox, Embeds, handleChannelGenUiAction, LinkedMessages, MessageBody, MessageTools, Reactions, ReplyQuote } from "./MessageParts";
 import { Dot, PhaseGlyph, SenderFace, ThinkingDots, phaseDot, sessionPhaseText, dutyShort, runtimeLabel } from "./presence";
 
@@ -104,12 +104,17 @@ export function MessageList(props: {
       if (!at || n === undefined || !f.ready) return undefined;
       if (f.messages.some((m) => m.number === n)) return `here:${at}:${n}`;
       const first = f.messages[0]?.number;
-      return !f.complete && first !== undefined && first > n ? `older:${at}:${first}` : undefined;
+      // A failed read changes the step, so the walk back goes on after a pause instead of stopping silently.
+      return !f.complete && first !== undefined && first > n ? `older:${at}:${first}:${f.error === undefined ? "" : "failed"}` : undefined;
     },
     (step) => {
       if (!step) return;
-      const [what = "", at = "", n = ""] = step.split(":");
-      if (what === "older") return void followed.loadOlder(at);
+      const [what = "", at = "", n = "", failed = ""] = step.split(":");
+      if (what === "older") {
+        if (failed === "") return void followed.loadOlder(at);
+        const again = setTimeout(() => void followed.loadOlder(at), olderRetryMs);
+        return () => clearTimeout(again);
+      }
       const index = untracked(items).findIndex((item) => item.message.number === Number(n) && item.message.channel === at);
       if (index >= 0) setTimeout(() => log?.scrollToIndex({ index, viewPosition: 0.5 }), 0);
       lit.set(Number(n));
@@ -157,7 +162,14 @@ export function MessageList(props: {
     return new Map(list.map((h) => [h.message.id, h.address]));
   });
   const addressOf = (m: ChatMessage) => (m.channel === id() ? undefined : hitAddressById()?.get(m.id));
-  const firstNew = computed(() => (searching() ? undefined : said().messages.find((m) => m.number > readTo && !isHumanParticipant(m.from))?.id));
+  // The newest number when the first page came in: later arrivals land while the user is looking at the channel.
+  let openedTo: number | undefined;
+  const firstNew = computed(() => {
+    const f = said();
+    if (searching() || !f.ready) return undefined;
+    openedTo ??= f.messages.at(-1)?.number ?? 0;
+    return firstUnreadId(f.messages, readTo, openedTo);
+  });
   const parent = useMessage(() => (props.channel ? parentAt(collab()?.chat, props.channel) : undefined));
   const hasOlder = computed(() => !!id() && said().messages.length > 0 && !said().complete);
   const typing = computed(() => orchestratorTyping(sessions()?.sessions, props.channel));
@@ -176,6 +188,9 @@ export function MessageList(props: {
     return from === undefined ? 0 : said().messages.filter((m) => m.number > from && !isHumanParticipant(m.from)).length;
   });
   const onScroll = (e: { offset: { y: number }; contentSize: { height: number }; size: { height: number } }) => {
+    // Near the top, the page before is read without a press; the follower drops a second ask while one is out.
+    const ch = untracked(id);
+    if (e.offset.y < olderPx && ch && untracked(hasOlder) && !untracked(searching)) void followed.loadOlder(ch);
     const away = e.contentSize.height - e.size.height - e.offset.y > awayPx;
     if (away && untracked(awayFrom) === undefined) awayFrom.set(untracked(newest));
     if (!away && untracked(awayFrom) !== undefined) awayFrom.set(undefined);
@@ -192,7 +207,7 @@ export function MessageList(props: {
               {searching()
                 ? search()?.state !== "done" && searchFailed() === undefined
                   ? t("web.channel.messages.searching")
-                  : t("web.channel.messages.containing", { text: (props.filter ?? "").trim() })
+                  : t("web.channel.messages.containingCount", { text: (props.filter ?? "").trim(), n: items().length })
                 : t("web.channel.messages.start")}
             </Text>
           }
@@ -206,7 +221,9 @@ export function MessageList(props: {
             }}
             class="rounded-sm px-2 py-1"
           >
-            <Text class="text-xs text-faint hover:text-ink">{t("web.channel.messages.older")}</Text>
+            <Text class="text-xs text-faint hover:text-ink">
+              {said().loadingOlder ? t("web.channel.messages.loadingOlder") : t("web.channel.messages.older")}
+            </Text>
           </View>
         </If>
       </View>
@@ -345,7 +362,7 @@ function FeedRow(props: {
   );
 }
 
-/** The user's lines on their way here (composing.ts), under the messages: sending, or failed with a retry. */
+/** The user's lines on their way here (composing.ts), under the messages, drawn as the landed message will be: sending, or failed with a retry. */
 function PendingLines(props: { channel: string | undefined; messages: readonly ChatMessage[] }) {
   const says = useIntents(chatSay);
   const lines = computed(() => pendingLines(says.list(), props.channel, props.messages));
@@ -358,7 +375,7 @@ function PendingLines(props: { channel: string | undefined; messages: readonly C
             name={t("web.channel.messages.user")}
             meta={l().state === "sending" ? t("web.channel.messages.sending") : t("web.channel.messages.notSent")}
           >
-            <Text class="text-base text-ink">{l().text}</Text>
+            <Markdown text={l().text} mentions />
             <If when={l().state === "failed"}>
               <View class="mt-1 flex-row items-center gap-2">
                 <Text class="min-w-0 shrink truncate text-xs text-berry">{l().reason ?? t("web.channel.messages.notSent")}</Text>
@@ -390,6 +407,10 @@ function PendingLines(props: { channel: string | undefined; messages: readonly C
 }
 
 const searchWaitMs = 200;
+/** Scrolled to within this of the top, the page before is read. */
+const olderPx = 120;
+/** A page that could not be read on the way to a pointed-at message is asked again after this. */
+const olderRetryMs = 2_000;
 /** Scrolled up this far from the newest, the way back shows. */
 const awayPx = 240;
 const litMs = 2500;
@@ -411,6 +432,8 @@ function Frame(props: {
   name: string;
   meta: string;
   continues?: boolean;
+  /** A continued message's time, shown in the empty face slot while the pointer is over it. */
+  clock?: string | undefined;
   /** Resets local hover state when a recycled `<List>` cell binds to another item. */
   resetKey?: string | undefined;
   /** The message it answers, quoted above it. */
@@ -440,7 +463,12 @@ function Frame(props: {
       </If>
       <View class="flex-row gap-3">
         <View class="w-10 shrink-0">
-          <If when={props.continues !== true}>
+          <If
+            when={props.continues !== true}
+            else={
+              <If when={hovered() ? props.clock : undefined}>{(clock) => <Text class="pt-1 text-right text-2xs text-faint tabular-nums">{clock()}</Text>}</If>
+            }
+          >
             <View class="relative h-9 w-9">
               {props.face}
               <If when={props.dot}>
@@ -466,6 +494,7 @@ function Frame(props: {
 
 /** A dispatch said as what it is for the user: who went to which issue; one line until it is opened, then the whole task. */
 function Dispatch(props: { m: ChatMessage }) {
+  const says = useIntentRunner(chatSay);
   const open = signal(false);
   createEffect(
     () => props.m.id,
@@ -503,7 +532,7 @@ function Dispatch(props: { m: ChatMessage }) {
             </If>
           }
         >
-          <Markdown text={props.m.text} mentions onGenUiAction={(ev) => handleChannelGenUiAction(props.m, ev)} />
+          <Markdown text={props.m.text} mentions onGenUiAction={(ev) => handleChannelGenUiAction(says, props.m, ev)} />
         </If>
       </View>
       <View
@@ -565,6 +594,7 @@ function MessageRow(props: {
       name={props.m.actor.kind === "user" ? t("web.channel.messages.user") : props.m.name}
       meta={`${who() ? `${who()}  ` : ""}${workbenchClock(props.m.at)}${meta() ? `  ${meta()}` : ""}`}
       continues={props.continues}
+      clock={clockText(props.m.at)}
       resetKey={props.m.id}
       quote={props.m.replyTo !== undefined ? { channel: props.m.channel, number: props.m.replyTo } : undefined}
       tools={(hovered) => (

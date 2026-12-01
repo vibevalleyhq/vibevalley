@@ -25,7 +25,7 @@ fn an_unsent_issue_is_edited_placed_and_deleted() {
         &b.id,
         &IssueUpdate {
             title: Some("Renamed\nwith more words".into()),
-            criteria: Some(vec![" one ".into(), "".into()]),
+            acceptance: Some(vec![" one ".into(), "".into()]),
             agent: Some("".into()),
             before: Some(a.id.clone()),
             ..Default::default()
@@ -34,7 +34,8 @@ fn an_unsent_issue_is_edited_placed_and_deleted() {
     .unwrap();
     assert_eq!(edited.title, "Renamed");
     assert_eq!(edited.description, "with more words");
-    assert_eq!(edited.criteria, vec!["one".to_string()]);
+    let rows = block_on(w.board.acceptance_rows_async(&edited));
+    assert_eq!(rows.iter().map(|r| r.standard.as_str()).collect::<Vec<_>>(), ["one"]);
     assert_eq!(edited.assigned_agent(), None);
     let ranks: Vec<(String, Option<i64>)> = board_issues(&w.board).into_iter().map(|i| (i.id, i.rank)).collect();
     let rank = |id: &str| ranks.iter().find(|r| r.0 == id).unwrap().1.unwrap_or(0);

@@ -1,10 +1,11 @@
-import { cleanup, Clipboard, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
-import { Input, Menu, MenuItem } from "nsh/base";
+import { cleanup, Clipboard, computed, effect, host, keymap, Scroll, signal, Text, untracked, View, type InputRef, type ScrollRef, type ViewRef } from "nsh";
+import { Input, MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type {
   DocBlock,
   DocView,
+  EntityKind,
   EntityLink,
   EntityLinkListResult,
   Issue,
@@ -23,8 +24,10 @@ import { issueId, noteId } from "@vibevalley/protocol/schema";
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
+import { EditSession, SelectionLayer } from "../../design/Layer";
 import { Pressable } from "../../design/layout";
 import { Lightbox, type Picture } from "../../design/Lightbox";
+import { Menu } from "../../design/Menu";
 import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, motionOff, popupTransition } from "../../design/motion";
 import { SkeletonLines } from "../../design/Skeleton";
@@ -42,7 +45,6 @@ import {
   type BlockFocusTarget,
   type BlockSuggestionDiff,
   blocksToMarkdown,
-  buildVisualReviewBaseDocument,
   collectBlockIds,
   collectBlocksByIdSet,
   columnsOf,
@@ -82,7 +84,7 @@ import { buildDocAnnotationIndex, type DocAnnotationRef } from "./doc/mediaAnnot
 import { MediaAnnotationOverlay } from "./doc/MediaAnnotationOverlay";
 import { NoteMediaProvider, useResolvedNoteMediaSrc } from "./doc/resolveMediaSrc";
 import { caretLabelPlacement, CollaboratorCaretLabel, CollaboratorCaretLine, filterRemotePresences } from "./PresenceBadges";
-import { createTypedNote, useNoteSuggestions } from "./store";
+import { useNoteSuggestions } from "./store";
 
 interface BlockBoxLayout {
   readonly x: number;
@@ -141,6 +143,22 @@ function relationLabel(rel: RelationKind): string {
   }
 }
 
+/** What a link row says when the server found no title for its other end: that end was deleted. Never its raw id. */
+function missingEntityLabel(kind: EntityKind): string {
+  switch (kind) {
+    case "note":
+      return t("web.note.links.missingNote");
+    case "issue":
+      return t("web.note.links.missingIssue");
+    case "channel":
+    case "project":
+    case "message":
+    case "session":
+    case "pull":
+      return t("web.note.links.missingEntity");
+  }
+}
+
 function LinkRowItem(props: {
   readonly link: EntityLink;
   readonly idPrefix: string;
@@ -162,7 +180,9 @@ function LinkRowItem(props: {
       class="flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-hover"
     >
       <Icon name={entityKind() === "note" ? "notes" : entityKind() === "channel" ? "chat" : "issues"} size={13} tone="muted" />
-      <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{props.link.title || entityId()}</Text>
+      <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${props.link.title ? "text-ink" : "text-faint"}`}>
+        {props.link.title || missingEntityLabel(entityKind())}
+      </Text>
       <If when={props.link.origin === "agent" ? props.link.reason : undefined}>
         {(reason) => (
           <View class="shrink-0 rounded-xs bg-side px-1.5 py-px">
@@ -196,6 +216,16 @@ export function BlockDocView(props: BlockDocViewProps) {
   const dirty = signal(false);
   const saving = signal(false);
   const linksOpen = signal(true);
+  // Blocks whose slash or link menu is open: collaborators' name labels step aside so they never sit on a menu.
+  const openPopups = signal<ReadonlySet<string>>(new Set());
+  const handlePopupOpen = (id: string, open: boolean) => {
+    const cur = untracked(openPopups);
+    if (cur.has(id) === open) return;
+    const next = new Set(cur);
+    if (open) next.add(id);
+    else next.delete(id);
+    openPopups.set(next);
+  };
   const coverOverride = signal<{ readonly cover?: NoteCover | undefined } | undefined>(undefined);
   const aiImagePromptState = signal<{ readonly afterBlockId?: string | undefined; readonly defaultSetAsCover?: boolean | undefined } | undefined>(undefined);
   const lightboxPicture = signal<Picture | undefined>(undefined);
@@ -271,13 +301,9 @@ export function BlockDocView(props: BlockDocViewProps) {
   const isReviewSlashIntent = (text: string): boolean => /\/(?:review(?:-table)?|zoucha|duibi|走查表?|对照)/iu.test(text);
 
   const materializeReviewTableForBlock = (targetBlockId: string) => {
-    const baseDoc = buildVisualReviewBaseDocument();
-    const content = `${JSON.stringify(baseDoc, null, 2)}\n`;
-    void createTypedNote("base", t("web.note.doc.reviewTemplateTitle"), {
-      parentId: props.note.id,
-      files: [{ path: "structure/base.json", content, mime: "application/json" }],
-    })
-      .then((made) => {
+    void api.note.base
+      .create({ title: t("web.note.doc.reviewTemplateTitle"), template: "ui_review", parentId: props.note.id, announce: false })
+      .then(({ note: made, snapshot }) => {
         const cur = untracked(blocks);
         const found = findBlockById(cur, targetBlockId);
         if (found?.type === "baseEmbed" && found.noteId === "") {
@@ -285,7 +311,7 @@ export function BlockDocView(props: BlockDocViewProps) {
             replaceBlockById(cur, targetBlockId, () => ({
               ...found,
               noteId: made.id,
-              sheetId: "sheet_review",
+              sheetId: snapshot.activeSheetId,
               viewId: "v_table",
             })),
           );
@@ -898,6 +924,8 @@ export function BlockDocView(props: BlockDocViewProps) {
     }
   };
 
+  const titleFocused = signal(false);
+  let titleInput: InputRef | undefined;
   const commitTitleRename = () => {
     const trimmed = untracked(titleDraft).trim();
     if (trimmed && trimmed !== props.note.title) {
@@ -1029,7 +1057,23 @@ export function BlockDocView(props: BlockDocViewProps) {
         />
 
         <View class="mb-2 flex-row items-center justify-between gap-3 pl-11 pr-1">
+          <EditSession
+            active={titleFocused()}
+            name="doc-title"
+            inside={() => titleInput}
+            onCommit={() => {
+              commitTitleRename();
+              titleInput?.blur();
+            }}
+            onCancel={() => {
+              titleDraft.set(untracked(() => props.note.title));
+              titleInput?.blur();
+            }}
+          />
           <Input
+            ref={(el) => {
+              titleInput = el;
+            }}
             testID="doc-title-input"
             accessibilityLabel={t("web.note.page.title")}
             value={titleDraft()}
@@ -1039,7 +1083,8 @@ export function BlockDocView(props: BlockDocViewProps) {
             submitBehavior="submit"
             onChange={(e) => titleDraft.set(e.value)}
             onSubmit={commitTitleRename}
-            onBlur={commitTitleRename}
+            onFocus={() => titleFocused.set(true)}
+            onBlur={() => titleFocused.set(false)}
             class="min-w-0 flex-1 bg-transparent px-0 text-3xl font-bold leading-tight text-ink placeholder:text-faint"
           />
           <View class="shrink-0 flex-row items-center gap-2">
@@ -1228,6 +1273,15 @@ export function BlockDocView(props: BlockDocViewProps) {
             if (untracked(pointerSelecting)) pointerSelecting.set(undefined);
           }}
         >
+          <SelectionLayer
+            active={selectedBlockIds().size > 0}
+            name="doc-blocks"
+            inside={() => blocksListRef}
+            onClear={() => {
+              selectedBlockIds.set(new Set());
+              selectionAnchorId.set(undefined);
+            }}
+          />
           <View
             ref={(el) => {
               blocksListRef = el;
@@ -1297,6 +1351,8 @@ export function BlockDocView(props: BlockDocViewProps) {
                       onMergeBackward={handleMergeBackward}
                       onSplitListItem={handleSplitListItem}
                       onIndentBlock={handleIndentBlock}
+                      onPopupOpen={handlePopupOpen}
+                      titleEchoBlockId={props.docView?.titleEchoBlockId}
                       onUpdateBlock={handleUpdateBlock}
                       onInsertBefore={handleInsertBefore}
                       onInsertAfter={handleInsertAfter}
@@ -1420,13 +1476,15 @@ export function BlockDocView(props: BlockDocViewProps) {
                       class="pointer-events-none absolute"
                       style={{ top: resolvedPlacement().caretTop, left: resolvedPlacement().caretLeft }}
                     />
-                    <CollaboratorCaretLabel
-                      peer={p()}
-                      testIdPrefix="doc-presence-badge"
-                      motionKey={`${p().nodeId ?? p().selector ?? ""}:${p().offset ?? 0}:${p().endOffset ?? ""}`}
-                      below={labelPlacement().below}
-                      style={{ top: labelPlacement().top, left: labelPlacement().left }}
-                    />
+                    <If when={openPopups().size === 0}>
+                      <CollaboratorCaretLabel
+                        peer={p()}
+                        testIdPrefix="doc-presence-badge"
+                        motionKey={`${p().nodeId ?? p().selector ?? ""}:${p().offset ?? 0}:${p().endOffset ?? ""}`}
+                        below={labelPlacement().below}
+                        style={{ top: labelPlacement().top, left: labelPlacement().left }}
+                      />
+                    </If>
                   </>
                 );
               }}

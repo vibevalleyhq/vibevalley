@@ -1,6 +1,7 @@
 import type { ActivityFoldEntry, Attachment, ChatMessage, Milestone, Run } from "@vibevalley/protocol";
 
 import { extractInlineAttachmentIds } from "../../../design/Markdown";
+import { dayKeyOf } from "../../../infra/base/format";
 import { coreBridge } from "../../../infra/rich";
 
 export type ActivityItem =
@@ -138,11 +139,6 @@ export type ActivityRow =
   | { readonly kind: "day"; readonly key: string; readonly at: number }
   | { readonly kind: "item"; readonly key: string; readonly item: ActivityItem; readonly quiet: boolean }
   | { readonly kind: "fold"; readonly key: string; readonly items: readonly ActivityItem[] };
-
-const dayKeyOf = (at: number) => {
-  const d = new Date(Math.round(at));
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-};
 
 function toFoldEntry(item: ActivityItem): ActivityFoldEntry {
   if (item.kind === "message") {

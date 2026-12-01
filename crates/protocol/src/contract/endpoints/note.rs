@@ -89,7 +89,7 @@ macro_rules! endpoints {
             NoteCollabExport "note.collab.export" (NoteCollabExportRequest) -> (NoteCollabExportResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// Import incremental Loro CRDT updates (or snapshot) into a note and optionally return missing server updates.
             NoteCollabImport "note.collab.import" (NoteCollabImportRequest) -> (NoteCollabImportResult) { about: ["id"], can: [User, Remote] },
-            /// Saves or clears a note cover image (`asset/cover.<ext>` or derived capture).
+            /// Saves or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture).
             NoteCoverSet "note.cover.set" (NoteCoverSetRequest) -> (Option<NoteCover>) { about: ["id"], can: [User, Remote, Orchestrator, Session] },
             /// Imports an image into `asset/` from local path, attachment, media job, or safe URL.
             NoteAssetImport "note.asset.import" (NoteAssetImportRequest) -> (NoteAssetImportResult) { about: ["id"], can: [User, Remote, Orchestrator, Session] },

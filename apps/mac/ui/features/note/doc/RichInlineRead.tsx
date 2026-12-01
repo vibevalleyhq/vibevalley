@@ -19,7 +19,8 @@ export const RICH_INLINE_MARK_CLASSES = {
   italic: "italic",
   strike: "line-through",
   code: "rounded-xs border border-line/70 bg-side px-1 py-px font-mono text-xs text-ink",
-  link: "text-accent underline",
+  // One link look across the app (the Markdown view uses the same); a note or issue reference is the chip.
+  link: "text-link underline",
 } as const;
 
 /** Shared with the editor's view of a reference: change both together. */
@@ -31,8 +32,9 @@ export function vvRefDisplay(attrs: Partial<VvRefAttrs>, notes: readonly Note[],
     const note = notes.find((n) => n.id === refId);
     return `${prefix}${note?.title ?? customLabel ?? refId}`;
   }
+  // An issue reads as its short number: a title here made a chip long enough to wrap onto the next line.
   const issue = resolveIssueRef(issues, refId);
-  return issue ? `${prefix}#${issue.number} ${issue.title}` : `${prefix}${customLabel ?? `#${refId}`}`;
+  return issue ? `${prefix}#${issue.number}` : `${prefix}${customLabel ?? `#${refId}`}`;
 }
 
 export function openVvRef(

@@ -71,6 +71,7 @@ fn make_event(seq: i64, kind: SessionEventType, run: &str, text: &str) -> Sessio
         interaction_resolution: None,
         attachments: None,
         fix: None,
+        send_key: None,
     }
 }
 

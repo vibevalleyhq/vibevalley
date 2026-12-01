@@ -1,10 +1,11 @@
 import { Clipboard, Text, View } from "nsh";
-import { Button, ContextMenu, Input, MenuItem, MenuSeparator } from "nsh/base";
+import { Button, Input, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
 import { Icon } from "../../design/Icon";
 import { ActiveBar } from "../../design/layout";
+import { ContextMenu } from "../../design/Menu";
 import { motionClass } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
 import { mix } from "../../design/tone";

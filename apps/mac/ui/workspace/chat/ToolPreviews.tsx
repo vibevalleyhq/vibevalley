@@ -117,7 +117,7 @@ export function CopyTextButton(props: { text: string; label?: string | undefined
 /** A shell command as a terminal: the command line, then what it printed in its colours. */
 export function TerminalBlock(props: { preview: CommandPreview; failed: boolean }) {
   return (
-    <View testID="chat-tool-terminal" class={`gap-1 rounded-md border px-2.5 py-2 ${props.failed ? "border-berry" : "border-line"} bg-code-bg`}>
+    <View testID="chat-tool-terminal" class={`gap-1 rounded-md border px-2 py-1.5 ${props.failed ? "border-berry" : "border-line"} bg-code-bg`}>
       <If when={props.preview.command.length > 0}>
         <View class="flex-row items-start gap-1.5">
           <Text testID="chat-tool-terminal-command" class="min-w-0 flex-1 font-mono text-xs leading-4 text-code-ink select-text">

@@ -552,40 +552,118 @@ pub struct Question {
     pub options: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+/// The verdict in an acceptance table row's 结果 column.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum CheckResult {
-    #[serde(rename = "met")]
-    Met,
-    #[serde(rename = "unmet")]
-    Unmet,
-    #[serde(rename = "unsure")]
-    Unsure,
+pub enum AcceptanceResult {
+    #[default]
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "pass")]
+    Pass,
+    #[serde(rename = "fail")]
+    Fail,
+    #[serde(rename = "na")]
+    NotApplicable,
 }
 
-impl CheckResult {
-    pub const ALL: [CheckResult; 3] = [CheckResult::Met, CheckResult::Unmet, CheckResult::Unsure];
+impl AcceptanceResult {
+    pub const ALL: [AcceptanceResult; 4] = [
+        AcceptanceResult::Pending,
+        AcceptanceResult::Pass,
+        AcceptanceResult::Fail,
+        AcceptanceResult::NotApplicable,
+    ];
 
-    /// The string on the wire.
+    /// The string on the wire, also the value stored in the 结果 select cell.
     pub fn as_str(self) -> &'static str {
         match self {
-            CheckResult::Met => "met",
-            CheckResult::Unmet => "unmet",
-            CheckResult::Unsure => "unsure",
+            AcceptanceResult::Pending => "pending",
+            AcceptanceResult::Pass => "pass",
+            AcceptanceResult::Fail => "fail",
+            AcceptanceResult::NotApplicable => "na",
         }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.as_str() == raw.trim())
     }
 }
 
+/// A worker's verdict on one acceptance table row, keyed by the row id from the dispatch brief.
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
-pub struct CriterionCheck {
-    /// 0-based index into `Issue.criteria`.
-    pub criterion: i64,
-    pub result: CheckResult,
+pub struct AcceptanceCheck {
+    pub row: String,
+    pub result: AcceptanceResult,
     pub proof: String,
+    /// Before/after shots for the row's 对比 column; each replaces the pair with the same label.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<ComparePair>>", optional))]
+    pub compare: Vec<ComparePair>,
+}
+
+/// How far an issue's acceptance table is: counts of rows by 结果, over the rows that are standards or findings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptanceProgress {
+    pub passed: i64,
+    pub failed: i64,
+    pub pending: i64,
+    pub not_applicable: i64,
+    pub total: i64,
+}
+
+/// Which columns an acceptance table starts with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum AcceptancePreset {
+    #[default]
+    #[serde(rename = "general")]
+    General,
+    #[serde(rename = "ui_review")]
+    UiReview,
+}
+
+impl AcceptancePreset {
+    pub const ALL: [AcceptancePreset; 2] = [AcceptancePreset::General, AcceptancePreset::UiReview];
+}
+
+/// Which side of a before/after pair a piece of evidence fills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum EvidenceSide {
+    #[serde(rename = "before")]
+    Before,
+    #[serde(rename = "after")]
+    After,
+}
+
+impl EvidenceSide {
+    pub const ALL: [EvidenceSide; 2] = [EvidenceSide::Before, EvidenceSide::After];
+}
+
+/// Puts an image on one side of a compare pair in an acceptance table row. Exactly one source is given.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueEvidenceInput {
+    /// Issue id, number or `#n`.
+    pub id: String,
+    pub row: String,
+    pub side: EvidenceSide,
+    /// The pair's group, such as 浅色 or 深色; omitted means the row's first pair, or 默认 when it has none.
+    pub label: Option<String>,
+    /// A local image file, such as a VDP screenshot.
+    pub source_path: Option<String>,
+    /// An uploaded attachment, such as a screenshot pasted into the issue thread.
+    pub attachment_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1087,7 +1165,7 @@ pub struct IssueReportMemory {
 pub struct IssueReport {
     pub summary: String,
     pub questions: Vec<Question>,
-    pub checks: Vec<CriterionCheck>,
+    pub checks: Vec<AcceptanceCheck>,
     pub remember: Vec<IssueReportMemory>,
     pub pr_submit: bool,
     pub answer: Option<IssueAnswer>,
@@ -1211,8 +1289,6 @@ pub struct Issue {
     pub delivery_receipt: Option<DeliveryReceipt>,
     pub findings: Vec<Finding>,
     pub questions: Vec<Question>,
-    pub criteria: Vec<String>,
-    pub checks: Vec<CriterionCheck>,
     pub refining: Option<IssueRefining>,
     /// Tracks runs executed without a worker session (e.g. in-process orchestrator); active while `endedAt` is absent.
     pub last_run: Option<IssueLastRun>,
@@ -1238,6 +1314,13 @@ pub struct Issue {
     pub projects: Vec<String>,
     #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
     pub body_note_id: NoteId,
+    /// The issue's acceptance table (`NoteType::Base`, a child of the body note) that its body embeds.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
+    pub acceptance_note_id: Option<NoteId>,
+    /// The acceptance table's tally, kept in step with every write to the table.
+    #[serde(default)]
+    pub acceptance: Option<AcceptanceProgress>,
 }
 
 /// Includes the Core fold `seq` that applied the mutation so clients can await state convergence.
@@ -1289,8 +1372,6 @@ pub struct AppliedIssue {
     pub delivery_receipt: Option<DeliveryReceipt>,
     pub findings: Vec<Finding>,
     pub questions: Vec<Question>,
-    pub criteria: Vec<String>,
-    pub checks: Vec<CriterionCheck>,
     pub refining: Option<IssueRefining>,
     pub last_run: Option<IssueLastRun>,
     pub answer: Option<IssueAnswer>,
@@ -1315,6 +1396,11 @@ pub struct AppliedIssue {
     pub projects: Vec<String>,
     #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
     pub body_note_id: NoteId,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<crate::typescript::NoteId>"))]
+    pub acceptance_note_id: Option<NoteId>,
+    #[serde(default)]
+    pub acceptance: Option<AcceptanceProgress>,
     pub seq: i64,
 }
 
@@ -1353,8 +1439,6 @@ impl AppliedIssue {
             delivery_receipt: issue.delivery_receipt,
             findings: issue.findings,
             questions: issue.questions,
-            criteria: issue.criteria,
-            checks: issue.checks,
             refining: issue.refining,
             last_run: issue.last_run,
             answer: issue.answer,
@@ -1367,6 +1451,8 @@ impl AppliedIssue {
             relations: issue.relations,
             projects: issue.projects,
             body_note_id: issue.body_note_id,
+            acceptance_note_id: issue.acceptance_note_id,
+            acceptance: issue.acceptance,
             seq,
         }
     }
@@ -1385,7 +1471,9 @@ pub struct IssueUpdate {
     #[serde(default)]
     pub machine_id: Option<String>,
     pub priority: Option<Priority>,
-    pub criteria: Option<Vec<String>>,
+    /// Replaces the acceptance table's 标准 rows; valid only before dispatch.
+    #[serde(default)]
+    pub acceptance: Option<Vec<String>>,
     pub deliver: Option<Deliverable>,
     /// Board placement before this issue id; "" places it last. Valid only before dispatch.
     pub before: Option<String>,
@@ -1461,7 +1549,11 @@ pub struct IssueRequest {
     pub priority: Option<Priority>,
     pub deliver: Option<Deliverable>,
     pub auto_submit_pr: Option<bool>,
-    pub criteria: Option<Vec<String>>,
+    /// The acceptance table's first 标准 rows, one per standard.
+    #[serde(default)]
+    pub acceptance: Option<Vec<String>>,
+    #[serde(default)]
+    pub acceptance_preset: Option<AcceptancePreset>,
     #[serde(default)]
     pub attachments: Option<Vec<String>>,
     #[serde(default)]
@@ -1585,7 +1677,6 @@ pub struct FactSessionReported {
     pub runs: i64,
     pub spent: Option<Spent>,
     pub questions: Vec<Question>,
-    pub checks: Vec<CriterionCheck>,
     pub answer: Option<IssueAnswer>,
 }
 
@@ -1752,7 +1843,9 @@ pub struct IssueUpdateInput {
     #[serde(default)]
     pub machine_id: Option<String>,
     pub priority: Option<Priority>,
-    pub criteria: Option<Vec<String>>,
+    /// Replaces the acceptance table's 标准 rows; valid only before dispatch.
+    #[serde(default)]
+    pub acceptance: Option<Vec<String>>,
     pub deliver: Option<Deliverable>,
     pub before: Option<String>,
     #[serde(default)]
@@ -2198,8 +2291,12 @@ crate::typescript::module! {
     Finding,
     IssueRefining,
     Question,
-    CheckResult,
-    CriterionCheck,
+    AcceptanceResult,
+    AcceptanceCheck,
+    AcceptanceProgress,
+    AcceptancePreset,
+    EvidenceSide,
+    IssueEvidenceInput,
     IssueStageKind,
     StuckReason,
     IssueAct,

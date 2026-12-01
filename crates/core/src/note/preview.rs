@@ -12,7 +12,7 @@ use crate::note::path::{infer_mime, validate_note_path};
 
 const DOC_EXCERPT_MAX_CHARS: usize = 220;
 const OUTLINE_MAX_ITEMS: usize = 5;
-const BASE_MAX_COLS: usize = 4;
+const BASE_MAX_COLS: usize = 3;
 const BASE_MAX_ROWS: usize = 3;
 const CANVAS_MAX_SHAPES: usize = 24;
 
@@ -358,11 +358,27 @@ fn collect_doc_summary(
     }
 }
 
+/// A heading whose section is only an embedded Base (an issue body's 验收标准 over its acceptance table) neither names
+/// the doc nor reads as its text, so the preview leaves the pair out.
+fn without_embed_sections(blocks: Vec<DocBlock>) -> Vec<DocBlock> {
+    let mut out: Vec<DocBlock> = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        if matches!(block.kind, BlockKind::BaseEmbed { .. }) {
+            if out.last().is_some_and(|prev| matches!(prev.kind, BlockKind::Heading { .. })) {
+                out.pop();
+            }
+            continue;
+        }
+        out.push(block);
+    }
+    out
+}
+
 fn extract_doc(files: &BTreeMap<String, Vec<u8>>) -> NotePreview {
     let blocks = if let Some(raw_json) = read_text(files, "structure/doc.json")
         && let Ok(doc) = parse_doc_document(raw_json)
     {
-        doc.blocks
+        without_embed_sections(doc.blocks)
     } else {
         Vec::new()
     };
@@ -753,7 +769,7 @@ mod tests {
         let NotePreview::Base { rows, .. } = extract_note_preview(NoteType::Base, &files) else {
             panic!("expected base preview");
         };
-        assert_eq!(rows[0], vec!["Header", "修复中", "P0 阻塞", "—"]);
-        assert_eq!(rows[1], vec!["Card", "已解决", "P0 阻塞", "✓"]);
+        assert_eq!(rows[0], vec!["Header", "修复中", "P0 阻塞"]);
+        assert_eq!(rows[1], vec!["Card", "已解决", "P0 阻塞"]);
     }
 }

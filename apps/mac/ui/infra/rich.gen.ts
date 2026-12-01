@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, SwitchTarget, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** Tabular labels and series extracted from a chart specification. */
 export interface VvChartTableData {
@@ -66,6 +66,22 @@ export interface VvGenUiActionEvent {
   payload: string;
   /** Serialized full JSON state object snapshot after the action. */
   stateJson: string;
+}
+
+/** The difference mask of a before/after pair, returned by `VvRichExport::image_diff_mask`. */
+export interface VvImageDiffMask {
+  ok: boolean;
+  /** The mask as a PNG data URL, `width` by `height`: changed pixels in red, the rest transparent. */
+  maskDataUrl?: string | null;
+  width: number;
+  height: number;
+  beforeWidth: number;
+  beforeHeight: number;
+  afterWidth: number;
+  afterHeight: number;
+  /** The share of the mask's pixels that changed, 0 to 1. */
+  changed: number;
+  error?: string | null;
 }
 
 /** Payload for `VvMarkdownEvent::IssuePress`. */
@@ -465,8 +481,8 @@ export interface VvWidgetProps extends ComponentHostProps {
   title?: string | null;
   /** JavaScript widget source exporting `render(state, ctx)` or returning a `vv.ui` node. */
   source: string;
-  /** Optional JSON object string of read-only props exposed at `vv.context.props`. */
-  propsJson?: string | null;
+  /** Optional read-only props object exposed at `vv.context.props`. */
+  props?: Readonly<Record<string, unknown>> | null;
   /** Optional collaborative widget state object (`vv.state`). */
   state?: Readonly<Record<string, unknown>> | null;
   /** Optional JSON object string of host context (`note`, `base`, `issue`) for `vv.context`. */
@@ -530,7 +546,7 @@ export interface VvCoreModule {
   /** The number each sibling block shows in a numbered list, given whether each sibling is `numbered`, in order; 0 for a block that is not (`vibevalley_core::note::doc::list_ordinals`). */
   docListOrdinals: (numbered: boolean[]) => number[];
   /** The issues a doc `issueList` block with these fields shows. */
-  issueListIssues: (issues: Issue[], repo?: string | null, status?: string | null, tag?: string | null, limit?: number | null) => Issue[];
+  issueListIssues: (issues: Issue[], repo?: string | null, status?: IssueStatus | null, tag?: string | null, limit?: number | null) => Issue[];
   /** A base cell as display text; no cell is `""`. */
   baseCellText: (cell?: BaseCellValue | null) => string;
   /** Whether a board or gallery card draws the cell (`vibevalley_core::note::base::card_shows_cell`). */
@@ -551,6 +567,10 @@ export interface VvCoreModule {
   nextAnnotationNumber: (annotations: MediaAnnotation[]) => number;
   /** Groups merged issue activity entries by calendar day and folds runs of 3+ quiet milestones (`vibevalley_core::brief::fold_activity`). */
   foldActivity: (entries: ActivityFoldEntry[], commentsOnly: boolean, expanded: string[]) => ActivityFoldRow[];
+  /** Which channel messages join the run above them and which start a day (`vibevalley_core::channel::fold_feed`). */
+  foldChannelFeed: (entries: FeedFoldEntry[]) => FeedFoldRow[];
+  /** The quick switcher's rows for `query`, best first, as indices into `targets`, matched by case and pinyin (`vibevalley_core::channel::rank_switch_targets`). */
+  rankSwitchTargets: (targets: SwitchTarget[], query: string, max: number) => number[];
   /** True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_core::note::path::is_text_file`). */
   isTextMime: (mime: string, path: string) => boolean;
   /** Formats closed issue status text from status and optional delivery/cancel reason (`vibevalley_core::rules::closed_text_parts`). */
@@ -579,6 +599,8 @@ export interface VvRichExportModule {
   exportDiagram: (source: string, dark: boolean, includePng: boolean) => VvRichExportResult;
   /** Renders a Mermaid preview SVG payload (used by interactive split editor & lightbox). */
   renderDiagramPreview: (source: string, dark: boolean) => VvDiagramPreviewResult;
+  /** The difference mask of a before and an after screenshot (each a local path, `file://` or `data:` URI), both scaled to at most `max_width` wide; remembered per pair while neither changes. Computed off the UI thread. */
+  imageDiffMask: (before: string, after: string, maxWidth: number) => Promise<VvImageDiffMask>;
   /** Extracts tabular labels and numeric series from a JSON/JSONC chart specification. */
   chartTableData: (spec: string) => VvChartTableData | null;
   /** Typesets a LaTeX formula and returns `{ ok, error? }` so editors can show why it stays source. */

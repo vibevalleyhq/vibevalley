@@ -119,10 +119,6 @@
         "reworkLine": "返工率：{reworkRate}（{issues} 张工单，{findings} 条问题，未解决 {unresolved} 条）"
       }
     },
-    "profile": {
-      "defaultName": "工作台用户",
-      "defaultTagline": "在工作台与默认频道统筹队友与工单"
-    },
     "stats": {
       "working": "运行中会话",
       "waiting": "等你回应",

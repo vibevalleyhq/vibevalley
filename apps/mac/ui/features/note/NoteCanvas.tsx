@@ -1,5 +1,5 @@
 import { computed, ErrorBoundary, signal, Text, View } from "nsh";
-import { Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, IssueId, Note, NoteId } from "@vibevalley/protocol";
@@ -8,6 +8,7 @@ import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Banner, Empty } from "../../design/layout";
+import { Menu } from "../../design/Menu";
 import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Bubble } from "../../design/Tip";

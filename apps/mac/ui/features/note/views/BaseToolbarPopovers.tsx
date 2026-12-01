@@ -1,15 +1,17 @@
 import { Scroll, signal, Text, untracked, View } from "nsh";
-import { Input, Popover } from "nsh/base";
+import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
   BaseFilterOpValues,
+  BaseRowDensityValues,
   BaseViewKindValues,
   type BaseColumn,
   type BaseDecoration,
   type BaseFilterOp,
   type BaseFilterRule,
   type BaseGalleryConfig,
+  type BaseRowDensity,
   type BaseSortRule,
   type BaseViewConfig,
   type BaseViewKind,
@@ -21,9 +23,9 @@ import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
+import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import { Bubble } from "../../../design/Tip";
-import { BASE_ROW_DENSITIES, type BaseRowDensity } from "./baseModel";
 
 function rowDensityLabel(density: BaseRowDensity): string {
   switch (density) {
@@ -466,12 +468,11 @@ export function BaseGroupPopover(props: ToolbarViewCtx) {
   );
 }
 
-/** `Fields` visibility popover, plus the table's row height or the gallery's card settings for the active view. */
+/** `Fields` visibility popover, plus the table's row height, the cards' empty fields, or the gallery's card settings for the shown view. */
 export function BaseFieldsPopover(
   props: ToolbarViewCtx & {
-    /** Given only for a table: the row height this machine keeps for the view. */
-    readonly rowDensity?: BaseRowDensity | undefined;
-    readonly onRowDensityChange?: ((density: BaseRowDensity) => void) | undefined;
+    /** The kind on screen, which can run ahead of `activeView.kind` while a switch is saving. */
+    readonly viewKind: BaseViewKind;
   },
 ) {
   const open = signal(false);
@@ -509,20 +510,18 @@ export function BaseFieldsPopover(
       }
     >
       <View class="gap-2.5">
-        <If when={props.onRowDensityChange}>
-          {(onChange) => (
-            <View class="gap-1.5 border-b border-line pb-2.5">
-              <Text class="text-2xs font-semibold text-muted">{t("web.note.base.rowHeight")}</Text>
-              <Segmented
-                block
-                testid="base-row-density"
-                label={t("web.note.base.rowHeight")}
-                value={props.rowDensity ?? "default"}
-                onChange={(d) => onChange()(d)}
-                options={BASE_ROW_DENSITIES.map((d) => ({ value: d, label: rowDensityLabel(d) }))}
-              />
-            </View>
-          )}
+        <If when={props.viewKind === "table"}>
+          <View class="gap-1.5 border-b border-line pb-2.5">
+            <Text class="text-2xs font-semibold text-muted">{t("web.note.base.rowHeight")}</Text>
+            <Segmented
+              block
+              testid="base-row-density"
+              label={t("web.note.base.rowHeight")}
+              value={props.activeView.rowDensity ?? "default"}
+              onChange={(d: BaseRowDensity) => updateActiveView(props, { ...props.activeView, rowDensity: d })}
+              options={BaseRowDensityValues.map((d) => ({ value: d, label: rowDensityLabel(d) }))}
+            />
+          </View>
         </If>
         <View class="gap-1">
           <Text class="text-2xs font-semibold text-muted">{t("web.note.base.toolbarFields")}</Text>
@@ -543,6 +542,20 @@ export function BaseFieldsPopover(
             </Each>
           </Scroll>
         </View>
+
+        <If when={props.viewKind === "board" || props.viewKind === "gallery"}>
+          <View class="border-t border-line pt-2">
+            <View class="h-6 flex-row items-center gap-2 px-0.5">
+              <Checkbox
+                testid="base-show-empty-fields"
+                label={t("web.note.base.showEmptyFields")}
+                checked={props.activeView.showEmptyFields === true}
+                onChange={(checked) => updateActiveView(props, { ...props.activeView, showEmptyFields: checked })}
+              />
+              <Text class="text-xs text-ink">{t("web.note.base.showEmptyFields")}</Text>
+            </View>
+          </View>
+        </If>
 
         <If when={props.activeView.kind === "gallery"}>
           <View class="gap-1.5 border-t border-line pt-2">

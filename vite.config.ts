@@ -318,6 +318,14 @@ export default defineConfig({
         rules: { "vibevalley/one-absent": "error" },
       },
       {
+        // A popover, menu or inline edit is dismissed through the layer stack in design/ (scripts/audit/oxlint-plugin.ts,
+        // no-base-popup and no-blur-dismiss): nsh/base's popups let the dismissing press through, and a blur never comes
+        // from a press on a view that takes no focus.
+        files: ["apps/mac/ui/**"],
+        excludeFiles: ["apps/mac/ui/design/**"],
+        rules: { "vibevalley/no-base-popup": "error", "vibevalley/no-blur-dismiss": "error" },
+      },
+      {
         // Native UI layers flow one way: infra -> design -> features -> (app | farm | workspace) (scripts/audit/oxlint-plugin.ts, ui-layer-boundaries).
         files: ["apps/mac/ui/**"],
         rules: { "vibevalley/ui-layer-boundaries": "error" },

@@ -2,12 +2,13 @@
 //! and `brief.ts`), word for word: `golden/prompts.json`, written by that code,
 //! holds these to it.
 
-use vibevalley_protocol::{Deliverable, IssueConstraints, Question};
+use vibevalley_protocol::{AcceptanceResult, Deliverable, IssueConstraints, Question};
 
+use crate::note::acceptance::{AcceptanceRow, AcceptanceRowKind};
 use crate::rules::{js_len, slice};
 
-const CRITERIA_HEAD: &str =
-    "验收标准（用户照这几条验收；做完逐条写进 issue_report.checks，criterion 从 0 开始，result 填 met、unmet 或 unsure，proof 写验证命令与结果或文件依据）：";
+/// Heads the acceptance table in a dispatch brief.
+pub const ACCEPTANCE_HEAD: &str = "验收表（用户照这张表验收。做完逐行用 issue_report.checks 回写：row 填行 id，result 填 pass、fail 或 na，proof 写验证命令与结果或文件依据；改了界面的，compare 附上同一组的 before/after 截图。你只能写结果、证据和对比，不能改标准）：";
 
 const PULL_REQUEST_DELIVERY: &str =
     "预期交付物：提交 PR/MR，不要求合入。未获发布授权时先交回分支和验证结果，由用户通过产品入口发布；不要自行推送。用用户的语言汇报。";
@@ -46,7 +47,7 @@ const REFINEMENT_EXAMPLE: &str = r#"{
     "board.dart 的拖放改调 issue.status",
     "删掉旧接口的调用"
   ],
-  "criteria": [
+  "acceptance": [
     "把一张备选拖到待办，它开工",
     "flutter test test/workbench/issues_test.dart 通过"
   ],
@@ -58,16 +59,50 @@ const REFINEMENT_EXAMPLE: &str = r#"{
   ]
 }"#;
 
-/// `issueBrief`: the criteria go last, so whoever works it checks each one
+fn row_kind_word(kind: AcceptanceRowKind) -> &'static str {
+    match kind {
+        AcceptanceRowKind::Standard => "标准",
+        AcceptanceRowKind::Supplement => "补充",
+        AcceptanceRowKind::Finding => "走查发现",
+    }
+}
+
+fn result_word(result: AcceptanceResult) -> &'static str {
+    match result {
+        AcceptanceResult::Pending => "待验",
+        AcceptanceResult::Pass => "通过",
+        AcceptanceResult::Fail => "不通过",
+        AcceptanceResult::NotApplicable => "不适用",
+    }
+}
+
+/// The acceptance table as a brief lists it: one line per row, its id first.
+pub fn acceptance_lines(rows: &[AcceptanceRow]) -> String {
+    rows.iter()
+        .map(|r| {
+            let mut line = format!("- {} [{}] {}", r.id, row_kind_word(r.kind), r.standard);
+            if r.result != AcceptanceResult::Pending {
+                line += &format!("（现在：{}", result_word(r.result));
+                if !r.proof.is_empty() {
+                    line += &format!("，{}", r.proof);
+                }
+                line += "）";
+            }
+            line
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `issueBrief`: the acceptance table goes last, so whoever works it checks each row
 /// before handing the work back; an answer issue reports its answer.
-pub fn issue_brief(title: &str, description: &str, criteria: &[String], deliver: Deliverable) -> String {
+pub fn issue_brief(title: &str, description: &str, acceptance: &[AcceptanceRow], deliver: Deliverable) -> String {
     let mut brief = title.to_string();
     if !description.is_empty() {
         brief += &format!("\n\n{description}");
     }
-    if !criteria.is_empty() {
-        let numbered: Vec<String> = criteria.iter().enumerate().map(|(i, c)| format!("{}. {c}", i + 1)).collect();
-        brief += &format!("\n\n{CRITERIA_HEAD}\n{}", numbered.join("\n"));
+    if !acceptance.is_empty() {
+        brief += &format!("\n\n{ACCEPTANCE_HEAD}\n{}", acceptance_lines(acceptance));
     }
     if deliver == Deliverable::PullRequest {
         brief += &format!("\n\n{PULL_REQUEST_DELIVERY}");
@@ -107,7 +142,7 @@ pub fn work_constraints(constraints: Option<&IssueConstraints>, frozen: &[String
 pub(crate) fn refinement_brief(
     title: &str,
     description: &str,
-    criteria: &[String],
+    standards: &[String],
     questions: &[Question],
     word: &str,
     repo: &str,
@@ -115,7 +150,7 @@ pub(crate) fn refinement_brief(
 ) -> String {
     let word = word.trim();
     let answering = !word.is_empty() && !questions.is_empty();
-    let redraft = !description.is_empty() || !criteria.is_empty();
+    let redraft = !description.is_empty() || !standards.is_empty();
     let mut lines: Vec<String> = vec![
         REFINEMENT_OPENING.into(),
         String::new(),
@@ -139,8 +174,8 @@ pub(crate) fn refinement_brief(
         if !description.is_empty() {
             lines.push(description.into());
         }
-        if !criteria.is_empty() {
-            lines.extend(["验收标准：".into(), format!("- {}", criteria.join("\n- "))]);
+        if !standards.is_empty() {
+            lines.extend(["验收标准：".into(), format!("- {}", standards.join("\n- "))]);
         }
     }
     if answering {
@@ -170,7 +205,7 @@ pub(crate) fn refinement_brief(
         "- title：短标题，说做什么，不超过 20 个字；细节写在 why、todo 里，不写进标题。".into(),
         "- why：为什么要做，一两句。".into(),
         "- todo：要做的几件事，一件一条，写到改哪里。".into(),
-        "- criteria：怎么算做完，一条一个用户能照着验的点（跑什么命令、看到什么结果、页面上是什么样）。".into(),
+        "- acceptance：怎么算做完，一条一个用户能照着验的点（跑什么命令、看到什么结果、页面上是什么样）；它们会成为工单验收表的标准行。".into(),
         "- notDoing：这张工单不做的，免得做多了；没有就给空数组。".into(),
         "- files：可能涉及的文件或目录。".into(),
         "- 拿不准、要用户定的，写在代码块前面，每行以「要问用户：」开头，一行问一件事，想得到的几种回答写在句末「（选项：A｜B）」；能自己查到的不要问。问了也照你最好的猜测把草稿写完整。".into(),
@@ -190,9 +225,8 @@ mod tests {
 
     use super::*;
 
-    fn golden() -> Value {
-        let path = format!("{}/../protocol/golden/prompts.json", env!("CARGO_MANIFEST_DIR"));
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    fn golden_path() -> String {
+        format!("{}/../protocol/golden/prompts.json", env!("CARGO_MANIFEST_DIR"))
     }
 
     fn strings(v: &Value) -> Vec<String> {
@@ -201,38 +235,73 @@ mod tests {
             .unwrap_or_default()
     }
 
+    fn rows(v: &Value) -> Vec<AcceptanceRow> {
+        v.as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|r| AcceptanceRow {
+                        id: r["id"].as_str().unwrap().to_owned(),
+                        standard: r["standard"].as_str().unwrap().to_owned(),
+                        kind: AcceptanceRowKind::parse(r["kind"].as_str().unwrap_or("standard")).unwrap(),
+                        method: None,
+                        result: AcceptanceResult::parse(r["result"].as_str().unwrap_or("pending")).unwrap(),
+                        proof: r["proof"].as_str().unwrap_or("").to_owned(),
+                        compare: vec![],
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// `VIBEVALLEY_WRITE_GOLDENS=1` rewrites the outputs from the inputs after a deliberate change.
     #[test]
-    fn briefs_say_what_the_typescript_server_says() {
-        let g = golden();
-        for case in g["issueBrief"].as_array().unwrap() {
-            let i = &case["input"];
+    fn briefs_say_what_the_golden_says() {
+        let path = golden_path();
+        let mut g: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let write = std::env::var_os("VIBEVALLEY_WRITE_GOLDENS").is_some();
+        let check = |case: &mut Value, got: String| {
+            if write {
+                case["output"] = Value::String(got);
+            } else {
+                assert_eq!(got, case["output"].as_str().unwrap(), "{path} is stale: rerun with VIBEVALLEY_WRITE_GOLDENS=1");
+            }
+        };
+        for case in g["issueBrief"].as_array_mut().unwrap() {
+            let i = case["input"].clone();
             let deliver: Deliverable = serde_json::from_value(i["deliver"].clone()).unwrap();
             let got = issue_brief(
                 i["title"].as_str().unwrap(),
                 i["description"].as_str().unwrap(),
-                &strings(&i["criteria"]),
+                &rows(&i["acceptance"]),
                 deliver,
             );
-            assert_eq!(got, case["output"].as_str().unwrap());
+            check(case, got);
         }
-        for case in g["workConstraints"].as_array().unwrap() {
-            let i = &case["input"];
+        for case in g["workConstraints"].as_array_mut().unwrap() {
+            let i = case["input"].clone();
             let c: Option<IssueConstraints> = serde_json::from_value(i["constraints"].clone()).unwrap();
-            assert_eq!(work_constraints(c.as_ref(), &strings(&i["frozen"])), case["output"].as_str().unwrap());
+            check(case, work_constraints(c.as_ref(), &strings(&i["frozen"])));
         }
-        for case in g["refinementBrief"].as_array().unwrap() {
-            let i = &case["input"];
+        for case in g["refinementBrief"].as_array_mut().unwrap() {
+            let i = case["input"].clone();
             let questions: Vec<Question> = serde_json::from_value(i.get("questions").cloned().unwrap_or(Value::Array(vec![]))).unwrap();
             let got = refinement_brief(
                 i["title"].as_str().unwrap(),
                 i["description"].as_str().unwrap(),
-                &strings(&i["criteria"]),
+                &strings(&i["acceptance"]),
                 &questions,
                 i["word"].as_str().unwrap(),
                 i["repo"].as_str().unwrap(),
                 i["discussion"].as_str().unwrap(),
             );
-            assert_eq!(got, case["output"].as_str().unwrap());
+            check(case, got);
+        }
+        if write {
+            let mut out = Vec::new();
+            let mut ser = serde_json::Serializer::with_formatter(&mut out, serde_json::ser::PrettyFormatter::with_indent(b" "));
+            serde::Serialize::serialize(&g, &mut ser).unwrap();
+            out.push(b'\n');
+            std::fs::write(&path, out).unwrap();
         }
     }
 }

@@ -59,3 +59,17 @@ test("a remote caret label sits above the caret and settles into a thin bar afte
   await app.press("id:bench-move-caret");
   await app.waitUntil(() => (app.viewStyle("id:doc-presence-badge-agent:frontend")?.opacity ?? 0) > 0.9);
 });
+
+test("regression: a collaborator's name label steps aside while a local slash menu is open", async () => {
+  const app = await openBench();
+  await app.press("id:doc-block-input-b_peer");
+  await app.keyboard.press("end");
+  await app.type("id:doc-block-input-b_peer", " /");
+  await app.waitFor("id:doc-slash-menu-b_peer");
+  await app.waitFor("id:doc-presence-badge-agent:frontend", { state: "gone" });
+  expect(app.count("id:doc-presence-caret-agent:frontend")).toBe(1);
+
+  await app.keyboard.press("escape");
+  await app.waitFor("id:doc-slash-menu-b_peer", { state: "gone" });
+  await app.waitFor("id:doc-presence-badge-agent:frontend");
+});

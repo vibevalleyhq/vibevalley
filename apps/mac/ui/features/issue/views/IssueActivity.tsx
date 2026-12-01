@@ -2,7 +2,7 @@ import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { isClosedIssueStatus, type ChatMessage, type Issue, type IssueTimeline, type Milestone, type Note, type Run } from "@vibevalley/protocol";
+import { isClosedIssueStatus, type BaseRow, type ChatMessage, type Issue, type IssueTimeline, type Milestone, type Note, type Run } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { UserAvatar } from "../../../design/domain/Face";
@@ -14,7 +14,7 @@ import { TextLink } from "../../../design/TextLink";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
-import { api, newSendKey } from "../../../infra/api";
+import { api, newSendKey, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
 import { momentText, shortMomentText, tookText } from "../../../infra/base/format";
 import { channelOf } from "../../../infra/channelMeta";
@@ -23,7 +23,7 @@ import { defineQuery, ready, retryRead, useQuery, useQueryClient } from "../../.
 import { fixHrefOf } from "../../../infra/readiness";
 import { plainText } from "../../../infra/rich";
 import { Attachments, followed, issueThreadOf, useFollowed } from "../../channel";
-import { NoteLinkPills, resolveDescriptionNoteLinks, useNotes } from "../../note";
+import { BaseRowPicker, NoteLinkPills, resolveDescriptionNoteLinks, useNotes } from "../../note";
 import { RunSteps, runsHref } from "../../session";
 import { DictateButton, useDictateInto } from "../../voice";
 import { type ActivityItem, type ActivityRow, arrangeActivity, mergeIssueActivity, remainingMessageAttachments } from "../model/activity";
@@ -116,7 +116,39 @@ function MilestoneRow(props: {
   );
 }
 
-function MessageRow(props: { message: ChatMessage; notes: readonly Note[]; now: number }) {
+/** An image posted in the issue thread can become the before shot of an acceptance row. */
+function BeforeShotPicker(props: { issue: Issue; attachmentId: string }) {
+  const attach = (row: BaseRow) =>
+    void api.issue.evidence
+      .attach({ id: props.issue.id, row: row.id, side: "before", attachmentId: props.attachmentId })
+      .then(() => toast(t("web.issue.acceptance.beforeSet", { row: row.id })))
+      .catch((e: Error) => toast(reasonOf(e), "bad"));
+  return (
+    <If when={props.issue.acceptanceNoteId}>
+      {(nid) => (
+        <BaseRowPicker
+          noteId={nid()}
+          title={t("web.issue.acceptance.pickRow")}
+          testid={`issue-evidence-rows-${props.attachmentId}`}
+          onPick={attach}
+          trigger={
+            <View
+              role="button"
+              testID={`issue-evidence-before-${props.attachmentId}`}
+              class="h-6 flex-row items-center gap-1 self-start rounded-sm px-1.5 hover:bg-hover"
+            >
+              <Icon name="diff" size={11} tone="muted" />
+              <Text class="text-2xs text-muted">{t("web.issue.acceptance.setBefore")}</Text>
+            </View>
+          }
+        />
+      )}
+    </If>
+  );
+}
+
+function MessageRow(props: { message: ChatMessage; issue: Issue; notes: readonly Note[]; now: number }) {
+  const images = computed(() => props.message.attachments.filter((a) => a.type.startsWith("image/")));
   const resolved = computed(() => resolveDescriptionNoteLinks(props.message.text, props.notes));
   const agentId = () => (props.message.actor?.kind === "agent" ? props.message.actor.id : undefined);
   // Same timeline as milestones: an avatar in the rail column, no card border around each comment.
@@ -141,6 +173,13 @@ function MessageRow(props: { message: ChatMessage; notes: readonly Note[]; now: 
           </View>
         </If>
         <If when={remainingMessageAttachments(props.message)}>{(files) => <Attachments files={files()} />}</If>
+        <If when={images().length > 0}>
+          <View class="flex-row flex-wrap gap-1">
+            <Each of={images()} key={(a) => a.id}>
+              {(a) => <BeforeShotPicker issue={props.issue} attachmentId={a().id} />}
+            </Each>
+          </View>
+        </If>
       </View>
     </View>
   );
@@ -333,7 +372,9 @@ export function IssueActivity(props: {
                 {(r) => (
                   <If
                     when={asMilestone(r().item)}
-                    else={<If when={asMessage(r().item)}>{(msg) => <MessageRow message={msg().message} notes={allNotes()} now={now()} />}</If>}
+                    else={
+                      <If when={asMessage(r().item)}>{(msg) => <MessageRow message={msg().message} issue={props.issue} notes={allNotes()} now={now()} />}</If>
+                    }
                   >
                     {(ms) => (
                       <If when={!r().quiet} else={<QuietMilestoneRow item={ms()} now={now()} />}>

@@ -60,6 +60,7 @@ const baseProvider = (overrides: Partial<ProviderStatus> = {}): ProviderStatus =
   transcription: null,
   vision: null,
   scenePolicies: [],
+  chat: { ready: true },
   ...overrides,
 });
 

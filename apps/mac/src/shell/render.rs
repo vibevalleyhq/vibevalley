@@ -10,6 +10,9 @@ use crate::theme::Ui;
 use super::menus::*;
 use super::{Shell, should_mount_inspector, should_raise_workbench_overlay};
 
+/// The inspector page's tab bar height (`h-11` in `ui/workspace/sidebar/InspectorPane.tsx`).
+const INSPECTOR_TAB_BAR_HEIGHT: f32 = 44.0;
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vdp_on = crate::vdp_bus::vdp_enabled();
@@ -73,7 +76,9 @@ impl Render for Shell {
             self.chrome.inspector_open,
             f32::from(window.viewport_size().width),
         );
-        let inspector_view = show_inspector.then(|| self.chrome.inspector.as_ref().map(|slot| slot.view.clone())).flatten();
+        let inspector_view = show_inspector
+            .then(|| self.chrome.inspector.as_ref().map(|slot| (slot.view.clone(), slot.revealed(cx))))
+            .flatten();
         let raise_workbench = should_raise_workbench_overlay(self.chrome.modal_overlay, self.chrome.native_workspace, self.chrome.native_diorama.is_some());
         self.sync_file_viewer_occlusion(launch.is_none() && self.chrome.native_workspace && !raise_workbench, cx);
         let workbench_layer = div().size_full().child(self.chrome.workbench.clone());
@@ -131,7 +136,19 @@ impl Render for Shell {
                             }),
                         )
                 }))
-                .children(inspector_view.map(|view| div().w(inspector_w).h_full().flex_none().child(view)))
+                .children(inspector_view.map(|(view, revealed)| {
+                    // Until a new view draws its first pushed frame, a panel-coloured placeholder with the tab bar's rule
+                    // covers it: the view still lays out at its width underneath, and no empty or page-coloured panel shows.
+                    div().relative().w(inspector_w).h_full().flex_none().child(view).children((!revealed).then(|| {
+                        div()
+                            .id("inspector-placeholder")
+                            .absolute()
+                            .inset_0()
+                            .occlude()
+                            .bg(colors.surface)
+                            .child(div().h(px(INSPECTOR_TAB_BAR_HEIGHT)).border_b_1().border_color(colors.border))
+                    }))
+                }))
         });
         let native_diorama_layer = self.chrome.native_diorama.as_ref().map(|slot| {
             div()

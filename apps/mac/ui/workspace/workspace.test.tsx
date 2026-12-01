@@ -104,6 +104,17 @@ function workspaceHost(params: Record<string, unknown>, rpcResponses: Record<str
     await pump(app);
   };
 
+  /** The server ends every open `name` subscription, as a dropped connection does. */
+  const endSub = async (app: App, name: string) => {
+    sync(app);
+    for (const [id, sub] of subscriptions) {
+      if (sub.name !== name) continue;
+      subscriptions.delete(id);
+      queue.push([`sub:${id}`, { end: null }]);
+    }
+    await pump(app);
+  };
+
   const emitSub = async (app: App, name: string, event: unknown) => {
     sync(app);
     for (const [id, sub] of subscriptions) {
@@ -138,6 +149,7 @@ function workspaceHost(params: Record<string, unknown>, rpcResponses: Record<str
     releaseDeferred,
     pushFrame,
     emitSub,
+    endSub,
   };
 }
 
@@ -804,8 +816,6 @@ test("workspace Palette searches global commands, issues (#N/title), notes (titl
         deliver: "change",
         findings: [],
         questions: [],
-        criteria: [],
-        checks: [],
         stage: { state: "reviewing", acts: [] },
       },
       {
@@ -832,8 +842,6 @@ test("workspace Palette searches global commands, issues (#N/title), notes (titl
         deliver: "change",
         findings: [],
         questions: [],
-        criteria: [],
-        checks: [],
         stage: { state: "working", acts: [] },
       },
     ],
@@ -1215,10 +1223,16 @@ test("workspace ChatPane drives openWorkspace, session.watch, tool adjacent open
   await app.type("id:chat-composer-input", "Keep diff minimal");
   await app.press("id:chat-send");
   await host.pump(app);
-  expect(host.calls).toContainEqual({
-    op: "session.send",
-    payload: { id: "sess-ws-1", text: "Keep diff minimal", contextFiles: [{ path: "/work/vibevalley/src/main.rs" }] },
+  const keptSend = host.calls.find((c) => c.op === "session.send" && (c.payload as { text?: string }).text === "Keep diff minimal")?.payload as
+    | { sendKey?: string }
+    | undefined;
+  expect(keptSend).toEqual({
+    id: "sess-ws-1",
+    text: "Keep diff minimal",
+    sendKey: keptSend?.sendKey,
+    contextFiles: [{ path: "/work/vibevalley/src/main.rs" }],
   });
+  expect(keptSend?.sendKey).toBeTruthy();
   expect(app.count("id:chat-composer-attachments")).toBe(0);
 
   expect(app.count("id:chat-telemetry-drawer")).toBe(0);
@@ -1765,14 +1779,20 @@ test("regression: ChatPane sends optimistically before session.openWorkspace set
   expect(app.texts()).toContain("Optimistic check");
 
   await host.releaseDeferred(app, "session.send");
-  const optEv = { seq: 1, revision: 1, time: 1_700_000_001_000, type: "user/message" as const, text: "Optimistic check" };
+  const sent = host.calls.find((c) => c.op === "session.send")?.payload as { sendKey?: string } | undefined;
+  expect(sent?.sendKey).toBeTruthy();
+  // The same words with another key are someone else's message, not this placeholder's echo.
+  const otherEv = { seq: 1, revision: 1, time: 1_700_000_000_900, type: "user/message" as const, text: "Optimistic check", sendKey: "another" };
+  await host.emitSub(app, "session.watch", { kind: "event", session: "sess-opt-1", event: otherEv, delta: wholeDelta(EMPTY_CHAT) });
+  expect(app.count("id:chat-step--1")).toBe(1);
+  const optEv = { seq: 2, revision: 1, time: 1_700_000_001_000, type: "user/message" as const, text: "Optimistic check", sendKey: sent?.sendKey };
   await host.emitSub(app, "session.watch", {
     kind: "event",
     session: "sess-opt-1",
     event: optEv,
     delta: wholeDelta({
       visibleSteps: [optEv],
-      feedItems: [{ kind: "step", key: "s:1", step: optEv, trailing: true }],
+      feedItems: [{ kind: "step", key: "s:2", step: optEv, trailing: true }],
       telemetry: {
         cachedRead: 0,
         uncachedInput: 0,
@@ -1791,7 +1811,7 @@ test("regression: ChatPane sends optimistically before session.openWorkspace set
     }),
   });
   expect(app.count("id:chat-step--1")).toBe(0);
-  expect(app.count("id:chat-step-1")).toBe(1);
+  expect(app.count("id:chat-step-2")).toBe(1);
 
   const failHost = workspaceHost(
     { view: "workspace-chat", tabId: 61, runtime: "antigravity", cwd: "/work/vibevalley" },
@@ -2335,8 +2355,6 @@ test("regression: Sidebar renders active session worktree and issue label while 
         deliver: "change",
         findings: [],
         questions: [],
-        criteria: [],
-        checks: [],
         stage: { state: "working", acts: [] },
       },
     ],
@@ -2667,7 +2685,6 @@ test("RepoDetailPanel disambiguates worktree-agent-<hash> with agent name, issue
         priority: "high",
         repo: "vibevalley",
         tags: [],
-        criteria: [],
         blockedBy: [],
         createdAt: 1_700_000_000_000,
         stage: { state: "working", acts: [] },
@@ -2723,4 +2740,30 @@ test("RepoDetailPanel disambiguates worktree-agent-<hash> with agent name, issue
   await app.waitUntil(() => app.count("id:workspace-repo-detail") === 1);
   expect(app.texts()).toContain("前端 · #273 Fix quota bar and worktree labels");
   expect(app.texts()).toContain("a1ad1218");
+});
+
+test("regression: workspace chat watches its session again after the stream drops", async () => {
+  const host = workspaceHost(
+    { view: "workspace-chat", tabId: 90, sessionId: "sess-drop-1", runtime: "antigravity", cwd: "/work/vibevalley" },
+    { "runtime.list": [] },
+  );
+  const app = await open("../ShellApp.story.tsx", {
+    width: 820,
+    height: 760,
+    colorScheme: "light",
+    platform: "macos",
+    host: host.options,
+    clock: { time: 1_700_000_000_000 },
+  });
+  await host.pump(app);
+  const watches = () => [...host.subscriptions.values()].filter((s) => s.name === "session.watch").length;
+  expect(watches()).toBe(1);
+
+  await host.endSub(app, "session.watch");
+  expect(watches()).toBe(0);
+  const clock = app.clock;
+  if (!clock) throw new Error("the test needs a manual clock");
+  await clock.fastForward(1_100);
+  await host.pump(app);
+  expect(watches()).toBe(1);
 });

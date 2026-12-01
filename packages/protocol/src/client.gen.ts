@@ -241,7 +241,7 @@ export abstract class VibeValleyApiMethods {
     delete: (a: T.IssueDeleteInput, options?: { signal?: AbortSignal }): Promise<void> => this.call("issue.delete", a, options),
     /** What issue.delete would do, refused as it would be; nothing changes. */
     previewDelete: (a: T.IssueDeleteInput, options?: { signal?: AbortSignal }): Promise<T.Preview> => this.call("issue.previewDelete", a, options),
-    /** A session reads the code and writes the backlog issue to the issue's format (title, description, criteria), then leaves. */
+    /** A session reads the code and writes the backlog issue to the issue's format (title, description, acceptance standards), then leaves. */
     refine: (a: T.IssueRefineInput, options?: { signal?: AbortSignal }): Promise<T.Issue> => this.call("issue.refine", a, options),
     comment: {
       /** To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it. */
@@ -256,6 +256,10 @@ export abstract class VibeValleyApiMethods {
     digest: {
       /** Three-part morning digest combining overnight progress, repo health, and confirmable backlog triage. */
       get: (a: T.IssueDigestGetInput, options?: { signal?: AbortSignal }): Promise<T.MorningDigest> => this.call("issue.digest.get", a, options),
+    },
+    evidence: {
+      /** An image on the before or after side of a compare pair in one acceptance table row; returns the row's pairs. */
+      attach: (a: T.IssueEvidenceInput, options?: { signal?: AbortSignal }): Promise<T.ComparePair[]> => this.call("issue.evidence.attach", a, options),
     },
     github: {
       /** The GitHub pull requests and issues an issue delivered or mentions, as cards; fields GitHub could not answer stay empty. */
@@ -422,7 +426,7 @@ export abstract class VibeValleyApiMethods {
       get: (a: T.NoteReadRequest, options?: { signal?: AbortSignal }): Promise<T.NoteContent> => this.call("note.content.get", a, options),
     },
     cover: {
-      /** Saves or clears a note cover image (`asset/cover.<ext>` or derived capture). */
+      /** Saves or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture). */
       set: (a: T.NoteCoverSetRequest, options?: { signal?: AbortSignal }): Promise<T.NoteCover | null> => this.call("note.cover.set", a, options),
     },
     doc: {

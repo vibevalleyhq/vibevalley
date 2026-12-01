@@ -15,7 +15,6 @@ import {
   addTableColumn,
   addTableRow,
   buildChartSpecJson,
-  buildVisualReviewBaseDocument,
   computeDocMutationOps,
   computeDocStats,
   computeFormatBarPlacement,
@@ -507,9 +506,6 @@ describe("BlockDocView UI: 24 blocks, slash menu, wikilink, markdown rules, gutt
     // Slash command and review base schema
     expect(filterSlashCommands("review-table").some((c) => c.key === "reviewTable")).toBe(true);
     expect(filterSlashCommands("走查").some((c) => c.key === "reviewTable")).toBe(true);
-    const reviewDoc = buildVisualReviewBaseDocument();
-    expect(reviewDoc.sheets[0].columns).toHaveLength(7);
-    expect(reviewDoc.sheets[0].columns.filter((c) => c.kind === "media")).toHaveLength(3);
 
     // Embedded Base with media columns renders thumbnails and opens VisualReviewLightbox on thumbnail press
     const docId = toNoteId("note-doc-review");
@@ -1088,5 +1084,30 @@ describe("BlockDocView UI: text blocks read until they are edited", () => {
       }
       expect(app.spanStyle(`${field} >> text:${text}`)).toEqual(read[index]);
     }
+  });
+});
+
+describe("BlockDocView UI: the slash menu in every text block", () => {
+  test("regression: '/' in a todo inserts the pick below and keeps the item; in an emptied heading it turns the heading into the pick", async () => {
+    setLocale("en");
+    const app = await open("./doc.story.tsx", { width: 1100, height: 860, colorScheme: "light", platform: "macos" });
+    // The bench prints how many top-level blocks the last save held: the story starts with 31.
+    await app.press("id:doc-block-input-b_todo");
+    await app.keyboard.press("end");
+    await app.type("id:doc-block-input-b_todo", " /divi");
+    await app.waitFor("id:doc-slash-menu-b_todo");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:doc-slash-menu-b_todo", { state: "gone" });
+    await app.waitFor("text:savedBlocks:32");
+    expect(app.count("id:doc-todo-b_todo")).toBe(1);
+
+    await app.press("id:doc-block-input-b_h3");
+    await app.keyboard.press("mod+a");
+    await app.keyboard.press("backspace");
+    await app.type("id:doc-block-input-b_h3", "/quote");
+    await app.waitFor("id:doc-slash-menu-b_h3");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:doc-quote-b_h3");
+    expect(app.count("id:doc-heading-b_h3")).toBe(0);
   });
 });

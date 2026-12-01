@@ -683,6 +683,12 @@ impl VvRichExport {
         }
     }
 
+    /// The difference mask of a before and an after screenshot (each a local path, `file://` or `data:` URI), both
+    /// scaled to at most `max_width` wide; remembered per pair while neither changes. Computed off the UI thread.
+    pub async fn image_diff_mask(before: String, after: String, max_width: u32) -> crate::image_diff::VvImageDiffMask {
+        crate::image_diff::image_diff_mask(before, after, max_width).await
+    }
+
     /// Extracts tabular labels and numeric series from a JSON/JSONC chart specification.
     pub fn chart_table_data(spec: String) -> Option<VvChartTableData> {
         let parsed = crate::engine::chart::parse_spec(&spec).ok()?;

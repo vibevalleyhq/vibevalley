@@ -10,6 +10,7 @@ mod cron;
 mod debug;
 mod game;
 mod issue;
+mod issue_acceptance;
 mod issue_board;
 mod issue_body;
 mod issue_edits;

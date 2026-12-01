@@ -1,5 +1,4 @@
 import { Text, View, windowSize } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { type LibraryFileKind, LibraryFileKindValues, type LibrarySort, NOTE_TYPES } from "@vibevalley/protocol";
@@ -9,6 +8,7 @@ import { Select } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import type { IconName } from "../../design/icons";
+import { Popover } from "../../design/Popover";
 import { Segmented } from "../../design/Segmented";
 import { CountPill } from "../../design/Tag";
 import { type ContentBucket, type ContentHubCounts, contentSidebarOpen, countForBucket, openContentSearch } from "../../infra/state/contentNav";

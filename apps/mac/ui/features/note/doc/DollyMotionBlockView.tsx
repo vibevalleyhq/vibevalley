@@ -7,6 +7,7 @@ import type { DocBlock } from "@vibevalley/protocol";
 import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
+import { Toggle } from "../../../design/layout";
 import { Slider } from "../../../design/Slider";
 import { jsonBool, jsonNum, jsonStr, parseJsonObject } from "../../../infra/base/json";
 import { useVdpNode } from "../../../infra/vdpProbe";
@@ -197,7 +198,7 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
         />
       </View>
 
-      <View class="flex-row flex-wrap items-center gap-2 rounded-md border border-line bg-page px-2 py-1">
+      <View class="flex-row flex-wrap items-center gap-2 px-0.5">
         <View class="shrink-0">
           <Button size="compact" tone="plain" icon={playing() ? "stop" : "play"} testID={`doc-dolly-play-${props.block.id}`} onPress={togglePlay}>
             {playing() ? t("web.note.dolly.pause") : t("web.note.dolly.play")}
@@ -218,9 +219,10 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
             class="w-full"
           />
         </View>
-        <Button size="compact" tone={looping() ? "primary" : "quiet"} testID={`doc-dolly-loop-${props.block.id}`} onPress={toggleLoop}>
-          {t("web.note.dolly.loop")}
-        </Button>
+        <View class="shrink-0 flex-row items-center gap-1.5">
+          <Toggle bare ariaLabel={t("web.note.dolly.loop")} checked={looping()} onChange={toggleLoop} testid={`doc-dolly-loop-${props.block.id}`} />
+          <Text class="text-2xs text-muted">{t("web.note.dolly.loop")}</Text>
+        </View>
         <Text testID={`doc-dolly-time-${props.block.id}`} class="shrink-0 text-2xs text-muted tabular-nums">
           {formattedTime()}
         </Text>

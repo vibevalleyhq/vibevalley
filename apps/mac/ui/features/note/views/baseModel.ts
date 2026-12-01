@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import { t } from "@vibevalley/i18n";
 import {
   type BaseDateBounds,
@@ -10,6 +8,7 @@ import {
   type BaseColumn,
   type BaseColumnKind,
   type BaseRow,
+  type BaseRowDensity,
   type BaseSelectOption,
   type BaseSummaryOp,
   type Note,
@@ -18,7 +17,6 @@ import {
 import type { IconName } from "../../../design/icons";
 import type { DotTone } from "../../../design/Tag";
 import { coreBridge } from "../../../infra/rich";
-import { defineStored } from "../../../infra/state/stored";
 
 interface OptionToneLook {
   readonly bgClass: string;
@@ -76,6 +74,8 @@ export function columnKindIcon(kind: BaseColumnKind): IconName {
       return "ticked";
     case "media":
       return "image";
+    case "compare":
+      return "diff";
     case "issueRef":
       return "issues";
     case "agentRef":
@@ -155,6 +155,8 @@ export function columnWidthPx(col: BaseColumn): number {
       return 140;
     case "media":
       return 88;
+    case "compare":
+      return 176;
     case "noteRef":
     case "issueRef":
       return 200;
@@ -294,32 +296,8 @@ export function timelineViewOf(span: BaseTimelineSpan | undefined, rowsById: Rea
   return { dateColumnId: span.dateColumnId, minMs: span.minMs, maxMs: span.maxMs, ticks: span.ticks, bars };
 }
 
-export const BASE_ROW_DENSITIES = ["compact", "default", "comfortable"] as const;
-export type BaseRowDensity = (typeof BASE_ROW_DENSITIES)[number];
-
 /** A grid row's height at each density, in points. */
 export const BASE_ROW_HEIGHT: Readonly<Record<BaseRowDensity, number>> = { compact: 28, default: 32, comfortable: 40 };
-
-// BaseViewConfig has no field for it yet, so each machine keeps its own, keyed by `baseRowDensityKey`.
-const baseRowDensities = defineStored("base.rowDensity", z.record(z.string(), z.literal(BASE_ROW_DENSITIES)), {});
-
-export function baseRowDensityKey(noteId: string, viewId: string): string {
-  return `${noteId}/${viewId}`;
-}
-
-export function baseRowDensityOf(key: string): BaseRowDensity {
-  return baseRowDensities.get()[key] ?? "default";
-}
-
-export function setBaseRowDensity(key: string, density: BaseRowDensity): void {
-  baseRowDensities.update((all) => {
-    if (density === "default") {
-      const { [key]: _dropped, ...rest } = all;
-      return rest;
-    }
-    return { ...all, [key]: density };
-  });
-}
 
 /** Whether a board or gallery card draws the cell, by Rust (`card_shows_cell`); headless tests without `VvCore` show it. */
 export function baseCardShowsCell(col: BaseColumn, cell: BaseCellValue | undefined): boolean {

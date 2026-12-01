@@ -132,6 +132,7 @@ fn cell_tag_name(cell: &BaseCellValue) -> &'static str {
         BaseCellValue::NoteRef { .. } => "noteRef",
         BaseCellValue::AgentRef { .. } => "agentRef",
         BaseCellValue::AgentRun { .. } => "agentRun",
+        BaseCellValue::Compare { .. } => "compare",
     }
 }
 
@@ -148,6 +149,7 @@ fn is_compatible_cell(kind: BaseColumnKind, cell: &BaseCellValue) -> bool {
         BaseColumnKind::AgentAction => matches!(cell, BaseCellValue::AgentRun { .. }),
         BaseColumnKind::NoteRef => matches!(cell, BaseCellValue::NoteRef { .. }),
         BaseColumnKind::Progress => matches!(cell, BaseCellValue::Progress { .. } | BaseCellValue::Number { .. }),
+        BaseColumnKind::Compare => matches!(cell, BaseCellValue::Compare { .. }),
         BaseColumnKind::Formula => true,
     }
 }
@@ -577,6 +579,7 @@ pub fn validate_row_cells(
             | BaseColumnKind::AgentRef
             | BaseColumnKind::AgentAction
             | BaseColumnKind::NoteRef
+            | BaseColumnKind::Compare
             | BaseColumnKind::Formula => {}
         }
     }
@@ -603,6 +606,7 @@ pub fn cell_as_text(cell: &BaseCellValue) -> String {
         BaseCellValue::NoteRef { note_id } => note_id.clone(),
         BaseCellValue::AgentRef { agent_id } => agent_id.clone(),
         BaseCellValue::AgentRun { summary, status, .. } => summary.clone().unwrap_or_else(|| status.clone()),
+        BaseCellValue::Compare { shots } => shots.iter().map(|p| p.label.as_str()).collect::<Vec<_>>().join(", "),
     }
 }
 
@@ -630,7 +634,8 @@ pub fn cell_as_number(cell: &BaseCellValue) -> Option<f64> {
         | BaseCellValue::IssueRef { .. }
         | BaseCellValue::NoteRef { .. }
         | BaseCellValue::AgentRef { .. }
-        | BaseCellValue::AgentRun { .. } => None,
+        | BaseCellValue::AgentRun { .. }
+        | BaseCellValue::Compare { .. } => None,
     }
 }
 
@@ -657,6 +662,13 @@ pub fn cell_items(cell: &BaseCellValue) -> Vec<String> {
         | BaseCellValue::NoteRef { .. }
         | BaseCellValue::AgentRef { .. }
         | BaseCellValue::AgentRun { .. } => Vec::new(),
+        BaseCellValue::Compare { shots } => shots
+            .iter()
+            .flat_map(|p| p.before.iter().chain(std::iter::once(&p.after)))
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect(),
     }
 }
 
@@ -703,6 +715,7 @@ fn cell_is_empty(cell: Option<&BaseCellValue>) -> bool {
         Some(BaseCellValue::IssueRef { issue_id }) => issue_id.trim().is_empty(),
         Some(BaseCellValue::NoteRef { note_id }) => note_id.trim().is_empty(),
         Some(BaseCellValue::AgentRef { agent_id }) => agent_id.trim().is_empty(),
+        Some(BaseCellValue::Compare { shots }) => shots.is_empty(),
         Some(BaseCellValue::Number { .. } | BaseCellValue::Bool { .. } | BaseCellValue::Progress { .. } | BaseCellValue::AgentRun { .. }) => false,
     }
 }
@@ -1016,6 +1029,12 @@ pub fn parse_iso_day_ms(raw: &str) -> Option<i64> {
     Some(days_from_civil(year, month, day) * BASE_TIMELINE_DAY_MS)
 }
 
+/// The UTC day of `ms` as `YYYY-MM-DD`, the form a date cell stores.
+pub fn iso_day(ms: i64) -> String {
+    let (year, month, day) = civil_from_days(ms.div_euclid(BASE_TIMELINE_DAY_MS));
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
 fn format_short_utc_date(ms: i64) -> String {
     let (_, month, day) = civil_from_days(ms.div_euclid(BASE_TIMELINE_DAY_MS));
     format!("{month}/{day}")
@@ -1186,6 +1205,8 @@ pub fn project_base_view(note_id: &str, files: &BTreeMap<String, Vec<u8>>, req: 
                         summaries: base_cfg.summaries.clone(),
                         gallery: base_cfg.gallery.clone(),
                         decoration: base_cfg.decoration.clone(),
+                        row_density: base_cfg.row_density,
+                        show_empty_fields: base_cfg.show_empty_fields,
                     };
                     &resolved_owned
                 }
@@ -1408,7 +1429,8 @@ pub fn extract_base_links(files: &BTreeMap<String, Vec<u8>>) -> Vec<NoteLinkRef>
                     | BaseCellValue::NoteRef { .. }
                     | BaseCellValue::IssueRef { .. }
                     | BaseCellValue::AgentRef { .. }
-                    | BaseCellValue::AgentRun { .. } => {}
+                    | BaseCellValue::AgentRun { .. }
+                    | BaseCellValue::Compare { .. } => {}
                 }
             }
         }
@@ -1445,6 +1467,7 @@ impl FormulaVal {
             Some(BaseCellValue::NoteRef { note_id }) => Self::Text(note_id.clone()),
             Some(BaseCellValue::AgentRef { agent_id }) => Self::Text(agent_id.clone()),
             Some(BaseCellValue::AgentRun { summary, status, .. }) => Self::Text(summary.clone().unwrap_or_else(|| status.clone())),
+            Some(BaseCellValue::Compare { shots }) => Self::List(shots.iter().map(|p| p.label.clone()).collect()),
         }
     }
 
@@ -2789,6 +2812,7 @@ mod tests {
                         id: "v_table".to_owned(),
                         name: "Table".to_owned(),
                         kind: BaseViewKind::Table,
+                        show_empty_fields: Some(true),
                         ..Default::default()
                     },
                     BaseViewConfig {
@@ -2835,6 +2859,11 @@ mod tests {
         .unwrap();
         assert_eq!(gallery_fallback.active_view_kind, BaseViewKind::Gallery);
         assert_eq!(gallery_fallback.rows.len(), 1);
+        assert_eq!(
+            gallery_fallback.active_view.show_empty_fields,
+            Some(true),
+            "a kind fallback keeps the first view's card fields"
+        );
 
         let empty_view = project_base_view(
             "n_base",

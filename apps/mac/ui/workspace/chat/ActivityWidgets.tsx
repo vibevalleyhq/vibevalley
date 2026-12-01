@@ -17,6 +17,7 @@ import { api, background } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { act } from "../../infra/bridge";
 import { coreBridge, richNative, type VvDiagramPressEvent, type VvGenUiActionEvent } from "../../infra/rich";
+import { useVdpNode } from "../../infra/vdpProbe";
 import {
   formatDurationMs,
   thinkingPreview,
@@ -43,7 +44,7 @@ function actionIconFor(action: SessionEvent["action"]): IconName {
 export function thoughtLabel(level: ThoughtLevel): string {
   switch (level) {
     case "minimal":
-      return "Min";
+      return t("web.shell.chat.thoughtMinimal");
     case "low":
       return t("web.shell.chat.thoughtLow");
     case "medium":
@@ -51,6 +52,7 @@ export function thoughtLabel(level: ThoughtLevel): string {
     case "high":
       return t("web.shell.chat.thoughtHigh");
     case "xhigh":
+      return t("web.shell.chat.thoughtXhigh");
     case "max":
       return t("web.shell.chat.thoughtMax");
   }
@@ -315,7 +317,7 @@ export function ThinkingBlock(props: {
         onPress={() => setToggled(!open())}
         class={
           embedded()
-            ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2.5 pl-4 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+            ? "min-h-6 flex-row items-center gap-1.5 rounded-sm py-0.5 pr-2.5 pl-5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
             : "h-7 flex-row items-center gap-1.5 px-2.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
         }
       >
@@ -338,12 +340,22 @@ export function ThinkingBlock(props: {
         </If>
       </View>
       <If when={open()}>
-        <View class={embedded() ? "mx-2.5 mb-1 gap-1.5 rounded-md border border-line bg-side px-2.5 py-1.5" : "gap-1.5 border-t border-line bg-page px-3 py-2"}>
-          <View class="flex-row items-center justify-end">
+        <If
+          when={embedded()}
+          else={
+            <View class="gap-1.5 border-t border-line bg-page px-3 py-2">
+              <View class="flex-row items-center justify-end">
+                <CopyTextButton text={props.step.text} />
+              </View>
+              <Text class="text-xs leading-5 text-muted select-text">{props.step.text}</Text>
+            </View>
+          }
+        >
+          <View class="mr-2.5 mb-1.5 ml-10 flex-row items-start gap-1.5">
+            <Text class="min-w-0 flex-1 text-xs leading-5 text-muted select-text">{props.step.text}</Text>
             <CopyTextButton text={props.step.text} />
           </View>
-          <Text class="text-xs leading-5 text-muted select-text">{props.step.text}</Text>
-        </View>
+        </If>
       </If>
     </View>
   );
@@ -377,6 +389,11 @@ export function ToolCallCard(props: {
     () => props.expandedKeys,
     () => props.onToggleExpand,
   );
+  useVdpNode({
+    testId: untracked(() => `chat-tool-toggle-${props.step.seq}`),
+    role: "tool-step",
+    onPress: () => setToggled(!(untracked(toggled) ?? false)),
+  });
   // The server projects every tool call it sends (`ChatToolStepProjection`); until its entry lands the card shows the raw call.
   const target = computed(() => props.projected?.target);
   const details = computed(
@@ -421,6 +438,8 @@ export function ToolCallCard(props: {
     if (m !== undefined) return `${m.server} · ${m.tool}`;
     return todo() !== undefined ? t("web.shell.chat.todoToolLabel") : (props.step.actionText ?? props.step.tool ?? "");
   };
+  // A plain action with something to show says what it is by its icon; plans, MCP calls and checklists keep their names.
+  const iconSays = () => plan() === undefined && mcp() === undefined && todo() === undefined && details().headline !== "";
   const embedded = () => props.embedded === true;
   const running = () => props.step.ok === undefined;
   const denied = () => props.denied === true;
@@ -437,6 +456,12 @@ export function ToolCallCard(props: {
         : failed()
           ? t("web.shell.chat.toolFailed")
           : t("web.shell.chat.toolOk");
+  // Inside an activity group the input is plain text and the output is the step's one code box, framed only when it failed.
+  const inputBoxClass = () => (embedded() ? "max-h-24" : "max-h-36 rounded-md border border-line bg-code-bg px-2.5 py-2");
+  const outputBoxClass = () => {
+    if (embedded()) return `max-h-48 rounded-md px-2 py-1.5 ${failed() ? "border border-berry bg-bad-soft" : "bg-code-bg"}`;
+    return `max-h-48 rounded-md border px-2.5 py-2 ${failed() ? "border-berry bg-bad-soft" : "border-line bg-side"}`;
+  };
   const iconTone = () => {
     if (denied()) return "warn-ink";
     if (failed()) return "berry";
@@ -452,6 +477,7 @@ export function ToolCallCard(props: {
         <View
           role="button"
           testID={`chat-tool-toggle-${props.step.seq}`}
+          accessibilityLabel={label()}
           accessibilityState={{ expanded: open() }}
           onPress={() => setToggled(!open())}
           class="min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm px-1 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
@@ -467,10 +493,10 @@ export function ToolCallCard(props: {
             size={embedded() ? 12 : 14}
             tone={iconTone()}
           />
-          <Text class={`shrink-0 text-xs font-medium ${failed() && plan() === undefined ? "text-berry" : "text-ink"}`}>{label()}</Text>
-          <Text class={`min-w-0 flex-1 truncate font-mono text-xs ${failed() ? "text-berry" : running() ? "text-muted" : "text-faint"}`}>
-            {details().headline}
-          </Text>
+          <If when={!iconSays()}>
+            <Text class={`shrink-0 text-xs font-medium ${failed() && plan() === undefined ? "text-berry" : "text-ink"}`}>{label()}</Text>
+          </If>
+          <Text class={`min-w-0 flex-1 truncate font-mono text-xs ${failed() ? "text-berry" : "text-muted"}`}>{details().headline}</Text>
           <View class="shrink-0 flex-row items-center gap-1.5">
             <If when={edit()}>{(e) => <LineCounts added={e().added} removed={e().removed} />}</If>
             <If when={command()?.shell}>
@@ -480,7 +506,7 @@ export function ToolCallCard(props: {
                 </View>
               )}
             </If>
-            <If when={!running() && command()?.exitCode !== undefined}>
+            <If when={!running() && (command()?.exitCode ?? 0) !== 0}>
               <ExitChip code={command()?.exitCode ?? 0} />
             </If>
             <If when={running()} else={<DurationPill durationMs={props.durationMs} />}>
@@ -492,7 +518,9 @@ export function ToolCallCard(props: {
             >
               <Dot tone="water" size={6} ring={false} />
             </If>
-            <Text class={`text-2xs ${denied() ? "text-warn-ink" : failed() ? "text-berry" : running() ? "text-water" : "text-faint"}`}>{statusText()}</Text>
+            <If when={running() || denied() || failed()}>
+              <Text class={`text-2xs ${denied() ? "text-warn-ink" : failed() ? "text-berry" : "text-water"}`}>{statusText()}</Text>
+            </If>
           </View>
         </View>
         <If when={target()}>
@@ -523,7 +551,7 @@ export function ToolCallCard(props: {
         </If>
       </View>
       <If when={open()}>
-        <View class={embedded() ? "mx-2.5 mb-1 gap-1.5 rounded-md border border-line bg-side p-2" : "gap-2 border-t border-line bg-page p-2.5"}>
+        <View class={embedded() ? "mr-2.5 mb-1.5 ml-10 gap-1.5" : "gap-2 border-t border-line bg-page p-2.5"}>
           <If
             when={todo()}
             else={
@@ -549,8 +577,10 @@ export function ToolCallCard(props: {
                                           <Text class="text-2xs font-semibold text-muted">{t("web.shell.chat.toolInput")}</Text>
                                           <CopyTextButton text={details().formattedInput} />
                                         </View>
-                                        <Scroll class="max-h-36 rounded-md border border-line bg-code-bg px-2.5 py-2">
-                                          <Text class="font-mono text-xs text-code-ink select-text">{details().formattedInput}</Text>
+                                        <Scroll class={inputBoxClass()}>
+                                          <Text class={`font-mono text-xs select-text ${embedded() ? "text-muted" : "text-code-ink"}`}>
+                                            {details().formattedInput}
+                                          </Text>
                                         </Scroll>
                                       </View>
                                     </If>
@@ -575,9 +605,7 @@ export function ToolCallCard(props: {
                                             </View>
                                             <CopyTextButton text={out()} />
                                           </View>
-                                          <Scroll
-                                            class={`max-h-48 rounded-md border px-2.5 py-2 ${failed() ? "border-berry bg-bad-soft" : "border-line bg-side"}`}
-                                          >
+                                          <Scroll class={outputBoxClass()}>
                                             <Text class={`font-mono text-xs select-text ${failed() ? "text-berry" : "text-ink"}`}>{out()}</Text>
                                           </Scroll>
                                         </View>
@@ -591,7 +619,7 @@ export function ToolCallCard(props: {
                                     <FieldRows fields={m().fields} />
                                     <If when={props.step.output}>
                                       {(out) => (
-                                        <Scroll class="max-h-48 rounded-md border border-line bg-side px-2.5 py-2">
+                                        <Scroll class={outputBoxClass()}>
                                           <Text class={`font-mono text-xs select-text ${failed() ? "text-berry" : "text-ink"}`}>{out()}</Text>
                                         </Scroll>
                                       )}
@@ -673,6 +701,12 @@ export function ActivityGroup(props: {
   const running = () => props.item.summary.runningCount > 0 || (props.item.trailing && props.working);
   const failed = () => props.item.summary.failedCount > 0;
   const label = computed(() => activitySummaryLabel(props.item.summary));
+  // VDP finds groups by this role (their keys come from Rust) and opens one by pressing it.
+  useVdpNode({
+    testId: untracked(() => `chat-activity-toggle-${props.item.key}`),
+    role: "activity-group",
+    onPress: () => setToggled(!untracked(open)),
+  });
 
   return (
     <View testID={`chat-activity-${props.item.key}`} class="overflow-hidden rounded-lg border border-line bg-side">

@@ -288,7 +288,7 @@ pub fn suggest_backlog_triage(issues: &[Issue], repos: &[RepoHealthInput], evalu
 
         let ready_to_promote = blocked_issues(issue, issues).is_empty()
             && issue.repo.as_deref().is_some_and(|r| !r.trim().is_empty())
-            && !issue.criteria.is_empty()
+            && issue.acceptance.is_some_and(|p| p.total > 0)
             && evaluated_at > 0
             && evaluated_at.saturating_sub(issue.created_at) >= STALE_BACKLOG_WINDOW_MS;
         if ready_to_promote {
@@ -299,7 +299,7 @@ pub fn suggest_backlog_triage(issues: &[Issue], repos: &[RepoHealthInput], evalu
                     issue_id: issue.id.clone(),
                     issue_number: issue.number,
                     issue_title: issue.title.clone(),
-                    reason: "Has repo + criteria, unblocked, and sitting in backlog > 3 days".to_string(),
+                    reason: "Has repo + acceptance standards, unblocked, and sitting in backlog > 3 days".to_string(),
                     summary: format!("Move #{} from Backlog to Todo", issue.number),
                     source: ActorKind::System,
                     patch: TriagePatch {
@@ -583,7 +583,11 @@ mod tests {
 
         let mut b1 = Issue::new("i1", 1, "Urgent fix oauth token refresh", now - 4 * 24 * 60 * 60_000);
         b1.repo = Some("alpha".into());
-        b1.criteria = vec!["oauth passes".into()];
+        b1.acceptance = Some(vibevalley_protocol::AcceptanceProgress {
+            pending: 1,
+            total: 1,
+            ..Default::default()
+        });
 
         let b2 = Issue::new("i2", 2, "Fix oauth token refresh", now - 1_000);
 

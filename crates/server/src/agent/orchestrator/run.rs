@@ -121,6 +121,7 @@ impl<'a> Run<'a> {
             self.step(Step::Asked {
                 text: text.into(),
                 attachments: vec![],
+                send_key: None,
             });
         }
     }
@@ -159,6 +160,7 @@ impl<'a> Run<'a> {
         if text.trim().is_empty() {
             return;
         }
+        let text = vibevalley_core::chat_blocks::lower_doc_fences(&text);
         for port in &self.ports {
             let _ = port.try_send(text.clone());
         }

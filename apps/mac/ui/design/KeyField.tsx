@@ -82,20 +82,20 @@ export function KeyField(props: {
   );
 }
 
-/** Save and undo, shown while there is something to save; `left` says what went wrong. */
+/** Save and undo, shown only while there is something to save (a disabled Save at rest read as broken); `left` says what went wrong. */
 export function SaveBar(props: { dirty: boolean; busy: boolean; onSave: () => void; onUndo: () => void; left?: JSX.Element; extra?: JSX.Element }) {
   return (
-    <View testID={props.dirty ? "save-bar-dirty" : "save-bar"} class="min-h-12 flex-row items-center gap-2 border-t border-line bg-page py-2.5">
-      <View class="min-w-0 flex-1">{props.left}</View>
-      {props.extra}
-      <If when={props.dirty}>
+    <If when={props.dirty} else={<View class="min-w-0 flex-row items-center">{props.left}</View>}>
+      <View testID="save-bar-dirty" class="min-h-12 flex-row items-center gap-2 border-t border-line bg-page py-2.5">
+        <View class="min-w-0 flex-1">{props.left}</View>
+        {props.extra}
         <Button tone="quiet" icon="undo" testID="undo" onPress={() => props.onUndo()}>
           {t("web.base.form.undo")}
         </Button>
-      </If>
-      <Button tone="primary" testID="save" disabled={!props.dirty || props.busy} onPress={() => props.onSave()}>
-        {t("web.base.form.save")}
-      </Button>
-    </View>
+        <Button tone="primary" testID="save" disabled={props.busy} onPress={() => props.onSave()}>
+          {t("web.base.form.save")}
+        </Button>
+      </View>
+    </If>
   );
 }

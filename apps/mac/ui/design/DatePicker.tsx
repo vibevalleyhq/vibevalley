@@ -15,6 +15,7 @@ import {
 import { t } from "@vibevalley/i18n";
 
 import { Icon } from "./Icon";
+import { usePlatformPopup } from "./Layer";
 import { motionClass, popupTransition } from "./motion";
 
 const DAY_MS = 86_400_000;
@@ -279,72 +280,79 @@ export function DatePicker(props: DatePickerProps) {
     return disabled() ? "border-line bg-page" : "border-line bg-page hover:border-faint hover:bg-hover";
   };
 
+  const popup = usePlatformPopup(() => "date-picker", {
+    open: () => props.open,
+    defaultOpen: () => props.defaultOpen,
+    onOpenChange: (e) => props.onOpenChange?.(e.open, e.reason),
+  });
   return (
-    <BaseDatePicker
-      testID={props.testid}
-      accessibilityLabel={props.label}
-      value={controlledValue()}
-      defaultValue={props.defaultValue !== undefined ? toBaseValue(props.defaultValue) : undefined}
-      range={props.range}
-      open={props.open}
-      defaultOpen={props.defaultOpen}
-      disabled={props.disabled}
-      cleanable={props.cleanable !== false && !disabled()}
-      presets={resolvedPresets()}
-      numberOfMonths={props.numberOfMonths ?? 1}
-      firstDayOfWeek={props.firstDayOfWeek ?? 1}
-      disabledMatcher={props.disabledMatcher}
-      yearRange={props.yearRange}
-      placement={props.placement ?? "bottom"}
-      align={props.align ?? "start"}
-      offset={4}
-      previousAccessibilityLabel={t("web.issue.calendar.prevMonth")}
-      nextAccessibilityLabel={t("web.issue.calendar.nextMonth")}
-      popupClass={`rounded-lg border border-line bg-elevated p-2.5 shadow-float ${motionClass("transition-opacity duration-120 ease-out")} ${props.popupClass ?? ""}`}
-      popupStartingClass={popupTransition("opacity-0")}
-      popupEndingClass={popupTransition("opacity-0")}
-      contentClass="flex-row items-start gap-2.5"
-      presetsClass="w-20 shrink-0 gap-1 border-r border-line pr-2"
-      presetClass="h-7 items-start justify-center rounded-md px-2 text-xs font-medium text-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-      headerClass={CALENDAR_CLASSES.headerClass}
-      bodyClass={CALENDAR_CLASSES.bodyClass}
-      monthClass={CALENDAR_CLASSES.monthClass}
-      rowClass={CALENDAR_CLASSES.rowClass}
-      itemClass={CALENDAR_CLASSES.itemClass}
-      renderItem={renderCalendarEntry}
-      clearButtonClass="size-7 shrink-0 items-center justify-center rounded-md hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-      clearButtonAccessibilityLabel={t("web.issue.dates.clearDate")}
-      clearButton={
-        <View testID={props.testid ? `${props.testid}-clear` : undefined} class="items-center justify-center">
-          <Icon name="close" size={12} tone="muted" />
-        </View>
-      }
-      onChange={(e) => props.onChange?.(fromBaseValue(e.value))}
-      onOpenChange={(e) => props.onOpenChange?.(e.open, e.reason)}
-      class={`min-w-0 flex-row items-center gap-1 ${props.class ?? ""}`}
-      trigger={
-        <View
-          testID={props.testid ? `${props.testid}-trigger` : undefined}
-          class={[
-            "min-w-0 flex-1 flex-row items-center gap-1.5 rounded-md border",
-            props.size === "control" ? "h-7 px-2" : "h-8 px-2.5",
-            triggerSurface(),
-            disabled() ? "opacity-50" : "aria-expanded:border-focus focus-visible:outline-2 focus-visible:outline-focus",
-          ].join(" ")}
-        >
-          <If when={props.showIcon !== false}>
-            <Icon
-              name="calendar"
-              size={12}
-              tone={disabled() || !display().hasValue ? "faint" : "muted"}
-              testID={props.testid ? `${props.testid}-icon` : undefined}
-            />
-          </If>
-          <Text class={`min-w-0 flex-1 truncate ${textSizeClass()} ${display().hasValue ? "text-ink tabular-nums" : "text-faint"}`}>{display().text}</Text>
-          <Icon name="choose" size={12} tone="muted" />
-        </View>
-      }
-    />
+    <>
+      {popup.layer}
+      <BaseDatePicker
+        open={popup.open()}
+        onOpenChange={popup.onOpenChange}
+        testID={props.testid}
+        accessibilityLabel={props.label}
+        value={controlledValue()}
+        defaultValue={props.defaultValue !== undefined ? toBaseValue(props.defaultValue) : undefined}
+        range={props.range}
+        disabled={props.disabled}
+        cleanable={props.cleanable !== false && !disabled()}
+        presets={resolvedPresets()}
+        numberOfMonths={props.numberOfMonths ?? 1}
+        firstDayOfWeek={props.firstDayOfWeek ?? 1}
+        disabledMatcher={props.disabledMatcher}
+        yearRange={props.yearRange}
+        placement={props.placement ?? "bottom"}
+        align={props.align ?? "start"}
+        offset={4}
+        previousAccessibilityLabel={t("web.issue.calendar.prevMonth")}
+        nextAccessibilityLabel={t("web.issue.calendar.nextMonth")}
+        popupClass={`rounded-lg border border-line bg-elevated p-2.5 shadow-float ${motionClass("transition-opacity duration-120 ease-out")} ${props.popupClass ?? ""}`}
+        popupStartingClass={popupTransition("opacity-0")}
+        popupEndingClass={popupTransition("opacity-0")}
+        contentClass="flex-row items-start gap-2.5"
+        presetsClass="w-20 shrink-0 gap-1 border-r border-line pr-2"
+        presetClass="h-7 items-start justify-center rounded-md px-2 text-xs font-medium text-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+        headerClass={CALENDAR_CLASSES.headerClass}
+        bodyClass={CALENDAR_CLASSES.bodyClass}
+        monthClass={CALENDAR_CLASSES.monthClass}
+        rowClass={CALENDAR_CLASSES.rowClass}
+        itemClass={CALENDAR_CLASSES.itemClass}
+        renderItem={renderCalendarEntry}
+        clearButtonClass="size-7 shrink-0 items-center justify-center rounded-md hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+        clearButtonAccessibilityLabel={t("web.issue.dates.clearDate")}
+        clearButton={
+          <View testID={props.testid ? `${props.testid}-clear` : undefined} class="items-center justify-center">
+            <Icon name="close" size={12} tone="muted" />
+          </View>
+        }
+        onChange={(e) => props.onChange?.(fromBaseValue(e.value))}
+        class={`min-w-0 flex-row items-center gap-1 ${props.class ?? ""}`}
+        trigger={
+          <View
+            testID={props.testid ? `${props.testid}-trigger` : undefined}
+            class={[
+              "min-w-0 flex-1 flex-row items-center gap-1.5 rounded-md border",
+              props.size === "control" ? "h-7 px-2" : "h-8 px-2.5",
+              triggerSurface(),
+              disabled() ? "opacity-50" : "aria-expanded:border-focus focus-visible:outline-2 focus-visible:outline-focus",
+            ].join(" ")}
+          >
+            <If when={props.showIcon !== false}>
+              <Icon
+                name="calendar"
+                size={12}
+                tone={disabled() || !display().hasValue ? "faint" : "muted"}
+                testID={props.testid ? `${props.testid}-icon` : undefined}
+              />
+            </If>
+            <Text class={`min-w-0 flex-1 truncate ${textSizeClass()} ${display().hasValue ? "text-ink tabular-nums" : "text-faint"}`}>{display().text}</Text>
+            <Icon name="choose" size={12} tone="muted" />
+          </View>
+        }
+      />
+    </>
   );
 }
 

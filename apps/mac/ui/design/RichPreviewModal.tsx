@@ -1,4 +1,4 @@
-import { Clipboard, colorScheme, computed, effect, PanResponder, Scroll, signal, Text, View, windowSize } from "nsh";
+import { Clipboard, colorScheme, computed, effect, PanResponder, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import { Dialog as Base } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -136,6 +136,15 @@ export function RichPreviewModal(props: RichPreviewModalProps) {
   const zoom = signal(ZOOM_DEFAULT);
   const pan = signal<{ readonly x: number; readonly y: number }>({ x: 0, y: 0 });
   const viewportSize = signal<{ readonly width: number; readonly height: number }>({ width: 800, height: 520 });
+  // The drawn diagram at the current zoom; the first layout after opening fits it to the window.
+  let diagramBox: { readonly width: number; readonly height: number } | undefined;
+  let viewportMeasured = false;
+  let fitOnLayout = true;
+  const fitOnceLaidOut = () => {
+    if (!fitOnLayout || !viewportMeasured || diagramBox === undefined || diagramBox.height <= 0) return;
+    fitOnLayout = false;
+    fitView();
+  };
   const copied = signal(false);
   const statusNotice = signal<string | undefined>(undefined);
   let copySeq = 0;
@@ -147,6 +156,9 @@ export function RichPreviewModal(props: RichPreviewModalProps) {
     mode.set("diagram");
     zoom.set(ZOOM_DEFAULT);
     pan.set({ x: 0, y: 0 });
+    diagramBox = undefined;
+    viewportMeasured = false;
+    fitOnLayout = true;
     copied.set(false);
     statusNotice.set(undefined);
   });
@@ -164,10 +176,13 @@ export function RichPreviewModal(props: RichPreviewModalProps) {
     zoom.set(ZOOM_DEFAULT);
     pan.set({ x: 0, y: 0 });
   };
+  /** The whole diagram in the window: at most the full width (100%), smaller when it is taller than the window. */
   const fitView = () => {
-    const vp = viewportSize();
-    const fitPct = Math.round(Math.min(1, (vp.width - 40) / Math.max(480, dims().width - 64)) * 100);
-    zoom.set(clampZoom(Math.max(fitPct, 100)));
+    const vp = untracked(viewportSize);
+    const box = diagramBox;
+    const current = untracked(zoom);
+    const ratio = box && box.width > 0 && box.height > 0 ? Math.min((vp.width - 40) / box.width, (vp.height - 40) / box.height) : 1;
+    zoom.set(clampZoom(Math.min(ZOOM_DEFAULT, current * ratio)));
     pan.set({ x: 0, y: 0 });
   };
 
@@ -362,7 +377,11 @@ export function RichPreviewModal(props: RichPreviewModalProps) {
                   {(m) => (
                     <View
                       class="min-h-0 flex-1 overflow-hidden"
-                      onLayout={(e) => viewportSize.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+                      onLayout={(e) => {
+                        viewportSize.set({ width: e.bounds.size.width, height: e.bounds.size.height });
+                        viewportMeasured = true;
+                        fitOnceLaidOut();
+                      }}
                       onWheel={(e) => {
                         if (Math.abs(e.delta.y) > 0) {
                           const factor = e.deltaMode === "lines" ? -6 : -0.35;
@@ -376,8 +395,16 @@ export function RichPreviewModal(props: RichPreviewModalProps) {
                       }}
                       {...panResponder.panHandlers}
                     >
-                      <Scroll class="min-h-0 flex-1" contentClass="items-center justify-center p-5">
-                        <View testID="rich-preview-diagram-pane" class="max-w-full cursor-grab" style={{ translate: [pan().x, pan().y] }}>
+                      <Scroll class="min-h-0 flex-1" contentClass="grow items-center justify-center p-5">
+                        <View
+                          testID="rich-preview-diagram-pane"
+                          class="max-w-full cursor-grab"
+                          style={{ translate: [pan().x, pan().y] }}
+                          onLayout={(e) => {
+                            diagramBox = { width: e.bounds.size.width, height: e.bounds.size.height };
+                            fitOnceLaidOut();
+                          }}
+                        >
                           <Scroll horizontal class="max-w-full" contentClass="flex-row">
                             <Diagram source={m().source} maxWidth={maxDiagramWidth()} interactive={false} />
                           </Scroll>

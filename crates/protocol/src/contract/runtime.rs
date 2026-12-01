@@ -206,6 +206,24 @@ pub enum Installation {
     Unsupported(InstallationUnsupported),
 }
 
+/// How hard a model thinks before answering, as engines name it; `ModelEntry.effort_levels` lists the ones a model takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+pub enum EffortLevel {
+    #[serde(rename = "minimal")]
+    Minimal,
+    #[serde(rename = "low")]
+    Low,
+    #[serde(rename = "medium")]
+    Medium,
+    #[serde(rename = "high")]
+    High,
+    #[serde(rename = "xhigh")]
+    Xhigh,
+    #[serde(rename = "max")]
+    Max,
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -606,6 +624,7 @@ pub struct McpServerRemoveInput {
 crate::typescript::module! {
     "runtime";
     types: [RuntimeQuota,
+    EffortLevel,
     RuntimePreset,
     RuntimeCapability,
     SessionOption,

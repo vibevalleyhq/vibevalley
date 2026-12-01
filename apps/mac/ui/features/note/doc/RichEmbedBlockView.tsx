@@ -145,7 +145,9 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
                 when={props.block.meta?.avatarUrl}
                 else={
                   <View class="h-7 w-7 shrink-0 items-center justify-center rounded-full bg-selected">
-                    <Text class="text-xs font-semibold text-ink">X</Text>
+                    <Text class="text-xs font-semibold text-ink">
+                      {Array.from(props.block.meta?.authorName ?? props.block.meta?.authorHandle ?? "X")[0] ?? "X"}
+                    </Text>
                   </View>
                 }
               >
@@ -159,9 +161,6 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
               </View>
             </View>
             <View class="shrink-0 flex-row items-center gap-1">
-              <View class="rounded-sm bg-side px-1.5 py-0.5">
-                <Text class="font-mono text-2xs font-medium text-muted">X</Text>
-              </View>
               <IconButton
                 icon="refresh"
                 size={12}
@@ -255,7 +254,7 @@ export function RichEmbedBlockView(props: { readonly block: EmbedBlockData; read
                       <If when={embedUrl() !== undefined}>
                         <Button
                           size="compact"
-                          tone="primary"
+                          tone="quiet"
                           icon="play"
                           testID={`doc-embed-load-${props.block.id}`}
                           onPress={() => activateEmbedPlayer(props.block.id)}

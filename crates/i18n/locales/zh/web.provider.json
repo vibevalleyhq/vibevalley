@@ -9,7 +9,7 @@
   "reload": "重新加载",
   "reloadAsk": "放弃未保存的修改，读取最新设置？",
   "console": "开放平台",
-  "empty": "还没有已配置并验证的模型商。请先前往「模型商」填写 API 密钥并拉取可用模型。",
+  "empty": "还没有能对话的模型商。先到「模型商」填写 API 密钥。",
   "emptyCta": "前往配置模型商",
   "emptyScene": "暂无可用的「{capability}」模型",
   "manageProviders": "管理模型商",
@@ -121,5 +121,9 @@
   "sceneGroupTitle": "{group} · {capabilities}",
   "addProviderFirst": "先添加模型商",
   "verifyNeedsKey": "先填入 API 密钥再验证",
-  "visionHint": "实时通话里理解摄像头与屏幕画面。"
+  "visionHint": "实时通话里理解摄像头与屏幕画面。",
+  "apiKey": "API 密钥",
+  "verifyToPick": "验证模型商并拉取模型后，可以为每个场景挑选模型",
+  "keyFromConfig": "已读启动参数 {hint}，输入可覆盖",
+  "keyFromConfigNoHint": "已读启动参数，输入可覆盖"
 }

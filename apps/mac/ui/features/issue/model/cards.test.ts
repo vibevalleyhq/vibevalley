@@ -24,8 +24,6 @@ function makeIssue(id: string, state: IssueStageKind): Issue {
     priority: "medium",
     deliver: "change",
     repo: "vibevalley",
-    criteria: [],
-    checks: [],
     questions: [],
     findings: [],
     assignments: [],

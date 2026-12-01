@@ -84,7 +84,7 @@ impl Shell {
                 if let Some(title) = title {
                     params.insert("title".into(), json!(title));
                 }
-                let view = cx.new(|cx| HostedView::new("workspace-chat", params, dark, window, cx));
+                let view = cx.new(|cx| HostedView::new(super::super::projects::CHAT_PANE_VIEW, params, dark, window, cx));
                 let sub = self.subscribe_hosted(&view, window, cx);
                 PaneSlot {
                     entity: PaneEntity::Hosted(view),

@@ -1,5 +1,5 @@
 //! Drafting: a session reads the code read-only and writes the issue up
-//! from the user's words: a title, description, criteria and questions,
+//! from the user's words: a title, description, acceptance standards and questions,
 //! which go onto the issue when its round ends.
 
 use vibevalley_core::Refusal;
@@ -34,15 +34,9 @@ impl Board {
         let cwd = self.resolve_issue_cwd_async(&issue, drive.is_local).await;
         let word = words.trim();
         let body_md = self.read_body_note_markdown_async(&issue).await;
-        let mut prompt = vibevalley_core::refine::refinement_brief(
-            &issue.title,
-            &body_md,
-            &issue.criteria,
-            &issue.questions,
-            word,
-            issue.repo.as_deref(),
-            discussion,
-        );
+        let standards = self.acceptance_standards_async(&issue).await;
+        let mut prompt =
+            vibevalley_core::refine::refinement_brief(&issue.title, &body_md, &standards, &issue.questions, word, issue.repo.as_deref(), discussion);
         let attachments = super::board::attachments_brief(&issue, self.storage().map(std::sync::Arc::as_ref));
         if !attachments.is_empty() {
             prompt.push_str("\n\n");
@@ -114,15 +108,17 @@ impl Board {
         }
         // What the issue's thread is told (`handedBack`).
         let name = |key: &str, extra: (&str, String)| vibevalley_i18n::t(key, &[("name", session.name.clone().into()), (extra.0, extra.1.into())]);
+        let mut drafted_standards: Option<Vec<String>> = None;
         let (told, final_change) = match read {
             Ok(draft) => {
                 let mut questions = vibevalley_core::text::questions_from_text(&said);
                 questions.extend(asked.iter().cloned());
                 let questions = vibevalley_core::refine::open_questions(&questions);
                 let description = vibevalley_core::refine::refinement_description(&draft);
-                let criteria = vibevalley_core::refine::kept(&draft.criteria);
+                let standards = vibevalley_core::refine::kept(&draft.acceptance);
                 let mut parts = vec![draft.title.clone(), description.clone()];
-                parts.extend(criteria.iter().cloned());
+                parts.extend(standards.iter().cloned());
+                drafted_standards = Some(standards);
                 parts.extend(questions.iter().map(|q| {
                     std::iter::once(q.question.clone())
                         .chain(q.options.iter().cloned())
@@ -132,7 +128,6 @@ impl Board {
                 let drafted = IssueChange::Drafted {
                     title: draft.title.clone(),
                     description,
-                    criteria,
                     questions,
                 };
                 (parts.join("\n\n"), drafted)
@@ -154,10 +149,21 @@ impl Board {
             ref title, ref description, ..
         } = final_change
             && let Err(e) = self
-                .write_body_note_markdown_async(&issue.body_note_id, title, description, crate::context::now())
+                .write_body_note_markdown_async(
+                    &issue.body_note_id,
+                    title,
+                    description,
+                    issue.acceptance_note_id.as_deref(),
+                    crate::context::now(),
+                )
                 .await
         {
             tracing::warn!(issue_id = %issue.id, error = %e, "issue.refine failed to write drafted body note");
+        }
+        if let Some(standards) = drafted_standards
+            && let Err(e) = self.replace_acceptance_standards_async(&issue, &standards, crate::context::now()).await
+        {
+            tracing::warn!(issue_id = %issue.id, error = %e, "issue.refine failed to write drafted acceptance standards");
         }
         if let Err(e) = self.change_async(&issue.id, final_change).await {
             eprintln!("vibevalley: draft of issue {}: {e}", issue.id);

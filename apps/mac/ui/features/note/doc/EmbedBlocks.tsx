@@ -1,5 +1,5 @@
-import { computed, effect, Scroll, signal, Text, untracked, View, WebView } from "nsh";
-import { Input, Popover } from "nsh/base";
+import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef } from "nsh";
+import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -11,6 +11,7 @@ import {
   type IssueId,
   ISSUE_STATUS_TONES,
   type IssueStatus,
+  IssueStatusValues,
   type MediaAnnotation,
   MediaInputKindValues,
   type Note,
@@ -19,11 +20,14 @@ import {
 import { noteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
+import { Combobox } from "../../../design/Combobox";
 import { SearchField, TextInput } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
+import { EditSession } from "../../../design/Layer";
 import { Pressable } from "../../../design/layout";
 import type { Picture } from "../../../design/Lightbox";
+import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
@@ -34,11 +38,11 @@ import { api, reasonOf } from "../../../infra/api";
 import { currentHost } from "../../../infra/host";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
 import { coreBridge } from "../../../infra/rich";
-import { createTypedNote, noteBaseQuery } from "../store";
+import { noteBaseQuery } from "../store";
 import { baseCellItems, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook, ratingRangeOf } from "../views/baseModel";
 import { buildSandboxedHtml, SANDBOX_CSP, useNoteDirectory } from "../views/noteFiles";
 import { BlockFrame } from "./BlockFrame";
-import { buildVisualReviewBaseDocument, resolveIssueRef } from "./docOps";
+import { resolveIssueRef } from "./docOps";
 import { type DocAnnotationRef, severityVisualOf } from "./mediaAnnotationModel";
 import { MediaAnnotationStage } from "./MediaAnnotationOverlay";
 import { useResolvedNoteMediaSrc } from "./resolveMediaSrc";
@@ -255,10 +259,11 @@ export function MediaBlockView(props: {
   const host = useDesignHost();
   const editing = signal(false);
   const editingCaption = signal(false);
+  let captionInput: InputRef | undefined;
   const captionDraft = signal("");
   const annotations = computed(() => props.block.annotations ?? []);
   const resolvedSrc = useResolvedNoteMediaSrc(() => props.block.src);
-  const isImageKind = computed(() => props.block.mediaKind === "image" || props.block.mediaKind === "");
+  const isImageKind = computed(() => props.block.mediaKind === "image");
   const hasSrc = computed(() => props.block.src.trim().length > 0);
   const hasCaption = computed(() => (props.block.caption ?? "").trim().length > 0);
   const showCaptionRow = computed(() => hasCaption() || editingCaption());
@@ -426,19 +431,27 @@ export function MediaBlockView(props: {
             </View>
           }
         >
-          <Input
-            testID={`doc-media-caption-input-${props.block.id}`}
-            autoFocus
-            value={captionDraft()}
-            placeholder={t("web.note.doc.descOptional")}
-            onChange={(e) => captionDraft.set(e.value)}
-            onSubmit={(e) => commitCaption(e.text)}
-            onBlur={() => commitCaption(untracked(captionDraft))}
-            onKeyPress={(e) => {
-              if (e.key === "escape") editingCaption.set(false);
-            }}
-            class="mt-1.5 h-7 w-full rounded-xs border border-line bg-page px-1.5 py-0.5 text-xs text-ink placeholder:text-faint focus:border-focus"
-          />
+          <>
+            <EditSession
+              active
+              name="doc-media-caption"
+              inside={() => captionInput}
+              onCommit={() => commitCaption(untracked(captionDraft))}
+              onCancel={() => editingCaption.set(false)}
+            />
+            <Input
+              ref={(el) => {
+                captionInput = el;
+              }}
+              testID={`doc-media-caption-input-${props.block.id}`}
+              autoFocus
+              value={captionDraft()}
+              placeholder={t("web.note.doc.descOptional")}
+              onChange={(e) => captionDraft.set(e.value)}
+              onSubmit={(e) => commitCaption(e.text)}
+              class="mt-1.5 h-7 w-full rounded-xs border border-line bg-page px-1.5 py-0.5 text-xs text-ink placeholder:text-faint focus:border-focus"
+            />
+          </>
         </If>
       </If>
     </View>
@@ -827,14 +840,11 @@ export function BaseEmbedBlockView(props: {
   const createReviewBaseHere = () => {
     if (untracked(creatingReview)) return;
     creatingReview.set(true);
-    const baseDoc = buildVisualReviewBaseDocument();
-    const content = `${JSON.stringify(baseDoc, null, 2)}\n`;
-    void createTypedNote("base", t("web.note.doc.reviewTemplateTitle"), {
-      files: [{ path: "structure/base.json", content, mime: "application/json" }],
-    })
+    void api.note.base
+      .create({ title: t("web.note.doc.reviewTemplateTitle"), template: "ui_review", announce: false })
       .then((made) => {
         void queries.invalidate({ prefix: ["notes"] });
-        props.onUpdate({ ...props.block, noteId: made.id, sheetId: "sheet_review", viewId: "v_table" });
+        props.onUpdate({ ...props.block, noteId: made.note.id, sheetId: made.snapshot.activeSheetId, viewId: "v_table" });
       })
       .catch((e) => toast(reasonOf(e), "bad"))
       .finally(() => {
@@ -1301,10 +1311,16 @@ export function IssueListBlockView(props: {
             placeholder={t("web.note.doc.repoFilter")}
             onInput={(v) => props.onUpdate({ ...props.block, repo: v || undefined })}
           />
-          <TextInput
-            value={props.block.status ?? ""}
+          <Combobox<IssueStatus | "">
+            label={t("web.note.doc.statusFilter")}
             placeholder={t("web.note.doc.statusFilter")}
-            onInput={(v) => props.onUpdate({ ...props.block, status: v || undefined })}
+            size="control"
+            text="xs"
+            clearable
+            options={IssueStatusValues.map((s) => ({ value: s, label: t(`shared.status.${s}`) }))}
+            value={props.block.status ?? ""}
+            onChange={(v) => props.onUpdate({ ...props.block, status: v === "" ? undefined : v })}
+            onClear={() => props.onUpdate({ ...props.block, status: undefined })}
           />
           <TextInput
             value={props.block.tag ?? ""}

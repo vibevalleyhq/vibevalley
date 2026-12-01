@@ -100,6 +100,7 @@
             "rules": [{ "columnId": "c_title", "op": "notEmpty" }]
           },
           "sorts": [{ "columnId": "c_delta", "desc": false }],
+          "rowDensity": "compact",
           "summaries": [
             { "columnId": "c_title", "op": "count" },
             { "columnId": "c_delta", "op": "sum" }
@@ -110,7 +111,8 @@
           "name": "By Status",
           "kind": "board",
           "groupBy": "c_verdict",
-          "hideEmptyGroups": false
+          "hideEmptyGroups": false,
+          "showEmptyFields": false
         },
         {
           "id": "v_gallery",
@@ -135,7 +137,7 @@
 }
 ```
 
-## All 15 `BaseColumnKind` Values
+## All 16 `BaseColumnKind` Values
 
 `BaseColumn` fields: `id`, `name`, `kind`, optional `options?: BaseSelectOption[]`, `agentConfig?: BaseAgentColumnConfig`, `formula?: string`, `width?: number`, `isPrimary?: boolean`, `description?: string`, `defaultValue?: BaseCellValue`, `constraints?: BaseColumnConstraints`, `frozen?: boolean`.
 
@@ -156,8 +158,9 @@
 | `rating` | `number` | 1..N star rating bounded by `constraints.ratingMax` (default 5) |
 | `progress` | `progress` or `number` | `{ _tag: "progress", current, total? }` progress bar or percentage `0..=100` |
 | `url` | `text` | Validated `http://` or `https://` URL |
+| `compare` | `compare` | Before/after screenshot pairs grouped by `label` (浅色, 深色, 窄屏); each pair `{ label, before?, after, annotations? }` names `asset/...` paths or attachment URLs like the `compare` doc block |
 
-## All 10 `BaseCellValue` (`_tag`) Variants
+## All 11 `BaseCellValue` (`_tag`) Variants
 
 Every cell in `BaseRow.cells`, `vv_base_row_mutate`, or `vv_base_upsert_row` MUST carry `_tag`:
 
@@ -178,6 +181,10 @@ Every cell in `BaseRow.cells`, `vv_base_row_mutate`, or `vv_base_upsert_row` MUS
   "sessionId": "s_01...",
   "spawnedIssueId": "i188",
   "updatedAt": 1732752000000
+}
+{
+  "_tag": "compare",
+  "shots": [{ "label": "浅色", "before": "asset/before-light.png", "after": "asset/after-light.png" }]
 }
 ```
 

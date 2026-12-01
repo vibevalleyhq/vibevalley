@@ -605,8 +605,45 @@ pub fn terminal_lines(raw: &str, keep: usize) -> (Vec<TerminalLine>, i64) {
     while lines.last().is_some_and(|l| l.spans.iter().all(|s| s.text.trim().is_empty())) {
         lines.pop();
     }
+    paint_plain_diff(&mut lines);
     let hidden = lines.len().saturating_sub(keep);
     (lines.split_off(hidden), hidden as i64)
+}
+
+/// A unified diff printed without colour (an agent's `git diff` is not a tty) is coloured the way git colours it:
+/// additions green, removals red, hunk headers blue, file headers bold. Output that already carries any colour is
+/// left alone, and so are lines before the first `diff --git` or `@@`, such as a `--stat` summary.
+fn paint_plain_diff(lines: &mut [TerminalLine]) {
+    if lines.iter().any(|l| l.spans.iter().any(|s| s.color.is_some())) {
+        return;
+    }
+    let text = |l: &TerminalLine| l.spans.iter().map(|s| s.text.as_str()).collect::<String>();
+    let Some(start) = lines.iter().position(|l| {
+        let t = text(l);
+        t.starts_with("diff --git ") || t.starts_with("@@ ")
+    }) else {
+        return;
+    };
+    for line in &mut lines[start..] {
+        let t = text(line);
+        let (color, bold) = if t.starts_with("diff --git ") || t.starts_with("index ") || t.starts_with("--- ") || t.starts_with("+++ ") {
+            (None, true)
+        } else if t.starts_with("@@") {
+            (Some(TerminalColor::Cyan), false)
+        } else if t.starts_with('+') {
+            (Some(TerminalColor::Green), false)
+        } else if t.starts_with('-') {
+            (Some(TerminalColor::Red), false)
+        } else {
+            continue;
+        };
+        line.spans = vec![TerminalSpan {
+            text: t,
+            color,
+            bold,
+            dim: false,
+        }];
+    }
 }
 
 #[cfg(test)]
@@ -729,6 +766,32 @@ mod tests {
             panic!("BashOutput reads a shell");
         };
         assert_eq!((shell.as_deref(), command.as_str()), (Some("bash_3"), ""));
+    }
+
+    #[test]
+    fn a_plain_git_diff_is_coloured_after_its_stat() {
+        let raw =
+            " a.rs | 2 +-\n 1 file changed\ndiff --git a/a.rs b/a.rs\nindex 1..2 100644\n--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,2 @@ fn x\n keep\n-old\n+new\n";
+        let (lines, _) = terminal_lines(raw, COMMAND_OUTPUT_LINES);
+        let look: Vec<(Option<TerminalColor>, bool)> = lines.iter().map(|l| (l.spans[0].color, l.spans[0].bold)).collect();
+        assert_eq!(
+            look,
+            vec![
+                (None, false),
+                (None, false),
+                (None, true),
+                (None, true),
+                (None, true),
+                (None, true),
+                (Some(TerminalColor::Cyan), false),
+                (None, false),
+                (Some(TerminalColor::Red), false),
+                (Some(TerminalColor::Green), false),
+            ]
+        );
+        let coloured = "\u{1b}[32m+new\u{1b}[0m\ndiff --git a/a b/a\n-old\n";
+        let (lines, _) = terminal_lines(coloured, COMMAND_OUTPUT_LINES);
+        assert_eq!(lines[2].spans[0].color, None);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { computed, signal, Text, View } from "nsh";
-import { Menu, MenuItem, Popover } from "nsh/base";
+import { MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -21,8 +21,10 @@ import { Button } from "../../../design/Button";
 import { AgentReadinessNote, AgentSelect } from "../../../design/domain/AgentSelect";
 import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
+import { Menu } from "../../../design/Menu";
 import { menuRowClass } from "../../../design/MenuRow";
 import { motionClass } from "../../../design/motion";
+import { Popover } from "../../../design/Popover";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
@@ -42,6 +44,7 @@ import { useIssues } from "../model/history";
 import { isRefined } from "../model/issue";
 import { blockerIssuesOf, closedStatusOf, readOnlyNote, relationIssuesOf } from "../model/meta";
 import { issueMove, issueMoveOf, movedIssue, sendMove } from "../model/moves";
+import { acceptanceHost } from "./AcceptanceTable";
 import { ActLines } from "./ActLines";
 import { changedToast } from "./changeToast";
 import { IssueActivity } from "./IssueActivity";
@@ -60,12 +63,11 @@ import {
 } from "./IssueMetaControls";
 import { AgentFaceOf, PriorityMark, StatusMark } from "./Marks";
 import { IssueChromeContext, IssueSheet, IssueTrail, More, Note, Pick, Property, SheetLabel, useIssueDanger } from "./Sheet";
-import { criteriaList, NewRepoPopoverBody, TodoCriteriaSection, TodoTitle, toggleCriterionLine } from "./TodoSections";
+import { NewRepoPopoverBody, TodoTitle } from "./TodoSections";
 
 interface Draft {
   title: string;
   description: string;
-  criteria: string;
   repo: string;
   agent: string;
   owner: ActorRef | undefined;
@@ -83,7 +85,6 @@ interface Draft {
 const draftOf = (i: Issue): Draft => ({
   title: i.title,
   description: i.description,
-  criteria: i.criteria.join("\n"),
   repo: i.repo ?? "",
   agent: i.assignedAgent ?? "",
   owner: i.owner,
@@ -177,7 +178,6 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
     agent: x.agent,
     priority: x.priority,
     deliver: x.deliver,
-    criteria: criteriaList(x.criteria),
     attachments: x.attachments.map((a) => a.id),
     parent: x.parent,
     tags: [...x.tags],
@@ -278,23 +278,6 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   };
   // Reopening goes on with the work (to do) first; the backlog is there for a rethink.
   const reopenTargets = computed(() => (["todo", "backlog"] as const).filter((s) => props.item.moves.some((m) => m.to === s)));
-  const toggleCriterion = async (index: number) => {
-    if (closed() || busy()) return;
-    const current = criteria();
-    if (index < 0 || index >= current.length) return;
-    const nextLines = current.map((line, idx) => (idx === index ? toggleCriterionLine(line) : line));
-    const prevRaw = form().draft.criteria;
-    const nextRaw = nextLines.join("\n");
-    setForm((cur) => ({ ...cur, draft: { ...cur.draft, criteria: nextRaw } }));
-    saveState.set("saving");
-    const ok = await act.run(() => api.issue.update({ id: props.item.id, criteria: nextLines }));
-    if (ok === undefined) {
-      saveState.set("idle");
-      setForm((cur) => (cur.draft.criteria === nextRaw ? { ...cur, draft: { ...cur.draft, criteria: prevRaw } } : cur));
-    } else {
-      markSaved();
-    }
-  };
   const remove = () => {
     const id = props.item.id;
     const done = props.onDone;
@@ -335,7 +318,6 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   const parentIssue = computed(() => (d().parent ? allIssues().find((i) => i.id === d().parent) : undefined));
   const blockers = computed(() => blockerIssuesOf({ blockedBy: [...d().blockedBy] }, allIssues()));
   const relations = computed(() => relationIssuesOf({ relations: [...d().relations] }, allIssues()));
-  const criteria = computed(() => criteriaList(d().criteria));
   const heading = (
     <View>
       <IssueTrail parentId={d().parent || undefined} parent={parentIssue()} onOpenParent={(id) => props.onDone(id)} />
@@ -435,20 +417,12 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
         onDraftDescription={(description) => edit({ description })}
         onOpenIssue={(id) => props.onDone(id)}
         onBodyNoteHref={(href) => chrome?.setBodyNoteHref(href)}
+        hostedBase={acceptanceHost(() => props.item)}
         sectionTitle={t("web.issue.todo.description")}
         emptyLabel={t("web.issue.todo.addDescription")}
         placeholder={t("web.issue.todo.descriptionHint")}
       />
 
-      <TodoCriteriaSection
-        value={d().criteria}
-        criteria={criteria()}
-        checks={props.item.checks}
-        editable={!closed()}
-        busy={busy()}
-        onInput={(v) => edit({ criteria: v })}
-        onToggle={(index) => void toggleCriterion(index)}
-      />
       {talk()}
       <IssueAttachments files={d().attachments} editable={!closed()} busy={busy()} onAdd={addAttachment} onRemove={removeAttachment} />
       <SubIssuesSection issueId={props.item.id} allIssues={allIssues()} onOpen={(id) => props.onDone(id)} />
@@ -795,7 +769,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
               </Button>
               <If when={!showTalkBox()}>
                 <Button tone="quiet" testID="issue-draft-toggle" disabled={busy() || Boolean(drafting())} onPress={() => refineOpen.set(true)}>
-                  {refined() || hasDescription() || criteria().length > 0 ? t("web.issue.todo.polish") : t("web.issue.todo.draft")}
+                  {refined() || hasDescription() ? t("web.issue.todo.polish") : t("web.issue.todo.draft")}
                 </Button>
               </If>
             </If>

@@ -1,5 +1,4 @@
 import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
-import { Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import { LOCAL_USER_PARTICIPANT, type Note, type NotePresence, type Suggestion, type SuggestionId } from "@vibevalley/protocol";
@@ -8,6 +7,7 @@ import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { motionClass, popupTransition } from "../../design/motion";
+import { Popover } from "../../design/Popover";
 import { CountPill } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
 import { verb } from "../../design/verbs";

@@ -27,6 +27,7 @@ pub mod grammars;
 pub mod highlight;
 pub mod i18n;
 pub mod icon;
+pub mod image_diff;
 pub mod issue_chip;
 pub mod markdown;
 mod markdown_base;
@@ -75,6 +76,7 @@ pub use highlight::{
 };
 pub use i18n::{VvI18n, translate_json};
 pub use icon::{DEFAULT_ICON_SIZE, ICON_NAMES, IconShape, VvIcon, VvIconElement, VvIconProps, icon_shapes, paint_icon, resolve_icon_color, vv_icon};
+pub use image_diff::VvImageDiffMask;
 pub use markdown::{
     CustomNodeKind, NativeMarkdownDoc, NativeMarkdownEvent, NativeMarkdownRoot, PATTERN_ISSUE, PATTERN_MENTION, VvIssuePressEvent, VvLinkPressEvent,
     VvMarkdown, VvMarkdownElement, VvMarkdownEvent, VvMarkdownProps, VvMarkdownSize, VvMentionPressEvent, VvTaskPressEvent, is_incremental_streaming_safe,

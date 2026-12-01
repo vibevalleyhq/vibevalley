@@ -1,42 +1,47 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { Channel, CronView } from "@vibevalley/protocol";
+import { type Channel, type CronView, ISSUE_STATUS_TONES } from "@vibevalley/protocol";
 
 import { Button, ButtonLink } from "../../../design/Button";
 import { ConfirmDialog } from "../../../design/ConfirmButton";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { Empty } from "../../../design/layout";
+import { Dot } from "../../../design/Tag";
 import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
 import { api } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
-import { useCollabSlice, useOpsSlice, useSessionsSlice } from "../../../infra/frame";
+import { useBoardSlice, useCollabSlice, useOpsSlice, useSessionsSlice } from "../../../infra/frame";
 import { useRouter } from "../../../infra/router";
 import { chatPath, sessionThreadOf } from "../model/places";
-import { Dot, HelperFace, PhaseGlyph, phaseDot, sessionPhaseText } from "./presence";
+import { HelperFace, sessionPhaseText } from "./presence";
 
-/** The sessions arranged in this channel; the general holds those arranged in no channel. */
-export function Sessions(props: { channel: Channel }) {
+/** The issues worked in this channel: those of the sessions arranged here (the general holds sessions arranged nowhere). */
+export function ChannelIssues(props: { channel: Channel }) {
   const sessionsSlice = useSessionsSlice();
+  const board = useBoardSlice();
   const collab = useCollabSlice();
   const router = useRouter();
   const now = useNow();
-  const sessions = computed(() =>
-    (sessionsSlice()?.sessions ?? []).filter((h) => {
-      if (h.freeUser === true) return false;
-      const channelId = h.channel;
-      return channelId ? channelId === props.channel.id : props.channel.default;
-    }),
-  );
+  const rows = computed(() => {
+    const here = (sessionsSlice()?.sessions ?? []).filter((h) => {
+      if (h.freeUser === true || h.issue === undefined) return false;
+      return h.channel ? h.channel === props.channel.id : props.channel.default;
+    });
+    const issues = board()?.issues ?? [];
+    return here.flatMap((h) => {
+      const issue = issues.find((i) => i.id === h.issue);
+      return issue ? [{ issue, session: h }] : [];
+    });
+  });
   return (
     <If
-      when={sessions().length > 0}
+      when={rows().length > 0}
       else={
         <View class="flex-1 p-4">
           <Empty
-            variant="firstRun"
             testid="tab-empty"
             icon="issues"
             title={t("web.channel.issues.emptyTitle")}
@@ -50,35 +55,31 @@ export function Sessions(props: { channel: Channel }) {
         </View>
       }
     >
-      <Scroll class="flex-1" contentClass="gap-2.5 p-4">
-        <Each of={sessions()} key={(h) => h.id}>
-          {(h) => {
-            const thread = () => sessionThreadOf(collab()?.chat, h());
-            const meta = () => [`@${h().id}`, h().repo].filter(Boolean).join(" · ");
+      <Scroll class="flex-1" contentClass="gap-1 p-4">
+        <Each of={rows()} key={(r) => `${r.issue.id}:${r.session.id}`}>
+          {(r) => {
+            const thread = () => sessionThreadOf(collab()?.chat, r().session);
             return (
-              <View testID={`channel-session-${h().id}`} class="flex-row items-center gap-3 rounded-lg border border-line bg-page px-3.5 py-3 hover:bg-hover">
-                <View class="relative shrink-0">
-                  <HelperFace agent={h().profile ?? ""} runtime={h().runtime} size={36} />
-                  <View class="absolute -right-0.5 -bottom-0.5">
-                    <Dot tone={phaseDot(h().phase)} size={7} />
-                  </View>
-                </View>
-                <View class="min-w-0 flex-1 gap-1">
+              <View
+                role="link"
+                testID={`channel-issue-${r().issue.number}`}
+                onPress={() => router.navigate(`/issues/${encodeURIComponent(r().issue.id)}`)}
+                class="flex-row items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-hover"
+              >
+                <Dot tone={ISSUE_STATUS_TONES[r().issue.status]} size={8} ring={false} />
+                <View class="min-w-0 flex-1 gap-0.5">
                   <View class="flex-row items-baseline gap-2">
-                    <Text class="shrink-0 text-sm font-semibold text-ink">{h().name}</Text>
-                    <Text class="min-w-0 flex-1 truncate font-mono text-xs text-muted">{meta()}</Text>
+                    <Text class="shrink-0 text-xs font-medium text-muted tabular-nums">{`#${r().issue.number}`}</Text>
+                    <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{r().issue.title}</Text>
                   </View>
-                  <If when={h().brief}>
-                    <Text class="truncate text-sm text-ink">{h().brief}</Text>
-                  </If>
                   <View class="flex-row items-center gap-1.5">
-                    <PhaseGlyph phase={h().phase} size={12} />
-                    <Text class="min-w-0 flex-1 truncate text-xs text-muted">{sessionPhaseText(h(), now())}</Text>
+                    <HelperFace agent={r().session.profile ?? ""} runtime={r().session.runtime} size={16} />
+                    <Text class="min-w-0 flex-1 truncate text-xs text-muted">{`${r().session.name} · ${sessionPhaseText(r().session, now())}`}</Text>
                   </View>
                 </View>
                 <If when={thread()}>
                   {(shown) => (
-                    <Button icon="thread" class="shrink-0" onPress={() => router.navigate(chatPath(shown()))}>
+                    <Button icon="thread" size="compact" tone="quiet" class="shrink-0" onPress={() => router.navigate(chatPath(shown()))}>
                       {t("web.channel.issues.thread")}
                     </Button>
                   )}
@@ -92,7 +93,8 @@ export function Sessions(props: { channel: Channel }) {
   );
 }
 
-export function Crons(props: { channel: Channel }) {
+/** `onExample` puts an example request in the channel's box: a cron is made by asking the assistant. */
+export function Crons(props: { channel: Channel; onExample: (text: string) => void }) {
   const ops = useOpsSlice();
   const crons = computed(() => (ops()?.crons ?? []).filter((s) => s.channel === props.channel.id));
   return (
@@ -100,7 +102,17 @@ export function Crons(props: { channel: Channel }) {
       when={crons().length > 0}
       else={
         <View class="flex-1 p-4">
-          <Empty variant="firstRun" testid="tab-empty" icon="clock" title={t("web.channel.crons.emptyTitle")} description={t("web.channel.crons.empty")} />
+          <Empty
+            testid="tab-empty"
+            icon="clock"
+            title={t("web.channel.crons.emptyTitle")}
+            description={t("web.channel.crons.empty")}
+            action={
+              <Button size="compact" icon="chat" testID="cron-example" onPress={() => props.onExample(t("web.channel.crons.example"))}>
+                {t("web.channel.crons.example")}
+              </Button>
+            }
+          />
         </View>
       }
     >

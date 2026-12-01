@@ -6,6 +6,7 @@
 
 mod devtools;
 mod host_bridge;
+mod inspector;
 mod lifecycle;
 mod menus;
 mod palette;
@@ -75,6 +76,7 @@ pub struct HostChrome {
     pub main_window: AnyWindowHandle,
     pub sidebar: Entity<HostedView>,
     pub inspector: Option<InspectorSlot>,
+    pub(super) inspector_retention: inspector::InspectorRetention,
     pub workbench: Entity<HostedView>,
     pub native_workspace: bool,
     pub native_diorama: Option<DioramaSlot>,
@@ -115,6 +117,13 @@ pub struct Shell {
     pub overlays: NativeOverlays,
     pub(super) focus: FocusHandle,
     pub(super) _subs: Vec<Subscription>,
+}
+
+impl Shell {
+    /// The inspector slot while the inspector is open; a closed one may still be kept alive, hidden.
+    pub(super) fn shown_inspector(&self) -> Option<&InspectorSlot> {
+        self.chrome.inspector.as_ref().filter(|_| self.chrome.inspector_open)
+    }
 }
 
 pub(super) fn should_mount_inspector(native_workspace: bool, inspector_open: bool, viewport_width: f32) -> bool {

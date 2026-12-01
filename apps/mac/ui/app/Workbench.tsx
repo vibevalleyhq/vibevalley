@@ -4,6 +4,7 @@ import { z } from "zod";
 import { t } from "@vibevalley/i18n";
 
 import { hasOpenModal } from "../design/Dialog";
+import { layers } from "../design/layerStack";
 import { ToastHost } from "../design/ToastHost";
 import { AgentsRoute } from "../features/agent";
 import { ChannelSidePane, ChatPage } from "../features/channel";
@@ -192,6 +193,17 @@ function WorkbenchSurface() {
     route: () => location().pathname,
     source: "apps/mac/ui/app/Workbench.tsx:212",
     getRef: () => pageRef,
+  });
+  // The open dismissable layers, bottom first (`kind:name`), for VDP to check one closes at a time.
+  useVdpNode({
+    testId: "layer-stack",
+    role: "status",
+    text: () =>
+      layers
+        .entries()
+        .map((e) => `${e.kind}:${e.name}`)
+        .join(" "),
+    source: "apps/mac/ui/design/layerStack.ts",
   });
   return (
     <>

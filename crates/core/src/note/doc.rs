@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use vibevalley_protocol::{
-    BlockKind, CompareImage, CompareSpec, DocBlock, DocMutationOp, DocView, EntityKind, Issue, IssueFilter, JsNumber, NoteLinkRef, RelationKind,
+    BlockKind, ColumnAlign, CompareImage, CompareSpec, DocBlock, DocMutationOp, DocView, EntityKind, Issue, IssueFilter, IssueStatus, JsNumber, MediaKind,
+    NoteLinkRef, RelationKind,
 };
 
 use crate::compare::parse_compare_spec;
@@ -114,7 +115,8 @@ fn format_table_cell(raw: &str) -> String {
 }
 
 /// Parses a Markdown table separator row (`| :--- | :---: | ---: |`).
-fn parse_table_separator(line: &str, col_count: usize) -> Option<Vec<String>> {
+/// The column alignments a separator row spells, `None` per column with no colon.
+fn parse_table_separator(line: &str, col_count: usize) -> Option<Vec<Option<ColumnAlign>>> {
     let cells = parse_pipe_row(line)?;
     if cells.len() != col_count {
         return None;
@@ -126,13 +128,12 @@ fn parse_table_separator(line: &str, col_count: usize) -> Option<Vec<String>> {
         if dashes.len() < 3 || !dashes.chars().all(|ch| ch == '-') {
             return None;
         }
-        let align = match (c.starts_with(':'), c.ends_with(':')) {
-            (true, true) => "center",
-            (true, false) => "left",
-            (false, true) => "right",
-            (false, false) => "",
-        };
-        aligns.push(align.to_owned());
+        aligns.push(match (c.starts_with(':'), c.ends_with(':')) {
+            (true, true) => Some(ColumnAlign::Center),
+            (true, false) => Some(ColumnAlign::Left),
+            (false, true) => Some(ColumnAlign::Right),
+            (false, false) => None,
+        });
     }
     Some(aligns)
 }
@@ -153,7 +154,7 @@ fn extract_image_dest(inner: &str) -> Option<String> {
 }
 
 /// Parses a standalone Markdown image line `![alt](src)` into `(media_kind, src, caption)`.
-fn parse_standalone_markdown_image(trimmed: &str) -> Option<(String, String, Option<String>)> {
+fn parse_standalone_markdown_image(trimmed: &str) -> Option<(MediaKind, String, Option<String>)> {
     if !trimmed.starts_with("![") || trimmed.starts_with("![[") {
         return None;
     }
@@ -218,15 +219,15 @@ fn parse_standalone_markdown_image(trimmed: &str) -> Option<(String, String, Opt
     let src = extract_image_dest(&trimmed[alt_end + 2..close_paren])?;
     let raw_alt = trimmed[2..alt_end].trim();
     let (media_kind, caption_raw) = if let Some(stem) = raw_alt.strip_suffix(" (audio)") {
-        ("audio".to_owned(), stem.trim())
+        (MediaKind::Audio, stem.trim())
     } else if let Some(stem) = raw_alt.strip_suffix(" (video)") {
-        ("video".to_owned(), stem.trim())
+        (MediaKind::Video, stem.trim())
     } else if let Some(stem) = raw_alt.strip_suffix(" (image)") {
-        ("image".to_owned(), stem.trim())
+        (MediaKind::Image, stem.trim())
     } else {
-        ("image".to_owned(), raw_alt)
+        (MediaKind::Image, raw_alt)
     };
-    let caption = if caption_raw.is_empty() || (media_kind != "image" && caption_raw == "media") {
+    let caption = if caption_raw.is_empty() || (media_kind != MediaKind::Image && caption_raw == "media") {
         None
     } else {
         Some(caption_raw.to_owned())
@@ -338,12 +339,12 @@ fn format_column_width_ratio(ratio: JsNumber) -> String {
 /// Issues an `issueList` block shows when it names no limit.
 pub const ISSUE_LIST_DEFAULT_LIMIT: u32 = 10;
 
-/// The issues an `issueList` block shows: its repo, status and tag narrow them (an unknown status is ignored), open
-/// ones only unless it names a closed status, at most its limit.
-pub fn issue_list_issues(all: &[Issue], repo: Option<&str>, status: Option<&str>, tag: Option<&str>, limit: Option<u32>) -> Vec<Issue> {
+/// The issues an `issueList` block shows: its repo, status and tag narrow them, open ones only unless it names a
+/// closed status, at most its limit.
+pub fn issue_list_issues(all: &[Issue], repo: Option<&str>, status: Option<IssueStatus>, tag: Option<&str>, limit: Option<u32>) -> Vec<Issue> {
     let present = |v: Option<&str>| v.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
     let filter = IssueFilter {
-        status: present(status).and_then(|s| serde_json::from_value(serde_json::Value::String(s)).ok()),
+        status,
         repo: present(repo),
         tag: present(tag),
         limit: Some(i64::from(limit.filter(|n| *n > 0).unwrap_or(ISSUE_LIST_DEFAULT_LIMIT))),
@@ -759,7 +760,10 @@ fn parse_markdown_lines(lines: &[&str], idx: &mut usize) -> Vec<DocBlock> {
                 rows.push(row);
                 i += 1;
             }
-            let alignments = aligns.iter().any(|a| !a.is_empty()).then_some(aligns);
+            let alignments = aligns
+                .iter()
+                .any(Option::is_some)
+                .then(|| aligns.iter().map(|a| a.unwrap_or(ColumnAlign::Left)).collect());
             blocks.push(DocBlock {
                 id: next_id(idx),
                 kind: BlockKind::Table {
@@ -1006,10 +1010,10 @@ fn push_block_body_markdown(block: &DocBlock, out: &mut Vec<String>, children_in
             caption,
             annotations,
         } => {
-            let mut md = if media_kind == "image" || media_kind.is_empty() {
+            let mut md = if *media_kind == MediaKind::Image {
                 format!("![{}]({src})", caption.as_deref().unwrap_or(""))
             } else {
-                format!("![{} ({media_kind})]({src})", caption.as_deref().unwrap_or("media"))
+                format!("![{} ({})]({src})", caption.as_deref().unwrap_or("media"), media_kind.as_str())
             };
             if let Some(anns) = annotations
                 && !anns.is_empty()
@@ -1084,11 +1088,11 @@ fn push_block_body_markdown(block: &DocBlock, out: &mut Vec<String>, children_in
                 };
                 let mut table_lines = vec![format!("| {} |", cells(headers))];
                 let sep: Vec<&str> = (0..headers.len())
-                    .map(|idx| match alignments.as_ref().and_then(|a| a.get(idx)).map(String::as_str) {
-                        Some("left") => ":---",
-                        Some("center") => ":---:",
-                        Some("right") => "---:",
-                        _ => "---",
+                    .map(|idx| match alignments.as_ref().and_then(|a| a.get(idx)) {
+                        Some(ColumnAlign::Left) => ":---",
+                        Some(ColumnAlign::Center) => ":---:",
+                        Some(ColumnAlign::Right) => "---:",
+                        None => "---",
                     })
                     .collect();
                 table_lines.push(format!("| {} |", sep.join(" | ")));
@@ -1551,6 +1555,7 @@ pub fn project_doc_view(note_id: &str, title: &str, files: &BTreeMap<String, Vec
     let (word_count, page_breaks) = count_words(&blocks);
     let extracted_links = extract_doc_links(&blocks);
     let annotation_summary = doc_annotation_summary(&blocks);
+    let title_echo_block_id = title_echo_block_id(title, &blocks);
 
     DocView {
         note_id: note_id.to_owned(),
@@ -1560,12 +1565,68 @@ pub fn project_doc_view(note_id: &str, title: &str, files: &BTreeMap<String, Vec
         word_count,
         extracted_links,
         annotation_summary,
+        title_echo_block_id,
     }
+}
+
+/// How alike two titles must read (common characters over their mean length) for the H1 to count as a repeat.
+const TITLE_ECHO_LIKENESS: f64 = 0.8;
+
+/// The doc's first block when it is an H1 that repeats `title` (same words, give or take punctuation and a few
+/// characters): the title already says it, so the page folds it.
+pub fn title_echo_block_id(title: &str, blocks: &[DocBlock]) -> Option<String> {
+    let first = blocks.first()?;
+    let BlockKind::Heading { level: 1, text } = &first.kind else {
+        return None;
+    };
+    let squash = |s: &str| -> Vec<char> { s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() };
+    let (a, b) = (squash(title), squash(&crate::rules::plain_text(text)));
+    if a.is_empty() || b.is_empty() {
+        return None;
+    }
+    let likeness = 2.0 * common_subsequence_len(&a, &b) as f64 / (a.len() + b.len()) as f64;
+    (likeness >= TITLE_ECHO_LIKENESS).then(|| first.id.clone())
+}
+
+fn common_subsequence_len(a: &[char], b: &[char]) -> usize {
+    let mut row = vec![0usize; b.len() + 1];
+    for &ca in a {
+        let mut diag = 0;
+        for (j, &cb) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = if ca == cb { diag + 1 } else { above.max(row[j]) };
+            diag = above;
+        }
+    }
+    row[b.len()]
 }
 
 #[cfg(test)]
 mod tests {
+    use vibevalley_protocol::CalloutTone;
+
     use super::*;
+
+    #[test]
+    fn an_opening_h1_that_repeats_the_title_is_marked_as_its_echo() {
+        let h1 = |text: &str| DocBlock {
+            id: "h".to_owned(),
+            kind: BlockKind::Heading {
+                level: 1,
+                text: text.to_owned(),
+            },
+            collapsed: None,
+            children: None,
+        };
+        let title = "研发与人事协同总纲：网关高可用与 Q4 入职";
+        assert_eq!(
+            title_echo_block_id(title, &[h1("研发与人事协同总纲：网关高可用改造与 Q4 入职规范")]).as_deref(),
+            Some("h")
+        );
+        assert_eq!(title_echo_block_id("Release plan", &[h1("**Release** plan")]).as_deref(), Some("h"));
+        assert_eq!(title_echo_block_id(title, &[h1("本周目标")]), None);
+        assert_eq!(title_echo_block_id("", &[h1("Anything")]), None);
+    }
 
     #[test]
     fn markdown_roundtrip_and_doc_view_projection() {
@@ -1599,7 +1660,7 @@ mod tests {
             panic!("expected a table, got {:?}", blocks[0].kind);
         };
         assert_eq!(headers, &["**Step**", "`Pipe | Code`", "**Details**"]);
-        assert_eq!(alignments.as_deref(), Some(&["left".to_owned(), "center".to_owned(), "right".to_owned()][..]));
+        assert_eq!(alignments.as_deref(), Some(&[ColumnAlign::Left, ColumnAlign::Center, ColumnAlign::Right][..]));
         assert_eq!(rows[0], ["**1. Smoke**", "`a | b`", "line one\nline two"]);
 
         let again = markdown_to_blocks(&blocks_to_markdown(&blocks));
@@ -1624,9 +1685,8 @@ mod tests {
         let ids = |v: Vec<Issue>| v.into_iter().map(|i| i.id).collect::<Vec<_>>();
 
         assert_eq!(ids(issue_list_issues(&all, Some("r1"), None, Some("ui"), None)), ["i1"]);
-        assert_eq!(ids(issue_list_issues(&all, None, Some("done"), None, None)), ["i2"]);
+        assert_eq!(ids(issue_list_issues(&all, None, Some(Done), None, None)), ["i2"]);
         assert_eq!(ids(issue_list_issues(&all, None, None, None, Some(1))), ["i1"]);
-        assert_eq!(ids(issue_list_issues(&all, None, Some("nonsense"), None, None)), ["i1", "i3"]);
     }
 
     #[test]
@@ -1684,7 +1744,7 @@ mod tests {
             matches!(&blocks[0].kind, BlockKind::Quote { text, attribution } if text.contains("Clarity") && attribution.as_deref() == Some("Design Guild"))
         );
         assert!(
-            matches!(&blocks[1].kind, BlockKind::Table { headers, rows, alignments, .. } if headers == &["Name", "Link"] && rows.len() == 1 && alignments.as_deref() == Some(&["left".to_owned(), "right".to_owned()]))
+            matches!(&blocks[1].kind, BlockKind::Table { headers, rows, alignments, .. } if headers == &["Name", "Link"] && rows.len() == 1 && alignments.as_deref() == Some(&[ColumnAlign::Left, ColumnAlign::Right][..]))
         );
         assert!(matches!(&blocks[2].kind, BlockKind::Math { expression, display } if expression == "E = mc^2" && *display == Some(true)));
 
@@ -1722,7 +1782,7 @@ mod tests {
         blocks.push(DocBlock {
             id: "b_callout".to_owned(),
             kind: BlockKind::Callout {
-                tone: "info".to_owned(),
+                tone: CalloutTone::Info,
                 title: Some("See [[note:n11]]".to_owned()),
                 text: "Follow up on #12".to_owned(),
             },
@@ -1757,7 +1817,7 @@ mod tests {
                 DocBlock {
                     id: "b_img".to_owned(),
                     kind: BlockKind::Media {
-                        media_kind: "image".to_owned(),
+                        media_kind: MediaKind::Image,
                         src: "asset/audit.png".to_owned(),
                         caption: Some("Audit capture".to_owned()),
                         annotations: Some(vec![MediaAnnotation {
@@ -1791,7 +1851,7 @@ mod tests {
                     kind: BlockKind::Table {
                         headers: vec!["Area".to_owned(), "Status".to_owned()],
                         rows: vec![vec!["Header".to_owned(), "Open".to_owned()]],
-                        alignments: Some(vec!["left".to_owned(), "center".to_owned()]),
+                        alignments: Some(vec![ColumnAlign::Left, ColumnAlign::Center]),
                         column_widths: Some(vec![240, 120]),
                         row_heights: Some(vec![34, 48]),
                     },
@@ -1827,12 +1887,12 @@ mod tests {
         assert!(matches!(
             &blocks[1].kind,
             BlockKind::Media { media_kind, src, caption, .. }
-                if media_kind == "image" && src == "/api/v1/attachment/att_1" && caption.as_deref() == Some("Before capture")
+                if *media_kind == MediaKind::Image && src == "/api/v1/attachment/att_1" && caption.as_deref() == Some("Before capture")
         ));
         assert!(matches!(
             &blocks[2].kind,
             BlockKind::Media { media_kind, src, caption, .. }
-                if media_kind == "image" && src == "asset/hero.png" && caption.is_none()
+                if *media_kind == MediaKind::Image && src == "asset/hero.png" && caption.is_none()
         ));
         assert!(matches!(&blocks[3].kind, BlockKind::Prose { text } if text == "![[note:n_embed]]"));
         assert!(matches!(
@@ -2098,7 +2158,7 @@ mod tests {
                 attribution: None,
             },
             BlockKind::Callout {
-                tone: "info".to_owned(),
+                tone: CalloutTone::Info,
                 title: None,
                 text: String::new(),
             },

@@ -11,6 +11,11 @@ use super::policy::resolve_project_directory;
 
 impl Shell {
     pub fn new_chat(&mut self, runtime: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_chat_tab(runtime, String::new(), window, cx);
+    }
+
+    /// A chat tab in the active project, on `session_id` when it names one (an empty one starts with the first send).
+    pub(crate) fn open_chat_tab(&mut self, runtime: Option<String>, session_id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.workspace.chat_menu_group = None;
         self.show_workspace(cx);
         self.with_workspace_project(window, cx, move |s, id, window, cx| {
@@ -24,7 +29,7 @@ impl Shell {
             project.layout.add_tab(
                 None,
                 PaneKind::Chat {
-                    session_id: String::new(),
+                    session_id,
                     runtime,
                     cwd,
                     title: None,

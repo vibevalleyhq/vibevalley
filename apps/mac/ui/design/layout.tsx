@@ -203,7 +203,8 @@ export function Split(props: { list: JSX.Element; children: JSX.Element; edge?: 
     <View class={`h-full min-h-0 flex-1 md:flex-row ${edge() ? "" : "gap-3"}`}>
       <Scroll
         class={`max-h-60 shrink-0 md:max-h-none md:w-70 ${edge() ? "border-b border-line bg-side md:border-r md:border-b-0" : ""}`}
-        contentClass={edge() ? "px-2 py-3" : ""}
+        // pt-1, not py-3: the list's 32pt heading row centres its text, so this lands the heading on the detail card's top edge.
+        contentClass={edge() ? "px-2 pt-1 pb-3" : ""}
       >
         {props.list}
       </Scroll>

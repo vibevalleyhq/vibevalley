@@ -27,6 +27,7 @@ vp run bump -- alpha             # 递增三位版本号后的 alpha（如 0.1.0
 vp run bump -- beta              # 升至 beta（如 0.1.0-alpha.2 → 0.1.0-beta.1 → 0.1.0-beta.2）
 vp run bump -- release           # 摘掉预发布后缀成为正式版（如 0.1.0-beta.2 → 0.1.0；若已正式版则 patch +1）
 
+just alpha                       # 本地 alpha 一条命令：首个本地包用 package.json 的 alpha 版本（从 0.0.1-alpha.1 起），之后取上次本地包的下一个 alpha（不改 package.json），打进各 worktree 共用的 ~/.vibevalley-alpha/updates 并写入本地更新源；已装应用读的不是这个源时装进 /Applications 一次，之后由应用内检查更新原地替换
 vp run build:alpha -- --bump     # 先 bump alpha，再复用 debug + VIBEVALLEY_EMBED_UI=1 + --fast 快速产出 .app、.dmg、.zip 与 release.json，并写入本地更新源（支持 --install 装入 /Applications）
 vp run build:beta -- --bump      # 先 bump beta，默认先跑 just pr，再走 [profile.release] 产出 .app、.dmg、.zip 与 release.json
 vp run build:release -- --bump   # 先 bump release，默认先跑 just pr，再走 [profile.release] 产出 .app、.dmg、.zip 与 release.json
