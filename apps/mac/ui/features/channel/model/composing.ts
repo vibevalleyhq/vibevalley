@@ -39,9 +39,19 @@ export const chatSay = defineIntent<Said, void>({
   watch: (body, changed) => followed.subscribe(body.id, changed),
 });
 
-interface PendingLine {
+const knownAttachments = new Map<string, Attachment>();
+
+export function rememberAttachment(file: Attachment) {
+  knownAttachments.set(file.id, file);
+  const oldest = knownAttachments.size > 100 ? knownAttachments.keys().next().value : undefined;
+  if (oldest !== undefined) knownAttachments.delete(oldest);
+}
+
+export interface PendingLine {
   readonly key: string;
   readonly text: string;
+  readonly replyTo?: number;
+  readonly attachments: readonly Attachment[];
   readonly state: "sending" | "failed";
   readonly reason?: string;
 }
@@ -54,9 +64,11 @@ export function pendingLines(
   if (!channel) return [];
   return says
     .filter((s) => s.input.id === channel && !arrived(s.key, messages))
-    .map((s) =>
-      s.phase === "failed" ? { key: s.key, text: s.input.text, state: "failed", reason: s.fault.reason } : { key: s.key, text: s.input.text, state: "sending" },
-    );
+    .map((s) => {
+      const attachments = (s.input.attachments ?? []).map((id) => knownAttachments.get(id)).filter((f): f is Attachment => f !== undefined);
+      const base = { key: s.key, text: s.input.text, attachments, ...(s.input.replyTo !== undefined ? { replyTo: s.input.replyTo } : {}) };
+      return s.phase === "failed" ? { ...base, state: "failed", reason: s.fault.reason } : { ...base, state: "sending" };
+    });
 }
 
 export interface ComposerWays {
@@ -364,9 +376,13 @@ export const drafts = {
     );
   },
   reply: (channel: string, m: ChatMessage | undefined) => put(channel, ({ reply: _, ...d }) => (m ? { ...d, reply: { id: m.id, number: m.number } } : d)),
-  add: (channel: string, file: Attachment) => put(channel, (d) => ({ ...d, files: [...d.files.filter((f) => f.id !== file.id), file] })),
+  add: (channel: string, file: Attachment) => {
+    rememberAttachment(file);
+    put(channel, (d) => ({ ...d, files: [...d.files.filter((f) => f.id !== file.id), file] }));
+  },
   drop: (channel: string, id: string) => put(channel, (d) => ({ ...d, files: d.files.filter((f) => f.id !== id) })),
   clear: (channel: string) => {
+    for (const file of draftOf(channel).files) rememberAttachment(file);
     clearDraftTimer(channel);
     bufferedText.delete(channel);
     put(channel, () => none);
@@ -420,7 +436,7 @@ let lastUpload = 0;
 export const uploadsIn = (channel: string | undefined) => uploads.get().filter((u) => u.channel === channel);
 
 export async function attachFiles(channel: string, files: readonly File[], failed: (reason: string) => void) {
-  for (const file of files) {
+  const one = async (file: File) => {
     const key = ++lastUpload;
     uploads.update((u) => [...u, { key, channel, name: file.name || "file", percent: 0 }]);
     try {
@@ -430,5 +446,6 @@ export async function attachFiles(channel: string, files: readonly File[], faile
     } finally {
       uploads.update((u) => u.filter((x) => x.key !== key));
     }
-  }
+  };
+  await Promise.all(files.map(one));
 }
