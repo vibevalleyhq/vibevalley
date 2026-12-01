@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { t } from "@vibevalley/i18n";
 import {
   type BaseDateBounds,
@@ -16,6 +18,7 @@ import {
 import type { IconName } from "../../../design/icons";
 import type { DotTone } from "../../../design/Tag";
 import { coreBridge } from "../../../infra/rich";
+import { defineStored } from "../../../infra/state/stored";
 
 interface OptionToneLook {
   readonly bgClass: string;
@@ -289,4 +292,60 @@ export function timelineViewOf(span: BaseTimelineSpan | undefined, rowsById: Rea
     });
   }
   return { dateColumnId: span.dateColumnId, minMs: span.minMs, maxMs: span.maxMs, ticks: span.ticks, bars };
+}
+
+export const BASE_ROW_DENSITIES = ["compact", "default", "comfortable"] as const;
+export type BaseRowDensity = (typeof BASE_ROW_DENSITIES)[number];
+
+/** A grid row's height at each density, in points. */
+export const BASE_ROW_HEIGHT: Readonly<Record<BaseRowDensity, number>> = { compact: 28, default: 32, comfortable: 40 };
+
+// BaseViewConfig has no field for it yet, so each machine keeps its own, keyed by `baseRowDensityKey`.
+const baseRowDensities = defineStored("base.rowDensity", z.record(z.string(), z.literal(BASE_ROW_DENSITIES)), {});
+
+export function baseRowDensityKey(noteId: string, viewId: string): string {
+  return `${noteId}/${viewId}`;
+}
+
+export function baseRowDensityOf(key: string): BaseRowDensity {
+  return baseRowDensities.get()[key] ?? "default";
+}
+
+export function setBaseRowDensity(key: string, density: BaseRowDensity): void {
+  baseRowDensities.update((all) => {
+    if (density === "default") {
+      const { [key]: _dropped, ...rest } = all;
+      return rest;
+    }
+    return { ...all, [key]: density };
+  });
+}
+
+/**
+ * Whether a card has anything to show for the cell: what the server counts as empty (Rust `cell_is_empty`), plus an
+ * unticked checkbox and an unrated rating, which a card would only draw as blank marks.
+ */
+export function baseCardShowsCell(col: BaseColumn, cell: BaseCellValue | undefined): boolean {
+  if (cell === undefined) return false;
+  switch (cell._tag) {
+    case "text":
+      return cell.value.trim() !== "";
+    case "strings":
+      return cell.items.length > 0;
+    case "dateRange":
+      return cell.start.trim() !== "" || (cell.end ?? "").trim() !== "";
+    case "issueRef":
+      return cell.issueId.trim() !== "";
+    case "noteRef":
+      return cell.noteId.trim() !== "";
+    case "agentRef":
+      return cell.agentId.trim() !== "";
+    case "bool":
+      return col.kind !== "checkbox" || cell.value;
+    case "number":
+      return col.kind !== "rating" || cell.value > 0;
+    case "progress":
+    case "agentRun":
+      return true;
+  }
 }

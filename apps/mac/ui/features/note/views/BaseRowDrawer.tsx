@@ -145,12 +145,13 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
       <Scroll class="min-h-0 flex-1" contentClass="gap-4 p-4">
         <View class="gap-2">
           <Text class="text-xs font-semibold text-muted">{t("web.issue.detail.properties")}</Text>
-          <View class="gap-2 rounded-lg border border-line bg-page p-3">
+          <View class="gap-1">
             <Each of={props.columns} key={(col) => col.id}>
               {(col) => (
-                <View testID={`base-drawer-field-${col().id}`} class="flex-row items-start gap-2.5 border-b border-line pb-2 last:border-b-0 last:pb-0">
-                  <View class="w-28 shrink-0 gap-0.5 pt-1">
-                    <View class="flex-row items-center gap-1.5">
+                <View testID={`base-drawer-field-${col().id}`} class="flex-row items-start gap-2.5">
+                  {/* The name sits on the value's first 28pt line, whatever the value's kind or height. */}
+                  <View class="w-28 shrink-0 gap-0.5">
+                    <View class="h-7 flex-row items-center gap-1.5">
                       <Icon name={columnKindIcon(col().kind)} size={12} tone="muted" />
                       <Text class="min-w-0 flex-1 truncate text-xs font-medium text-muted">{`${col().name}${col().constraints?.required === true ? " *" : ""}`}</Text>
                     </View>

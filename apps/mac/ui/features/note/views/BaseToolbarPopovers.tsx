@@ -1,4 +1,4 @@
-import { signal, Text, untracked, View } from "nsh";
+import { Scroll, signal, Text, untracked, View } from "nsh";
 import { Input, Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -21,7 +21,20 @@ import { Button } from "../../../design/Button";
 import { Checkbox } from "../../../design/Checkbox";
 import { Icon } from "../../../design/Icon";
 import type { IconName } from "../../../design/icons";
+import { Segmented } from "../../../design/Segmented";
 import { Bubble } from "../../../design/Tip";
+import { BASE_ROW_DENSITIES, type BaseRowDensity } from "./baseModel";
+
+function rowDensityLabel(density: BaseRowDensity): string {
+  switch (density) {
+    case "compact":
+      return t("web.note.base.rowHeightCompact");
+    case "default":
+      return t("web.note.base.rowHeightDefault");
+    case "comfortable":
+      return t("web.note.base.rowHeightComfortable");
+  }
+}
 
 function baseViewIcon(kind: BaseViewKind): IconName {
   switch (kind) {
@@ -57,6 +70,15 @@ interface ToolbarViewCtx {
   readonly decoration?: BaseDecoration | undefined;
   readonly canMutate: boolean;
   readonly onMutateView: (req: BaseViewMutateRequest) => Promise<void> | void;
+}
+
+/** A toolbar trigger: no frame until hovered; an active one (a filter, sort or group in force) takes the selected fill. */
+function toolbarTriggerClass(active: boolean): string {
+  return `h-7 shrink-0 flex-row items-center gap-1.5 rounded-md px-2 ${active ? "bg-selected" : "hover:bg-hover"}`;
+}
+
+function ToolbarTriggerLabel(props: { readonly active: boolean; readonly children: string }) {
+  return <Text class={`max-w-48 truncate text-xs font-medium ${props.active ? "text-ink" : "text-muted"}`}>{props.children}</Text>;
 }
 
 function updateActiveView(ctx: ToolbarViewCtx, nextView: BaseViewConfig): void {
@@ -112,9 +134,14 @@ export function AddViewPopover(props: {
       offset={4}
       popupClass="w-64 gap-2 rounded-lg border border-line bg-elevated p-2.5 shadow-float"
       trigger={
-        <View role="button" testID="base-add-view" class="h-7 flex-row items-center gap-1 rounded-md border border-dashed border-line px-2 hover:bg-hover">
+        <View
+          role="button"
+          testID="base-add-view"
+          accessibilityLabel={t("web.note.base.addView")}
+          tooltip={<Bubble text={t("web.note.base.addView")} />}
+          class="size-6 items-center justify-center rounded-md hover:bg-hover"
+        >
           <Icon name="add" size={12} tone="muted" />
-          <Text class="text-xs font-medium text-muted">{t("web.note.base.addView")}</Text>
         </View>
       }
     >
@@ -183,18 +210,11 @@ export function BaseFilterPopover(props: ToolbarViewCtx) {
       offset={4}
       popupClass="w-96 max-h-80 gap-2 overflow-y-auto rounded-lg border border-line bg-elevated p-2.5 shadow-float"
       trigger={
-        <View
-          role="button"
-          testID="base-toolbar-filter"
-          class={`h-7 flex-row items-center gap-1 rounded-md border px-2 ${
-            rules().length > 0 ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
-          }`}
-        >
+        <View role="button" testID="base-toolbar-filter" class={toolbarTriggerClass(rules().length > 0)}>
           <Icon name="filter" size={12} tone={rules().length > 0 ? "accent" : "muted"} />
-          <Text class="text-xs font-medium text-ink">{t("web.note.base.toolbarFilter")}</Text>
-          <If when={rules().length > 0}>
-            <Text class="text-2xs text-accent tabular-nums">{rules().length}</Text>
-          </If>
+          <ToolbarTriggerLabel active={rules().length > 0}>
+            {rules().length > 0 ? t("web.note.base.filterSummary", { n: rules().length }) : t("web.note.base.toolbarFilter")}
+          </ToolbarTriggerLabel>
         </View>
       }
     >
@@ -299,6 +319,7 @@ export function BaseSortPopover(props: ToolbarViewCtx) {
     const first = sorts()[0];
     const col = first === undefined ? undefined : props.columns.find((c) => c.id === first.columnId);
     if (first === undefined || col === undefined) return t("web.note.base.toolbarSort");
+    if (sorts().length > 1) return t("web.note.base.sortCount", { n: sorts().length });
     return t("web.note.base.sortSummary", { field: col.name, dir: first.desc ? t("web.note.base.sortDesc") : t("web.note.base.sortAsc") });
   };
 
@@ -321,18 +342,9 @@ export function BaseSortPopover(props: ToolbarViewCtx) {
       offset={4}
       popupClass="w-80 max-h-72 gap-2 overflow-y-auto rounded-lg border border-line bg-elevated p-2.5 shadow-float"
       trigger={
-        <View
-          role="button"
-          testID="base-toolbar-sort"
-          class={`h-7 flex-row items-center gap-1 rounded-md border px-2 ${
-            sorts().length > 0 ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"
-          }`}
-        >
-          <Icon name="moveUp" size={12} tone={sorts().length > 0 ? "accent" : "muted"} />
-          <Text class="max-w-40 truncate text-xs font-medium text-ink">{sortSummary()}</Text>
-          <If when={sorts().length > 1}>
-            <Text class="text-2xs text-accent tabular-nums">{sorts().length}</Text>
-          </If>
+        <View role="button" testID="base-toolbar-sort" class={toolbarTriggerClass(sorts().length > 0)}>
+          <Icon name={sorts().length === 1 && sorts()[0]?.desc === true ? "moveDown" : "moveUp"} size={12} tone={sorts().length > 0 ? "accent" : "muted"} />
+          <ToolbarTriggerLabel active={sorts().length > 0}>{sortSummary()}</ToolbarTriggerLabel>
         </View>
       }
     >
@@ -405,13 +417,9 @@ export function BaseGroupPopover(props: ToolbarViewCtx) {
       offset={4}
       popupClass="w-60 gap-2 rounded-lg border border-line bg-elevated p-2.5 shadow-float"
       trigger={
-        <View
-          role="button"
-          testID="base-toolbar-group"
-          class={`h-7 flex-row items-center gap-1 rounded-md border px-2 ${hasGroup() ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"}`}
-        >
+        <View role="button" testID="base-toolbar-group" class={toolbarTriggerClass(hasGroup())}>
           <Icon name="catalog" size={12} tone={hasGroup() ? "accent" : "muted"} />
-          <Text class="max-w-40 truncate text-xs font-medium text-ink">{groupSummary()}</Text>
+          <ToolbarTriggerLabel active={hasGroup()}>{groupSummary()}</ToolbarTriggerLabel>
         </View>
       }
     >
@@ -444,19 +452,28 @@ export function BaseGroupPopover(props: ToolbarViewCtx) {
           )}
         </Each>
         <View class="border-t border-line pt-1.5">
-          <Checkbox
-            label={t("web.note.base.hideEmptyGroups")}
-            checked={props.activeView.hideEmptyGroups === true}
-            onChange={(checked) => updateActiveView(props, { ...props.activeView, hideEmptyGroups: checked })}
-          />
+          <View class="h-6 flex-row items-center gap-2 px-2">
+            <Checkbox
+              label={t("web.note.base.hideEmptyGroups")}
+              checked={props.activeView.hideEmptyGroups === true}
+              onChange={(checked) => updateActiveView(props, { ...props.activeView, hideEmptyGroups: checked })}
+            />
+            <Text class="text-xs text-ink">{t("web.note.base.hideEmptyGroups")}</Text>
+          </View>
         </View>
       </View>
     </Popover>
   );
 }
 
-/** `Fields` visibility & column order popover, plus Gallery/Decoration settings when active. */
-export function BaseFieldsPopover(props: ToolbarViewCtx) {
+/** `Fields` visibility popover, plus the table's row height or the gallery's card settings for the active view. */
+export function BaseFieldsPopover(
+  props: ToolbarViewCtx & {
+    /** Given only for a table: the row height this machine keeps for the view. */
+    readonly rowDensity?: BaseRowDensity | undefined;
+    readonly onRowDensityChange?: ((density: BaseRowDensity) => void) | undefined;
+  },
+) {
   const open = signal(false);
   const hiddenSet = () => new Set(props.activeView.hiddenColumns ?? []);
 
@@ -485,20 +502,46 @@ export function BaseFieldsPopover(props: ToolbarViewCtx) {
       offset={4}
       popupClass="w-72 max-h-96 gap-2.5 overflow-y-auto rounded-lg border border-line bg-elevated p-2.5 shadow-float"
       trigger={
-        <View role="button" testID="base-toolbar-fields" class="h-7 flex-row items-center gap-1 rounded-md border border-line bg-page px-2 hover:bg-hover">
+        <View role="button" testID="base-toolbar-fields" class={toolbarTriggerClass(false)}>
           <Icon name="settings" size={12} tone="muted" />
-          <Text class="text-xs font-medium text-ink">{t("web.note.base.toolbarFields")}</Text>
+          <ToolbarTriggerLabel active={false}>{t("web.note.base.toolbarFields")}</ToolbarTriggerLabel>
         </View>
       }
     >
       <View class="gap-2.5">
+        <If when={props.onRowDensityChange}>
+          {(onChange) => (
+            <View class="gap-1.5 border-b border-line pb-2.5">
+              <Text class="text-2xs font-semibold text-muted">{t("web.note.base.rowHeight")}</Text>
+              <Segmented
+                block
+                testid="base-row-density"
+                label={t("web.note.base.rowHeight")}
+                value={props.rowDensity ?? "default"}
+                onChange={(d) => onChange()(d)}
+                options={BASE_ROW_DENSITIES.map((d) => ({ value: d, label: rowDensityLabel(d) }))}
+              />
+            </View>
+          )}
+        </If>
         <View class="gap-1">
           <Text class="text-2xs font-semibold text-muted">{t("web.note.base.toolbarFields")}</Text>
-          <Each of={props.columns} key={(col) => col.id}>
-            {(col) => (
-              <Checkbox label={col().name} checked={!hiddenSet().has(col().id)} disabled={col().isPrimary === true} onChange={() => toggleColumn(col().id)} />
-            )}
-          </Each>
+          <Scroll class="max-h-64" contentClass="gap-0.5">
+            <Each of={props.columns} key={(col) => col.id}>
+              {(col) => (
+                // The design Checkbox is the box only: its label is what a screen reader says, so the name is drawn beside it.
+                <View class="h-6 flex-row items-center gap-2 px-0.5">
+                  <Checkbox
+                    label={col().name}
+                    checked={!hiddenSet().has(col().id)}
+                    disabled={col().isPrimary === true}
+                    onChange={() => toggleColumn(col().id)}
+                  />
+                  <Text class={`min-w-0 flex-1 truncate text-xs ${col().isPrimary === true ? "text-muted" : "text-ink"}`}>{col().name}</Text>
+                </View>
+              )}
+            </Each>
+          </Scroll>
         </View>
 
         <If when={props.activeView.kind === "gallery"}>

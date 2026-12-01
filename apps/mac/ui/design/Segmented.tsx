@@ -18,6 +18,9 @@ function countToneClass(tone: SegmentedCountTone, active: boolean): string {
   }
 }
 
+/** `boxed` frames the choices in a well; `quiet` drops the well, for a switcher that sits above heavier controls. */
+export type SegmentedLook = "boxed" | "quiet";
+
 /** Two to five choices, one of them taken. */
 export function Segmented<T extends string>(props: {
   value: T;
@@ -33,14 +36,16 @@ export function Segmented<T extends string>(props: {
   onChange: (v: T) => void;
   label: string;
   block?: boolean;
+  look?: SegmentedLook;
   testid?: string;
 }) {
+  const quiet = () => props.look === "quiet";
   return (
     <View
       role="radiogroup"
       accessibilityLabel={props.label}
       testID={props.testid}
-      class={`flex-row flex-wrap gap-0.5 rounded-md border border-line bg-side p-0.5 ${props.block === true ? "w-full" : "self-start"}`}
+      class={`flex-row flex-wrap gap-0.5 ${quiet() ? "" : "rounded-md border border-line bg-side p-0.5"} ${props.block === true ? "w-full" : quiet() ? "self-center" : "self-start"}`}
     >
       <Each of={props.options} key={(o) => o.value}>
         {(o) => {
@@ -82,12 +87,20 @@ export function Segmented<T extends string>(props: {
               class={[
                 "group h-6 flex-row items-center justify-center gap-1.5 rounded-sm border px-2.5",
                 props.block === true ? "min-w-0 flex-1" : "",
-                on() ? "border-line bg-elevated shadow-raise" : disabled() ? "border-transparent" : "border-transparent hover:bg-hover",
+                on()
+                  ? quiet()
+                    ? "border-transparent bg-selected"
+                    : "border-line bg-elevated shadow-raise"
+                  : disabled()
+                    ? "border-transparent"
+                    : "border-transparent hover:bg-hover",
                 disabled() ? "opacity-50" : "focus-visible:outline-2 focus-visible:outline-focus",
               ].join(" ")}
             >
-              <If when={o().icon}>{(name) => <Icon name={name()} size={14} tone={on() ? "ink" : "muted"} />}</If>
-              <Text class={`min-w-0 truncate text-sm font-medium ${on() ? "text-ink" : disabled() ? "text-muted" : "text-muted group-hover:text-ink"}`}>
+              <If when={o().icon}>{(name) => <Icon name={name()} size={quiet() ? 12 : 14} tone={on() ? "ink" : "muted"} />}</If>
+              <Text
+                class={`min-w-0 truncate ${quiet() ? "text-xs" : "text-sm"} font-medium ${on() ? "text-ink" : disabled() ? "text-muted" : "text-muted group-hover:text-ink"}`}
+              >
                 {o().label}
               </Text>
               <If when={o().count !== undefined}>

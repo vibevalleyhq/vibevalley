@@ -241,15 +241,17 @@ const initialSnapshot: BaseViewSnapshot = {
   totalRows: 2,
 };
 
-// What the server's project_base_timeline returns for the two seeded rows, at both scales.
+// What the server's project_base_timeline returns for the two seeded rows, at both scales: a week around today, so its line shows.
+const STORY_DAY_MS = 86_400_000;
+const STORY_TIMELINE_START = Math.floor(Date.now() / STORY_DAY_MS) * STORY_DAY_MS - 3 * STORY_DAY_MS;
 const STORY_TIMELINE_SPAN: BaseTimelineSpan = {
   dateColumnId: "c_due",
-  minMs: Date.UTC(2026, 10, 20),
-  maxMs: Date.UTC(2026, 10, 27),
-  ticks: [{ key: "tick-0", label: "11/20", leftPct: 0 }],
+  minMs: STORY_TIMELINE_START,
+  maxMs: STORY_TIMELINE_START + 7 * STORY_DAY_MS,
+  ticks: [{ key: "tick-0", label: new Date(STORY_TIMELINE_START).toISOString().slice(5, 10), leftPct: 0 }],
   bars: [
-    { rowId: "r1", startMs: Date.UTC(2026, 10, 20), endMs: Date.UTC(2026, 10, 23), leftPct: 0, widthPct: 42 },
-    { rowId: "r2", startMs: Date.UTC(2026, 10, 22), endMs: Date.UTC(2026, 10, 25), leftPct: 28, widthPct: 42 },
+    { rowId: "r1", startMs: STORY_TIMELINE_START, endMs: STORY_TIMELINE_START + 3 * STORY_DAY_MS, leftPct: 0, widthPct: 42 },
+    { rowId: "r2", startMs: STORY_TIMELINE_START + 2 * STORY_DAY_MS, endMs: STORY_TIMELINE_START + 5 * STORY_DAY_MS, leftPct: 28, widthPct: 42 },
   ],
 };
 

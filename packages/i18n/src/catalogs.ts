@@ -2916,13 +2916,19 @@ export const catalogs = {
         agentPrompt: "Agent 提示词模板",
         optionsList: "候选项",
         toolbarFilter: "筛选",
-        sortSummary: "排序：{field} {dir}",
+        filterSummary: "筛选 · {n}",
+        sortSummary: "排序 · {field} {dir}",
+        sortCount: "排序 · {n}",
         sortAsc: "升序",
         sortDesc: "降序",
-        groupSummary: "分组：{field}",
+        groupSummary: "分组 · {field}",
         toolbarSort: "排序",
         toolbarGroup: "分组",
         toolbarFields: "字段",
+        rowHeight: "行高",
+        rowHeightCompact: "紧凑",
+        rowHeightDefault: "默认",
+        rowHeightComfortable: "宽松",
         toolbarSearch: "搜索",
         addView: "新建视图",
         addFilterRule: "添加条件",
@@ -7696,13 +7702,19 @@ export const catalogs = {
         agentPrompt: "Agent prompt template",
         optionsList: "Options",
         toolbarFilter: "Filter",
-        sortSummary: "Sort: {field} {dir}",
+        filterSummary: "Filter · {n}",
+        sortSummary: "Sort · {field} {dir}",
+        sortCount: "Sort · {n}",
         sortAsc: "ascending",
         sortDesc: "descending",
-        groupSummary: "Group: {field}",
+        groupSummary: "Group · {field}",
         toolbarSort: "Sort",
         toolbarGroup: "Group",
         toolbarFields: "Fields",
+        rowHeight: "Row height",
+        rowHeightCompact: "Compact",
+        rowHeightDefault: "Default",
+        rowHeightComfortable: "Comfortable",
         toolbarSearch: "Search",
         addView: "New view",
         addFilterRule: "Add condition",
@@ -12330,6 +12342,7 @@ export interface Messages {
   "web.note.base.editValue": undefined;
   "web.note.base.empty": undefined;
   "web.note.base.filterPlaceholder": undefined;
+  "web.note.base.filterSummary": { readonly n: string | number };
   "web.note.base.fitContain": undefined;
   "web.note.base.fitCover": undefined;
   "web.note.base.formulaPlaceholder": { readonly Price: string | number; readonly Qty: string | number };
@@ -12364,10 +12377,15 @@ export interface Messages {
   "web.note.base.ratingStar": { readonly n: string | number };
   "web.note.base.requiredField": undefined;
   "web.note.base.requiredHint": undefined;
+  "web.note.base.rowHeight": undefined;
+  "web.note.base.rowHeightComfortable": undefined;
+  "web.note.base.rowHeightCompact": undefined;
+  "web.note.base.rowHeightDefault": undefined;
   "web.note.base.rowsCount": { readonly n: string | number };
   "web.note.base.runAgentColumn": undefined;
   "web.note.base.runningAgentColumn": undefined;
   "web.note.base.sortAsc": undefined;
+  "web.note.base.sortCount": { readonly n: string | number };
   "web.note.base.sortDesc": undefined;
   "web.note.base.sortSummary": { readonly dir: string | number; readonly field: string | number };
   "web.note.base.summary.avg": undefined;

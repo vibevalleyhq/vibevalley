@@ -613,7 +613,7 @@ export function AddColumnPopover(props: {
           role="button"
           testID="base-add-column"
           accessibilityLabel={t("web.note.base.addColumn")}
-          class="h-7 shrink-0 flex-row items-center gap-1 rounded-md border border-line bg-page px-2 hover:bg-hover"
+          class="h-7 shrink-0 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-hover"
         >
           <Icon name="add" size={12} tone="muted" />
           <Text class="text-xs font-medium text-muted">{t("web.note.base.addColumn")}</Text>

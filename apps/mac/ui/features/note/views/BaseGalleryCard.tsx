@@ -8,7 +8,7 @@ import { Bubble } from "../../../design/Tip";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { useResolvedNoteMediaSrc } from "../doc/resolveMediaSrc";
 import { BaseCellControl } from "./BaseCell";
-import { firstMediaOfRow, ratingRangeOf, rowTitleOf } from "./baseModel";
+import { baseCardShowsCell, firstMediaOfRow, ratingRangeOf, rowTitleOf } from "./baseModel";
 
 /** Collapsible Base decoration banner with accent surface, subtitle, icon, and vertical cover focal-Y drag. */
 export function BaseDecorationBanner(props: {
@@ -121,7 +121,17 @@ export function BaseGalleryCard(props: {
   const visiblePreviewColumns = computed(() => {
     const primary = props.columns.find((c) => c.isPrimary === true) ?? props.columns.find((c) => c.kind === "text");
     const allowSet = props.gallery?.visibleColumns !== undefined ? new Set(props.gallery.visibleColumns) : undefined;
-    return props.columns.filter((c) => c.kind !== "media" && c.id !== primary?.id && (allowSet === undefined || allowSet.has(c.id))).slice(0, 4);
+    // A card leaves out the fields this row has nothing in: an empty one would only draw a name over a blank.
+    return props.columns
+      .filter(
+        (c) =>
+          c.kind !== "media" &&
+          c.kind !== "agentAction" &&
+          c.id !== primary?.id &&
+          (allowSet === undefined || allowSet.has(c.id)) &&
+          baseCardShowsCell(c, props.row.cells[c.id]),
+      )
+      .slice(0, 4);
   });
 
   const hasCover = computed(() => rawCover() !== undefined);
@@ -163,7 +173,7 @@ export function BaseGalleryCard(props: {
   return (
     <View
       testID={`base-gallery-card-${props.row.id}`}
-      class={`${props.width === undefined ? cardWidthClass() : ""} overflow-hidden rounded-lg border border-line bg-page shadow-card hover:border-faint`}
+      class={`${props.width === undefined ? cardWidthClass() : ""} overflow-hidden rounded-lg border border-line bg-page hover:border-faint`}
       style={props.width === undefined ? undefined : { width: props.width }}
     >
       <View role="button" testID={`base-gallery-cover-${props.row.id}`} onPress={props.onPeekRow} class={coverBoxClass()}>
@@ -199,7 +209,7 @@ export function BaseGalleryCard(props: {
           <Text class="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{title()}</Text>
           <Icon name="open" size={12} tone="faint" />
         </View>
-        <View class="gap-1">
+        <View class={visiblePreviewColumns().length > 0 ? "gap-0.5" : "hidden"}>
           <Each of={visiblePreviewColumns()} key={(c) => c.id}>
             {(col) => (
               <View class="flex-row items-center gap-2">

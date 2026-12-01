@@ -32,9 +32,11 @@ import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { Banner, Empty } from "../../../design/layout";
 import { Segmented } from "../../../design/Segmented";
-import { CountPill } from "../../../design/Tag";
+import { Dot, type DotTone } from "../../../design/Tag";
+import { estimateLabelWidth } from "../../../design/textOverflow";
+import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
-import { mix } from "../../../design/tone";
+import { mix, tone } from "../../../design/tone";
 import { reasonOf } from "../../../infra/api";
 import { createSettled } from "../../../infra/base/dom";
 import { createSelector } from "../../../infra/base/selector";
@@ -46,13 +48,18 @@ import { VisualReviewLightbox } from "../doc/VisualReviewLightbox";
 import { BASE_CELL_INSET, BaseCellControl, type BaseCellNavDirection } from "./BaseCell";
 import { BaseDecorationBanner, BaseGalleryCard } from "./BaseGalleryCard";
 import {
+  BASE_ROW_HEIGHT,
+  baseCardShowsCell,
   baseCellAsText,
+  baseRowDensityKey,
+  baseRowDensityOf,
   columnKindIcon,
   columnWidthPx,
   findSelectOption,
   formatCompactDateCell,
   optionToneLook,
   rowTitleOf,
+  setBaseRowDensity,
   timelineViewOf,
   summaryOpLabel,
 } from "./baseModel";
@@ -61,6 +68,9 @@ import { AddColumnPopover, ColumnSchemaPopover, type ColumnQuickActions } from "
 import { AddViewPopover, BaseFieldsPopover, BaseFilterPopover, BaseGroupPopover, BaseSortPopover } from "./BaseToolbarPopovers";
 
 const DAY_MS = 86_400_000;
+// Where a timeline row's track starts and ends inside the box: the row's px-3 plus the w-56 title column, and px-3.
+const TIMELINE_TRACK_LEFT = 12 + 224;
+const TIMELINE_TRACK_RIGHT = 12;
 
 interface BoxBounds {
   readonly x: number;
@@ -173,6 +183,11 @@ export function BaseView(props: BaseViewProps) {
       },
   );
   const viewKind = computed((): BaseViewKind => localViewKind() ?? props.snapshot?.activeViewKind ?? activeView().kind);
+  const rowDensityKey = computed(() => baseRowDensityKey(props.note.id, activeView().id));
+  const rowDensity = computed(() => baseRowDensityOf(rowDensityKey()));
+  const rowHeight = computed(() => BASE_ROW_HEIGHT[rowDensity()]);
+  const tableScrolledToEnd = signal(false);
+  const tableScrollY = signal(0);
   const rawColumns = computed(() => props.snapshot?.columns ?? []);
   // The server already left out the hidden columns and put the rest in the view's order.
   const columns = rawColumns;
@@ -402,18 +417,40 @@ export function BaseView(props: BaseViewProps) {
   const laneLabel = (g: BaseGroupSnapshot) => (g.uncategorized === true ? t("web.note.base.uncategorized") : g.label);
 
   const timelineData = computed(() => timelineViewOf(props.snapshot?.timeline?.[timelineScale()], rowsById(), titleColumnId()));
+  // A bar takes its row's stage: the grouped select column, else the first select column, in the option's own tone.
+  const timelineStageColumn = computed(() => {
+    const grouped = groupColumn();
+    return grouped?.kind === "select" ? grouped : columns().find((c) => c.kind === "select");
+  });
+  const timelineBarTone = (row: BaseRow): DotTone => {
+    const col = timelineStageColumn();
+    const cell = col === undefined ? undefined : row.cells[col.id];
+    if (col === undefined || cell?._tag !== "text") return "idle";
+    const look = optionToneLook(findSelectOption(col, cell.value)?.color);
+    return look.dot === "muted" || look.dot === "faint" ? "idle" : look.dot;
+  };
+  const timelineTodayPct = computed((): number | undefined => {
+    const tl = timelineData();
+    const span = tl.maxMs - tl.minMs;
+    if (span <= 0) return undefined;
+    const pct = ((Date.now() - tl.minMs) / span) * 100;
+    return pct >= 0 && pct <= 100 ? pct : undefined;
+  });
 
-  const previewColumns = computed(() => {
+  const previewCandidates = computed(() => {
     const tColId = titleColumnId();
     const gColId = groupColumnId();
-    return columns()
-      .filter((c) => c.kind !== "media" && c.id !== tColId && c.id !== gColId)
-      .slice(0, 3);
+    return columns().filter((c) => c.kind !== "media" && c.kind !== "agentAction" && c.id !== tColId && c.id !== gColId);
   });
+  // A card leaves out the fields the row has nothing in, so each card shows up to three that say something.
+  const previewColumnsOf = (row: BaseRow): readonly BaseColumn[] =>
+    previewCandidates()
+      .filter((c) => baseCardShowsCell(c, row.cells[c.id]))
+      .slice(0, 3);
 
   const formatPreviewCell = (row: BaseRow, col: BaseColumn): string => {
     const cell = row.cells[col.id];
-    if (cell === undefined) return "—";
+    if (cell === undefined) return "";
     switch (cell._tag) {
       case "noteRef":
         return notesById().get(cell.noteId)?.title ?? cell.noteId;
@@ -424,18 +461,20 @@ export function BaseView(props: BaseViewProps) {
       case "agentRef":
         return agentsById().get(cell.agentId)?.name ?? cell.agentId;
       case "bool":
-        return cell.value ? "✓" : "—";
+        return cell.value ? "✓" : "";
+      case "strings":
+        return cell.items.map((v) => findSelectOption(col, v)?.label ?? v).join(", ");
       case "text": {
         if (col.kind === "select") {
           return findSelectOption(col, cell.value)?.label ?? cell.value;
         }
         if (col.kind === "date") {
-          return formatCompactDateCell(cell.value) || "—";
+          return formatCompactDateCell(cell.value);
         }
-        return cell.value || "—";
+        return cell.value;
       }
       default:
-        return baseCellAsText(cell) || "—";
+        return baseCellAsText(cell);
     }
   };
 
@@ -691,20 +730,20 @@ export function BaseView(props: BaseViewProps) {
                           localViewKind.set(undefined);
                           props.onSelectView(sh().id, "");
                         }}
-                        class={`h-7 flex-row items-center gap-1.5 rounded-md border px-2.5 ${
-                          active() ? "border-line bg-elevated shadow-raise" : "border-transparent bg-transparent hover:bg-hover"
-                        }`}
+                        class="group h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-hover"
                       >
-                        <Text class={`text-xs font-medium ${active() ? "text-ink" : "text-muted"}`}>{sh().name}</Text>
-                        <CountPill count={sh().rowCount} active={active()} />
+                        <Text class={`text-sm font-semibold ${active() ? "text-ink" : "text-muted group-hover:text-ink"}`}>{sh().name}</Text>
+                        <Text class="text-2xs text-faint tabular-nums">{String(sh().rowCount)}</Text>
                       </View>
                     );
                   }}
                 </Each>
               </View>
+              <View class="mx-1 h-4 w-px bg-line" />
             </If>
 
             <Segmented
+              look="quiet"
               testid="base-view-switcher"
               label={t("web.note.page.viewMode")}
               value={viewKind()}
@@ -734,7 +773,7 @@ export function BaseView(props: BaseViewProps) {
             </If>
           </View>
 
-          <View class="flex-row flex-wrap items-center gap-1.5">
+          <View class="flex-row flex-wrap items-center gap-0.5">
             <If when={props.onMutateView !== undefined}>
               <BaseFilterPopover
                 noteId={props.note.id}
@@ -767,12 +806,15 @@ export function BaseView(props: BaseViewProps) {
                 columns={rawColumns()}
                 canMutate={props.onMutateView !== undefined}
                 onMutateView={(req) => props.onMutateView?.(req)}
+                rowDensity={rowDensity()}
+                onRowDensityChange={viewKind() === "table" ? (d) => setBaseRowDensity(rowDensityKey(), d) : undefined}
               />
             </If>
             <If when={props.onMutateColumn !== undefined}>
               <AddColumnPopover noteId={props.note.id} sheetId={sheetId()} disabled={isGlobalBusy()} onMutateColumn={(req) => props.onMutateColumn?.(req)} />
             </If>
             <SearchField
+              quiet
               testid="base-filter-input"
               value={filterText()}
               onInput={(v) => filterText.set(v)}
@@ -806,7 +848,15 @@ export function BaseView(props: BaseViewProps) {
               <If when={viewKind() === "table"}>
                 <>
                   <VdpAnchor testId="base-table-view" role="region" />
-                  <Scroll testID="base-table-view" class="min-h-0 flex-1" contentClass="pb-3">
+                  <Scroll
+                    testID="base-table-view"
+                    class="min-h-0 flex-1"
+                    contentClass="pb-3"
+                    onScroll={(e) => {
+                      const y = Math.max(0, Math.round(e.offset.y));
+                      if (y !== untracked(tableScrollY)) tableScrollY.set(y);
+                    }}
+                  >
                     <If when={filteredRows().length > 0} else={<Empty icon="log">{t("web.note.base.empty")}</Empty>}>
                       <View
                         class="relative w-full"
@@ -815,9 +865,23 @@ export function BaseView(props: BaseViewProps) {
                           if (w > 0 && w !== untracked(tableViewportWidth)) tableViewportWidth.set(w);
                         }}
                       >
-                        <Scroll horizontal testID="base-table-scroll" class="w-full" contentClass={`min-w-full flex-row ${tableOverflows() ? "pr-6" : ""}`}>
+                        <Scroll
+                          horizontal
+                          testID="base-table-scroll"
+                          class="w-full"
+                          contentClass={`min-w-full flex-row ${tableOverflows() ? "pr-6" : ""}`}
+                          onScroll={(e) => {
+                            const atEnd = e.offset.x + e.size.width >= e.contentSize.width - 2;
+                            if (atEnd !== untracked(tableScrolledToEnd)) tableScrolledToEnd.set(atEnd);
+                          }}
+                        >
                           <View class="bg-page" style={{ minWidth: totalTableWidth() }}>
-                            <View class="min-h-7 flex-row items-center border-b border-line bg-page px-3">
+                            {/* Sticky positioning follows the nearest scroll view, the horizontal one here, so the header follows the vertical offset itself. */}
+                            <View
+                              testID="base-table-header"
+                              class="relative z-30 min-h-7 flex-row items-center border-b border-line bg-page px-3"
+                              style={{ transform: [{ translateY: tableScrollY() }] }}
+                            >
                               <View class="w-10 shrink-0 justify-center">
                                 <Text class="text-2xs text-faint">#</Text>
                               </View>
@@ -954,7 +1018,7 @@ export function BaseView(props: BaseViewProps) {
                               </Each>
                             </View>
 
-                            <List testID="base-table-rows" viewport="parent" each={filteredRows()} keyExtractor={(r) => r.id} estimatedItemSize={32}>
+                            <List testID="base-table-rows" viewport="parent" each={filteredRows()} keyExtractor={(r) => r.id} estimatedItemSize={rowHeight()}>
                               {(row, idx) => {
                                 const selected = () => isRowSelected(row().id);
                                 const isDropTarget = () => isRowDropTarget(row().id);
@@ -987,7 +1051,8 @@ export function BaseView(props: BaseViewProps) {
                                     onLayout={(e) => {
                                       if (e.bounds.size.height > 0) estimatedRowHeight = e.bounds.size.height;
                                     }}
-                                    class={`group relative min-h-8 flex-row items-center border-t border-line px-3 ${
+                                    style={{ minHeight: rowHeight() }}
+                                    class={`group relative flex-row items-center border-t border-line px-3 ${
                                       selected() ? "bg-selected" : "bg-page hover:bg-hover"
                                     } ${isDropTarget() ? "border-t-2 border-t-focus" : ""}`}
                                   >
@@ -1053,17 +1118,19 @@ export function BaseView(props: BaseViewProps) {
                                       }}
                                     </Each>
 
-                                    <View class="pointer-events-auto absolute top-1.5 right-1.5 z-20 flex-row items-center gap-1 rounded-sm bg-elevated px-1 py-0.5 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
-                                      <If when={row().noteId}>
-                                        <Icon name="notes" size={12} tone="accent" />
-                                      </If>
-                                      <IconButton
-                                        icon="open"
-                                        size={12}
-                                        label={t("web.issue.peek.expand")}
-                                        testid={`base-row-peek-${row().id}`}
-                                        onClick={() => selectedRowId.set(row().id)}
-                                      />
+                                    <View class="absolute top-0 right-1.5 bottom-0 z-20 justify-center">
+                                      <View class="pointer-events-auto flex-row items-center gap-1 rounded-sm bg-elevated px-1 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
+                                        <If when={row().noteId}>
+                                          <Icon name="notes" size={12} tone="accent" />
+                                        </If>
+                                        <IconButton
+                                          icon="open"
+                                          size={12}
+                                          label={t("web.issue.peek.expand")}
+                                          testid={`base-row-peek-${row().id}`}
+                                          onClick={() => selectedRowId.set(row().id)}
+                                        />
+                                      </View>
                                     </View>
                                   </View>
                                 );
@@ -1170,11 +1237,11 @@ export function BaseView(props: BaseViewProps) {
                             </If>
                           </View>
                         </Scroll>
-                        <If when={tableOverflows()}>
+                        <If when={tableOverflows() && !tableScrolledToEnd()}>
                           <View
                             testID="base-table-overflow-fade"
-                            class="pointer-events-none absolute top-0 right-0 bottom-0 w-4 opacity-45"
-                            style={{ backgroundColor: mix("page", 0.55) }}
+                            class="pointer-events-none absolute top-0 right-0 bottom-0 z-40 w-10"
+                            style={{ backgroundImage: `linear-gradient(to right, ${mix("page", 0)}, ${mix("page", 0.92)})` }}
                           />
                         </If>
                       </View>
@@ -1212,17 +1279,14 @@ export function BaseView(props: BaseViewProps) {
                                   height: e.bounds.size.height,
                                 });
                               }}
-                              class={`w-64 shrink-0 gap-2 rounded-xl border p-2.5 ${
-                                dropLaneKey() === group().key ? "border-focus bg-selected/40" : "border-line bg-side"
-                              }`}
+                              class={`w-64 shrink-0 gap-2 rounded-lg p-1.5 ${dropLaneKey() === group().key ? "bg-selected" : "bg-side"}`}
                             >
-                              <View class="flex-row items-center justify-between gap-2 px-1">
-                                <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                                  <View class={`h-5 items-center justify-center rounded-sm px-2 ${toneLook().bgClass}`}>
-                                    <Text class={`truncate text-xs font-semibold ${toneLook().textClass}`}>{laneLabel(group())}</Text>
-                                  </View>
-                                </View>
-                                <CountPill count={group().count} />
+                              <View class="h-6 flex-row items-center gap-1.5 px-1.5">
+                                <If when={groupColumn() !== undefined}>
+                                  <Dot tone={toneLook().dot} size={7} ring={false} />
+                                </If>
+                                <Text class="min-w-0 shrink truncate text-xs font-semibold text-ink">{laneLabel(group())}</Text>
+                                <Text class="text-2xs text-faint tabular-nums">{String(group().count)}</Text>
                               </View>
 
                               <View class="gap-2">
@@ -1272,8 +1336,8 @@ export function BaseView(props: BaseViewProps) {
                                             testID={`base-board-card-${r().id}`}
                                             {...cardPan.panHandlers}
                                             onPress={() => selectedRowId.set(r().id)}
-                                            class={`gap-2 rounded-lg border p-2.5 ${
-                                              isRowSelected(r().id) ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
+                                            class={`gap-1.5 rounded-md border p-2.5 ${
+                                              isRowSelected(r().id) ? "border-accent bg-selected" : "border-line bg-page hover:border-faint"
                                             }`}
                                           >
                                             <View class="flex-row items-center justify-between gap-2">
@@ -1282,16 +1346,18 @@ export function BaseView(props: BaseViewProps) {
                                                 <Icon name="notes" size={12} tone="accent" />
                                               </If>
                                             </View>
-                                            <View class="gap-1">
-                                              <Each of={previewColumns()} key={(c) => c.id}>
-                                                {(col) => (
-                                                  <View class="flex-row items-center gap-2">
-                                                    <Text class="w-16 shrink-0 truncate text-2xs text-faint">{col().name}</Text>
-                                                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{formatPreviewCell(r(), col())}</Text>
-                                                  </View>
-                                                )}
-                                              </Each>
-                                            </View>
+                                            <If when={previewColumnsOf(r()).length > 0}>
+                                              <View class="gap-1">
+                                                <Each of={previewColumnsOf(r())} key={(c) => c.id}>
+                                                  {(col) => (
+                                                    <View class="flex-row items-center gap-2">
+                                                      <Text class="w-16 shrink-0 truncate text-2xs text-faint">{col().name}</Text>
+                                                      <Text class="min-w-0 flex-1 truncate text-xs text-ink">{formatPreviewCell(r(), col())}</Text>
+                                                    </View>
+                                                  )}
+                                                </Each>
+                                              </View>
+                                            </If>
                                           </View>
                                         )}
                                       </If>
@@ -1338,7 +1404,7 @@ export function BaseView(props: BaseViewProps) {
                   <Scroll testID="base-gallery-view" class="min-h-0 flex-1" contentClass="p-3">
                     <If when={filteredRows().length > 0} else={<Empty icon="image">{t("web.note.base.empty")}</Empty>}>
                       <View
-                        class="w-full flex-row flex-wrap gap-3"
+                        class="w-full flex-row flex-wrap items-start gap-3"
                         onLayout={(e) => {
                           const w = Math.floor(e.bounds.size.width) + 2 * GALLERY_GAP;
                           if (w !== untracked(galleryViewportWidth)) galleryViewportWidth.set(w);
@@ -1398,7 +1464,7 @@ export function BaseView(props: BaseViewProps) {
                     </View>
 
                     <If when={timelineData().bars.length > 0} else={<Empty icon="clock">{t("web.note.base.empty")}</Empty>}>
-                      <View class="overflow-hidden rounded-lg border border-line bg-page">
+                      <View class="relative overflow-hidden rounded-lg border border-line bg-page">
                         <View class="flex-row items-center border-b border-line bg-side px-3 py-2">
                           <View class="w-56 shrink-0">
                             <Text class="text-xs font-semibold text-muted">{t("web.note.page.title")}</Text>
@@ -1429,6 +1495,11 @@ export function BaseView(props: BaseViewProps) {
                             };
                             const barLeft = () => activeDraft()?.leftPct ?? bar().leftPct;
                             const barWidth = () => activeDraft()?.widthPct ?? bar().widthPct;
+                            const barTone = () => timelineBarTone(bar().row);
+                            // The title goes in the bar when it fits whole; otherwise beside it, never cut on the bar.
+                            const titleFitsInBar = () => estimateLabelWidth(bar().title) + 16 <= (barWidth() / 100) * timelineTrackWidth();
+                            const labelOnLeft = () => barLeft() + barWidth() > 70;
+                            const barTip = () => `${bar().title} · ${bar().dateLabel}`;
 
                             const makeTimelinePan = (mode: "move" | "start" | "end") =>
                               PanResponder.create({
@@ -1500,29 +1571,58 @@ export function BaseView(props: BaseViewProps) {
                                     <Icon name="notes" size={11} tone="accent" />
                                   </If>
                                 </View>
-                                <View class="relative h-7 min-w-0 flex-1 justify-center rounded-sm bg-side">
+                                <View class="relative h-7 min-w-0 flex-1 justify-center">
                                   <View
                                     {...movePan.panHandlers}
-                                    class="absolute h-5 flex-row items-center rounded-sm border border-accent bg-ok-soft px-2"
-                                    style={{ left: `${barLeft()}%`, width: `${barWidth()}%` }}
+                                    testID={`base-timeline-bar-${bar().row.id}`}
+                                    tooltip={<Bubble text={barTip()} />}
+                                    class="absolute h-5 flex-row items-center overflow-hidden rounded-sm border px-2"
+                                    style={{
+                                      left: `${barLeft()}%`,
+                                      width: `${barWidth()}%`,
+                                      borderColor: selected() ? tone("accent") : barTone() === "idle" ? tone("line-strong") : mix(barTone(), 0.6),
+                                      backgroundColor: mix(barTone(), barTone() === "idle" ? 0.18 : 0.22),
+                                    }}
                                   >
                                     <View
                                       testID={`base-timeline-resize-start-${bar().row.id}`}
                                       {...startPan.panHandlers}
                                       class="absolute top-0 bottom-0 left-0 w-1.5"
                                     />
-                                    <Text class="truncate text-2xs font-medium text-ok-ink tabular-nums">{bar().dateLabel}</Text>
+                                    <If when={titleFitsInBar()}>
+                                      <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{bar().title}</Text>
+                                    </If>
                                     <View
                                       testID={`base-timeline-resize-end-${bar().row.id}`}
                                       {...endPan.panHandlers}
                                       class="absolute top-0 right-0 bottom-0 w-1.5"
                                     />
                                   </View>
+                                  <If when={!titleFitsInBar() && activeDraft() === undefined}>
+                                    <Text
+                                      testID={`base-timeline-label-${bar().row.id}`}
+                                      class={`pointer-events-none absolute truncate text-2xs text-muted ${labelOnLeft() ? "pr-1.5 text-right" : "pl-1.5"}`}
+                                      style={
+                                        labelOnLeft()
+                                          ? { right: `${100 - barLeft()}%`, maxWidth: `${barLeft()}%` }
+                                          : { left: `${barLeft() + barWidth()}%`, maxWidth: `${100 - barLeft() - barWidth()}%` }
+                                      }
+                                    >
+                                      {bar().title}
+                                    </Text>
+                                  </If>
                                 </View>
                               </View>
                             );
                           }}
                         </Each>
+                        <If when={timelineTodayPct()}>
+                          {(pct) => (
+                            <View class="pointer-events-none absolute top-0 bottom-0" style={{ left: TIMELINE_TRACK_LEFT, right: TIMELINE_TRACK_RIGHT }}>
+                              <View testID="base-timeline-today" class="absolute top-0 bottom-0 w-px bg-accent" style={{ left: `${pct()}%` }} />
+                            </View>
+                          )}
+                        </If>
                       </View>
                     </If>
                   </Scroll>
