@@ -4,6 +4,62 @@ import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
 import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, SwitchTarget, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
+/** One pre-formatted cell display payload passed to `VvBaseGrid`. */
+export interface VvBaseGridCell {
+  colId: string;
+  text: string;
+  /** Optional semantic tone (`"ok"`, `"warn"`, `"bad"`, `"info"`, `"muted"`). */
+  tone?: string | null;
+  checked?: boolean | null;
+  badge?: boolean | null;
+}
+
+/** Payload emitted when a cell is pressed so the TSX shell can open a popover or inline editor. */
+export interface VvBaseGridCellEvent {
+  rowId: string;
+  colId: string;
+  rowIndex: number;
+  colIndex: number;
+  anchorX: number;
+  anchorY: number;
+  anchorW: number;
+  anchorH: number;
+}
+
+/** One column definition passed to `VvBaseGrid` without JSON serialization. */
+export interface VvBaseGridColumn {
+  id: string;
+  name: string;
+  kind: string;
+  width: number;
+  frozen?: boolean | null;
+  summary?: string | null;
+}
+
+/** Payload emitted when a column header is pressed (sort/filter menu). */
+export interface VvBaseGridColumnEvent {
+  colId: string;
+}
+
+/** Payload emitted when a column width is adjusted. */
+export interface VvBaseGridResizeEvent {
+  colId: string;
+  width: number;
+}
+
+/** One table row passed to `VvBaseGrid`. */
+export interface VvBaseGridRow {
+  id: string;
+  index: number;
+  cells: VvBaseGridCell[];
+  selected?: boolean | null;
+}
+
+/** Payload emitted when a row gutter or row opener is pressed. */
+export interface VvBaseGridRowEvent {
+  rowId: string;
+}
+
 /** Tabular labels and series extracted from a chart specification. */
 export interface VvChartTableData {
   /** Category labels along the primary axis. */
@@ -307,6 +363,30 @@ export interface VvWidgetStateEvent {
   patchJson: string;
 }
 
+/** Native viewport-culled 2D data grid for VibeValley Base tables. Renders sticky column headers, row-index selection gutters, viewport-culled rows, and an optional summary footer in Rust, emitting narrow cell/row/column events back to the thin TSX shell. */
+export interface VvBaseGridProps extends ComponentHostProps {
+  /** Ordered column definitions with clamped widths, freeze markers, and optional footer summaries. */
+  columns: VvBaseGridColumn[];
+  /** Pre-formatted rows to display inside the viewport-culled grid. */
+  rows: VvBaseGridRow[];
+  /** Row height in logical points (default `34.0`). */
+  rowHeight?: number;
+  /** Number of leading columns visually pinned with a freeze boundary (default `1`). */
+  frozenCount?: number;
+  /** Disables interactive edits when `true`. */
+  readOnly?: boolean;
+  /** Fired when a cell is pressed so the TSX shell can anchor a popover or inline editor. */
+  onPressCell?: (event: VvBaseGridCellEvent) => void;
+  /** Fired when a row's leading index gutter is pressed to toggle row selection. */
+  onToggleRowSelect?: (event: VvBaseGridRowEvent) => void;
+  /** Fired when a row is opened for detailed inspection in the side drawer. */
+  onOpenRow?: (event: VvBaseGridRowEvent) => void;
+  /** Fired when a column header is pressed to open sort/filter actions. */
+  onPressHeader?: (event: VvBaseGridColumnEvent) => void;
+  /** Fired when a column width is resized. */
+  onResizeColumn?: (event: VvBaseGridResizeEvent) => void;
+}
+
 /** Native static JSON Canvas view rendered via `vibevalley-canvas` and `ImageSrc::svg_markup`. Reacts to `dark()`, caches rendered SVGs in an LRU cache, offloads large uncached payloads off the UI thread, and falls back to `VvCodeBlock` plus an error message when invalid. */
 export interface VvCanvasProps extends ComponentHostProps {
   /** JSON Canvas 1.0 document string. */
@@ -501,6 +581,7 @@ export interface VvWidgetProps extends ComponentHostProps {
 
 /** Native components registered on `vibevalley/rich` by `crates/rich/src/lib.rs` `registry()`. */
 export interface VvRichComponents {
+  VvBaseGrid: (props: VvBaseGridProps) => JSX.Element;
   VvCanvas: (props: VvCanvasProps) => JSX.Element;
   VvChart: (props: VvChartProps) => JSX.Element;
   VvCodeBlock: (props: VvCodeBlockProps) => JSX.Element;

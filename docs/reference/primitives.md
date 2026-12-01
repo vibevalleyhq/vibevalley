@@ -44,6 +44,8 @@
 | `useWorkAgentReadiness` | `agents.ts` | Validated runtime & config readiness (from `agent.validate` + `runtime.list`) keyed by agent id for managed OAR workers. |
 | `api` | `api.ts` | Calls the in-process Rust server directly through the current bridge transport. |
 | `reasonOf` | `api.ts` | What a refusal says, for a toast or an inline line. |
+| `traceIdOf` | `api.ts` | Gateway trace identifier attached to a refusal, if present. |
+| `diagnosticOf` | `api.ts` | Diagnostic summary (message, bizCode, kind, traceId) for copy-diagnostics actions. |
 | `faultOf` | `api.ts` | The fault a refusal or connection failure carries. |
 | `sha256Hex` | `api.ts` | Lowercase hex SHA-256 digest of UTF-8 `text`, computed in Rust with WebCrypto fallback for headless tests. |
 | `createRequestKey` | `api.ts` | The request key of one thing the user may send again (a form's create, a button's). a new one after. |

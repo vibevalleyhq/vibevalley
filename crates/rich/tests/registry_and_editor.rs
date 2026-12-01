@@ -19,6 +19,7 @@ fn registry_exports_all_components_and_documents_every_export() {
     assert_eq!(
         names,
         vec![
+            "VvBaseGrid",
             "VvCanvas",
             "VvChart",
             "VvCodeBlock",
@@ -79,6 +80,7 @@ fn rich_metadata_covers_every_registered_component_and_module_without_unknown_wi
     assert_eq!(
         comp_names,
         vec![
+            "VvBaseGrid",
             "VvCanvas",
             "VvChart",
             "VvCodeBlock",

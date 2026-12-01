@@ -14,6 +14,7 @@
 //!   [`VvChart`] (backed by `vibevalley-chart`), [`VvGenUi`] (backed by `vibevalley-genui`),
 //!   [`VvIcon`] (static reicon vector registry), and [`VvWhiteboard`].
 
+pub mod base_grid;
 pub mod canvas;
 pub mod chart;
 mod chart_hit;
@@ -46,6 +47,11 @@ pub mod wire;
 
 use nsh_core::element::Registry;
 
+pub use base_grid::{
+    DEFAULT_OVERSCAN_ROWS, DEFAULT_ROW_HEIGHT, FOOTER_HEIGHT, GridNavDirection, HEADER_HEIGHT, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, ROW_INDEX_WIDTH, VvBaseGrid,
+    VvBaseGridCell, VvBaseGridCellEvent, VvBaseGridColumn, VvBaseGridColumnEvent, VvBaseGridElement, VvBaseGridEvent, VvBaseGridProps, VvBaseGridResizeEvent,
+    VvBaseGridRow, VvBaseGridRowEvent, clamp_column_width, frozen_width, move_focus_cell, total_content_width, visible_row_range, vv_base_grid,
+};
 pub use canvas::{
     ASYNC_CANVAS_BYTE_THRESHOLD, CanvasRenderError, RenderedCanvas, VvCanvas, VvCanvasElement, VvCanvasProps, canvas_cache_stats, clear_canvas_cache,
     render_canvas, should_offload_canvas, vv_canvas, vv_canvas_palette,
@@ -114,7 +120,8 @@ pub const SPECIFIER: &str = "vibevalley/rich";
 pub fn registry() -> Registry {
     let mut set = Registry::ui_set(SPECIFIER);
     set.setup(register_shiki_editor_highlighters);
-    set.register::<VvMarkdown>()
+    set.register::<VvBaseGrid>()
+        .register::<VvMarkdown>()
         .register::<VvCodeBlock>()
         .register::<VvDiagram>()
         .register::<VvCanvas>()
