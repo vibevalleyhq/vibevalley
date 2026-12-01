@@ -28,7 +28,7 @@ export function AcceptanceProgressMark(props: { readonly progress: AcceptancePro
 }
 
 /** The issue's acceptance table where its body embeds it: the tally and the reviewer over the table itself. */
-export function AcceptanceTable(props: { readonly issue: Issue }) {
+function AcceptanceTable(props: { readonly issue: Issue }) {
   const reviewing = signal(false);
   return (
     <View testID="issue-acceptance" class="min-w-0 gap-2 py-1">

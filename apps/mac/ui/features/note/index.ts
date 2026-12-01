@@ -1,5 +1,4 @@
 export { ContentShell } from "./hub/ContentShell";
-export { InlineRichText } from "./doc/InlineRichText";
 export { InstallAppletModal, useInstalledApplets } from "./InstallAppletModal";
 export type { HostedBase } from "./doc/baseEmbedHost";
 export { BaseRowPicker } from "./BaseRowPicker";

@@ -3,7 +3,7 @@ import { ContextMenu as BaseContextMenu, Menu as BaseMenu, type ContextMenuProps
 
 import { usePlatformPopup } from "./Layer";
 
-export { MenuItem, MenuSeparator, Submenu } from "nsh/base";
+export { MenuItem } from "nsh/base";
 
 /**
  * The workbench's menu: `nsh/base`'s, registered on the layer stack while open. Its popup closes itself on a press
