@@ -29,6 +29,7 @@ import { SkeletonLines } from "../../design/Skeleton";
 import { toast } from "../../design/toasts";
 import { api } from "../../infra/api";
 import { useTimeout } from "../../infra/base/timer";
+import { docListOrdinals } from "../../infra/rich";
 import { isVdpEnabled, useVdpNode, VdpAnchor } from "../../infra/vdpProbe";
 import { AiImageCard } from "./doc/AiImageCard";
 import type { BlockEditorCaretRect, RegisterCaretResolver } from "./doc/blockEditorShared";
@@ -42,6 +43,7 @@ import {
   buildVisualReviewBaseDocument,
   collectBlockIds,
   collectBlocksByIdSet,
+  columnsOf,
   computeDocMutationOps,
   computeDocStats,
   computeSlideIndices,
@@ -52,6 +54,7 @@ import {
   extractBlockSuggestions,
   extractTocEntries,
   findBlockById,
+  indentBlock,
   insertBlockAfter,
   insertBlockBefore,
   LocalDocUndoStack,
@@ -61,12 +64,14 @@ import {
   moveBlockToDropTarget,
   moveSelectedBlocks,
   neighborBlockId,
+  outdentBlock,
   removeColumnAt,
   replaceBlockById,
   replaceBlockWithManyById,
   selectContiguousBlockIds,
   slashCommandLabel,
   splitBlockAtSelection,
+  splitListItem,
   TURN_INTO_OPTIONS,
   turnSelectedBlocksInto,
   unstackColumnsById,
@@ -360,6 +365,7 @@ export function BlockDocView(props: BlockDocViewProps) {
     const skipId = redundantLeadingH1Id();
     return skipId !== undefined ? blocks().filter((b) => b.id !== skipId) : blocks();
   });
+  const topLevelOrdinals = computed(() => docListOrdinals(visibleBlocks()));
   const stats = computed(() => computeDocStats(blocks()));
   const slideIndices = computed(() => computeSlideIndices(blocks()));
   const annotationIndex = computed(() => buildDocAnnotationIndex(blocks()));
@@ -687,6 +693,27 @@ export function BlockDocView(props: BlockDocViewProps) {
     let draggedIsColumns = false;
     const draggedFound = findBlockById(untracked(blocks), draggedId);
     if (draggedFound?.type === "columns") draggedIsColumns = true;
+    const childMap = untracked(nestedBlockLayouts);
+    // Each child's box is relative to its parent's children list (`<id>:children`), which sits in the parent's own box.
+    const hitChildList = (children: readonly DocBlock[], listTop: number): BlockDropTarget | undefined => {
+      for (const child of children) {
+        if (child.id === draggedId) continue;
+        const childBox = childMap.get(child.id);
+        if (!childBox) continue;
+        const childTop = listTop + childBox.y;
+        if (local.y < childTop || local.y > childTop + childBox.height) continue;
+        return (
+          hitNestedChildren(child, childTop) ??
+          (local.y < childTop + childBox.height * 0.5 ? { kind: "before", targetBlockId: child.id } : { kind: "after", targetBlockId: child.id })
+        );
+      }
+      return undefined;
+    };
+    const hitNestedChildren = (parent: DocBlock, parentTop: number): BlockDropTarget | undefined => {
+      if (parent.collapsed === true || parent.type === "columns") return undefined;
+      const list = childMap.get(`${parent.id}:children`);
+      return list ? hitChildList(parent.children ?? [], parentTop + list.y) : undefined;
+    };
 
     for (const b of vis) {
       const box = layouts.get(b.id);
@@ -697,32 +724,32 @@ export function BlockDocView(props: BlockDocViewProps) {
       if (b.type === "columns" && !draggedIsColumns) {
         if (local.y <= box.y + 8) return { kind: "before", targetBlockId: b.id };
         if (local.y >= box.y + box.height - 8) return { kind: "after", targetBlockId: b.id };
+        const cols = columnsOf(b);
+        const ratioOf = (col: DocBlock) => Math.max(0.2, col.type === "column" ? (col.widthRatio ?? 1) : 1);
         const contentLeft = box.x + (embedded() ? 0 : 44);
         const contentWidth = Math.max(120, box.width - (embedded() ? 0 : 44));
-        const totalRatio = b.columns.reduce((acc, c) => acc + Math.max(0.2, c.widthRatio ?? 1), 0);
+        const totalRatio = cols.reduce((acc, c) => acc + ratioOf(c), 0);
         const colMap = untracked(columnLayouts);
-        const childMap = untracked(nestedBlockLayouts);
         let cursorX = contentLeft;
-        for (let i = 0; i < b.columns.length; i += 1) {
-          const w = (contentWidth * Math.max(0.2, b.columns[i]?.widthRatio ?? 1)) / Math.max(0.2, totalRatio);
-          if (local.x <= cursorX + w || i === b.columns.length - 1) {
-            const colBox = colMap.get(`${b.id}:${i}`);
-            const colChildren = b.columns[i]?.blocks ?? [];
+        for (let i = 0; i < cols.length; i += 1) {
+          const col = cols[i];
+          if (col === undefined) continue;
+          const w = (contentWidth * ratioOf(col)) / Math.max(0.2, totalRatio);
+          if (local.x <= cursorX + w || i === cols.length - 1) {
+            const colBox = colMap.get(col.id);
             if (colBox) {
-              for (const cb of colChildren) {
-                if (cb.id === draggedId) continue;
-                const cbBox = childMap.get(cb.id);
-                if (!cbBox) continue;
-                const cbTop = box.y + colBox.y + cbBox.y;
-                if (local.y >= cbTop && local.y <= cbTop + cbBox.height) {
-                  return local.y < cbTop + cbBox.height * 0.5 ? { kind: "before", targetBlockId: cb.id } : { kind: "after", targetBlockId: cb.id };
-                }
-              }
+              const hit = hitChildList(col.children ?? [], box.y + colBox.y);
+              if (hit) return hit;
             }
-            return { kind: "into-column", columnsBlockId: b.id, colIndex: i };
+            return { kind: "into-column", columnId: col.id };
           }
           cursorX += w;
         }
+      }
+
+      if (b.type !== "columns" && (b.children ?? []).length > 0) {
+        const hit = hitNestedChildren(b, box.y);
+        if (hit) return hit;
       }
 
       if (!draggedIsColumns && b.type !== "columns") {
@@ -796,6 +823,21 @@ export function BlockDocView(props: BlockDocViewProps) {
     if (!res) return;
     requestFocus(res.focus);
     commitBlocks(res.blocks);
+  };
+
+  const handleSplitListItem = (id: string, beforeMarkdown: string, afterMarkdown: string) => {
+    const res = splitListItem(untracked(blocks), id, beforeMarkdown, afterMarkdown);
+    if (!res) return;
+    requestFocus(res.focus);
+    commitBlocks(res.blocks);
+  };
+
+  const handleIndentBlock = (id: string, outdent: boolean) => {
+    const cur = untracked(blocks);
+    const next = outdent ? outdentBlock(cur, id) : indentBlock(cur, id);
+    if (!next) return;
+    requestFocus({ blockId: id, caret: "end" });
+    commitBlocks(next);
   };
 
   const handleMergeBackward = (id: string) => {
@@ -1074,7 +1116,6 @@ export function BlockDocView(props: BlockDocViewProps) {
                       onSelect={() =>
                         handleBatchTurnInto(opt().type, {
                           ...(opt().headingLevel !== undefined ? { headingLevel: opt().headingLevel } : {}),
-                          ...(opt().listOrdered !== undefined ? { listOrdered: opt().listOrdered } : {}),
                         })
                       }
                       class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
@@ -1197,6 +1238,7 @@ export function BlockDocView(props: BlockDocViewProps) {
           >
             <Each of={visibleBlocks()} key={(b) => b.id}>
               {(b, idx) => {
+                const ordinal = () => topLevelOrdinals()[idx()] ?? 0;
                 const isEnteringStart = () => enteringStartIds().has(b().id);
                 const wrapperTransform = () => (isEnteringStart() ? "translate-y-1 opacity-0" : "translate-y-0 opacity-100");
                 return (
@@ -1227,6 +1269,7 @@ export function BlockDocView(props: BlockDocViewProps) {
                     <BlockItem
                       block={b()}
                       prevBlock={visibleBlocks()[idx() - 1]}
+                      ordinal={ordinal()}
                       allBlocks={visibleBlocks()}
                       slideIndices={slideIndices()}
                       note={props.note}
@@ -1250,6 +1293,8 @@ export function BlockDocView(props: BlockDocViewProps) {
                       onExtendSelection={handleExtendSelection}
                       onSplitBlock={handleSplitBlock}
                       onMergeBackward={handleMergeBackward}
+                      onSplitListItem={handleSplitListItem}
+                      onIndentBlock={handleIndentBlock}
                       onUpdateBlock={handleUpdateBlock}
                       onInsertBefore={handleInsertBefore}
                       onInsertAfter={handleInsertAfter}
@@ -1279,8 +1324,8 @@ export function BlockDocView(props: BlockDocViewProps) {
                         next.set(id, bounds);
                         nestedBlockLayouts.set(next);
                       }}
-                      onColumnLayout={(colBlockId, colIdx, bounds) => {
-                        const key = `${colBlockId}:${colIdx}`;
+                      onColumnLayout={(columnId, bounds) => {
+                        const key = columnId;
                         const prev = untracked(columnLayouts).get(key);
                         if (
                           prev &&

@@ -9,9 +9,9 @@ use vibevalley_core::collab::{
     CollabDoc, CommitMeta, DEFAULT_PRESENCE_TTL_MS, HTML_TEXT_KEY, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, SuggestionSpan,
     coalesce_suggestions, decode_frontiers, decode_version_vector, encode_frontiers, encode_version_vector,
 };
-use vibevalley_core::note::doc::{DocDocument, block_primary_text};
+use vibevalley_core::note::doc::DocDocument;
 use vibevalley_core::note::{presence_highlight_from_payloads, presence_highlight_script};
-use vibevalley_protocol::{BlockKind, DocBlock, DocColumn, DocMutationOp, JsNumber};
+use vibevalley_protocol::{BlockKind, DocBlock, DocMutationOp, JsNumber};
 
 fn sample_presence(id: &str, name: &str, updated_at: i64) -> PresencePayload {
     PresencePayload {
@@ -591,30 +591,36 @@ fn doc_block_1to1_loro_two_humans_and_agent_converge_with_isolated_undo_manager(
             },
             DocBlock {
                 id: "cols".into(),
-                kind: BlockKind::Columns {
-                    columns: vec![
-                        DocColumn {
-                            blocks: vec![DocBlock {
-                                id: "c1".into(),
-                                kind: BlockKind::Prose { text: "Left col".into() },
-                                collapsed: None,
-                                children: None,
-                            }],
-                            width_ratio: Some(JsNumber(1.0)),
-                        },
-                        DocColumn {
-                            blocks: vec![DocBlock {
-                                id: "c2".into(),
-                                kind: BlockKind::Prose { text: "Right col".into() },
-                                collapsed: None,
-                                children: None,
-                            }],
-                            width_ratio: Some(JsNumber(1.0)),
-                        },
-                    ],
-                },
+                kind: BlockKind::Columns,
                 collapsed: None,
-                children: None,
+                children: Some(vec![
+                    DocBlock {
+                        id: "col_l".into(),
+                        kind: BlockKind::Column {
+                            width_ratio: Some(JsNumber(1.0)),
+                        },
+                        collapsed: None,
+                        children: Some(vec![DocBlock {
+                            id: "c1".into(),
+                            kind: BlockKind::Prose { text: "Left col".into() },
+                            collapsed: None,
+                            children: None,
+                        }]),
+                    },
+                    DocBlock {
+                        id: "col_r".into(),
+                        kind: BlockKind::Column {
+                            width_ratio: Some(JsNumber(1.0)),
+                        },
+                        collapsed: None,
+                        children: Some(vec![DocBlock {
+                            id: "c2".into(),
+                            kind: BlockKind::Prose { text: "Right col".into() },
+                            collapsed: None,
+                            children: None,
+                        }]),
+                    },
+                ]),
             },
         ],
     };
@@ -648,7 +654,6 @@ fn doc_block_1to1_loro_two_humans_and_agent_converge_with_isolated_undo_manager(
                     children: None,
                 },
                 parent_id: None,
-                column_index: None,
                 after_block_id: Some("b2".into()),
             },
         ])
@@ -699,8 +704,7 @@ fn doc_block_1to1_loro_two_humans_and_agent_converge_with_isolated_undo_manager(
                     collapsed: None,
                     children: None,
                 },
-                parent_id: Some("cols".into()),
-                column_index: Some(1),
+                parent_id: Some("col_r".into()),
                 after_block_id: Some("c2".into()),
             },
         ])
@@ -731,28 +735,115 @@ fn doc_block_1to1_loro_two_humans_and_agent_converge_with_isolated_undo_manager(
 
     // Same block text merged across 2 humans + 1 agent cleanly.
     assert_eq!(human_a.text_get(&block_text_key("b1")).as_deref(), Some("[A] Hello brave world!"));
-    assert_eq!(block_primary_text(&doc_a[0].kind), Some("[A] Hello brave world!"));
+    assert_eq!(doc_a[0].kind.primary_text(), Some("[A] Hello brave world!"));
     // Human B's heading update + Human A's inserted block + Agent's column child all exist.
     assert!(doc_a.iter().any(|b| b.id == "b_ha"));
     let cols_block = doc_a.iter().find(|b| b.id == "cols").expect("cols block");
-    let BlockKind::Columns { columns } = &cols_block.kind else {
-        panic!("expected columns");
-    };
-    assert_eq!(columns[1].blocks.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), vec!["c2", "b_agent"]);
+    assert_eq!(cols_block.kind, BlockKind::Columns);
+    let right = &cols_block.children.as_ref().expect("columns")[1];
+    assert_eq!(
+        right.kind,
+        BlockKind::Column {
+            width_ratio: Some(JsNumber(1.0))
+        }
+    );
+    let right_ids: Vec<&str> = right.children.as_deref().unwrap_or(&[]).iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(right_ids, vec!["c2", "b_agent"]);
 
     // Human A triggers local UndoManager: ONLY Human A's edits ("[A] " and "b_ha") revert,
     // while Human B's (" brave", "Section (B)") and Agent's ("!", "b_agent") stay untouched!
     assert!(undo_a.undo().unwrap());
     human_a.commit(&CommitMeta::user("human-a", Some("undo A".into()), 3_000)).unwrap();
     let after_undo = human_a.export_doc_blocks().unwrap();
-    assert_eq!(block_primary_text(&after_undo[0].kind), Some("Hello brave world!"));
+    assert_eq!(after_undo[0].kind.primary_text(), Some("Hello brave world!"));
     assert!(!after_undo.iter().any(|b| b.id == "b_ha"));
-    assert!(after_undo.iter().any(|b| b.id == "b2" && block_primary_text(&b.kind) == Some("Section (B)")));
+    assert!(after_undo.iter().any(|b| b.id == "b2" && b.kind.primary_text() == Some("Section (B)")));
 
     // Redo restores Human A's edits without disturbing Human B or Agent edits.
     assert!(undo_a.redo().unwrap());
     human_a.commit(&CommitMeta::user("human-a", Some("redo A".into()), 3_100)).unwrap();
     let after_redo = human_a.export_doc_blocks().unwrap();
-    assert_eq!(block_primary_text(&after_redo[0].kind), Some("[A] Hello brave world!"));
+    assert_eq!(after_redo[0].kind.primary_text(), Some("[A] Hello brave world!"));
     assert!(after_redo.iter().any(|b| b.id == "b_ha"));
+}
+
+fn tree_block(id: &str, kind: BlockKind, children: Vec<DocBlock>) -> DocBlock {
+    DocBlock {
+        id: id.into(),
+        kind,
+        collapsed: None,
+        children: (!children.is_empty()).then_some(children),
+    }
+}
+
+#[test]
+fn regression_children_of_any_block_survive_a_loro_round_trip() {
+    let todo = |id: &str, text: &str| {
+        tree_block(
+            id,
+            BlockKind::Todo {
+                checked: false,
+                text: text.into(),
+            },
+            Vec::new(),
+        )
+    };
+    let mut toggle = tree_block(
+        "tg",
+        BlockKind::Toggle { title: "More".into() },
+        vec![tree_block("tg_p", BlockKind::Prose { text: "Body".into() }, Vec::new())],
+    );
+    toggle.collapsed = Some(true);
+    let blocks = vec![
+        tree_block(
+            "t1",
+            BlockKind::Todo {
+                checked: true,
+                text: "Parent".into(),
+            },
+            vec![todo("t1_a", "Child todo"), todo("t1_b", "Second child")],
+        ),
+        tree_block(
+            "n1",
+            BlockKind::Numbered { text: "One".into() },
+            vec![tree_block(
+                "n1_a",
+                BlockKind::Numbered { text: "One.a".into() },
+                vec![tree_block("n1_a_i", BlockKind::Bulleted { text: "deep".into() }, Vec::new())],
+            )],
+        ),
+        tree_block(
+            "p1",
+            BlockKind::Prose { text: "Prose parent".into() },
+            vec![tree_block(
+                "p1_q",
+                BlockKind::Quote {
+                    text: "Nested quote".into(),
+                    attribution: None,
+                },
+                Vec::new(),
+            )],
+        ),
+        toggle,
+    ];
+
+    let doc = CollabDoc::with_peer_id(1).unwrap();
+    doc.sync_doc_blocks(&blocks).unwrap();
+    doc.commit(&CommitMeta::user("seed", None, 1_000)).unwrap();
+    let reopened = CollabDoc::from_snapshot_with_peer(&doc.export_snapshot().unwrap(), 2).unwrap();
+    assert_eq!(reopened.export_doc_blocks().expect("blocks"), blocks);
+
+    // A move between parents through ops keeps the moved item's own children.
+    reopened
+        .apply_doc_ops(&[DocMutationOp::MoveBlock {
+            block_id: "n1_a".into(),
+            parent_id: Some("t1".into()),
+            after_block_id: Some("t1_b".into()),
+        }])
+        .unwrap();
+    let moved = reopened.export_doc_blocks().unwrap();
+    let t1_kids: Vec<&str> = moved[0].children.as_deref().unwrap().iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(t1_kids, vec!["t1_a", "t1_b", "n1_a"]);
+    assert_eq!(moved[0].children.as_ref().unwrap()[2].children.as_ref().unwrap()[0].id, "n1_a_i");
+    assert!(moved[1].children.is_none());
 }

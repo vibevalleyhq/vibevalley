@@ -222,7 +222,6 @@ pub fn round_trip(name: &str, value: serde_json::Value) -> Option<Result<serde_j
         "DigestProgressSummary" => rt::<vibevalley_protocol::DigestProgressSummary>(value),
         "DocBlock" => rt::<vibevalley_protocol::DocBlock>(value),
         "DocChartSeries" => rt::<vibevalley_protocol::DocChartSeries>(value),
-        "DocColumn" => rt::<vibevalley_protocol::DocColumn>(value),
         "DocKpiItem" => rt::<vibevalley_protocol::DocKpiItem>(value),
         "DocMutationOp" => rt::<vibevalley_protocol::DocMutationOp>(value),
         "DocView" => rt::<vibevalley_protocol::DocView>(value),

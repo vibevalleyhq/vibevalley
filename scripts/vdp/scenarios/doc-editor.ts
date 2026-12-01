@@ -115,7 +115,15 @@ export const docEditorScenario = defineScenario({
                 text: "core-gateway/crates/oauth2_rotation/src/refresh_lock/sliding_window_rate_limit_handler_with_postgres_idle_pool_metrics_exporter_2026_q4.rs",
               },
               { id: "ed_rich", type: "prose", text: richText },
-              { id: "ed_list", type: "list", ordered: false, items: ["确认 6 位新同学笔记本资产码与门禁开通", "合并 Refresh Token 防重放锁与控制台 429 提示"] },
+              { id: "ed_list", type: "bulleted", text: "确认 6 位新同学笔记本资产码与门禁开通" },
+              {
+                id: "ed_list_2",
+                type: "bulleted",
+                text: "合并 Refresh Token 防重放锁与控制台 429 提示",
+                children: [{ id: "ed_list_2a", type: "bulleted", text: "控制台 429 横幅文案过审" }],
+              },
+              { id: "ed_num_1", type: "numbered", text: "周四 20:00 灰度发布" },
+              { id: "ed_num_2", type: "numbered", text: "周五 15:00 新人开发机联调" },
               { id: "ed_todo", type: "todo", checked: false, text: "周四前完成差旅报销单据抽检并发布 360 绩效通知" },
               {
                 id: "ed_callout",
@@ -127,14 +135,18 @@ export const docEditorScenario = defineScenario({
               {
                 id: "ed_cols",
                 type: "columns",
-                columns: [
+                children: [
                   {
+                    id: "ed_col0",
+                    type: "column",
                     widthRatio: 1,
-                    blocks: [{ id: "ed_col0_p", type: "prose", text: "左栏：灰度放量指标与 OAuth2 Token 锁监控正常。" }],
+                    children: [{ id: "ed_col0_p", type: "prose", text: "左栏：灰度放量指标与 OAuth2 Token 锁监控正常。" }],
                   },
                   {
+                    id: "ed_col1",
+                    type: "column",
                     widthRatio: 1.5,
-                    blocks: [{ id: "ed_col1_p", type: "prose", text: "右栏：新人设备已贴资产码，门禁权限同步完成。" }],
+                    children: [{ id: "ed_col1_p", type: "prose", text: "右栏：新人设备已贴资产码，门禁权限同步完成。" }],
                   },
                 ],
               },
@@ -376,16 +388,28 @@ export const docEditorScenario = defineScenario({
       });
 
       await publishEditorCursor(v, editorNote.id, { blockId: "ed_list", status: "正在新增核对列表项", offset: 14 });
-      const list0Bounds = await readBounds(v, "doc-list-item-ed_list-0");
+      const list0Bounds = await readBounds(v, "doc-list-item-ed_list");
       await v.click(Math.round(list0Bounds.x + 48), Math.round(list0Bounds.y + 12));
       await v.settle(40);
       await v.key("enter");
-      await v.wait("doc-list-item-ed_list-2");
-      await v.settle(50);
+      await v.settle(80);
       const listProbe = await readEditorProbe(v);
+      const newItemId = listProbe.focusedBlockId ?? "";
       assertInvariant(
-        listProbe.focusedBlockId === "ed_list" && listProbe.activeTestId === "doc-list-item-ed_list-1" && listProbe.selection?.start === 0,
-        `expected Enter in list item 0 to focus list item 1 at caret 0, got ${JSON.stringify(listProbe)}`,
+        newItemId !== "" &&
+          newItemId !== "ed_list" &&
+          newItemId !== "ed_list_2" &&
+          listProbe.activeTestId === `doc-block-input-${newItemId}` &&
+          listProbe.selection?.start === 0,
+        `expected Enter in a list item to focus a new list item at caret 0, got ${JSON.stringify(listProbe)}`,
+      );
+      await v.assertPresent(`doc-list-item-${newItemId}`);
+
+      const parentText = await readBounds(v, "doc-block-input-ed_list_2");
+      const nestedItem = await readBounds(v, "doc-list-item-ed_list_2a");
+      assertInvariant(
+        Math.abs(nestedItem.x - parentText.x) <= 1,
+        `expected a nested item's marker on its parent's text edge, parent=${JSON.stringify(parentText)} child=${JSON.stringify(nestedItem)}`,
       );
 
       const cols0Bounds = await readBounds(v, "doc-column-pane-ed_cols-0");

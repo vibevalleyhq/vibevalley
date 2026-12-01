@@ -4942,8 +4942,22 @@ export const DocChartSeries = z.object({
   name: z.string(),
   data: z.array(z.number()),
 }) satisfies Codec<T.DocChartSeries>;
-export const EmbedDisplayMode = z.enum(T.EmbedDisplayModeValues) satisfies Codec<T.EmbedDisplayMode>;
+export const SvgArtifactStep = z.object({
+  step: z.number(),
+  title: z.string(),
+  summary: z.exactOptional(z.string()),
+  focusNodes: z.exactOptional(z.array(z.string())),
+}) satisfies Codec<T.SvgArtifactStep>;
+export const SvgNodeAnnotation = z.object({
+  nodeId: z.string(),
+  title: z.string(),
+  detail: z.string(),
+  badge: z.exactOptional(z.string()),
+  link: z.exactOptional(z.string()),
+  statePatchJson: z.exactOptional(z.string()),
+}) satisfies Codec<T.SvgNodeAnnotation>;
 export const EmbedKind = z.enum(T.EmbedKindValues) satisfies Codec<T.EmbedKind>;
+export const EmbedDisplayMode = z.enum(T.EmbedDisplayModeValues) satisfies Codec<T.EmbedDisplayMode>;
 export const EmbedMeta = z.object({
   provider: EmbedKind,
   canonicalUrl: z.string(),
@@ -4963,165 +4977,6 @@ export const EmbedMeta = z.object({
   bvid: z.exactOptional(z.string()),
   statsLabel: z.exactOptional(z.string()),
 }) satisfies Codec<T.EmbedMeta>;
-export const SvgArtifactStep = z.object({
-  step: z.number(),
-  title: z.string(),
-  summary: z.exactOptional(z.string()),
-  focusNodes: z.exactOptional(z.array(z.string())),
-}) satisfies Codec<T.SvgArtifactStep>;
-export const SvgNodeAnnotation = z.object({
-  nodeId: z.string(),
-  title: z.string(),
-  detail: z.string(),
-  badge: z.exactOptional(z.string()),
-  link: z.exactOptional(z.string()),
-  statePatchJson: z.exactOptional(z.string()),
-}) satisfies Codec<T.SvgNodeAnnotation>;
-export const DocBlock: Codec<T.DocBlock> = z.lazy((): Codec<T.DocBlock> => z.intersection(z.object({
-  id: z.string(),
-  collapsed: z.exactOptional(z.boolean()),
-  children: z.exactOptional(z.array(DocBlock)),
-}), z.discriminatedUnion("type", [z.object({
-  type: z.literal("prose"),
-  text: z.string(),
-}), z.object({
-  type: z.literal("heading"),
-  level: z.number(),
-  text: z.string(),
-}), z.object({
-  type: z.literal("list"),
-  ordered: z.boolean(),
-  items: z.array(z.string()),
-}), z.object({
-  type: z.literal("todo"),
-  checked: z.boolean(),
-  text: z.string(),
-}), z.object({
-  type: z.literal("callout"),
-  tone: z.string(),
-  title: z.exactOptional(z.string()),
-  text: z.string(),
-}), z.object({
-  type: z.literal("code"),
-  language: z.exactOptional(z.string()),
-  code: z.string(),
-}), z.object({
-  type: z.literal("kpi"),
-  items: z.array(DocKpiItem),
-}), z.object({
-  type: z.literal("chart"),
-  title: z.exactOptional(z.string()),
-  kind: z.string(),
-  labels: z.array(z.string()),
-  series: z.array(DocChartSeries),
-}), z.object({
-  type: z.literal("diagram"),
-  title: z.exactOptional(z.string()),
-  source: z.string(),
-}), z.object({
-  type: z.literal("compare"),
-  title: z.exactOptional(z.string()),
-  beforeLabel: z.string(),
-  afterLabel: z.string(),
-  beforeAsset: z.string(),
-  afterAsset: z.string(),
-  annotations: z.exactOptional(z.array(MediaAnnotation)),
-}), z.object({
-  type: z.literal("media"),
-  mediaKind: z.string(),
-  src: z.string(),
-  caption: z.exactOptional(z.string()),
-  annotations: z.exactOptional(z.array(MediaAnnotation)),
-}), z.object({
-  type: z.literal("preview"),
-  entry: z.string(),
-  height: z.exactOptional(z.number()),
-  title: z.exactOptional(z.string()),
-}), z.object({
-  type: z.literal("baseEmbed"),
-  noteId: NoteId,
-  sheetId: z.exactOptional(z.string()),
-  viewId: z.exactOptional(z.string()),
-}), z.object({
-  type: z.literal("issueCard"),
-  issueId: IssueId,
-}), z.object({
-  type: z.literal("issueList"),
-  repo: z.exactOptional(z.string()),
-  status: z.exactOptional(z.string()),
-  tag: z.exactOptional(z.string()),
-  limit: z.exactOptional(z.number()),
-}), z.object({
-  type: z.literal("columns"),
-  columns: z.array(DocColumn),
-}), z.object({
-  type: z.literal("pageBreak"),
-  title: z.exactOptional(z.string()),
-  speakerNotes: z.exactOptional(z.string()),
-}), z.object({
-  type: z.literal("divider"),
-}), z.object({
-  type: z.literal("quote"),
-  text: z.string(),
-  attribution: z.exactOptional(z.string()),
-}), z.object({
-  type: z.literal("toggle"),
-  title: z.string(),
-  text: z.string(),
-}), z.object({
-  type: z.literal("table"),
-  headers: z.array(z.string()),
-  rows: z.array(z.array(z.string())),
-  alignments: z.exactOptional(z.array(z.string())),
-  columnWidths: z.exactOptional(z.array(z.number())),
-  rowHeights: z.exactOptional(z.array(z.number())),
-}), z.object({
-  type: z.literal("bookmark"),
-  url: z.string(),
-  title: z.exactOptional(z.string()),
-  description: z.exactOptional(z.string()),
-}), z.object({
-  type: z.literal("toc"),
-  maxLevel: z.exactOptional(z.number()),
-}), z.object({
-  type: z.literal("math"),
-  expression: z.string(),
-  display: z.exactOptional(z.boolean()),
-}), z.object({
-  type: z.literal("svgArtifact"),
-  title: z.exactOptional(z.string()),
-  svgMarkup: z.string(),
-  steps: z.exactOptional(z.array(SvgArtifactStep)),
-  annotations: z.exactOptional(z.array(SvgNodeAnnotation)),
-  widgetSpec: z.exactOptional(z.string()),
-}), z.object({
-  type: z.literal("embed"),
-  url: z.string(),
-  mode: z.exactOptional(EmbedDisplayMode),
-  meta: z.exactOptional(EmbedMeta),
-  caption: z.exactOptional(z.string()),
-}), z.object({
-  type: z.literal("motionScene"),
-  title: z.exactOptional(z.string()),
-  source: z.string(),
-  durationSecs: z.exactOptional(z.number()),
-  posterTimeSecs: z.exactOptional(z.number()),
-  height: z.exactOptional(z.number()),
-  autoplay: z.exactOptional(z.boolean()),
-  loopPlayback: z.exactOptional(z.boolean()),
-}), z.object({
-  type: z.literal("widget"),
-  widgetId: z.string(),
-  title: z.exactOptional(z.string()),
-  source: z.exactOptional(z.string()),
-  propsJson: z.exactOptional(z.string()),
-  stateKey: z.exactOptional(z.string()),
-  height: z.exactOptional(z.number()),
-})])));
-export const DocColumn: Codec<T.DocColumn> = z.lazy((): Codec<T.DocColumn> => z.object({
-  blocks: z.array(DocBlock),
-  widthRatio: z.exactOptional(z.number()),
-}));
 export const NoteEmbedUnfurlRequest = z.object({
   url: z.string(),
 }) satisfies Codec<T.NoteEmbedUnfurlRequest>;
@@ -5133,9 +4988,11 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
   level: z.number(),
   text: z.string(),
 }), z.object({
-  type: z.literal("list"),
-  ordered: z.boolean(),
-  items: z.array(z.string()),
+  type: z.literal("bulleted"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("numbered"),
+  text: z.string(),
 }), z.object({
   type: z.literal("todo"),
   checked: z.boolean(),
@@ -5197,7 +5054,9 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
   limit: z.exactOptional(z.number()),
 }), z.object({
   type: z.literal("columns"),
-  columns: z.array(DocColumn),
+}), z.object({
+  type: z.literal("column"),
+  widthRatio: z.exactOptional(z.number()),
 }), z.object({
   type: z.literal("pageBreak"),
   title: z.exactOptional(z.string()),
@@ -5211,7 +5070,6 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
 }), z.object({
   type: z.literal("toggle"),
   title: z.string(),
-  text: z.string(),
 }), z.object({
   type: z.literal("table"),
   headers: z.array(z.string()),
@@ -5262,6 +5120,150 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
   stateKey: z.exactOptional(z.string()),
   height: z.exactOptional(z.number()),
 })]) satisfies Codec<T.BlockKind>;
+export const DocBlock: Codec<T.DocBlock> = z.lazy((): Codec<T.DocBlock> => z.intersection(z.object({
+  id: z.string(),
+  collapsed: z.exactOptional(z.boolean()),
+  children: z.exactOptional(z.array(DocBlock)),
+}), z.discriminatedUnion("type", [z.object({
+  type: z.literal("prose"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("heading"),
+  level: z.number(),
+  text: z.string(),
+}), z.object({
+  type: z.literal("bulleted"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("numbered"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("todo"),
+  checked: z.boolean(),
+  text: z.string(),
+}), z.object({
+  type: z.literal("callout"),
+  tone: z.string(),
+  title: z.exactOptional(z.string()),
+  text: z.string(),
+}), z.object({
+  type: z.literal("code"),
+  language: z.exactOptional(z.string()),
+  code: z.string(),
+}), z.object({
+  type: z.literal("kpi"),
+  items: z.array(DocKpiItem),
+}), z.object({
+  type: z.literal("chart"),
+  title: z.exactOptional(z.string()),
+  kind: z.string(),
+  labels: z.array(z.string()),
+  series: z.array(DocChartSeries),
+}), z.object({
+  type: z.literal("diagram"),
+  title: z.exactOptional(z.string()),
+  source: z.string(),
+}), z.object({
+  type: z.literal("compare"),
+  title: z.exactOptional(z.string()),
+  beforeLabel: z.string(),
+  afterLabel: z.string(),
+  beforeAsset: z.string(),
+  afterAsset: z.string(),
+  annotations: z.exactOptional(z.array(MediaAnnotation)),
+}), z.object({
+  type: z.literal("media"),
+  mediaKind: z.string(),
+  src: z.string(),
+  caption: z.exactOptional(z.string()),
+  annotations: z.exactOptional(z.array(MediaAnnotation)),
+}), z.object({
+  type: z.literal("preview"),
+  entry: z.string(),
+  height: z.exactOptional(z.number()),
+  title: z.exactOptional(z.string()),
+}), z.object({
+  type: z.literal("baseEmbed"),
+  noteId: NoteId,
+  sheetId: z.exactOptional(z.string()),
+  viewId: z.exactOptional(z.string()),
+}), z.object({
+  type: z.literal("issueCard"),
+  issueId: IssueId,
+}), z.object({
+  type: z.literal("issueList"),
+  repo: z.exactOptional(z.string()),
+  status: z.exactOptional(z.string()),
+  tag: z.exactOptional(z.string()),
+  limit: z.exactOptional(z.number()),
+}), z.object({
+  type: z.literal("columns"),
+}), z.object({
+  type: z.literal("column"),
+  widthRatio: z.exactOptional(z.number()),
+}), z.object({
+  type: z.literal("pageBreak"),
+  title: z.exactOptional(z.string()),
+  speakerNotes: z.exactOptional(z.string()),
+}), z.object({
+  type: z.literal("divider"),
+}), z.object({
+  type: z.literal("quote"),
+  text: z.string(),
+  attribution: z.exactOptional(z.string()),
+}), z.object({
+  type: z.literal("toggle"),
+  title: z.string(),
+}), z.object({
+  type: z.literal("table"),
+  headers: z.array(z.string()),
+  rows: z.array(z.array(z.string())),
+  alignments: z.exactOptional(z.array(z.string())),
+  columnWidths: z.exactOptional(z.array(z.number())),
+  rowHeights: z.exactOptional(z.array(z.number())),
+}), z.object({
+  type: z.literal("bookmark"),
+  url: z.string(),
+  title: z.exactOptional(z.string()),
+  description: z.exactOptional(z.string()),
+}), z.object({
+  type: z.literal("toc"),
+  maxLevel: z.exactOptional(z.number()),
+}), z.object({
+  type: z.literal("math"),
+  expression: z.string(),
+  display: z.exactOptional(z.boolean()),
+}), z.object({
+  type: z.literal("svgArtifact"),
+  title: z.exactOptional(z.string()),
+  svgMarkup: z.string(),
+  steps: z.exactOptional(z.array(SvgArtifactStep)),
+  annotations: z.exactOptional(z.array(SvgNodeAnnotation)),
+  widgetSpec: z.exactOptional(z.string()),
+}), z.object({
+  type: z.literal("embed"),
+  url: z.string(),
+  mode: z.exactOptional(EmbedDisplayMode),
+  meta: z.exactOptional(EmbedMeta),
+  caption: z.exactOptional(z.string()),
+}), z.object({
+  type: z.literal("motionScene"),
+  title: z.exactOptional(z.string()),
+  source: z.string(),
+  durationSecs: z.exactOptional(z.number()),
+  posterTimeSecs: z.exactOptional(z.number()),
+  height: z.exactOptional(z.number()),
+  autoplay: z.exactOptional(z.boolean()),
+  loopPlayback: z.exactOptional(z.boolean()),
+}), z.object({
+  type: z.literal("widget"),
+  widgetId: z.string(),
+  title: z.exactOptional(z.string()),
+  source: z.exactOptional(z.string()),
+  propsJson: z.exactOptional(z.string()),
+  stateKey: z.exactOptional(z.string()),
+  height: z.exactOptional(z.number()),
+})])));
 export const DocView = z.object({
   noteId: NoteId,
   title: z.string(),
@@ -5275,7 +5277,6 @@ export const DocMutationOp = z.discriminatedUnion("op", [z.object({
   op: z.literal("insertBlock"),
   block: DocBlock,
   parentId: z.exactOptional(z.string()),
-  columnIndex: z.exactOptional(z.number()),
   afterBlockId: z.exactOptional(z.string()),
 }), z.object({
   op: z.literal("updateBlock"),
@@ -5284,7 +5285,6 @@ export const DocMutationOp = z.discriminatedUnion("op", [z.object({
   op: z.literal("moveBlock"),
   blockId: z.string(),
   parentId: z.exactOptional(z.string()),
-  columnIndex: z.exactOptional(z.number()),
   afterBlockId: z.exactOptional(z.string()),
 }), z.object({
   op: z.literal("deleteBlock"),

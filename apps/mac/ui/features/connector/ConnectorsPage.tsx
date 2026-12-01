@@ -111,18 +111,19 @@ function ConnectorDetail(props: { selected: ConnectorID; list: readonly Connecto
       >
         <Keyed key={props.selected}>{() => <ConnectorCard id={props.selected} status={props.status} />}</Keyed>
       </If>
-      <Card title={t("web.connector.connectors.know")}>
-        <View class="gap-2">
-          <Each of={[...connectorNotes[props.selected], connectorsAlways]} key="index">
-            {(n) => (
-              <View class="flex-row items-start gap-2.5">
-                <View class="mt-2 size-1 shrink-0 rounded-full bg-faint" />
-                <Text class="min-w-0 flex-1 text-sm leading-relaxed text-ink">{n()}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-      </Card>
+      <View testID="connector-know" class="gap-2 px-4 pt-2">
+        <Text role="header" class="text-xs font-medium text-muted">
+          {t("web.connector.connectors.know")}
+        </Text>
+        <Each of={[...connectorNotes[props.selected], connectorsAlways]} key="index">
+          {(n) => (
+            <View class="flex-row items-start gap-2.5">
+              <View class="mt-2 size-1 shrink-0 rounded-full bg-faint" />
+              <Text class="min-w-0 flex-1 text-sm leading-relaxed text-muted">{n()}</Text>
+            </View>
+          )}
+        </Each>
+      </View>
     </View>
   );
 }
@@ -144,7 +145,7 @@ export function ConnectorsPage(props: { id?: string | undefined; basePath?: stri
       when={xl()}
       else={
         <View class="max-w-3xl gap-4">
-          <View accessibilityLabel={t("web.connector.connectors.list")} testID="connectors" class="gap-3 rounded-xl border border-line bg-side p-3">
+          <View accessibilityLabel={t("web.connector.connectors.list")} testID="connectors" class="gap-3">
             <View class="flex-row items-center justify-between gap-2">
               <View class="min-w-0 flex-1 gap-0.5">
                 <View class="flex-row items-center gap-2">
@@ -170,7 +171,7 @@ export function ConnectorsPage(props: { id?: string | undefined; basePath?: stri
                       accessibilityLabel={connectorLabel[c()]}
                       accessibilityState={{ selected: active() }}
                       class={`min-w-36 flex-1 flex-row items-center gap-2 rounded-lg border px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-focus ${
-                        active() ? "border-line bg-selected" : "border-transparent bg-page hover:bg-hover"
+                        active() ? "border-accent bg-selected" : "border-line bg-page hover:bg-hover"
                       }`}
                     >
                       <ConnectorMark id={c()} size={24} />
@@ -181,7 +182,7 @@ export function ConnectorsPage(props: { id?: string | undefined; basePath?: stri
                       <View class="shrink-0 flex-row items-center gap-1">
                         <If when={pending() > 0}>
                           <View class="rounded-full bg-warn-soft px-1.5 py-px">
-                            <Text class="font-mono text-2xs font-medium text-warn-ink tabular-nums">{String(pending())}</Text>
+                            <Text class="text-2xs font-medium text-warn-ink tabular-nums">{String(pending())}</Text>
                           </View>
                         </If>
                         <View class={`size-2 shrink-0 rounded-full ${stateDot[stateKind(state())]}`} />
@@ -226,7 +227,7 @@ export function ConnectorsPage(props: { id?: string | undefined; basePath?: stri
                       <View class="shrink-0 flex-row items-center gap-1.5">
                         <If when={pending() > 0}>
                           <View class="rounded-full bg-warn-soft px-1.5 py-px">
-                            <Text class="font-mono text-2xs font-medium text-warn-ink tabular-nums">{String(pending())}</Text>
+                            <Text class="text-2xs font-medium text-warn-ink tabular-nums">{String(pending())}</Text>
                           </View>
                         </If>
                         <View tooltip={<Bubble text={stateLabel[state()]} />} class="size-4 items-center justify-center">
@@ -279,7 +280,7 @@ function ConnectorCard(props: { id: ConnectorID; status: ConnectorStatus }) {
   };
   const label = () => connectorLabel[props.id];
   const disconnect = () => (
-    <View class="flex-row items-center border-t border-line pt-3">
+    <View class="flex-row items-center pt-1">
       <ConfirmButton testid="connector-logout" tone="danger" label={t("web.connector.connectors.disconnect")} disabled={busy()} onConfirm={logout} />
     </View>
   );
@@ -297,6 +298,9 @@ function ConnectorCard(props: { id: ConnectorID; status: ConnectorStatus }) {
       }
       action={<StateBadge state={state()} />}
     >
+      <If when={props.status.error}>
+        <Banner testID="connector-error">{props.status.error}</Banner>
+      </If>
       <If when={state() === "off"}>
         <If when={props.id !== "qq"} else={<QqLogin busy={busy()} onLogin={(appId, secret) => void login({ appId, secret })} />}>
           <Text class="text-sm leading-relaxed text-ink">
@@ -326,7 +330,7 @@ function ConnectorCard(props: { id: ConnectorID; status: ConnectorStatus }) {
       </If>
       <If when={state() === "connected" || state() === "paused"}>
         <View class="gap-2">
-          <Row label={t("web.connector.connectors.user")}>{props.status.user ?? ""}</Row>
+          <Row label={t("web.connector.connectors.user")}>{props.status.user || t("web.base.form.none")}</Row>
           <Row label={t("web.connector.connectors.channel")}>
             <ChannelPick id={props.id} current={props.status.channel ?? defaultOf(collab()?.chat)?.name ?? ""} />
           </Row>
@@ -347,12 +351,13 @@ function ConnectorCard(props: { id: ConnectorID; status: ConnectorStatus }) {
           </Row>
         </View>
         <If when={state() === "paused" ? props.status.pausedUntil : undefined}>
-          {(until) => <Banner textClass="tabular-nums">{t("web.connector.connectors.paused", { clock: wallClockText(until()) })}</Banner>}
+          {(until) => (
+            <Banner tone="warn" textClass="tabular-nums">
+              {t("web.connector.connectors.paused", { clock: wallClockText(until()) })}
+            </Banner>
+          )}
         </If>
         {disconnect()}
-      </If>
-      <If when={props.status.error}>
-        <Banner testID="connector-error">{props.status.error}</Banner>
       </If>
     </Card>
   );
@@ -403,10 +408,9 @@ function QqLogin(props: { busy: boolean; onLogin: (appId: string, secret: string
   };
   return (
     <View class="max-w-md gap-3">
-      <View class="flex-row flex-wrap items-center gap-1">
-        <Text class="text-sm text-ink">{t("web.connector.connectors.qqBefore")}</Text>
+      <View class="items-start gap-1">
+        <Text class="text-sm leading-relaxed text-ink">{t("web.connector.connectors.qqIntro")}</Text>
         <TextLink href="https://q.qq.com/">{t("web.connector.connectors.qqPlatform")}</TextLink>
-        <Text class="text-sm text-ink">{t("web.connector.connectors.qqAfter")}</Text>
       </View>
       <Field label="AppID">
         <TextInput

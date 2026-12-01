@@ -975,9 +975,8 @@ export const catalogs = {
         noPending: "没有",
         paused: "登录过期了，{clock} 后再试；也可以断开重新连。",
         whichChannel: "接在哪个频道",
-        qqBefore: "在",
-        qqPlatform: "QQ 开放平台",
-        qqAfter: "建一个机器人，打开单聊消息，把它的 AppID 和 AppSecret 填在这里。",
+        qqIntro: "在 QQ 开放平台建一个机器人，打开单聊消息，把它的 AppID 和 AppSecret 填在这里。",
+        qqPlatform: "打开 QQ 开放平台",
         secretHint: "只存在这台电脑的数据库里，不会再显示。",
         secret: "机器人密钥",
         connectQq: "连接 QQ 机器人",
@@ -2578,7 +2577,7 @@ export const catalogs = {
         sessions: "{name} 记的",
         own: "它自己记的",
         intro:
-          "这个 agent 派出去的执行会话共用一份记忆。每一轮开始，和这一轮有关的几条放在它收到的话前面；一轮结束，它在汇报里写的「记住：」那几行，和这件活做到哪了，记进来。",
+          "这个角色派出去的执行会话共用一份记忆。每一轮开始，和这一轮有关的几条放在它收到的话前面；一轮结束，它在汇报里写的「记住：」那几行，和这件活做到哪了，记进来。",
         issues: "手上的工单",
         noIssues: "它的执行会话还没做完过一轮。",
         helper: "执行会话",
@@ -2623,6 +2622,8 @@ export const catalogs = {
         forget: "忘掉",
         recalled: "想起过 {n} 次",
         recalledLast: "想起过 {n} 次，上次 {last}",
+        unavailable: "读不到记忆：{why}",
+        retry: "重试",
       },
     },
     "web.note": {
@@ -2703,8 +2704,6 @@ export const catalogs = {
         groupActions: "块操作",
         tocTitle: "目录",
         tocEmpty: "添加标题后自动生成目录",
-        orderedList: "1. 有序",
-        bulletedList: "• 无序",
         listItemPlaceholder: "列表项…",
         todoPlaceholder: "待办事项…",
         quotePlaceholder: "引用内容…",
@@ -2712,6 +2711,9 @@ export const catalogs = {
         headingPlaceholder: "{level} 级标题",
         toggleTitlePlaceholder: "折叠标题…",
         toggleBodyPlaceholder: "折叠内容…",
+        collapseChildren: "收起子块",
+        expandChildren: "展开子块",
+        hiddenChildren: "{n} 个子块已收起",
         calloutPlaceholder: "提示正文…",
         addCol: "新增列",
         addRow: "新增行",
@@ -3243,7 +3245,6 @@ export const catalogs = {
         all: "全部角色",
         title: "主助手",
         intro: "主助手不当执行会话：听你说要做什么，派执行会话去做，盯着进度，转告结果。",
-        look: "长相是{name}。",
         profile: "改它的角色",
         runsLink: "查看轨迹",
         tabs: "主助手的",
@@ -3253,7 +3254,7 @@ export const catalogs = {
         about:
           "它收到的话、调的每个工具（点一行看参数和结果）、它说的话。新的在下面，一直留着最近的 1000 步。哪一轮做错了，在它收到的话上点「这一轮做错了」，写一句应该怎样，存成一条评测。",
       },
-      approval: { title: "待审批的工具调用", allow: "允许这次调用", deny: "拒绝这次调用", unavailable: "读不到待审批的工具调用：{why}" },
+      approval: { title: "待审批的工具调用", allow: "允许这次调用", deny: "拒绝这次调用", unavailable: "读不到待审批的工具调用：{why}", retry: "重试" },
     },
     "web.provider": {
       speechNotice: "在媒体库生成单人语音（WAV/MP3，非流式）；保存设置不触发生成。",
@@ -4618,6 +4619,7 @@ export const catalogs = {
           greetingHint: "接通时先说的一句。",
         },
         moss: { verify: "测一下能不能接通", checking: "在接…", ok: "接通了" },
+        dictate: { start: "语音输入", stop: "停止语音输入", connecting: "正在连接…", listening: "正在听写…", finishing: "识别中…", polishing: "润色中…" },
       },
       moss: {
         intro: "直接和 MOSS Live 说话，或者配置语音通话、合成与听写所用的 MOSS 账号与模型；连线经本机服务端，key 不出这台电脑。",
@@ -5664,9 +5666,8 @@ export const catalogs = {
         noPending: "None",
         paused: "The sign-in expired: retrying after {clock}; or disconnect and connect again.",
         whichChannel: "Which channel it connects to",
-        qqBefore: "Make a bot on",
-        qqPlatform: "the QQ open platform",
-        qqAfter: ", turn on direct messages, and fill in its AppID and AppSecret here.",
+        qqIntro: "Make a bot on the QQ open platform, turn on direct messages, and fill in its AppID and AppSecret here.",
+        qqPlatform: "Open the QQ open platform",
         secretHint: "Kept only in this computer's database, and never shown again.",
         secret: "The bot's secret",
         connectQq: "Connect the QQ bot",
@@ -7363,7 +7364,7 @@ export const catalogs = {
         sessions: "{name} remembered",
         own: "it remembered",
         intro:
-          'The helpers sent from this agent share one memory. At the start of each round, the few notes that bear on it go before what it hears; at the end, the "Remember:" lines in its report, and how far the ticket got, are kept.',
+          'The helpers sent from this role share one memory. At the start of each round, the few notes that bear on it go before what it hears; at the end, the "Remember:" lines in its report, and how far the ticket got, are kept.',
         issues: "Tickets in hand",
         noIssues: "Its helpers have not finished a round yet.",
         helper: "Helper",
@@ -7409,6 +7410,8 @@ export const catalogs = {
         forget: "Forget",
         recalled: "recalled {n} times",
         recalledLast: "recalled {n} times, last {last}",
+        unavailable: "Could not read the memory: {why}",
+        retry: "Retry",
       },
     },
     "web.note": {
@@ -7489,8 +7492,6 @@ export const catalogs = {
         groupActions: "Actions",
         tocTitle: "Table of Contents",
         tocEmpty: "Add headings to populate outline",
-        orderedList: "1. Ordered",
-        bulletedList: "• Bulleted",
         listItemPlaceholder: "List item…",
         todoPlaceholder: "To-do…",
         quotePlaceholder: "Quote…",
@@ -7498,6 +7499,9 @@ export const catalogs = {
         headingPlaceholder: "Heading {level}",
         toggleTitlePlaceholder: "Toggle heading…",
         toggleBodyPlaceholder: "Toggle notes…",
+        collapseChildren: "Collapse nested blocks",
+        expandChildren: "Expand nested blocks",
+        hiddenChildren: "{n} nested blocks hidden",
         calloutPlaceholder: "Callout content…",
         addCol: "Add column",
         addRow: "Add row",
@@ -8036,7 +8040,6 @@ export const catalogs = {
         all: "All profiles",
         title: "Assistant",
         intro: "The assistant is not a helper: it hears what you want done, sends helpers to do it, watches progress and passes on results.",
-        look: "It looks like {name}.",
         profile: "Edit its profile",
         runsLink: "View runs",
         tabs: "The assistant's",
@@ -8051,6 +8054,7 @@ export const catalogs = {
         allow: "Allow this call",
         deny: "Deny this call",
         unavailable: "Could not load pending tool calls: {why}",
+        retry: "Retry",
       },
     },
     "web.provider": {
@@ -9440,6 +9444,14 @@ export const catalogs = {
           greetingHint: "The first thing said when the call connects.",
         },
         moss: { verify: "Check that it connects", checking: "Connecting…", ok: "Connected" },
+        dictate: {
+          start: "Dictate",
+          stop: "Stop dictating",
+          connecting: "Connecting…",
+          listening: "Listening…",
+          finishing: "Transcribing…",
+          polishing: "Polishing…",
+        },
       },
       moss: {
         intro:
@@ -10497,8 +10509,7 @@ export interface Messages {
   "web.connector.connectors.pending": undefined;
   "web.connector.connectors.pendingCount": { readonly n: string | number };
   "web.connector.connectors.phoneDigits": undefined;
-  "web.connector.connectors.qqAfter": undefined;
-  "web.connector.connectors.qqBefore": undefined;
+  "web.connector.connectors.qqIntro": undefined;
   "web.connector.connectors.qqPlatform": undefined;
   "web.connector.connectors.qr": { readonly app: string | number };
   "web.connector.connectors.scan": { readonly app: string | number };
@@ -12208,11 +12219,13 @@ export interface Messages {
   "web.memory.memory.recalledLast": { readonly last: string | number; readonly n: string | number };
   "web.memory.memory.repo": undefined;
   "web.memory.memory.repoHint": undefined;
+  "web.memory.memory.retry": undefined;
   "web.memory.memory.sessions": { readonly name: string | number };
   "web.memory.memory.sources": undefined;
   "web.memory.memory.sourcesNote": undefined;
   "web.memory.memory.told": undefined;
   "web.memory.memory.transcripts": undefined;
+  "web.memory.memory.unavailable": { readonly why: string | number };
   "web.memory.memory.unlisted": undefined;
   "web.memory.memory.where": undefined;
   "web.memory.memory.words": undefined;
@@ -12449,7 +12462,6 @@ export interface Messages {
   "web.note.doc.bold": undefined;
   "web.note.doc.bookmarkEdit": undefined;
   "web.note.doc.bookmarkOpen": undefined;
-  "web.note.doc.bulletedList": undefined;
   "web.note.doc.calloutPlaceholder": undefined;
   "web.note.doc.calloutTones.danger": undefined;
   "web.note.doc.calloutTones.info": undefined;
@@ -12471,6 +12483,7 @@ export interface Messages {
   "web.note.doc.chartSeriesName": undefined;
   "web.note.doc.chartTabChart": undefined;
   "web.note.doc.chartTabTable": undefined;
+  "web.note.doc.collapseChildren": undefined;
   "web.note.doc.columnsCount": { readonly n: string | number };
   "web.note.doc.columnsDropHere": undefined;
   "web.note.doc.columnsInsertLeft": undefined;
@@ -12488,10 +12501,12 @@ export interface Messages {
   "web.note.doc.duplicate": undefined;
   "web.note.doc.empty": undefined;
   "web.note.doc.emptyHint": undefined;
+  "web.note.doc.expandChildren": undefined;
   "web.note.doc.groupActions": undefined;
   "web.note.doc.groupBlockOptions": undefined;
   "web.note.doc.groupInsert": undefined;
   "web.note.doc.headingPlaceholder": { readonly level: string | number };
+  "web.note.doc.hiddenChildren": { readonly n: string | number };
   "web.note.doc.inlineCode": undefined;
   "web.note.doc.insertAfter": undefined;
   "web.note.doc.insertBefore": undefined;
@@ -12516,7 +12531,6 @@ export interface Messages {
   "web.note.doc.moveUp": undefined;
   "web.note.doc.noAfterAsset": undefined;
   "web.note.doc.noBeforeAsset": undefined;
-  "web.note.doc.orderedList": undefined;
   "web.note.doc.outline": undefined;
   "web.note.doc.presenter": undefined;
   "web.note.doc.previewEmpty": { readonly entry: string | number };
@@ -12850,6 +12864,7 @@ export interface Messages {
   "web.note.widget.timeoutError": undefined;
   "web.orchestrator.approval.allow": undefined;
   "web.orchestrator.approval.deny": undefined;
+  "web.orchestrator.approval.retry": undefined;
   "web.orchestrator.approval.title": undefined;
   "web.orchestrator.approval.unavailable": { readonly why: string | number };
   "web.orchestrator.looks.auntie.blurb": undefined;
@@ -12868,7 +12883,6 @@ export interface Messages {
   "web.orchestrator.orchestrator.all": undefined;
   "web.orchestrator.orchestrator.heard": undefined;
   "web.orchestrator.orchestrator.intro": undefined;
-  "web.orchestrator.orchestrator.look": { readonly name: string | number };
   "web.orchestrator.orchestrator.profile": undefined;
   "web.orchestrator.orchestrator.quiet": undefined;
   "web.orchestrator.orchestrator.runsLink": undefined;
@@ -14204,6 +14218,12 @@ export interface Messages {
   "web.voice.moss.voicesHint": undefined;
   "web.voice.moss.voicesTitle": undefined;
   "web.voice.moss.youLabel": undefined;
+  "web.voice.voice.dictate.connecting": undefined;
+  "web.voice.voice.dictate.finishing": undefined;
+  "web.voice.voice.dictate.listening": undefined;
+  "web.voice.voice.dictate.polishing": undefined;
+  "web.voice.voice.dictate.start": undefined;
+  "web.voice.voice.dictate.stop": undefined;
   "web.voice.voice.moss.checking": undefined;
   "web.voice.voice.moss.ok": undefined;
   "web.voice.voice.moss.verify": undefined;

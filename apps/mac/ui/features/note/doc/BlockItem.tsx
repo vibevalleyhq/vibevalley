@@ -2,7 +2,7 @@ import { computed, effect, PanResponder, Scroll, signal, Text, untracked, View, 
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, DocColumn, Issue, IssueId, MediaAnnotation, Note, NoteId, NotePresence, SuggestionId } from "@vibevalley/protocol";
+import type { DocBlock, Issue, IssueId, MediaAnnotation, Note, NoteId, NotePresence, SuggestionId } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
@@ -10,11 +10,19 @@ import type { Picture } from "../../../design/Lightbox";
 import { motionClass, popupTransition } from "../../../design/motion";
 import { Keyed } from "../../../infra/base/dom";
 import { ready, useAgents } from "../../../infra/query";
-import { useVdpNode } from "../../../infra/vdpProbe";
+import { docListOrdinals } from "../../../infra/rich";
+import { useVdpNode, VdpAnchor } from "../../../infra/vdpProbe";
 import { filterRemotePresences } from "../PresenceBadges";
 import { isOwnSuggestionAuthor, suggestionAuthorName } from "../suggestionAuthor";
 import { suggestionDiffLines } from "../suggestionDiff";
-import { type RegisterCaretResolver, type BlockEditorTelemetryPatch, type FocusRequest, isCardLikeBlock, outerBlockSpacingClass } from "./blockEditorShared";
+import {
+  type RegisterCaretResolver,
+  type BlockEditorTelemetryPatch,
+  type FocusRequest,
+  childIndentClass,
+  isCardLikeBlock,
+  outerBlockSpacingClass,
+} from "./blockEditorShared";
 import {
   addTableColumn,
   addTableRow,
@@ -22,6 +30,7 @@ import {
   type BlockFocusTarget,
   type BlockSuggestionDiff,
   type BlockType,
+  columnsOf,
   deleteBlockById,
   extractBlockTitle,
   findBlockById,
@@ -48,7 +57,7 @@ import {
   PreviewBlockView,
 } from "./EmbedBlocks";
 import { HeadingBlockView, TodoBlockView } from "./HeadingTodoBlocks";
-import { ListBlockView, QuoteBlockView } from "./ListQuoteBlocks";
+import { ListItemBlockView, QuoteBlockView } from "./ListQuoteBlocks";
 import type { DocAnnotationIndex, DocAnnotationRef } from "./mediaAnnotationModel";
 import { ProseBlockView } from "./ProseBlockView";
 import { RichEmbedBlockView } from "./RichEmbedBlockView";
@@ -85,6 +94,8 @@ interface BlockItemProps {
   readonly blockSuggestion?: BlockSuggestionDiff | undefined;
   readonly presences?: readonly NotePresence[] | undefined;
   readonly depth?: number | undefined;
+  /** This block's number in a numbered list among its siblings (`docListOrdinals`); 0 or absent when it has none. */
+  readonly ordinal?: number | undefined;
   readonly embedded?: boolean | undefined;
   readonly compactGutter?: boolean | undefined;
   readonly isSelectedFn?: ((id: string) => boolean) | undefined;
@@ -96,6 +107,10 @@ interface BlockItemProps {
   readonly onExtendSelection?: ((blockId: string, dir: "prev" | "next") => void) | undefined;
   readonly onSplitBlock?: ((id: string, selStart: number, selEnd: number) => void) | undefined;
   readonly onMergeBackward?: ((id: string) => void) | undefined;
+  /** Enter in a list item or todo: the caret's text before and after, as inline Markdown. */
+  readonly onSplitListItem?: ((id: string, beforeMarkdown: string, afterMarkdown: string) => void) | undefined;
+  /** Tab nests `id` under the sibling above it; Shift-Tab (`outdent`) moves it out one level. */
+  readonly onIndentBlock?: ((id: string, outdent: boolean) => void) | undefined;
   readonly onUpdateBlock: (id: string, next: DocBlock) => void;
   readonly onReplaceDoc?: ((nextBlocks: readonly DocBlock[]) => void) | undefined;
   readonly onInsertBefore?: ((beforeId: string, newBlock: DocBlock) => void) | undefined;
@@ -115,7 +130,7 @@ interface BlockItemProps {
     | ((blockId: string, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void)
     | undefined;
   readonly onColumnLayout?:
-    | ((columnsBlockId: string, colIdx: number, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void)
+    | ((columnId: string, bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => void)
     | undefined;
   readonly onAcceptSuggestion?: ((suggestionId: SuggestionId) => void) | undefined;
   readonly onRejectSuggestion?: ((suggestionId: SuggestionId) => void) | undefined;
@@ -140,7 +155,7 @@ interface BlockItemProps {
 
 const menuPopupClass = `min-w-52 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
 const menuItemClass = "h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover";
-const BLOCK_TYPES_WITH_OPTIONS: ReadonlySet<BlockType> = new Set(["heading", "list", "quote", "toggle", "columns", "kpi", "pageBreak", "table"]);
+const BLOCK_TYPES_WITH_OPTIONS: ReadonlySet<BlockType> = new Set(["heading", "quote", "toggle", "columns", "kpi", "pageBreak", "table"]);
 
 const MAX_MEDIA_ROW_COLUMNS = 4;
 const activeMediaDragId = signal<string | undefined>(undefined);
@@ -199,7 +214,7 @@ function hitMediaDropTarget(
       return { targetId, side: verticalSide };
     }
     if (targetBlock.type === "columns") {
-      const remainingCols = targetBlock.columns.filter((col) => col.blocks.some((cb) => cb.id !== draggedId));
+      const remainingCols = columnsOf(targetBlock).filter((col) => (col.children ?? []).some((cb) => cb.id !== draggedId));
       if (remainingCols.length > 0 && remainingCols.length < MAX_MEDIA_ROW_COLUMNS) {
         if (pageX >= box.x && pageX <= box.x + edgeW) columnsMatch = { targetId, side: "left" };
         else if (pageX >= box.x + box.width - edgeW && pageX <= box.x + box.width + 8) columnsMatch = { targetId, side: "right" };
@@ -217,13 +232,14 @@ function pruneMediaColumns(blocks: readonly DocBlock[]): DocBlock[] {
   const out: DocBlock[] = [];
   for (const b of blocks) {
     if (b.type === "columns") {
-      const nonEmpty = b.columns.filter((c) => c.blocks.length > 0);
+      const cols = columnsOf(b);
+      const nonEmpty = cols.filter((c) => (c.children ?? []).length > 0);
       if (nonEmpty.length === 0) continue;
       if (nonEmpty.length === 1 && nonEmpty[0] !== undefined) {
-        out.push(...nonEmpty[0].blocks);
+        out.push(...(nonEmpty[0].children ?? []));
         continue;
       }
-      out.push(nonEmpty.length === b.columns.length ? b : { ...b, columns: nonEmpty });
+      out.push(nonEmpty.length === cols.length ? b : { ...b, children: nonEmpty });
       continue;
     }
     if (b.children) {
@@ -242,18 +258,18 @@ export function arrangeMediaBlocksSideBySide(blocks: readonly DocBlock[], dragge
   if (!draggedBlock || !targetBlock || draggedBlock.type === "columns") return [...blocks];
 
   if (targetBlock.type === "columns") {
-    const remainingCols = targetBlock.columns
-      .map((col) => ({ ...col, blocks: col.blocks.filter((cb) => cb.id !== draggedId) }))
-      .filter((col) => col.blocks.length > 0);
+    const remainingCols = columnsOf(targetBlock)
+      .map((col) => ({ ...col, children: (col.children ?? []).filter((cb) => cb.id !== draggedId) }))
+      .filter((col) => col.children.length > 0);
     if (remainingCols.length === 0 || remainingCols.length >= MAX_MEDIA_ROW_COLUMNS) {
       return [...blocks];
     }
     const withoutDragged = deleteBlockById(blocks, draggedId);
-    const newCol: DocColumn = { blocks: [draggedBlock], widthRatio: 1 };
+    const newCol: DocBlock = { id: makeBlockId("col"), type: "column", children: [draggedBlock] };
     const nextCols = side === "left" ? [newCol, ...remainingCols] : [...remainingCols, newCol];
     const replaced = replaceBlockById(withoutDragged, targetBlock.id, () => ({
       ...targetBlock,
-      columns: nextCols,
+      children: nextCols,
     }));
     return pruneMediaColumns(replaced);
   }
@@ -265,11 +281,12 @@ export function arrangeMediaBlocksSideBySide(blocks: readonly DocBlock[], dragge
   return pruneMediaColumns(moved);
 }
 
-function renderNestedChild(child: () => DocBlock, props: BlockItemProps, prevChild?: () => DocBlock | undefined): JSX.Element {
+function renderNestedChild(child: () => DocBlock, props: BlockItemProps, prevChild: () => DocBlock | undefined, ordinal: () => number): JSX.Element {
   return (
     <BlockItem
       block={child()}
-      prevBlock={prevChild?.()}
+      prevBlock={prevChild()}
+      ordinal={ordinal()}
       allBlocks={props.allBlocks}
       slideIndices={props.slideIndices}
       note={props.note}
@@ -293,6 +310,8 @@ function renderNestedChild(child: () => DocBlock, props: BlockItemProps, prevChi
       onExtendSelection={props.onExtendSelection}
       onSplitBlock={props.onSplitBlock}
       onMergeBackward={props.onMergeBackward}
+      onSplitListItem={props.onSplitListItem}
+      onIndentBlock={props.onIndentBlock}
       onUpdateBlock={props.onUpdateBlock}
       onReplaceDoc={props.onReplaceDoc}
       onInsertBefore={props.onInsertBefore}
@@ -330,6 +349,28 @@ function renderNestedChild(child: () => DocBlock, props: BlockItemProps, prevChi
       onEditorTelemetry={props.onEditorTelemetry}
     />
   );
+}
+
+/** One sibling list of child blocks, each numbered among its siblings by Rust. */
+function renderChildBlocks(children: () => readonly DocBlock[], props: BlockItemProps): JSX.Element {
+  const ordinals = computed(() => docListOrdinals(children()));
+  return (
+    <Each of={children()} key={(child) => child.id}>
+      {(child, idx) =>
+        renderNestedChild(
+          child,
+          props,
+          () => children()[idx() - 1],
+          () => ordinals()[idx()] ?? 0,
+        )
+      }
+    </Each>
+  );
+}
+
+/** Toggles and column rows lay out their own `children`; every other block shows them indented below itself. */
+function laysOutOwnChildren(type: BlockType): boolean {
+  return type === "toggle" || type === "columns" || type === "column";
 }
 
 function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.Element {
@@ -382,19 +423,24 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           )}
         </If>
       );
-    case "list":
+    case "bulleted":
+    case "numbered":
       return (
-        <If when={props.block.type === "list" ? props.block : undefined}>
+        <If when={props.block.type === "bulleted" || props.block.type === "numbered" ? props.block : undefined}>
           {(b) => (
-            <ListBlockView
+            <ListItemBlockView
               block={b()}
+              ordinal={props.ordinal ?? 0}
+              depth={props.depth ?? 0}
               notes={props.notes}
               issues={props.issues}
+              focused={props.focusedBlockId === b().id}
               focusRequest={props.focusRequest}
               onFocus={() => props.onFocusBlock?.(b().id)}
               onFocusAdjacent={(dir) => props.onFocusAdjacent?.(b().id, dir)}
+              onSplit={(before, after) => props.onSplitListItem?.(b().id, before, after)}
+              onMergeBackward={props.onMergeBackward ? () => props.onMergeBackward?.(b().id) : undefined}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
               onEditorTelemetry={props.onEditorTelemetry}
@@ -413,10 +459,9 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               focusRequest={props.focusRequest}
               onFocus={() => props.onFocusBlock?.(b().id)}
               onFocusAdjacent={(dir) => props.onFocusAdjacent?.(b().id, dir)}
-              onSplit={props.onSplitBlock ? (s, e) => props.onSplitBlock?.(b().id, s, e) : undefined}
+              onSplit={(before, after) => props.onSplitListItem?.(b().id, before, after)}
               onMergeBackward={props.onMergeBackward ? () => props.onMergeBackward?.(b().id) : undefined}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
-              onInsertAfter={(nb) => props.onInsertAfter(b().id, nb)}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
               onEditorTelemetry={props.onEditorTelemetry}
@@ -461,9 +506,14 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               focusRequest={props.focusRequest}
               onFocus={() => props.onFocusBlock?.(b().id)}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
+              onAddChild={() => {
+                const child: DocBlock = { id: makeBlockId(), type: "prose", text: "" };
+                props.onUpdateBlock(b().id, { ...b(), collapsed: false, children: [child, ...(b().children ?? [])] });
+                props.onRequestFocus?.({ blockId: child.id, caret: "start" });
+              }}
               onOpenNote={props.onOpenNote}
               onOpenIssue={props.onOpenIssue}
-              renderChild={(child, prevChild) => renderNestedChild(child, props, prevChild)}
+              renderChildren={(children) => renderChildBlocks(children, props)}
             />
           )}
         </If>
@@ -571,22 +621,24 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
           {(b) => {
             const dropCol = () => {
               const dt = props.dropTarget;
-              return dt?.kind === "into-column" && dt.columnsBlockId === b().id ? dt.colIndex : undefined;
+              return dt?.kind === "into-column" ? dt.columnId : undefined;
             };
             return (
               <ColumnsBlockView
                 block={b()}
-                dropColumnIndex={dropCol()}
+                dropColumnId={dropCol()}
                 onUpdate={(next) => props.onUpdateBlock(b().id, next)}
                 onRemoveColumn={props.onRemoveColumn ? (cIdx) => props.onRemoveColumn?.(b().id, cIdx) : undefined}
                 onUnstack={props.onUnstackColumns ? () => props.onUnstackColumns?.(b().id) : undefined}
-                onColumnLayout={props.onColumnLayout ? (cIdx, bounds) => props.onColumnLayout?.(b().id, cIdx, bounds) : undefined}
-                renderChild={(child, prevChild) => renderNestedChild(child, props, prevChild)}
+                onColumnLayout={props.onColumnLayout}
+                renderChildren={(children) => renderChildBlocks(children, props)}
               />
             );
           }}
         </If>
       );
+    case "column":
+      return renderChildBlocks(() => props.block.children ?? [], props);
     case "pageBreak":
       return (
         <If when={props.block.type === "pageBreak" ? props.block : undefined}>
@@ -695,7 +747,7 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
 function gutterTopClass(block: DocBlock, compact: boolean): string {
   // A column's first child hangs its handles where the columns block's own would sit, so those move up beside its floating controls.
   if (block.type === "columns") return "-top-6";
-  if (block.type === "todo" || block.type === "list") {
+  if (block.type === "todo" || block.type === "bulleted" || block.type === "numbered") {
     return compact ? "top-1" : "top-0.5";
   }
   if (block.type === "prose") {
@@ -716,7 +768,13 @@ export function BlockItem(props: BlockItemProps) {
   const compact = () => (props.depth ?? 0) > 0 || props.compactGutter === true;
   // Toggle and column children start on their parent's text edge; their handles hang in the parent's indent.
   const nested = () => (props.depth ?? 0) > 0;
-  const compactLine = () => props.block.type === "todo" || props.block.type === "list";
+  const compactLine = () => props.block.type === "todo" || props.block.type === "bulleted" || props.block.type === "numbered";
+  const childCount = () => (laysOutOwnChildren(props.block.type) ? 0 : (props.block.children ?? []).length);
+  const childrenCollapsed = () => props.block.collapsed === true;
+  const setChildrenCollapsed = (collapsed: boolean) => {
+    const { collapsed: _was, ...rest } = props.block;
+    props.onUpdateBlock(props.block.id, collapsed ? { ...rest, collapsed: true } : rest);
+  };
   const blockPresences = () => filterRemotePresences(props.presences ?? []).filter((p) => p.nodeId === props.block.id || p.selector === props.block.id);
   const isSelectedSubtle = () =>
     !isCardLikeBlock(props.block.type) && (props.focusedBlockId === props.block.id || props.highlighted === true || blockPresences().length > 0);
@@ -731,7 +789,7 @@ export function BlockItem(props: BlockItemProps) {
     if (!draggedId || draggedId === props.block.id) return false;
     if (props.block.type === "media") return true;
     if (props.block.type === "columns") {
-      const remainingCols = props.block.columns.filter((col) => col.blocks.some((cb) => cb.id !== draggedId));
+      const remainingCols = columnsOf(props.block).filter((col) => (col.children ?? []).some((cb) => cb.id !== draggedId));
       return remainingCols.length > 0 && remainingCols.length < MAX_MEDIA_ROW_COLUMNS;
     }
     return false;
@@ -765,11 +823,9 @@ export function BlockItem(props: BlockItemProps) {
       props.onReplaceDoc(nextBlocks);
       return;
     }
-    const existingHost = curBlocks.find((b) => b.type === "columns" && b.columns.some((c) => c.blocks.some((cb) => cb.id === targetBlock.id)));
-    const updatedTarget =
-      targetBlock.type === "columns"
-        ? findBlockById(nextBlocks, targetBlock.id)
-        : nextBlocks.find((b) => b.type === "columns" && b.columns.some((c) => c.blocks.some((cb) => cb.id === targetBlock.id)));
+    const hostsTarget = (b: DocBlock) => b.type === "columns" && columnsOf(b).some((c) => (c.children ?? []).some((cb) => cb.id === targetBlock.id));
+    const existingHost = curBlocks.find(hostsTarget);
+    const updatedTarget = targetBlock.type === "columns" ? findBlockById(nextBlocks, targetBlock.id) : nextBlocks.find(hostsTarget);
     props.onDeleteBlock(draggedId);
     if (updatedTarget && updatedTarget.type === "columns") {
       const updateTargetId = targetBlock.type === "columns" ? targetBlock.id : (existingHost?.id ?? targetBlock.id);
@@ -805,9 +861,11 @@ export function BlockItem(props: BlockItemProps) {
     onExtendSelection: (blockId, dir) => props.onExtendSelection?.(blockId, dir),
     onUndoFallback: () => props.onUndoFallback?.() ?? false,
     onRedoFallback: () => props.onRedoFallback?.() ?? false,
+    onIndent: (blockId, outdent) => props.onIndentBlock?.(blockId, outdent),
   };
 
   let blockRef: ViewRef | undefined;
+  let childrenRef: ViewRef | undefined;
   useVdpNode({
     testId: `doc-block-${props.block.id}`,
     role: "group",
@@ -1030,6 +1088,14 @@ export function BlockItem(props: BlockItemProps) {
               <Icon name="add" size={13} tone="muted" />
               <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.insertAfter")}</Text>
             </MenuItem>
+            <If when={childCount() > 0}>
+              <MenuItem testID={`doc-menu-fold-${props.block.id}`} onSelect={() => setChildrenCollapsed(!childrenCollapsed())} class={menuItemClass}>
+                <Icon name={childrenCollapsed() ? "next" : "choose"} size={13} tone="muted" />
+                <Text class="min-w-0 flex-1 truncate text-xs text-ink">
+                  {childrenCollapsed() ? t("web.note.doc.expandChildren") : t("web.note.doc.collapseChildren")}
+                </Text>
+              </MenuItem>
+            </If>
             <MenuSeparator class="my-1 h-px bg-line" />
             <If when={BLOCK_TYPES_WITH_OPTIONS.has(props.block.type)}>
               <Text class="px-2 pt-0.5 pb-0.5 text-2xs font-semibold text-faint">{t("web.note.doc.groupBlockOptions")}</Text>
@@ -1050,34 +1116,6 @@ export function BlockItem(props: BlockItemProps) {
                     </MenuItem>
                   )}
                 </Each>
-              </If>
-              <If when={props.block.type === "list"}>
-                <MenuItem
-                  testID={`doc-list-toggle-ordered-${props.block.id}`}
-                  onSelect={() => {
-                    if (props.block.type === "list") {
-                      props.onUpdateBlock(props.block.id, { ...props.block, ordered: !props.block.ordered });
-                    }
-                  }}
-                  class={menuItemClass}
-                >
-                  <Icon name="indent" size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">
-                    {props.block.type === "list" && props.block.ordered ? t("web.note.doc.bulletedList") : t("web.note.doc.orderedList")}
-                  </Text>
-                </MenuItem>
-                <MenuItem
-                  testID={`doc-list-add-${props.block.id}`}
-                  onSelect={() => {
-                    if (props.block.type === "list") {
-                      props.onUpdateBlock(props.block.id, { ...props.block, items: [...props.block.items, ""] });
-                    }
-                  }}
-                  class={menuItemClass}
-                >
-                  <Icon name="add" size={13} tone="muted" />
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{t("web.note.doc.addBlock")}</Text>
-                </MenuItem>
               </If>
               <If when={props.block.type === "quote"}>
                 <MenuItem
@@ -1222,10 +1260,7 @@ export function BlockItem(props: BlockItemProps) {
                 <MenuItem
                   testID={`doc-turn-into-${opt().key}-${props.block.id}`}
                   onSelect={() => {
-                    const next = turnBlockInto(props.block, opt().type, {
-                      headingLevel: opt().headingLevel,
-                      listOrdered: opt().listOrdered,
-                    });
+                    const next = turnBlockInto(props.block, opt().type, { headingLevel: opt().headingLevel });
                     props.onUpdateBlock(props.block.id, next);
                   }}
                   class={menuItemClass}
@@ -1289,6 +1324,40 @@ export function BlockItem(props: BlockItemProps) {
             }
           </Keyed>
         </RichInlineBlockBridgeContext.Provider>
+        <If when={childCount() > 0}>
+          <If
+            when={!childrenCollapsed()}
+            else={
+              <View
+                role="button"
+                testID={`doc-children-hidden-${props.block.id}`}
+                onPress={() => setChildrenCollapsed(false)}
+                class={`self-start ${childIndentClass}`}
+              >
+                <Text class="text-xs leading-5 text-faint hover:text-muted">{t("web.note.doc.hiddenChildren", { n: childCount() })}</Text>
+              </View>
+            }
+          >
+            <View
+              ref={(el) => {
+                childrenRef = el;
+              }}
+              testID={`doc-children-${props.block.id}`}
+              onLayout={(e) =>
+                props.onBlockLayout?.(`${props.block.id}:children`, {
+                  x: e.bounds.origin.x,
+                  y: e.bounds.origin.y,
+                  width: e.bounds.size.width,
+                  height: e.bounds.size.height,
+                })
+              }
+              class={`min-w-0 gap-0 ${childIndentClass}`}
+            >
+              <VdpAnchor testId={`doc-children-${props.block.id}`} role="list" getRef={() => childrenRef} />
+              {renderChildBlocks(() => props.block.children ?? [], props)}
+            </View>
+          </If>
+        </If>
         <If when={props.blockSuggestion}>
           {(sug) => (
             <View

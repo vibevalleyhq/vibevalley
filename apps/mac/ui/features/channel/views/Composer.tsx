@@ -1,8 +1,8 @@
-import { cleanup, computed, effect, keymap, Picker, signal, Text, untracked, View, type InputRef, type JSX } from "nsh";
+import { computed, effect, keymap, Picker, signal, Text, untracked, View, type InputRef, type JSX } from "nsh";
 import { Input, Progress } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { type Channel, type HostAsrState as AsrSnapshot, ISSUE_STATUS_TONES, isHumanParticipant, type NoteViewContext } from "@vibevalley/protocol";
+import { type Channel, ISSUE_STATUS_TONES, isHumanParticipant, type NoteViewContext } from "@vibevalley/protocol";
 
 import { ButtonLink } from "../../../design/Button";
 import { CompareUploadDialog, type CompareUploadResult } from "../../../design/Compare";
@@ -17,11 +17,11 @@ import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
-import { api, background, reasonOf } from "../../../infra/api";
+import { api, reasonOf } from "../../../infra/api";
 import { importLocalAttachment } from "../../../infra/attachmentFile";
-import { useInterval } from "../../../infra/base/timer";
 import { typedMarks } from "../../../infra/base/typedMarks";
 import { followed } from "../../../infra/channelFollow";
+import { createDictation } from "../../../infra/dictation";
 import { useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { useRouter } from "../../../infra/router";
 import { useIntents } from "../../../infra/state/intent";
@@ -97,34 +97,6 @@ function BoxButton(props: {
   );
 }
 
-const idleAsr: AsrSnapshot = { phase: "idle", micLevel: 0, text: "", partial: "", problem: null };
-
-function formatDictateElapsed(ms: number): string {
-  const sec = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-function joinDictated(committed: string, partial: string): string {
-  const c = committed.trim();
-  const p = partial.trim();
-  if (!c) return p;
-  if (!p) return c;
-  const needSpace = /[A-Za-z0-9]$/u.test(c) && /^[A-Za-z0-9]/u.test(p);
-  return needSpace ? `${c} ${p}` : `${c}${p}`;
-}
-
-function spliceDictated(before: string, dictated: string, after: string): { next: string; caret: number } {
-  if (!dictated) {
-    return { next: `${before}${after}`, caret: before.length };
-  }
-  const needLead = before.length > 0 && !/\s$/u.test(before) && /^[A-Za-z0-9]/u.test(dictated);
-  const lead = needLead ? " " : "";
-  const prefix = `${before}${lead}${dictated}`;
-  return { next: `${prefix}${after}`, caret: prefix.length };
-}
-
 export function Composer(props: {
   channel: Channel | undefined;
   placeholder: string;
@@ -138,15 +110,6 @@ export function Composer(props: {
   const emoji = signal(false);
   const compareOpen = signal(false);
   const focused = signal(false);
-  const asr = signal<AsrSnapshot>(idleAsr);
-  const dictateAnchor = signal<{ before: string; after: string } | undefined>(undefined);
-  const dictateSince = signal<number | undefined>(undefined);
-  const dictateNow = signal(Date.now());
-  const rawRevert = signal<{ raw: string; caret: number } | undefined>(undefined);
-  const dictateId = crypto.randomUUID();
-  let dictatePolling = false;
-  let dictateClosed = false;
-  let applyingDictation = false;
   // Where the caret is (and the selection's end), as the input last said; `placed` moves it.
   const selection = signal({ start: 0, end: 0 });
   const placed = signal<{ start: number; end?: number } | undefined>(undefined);
@@ -193,136 +156,32 @@ export function Composer(props: {
     opened: (path) => router.navigate(path),
     edited: (value) => {
       problem.set(undefined);
-      if (!applyingDictation) rawRevert.set(undefined);
+      dictation.edited();
       if (at) drafts.text(at, value);
     },
     sent: () => {
-      rawRevert.set(undefined);
-      if (asr().phase !== "idle") void stopDictation(true);
+      dictation.edited();
+      if (dictation.active()) void dictation.stop(true);
       const id = props.channel?.id;
       if (id) drafts.clear(id);
     },
   });
 
-  const applyDictationText = (next: string, caret: number) => {
-    applyingDictation = true;
-    try {
-      put(next, caret);
-    } finally {
-      applyingDictation = false;
-    }
-  };
-
-  const applyDictationState = (next: AsrSnapshot) => {
-    asr.set(next);
-    if (next.phase === "listening") {
-      if (dictateSince() === undefined) {
-        const at = Date.now();
-        dictateSince.set(at);
-        dictateNow.set(at);
-      }
-    } else if (next.phase === "idle") {
-      dictateSince.set(undefined);
-    }
-    if (next.problem) {
-      problem.set(next.problem);
-    }
-    const anchor = dictateAnchor();
-    const live = joinDictated(next.text, next.partial);
-    if (anchor && live) {
-      const merged = spliceDictated(anchor.before, live, anchor.after);
-      applyDictationText(merged.next, merged.caret);
-    }
-    if (next.phase === "idle") {
-      if (anchor && next.rawText !== undefined && next.rawText.trim() !== "" && next.rawText.trim() !== next.text.trim()) {
-        const rawMerged = spliceDictated(anchor.before, next.rawText, anchor.after);
-        rawRevert.set({ raw: rawMerged.next, caret: rawMerged.caret });
-      } else {
-        rawRevert.set(undefined);
-      }
-      dictateAnchor.set(undefined);
-    }
-  };
-
-  const dictateElapsed = () => {
-    const started = dictateSince();
-    return started === undefined ? "0:00" : formatDictateElapsed(dictateNow() - started);
-  };
-
-  const revertDictatedRaw = (revert: { raw: string; caret: number }) => {
-    applyDictationText(revert.raw, revert.caret);
-    rawRevert.set(undefined);
-  };
-
-  const asrOps = { start: api.host.asrStart, stop: api.host.asrStop, state: api.host.asrState } as const;
-  const callAsr = async (op: keyof typeof asrOps) => {
-    const state = await asrOps[op]({ id: dictateId });
-    if (dictateClosed && op === "start") {
-      background(api.host.asrStop({ id: dictateId }));
-      return;
-    }
-    if (!dictateClosed) applyDictationState(state);
-  };
-
-  const stopDictation = async (discardAnchor = false) => {
-    if (discardAnchor) {
-      dictateAnchor.set(undefined);
-      dictateSince.set(undefined);
-      rawRevert.set(undefined);
-    }
-    try {
-      await callAsr("stop");
-    } catch (error) {
-      problem.set(error instanceof Error ? error.message : String(error));
-    }
-  };
-
+  const dictation = createDictation({
+    getText: () => box.text(),
+    getSelection: () => selection(),
+    apply: (next, caret) => put(next, caret),
+    onProblem: (message, refused) => {
+      problem.set(message);
+      if (refused) toast(message, "bad");
+    },
+  });
   const toggleDictation = async () => {
     if (!props.channel) return;
-    if (asr().phase !== "idle") {
-      await stopDictation(false);
-      return;
-    }
-    problem.set(undefined);
-    rawRevert.set(undefined);
-    const { start, end } = untracked(selection);
-    const current = untracked(box.text);
-    const safeStart = Math.max(0, Math.min(start, current.length));
-    const safeEnd = Math.max(safeStart, Math.min(end, current.length));
-    dictateAnchor.set({ before: current.slice(0, safeStart), after: current.slice(safeEnd) });
-    try {
-      await callAsr("start");
-    } catch (error) {
-      dictateAnchor.set(undefined);
-      dictateSince.set(undefined);
-      const message = error instanceof Error ? error.message : String(error);
-      problem.set(message);
-      toast(message, "bad");
-    }
+    if (!dictation.active()) problem.set(undefined);
+    await dictation.toggle();
   };
 
-  useInterval(() => {
-    if (dictateSince() !== undefined) dictateNow.set(Date.now());
-    if (dictatePolling || asr().phase === "idle") return;
-    dictatePolling = true;
-    void callAsr("state")
-      .catch((error: unknown) => {
-        dictateAnchor.set(undefined);
-        dictateSince.set(undefined);
-        asr.set(idleAsr);
-        problem.set(error instanceof Error ? error.message : String(error));
-      })
-      .finally(() => {
-        dictatePolling = false;
-      });
-  }, 80);
-
-  cleanup(() => {
-    dictateClosed = true;
-    if (asr().phase !== "idle") {
-      background(api.host.asrStop({ id: dictateId }));
-    }
-  });
   // The system's open panel (VibeValley's hidden file input); the picked files come with their bytes.
   const pick = async () => attach(readFiles(await Picker.pickFiles({ multiple: true })));
   const attach = (files: readonly File[]) => {
@@ -614,31 +473,31 @@ export function Composer(props: {
           onPaste={(e) => attach(e.files ?? [])}
           class="max-h-50 min-h-12 w-full px-3 pt-2.5 pb-1.5 text-sm text-ink"
         />
-        <If when={asr().phase !== "idle"}>
+        <If when={dictation.phase() !== "idle"}>
           <View
             testID="composer-dictating"
             accessibilityLabel={
-              asr().phase === "connecting"
+              dictation.phase() === "connecting"
                 ? t("web.channel.composer.dictateConnecting")
-                : asr().phase === "finishing"
+                : dictation.phase() === "finishing"
                   ? t("web.channel.composer.dictateFinishing")
-                  : asr().phase === "polishing"
+                  : dictation.phase() === "polishing"
                     ? t("web.channel.composer.dictatePolishing")
                     : t("web.channel.composer.dictateListening")
             }
             class="mx-2 mb-1.5 h-10 flex-row items-center gap-3 rounded-xl border border-line-strong bg-elevated px-3 shadow-raise"
           >
             <If
-              when={asr().phase === "listening"}
+              when={dictation.phase() === "listening"}
               else={
                 <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                  <If when={asr().phase === "polishing"} else={<Dot tone="berry" size={8} ring={false} class={motionClass("animate-pulse")} />}>
+                  <If when={dictation.phase() === "polishing"} else={<Dot tone="berry" size={8} ring={false} class={motionClass("animate-pulse")} />}>
                     <Icon name="generate" size={14} tone="warn-ink" />
                   </If>
-                  <Text class={`text-xs font-medium ${asr().phase === "polishing" ? "text-warn-ink" : "text-ink"}`}>
-                    {asr().phase === "connecting"
+                  <Text class={`text-xs font-medium ${dictation.phase() === "polishing" ? "text-warn-ink" : "text-ink"}`}>
+                    {dictation.phase() === "connecting"
                       ? t("web.channel.composer.dictateConnecting")
-                      : asr().phase === "finishing"
+                      : dictation.phase() === "finishing"
                         ? t("web.channel.composer.dictateFinishing")
                         : t("web.channel.composer.dictatePolishing")}
                   </Text>
@@ -649,7 +508,7 @@ export function Composer(props: {
                 <View class="shrink-0 flex-row items-center gap-2">
                   <Dot tone="berry" size={8} ring={false} class={motionClass("animate-pulse")} />
                   <Text testID="composer-dictate-timer" class="text-xs font-medium text-ink tabular-nums">
-                    {dictateElapsed()}
+                    {dictation.elapsed()}
                   </Text>
                 </View>
                 <View class="min-w-0 flex-1 items-center justify-center overflow-hidden">
@@ -659,7 +518,7 @@ export function Composer(props: {
                     bars={32}
                     tone="ink"
                     active={true}
-                    level={asr().micLevel}
+                    level={dictation.level()}
                     label={t("web.channel.composer.dictateListening")}
                   />
                 </View>
@@ -700,23 +559,21 @@ export function Composer(props: {
               <Text class="min-w-0 flex-1 truncate text-xs text-muted">{t("web.channel.composer.runningHint")}</Text>
             </View>
           </If>
-          <If when={asr().phase === "idle"}>
-            <If when={rawRevert()}>
-              {(revert) => (
-                <View
-                  role="button"
-                  testID="composer-dictate-revert"
-                  accessibilityLabel={t("web.channel.composer.dictateRevertRaw")}
-                  onPress={() => revertDictatedRaw(revert())}
-                  class="h-6 flex-row items-center gap-1 rounded-full bg-hover px-2 hover:bg-selected active:translate-y-px"
-                >
-                  <Icon name="undo" size={12} tone="muted" />
-                  <Text class="text-2xs font-medium text-muted">{t("web.channel.composer.dictateRevertRaw")}</Text>
-                </View>
-              )}
+          <If when={dictation.phase() === "idle"}>
+            <If when={dictation.raw() !== undefined}>
+              <View
+                role="button"
+                testID="composer-dictate-revert"
+                accessibilityLabel={t("web.channel.composer.dictateRevertRaw")}
+                onPress={() => dictation.revert()}
+                class="h-6 flex-row items-center gap-1 rounded-full bg-hover px-2 hover:bg-selected active:translate-y-px"
+              >
+                <Icon name="undo" size={12} tone="muted" />
+                <Text class="text-2xs font-medium text-muted">{t("web.channel.composer.dictateRevertRaw")}</Text>
+              </View>
             </If>
           </If>
-          <If when={asr().phase === "idle"}>
+          <If when={dictation.phase() === "idle"}>
             <BoxButton
               icon="record"
               iconSize={14}

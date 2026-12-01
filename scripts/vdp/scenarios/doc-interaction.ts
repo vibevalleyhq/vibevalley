@@ -17,7 +17,8 @@ function docOf(prose: string) {
     blocks: [
       { id: "di_h1", type: "heading", level: 1, text: "Refresh token rollout" },
       { id: "di_p1", type: "prose", text: prose },
-      { id: "di_list", type: "list", ordered: false, items: ["Check the lock metrics", "Page the on-call"] },
+      { id: "di_list", type: "bulleted", text: "Check the lock metrics" },
+      { id: "di_list_2", type: "bulleted", text: "Page the on-call" },
     ],
   };
 }
@@ -109,7 +110,7 @@ export const docInteractionScenario = defineScenario({
     await v.settle(50);
     await v.key("escape");
     await v.settle(50);
-    const list0 = await boundsOf(v, "doc-list-item-di_list-1");
+    const list0 = await boundsOf(v, "doc-list-item-di_list_2");
     await v.click(Math.round(list0.x + 40), Math.round(list0.y + 10));
     await v.settle(50);
     await v.key("tab");

@@ -861,7 +861,7 @@
  {
   "op": "note.doc.appendBlock",
   "name": "note_doc_append_block",
-  "description": "向 doc 笔记的 structure/doc.json 追加或按 afterBlockId 插入一个 DocBlock（heading/paragraph/bulletList/todo/toggle/code/table/chart/genui/embedNote/embedIssue 等）。",
+  "description": "向 doc 笔记的 structure/doc.json 追加或按 afterBlockId 插入一个 DocBlock（heading/prose/bulleted/numbered/todo/toggle/columns/code/table/chart/baseEmbed/issueCard 等）。",
   "parameters": {
    "additionalProperties": true,
    "properties": {
@@ -870,7 +870,7 @@
      "type": "string"
     },
     "block": {
-     "description": "要插入的 DocBlock 对象（含 id、type 及对应字段）",
+     "description": "要插入的 DocBlock 对象（含 id、type 及对应字段）。层级只有 children 一种：列表一项一块（bulleted / numbered / todo，子项放 children），toggle 只有 title、正文放 children，columns 的 children 是 column 块、每栏内容放 column 的 children",
      "type": "object"
     },
     "id": {

@@ -8,6 +8,7 @@ import { createAppDesignHost, installMotionReporter } from "./app/DesignHost";
 import { DesignHostProvider } from "./design/host";
 import { applyMotion } from "./design/motion";
 import { DevToolsApp } from "./features/devtools/DevToolsApp";
+import { dictateSlot } from "./features/voice";
 import { act, viewName } from "./infra/bridge";
 import { useBridge } from "./infra/bridged";
 import { readHostMotion } from "./infra/hostParams";
@@ -31,7 +32,7 @@ const views: Record<string, Component> = {
   devtools: DevToolsApp,
   sidebar: Sidebar,
   palette: Palette,
-  "workspace-chat": WorkspaceChatPane,
+  "workspace-chat": () => <WorkspaceChatPane dictate={dictateSlot} />,
   probe: BridgeProbe,
 };
 

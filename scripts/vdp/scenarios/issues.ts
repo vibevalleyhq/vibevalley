@@ -55,7 +55,8 @@ export const issuesScenario = defineScenario({
             ["`rate_limit::Fallback`", "Redis 断连降级本地令牌桶", "下游抖动期间网关保持可用"],
           ],
         },
-        { id: "rfc_list", type: "list", ordered: false, items: ["紧邻列表项保持紧凑排版节奏，禁止左侧多余空白", "长文件路径与中英文技术术语混排自动软换行"] },
+        { id: "rfc_list", type: "bulleted", text: "紧邻列表项保持紧凑排版节奏，禁止左侧多余空白" },
+        { id: "rfc_list_2", type: "bulleted", text: "长文件路径与中英文技术术语混排自动软换行" },
         { id: "rfc_todo_1", type: "todo", checked: true, text: "已合入 PostgreSQL 连接池空闲回收 PR #412 与慢查询指标" },
         { id: "rfc_todo_2", type: "todo", checked: false, text: "与控制台 #10 联调 429 Retry-After 横幅及静默重试流程" },
         {

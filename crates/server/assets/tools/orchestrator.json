@@ -1583,7 +1583,7 @@
      "type": "string"
     },
     "block": {
-     "description": "要插入的 DocBlock 对象（含 id、type 及对应字段）",
+     "description": "要插入的 DocBlock 对象（含 id、type 及对应字段）。层级只有 children 一种：列表一项一块（bulleted / numbered / todo，子项放 children），toggle 只有 title、正文放 children，columns 的 children 是 column 块、每栏内容放 column 的 children",
      "type": "object"
     },
     "id": {

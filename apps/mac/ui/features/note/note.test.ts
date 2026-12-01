@@ -59,7 +59,7 @@ test("infers all 3+1 note primitives from canonical filenames and standard forma
 test("buildDocFromMarkdown delegates to Rust VvCore bridge with headless fallback", () => {
   const stubBlocks: DocBlock[] = [
     { id: "b1", type: "heading", level: 2, text: "Roadmap" },
-    { id: "b2", type: "list", ordered: false, items: ["Ship UI"] },
+    { id: "b2", type: "bulleted", text: "Ship UI" },
     { id: "b3", type: "todo", checked: true, text: "Run checks" },
     { id: "b4", type: "quote", text: "Ship small" },
     { id: "b5", type: "divider" },
@@ -77,7 +77,7 @@ test("buildDocFromMarkdown delegates to Rust VvCore bridge with headless fallbac
     expect(forwarded).toBe(md);
     expect(doc.version).toBe(1);
     expect(doc.blocks.some((b) => b.type === "heading" && b.text === "Roadmap")).toBe(true);
-    expect(doc.blocks.some((b) => b.type === "list" && b.items.includes("Ship UI"))).toBe(true);
+    expect(doc.blocks.some((b) => b.type === "bulleted" && b.text === "Ship UI")).toBe(true);
     expect(doc.blocks.some((b) => b.type === "todo" && b.checked && b.text === "Run checks")).toBe(true);
     expect(doc.blocks.some((b) => b.type === "quote" && b.text === "Ship small")).toBe(true);
     expect(doc.blocks.some((b) => b.type === "divider")).toBe(true);

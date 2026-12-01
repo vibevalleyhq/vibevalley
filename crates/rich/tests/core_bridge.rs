@@ -87,7 +87,9 @@ fn quickjs_native_module_calls_vv_core_synchronously() {
 
         const blocks = rich.markdownToBlocks("## Roadmap\n- Ship UI\n- [x] Run checks\n> Ship small\n---\n$$E = mc^2$$\n");
         if (!blocks.some((b) => b.type === "heading" && b.text === "Roadmap")) throw new Error("markdownToBlocks heading failed");
-        if (!blocks.some((b) => b.type === "list" && b.items.includes("Ship UI"))) throw new Error("markdownToBlocks list failed");
+        if (!blocks.some((b) => b.type === "bulleted" && b.text === "Ship UI")) throw new Error("markdownToBlocks list failed");
+        const ordinals = rich.docListOrdinals([true, true, false, true]);
+        if (ordinals.join(",") !== "1,2,0,1") throw new Error("docListOrdinals failed: " + ordinals.join(","));
         if (!blocks.some((b) => b.type === "todo" && b.checked && b.text === "Run checks")) throw new Error("markdownToBlocks todo failed");
         if (!blocks.some((b) => b.type === "quote" && b.text === "Ship small")) throw new Error("markdownToBlocks quote failed");
         if (!blocks.some((b) => b.type === "divider")) throw new Error("markdownToBlocks divider failed");

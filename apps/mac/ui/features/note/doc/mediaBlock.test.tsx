@@ -52,19 +52,19 @@ describe("arrangeMediaBlocksSideBySide", () => {
     const colsBlock = twoCols.find((b) => b.type === "columns");
     expect(colsBlock?.type).toBe("columns");
     if (colsBlock?.type !== "columns") throw new Error("expected columns block");
-    expect(colsBlock.columns.map((c) => c.blocks.map((b) => b.id))).toEqual([["m1"], ["m2"]]);
+    expect(colsBlock.children?.map((c) => c.children?.map((b) => b.id))).toEqual([["m1"], ["m2"]]);
 
     const threeCols = arrangeMediaBlocksSideBySide(twoCols, "m3", colsBlock.id, "left");
     const cols3 = threeCols.find((b) => b.type === "columns");
     expect(cols3?.type).toBe("columns");
     if (cols3?.type !== "columns") throw new Error("expected 3-col block");
-    expect(cols3.columns.map((c) => c.blocks.map((b) => b.id))).toEqual([["m3"], ["m1"], ["m2"]]);
+    expect(cols3.children?.map((c) => c.children?.map((b) => b.id))).toEqual([["m3"], ["m1"], ["m2"]]);
 
     const fourCols = arrangeMediaBlocksSideBySide(threeCols, "m4", "m1", "right");
     const cols4 = fourCols.find((b) => b.type === "columns");
     expect(cols4?.type).toBe("columns");
     if (cols4?.type !== "columns") throw new Error("expected 4-col block");
-    expect(cols4.columns.map((c) => c.blocks.map((b) => b.id))).toEqual([["m3"], ["m1"], ["m4"], ["m2"]]);
+    expect(cols4.children?.map((c) => c.children?.map((b) => b.id))).toEqual([["m3"], ["m1"], ["m4"], ["m2"]]);
 
     const capped = arrangeMediaBlocksSideBySide(fourCols, "m5", cols4.id, "right");
     expect(capped).toEqual(fourCols);
@@ -73,7 +73,7 @@ describe("arrangeMediaBlocksSideBySide", () => {
     expect(regrouped[0]?.id).toBe("m1");
     expect(regrouped[1]?.type).toBe("columns");
     if (regrouped[1]?.type === "columns") {
-      expect(regrouped[1].columns.map((c) => c.blocks.map((b) => b.id))).toEqual([["m2"], ["m3"]]);
+      expect(regrouped[1].children?.map((c) => c.children?.map((b) => b.id))).toEqual([["m2"], ["m3"]]);
     }
   });
 });

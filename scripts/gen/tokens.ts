@@ -275,6 +275,59 @@ function formatRsArray(name: string, values: readonly string[]): string {
   return `const ${name}: [u32; ${values.length}] = [\n${lines}\n];`;
 }
 
+/** `UiPalette` field → semantic token it is drawn with (`crates/rich/src/theme.rs`); inline code sits on `side`, as the pages draw it. */
+const UI_PALETTE_TOKENS = [
+  ["page", "page"],
+  ["side", "side"],
+  ["ink", "ink"],
+  ["muted", "muted"],
+  ["faint", "faint"],
+  ["line", "line"],
+  ["hover", "hover"],
+  ["selected", "selected"],
+  ["accent", "accent"],
+  ["leaf", "leaf"],
+  ["wheat", "wheat"],
+  ["berry", "berry"],
+  ["water", "water"],
+  ["ok_soft", "ok-soft"],
+  ["ok_ink", "ok-ink"],
+  ["bad_soft", "bad-soft"],
+  ["warn_ink", "warn-ink"],
+  ["code_surface", "code-bg"],
+  ["code_ink", "code-ink"],
+  ["inline_code_bg", "side"],
+] as const satisfies readonly (readonly [string, keyof SemanticMode])[];
+
+function rsColor(hex: string): string {
+  const clean = hex.startsWith("#") ? hex.slice(1).toLowerCase() : hex.toLowerCase();
+  if (clean.length === 6) return `rgb(0x${clean})`;
+  if (clean.length === 8) return `rgba(0x${clean.slice(0, 4)}_${clean.slice(4)})`;
+  throw new Error(`UiPalette colors need 6- or 8-digit hex, got "${hex}"`);
+}
+
+function renderUiPaletteMode(name: string, mode: SemanticMode): string {
+  const fields = UI_PALETTE_TOKENS.map(([field, token]) => `        ${field}: ${rsColor(mode[token])}.to_hsla(),`).join("\n");
+  return `    pub const ${name}: Self = Self {\n${fields}\n    };`;
+}
+
+export function renderUiPaletteRs(tokens: DesignTokens): string {
+  return [
+    "// Generated from design/tokens.json by scripts/gen/tokens.ts — do not edit by hand.",
+    "",
+    "use nsh_core::prelude::{rgb, rgba};",
+    "",
+    "use crate::theme::UiPalette;",
+    "",
+    "impl UiPalette {",
+    renderUiPaletteMode("LIGHT", tokens.semantic.light),
+    "",
+    renderUiPaletteMode("DARK", tokens.semantic.dark),
+    "}",
+    "",
+  ].join("\n");
+}
+
 export function renderThemeTokensRs(tokens: DesignTokens): string {
   const d = tokens.semantic.dark;
   const l = tokens.semantic.light;
@@ -347,6 +400,7 @@ export function generateTokenTargets(tokens: DesignTokens, rootDir = root): Targ
     { path: themeJsonPath, content: themeContent },
     { path: nshJsonPath, content: renderNshJson(tokens, nshRaw) },
     { path: themeTokensRsPath, content: renderThemeTokensRs(tokens) },
+    { path: resolve(rootDir, "crates/rich/src/theme_palette.rs"), content: renderUiPaletteRs(tokens) },
     { path: siteCssPath, content: syncSiteGlobalCss(tokens, siteCssRaw) },
   ];
 

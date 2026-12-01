@@ -280,12 +280,17 @@ const planDocBlocks: DocBlock[] = [
   { id: "b1", type: "heading", level: 2, text: "目标" },
   { id: "b2", type: "prose", text: "卡片拖到别的列就改状态，拖到同列就排序；松手前看得到落点。" },
   { id: "b3", type: "heading", level: 2, text: "做法" },
+  { id: "b4", type: "numbered", text: "按下时量好每列和每张卡的位置" },
   {
-    id: "b4",
-    type: "list",
-    ordered: false,
-    items: ["按下时量好每列和每张卡的位置", "拖动时画一张影子卡，不动原卡", "松手时发 issue.status.update"],
+    id: "b5",
+    type: "numbered",
+    text: "拖动时画一张影子卡，不动原卡",
+    children: [
+      { id: "b5a", type: "bulleted", text: "影子卡跟着指针走" },
+      { id: "b5b", type: "bulleted", text: "原卡留在原位变淡" },
+    ],
   },
+  { id: "b6", type: "numbered", text: "松手时发 issue.status.update" },
 ];
 
 const loginDocBlocks: DocBlock[] = [
@@ -298,7 +303,8 @@ const deckDocBlocks: DocBlock[] = [
   { id: "s1_p", type: "prose", text: "田头周会" },
   { id: "pb_1", type: "pageBreak", title: "做完的", speakerNotes: "拖拽的手感还要再调。" },
   { id: "s2_h", type: "heading", level: 2, text: "做完的" },
-  { id: "s2_l", type: "list", ordered: false, items: ["看板拖拽", "登录过期回跳"] },
+  { id: "s2_l1", type: "bulleted", text: "看板拖拽" },
+  { id: "s2_l2", type: "bulleted", text: "登录过期回跳" },
 ];
 
 const initialFilesByNote = (): Map<string, Map<string, NoteFileContent>> => {

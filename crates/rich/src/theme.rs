@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use nsh_core::prelude::{AdaptiveColor, Hsla, rgb, rgba};
+use nsh_core::prelude::{AdaptiveColor, Hsla, rgba};
 use vibevalley_pele::ThemePalette as PeleThemePalette;
 use vibevalley_shiki::{RawTheme, RawThemeSetting, RawTokenSettings, ScopePatternList, ThemeType};
 
@@ -21,7 +21,8 @@ pub const DIAGRAM_FONT_SANS: &str = "PingFang SC, -apple-system, BlinkMacSystemF
 /// Preferred monospace font stack for code blocks and SVG diagrams.
 pub const CODE_FONT_MONO: &str = "Menlo, ui-monospace, SFMono-Regular, monospace";
 
-/// Resolved `nsh_core` colors for a single appearance mode (light or dark), matching `theme.json`.
+/// Resolved `nsh_core` colors for a single appearance mode (light or dark). `LIGHT` and `DARK` are generated from
+/// `design/tokens.json` into `theme_palette.rs` (`just gen-tokens`).
 #[derive(Debug, Clone, Copy)]
 pub struct UiPalette {
     pub page: Hsla,
@@ -47,53 +48,6 @@ pub struct UiPalette {
 }
 
 impl UiPalette {
-    pub const LIGHT: Self = Self {
-        page: rgb(0xfcfcfb).to_hsla(),
-        side: rgb(0xf6f5f3).to_hsla(),
-        ink: rgb(0x1c1917).to_hsla(),
-        muted: rgb(0x5e5852).to_hsla(),
-        faint: rgb(0x716a64).to_hsla(),
-        line: rgba(0x1c19_1714).to_hsla(),
-        hover: rgba(0x1c19_170a).to_hsla(),
-        selected: rgba(0x1c19_1711).to_hsla(),
-        accent: rgb(0x4d7a2a).to_hsla(),
-        leaf: rgb(0x74a046).to_hsla(),
-        wheat: rgb(0xe5a93c).to_hsla(),
-        berry: rgb(0xa83a2c).to_hsla(),
-        water: rgb(0x2c6aa3).to_hsla(),
-        ok_soft: rgb(0xe8f0de).to_hsla(),
-        ok_ink: rgb(0x3b6125).to_hsla(),
-        bad_soft: rgb(0xf8e4e0).to_hsla(),
-        warn_ink: rgb(0x94531f).to_hsla(),
-        // Matches CodeBlock.tsx's `mix("ink", 0.06)` over warm `page`.
-        code_surface: rgb(0xf3f1ee).to_hsla(),
-        code_ink: rgb(0x1c1917).to_hsla(),
-        inline_code_bg: rgba(0x1c19_170f).to_hsla(),
-    };
-
-    pub const DARK: Self = Self {
-        page: rgb(0x151413).to_hsla(),
-        side: rgb(0x1b1a18).to_hsla(),
-        ink: rgb(0xecebe8).to_hsla(),
-        muted: rgb(0xa9a49e).to_hsla(),
-        faint: rgb(0x8b867f).to_hsla(),
-        line: rgba(0xeceb_e81a).to_hsla(),
-        hover: rgba(0xeceb_e80c).to_hsla(),
-        selected: rgba(0xeceb_e814).to_hsla(),
-        accent: rgb(0x7fae4f).to_hsla(),
-        leaf: rgb(0x8dbb5c).to_hsla(),
-        wheat: rgb(0xe5a93c).to_hsla(),
-        berry: rgb(0xe47d6d).to_hsla(),
-        water: rgb(0x6aa6dc).to_hsla(),
-        ok_soft: rgb(0x26331c).to_hsla(),
-        ok_ink: rgb(0xb0d488).to_hsla(),
-        bad_soft: rgb(0x3e231e).to_hsla(),
-        warn_ink: rgb(0xe0a062).to_hsla(),
-        code_surface: rgb(0x1d1c1a).to_hsla(),
-        code_ink: rgb(0xecebe8).to_hsla(),
-        inline_code_bg: rgba(0xeceb_e814).to_hsla(),
-    };
-
     pub const fn for_mode(dark: bool) -> Self {
         if dark { Self::DARK } else { Self::LIGHT }
     }

@@ -5,10 +5,10 @@ import { type Memory, type MemorySourceInfo, MEMORY_KEEP } from "@vibevalley/pro
 
 import { Button } from "../../design/Button";
 import { Select, TextArea, TextInput } from "../../design/Field";
-import { Quiet } from "../../design/layout";
+import { Banner, Quiet } from "../../design/layout";
 import { CountPill } from "../../design/Tag";
 import { createAct } from "../../infra/act";
-import { api, createRequestKey } from "../../infra/api";
+import { api, createRequestKey, reasonOf } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
 import { omitUndefined } from "../../infra/base/omit";
@@ -63,6 +63,23 @@ function Section(props: { title: string; count?: number; aside?: string | undefi
   );
 }
 
+/** The memory could not be read: say so instead of looking empty, with a way to ask again. */
+/** What the banner needs of a failed read: its error, whether it is refetching, and a way to try again. */
+type FailedRead = { readonly error: () => Error | undefined; readonly fetching: () => boolean; readonly refetch: () => void };
+
+function MemoryUnavailable(props: { query: FailedRead }) {
+  return (
+    <View testID="memory-error" class="gap-2">
+      <Banner>{t("web.memory.memory.unavailable", { why: reasonOf(props.query.error()) })}</Banner>
+      <View class="flex-row">
+        <Button size="compact" icon="refresh" testID="memory-retry" disabled={props.query.fetching()} onPress={() => props.query.refetch()}>
+          {t("web.memory.memory.retry")}
+        </Button>
+      </View>
+    </View>
+  );
+}
+
 function recalledText(recalled: number, recalledAt: number | undefined, now: number) {
   const n = Math.round(recalled);
   return recalledAt != null && recalledAt !== 0
@@ -90,6 +107,7 @@ export function MemoryPanel(props: { agent: string }) {
   const shown = signal("");
   const viewQuery = useMemory(() => props.agent);
   const view = computed(() => ready(viewQuery, undefined));
+  const failed = computed(() => view() === undefined && viewQuery.error() !== undefined);
   const forget = createForget(() => props.agent);
   const sessionsById = useSessionsMap();
   const now = useNow();
@@ -117,80 +135,88 @@ export function MemoryPanel(props: { agent: string }) {
   ]);
   return (
     <View testID="memory-panel" class="gap-4">
-      <Text class="text-sm text-muted">{t("web.memory.memory.intro")}</Text>
+      <Text class="text-sm leading-relaxed text-muted">{t("web.memory.memory.intro")}</Text>
+      <If when={failed()}>
+        <MemoryUnavailable query={viewQuery} />
+      </If>
       <If when={hasMultipleSources()}>
         <Sources sources={sourcesList()} />
       </If>
-      <Section title={t("web.memory.memory.issues")} count={done().length} testid="memory-issues">
-        <If when={done().length > 0} else={<Quiet>{t("web.memory.memory.noIssues")}</Quiet>}>
-          <Each of={done()} key={(m) => m.id}>
-            {(m) => (
-              <View class="flex-row overflow-hidden rounded-md border border-line bg-page">
-                <View class="w-0.75 shrink-0 bg-leaf" />
-                <View class="min-w-0 flex-1 gap-0.5 px-3 py-2">
-                  <View class="flex-row flex-wrap gap-2">
-                    <Text class="text-xs font-medium text-ink">{sessionNameOf(m().session)}</Text>
-                    <Text class="text-xs text-muted">{m().repo ?? t("web.memory.memory.allRepos")}</Text>
-                    <Text class="text-xs text-muted">{ago(m().at, now())}</Text>
+      <If when={!failed()}>
+        <Section title={t("web.memory.memory.issues")} count={done().length} testid="memory-issues">
+          <If when={done().length > 0} else={<Quiet>{t("web.memory.memory.noIssues")}</Quiet>}>
+            <View>
+              <Each of={done()} key={(m) => m.id}>
+                {(m, i) => (
+                  <View class={`gap-0.5 py-2 ${i() === 0 ? "" : "border-t border-line"}`}>
+                    <Text class="text-sm text-ink">{m().text}</Text>
+                    <View class="flex-row flex-wrap gap-x-2">
+                      <Text class="text-xs font-medium text-muted">{sessionNameOf(m().session)}</Text>
+                      <Text class="text-xs text-muted">{m().repo ?? t("web.memory.memory.allRepos")}</Text>
+                      <Text class="text-xs text-muted tabular-nums">{ago(m().at, now())}</Text>
+                    </View>
                   </View>
-                  <Text class="text-sm text-ink">{m().text}</Text>
-                </View>
-              </View>
-            )}
-          </Each>
-        </If>
-      </Section>
+                )}
+              </Each>
+            </View>
+          </If>
+        </Section>
+      </If>
       <RecallPreview agent={props.agent} />
       <WriteNote agent={props.agent} withRepo />
-      <Section title={t("web.memory.memory.notes")} count={notes().length} testid="notes">
-        <If when={repos().length > 0}>
-          <View class="flex-row flex-wrap gap-1">
-            <Each of={pills()} key={(p) => p[0]}>
-              {(p) => <Pill testid={`memory-repo-${p()[0] || "all"}`} label={p()[1]} on={shown() === p()[0]} onClick={() => shown.set(p()[0])} />}
-            </Each>
-          </View>
-        </If>
-        <If when={filtered().length > 0} else={<Quiet>{notes().length > 0 ? t("web.memory.memory.emptyHere") : t("web.memory.memory.nothing")}</Quiet>}>
-          <Each of={filtered()} key={(m) => m.id}>
-            {(m) => {
-              const src = computed(() => {
-                const source = m().source;
-                return source ? sources().get(source) : undefined;
-              });
-              return (
-                <If
-                  when={src()}
-                  else={
-                    <MemoryItem
-                      memory={m()}
-                      faded={m().fading === true}
-                      onForget={() => forget(m().id)}
-                      meta={[
-                        m().repo ?? t("web.memory.memory.allRepos"),
-                        whose(m()),
-                        ago(m().at, now()),
-                        m().recalled > 0 ? recalledText(m().recalled, m().recalledAt, now()) : t("web.memory.memory.neverRecalled"),
-                      ]}
-                      warning={m().fading ? t("web.memory.memory.fading", { keep: MEMORY_KEEP }) : undefined}
-                    />
-                  }
-                >
-                  {(s) => (
-                    <MemoryItem
-                      memory={m()}
-                      onForget={s().canForget ? () => forget(m().id) : undefined}
-                      meta={[
-                        t("web.memory.memory.inSource", { source: s().label }),
-                        ...(s().canForget ? [] : [t("web.memory.memory.forgetThere", { source: s().label })]),
-                      ]}
-                    />
-                  )}
-                </If>
-              );
-            }}
-          </Each>
-        </If>
-      </Section>
+      <If when={!failed()}>
+        <Section title={t("web.memory.memory.notes")} count={notes().length} testid="notes">
+          <If when={repos().length > 0}>
+            <View class="flex-row flex-wrap gap-1">
+              <Each of={pills()} key={(p) => p[0]}>
+                {(p) => <Pill testid={`memory-repo-${p()[0] || "all"}`} label={p()[1]} on={shown() === p()[0]} onClick={() => shown.set(p()[0])} />}
+              </Each>
+            </View>
+          </If>
+          <If when={filtered().length > 0} else={<Quiet>{notes().length > 0 ? t("web.memory.memory.emptyHere") : t("web.memory.memory.nothing")}</Quiet>}>
+            <View>
+              <Each of={filtered()} key={(m) => m.id}>
+                {(m) => {
+                  const src = computed(() => {
+                    const source = m().source;
+                    return source ? sources().get(source) : undefined;
+                  });
+                  return (
+                    <If
+                      when={src()}
+                      else={
+                        <MemoryItem
+                          memory={m()}
+                          faded={m().fading === true}
+                          onForget={() => forget(m().id)}
+                          meta={[
+                            m().repo ?? t("web.memory.memory.allRepos"),
+                            whose(m()),
+                            ago(m().at, now()),
+                            m().recalled > 0 ? recalledText(m().recalled, m().recalledAt, now()) : t("web.memory.memory.neverRecalled"),
+                          ]}
+                          warning={m().fading ? t("web.memory.memory.fading", { keep: MEMORY_KEEP }) : undefined}
+                        />
+                      }
+                    >
+                      {(s) => (
+                        <MemoryItem
+                          memory={m()}
+                          onForget={s().canForget ? () => forget(m().id) : undefined}
+                          meta={[
+                            t("web.memory.memory.inSource", { source: s().label }),
+                            ...(s().canForget ? [] : [t("web.memory.memory.forgetThere", { source: s().label })]),
+                          ]}
+                        />
+                      )}
+                    </If>
+                  );
+                }}
+              </Each>
+            </View>
+          </If>
+        </Section>
+      </If>
     </View>
   );
 }
@@ -202,9 +228,9 @@ function Sources(props: { sources: MemorySourceInfo[] }) {
     <Section title={t("web.memory.memory.sources")} count={onCount()} testid="memory-sources">
       <Each of={props.sources} key={(s) => s.name}>
         {(s) => (
-          <View class="flex-row flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-line bg-page px-3 py-2">
+          <View class="flex-row flex-wrap items-center gap-x-2 gap-y-0.5 py-1">
             <Text class="text-sm font-medium text-ink">{s().label}</Text>
-            <Text class={`text-xs ${s().on ? "text-accent" : "text-berry"}`}>
+            <Text class={`text-xs font-medium ${s().on ? "text-ok-ink" : "text-berry"}`}>
               {s().on ? t("web.memory.memory.on") : t("web.memory.memory.off", { why: s().off })}
             </Text>
             <If when={s().on}>
@@ -266,8 +292,8 @@ function RecallPreview(props: { agent: string }) {
         />
       </View>
       <If when={hasLines()} else={<Quiet>{where() ? t("web.memory.memory.blank") : t("web.memory.memory.noRepos")}</Quiet>}>
-        <View testID="recall-lines" class="rounded-md border border-line bg-page px-3 py-2">
-          <Text class="text-sm text-ink">{joinedLines()}</Text>
+        <View testID="recall-lines" class="rounded-md bg-side px-3 py-2">
+          <Text class="text-sm leading-relaxed text-ink">{joinedLines()}</Text>
         </View>
       </If>
     </Section>
@@ -278,25 +304,35 @@ function RecallPreview(props: { agent: string }) {
 export function OrchestratorMemoryPanel(props: { agent: string }) {
   const viewQuery = useMemory(() => props.agent);
   const view = computed(() => ready(viewQuery, undefined));
+  const failed = computed(() => viewQuery.error() !== undefined);
   const forget = createForget(() => props.agent);
   const now = useNow();
   return (
-    <If when={view()} else={<Quiet>{t("web.memory.memory.orchestratorReading")}</Quiet>}>
+    <If
+      when={view()}
+      else={
+        <If when={failed()} else={<Quiet>{t("web.memory.memory.orchestratorReading")}</Quiet>}>
+          <MemoryUnavailable query={viewQuery} />
+        </If>
+      }
+    >
       {(v) => (
         <View testID="orchestrator-memory" class="gap-4">
-          <Text class="text-sm text-muted">{t("web.memory.memory.orchestratorIntro")}</Text>
+          <Text class="text-sm leading-relaxed text-muted">{t("web.memory.memory.orchestratorIntro")}</Text>
           <WriteNote agent={props.agent} />
           <Section title={t("web.memory.memory.notes")} count={v().memories.length} testid="notes">
             <If when={v().memories.length > 0} else={<Quiet>{t("web.memory.memory.orchestratorNothing")}</Quiet>}>
-              <Each of={v().memories} key={(m) => m.id}>
-                {(m) => (
-                  <MemoryItem
-                    memory={m()}
-                    onForget={() => forget(m().id)}
-                    meta={[m().author === "user" ? t("web.memory.memory.told") : t("web.memory.memory.orchestratorOwn"), ago(m().at, now())]}
-                  />
-                )}
-              </Each>
+              <View>
+                <Each of={v().memories} key={(m) => m.id}>
+                  {(m) => (
+                    <MemoryItem
+                      memory={m()}
+                      onForget={() => forget(m().id)}
+                      meta={[m().author === "user" ? t("web.memory.memory.told") : t("web.memory.memory.orchestratorOwn"), ago(m().at, now())]}
+                    />
+                  )}
+                </Each>
+              </View>
             </If>
           </Section>
         </View>
@@ -406,19 +442,13 @@ function WriteNote(props: { agent: string; withRepo?: boolean }) {
 }
 
 function MemoryItem(props: { memory: Memory; onForget?: (() => void) | undefined; meta: string[]; faded?: boolean; warning?: string | undefined }) {
-  const hovered = signal(false);
   return (
-    <View
-      testID={`memory-${props.memory.id}`}
-      onMouseEnter={() => hovered.set(true)}
-      onMouseLeave={() => hovered.set(false)}
-      class="group relative flex-row items-start gap-2 rounded-md border border-line bg-page px-3 py-2 pr-14"
-    >
+    <View testID={`memory-${props.memory.id}`} class="group relative -mx-2 flex-row items-start gap-2 rounded-md px-2 py-2 pr-16 hover:bg-hover">
       <View class="min-w-0 flex-1 gap-0.5">
         <Text class={`text-sm ${props.faded === true ? "text-muted" : "text-ink"}`}>{props.memory.text}</Text>
         <View class="flex-row flex-wrap gap-x-2">
           <Each of={props.meta} key="index">
-            {(m) => <Text class="text-xs text-muted">{m()}</Text>}
+            {(m) => <Text class="text-xs text-muted tabular-nums">{m()}</Text>}
           </Each>
           <If when={props.warning}>
             <Text class="text-xs text-warn-ink">{props.warning}</Text>
@@ -431,8 +461,7 @@ function MemoryItem(props: { memory: Memory; onForget?: (() => void) | undefined
           testID="forget"
           accessibilityLabel={t("web.memory.memory.forget")}
           onPress={() => props.onForget?.()}
-          style={{ opacity: hovered() ? 1 : 0 }}
-          class="absolute top-2 right-2 shrink-0 rounded-md px-2 py-0.5 hover:bg-hover"
+          class="absolute top-1.5 right-2 shrink-0 rounded-md px-2 py-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus hover:bg-selected"
         >
           <Text class="text-xs text-muted hover:text-berry">{t("web.memory.memory.forget")}</Text>
         </View>

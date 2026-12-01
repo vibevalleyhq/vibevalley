@@ -1,9 +1,10 @@
-import { View } from "nsh";
+import { View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
 import { Checkbox } from "../../../design/Checkbox";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import { type BlockEditorTelemetryPatch, type FocusRequest, headingTextClass } from "./blockEditorShared";
 import { makeBlockId } from "./docOps";
 import { RichInlineField } from "./RichInlineField";
@@ -64,16 +65,23 @@ export function TodoBlockView(props: {
   readonly focusRequest?: FocusRequest | undefined;
   readonly onFocus: () => void;
   readonly onFocusAdjacent?: ((dir: "prev" | "next") => void) | undefined;
-  readonly onSplit?: ((selStart: number, selEnd: number) => void) | undefined;
+  readonly onSplit: (beforeMarkdown: string, afterMarkdown: string) => void;
   readonly onMergeBackward?: (() => void) | undefined;
   readonly onUpdate: (next: TodoBlockData) => void;
-  readonly onInsertAfter: (newBlock: DocBlock) => void;
   readonly onOpenNote?: ((id: NoteId) => void) | undefined;
   readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
 }) {
+  let todoRef: ViewRef | undefined;
+  useVdpNode({ testId: `doc-todo-${props.block.id}`, role: "listitem", getRef: () => todoRef });
   return (
-    <View testID={`doc-todo-${props.block.id}`} class="min-w-0 flex-row items-start gap-2 py-0">
+    <View
+      ref={(el) => {
+        todoRef = el;
+      }}
+      testID={`doc-todo-${props.block.id}`}
+      class="min-w-0 flex-row items-start gap-2 py-0"
+    >
       <View class="h-6 shrink-0 flex-row items-center">
         <Checkbox
           checked={props.block.checked}
@@ -96,10 +104,7 @@ export function TodoBlockView(props: {
           textClass={props.block.checked ? "text-sm leading-5 text-faint line-through" : "text-sm leading-5 text-ink"}
           onFocus={props.onFocus}
           onUpdate={(nextText) => props.onUpdate({ ...props.block, text: nextText })}
-          onSplit={(beforeMd, afterMd) => {
-            props.onUpdate({ ...props.block, text: beforeMd });
-            props.onInsertAfter({ id: makeBlockId(), type: "todo", text: afterMd, checked: false });
-          }}
+          onSplit={props.onSplit}
           onMergeBackward={props.onMergeBackward}
           onFocusAdjacent={props.onFocusAdjacent}
           onOpenNote={props.onOpenNote}

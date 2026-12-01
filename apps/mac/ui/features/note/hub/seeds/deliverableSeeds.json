@@ -68,9 +68,18 @@
           },
           {
             "id": "s2_l",
-            "type": "list",
-            "ordered": false,
-            "items": ["{{$t:slidesRelS2B1}}", "{{$t:slidesRelS2B2}}", "{{$t:slidesRelS2B3}}"]
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS2B1}}"
+          },
+          {
+            "id": "s2_l_2",
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS2B2}}"
+          },
+          {
+            "id": "s2_l_3",
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS2B3}}"
           },
           {
             "id": "pb_2",
@@ -445,9 +454,13 @@
           },
           {
             "id": "b3",
-            "type": "list",
-            "ordered": false,
-            "items": ["{{$t:artDocRow1}}", "{{$t:artDocRow2}}"]
+            "type": "bulleted",
+            "text": "{{$t:artDocRow1}}"
+          },
+          {
+            "id": "b3_2",
+            "type": "bulleted",
+            "text": "{{$t:artDocRow2}}"
           }
         ]
       }
@@ -1701,9 +1714,18 @@
           },
           {
             "id": "l_6",
-            "type": "list",
-            "ordered": false,
-            "items": ["{{$t:slidesArchS2B1}}", "{{$t:slidesArchS2B2}}", "{{$t:slidesArchS2B3}}"]
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS2B1}}"
+          },
+          {
+            "id": "l_6_2",
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS2B2}}"
+          },
+          {
+            "id": "l_6_3",
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS2B3}}"
           },
           {
             "id": "pb_7",
@@ -1724,9 +1746,18 @@
           },
           {
             "id": "l_10",
-            "type": "list",
-            "ordered": false,
-            "items": ["{{$t:slidesArchS3B1}}", "{{$t:slidesArchS3B2}}", "{{$t:slidesArchS3B3}}"]
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS3B1}}"
+          },
+          {
+            "id": "l_10_2",
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS3B2}}"
+          },
+          {
+            "id": "l_10_3",
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS3B3}}"
           },
           {
             "id": "pb_11",
@@ -1747,9 +1778,18 @@
           },
           {
             "id": "l_14",
-            "type": "list",
-            "ordered": false,
-            "items": ["{{$t:slidesArchS4B1}}", "{{$t:slidesArchS4B2}}", "{{$t:slidesArchS4B3}}"]
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS4B1}}"
+          },
+          {
+            "id": "l_14_2",
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS4B2}}"
+          },
+          {
+            "id": "l_14_3",
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS4B3}}"
           },
           {
             "id": "pb_15",
@@ -1770,9 +1810,18 @@
           },
           {
             "id": "l_18",
-            "type": "list",
-            "ordered": false,
-            "items": ["{{$t:slidesArchS5B1}}", "{{$t:slidesArchS5B2}}", "{{$t:slidesArchS5B3}}"]
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS5B1}}"
+          },
+          {
+            "id": "l_18_2",
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS5B2}}"
+          },
+          {
+            "id": "l_18_3",
+            "type": "bulleted",
+            "text": "{{$t:slidesArchS5B3}}"
           }
         ]
       }
@@ -1814,9 +1863,18 @@
           },
           {
             "id": "l_6",
-            "type": "list",
-            "ordered": false,
-            "items": ["{{$t:slidesRelS2B1}}", "{{$t:slidesRelS2B2}}", "{{$t:slidesRelS2B3}}"]
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS2B1}}"
+          },
+          {
+            "id": "l_6_2",
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS2B2}}"
+          },
+          {
+            "id": "l_6_3",
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS2B3}}"
           },
           {
             "id": "pb_7",
@@ -1837,9 +1895,18 @@
           },
           {
             "id": "l_10",
-            "type": "list",
-            "ordered": false,
-            "items": ["{{$t:slidesRelS3B1}}", "{{$t:slidesRelS3B2}}", "{{$t:slidesRelS3B3}}"]
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS3B1}}"
+          },
+          {
+            "id": "l_10_2",
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS3B2}}"
+          },
+          {
+            "id": "l_10_3",
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS3B3}}"
           },
           {
             "id": "pb_11",
@@ -1860,9 +1927,18 @@
           },
           {
             "id": "l_14",
-            "type": "list",
-            "ordered": false,
-            "items": ["{{$t:slidesRelS4B1}}", "{{$t:slidesRelS4B2}}", "{{$t:slidesRelS4B3}}"]
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS4B1}}"
+          },
+          {
+            "id": "l_14_2",
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS4B2}}"
+          },
+          {
+            "id": "l_14_3",
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS4B3}}"
           },
           {
             "id": "pb_15",
@@ -1883,9 +1959,18 @@
           },
           {
             "id": "l_18",
-            "type": "list",
-            "ordered": false,
-            "items": ["{{$t:slidesRelS5B1}}", "{{$t:slidesRelS5B2}}", "{{$t:slidesRelS5B3}}"]
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS5B1}}"
+          },
+          {
+            "id": "l_18_2",
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS5B2}}"
+          },
+          {
+            "id": "l_18_3",
+            "type": "bulleted",
+            "text": "{{$t:slidesRelS5B3}}"
           }
         ]
       }

@@ -3999,9 +3999,30 @@
       },
       {
         "id": "b4",
-        "type": "list",
-        "ordered": false,
-        "items": ["按下时量好每列和每张卡的位置", "拖动时画一张影子卡，不动原卡", "松手时发 issue.status.update"]
+        "type": "numbered",
+        "text": "按下时量好每列和每张卡的位置"
+      },
+      {
+        "id": "b5",
+        "type": "numbered",
+        "text": "拖动时画一张影子卡，不动原卡",
+        "children": [
+          {
+            "id": "b5a",
+            "type": "bulleted",
+            "text": "影子卡跟着指针走"
+          },
+          {
+            "id": "b5b",
+            "type": "bulleted",
+            "text": "原卡留在原位变淡"
+          }
+        ]
+      },
+      {
+        "id": "b6",
+        "type": "numbered",
+        "text": "松手时发 issue.status.update"
       }
     ],
     "slideCount": 1,
@@ -4031,9 +4052,30 @@
       },
       {
         "id": "b4",
-        "type": "list",
-        "ordered": false,
-        "items": ["按下时量好每列和每张卡的位置", "拖动时画一张影子卡，不动原卡", "松手时发 issue.status.update"]
+        "type": "numbered",
+        "text": "按下时量好每列和每张卡的位置"
+      },
+      {
+        "id": "b5",
+        "type": "numbered",
+        "text": "拖动时画一张影子卡，不动原卡",
+        "children": [
+          {
+            "id": "b5a",
+            "type": "bulleted",
+            "text": "影子卡跟着指针走"
+          },
+          {
+            "id": "b5b",
+            "type": "bulleted",
+            "text": "原卡留在原位变淡"
+          }
+        ]
+      },
+      {
+        "id": "b6",
+        "type": "numbered",
+        "text": "松手时发 issue.status.update"
       }
     ],
     "slideCount": 1,
@@ -4338,9 +4380,9 @@
     "path": "structure/doc.json",
     "mime": "application/json",
     "encoding": "utf8",
-    "content": "{\n  \"version\": 1,\n  \"blocks\": [\n    {\n      \"id\": \"b1\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"目标\"\n    },\n    {\n      \"id\": \"b2\",\n      \"type\": \"prose\",\n      \"text\": \"卡片拖到别的列就改状态，拖到同列就排序；松手前看得到落点。\"\n    },\n    {\n      \"id\": \"b3\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"做法\"\n    },\n    {\n      \"id\": \"b4\",\n      \"type\": \"list\",\n      \"ordered\": false,\n      \"items\": [\n        \"按下时量好每列和每张卡的位置\",\n        \"拖动时画一张影子卡，不动原卡\",\n        \"松手时发 issue.status.update\"\n      ]\n    }\n  ]\n}",
-    "size": 511,
-    "hash": "e5dc8f20",
+    "content": "{\n  \"version\": 1,\n  \"blocks\": [\n    {\n      \"id\": \"b1\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"目标\"\n    },\n    {\n      \"id\": \"b2\",\n      \"type\": \"prose\",\n      \"text\": \"卡片拖到别的列就改状态，拖到同列就排序；松手前看得到落点。\"\n    },\n    {\n      \"id\": \"b3\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"做法\"\n    },\n    {\n      \"id\": \"b4\",\n      \"type\": \"numbered\",\n      \"text\": \"按下时量好每列和每张卡的位置\"\n    },\n    {\n      \"id\": \"b5\",\n      \"type\": \"numbered\",\n      \"text\": \"拖动时画一张影子卡，不动原卡\",\n      \"children\": [\n        {\n          \"id\": \"b5a\",\n          \"type\": \"bulleted\",\n          \"text\": \"影子卡跟着指针走\"\n        },\n        {\n          \"id\": \"b5b\",\n          \"type\": \"bulleted\",\n          \"text\": \"原卡留在原位变淡\"\n        }\n      ]\n    },\n    {\n      \"id\": \"b6\",\n      \"type\": \"numbered\",\n      \"text\": \"松手时发 issue.status.update\"\n    }\n  ]\n}",
+    "size": 830,
+    "hash": "365ebcf4",
     "updatedAt": 1793523300000
   },
   "note.file.write": {
@@ -4350,8 +4392,8 @@
       {
         "path": "structure/doc.json",
         "mime": "application/json",
-        "size": 511,
-        "hash": "e5dc8f20",
+        "size": 830,
+        "hash": "365ebcf4",
         "updatedAt": 1793523300000
       }
     ]
@@ -4462,9 +4504,9 @@
         "path": "structure/doc.json",
         "mime": "application/json",
         "encoding": "utf8",
-        "content": "{\n  \"version\": 1,\n  \"blocks\": [\n    {\n      \"id\": \"b1\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"目标\"\n    },\n    {\n      \"id\": \"b2\",\n      \"type\": \"prose\",\n      \"text\": \"卡片拖到别的列就改状态，拖到同列就排序；松手前看得到落点。\"\n    },\n    {\n      \"id\": \"b3\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"做法\"\n    },\n    {\n      \"id\": \"b4\",\n      \"type\": \"list\",\n      \"ordered\": false,\n      \"items\": [\n        \"按下时量好每列和每张卡的位置\",\n        \"拖动时画一张影子卡，不动原卡\",\n        \"松手时发 issue.status.update\"\n      ]\n    }\n  ]\n}",
-        "size": 511,
-        "hash": "e5dc8f20",
+        "content": "{\n  \"version\": 1,\n  \"blocks\": [\n    {\n      \"id\": \"b1\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"目标\"\n    },\n    {\n      \"id\": \"b2\",\n      \"type\": \"prose\",\n      \"text\": \"卡片拖到别的列就改状态，拖到同列就排序；松手前看得到落点。\"\n    },\n    {\n      \"id\": \"b3\",\n      \"type\": \"heading\",\n      \"level\": 2,\n      \"text\": \"做法\"\n    },\n    {\n      \"id\": \"b4\",\n      \"type\": \"numbered\",\n      \"text\": \"按下时量好每列和每张卡的位置\"\n    },\n    {\n      \"id\": \"b5\",\n      \"type\": \"numbered\",\n      \"text\": \"拖动时画一张影子卡，不动原卡\",\n      \"children\": [\n        {\n          \"id\": \"b5a\",\n          \"type\": \"bulleted\",\n          \"text\": \"影子卡跟着指针走\"\n        },\n        {\n          \"id\": \"b5b\",\n          \"type\": \"bulleted\",\n          \"text\": \"原卡留在原位变淡\"\n        }\n      ]\n    },\n    {\n      \"id\": \"b6\",\n      \"type\": \"numbered\",\n      \"text\": \"松手时发 issue.status.update\"\n    }\n  ]\n}",
+        "size": 830,
+        "hash": "365ebcf4",
         "updatedAt": 1793523300000
       }
     ]

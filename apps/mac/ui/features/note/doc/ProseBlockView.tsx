@@ -153,7 +153,6 @@ export function ProseBlockView(props: {
     const created = createDefaultBlock(item.type, {
       id: cleaned === "" ? props.block.id : makeBlockId(),
       headingLevel: item.headingLevel,
-      listOrdered: item.listOrdered,
     });
     if (cleaned === "") {
       props.onUpdate(created);

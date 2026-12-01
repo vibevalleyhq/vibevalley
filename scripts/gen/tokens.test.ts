@@ -4,12 +4,22 @@ import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { flattenPaperTheme, generateTokenTargets, parseDesignTokens, renderNshJson, runTokensGen } from "./tokens.ts";
+import { flattenPaperTheme, generateTokenTargets, parseDesignTokens, renderNshJson, renderUiPaletteRs, runTokensGen } from "./tokens.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 
 describe("design/tokens.json generator", () => {
   const tokens = parseDesignTokens(readFileSync(resolve(root, "design/tokens.json"), "utf8"));
+
+  it("regression: the native UiPalette takes its light and dark colors from the semantic tokens (#335)", () => {
+    const rs = renderUiPaletteRs(tokens);
+    const dark = rs.slice(rs.indexOf("pub const DARK"));
+    expect(dark).toContain(`page: rgb(0x${tokens.semantic.dark.page.slice(1)}).to_hsla()`);
+    expect(dark).toContain(`muted: rgb(0x${tokens.semantic.dark.muted.slice(1)}).to_hsla()`);
+    for (const field of ["page", "side", "ink", "muted", "faint", "line", "accent", "code_surface", "inline_code_bg"]) {
+      expect(rs.match(new RegExp(`\\b${field}: `, "gu"))?.length).toBe(2);
+    }
+  });
 
   it("emits clean Papertrails and workbench theme keys without legacy pixel or catalog tokens", () => {
     const theme = flattenPaperTheme(tokens);

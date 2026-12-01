@@ -26,9 +26,28 @@
 Every block in `blocks` (or passed as `block` to `note_doc_append_block` / `vv_doc_append_block`) uses camelCase wire keys:
 
 - `id` (`string`, required): stable block identifier (e.g. `"b1"`, `"b_kpi_1"`).
-- `type` (`string`, required): one of the 28 `BlockKind` wire discriminators below; its variant fields are flattened at the top level of the block object.
-- `collapsed` (`boolean`, optional): initial fold state (commonly `true` on `toggle` blocks holding long logs).
-- `children` (`DocBlock[]`, optional): nested child blocks (e.g. indented `list` items or `toggle` body blocks).
+- `type` (`string`, required): one of the 30 `BlockKind` wire discriminators below; its variant fields are flattened at the top level of the block object.
+- `collapsed` (`boolean`, optional): fold state; any block may carry it and it hides that block's `children` (commonly `true` on `toggle` blocks holding long logs).
+- `children` (`DocBlock[]`, optional): the only nesting in a doc. Sub-items of a list item, the body of a `toggle`, the `column` blocks of `columns` and each column's content all live here; every block may have children.
+
+### Nesting rules
+
+- A list is a run of sibling item blocks, one block per item: `bulleted`, `numbered` or `todo`. Nested items go in the item's `children`.
+- `numbered` items count themselves: an item's number is 1 plus the number of adjacent `numbered` siblings right before it. Any other block between them restarts the count.
+- `toggle` holds only its `title`; its body is its `children`.
+- `columns` has no fields; its `children` are `column` blocks only, and each `column`'s `children` are that column's content.
+
+```json
+{
+  "id": "b_steps",
+  "type": "numbered",
+  "text": "Reproduce the lock wait",
+  "children": [
+    { "id": "b_steps_a", "type": "bulleted", "text": "Run `just vdp note`" },
+    { "id": "b_steps_b", "type": "todo", "checked": false, "text": "Attach the trace" }
+  ]
+}
+```
 
 Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 
@@ -46,16 +65,17 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 }
 ```
 
-## All 28 `BlockKind` Contracts
+## All 30 `BlockKind` Contracts
 
-### Basic (6)
+### Basic (7)
 
 | `type` | Required Fields | Optional Fields | Notes |
 |---|---|---|---|
 | `prose` | `text: string` | — | Paragraph; extracts `[[note:<id>]]`, `[[issue:<id>]]`, `#<num>` links |
 | `heading` | `level: 1\|2\|3`, `text: string` | — | Drives `toc` and `NotePreview.Doc.outline` |
-| `list` | `ordered: boolean`, `items: string[]` | — | Bullet or numbered list; nest via `children` |
-| `todo` | `checked: boolean`, `text: string` | — | Checklist item; indexed into outline |
+| `bulleted` | `text: string` | — | One bulleted list item; sub-items in `children` |
+| `numbered` | `text: string` | — | One numbered list item; number counts adjacent `numbered` siblings; sub-items in `children` |
+| `todo` | `checked: boolean`, `text: string` | — | Checklist item; indexed into outline; sub-tasks in `children` |
 | `quote` | `text: string` | `attribution?: string` | Block quote with optional attribution |
 | `divider` | — | — | Horizontal rule (`---`) |
 
@@ -68,7 +88,11 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 ```
 
 ```json
-{ "id": "b_list", "type": "list", "ordered": false, "items": ["Check [[issue:i162]]", "Run make verify-fast"] }
+{ "id": "b_item_1", "type": "bulleted", "text": "Check [[issue:i162]]" }
+```
+
+```json
+{ "id": "b_item_2", "type": "numbered", "text": "Run just check", "children": [{ "id": "b_item_2a", "type": "numbered", "text": "Then just pr" }] }
 ```
 
 ```json
@@ -83,18 +107,19 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 { "id": "b_div", "type": "divider" }
 ```
 
-### Structure & Writing (9)
+### Structure & Writing (10)
 
 | `type` | Required Fields | Optional Fields | Notes |
 |---|---|---|---|
-| `toggle` | `title: string`, `text: string` | wrapper `collapsed?: boolean`, `children?: DocBlock[]` | Collapsible section; use `collapsed: true` for verbose build/test logs |
+| `toggle` | `title: string` | wrapper `collapsed?: boolean`, `children?: DocBlock[]` | Collapsible section; body in `children`; use `collapsed: true` for verbose build/test logs |
 | `callout` | `tone: "info"\|"ok"\|"warn"\|"bad"`, `text: string` | `title?: string` | Highlighted banner; use at top for Attention / user decisions |
 | `code` | `code: string` | `language?: string` | Syntax-highlighted code block; links are not extracted from code |
 | `table` | `headers: string[]`, `rows: string[][]` | `alignments?: ("left"\|"center"\|"right")[]` | Simple static table; use `NoteType::Base` + `baseEmbed` for multi-view/formula datasets |
 | `bookmark` | `url: string` | `title?: string`, `description?: string` | Rich external link card |
 | `toc` | — | `maxLevel?: number` | Dynamic table of contents from `heading` blocks (default `1..=3`) |
 | `math` | `expression: string` | `display?: boolean` | LaTeX math block (`display: true`) or inline formula |
-| `columns` | `columns: { blocks: DocBlock[] }[]` | — | 2–4 side-by-side columns |
+| `columns` | — | wrapper `children: column[]` | 2–4 side-by-side columns; its `children` are `column` blocks only |
+| `column` | — | `widthRatio?: number`, wrapper `children?: DocBlock[]` | One column inside `columns`; its `children` are the column content |
 | `pageBreak` | — | `title?: string`, `speakerNotes?: string` | Slide boundary in Presenter Mode (`slideCount + 1`) |
 
 ```json
@@ -102,8 +127,8 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
   "id": "b_toggle",
   "type": "toggle",
   "title": "Raw verification log (42 lines)",
-  "text": "vp run docs:verify -> ok\nvp run scripts:test -> 100% pass",
-  "collapsed": true
+  "collapsed": true,
+  "children": [{ "id": "b_toggle_log", "type": "code", "language": "text", "code": "vp run docs:verify -> ok\nvp run scripts:test -> 100% pass" }]
 }
 ```
 
@@ -153,9 +178,9 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 {
   "id": "b_cols",
   "type": "columns",
-  "columns": [
-    { "blocks": [{ "id": "b_c1", "type": "prose", "text": "Left summary" }] },
-    { "blocks": [{ "id": "b_c2", "type": "prose", "text": "Right evidence" }] }
+  "children": [
+    { "id": "b_col_l", "type": "column", "widthRatio": 2, "children": [{ "id": "b_c1", "type": "prose", "text": "Left summary" }] },
+    { "id": "b_col_r", "type": "column", "widthRatio": 1, "children": [{ "id": "b_c2", "type": "prose", "text": "Right evidence" }] }
   ]
 }
 ```

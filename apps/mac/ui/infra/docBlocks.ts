@@ -1,4 +1,4 @@
-import type { DocBlock, DocColumn } from "@vibevalley/protocol";
+import type { DocBlock } from "@vibevalley/protocol";
 
 function visitBlocksUntil(blocks: readonly DocBlock[], visitor: (block: DocBlock) => boolean): boolean {
   for (const block of blocks) {
@@ -6,19 +6,11 @@ function visitBlocksUntil(blocks: readonly DocBlock[], visitor: (block: DocBlock
     if (block.children && block.children.length > 0 && visitBlocksUntil(block.children, visitor)) {
       return true;
     }
-    if (block.type === "columns") {
-      for (const col of block.columns) {
-        if (visitBlocksUntil(col.blocks, visitor)) return true;
-      }
-    }
   }
   return false;
 }
 
-/**
- * Exhaustively visits every `DocBlock` in pre-order across top-level blocks,
- * nested `children` (including `toggle` sub-blocks), and `columns` cells.
- */
+/** Visits every `DocBlock` in pre-order, parents before their `children`. */
 export function walkBlocks(blocks: readonly DocBlock[], visitor: (block: DocBlock) => void): void {
   visitBlocksUntil(blocks, (block) => {
     visitor(block);
@@ -26,28 +18,15 @@ export function walkBlocks(blocks: readonly DocBlock[], visitor: (block: DocBloc
   });
 }
 
-/**
- * Recursively transforms every `DocBlock` across `children` and `columns`, returning updated copies
- * only along branches whose blocks change.
- */
+/** Transforms every `DocBlock` bottom-up through `children`, copying only the branches whose blocks change. */
 export function mapBlocks(blocks: readonly DocBlock[], mapper: (block: DocBlock) => DocBlock): DocBlock[] {
   return blocks.map((block) => {
-    let next: DocBlock = block;
-    if (block.children && block.children.length > 0) {
-      next = { ...next, children: mapBlocks(block.children, mapper) };
-    }
-    if (next.type === "columns") {
-      const columns: DocColumn[] = next.columns.map((col) => ({
-        ...col,
-        blocks: mapBlocks(col.blocks, mapper),
-      }));
-      next = { ...next, columns };
-    }
+    const next: DocBlock = block.children && block.children.length > 0 ? { ...block, children: mapBlocks(block.children, mapper) } : block;
     return mapper(next);
   });
 }
 
-/** Finds the first `DocBlock` matching `id` anywhere in the document tree (including `columns` and `children`). */
+/** Finds the first `DocBlock` matching `id` anywhere in the block tree. */
 export function findBlockById(blocks: readonly DocBlock[], id: string): DocBlock | undefined {
   let found: DocBlock | undefined;
   visitBlocksUntil(blocks, (block) => {
@@ -60,7 +39,7 @@ export function findBlockById(blocks: readonly DocBlock[], id: string): DocBlock
   return found;
 }
 
-/** Collects every `DocBlock.id` across the document tree (including `columns` and `children`). */
+/** Collects every `DocBlock.id` across the block tree. */
 export function collectBlockIds(blocks: readonly DocBlock[]): Set<string> {
   const ids = new Set<string>();
   walkBlocks(blocks, (block) => {
