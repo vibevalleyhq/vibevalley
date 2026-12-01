@@ -97,8 +97,9 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
   await app.press("id:base-run-column-c_action");
   await app.waitFor("text:run:c_action:all");
 
-  // Add a row via `+ Add row`.
-  await app.press("id:base-add-row");
+  // The table adds a row from its last line; the toolbar has no second way.
+  expect(app.count("id:base-add-row")).toBe(0);
+  await app.press("id:base-add-row-inline");
   await app.waitFor("text:upsert:new");
   expect(app.count("id:base-table-row-r-3")).toBe(1);
 

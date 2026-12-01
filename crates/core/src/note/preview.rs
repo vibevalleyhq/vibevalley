@@ -12,7 +12,7 @@ use crate::note::path::{infer_mime, validate_note_path};
 
 const DOC_EXCERPT_MAX_CHARS: usize = 220;
 const OUTLINE_MAX_ITEMS: usize = 5;
-const BASE_MAX_COLS: usize = 4;
+const BASE_MAX_COLS: usize = 3;
 const BASE_MAX_ROWS: usize = 3;
 const CANVAS_MAX_SHAPES: usize = 24;
 

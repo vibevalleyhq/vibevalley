@@ -1,5 +1,5 @@
 import { computed, keymap, List, PanResponder, signal, Text, untracked, View } from "nsh";
-import { Popover } from "nsh/base";
+import { Menu, MenuItem, Popover } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -16,6 +16,7 @@ import {
   type BaseRunAgentColumnResult,
   type BaseSummaryOp,
   type BaseUpsertRowRequest,
+  type BaseSheetMeta,
   type BaseViewConfig,
   type BaseViewKind,
   type BaseViewMutateRequest,
@@ -105,6 +106,43 @@ interface BaseViewProps {
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
   readonly onCreatePageForRow?: ((row: BaseRow) => Promise<NoteId | undefined>) | undefined;
+}
+
+/** The sheet's name beside the view switch; with more than one sheet it opens a list to change to another. */
+function SheetPicker(props: { readonly sheets: readonly BaseSheetMeta[]; readonly active: BaseSheetMeta; readonly onPick: (id: string) => void }) {
+  const title = () => (
+    <View testID="base-sheet-picker" class="h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-hover aria-expanded:bg-selected">
+      <Text class="text-sm font-semibold text-ink">{props.active.name}</Text>
+      <Text class="text-2xs text-faint tabular-nums">{String(props.active.rowCount)}</Text>
+      <If when={props.sheets.length > 1}>
+        <Icon name="expand" size={10} tone="muted" />
+      </If>
+    </View>
+  );
+  return (
+    <If when={props.sheets.length > 1} else={title()}>
+      <Menu
+        placement="bottom"
+        align="start"
+        offset={4}
+        popupClass="min-w-44 max-h-80 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float"
+        trigger={title()}
+      >
+        <Each of={props.sheets} key={(sh) => sh.id}>
+          {(sh) => (
+            <MenuItem
+              testID={`base-sheet-${sh().id}`}
+              onSelect={() => props.onPick(sh().id)}
+              class="h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-hover focus:bg-hover"
+            >
+              <Text class={`min-w-0 flex-1 truncate text-sm ${sh().id === props.active.id ? "font-semibold text-ink" : "text-ink"}`}>{sh().name}</Text>
+              <Text class="text-2xs text-faint tabular-nums">{String(sh().rowCount)}</Text>
+            </MenuItem>
+          )}
+        </Each>
+      </Menu>
+    </If>
+  );
 }
 
 /** Two columns of three dots: no reicon draws a grip, and a ⋯ would read as a menu. Shown in place of the row number while the row is hovered. */
@@ -231,6 +269,7 @@ export function BaseView(props: BaseViewProps) {
 
   const summaries = computed(() => props.snapshot?.summaries ?? []);
   const sheets = computed(() => props.snapshot?.sheets ?? []);
+  const activeSheet = computed(() => sheets().find((sh) => sh.id === sheetId()) ?? sheets()[0]);
   const namedViews = computed(() => props.snapshot?.views ?? []);
 
   const columnsById = computed(() => new Map(columns().map((c) => [c.id, c])));
@@ -736,30 +775,20 @@ export function BaseView(props: BaseViewProps) {
 
         <View class="shrink-0 gap-2 border-b border-line bg-side px-3 py-2">
           <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
-            <If when={sheets().length > 0}>
-              <View testID="base-sheet-tabs" class="flex-row items-center gap-1">
-                <Each of={sheets()} key={(s) => s.id}>
-                  {(sh) => {
-                    const active = () => sh().id === sheetId();
-                    return (
-                      <View
-                        role="tab"
-                        testID={`base-sheet-tab-${sh().id}`}
-                        accessibilityState={{ selected: active() }}
-                        onPress={() => {
-                          localViewKind.set(undefined);
-                          props.onSelectView(sh().id, "");
-                        }}
-                        class="group h-7 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-hover"
-                      >
-                        <Text class={`text-sm font-semibold ${active() ? "text-ink" : "text-muted group-hover:text-ink"}`}>{sh().name}</Text>
-                        <Text class="text-2xs text-faint tabular-nums">{String(sh().rowCount)}</Text>
-                      </View>
-                    );
-                  }}
-                </Each>
-              </View>
-              <View class="mx-1 h-4 w-px bg-line" />
+            <If when={activeSheet()}>
+              {(sheet) => (
+                <>
+                  <SheetPicker
+                    sheets={sheets()}
+                    active={sheet()}
+                    onPick={(id) => {
+                      localViewKind.set(undefined);
+                      props.onSelectView(id, "");
+                    }}
+                  />
+                  <View class="mx-1 h-4 w-px bg-line" />
+                </>
+              )}
             </If>
 
             <Segmented
@@ -829,9 +858,6 @@ export function BaseView(props: BaseViewProps) {
                 viewKind={viewKind()}
               />
             </If>
-            <If when={props.onMutateColumn !== undefined}>
-              <AddColumnPopover noteId={props.note.id} sheetId={sheetId()} disabled={isGlobalBusy()} onMutateColumn={(req) => props.onMutateColumn?.(req)} />
-            </If>
             <SearchField
               quiet
               testid="base-filter-input"
@@ -845,9 +871,12 @@ export function BaseView(props: BaseViewProps) {
             <Text testID="base-rows-count" class="text-2xs text-muted tabular-nums">
               {t("web.note.base.rowsCount", { n: filteredRows().length })}
             </Text>
-            <Button size="control" tone="primary" icon="add" testID="base-add-row" disabled={isGlobalBusy()} onPress={() => addRow()}>
-              {t("web.note.base.addRow")}
-            </Button>
+            {/* The table adds rows from its own last line; the other views have no such line. */}
+            <If when={viewKind() !== "table"}>
+              <Button size="control" tone="primary" icon="add" testID="base-add-row" disabled={isGlobalBusy()} onPress={() => addRow()}>
+                {t("web.note.base.addRow")}
+              </Button>
+            </If>
           </View>
         </View>
 
@@ -1033,6 +1062,14 @@ export function BaseView(props: BaseViewProps) {
                                 );
                               }}
                             </Each>
+                            <If when={props.onMutateColumn !== undefined}>
+                              <AddColumnPopover
+                                noteId={props.note.id}
+                                sheetId={sheetId()}
+                                disabled={isGlobalBusy()}
+                                onMutateColumn={(req) => props.onMutateColumn?.(req)}
+                              />
+                            </If>
                           </View>
 
                           <List testID="base-table-rows" viewport="parent" each={filteredRows()} keyExtractor={(r) => r.id} estimatedItemSize={rowHeight()}>
