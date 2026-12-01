@@ -249,6 +249,7 @@
     "empty": "暂无数据行",
     "rowsCount": "{n} 行",
     "uncategorized": "未分类",
+    "addSummary": "添加汇总",
     "summary": {
       "count": "计数",
       "countEmpty": "空值数",

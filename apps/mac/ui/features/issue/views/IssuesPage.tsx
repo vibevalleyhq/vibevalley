@@ -41,6 +41,7 @@ import {
   type IssueOverlayEvent,
   issueOverlayTransition,
 } from "./issues/overlay";
+import { ShortcutSheet } from "./issues/ShortcutSheet";
 import { IssueTimeline } from "./IssueTimeline";
 import { NewIssue, type NewIssueAt } from "./NewIssue";
 import { dispatchedNotice } from "./TodoDetail";
@@ -102,8 +103,9 @@ export function IssuesPage(props: { rest: string }) {
   const tag = () => searchValues().tag ?? "";
   const scope = () => searchValues().scope ?? "all";
   const status = () => searchValues().status ?? "";
+  const owner = () => searchValues().owner ?? "";
   const query = signal("");
-  const filter = (): BoardFilter => ({ query: query(), repo: repo(), agent: agent(), tag: tag(), scope: scope(), status: status() });
+  const filter = (): BoardFilter => ({ query: query(), repo: repo(), agent: agent(), tag: tag(), scope: scope(), status: status(), owner: owner() });
   const setFilter = (f: BoardFilter) => {
     query.set(f.query);
     setSearchValues(
@@ -113,6 +115,7 @@ export function IssuesPage(props: { rest: string }) {
         tag: f.tag || undefined,
         scope: f.scope === "all" ? undefined : f.scope,
         status: f.status || undefined,
+        owner: f.owner || undefined,
       }),
       { replace: true },
     );
@@ -131,10 +134,18 @@ export function IssuesPage(props: { rest: string }) {
 
   const look = boardLook.get;
   const setLook = boardLook.set;
+  effect(() => {
+    const asked = searchValues().view;
+    if (asked === undefined) return;
+    if (untracked(look).view !== asked) setLook({ ...untracked(look), view: asked });
+    setSearchValues((v) => ({ ...v, view: undefined }), { replace: true });
+  });
   // The filter's part of the address goes along, so closing an issue comes back to the board as filtered.
   const kept = () => {
     const search = new URLSearchParams(
-      Object.entries({ repo: repo(), agent: agent(), tag: tag(), scope: scope() === "all" ? "" : scope(), status: status() }).filter(([, v]) => v !== ""),
+      Object.entries({ repo: repo(), agent: agent(), tag: tag(), scope: scope() === "all" ? "" : scope(), status: status(), owner: owner() }).filter(
+        ([, v]) => v !== "",
+      ),
     ).toString();
     return search ? `?${search}` : "";
   };
@@ -266,11 +277,6 @@ export function IssuesPage(props: { rest: string }) {
     const send = (status: Lane) => sendMove(moves, { id: c.id, status, lane: to, ...(rankEdit ? { before: rankEdit.before, edit: rankEdit } : {}) }).done;
     switch (move) {
       case "start": {
-        if (c.kind === "issue") return;
-        if (!c.issue.assignedAgent || !c.issue.repo) {
-          toast(t("web.issue.page.pickFirst"));
-          return;
-        }
         const done = await send("todo");
         if (done?.replied) notice(done.replied.reply);
         return;
@@ -285,10 +291,11 @@ export function IssuesPage(props: { rest: string }) {
       case "complete":
       case "cancel":
       case "drop":
-        if (c.kind === "todo") await sendMove(moves, { id: c.id, status: to, lane: to }).done;
-        else if (c.kind === "family") dispatchOverlay({ kind: "openClose", issue: c.issue, session: undefined, review: false, lane: to });
-        else if (c.kind === "issue" && c.session !== undefined)
+        // Asked first: children, a live session, or completing sent work (which may need a delivery receipt). Anything else just lands.
+        if (c.kind === "family") dispatchOverlay({ kind: "openClose", issue: c.issue, session: undefined, review: false, lane: to });
+        else if (c.kind === "issue" && (c.session !== undefined || move === "complete"))
           dispatchOverlay({ kind: "openClose", issue: c.issue, session: c.session, review: false, lane: to });
+        else await sendMove(moves, { id: c.id, status: to, lane: to }).done;
         return;
       case "round":
       case "reopen":
@@ -321,6 +328,7 @@ export function IssuesPage(props: { rest: string }) {
         ...(where.startAt !== undefined ? { startAt: where.startAt } : {}),
         ...(where.dueAt !== undefined ? { dueAt: where.dueAt } : {}),
         ...(where.originChannelId ? { originChannelId: where.originChannelId } : {}),
+        ...(where.status ? { status: where.status } : {}),
       },
     });
   };
@@ -333,12 +341,14 @@ export function IssuesPage(props: { rest: string }) {
     return cur.kind === "peeking" ? peekCard() !== undefined : isIssueOverlayBlocking(cur);
   };
   // Board navigation shortcuts: active only when on the board surface with no modal or detail open.
-  const canNavigateBoard = () => id() === undefined && !dialogUp();
+  const shortcutsOpen = signal(false);
+  const canNavigateBoard = () => id() === undefined && !dialogUp() && !shortcutsOpen();
   createEffect(() => {
     if (!canNavigateBoard()) return;
     return keymap.bind(
       {
         c: () => startNew({}),
+        "shift+/": () => shortcutsOpen.set(true),
         j: () => {
           const next = stepFocusId(orderedIds(), untracked(focusedId), 1);
           if (next !== undefined) focusedId.set(next);
@@ -379,6 +389,9 @@ export function IssuesPage(props: { rest: string }) {
     if (!made) return false;
     // writeIssue (infra) does not take a priority yet; a priority other than the default is set right after.
     if (where.priority) await act.run(() => api.issue.update({ id: made.issue.id, priority: where.priority }));
+    // issue.create has no status; a "+" on a lane header moves the new issue into that lane as a drop would.
+    const lane = where.status;
+    if (lane && lane !== made.issue.status) await act.run(() => api.issue.status.update({ id: made.issue.id, status: lane }));
     if (where.originChannelId) {
       await api.entity.link.upsert({
         source: { kind: "channel", id: where.originChannelId },
@@ -419,7 +432,9 @@ export function IssuesPage(props: { rest: string }) {
               refreshing={refreshing()}
               onRefresh={refreshIssues}
               onNew={() => startNew({})}
+              onShortcuts={() => shortcutsOpen.set(true)}
             />
+            <ShortcutSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
             <If when={filter().scope === "backlog"}>
               <BacklogTriagePanel />
             </If>
@@ -504,7 +519,7 @@ export function IssuesPage(props: { rest: string }) {
                 onRetry={(c) => void retry(c)}
                 onPutBack={(c) => c.move && moves.drop(c.move.key)}
                 onPlace={(c, before) => void place(c, before)}
-                onNew={() => startNew({})}
+                onNew={(lane) => startNew(lane ? { status: lane } : {})}
                 onClearFilter={() => setFilter(noFilter)}
               />
             </If>

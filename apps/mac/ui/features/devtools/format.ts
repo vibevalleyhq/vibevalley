@@ -1,16 +1,15 @@
-import { z } from "zod";
-
 import { t } from "@vibevalley/i18n";
 import {
+  type DebugRouteState,
   type DebugTimelineEvent,
   type DebugTimelineLane,
+  DebugTimelineLaneValues,
   type DebugTrajectoryKind,
   type EventTokens,
   SliceKindValues,
   VibeValleyApiError,
 } from "@vibevalley/protocol";
 import { BizCode } from "@vibevalley/protocol/api";
-import { DebugTimelineLane as DebugTimelineLaneSchema } from "@vibevalley/protocol/schema";
 
 import type { TagTone } from "../../design/Tag";
 
@@ -34,7 +33,7 @@ export interface TrajectoryJumpFocus {
 
 export const DEVTOOLS_TABS: readonly DevToolsTab[] = ["overview", "routes", "timeline", "trajectory", "state", "lab", "remote"];
 
-export const TIMELINE_LANES: readonly TimelineLaneFilter[] = ["all", ...DebugTimelineLaneSchema.options];
+export const TIMELINE_LANES: readonly TimelineLaneFilter[] = ["all", ...DebugTimelineLaneValues];
 
 export const QUICK_ROUTES: readonly string[] = ["/issues", "/chat", "/repos", "/workspace", "/library", "/agents", "/farm", "/settings"];
 
@@ -44,48 +43,20 @@ export const LATENCY_PRESETS_MS: readonly number[] = [0, 300, 1000];
 
 export const DISCONNECT_TOPICS: readonly string[] = ["slice:board", "slice:sessions", "slice:collab", "channel.follow"];
 
-const routeTabSchema = z.object({
-  id: z.number().optional(),
-  title: z.string().optional(),
-  kind: z.string().optional(),
-  active: z.boolean().optional(),
-  running: z.boolean().optional(),
-  runningState: z.string().optional(),
-});
+export type RouteStateInfo = DebugRouteState;
 
-const routeProjectSchema = z.object({
-  id: z.number().optional(),
-  name: z.string().optional(),
-  path: z.string().optional(),
-  active: z.boolean().optional(),
-  branch: z.string().optional(),
-  tabs: z.array(routeTabSchema).optional(),
-});
-
-const routeStateSchema = z.object({
-  current: z.string().optional(),
-  nativeWorkspace: z.boolean().optional(),
-  panel: z.string().optional(),
-  inspectorOpen: z.boolean().optional(),
-  projects: z.array(routeProjectSchema).optional(),
-});
-
-export type RouteStateInfo = z.infer<typeof routeStateSchema>;
-
-export function parseRouteState(raw: unknown): RouteStateInfo | undefined {
-  const parsed = routeStateSchema.safeParse(raw);
-  if (!parsed.success) return undefined;
-  const v = parsed.data;
+export function parseRouteState(raw: DebugRouteState | undefined): RouteStateInfo | undefined {
+  if (!raw) return undefined;
   if (
-    v.current === undefined &&
-    v.nativeWorkspace === undefined &&
-    v.panel === undefined &&
-    v.inspectorOpen === undefined &&
-    (v.projects === undefined || v.projects.length === 0)
+    raw.current === undefined &&
+    raw.nativeWorkspace === undefined &&
+    raw.panel === undefined &&
+    raw.inspectorOpen === undefined &&
+    (raw.projects === undefined || raw.projects.length === 0)
   ) {
     return undefined;
   }
-  return v;
+  return raw;
 }
 
 export function isDisabledError(err: unknown): boolean {

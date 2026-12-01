@@ -11,7 +11,7 @@ use crate::hosted::frames::{self, PaletteMode};
 use crate::hosted::{Action, BridgeHub, HostedEvent, HostedView, Panel};
 use crate::theme::{ThemeChoice, Ui};
 
-use super::menus::shell_palette_commands;
+use super::menus::{context_palette_commands, shell_palette_commands};
 use super::{Palette, Shell};
 
 impl Shell {
@@ -75,7 +75,9 @@ impl Shell {
         let query = p.query.clone();
         match mode {
             PaletteMode::Commands => {
-                let frame = frames::palette(mode, &query, shell_palette_commands(), false, None);
+                let mut items = context_palette_commands(self.chrome.last_route.as_deref());
+                items.extend(shell_palette_commands());
+                let frame = frames::palette(mode, &query, items, false, None);
                 p.view.update(cx, |v, cx| v.push::<host_frames::Palette>(&frame, cx));
             }
             PaletteMode::Files => {
@@ -293,6 +295,32 @@ pub(super) fn next_reviewable_issue_id(issues: &[Issue], current_route: Option<&
 mod tests {
     use super::*;
     use vibevalley_protocol::HostPaletteItem;
+
+    #[test]
+    fn the_issues_page_adds_its_own_actions_first_and_other_pages_add_none() {
+        let ids = |route: Option<&str>| -> Vec<String> {
+            super::super::menus::context_palette_commands(route)
+                .into_iter()
+                .filter_map(|item| match item {
+                    HostPaletteItem::Command(cmd) => Some(cmd.id),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            ids(Some("/issues?repo=demo")),
+            vec![
+                "route:/issues/new",
+                "route:/issues?view=list",
+                "route:/issues?view=board",
+                "route:/issues?scope=review",
+                "route:/issues?owner=me"
+            ]
+        );
+        assert!(ids(Some("/issues/i12")).is_empty());
+        assert!(ids(Some("/chat")).is_empty());
+        assert!(ids(None).is_empty());
+    }
 
     #[test]
     fn shell_palette_commands_include_dashboard_and_issue_actions() {

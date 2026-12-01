@@ -284,6 +284,8 @@ mod batch_tests {
             permission: None,
             interaction: None,
             interaction_resolution: None,
+            attachments: None,
+            fix: None,
         }
     }
 

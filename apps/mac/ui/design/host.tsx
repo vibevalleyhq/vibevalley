@@ -13,12 +13,16 @@ import type {
   QrMatrix,
   RuntimeInfo,
   SettingsStatus,
+  WikiSegment,
 } from "@vibevalley/protocol";
 
 import { installScrollbarTheme } from "./scrollbar";
 import { toast as pushToast, type Tone as ToastTone } from "./toasts";
 
 export type { QrMatrix };
+
+export type DesignJsonValue = string | number | boolean | null | readonly DesignJsonValue[] | { readonly [key: string]: DesignJsonValue };
+export type DesignJsonObject = Readonly<Record<string, DesignJsonValue>>;
 
 export interface DesignProbeNode {
   readonly testId: string;
@@ -64,9 +68,23 @@ export interface DesignWidgetStateEvent {
   patchJson: string;
 }
 
+export interface DesignWidgetActionPayload {
+  text?: string | null;
+  path?: string | null;
+  href?: string | null;
+  content?: string | null;
+  patch?: string | null;
+  summary?: string | null;
+  kind?: string | null;
+  message?: string | null;
+  line?: number | null;
+  column?: number | null;
+  source?: string | null;
+}
+
 export interface DesignWidgetActionEvent {
   action: string;
-  payloadJson: string;
+  payload: DesignWidgetActionPayload;
   stateJson: string;
 }
 
@@ -88,7 +106,29 @@ export interface DesignTaskPressEvent {
   checked: boolean;
 }
 
+export interface DesignRichExportResult {
+  ok: boolean;
+  svg?: string | null;
+  pngDataUrl?: string | null;
+  width?: number | null;
+  height?: number | null;
+  error?: string | null;
+}
+
+export interface DesignChartTableSeries {
+  name: string;
+  data: number[];
+}
+
+export interface DesignChartTableData {
+  labels: string[];
+  series: DesignChartTableSeries[];
+}
+
 export interface DesignRichNative {
+  readonly exportChart?: (spec: string, dark: boolean, includePng: boolean) => DesignRichExportResult;
+  readonly exportDiagram?: (source: string, dark: boolean, includePng: boolean) => DesignRichExportResult;
+  readonly chartTableData?: (spec: string) => DesignChartTableData | null;
   readonly VvCanvas: (props: ComponentHostProps & { data: string; showGrid?: boolean; padding?: number }) => JSX.Element;
   readonly VvChart: (props: ComponentHostProps & { spec: string; title?: string | null }) => JSX.Element;
   readonly VvCodeBlock: (
@@ -113,14 +153,14 @@ export interface DesignRichNative {
     props: ComponentHostProps & {
       spec: string;
       streaming?: boolean;
-      stateJson?: string;
+      state?: DesignJsonObject | null;
       onAction?: (event: DesignGenUiActionEvent) => void;
     },
   ) => JSX.Element;
   readonly VvSvgStage?: (
     props: ComponentHostProps & {
       svgMarkup: string;
-      stateJson?: string;
+      state?: DesignJsonObject | null;
       activeStep?: number;
       maxWidth?: number;
       onNodeSelect?: (event: DesignSvgNodeSelectEvent) => void;
@@ -134,6 +174,7 @@ export interface DesignRichNative {
       size?: "base" | "sm" | "doc";
       baseDir?: string | null;
       mentions?: boolean;
+      issueRevision?: number;
       streaming?: boolean;
       selectable?: boolean;
       links?: TextViewLinks;
@@ -156,7 +197,7 @@ export interface DesignRichNative {
       title?: string | null;
       source: string;
       propsJson?: string | null;
-      stateJson?: string | null;
+      state?: DesignJsonObject | null;
       contextJson?: string | null;
       stateKey?: string | null;
       height?: number | null;
@@ -172,6 +213,8 @@ export interface DesignCoreBridge {
   readonly parseCompareSpec?: (raw: string) => CompareSpec | null;
   readonly splitCompareBlocks?: (text: string) => CompareMarkdownSegment[];
   readonly formatCompareBlock?: (spec: CompareSpec) => string;
+  readonly isDualCompare?: (spec: CompareSpec) => boolean;
+  readonly wikilinkSegments?: (text: string) => WikiSegment[];
 }
 
 type DesignRichModule = DesignRichNative & DesignCoreBridge;

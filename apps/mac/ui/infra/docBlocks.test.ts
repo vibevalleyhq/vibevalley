@@ -3,7 +3,7 @@ import { describe, expect, test } from "nsh/test";
 
 import type { DocBlock } from "@vibevalley/protocol";
 
-import { collectBlockIds, findBlockById, mapBlocks, visitBlocks } from "./docBlocks";
+import { collectBlockIds, findBlockById, mapBlocks, walkBlocks } from "./docBlocks";
 
 const nestedDoc: readonly DocBlock[] = [
   { id: "b1", type: "heading", level: 1, text: "Top" },
@@ -35,7 +35,7 @@ const nestedDoc: readonly DocBlock[] = [
 describe("doc block traversal", () => {
   test("visits and collects blocks across nested columns and toggle children", () => {
     const order: string[] = [];
-    visitBlocks(nestedDoc, (b) => {
+    walkBlocks(nestedDoc, (b) => {
       order.push(b.id);
     });
     expect(order).toEqual(["b1", "cols", "c1", "tg1", "tg_child", "c2"]);

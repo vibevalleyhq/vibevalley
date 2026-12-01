@@ -195,7 +195,7 @@ test("Sidebar only renders channel-readiness-alert when orchestrator readiness i
   expect(missingChat.app.count("id:channel-main >> id:channel-readiness-alert")).toBe(1);
   expect(missingChat.app.count("id:channels-side >> id:channel-readiness-alert")).toBe(0);
   // Warning is shown once in the conversation alert banner, not duplicated in the orchestrator DM preview row.
-  const warnText = "回不了话：还没填 DeepSeek 的钥匙";
+  const warnText = "回不了话：还没填 DeepSeek 的 API 密钥";
   expect(missingChat.app.texts().filter((line) => line === warnText).length).toBe(1);
   expect(missingChat.app.shows("id:channel-row-d-orchestrator >> text:我随时待命")).toBe(true);
   // Rail, sidebar header, and chat tab use unified 频道 terminology.
@@ -204,16 +204,15 @@ test("Sidebar only renders channel-readiness-alert when orchestrator readiness i
   expect(missingChat.app.texts().filter((line) => line === "频道").length).toBeGreaterThanOrEqual(2);
 });
 
-test("Chat localizes raw runtime API-key error in channel sidebar preview, thread preview card, and threads list", async () => {
+test("Chat displays server-localized runtime API-key error in channel sidebar preview, thread preview card, and threads list", async () => {
   setLocale("zh");
-  const rawErr = "no API key is set for the model";
   const localized = t("web.issue.error.missingApiKey");
   const base = scenarios.typical;
   const general = makeChannel("general", {
     default: true,
     orchestrator: "orchestrator",
     members: ["orchestrator"],
-    last: { from: "w1", name: "Ada #4", text: rawErr, at: SCENARIO_NOW - 2 * min },
+    last: { from: "w1", name: "Ada #4", text: localized, at: SCENARIO_NOW - 2 * min },
   });
   const thread = makeChannel("general:1", {
     type: "thread",
@@ -223,7 +222,7 @@ test("Chat localizes raw runtime API-key error in channel sidebar preview, threa
     title: "Ada #4",
     name: "Ada #4",
     replies: 1,
-    last: { from: "w1", name: "Ada #4", text: rawErr, at: SCENARIO_NOW - min },
+    last: { from: "w1", name: "Ada #4", text: localized, at: SCENARIO_NOW - min },
   });
   const state: SliceBundle = {
     ...base.state,
@@ -352,9 +351,32 @@ test("An empty channel shows no row time, a chat tile avatar, and starters that 
   });
   await fake.pumpUntil(app, () => app.count("id:chat-starters") === 1);
   expect(app.count("id:channel-row-general >> id:channel-avatar-tile")).toBe(1);
+  expect(app.count("id:channel-row-general >> id:channel-avatar-lead")).toBe(0);
   expect(app.shows(`id:channel-row-general >> text:${channelTime(general.at, SCENARIO_NOW)}`)).toBe(false);
 
   await app.press("id:chat-starter-starterFix");
   await fake.pumpUntil(app, () => app.value("id:composer-input") === t("web.channel.starterFix"));
   expect(app.value("id:composer-input")).toBe(t("web.channel.starterFix"));
+});
+
+test("@ offers teammates with no session here and # offers issues and notes, inserting a reference", async () => {
+  setLocale("zh");
+  const general = makeChannel("general", { default: true, orchestrator: "orchestrator", members: ["orchestrator"] });
+  const { app, fake } = await mountChat("typical", undefined, {
+    state: { ...scenarios.typical.state, collab: { ...scenarios.typical.state.collab, chat: { userMentions: [], channels: [general] } } },
+  });
+  await fake.pumpUntil(app, () => app.count("id:composer-input") === 1);
+  const issue = scenarios.typical.state.board.issues[0];
+
+  await app.type("id:composer-input", "@agent");
+  await fake.pumpUntil(app, () => app.count("id:mentions") === 1);
+  const teammates = app.texts().filter((s) => s.startsWith("@agent:"));
+  expect(teammates.length).toBeGreaterThan(0);
+
+  await app.press(`id:mention-${teammates[0]}`);
+  await fake.pumpUntil(app, () => app.value("id:composer-input") === `${teammates[0]} `);
+  await app.type("id:composer-input", `#${issue.number}`);
+  await fake.pumpUntil(app, () => app.count(`id:mention-#${issue.number}`) === 1);
+  await app.press(`id:mention-#${issue.number}`);
+  await fake.pumpUntil(app, () => app.value("id:composer-input") === `${teammates[0]} #${issue.number} `);
 });

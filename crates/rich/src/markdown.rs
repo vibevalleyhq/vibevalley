@@ -22,6 +22,7 @@ use crate::theme::AdaptiveUi;
 use crate::widget::{VvWidgetActionEvent, VvWidgetStateEvent, vv_widget};
 
 /// Typed events emitted by [`VvMarkdown`].
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum VvMarkdownEvent {
     /// Fired when a standard Markdown link is pressed.
@@ -81,13 +82,13 @@ pub fn VvMarkdown(props: VvMarkdownProps, cx: Scope<VvMarkdownEvent>) -> impl In
                 .into_element()
         },
         move |raw| {
-            let (title, source, props_json, state_json, task_mode) = decode_fenced_widget(raw);
+            let (title, source, props_json, state, task_mode) = decode_fenced_widget(raw);
             vv_widget()
                 .widget_id("md_widget")
                 .title(title.map(SharedString::from))
                 .source(source)
                 .props_json(props_json.map(SharedString::from))
-                .state_json(state_json.map(SharedString::from))
+                .state(state)
                 .task_mode(task_mode)
                 .on_state_change(move |ev: &VvWidgetStateEvent| {
                     cx.emit(VvMarkdownEvent::WidgetStateChange(ev.clone()));
@@ -100,7 +101,7 @@ pub fn VvMarkdown(props: VvMarkdownProps, cx: Scope<VvMarkdownEvent>) -> impl In
     )
 }
 
-fn decode_fenced_widget(raw: &str) -> (Option<String>, String, Option<String>, Option<String>, bool) {
+fn decode_fenced_widget(raw: &str) -> (Option<String>, String, Option<String>, Option<crate::wire::JsonObject>, bool) {
     let trimmed = raw.trim();
     if trimmed.starts_with('{')
         && let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(trimmed)
@@ -108,9 +109,12 @@ fn decode_fenced_widget(raw: &str) -> (Option<String>, String, Option<String>, O
     {
         let title = map.get("title").and_then(|v| v.as_str()).map(str::to_owned);
         let props_json = map.get("props").map(ToString::to_string);
-        let state_json = map.get("state").map(ToString::to_string);
+        let state = map
+            .get("state")
+            .and_then(|v| v.as_object())
+            .map(|obj| crate::wire::JsonObject(obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect()));
         let task_mode = map.get("taskMode").and_then(|v| v.as_bool()).unwrap_or(false);
-        return (title, src.to_owned(), props_json, state_json, task_mode);
+        return (title, src.to_owned(), props_json, state, task_mode);
     }
     (None, raw.to_owned(), None, None, false)
 }

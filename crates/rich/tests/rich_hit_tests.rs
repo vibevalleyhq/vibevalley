@@ -207,14 +207,19 @@ fn rich_export_module_generates_valid_svg_and_png_data_url() {
     let raw = BASE64.decode(b64).expect("decode png base64");
     assert!(raw.starts_with(b"\x89PNG\r\n\x1a\n"), "valid PNG signature");
 
-    let chart_json: serde_json::Value = serde_json::from_str(&VvRichExport::export_chart(spec.to_owned(), false, true)).expect("export_chart json");
-    assert_eq!(chart_json["ok"], true);
-    assert!(chart_json["svg"].as_str().is_some_and(|s| s.contains("<svg")));
-    assert!(chart_json["pngDataUrl"].as_str().is_some_and(|s| s.starts_with("data:image/png;base64,")));
+    let chart_res = VvRichExport::export_chart(spec.to_owned(), false, true);
+    assert!(chart_res.ok);
+    assert!(chart_res.svg.as_deref().is_some_and(|s| s.contains("<svg")));
+    assert!(chart_res.png_data_url.as_deref().is_some_and(|s| s.starts_with("data:image/png;base64,")));
 
-    let diag_json: serde_json::Value =
-        serde_json::from_str(&VvRichExport::export_diagram("flowchart LR\nA-->B".to_owned(), true, true)).expect("export_diagram json");
-    assert_eq!(diag_json["ok"], true);
-    assert!(diag_json["svg"].as_str().is_some_and(|s| s.contains("<svg")));
-    assert!(diag_json["pngDataUrl"].as_str().is_some_and(|s| s.starts_with("data:image/png;base64,")));
+    let diag_res = VvRichExport::export_diagram("flowchart LR\nA-->B".to_owned(), true, true);
+    assert!(diag_res.ok);
+    assert!(diag_res.svg.as_deref().is_some_and(|s| s.contains("<svg")));
+    assert!(diag_res.png_data_url.as_deref().is_some_and(|s| s.starts_with("data:image/png;base64,")));
+
+    let table = VvRichExport::chart_table_data(spec.to_owned()).expect("chart table data");
+    assert_eq!(table.labels.iter().map(|s| s.as_str()).collect::<Vec<_>>(), vec!["A", "B"]);
+    assert_eq!(table.series.len(), 1);
+    assert_eq!(table.series[0].name.as_str(), "Runs");
+    assert_eq!(table.series[0].data, vec![4.0, 9.0]);
 }

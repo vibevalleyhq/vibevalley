@@ -238,6 +238,8 @@ impl Shared {
                     question,
                     options,
                     allow_custom,
+                    header: None,
+                    multi_select: false,
                 },
             );
             return;
@@ -433,7 +435,7 @@ impl Shared {
         self.proc.on_turn_finished();
         let Some(core) = self.core.get() else { return };
         if let Some(message) = error {
-            core.emit_root(EventKind::Error { message });
+            core.emit_root(EventKind::Error { message, code: None });
         }
         core.emit_root(EventKind::TurnFinished {
             reason,

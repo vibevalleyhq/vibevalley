@@ -24,10 +24,10 @@ import { motionDuration, motionOff } from "../../../design/motion";
 import { CountPill } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
+import { useBoardSlice } from "../../../infra/frame";
 import { ready, useAgents, useRuntimes, useSettings } from "../../../infra/query";
 import { decodeActorRef, encodeActorRef, type GroupBy } from "../model/display";
-import { useIssues } from "../model/history";
-import { childIssuesOf, eligibleBlockerOptions, eligibleParentOptions, eligibleRelationOptions, normalizeTagList, tagSuggestions } from "../model/meta";
+import { childIssuesOf, eligibleBlockerOptions, eligibleParentOptions, eligibleRelationOptions, isSelfOwner, normalizeTagList } from "../model/meta";
 import { AgentFaceOf, NoFaceMark, PriorityMark, StatusMark } from "./Marks";
 import { Pick } from "./Sheet";
 
@@ -85,13 +85,20 @@ export function TagEditor(props: {
   const draft = signal("");
   const expanded = signal(false);
   const current = () => props.tags;
-  const allIssues = useIssues();
-  const presets = computed(() => tagSuggestions(allIssues(), draft(), 8));
+  const board = useBoardSlice();
+  // The workspace's tags as the server ranks them (`BoardSummary.tags`: most used, then most recent).
+  const known = computed(() => board()?.boardSummary.tags ?? []);
+  const presets = computed(() => {
+    const q = draft().trim().toLowerCase();
+    return known()
+      .filter((tag) => q === "" || tag.toLowerCase().includes(q))
+      .slice(0, 8);
+  });
   const typedNew = computed(() => {
     const tag = draft().trim();
     if (tag === "" || current().includes(tag)) return undefined;
     const lower = tag.toLowerCase();
-    return tagSuggestions(allIssues()).some((known) => known.toLowerCase() === lower) ? undefined : tag;
+    return known().some((k) => k.toLowerCase() === lower) ? undefined : tag;
   });
   const showPalette = computed(() => props.compact === true || expanded());
   const toggle = (tag: string) => {
@@ -459,32 +466,37 @@ export function RelationsPicker(props: {
     <If
       when={props.disabled === true}
       else={
-        <View class="gap-1.5">
-          <Select
-            label={t("web.issue.relations.title")}
-            testid={`${testid()}-kind`}
-            size="control"
-            quiet
-            value={activeKind()}
-            options={kindOptions()}
-            onChange={(next) => activeKind.set(next)}
-          />
-          <Combobox
-            multiple
-            clearable
-            quiet
-            size="control"
-            label={t("web.issue.relations.title")}
-            testid={testid()}
-            value={selectedForKind()}
-            placeholder={t("web.issue.relations.pick")}
-            emptyText={t("web.issue.list.emptyFiltered")}
-            clearLabel={t("web.issue.relations.clear")}
-            state={props.state}
-            options={options()}
-            onChange={setForKind}
-            onClear={() => props.onChange([])}
-          />
+        // The kind sits beside the picker on the label's line; a second line would carry no label.
+        <View class="min-w-0 flex-row items-center gap-1">
+          <View class="w-auto shrink-0">
+            <Select
+              label={t("web.issue.relations.title")}
+              testid={`${testid()}-kind`}
+              size="control"
+              quiet
+              value={activeKind()}
+              options={kindOptions()}
+              onChange={(next) => activeKind.set(next)}
+            />
+          </View>
+          <View class="min-w-0 flex-1">
+            <Combobox
+              multiple
+              clearable
+              quiet
+              size="control"
+              label={t("web.issue.relations.title")}
+              testid={testid()}
+              value={selectedForKind()}
+              placeholder={t("web.issue.relations.pick")}
+              emptyText={t("web.issue.list.emptyFiltered")}
+              clearLabel={t("web.issue.relations.clear")}
+              state={props.state}
+              options={options()}
+              onChange={setForKind}
+              onClear={() => props.onChange([])}
+            />
+          </View>
         </View>
       }
     >
@@ -581,8 +593,6 @@ export function SubIssuesSection(props: { issueId: string; allIssues: readonly I
   );
 }
 
-const isSelfUser = (owner: ActorRef | undefined): boolean => owner?.kind === "user" && (owner.id === "self" || owner.id === "user");
-
 /** Compact avatar/icon for an `ActorRef` owner (`user:self`, collaborator `user`, or `agent`). */
 export function OwnerMark(props: {
   owner: ActorRef | undefined;
@@ -600,7 +610,7 @@ export function OwnerMark(props: {
           when={ref().kind === "agent"}
           else={
             <If
-              when={isSelfUser(ref())}
+              when={isSelfOwner(ref())}
               else={
                 <View class="shrink-0 items-center justify-center rounded-full bg-selected" style={{ width: size(), height: size() }}>
                   <Text class="font-semibold text-ink" style={{ fontSize: Math.max(8, Math.round(size() * 0.48)), lineHeight: size() }}>
@@ -630,7 +640,7 @@ export function useOwnerLabel(): () => (owner: ActorRef | undefined) => string {
     return (owner: ActorRef | undefined) => {
       if (!owner) return t("web.issue.owner.unassigned");
       if (owner.kind === "user") {
-        if (isSelfUser(owner)) {
+        if (isSelfOwner(owner)) {
           return profileName ? t("web.issue.owner.selfNamed", { name: profileName }) : t("web.issue.owner.self");
         }
         return owner.id;
@@ -656,12 +666,12 @@ function useOwnerOptions(
 
     const collaboratorIds = new Set<string>();
     for (const issue of allIssues()) {
-      if (issue.owner?.kind === "user" && !isSelfUser(issue.owner) && issue.owner.id.trim() !== "") {
+      if (issue.owner?.kind === "user" && !isSelfOwner(issue.owner) && issue.owner.id.trim() !== "") {
         collaboratorIds.add(issue.owner.id);
       }
     }
     const cur = currentOwner?.();
-    if (cur?.kind === "user" && !isSelfUser(cur) && cur.id.trim() !== "") {
+    if (cur?.kind === "user" && !isSelfOwner(cur) && cur.id.trim() !== "") {
       collaboratorIds.add(cur.id);
     }
     for (const collaboratorId of [...collaboratorIds].toSorted()) {
@@ -711,7 +721,7 @@ export function OwnerPicker(props: {
   const testid = () => props.testid ?? "issue-owner-picker";
   const clearTestid = () => `${testid()}-clear`;
   const showLeadingMark = () => props.showLeadingMark ?? props.quiet === false;
-  const encodedValue = computed(() => (isSelfUser(props.owner) ? "user:self" : encodeActorRef(props.owner)));
+  const encodedValue = computed(() => (isSelfOwner(props.owner) ? "user:self" : encodeActorRef(props.owner)));
   const agentById = computed(() => new Map(ready(agents, []).map((a) => [a.id, a])));
   const selectedAgent = computed(() => (props.owner?.kind === "agent" ? agentById().get(props.owner.id) : undefined));
   const runtimeOf = (id: string) => runtimeName(ready(runtimes, []), id);

@@ -2370,6 +2370,10 @@
             "does": "track"
           },
           {
+            "to": "done",
+            "does": "complete"
+          },
+          {
             "to": "canceled",
             "does": "cancel"
           }
@@ -5142,7 +5146,8 @@
           "i-d147",
           "i-d151"
         ]
-      }
+      },
+      "tags": []
     },
     "commits": {
       "total": 42,

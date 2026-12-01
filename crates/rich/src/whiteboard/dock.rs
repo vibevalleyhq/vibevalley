@@ -190,38 +190,73 @@ fn build_bottom_dock(st: &WbState) -> impl IntoElement {
                 ));
         }
 
-        dock = dock.child(pill_divider()).child(
-            view()
-                .test_id("wb-chat")
-                .role(AccessibilityRole::Button)
-                .flex_row()
-                .items_center()
-                .gap(px(4.0))
-                .rounded(px(999.0))
-                .bg(AdaptiveUi::ACCENT)
-                .px(px(10.0))
-                .py(px(4.0))
-                .cursor_pointer()
-                .on_press({
+        dock = dock
+            .child(pill_divider())
+            .child(
+                view()
+                    .test_id("wb-chat")
+                    .role(AccessibilityRole::Button)
+                    .flex_row()
+                    .items_center()
+                    .gap(px(4.0))
+                    .rounded(px(999.0))
+                    .bg(AdaptiveUi::ACCENT)
+                    .px(px(10.0))
+                    .py(px(4.0))
+                    .cursor_pointer()
+                    .on_press({
+                        let st = st.clone();
+                        move |_: &PressEvent| st.run_action(BoardAction::AskOrchestrator)
+                    })
+                    .child(
+                        text(t_in(l.as_str(), "web.note.whiteboard.chatWithOrchestrator", &[]))
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(AdaptiveColor {
+                                light: rgb(0xfefefe).to_hsla(),
+                                dark: rgb(0x151413).to_hsla(),
+                            }),
+                    ),
+            )
+            .child(pill_divider())
+            .child(
+                pill_text_btn("wb-zoom-out", "-", false, false, {
                     let st = st.clone();
-                    move |_: &PressEvent| st.run_action(BoardAction::AskOrchestrator)
+                    move || st.run_action(BoardAction::ZoomBy(-0.15))
                 })
-                .child(
-                    text(t_in(l.as_str(), "web.note.whiteboard.chatWithOrchestrator", &[]))
-                        .text_size(px(11.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(AdaptiveColor {
-                            light: rgb(0xfefefe).to_hsla(),
-                            dark: rgb(0x151413).to_hsla(),
-                        }),
-                ),
-        );
+                .label(SharedString::from(t_in(l.as_str(), "web.note.whiteboard.zoomOut", &[]))),
+            )
+            .child(pill_text_btn("wb-zoom-reset", &format!("{}%", st.zoom_pct.get()), false, false, {
+                let st = st.clone();
+                move || st.run_action(BoardAction::ResetZoom)
+            }))
+            .child(
+                pill_text_btn("wb-zoom-in", "+", false, false, {
+                    let st = st.clone();
+                    move || st.run_action(BoardAction::ZoomBy(0.15))
+                })
+                .label(SharedString::from(t_in(l.as_str(), "web.note.whiteboard.zoomIn", &[]))),
+            )
+            .child(pill_text_btn("wb-fit", &t_in(l.as_str(), "web.note.whiteboard.fitView", &[]), false, false, {
+                let st = st.clone();
+                move || st.run_action(BoardAction::FitToContent)
+            }))
+            .child(pill_text_btn(
+                "wb-minimap-toggle",
+                if is_en { "Map" } else { "缩略图" },
+                st.minimap_open.get(),
+                false,
+                {
+                    let minimap_open = st.minimap_open;
+                    move || minimap_open.set(!minimap_open.get_untracked())
+                },
+            ));
 
         dock.into_element()
     })
 }
 
-fn build_minimap_and_zoom(st: &WbState) -> View {
+fn build_minimap_panel(st: &WbState) -> View {
     let mw = 152.0_f32;
     let mh = 96.0_f32;
 
@@ -277,53 +312,6 @@ fn build_minimap_and_zoom(st: &WbState) -> View {
         })
     };
 
-    let zoom_bar = {
-        let st = st.clone();
-        dynamic(move || {
-            let cur_zoom_pct = st.zoom_pct.get();
-            let l = st.loc_str();
-            let is_en = l.starts_with("en");
-            floating_pill()
-                .test_id("wb-zoom-bar")
-                .flex_shrink_0()
-                .child(
-                    pill_text_btn("wb-zoom-out", "-", false, false, {
-                        let st = st.clone();
-                        move || st.run_action(BoardAction::ZoomBy(-0.15))
-                    })
-                    .label(SharedString::from(t_in(l.as_str(), "web.note.whiteboard.zoomOut", &[]))),
-                )
-                .child(pill_text_btn("wb-zoom-reset", &format!("{cur_zoom_pct}%"), false, false, {
-                    let st = st.clone();
-                    move || st.run_action(BoardAction::ResetZoom)
-                }))
-                .child(
-                    pill_text_btn("wb-zoom-in", "+", false, false, {
-                        let st = st.clone();
-                        move || st.run_action(BoardAction::ZoomBy(0.15))
-                    })
-                    .label(SharedString::from(t_in(l.as_str(), "web.note.whiteboard.zoomIn", &[]))),
-                )
-                .child(pill_divider())
-                .child(pill_text_btn("wb-fit", &t_in(l.as_str(), "web.note.whiteboard.fitView", &[]), false, false, {
-                    let st = st.clone();
-                    move || st.run_action(BoardAction::FitToContent)
-                }))
-                .child(pill_divider())
-                .child(pill_text_btn(
-                    "wb-minimap-toggle",
-                    if is_en { "Map" } else { "缩略图" },
-                    st.minimap_open.get(),
-                    false,
-                    {
-                        let minimap_open = st.minimap_open;
-                        move || minimap_open.set(!minimap_open.get_untracked())
-                    },
-                ))
-                .into_element()
-        })
-    };
-
     view()
         .test_id("wb-zoom-hud")
         .flex_col()
@@ -331,42 +319,30 @@ fn build_minimap_and_zoom(st: &WbState) -> View {
         .flex_shrink_0()
         .pointer_events(PointerEvents::BoxNone)
         .child(minimap_panel)
-        .child(zoom_bar)
 }
 
-// Unified bottom HUD row: centers the drawing dock when space allows while keeping the
-// zoom + minimap cluster pinned to bottom-right without ever colliding with the dock.
+// Unified bottom HUD row: centers the single bottom dock (tools + zoom controls) while
+// allowing the optional minimap card to expand cleanly above it.
 pub(super) fn build_bottom_hud(st: &WbState) -> View {
     let bottom_dock = build_bottom_dock(st);
-    let minimap_and_zoom = build_minimap_and_zoom(st);
+    let minimap_panel = build_minimap_panel(st);
     view()
         .test_id("wb-bottom-hud")
         .absolute()
         .bottom(px(12.0))
         .left(px(12.0))
         .right(px(12.0))
-        .flex_row()
-        .items_end()
-        .gap(px(8.0))
+        .flex_col()
+        .items_center()
+        .gap(px(6.0))
         .pointer_events(PointerEvents::BoxNone)
-        .child(view().flex_1().min_w(px(0.0)).pointer_events(PointerEvents::BoxNone))
         .child(
             view()
-                .flex_shrink(1.0)
-                .min_w(px(0.0))
-                .flex_row()
-                .justify_center()
-                .pointer_events(PointerEvents::BoxNone)
-                .child(bottom_dock),
-        )
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(236.0))
+                .w_full()
                 .flex_row()
                 .justify_end()
-                .items_end()
                 .pointer_events(PointerEvents::BoxNone)
-                .child(minimap_and_zoom),
+                .child(minimap_panel),
         )
+        .child(bottom_dock)
 }

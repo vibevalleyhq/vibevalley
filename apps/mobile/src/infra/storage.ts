@@ -2,12 +2,11 @@ import { host, Storage } from "nsh";
 import { isAvailable as mobileAvailable } from "nsh/mobile";
 import { z } from "zod";
 
-import { jsonString } from "@vibevalley/protocol/schema";
-
 export const PROFILE_STORAGE_KEY = "vibevalley.remote.profile.v1";
 export const TOKEN_ACCOUNT_KEY = "vibevalley.remote.bearer-token.v1";
 export const TEST_HARNESS_TOKEN_KEY = "vibevalley.remote.token.test-harness.v1";
 
+// Untrusted local persistence boundary: stored across app upgrades in native Storage.
 export const StoredProfileSchema = z.object({
   baseUrl: z.string().min(1),
   deviceName: z.string().min(1),
@@ -18,7 +17,14 @@ export const StoredCredentialsSchema = StoredProfileSchema.extend({
   token: z.string().min(1),
 });
 
-const StoredProfileJsonSchema = jsonString(StoredProfileSchema);
+function parseStoredProfileJson(raw: string): StoredProfile | undefined {
+  try {
+    const parsed = StoredProfileSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export type StoredProfile = z.output<typeof StoredProfileSchema>;
 export type StoredCredentials = z.output<typeof StoredCredentialsSchema>;
@@ -65,12 +71,9 @@ async function removeStorage(key: string): Promise<void> {
   }
 }
 
-const HostErrorCodeSchema = z.object({ code: z.string() });
-
 function isUnavailableHostError(err: unknown): boolean {
-  const parsed = HostErrorCodeSchema.safeParse(err);
-  if (!parsed.success) return false;
-  const { code } = parsed.data;
+  if (typeof err !== "object" || err === null || !("code" in err) || typeof err.code !== "string") return false;
+  const { code } = err;
   return code === "ERR_NSH_HOST_ERROR" || code === "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM" || code === "ERR_ACCESS_DENIED";
 }
 
@@ -160,8 +163,8 @@ export async function loadCredentials(tokenStore: SecureTokenStore = createSecur
   const rawProfile = await readStorage(PROFILE_STORAGE_KEY);
   if (rawProfile === undefined || rawProfile.trim() === "") return undefined;
 
-  const checkedProfile = StoredProfileJsonSchema.safeParse(rawProfile);
-  if (!checkedProfile.success) {
+  const checkedProfile = parseStoredProfileJson(rawProfile);
+  if (!checkedProfile) {
     await clearCredentials(tokenStore);
     return undefined;
   }
@@ -174,7 +177,7 @@ export async function loadCredentials(tokenStore: SecureTokenStore = createSecur
   }
 
   const checked = StoredCredentialsSchema.safeParse({
-    ...checkedProfile.data,
+    ...checkedProfile,
     token,
   });
   if (!checked.success) {

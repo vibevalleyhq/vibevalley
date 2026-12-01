@@ -20,13 +20,13 @@ import { momentText, shortMomentText, tookText } from "../../../infra/base/forma
 import { channelOf } from "../../../infra/channelMeta";
 import { useCollabSlice } from "../../../infra/frame";
 import { defineQuery, ready, retryRead, useQuery, useQueryClient } from "../../../infra/query";
+import { fixHrefOf } from "../../../infra/readiness";
 import { plainText } from "../../../infra/rich";
 import { Attachments, followed, issueThreadOf, useFollowed } from "../../channel";
 import { NoteLinkPills, resolveDescriptionNoteLinks, useNotes } from "../../note";
 import { RunSteps, runsHref } from "../../session";
 import { type ActivityItem, type ActivityRow, arrangeActivity, mergeIssueActivity, remainingMessageAttachments } from "../model/activity";
 import { useIssueRuns, useIssueTimeline } from "../model/history";
-import { localizeIssueError } from "../model/issueError";
 import { AgentFaceOf } from "./Marks";
 import { IssueChromeContext } from "./Sheet";
 
@@ -55,7 +55,9 @@ function MilestoneRow(props: {
   const m = () => props.item.milestone;
   const saidInfo = computed(() => {
     const raw = m().said;
-    return raw ? localizeIssueError(plainText(raw)) : undefined;
+    if (!raw) return undefined;
+    const settingsHref = fixHrefOf(m().fix);
+    return { text: plainText(raw), ...(settingsHref !== undefined ? { settingsHref } : {}) };
   });
   const stepsSession = computed(() => props.item.run?.session ?? props.headSessionId);
   const runId = computed(() => (props.item.attachRunSteps ? m().run : undefined));
@@ -89,7 +91,7 @@ function MilestoneRow(props: {
             m().kind === "asked" ? "font-semibold" : "",
           ].join(" ")}
         >
-          {localizeIssueError(plainText(m().text)).text}
+          {plainText(m().text)}
         </Text>
         <If when={saidInfo()}>
           {(info) => (
@@ -152,7 +154,7 @@ function QuietMilestoneRow(props: { item: Extract<ActivityItem, { kind: "milesto
       </View>
       <Text class="min-w-0 shrink truncate text-xs text-muted">
         {m().who ? `${m().who} · ` : ""}
-        {localizeIssueError(plainText(m().text)).text}
+        {plainText(m().text)}
       </Text>
       <View tooltip={<Bubble text={momentText(m().at)} />} class="shrink-0">
         <Text class="text-2xs text-faint tabular-nums">{shortMomentText(m().at, props.now)}</Text>

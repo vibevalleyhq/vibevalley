@@ -1,6 +1,7 @@
 import { t } from "@vibevalley/i18n";
 import { isClosedIssueStatus, type HostRailProject, type HostRailRunningState, type HostRailTab, type RepoSummary, type SliceMap } from "@vibevalley/protocol";
 
+import { worktreeShortHash } from "../chrome";
 import type { GitWorktree } from "../GitPanel";
 import type { RepoDetailTarget } from "../RepoDetailPanel";
 
@@ -18,6 +19,9 @@ export type WorktreeGroup = {
   active: boolean;
   sessionAgent?: string;
   sessionRunning: boolean;
+  agentName?: string;
+  issueLabel?: string;
+  shortHash?: string;
   tabs: RailTab[];
 };
 
@@ -235,6 +239,17 @@ export function buildRepoTree(args: {
     const extraGroups: WorktreeGroup[] = [];
     const seenGroupPaths = new Set<string>([root.path]);
 
+    const sessionByPath = new Map<string, SidebarSession>();
+    for (const s of sessions) {
+      if (s.repo !== root.name) continue;
+      const wp = normPath(s.cwd);
+      if (!wp || wp === root.path) continue;
+      const prev = sessionByPath.get(wp);
+      if (!prev || (prev.phase._tag === "closed" && s.phase._tag !== "closed")) {
+        sessionByPath.set(wp, s);
+      }
+    }
+
     for (const s of sessions) {
       if (s.phase._tag === "closed" || s.repo !== root.name) continue;
       const wp = normPath(s.cwd);
@@ -244,7 +259,10 @@ export function buildRepoTree(args: {
       const iid = s.issue;
       const issue = iid ? issueMap.get(iid) : undefined;
       const branch = wtProj?.branch;
-      const label = issue ? `#${issue.number} ${issue.title}` : branch || s.brief || s.name;
+      const issueLabel = issue ? `#${issue.number} ${issue.title}` : undefined;
+      const agentName = s.name || undefined;
+      const shortHash = worktreeShortHash(branch ?? undefined) ?? worktreeShortHash(wp);
+      const label = agentName && issueLabel ? `${agentName} · ${issueLabel}` : (issueLabel ?? branch ?? (s.brief || agentName || wp));
       const tabs: RailTab[] = wtProj?.tabs ?? [];
       extraGroups.push({
         id: `session:${s.id}`,
@@ -255,6 +273,9 @@ export function buildRepoTree(args: {
         active: curPath === wp,
         sessionAgent: s.runtime,
         sessionRunning: s.phase._tag === "working",
+        ...(agentName !== undefined ? { agentName } : {}),
+        ...(issueLabel !== undefined ? { issueLabel } : {}),
+        ...(shortHash !== undefined ? { shortHash } : {}),
         tabs,
       });
     }
@@ -266,15 +287,25 @@ export function buildRepoTree(args: {
       seenGroupPaths.add(wp);
       const wtProj = byPath.get(wp);
       const folder = wp.split("/").pop() || wp;
+      const matchedSession = sessionByPath.get(wp);
+      const issue = matchedSession?.issue ? issueMap.get(matchedSession.issue) : undefined;
+      const issueLabel = issue ? `#${issue.number} ${issue.title}` : undefined;
+      const agentName = matchedSession?.name || undefined;
+      const shortHash = worktreeShortHash(w.branch ?? undefined) ?? worktreeShortHash(folder);
+      const label = agentName && issueLabel ? `${agentName} · ${issueLabel}` : (issueLabel ?? agentName ?? w.branch ?? folder);
       const tabs: RailTab[] = wtProj?.tabs ?? [];
       extraGroups.push({
         id: `wt:${wp}`,
-        label: w.branch || folder,
+        label,
         branch: w.branch,
         path: wp,
         isMain: false,
         active: curPath === wp,
-        sessionRunning: false,
+        sessionRunning: matchedSession ? matchedSession.phase._tag === "working" : false,
+        ...(matchedSession ? { sessionAgent: matchedSession.runtime } : {}),
+        ...(agentName !== undefined ? { agentName } : {}),
+        ...(issueLabel !== undefined ? { issueLabel } : {}),
+        ...(shortHash !== undefined ? { shortHash } : {}),
         tabs,
       });
     }
@@ -348,6 +379,9 @@ export function buildRepoDetailTarget(args: {
       isMain: g.isMain,
       active: g.active,
       sessionRunning: g.sessionRunning,
+      ...(g.agentName !== undefined ? { agentName: g.agentName } : {}),
+      ...(g.issueLabel !== undefined ? { issueLabel: g.issueLabel } : {}),
+      ...(g.shortHash !== undefined ? { shortHash: g.shortHash } : {}),
       tabsCount: g.tabs.length,
     })),
   };

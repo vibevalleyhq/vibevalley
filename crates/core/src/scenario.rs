@@ -319,6 +319,7 @@ fn build_typical(b: &mut ScenarioBuilder) {
         at: now - 5 * MIN_MS,
         spent: Some(spent(64_000, 0.14)),
         answer: None,
+        fix: None,
     });
 
     let mut w_review = worker("w3", "老周", "laozhou", "claude", now - 2 * HOUR_MS);
@@ -332,6 +333,7 @@ fn build_typical(b: &mut ScenarioBuilder) {
         at: now - 15 * MIN_MS,
         spent: Some(spent(120_000, 0.29)),
         answer: None,
+        fix: None,
     });
 
     let mut w_fail = worker("w4", "阿杰", "ajie", "claude", now - 90 * MIN_MS);
@@ -345,6 +347,7 @@ fn build_typical(b: &mut ScenarioBuilder) {
         at: now - 12 * MIN_MS,
         spent: Some(spent(33_000, 0.06)),
         answer: None,
+        fix: None,
     });
 
     let mut w_refine = worker("w5", "起草员", "laozhou", "claude", now - 10 * MIN_MS);
@@ -567,6 +570,7 @@ fn build_dense(b: &mut ScenarioBuilder) {
                 at: now - idx as i64 * MIN_MS,
                 spent: Some(spent(20_000, 0.05)),
                 answer: None,
+                fix: None,
             });
         }
         facts.push(Fact::SessionChanged(FactSessionChanged { at: now, session: s }));
@@ -648,6 +652,7 @@ fn build_extreme(b: &mut ScenarioBuilder) {
         at: now - 4 * MIN_MS,
         spent: Some(spent(990_000, 3.85)),
         answer: None,
+        fix: None,
     });
     facts.push(Fact::SessionChanged(FactSessionChanged { at: now, session: w_conf }));
 
@@ -834,6 +839,7 @@ fn build_edge(b: &mut ScenarioBuilder) -> SliceBundle {
         at: now - 10 * MIN_MS,
         spent: Some(spent(50_000, 0.12)),
         answer: None,
+        fix: None,
     });
     let mut i_ask = issue("i-edge-ask", 811, "确认生产数据库回滚窗口", Priority::High, now - 50 * MIN_MS);
     i_ask.repo = Some("vibevalley".into());
@@ -863,6 +869,7 @@ fn build_edge(b: &mut ScenarioBuilder) -> SliceBundle {
         at: now - 6 * MIN_MS,
         spent: Some(spent(48_500_000, 1234.56)),
         answer: None,
+        fix: None,
     });
     let mut i_pr = issue(
         "i-edge-pr-open",
@@ -906,6 +913,7 @@ fn build_edge(b: &mut ScenarioBuilder) -> SliceBundle {
         at: now - 9 * MIN_MS,
         spent: Some(spent(91_000, 0.21)),
         answer: None,
+        fix: None,
     });
     let mut i_rev = issue("i-edge-reviewed", 813, "已复审的分支交付工单", Priority::Medium, now - 2 * HOUR_MS);
     i_rev.repo = Some("vibevalley".into());
@@ -930,6 +938,7 @@ fn build_edge(b: &mut ScenarioBuilder) -> SliceBundle {
         at: now - 11 * MIN_MS,
         spent: Some(spent(60_000, 0.15)),
         answer: Some(answer.clone()),
+        fix: None,
     });
     let mut i_hand = issue("i-edge-handed", 814, "核查宽窄屏看板计数偏差原因", Priority::Low, now - 80 * MIN_MS);
     i_hand.repo = Some("vibevalley".into());
@@ -948,6 +957,7 @@ fn build_edge(b: &mut ScenarioBuilder) -> SliceBundle {
         at: now - 12 * MIN_MS,
         spent: Some(spent(72_000, 0.18)),
         answer: None,
+        fix: None,
     });
     let mut i_conf = issue("i-edge-conflict", 815, "合并冲突阻塞交付", Priority::Urgent, now - 65 * MIN_MS);
     i_conf.repo = Some("vibevalley".into());
@@ -968,6 +978,7 @@ fn build_edge(b: &mut ScenarioBuilder) -> SliceBundle {
         at: now - 13 * MIN_MS,
         spent: Some(spent(40_000, 0.09)),
         answer: None,
+        fix: None,
     });
     let mut i_fail = issue("i-edge-failed", 816, "失败重跑恢复链路", Priority::High, now - 60 * MIN_MS);
     i_fail.repo = Some("vibevalley".into());
@@ -991,6 +1002,7 @@ fn build_edge(b: &mut ScenarioBuilder) -> SliceBundle {
         at: now - 14 * MIN_MS,
         spent: Some(spent(88_000, 0.19)),
         answer: None,
+        fix: None,
     });
     let mut i_int = issue("i-edge-interrupted", 817, "中断后需核对工作区改动", Priority::High, now - 55 * MIN_MS);
     i_int.repo = Some("vibevalley".into());
@@ -1023,6 +1035,7 @@ fn build_edge(b: &mut ScenarioBuilder) -> SliceBundle {
         at: now - 15 * MIN_MS,
         spent: None,
         answer: None,
+        fix: None,
     });
     let mut i_unk = issue("i-edge-stuck-unknown", 819, "未知阻塞原因兼容展示", Priority::Low, now - 42 * MIN_MS);
     i_unk.repo = Some("vibevalley".into());
@@ -1552,6 +1565,8 @@ fn session_event(seq: i64, time: Millis, r#type: SessionEventType, run: &str, te
         permission: None,
         interaction: None,
         interaction_resolution: None,
+        attachments: None,
+        fix: None,
     }
 }
 

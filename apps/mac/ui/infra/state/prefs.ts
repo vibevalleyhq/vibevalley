@@ -1,8 +1,7 @@
 import { computed } from "nsh";
 import { z } from "zod";
 
-import type { HostThemeChoice } from "@vibevalley/protocol";
-import { HostThemeChoice as StoredThemeChoice } from "@vibevalley/protocol/schema";
+import { type HostThemeChoice, HostThemeChoiceValues } from "@vibevalley/protocol";
 
 import type { Accessor } from "../solid";
 import { defineStored, orFallback } from "./stored";
@@ -21,7 +20,7 @@ const PrefsSchema = z.object({
   /** The repo the last issue was given to on this machine ("" none), for the next quick add. */
   repo: orFallback(z.string(), ""),
   pet: orFallback(z.string().min(1), "dog"),
-  theme: orFallback(StoredThemeChoice, "system"),
+  theme: orFallback(z.enum(HostThemeChoiceValues), "system"),
   scale: orFallback(z.literal(ScaleValues), 100),
   start: orFallback(z.literal(StartValues), "workbench"),
   /** A pane's width the user dragged it to (ui/Splitter.tsx), by the pane's name; one not dragged has its default. */

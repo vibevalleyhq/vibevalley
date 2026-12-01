@@ -5,9 +5,8 @@ import { t } from "@vibevalley/i18n";
 import { SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/settings";
 import { IconButton } from "../../design/IconButton";
 import { Quiet } from "../../design/layout";
+import { PathText } from "../../design/PathText";
 import { Tag } from "../../design/Tag";
-import { middleEllipsis } from "../../design/textOverflow";
-import { Tip } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { reasonOf } from "../../infra/api";
 import { currentHost } from "../../infra/host";
@@ -19,13 +18,9 @@ function PathRow(props: { label: string; hint: string; path: string; last?: bool
   const reveal = currentHost().reveal;
   return (
     <SettingRow label={props.label} hint={props.hint} last={props.last}>
-      <Tip text={props.path}>
-        <View class="max-w-72 rounded-md border border-line bg-side px-2 py-0.5">
-          <Text style={middleEllipsis} class="line-clamp-1 min-w-0 font-mono text-xs text-muted">
-            {props.path}
-          </Text>
-        </View>
-      </Tip>
+      <View class="max-w-72 min-w-0 flex-row rounded-md border border-line bg-side px-2 py-0.5">
+        <PathText path={props.path} />
+      </View>
       <IconButton
         icon="copy"
         label={t("web.setting.about.copy")}
@@ -73,7 +68,7 @@ export function DataAboutPage() {
                 </View>
               </SettingRow>
               <UpdateRow state={updates} last={!cli.state()} />
-              <CommandLineRow state={cli.state} onInstall={cli.install} onRemove={cli.remove} last />
+              <CommandLineRow state={cli.state} onInstall={cli.install} onRemove={cli.remove} onReplace={cli.replace} last />
             </SettingsGroup>
             <SettingsGroup title={t("web.setting.data.storageTitle")}>
               <SettingRow label={t("web.setting.data.backend")} hint={t("web.setting.data.backendHint")} testid="data-storage-backend" last>

@@ -12,7 +12,7 @@ import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { api, background } from "../../../infra/api";
-import { spentText, formatTokens, oneLine } from "../../../infra/base/format";
+import { spentText, formatTokens, singleLine } from "../../../infra/base/format";
 import { ready, useQueryClient, useRuntimes } from "../../../infra/query";
 import { createEffect, createMemo } from "../../../infra/solid";
 import { createSessionProjection } from "../events";
@@ -307,7 +307,7 @@ export function RunDetail(props: {
                         return entry.issue
                           ? `#${entry.issue.number} ${entry.issue.title}`
                           : entry.session.brief
-                            ? oneLine(entry.session.brief).trim()
+                            ? singleLine(entry.session.brief).trim()
                             : entryName(entry);
                       })()}
                       about={w().session.brief || undefined}

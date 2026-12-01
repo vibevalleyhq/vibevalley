@@ -928,13 +928,14 @@ test("content & note UX: library quick generate, history panel, and doc/base rou
     }
   });
   expect(lib.app.count("id:library-source")).toBe(0);
-  expect(lib.app.count("id:library-make-btn")).toBe(1);
-  await lib.app.press("id:content-nav-note-doc");
-  await lib.fake.pump(lib.app);
   expect(lib.app.count("id:library-make-btn")).toBe(0);
-  await lib.app.press("id:content-nav-recent");
-  await lib.fake.pump(lib.app);
-  await lib.app.press("id:library-make-btn");
+  expect(lib.app.count("id:library-upload")).toBe(0);
+  expect(lib.app.count("id:library-templates-btn")).toBe(0);
+  await lib.app.press("id:content-new-btn");
+  await lib.fake.pumpUntil(lib.app, () => lib.app.count("id:content-new-make") === 1);
+  expect(lib.app.count("id:content-new-upload")).toBe(1);
+  expect(lib.app.count("id:content-new-from-template")).toBe(1);
+  await lib.app.press("id:content-new-make");
   await lib.fake.pumpUntil(lib.app, () => lib.app.count("id:library-make-dialog") === 1);
 
   const docNote = (noteResponses["note.list"] as { toJSON: () => Note[] }).toJSON().find((n) => n.id === "art-login");

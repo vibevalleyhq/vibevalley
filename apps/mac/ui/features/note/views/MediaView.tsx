@@ -1,14 +1,17 @@
 import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
-import type { IssueId, MediaAnnotation, Note, NoteFileMeta } from "@vibevalley/protocol";
 import {
-  issueId as toIssueId,
-  jsonString,
-  MediaAnnotationSeverity as MediaAnnotationSeveritySchema,
-  MediaAnnotationStatus as MediaAnnotationStatusSchema,
-} from "@vibevalley/protocol/schema";
+  type IssueId,
+  type MediaAnnotation,
+  type MediaAnnotationSeverity,
+  MediaAnnotationSeverityValues,
+  type MediaAnnotationStatus,
+  MediaAnnotationStatusValues,
+  type Note,
+  type NoteFileMeta,
+} from "@vibevalley/protocol";
+import { issueId as toIssueId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
 import { useDesignHost } from "../../../design/host";
@@ -22,6 +25,9 @@ import { toast } from "../../../design/toasts";
 import { mix, tone } from "../../../design/tone";
 import { api, background, reasonOf } from "../../../infra/api";
 import { playAudio } from "../../../infra/attachmentFile";
+import { durationText } from "../../../infra/base/format";
+import { asJsonObject, jsonArr, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../../infra/base/json";
+import { isOneOf } from "../../../infra/base/oneOf";
 import { useInterval } from "../../../infra/base/timer";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { storedAnnotationRect } from "../doc/mediaAnnotationModel";
@@ -71,125 +77,228 @@ interface StoryboardShotModel {
   readonly status: string;
 }
 
-const optStr = z.string().optional().catch(undefined);
-const optNum = z.number().optional().catch(undefined);
+type JsonList = readonly JsonObject[string][];
 
-const TranscriptCueRawSchema = z.looseObject({
-  id: optStr,
-  startSec: optNum,
-  start: optNum,
-  endSec: optNum,
-  end: optNum,
-  speaker: optStr,
-  text: optStr,
-});
+interface MotionLayer {
+  readonly id?: string | undefined;
+  readonly text?: string | undefined;
+  readonly label?: string | undefined;
+  readonly opacity?: number | undefined;
+}
 
-const MediaAnnotationRawSchema = z.looseObject({
-  id: z.string().min(1),
-  rect: z.object({
-    x: z.number(),
-    y: z.number(),
-    w: z.number(),
-    h: z.number(),
-  }),
-  number: z.number().int().positive(),
-  severity: MediaAnnotationSeveritySchema.catch("p1"),
-  title: z.string(),
-  body: optStr,
-  status: MediaAnnotationStatusSchema.catch("open"),
-  issueId: optStr,
-  baseRowId: optStr,
-  author: optStr,
-});
+interface MediaAnnotationRaw {
+  readonly id: string;
+  readonly rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  readonly number: number;
+  readonly severity: MediaAnnotationSeverity;
+  readonly title: string;
+  readonly body?: string | undefined;
+  readonly status: MediaAnnotationStatus;
+  readonly issueId?: string | undefined;
+  readonly baseRowId?: string | undefined;
+  readonly author?: string | undefined;
+}
 
-const MediaItemRawSchema = z.looseObject({
-  id: optStr,
-  kind: optStr,
-  src: optStr,
-  title: optStr,
-  caption: optStr,
-  durationSec: optNum,
-  issueId: optStr,
-  jobId: optStr,
-  transcript: z
-    .union([z.string(), z.array(z.unknown())])
-    .optional()
-    .catch(undefined),
-  transcriptExcerpt: optStr,
-  annotations: z.array(z.unknown()).optional().catch(undefined),
-});
+interface MediaItemRaw {
+  readonly id?: string | undefined;
+  readonly kind?: string | undefined;
+  readonly src?: string | undefined;
+  readonly title?: string | undefined;
+  readonly caption?: string | undefined;
+  readonly durationSec?: number | undefined;
+  readonly issueId?: string | undefined;
+  readonly jobId?: string | undefined;
+  readonly transcript?: string | JsonList | undefined;
+  readonly transcriptExcerpt?: string | undefined;
+  readonly annotations?: JsonList | undefined;
+}
 
-const StoryboardStyleGuideRawSchema = z.looseObject({
-  visualTone: optStr,
-  palette: z.array(z.unknown()).optional().catch(undefined),
-});
+interface StoryboardShotRaw {
+  readonly id?: string | undefined;
+  readonly scene?: string | undefined;
+  readonly durationSec?: number | undefined;
+  readonly framing?: string | undefined;
+  readonly camera?: string | undefined;
+  readonly visual?: string | undefined;
+  readonly dialogue?: string | undefined;
+  readonly sfx?: string | undefined;
+  readonly transitionOut?: string | undefined;
+  readonly status?: string | undefined;
+}
 
-const StoryboardShotRawSchema = z.looseObject({
-  id: optStr,
-  scene: optStr,
-  durationSec: optNum,
-  framing: optStr,
-  camera: optStr,
-  visual: optStr,
-  dialogue: optStr,
-  sfx: optStr,
-  transitionOut: optStr,
-  status: optStr,
-});
+interface MotionSceneRaw {
+  readonly id?: string | undefined;
+  readonly file?: string | undefined;
+  readonly start?: number | undefined;
+  readonly end?: number | undefined;
+  readonly title?: string | undefined;
+  readonly layers?: JsonList | undefined;
+}
 
-const MotionLayerRawSchema = z.looseObject({
-  id: optStr,
-  text: optStr,
-  label: optStr,
-  opacity: optNum,
-});
+interface MediaDocPayload {
+  readonly title?: string | undefined;
+  readonly mediaKind?: string | undefined;
+  readonly caption?: string | undefined;
+  readonly durationSec?: number | undefined;
+  readonly posterAsset?: string | undefined;
+  readonly issueId?: string | undefined;
+  readonly items?: JsonList | undefined;
+  readonly transcript?: string | JsonList | undefined;
+  readonly transcriptExcerpt?: string | undefined;
+  readonly aspectRatio?: string | undefined;
+  readonly fps?: number | undefined;
+  readonly styleGuide?: { readonly visualTone?: string | undefined; readonly palette?: JsonList | undefined } | undefined;
+  readonly shots?: JsonList | undefined;
+  readonly width?: number | undefined;
+  readonly height?: number | undefined;
+  readonly duration?: number | undefined;
+  readonly background?: string | undefined;
+  readonly chapters?: readonly JsonObject[] | undefined;
+  readonly scenes?: JsonList | undefined;
+}
 
-type MotionLayer = z.output<typeof MotionLayerRawSchema>;
+function parseMediaAnnotationRaw(raw: JsonObject[string]): MediaAnnotationRaw | undefined {
+  const obj = asJsonObject(raw);
+  if (!obj) return undefined;
+  const id = jsonStr(obj, "id");
+  const title = jsonStr(obj, "title");
+  const number = jsonNum(obj, "number");
+  const rectObj = asJsonObject(obj.rect);
+  const x = rectObj ? jsonNum(rectObj, "x") : undefined;
+  const y = rectObj ? jsonNum(rectObj, "y") : undefined;
+  const w = rectObj ? jsonNum(rectObj, "w") : undefined;
+  const h = rectObj ? jsonNum(rectObj, "h") : undefined;
+  if (
+    !id ||
+    title === undefined ||
+    number === undefined ||
+    !Number.isInteger(number) ||
+    number <= 0 ||
+    x === undefined ||
+    y === undefined ||
+    w === undefined ||
+    h === undefined
+  ) {
+    return undefined;
+  }
+  const sevRaw = jsonStr(obj, "severity");
+  const statusRaw = jsonStr(obj, "status");
+  return {
+    id,
+    rect: { x, y, w, h },
+    number,
+    severity: sevRaw !== undefined && isOneOf(MediaAnnotationSeverityValues, sevRaw) ? sevRaw : "p1",
+    title,
+    body: jsonStr(obj, "body"),
+    status: statusRaw !== undefined && isOneOf(MediaAnnotationStatusValues, statusRaw) ? statusRaw : "open",
+    issueId: jsonStr(obj, "issueId"),
+    baseRowId: jsonStr(obj, "baseRowId"),
+    author: jsonStr(obj, "author"),
+  };
+}
 
-const MotionSceneRawSchema = z.looseObject({
-  id: optStr,
-  file: optStr,
-  start: optNum,
-  end: optNum,
-  title: optStr,
-  layers: z.array(z.unknown()).optional().catch(undefined),
-});
+function parseTranscriptVal(v: JsonObject[string]): string | JsonList | undefined {
+  return typeof v === "string" || Array.isArray(v) ? v : undefined;
+}
 
-const MotionSceneDetailJsonSchema = jsonString(
-  z.looseObject({
-    title: optStr,
-    layers: z.array(z.unknown()).optional().catch(undefined),
-  }),
-);
+function parseMediaItemRaw(raw: JsonObject[string]): MediaItemRaw | undefined {
+  const obj = asJsonObject(raw);
+  if (!obj) return undefined;
+  return {
+    id: jsonStr(obj, "id"),
+    kind: jsonStr(obj, "kind"),
+    src: jsonStr(obj, "src"),
+    title: jsonStr(obj, "title"),
+    caption: jsonStr(obj, "caption"),
+    durationSec: jsonNum(obj, "durationSec"),
+    issueId: jsonStr(obj, "issueId"),
+    jobId: jsonStr(obj, "jobId"),
+    transcript: parseTranscriptVal(obj.transcript),
+    transcriptExcerpt: jsonStr(obj, "transcriptExcerpt"),
+    annotations: jsonArr(obj, "annotations"),
+  };
+}
 
-const MediaDocJsonSchema = jsonString(
-  z.looseObject({
-    title: optStr,
-    mediaKind: optStr,
-    caption: optStr,
-    durationSec: optNum,
-    posterAsset: optStr,
-    issueId: optStr,
-    items: z.array(z.unknown()).optional().catch(undefined),
-    transcript: z
-      .union([z.string(), z.array(z.unknown())])
-      .optional()
-      .catch(undefined),
-    transcriptExcerpt: optStr,
-    aspectRatio: optStr,
-    fps: optNum,
-    styleGuide: StoryboardStyleGuideRawSchema.optional().catch(undefined),
-    shots: z.array(z.unknown()).optional().catch(undefined),
-    width: optNum,
-    height: optNum,
-    duration: optNum,
-    background: optStr,
-    chapters: z.array(z.record(z.string(), z.unknown())).optional().catch(undefined),
-    scenes: z.array(z.unknown()).optional().catch(undefined),
-  }),
-);
+function parseStoryboardShotRaw(raw: JsonObject[string]): StoryboardShotRaw | undefined {
+  const obj = asJsonObject(raw);
+  if (!obj) return undefined;
+  return {
+    id: jsonStr(obj, "id"),
+    scene: jsonStr(obj, "scene"),
+    durationSec: jsonNum(obj, "durationSec"),
+    framing: jsonStr(obj, "framing"),
+    camera: jsonStr(obj, "camera"),
+    visual: jsonStr(obj, "visual"),
+    dialogue: jsonStr(obj, "dialogue"),
+    sfx: jsonStr(obj, "sfx"),
+    transitionOut: jsonStr(obj, "transitionOut"),
+    status: jsonStr(obj, "status"),
+  };
+}
 
-type MediaDocPayload = z.output<typeof MediaDocJsonSchema>;
+function parseMotionLayerRaw(raw: JsonObject[string]): MotionLayer | undefined {
+  const obj = asJsonObject(raw);
+  if (!obj) return undefined;
+  return {
+    id: jsonStr(obj, "id"),
+    text: jsonStr(obj, "text"),
+    label: jsonStr(obj, "label"),
+    opacity: jsonNum(obj, "opacity"),
+  };
+}
+
+function parseMotionSceneRaw(raw: JsonObject[string]): MotionSceneRaw | undefined {
+  const obj = asJsonObject(raw);
+  if (!obj) return undefined;
+  return {
+    id: jsonStr(obj, "id"),
+    file: jsonStr(obj, "file"),
+    start: jsonNum(obj, "start"),
+    end: jsonNum(obj, "end"),
+    title: jsonStr(obj, "title"),
+    layers: jsonArr(obj, "layers"),
+  };
+}
+
+function parseMotionSceneDetail(raw: string | undefined): { readonly title?: string | undefined; readonly layers?: JsonList | undefined } | undefined {
+  const obj = parseJsonObject(raw);
+  if (!obj) return undefined;
+  return { title: jsonStr(obj, "title"), layers: jsonArr(obj, "layers") };
+}
+
+function parseMediaDocPayload(raw: string | undefined): MediaDocPayload | undefined {
+  const obj = parseJsonObject(raw);
+  if (!obj) return undefined;
+  const sg = asJsonObject(obj.styleGuide);
+  const rawChapters = jsonArr(obj, "chapters");
+  const chapters = rawChapters
+    ? rawChapters.flatMap((c) => {
+        const r = asJsonObject(c);
+        return r ? [r] : [];
+      })
+    : undefined;
+  return {
+    title: jsonStr(obj, "title"),
+    mediaKind: jsonStr(obj, "mediaKind"),
+    caption: jsonStr(obj, "caption"),
+    durationSec: jsonNum(obj, "durationSec"),
+    posterAsset: jsonStr(obj, "posterAsset"),
+    issueId: jsonStr(obj, "issueId"),
+    items: jsonArr(obj, "items"),
+    transcript: parseTranscriptVal(obj.transcript),
+    transcriptExcerpt: jsonStr(obj, "transcriptExcerpt"),
+    aspectRatio: jsonStr(obj, "aspectRatio"),
+    fps: jsonNum(obj, "fps"),
+    styleGuide: sg ? { visualTone: jsonStr(sg, "visualTone"), palette: jsonArr(sg, "palette") } : undefined,
+    shots: jsonArr(obj, "shots"),
+    width: jsonNum(obj, "width"),
+    height: jsonNum(obj, "height"),
+    duration: jsonNum(obj, "duration"),
+    background: jsonStr(obj, "background"),
+    chapters,
+    scenes: jsonArr(obj, "scenes"),
+  };
+}
 
 interface MotionSceneModel {
   readonly id: string;
@@ -200,30 +309,24 @@ interface MotionSceneModel {
   readonly layers: readonly MotionLayer[];
 }
 
-function parseOptionalJson<T>(raw: string | undefined, schema: z.ZodType<T, string>): T | undefined {
-  if (!raw) return undefined;
-  const parsed = schema.safeParse(raw);
-  return parsed.success ? parsed.data : undefined;
-}
-
-function parseArrayItems<T>(raw: readonly unknown[] | undefined, schema: z.ZodType<T>): T[] {
+function parseArrayItems<T>(raw: JsonList | undefined, parse: (item: JsonObject[string]) => T | undefined): T[] {
   if (!raw) return [];
   const out: T[] = [];
   for (const item of raw) {
-    const parsed = schema.safeParse(item);
-    if (parsed.success) out.push(parsed.data);
+    const parsed = parse(item);
+    if (parsed !== undefined) out.push(parsed);
   }
   return out;
 }
 
-function parseTranscriptCues(raw: string | readonly unknown[] | undefined, prefix: string): TranscriptCue[] {
+function parseTranscriptCues(raw: string | JsonList | undefined, prefix: string): TranscriptCue[] {
   if (!Array.isArray(raw)) return [];
-  return parseArrayItems(raw, TranscriptCueRawSchema).map((c, idx) => ({
-    id: c.id ?? `${prefix}-${idx}`,
-    startSec: c.startSec ?? c.start ?? 0,
-    endSec: c.endSec ?? c.end ?? 0,
-    speaker: c.speaker ?? "",
-    text: c.text ?? "",
+  return parseArrayItems(raw, asJsonObject).map((c, idx) => ({
+    id: jsonStr(c, "id") ?? `${prefix}-${idx}`,
+    startSec: jsonNum(c, "startSec") ?? jsonNum(c, "start") ?? 0,
+    endSec: jsonNum(c, "endSec") ?? jsonNum(c, "end") ?? 0,
+    speaker: jsonStr(c, "speaker") ?? "",
+    text: jsonStr(c, "text") ?? "",
   }));
 }
 
@@ -335,12 +438,8 @@ export function MediaView(props: MediaViewProps) {
   const selectedAnnotationByItem = signal<Readonly<Record<string, string | undefined>>>({});
   const localAnnotationsByItem = signal<Readonly<Record<string, readonly MediaAnnotation[]>>>({});
 
-  const mediaJson = computed((): MediaDocPayload | undefined =>
-    parseOptionalJson(snapshot().contents.get("structure/media.json")?.content, MediaDocJsonSchema),
-  );
-  const shotsJson = computed((): MediaDocPayload | undefined =>
-    parseOptionalJson(snapshot().contents.get("structure/shots.json")?.content, MediaDocJsonSchema),
-  );
+  const mediaJson = computed((): MediaDocPayload | undefined => parseMediaDocPayload(snapshot().contents.get("structure/media.json")?.content));
+  const shotsJson = computed((): MediaDocPayload | undefined => parseMediaDocPayload(snapshot().contents.get("structure/shots.json")?.content));
   const assetFiles = computed((): readonly NoteFileMeta[] =>
     [...snapshot().files.values()].filter((f) => f.path.startsWith("asset/")).toSorted((a, b) => a.path.localeCompare(b.path)),
   );
@@ -348,7 +447,7 @@ export function MediaView(props: MediaViewProps) {
   const mediaDoc = computed(() => {
     const obj = mediaJson();
     const defaultKind = obj?.mediaKind ?? "audio";
-    const items: MediaItemModel[] = parseArrayItems(obj?.items, MediaItemRawSchema).map((item, idx) => {
+    const items: MediaItemModel[] = parseArrayItems(obj?.items, parseMediaItemRaw).map((item, idx) => {
       const cues = parseTranscriptCues(item.transcript, `cue-${idx}`);
       const src = item.src ?? "";
       const kind = item.kind ?? defaultKind;
@@ -370,7 +469,7 @@ export function MediaView(props: MediaViewProps) {
             .map((c) => c.text)
             .filter(Boolean)
             .join(" "),
-        annotations: parseArrayItems(item.annotations, MediaAnnotationRawSchema).map((a) => ({
+        annotations: parseArrayItems(item.annotations, parseMediaAnnotationRaw).map((a) => ({
           id: a.id,
           rect: storedAnnotationRect(a.rect),
           number: a.number,
@@ -404,7 +503,7 @@ export function MediaView(props: MediaViewProps) {
     const src = shotsJson() ?? mediaJson();
     const styleGuide = src?.styleGuide;
     const palette = (styleGuide?.palette ?? []).filter((x): x is string => typeof x === "string");
-    const shots: StoryboardShotModel[] = parseArrayItems(src?.shots, StoryboardShotRawSchema).map((s, idx) => ({
+    const shots: StoryboardShotModel[] = parseArrayItems(src?.shots, parseStoryboardShotRaw).map((s, idx) => ({
       id: s.id ?? `sh${String(idx + 1).padStart(2, "0")}`,
       scene: s.scene ?? "",
       durationSec: s.durationSec ?? 3,
@@ -428,11 +527,11 @@ export function MediaView(props: MediaViewProps) {
   const motionModel = computed(() => {
     const obj = mediaJson();
     const contents = snapshot().contents;
-    const scenes: MotionSceneModel[] = parseArrayItems(obj?.scenes, MotionSceneRawSchema).map((sc, idx) => {
+    const scenes: MotionSceneModel[] = parseArrayItems(obj?.scenes, parseMotionSceneRaw).map((sc, idx) => {
       const file = sc.file ?? "";
-      const detail = parseOptionalJson(file ? contents.get(file)?.content : undefined, MotionSceneDetailJsonSchema);
-      const directLayers = parseArrayItems(sc.layers, MotionLayerRawSchema);
-      const detailLayers = parseArrayItems(detail?.layers, MotionLayerRawSchema);
+      const detail = parseMotionSceneDetail(file ? contents.get(file)?.content : undefined);
+      const directLayers = parseArrayItems(sc.layers, parseMotionLayerRaw);
+      const detailLayers = parseArrayItems(detail?.layers, parseMotionLayerRaw);
       return {
         id: sc.id ?? `sc-${idx + 1}`,
         file,
@@ -534,15 +633,16 @@ export function MediaView(props: MediaViewProps) {
     localAnnotationsByItem.set({ ...untracked(localAnnotationsByItem), [itemId]: nextAnnotations });
     const raw = untracked(snapshot).contents.get("structure/media.json")?.content;
     if (!raw) return;
-    const parsedDoc = jsonString(z.looseObject({ items: z.array(z.unknown()).optional() })).safeParse(raw);
-    if (!parsedDoc.success || !Array.isArray(parsedDoc.data.items)) return;
-    const updatedItems = parsedDoc.data.items.map((entry, idx) => {
-      const parsedEntry = z.looseObject({ id: optStr }).safeParse(entry);
-      if (!parsedEntry.success) return entry;
-      const recId = parsedEntry.data.id ?? `m-${idx + 1}`;
-      return recId === itemId ? { ...parsedEntry.data, annotations: nextAnnotations } : entry;
+    const parsedDoc = parseJsonObject(raw);
+    const itemsArr = parsedDoc ? jsonArr(parsedDoc, "items") : undefined;
+    if (!parsedDoc || !itemsArr) return;
+    const updatedItems = itemsArr.map((entry, idx) => {
+      const obj = asJsonObject(entry);
+      if (!obj) return entry;
+      const recId = jsonStr(obj, "id") ?? `m-${idx + 1}`;
+      return recId === itemId ? { ...obj, annotations: nextAnnotations } : entry;
     });
-    const content = `${JSON.stringify({ ...parsedDoc.data, items: updatedItems }, null, 2)}\n`;
+    const content = `${JSON.stringify({ ...parsedDoc, items: updatedItems }, null, 2)}\n`;
     void api.note.file
       .write({
         id: props.note.id,
@@ -627,7 +727,7 @@ export function MediaView(props: MediaViewProps) {
         />
         <View class="shrink-0 flex-row items-center gap-2">
           <If when={mediaDoc().durationSec !== undefined && (mediaDoc().durationSec ?? 0) > 0}>
-            <Text class="text-2xs text-faint tabular-nums">{`${mediaDoc().durationSec ?? 0}s`}</Text>
+            <Text class="text-2xs text-faint tabular-nums">{durationText(mediaDoc().durationSec ?? 0)}</Text>
           </If>
         </View>
       </View>
@@ -655,7 +755,7 @@ export function MediaView(props: MediaViewProps) {
                         </View>
                         <View class="shrink-0 flex-row items-center gap-1.5">
                           <If when={item().durationSec !== undefined}>
-                            <Text class="text-2xs text-muted tabular-nums">{`${item().durationSec ?? 0}s`}</Text>
+                            <Text class="text-2xs text-muted tabular-nums">{durationText(item().durationSec ?? 0)}</Text>
                           </If>
                           <If when={item().issueId && props.onOpenIssue !== undefined ? item().issueId : undefined}>
                             {(issId) => (
@@ -667,7 +767,7 @@ export function MediaView(props: MediaViewProps) {
                           <If when={item().kind === "audio" && item().src !== ""}>
                             <Button
                               size="compact"
-                              tone={playing() ? "danger" : "primary"}
+                              tone={playing() ? "danger" : "plain"}
                               icon={playing() ? "stop" : "play"}
                               testID={`media-play-${item().id}`}
                               onPress={() => togglePlayItem(item())}
@@ -678,7 +778,7 @@ export function MediaView(props: MediaViewProps) {
                           <If when={item().kind === "video" && item().src !== ""}>
                             <Button
                               size="compact"
-                              tone="primary"
+                              tone="plain"
                               icon="play"
                               testID={`media-preview-${item().id}`}
                               onPress={() => {
@@ -744,9 +844,9 @@ export function MediaView(props: MediaViewProps) {
                           <Each of={item().transcript} key={(cue) => cue.id}>
                             {(cue) => (
                               <View class="flex-row items-start gap-2.5">
-                                <Text class="w-12 shrink-0 text-2xs leading-5 text-faint tabular-nums">{`${cue().startSec.toFixed(1)}s`}</Text>
+                                <Text class="w-12 shrink-0 text-2xs leading-5 text-faint tabular-nums">{durationText(cue().startSec)}</Text>
                                 <If when={cue().speaker}>
-                                  <Text class="w-14 shrink-0 truncate text-2xs leading-5 font-semibold text-accent">{cue().speaker}</Text>
+                                  <Text class="shrink-0 text-2xs leading-5 font-semibold text-accent">{cue().speaker}</Text>
                                 </If>
                                 <Text class="min-w-0 flex-1 text-xs leading-5 text-ink">{cue().text}</Text>
                               </View>
@@ -766,9 +866,9 @@ export function MediaView(props: MediaViewProps) {
               <Each of={mediaDoc().topTranscript} key={(cue) => cue.id}>
                 {(cue) => (
                   <View class="flex-row items-start gap-2.5">
-                    <Text class="w-12 shrink-0 text-2xs leading-5 text-faint tabular-nums">{`${cue().startSec.toFixed(1)}s`}</Text>
+                    <Text class="w-12 shrink-0 text-2xs leading-5 text-faint tabular-nums">{durationText(cue().startSec)}</Text>
                     <If when={cue().speaker}>
-                      <Text class="w-14 shrink-0 truncate text-2xs leading-5 font-semibold text-accent">{cue().speaker}</Text>
+                      <Text class="shrink-0 text-2xs leading-5 font-semibold text-accent">{cue().speaker}</Text>
                     </If>
                     <Text class="min-w-0 flex-1 text-xs leading-5 text-ink">{cue().text}</Text>
                   </View>

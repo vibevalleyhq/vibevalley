@@ -84,6 +84,7 @@ impl SessionEngine {
             outcome: None,
             summary: String::new(),
             spent: None,
+            fix: None,
         };
         let _extra_guard = self.0.extra_lock.lock().await;
         let mut extra = self.extra(session);

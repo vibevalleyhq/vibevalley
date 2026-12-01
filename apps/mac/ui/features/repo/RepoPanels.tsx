@@ -43,10 +43,10 @@ function Bar(props: { share: number; color: string }) {
   );
 }
 
-/** Papertrails-harmonious muted palette for language bars and swatches (zero electric blue, light/dark adaptive). */
+/** Papertrails-harmonious muted palette for language bars and swatches (zero blue, light/dark adaptive). */
 const languagePalette: readonly (() => string)[] = [
   () => mix("leaf", 0.8),
-  () => mix("water", 0.68),
+  () => mix("leaf-700", 0.78),
   () => mix("wheat", 0.82),
   () => mix("berry", 0.68),
   () => mix("bark-400", 0.82),
@@ -187,11 +187,11 @@ export function CommitCalendar(props: { activity: Asked<RepoActivity> }) {
           />
         </View>
         <ScrollRow>
-          <View class="min-w-176">
-            <View class="h-4" style={{ width: 20 + calendar().weeks.length * (tile + tileGap) }}>
+          <View class="min-w-176 pr-6">
+            <View class="h-4" style={{ width: 20 + calendar().weeks.length * (tile + tileGap) + 28 }}>
               <Each of={calendar().months} key={(m) => `${m.label}-${m.week}`}>
                 {(m) => (
-                  <Text class="absolute top-0 text-xs text-muted" style={{ left: 20 + tileGap + m().week * (tile + tileGap) }}>
+                  <Text class="absolute top-0 whitespace-nowrap text-xs text-muted" style={{ left: 20 + tileGap + m().week * (tile + tileGap) }}>
                     {m().label}
                   </Text>
                 )}

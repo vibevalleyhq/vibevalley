@@ -30,5 +30,6 @@ it("finds module-level TS copies of Rust rules, but not native bindings or local
   expect(rustMirrorsIn(file("export function blocksToMarkdown(blocks: DocBlock[]): string {\n  return blocks.join();\n}"), rules)).toHaveLength(1);
   expect(rustMirrorsIn(file("export function parseBoardTokens(text: string) {\n  return coreBridge()?.parseBoardTokens?.(text) ?? [];\n}"), rules)).toEqual([]);
   expect(rustMirrorsIn(file("function View() {\n  const centerX = () => 1;\n}"), rules)).toEqual([]);
+  expect(rustMirrorsIn(file("const embedded = `\nconst centerX = () => 1;\n`;"), rules)).toEqual([]);
   expect(rustRuleNames().has("projectChatSession")).toBe(true);
 });

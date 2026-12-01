@@ -978,7 +978,7 @@ mod tests {
         assert!(
             collected
                 .iter()
-                .any(|e| matches!(&e.kind, EventKind::Error { message } if message == "unexpected crash")),
+                .any(|e| matches!(&e.kind, EventKind::Error { message, .. } if message == "unexpected crash")),
             "non-abort-killed exit should emit Error: {collected:?}"
         );
         assert!(wall.elapsed() < Duration::from_secs(1), "virtual clock took {:?}", wall.elapsed());

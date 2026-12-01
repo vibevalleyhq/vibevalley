@@ -1442,6 +1442,29 @@ pub struct NoteLinkRef {
     pub title: Option<String>,
 }
 
+/// A piece of Markdown text cut at its wikilinks (`[[…]]`, `![[…]]`) by the one Rust parser; fenced and inline code
+/// stay text. Pages compose what they show from these instead of matching wikilinks themselves.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum WikiSegment {
+    #[serde(rename_all = "camelCase")]
+    Text { text: String },
+    #[serde(rename_all = "camelCase")]
+    Wiki {
+        /// The link as written, `[[` to `]]`.
+        raw: String,
+        /// What is inside, before any `|`.
+        target: String,
+        alias: Option<String>,
+        embed: bool,
+        /// The entity a `note:` / `issue:` / `channel:` / `project:` target names; none for a bare target.
+        link: Option<NoteLinkRef>,
+    },
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -3077,6 +3100,7 @@ crate::typescript::module! {
     LinkOrigin,
     EntityRef,
     NoteLinkRef,
+    WikiSegment,
     NoteTreeMoveRequest,
     EntityLink,
     EntityLinkListRequest,

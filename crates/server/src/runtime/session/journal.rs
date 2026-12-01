@@ -14,8 +14,8 @@ use tokio_util::sync::CancellationToken;
 use vibevalley_core::rules::cut;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
-    EventTokens, Outcome, SessionEvent, SessionEventListInput, SessionEventPage, SessionEventType, SessionInteractionOption, SessionInteractionRequest,
-    SessionInteractionResolution, SessionPermissionRequest, ToolAction,
+    EventTokens, Outcome, SessionEvent, SessionEventListInput, SessionEventPage, SessionEventType, SessionInteractionRequest, SessionInteractionResolution,
+    SessionPermissionRequest, ToolAction,
 };
 
 use crate::context::{Context, now};
@@ -67,6 +67,19 @@ fn blank(kind: SessionEventType, text: String) -> SessionEvent {
         permission: None,
         interaction: None,
         interaction_resolution: None,
+        attachments: None,
+        fix: None,
+    }
+}
+
+/// Maps a typed OAR error code into localized user-facing copy and its settings remediation target.
+pub(crate) fn localize_oar_error(message: &str, code: Option<vibevalley_runtime::oar::ErrorCode>) -> (String, Option<vibevalley_protocol::Missing>) {
+    match code {
+        Some(vibevalley_runtime::oar::ErrorCode::MissingApiKey) => (
+            vibevalley_i18n::t("server.runtime.missingApiKey", &[]),
+            Some(vibevalley_protocol::Missing::DeepseekKey),
+        ),
+        None => (message.to_string(), None),
     }
 }
 
@@ -321,8 +334,37 @@ impl Journal {
         self.started.retain(|k, _| self.calls.contains_key(k));
     }
 
-    pub fn asked(&mut self, text: &str, from: From) {
-        self.add(blank(SessionEventType::UserMessage, cut(text.trim(), ASKED_MAX)), from);
+    pub fn asked(&mut self, text: &str, attachments: Vec<String>, from: From) {
+        let mut step = blank(SessionEventType::UserMessage, cut(text.trim(), ASKED_MAX));
+        step.attachments = (!attachments.is_empty()).then_some(attachments);
+        self.add(step, from);
+    }
+
+    /// Puts the images call `call` returned on its result step (its card shows them).
+    pub fn tool_images(&mut self, call: &str, attachments: Vec<String>, from: From) {
+        let Some(&n) = self.started.get(&call_key(from, call)) else { return };
+        let Some(result) = self
+            .steps
+            .iter_mut()
+            .rev()
+            .find(|s| s.r#type == SessionEventType::ToolResult && s.call == Some(n))
+        else {
+            return;
+        };
+        result.attachments.get_or_insert_with(Vec::new).extend(attachments);
+        result.revision += 1;
+        let seq = result.seq;
+        self.changed(seq);
+        self.urgent = true;
+    }
+
+    /// A hook blocked the agent or failed: a quiet row naming it and what it said.
+    pub fn hook_notice(&mut self, hook: &str, blocked: bool, message: &str, from: From) {
+        let mut step = blank(SessionEventType::HookNotice, message.to_string());
+        step.tool = (!hook.is_empty()).then(|| hook.to_string());
+        step.ok = blocked.then_some(false);
+        self.add(step, from);
+        self.urgent = true;
     }
 
     fn run_on(&mut self, kind: SessionEventType, text: &str, from: From) {
@@ -413,10 +455,46 @@ impl Journal {
     }
 
     pub fn note(&mut self, kind: SessionEventType, text: &str, from: From) {
-        self.add(blank(kind, text.to_string()), from);
+        self.note_with_fix(kind, text, None, from);
+    }
+
+    pub fn note_with_fix(&mut self, kind: SessionEventType, text: &str, fix: Option<vibevalley_protocol::Missing>, from: From) {
+        let mut step = blank(kind, text.to_string());
+        step.fix = fix;
+        self.add(step, from);
         if matches!(kind, SessionEventType::RunError) {
             self.urgent = true;
         }
+    }
+
+    /// The context was summarized: `text` is the trigger (`manual`/`auto`), `tokens.contextUsed` what is left.
+    pub fn compacted(&mut self, trigger: &str, tokens_after: Option<u64>, from: From) {
+        let mut step = blank(SessionEventType::ContextCompacted, trigger.to_string());
+        if let Some(after) = tokens_after {
+            step.tokens = Some(EventTokens {
+                context_used: Some(i64::try_from(after).unwrap_or(i64::MAX)),
+                ..Default::default()
+            });
+        }
+        self.add(step, from);
+        self.urgent = true;
+    }
+
+    /// The labels of `option_ids` as the interaction request `request_id` named them.
+    fn option_labels(&self, request_id: &str, option_ids: &[String]) -> String {
+        let options = self
+            .steps
+            .iter()
+            .rev()
+            .filter_map(|s| s.interaction.as_ref())
+            .find(|i| i.request_id == request_id)
+            .map(|i| i.options.as_slice())
+            .unwrap_or_default();
+        option_ids
+            .iter()
+            .map(|id| options.iter().find(|o| o.id == *id).map_or(id.as_str(), |o| o.label.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     pub fn permission_requested(&mut self, request: SessionPermissionRequest, from: From) {
@@ -443,6 +521,7 @@ impl Journal {
             tool: String::new(),
             summary: String::new(),
             input: None,
+            plan: None,
         });
         self.add(step, from);
         self.urgent = true;
@@ -493,6 +572,7 @@ impl Journal {
 
 pub(crate) fn event_tokens_of(usage: &vibevalley_runtime::oar::Usage) -> Option<EventTokens> {
     if usage.input_tokens.is_none()
+        && usage.cost_usd.is_none()
         && usage.output_tokens.is_none()
         && usage.cache_read_tokens.is_none()
         && usage.cache_write_tokens.is_none()
@@ -511,6 +591,7 @@ pub(crate) fn event_tokens_of(usage: &vibevalley_runtime::oar::Usage) -> Option<
         reasoning: to_i64(usage.reasoning_tokens),
         context_used: to_i64(usage.context_used_tokens),
         context_window: to_i64(usage.context_window_tokens),
+        cost_micros: usage.cost_usd.filter(|c| c.is_finite() && *c >= 0.0).map(|c| (c * 1_000_000.0).round() as i64),
     })
 }
 
@@ -879,7 +960,8 @@ impl Trajectory {
                         j.run_ended(&run, outcome);
                         j.close();
                     }
-                    Step::Asked { text } => j.asked(&text, &[]),
+                    Step::Asked { text, attachments } => j.asked(&text, attachments, &[]),
+                    Step::ToolImages { call, from, attachments } => j.tool_images(&call, attachments, &from),
                     Step::Agent(event) => {
                         let from = event.agent_path.as_slice();
                         use vibevalley_runtime::oar::EventKind as K;
@@ -909,38 +991,43 @@ impl Trajectory {
                                     tool,
                                     summary,
                                     input: super::workspace::clip_json_input(&input),
+                                    plan: None,
                                 };
                                 j.permission_requested(req, from);
                             }
+                            K::PlanProposed { request_id, plan } => j.permission_requested(super::workspace::plan_request(request_id, plan), from),
+                            K::ContextCompacted { trigger, tokens_after, .. } => j.compacted(&trigger, tokens_after, from),
+                            K::HookNotice { hook, blocked, message } => j.hook_notice(&hook, blocked, &message, from),
                             K::PermissionResolved { request_id, decision } => j.permission_resolved(&request_id, &decision, from),
                             K::InteractionRequested {
                                 request_id,
                                 question,
                                 options,
                                 allow_custom,
+                                header,
+                                multi_select,
                             } => {
                                 let req = SessionInteractionRequest {
                                     request_id,
                                     question,
-                                    options: options
-                                        .into_iter()
-                                        .map(|o| SessionInteractionOption {
-                                            id: o.id,
-                                            label: o.label,
-                                            description: o.description,
-                                            warning: o.warning,
-                                        })
-                                        .collect(),
+                                    options: super::workspace::map_interaction_options(options),
                                     allow_custom,
+                                    header,
+                                    multi_select,
                                 };
                                 j.interaction_requested(req, from);
                             }
                             K::InteractionResolved { request_id, decision } => {
                                 let resolution = match decision {
                                     vibevalley_runtime::oar::InteractionDecision::Select { option_id } => SessionInteractionResolution {
+                                        choice: Some(j.option_labels(&request_id, std::slice::from_ref(&option_id))),
                                         request_id,
                                         accepted: true,
-                                        choice: Some(option_id),
+                                    },
+                                    vibevalley_runtime::oar::InteractionDecision::SelectMany { option_ids } => SessionInteractionResolution {
+                                        choice: Some(j.option_labels(&request_id, &option_ids)),
+                                        request_id,
+                                        accepted: true,
                                     },
                                     vibevalley_runtime::oar::InteractionDecision::Custom { text } => SessionInteractionResolution {
                                         request_id,
@@ -961,7 +1048,10 @@ impl Trajectory {
                                 }
                             }
                             K::Question { text } => j.said(&text, from),
-                            K::Error { message } => j.note(SessionEventType::RunError, &message, from),
+                            K::Error { message, code } => {
+                                let (text, fix) = localize_oar_error(&message, code);
+                                j.note_with_fix(SessionEventType::RunError, &text, fix, from);
+                            }
                             _ => {}
                         }
                     }
@@ -1038,7 +1128,7 @@ mod tests {
     fn evicted_dirty_prunes_after_flush_and_started_calls_stay_bounded() {
         let mut j = Journal::new(vec![]);
         for i in 0..(KEEP_EVENTS + 40) {
-            j.asked(&format!("msg-{i}"), &[]);
+            j.asked(&format!("msg-{i}"), vec![], &[]);
         }
         assert!(!j.evicted_dirty.is_empty(), "evicted unsaved events must be retained until flushed");
         let pushed = j.due(true);
@@ -1072,7 +1162,15 @@ mod tests {
 
         let tr = Trajectory::open(ctx.clone());
         let mut live_rx = ctx.live.subscribe_live();
-        tr.step_async("w1", "", Step::Asked { text: "hello".into() }).await;
+        tr.step_async(
+            "w1",
+            "",
+            Step::Asked {
+                text: "hello".into(),
+                attachments: vec![],
+            },
+        )
+        .await;
         assert!(tr.next_deadline().is_some());
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
@@ -1097,7 +1195,15 @@ mod tests {
 
         let tr2 = Trajectory::open(ctx.clone());
         for i in 1..=260 {
-            tr2.step_async("w-long", "", Step::Asked { text: format!("step-{i}") }).await;
+            tr2.step_async(
+                "w-long",
+                "",
+                Step::Asked {
+                    text: format!("step-{i}"),
+                    attachments: vec![],
+                },
+            )
+            .await;
         }
         let page1 = tr2
             .events_page_async(&SessionEventListInput {
@@ -1132,7 +1238,15 @@ mod tests {
 
         let tr3 = Trajectory::open(ctx.clone());
         for i in 0..265 {
-            tr3.step_async("w-burst", "", Step::Asked { text: format!("burst-{i}") }).await;
+            tr3.step_async(
+                "w-burst",
+                "",
+                Step::Asked {
+                    text: format!("burst-{i}"),
+                    attachments: vec![],
+                },
+            )
+            .await;
         }
         tr3.close_async().await;
         let tr4 = Trajectory::open(ctx.clone());
@@ -1163,7 +1277,15 @@ mod tests {
         let mut live_rx = ctx.live.subscribe_live();
         let tr = Trajectory::open(ctx.clone());
 
-        tr.step_async("w-vclock", "", Step::Asked { text: "virtual".into() }).await;
+        tr.step_async(
+            "w-vclock",
+            "",
+            Step::Asked {
+                text: "virtual".into(),
+                attachments: vec![],
+            },
+        )
+        .await;
         assert!(tr.next_deadline().is_some());
 
         tokio::time::advance(PUSH_AFTER - Duration::from_millis(1)).await;
@@ -1188,5 +1310,16 @@ mod tests {
             "virtual-clock journal push & close_async must finish instantaneously, took {:?}",
             wall_start.elapsed()
         );
+    }
+
+    #[test]
+    fn localize_oar_error_maps_missing_api_key_with_typed_fix() {
+        let (text, fix) = localize_oar_error("no API key is set for the model", Some(vibevalley_runtime::oar::ErrorCode::MissingApiKey));
+        assert_eq!(text, vibevalley_i18n::t("server.runtime.missingApiKey", &[]));
+        assert_eq!(fix, Some(vibevalley_protocol::Missing::DeepseekKey));
+
+        let (plain_text, plain_fix) = localize_oar_error("exit status 1", None);
+        assert_eq!(plain_text, "exit status 1");
+        assert_eq!(plain_fix, None);
     }
 }

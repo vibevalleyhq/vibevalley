@@ -1,1 +1,1 @@
-export { localizeAgentProblem, type LocalizedAgentProblem } from "../../infra/agents";
+export { agentProblemView, type LocalizedAgentProblem } from "../../infra/agents";

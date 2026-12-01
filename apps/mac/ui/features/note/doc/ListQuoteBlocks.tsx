@@ -51,7 +51,8 @@ export function ListBlockView(props: {
           const itemTestId = () => `doc-list-item-${props.block.id}-${idx()}`;
           return (
             <View class="min-w-0 flex-row items-start gap-2">
-              <View class="h-6 w-4 shrink-0 flex-row items-center justify-end">
+              {/* Same 16px marker slot as a todo's checkbox: a bullet sits on its center, numbers end at its right edge. */}
+              <View class={`h-6 w-4 shrink-0 flex-row items-center ${props.block.ordered ? "justify-end" : "justify-center"}`}>
                 <Text class="tabular-nums text-xs leading-5 text-muted">{props.block.ordered ? `${idx() + 1}.` : "•"}</Text>
               </View>
               <View class="min-w-0 flex-1">

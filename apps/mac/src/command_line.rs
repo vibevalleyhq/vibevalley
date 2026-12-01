@@ -55,6 +55,21 @@ impl CommandLine {
         Ok(self.state())
     }
 
+    /// Installs over whatever another installation left at the link: a file or a link, never a directory.
+    pub fn replace(&self) -> Result<State, String> {
+        if !self.binary.is_file() {
+            return Err(format!("the CLI is not installed beside the app: {}", self.binary.display()));
+        }
+        if self.state().taken {
+            let meta = std::fs::symlink_metadata(&self.link).map_err(|e| e.to_string())?;
+            if meta.is_dir() {
+                return Err(format!("{} is a directory", self.link.display()));
+            }
+            std::fs::remove_file(&self.link).map_err(|e| format!("{}: {e}", self.link.display()))?;
+        }
+        self.install()
+    }
+
     pub fn remove(&self) -> Result<State, String> {
         if self.owns_link() {
             std::fs::remove_file(&self.link).map_err(|e| e.to_string())?;
@@ -95,6 +110,28 @@ mod tests {
         assert!(cli.install().is_err());
         assert!(cli.remove().is_err());
         assert_eq!(std::fs::read(&cli.link).unwrap(), b"someone else");
+    }
+
+    #[test]
+    fn replacing_overwrites_a_foreign_file_or_link_but_never_a_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let binary = temp.path().join("app-cli");
+        std::fs::write(&binary, b"cli").unwrap();
+        let cli = CommandLine {
+            binary: binary.clone(),
+            link: temp.path().join("vibevalley"),
+            path: vec![],
+        };
+        std::fs::write(&cli.link, b"someone else").unwrap();
+        assert!(cli.replace().unwrap().installed);
+        assert_eq!(std::fs::read_link(&cli.link).unwrap(), binary);
+        std::fs::remove_file(&cli.link).unwrap();
+        std::os::unix::fs::symlink("missing", &cli.link).unwrap();
+        assert!(cli.replace().unwrap().installed);
+        std::fs::remove_file(&cli.link).unwrap();
+        std::fs::create_dir(&cli.link).unwrap();
+        assert!(cli.replace().is_err());
+        assert!(cli.link.is_dir());
     }
 
     #[test]

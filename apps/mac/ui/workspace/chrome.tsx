@@ -16,10 +16,6 @@ export const menuSeparatorClass = "my-1 h-px bg-line";
 
 export const startEllipsis: TextStyle = { textOverflow: "ellipsis-start" };
 
-export function formatDisplayPath(path: string): string {
-  return path.replace(/^\/(?:Users|home)\/[^/]+/u, "~");
-}
-
 function gitTonePair(tone: string | undefined): readonly [textClass: string, iconTone: string] {
   switch (tone) {
     case "modified":
@@ -130,6 +126,7 @@ export function SectionHead(props: {
 export function ShellIconButton(props: {
   label: string;
   tooltip?: string;
+  testID?: string | undefined;
   icon: IconName;
   onPress: () => void;
   danger?: boolean;
@@ -147,6 +144,7 @@ export function ShellIconButton(props: {
   };
   return (
     <Button
+      testID={props.testID}
       disabled={props.disabled}
       onPress={props.onPress}
       onMouseEnter={() => hovered.set(true)}
@@ -168,4 +166,12 @@ export function ShellIconButton(props: {
 
 export function PanelEmpty(props: { text: string; compact?: boolean }) {
   return <Text class={`px-3 text-xs leading-relaxed text-muted ${props.compact === true ? "py-1.5" : "py-2.5"}`}>{props.text}</Text>;
+}
+
+const WORKTREE_AGENT_HASH_RE = /(?:^|\/)worktree-agent-([0-9a-f]{6,})/iu;
+
+export function worktreeShortHash(branchOrPath: string | undefined): string | undefined {
+  if (!branchOrPath) return undefined;
+  const m = WORKTREE_AGENT_HASH_RE.exec(branchOrPath);
+  return m?.[1] ? m[1].slice(0, 8) : undefined;
 }

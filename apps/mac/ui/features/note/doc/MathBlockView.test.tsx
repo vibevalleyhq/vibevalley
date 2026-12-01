@@ -16,9 +16,8 @@ test("mathMarkdown wraps display and inline formulas in the delimiters the nativ
 });
 
 test("mathRenderError reports the native error and stays silent when the formula renders or no checker exists", () => {
-  expect(mathRenderError(GATEWAY, true, () => JSON.stringify({ ok: true }))).toBeUndefined();
-  expect(mathRenderError("\\frac{1}{", true, () => JSON.stringify({ ok: false, error: "Expected '}'" }))).toBe("Expected '}'");
-  expect(mathRenderError("x", true, () => "not json")).toBeUndefined();
+  expect(mathRenderError(GATEWAY, true, () => ({ ok: true }))).toBeUndefined();
+  expect(mathRenderError("\\frac{1}{", true, () => ({ ok: false, error: "Expected '}'" }))).toBe("Expected '}'");
   expect(mathRenderError("x", true)).toBeUndefined();
 });
 

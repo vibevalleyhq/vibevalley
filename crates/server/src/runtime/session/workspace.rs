@@ -12,8 +12,8 @@ use vibevalley_protocol::{
     ApiError, BizCode, EventTokens, ExecutionPolicy, Outcome, Phase, PhaseFailed, PhaseResting, Session, SessionAction, SessionChildStep, SessionChildToolCall,
     SessionChildTranscript, SessionChildTranscriptInput, SessionController, SessionInteractionOption, SessionInteractionRequest, SessionOpenWorkspaceInput,
     SessionPermissionDecision, SessionPermissionMode, SessionPermissionRequest, SessionRespondInteractionInput, SessionRespondPermissionInput,
-    SessionSendInput, SessionSetConfigInput, SessionSwarmMember, SessionSwarmMemberState, SessionSwarmMessage, SessionSwarmOverview, SessionSwarmRole,
-    SessionSwarmState, SessionSwarmThread, SessionWorkspace, Spent,
+    SessionSendInput, SessionSetConfigInput, SessionSlashCommand, SessionSwarmMember, SessionSwarmMemberState, SessionSwarmMessage, SessionSwarmOverview,
+    SessionSwarmRole, SessionSwarmState, SessionSwarmThread, SessionWorkspace, Spent,
 };
 use vibevalley_runtime::oar::{
     AgentError, ContentBlock, InteractionDecision, InteractionOption, PermissionDecision, PermissionMode, RefusableOption, SessionOptions, StopReason,
@@ -33,7 +33,28 @@ pub(super) fn to_oar_permission(mode: SessionPermissionMode) -> PermissionMode {
         SessionPermissionMode::Ask => PermissionMode::Ask,
         SessionPermissionMode::AcceptEdits => PermissionMode::AcceptEdits,
         SessionPermissionMode::Bypass => PermissionMode::Bypass,
-        SessionPermissionMode::ReadOnly => PermissionMode::Plan,
+        SessionPermissionMode::ReadOnly | SessionPermissionMode::Plan => PermissionMode::Plan,
+    }
+}
+
+/// The mode a runtime reports it switched to; its plan mode is `Plan` (never `ReadOnly`, which only we ask for).
+pub(super) fn from_oar_permission(mode: PermissionMode) -> SessionPermissionMode {
+    match mode {
+        PermissionMode::Ask => SessionPermissionMode::Ask,
+        PermissionMode::AcceptEdits => SessionPermissionMode::AcceptEdits,
+        PermissionMode::Bypass => SessionPermissionMode::Bypass,
+        PermissionMode::Plan => SessionPermissionMode::Plan,
+    }
+}
+
+/// A proposed plan as the permission card that approves it.
+pub(super) fn plan_request(request_id: String, plan: String) -> SessionPermissionRequest {
+    SessionPermissionRequest {
+        request_id,
+        tool: "ExitPlanMode".into(),
+        summary: t("server.session.workspace.planProposed", &[]),
+        input: None,
+        plan: Some(plan),
     }
 }
 
@@ -95,6 +116,7 @@ pub(super) struct WorkspaceState {
     pub pending_permissions: Vec<SessionPermissionRequest>,
     pub pending_interactions: Vec<SessionInteractionRequest>,
     pub tokens: Option<EventTokens>,
+    pub commands: Vec<SessionSlashCommand>,
     pub watchers: Vec<mpsc::Sender<()>>,
 }
 
@@ -107,6 +129,7 @@ pub struct WorkspaceSnapshot {
     pub pending_permissions: Vec<SessionPermissionRequest>,
     pub pending_interactions: Vec<SessionInteractionRequest>,
     pub tokens: Option<EventTokens>,
+    pub commands: Vec<SessionSlashCommand>,
 }
 
 fn missing_session(id: &str) -> RuntimeError {
@@ -147,16 +170,30 @@ fn apply_workspace_input_updates(session: &mut Session, mut snap: WorkspaceSnaps
     }
 }
 
-async fn apply_live_workspace_config_async(agent: &dyn vibevalley_runtime::oar::Session, input: &SessionOpenWorkspaceInput) -> Result<()> {
-    if input.model.is_none() && input.effort.is_none() && input.permission_mode.is_none() {
-        return Ok(());
+/// How a live agent took a config change.
+pub(super) enum LiveConfig {
+    Applied,
+    /// The runtime cannot change it in place; it takes it at its next launch.
+    NeedsRelaunch,
+}
+
+/// Asks the live agent to switch; a refusal is the user's to see, never dropped.
+pub(super) async fn apply_live_config_async(
+    agent: &dyn vibevalley_runtime::oar::Session,
+    model: Option<&str>,
+    effort: Option<&str>,
+    permission_mode: Option<SessionPermissionMode>,
+) -> Result<LiveConfig> {
+    if model.is_none() && effort.is_none() && permission_mode.is_none() {
+        return Ok(LiveConfig::Applied);
     }
-    match agent
-        .set_config(input.model.as_deref(), input.effort.as_deref(), input.permission_mode.map(to_oar_permission))
-        .await
-    {
-        Ok(()) | Err(AgentError::Unsupported { .. }) => Ok(()),
-        Err(e) => Err(e.into()),
+    match agent.set_config(model, effort, permission_mode.map(to_oar_permission)).await {
+        Ok(()) => Ok(LiveConfig::Applied),
+        Err(AgentError::Unsupported { .. }) => Ok(LiveConfig::NeedsRelaunch),
+        Err(e) => Err(RuntimeError::Api(ApiError::new(
+            BizCode::RuntimeRefused,
+            t("server.session.workspace.configRefused", &[("why", e.to_string().into())]),
+        ))),
     }
 }
 
@@ -271,6 +308,7 @@ impl SessionEngine {
             pending_permissions: ws.pending_permissions.clone(),
             pending_interactions: ws.pending_interactions.clone(),
             tokens: ws.tokens.clone(),
+            commands: ws.commands.clone(),
         }
     }
 
@@ -451,7 +489,16 @@ impl SessionEngine {
         let snap = self.workspace_snapshot(&session.id);
         let next_meta = apply_workspace_input_updates(&mut session, snap, &input);
         if let Some(agent) = self.live_agent(&session.id) {
-            apply_live_workspace_config_async(agent.as_ref(), &input).await?;
+            let applied = apply_live_config_async(
+                agent.as_ref(),
+                input.model.as_deref().map(str::trim).filter(|m| !m.is_empty()),
+                input.effort.as_deref().map(str::trim).filter(|e| !e.is_empty()),
+                input.permission_mode,
+            )
+            .await?;
+            if let LiveConfig::NeedsRelaunch = applied {
+                return self.relaunch_with_config_async(session, next_meta).await;
+            }
             self.set_workspace_meta_async(&session.id, next_meta).await;
             self.notify_workspace(&session.id);
             return Ok(self.workspace_reply_async(self.session_async(&session.id).await.unwrap_or(session)).await);
@@ -661,11 +708,13 @@ impl SessionEngine {
             };
             blocks.push(ContentBlock::File { path, lines });
         }
+        let mut images = Vec::new();
         for att_id in input.attachments.unwrap_or_default() {
             if let Some(store) = storage {
                 let file = store.file_async(&att_id).await.map_err(RuntimeError::Api)?;
                 let path = PathBuf::from(file.path);
                 if file.r#type.starts_with("image/") {
+                    images.push(att_id.clone());
                     blocks.push(ContentBlock::Image { path });
                 } else {
                     blocks.push(ContentBlock::File { path, lines: None });
@@ -721,7 +770,14 @@ impl SessionEngine {
 
         let turn_opts = TurnOptions { trace_id };
         if session.phase.is_working() {
-            self.record_async(&session.id, Step::Asked { text: logged_text }).await;
+            self.record_async(
+                &session.id,
+                Step::Asked {
+                    text: logged_text,
+                    attachments: images,
+                },
+            )
+            .await;
             let sent = match agent.steer(blocks.clone()).await {
                 Ok(()) => Ok(()),
                 Err(_) => agent.queue_with(blocks, turn_opts).await,
@@ -737,7 +793,14 @@ impl SessionEngine {
         let phase = Phase::working(now(), SessionAction::Thinking, "");
         let brief = session.brief.is_empty().then(|| vibevalley_core::text::clip(&logged_text, 120));
         self.persist_phase_change_async(&session.id, phase, brief, None).await?;
-        self.record_async(&session.id, Step::Asked { text: logged_text }).await;
+        self.record_async(
+            &session.id,
+            Step::Asked {
+                text: logged_text,
+                attachments: images,
+            },
+        )
+        .await;
         if let Err(e) = agent.prompt_with(blocks, turn_opts).await {
             let _ = self.0.ctx.service.session.settle_mailbox(settle_id, false, Some(&e.to_string()), now()).await;
             let _ = self.persist_phase_change_async(&session.id, Phase::Failed(PhaseFailed {}), None, None).await;
@@ -771,10 +834,19 @@ impl SessionEngine {
         let agent = self
             .live_agent(&session.id)
             .ok_or_else(|| refused_session(t("server.session.workspace.notLive", &[])))?;
+        let picked: Vec<String> = input
+            .option_ids
+            .unwrap_or_default()
+            .into_iter()
+            .map(|id| id.trim().to_string())
+            .filter(|id| !id.is_empty())
+            .collect();
         let decision = if input.cancelled == Some(true) {
             InteractionDecision::Cancel
         } else if let Some(text) = input.text.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             InteractionDecision::Custom { text: text.to_string() }
+        } else if !picked.is_empty() {
+            InteractionDecision::SelectMany { option_ids: picked }
         } else if let Some(option_id) = input.option_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             InteractionDecision::Select {
                 option_id: option_id.to_string(),
@@ -814,12 +886,13 @@ impl SessionEngine {
         if let Some(p) = input.permission_mode {
             next.permission_mode = p;
         }
-        if let Some(agent) = self.live_agent(&session.id) {
-            match agent.set_config(model_opt, effort_opt, input.permission_mode.map(to_oar_permission)).await {
-                Ok(()) | Err(AgentError::Unsupported { .. }) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
+        let relaunch = match self.live_agent(&session.id) {
+            Some(agent) => matches!(
+                apply_live_config_async(agent.as_ref(), model_opt, effort_opt, input.permission_mode).await?,
+                LiveConfig::NeedsRelaunch
+            ),
+            None => false,
+        };
         if let ExecutionPolicy::DirectCwd { repo, .. } = &session.policy {
             let next_policy = ExecutionPolicy::DirectCwd {
                 repo: repo.clone(),
@@ -830,9 +903,57 @@ impl SessionEngine {
                 let _ = self.persist_session_update_async(&session).await;
             }
         }
+        if relaunch {
+            return self.relaunch_with_config_async(session, next).await;
+        }
         self.set_workspace_meta_async(&session.id, next).await;
         self.notify_workspace(&session.id);
         Ok(self.workspace_reply_async(self.session_async(&session.id).await.unwrap_or(session)).await)
+    }
+
+    /// Restarts an idle session's agent on the same conversation (`resume`) so it launches
+    /// with `meta`; a running turn would be cut, so that is refused instead.
+    async fn relaunch_with_config_async(&self, session: Session, meta: WorkspaceMeta) -> Result<SessionWorkspace> {
+        let current = self.session_async(&session.id).await.unwrap_or(session);
+        if current.phase.is_working() {
+            return Err(refused_session(t("server.session.workspace.configBusy", &[])));
+        }
+        self.retire_live_agent_async(&current.id).await;
+        let relaunched = self.launch_workspace_agent_async(current, meta, true).await?;
+        Ok(self.workspace_reply_async(relaunched).await)
+    }
+
+    /// The runtime reports it switched mode (an approved plan leaves plan mode); the chat follows.
+    pub(super) async fn on_workspace_permission_mode_changed_async(&self, session_id: &str, mode: PermissionMode) {
+        let mode = from_oar_permission(mode);
+        let updated = {
+            let mut map = self.0.workspaces.lock();
+            let ws = self.ensure_workspace_entry(&mut map, session_id);
+            (ws.meta.permission_mode != mode).then(|| {
+                ws.meta.permission_mode = mode;
+                ws.meta.clone()
+            })
+        };
+        if let Some(meta) = updated {
+            self.save_workspace_meta_async(session_id, &meta).await;
+            self.notify_workspace(session_id);
+        }
+    }
+
+    pub(super) fn on_workspace_commands(&self, session_id: &str, commands: Vec<vibevalley_runtime::oar::SlashCommand>) {
+        let commands = commands
+            .into_iter()
+            .map(|c| SessionSlashCommand {
+                name: c.name,
+                description: (!c.description.is_empty()).then_some(c.description),
+                argument_hint: (!c.argument_hint.is_empty()).then_some(c.argument_hint),
+            })
+            .collect();
+        {
+            let mut map = self.0.workspaces.lock();
+            self.ensure_workspace_entry(&mut map, session_id).commands = commands;
+        }
+        self.notify_workspace(session_id);
     }
 
     pub(super) async fn on_workspace_session_started_async(&self, session_id: &str, model: Option<String>) {
@@ -870,11 +991,23 @@ impl SessionEngine {
             return;
         }
         let req = SessionPermissionRequest {
-            request_id: request_id.clone(),
+            request_id,
             tool,
             summary,
             input: clip_json_input(&input),
+            plan: None,
         };
+        self.hold_workspace_permission(session, req);
+    }
+
+    /// A proposed plan waits for the user whatever the mode: approving it is the point of planning.
+    pub(super) fn on_workspace_plan_proposed(&self, session: &Session, request_id: String, plan: String) {
+        self.hold_workspace_permission(session, plan_request(request_id, plan));
+    }
+
+    fn hold_workspace_permission(&self, session: &Session, req: SessionPermissionRequest) {
+        let session_id = session.id.as_str();
+        let request_id = req.request_id.clone();
         {
             let mut map = self.0.workspaces.lock();
             let ws = self.ensure_workspace_entry(&mut map, session_id);
@@ -913,20 +1046,8 @@ impl SessionEngine {
 
     /// Handles `EventKind::InteractionRequested` for a workspace session.
     /// Interactive questions are NEVER auto-approved, even in `Bypass` mode.
-    pub(super) fn on_workspace_interaction_requested(
-        &self,
-        session_id: &str,
-        request_id: String,
-        question: String,
-        options: Vec<InteractionOption>,
-        allow_custom: bool,
-    ) {
-        let req = SessionInteractionRequest {
-            request_id: request_id.clone(),
-            question,
-            options: map_interaction_options(options),
-            allow_custom,
-        };
+    pub(super) fn on_workspace_interaction_requested(&self, session_id: &str, req: SessionInteractionRequest) {
+        let request_id = req.request_id.clone();
         {
             let mut map = self.0.workspaces.lock();
             let ws = self.ensure_workspace_entry(&mut map, session_id);
@@ -994,7 +1115,7 @@ impl SessionEngine {
                 "Did not finish.".into()
             }
         };
-        let _ = self.settle_report_async(session, outcome, summary, spent, None, None, None).await;
+        let _ = self.settle_report_async(session, outcome, summary, spent, None, None, None, None).await;
         self.notify_workspace(&session.id);
     }
 
@@ -1359,6 +1480,7 @@ mod tests {
             pending_permissions: vec![],
             pending_interactions: vec![],
             tokens: None,
+            commands: vec![],
         };
         let input = SessionOpenWorkspaceInput {
             runtime: "claude".into(),

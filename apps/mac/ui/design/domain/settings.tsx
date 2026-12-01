@@ -42,19 +42,19 @@ export function SettingsPage(props: {
   children: JSX.Element;
 }) {
   const subtitle = () => props.description ?? props.hint;
+  // The page's name is in the settings PageHeader above; here only what the page is for, and its action.
   return (
-    <View class="w-full max-w-180 gap-6 self-center pb-10">
-      <View class="flex-row items-start justify-between gap-4">
-        <View class="min-w-0 flex-1 gap-1">
-          <Text role="header" class="text-xl font-semibold text-ink">
-            {props.title}
-          </Text>
-          <If when={subtitle()}>{(line) => <Text class="text-xs leading-relaxed text-muted">{line()}</Text>}</If>
+    <View accessibilityLabel={props.title} class="w-full max-w-180 gap-6 self-center pb-10">
+      <If when={subtitle() !== undefined || props.action !== undefined}>
+        <View class="flex-row items-start justify-between gap-4">
+          <View class="min-w-0 flex-1">
+            <If when={subtitle()}>{(line) => <Text class="text-sm leading-relaxed text-muted">{line()}</Text>}</If>
+          </View>
+          <If when={props.action}>
+            <View class="shrink-0 flex-row items-center gap-2">{props.action}</View>
+          </If>
         </View>
-        <If when={props.action}>
-          <View class="shrink-0 flex-row items-center gap-2 pt-0.5">{props.action}</View>
-        </If>
-      </View>
+      </If>
       {props.children}
     </View>
   );

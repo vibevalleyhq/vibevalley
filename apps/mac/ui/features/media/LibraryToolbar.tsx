@@ -11,20 +11,11 @@ import { IconButton } from "../../design/IconButton";
 import type { IconName } from "../../design/icons";
 import { Segmented } from "../../design/Segmented";
 import { CountPill } from "../../design/Tag";
-import {
-  type ContentBucket,
-  type ContentHubCounts,
-  contentSidebarOpen,
-  countForBucket,
-  openContentSearch,
-  openTemplatePicker,
-  templatePickerContextFor,
-} from "../../infra/state/contentNav";
+import { type ContentBucket, type ContentHubCounts, contentSidebarOpen, countForBucket, openContentSearch } from "../../infra/state/contentNav";
 import { setLibraryTile } from "../../infra/state/prefs";
 import { noteIcon, noteTypeLabel } from "../note";
 import { type ContentCategoryFilter, emptyCategoryFilter, hasAnyCategoryFilter } from "./items";
-import { isMediaMakeSupported } from "./LibraryDialogs";
-import { bucketFileKind, showsMediaInBucket } from "./libraryView";
+import { showsMediaInBucket } from "./libraryView";
 
 interface FilterOption {
   readonly value: string;
@@ -65,7 +56,6 @@ export function LibraryToolbar(props: {
   readonly bucket: ContentBucket;
   readonly counts: ContentHubCounts;
   readonly showAppsChip: boolean;
-  readonly totalCount: number;
   readonly hasCategoryOptions: boolean;
   readonly compactToolbar: boolean;
   readonly activeCategoryCount: number;
@@ -76,14 +66,9 @@ export function LibraryToolbar(props: {
   readonly sortOptions: readonly { readonly value: LibrarySort; readonly label: string }[];
   readonly tile: number;
   readonly hasVisibleMedia: boolean;
-  readonly appsOnly: boolean;
-  readonly pinnedOnly: boolean;
-  readonly busy: boolean;
   readonly onBucket: (next: ContentBucket) => void;
   readonly onCategory: (next: ContentCategoryFilter) => void;
   readonly onSort: (next: LibrarySort) => void;
-  readonly onMake: (make: "audio" | "image") => void;
-  readonly onPickFiles: () => void;
 }) {
   return (
     <View class="shrink-0 bg-page">
@@ -107,7 +92,6 @@ export function LibraryToolbar(props: {
           <Text testID="library-bucket-title" class="truncate text-sm font-semibold text-ink">
             {props.bucketTitle}
           </Text>
-          <CountPill count={props.totalCount} />
         </View>
         <If when={props.hasCategoryOptions}>
           <If
@@ -281,31 +265,6 @@ export function LibraryToolbar(props: {
             ]}
           />
         </If>
-        <If when={isMediaMakeSupported(props.bucket)}>
-          <Button
-            size="compact"
-            tone="quiet"
-            testID="library-make-btn"
-            icon="generate"
-            onPress={() => props.onMake(bucketFileKind(props.bucket) === "audio" ? "audio" : "image")}
-          >
-            {t("web.library.make")}
-          </Button>
-        </If>
-        <If when={!props.appsOnly && !props.pinnedOnly}>
-          <Button size="compact" tone="quiet" testID="library-upload" icon="upload" disabled={props.busy} onPress={() => props.onPickFiles()}>
-            {props.busy ? t("web.library.uploading") : t("web.library.upload")}
-          </Button>
-        </If>
-        <Button
-          size="compact"
-          tone="quiet"
-          testID="library-templates-btn"
-          icon="skill"
-          onPress={() => openTemplatePicker(templatePickerContextFor(props.bucket))}
-        >
-          {t("web.library.content.templates.title")}
-        </Button>
       </View>
 
       <View testID="library-type-chips" class="flex-row flex-wrap items-center gap-1.5 border-b border-line bg-page px-3 py-1.5">

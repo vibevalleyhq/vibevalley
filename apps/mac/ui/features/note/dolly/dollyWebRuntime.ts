@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import { tone } from "../../../design/tone";
 import { withPolicy } from "../frame";
 
@@ -257,23 +255,14 @@ export function detectUnsupportedDollyConstruct(source: string): string | undefi
   return undefined;
 }
 
-const KeyframeMetadataSchema = z.object({
-  t: z.number(),
-});
-
-const SceneMetadataSchema = z.looseObject({
-  duration: z.number().positive().optional(),
-});
-
 function collectMarkersFromUnknown(val: unknown, markers: DollyTimelineMarker[]): void {
   if (val === null || val === undefined || typeof val !== "object") return;
   if (Array.isArray(val)) {
     for (const item of val) collectMarkersFromUnknown(item, markers);
     return;
   }
-  const kf = KeyframeMetadataSchema.safeParse(val);
-  if (kf.success) {
-    const t = Math.max(0, Math.round(kf.data.t * 100) / 100);
+  if ("t" in val && typeof val.t === "number" && Number.isFinite(val.t)) {
+    const t = Math.max(0, Math.round(val.t * 100) / 100);
     if (!markers.some((m) => Math.abs(m.timeSecs - t) < 0.01)) {
       markers.push({ timeSecs: t, label: `${t}s` });
     }
@@ -435,8 +424,7 @@ export function buildDollyWebViewHtml(options: DollyRuntimeBuildOptions): DollyR
         markers: [],
       };
     }
-    const meta = SceneMetadataSchema.safeParse(parsedJson);
-    if (!meta.success) {
+    if (typeof parsedJson !== "object" || parsedJson === null || Array.isArray(parsedJson)) {
       const msg = "Invalid Dolly 2D JSON scene object.";
       return {
         html: buildErrorHtml(msg, options.dark),
@@ -446,8 +434,9 @@ export function buildDollyWebViewHtml(options: DollyRuntimeBuildOptions): DollyR
         markers: [],
       };
     }
-    if (options.durationSecs === undefined && meta.data.duration !== undefined) {
-      durationSecs = meta.data.duration;
+    const rawDuration = "duration" in parsedJson ? parsedJson.duration : undefined;
+    if (options.durationSecs === undefined && typeof rawDuration === "number" && Number.isFinite(rawDuration) && rawDuration > 0) {
+      durationSecs = rawDuration;
     }
     collectMarkersFromUnknown(parsedJson, markers);
     const sortedMarkers = markers.toSorted((a, b) => a.timeSecs - b.timeSecs);

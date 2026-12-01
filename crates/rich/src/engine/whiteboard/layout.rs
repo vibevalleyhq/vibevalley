@@ -1,4 +1,7 @@
-use crate::engine::whiteboard::model::{Rect2, TextAlign};
+use std::collections::HashMap;
+
+use crate::engine::whiteboard::geometry::{ArrowGeometry, route_arrow};
+use crate::engine::whiteboard::model::{BoardDoc, ElementId, ElementKind, Point2, Rect2, TextAlign, Vec2};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HighlightSpan {
@@ -108,6 +111,20 @@ pub fn wrap_text(text: &str, max_width: f64, font_size: f64, bold: bool, max_lin
         }
     }
     lines.truncate(max_lines.max(1));
+    // Avoid leaving a single orphan CJK character on the last line when the previous line can lend one.
+    if lines.len() >= 2 {
+        let last_idx = lines.len() - 1;
+        let last_chars: Vec<char> = lines[last_idx].chars().collect();
+        let prev_chars: Vec<char> = lines[last_idx - 1].chars().collect();
+        if last_chars.len() == 1 && prev_chars.len() >= 4 {
+            let borrowed = prev_chars[prev_chars.len() - 1];
+            if (borrowed as u32) > 0xff {
+                let prev_trimmed: String = prev_chars[..prev_chars.len() - 1].iter().collect();
+                lines[last_idx - 1] = prev_trimmed.trim_end().to_owned();
+                lines[last_idx] = format!("{borrowed}{}", lines[last_idx]);
+            }
+        }
+    }
     lines
 }
 
@@ -184,4 +201,95 @@ pub fn layout_table(rect: Rect2, headers: &[String], rows: &[Vec<String>]) -> Ta
         header_height,
         row_height,
     }
+}
+
+fn label_pill_rect(center: Point2, width: f64, padding: f64) -> Rect2 {
+    let h = 22.0;
+    Rect2::new(
+        center.x - width * 0.5 - padding,
+        center.y - h * 0.5 - padding,
+        width + padding * 2.0,
+        h + padding * 2.0,
+    )
+}
+
+fn rect_overlap_area(a: Rect2, b: Rect2) -> f64 {
+    let x1 = a.x.max(b.x);
+    let y1 = a.y.max(b.y);
+    let x2 = a.right().min(b.right());
+    let y2 = a.bottom().min(b.bottom());
+    (x2 - x1).max(0.0) * (y2 - y1).max(0.0)
+}
+
+fn arrow_label_candidates(geom: &ArrowGeometry) -> Vec<Point2> {
+    let mut out = Vec::with_capacity(46);
+    out.push(geom.label_pos);
+    let t_steps = [0.5, 0.36, 0.64, 0.28, 0.72, 0.43, 0.57, 0.22, 0.78];
+    let normal_offsets = [0.0, -16.0, 16.0, -30.0, 30.0];
+    for &t in &t_steps {
+        let (pt, dir) = geom.sample_at_with_tangent(t);
+        let mut perp = Vec2::new(-dir.y, dir.x);
+        if perp.y > 0.0 || (perp.y.abs() < 1e-6 && perp.x > 0.0) {
+            perp = Vec2::new(-perp.x, -perp.y);
+        }
+        for &off in &normal_offsets {
+            let cand = if off == 0.0 {
+                Point2::new(pt.x, pt.y - 10.0)
+            } else {
+                Point2::new(pt.x + perp.x * off, pt.y + perp.y * off)
+            };
+            out.push(cand);
+        }
+    }
+    out
+}
+
+/// Resolves non-overlapping world positions for all labeled arrows in `doc`.
+pub fn resolve_arrow_label_positions(doc: &BoardDoc, lookup: &HashMap<ElementId, Rect2>) -> HashMap<ElementId, Point2> {
+    let mut resolved = HashMap::new();
+    let mut placed: Vec<Rect2> = Vec::new();
+    let pad = 4.0;
+
+    for el in &doc.elements {
+        let ElementKind::Arrow {
+            from,
+            to,
+            bends,
+            curve,
+            label: Some(text),
+            ..
+        } = &el.kind
+        else {
+            continue;
+        };
+        if text.trim().is_empty() {
+            continue;
+        }
+        let Some(geom) = route_arrow(from, to, bends, *curve, lookup) else {
+            continue;
+        };
+        let lw = measure_text_span(text, 11.5, true) + 16.0;
+        let candidates = arrow_label_candidates(&geom);
+
+        let mut best_pt = geom.label_pos;
+        let mut best_overlap = f64::INFINITY;
+        for cand in candidates {
+            let padded = label_pill_rect(cand, lw, pad);
+            let overlap: f64 = placed.iter().map(|p| rect_overlap_area(padded, *p)).sum();
+            if overlap <= 1e-6 {
+                best_pt = cand;
+                best_overlap = 0.0;
+                break;
+            }
+            if overlap < best_overlap {
+                best_overlap = overlap;
+                best_pt = cand;
+            }
+        }
+        let _ = best_overlap;
+        placed.push(label_pill_rect(best_pt, lw, 0.0));
+        resolved.insert(el.id.clone(), best_pt);
+    }
+
+    resolved
 }

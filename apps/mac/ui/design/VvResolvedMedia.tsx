@@ -1,4 +1,4 @@
-import { effect, Image, signal, untracked, View, type ImageProps, type JSX, type ViewRef } from "nsh";
+import { computed, effect, Image, signal, untracked, View, type ImageProps, type JSX, type ViewRef } from "nsh";
 
 import { useDesignHost } from "./host";
 
@@ -89,8 +89,14 @@ export function VvResolvedMedia(props: VvResolvedMediaProps) {
     }
   }
 
+  // A picture that failed to load shows the caller's fallback (its kind and name), not a broken frame.
+  const shown = computed(() => {
+    const uri = props.src();
+    return uri && failedInfo()?.src !== uri ? uri : undefined;
+  });
+
   return (
-    <If when={props.src()} else={props.fallback ?? null}>
+    <If when={shown()} else={props.fallback ?? null}>
       {(uri) => (
         <View
           ref={(el) => {

@@ -49,6 +49,11 @@ enum Cmd {
         #[arg(long)]
         write: bool,
     },
+    /// Check that apps/mac/ui/infra/rich.gen.ts matches crates/rich metadata, or write it with --write.
+    Rich {
+        #[arg(long)]
+        write: bool,
+    },
     /// Loom models of the concurrent state machines, for one package or for all of them.
     Loom {
         #[arg(short, long)]
@@ -145,6 +150,39 @@ fn protocol(root: &Path, write: bool) -> Result<i32, String> {
     run_cargo(root, &args, env)
 }
 
+fn rich(root: &Path, write: bool) -> Result<i32, String> {
+    use std::io::Write as _;
+    use std::process::Stdio;
+
+    let output = Command::new("cargo")
+        .args(["run", "-q", "-p", "vibevalley-rich", "--features", "ts-gen", "--example", "export_rich_meta"])
+        .current_dir(root)
+        .output()
+        .map_err(|err| format!("failed to run export_rich_meta: {err}"))?;
+    if !output.status.success() {
+        let _ = std::io::stderr().write_all(&output.stderr);
+        return Ok(output.status.code().unwrap_or(1));
+    }
+
+    let mut cmd = Command::new("vpx");
+    cmd.arg("scripts/gen/rich.ts").arg("--stdin");
+    if !write {
+        cmd.arg("--check");
+    }
+    let mut child = cmd
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("failed to run vpx scripts/gen/rich.ts: {err}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(&output.stdout)
+            .map_err(|err| format!("failed to pipe rich metadata to scripts/gen/rich.ts: {err}"))?;
+    }
+    let status = child.wait().map_err(|err| format!("failed to wait for scripts/gen/rich.ts: {err}"))?;
+    Ok(status.code().unwrap_or(1))
+}
+
 fn dispatch(root: &Path, command: Cmd) -> Result<i32, String> {
     match command {
         Cmd::Flow { cmd } => flow::run(root, cmd),
@@ -152,6 +190,7 @@ fn dispatch(root: &Path, command: Cmd) -> Result<i32, String> {
         Cmd::Ratchets => ratchets::run(root),
         Cmd::DepsBudget => deps_budget::run(root),
         Cmd::Protocol { write } => protocol(root, write),
+        Cmd::Rich { write } => rich(root, write),
         Cmd::Loom { package } => loom(root, package.as_deref()),
         Cmd::ArchAudit(p) => arch_audit::run(root, &p.args),
         Cmd::Diagnose(p) => arch_metrics::run(root, &p.args),

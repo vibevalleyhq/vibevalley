@@ -7,20 +7,33 @@ import { AgentFace, OrchestratorFace, UserFace } from "../../../design/domain/Fa
 import { Icon, type IconSize } from "../../../design/Icon";
 import { actionIcon, type IconName } from "../../../design/icons";
 import { motionOff } from "../../../design/motion";
+import { Dot, type DotTone as TagDotTone } from "../../../design/Tag";
 import { useAgent } from "../../../infra/agents";
 import { useNow } from "../../../infra/base/dom";
-import { useSession } from "../../../infra/frame";
-import { localizeRuntimeError } from "../../../infra/runtimeError";
+import { type OrchestratorMood, useSession } from "../../../infra/frame";
 
 /** A short span: seconds under a minute (at least one), else minutes. */
 const span = (ms: number) =>
   ms < 60_000 ? t("shared.seconds", { n: Math.max(1, Math.round(ms / 1000)) }) : t("shared.minutes", { n: Math.round(ms / 60_000) });
 
-export { Dot } from "../../../design/Tag";
+export { Dot };
+
+export function orchestratorDotTone(mood: OrchestratorMood): TagDotTone {
+  switch (mood) {
+    case "unavailable":
+    case "thinking":
+      return "wheat";
+    case "listening":
+    case "speaking":
+      return "leaf";
+    case "idle":
+      return "idle";
+  }
+}
 
 /** The server's words for what the session is doing, how long it has been quiet filled in by the clock. */
-export function phaseText(h: SessionView, now: number) {
-  const words = localizeRuntimeError(h.phaseText).text;
+export function sessionPhaseText(h: SessionView, now: number) {
+  const words = h.phaseText;
   return h.phase._tag === "working" && h.phase.quietSince !== undefined ? words.replaceAll("{span}", span(now - h.phase.quietSince)) : words;
 }
 
@@ -146,7 +159,7 @@ export function ThinkingDots() {
 export function Count(props: { n: number }) {
   return (
     <View class="h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-accent px-1.5">
-      <Text class="font-mono text-2xs font-semibold text-page">{String(props.n)}</Text>
+      <Text class="font-sans text-2xs font-semibold text-page tabular-nums">{String(props.n)}</Text>
     </View>
   );
 }

@@ -3,12 +3,15 @@
 mod support;
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 use nsh_core::element::Root;
 use nsh_core::prelude::*;
 use nsh_core::{EventKind, EventPayload, ViewKind};
+use serde_json::json;
 use vibevalley_rich::{
-    VvGenUiActionEvent, VvRichExport, VvSvgNodeSelectEvent, clear_svg_stage_cache, prepare_svg_stage, svg_stage_cache_stats, vv_gen_ui, vv_svg_stage,
+    JsonObject, VvGenUiActionEvent, VvRichExport, VvSvgNodeSelectEvent, clear_svg_stage_cache, prepare_svg_stage, svg_stage_cache_stats, vv_gen_ui,
+    vv_svg_stage,
 };
 
 use crate::support::{DIAGRAM_CACHE_TEST_LOCK, TestHarness, assert_inline_svg_image};
@@ -31,7 +34,7 @@ const SAMPLE_STAGE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBo
 #[derive(Clone, PartialEq, Props)]
 struct SvgStageRootProps {
     svg_markup: String,
-    state_json: Option<String>,
+    state: Option<JsonObject>,
     active_step: Option<u32>,
 }
 
@@ -39,7 +42,7 @@ struct SvgStageRootProps {
 fn SvgStageRoot(props: SvgStageRootProps) -> impl IntoElement {
     vv_svg_stage()
         .svg_markup(props.svg_markup.clone())
-        .state_json(props.state_json.clone().map(SharedString::from))
+        .state(props.state.clone())
         .active_step(props.active_step)
         .on_node_select(|ev: &VvSvgNodeSelectEvent| {
             SELECTED_NODES.with(|v| v.borrow_mut().push(ev.clone()));
@@ -49,17 +52,22 @@ fn SvgStageRoot(props: SvgStageRootProps) -> impl IntoElement {
 #[derive(Clone, PartialEq, Props)]
 struct LinkedGenUiProps {
     spec: String,
-    state_json: Option<String>,
+    state: Option<JsonObject>,
 }
 
 #[component]
 fn LinkedGenUiRoot(props: LinkedGenUiProps) -> impl IntoElement {
     vv_gen_ui()
         .spec(props.spec.clone())
-        .state_json(props.state_json.clone().map(SharedString::from))
+        .state(props.state.clone())
         .on_action(|ev: &VvGenUiActionEvent| {
             GENUI_ACTIONS.with(|v| v.borrow_mut().push(ev.clone()));
         })
+}
+
+fn json_object(value: serde_json::Value) -> JsonObject {
+    let map: BTreeMap<String, serde_json::Value> = value.as_object().expect("object").iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    JsonObject(map)
 }
 
 #[test]
@@ -119,9 +127,10 @@ fn vv_svg_stage_renders_image_caches_in_lru_and_emits_node_select_events() {
     SELECTED_NODES.with(|v| v.borrow_mut().clear());
 
     let state = r#"{"qps":900,"mode":"Sync","outboxTone":"accent","showCanary":true,"hideLegacy":false}"#;
-    let mut harness = TestHarness::mount(Root::new::<SvgStageRoot>(|| SvgStageRootProps {
+    let state_obj = json_object(json!({"qps": 900, "mode": "Sync", "outboxTone": "accent", "showCanary": true, "hideLegacy": false}));
+    let mut harness = TestHarness::mount(Root::new::<SvgStageRoot>(move || SvgStageRootProps {
         svg_markup: SAMPLE_STAGE_SVG.to_owned(),
-        state_json: Some(state.to_owned()),
+        state: Some(state_obj.clone()),
         active_step: Some(1),
     }));
 
@@ -136,9 +145,10 @@ fn vv_svg_stage_renders_image_caches_in_lru_and_emits_node_select_events() {
     assert_eq!(stats_first.misses, 1);
 
     // Remounting identical inputs hits LRU cache.
-    let _harness_hit = TestHarness::mount(Root::new::<SvgStageRoot>(|| SvgStageRootProps {
+    let state_obj_hit = json_object(json!({"qps": 900, "mode": "Sync", "outboxTone": "accent", "showCanary": true, "hideLegacy": false}));
+    let _harness_hit = TestHarness::mount(Root::new::<SvgStageRoot>(move || SvgStageRootProps {
         svg_markup: SAMPLE_STAGE_SVG.to_owned(),
-        state_json: Some(state.to_owned()),
+        state: Some(state_obj_hit.clone()),
         active_step: Some(1),
     }));
     assert_eq!(svg_stage_cache_stats().hits, 1);
@@ -181,7 +191,7 @@ fn vv_genui_syncs_external_state_json_and_emits_state_json_snapshot_on_action() 
 
     let mut harness = TestHarness::mount(Root::new::<LinkedGenUiRoot>(|| LinkedGenUiProps {
         spec: spec.to_owned(),
-        state_json: Some(r#"{"qps":1200}"#.to_owned()),
+        state: Some(json_object(json!({"qps": 1200}))),
     }));
 
     assert!(harness.contains_text("1200"));

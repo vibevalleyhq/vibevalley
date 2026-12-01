@@ -12,6 +12,7 @@ import type {
   SessionPermissionDecision,
   SessionPermissionMode,
   SessionPermissionRequest,
+  SessionSlashCommand,
   SessionSwarmMember,
   SessionSwarmMemberState,
   SessionSwarmMessage,
@@ -26,6 +27,7 @@ import type {
 import { PriorityValues } from "@vibevalley/protocol";
 
 import { api, reasonOf } from "../infra/api";
+import { attachmentData } from "../infra/attachment";
 import { formatTokens } from "../infra/base/format";
 import { coreBridge } from "../infra/rich";
 import { transport } from "../infra/transport";
@@ -41,6 +43,7 @@ export {
   type SessionPermissionDecision,
   type SessionPermissionMode,
   type SessionPermissionRequest,
+  type SessionSlashCommand,
   type SessionSwarmMember,
   type SessionSwarmMemberState,
   type SessionSwarmMessage,
@@ -57,6 +60,24 @@ export interface ComposerFile {
   readonly path: string;
   readonly name: string;
   readonly mime: string;
+  /** A pasted image already kept as an attachment: sent as an image, not read from `path`. */
+  readonly attachmentId?: string | undefined;
+}
+
+/** A cost the server reports in millionths of a US dollar, as dollars: cents for amounts from a dollar up, else four places. */
+export function formatUsd(micros: number): string {
+  const usd = micros / 1_000_000;
+  return usd >= 1 ? `$${usd.toFixed(2)}` : `$${usd.toFixed(4)}`;
+}
+
+/** Keeps a pasted image as an attachment the next message sends. */
+export async function keepPastedImage(file: File): Promise<Outcome<{ file: ComposerFile }>> {
+  return outcome(
+    attachmentData(file)
+      .then((data) => api.attachment.create({ name: file.name || "paste.png", type: file.type || "image/png", data }))
+      // `path` only names the tile (removing it, its key); the image is sent by its attachment id.
+      .then((made) => ({ file: { path: `attachment:${made.id}`, name: made.name, mime: made.type, attachmentId: made.id } })),
+  );
 }
 
 export type ThoughtLevel = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -222,9 +243,15 @@ export async function pickWorkspaceFile(): Promise<ComposerFile | undefined> {
   return file ? { path: file.path, name: file.name, mime: file.type } : undefined;
 }
 
-export async function sendWorkspaceMessage(id: string, text: string, contextFiles?: readonly { readonly path: string }[]): Promise<Outcome> {
+export async function sendWorkspaceMessage(
+  id: string,
+  text: string,
+  contextFiles?: readonly { readonly path: string }[],
+  attachments?: readonly string[],
+): Promise<Outcome> {
   const files = contextFiles?.map((f) => ({ path: f.path })) ?? [];
-  return done(api.session.send({ id, text, ...(files.length > 0 ? { contextFiles: files } : {}) }));
+  const kept = attachments ?? [];
+  return done(api.session.send({ id, text, ...(files.length > 0 ? { contextFiles: files } : {}), ...(kept.length > 0 ? { attachments: [...kept] } : {}) }));
 }
 
 export async function fetchChildTranscript(id: string, conversationId: string, limit = 25): Promise<Outcome<{ steps: SessionChildStep[] }>> {
@@ -254,17 +281,43 @@ export async function setWorkspaceConfig(
   return outcome(api.session.setConfig(input).then((workspace) => ({ workspace })));
 }
 
-export async function respondWorkspaceInteraction(
-  id: string,
-  requestId: string,
-  decision: { kind: "select"; optionId: string } | { kind: "custom"; text: string } | { kind: "cancel" },
-): Promise<Outcome> {
-  const answer = decision.kind === "select" ? { optionId: decision.optionId } : decision.kind === "custom" ? { text: decision.text } : { cancelled: true };
-  return done(api.session.respondInteraction({ id, requestId, ...answer }));
+/** How the user answered a question card. */
+export type InteractionAnswer =
+  | { kind: "select"; optionId: string }
+  | { kind: "selectMany"; optionIds: readonly string[] }
+  | { kind: "custom"; text: string }
+  | { kind: "cancel" };
+
+function interactionInput(decision: InteractionAnswer) {
+  switch (decision.kind) {
+    case "select":
+      return { optionId: decision.optionId };
+    case "selectMany":
+      return { optionIds: [...decision.optionIds] };
+    case "custom":
+      return { text: decision.text };
+    case "cancel":
+      return { cancelled: true };
+  }
 }
 
-export async function respondWorkspacePermission(id: string, requestId: string, decision: SessionPermissionDecision): Promise<Outcome> {
-  return done(api.session.respondPermission({ id, requestId, decision }));
+export async function respondWorkspaceInteraction(id: string, requestId: string, decision: InteractionAnswer): Promise<Outcome> {
+  return done(api.session.respondInteraction({ id, requestId, ...interactionInput(decision) }));
+}
+
+/** `message` goes back to the agent with a denial (a plan's "keep planning" words). */
+export async function respondWorkspacePermission(id: string, requestId: string, decision: SessionPermissionDecision, message?: string): Promise<Outcome> {
+  return done(api.session.respondPermission({ id, requestId, decision, ...(message !== undefined && message.length > 0 ? { message } : {}) }));
+}
+
+/** Ends a session's agent; its conversation stays readable (`/clear` leaves it for a new one). */
+export async function closeWorkspaceSession(id: string): Promise<Outcome> {
+  return done(api.session.closeWorkspace({ id }));
+}
+
+/** Summarizes the conversation to free context (`/compact`). */
+export async function compactWorkspaceSession(id: string): Promise<Outcome> {
+  return done(api.session.compact({ id }));
 }
 
 export function watchWorkspaceSession(id: string, onEvent: (event: SessionWatchEvent) => void, onEnd?: () => void, afterSeq?: number): () => void {

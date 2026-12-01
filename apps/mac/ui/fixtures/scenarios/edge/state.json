@@ -686,7 +686,7 @@
         "moves": [
           {
             "to": "todo",
-            "does": "start"
+            "does": "track"
           },
           {
             "to": "in_progress",
@@ -749,7 +749,7 @@
         "moves": [
           {
             "to": "todo",
-            "does": "start"
+            "does": "track"
           },
           {
             "to": "in_progress",
@@ -913,6 +913,10 @@
           {
             "to": "in_review",
             "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
           },
           {
             "to": "canceled",
@@ -1258,6 +1262,10 @@
           {
             "to": "in_review",
             "does": "track"
+          },
+          {
+            "to": "done",
+            "does": "complete"
           },
           {
             "to": "canceled",
@@ -1952,7 +1960,8 @@
           "i-edge-canceled",
           "i-edge-draft"
         ]
-      }
+      },
+      "tags": []
     }
   },
   "sessions": {

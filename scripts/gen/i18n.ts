@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { placeholderKinds, placeholders } from "@vibevalley/i18n";
-import { NOTE_TYPES } from "@vibevalley/protocol";
+import { IssueStatusValues, NOTE_TYPES } from "@vibevalley/protocol";
 
 import { readGlossary, wordProblems } from "../docs/glossary.ts";
 import { messageUses } from "./i18n-uses.ts";
@@ -96,6 +96,23 @@ export function noteTypeParityProblems(locale: string, entries: ReadonlyMap<stri
     }
   }
   return problems;
+}
+
+/**
+ * An issue status has one name, `shared.status.<status>`: a map elsewhere keyed by every status restates them and drifts
+ * (the board once said 进行中 where the dropdown said 处理中). Use `t(\`shared.status.${status}\`)` instead.
+ */
+export function issueStatusNameProblems(locale: string, entries: ReadonlyMap<string, string>): string[] {
+  const parents = new Set<string>();
+  for (const key of entries.keys()) {
+    const cut = key.lastIndexOf(".");
+    if (cut < 0 || key.startsWith("shared.status.")) continue;
+    const parent = key.slice(0, cut);
+    const keyed = IssueStatusValues.every((status) => entries.has(`${parent}.${status}`));
+    // Keyed by status and naming at least one of them as shared.status does: a copy of the names, not per-status prose.
+    if (keyed && IssueStatusValues.some((status) => entries.get(`${parent}.${status}`) === entries.get(`shared.status.${status}`))) parents.add(parent);
+  }
+  return [...parents].map((parent) => `${locale}: ${parent}.* restates every issue status; read shared.status.<status> instead`);
 }
 
 /** Messages every language says the same way (a language's own name): Han in English is meant there. */
@@ -219,6 +236,7 @@ function check(): string[] {
     problems.push(...wordProblems(glossary, locale, localeMessages));
     problems.push(...glyphLabelProblems(locale, localeMessages));
     problems.push(...noteTypeParityProblems(locale, localeMessages));
+    problems.push(...issueStatusNameProblems(locale, localeMessages));
   }
   if (!existsSync(catalogsFile) || readFileSync(catalogsFile, "utf8") !== formatted(generated()))
     problems.push("packages/i18n/src/catalogs.ts is stale: run vpx scripts/gen/i18n.ts gen");

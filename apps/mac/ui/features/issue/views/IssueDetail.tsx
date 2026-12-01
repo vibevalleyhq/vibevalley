@@ -10,6 +10,7 @@ import { TextArea } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import type { IconName } from "../../../design/icons";
+import { Markdown } from "../../../design/Markdown";
 import { motionClass } from "../../../design/motion";
 import { TextLink } from "../../../design/TextLink";
 import { Bubble } from "../../../design/Tip";
@@ -19,7 +20,7 @@ import { createAct } from "../../../infra/act";
 import { useAgent } from "../../../infra/agents";
 import { api, background, reasonOf } from "../../../infra/api";
 import { useNow } from "../../../infra/base/dom";
-import { shortMomentText } from "../../../infra/base/format";
+import { dateClockText, shortMomentText } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
 import { useIssueChanges } from "../../../infra/issueActions";
 import { ready, useQuery } from "../../../infra/query";
@@ -32,6 +33,7 @@ import { SubagentProgress } from "../../session";
 import { createIssueActs } from "../model/acts";
 import type { Tone } from "../model/cards";
 import { changesLine } from "../model/changes";
+import { useIssueGitHub } from "../model/github";
 import { useIssues, useIssueTimeline } from "../model/history";
 import { closedText } from "../model/issue";
 import { blockerIssuesOf, closedStatusOf, readOnlyNote, relationIssuesOf } from "../model/meta";
@@ -41,6 +43,7 @@ import { issueSet, labeledIssue, sendLabel, updateIssueAttachments } from "../mo
 import { ActLines } from "./ActLines";
 import { changedToast } from "./changeToast";
 import { ChangesBody, ChangesHead, ConflictFiles } from "./CloseDialog";
+import { GitHubCard } from "./GitHubCard";
 import { IssueActivity } from "./IssueActivity";
 import { IssueAttachments } from "./IssueAttachments";
 import {
@@ -117,6 +120,26 @@ export function IssueDetail(props: {
     () => head().runs,
   );
   const timeline = computed(() => ready(timelineQuery, undefined));
+  const githubQuery = useIssueGitHub(() => props.issue);
+  const githubRefs = computed(() => ready(githubQuery, undefined));
+  const githubFailed = computed(() => githubRefs() === undefined && githubQuery.status() === "error");
+  const deliveredRefs = computed(() => (githubRefs() ?? []).filter((r) => r.origin === "delivery"));
+  const mentionedRefs = computed(() => (githubRefs() ?? []).filter((r) => r.origin === "mention"));
+  // A pull-request receipt is the PR its GitHub card shows: the card stands in for it, and the receipt keeps only its words.
+  // Until the list is read nothing stands for it; when the list cannot be read the receipt shows as it always did.
+  const prReceipt = computed(() => {
+    const r = live().deliveryReceipt;
+    return r?.kind === "pull_request" ? r : undefined;
+  });
+  const receiptCard = computed(() => {
+    const r = live().deliveryReceipt;
+    const pr = prReceipt();
+    if (r === undefined || pr === undefined) return r;
+    const refs = githubRefs();
+    if (refs === undefined) return githubFailed() ? r : undefined;
+    const covered = refs.some((g) => g.origin === "delivery" && g.kind === "pull_request" && (g.url === pr.url || g.number === pr.number));
+    return covered ? undefined : r;
+  });
 
   /** lead is read as it renders: the lead changes as the issue moves on. */
   const ActButton = (p: { act: IssueAct; lead: boolean }) => (
@@ -432,7 +455,21 @@ export function IssueDetail(props: {
 
       <View accessibilityLabel={t("web.issue.detail.made")} testID="issue-made" class="mt-7 border-t border-line pt-5">
         <SheetLabel first>{t("web.issue.detail.made")}</SheetLabel>
-        <If when={live().deliveryReceipt}>{(receipt) => <DeliveryReceiptCard receipt={receipt()} attachments={live().attachments} class="mb-2.5" />}</If>
+        <If when={deliveredRefs().length > 0}>
+          <View testID="issue-made-github" class="mb-2.5 gap-2">
+            <Each of={deliveredRefs()} key={(r) => r.url}>
+              {(r) => <GitHubCard item={r()} />}
+            </Each>
+          </View>
+        </If>
+        <If when={receiptCard() === undefined ? prReceipt()?.summary : undefined}>
+          {(summary) => (
+            <View testID="issue-made-pr-summary" class="mb-2.5 min-w-0">
+              <Markdown size="sm" text={summary()} />
+            </View>
+          )}
+        </If>
+        <If when={receiptCard()}>{(receipt) => <DeliveryReceiptCard receipt={receipt()} attachments={live().attachments} class="mb-2.5" />}</If>
         <If
           when={live().deliver === "answer"}
           else={
@@ -510,7 +547,7 @@ export function IssueDetail(props: {
             )}
           </If>
         </If>
-        <If when={props.issue.pullRequest}>
+        <If when={githubFailed() ? props.issue.pullRequest : undefined}>
           {(pr) => (
             <View
               role="link"
@@ -523,6 +560,17 @@ export function IssueDetail(props: {
           )}
         </If>
       </View>
+
+      <If when={mentionedRefs().length > 0}>
+        <View accessibilityLabel={t("web.issue.github.group")} testID="issue-github" class="mt-7 border-t border-line pt-5">
+          <SheetLabel first>{t("web.issue.github.group")}</SheetLabel>
+          <View class="gap-2">
+            <Each of={mentionedRefs()} key={(r) => r.url}>
+              {(r) => <GitHubCard item={r()} />}
+            </Each>
+          </View>
+        </View>
+      </If>
 
       <IssueNotes
         issue={props.issue.id}
@@ -589,6 +637,9 @@ export function IssueDetail(props: {
         <Pick<IssueAct | "now">
           label={t("web.issue.detail.status")}
           testid="issue-status"
+          searchable
+          numberKeys
+          openKey="s"
           value="now"
           state={acts.moving()}
           disabled={busy() || statusMoves().length === 0}
@@ -667,7 +718,7 @@ export function IssueDetail(props: {
           </If>
         }
       >
-        {s().whoLine}
+        <ReadOnlyValue>{s().whoLine}</ReadOnlyValue>
       </Property>
       <Property label={t("web.issue.owner.label")} icon={<OwnerMark owner={live().owner} size={15} />} inset trailing>
         <OwnerPicker
@@ -686,7 +737,7 @@ export function IssueDetail(props: {
       <If when={agent()?.model}>
         {(model) => (
           <Property label={t("web.issue.detail.model")} icon={<Icon name="bolt" size={13} tone="muted" />}>
-            {model()}
+            <ReadOnlyValue>{model()}</ReadOnlyValue>
           </Property>
         )}
       </If>
@@ -747,10 +798,10 @@ export function IssueDetail(props: {
         />
       </Property>
       <Property label={t("web.issue.detail.opened")} icon={<Icon name="clock" size={13} tone="muted" />}>
-        <Text class="text-sm text-ink tabular-nums">{shortMomentText(props.issue.createdAt, now())}</Text>
+        <Text class="text-sm text-ink tabular-nums">{dateClockText(props.issue.createdAt, now())}</Text>
       </Property>
       <Property label={t("web.issue.detail.started")} icon={<Icon name="play" size={13} tone="muted" />}>
-        <Text class="text-sm text-ink tabular-nums">{shortMomentText((props.sessions[0] ?? head()).hiredAt, now())}</Text>
+        <Text class="text-sm text-ink tabular-nums">{dateClockText((props.sessions[0] ?? head()).hiredAt, now())}</Text>
       </Property>
       <If when={s().ask && s().stage.since}>
         {(at) => (

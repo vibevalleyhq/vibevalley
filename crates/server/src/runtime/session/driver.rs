@@ -235,6 +235,7 @@ impl SessionDriver for RuntimeDriver {
             match runtime.installation().await {
                 Installation::Available { .. } => {}
                 Installation::LoginRequired { .. } => return Err(RuntimeError::Other(format!("{runtime_id} requires a local sign-in"))),
+                Installation::MissingApiKey => return Err(RuntimeError::Other(vibevalley_i18n::t("server.runtime.missingDeepseekKey", &[]))),
                 Installation::NotInstalled => return Err(RuntimeError::Other(format!("{runtime_id} is not installed"))),
                 Installation::Unusable { reason } => return Err(RuntimeError::Other(format!("{runtime_id} cannot be used: {reason}"))),
             }

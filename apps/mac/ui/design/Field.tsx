@@ -186,6 +186,9 @@ export function Select<V extends string>(props: {
     | ((entry: { readonly value: string; readonly title: string; readonly disabled: boolean; readonly group?: string | undefined }) => JSX.Element)
     | undefined;
   renderValue?: ((item: { readonly value: () => V; readonly label: () => string }) => JSX.Element) | undefined;
+  /** Open (controlled) with `onOpenChange`; left out, the select keeps its own. */
+  open?: boolean | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
 }) {
   const all = computed(() => [
     ...(props.placeholder !== undefined ? [{ value: "", label: props.placeholder, disabled: false, group: undefined }] : []),
@@ -232,6 +235,8 @@ export function Select<V extends string>(props: {
       disabled={props.disabled}
       items={selectItems()}
       searchable={props.searchable}
+      open={props.open}
+      onOpenChange={(e) => props.onOpenChange?.(e.open)}
       searchPlaceholder={props.searchPlaceholder ?? (props.searchable === true ? t("web.shell.palette.mode.search") : undefined)}
       searchAccessibilityLabel={props.searchPlaceholder ?? props.label}
       searchTestID={props.testid ? `${props.testid}-search` : undefined}

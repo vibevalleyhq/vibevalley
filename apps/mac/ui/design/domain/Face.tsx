@@ -72,6 +72,10 @@ function Portrait(props: { size: number; src: string; class?: string; ground?: s
   );
 }
 
+const RAIL_PORTRAIT_MAX_SIZE = 40;
+/** Selects 38×38 (1x) or 76×76 (2x) rail thumbnails for small avatars so lists skip decoding 256×256 masters. */
+export const portraitRailDpr = (size: number, dpr = pixelRatio()): 1 | 2 | undefined => (size <= RAIL_PORTRAIT_MAX_SIZE ? (dpr >= 2 ? 2 : 1) : undefined);
+
 /** A helper's portrait: its Papertrails role avatar if chosen, else its species portrait. */
 export function AgentFace(props: {
   agentId: string;
@@ -87,10 +91,11 @@ export function AgentFace(props: {
   const src = computed(() => {
     const dir = assetsDir();
     if (!dir) return undefined;
-    const roleUrl = roleAvatarUrl(dir, props.look?.avatar);
+    const dpr = portraitRailDpr(size());
+    const roleUrl = roleAvatarUrl(dir, props.look?.avatar, dpr);
     if (roleUrl) return roleUrl;
     const { species } = castOf(props.look, props.agentId);
-    return speciesPortraitUrl(dir, species);
+    return speciesPortraitUrl(dir, species, dpr);
   });
   const name = computed(() => props.name ?? agents().find((a) => a.id === props.agentId)?.name ?? props.agentId);
   const ground = () => (props.look?.hat ? toward(hexColor(props.look.hat), 0.6) : tone("avatar-leaf"));
@@ -112,15 +117,13 @@ export function OrchestratorFace(props: { size?: number; agent?: string | undefi
   const src = computed(() => {
     const dir = assetsDir();
     if (!dir) return undefined;
+    const dpr = portraitRailDpr(size());
     const candidate =
       props.avatar ?? (props.look === undefined ? agents().find((a) => a.id === (props.agent ?? DEFAULT_ORCHESTRATOR))?.look.avatar : undefined);
-    const roleUrl = roleAvatarUrl(dir, candidate);
+    const roleUrl = roleAvatarUrl(dir, candidate, dpr);
     if (roleUrl) return roleUrl;
     const look = props.look ?? orchestratorLookOf(agents(), props.agent);
-    if (size() <= 40) {
-      return orchestratorPortraitUrl(dir, look, pixelRatio() >= 2 ? 2 : 1);
-    }
-    return orchestratorPortraitUrl(dir, look);
+    return orchestratorPortraitUrl(dir, look, dpr);
   });
   const letter = computed(() => {
     const agent = props.look === undefined ? agents().find((a) => a.id === (props.agent ?? DEFAULT_ORCHESTRATOR)) : undefined;
@@ -135,11 +138,11 @@ export function OrchestratorFace(props: { size?: number; agent?: string | undefi
 
 export const USER_AVATAR_PRESETS = ["user", ...ROLE_AVATARS] as const;
 
-function resolvePresetAvatarUrl(dir: string | undefined, preset: string | undefined): string | undefined {
+function resolvePresetAvatarUrl(dir: string | undefined, preset: string | undefined, railDpr?: 1 | 2): string | undefined {
   if (!dir) return undefined;
   if (preset === "monogram") return undefined;
-  if (!preset || preset === "user") return ownerPortraitUrl(dir);
-  return roleAvatarUrl(dir, preset) ?? ownerPortraitUrl(dir);
+  if (!preset || preset === "user") return ownerPortraitUrl(dir, railDpr);
+  return roleAvatarUrl(dir, preset, railDpr) ?? ownerPortraitUrl(dir, railDpr);
 }
 
 function userMonogram(profile: UserProfile | undefined): string {
@@ -163,7 +166,7 @@ export function UserAvatar(props: {
   const src = computed(() => {
     const custom = attachmentUrl();
     if (custom) return custom;
-    return resolvePresetAvatarUrl(assetsDir(), profile()?.avatarPreset);
+    return resolvePresetAvatarUrl(assetsDir(), profile()?.avatarPreset, portraitRailDpr(size()));
   });
   const shapeClass = () => (props.rounded === "full" ? "rounded-full" : "rounded-sm");
   return (

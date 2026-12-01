@@ -10,7 +10,16 @@ import { Bubble } from "../../design/Tip";
 import { mix } from "../../design/tone";
 import { api, background } from "../../infra/api";
 import { act } from "../../infra/bridge";
-import { menuDangerItemClass, menuItemClass, menuPopupClass, menuSeparatorClass, SectionHead, ShellIconButton, startEllipsis } from "../chrome";
+import {
+  menuDangerItemClass,
+  menuItemClass,
+  menuPopupClass,
+  menuSeparatorClass,
+  SectionHead,
+  ShellIconButton,
+  startEllipsis,
+  worktreeShortHash,
+} from "../chrome";
 import type { GitWorktree, WorktreesSectionCtx } from "./model";
 
 function WorktreeRow(props: {
@@ -24,6 +33,8 @@ function WorktreeRow(props: {
   onConfirmRemove: (w: GitWorktree, force: boolean) => void;
 }) {
   const w = () => props.w;
+  const shortHash = () => worktreeShortHash(w().branch) ?? worktreeShortHash(w().path);
+  const primaryTitle = () => (shortHash() && props.badge ? props.badge : (w().branch ?? "(detached)"));
   const dirty = () => (w().changed ?? 0) > 0 || (w().conflicts ?? 0) > 0;
   const confirming = () => props.pendingRemove() === w().path;
   const isRemoving = () => props.removingPath() === w().path;
@@ -52,7 +63,7 @@ function WorktreeRow(props: {
             <View class="size-3.5 shrink-0 items-center justify-center">
               <Icon name="branch" size={12} tone={w().current === true ? "ink" : "muted"} />
             </View>
-            <Text class="min-w-0 shrink truncate font-mono text-xs font-medium text-ink">{w().branch ?? "(detached)"}</Text>
+            <Text class={`min-w-0 shrink truncate text-xs font-medium text-ink ${shortHash() && props.badge ? "" : "font-mono"}`}>{primaryTitle()}</Text>
             <If when={w().main}>
               <View
                 class={`h-4 shrink-0 items-center justify-center rounded-sm border border-line px-1.5 ${w().current === true ? "bg-elevated" : "bg-hover"}`}
@@ -109,13 +120,20 @@ function WorktreeRow(props: {
             </If>
           </View>
         </View>
-        <If when={props.badge}>
-          {(badge) => (
-            <View class="flex-row items-center gap-1.5 pl-5">
-              <View class={`size-1.5 shrink-0 rounded-full ${props.running === true ? "bg-leaf" : "bg-faint"}`} />
-              <Text class={`min-w-0 flex-1 truncate text-2xs ${props.running === true ? "font-medium text-leaf" : "text-muted"}`}>{badge()}</Text>
-            </View>
-          )}
+        <If
+          when={shortHash() && props.badge}
+          else={
+            <If when={props.badge}>
+              {(badge) => (
+                <View class="flex-row items-center gap-1.5 pl-5">
+                  <View class={`size-1.5 shrink-0 rounded-full ${props.running === true ? "bg-leaf" : "bg-faint"}`} />
+                  <Text class={`min-w-0 flex-1 truncate text-2xs ${props.running === true ? "font-medium text-leaf" : "text-muted"}`}>{badge()}</Text>
+                </View>
+              )}
+            </If>
+          }
+        >
+          <Text class="truncate pl-5 font-mono text-2xs text-faint">{shortHash()}</Text>
         </If>
         <If when={w().summary}>{(summary) => <Text class="truncate pl-5 text-xs text-ink">{summary()}</Text>}</If>
         <Text class="truncate pl-5 font-mono text-2xs text-faint" style={startEllipsis}>

@@ -25,8 +25,7 @@ import { omitUndefined } from "../../../infra/base/omit";
 import { matches } from "../../../infra/base/search";
 import { describeSubagents } from "../../session";
 import { endedAt, issueSession, issueTag, type IssueTag, issueTitle, tagOpen, tagText } from "./issue";
-import { localizeIssueError } from "./issueError";
-import { statusMatches } from "./meta";
+import { ownerMatches, statusMatches } from "./meta";
 import type { CardMove } from "./moves";
 import { stageTone } from "./overview";
 
@@ -212,16 +211,20 @@ export interface BoardFilter {
   tag: string;
   scope: IssueScope;
   status: string;
+  /** "" for anyone, `me` (`OWNER_ME`) for the local user, or an encoded actor ref. */
+  owner: string;
 }
 
-export const noFilter: BoardFilter = { query: "", repo: "", agent: "", tag: "", scope: "all", status: "" };
-export const filterAny = (f: BoardFilter) => f.query.trim() !== "" || f.repo !== "" || f.agent !== "" || f.tag !== "" || f.scope !== "all" || f.status !== "";
+export const noFilter: BoardFilter = { query: "", repo: "", agent: "", tag: "", scope: "all", status: "", owner: "" };
+export const filterAny = (f: BoardFilter) =>
+  f.query.trim() !== "" || f.repo !== "" || f.agent !== "" || f.tag !== "" || f.scope !== "all" || f.status !== "" || f.owner !== "";
 export const filterShows = (f: BoardFilter, c: BoardCard) =>
   ISSUE_SCOPE_STATUSES[f.scope].includes(c.issue.status) &&
   statusMatches(f.status, c.issue) &&
   (f.repo === "" || cardRepo(c) === f.repo) &&
   (f.agent === "" || cardAgent(c) === f.agent) &&
   (f.tag === "" || cardTags(c).includes(f.tag)) &&
+  ownerMatches(f.owner, c.issue.owner) &&
   matches(f.query, cardWords(c));
 
 /** What a card and a list row both show. `detail` is everything else: it is the hover tip. */
@@ -306,7 +309,7 @@ export function cardLook(c: BoardCard, nameOf: (agent: string) => string, issues
         ].join(" · "),
       );
       const said = now0.lastRun?.summary;
-      if (tag === "waiting" && said) lines.push(localizeIssueError(said).text);
+      if (tag === "waiting" && said) lines.push(said);
       const subagents = session?.subagents;
       const wait =
         subagents && subagents.waits.length > 0

@@ -2,6 +2,7 @@
 //! durable `pull` table via `ctx.service.issue`, remote state refresh, GitHub
 //! CI/review polling, and `vv://github/...` snapshots.
 
+mod card;
 pub mod poll;
 pub use crate::repo::publish;
 mod service;

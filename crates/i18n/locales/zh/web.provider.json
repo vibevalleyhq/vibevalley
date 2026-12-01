@@ -66,7 +66,7 @@
     "deepseek": "DeepSeek 大模型（主助手对话、思考链与文本润色）",
     "minimax": "MiniMax 文本、语音与多模态模型",
     "moss": "MOSS 语音听写（ASR）、语音合成（TTS）、实时通话、视觉与生图",
-    "kimi": "Kimi (Moonshot) 长上下文与 $web_search 联网模型",
+    "kimi": "Kimi (Moonshot) 长上下文与内置联网搜索模型",
     "openrouter": "OpenRouter 多模型聚合路由与在线检索通道",
     "qwen": "阿里百炼通义千问（Qwen / Qwen-VL / 万相）",
     "zhipu": "智谱 GLM 大模型（GLM-4 / CogView / 推理模型）",
@@ -120,6 +120,6 @@
   "voiceDesignHint": "用一句描述生成新的音色。",
   "sceneGroupTitle": "{group} · {capabilities}",
   "addProviderFirst": "先添加模型商",
-  "verifyNeedsKey": "先填入 API Key 再验证",
+  "verifyNeedsKey": "先填入 API 密钥再验证",
   "visionHint": "实时通话里理解摄像头与屏幕画面。"
 }

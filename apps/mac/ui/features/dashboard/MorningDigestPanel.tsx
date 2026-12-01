@@ -6,7 +6,6 @@ import type { BacklogTriageSuggestion, MorningDigest, RepoHealth, RepoHealthStat
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { Quiet } from "../../design/layout";
-import { CountPill } from "../../design/Tag";
 import { toast } from "../../design/toasts";
 import { createAct } from "../../infra/act";
 import { api } from "../../infra/api";
@@ -42,7 +41,32 @@ function healthToneClasses(status: RepoHealthStatus): {
   }
 }
 
-function TriageSuggestionList(props: { suggestions: readonly BacklogTriageSuggestion[]; onChanged?: () => void }) {
+const ENUM_TOKEN_RE = /\b(urgent|high|medium|low|backlog|todo|in_progress|in_review|done|canceled)\b/giu;
+
+/** Localizes raw priority/status enum tokens leaked in triage suggestion text. */
+export function formatTriageText(text: string): string {
+  return text.replace(ENUM_TOKEN_RE, (raw) => {
+    const key = raw.toLowerCase();
+    switch (key) {
+      case "urgent":
+      case "high":
+      case "medium":
+      case "low":
+        return t(`shared.priority.${key}`);
+      case "backlog":
+      case "todo":
+      case "in_progress":
+      case "in_review":
+      case "done":
+      case "canceled":
+        return t(`shared.status.${key}`);
+      default:
+        return raw;
+    }
+  });
+}
+
+function TriageSuggestionSection(props: { suggestions: readonly BacklogTriageSuggestion[]; onChanged?: () => void }) {
   const act = createAct();
   const client = useQueryClient();
   const refreshBoard = useRefreshSlice("board");
@@ -50,6 +74,22 @@ function TriageSuggestionList(props: { suggestions: readonly BacklogTriageSugges
   const confirm = async (id: string) => {
     const ok = await act.run(async () => {
       await api.issue.triage.confirm({ id });
+      await client.invalidate({ prefix: ["issue-digest"] });
+      await client.invalidate({ prefix: ["issue-triage"] });
+      refreshBoard();
+      return true;
+    });
+    if (ok === true) {
+      toast(t("web.issue.digest.triageConfirm"));
+      props.onChanged?.();
+    }
+  };
+
+  const confirmAll = async () => {
+    const ids = props.suggestions.map((s) => s.id);
+    if (ids.length === 0) return;
+    const ok = await act.run(async () => {
+      for (const id of ids) await api.issue.triage.confirm({ id });
       await client.invalidate({ prefix: ["issue-digest"] });
       await client.invalidate({ prefix: ["issue-triage"] });
       refreshBoard();
@@ -72,38 +112,51 @@ function TriageSuggestionList(props: { suggestions: readonly BacklogTriageSugges
   };
 
   return (
-    <If when={props.suggestions.length > 0} else={<Quiet>{t("web.issue.digest.triageEmpty")}</Quiet>}>
-      <View class="gap-2">
-        <Each of={props.suggestions} key={(s) => s.id}>
-          {(s) => (
-            <View testID={`triage-item-${s().id}`} class="flex-row flex-wrap items-center justify-between gap-3 rounded-lg bg-side px-3 py-2.5">
-              <View class="min-w-0 flex-1 gap-0.5">
-                <Text testID={`triage-summary-${s().id}`} class="text-sm font-medium text-ink">
-                  {s().summary}
-                </Text>
-                <Text class="text-xs text-muted">{s().reason}</Text>
-                <A
-                  href={`/issues/${encodeURIComponent(s().issueId)}`}
-                  testID={`triage-issue-${s().id}`}
-                  class="group -mx-1 flex-row items-center gap-1 self-start rounded-sm px-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                >
-                  <Text class="truncate text-xs text-muted group-hover:text-ink">{`#${s().issueNumber} ${s().issueTitle}`}</Text>
-                  <Icon name="open" size={11} tone="muted" />
-                </A>
-              </View>
-              <View class="shrink-0 flex-row items-center gap-1.5">
-                <Button size="compact" tone="primary" testID={`triage-confirm-${s().id}`} disabled={act.busy()} onPress={() => void confirm(s().id)}>
-                  {t("web.issue.digest.triageConfirm")}
-                </Button>
-                <Button size="compact" tone="quiet" testID={`triage-dismiss-${s().id}`} disabled={act.busy()} onPress={() => void dismiss(s().id)}>
-                  {t("web.issue.digest.triageDismiss")}
-                </Button>
-              </View>
-            </View>
-          )}
-        </Each>
+    <>
+      <View class="flex-row items-center justify-between gap-2">
+        <Text class="text-xs font-semibold text-ink">{t("web.issue.digest.triageTitle")}</Text>
+        <If when={props.suggestions.length > 0}>
+          <View class="flex-row items-center gap-2">
+            <Text class="text-xs text-muted">{t("web.issue.digest.pendingCount", { n: props.suggestions.length })}</Text>
+            <Button size="compact" tone="primary" testID="triage-confirm-all" disabled={act.busy()} onPress={() => void confirmAll()}>
+              {t("web.issue.digest.triageConfirmAll")}
+            </Button>
+          </View>
+        </If>
       </View>
-    </If>
+      <If when={props.suggestions.length > 0} else={<Quiet>{t("web.issue.digest.triageEmpty")}</Quiet>}>
+        <View class="gap-2">
+          <Each of={props.suggestions} key={(s) => s.id}>
+            {(s) => (
+              <View testID={`triage-item-${s().id}`} class="flex-row flex-wrap items-center justify-between gap-3 rounded-lg bg-side px-3 py-2.5">
+                <View class="min-w-0 flex-1 gap-0.5">
+                  <Text testID={`triage-summary-${s().id}`} class="text-sm font-medium text-ink">
+                    {formatTriageText(s().summary)}
+                  </Text>
+                  <Text class="text-xs text-muted">{formatTriageText(s().reason)}</Text>
+                  <A
+                    href={`/issues/${encodeURIComponent(s().issueId)}`}
+                    testID={`triage-issue-${s().id}`}
+                    class="group -mx-1 flex-row items-center gap-1 self-start rounded-sm px-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    <Text class="truncate text-xs text-muted group-hover:text-ink">{`#${s().issueNumber} ${s().issueTitle}`}</Text>
+                    <Icon name="open" size={11} tone="muted" />
+                  </A>
+                </View>
+                <View class="shrink-0 flex-row items-center gap-1.5">
+                  <Button size="compact" testID={`triage-confirm-${s().id}`} disabled={act.busy()} onPress={() => void confirm(s().id)}>
+                    {t("web.issue.digest.triageApply")}
+                  </Button>
+                  <Button size="compact" tone="quiet" testID={`triage-dismiss-${s().id}`} disabled={act.busy()} onPress={() => void dismiss(s().id)}>
+                    {t("web.issue.digest.triageDismiss")}
+                  </Button>
+                </View>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+    </>
   );
 }
 
@@ -126,12 +179,7 @@ export function MorningDigestPanel() {
     <View testID="dashboard-morning-digest" class="rounded-xl border border-line bg-page">
       <View class="flex-row flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <View class="min-w-0 flex-1 gap-0.5">
-          <View class="flex-row items-center gap-2">
-            <Text class="text-xs font-semibold text-muted">{t("web.issue.digest.title")}</Text>
-            <If when={(digest()?.triage.length ?? 0) > 0}>
-              <CountPill count={digest()?.triage.length ?? 0} />
-            </If>
-          </View>
+          <Text class="text-xs font-semibold text-muted">{t("web.issue.digest.title")}</Text>
           <Text class="text-xs text-faint">{t("web.issue.digest.subtitle")}</Text>
         </View>
         <Button size="compact" icon="refresh" testID="digest-refresh" disabled={query.fetching()} onPress={() => void query.refetch()}>
@@ -209,13 +257,7 @@ export function MorningDigestPanel() {
               </View>
 
               <View testID="digest-part-triage" class="gap-1.5 border-t border-line pt-3">
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text class="text-xs font-semibold text-ink">{t("web.issue.digest.triageTitle")}</Text>
-                  <If when={d().triage.length > 0}>
-                    <Text class="text-xs text-muted">{t("web.issue.digest.pendingCount", { n: d().triage.length })}</Text>
-                  </If>
-                </View>
-                <TriageSuggestionList suggestions={d().triage} />
+                <TriageSuggestionSection suggestions={d().triage} />
               </View>
             </View>
           );
@@ -232,11 +274,7 @@ export function BacklogTriagePanel() {
   return (
     <If when={items().length > 0}>
       <View testID="backlog-triage-panel" class="mx-3 mt-2 gap-2 rounded-xl border border-line bg-elevated p-3">
-        <View class="flex-row items-center justify-between gap-2">
-          <Text class="text-xs font-semibold text-ink">{t("web.issue.digest.triageTitle")}</Text>
-          <Text class="text-xs text-muted">{t("web.issue.digest.pendingCount", { n: items().length })}</Text>
-        </View>
-        <TriageSuggestionList suggestions={items()} />
+        <TriageSuggestionSection suggestions={items()} />
       </View>
     </If>
   );

@@ -34,8 +34,8 @@
   "unreadable": "Cannot be read: {why}",
   "balance": "{enough, select, true {Pay as you go: this is the {provider} account's balance.} other {Pay as you go: this is the {provider} account's balance, and it is running out.}}",
   "subscription": "Plan: {tier}",
-  "left": "{pct}% left",
-  "windowLeft": "{label}: {pct}% left",
+  "usedAndLeft": "{used}% used · {left}% left",
+  "windowUsedAndLeft": "{label}: {used}% used · {left}% left",
   "resets": "resets {moment}",
   "can": "What it can do",
   "steer": "Takes words while it works (steer)",
@@ -44,16 +44,16 @@
   "ownProcess": "· Runs as its own command-line process",
   "refused": "Session options it refuses",
   "acceptsAll": "Accepts them all.",
-  "queries": "Queries oar offers",
+  "queries": "Supported queries",
   "noEffort": "This model has no effort levels.",
   "settings": "Settings",
   "discard": "Discard",
   "save": "Save",
-  "enabled": "Let agents use it",
-  "enabledHint": "Disabled, the agents using it cannot be sent.",
+  "enabled": "Enable environment",
+  "enabledHint": "Disabled, teammates using it cannot be dispatched.",
   "binPath": "Command path",
-  "binPathHint": "oar's OAR_{id}_BIN. Empty searches the PATH.",
-  "binPathResolved": "Resolved: {path} · oar's OAR_{id}_BIN; empty searches PATH.",
+  "binPathHint": "Executable path; leave empty to search PATH.",
+  "binPathResolved": "Resolved: {path} · Leave empty to search PATH.",
   "auto": "Find it",
   "defaultModel": "Default model",
   "defaultModelHint": "Used when an agent names no model.",
@@ -110,6 +110,8 @@
     "session": "This session",
     "weekly": "This week's allowance",
     "week": "This week ({models})",
+    "allModels": "all models",
+    "oauthApps": "OAuth apps",
     "oneWeek": "· a week",
     "unreported": "reports no allowance",
     "signedOut": "Not signed in"
@@ -186,5 +188,32 @@
     "savedToast": "Saved MCP server {name}",
     "removedToast": "Removed MCP server {name}",
     "toggledToast": "{enabled, select, true {Enabled MCP server {name}} other {Disabled MCP server {name}}}"
+  },
+  "builtInSkills": {
+    "collector": {
+      "name": "Collect Assets",
+      "description": "Search for images, references, and web resources, then save them to the library with source and license details.",
+      "summary": "Use when you need images, design references, or web materials gathered for a task.\n\n- **Search & verify**: Check reliable sources, original pages, and usage licenses.\n- **Save to Library**: Store curated items in the Library with source URLs and attribution."
+    },
+    "notes": {
+      "name": "Notes & Bases",
+      "description": "Create and collaborate on structured documents, multi-dimensional tables, spatial canvases, and media notes.",
+      "summary": "Create and update structured workspace notes.\n\n- **Documents**: Write specs, retrospectives, and reports with charts, KPIs, and backlinks.\n- **Bases & Canvases**: Maintain typed tables, spatial boards, and media transcripts with real-time collaboration."
+    },
+    "pages": {
+      "name": "Web Pages & Reports",
+      "description": "Build self-contained interactive dashboards, research reports, or demo pages with charts.",
+      "summary": "Use when you need an interactive dashboard, research report, or standalone demo page.\n\n- **Self-contained output**: Styles, scripts, charts, and assets bundled cleanly.\n- **Offline sandbox**: Runs locally in an isolated sandbox without external network requests."
+    },
+    "reviewer": {
+      "name": "Code Review",
+      "description": "Read-only review of branch diffs or code changes, listing logic, security, and test findings by severity.",
+      "summary": "Read-only code review that never modifies repository files or commits.\n\n- **Correctness & edge cases**: Check logic bugs, null/concurrency boundaries, and error handling.\n- **Security & tests**: Verify input validation, secret safety, and test coverage."
+    },
+    "slides": {
+      "name": "Slides & Outlines",
+      "description": "Structure presentation outlines and reports into paginated slide decks or visual boards.",
+      "summary": "Use when preparing presentation outlines or slide decks.\n\n- **Paginated outlines**: Organize headings, key points, charts, and slide breaks.\n- **Visual boards**: Pair with spatial canvases and assets for custom layouts."
+    }
   }
 }

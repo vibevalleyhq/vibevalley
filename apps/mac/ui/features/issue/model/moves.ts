@@ -1,4 +1,4 @@
-import type { AppliedIssue, Changes, DeliveryReceipt, Issue, IssueStatus, IssueUpdate } from "@vibevalley/protocol";
+import type { AppliedIssue, Changes, DeliveryReceipt, Issue, IssueStatus, IssueUpdate, Missing } from "@vibevalley/protocol";
 
 import { api } from "../../../infra/api";
 import { omitUndefined } from "../../../infra/base/omit";
@@ -62,10 +62,13 @@ export interface CardMove {
   readonly key: string;
   readonly state: "moving" | "failed";
   readonly reason?: string;
+  readonly fix?: Missing;
 }
 
 const cardMoveOf = (m: Intent<MoveRequest, AppliedIssue>): CardMove =>
-  m.phase === "failed" ? { key: m.key, state: "failed", reason: m.fault.reason } : { key: m.key, state: "moving" };
+  m.phase === "failed"
+    ? { key: m.key, state: "failed", reason: m.fault.reason, ...(m.fault.fix !== undefined ? { fix: m.fault.fix } : {}) }
+    : { key: m.key, state: "moving" };
 
 /** The newest move of an issue, for its page. */
 export function issueMoveOf(id: string, moves: readonly Intent<MoveRequest, AppliedIssue>[]): CardMove | undefined {

@@ -39,7 +39,15 @@ pub enum Installation {
     Available { version: Option<String>, path: PathBuf },
     NotInstalled,
     LoginRequired { path: PathBuf },
+    MissingApiKey,
     Unusable { reason: String },
+}
+
+/// Structured error code carried on [`EventKind::Error`] when the failure maps to a typed remediation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    MissingApiKey,
 }
 
 /// What a runtime can do. Options outside these are refused at open time.
@@ -436,9 +444,38 @@ pub struct InteractionOption {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum InteractionDecision {
-    Select { option_id: String },
-    Custom { text: String },
+    Select {
+        option_id: String,
+    },
+    /// Several options of a `multi_select` question.
+    SelectMany {
+        option_ids: Vec<String>,
+    },
+    Custom {
+        text: String,
+    },
     Cancel,
+}
+
+/// An image as the runtime sent it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageData {
+    pub media_type: String,
+    /// Base64 of the bytes.
+    pub data: String,
+}
+
+/// A command the runtime takes as `/name` in a prompt (Claude's built-ins and
+/// the session's skills and custom commands).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlashCommand {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub argument_hint: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -739,6 +776,12 @@ pub enum EventKind {
         question: String,
         options: Vec<InteractionOption>,
         allow_custom: bool,
+        /// A short label for the question (Claude's `header`, e.g. "Color").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        header: Option<String>,
+        /// Answered with `InteractionDecision::SelectMany`.
+        #[serde(default)]
+        multi_select: bool,
     },
     InteractionResolved {
         request_id: String,
@@ -748,12 +791,51 @@ pub enum EventKind {
     Question {
         text: String,
     },
+    /// The agent, in plan mode, proposes `plan` (Markdown) and waits until
+    /// `Session::respond_permission` is called: allowing leaves plan mode,
+    /// denying with a message keeps planning. Pending like a permission request.
+    PlanProposed {
+        request_id: String,
+        plan: String,
+    },
+    /// The runtime switched its permission mode (asked by us, or by itself
+    /// when an approved plan leaves plan mode).
+    PermissionModeChanged {
+        mode: PermissionMode,
+    },
+    /// The slash commands the session takes.
+    CommandsAvailable {
+        commands: Vec<SlashCommand>,
+    },
+    /// Images a finished tool call returned (a screenshot, a read image), after its `ToolCallFinished`.
+    ToolImages {
+        id: String,
+        images: Vec<ImageData>,
+    },
+    /// A hook the runtime ran blocked the agent or failed; hooks that passed are not reported.
+    HookNotice {
+        /// The hook's name (`PreToolUse:Bash`).
+        hook: String,
+        blocked: bool,
+        message: String,
+    },
+    /// The conversation's context was summarized to free room.
+    ContextCompacted {
+        /// `manual` (asked with `/compact`) or `auto`.
+        trigger: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_before: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_after: Option<u64>,
+    },
     TurnFinished {
         reason: StopReason,
         usage: Usage,
     },
     Error {
         message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<ErrorCode>,
     },
     SessionEnded,
 }

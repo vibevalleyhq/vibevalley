@@ -9,7 +9,7 @@ import { tone as toneOf } from "./tone";
 const cachedPath = createIconPathCache((d) => new Path2D(d));
 
 /** Resolves an icon's hex color: explicit `color`, explicit `tone`, status fallback, or `"ink"`. */
-function resolveIconColor(props: { readonly name: IconName; readonly color?: string; readonly tone?: string }): string {
+function iconColorOf(props: { readonly name: IconName; readonly color?: string; readonly tone?: string }): string {
   // Track colorScheme so light/dark switches redraw the canvas with the updated token hex.
   colorScheme();
   return resolveIconColorHex(props, toneOf);
@@ -24,7 +24,7 @@ export function Icon(props: {
   readonly testID?: string;
 }) {
   const size = () => props.size ?? 16;
-  const color = () => resolveIconColor(props);
+  const color = () => iconColorOf(props);
 
   return (
     <Canvas

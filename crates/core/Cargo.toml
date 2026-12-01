@@ -28,5 +28,6 @@ regex = { workspace = true }
 roxmltree = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+similar = "3.2.1"
 thiserror = { workspace = true, optional = true }
 url = { workspace = true }

@@ -12,7 +12,7 @@ import {
   type SessionView,
 } from "@vibevalley/protocol";
 
-import { compareText, or, spelled } from "../../../infra/base/search";
+import { compareStrings, or, spelled } from "../../../infra/base/search";
 import { channelLabel, channelName, channelOf, defaultOf, topsOf } from "../../../infra/channelMeta";
 
 export { channelLabel, channelName, topsOf };
@@ -285,5 +285,5 @@ export function switchTargets(
     return spelled(target.label, words);
   });
   const starts = (target: SwitchTarget) => (words !== "" && target.label.toLowerCase().replace(/^[#@]/u, "").startsWith(words) ? 0 : 1);
-  return kept.toSorted((a, b) => or(starts(a) - starts(b), b.unread - a.unread, b.at - a.at, compareText(a.id, b.id))).slice(0, switchMax);
+  return kept.toSorted((a, b) => or(starts(a) - starts(b), b.unread - a.unread, b.at - a.at, compareStrings(a.id, b.id))).slice(0, switchMax);
 }

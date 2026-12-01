@@ -1,5 +1,7 @@
 // Generated from crates/protocol/src/contract (vp run protocol:ts). Do not edit.
 
+import type { Missing } from "../setting/shapes.gen";
+
 /**
  * Who may call an endpoint.
  */
@@ -30,7 +32,7 @@ export type Next = { say: string, run?: Array<string>, };
 /**
  * Remediation a refusal carries in the envelope's `error`: next steps, and the Settings section to fix it in.
  */
-export type ApiErrorDetail = { next?: Array<Next>, settings?: VoiceFix, };
+export type ApiErrorDetail = { next?: Array<Next>, settings?: VoiceFix, fix?: Missing, };
 
 /** Six-digit business error codes grouped by subsystem (100xxx..700xxx), with 0 reserved for success. */
 export const BizCode = {

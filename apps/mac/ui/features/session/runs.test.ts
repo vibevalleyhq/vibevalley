@@ -6,12 +6,12 @@ import "@vibevalley/i18n/catalogs";
 import type { SessionEvent } from "@vibevalley/protocol";
 
 import { setCoreBridgeForTest } from "../../infra/rich";
-import { collapsedStepSummary, localizeCollapsedSummary } from "./runs";
+import { collapsedStepSummary, collapsedSummaryText } from "./runs";
 
-test("localizeCollapsedSummary and collapsedStepSummary localize API-key errors and context-update fallback", () => {
+test("collapsedSummaryText and collapsedStepSummary preserve server text and apply context-update fallback", () => {
   setLocale("zh");
-  expect(localizeCollapsedSummary("")).toBe(t("web.session.trajectory.contextUpdate"));
-  expect(localizeCollapsedSummary("#general:1 · w1 Ada #4: no API key is set for the model")).toBe(
+  expect(collapsedSummaryText("")).toBe(t("web.session.trajectory.contextUpdate"));
+  expect(collapsedSummaryText(`#general:1 · w1 Ada #4: ${t("web.issue.error.missingApiKey")}`)).toBe(
     `#general:1 · w1 Ada #4: ${t("web.issue.error.missingApiKey")}`,
   );
 

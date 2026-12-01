@@ -83,7 +83,7 @@ flowchart LR
 
 这些规则由静态检查守住，报错会指向本节：
 
-- oxlint 的 `no-bridge-stringify-boomerang` 规则（[oxlint-plugin.ts](scripts/audit/oxlint-plugin.ts)）拦截交给核心桥或 `Vv*` 原生组件的 `JSON.stringify`。还没清完的文件列在 `stringifyBoomerangAllowed` 里，只能删、不能加。
+- oxlint 的 `no-bridge-stringify-boomerang` 规则（[oxlint-plugin.ts](scripts/audit/oxlint-plugin.ts)）拦截交给核心/原生桥（`coreBridge()`、`richNative()`、`*.rich()`）、`Vv*` 原生组件以及非 `Vv*` 组件 `*Json` 属性的 `JSON.stringify`；`stringifyBoomerangAllowed` 豁免名单已清零锁死。
 - `just audit-arch` 的架构规则（[arch_audit.rs](xtask/src/arch_audit.rs)）禁止 `apps/mac/src` 下的 Island、Diorama 和外壳反序列化进程内切片，并限制 `rasterize_svg_to_png_data_url` 只能在导出路径调用。
 
 ## 事件流和接口

@@ -544,7 +544,7 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
                   <View testID="remote-lan-badge">
                     <Tag
                       icon={s().lanIp !== undefined ? "check" : "wait"}
-                      tone={s().lanIp !== undefined ? (lanActive() ? "ok" : "info") : "neutral"}
+                      tone={s().lanIp !== undefined ? "ok" : "neutral"}
                       label={s().lanIp !== undefined ? (lanActive() ? t("web.remote.lan.active") : t("web.remote.lan.ready")) : t("web.remote.lan.unavailable")}
                     />
                   </View>
@@ -654,7 +654,7 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
                           <View class="flex-row items-center gap-2">
                             <Icon name={platformIcon(device().platform)} size={14} tone="muted" />
                             <Text class="min-w-0 truncate text-sm font-medium text-ink">{device().name}</Text>
-                            <Tag tone="info" label={platformLabel(device().platform)} />
+                            <Tag tone="neutral" label={platformLabel(device().platform)} />
                           </View>
                           <Text class="text-xs tabular-nums text-muted">
                             {t("web.remote.devices.lastSeen", { time: shortMomentText(device().lastSeenAt ?? device().createdAt) })}

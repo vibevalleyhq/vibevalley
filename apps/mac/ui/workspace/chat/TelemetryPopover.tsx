@@ -6,7 +6,7 @@ import type { ChatTelemetry } from "@vibevalley/protocol";
 
 import { motionClass, popupTransition } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
-import { formatTokens, type WorkspaceRuntimeOption } from "../chatSession";
+import { formatTokens, formatUsd, type WorkspaceRuntimeOption } from "../chatSession";
 import { ContextBar } from "./ActivityWidgets";
 
 export function TelemetryPopover(props: {
@@ -131,6 +131,17 @@ export function TelemetryPopover(props: {
                   </If>
                 </View>
               </View>
+
+              <If when={props.telemetry.lastTurnCostMicros}>
+                {(last) => (
+                  <View testID="chat-telemetry-cost" class="flex-row items-center justify-between gap-2 rounded-lg border border-line bg-side px-2.5 py-2">
+                    <Text class="text-xs font-medium text-muted">{t("web.shell.chat.telemetryCost")}</Text>
+                    <Text class="shrink-0 text-xs text-ink tabular-nums">
+                      {t("web.shell.chat.telemetryCostValue", { total: formatUsd(props.telemetry.costMicros ?? 0), last: formatUsd(last()) })}
+                    </Text>
+                  </View>
+                )}
+              </If>
 
               <View class="flex-row items-center justify-between gap-2 rounded-lg border border-line bg-side px-2.5 py-2">
                 <View class="min-w-0 gap-0.5">

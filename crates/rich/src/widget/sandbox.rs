@@ -470,16 +470,6 @@ fn extract_line_col(text: &str) -> (Option<u32>, Option<u32>) {
     (None, None)
 }
 
-pub(crate) fn parse_state_map(raw: Option<&str>) -> BTreeMap<String, Value> {
-    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-        return BTreeMap::new();
-    };
-    match serde_json::from_str::<Value>(trimmed) {
-        Ok(Value::Object(map)) => map.into_iter().collect(),
-        _ => BTreeMap::new(),
-    }
-}
-
 pub(crate) fn compile_canvas2d_svg(width: f32, height: f32, commands: &[WidgetCanvasCmd], font_family: &str) -> String {
     let (w, h) = (width.max(1.0), height.max(1.0));
     let mut out = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">"#);

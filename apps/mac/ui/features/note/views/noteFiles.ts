@@ -6,8 +6,11 @@ import { noteId } from "@vibevalley/protocol/schema";
 import { api, reasonOf } from "../../../infra/api";
 import { saveFile } from "../../../infra/attachmentFile";
 import { followNote } from "../../../infra/gateway";
+import { coreBridge } from "../../../infra/rich";
 
 function isTextMime(mime: string, path: string): boolean {
+  const native = coreBridge()?.isTextMime;
+  if (native !== undefined) return native(mime, path);
   if (mime.startsWith("text/") || mime === "application/json" || mime === "application/javascript" || mime === "image/svg+xml") return true;
   return /\.(?:md|markdown|json|html|htm|css|js|mjs|ts|tsx|svg|csv|txt|yaml|yml)$/iu.test(path);
 }

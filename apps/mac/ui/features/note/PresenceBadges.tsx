@@ -78,6 +78,7 @@ export function CollaboratorCursor(props: {
   readonly peer: PresenceBadgePeer;
   readonly testIdPrefix: string;
   readonly variant?: "arrow" | "margin-pill" | undefined;
+  readonly flipLeft?: boolean | undefined;
   readonly class?: string | undefined;
   readonly style?: StyleProp<ViewStyle> | undefined;
 }) {
@@ -112,7 +113,7 @@ export function CollaboratorCursor(props: {
         rootRef = el;
       }}
       testID={`${props.testIdPrefix}-${props.peer.id}`}
-      class={`items-start ${props.class ?? ""}`}
+      class={`${props.flipLeft === true && !isMarginPill() ? "items-end" : "items-start"} ${props.class ?? ""}`}
       style={props.style}
     >
       <If when={!isMarginPill()}>
@@ -136,7 +137,9 @@ export function CollaboratorCursor(props: {
         class={
           isMarginPill()
             ? "max-w-36 flex-row items-center gap-1 rounded-full border bg-elevated py-0.5 pr-2 pl-1 shadow-float"
-            : "ml-2 -mt-0.5 flex-row items-center gap-1.5 rounded-full border bg-elevated py-0.5 pr-2.5 pl-1 shadow-float"
+            : props.flipLeft === true
+              ? "mr-2 -mt-0.5 max-w-64 flex-row items-center gap-1.5 rounded-full border bg-elevated py-0.5 pr-2.5 pl-1 shadow-float"
+              : "ml-2 -mt-0.5 max-w-64 flex-row items-center gap-1.5 rounded-full border bg-elevated py-0.5 pr-2.5 pl-1 shadow-float"
         }
         style={{ borderColor: mix(peerTone(), 0.5) }}
       >
@@ -145,10 +148,10 @@ export function CollaboratorCursor(props: {
             <Image src={src()} class={isMarginPill() ? "size-4 shrink-0 rounded-full bg-avatar-paper" : "size-5 shrink-0 rounded-full bg-avatar-paper"} />
           )}
         </If>
-        <Text class={isMarginPill() ? "min-w-0 truncate text-2xs font-semibold text-ink" : "text-xs font-semibold text-ink"}>{props.peer.name}</Text>
+        <Text class={isMarginPill() ? "min-w-0 truncate text-2xs font-semibold text-ink" : "shrink-0 text-xs font-semibold text-ink"}>{props.peer.name}</Text>
         <If when={!isMarginPill() && statusText()}>
           {(st) => (
-            <Text class="text-xs font-medium" style={{ color: tone(peerTone()) }}>
+            <Text class="min-w-0 truncate text-xs font-medium" style={{ color: tone(peerTone()) }}>
               {st()}
             </Text>
           )}

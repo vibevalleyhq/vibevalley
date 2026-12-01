@@ -34,7 +34,7 @@ import {
 } from "../../infra/state/contentNav";
 import { prefsNow } from "../../infra/state/prefs";
 import { useVdpNode } from "../../infra/vdpProbe";
-import { createTypedNote, InstallAppletModal, noteHref, noteTypeIcon, noteTypeLabel, useInstalledApplets, useNotes } from "../note";
+import { createTypedNote, InstallAppletModal, noteHref, noteTypeIcon, noteTypeLabel, uploadNoteOrMediaEntries, useInstalledApplets, useNotes } from "../note";
 import { Inspector } from "./Inspector";
 import {
   buildCategoryFilterOptions,
@@ -319,11 +319,8 @@ export function LibraryPage() {
     toast(nowPinned ? t("web.library.content.pinnedToast") : t("web.library.content.unpinnedToast"));
   };
 
-  const finishUpload = async (lastNote: Note | undefined, lastMedia: LibraryItem | undefined) => {
-    if (lastNote !== undefined) {
-      await queries.invalidate({ prefix: ["notes"] });
-      if (lastMedia === undefined) openNote(lastNote.id);
-    }
+  const finishUpload = (lastNote: Note | undefined, lastMedia: LibraryItem | undefined) => {
+    if (lastNote !== undefined && lastMedia === undefined) openNote(lastNote.id);
     if (lastMedia !== undefined) {
       void items.refetch();
       selection.set(focusFile(lastMedia.attachment.id));
@@ -334,23 +331,8 @@ export function LibraryPage() {
     entries.length === 0
       ? Promise.resolve()
       : act.run(async () => {
-          let lastMedia: LibraryItem | undefined;
-          let lastNote: Note | undefined;
-          for (const entry of entries) {
-            const data = await entry.data;
-            const filename = entry.name.trim() || "file";
-            if (noteFileNameRe.test(filename)) {
-              lastNote = await importNoteFile(filename, decodeBase64Utf8(data));
-            } else {
-              const kept = await api.attachment.create({
-                name: filename,
-                type: entry.type === "" ? "application/octet-stream" : entry.type,
-                data,
-              });
-              lastMedia = await api.library.item.add({ attachment: kept.id });
-            }
-          }
-          await finishUpload(lastNote, lastMedia);
+          const { lastNote, lastMedia } = await uploadNoteOrMediaEntries(entries, queries);
+          finishUpload(lastNote, lastMedia);
         });
 
   const pickFiles = async () => {
@@ -377,7 +359,7 @@ export function LibraryPage() {
               lastMedia = await api.library.item.add({ attachment: kept.id });
             }
           }
-          await finishUpload(lastNote, lastMedia);
+          finishUpload(lastNote, lastMedia);
         });
 
   const pick = (id: string, how: { readonly add: boolean; readonly range: boolean }) => {
@@ -463,7 +445,6 @@ export function LibraryPage() {
           bucket={bucket()}
           counts={hubCounts()}
           showAppsChip={currentHost().applet !== undefined}
-          totalCount={totalCount()}
           hasCategoryOptions={hasCategoryOptions()}
           compactToolbar={compactToolbar()}
           activeCategoryCount={activeCategoryCount()}
@@ -474,14 +455,9 @@ export function LibraryPage() {
           sortOptions={sortOptions()}
           tile={tile()}
           hasVisibleMedia={visibleMedia().length > 0}
-          appsOnly={appsOnly()}
-          pinnedOnly={pinnedOnly()}
-          busy={act.busy()}
           onBucket={(next) => contentBrowseBucket.set(next)}
           onCategory={(next) => category.set(next)}
           onSort={(next) => sort.set(next)}
-          onMake={(next) => setSearch({ make: next })}
-          onPickFiles={() => void pickFiles()}
         />
 
         <Scroll

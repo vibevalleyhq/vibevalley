@@ -452,6 +452,73 @@ pub struct PullRequest {
     pub state: PullRequestState,
 }
 
+/// What a GitHub link on an issue points at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "snake_case")]
+pub enum GitHubRefKind {
+    PullRequest,
+    Issue,
+}
+
+/// Where a GitHub card shows: one GitHub reports, so a pull request is a draft before it is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "snake_case")]
+pub enum GitHubRefState {
+    Draft,
+    Open,
+    Merged,
+    /// An issue closed as done.
+    Completed,
+    /// A pull request closed unmerged, or an issue closed as not planned.
+    Closed,
+}
+
+/// Why the issue carries the link: its own delivery, or a mention in its body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "snake_case")]
+pub enum GitHubRefOrigin {
+    Delivery,
+    Mention,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubChecks {
+    pub passed: u32,
+    pub failed: u32,
+    pub pending: u32,
+}
+
+/// A GitHub pull request or issue as a card. `repo` and `number` always come from the link; the rest is
+/// what GitHub answered and stays absent when `gh` is missing, signed out or offline.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubRef {
+    pub kind: GitHubRefKind,
+    pub origin: GitHubRefOrigin,
+    pub url: String,
+    /// `owner/name`.
+    pub repo: String,
+    pub number: i64,
+    pub title: Option<String>,
+    pub state: Option<GitHubRefState>,
+    pub author: Option<String>,
+    /// Pull requests only: the branch it brings in, and the one it goes into.
+    pub head: Option<String>,
+    pub base: Option<String>,
+    pub additions: Option<i64>,
+    pub deletions: Option<i64>,
+    pub checks: Option<GitHubChecks>,
+    pub labels: Option<Vec<String>>,
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -786,6 +853,9 @@ pub struct Milestone {
     pub said: Option<String>,
     /// Run id that produced this milestone, if any.
     pub run: Option<String>,
+    /// Settings fix target propagated from a failed run, when actionable.
+    #[serde(default)]
+    pub fix: Option<Missing>,
 }
 
 #[skip_serializing_none]
@@ -796,6 +866,40 @@ pub struct Milestone {
 pub struct IssueTimeline {
     pub milestones: Vec<Milestone>,
     pub spent: Option<Spent>,
+}
+
+/// Lightweight descriptor of one entry in a merged issue activity stream, passed to Rust's milestone folder
+/// (`vibevalley_core::brief::fold_activity`) so heavy message/run payloads never cross the native bridge.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityFoldEntry {
+    pub key: String,
+    pub at: i64,
+    /// Calendar day bucket (e.g. local `YYYY-M-D`) used to insert day headers and break folds across days.
+    pub day_key: String,
+    pub is_message: bool,
+    pub milestone_kind: Option<MilestoneKind>,
+    pub has_said: bool,
+    pub attach_run_steps: bool,
+}
+
+/// One display row emitted by Rust's issue activity folder (`vibevalley_core::brief::fold_activity`).
+/// Indices refer back to the input `ActivityFoldEntry` slice.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ActivityFoldRow {
+    #[serde(rename_all = "camelCase")]
+    Day { key: String, at: i64 },
+    #[serde(rename_all = "camelCase")]
+    Item { key: String, index: u32, quiet: bool },
+    #[serde(rename_all = "camelCase")]
+    Fold { key: String, indices: Vec<u32> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1555,6 +1659,13 @@ pub struct IssueConversationGetInput {
     pub id: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueGithubListInput {
+    pub id: String,
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -1922,6 +2033,8 @@ pub struct BoardSummary {
     pub max_running: i64,
     pub by_issue: BTreeMap<String, BoardIssueSummary>,
     pub schedule: BoardSchedule,
+    /// Every tag the issues use, most used first, then most recently used: what tag pickers suggest.
+    pub tags: Vec<String>,
 }
 
 /// Partial field updates proposed for a backlog issue, applied only after explicit user confirmation.
@@ -2077,6 +2190,11 @@ crate::typescript::module! {
     BoardSummary,
     PullRequestState,
     PullRequest,
+    GitHubRefKind,
+    GitHubRefState,
+    GitHubRefOrigin,
+    GitHubChecks,
+    GitHubRef,
     Finding,
     IssueRefining,
     Question,
@@ -2091,6 +2209,8 @@ crate::typescript::module! {
     MilestoneKind,
     Milestone,
     IssueTimeline,
+    ActivityFoldEntry,
+    ActivityFoldRow,
     Deliverable,
     Execution,
     Assignment,
@@ -2125,6 +2245,7 @@ crate::typescript::module! {
     FactIssueRemoved,
     IssueWatch,
     IssueConversationGetInput,
+    IssueGithubListInput,
     IssueCommentCreateInput,
     IssueDiffGetInput,
     IssueReviewInput,

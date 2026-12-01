@@ -76,10 +76,16 @@ pub enum Step {
     RunStarted { run: String },
     /// The round ends with `outcome` (`runEnded`).
     RunEnded { run: String, outcome: Outcome },
-    /// Words sent to the agent (`asked`).
-    Asked { text: String },
+    /// Words sent to the agent (`asked`), with the attachment ids of the images sent along.
+    Asked { text: String, attachments: Vec<String> },
     /// What the agent did.
     Agent(vibevalley_runtime::oar::Event),
+    /// Images a finished tool call `call` (of the agent at `from`) returned, kept as attachments.
+    ToolImages {
+        call: String,
+        from: Vec<String>,
+        attachments: Vec<String>,
+    },
 }
 
 /// What opening found that callers (e.g. `issue::Board`) must still settle.

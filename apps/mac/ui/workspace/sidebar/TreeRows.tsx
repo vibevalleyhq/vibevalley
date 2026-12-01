@@ -7,12 +7,12 @@ import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { ActiveBar } from "../../design/layout";
 import { motionClass, popupTransition } from "../../design/motion";
-import { middleEllipsis } from "../../design/textOverflow";
+import { homeRelativePath, middleEllipsis } from "../../design/textOverflow";
 import { Bubble } from "../../design/Tip";
 import { api, background } from "../../infra/api";
 import { act } from "../../infra/bridge";
 import { useVdpNode } from "../../infra/vdpProbe";
-import { formatDisplayPath, menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
+import { menuPopupClass, menuSeparatorClass, ShellIconButton } from "../chrome";
 import { NewAtMenu, RepoContextMenu, WorktreeContextMenu } from "./ContextMenus";
 import {
   formatSummaryTooltip,
@@ -358,7 +358,7 @@ export function RepoNodeRow(props: { repo: RepoNode; parentHint?: string | undef
                   <If when={props.parentHint}>{(hint) => <Text class="shrink truncate text-2xs text-faint">{hint()}</Text>}</If>
                 </View>
                 <Text testID={`sidebar-repo-path-${props.repo.name}`} style={middleEllipsis} class="line-clamp-1 min-w-0 font-mono text-2xs text-faint">
-                  {formatDisplayPath(props.repo.path)}
+                  {homeRelativePath(props.repo.path)}
                 </Text>
               </View>
             </Button>

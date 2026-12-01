@@ -4,6 +4,7 @@
 import { nativeModule } from "nsh";
 
 import { setTranslator } from "@vibevalley/i18n";
+import type { WikiSegment } from "@vibevalley/protocol";
 
 import type { VvCoreModule, VvGenUiActionEvent, VvI18nModule, VvPinyinModule, VvRichComponents, VvRichExportModule } from "./rich.gen";
 
@@ -51,6 +52,13 @@ export function githubRepositoryName(input: string): string | undefined {
   return coreBridge()?.githubRepositoryName?.(input) ?? undefined;
 }
 
+/** Cuts `text` at wikilinks via Rust (`VvCore.wikilinkSegments`); headless tests without `VvCore` keep text whole. */
+export function wikilinkSegments(text: string): readonly WikiSegment[] {
+  if (!text) return [];
+  if (!text.includes("[[")) return [{ kind: "text", text }];
+  return coreBridge()?.wikilinkSegments?.(text) ?? [{ kind: "text", text }];
+}
+
 /** Installs a synchronous `VvCore` stub for headless `nsh test` runs; returns a cleanup callback. */
 export function setCoreBridgeForTest(override: Partial<VvCoreBridge> | undefined): () => void {
   const prev = testCoreBridge;
@@ -64,5 +72,5 @@ export function setCoreBridgeForTest(override: Partial<VvCoreBridge> | undefined
 export function installNativeI18n(): void {
   const translate = richNative()?.translate;
   if (!translate) return;
-  setTranslator((locale, key, params) => (params ? translate(locale, key, JSON.stringify(params)) : translate(locale, key)));
+  setTranslator((locale, key, params) => translate(locale, key, params));
 }

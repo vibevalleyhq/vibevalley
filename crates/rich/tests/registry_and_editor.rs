@@ -70,6 +70,42 @@ fn registry_exports_all_components_and_documents_every_export() {
     assert!(merged.specs().len() > 6);
 }
 
+#[cfg(feature = "ts-gen")]
+#[test]
+fn rich_metadata_covers_every_registered_component_and_module_without_unknown_wire_types() {
+    let meta = vibevalley_rich::metadata::rich_metadata();
+    assert_eq!(meta.specifier, SPECIFIER);
+    let comp_names: Vec<&str> = meta.components.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        comp_names,
+        vec![
+            "VvCanvas",
+            "VvChart",
+            "VvCodeBlock",
+            "VvDiagram",
+            "VvGenUi",
+            "VvIcon",
+            "VvMarkdown",
+            "VvSvgStage",
+            "VvWhiteboard",
+            "VvWidget",
+        ]
+    );
+    let mod_names: Vec<&str> = meta.modules.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(mod_names, vec!["VvCore", "VvI18n", "VvPinyin", "VvRichExport"]);
+    let core = meta.modules.iter().find(|m| m.name == "VvCore").expect("VvCore module");
+    let parse_compare = core.functions.iter().find(|f| f.name == "parseCompareSpec").expect("parseCompareSpec");
+    assert_eq!(parse_compare.returns.as_deref(), Some("CompareSpec | null"));
+    for m in &meta.modules {
+        for f in &m.functions {
+            assert_ne!(f.returns.as_deref(), Some("unknown"), "{}::{} leaked unknown wire return", m.name, f.name);
+            for p in &f.params {
+                assert_ne!(p.ts_type, "unknown", "{}::{}({}) leaked unknown wire param", m.name, f.name, p.name);
+            }
+        }
+    }
+}
+
 #[test]
 fn bundled_grammars_compile_and_tokenize_across_languages() {
     let loaded = loaded_languages();

@@ -37,10 +37,11 @@
   "emptyList": "No channels yet",
   "runsEntry": "View running sessions",
   "mood": {
-    "idle": "resting",
-    "listening": "listening",
+    "idle": "Idle",
+    "listening": "Online",
     "thinking": "thinking",
-    "speaking": "speaking"
+    "speaking": "speaking",
+    "unavailable": "Unavailable"
   },
   "orchestrator": "Assistant",
   "nobodyOnIt": "No helper is on it now; the thread stays",
@@ -272,7 +273,9 @@
     },
     "orchestratorNote": "sends work, splits plans, answers how it goes",
     "everyone": "Everyone",
-    "everyoneNote": "wakes every helper here"
+    "everyoneNote": "wakes every helper here",
+    "teammateNote": "{code} · not in this channel",
+    "noteRef": "Note"
   },
   "threadWidth": "Thread width (drag; double-click for the default)",
   "commands": {

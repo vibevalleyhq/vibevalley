@@ -15,6 +15,7 @@ pub mod core;
 pub mod cron;
 pub mod deps;
 pub mod game;
+pub mod github;
 pub mod health;
 mod inbox;
 pub mod moves;
@@ -31,6 +32,7 @@ pub mod scenario;
 pub mod schedule;
 pub mod status;
 pub mod text;
+pub mod tool_preview;
 pub mod trajectory;
 
 pub use crate::clock::{Clock, ManualClock, SharedClock, SystemClock, system_clock};

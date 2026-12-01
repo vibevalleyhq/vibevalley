@@ -1,7 +1,7 @@
 use nsh_core::prelude::*;
 
 use super::dock::build_bottom_hud;
-use super::hud::{build_follow_banner, build_style_bar, build_top_left_hud, build_top_right_hud};
+use super::hud::{build_follow_banner, build_style_bar, build_top_right_hud};
 use super::inline_editor::build_inline_editor_overlay;
 use super::inspector::build_inspector_drawer;
 use super::overlays::{
@@ -18,7 +18,6 @@ pub fn VvWhiteboard(props: VvWhiteboardProps, cx: Scope<VvWhiteboardEvent>) -> i
     st.attach_remote_sync_effect();
 
     let stage = build_stage(&st);
-    let top_left_hud = build_top_left_hud(&st);
     let top_right_hud = build_top_right_hud(&st);
     let follow_banner = build_follow_banner(&st);
     let template_popover = build_template_popover(&st);
@@ -39,7 +38,6 @@ pub fn VvWhiteboard(props: VvWhiteboardProps, cx: Scope<VvWhiteboardEvent>) -> i
         .min_h(px(0.0))
         .overflow_hidden()
         .child(stage)
-        .child(top_left_hud)
         .child(follow_banner)
         .child(top_right_hud)
         .child(timer_popover)

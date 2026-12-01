@@ -146,6 +146,9 @@ impl Driver for AcpDriver {
                     meta.insert("answer".to_string(), json!(text));
                     RequestPermissionResponse::new(RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(custom_id).meta(meta.clone()))).meta(meta)
                 }
+                InteractionDecision::SelectMany { .. } => {
+                    return Err(rejected(rejection::UNSUPPORTED, "this interaction takes one option"));
+                }
                 InteractionDecision::Cancel => RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled),
             };
             let entry = pending.remove(request_id).expect("checked above");

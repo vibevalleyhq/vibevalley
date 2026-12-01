@@ -112,6 +112,7 @@ pub struct RoundEnd {
     pub graded_output: Option<String>,
     pub asked: Vec<Question>,
     pub failure: Option<String>,
+    pub failure_fix: Option<vibevalley_protocol::Missing>,
     pub report: Option<Report>,
     pub run_id: Option<String>,
 }
@@ -166,6 +167,8 @@ pub(super) struct Inner {
     pub(super) extras: Mutex<HashMap<String, SessionExtra>>,
     door: DoorRegistry,
     rounds: OnceLock<Box<dyn Rounds>>,
+    /// Where images a tool returned are kept; set once at startup.
+    images: OnceLock<Arc<crate::storage::Storage>>,
     pub(super) recovering: Mutex<Vec<String>>,
     pub(super) listeners: Mutex<Vec<super::news::Listener>>,
     /// Held while a direct talk finds or hires its session.
@@ -227,6 +230,7 @@ impl SessionEngine {
             extras: Mutex::new(extras),
             door: DoorRegistry::default(),
             rounds: OnceLock::new(),
+            images: OnceLock::new(),
             listeners: Mutex::new(Vec::new()),
             recovering: Default::default(),
             talking: AsyncMutex::new(()),
@@ -308,6 +312,31 @@ impl SessionEngine {
     /// Who hears rounds end; set once.
     pub fn on_rounds(&self, rounds: Box<dyn Rounds>) {
         let _ = self.0.rounds.set(rounds);
+    }
+
+    /// Where images returned by tools are kept as attachments; set once. Without it they stay `[image]` in the output.
+    pub fn keep_images_in(&self, storage: Arc<crate::storage::Storage>) {
+        let _ = self.0.images.set(storage);
+    }
+
+    /// Keeps a tool's images as attachments and records them on its result.
+    async fn keep_tool_images_async(&self, session_id: &str, from: Vec<String>, call: String, images: Vec<vibevalley_runtime::oar::ImageData>) {
+        use base64::Engine as _;
+        let Some(storage) = self.0.images.get() else { return };
+        let mut kept = Vec::new();
+        for (i, image) in images.into_iter().enumerate() {
+            let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(image.data.as_bytes()) else {
+                continue;
+            };
+            let ext = image.media_type.rsplit('/').next().unwrap_or("png");
+            match storage.keep_async(bytes, format!("{call}-{i}.{ext}"), image.media_type).await {
+                Ok(att) => kept.push(att.id),
+                Err(e) => tracing::warn!(session_id, error = %e.message, "could not keep a tool's image"),
+            }
+        }
+        if !kept.is_empty() {
+            self.record_async(session_id, Step::ToolImages { call, from, attachments: kept }).await;
+        }
     }
 
     /// The agents this process drives stop; their rounds are recorded as
@@ -655,7 +684,14 @@ impl SessionEngine {
         self.go_live_async(agent.clone(), session.clone(), tx_hook).await?;
         let run = self.begin_run_with_heard_async(&session.id, trigger, heard).await?;
         let prompt = self.with_recall_async(&session, prompt).await;
-        self.record_async(&session.id, Step::Asked { text: prompt.clone() }).await;
+        self.record_async(
+            &session.id,
+            Step::Asked {
+                text: prompt.clone(),
+                attachments: vec![],
+            },
+        )
+        .await;
         if let Err(e) = Self::prompt_run_async(&agent, is_remote, &run, &prompt).await {
             let _ = self.dismiss_async(&session.id).await;
             return Err(e.into());
@@ -1045,7 +1081,14 @@ impl SessionEngine {
                 }
                 let run = self.begin_run_with_heard_async(&session.id, trigger, heard).await?;
                 let words = self.with_recall_async(session, words).await;
-                self.record_async(&session.id, Step::Asked { text: words.clone() }).await;
+                self.record_async(
+                    &session.id,
+                    Step::Asked {
+                        text: words.clone(),
+                        attachments: vec![],
+                    },
+                )
+                .await;
                 Self::prompt_run_async(&agent, session.machine.is_some(), &run, &words).await?;
                 Ok((session.id.clone(), run))
             }
@@ -1076,7 +1119,14 @@ impl SessionEngine {
             self.persist_session_update_async(&updated_session).await?;
             let run = self.begin_run_async(&session.id, trigger).await?;
             let words = self.with_recall_async(session, words).await;
-            self.record_async(&session.id, Step::Asked { text: words.clone() }).await;
+            self.record_async(
+                &session.id,
+                Step::Asked {
+                    text: words.clone(),
+                    attachments: vec![],
+                },
+            )
+            .await;
             Self::prompt_run_async(&agent, session.machine.is_some(), &run, &words).await?;
             Ok(session.id.clone())
         } else {
@@ -1095,7 +1145,14 @@ impl SessionEngine {
             return None;
         }
         let agent = self.0.live.get(&session.id)?;
-        self.record_async(&session.id, Step::Asked { text: words.to_string() }).await;
+        self.record_async(
+            &session.id,
+            Step::Asked {
+                text: words.to_string(),
+                attachments: vec![],
+            },
+        )
+        .await;
         Some(match agent.steer(text(words)).await {
             Ok(()) => Ok(()),
             Err(_) => agent.queue(text(words)).await.map_err(RuntimeError::from),
@@ -1165,6 +1222,13 @@ impl SessionEngine {
         self.0.ctx.mark_dirty(written_dirty);
         self.emit_lifecycle(SessionLifecycleEvent::Changed(Box::new(session.clone())));
         Ok(())
+    }
+
+    /// Stops a session's live agent and drops it, keeping the session (its next launch resumes the conversation).
+    pub(super) async fn retire_live_agent_async(&self, session_id: &str) {
+        if let Some(agent) = self.0.live.remove_any(session_id) {
+            agent.dispose().await;
+        }
     }
 
     /// Lets a session go: stops its agent, ends any open round, and marks it departed.
@@ -1278,8 +1342,16 @@ impl SessionEngine {
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                         .unwrap_or("会话连接在未结束前意外断开");
-                    self.finish_async(&session_id, StopReason::Error, None, &state.said, &state.asked, Some(disconnect_error))
-                        .await;
+                    self.finish_async(
+                        &session_id,
+                        StopReason::Error,
+                        None,
+                        &state.said,
+                        &state.asked,
+                        Some(disconnect_error),
+                        state.failure_fix,
+                    )
+                    .await;
                     if let Some(rounds) = self.0.rounds.get() {
                         rounds.after().await;
                     }
@@ -1310,6 +1382,10 @@ impl SessionEngine {
         {
             eprintln!("could not record subagent progress for {session_id}: {error}");
         }
+        if let EventKind::ToolImages { id, images } = event.kind {
+            self.keep_tool_images_async(session_id, event.agent_path, id, images).await;
+            return false;
+        }
         self.record_async(session_id, Step::Agent(event.clone())).await;
         match event.kind {
             EventKind::SessionStarted { session_id: vendor, model } if root => {
@@ -1320,6 +1396,7 @@ impl SessionEngine {
                 state.said.clear();
                 state.asked.clear();
                 state.failure = None;
+                state.failure_fix = None;
                 state.turn_settled = false;
                 let phase = Phase::working(now(), SessionAction::Thinking, "");
                 let _ = self.persist_phase_change_async(session_id, phase, None, None).await;
@@ -1360,18 +1437,45 @@ impl SessionEngine {
             EventKind::PermissionResolved { request_id, .. } => {
                 self.on_workspace_permission_resolved(session_id, &request_id);
             }
+            EventKind::PlanProposed { request_id, plan } => {
+                if let Some(session) = self.session_async(session_id).await
+                    && session.controller == vibevalley_protocol::SessionController::User
+                {
+                    self.on_workspace_plan_proposed(&session, request_id, plan);
+                } else if self.0.config.permission == PermissionMode::Bypass
+                    && let Some(agent) = self.0.live.get_if_current(session_id, generation)
+                {
+                    let _ = agent.respond_permission(&request_id, PermissionDecision::AllowOnce).await;
+                }
+            }
+            EventKind::PermissionModeChanged { mode } if root => {
+                self.on_workspace_permission_mode_changed_async(session_id, mode).await;
+            }
+            EventKind::CommandsAvailable { commands } if root => self.on_workspace_commands(session_id, commands),
             EventKind::InteractionRequested {
                 request_id,
                 question,
                 options,
                 allow_custom,
+                header,
+                multi_select,
             } => {
                 if self
                     .session_async(session_id)
                     .await
                     .is_some_and(|s| s.controller == vibevalley_protocol::SessionController::User)
                 {
-                    self.on_workspace_interaction_requested(session_id, request_id, question, options, allow_custom);
+                    self.on_workspace_interaction_requested(
+                        session_id,
+                        vibevalley_protocol::SessionInteractionRequest {
+                            request_id,
+                            question,
+                            options: super::workspace::map_interaction_options(options),
+                            allow_custom,
+                            header,
+                            multi_select,
+                        },
+                    );
                 } else if root {
                     state.asked.push(Question {
                         question,
@@ -1382,8 +1486,10 @@ impl SessionEngine {
             EventKind::InteractionResolved { request_id, .. } => {
                 self.on_workspace_interaction_resolved(session_id, &request_id);
             }
-            EventKind::Error { message } if root => {
-                state.failure = Some(message);
+            EventKind::Error { message, code } if root => {
+                let (text, fix) = super::journal::localize_oar_error(&message, code);
+                state.failure = Some(text);
+                state.failure_fix = fix;
                 self.0.ctx.live.update_session(session_id, |snap| {
                     let tel = snap.telemetry.get_or_insert_with(Default::default);
                     tel.run_errors += 1;
@@ -1413,8 +1519,16 @@ impl SessionEngine {
                 if is_user {
                     self.on_workspace_turn_finished(session_id, &usage);
                 }
-                self.finish_async(session_id, reason, spent, &state.said, &state.asked, state.failure.as_deref())
-                    .await;
+                self.finish_async(
+                    session_id,
+                    reason,
+                    spent,
+                    &state.said,
+                    &state.asked,
+                    state.failure.as_deref(),
+                    state.failure_fix,
+                )
+                .await;
                 if !is_user && let Some(rounds) = self.0.rounds.get() {
                     rounds.after().await;
                 }
@@ -1673,6 +1787,7 @@ impl SessionEngine {
         spent: Option<Spent>,
         answer: Option<IssueAnswer>,
         run_id: Option<String>,
+        fix: Option<vibevalley_protocol::Missing>,
         tx_hook: Option<Box<dyn AtomicTxHook>>,
     ) -> Result<()> {
         let at = now();
@@ -1686,6 +1801,7 @@ impl SessionEngine {
             at,
             spent: spent.clone(),
             answer: answer.clone(),
+            fix,
         };
         let dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
         let outbox_payload = OutboxSessionReported {
@@ -1737,6 +1853,7 @@ impl SessionEngine {
                                 r.outcome = Some(outcome);
                                 r.summary = summary.clone();
                                 r.spent = spent.clone();
+                                r.fix = next_last_run.fix;
                                 ctx.service.session.put_run_in_tx(db_tx, &r).await.map_err(DbError::into_durable_error)?;
                                 ctx.service
                                     .session
@@ -1793,7 +1910,17 @@ impl SessionEngine {
 
     /// A round's end: a workspace turn, a talk's answer, or an issue-bound round
     /// delegated to [`Rounds::round_ended`].
-    async fn finish_async(&self, session_id: &str, reason: StopReason, spent: Option<Spent>, said: &str, asked: &[Question], failure: Option<&str>) {
+    #[allow(clippy::too_many_arguments)]
+    async fn finish_async(
+        &self,
+        session_id: &str,
+        reason: StopReason,
+        spent: Option<Spent>,
+        said: &str,
+        asked: &[Question],
+        failure: Option<&str>,
+        failure_fix: Option<vibevalley_protocol::Missing>,
+    ) {
         let Some(session) = self.session_async(session_id).await else { return };
         if session.controller == vibevalley_protocol::SessionController::User && !session.is_board_worker() {
             self.finish_workspace_async(&session, reason, spent, said, failure).await;
@@ -1841,6 +1968,7 @@ impl SessionEngine {
                     graded_output,
                     asked: asked.to_vec(),
                     failure: failure.map(str::to_owned),
+                    failure_fix,
                     report,
                     run_id,
                 })
@@ -1886,7 +2014,10 @@ impl SessionEngine {
             summary = combine_report_and_failure(report.as_ref(), error);
         }
         self.finish_run_record_async(session_id, run_id.as_deref(), outcome).await;
-        if let Err(error) = self.settle_report_async(&session, outcome, summary, spent, None, run_id, None).await {
+        if let Err(error) = self
+            .settle_report_async(&session, outcome, summary, spent, None, run_id, failure_fix, None)
+            .await
+        {
             eprintln!("vibevalley: settling {session_id}: {error}");
             return;
         }
@@ -1902,6 +2033,7 @@ struct PumpState {
     said: String,
     asked: Vec<Question>,
     failure: Option<String>,
+    failure_fix: Option<vibevalley_protocol::Missing>,
     turn_settled: bool,
 }
 
@@ -2320,6 +2452,7 @@ mod tests {
             agent_path: vec![],
             kind: EventKind::Error {
                 message: "ssh transport reset by peer".into(),
+                code: None,
             },
         })
         .unwrap();

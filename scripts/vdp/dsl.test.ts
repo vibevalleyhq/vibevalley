@@ -218,7 +218,21 @@ describe("vdp TS embedded DSL", () => {
     expect(attached.list).toBe(true);
 
     const ids = listScenarios().map((s) => s.id);
-    expect(ids).toEqual(["note", "doc-editor", "issues", "chat", "library", "dashboard", "settings", "agent-play", "leaks", "route-switch"]);
+    expect(ids).toEqual([
+      "note",
+      "doc-editor",
+      "doc-interaction",
+      "base-interaction",
+      "issues",
+      "chat",
+      "chat-session",
+      "library",
+      "dashboard",
+      "settings",
+      "agent-play",
+      "leaks",
+      "route-switch",
+    ]);
     for (const id of ids) {
       expect(SCENARIOS[id]?.id).toBe(id);
     }

@@ -6,7 +6,14 @@ import { cleanup, Clipboard, computed, effect, Image, signal, Text, untracked, V
 import { TextView, type TextViewImage } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import { jsonString } from "@vibevalley/protocol/schema";
+import {
+  CompareAnnotationSideValues,
+  CompareAnnotationToneValues,
+  type CompareAnnotation,
+  type CompareAnnotationSide,
+  type CompareAnnotationTone,
+  type CompareImage,
+} from "@vibevalley/protocol";
 
 import { Canvas } from "./code/Canvas";
 import { Chart } from "./code/Chart";
@@ -14,11 +21,12 @@ import { CodeBlock } from "./code/CodeBlock";
 import { Diagram } from "./code/Diagram";
 import { formatGenUiAction, GenUi } from "./code/GenUi";
 import { Compare } from "./Compare";
-import { CompareSpecSchema, splitMarkdownCompareBlocks, type CompareSpec } from "./compareModel";
+import { parseCompareSpec, splitMarkdownCompareBlocks, type CompareSpec } from "./compareModel";
 import { fileKind, kindIcon } from "./domain/AttachmentTile";
 import {
   fileUrl,
   followDesignHref,
+  getDesignCoreBridge,
   useDesignHost,
   type DesignCodeCopyEvent,
   type DesignDiagramPressEvent,
@@ -28,6 +36,7 @@ import {
   type DesignTaskPressEvent,
 } from "./host";
 import { Icon } from "./Icon";
+import { asDesignJsonObject, designJsonArr, designJsonStr, parseDesignJsonObject, type DesignJsonRecord } from "./json";
 import { Lightbox, type Picture } from "./Lightbox";
 import { RichPreviewModal, type RichPreviewPayload } from "./RichPreviewModal";
 
@@ -371,7 +380,7 @@ export function extractInlineAttachmentIds(text: string): ReadonlySet<string> {
 }
 
 const fallbackClasses = {
-  link: "text-water underline",
+  link: "text-link underline",
   strong: "font-semibold text-ink",
   blockquote: "my-1 border-l-2 border-faint py-0.5 pl-3 text-muted",
   alert: "my-1.5 rounded-md border border-line bg-side px-3 py-1.5",
@@ -379,8 +388,8 @@ const fallbackClasses = {
   keyboard: "rounded-xs border border-line bg-side px-1 py-px font-mono text-2xs text-ink",
   heading: "mt-1 mb-0.5 font-semibold text-ink",
   paragraph: "my-1",
-  list: "my-0.5 pl-5",
-  listItem: "my-0.5 items-start",
+  list: "my-0.5",
+  listItem: "items-start",
   listMarker: "text-muted tabular-nums",
   listItemContent: "min-w-0 flex-1 gap-0",
   taskMarker: "mt-0.5 size-3.5 rounded-xs border border-faint bg-page",
@@ -425,63 +434,20 @@ const fallbackHeadings = (size: "base" | "sm" | "doc") => {
   }
 };
 
-const NOTE_WIKI_RE = /\[\[note:([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/gu;
-
-function rewriteInlineNoteLinksOutsideCode(line: string): string {
-  let out = "";
-  let pos = 0;
-  let chunkStart = 0;
-  while (pos < line.length) {
-    if (line[pos] === "`" && !isEscaped(line, pos)) {
-      const codeEnd = findInlineCodeEnd(line, pos);
-      if (codeEnd) {
-        out += line.slice(chunkStart, pos).replace(NOTE_WIKI_RE, (_m, idRaw: string, aliasRaw?: string) => {
-          const id = idRaw.trim();
-          if (!id) return _m;
-          const label = aliasRaw?.trim() || id;
-          return `[${label}](/notes/${encodeURIComponent(id)})`;
-        });
-        out += line.slice(pos, codeEnd.end);
-        pos = codeEnd.end;
-        chunkStart = pos;
-        continue;
-      }
-    }
-    pos += 1;
-  }
-  out += line.slice(chunkStart).replace(NOTE_WIKI_RE, (_m, idRaw: string, aliasRaw?: string) => {
-    const id = idRaw.trim();
-    if (!id) return _m;
-    const label = aliasRaw?.trim() || id;
-    return `[${label}](/notes/${encodeURIComponent(id)})`;
-  });
-  return out;
-}
-
 function rewriteMarkdownNoteLinksForFallback(source: string): string {
   if (!source.includes("[[note:")) return source;
-  const lines = source.split("\n");
-  let fenceChar = "";
-  let fenceLen = 0;
-  return lines
-    .map((line) => {
-      if (fenceChar !== "") {
-        if (isClosingFence(line, fenceChar, fenceLen)) {
-          fenceChar = "";
-          fenceLen = 0;
-        }
-        return line;
+  const segs = getDesignCoreBridge()?.wikilinkSegments?.(source);
+  if (!segs) return source;
+  return segs
+    .map((seg) => {
+      if (seg.kind === "text") return seg.text;
+      if (!seg.embed && seg.link?.kind === "note") {
+        const label = seg.alias || seg.link.id;
+        return `[${label}](/notes/${encodeURIComponent(seg.link.id)})`;
       }
-      const open = FENCE_OPEN_RE.exec(line);
-      if (open) {
-        const marker = open[1] ?? "";
-        fenceChar = marker[0] ?? "";
-        fenceLen = marker.length;
-        return line;
-      }
-      return rewriteInlineNoteLinksOutsideCode(line);
+      return seg.raw;
     })
-    .join("\n");
+    .join("");
 }
 
 export interface MarkdownProps {
@@ -594,11 +560,81 @@ function MarkdownAttachmentImage(props: {
   );
 }
 
-const CompareSpecFallbackJsonSchema = jsonString(CompareSpecSchema);
+function isCompareAnnotationSide(value: string): value is CompareAnnotationSide {
+  return (CompareAnnotationSideValues as readonly string[]).includes(value);
+}
+
+function isCompareAnnotationTone(value: string): value is CompareAnnotationTone {
+  return (CompareAnnotationToneValues as readonly string[]).includes(value);
+}
+
+function parseCompareImageFallback(raw: DesignJsonRecord[string]): CompareImage | undefined {
+  const obj = asDesignJsonObject(raw);
+  if (!obj) return undefined;
+  const attachment = designJsonStr(obj, "attachment")?.trim();
+  const url = designJsonStr(obj, "url")?.trim();
+  if (!attachment && !url) return undefined;
+  const label = designJsonStr(obj, "label");
+  return {
+    ...(attachment ? { attachment } : {}),
+    ...(url ? { url } : {}),
+    ...(label !== undefined ? { label } : {}),
+  };
+}
+
+function parseCompareAnnotationFallback(raw: DesignJsonRecord[string]): CompareAnnotation | undefined {
+  const obj = asDesignJsonObject(raw);
+  if (!obj) return undefined;
+  const n = obj.n;
+  const note = designJsonStr(obj, "note");
+  const rectRaw = designJsonArr(obj, "rect");
+  if (typeof n !== "number" || !Number.isFinite(n) || note === undefined || !rectRaw || rectRaw.length !== 4) return undefined;
+  const [r0, r1, r2, r3] = rectRaw;
+  if (typeof r0 !== "number" || typeof r1 !== "number" || typeof r2 !== "number" || typeof r3 !== "number") return undefined;
+  const sideRaw = designJsonStr(obj, "side");
+  const toneRaw = designJsonStr(obj, "tone");
+  return {
+    n,
+    rect: [r0, r1, r2, r3],
+    note,
+    ...(sideRaw !== undefined && isCompareAnnotationSide(sideRaw) ? { side: sideRaw } : {}),
+    ...(toneRaw !== undefined && isCompareAnnotationTone(toneRaw) ? { tone: toneRaw } : {}),
+  };
+}
 
 function parseCompareJsonForFallback(raw: string): CompareSpec | undefined {
-  const checked = CompareSpecFallbackJsonSchema.safeParse(raw);
-  return checked.success ? checked.data : undefined;
+  const fromRust = parseCompareSpec(raw);
+  if (fromRust) return fromRust;
+  const parsed = parseDesignJsonObject(raw);
+  if (!parsed) return undefined;
+  const before = parseCompareImageFallback(parsed.before);
+  const after = parseCompareImageFallback(parsed.after);
+  const image = parseCompareImageFallback(parsed.image);
+  if (!before && !after && !image) return undefined;
+  const title = designJsonStr(parsed, "title");
+  const rawAnnotations = designJsonArr(parsed, "annotations");
+  const annotations = rawAnnotations
+    ? rawAnnotations.flatMap((entry) => {
+        const ann = parseCompareAnnotationFallback(entry);
+        return ann ? [ann] : [];
+      })
+    : undefined;
+  return {
+    ...(title !== undefined ? { title } : {}),
+    ...(before !== undefined ? { before } : {}),
+    ...(after !== undefined ? { after } : {}),
+    ...(image !== undefined ? { image } : {}),
+    ...(annotations !== undefined ? { annotations } : {}),
+  };
+}
+
+// The `VvCore.setIssueDirectory` revision every native Markdown draws its `#12` chips from: the app sets it when it hands
+// the board's issues to Rust, and the chips redraw.
+const issueChipRevision = signal(0);
+
+/** The revision `VvCore.setIssueDirectory` returned, for every Markdown's `#12` chips. */
+export function setMarkdownIssueRevision(revision: number): void {
+  if (revision !== untracked(issueChipRevision)) issueChipRevision.set(revision);
 }
 
 function MarkdownChunk(props: MarkdownChunkProps) {
@@ -611,6 +647,7 @@ function MarkdownChunk(props: MarkdownChunkProps) {
         size={props.size}
         baseDir={props.baseDir ?? null}
         mentions={props.mentions === true}
+        issueRevision={issueChipRevision()}
         streaming={props.streaming === true}
         selectable={props.selectable ?? true}
         class={props.class}

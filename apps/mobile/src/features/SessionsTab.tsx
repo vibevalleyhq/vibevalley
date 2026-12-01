@@ -65,7 +65,10 @@ function eventIcon(type: SessionEvent["type"]): IconName {
     case "memory/recalled":
     case "llm/retry":
     case "llm/usage":
+    case "context/compacted":
       return "bolt";
+    case "hook/notice":
+      return "warn";
   }
 }
 

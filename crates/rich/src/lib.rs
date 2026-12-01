@@ -28,10 +28,13 @@ pub mod grammars;
 pub mod highlight;
 pub mod i18n;
 pub mod icon;
+pub mod issue_chip;
 pub mod markdown;
 mod markdown_base;
 mod markdown_ext;
 mod math;
+#[cfg(feature = "ts-gen")]
+pub mod metadata;
 pub mod pinyin;
 pub mod svg_stage;
 pub mod svg_stage_hit;
@@ -51,7 +54,9 @@ pub use chart::{
     ASYNC_CHART_BYTE_THRESHOLD, RenderedSvg, VvChart, VvChartElement, VvChartProps, cached_render_chart, chart_cache_stats, clear_chart_cache, render_chart,
     should_offload_chart, vv_chart, vv_chart_palette,
 };
-pub use chart_hit::{VvRichExport, rasterize_svg_to_png_data_url};
+pub use chart_hit::{
+    VvChartTableData, VvChartTableSeries, VvDiagramPreviewResult, VvMathCheckResult, VvRichExport, VvRichExportResult, rasterize_svg_to_png_data_url,
+};
 pub use code_block::{
     ASYNC_HIGHLIGHT_BYTE_THRESHOLD, ASYNC_HIGHLIGHT_LINE_THRESHOLD, CODE_LINE_HEIGHT, DEFAULT_FOLD_LINES, VvCodeBlock, VvCodeBlockElement, VvCodeBlockEvent,
     VvCodeBlockProps, VvCodeCopyEvent, count_code_lines, should_offload_highlight, vv_code_block,
@@ -88,12 +93,14 @@ pub use theme::{
 pub use vibevalley_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
 pub use whiteboard::{
     VvWhiteboard, VvWhiteboardBatchEvent, VvWhiteboardChatEvent, VvWhiteboardCursorEvent, VvWhiteboardElement, VvWhiteboardEvent, VvWhiteboardExportEvent,
-    VvWhiteboardProps, VvWhiteboardSelectionEvent, VvWhiteboardViewportEvent, vv_whiteboard,
+    VvWhiteboardPresence, VvWhiteboardPresenceViewport, VvWhiteboardProps, VvWhiteboardSelectionEvent, VvWhiteboardViewportEvent, VvWhiteboardWrite,
+    vv_whiteboard,
 };
 pub use widget::{
-    VvWidget, VvWidgetActionEvent, VvWidgetElement, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent, WidgetAction, WidgetContextInfo, WidgetFault,
-    WidgetFaultKind, WidgetLimits, WidgetNode, WidgetStateOp, WidgetStatePatch, vv_widget,
+    VvWidget, VvWidgetActionEvent, VvWidgetActionPayload, VvWidgetElement, VvWidgetEvent, VvWidgetProps, VvWidgetStateEvent, WidgetAction, WidgetContextInfo,
+    WidgetFault, WidgetFaultKind, WidgetLimits, WidgetNode, WidgetStateOp, WidgetStatePatch, vv_widget,
 };
+pub use wire::{JsonObject, Wire};
 
 /// JS module specifier passed to `nativeModule("vibevalley/rich")` and `Registry::ui_set`.
 pub const SPECIFIER: &str = "vibevalley/rich";

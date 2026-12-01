@@ -16,7 +16,7 @@ import { reasonOf } from "../../infra/api";
 import { Keyed, useNow } from "../../infra/base/dom";
 import { createSelector } from "../../infra/base/selector";
 import { useBoardSlice, useSessionsSlice } from "../../infra/frame";
-import { ready, useAgents, useQuery } from "../../infra/query";
+import { ready, settingsQuery, useAgents, useQuery } from "../../infra/query";
 import { useLocation, useRouter, useSearch } from "../../infra/router";
 import { createMemo } from "../../infra/solid";
 import { useVdpNode } from "../../infra/vdpProbe";
@@ -39,6 +39,8 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
   const orchestrators = useOrchestrators();
   const agents = useAgents();
   const sessions = useQuery(allSessionsQuery);
+  const settings = useQuery(settingsQuery);
+  const orchestratorReady = () => ready(settings, undefined)?.readiness.orchestrator?.ready !== false;
 
   const query = signal("");
   const box = signal(0);
@@ -57,6 +59,7 @@ export function RunsPage(props: { approvals?: RunApprovals }) {
       sessions: ready(sessions, []),
       liveSessions: sessionsSlice()?.sessions ?? [],
       issues: board()?.issues ?? [],
+      orchestratorReady: orchestratorReady(),
     }),
   );
 

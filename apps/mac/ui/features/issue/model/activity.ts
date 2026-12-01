@@ -1,6 +1,7 @@
-import type { Attachment, ChatMessage, Milestone, Run } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, Attachment, ChatMessage, Milestone, Run } from "@vibevalley/protocol";
 
 import { extractInlineAttachmentIds } from "../../../design/Markdown";
+import { coreBridge } from "../../../infra/rich";
 
 export type ActivityItem =
   | {
@@ -133,28 +134,6 @@ export function mergeIssueActivity(milestones: readonly Milestone[], messages: r
     .map((entry) => entry.item);
 }
 
-/** Routine progress milestones render as one quiet line and fold when consecutive. */
-function isQuietMilestoneKind(kind: Milestone["kind"]): boolean {
-  switch (kind) {
-    case "opened":
-    case "refined":
-    case "started":
-    case "accepted":
-    case "closed":
-    case "stopped":
-      return true;
-    case "reported":
-    case "asked":
-    case "failed":
-    case "rejected":
-      return false;
-  }
-}
-
-function isQuietMilestone(item: ActivityItem): boolean {
-  return item.kind === "milestone" && isQuietMilestoneKind(item.milestone.kind) && !item.milestone.said && !item.attachRunSteps;
-}
-
 export type ActivityRow =
   | { readonly kind: "day"; readonly key: string; readonly at: number }
   | { readonly kind: "item"; readonly key: string; readonly item: ActivityItem; readonly quiet: boolean }
@@ -165,35 +144,74 @@ const dayKeyOf = (at: number) => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 };
 
+function toFoldEntry(item: ActivityItem): ActivityFoldEntry {
+  if (item.kind === "message") {
+    return {
+      key: item.key,
+      at: item.at,
+      dayKey: dayKeyOf(item.at),
+      isMessage: true,
+      hasSaid: false,
+      attachRunSteps: false,
+    };
+  }
+  return {
+    key: item.key,
+    at: item.at,
+    dayKey: dayKeyOf(item.at),
+    isMessage: false,
+    milestoneKind: item.milestone.kind,
+    hasSaid: Boolean(item.milestone.said),
+    attachRunSteps: item.attachRunSteps,
+  };
+}
+
+/**
+ * Groups activity entries by local day and folds consecutive quiet milestones via Rust (`VvCore.foldActivity`).
+ * Without `VvCore` (headless `nsh test`), displays day-grouped entries unfolded.
+ */
 export function arrangeActivity(
   items: readonly ActivityItem[],
   opts: { readonly filter: "all" | "comments"; readonly expanded: ReadonlySet<string> },
 ): readonly ActivityRow[] {
-  const shown = opts.filter === "comments" ? items.filter((i) => i.kind === "message") : items;
+  const commentsOnly = opts.filter === "comments";
+  const nativeFold = coreBridge()?.foldActivity;
+  if (nativeFold) {
+    const folded = nativeFold(items.map(toFoldEntry), commentsOnly, [...opts.expanded]);
+    const rows: ActivityRow[] = [];
+    for (const row of folded) {
+      switch (row.kind) {
+        case "day":
+          rows.push({ kind: "day", key: row.key, at: row.at });
+          break;
+        case "item": {
+          const item = items[row.index];
+          if (item !== undefined) rows.push({ kind: "item", key: row.key, item, quiet: row.quiet });
+          break;
+        }
+        case "fold": {
+          const group = row.indices.flatMap((idx) => {
+            const item = items[idx];
+            return item !== undefined ? [item] : [];
+          });
+          if (group.length > 0) rows.push({ kind: "fold", key: row.key, items: group });
+          break;
+        }
+      }
+    }
+    return rows;
+  }
+
+  const shown = commentsOnly ? items.filter((i) => i.kind === "message") : items;
   const rows: ActivityRow[] = [];
   let day = "";
-  let run: ActivityItem[] = [];
-  const flush = () => {
-    if (run.length === 0) return;
-    const foldKey = `fold:${run[0].key}`;
-    if (run.length >= 3 && !opts.expanded.has(foldKey)) rows.push({ kind: "fold", key: foldKey, items: run });
-    else for (const it of run) rows.push({ kind: "item", key: it.key, item: it, quiet: true });
-    run = [];
-  };
   for (const it of shown) {
     const k = dayKeyOf(it.at);
     if (k !== day) {
-      flush();
       day = k;
       rows.push({ kind: "day", key: `day:${k}`, at: it.at });
     }
-    if (isQuietMilestone(it)) {
-      run.push(it);
-      continue;
-    }
-    flush();
     rows.push({ kind: "item", key: it.key, item: it, quiet: false });
   }
-  flush();
   return rows;
 }

@@ -3,9 +3,9 @@ import type { DoingView, Issue, IssuePromptKind, IssueStageKind, Session, Sessio
 import { sessionId } from "@vibevalley/protocol/schema";
 
 import { roughSpanText, tookText } from "../../../infra/base/format";
+import { fixHrefOf } from "../../../infra/readiness";
 import type { Tone } from "./cards";
 import { endedAt, issueTitle } from "./issue";
-import { localizeIssueError } from "./issueError";
 /** An action's words as a sentence starts them (English capitalizes; Chinese has no case). */
 const capitalized = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -50,8 +50,8 @@ function criteriaRows(issue: Issue): CriterionRow[] {
 function userQuestionFromPrompt(prompt: IssuePromptKind, issue: Issue, head: Session): UserQuestion {
   const who = head.name;
   const rawSaid = head.lastRun?.summary;
-  const localizedSaid = rawSaid ? localizeIssueError(rawSaid) : undefined;
-  const saidFields = localizedSaid ? { line: localizedSaid.text, ...(localizedSaid.settingsHref ? { settingsHref: localizedSaid.settingsHref } : {}) } : {};
+  const settingsHref = fixHrefOf(head.lastRun?.fix);
+  const saidFields = rawSaid ? { line: rawSaid, ...(settingsHref !== undefined ? { settingsHref } : {}) } : {};
   switch (prompt) {
     case "asking":
       return { head: t("web.issue.issue.asking", { who, n: issue.questions.length }), line: t("web.issue.issue.askingLine"), tone: "wheat" };

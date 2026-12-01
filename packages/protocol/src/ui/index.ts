@@ -1,3 +1,5 @@
+export { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "./media";
+
 /** Shared tiered motion durations (ms) enforced across desktop (`apps/mac/ui`) and mobile (`apps/mobile`). */
 export type MotionTier = "fast" | "normal" | "slow";
 

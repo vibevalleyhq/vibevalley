@@ -92,6 +92,8 @@ export interface Handlers {
   /** Approves or rejects a pending durable tool approval for a session. */
   readonly "session.approval.resolve": (a: T.SessionApprovalResolveInput) => Promise<void>;
   readonly "issue.conversation.get": (a: T.IssueConversationGetInput) => Promise<string | null>;
+  /** The GitHub pull requests and issues an issue delivered or mentions, as cards; fields GitHub could not answer stay empty. */
+  readonly "issue.github.list": (a: T.IssueGithubListInput) => Promise<T.GitHubRef[]>;
   /** To the issue's newest session, as the user: a comment is on the issue, not on one step. A closed issue is refused: reopen it. */
   readonly "issue.comment.create": (a: T.IssueCommentCreateInput) => Promise<T.Applied>;
   readonly "issue.diff.get": (a: T.IssueDiffGetInput) => Promise<T.Changes>;
@@ -400,6 +402,7 @@ export interface OpTypes {
   readonly "session.approval.list": { readonly input: T.SessionApprovalListInput; readonly result: T.SessionApproval[] };
   readonly "session.approval.resolve": { readonly input: T.SessionApprovalResolveInput; readonly result: undefined };
   readonly "issue.conversation.get": { readonly input: T.IssueConversationGetInput; readonly result: string | null };
+  readonly "issue.github.list": { readonly input: T.IssueGithubListInput; readonly result: T.GitHubRef[] };
   readonly "issue.comment.create": { readonly input: T.IssueCommentCreateInput; readonly result: T.Applied };
   readonly "issue.diff.get": { readonly input: T.IssueDiffGetInput; readonly result: T.Changes };
   readonly "issue.history.list": { readonly input: undefined; readonly result: T.IssueHistory[] };
@@ -569,6 +572,7 @@ export interface OpTypes {
   readonly "host.cliState": { readonly input: undefined; readonly result: T.HostCommandLineState };
   readonly "host.cliInstall": { readonly input: undefined; readonly result: T.HostCommandLineState };
   readonly "host.cliRemove": { readonly input: undefined; readonly result: T.HostCommandLineState };
+  readonly "host.cliReplace": { readonly input: undefined; readonly result: T.HostCommandLineState };
   readonly "host.font": { readonly input: T.HostFontPayload; readonly result: T.HostFontSettings };
   readonly "host.notify": { readonly input: T.HostNotifyPayload; readonly result: undefined };
   readonly "host.tray": { readonly input: T.HostTrayPayload; readonly result: undefined };
@@ -675,6 +679,7 @@ export const endpoints: readonly Endpoint[] = [
   { op: "session.approval.list", about: ["id"], input: S.SessionApprovalListInput, result: z.array(S.SessionApproval), can: ["user"] },
   { op: "session.approval.resolve", about: ["id", "taskId", "toolCallId"], input: S.SessionApprovalResolveInput, result: undefined, can: ["user"] },
   { op: "issue.conversation.get", about: ["id"], input: S.IssueConversationGetInput, result: z.string().nullable(), can: ["user", "remote"] },
+  { op: "issue.github.list", about: ["id"], input: S.IssueGithubListInput, result: z.array(S.GitHubRef), can: ["user", "remote"] },
   { op: "issue.comment.create", about: ["id"], input: S.IssueCommentCreateInput, result: S.Applied, can: ["user", "remote", "orchestrator"] },
   { op: "issue.diff.get", about: ["id"], input: S.IssueDiffGetInput, result: S.Changes, can: ["user", "remote", "orchestrator"] },
   { op: "issue.history.list", about: [], input: undefined, result: z.array(S.IssueHistory), can: ["user", "remote"] },

@@ -201,8 +201,26 @@ test("CommandLineRow: a file already at the link is a warning with a way to find
   });
   await fake.pumpUntil(app, () => app.count("id:cli-taken") === 1);
   expect(app.texts()).toContain(t("web.setting.about.cliTaken", { link: "/Users/me/.local/bin/vibevalley" }));
-  expect(app.count("id:cli-install")).toBe(1);
+  expect(app.count("id:cli-install")).toBe(0);
+  expect(app.count("id:cli-replace")).toBe(1);
   await app.press("id:cli-reveal");
   await fake.pump(app);
   expect(fake.calls.find((c) => c.op === "host.reveal")?.payload).toBe("/Users/me/.local/bin/vibevalley");
+});
+
+test("CommandLineRow: a taken link offers an overwrite install that asks first, then installs over it", async () => {
+  const link = "/Users/me/.local/bin/vibevalley";
+  const { app, fake } = await mountAbout({ _tag: "disabled", version: "0.4.0-dev" }, (f) => {
+    f.respond("host.cliState", { command: "vibevalley", link, installed: false, onPath: true, taken: true });
+    f.respond("host.cliReplace", { command: "vibevalley", link, installed: true, onPath: true, taken: false });
+  });
+  await fake.pumpUntil(app, () => app.count("id:cli-replace") === 1);
+  await app.press("id:cli-replace");
+  await fake.pumpUntil(app, () => app.count("id:cli-replace-sure") === 1);
+  expect(fake.calls.some((c) => c.op === "host.cliReplace")).toBe(false);
+  expect(app.texts()).toContain(t("web.setting.about.cliReplaceConsequence", { link }));
+  await app.press("id:cli-replace-sure");
+  await fake.pumpUntil(app, () => app.count("id:cli-remove") === 1);
+  expect(fake.calls.some((c) => c.op === "host.cliReplace")).toBe(true);
+  expect(app.count("id:cli-taken")).toBe(0);
 });

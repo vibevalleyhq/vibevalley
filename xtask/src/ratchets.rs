@@ -45,6 +45,7 @@ pub enum RustRatchetRule {
     NoBespokeKeyLock,
     NoUnboundedResidentCache,
     NoRawIntervalOrUnboundedSink,
+    NoTokioIoInGpuiTask,
 }
 
 impl RustRatchetRule {
@@ -63,6 +64,7 @@ impl RustRatchetRule {
             Self::NoBespokeKeyLock => "no-bespoke-key-lock",
             Self::NoUnboundedResidentCache => "no-unbounded-resident-cache",
             Self::NoRawIntervalOrUnboundedSink => "no-raw-interval-or-unbounded-sink",
+            Self::NoTokioIoInGpuiTask => "no-tokio-io-in-gpui-task",
         }
     }
 }
@@ -382,6 +384,136 @@ fn check_mac_rt_handle(file: &SourceFile, stripped_rust: &str) -> Vec<RatchetVio
             details: Vec::new(),
         });
     }
+    violations
+}
+
+/// Tokio APIs that panic (`missing_rt`, "no reactor running") when a GPUI executor polls them.
+const TOKIO_BOUND_NEEDLES: &[&str] = &[
+    "tokio::time::",
+    "tokio::process::",
+    "tokio::fs::",
+    "tokio::net::",
+    "tokio::spawn",
+    "tokio::task::spawn_blocking",
+    "reqwest::",
+    "Handle::current",
+];
+
+fn skip_ws(bytes: &[u8], mut p: usize) -> usize {
+    while p < bytes.len() && bytes[p].is_ascii_whitespace() {
+        p += 1;
+    }
+    p
+}
+
+/// The byte offset of the `)` closing the `(` at `open`, on code with comments and literals stripped.
+fn matching_paren(bytes: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, &b) in bytes.iter().enumerate().skip(open) {
+        match b {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpawnKind {
+    /// A GPUI executor polls the future: `cx.spawn(async move |..|)`, `window.spawn(cx, ..)`,
+    /// `cx.background_spawn(..)`, `cx.background_executor().spawn(..)`.
+    Gpui,
+    /// The future moves to Tokio: `on_runtime(..)`, a Tokio handle's `spawn` / `spawn_blocking`.
+    Tokio,
+}
+
+/// Every spawn-like call in `code` with the span of its arguments, classified by which executor polls the future.
+fn spawn_calls(code: &str) -> Vec<(SpawnKind, usize, usize)> {
+    let bytes = code.as_bytes();
+    let mut calls = Vec::new();
+    for (callee, default_kind) in [
+        ("background_spawn", Some(SpawnKind::Gpui)),
+        ("on_runtime", Some(SpawnKind::Tokio)),
+        ("spawn_blocking", Some(SpawnKind::Tokio)),
+        ("spawn", None),
+    ] {
+        let mut cursor = 0usize;
+        while let Some(rel) = code[cursor..].find(callee) {
+            let start = cursor + rel;
+            let end = start + callee.len();
+            cursor = end;
+            if !has_word_boundary_before(bytes, start) || !has_word_boundary_after(bytes, end) {
+                continue;
+            }
+            let open = skip_ws(bytes, end);
+            if bytes.get(open) != Some(&b'(') {
+                continue;
+            }
+            let Some(close) = matching_paren(bytes, open) else { continue };
+            let kind = match default_kind {
+                Some(kind) => kind,
+                None => {
+                    let receiver = code[..start].trim_end();
+                    let Some(receiver) = receiver.strip_suffix('.') else { continue };
+                    let arg = &code[skip_ws(bytes, open + 1)..close];
+                    let gpui_closure = arg.starts_with("async move |") || arg.starts_with("async |") || arg.starts_with("cx,");
+                    if receiver.trim_end().ends_with("background_executor()") || gpui_closure {
+                        SpawnKind::Gpui
+                    } else {
+                        SpawnKind::Tokio
+                    }
+                }
+            };
+            calls.push((kind, open + 1, close));
+        }
+    }
+    calls
+}
+
+/// Flags Tokio-bound calls written directly inside a future a GPUI executor polls (`apps/mac/src/`, non-test).
+fn check_mac_gpui_task_tokio_io(file: &SourceFile, code: &str) -> Vec<RatchetViolation> {
+    let index = LineIndex::new(&file.text);
+    let bytes = code.as_bytes();
+    let calls = spawn_calls(code);
+    let tokio_spans: Vec<(usize, usize)> = calls.iter().filter(|(k, ..)| *k == SpawnKind::Tokio).map(|&(_, a, b)| (a, b)).collect();
+    let mut seen_line = BTreeSet::new();
+    let mut violations = Vec::new();
+    for &(_, from, to) in calls.iter().filter(|(k, ..)| *k == SpawnKind::Gpui) {
+        for needle in TOKIO_BOUND_NEEDLES {
+            let mut cursor = from;
+            while let Some(rel) = code[cursor..to].find(needle) {
+                let at = cursor + rel;
+                cursor = at + needle.len();
+                if !has_word_boundary_before(bytes, at) {
+                    continue;
+                }
+                // Inside `on_runtime(..)` or a Tokio spawn nested in this task, the call runs on Tokio.
+                if tokio_spans.iter().any(|&(a, b)| a > from && a <= at && at < b) {
+                    continue;
+                }
+                let line = index.line_at(at);
+                if !seen_line.insert(line) {
+                    continue;
+                }
+                violations.push(RatchetViolation {
+                    rule: RustRatchetRule::NoTokioIoInGpuiTask,
+                    file: file.path.clone(),
+                    line,
+                    message: format!("`{needle}` inside a future a GPUI executor polls panics without a Tokio context ({})", index.snippet_at(line)),
+                    fix: "Wrap the Tokio-bound part in `vibevalley_kit::rt::on_runtime(..)` (or spawn it on `vibevalley_kit::rt::current_or_global_handle()` and await the JoinHandle); GPUI timers are `cx.background_executor().timer(..)`.".to_owned(),
+                    see: CONCURRENCY_DOC,
+                    details: Vec::new(),
+                });
+            }
+        }
+    }
+    violations.sort_by_key(|v| v.line);
     violations
 }
 
@@ -941,6 +1073,7 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
         }
         if file.path.starts_with("apps/mac/src/") {
             violations.extend(check_mac_rt_handle(file, &stripped_rust));
+            violations.extend(check_mac_gpui_task_tokio_io(file, &strip_rust_non_code(&file.text, &file.path)));
         }
         if file.path.starts_with("crates/rich/src/") && file.path != "crates/rich/src/highlight.rs" {
             violations.extend(check_rich_sync_try_current(file, &stripped_rust));
@@ -1114,6 +1247,49 @@ mod tests {
             path: path.to_owned(),
             text: text.to_owned(),
         }
+    }
+
+    #[test]
+    fn regression_no_tokio_io_in_gpui_task_flags_reactor_calls_a_gpui_executor_would_poll() {
+        let bad = sf(
+            "apps/mac/src/shell/x.rs",
+            concat!(
+                "fn a(cx: &mut Context<S>) {\n",
+                "    cx.spawn(async move |this, cx| {\n",
+                "        tokio::time::sleep(D).await;\n",
+                "    }).detach();\n",
+                "    cx.background_executor().spawn(async move {\n",
+                "        tokio::process::Command::new(\"/usr/bin/open\").status().await\n",
+                "    });\n",
+                "    cx.background_spawn(async move { tokio::fs::read(p).await });\n",
+                "}\n",
+            ),
+        );
+        let tags: Vec<String> = audit_rust_ratchets(&[bad], None)
+            .iter()
+            .map(|v| format!("{}:{}", v.rule.as_str(), v.line))
+            .collect();
+        assert_eq!(
+            tags,
+            vec!["no-tokio-io-in-gpui-task:3", "no-tokio-io-in-gpui-task:6", "no-tokio-io-in-gpui-task:8"]
+        );
+
+        let good = sf(
+            "apps/mac/src/shell/y.rs",
+            concat!(
+                "fn b(cx: &mut Context<S>) {\n",
+                "    cx.spawn(async move |this, cx| {\n",
+                "        cx.background_executor().timer(D).await;\n",
+                "        vibevalley_kit::rt::on_runtime(async move { tokio::time::sleep(D).await }).await;\n",
+                "        let h = vibevalley_kit::rt::current_or_global_handle().spawn(async move { tokio::fs::read(p).await });\n",
+                "        let _ = h.await;\n",
+                "    }).detach();\n",
+                "    vibevalley_kit::rt::current_or_global_handle().spawn(async move { tokio::time::sleep(D).await });\n",
+                "}\n",
+                "#[cfg(test)]\nmod tests { fn t(cx: &mut Context<S>) { cx.spawn(async move |cx| { tokio::time::sleep(D).await; }); } }\n",
+            ),
+        );
+        assert!(audit_rust_ratchets(&[good], None).is_empty());
     }
 
     #[test]

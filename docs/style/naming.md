@@ -25,10 +25,10 @@
 
 | 性质 | 谁查 |
 |---|---|
-| 两个应用都用、不是 Rust 规则的副本 | `packages/protocol/src/rules/contract.test.ts` |
+| 两个应用都用、不是 Rust 规则的副本 | `scripts/audit/ssot.ts`（`protocol-rules-import: 0`、`rust-mirror-fn: 0`） |
 | 页面的分层 | lint 的 `vibevalley/page-layers` |
 
-名字说性质，说的是写的人怎么实现、怎么测，读的人要找的却是哪件事；性质变了，名字也跟着错。位置本身就是约定、而且有检查守着的，可以用：`prompts.ts`（对模型说的话，lint 在这里放行中文）、`index.ts`（一个 feature 对外的入口，`page-layers` 查）、`packages/protocol/src/rules`（桌面和手机都用的媒体源解析，`contract.test.ts` 查；跨端须一致的值由 Rust 给，见[契约](docs/subsystems/foundation.md#契约规则和数据库)）、`testing/` 和 `testing.ts`（测试用的，金字塔认它们）。
+名字说性质，说的是写的人怎么实现、怎么测，读的人要找的却是哪件事；性质变了，名字也跟着错。位置本身就是约定、而且有检查守着的，可以用：`prompts.ts`（对模型说的话，lint 在这里放行中文）、`index.ts`（一个 feature 对外的入口，`page-layers` 查）、`packages/protocol/src/ui`（桌面和手机共用的纯界面辅助，如媒体源解析、动效与色彩；跨端须一致的值由 Rust 给，见[契约](docs/subsystems/foundation.md#契约规则和数据库)）、`testing/` 和 `testing.ts`（测试用的，金字塔认它们）。
 
 **起不出名字就先拆。** 一个文件或函数只能用「和」连起来说，或只能用上表左边的词概括，说明它管了不止一件事：拆成几份，每份再起名。左边这些名字 `scripts/audit/file-names.test.ts` 拦下，`apps/`、`packages/` 里一个也没有。
 

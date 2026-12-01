@@ -1020,6 +1020,8 @@ mod tests {
             permission: None,
             interaction: None,
             interaction_resolution: None,
+            attachments: None,
+            fix: None,
         };
         ctx.service.session.put(&make_session("sess-departed"), true).await.unwrap();
         ctx.service.session.put(&make_session("sess-active"), false).await.unwrap();

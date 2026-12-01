@@ -31,6 +31,8 @@ export interface CommandLine {
   readonly state: () => Promise<HostCommandLineState>;
   readonly install: () => Promise<HostCommandLineState>;
   readonly remove: () => Promise<HostCommandLineState>;
+  /** Installs over a file another installation left at the link; asked for only after the user confirms. */
+  readonly replace: () => Promise<HostCommandLineState>;
 }
 
 export interface NoteApplets {
@@ -99,6 +101,7 @@ const desktop: Host = (() => {
       state: () => api.host.cliState(),
       install: () => api.host.cliInstall(),
       remove: () => api.host.cliRemove(),
+      replace: () => api.host.cliReplace(),
     },
     applet: {
       list: () => api.host.appletList(),

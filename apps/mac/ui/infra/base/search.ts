@@ -18,6 +18,6 @@ export function matches(query: string, texts: readonly (string | undefined)[]) {
   return words.every((w) => present.some((t) => spelled(t, w)));
 }
 
-export const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+export const compareStrings = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export const or = (...c: number[]) => c.find((x) => x !== 0) ?? 0;

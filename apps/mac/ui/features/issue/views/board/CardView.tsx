@@ -293,7 +293,7 @@ export function CardView(props: {
   const issues = useIssues();
   const look = computed(() => cardLook(props.card, nameOf(), props.issueIndex?.byId ?? props.allIssues ?? issues(), Date.now()));
   const compact = computed(() => props.density === "compact");
-  const draggable = computed(() => props.card.kind !== "orchestrator" && props.card.kind !== "missing" && props.card.move?.state !== "moving");
+  const draggable = computed(() => props.card.kind !== "orchestrator" && props.card.move?.state !== "moving");
   // Dragging sends a synthetic press on mouse-up; suppress opening the card right after a drag ends.
   let suppressPressUntil = 0;
   let cardEl: ViewRef | undefined;

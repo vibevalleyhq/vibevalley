@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, Entity, Subscription};
-use serde_json::{Value, json};
 use vibevalley_files::{FileIndex, Watcher};
 use vibevalley_git::{Branch, Commit, Status, Worktree};
 use vibevalley_workspace::PaneKind;
@@ -83,59 +82,65 @@ impl Shell {
             return;
         };
         let active_project = self.workspace.ws.active_id();
-        let projects: Vec<Value> = self
+        let projects: Vec<vibevalley_protocol::DebugRouteProject> = self
             .workspace
             .ws
             .projects()
             .iter()
             .map(|p| {
                 let active_tab = p.layout.active_tab().map(|t| t.id);
-                let tabs: Vec<Value> = p
+                let tabs: Vec<vibevalley_protocol::DebugRouteTab> = p
                     .layout
                     .tabs()
-                    .map(|t| {
-                        json!({
-                            "id": t.id,
-                            "active": active_tab == Some(t.id),
-                            "kind": match &t.kind {
+                    .map(|t| vibevalley_protocol::DebugRouteTab {
+                        id: Some(t.id),
+                        active: Some(active_tab == Some(t.id)),
+                        kind: Some(
+                            match &t.kind {
                                 PaneKind::Terminal { .. } => "terminal",
                                 PaneKind::Chat { .. } => "chat",
                                 PaneKind::File { .. } => "file",
                                 PaneKind::Diff { .. } => "diff",
                                 PaneKind::Hosted { .. } => "hosted",
                                 PaneKind::Diorama { .. } => "diorama",
-                            },
-                            "title": super::tab_title(self, t, cx),
-                        })
+                            }
+                            .to_owned(),
+                        ),
+                        title: Some(super::tab_title(self, t, cx)),
+                        running: None,
+                        running_state: None,
                     })
                     .collect();
-                json!({
-                    "id": p.id(),
-                    "name": p.info.name,
-                    "root": p.root().to_string_lossy(),
-                    "active": active_project == Some(p.id()),
-                    "tabs": tabs,
-                })
+                let root = p.root().to_string_lossy().into_owned();
+                vibevalley_protocol::DebugRouteProject {
+                    id: Some(p.id()),
+                    name: Some(p.info.name.clone()),
+                    path: Some(root.clone()),
+                    root: Some(root),
+                    active: Some(active_project == Some(p.id())),
+                    branch: None,
+                    tabs: Some(tabs),
+                }
             })
             .collect();
         let active_diorama = self.chrome.native_diorama.as_ref().map(|slot| {
             let view = slot.view.read(cx);
-            json!({
-                "kind": view.kind,
-                "framesSeen": view.frames_seen,
-            })
+            vibevalley_protocol::DebugRouteDiorama {
+                kind: format!("{:?}", view.kind),
+                frames_seen: view.frames_seen,
+            }
         });
-        let routes = json!({
-            "current": self.chrome.last_route.as_deref().unwrap_or("/issues"),
-            "loaded": self.workspace.loaded,
-            "nativeWorkspace": self.chrome.native_workspace,
-            "panel": self.chrome.panel.as_str(),
-            "sidebarVisible": self.chrome.sidebar_visible,
-            "inspectorOpen": self.chrome.inspector_open,
-            "activeProjectId": active_project,
-            "projects": projects,
-            "activeDiorama": active_diorama,
-        });
+        let routes = vibevalley_protocol::DebugRouteState {
+            current: Some(self.chrome.last_route.as_deref().unwrap_or("/issues").to_owned()),
+            loaded: Some(self.workspace.loaded),
+            native_workspace: Some(self.chrome.native_workspace),
+            panel: Some(self.chrome.panel.as_str().to_owned()),
+            sidebar_visible: Some(self.chrome.sidebar_visible),
+            inspector_open: Some(self.chrome.inspector_open),
+            active_project_id: active_project,
+            projects: Some(projects),
+            active_diorama,
+        };
         let caches = vec![
             crate::hosted::DebugCacheEntry {
                 name: "panes".into(),

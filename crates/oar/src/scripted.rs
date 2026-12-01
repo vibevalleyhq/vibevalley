@@ -405,7 +405,7 @@ impl Driver for ScriptedDriver {
                         match tokio::task::spawn_blocking(move || turn(&ask)).await {
                             Ok(Ok(steps)) => steps,
                             Ok(Err(message)) => {
-                                core.emit_root(EventKind::Error { message });
+                                core.emit_root(EventKind::Error { message, code: None });
                                 core.emit_root(EventKind::TurnFinished {
                                     reason: StopReason::Error,
                                     usage: Usage::default(),
@@ -415,6 +415,7 @@ impl Driver for ScriptedDriver {
                             Err(err) => {
                                 core.emit_root(EventKind::Error {
                                     message: format!("scripted turn panicked: {err}"),
+                                    code: None,
                                 });
                                 core.emit_root(EventKind::TurnFinished {
                                     reason: StopReason::Error,

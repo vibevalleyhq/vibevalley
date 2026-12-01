@@ -147,6 +147,8 @@ pub struct Next {
     pub run: Option<Vec<String>>,
 }
 
+use crate::contract::Missing;
+
 /// Remediation a refusal carries in the envelope's `error`: next steps, and the Settings section to fix it in.
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -155,6 +157,7 @@ pub struct Next {
 pub struct ApiErrorDetail {
     pub next: Option<Vec<Next>>,
     pub settings: Option<VoiceFix>,
+    pub fix: Option<Missing>,
 }
 
 /// What a route refuses with (`ApiError`).
@@ -176,6 +179,11 @@ impl ApiError {
 
     pub fn with_next(mut self, next: Vec<Next>) -> ApiError {
         self.detail.next = Some(next);
+        self
+    }
+
+    pub fn with_fix(mut self, fix: Missing) -> ApiError {
+        self.detail.fix = Some(fix);
         self
     }
 }

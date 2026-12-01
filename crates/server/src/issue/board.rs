@@ -668,7 +668,16 @@ impl Board {
         };
         sessions.finish_run_record_async(&end.session.id, end.run_id.as_deref(), outcome).await;
         if let Err(error) = sessions
-            .settle_report_async(&end.session, outcome, round.summary, end.spent, round.answer, end.run_id, tx_hook)
+            .settle_report_async(
+                &end.session,
+                outcome,
+                round.summary,
+                end.spent,
+                round.answer,
+                end.run_id,
+                end.failure_fix,
+                tx_hook,
+            )
             .await
         {
             eprintln!("vibevalley: settling {}: {error}", end.session.id);
@@ -868,6 +877,13 @@ impl Board {
         self.move_with_receipt_async(reference, to, words, seen, None)
     }
 
+    pub(super) fn assigned_external(&self, issue: &Issue) -> bool {
+        issue
+            .assigned_agent()
+            .and_then(|a| self.runtime.driver().profile_info(a))
+            .is_some_and(|p| p.is_external)
+    }
+
     pub fn move_with_receipt_async<'a>(
         &'a self,
         reference: &'a str,
@@ -884,7 +900,11 @@ impl Board {
                 let _work = self.work.lock().await;
                 let issue = self.stored_async(&initial.id).await?;
                 Self::verify_approval(&issue, to, seen)?;
-                let mv = status_move(&issue, to).map_err(BoardError::Refused)?;
+                let mv = match status_move(&issue, to).map_err(BoardError::Refused)? {
+                    // An external agent runs outside VibeValley: the issue only changes lane.
+                    Move::Start if self.assigned_external(&issue) => Move::Track,
+                    mv => mv,
+                };
                 match mv {
                     Move::Start => {
                         if let Some(agent) = issue.assigned_agent() {

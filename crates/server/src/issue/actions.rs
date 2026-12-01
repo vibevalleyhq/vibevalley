@@ -156,13 +156,12 @@ async fn moves_words_async(board: &Board, item: &Issue, s: &Settled) -> Result<V
             if let Some(id) = id {
                 if let Some(profile) = driver.profile_info(id) {
                     if profile.is_external {
-                        return Err(ApiError::new(
-                            BizCode::IssueRefused,
-                            t(
-                                "server.issue.externalNotDispatchable",
-                                &[("name", profile.name.into()), ("code", profile.code.into())],
-                            ),
-                        ));
+                        let track = Settled {
+                            mv: Move::Track,
+                            to: s.to,
+                            said: s.said.clone(),
+                        };
+                        return Ok(move_lines_async(board, item, &track, None).await);
                     }
                     Some(profile.name)
                 } else {

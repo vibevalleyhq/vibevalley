@@ -328,6 +328,331 @@ fn claude_edit_projects_permission_tool_call_and_file_change() {
     )));
 }
 
+/// The lines we sent claude.
+fn sent(name: &str) -> Vec<Value> {
+    fixture(name).into_iter().filter(|l| l["dir"] == "send").map(|mut l| l["line"].take()).collect()
+}
+
+#[test]
+fn claude_ask_user_question_becomes_typed_questions_and_answers_as_claude_reads_them() {
+    let out = claude_events("claude-ask.jsonl");
+    let (input, questions) = out
+        .iter()
+        .find_map(|o| match o {
+            crate::claude::Out::Ask { input, questions, .. } => Some((input.clone(), questions.clone())),
+            _ => None,
+        })
+        .expect("an AskUserQuestion request");
+    assert_eq!(questions.len(), 2);
+    assert_eq!(questions[0].header.as_deref(), Some("Color"));
+    assert!(!questions[0].multi_select);
+    assert!(questions[1].multi_select);
+    let labels: Vec<_> = questions[0].options.iter().map(|o| (o.id.as_str(), o.label.as_str())).collect();
+    assert_eq!(labels, [("o0", "Red"), ("o1", "Green"), ("o2", "Blue")]);
+    assert!(!claude_kinds(&out).iter().any(|k| matches!(k, EventKind::Question { .. })));
+
+    // The answers the recorded claude accepted ("Your questions have been answered: ...").
+    let color = questions[0].answer(&InteractionDecision::Select { option_id: "o1".into() }).unwrap().unwrap();
+    let toppings = questions[1]
+        .answer(&InteractionDecision::SelectMany {
+            option_ids: vec!["o0".into(), "o1".into()],
+        })
+        .unwrap()
+        .unwrap();
+    let ours = crate::claude::answered_input(input, &questions, &[color, toppings]);
+    let accepted = sent("claude-ask.jsonl")
+        .into_iter()
+        .find_map(|l| l.pointer("/response/response/updatedInput").cloned())
+        .expect("the recorded answer");
+    assert_eq!(ours["answers"], accepted["answers"]);
+    assert!(questions[0].answer(&InteractionDecision::Select { option_id: "o9".into() }).is_none());
+    assert_eq!(questions[0].answer(&InteractionDecision::Cancel), Some(None));
+}
+
+#[test]
+fn claude_exit_plan_mode_is_a_plan_proposal_and_approval_reports_the_new_mode() {
+    let out = claude_events("claude-plan.jsonl");
+    let plans: Vec<_> = out
+        .iter()
+        .filter_map(|o| match o {
+            crate::claude::Out::Plan { plan, .. } => Some(plan.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(plans.len(), 2, "proposed, kept planning, proposed again");
+    assert!(plans[0].starts_with("# Plan") && !plans[0].contains("bye.txt"));
+    assert!(plans[1].contains("bye.txt"));
+    assert!(
+        !out.iter()
+            .any(|o| matches!(o, crate::claude::Out::Permission { tool, .. } if tool == "ExitPlanMode"))
+    );
+    assert!(claude_kinds(&out).iter().any(|k| matches!(
+        k,
+        EventKind::PermissionModeChanged {
+            mode: PermissionMode::AcceptEdits
+        }
+    )));
+}
+
+#[test]
+fn claude_config_frames_report_mode_changes_refusals_compaction_and_commands() {
+    let out = claude_events("claude-config.jsonl");
+    let modes: Vec<_> = claude_kinds(&out)
+        .into_iter()
+        .filter_map(|k| match k {
+            EventKind::PermissionModeChanged { mode } => Some(*mode),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(modes, [PermissionMode::Bypass, PermissionMode::Plan]);
+    let refused = out.iter().find_map(|o| match o {
+        crate::claude::Out::ControlResponse { request_id, result: Err(e) } if request_id == "vibevalley-4" => Some(e.clone()),
+        _ => None,
+    });
+    assert_eq!(refused.as_deref(), Some("Model 'no-such-model-xyz' not found"));
+    assert!(claude_kinds(&out).iter().any(|k| matches!(
+        k,
+        EventKind::ContextCompacted { trigger, tokens_before: Some(before), tokens_after: Some(after) } if trigger == "manual" && before > after
+    )));
+    let init = received("claude-config.jsonl")
+        .into_iter()
+        .find_map(|l| (l.pointer("/response/request_id") == Some(&Value::from("vibevalley-1"))).then(|| l["response"]["response"].clone()))
+        .expect("initialize answer");
+    let commands = crate::claude::commands_of(&init);
+    assert!(commands.iter().any(|c| c.name == "compact"));
+    let custom = commands.iter().find(|c| c.name == "deploy-check").expect("custom command");
+    assert_eq!(custom.argument_hint, "<env>");
+}
+
+#[test]
+fn claude_tool_images_and_blocking_hooks_are_typed() {
+    let out = claude_events("claude-hook-image.jsonl");
+    let kinds = claude_kinds(&out);
+    let images = kinds
+        .iter()
+        .find_map(|k| match k {
+            EventKind::ToolImages { images, .. } => Some(images.clone()),
+            _ => None,
+        })
+        .expect("the image Read returned");
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].media_type, "image/png");
+    assert!(base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &images[0].data).is_ok_and(|b| b.starts_with(b"\x89PNG")));
+    let hooks: Vec<_> = kinds
+        .iter()
+        .filter_map(|k| match k {
+            EventKind::HookNotice { hook, blocked, message } => Some((hook.clone(), *blocked, message.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        hooks,
+        [("PreToolUse:Bash".to_string(), true, "no shell today".to_string())],
+        "hooks that passed say nothing"
+    );
+}
+
+#[test]
+fn claude_launch_allows_switching_into_bypass_later() {
+    let launch = crate::claude::claude_launch(
+        "s1",
+        &SessionOptions {
+            permission_mode: PermissionMode::Plan,
+            ..opts()
+        },
+    )
+    .unwrap();
+    assert!(launch.args.iter().any(|a| a == "--allow-dangerously-skip-permissions"));
+    assert!(launch.args.iter().any(|a| a == "--include-hook-events"));
+    assert!(launch.args.windows(2).any(|w| w[0] == "--permission-mode" && w[1] == "plan"));
+}
+
+/// A stand-in `claude` that answers `initialize`, replays a fixture's frames up to and including the
+/// `can_use_tool` request numbered `requests`, then logs whatever the driver writes.
+struct FakeClaude {
+    _dir: tempfile::TempDir,
+    log: PathBuf,
+    session: std::sync::Arc<dyn Session>,
+}
+
+async fn fake_claude(fixture_name: &str, requests: usize, mode: PermissionMode) -> FakeClaude {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mut seen = 0;
+    let mut frames = Vec::new();
+    for line in received(fixture_name) {
+        let asks = line["type"] == "control_request" && line["request"]["subtype"] == "can_use_tool";
+        frames.push(line.to_string());
+        if asks {
+            seen += 1;
+            if seen == requests {
+                break;
+            }
+        }
+    }
+    let out = dir.path().join("out.jsonl");
+    std::fs::write(&out, frames.join("\n") + "\n").unwrap();
+    let log = dir.path().join("in.jsonl");
+    let script = dir.path().join("claude");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\nIFS= read -r first\ncat \"$FAKE_OUT\"\nwhile IFS= read -r line; do printf '%s\\n' \"$line\" >> \"$FAKE_LOG\"; done\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let session = crate::claude::ClaudeRuntime::new()
+        .open(SessionOptions {
+            bin_path: Some(script),
+            permission_mode: mode,
+            env: vec![
+                ("FAKE_OUT".into(), out.to_string_lossy().into_owned()),
+                ("FAKE_LOG".into(), log.to_string_lossy().into_owned()),
+            ],
+            ..opts()
+        })
+        .await
+        .unwrap();
+    FakeClaude { _dir: dir, log, session }
+}
+
+impl FakeClaude {
+    /// The control responses the driver wrote, once there are `n`.
+    async fn answers(&self, n: usize) -> Vec<Value> {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        loop {
+            let answers: Vec<Value> = std::fs::read_to_string(&self.log)
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .filter(|l| l["type"] == "control_response")
+                .collect();
+            if answers.len() >= n {
+                return answers;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "driver wrote {} answers, expected {n}", answers.len());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+fn interaction_ids(events: &[Event]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::InteractionRequested { request_id, .. } => Some(request_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn claude_answers_ask_user_question_once_every_question_is_answered() {
+    let fake = fake_claude("claude-ask.jsonl", 1, PermissionMode::Bypass).await;
+    let mut rx = fake.session.events_with_history();
+    let mut asked = Vec::new();
+    while interaction_ids(&asked).len() < 2 {
+        asked.extend(until(&mut rx, |k| matches!(k, EventKind::InteractionRequested { .. })).await);
+    }
+    let ids = interaction_ids(&asked);
+    assert!(ids[0].ends_with("#0") && ids[1].ends_with("#1"), "{ids:?}");
+    fake.session
+        .respond_interaction(&ids[0], InteractionDecision::Select { option_id: "o1".into() })
+        .await
+        .unwrap();
+    fake.session
+        .respond_interaction(
+            &ids[1],
+            InteractionDecision::SelectMany {
+                option_ids: vec!["o0".into(), "o1".into()],
+            },
+        )
+        .await
+        .unwrap();
+    let answers = fake.answers(1).await;
+    assert_eq!(answers.len(), 1, "one answer for the whole AskUserQuestion call");
+    let response = &answers[0]["response"]["response"];
+    assert_eq!(response["behavior"], "allow");
+    let recorded = sent("claude-ask.jsonl")
+        .into_iter()
+        .find_map(|l| l.pointer("/response/response/updatedInput/answers").cloned())
+        .unwrap();
+    assert_eq!(response["updatedInput"]["answers"], recorded);
+    fake.session.dispose().await;
+}
+
+#[tokio::test]
+async fn claude_declines_the_whole_question_when_one_part_is_declined() {
+    let fake = fake_claude("claude-ask.jsonl", 1, PermissionMode::Bypass).await;
+    let mut rx = fake.session.events_with_history();
+    let mut asked = Vec::new();
+    while interaction_ids(&asked).len() < 2 {
+        asked.extend(until(&mut rx, |k| matches!(k, EventKind::InteractionRequested { .. })).await);
+    }
+    let ids = interaction_ids(&asked);
+    fake.session.respond_interaction(&ids[0], InteractionDecision::Cancel).await.unwrap();
+    let resolved = until(
+        &mut rx,
+        |k| matches!(k, EventKind::InteractionResolved { request_id, .. } if *request_id == ids[1]),
+    )
+    .await;
+    assert!(resolved.iter().any(|e| matches!(
+        &e.kind,
+        EventKind::InteractionResolved {
+            decision: InteractionDecision::Cancel,
+            ..
+        }
+    )));
+    let answers = fake.answers(1).await;
+    assert_eq!(answers[0]["response"]["response"]["behavior"], "deny");
+    assert!(fake.session.respond_interaction(&ids[1], InteractionDecision::Cancel).await.is_err());
+    fake.session.dispose().await;
+}
+
+#[tokio::test]
+async fn claude_approving_a_plan_returns_to_the_mode_before_planning_and_keep_planning_sends_the_words() {
+    let fake = fake_claude("claude-plan.jsonl", 1, PermissionMode::Plan).await;
+    let mut rx = fake.session.events_with_history();
+    let proposed = until(&mut rx, |k| matches!(k, EventKind::PlanProposed { .. })).await;
+    let Some(EventKind::PlanProposed { request_id, plan }) = proposed.last().map(|e| e.kind.clone()) else {
+        unreachable!()
+    };
+    assert!(plan.starts_with("# Plan"));
+    fake.session
+        .respond_permission(
+            &request_id,
+            PermissionDecision::Deny {
+                message: Some("also add bye.txt".into()),
+            },
+        )
+        .await
+        .unwrap();
+    let denied = &fake.answers(1).await[0]["response"]["response"];
+    assert_eq!(denied["behavior"], "deny");
+    assert_eq!(denied["message"], "also add bye.txt");
+    fake.session.dispose().await;
+
+    let fake = fake_claude("claude-plan.jsonl", 2, PermissionMode::Plan).await;
+    let mut rx = fake.session.events_with_history();
+    let mut plans = Vec::new();
+    while plans.len() < 2 {
+        let got = until(&mut rx, |k| matches!(k, EventKind::PlanProposed { .. })).await;
+        plans.extend(got.into_iter().filter_map(|e| match e.kind {
+            EventKind::PlanProposed { request_id, .. } => Some(request_id),
+            _ => None,
+        }));
+    }
+    fake.session.respond_permission(&plans[1], PermissionDecision::AllowOnce).await.unwrap();
+    let approved = &fake.answers(1).await[0]["response"]["response"];
+    assert_eq!(approved["behavior"], "allow");
+    // Launched in plan mode, an approved plan goes to bypass, the chat's default.
+    assert_eq!(
+        approved["updatedPermissions"],
+        serde_json::json!([{ "type": "setMode", "mode": "bypassPermissions", "destination": "session" }])
+    );
+    assert!(approved["updatedInput"]["plan"].as_str().is_some_and(|p| p.contains("bye.txt")));
+    fake.session.dispose().await;
+}
+
 fn codex_root_thread(name: &str) -> String {
     received(name)
         .iter()

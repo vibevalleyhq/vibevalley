@@ -66,7 +66,7 @@
     "deepseek": "DeepSeek models for assistant chat, reasoning, and text polish",
     "minimax": "MiniMax chat, speech, and multimodal models",
     "moss": "MOSS ASR dictation, TTS speech, realtime voice, vision, and image generation",
-    "kimi": "Kimi (Moonshot) long-context models with built-in $web_search",
+    "kimi": "Kimi (Moonshot) long-context models with built-in web search",
     "openrouter": "OpenRouter multi-model router with live :online search",
     "qwen": "Alibaba Cloud DashScope Qwen chat and multimodal models",
     "zhipu": "Zhipu GLM chat, reasoning, and vision models",

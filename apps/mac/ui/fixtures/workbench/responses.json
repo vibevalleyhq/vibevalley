@@ -1540,7 +1540,8 @@
         },
         {
           "seq": 3,
-          "durationMs": 2000
+          "durationMs": 2000,
+          "collapsedSummary": "先检查鉴权中间件和登录跳转。"
         },
         {
           "seq": 4,
@@ -1549,7 +1550,8 @@
         },
         {
           "seq": 6,
-          "durationMs": 0
+          "durationMs": 0,
+          "collapsedSummary": "已修复过期跳转并补充回归测试。"
         },
         {
           "seq": 8,
@@ -3742,7 +3744,7 @@
   },
   "memory.delete": null,
   "host.assetsDir": {
-    "path": "/Users/lucasay/orca/projects/vibevalley-just/assets"
+    "path": "/private/tmp/vv-pr319-merge/assets"
   },
   "host.playSound": null,
   "note.list": [

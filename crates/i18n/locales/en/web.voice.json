@@ -46,8 +46,8 @@
     "voicesHint": "Loaded from the saved Speech connection",
     "voicesCount": "{n} voices available",
     "voicesEmpty": "No voices returned by this connection",
-    "manageAll": "Adjust models in Scene Policy",
+    "manageAll": "Adjust models in Model Providers",
     "bindingSummaryTitle": "Active Voice Bindings",
-    "bindingSummaryNote": "Single source of truth under Models & Voice"
+    "bindingSummaryNote": "Models and API keys are managed under Model Providers"
   }
 }

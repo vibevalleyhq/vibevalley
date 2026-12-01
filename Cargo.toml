@@ -118,7 +118,7 @@ debug = false
 strip = "none"
 
 [profile.dev.build-override]
-opt-level = 0
+opt-level = 2
 debug = false
 strip = "none"
 
@@ -148,6 +148,20 @@ opt-level = 2
 
 [profile.dev.package.vibevalley-pele]
 opt-level = 2
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-onig]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-shiki]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-protocol]
+debug = false
+strip = "none"
 
 [profile.release]
 # Keep default unwinding (`panic = "unwind"`): nsh-core's SVG engine relies on catch_unwind.
@@ -159,10 +173,10 @@ strip = "symbols"
 inherits = "release"
 opt-level = 2
 debug = "line-tables-only"
-split-debuginfo = "packed"
+split-debuginfo = "unpacked"
 lto = false
 codegen-units = 16
-incremental = false
+incremental = true
 
 [profile.loom]
 inherits = "dev"

@@ -237,6 +237,8 @@ pub struct LastRun {
     pub spent: Option<Spent>,
     /// The conclusion it handed back in the block an answer issue asks for, when one could be read.
     pub answer: Option<IssueAnswer>,
+    #[serde(default)]
+    pub fix: Option<Missing>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -522,10 +524,16 @@ pub enum SessionEventType {
     RunError,
     #[serde(rename = "run/end")]
     RunEnd,
+    /// The runtime summarized the conversation to free context; `text` says how much.
+    #[serde(rename = "context/compacted")]
+    ContextCompacted,
+    /// A hook the runtime ran blocked the agent (`ok: false`) or failed without blocking; `tool` names the hook, `text` what it said.
+    #[serde(rename = "hook/notice")]
+    HookNotice,
 }
 
 impl SessionEventType {
-    pub const ALL: [SessionEventType; 15] = [
+    pub const ALL: [SessionEventType; 17] = [
         SessionEventType::RunStart,
         SessionEventType::UserMessage,
         SessionEventType::MemoryRecalled,
@@ -541,6 +549,8 @@ impl SessionEventType {
         SessionEventType::LlmUsage,
         SessionEventType::RunError,
         SessionEventType::RunEnd,
+        SessionEventType::ContextCompacted,
+        SessionEventType::HookNotice,
     ];
 
     /// The string on the wire.
@@ -561,6 +571,8 @@ impl SessionEventType {
             SessionEventType::LlmUsage => "llm/usage",
             SessionEventType::RunError => "run/error",
             SessionEventType::RunEnd => "run/end",
+            SessionEventType::ContextCompacted => "context/compacted",
+            SessionEventType::HookNotice => "hook/notice",
         }
     }
 }
@@ -626,6 +638,8 @@ pub struct EventTokens {
     pub reasoning: Option<i64>,
     pub context_used: Option<i64>,
     pub context_window: Option<i64>,
+    /// What the turn cost, in millionths of a US dollar, when the runtime says.
+    pub cost_micros: Option<i64>,
 }
 
 /// Aggregated token usage, context saturation, and retry/error counts for a session.
@@ -655,14 +669,18 @@ pub enum SessionPermissionMode {
     AcceptEdits,
     Bypass,
     ReadOnly,
+    /// Read-only until the agent proposes a plan and the user approves it
+    /// (`SessionPermissionRequest::plan`); then the mode before it.
+    Plan,
 }
 
 impl SessionPermissionMode {
-    pub const ALL: [SessionPermissionMode; 4] = [
+    pub const ALL: [SessionPermissionMode; 5] = [
         SessionPermissionMode::Ask,
         SessionPermissionMode::AcceptEdits,
         SessionPermissionMode::Bypass,
         SessionPermissionMode::ReadOnly,
+        SessionPermissionMode::Plan,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -671,6 +689,7 @@ impl SessionPermissionMode {
             SessionPermissionMode::AcceptEdits => "acceptEdits",
             SessionPermissionMode::Bypass => "bypass",
             SessionPermissionMode::ReadOnly => "readOnly",
+            SessionPermissionMode::Plan => "plan",
         }
     }
 }
@@ -710,6 +729,9 @@ pub struct SessionPermissionRequest {
     pub tool: String,
     pub summary: String,
     pub input: Option<String>,
+    /// A proposed plan (Markdown): allowing approves it and leaves plan mode,
+    /// denying with a message keeps planning. Never allowed automatically.
+    pub plan: Option<String>,
 }
 
 #[skip_serializing_none]
@@ -734,6 +756,24 @@ pub struct SessionInteractionRequest {
     pub question: String,
     pub options: Vec<SessionInteractionOption>,
     pub allow_custom: bool,
+    /// A short label for the question ("Color").
+    pub header: Option<String>,
+    /// Answered with several `optionIds`.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<bool>", optional))]
+    pub multi_select: bool,
+}
+
+/// A command the session takes as `/name` (the runtime's built-ins, skills and custom commands).
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSlashCommand {
+    pub name: String,
+    pub description: Option<String>,
+    pub argument_hint: Option<String>,
 }
 
 #[skip_serializing_none]
@@ -774,6 +814,11 @@ pub struct SessionEvent {
     pub permission: Option<SessionPermissionRequest>,
     pub interaction: Option<SessionInteractionRequest>,
     pub interaction_resolution: Option<SessionInteractionResolution>,
+    /// Attachment ids of the images a step carries: pasted into a message, or returned by a tool.
+    pub attachments: Option<Vec<String>>,
+    /// Settings fix target when this step reports a known configuration gap (such as a missing API key).
+    #[serde(default)]
+    pub fix: Option<Missing>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -847,6 +892,9 @@ pub struct Run {
     pub outcome: Option<Outcome>,
     pub summary: String,
     pub spent: Option<Spent>,
+    /// Settings fix target when this run failed because of a known configuration gap.
+    #[serde(default)]
+    pub fix: Option<Missing>,
 }
 
 #[skip_serializing_none]
@@ -1278,6 +1326,147 @@ pub enum ChatFeedItem {
         summary: ActivitySummary,
         trailing: bool,
     },
+    /// A subagent (`Task`) call with every step it ran (`SessionEvent::under` leads to it), folded under it.
+    #[serde(rename_all = "camelCase")]
+    Subagent {
+        key: String,
+        task: SessionEvent,
+        /// From the call until the first step after the group.
+        duration_ms: Option<i64>,
+        steps: Vec<ActivityStep>,
+        summary: ActivitySummary,
+        trailing: bool,
+    },
+}
+
+/// An ANSI colour a command wrote, by its SGR number (30–37 and the bright 90–97).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum TerminalColor {
+    Black,
+    Red,
+    Green,
+    Yellow,
+    Blue,
+    Magenta,
+    Cyan,
+    White,
+    BrightBlack,
+    BrightRed,
+    BrightGreen,
+    BrightYellow,
+    BrightBlue,
+    BrightMagenta,
+    BrightCyan,
+    BrightWhite,
+}
+
+/// A run of command output in one style; escape sequences are already read.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalSpan {
+    pub text: String,
+    pub color: Option<TerminalColor>,
+    pub bold: bool,
+    pub dim: bool,
+}
+
+/// One line of command output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalLine {
+    pub spans: Vec<TerminalSpan>,
+}
+
+/// One input field of a tool call as words, for calls the chat has no richer shape for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ToolField {
+    pub key: String,
+    pub value: String,
+}
+
+/// What a tool call does, read from its input (and output): the chat's tool cards and permission cards show this
+/// instead of raw JSON.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ToolPreview {
+    /// This one edit (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`) as a unified patch built from its own strings,
+    /// not the file's working-tree diff.
+    #[serde(rename_all = "camelCase")]
+    Edit {
+        path: String,
+        patch: String,
+        added: i64,
+        removed: i64,
+        /// Rows a unified diff view needs for the patch (the longer side of each hunk plus its header).
+        rows: i64,
+        /// The whole file was written (`Write`).
+        created: bool,
+    },
+    /// A shell command and what it printed. `BashOutput` / `KillShell` name the background shell in `shell`.
+    #[serde(rename_all = "camelCase")]
+    Command {
+        command: String,
+        cwd: Option<String>,
+        description: Option<String>,
+        /// Started in the background; `shell` is the id later calls read it by.
+        background: bool,
+        shell: Option<String>,
+        exit_code: Option<i64>,
+        output: Vec<TerminalLine>,
+        /// Earlier lines left out of `output`.
+        hidden_lines: i64,
+    },
+    /// A subagent call: what it was asked.
+    #[serde(rename_all = "camelCase")]
+    Subagent {
+        description: Option<String>,
+        prompt: String,
+        agent: Option<String>,
+    },
+    /// A file read.
+    #[serde(rename_all = "camelCase")]
+    Read { path: String, line: Option<i64> },
+    /// Any other call: its input as key/value lines.
+    #[serde(rename_all = "camelCase")]
+    Fields { fields: Vec<ToolField> },
+    /// A plan proposed in plan mode (`ExitPlanMode`) and what the user did with it; it stays readable in the history.
+    #[serde(rename_all = "camelCase")]
+    Plan {
+        plan: String,
+        outcome: PlanOutcome,
+        /// What the user asked to change when they kept planning.
+        feedback: Option<String>,
+    },
+    /// A page fetched (`url`) or a web search (`query`), and the start of what came back.
+    #[serde(rename_all = "camelCase")]
+    Web {
+        url: Option<String>,
+        query: Option<String>,
+        excerpt: Option<String>,
+    },
+    /// A tool of an MCP server (`mcp__<server>__<tool>`), with its input as key/value lines.
+    #[serde(rename_all = "camelCase")]
+    Mcp { server: String, tool: String, fields: Vec<ToolField> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum PlanOutcome {
+    Waiting,
+    Approved,
+    KeptPlanning,
 }
 
 #[skip_serializing_none]
@@ -1320,6 +1509,12 @@ pub struct ChatTelemetry {
     pub turns: i64,
     pub tool_count: i64,
     pub has_data: bool,
+    /// The session's reported cost so far, in millionths of a US dollar (0 when no turn reported one).
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-gen", ts(as = "Option<i64>", optional))]
+    pub cost_micros: i64,
+    /// The last turn that reported a cost.
+    pub last_turn_cost_micros: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1374,6 +1569,8 @@ pub struct ChatToolStepProjection {
     pub target: Option<ToolTarget>,
     pub details: ToolDetails,
     pub todo: Option<TodoChecklist>,
+    /// Edits, commands and subagent calls in their own shape; other calls have none.
+    pub preview: Option<ToolPreview>,
 }
 
 #[skip_serializing_none]
@@ -1540,6 +1737,8 @@ pub struct SessionRespondInteractionInput {
     pub id: String,
     pub request_id: String,
     pub option_id: Option<String>,
+    /// The options picked on a `multiSelect` question.
+    pub option_ids: Option<Vec<String>>,
     pub text: Option<String>,
     pub cancelled: Option<bool>,
 }
@@ -1862,6 +2061,10 @@ pub enum SessionWatchEvent {
         pending_interactions: Vec<SessionInteractionRequest>,
         tokens: Option<EventTokens>,
         swarm: Option<SessionSwarmState>,
+        /// The slash commands the live runtime takes; empty when it lists none.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts-gen", ts(as = "Option<Vec<SessionSlashCommand>>", optional))]
+        commands: Vec<SessionSlashCommand>,
     },
     #[serde(rename_all = "camelCase")]
     /// The chat as it stands: the snapshot every later `Event` delta applies to.
@@ -1925,6 +2128,7 @@ crate::typescript::module! {
     SessionPermissionRequest,
     SessionInteractionOption,
     SessionInteractionRequest,
+    SessionSlashCommand,
     SessionInteractionResolution,
     SessionEvent,
     RunTriggerKind,
@@ -1962,6 +2166,12 @@ crate::typescript::module! {
     ChatFeedItem,
     ToolTarget,
     ToolDetails,
+    TerminalColor,
+    TerminalSpan,
+    TerminalLine,
+    ToolField,
+    ToolPreview,
+    PlanOutcome,
     ChatToolStepProjection,
     ChatTelemetry,
     BoardTextTokenKind,

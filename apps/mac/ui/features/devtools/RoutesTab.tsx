@@ -1,6 +1,7 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
+import type { DebugRouteState } from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { SearchField } from "../../design/Field";
@@ -11,7 +12,7 @@ import { act } from "../../infra/bridge";
 import { parseRouteState, QUICK_ROUTES } from "./format";
 import { SectionHeader } from "./shared";
 
-export function RoutesTab(props: { routes: () => unknown }) {
+export function RoutesTab(props: { routes: () => DebugRouteState | undefined }) {
   const query = signal("");
   const routeState = computed(() => parseRouteState(props.routes()));
   const needle = () => query().trim().toLowerCase();

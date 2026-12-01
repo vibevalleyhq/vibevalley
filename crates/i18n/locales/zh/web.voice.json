@@ -46,8 +46,8 @@
     "voicesHint": "保存语音合成连接后自动拉取可用音色",
     "voicesCount": "{n} 个可用音色",
     "voicesEmpty": "当前连接下暂无可用音色",
-    "manageAll": "在「场景策略」中调整模型",
+    "manageAll": "在「模型商」中调整模型",
     "bindingSummaryTitle": "语音模型绑定概览",
-    "bindingSummaryNote": "单一真源：模型与密钥统一由「模型与语音」维护"
+    "bindingSummaryNote": "模型与 API 密钥统一由「模型商」维护"
   }
 }

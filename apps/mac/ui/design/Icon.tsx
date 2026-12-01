@@ -13,7 +13,7 @@ export type IconSize = 10 | 12 | 14 | 16 | 20 | 24 | 48;
 const cachedPath = createIconPathCache((d) => new Path2D(d));
 
 /** Resolves an icon's hex color: explicit `color`, explicit `tone`, status fallback, or `"ink"`. */
-export function resolveIconColor(props: { name: IconName; color?: string; tone?: string }): string {
+export function iconColorOf(props: { name: IconName; color?: string; tone?: string }): string {
   // Read colorScheme so theme switches push the updated hex token into VvIcon and Canvas draws.
   colorScheme();
   return resolveIconColorHex(props, toneOf);
@@ -22,7 +22,7 @@ export function resolveIconColor(props: { name: IconName; color?: string; tone?:
 export function Icon(props: { name: IconName; size?: number; label?: string; color?: string; tone?: string; testID?: string }) {
   const host = useDesignHost();
   const size = () => props.size ?? 16;
-  const color = () => resolveIconColor(props);
+  const color = () => iconColorOf(props);
   const VvIcon = host.rich()?.VvIcon;
   if (VvIcon) {
     return <VvIcon name={props.name} size={size()} color={color()} label={props.label ?? null} testID={props.testID} />;

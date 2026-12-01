@@ -88,7 +88,7 @@ fn markdown_options_and_extensions_preserve_incremental_streaming() {
 
 #[test]
 fn inline_patterns_match_issues_and_mentions_while_skipping_code_and_links() {
-    let md = "Fix #12, (#34) and #56 #78 with @alice and (@bob_2).\n\n\
+    let md = "Fix #12, (#34) and #56 #78 with @alice and (@bob_2), @agent:laozhou.\n\n\
               Ignore foo#99, #12abc, email@example.com, `#404 @ghost`, and [link #500](https://example.com/#600).\n\n\
               ```rust\nlet x = \"#700 @nobody\";\n```";
 
@@ -107,7 +107,7 @@ fn inline_patterns_match_issues_and_mentions_while_skipping_code_and_links() {
         .filter(|n| CustomNodeKind::parse(&n.name) == Some(CustomNodeKind::Mention))
         .filter_map(|n| n.attributes.get("2").map(String::as_str))
         .collect();
-    assert_eq!(mentions, vec!["alice", "bob_2"]);
+    assert_eq!(mentions, vec!["alice", "bob_2", "agent:laozhou"]);
 
     // Mentions disabled -> zero mention custom nodes.
     let doc_no_mentions = parse_vv_markdown(md, false, false);
@@ -580,4 +580,27 @@ fn native_markdown_root_mounts_and_updates_without_quickjs() {
     let updated = harness.wait_until(Duration::from_secs(2), |h| h.contains_text("Reloaded Heading"));
     assert!(updated, "native markdown root should reactively update on doc_tx");
     assert!(harness.contains_text("Updated from watcher."));
+}
+
+#[test]
+fn repeated_issue_reference_renders_full_chip_once_then_compact() {
+    #[component]
+    fn RepeatedIssueWithDirRoot() -> impl IntoElement {
+        let issue: vibevalley_protocol::Issue = serde_json::from_value(serde_json::json!({
+            "id": "i5", "number": 5, "title": "Implement Refresh Token", "description": "", "status": "in_progress",
+            "mandate": { "strength": "explicit", "maxBotReviewRounds": 0, "autoSubmitPr": false },
+            "moves": [], "priority": "medium", "deliver": "change", "criteria": [], "checks": [], "questions": [], "findings": [],
+            "assignments": [], "blockedBy": [], "createdAt": 0, "stage": { "state": "working", "acts": [] }, "bodyNoteId": "note_i5", "seq": 1
+        }))
+        .expect("valid issue");
+        let rev = vibevalley_rich::issue_chip::set_directory(&[issue]);
+        vv_markdown()
+            .text("First #5 and second #5 in the same message.".to_string())
+            .issue_revision(rev)
+    }
+
+    let harness = TestHarness::mount(Root::of::<RepeatedIssueWithDirRoot>());
+    assert!(harness.contains_text("#5 Implement Refresh…"));
+    let chips = harness.find_all_test_ids("vv-issue");
+    assert_eq!(chips.len(), 2, "expected both #5 references to mount as vv-issue");
 }

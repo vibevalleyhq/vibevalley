@@ -6,6 +6,8 @@ import { type BoardCard, cardMove, type Lane } from "../../model/cards";
 import type { BoardDensity, GroupBy, HierarchyMode, IssueFieldVisibility, Ordering } from "../../model/display";
 
 export const isOrderLane = (lane: Lane) => lane === "backlog" || lane === "todo";
+/** Lanes a new issue may start in from the lane header; closed lanes take only finished work. */
+export const isNewLane = (lane: Lane) => !isClosedIssueStatus(lane);
 
 export interface BoardProps {
   cards: BoardCard[];
@@ -27,8 +29,8 @@ export interface BoardProps {
   onRetry: (card: BoardCard) => void;
   onPutBack: (card: BoardCard) => void;
   onPlace: (card: BoardCard, before: string | undefined) => void;
-  /** The todo lane's placeholder card. */
-  onNew: () => void;
+  /** A new issue, landing in `lane` when started from that lane. */
+  onNew: (lane?: Lane) => void;
   onClearFilter?: (() => void) | undefined;
 }
 
@@ -96,6 +98,7 @@ type DragDropOutcome =
 
 export const BOARD_PAD_X = 12;
 export const BOARD_LANE_GAP = 10;
+export const BOARD_COLLAPSED_LANE_WIDTH = 44;
 const inside = (r: DragRect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 const LANE_GAP_TOLERANCE = Math.ceil(BOARD_LANE_GAP / 2) + 2;
 

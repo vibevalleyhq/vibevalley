@@ -52,6 +52,41 @@ pub fn is_wide_char(ch: char) -> bool {
     )
 }
 
+const INLINE_NARROW_CHARS: &str = " iljtfrI.,:;'|!()[]`";
+const INLINE_BROAD_CHARS: &str = "mwMW@%";
+
+fn inline_char_width_x_height(ch: char) -> f64 {
+    if is_wide_char(ch) {
+        return 2.0;
+    }
+    if INLINE_NARROW_CHARS.contains(ch) {
+        return 0.55;
+    }
+    if INLINE_BROAD_CHARS.contains(ch) {
+        return 1.5;
+    }
+    if ch.is_ascii_uppercase() { 1.25 } else { 1.0 }
+}
+
+/// Returns the UTF-16 code-unit boundary in `line` nearest to `x` points from its start,
+/// given a font's `x_height`.
+pub fn boundary_at_x(line: &str, x: f64, x_height: f64) -> u32 {
+    if !x.is_finite() || !x_height.is_finite() || x <= 0.0 || x_height <= 0.0 {
+        return 0;
+    }
+    let mut walked = 0.0;
+    let mut index: u32 = 0;
+    for ch in line.chars() {
+        let width = inline_char_width_x_height(ch) * x_height;
+        if walked + width / 2.0 >= x {
+            return index;
+        }
+        walked += width;
+        index = index.saturating_add(ch.len_utf16() as u32);
+    }
+    index
+}
+
 fn char_em_width(ch: char) -> f64 {
     if ch.is_control() {
         return 0.0;
@@ -197,4 +232,26 @@ pub fn truncate_text(text: &str, max_width: f64, font_size: f64, bold: bool, mea
         kept = next;
     }
     format!("{}{ellipsis}", kept.trim_end())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boundary_at_x_handles_zero_latin_cjk_and_surrogate_pairs() {
+        assert_eq!(boundary_at_x("hello", 0.0, 8.0), 0);
+        assert_eq!(boundary_at_x("hello", -5.0, 8.0), 0);
+        assert_eq!(boundary_at_x("hello", 20.0, 0.0), 0);
+        assert_eq!(boundary_at_x("hello", f64::NAN, 8.0), 0);
+
+        // Two wide CJK chars at x_height=10 -> each 20pt wide: midpoint of char 0 is 10pt, char 1 is 30pt.
+        assert_eq!(boundary_at_x("你好", 9.0, 10.0), 0);
+        assert_eq!(boundary_at_x("你好", 15.0, 10.0), 1);
+        assert_eq!(boundary_at_x("你好", 35.0, 10.0), 2);
+
+        // Emoji is 2 UTF-16 code units.
+        assert_eq!(boundary_at_x("🎉a", 25.0, 10.0), 2);
+        assert_eq!(boundary_at_x("🎉a", 40.0, 10.0), 3);
+    }
 }

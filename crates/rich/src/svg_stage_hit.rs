@@ -147,7 +147,7 @@ impl StagePalette {
 
     fn css_style_block(&self) -> String {
         format!(
-            "<style type=\"text/css\">:root, svg {{ --vv-bg: {}; --vv-surface: {}; --vv-ink: {}; --vv-muted: {}; --vv-line: {}; --vv-accent: {}; --vv-accent-soft: {}; --vv-ok: {}; --vv-warn: {}; --vv-water: {}; }}</style>",
+            "<style type=\"text/css\">:root, svg {{ font-family: {DIAGRAM_FONT_SANS}; --vv-bg: {}; --vv-surface: {}; --vv-ink: {}; --vv-muted: {}; --vv-line: {}; --vv-accent: {}; --vv-accent-soft: {}; --vv-ok: {}; --vv-warn: {}; --vv-water: {}; }}</style>",
             self.bg, self.surface, self.ink, self.muted, self.line, self.accent, self.accent_soft, self.ok, self.warn, self.water
         )
     }
@@ -249,6 +249,18 @@ impl RewriteCtx {
 /// Instruments an SVG document with Papertrails Light/Dark theme tokens, dynamic `state_json`
 /// bindings, step dimming (`opacity="0.24"`), and `usvg`-derived normalized hit boxes.
 pub fn prepare_svg_stage(svg_markup: &str, state_json: Option<&str>, active_step: Option<u32>, dark: bool) -> Result<PreparedSvgStage, String> {
+    let state = parse_state_map(state_json);
+    prepare_svg_stage_with_state(svg_markup, &state, active_step, dark)
+}
+
+/// Instruments an SVG document with Papertrails Light/Dark theme tokens, dynamic `state`
+/// bindings, step dimming (`opacity="0.24"`), and `usvg`-derived normalized hit boxes.
+pub fn prepare_svg_stage_with_state(
+    svg_markup: &str,
+    state: &BTreeMap<String, serde_json::Value>,
+    active_step: Option<u32>,
+    dark: bool,
+) -> Result<PreparedSvgStage, String> {
     let trimmed = svg_markup.trim();
     if trimmed.is_empty() {
         return Err("SVG markup is empty".to_owned());
@@ -260,10 +272,9 @@ pub fn prepare_svg_stage(svg_markup: &str, state_json: Option<&str>, active_step
         return Err("root element must be <svg>".to_owned());
     }
 
-    let state = parse_state_map(state_json);
     let mut ctx = RewriteCtx {
         palette: StagePalette::for_mode(dark),
-        state,
+        state: state.clone(),
         active_step: active_step.unwrap_or(0),
         seq: 0,
         nodes: Vec::new(),
@@ -448,6 +459,7 @@ fn write_element(el: roxmltree::Node<'_, '_>, ctx: &mut RewriteCtx, is_root: boo
     out.push_str(tag);
 
     let mut has_xmlns = false;
+    let mut has_font_family = false;
     let mut emitted_id = false;
     let mut emitted_display = false;
     let mut emitted_opacity = false;
@@ -457,6 +469,9 @@ fn write_element(el: roxmltree::Node<'_, '_>, ctx: &mut RewriteCtx, is_root: boo
         let name = attr.name();
         if name == "xmlns" {
             has_xmlns = true;
+        }
+        if name == "font-family" {
+            has_font_family = true;
         }
         if name == "id" {
             emitted_id = true;
@@ -490,6 +505,9 @@ fn write_element(el: roxmltree::Node<'_, '_>, ctx: &mut RewriteCtx, is_root: boo
 
     if is_root && !has_xmlns {
         write_attr("xmlns", "http://www.w3.org/2000/svg", out);
+    }
+    if is_root && !has_font_family {
+        write_attr("font-family", DIAGRAM_FONT_SANS, out);
     }
     if !svg_id.is_empty() && !emitted_id {
         write_attr("id", &svg_id, out);

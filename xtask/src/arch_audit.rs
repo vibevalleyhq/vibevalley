@@ -83,8 +83,8 @@ pub const SERVER_SYNC_PROCESS_CEILING: usize = 0;
 pub const BLOCKING_REQWEST_CEILING: usize = 0;
 
 /// Shrink-only ceiling for non-test `serde_json::from_value` / `from_str` decoding into
-/// slice/feed types (`BoardSlice`, `SessionsSlice`, `CollabSlice`, `InboxSlice`, `OpsSlice`,
-/// `FarmFrame`, `LiveEvent`) under `apps/mac/src/{island*.rs,diorama/**,shell/**}`.
+/// in-process slice/feed types (`*Slice`, `SliceBundle`, `FarmFrame`, `LiveEvent`) under
+/// non-gateway `apps/mac/src/**` modules (everything outside `hosted/`, `debug/`, `vdp_bus.rs`, `applet/`, `update/`).
 /// Initialized to 0: desktop consumers subscribe to typed `StateFeed` slices directly.
 pub const MAC_JSON_SLICE_DECODE_CEILING: usize = 0;
 
@@ -178,7 +178,7 @@ const WELL_KNOWN_MODULES: &[&str] = &[
     "lib",
 ];
 const NON_JSON_VALUE_PREFIXES: &[&str] = &["sea_orm", "sea_query", "sqlx", "toml", "yaml", "serde_yaml"];
-const MAC_FORBIDDEN_JSON_SLICE_TYPES: &[&str] = &["BoardSlice", "SessionsSlice", "CollabSlice", "InboxSlice", "OpsSlice", "FarmFrame", "LiveEvent"];
+const MAC_FORBIDDEN_JSON_FEED_TYPES: &[&str] = &["SliceBundle", "FarmFrame", "LiveEvent"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -1218,13 +1218,24 @@ fn collect_blocking_reqwest_sites(file_path: &str, tokens: &[Token], refs: &[Pat
 }
 
 fn is_mac_typed_slice_consumer_path(path: &str) -> bool {
-    (path.starts_with("apps/mac/src/island") && path.ends_with(".rs")) || path.starts_with("apps/mac/src/diorama/") || path.starts_with("apps/mac/src/shell/")
+    path.starts_with("apps/mac/src/")
+        && path.ends_with(".rs")
+        && !path.starts_with("apps/mac/src/hosted/")
+        && !path.starts_with("apps/mac/src/debug/")
+        && !path.starts_with("apps/mac/src/applet/")
+        && !path.starts_with("apps/mac/src/update/")
+        && path != "apps/mac/src/vdp_bus.rs"
+}
+
+fn is_forbidden_slice_type_name(name: &str) -> bool {
+    (name.len() > "Slice".len() && name.ends_with("Slice") && name.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        || MAC_FORBIDDEN_JSON_FEED_TYPES.contains(&name)
 }
 
 fn tokens_mention_forbidden_slice_type(slice: &[Token]) -> bool {
     slice
         .iter()
-        .any(|t| t.kind == TokenKind::Ident && MAC_FORBIDDEN_JSON_SLICE_TYPES.contains(&t.text.as_str()))
+        .any(|t| t.kind == TokenKind::Ident && is_forbidden_slice_type_name(t.text.as_str()))
 }
 
 fn typed_let_targets_forbidden_slice(tokens: &[Token], call_start: usize) -> bool {
@@ -2381,9 +2392,9 @@ fn run_arch_audit_on_files(files: &[SourceFile], existing_legacy_dirs: &BTreeSet
         ArchAuditRule::NoJsonSliceDecodeInMac,
         &mac_json_slice_decode_sites,
         config.mac_json_slice_decode_ceiling,
-        "apps/mac/src/{island*.rs,diorama/**,shell/**}",
+        "non-gateway apps/mac/src/**",
         "`serde_json::from_value`/`from_str` slice/feed decode site(s)",
-        "Subscribe to typed `StateFeed` slices (`subscribe_*_typed`) or typed server snapshot accessors instead of JSON-decoding `BoardSlice`/`SessionsSlice`/`CollabSlice`/`InboxSlice`/`OpsSlice`/`FarmFrame`/`LiveEvent`.",
+        "Subscribe to typed `StateFeed` slices (`subscribe_*_typed`) or typed server snapshot accessors instead of JSON-decoding `*Slice`, `SliceBundle`, `FarmFrame`, or `LiveEvent` outside gateway modules.",
     );
 
     // Rule 18: no-non-export-png-data-url
@@ -3591,20 +3602,30 @@ pub fn bad_diorama(v: serde_json::Value) -> Result<(), serde_json::Error> {
 }
 "#,
         );
+        dir.write(
+            "apps/mac/src/status_bar.rs",
+            r#"pub fn bad_non_gateway(raw: &str, v: serde_json::Value) {
+    let _ = serde_json::from_str::<NotesSlice>(raw);
+    let _b: SliceBundle = serde_json::from_value(v).unwrap();
+}
+"#,
+        );
 
         let dirty = audit_server_architecture_strict(&dir.0).unwrap();
-        assert_eq!(dirty.mac_json_slice_decode_count, 5);
+        assert_eq!(dirty.mac_json_slice_decode_count, 7);
         assert_eq!(
             tags(&dirty.violations),
             vec!["no-json-slice-decode-in-mac@apps/mac/src/diorama/view/bridge.rs:3"]
         );
         let details = &dirty.violations[0].details;
-        assert_eq!(details.len(), 5);
+        assert_eq!(details.len(), 7);
         assert!(details.iter().any(|d| d.contains("apps/mac/src/diorama/view/bridge.rs:3")));
         assert!(details.iter().any(|d| d.contains("apps/mac/src/diorama/view/bridge.rs:4")));
         assert!(details.iter().any(|d| d.contains("apps/mac/src/island_glance.rs:1")));
         assert!(details.iter().any(|d| d.contains("apps/mac/src/shell/palette.rs:2")));
         assert!(details.iter().any(|d| d.contains("apps/mac/src/shell/palette.rs:3")));
+        assert!(details.iter().any(|d| d.contains("apps/mac/src/status_bar.rs:2")));
+        assert!(details.iter().any(|d| d.contains("apps/mac/src/status_bar.rs:3")));
     }
 
     #[test]

@@ -780,7 +780,7 @@ impl RemoteSessionInner {
                 seq: err_seq,
                 agent_path: Vec::new(),
                 at_ms,
-                kind: EventKind::Error { message: reason },
+                kind: EventKind::Error { message: reason, code: None },
             },
         );
         if state.fold.turn_active() {
@@ -1029,6 +1029,7 @@ impl Session for RemoteSession {
         Box::pin(async move {
             let (allow, answer) = match decision {
                 InteractionDecision::Select { option_id } => (true, Some(option_id)),
+                InteractionDecision::SelectMany { option_ids } => (true, Some(option_ids.join(","))),
                 InteractionDecision::Custom { text } => (true, Some(text)),
                 InteractionDecision::Cancel => (false, None),
             };

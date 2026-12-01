@@ -48,8 +48,9 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
     // An issue's agent is a profile: a name becomes its id, and the session
     // runs on the profile's runtime.
     let unassigned = issue["id"].as_str().unwrap().to_string();
-    let refused = call("issue.status.previewUpdate", json!({ "id": unassigned, "status": "todo" }));
-    assert_eq!(refused.biz_code, vibevalley_protocol::BizCode::IssueRefused.code(), "{}", refused.message);
+    // regression: with no agent, todo is a plain lane move, not a refused start.
+    let tracked = call("issue.status.previewUpdate", json!({ "id": unassigned, "status": "todo" }));
+    assert_eq!(tracked.biz_code, 0, "{}", tracked.message);
     let mut helper = vibevalley_runtime::rt::block_on(app.test_internals().agent.profile.store.install_template_async("reviewer")).unwrap();
     helper.runtime = "scripted".into();
     helper.name = "小帮手".into();

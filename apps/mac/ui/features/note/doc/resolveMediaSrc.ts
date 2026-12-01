@@ -1,8 +1,8 @@
 import { computed, context, type JSX } from "nsh";
 
 import type { NoteFileContent, NoteId } from "@vibevalley/protocol";
-import { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "@vibevalley/protocol/rules";
 import { noteId as toNoteId } from "@vibevalley/protocol/schema";
+import { extractAttachmentIdFromSrc, normalizeNoteAssetPath, resolveResourceUri } from "@vibevalley/protocol/ui";
 
 import { useDesignHost } from "../../../design/host";
 import { api } from "../../../infra/api";

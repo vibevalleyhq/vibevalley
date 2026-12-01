@@ -105,6 +105,7 @@ struct RunQueryRow {
     spent: Option<String>,
     subagents: Option<String>,
     needs_reconciliation: bool,
+    fix: Option<String>,
 }
 
 fn read_session(r: SessionQueryRow, subagents: Option<String>) -> DbResult<Session> {
@@ -144,6 +145,7 @@ fn read_run(r: RunQueryRow) -> DbResult<Run> {
         spent: r.spent.map(read_db_json).transpose()?,
         subagents: r.subagents.map(read_db_json).transpose()?,
         needs_reconciliation: r.needs_reconciliation,
+        fix: r.fix.map(read_db_word).transpose()?,
     })
 }
 
@@ -263,6 +265,7 @@ fn run_select() -> SelectStatement {
     ])
     .expr_as(Expr::col((r_alias.clone(), session_run::Column::SubagentSummary)), Alias::new("subagents"))
     .column((r_alias.clone(), session_run::Column::NeedsReconciliation))
+    .column((r_alias.clone(), session_run::Column::Fix))
     .from_as(session_run::Entity, r_alias);
     q
 }
@@ -530,6 +533,7 @@ async fn put_run_impl<C: ConnectionTrait>(db: &C, r: &Run) -> DbResult<()> {
         summary: Set(r.summary.clone()),
         spent: Set(r.spent.as_ref().map(db_json).transpose()?),
         needs_reconciliation: Set(r.needs_reconciliation),
+        fix: Set(r.fix.as_ref().map(db_word).transpose()?),
         ..Default::default()
     };
     let on_conflict = OnConflict::column(session_run::Column::Id)
@@ -543,6 +547,7 @@ async fn put_run_impl<C: ConnectionTrait>(db: &C, r: &Run) -> DbResult<()> {
             session_run::Column::Summary,
             session_run::Column::Spent,
             session_run::Column::NeedsReconciliation,
+            session_run::Column::Fix,
         ])
         .to_owned();
     session_run::Entity::insert(model).on_conflict(on_conflict).exec(db).await?;

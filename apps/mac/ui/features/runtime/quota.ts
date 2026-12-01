@@ -14,7 +14,10 @@ export function windowLabel(label: string) {
   if (label === "Current session") return t("web.runtime.quota.session");
   if (label === "Weekly included usage") return t("web.runtime.quota.weekly");
   const week = /^Current week \((.+)\)$/u.exec(label);
-  if (week?.[1]) return t("web.runtime.quota.week", { models: week[1] });
+  if (week?.[1]) {
+    const scope = week[1] === "all models" ? t("web.runtime.quota.allModels") : week[1] === "OAuth apps" ? t("web.runtime.quota.oauthApps") : week[1];
+    return t("web.runtime.quota.week", { models: scope });
+  }
   return label.replace(/·\s*1 week/u, t("web.runtime.quota.oneWeek"));
 }
 

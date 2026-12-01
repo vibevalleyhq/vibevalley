@@ -39,6 +39,7 @@ interface MediaAnnotationOverlayProps {
   readonly unresolvedOnly: boolean;
   readonly addMode?: boolean | undefined;
   readonly editable?: boolean | undefined;
+  readonly renderPopover?: boolean | undefined;
   readonly selectedId?: string | undefined;
   readonly issues?: readonly Issue[] | undefined;
   readonly onSelect?: ((id: string | undefined) => void) | undefined;
@@ -47,6 +48,175 @@ interface MediaAnnotationOverlayProps {
   readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
   readonly onCreateIssue?: ((ann: MediaAnnotation) => Promise<IssueId | undefined> | IssueId | undefined) | undefined;
   readonly onJumpToBaseRow?: ((rowId: string, annId: string) => void) | undefined;
+}
+
+interface AnnotationInspectorCardProps {
+  readonly ann: MediaAnnotation;
+  readonly editable?: boolean | undefined;
+  readonly isEditing: boolean;
+  readonly issues?: readonly Issue[] | undefined;
+  readonly class?: string | undefined;
+  readonly style?: Record<string, number> | undefined;
+  readonly onToggleEdit: () => void;
+  readonly onClose: () => void;
+  readonly onUpdate: (patch: Partial<MediaAnnotation>) => void;
+  readonly onDelete: () => void;
+  readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
+  readonly onCreateIssue?: ((ann: MediaAnnotation) => void) | undefined;
+  readonly onJumpToBaseRow?: ((rowId: string, annId: string) => void) | undefined;
+}
+
+function AnnotationInspectorCard(props: AnnotationInspectorCardProps) {
+  const visual = () => severityVisualOf(props.ann.severity);
+  const isResolved = () => props.ann.status === "resolved";
+  const isEditing = () => props.isEditing && props.editable !== false;
+  const resolvedIssue = () => (props.ann.issueId ? resolveIssueRef(props.issues ?? [], props.ann.issueId) : undefined);
+
+  return (
+    <View
+      testID={`media-annot-popover-${props.ann.id}`}
+      class={props.class ?? "w-full gap-2 rounded-lg border border-line bg-elevated p-2.5 shadow-raise"}
+      style={props.style}
+    >
+      <VdpAnchor testId={`media-annot-popover-${props.ann.id}`} role="dialog" text={() => `${props.ann.title} ${props.ann.body ?? ""}`} />
+      <View class="flex-row items-center justify-between gap-1.5">
+        <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+          <View class={`h-5 min-w-5 items-center justify-center rounded-full px-1 ${isResolved() ? "bg-leaf" : visual().badgeBgClass}`}>
+            <Text class={`text-2xs font-bold tabular-nums ${isResolved() ? "text-paper" : visual().badgeTextClass}`}>{`#${props.ann.number}`}</Text>
+          </View>
+          <View
+            class={`rounded-xs px-1.5 py-px ${visual().pillBgClass}`}
+            style={visual().mixToken !== undefined ? { backgroundColor: mix("water", 0.14) } : undefined}
+          >
+            <Text class={`text-2xs font-semibold ${visual().pillTextClass}`}>{severityLabel(props.ann.severity)}</Text>
+          </View>
+          <View class={`rounded-xs px-1.5 py-px ${isResolved() ? "bg-ok-soft" : "bg-side"}`}>
+            <Text class={`text-2xs font-medium ${isResolved() ? "text-ok-ink" : "text-muted"}`}>
+              {isResolved() ? t("web.note.annotation.status.resolved") : t("web.note.annotation.status.open")}
+            </Text>
+          </View>
+        </View>
+        <IconButton icon="close" size={12} label={t("web.base.lightbox.close")} testid={`media-annot-close-${props.ann.id}`} onClick={props.onClose} />
+      </View>
+
+      <If
+        when={isEditing()}
+        else={
+          <View class="gap-1">
+            <Text class="text-xs font-semibold text-ink">{props.ann.title}</Text>
+            <If when={props.ann.body}>{(body) => <Text class="text-xs leading-relaxed text-muted">{body()}</Text>}</If>
+            <If when={props.ann.author}>{(author) => <Text class="text-2xs text-faint">{author()}</Text>}</If>
+          </View>
+        }
+      >
+        <View class="gap-1.5">
+          <View class="flex-row items-center gap-1">
+            <Each of={ANNOTATION_SEVERITIES} key={(sev) => sev}>
+              {(sev) => {
+                const sevVis = () => severityVisualOf(sev());
+                const active = () => props.ann.severity === sev();
+                return (
+                  <View
+                    role="button"
+                    testID={`media-annot-sev-${sev()}-${props.ann.id}`}
+                    onPress={() => props.onUpdate({ severity: sev() })}
+                    class={`rounded-xs border px-1.5 py-0.5 ${active() ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"}`}
+                  >
+                    <Text class={`text-2xs font-semibold ${sevVis().pillTextClass}`}>{severityLabel(sev())}</Text>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+          <TextInput
+            testID={`media-annot-title-input-${props.ann.id}`}
+            value={props.ann.title}
+            placeholder={t("web.note.annotation.titlePlaceholder")}
+            onInput={(v) => props.onUpdate({ title: v })}
+          />
+          <TextArea
+            testID={`media-annot-body-input-${props.ann.id}`}
+            rows={2}
+            value={props.ann.body ?? ""}
+            placeholder={t("web.note.annotation.bodyPlaceholder")}
+            onInput={(v) => props.onUpdate({ body: v || undefined })}
+            class="text-xs"
+          />
+        </View>
+      </If>
+
+      <View class="flex-row flex-wrap items-center justify-between gap-1 border-t border-line pt-1.5">
+        <View class="flex-row flex-wrap items-center gap-1">
+          <If when={props.editable !== false}>
+            <Button
+              size="compact"
+              tone={isResolved() ? "plain" : "quiet"}
+              icon={isResolved() ? "refresh" : "check"}
+              testID={`media-annot-resolve-${props.ann.id}`}
+              onPress={() => props.onUpdate({ status: isResolved() ? "open" : "resolved" })}
+            >
+              {isResolved() ? t("web.note.annotation.reopen") : t("web.note.annotation.resolve")}
+            </Button>
+          </If>
+          <If when={props.ann.baseRowId !== undefined && props.onJumpToBaseRow !== undefined}>
+            <IconButton
+              icon="link"
+              size={12}
+              label={t("web.note.annotation.jumpToRow")}
+              testid={`media-annot-jump-row-${props.ann.id}`}
+              onClick={() => props.onJumpToBaseRow?.(props.ann.baseRowId!, props.ann.id)}
+            />
+          </If>
+          <If
+            when={props.ann.issueId}
+            else={
+              <If when={props.onCreateIssue !== undefined}>
+                <Button
+                  size="compact"
+                  tone="quiet"
+                  icon="issues"
+                  testID={`media-annot-create-issue-${props.ann.id}`}
+                  onPress={() => props.onCreateIssue?.(props.ann)}
+                >
+                  {t("web.note.annotation.createIssue")}
+                </Button>
+              </If>
+            }
+          >
+            {(issId) => (
+              <Button
+                size="compact"
+                tone="quiet"
+                icon="issues"
+                testID={`media-annot-issue-${props.ann.id}`}
+                onPress={() => props.onOpenIssue?.(resolvedIssue()?.id ?? issId())}
+              >
+                {resolvedIssue() ? `#${resolvedIssue()!.number}` : t("web.note.annotation.openIssue")}
+              </Button>
+            )}
+          </If>
+        </View>
+        <If when={props.editable !== false}>
+          <View class="flex-row items-center gap-0.5">
+            <IconButton
+              icon={isEditing() ? "check" : "edit"}
+              size={12}
+              label={isEditing() ? t("web.note.annotation.save") : t("web.note.annotation.edit")}
+              testid={`media-annot-edit-${props.ann.id}`}
+              onClick={props.onToggleEdit}
+            />
+            <IconButton
+              icon="delete"
+              size={12}
+              label={t("web.note.annotation.delete")}
+              testid={`media-annot-delete-${props.ann.id}`}
+              onClick={props.onDelete}
+            />
+          </View>
+        </If>
+      </View>
+    </View>
+  );
 }
 
 export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
@@ -86,7 +256,8 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
     const px = inspectedPixelRect();
     if (!px) return { left: 8, top: 8 };
     const isEdit = editingId() === inspected()?.id;
-    return popoverPositionForRect(px, props.containerWidth, props.containerHeight, 268, isEdit ? 236 : 156);
+    const avoidRects = visible().map((a) => normalizedRectToPixels(a.rect, frame()));
+    return popoverPositionForRect(px, props.containerWidth, props.containerHeight, 268, isEdit ? 236 : 156, avoidRects);
   });
 
   const refreshOrigin = (after?: () => void) => {
@@ -289,168 +460,28 @@ export function MediaAnnotationOverlay(props: MediaAnnotationOverlayProps) {
         }}
       </Each>
 
-      <If when={inspected()}>
-        {(ann) => {
-          const visual = () => severityVisualOf(ann().severity);
-          const isResolved = () => ann().status === "resolved";
-          const isEditing = () => editingId() === ann().id && props.editable !== false;
-          const resolvedIssue = () => (ann().issueId ? resolveIssueRef(props.issues ?? [], ann().issueId!) : undefined);
-          return (
-            <View
-              testID={`media-annot-popover-${ann().id}`}
-              class="absolute z-30 w-68 gap-2 rounded-lg border border-line-strong bg-elevated p-2.5 shadow-float"
-              style={{ left: popoverPos().left, top: popoverPos().top }}
-            >
-              <VdpAnchor testId={`media-annot-popover-${ann().id}`} role="dialog" text={() => `${ann().title} ${ann().body ?? ""}`} />
-              <View class="flex-row items-center justify-between gap-1.5">
-                <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                  <View class={`h-5 min-w-5 items-center justify-center rounded-full px-1 ${isResolved() ? "bg-leaf" : visual().badgeBgClass}`}>
-                    <Text class={`text-2xs font-bold tabular-nums ${isResolved() ? "text-paper" : visual().badgeTextClass}`}>{`#${ann().number}`}</Text>
-                  </View>
-                  <View
-                    class={`rounded-xs px-1.5 py-px ${visual().pillBgClass}`}
-                    style={visual().mixToken !== undefined ? { backgroundColor: mix("water", 0.14) } : undefined}
-                  >
-                    <Text class={`text-2xs font-semibold ${visual().pillTextClass}`}>{severityLabel(ann().severity)}</Text>
-                  </View>
-                  <View class={`rounded-xs px-1.5 py-px ${isResolved() ? "bg-ok-soft" : "bg-side"}`}>
-                    <Text class={`text-2xs font-medium ${isResolved() ? "text-ok-ink" : "text-muted"}`}>
-                      {isResolved() ? t("web.note.annotation.status.resolved") : t("web.note.annotation.status.open")}
-                    </Text>
-                  </View>
-                </View>
-                <IconButton
-                  icon="close"
-                  size={12}
-                  label={t("web.base.lightbox.close")}
-                  testid={`media-annot-close-${ann().id}`}
-                  onClick={() => {
-                    editingId.set(undefined);
-                    hoveredId.set(undefined);
-                    props.onSelect?.(undefined);
-                  }}
-                />
-              </View>
-
-              <If
-                when={isEditing()}
-                else={
-                  <View class="gap-1">
-                    <Text class="text-xs font-semibold text-ink">{ann().title}</Text>
-                    <If when={ann().body}>{(body) => <Text class="text-xs leading-relaxed text-muted">{body()}</Text>}</If>
-                    <If when={ann().author}>{(author) => <Text class="text-2xs text-faint">{author()}</Text>}</If>
-                  </View>
-                }
-              >
-                <View class="gap-1.5">
-                  <View class="flex-row items-center gap-1">
-                    <Each of={ANNOTATION_SEVERITIES} key={(sev) => sev}>
-                      {(sev) => {
-                        const sevVis = () => severityVisualOf(sev());
-                        const active = () => ann().severity === sev();
-                        return (
-                          <View
-                            role="button"
-                            testID={`media-annot-sev-${sev()}-${ann().id}`}
-                            onPress={() => updateAnnotation(ann().id, { severity: sev() })}
-                            class={`rounded-xs border px-1.5 py-0.5 ${active() ? "border-focus bg-selected" : "border-line bg-page hover:bg-hover"}`}
-                          >
-                            <Text class={`text-2xs font-semibold ${sevVis().pillTextClass}`}>{severityLabel(sev())}</Text>
-                          </View>
-                        );
-                      }}
-                    </Each>
-                  </View>
-                  <TextInput
-                    testID={`media-annot-title-input-${ann().id}`}
-                    value={ann().title}
-                    placeholder={t("web.note.annotation.titlePlaceholder")}
-                    onInput={(v) => updateAnnotation(ann().id, { title: v })}
-                  />
-                  <TextArea
-                    testID={`media-annot-body-input-${ann().id}`}
-                    rows={2}
-                    value={ann().body ?? ""}
-                    placeholder={t("web.note.annotation.bodyPlaceholder")}
-                    onInput={(v) => updateAnnotation(ann().id, { body: v || undefined })}
-                    class="text-xs"
-                  />
-                </View>
-              </If>
-
-              <View class="flex-row flex-wrap items-center justify-between gap-1 border-t border-line pt-1.5">
-                <View class="flex-row flex-wrap items-center gap-1">
-                  <If when={props.editable !== false}>
-                    <Button
-                      size="compact"
-                      tone={isResolved() ? "plain" : "quiet"}
-                      icon={isResolved() ? "refresh" : "check"}
-                      testID={`media-annot-resolve-${ann().id}`}
-                      onPress={() => updateAnnotation(ann().id, { status: isResolved() ? "open" : "resolved" })}
-                    >
-                      {isResolved() ? t("web.note.annotation.reopen") : t("web.note.annotation.resolve")}
-                    </Button>
-                  </If>
-                  <If when={ann().baseRowId !== undefined && props.onJumpToBaseRow !== undefined}>
-                    <IconButton
-                      icon="link"
-                      size={12}
-                      label={t("web.note.annotation.jumpToRow")}
-                      testid={`media-annot-jump-row-${ann().id}`}
-                      onClick={() => props.onJumpToBaseRow?.(ann().baseRowId!, ann().id)}
-                    />
-                  </If>
-                  <If
-                    when={ann().issueId}
-                    else={
-                      <If when={props.onCreateIssue !== undefined}>
-                        <Button
-                          size="compact"
-                          tone="quiet"
-                          icon="issues"
-                          testID={`media-annot-create-issue-${ann().id}`}
-                          onPress={() => createIssueForAnnotation(ann())}
-                        >
-                          {t("web.note.annotation.createIssue")}
-                        </Button>
-                      </If>
-                    }
-                  >
-                    {(issId) => (
-                      <Button
-                        size="compact"
-                        tone="quiet"
-                        icon="issues"
-                        testID={`media-annot-issue-${ann().id}`}
-                        onPress={() => props.onOpenIssue?.(resolvedIssue()?.id ?? issId())}
-                      >
-                        {resolvedIssue() ? `#${resolvedIssue()!.number}` : t("web.note.annotation.openIssue")}
-                      </Button>
-                    )}
-                  </If>
-                </View>
-                <If when={props.editable !== false}>
-                  <View class="flex-row items-center gap-0.5">
-                    <IconButton
-                      icon={isEditing() ? "check" : "edit"}
-                      size={12}
-                      label={isEditing() ? t("web.note.annotation.save") : t("web.note.annotation.edit")}
-                      testid={`media-annot-edit-${ann().id}`}
-                      onClick={() => editingId.set(isEditing() ? undefined : ann().id)}
-                    />
-                    <IconButton
-                      icon="delete"
-                      size={12}
-                      label={t("web.note.annotation.delete")}
-                      testid={`media-annot-delete-${ann().id}`}
-                      onClick={() => deleteAnnotation(ann().id)}
-                    />
-                  </View>
-                </If>
-              </View>
-            </View>
-          );
-        }}
+      <If when={props.renderPopover !== false ? inspected() : undefined}>
+        {(ann) => (
+          <AnnotationInspectorCard
+            ann={ann()}
+            editable={props.editable}
+            isEditing={editingId() === ann().id}
+            issues={props.issues}
+            class="absolute z-30 w-68 gap-2 rounded-lg border border-line-strong bg-elevated p-2.5 shadow-float"
+            style={{ left: popoverPos().left, top: popoverPos().top }}
+            onToggleEdit={() => editingId.set(editingId() === ann().id ? undefined : ann().id)}
+            onClose={() => {
+              editingId.set(undefined);
+              hoveredId.set(undefined);
+              props.onSelect?.(undefined);
+            }}
+            onUpdate={(patch) => updateAnnotation(ann().id, patch)}
+            onDelete={() => deleteAnnotation(ann().id)}
+            onOpenIssue={props.onOpenIssue}
+            onCreateIssue={props.onCreateIssue ? createIssueForAnnotation : undefined}
+            onJumpToBaseRow={props.onJumpToBaseRow}
+          />
+        )}
       </If>
     </View>
   );
@@ -484,6 +515,7 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
   const unresolvedOnly = signal(false);
   const addMode = signal(false);
   const localSelectedId = signal<string | undefined>(undefined);
+  const stageEditingId = signal<string | undefined>(undefined);
   const wrapWidth = signal(0);
   const bounds = signal({ width: 0, height: 0 });
   const natural = signal<{ readonly src: string; readonly width: number; readonly height: number } | undefined>(undefined);
@@ -510,9 +542,33 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
   });
 
   const activeSelectedId = computed(() => (props.onSelectAnnotation !== undefined ? props.selectedAnnotationId : localSelectedId()));
+  const selectedAnnotation = computed(() => {
+    const id = activeSelectedId();
+    if (id === undefined) return undefined;
+    return filterVisibleAnnotations(props.annotations, showOverlay(), unresolvedOnly()).find((a) => a.id === id);
+  });
   const handleSelect = (id: string | undefined) => {
+    if (id === undefined) stageEditingId.set(undefined);
     if (props.onSelectAnnotation !== undefined) props.onSelectAnnotation(id);
     else localSelectedId.set(id);
+  };
+  const updateStageAnnotation = (id: string, patch: Partial<MediaAnnotation>) => {
+    const next = untracked(() => props.annotations).map((item) => (item.id === id ? { ...item, ...patch } : item));
+    props.onChangeAnnotations?.(next);
+  };
+  const deleteStageAnnotation = (id: string) => {
+    const next = untracked(() => props.annotations).filter((item) => item.id !== id);
+    props.onChangeAnnotations?.(next);
+    if (untracked(stageEditingId) === id) stageEditingId.set(undefined);
+    if (untracked(activeSelectedId) === id) handleSelect(undefined);
+  };
+  const createIssueForStageAnnotation = (ann: MediaAnnotation) => {
+    if (!props.onCreateIssue) return;
+    void Promise.resolve(props.onCreateIssue(ann)).then((madeId) => {
+      if (madeId !== undefined) {
+        updateStageAnnotation(ann.id, { issueId: madeId });
+      }
+    });
   };
 
   const openCount = computed(() => props.annotations.filter((a) => a.status !== "resolved").length);
@@ -693,6 +749,7 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
           unresolvedOnly={unresolvedOnly()}
           addMode={addMode()}
           editable={props.editable}
+          renderPopover={false}
           selectedId={activeSelectedId()}
           issues={props.issues}
           onSelect={handleSelect}
@@ -703,6 +760,24 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
           onJumpToBaseRow={props.onJumpToBaseRow}
         />
       </View>
+
+      <If when={selectedAnnotation()}>
+        {(ann) => (
+          <AnnotationInspectorCard
+            ann={ann()}
+            editable={props.editable}
+            isEditing={stageEditingId() === ann().id}
+            issues={props.issues}
+            onToggleEdit={() => stageEditingId.set(stageEditingId() === ann().id ? undefined : ann().id)}
+            onClose={() => handleSelect(undefined)}
+            onUpdate={(patch) => updateStageAnnotation(ann().id, patch)}
+            onDelete={() => deleteStageAnnotation(ann().id)}
+            onOpenIssue={props.onOpenIssue}
+            onCreateIssue={props.onCreateIssue ? createIssueForStageAnnotation : undefined}
+            onJumpToBaseRow={props.onJumpToBaseRow}
+          />
+        )}
+      </If>
 
       <If when={showOverlay() && totalCount() > 0}>
         <View testID={`media-annot-strip-${props.scopeId}`} class="flex-row flex-wrap items-center gap-1.5 pt-0.5">

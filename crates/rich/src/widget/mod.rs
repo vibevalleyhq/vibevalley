@@ -6,6 +6,8 @@ pub mod sdk;
 
 use nsh_core::prelude::*;
 
+use crate::wire::JsonObject;
+
 /// Props of [`VvWidget`].
 #[derive(Debug, Clone, Copy, PartialEq, Props)]
 pub struct VvWidgetProps {
@@ -20,9 +22,9 @@ pub struct VvWidgetProps {
     /// Optional JSON object string of read-only props exposed at `vv.context.props`.
     #[prop(default)]
     pub props_json: Prop<Option<SharedString>>,
-    /// Optional JSON object string of collaborative widget state (`vv.state`).
+    /// Optional collaborative widget state object (`vv.state`).
     #[prop(default)]
-    pub state_json: Prop<Option<SharedString>>,
+    pub state: Prop<Option<JsonObject>>,
     /// Optional JSON object string of host context (`note`, `base`, `issue`) for `vv.context`.
     #[prop(default)]
     pub context_json: Prop<Option<SharedString>>,
@@ -48,18 +50,67 @@ pub struct VvWidgetStateEvent {
     pub patch_json: SharedString,
 }
 
+/// Typed action payload fields emitted by [`VvWidgetActionEvent`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvWidgetActionPayload {
+    /// Text to copy for `"copy"` actions.
+    pub text: Option<SharedString>,
+    /// Target route or file path for `"navigate"` / `"suggest"` actions.
+    pub path: Option<SharedString>,
+    /// Target URL or href for `"navigate"` actions.
+    pub href: Option<SharedString>,
+    /// Proposed file content for `"suggest"` actions.
+    pub content: Option<SharedString>,
+    /// Proposed patch text for `"suggest"` actions.
+    pub patch: Option<SharedString>,
+    /// Human-readable summary for `"suggest"` actions.
+    pub summary: Option<SharedString>,
+    /// Fault kind identifier for `"askAgentFix"` actions.
+    pub kind: Option<SharedString>,
+    /// Fault error message for `"askAgentFix"` actions.
+    pub message: Option<SharedString>,
+    /// Fault source line number for `"askAgentFix"` actions.
+    pub line: Option<u32>,
+    /// Fault source column number for `"askAgentFix"` actions.
+    pub column: Option<u32>,
+    /// Widget source code attached to `"askAgentFix"` actions.
+    pub source: Option<SharedString>,
+}
+
+impl VvWidgetActionPayload {
+    /// Extracts typed action payload fields from a widget action's JSON value.
+    pub fn from_json_value(value: &serde_json::Value) -> Self {
+        let str_field = |k: &str| value.get(k).and_then(serde_json::Value::as_str).map(|s| SharedString::from(s.to_owned()));
+        let u32_field = |k: &str| value.get(k).and_then(serde_json::Value::as_u64).and_then(|n| u32::try_from(n).ok());
+        Self {
+            text: str_field("text"),
+            path: str_field("path"),
+            href: str_field("href"),
+            content: str_field("content"),
+            patch: str_field("patch"),
+            summary: str_field("summary"),
+            kind: str_field("kind"),
+            message: str_field("message"),
+            line: u32_field("line"),
+            column: u32_field("column"),
+            source: str_field("source"),
+        }
+    }
+}
+
 /// Payload emitted when a [`VvWidget`] control or fault card invokes `vv.action.*`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
 pub struct VvWidgetActionEvent {
     /// Action identifier (`"copy"`, `"navigate"`, `"suggest"`, `"askAgentFix"`, `"resetState"`, or custom).
     pub action: SharedString,
-    /// Serialized JSON payload associated with the action.
-    pub payload_json: SharedString,
+    /// Typed action payload decoded once on the Rust side.
+    pub payload: VvWidgetActionPayload,
     /// Serialized full JSON object snapshot of `vv.state` when the action fired.
     pub state_json: SharedString,
 }
 
 /// Events emitted by [`VvWidget`].
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum VvWidgetEvent {
     /// Fired when a widget interaction updates collaborative `vv.state`.

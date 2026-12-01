@@ -769,7 +769,7 @@ fn render_group(shell: &mut Shell, layout: &Layout, g: &Group, _: &mut Window, c
     });
 
     let mut bar = div()
-        .h(px(36.0))
+        .h(px(44.0))
         .flex_none()
         .flex()
         .flex_row()

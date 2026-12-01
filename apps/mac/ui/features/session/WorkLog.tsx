@@ -14,7 +14,6 @@ import { mix, tone } from "../../design/tone";
 import { useNow } from "../../infra/base/dom";
 import { ago, tookText } from "../../infra/base/format";
 import { useTimeout } from "../../infra/base/timer";
-import { localizeRuntimeError } from "../../infra/runtimeError";
 import { createEffect } from "../../infra/solid";
 import { createSessionProjection } from "./events";
 import {
@@ -25,6 +24,7 @@ import {
   EMPTY_TRAJECTORY,
   runLabel,
   runTitle,
+  runToolsSummary,
   type RunView,
   spanLabel,
   spansOf,
@@ -81,6 +81,7 @@ export function RunSteps(props: { session: string; run: string | undefined; orch
     };
   };
   const label = () => (props.run ? runLabel(steps(), props.orchestrator ?? false) : undefined);
+  const toolSummaries = () => (props.run ? runToolsSummary(steps()).slice(0, 3) : []);
   return (
     <If when={label()}>
       {(text) => (
@@ -90,7 +91,7 @@ export function RunSteps(props: { session: string; run: string | undefined; orch
             testID="run-steps"
             onPress={() => open.set(!open())}
             accessibilityState={{ expanded: open() }}
-            class={`flex-row items-center gap-1.5 self-start rounded-md border px-2 py-1 ${
+            class={`flex-row flex-wrap items-center gap-1.5 self-start rounded-md border px-2 py-1 ${
               open() ? "border-line bg-hover" : "border-transparent hover:border-line hover:bg-hover"
             }`}
           >
@@ -102,6 +103,16 @@ export function RunSteps(props: { session: string; run: string | undefined; orch
             </View>
             <Icon name="log" size={12} tone="muted" />
             <Text class="text-xs font-medium text-muted tabular-nums">{text()}</Text>
+            <Each of={toolSummaries()} key={(item) => item.name}>
+              {(item) => (
+                <View testID={`run-tool-${item().name}`} class="flex-row items-center gap-1 rounded-sm bg-hover px-1.5 py-px">
+                  <If when={item().failed}>
+                    <View testID={`run-tool-failed-${item().name}`} class="h-1.5 w-1.5 shrink-0 rounded-full bg-berry" />
+                  </If>
+                  <Text class="font-mono text-2xs text-muted">{item().name}</Text>
+                </View>
+              )}
+            </Each>
           </View>
           <If when={open()}>
             <RunClockLog steps={steps()} trajectory={runTrajectory()} />
@@ -206,7 +217,7 @@ function RunFold(props: {
       <If when={props.run.asked}>
         {(asked) => (
           <View class="border-b px-3 py-1.5" style={{ backgroundColor: mix("wheat", 0.12), borderColor: mix("line", 0.45) }}>
-            <Folded text={localizeRuntimeError(asked().text).text} lines={4} />
+            <Folded text={asked().text} lines={4} />
           </View>
         )}
       </If>
@@ -317,7 +328,7 @@ function Line(props: { mark: IconName; step: SessionEvent; now: number; kind: Li
       <View class="h-3.5 w-3.5 shrink-0 items-center justify-center">
         <Icon name={props.mark} size={12} tone={style().iconTone} />
       </View>
-      <Text class={`min-w-0 flex-1 text-xs tabular-nums ${style().text}`}>{props.text ?? localizeRuntimeError(props.step.text).text}</Text>
+      <Text class={`min-w-0 flex-1 text-xs tabular-nums ${style().text}`}>{props.text ?? props.step.text}</Text>
       <When at={props.step.time} now={props.now} />
     </View>
   );
@@ -331,7 +342,7 @@ export function WorkLogStep(props: { step: SessionEvent; now: number; readableIn
     <>
       <If when={type() === "user/message"}>
         <Box tint={mix("wheat", 0.12)} label={sub() ? t("web.session.log.subagentGot") : t("web.session.log.told")} step={props.step} now={props.now}>
-          <Folded text={localizeRuntimeError(props.step.text).text} lines={4} />
+          <Folded text={props.step.text} lines={4} />
         </Box>
       </If>
       <If when={type() === "memory/recalled"}>

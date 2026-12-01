@@ -29,7 +29,11 @@ fn unavailable(reason: impl Into<String>, settings: Option<VoiceFix>) -> ApiErro
     ApiError {
         biz_code: BizCode::VoiceUnavailable,
         message: reason.into(),
-        detail: ApiErrorDetail { next: None, settings },
+        detail: ApiErrorDetail {
+            next: None,
+            settings,
+            fix: None,
+        },
     }
 }
 

@@ -59,6 +59,24 @@ where
     handle().spawn(future)
 }
 
+/// Runs `future` on Tokio: inline when the caller is already inside a Tokio context, otherwise on the shared
+/// runtime. Async entry points that other executors poll (the GPUI main thread awaits the in-process bridge)
+/// go through this, because Tokio-bound I/O such as sqlx's pool panics when polled outside a Tokio context.
+pub async fn on_runtime<F>(future: F) -> F::Output
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    if Handle::try_current().is_ok() {
+        return future.await;
+    }
+    match handle().spawn(future).await {
+        Ok(out) => out,
+        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+        Err(err) => panic!("shared runtime dropped a bridged task: {err}"),
+    }
+}
+
 struct ThreadWaker {
     thread: Thread,
     notified: AtomicBool,
@@ -188,5 +206,20 @@ mod tests {
             "5 virtual minutes must complete instantaneously, took {:?}",
             wall_start.elapsed()
         );
+    }
+}
+
+#[cfg(test)]
+mod on_runtime_tests {
+    use super::*;
+
+    /// regression: a future that needs Tokio, polled by a non-Tokio executor, runs instead of panicking.
+    #[test]
+    fn a_tokio_future_completes_when_polled_outside_tokio() {
+        let out = block_on_park(on_runtime(async {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            Handle::current().runtime_flavor() == RuntimeFlavor::MultiThread
+        }));
+        assert!(out);
     }
 }

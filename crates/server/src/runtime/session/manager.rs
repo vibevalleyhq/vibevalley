@@ -152,6 +152,7 @@ async fn workspace_state_event_async(session: Session, sessions: &SessionEngine)
         pending_interactions: snap.pending_interactions,
         tokens: snap.tokens,
         swarm,
+        commands: snap.commands,
     }
 }
 

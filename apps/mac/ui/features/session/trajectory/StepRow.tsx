@@ -11,11 +11,11 @@ import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
-import { oneLine } from "../../../infra/base/format";
+import { singleLine } from "../../../infra/base/format";
 import { useTimeout } from "../../../infra/base/timer";
-import { localizeRuntimeError } from "../../../infra/runtimeError";
+import { fixHrefOf } from "../../../infra/readiness";
 import { createEffect, createMemo } from "../../../infra/solid";
-import { collapsedStepSummary, farmToolText, localizeCollapsedSummary, secondsText } from "../runs";
+import { collapsedStepSummary, collapsedSummaryText, farmToolText, secondsText } from "../runs";
 import { compactTokenBadge, type RowSpec, stepTextOf, tagToneOf } from "./model";
 
 export function Row(props: {
@@ -36,7 +36,7 @@ export function Row(props: {
   const bodyText = createMemo(() => stepTextOf(step()));
   const summaryLine = createMemo(() => {
     const pre = props.spec.collapsedSummary;
-    if (pre !== undefined) return localizeCollapsedSummary(pre);
+    if (pre !== undefined) return collapsedSummaryText(pre);
     return collapsedStepSummary(step(), bodyText());
   });
   const durationLabel = () => {
@@ -63,16 +63,29 @@ export function Row(props: {
         >
           <Icon name="expand" size={10} tone={props.open ? "ink" : "muted"} />
         </View>
-        <View
-          class={`shrink-0 rounded-sm px-1.5 py-px ${sub() ? "ml-2 w-14 border-l-2" : "w-16"} ${tagTone().bgClass}`}
-          style={(() => {
-            const bg = tagTone().bgStyle;
-            const border = sub() ? { borderColor: mix("leaf", 0.65) } : undefined;
-            return bg || border ? { ...(bg ? { backgroundColor: bg() } : {}), ...border } : undefined;
-          })()}
+        <If
+          when={step().type === "user/message"}
+          else={
+            <View
+              class={`shrink-0 rounded-sm px-1.5 py-px ${sub() ? "ml-2 w-14 border-l-2" : "w-16"} ${tagTone().bgClass}`}
+              style={(() => {
+                const bg = tagTone().bgStyle;
+                const border = sub() ? { borderColor: mix("leaf", 0.65) } : undefined;
+                return bg || border ? { ...(bg ? { backgroundColor: bg() } : {}), ...border } : undefined;
+              })()}
+            >
+              <Text class={`truncate text-center text-2xs font-medium ${tagTone().text}`}>{props.spec.tag}</Text>
+            </View>
+          }
         >
-          <Text class={`truncate text-center text-2xs font-medium ${tagTone().text}`}>{props.spec.tag}</Text>
-        </View>
+          <View
+            testID={`step-user-icon-${String(step().seq)}`}
+            class={`shrink-0 items-center justify-center ${sub() ? "ml-2 w-14 border-l-2" : "w-16"}`}
+            style={sub() ? { borderColor: mix("leaf", 0.65) } : undefined}
+          >
+            <Icon name="chat" size={12} tone="muted" />
+          </View>
+        </If>
         <View class="min-w-0 flex-1">
           <If
             when={tool()}
@@ -138,8 +151,8 @@ function StepDrawer(props: { step: SessionEvent; tag: string; body: string; dura
 
 /** `what {args} → result`, the args and result in the code font. */
 function ToolLine(props: { step: SessionEvent; failed: boolean }) {
-  const args = () => oneLine(props.step.input ?? "").trim();
-  const out = () => oneLine(props.step.output ?? "").trim();
+  const args = () => singleLine(props.step.input ?? "").trim();
+  const out = () => singleLine(props.step.output ?? "").trim();
   return (
     <Text class={`truncate text-sm ${props.failed ? "text-berry" : "text-ink"}`}>
       {farmToolText(props.step.text) ?? props.step.text}
@@ -264,7 +277,7 @@ function ErrorDetail(props: { step: SessionEvent }) {
     () => copied.set(false),
     { defer: true },
   );
-  const localized = createMemo(() => localizeRuntimeError(props.step.text));
+  const settingsHref = () => fixHrefOf(props.step.fix);
   const copyRaw = () => {
     void Clipboard.writeText(props.step.text).then(
       () => {
@@ -281,10 +294,10 @@ function ErrorDetail(props: { step: SessionEvent }) {
         <View class="mt-0.5 shrink-0">
           <Icon name="cross" size={12} />
         </View>
-        <Text class="min-w-0 flex-1 select-text text-sm text-berry">{localized().text}</Text>
+        <Text class="min-w-0 flex-1 select-text text-sm text-berry">{props.step.text}</Text>
       </View>
       <View class="flex-row items-center justify-end gap-2">
-        <If when={localized().settingsHref}>
+        <If when={settingsHref()}>
           {(href) => (
             <ButtonLink size="compact" href={href()} icon="settings" testID="error-open-settings">
               {t("web.session.trajectory.openSettings")}

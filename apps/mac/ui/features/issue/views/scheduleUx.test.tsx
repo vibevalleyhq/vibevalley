@@ -11,7 +11,7 @@ import { fakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 import { computeTimelineDrag, timelineScaleSpec } from "../model/schedule";
-import { computeViewportWindow, createFrameQueue, estimateLabelWidth, visibleTreeRows } from "./IssueTimeline";
+import { computeViewportWindow, createFrameQueue, createScrollThrottle, estimateLabelWidth, visibleTreeRows } from "./IssueTimeline";
 
 const addUtcDays = (dayMs: number, days: number) => dayMs + days * DAY_MS;
 const utcDayStart = (ms: number) => ms - (ms % DAY_MS);
@@ -165,6 +165,7 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
         laneCounts: { backlog: 1, todo: 2, inProgress: 2, inReview: 0, done: 0, canceled: 0 },
         runningSlots: 0,
         maxRunning: 3,
+        tags: [],
         byIssue: {
           [epicParent.id]: { lane: "in_progress", cardKind: "family", familyDone: 0, familyTotal: 1, schedule: epicSpan },
           [childScheduled.id]: { lane: "in_progress", cardKind: "todo", familyDone: 0, familyTotal: 0, schedule: childSpan },
@@ -368,15 +369,12 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   const monHead = app.layout("text:周一");
   const firstDayNum = app.layout("id:calendar-day-num-2026-10-26");
   expect(monHead && firstDayNum ? Math.abs(monHead.x - firstDayNum.x) <= 1 : false).toBe(true);
-  const todayPill = app.layout("id:calendar-day-2026-11-20 >> id:calendar-pill >> nth=0");
-  const nextDayPill = app.layout("id:calendar-day-2026-11-21 >> id:calendar-pill >> nth=0");
-  expect(todayPill && nextDayPill ? todayPill.y === nextDayPill.y : false).toBe(true);
 
-  // Nov 21 (today + 1d) has 5 active scheduled rows (> 3), so overflow toggle renders and expands on press.
-  expect(app.count("id:calendar-day-2026-11-21 >> id:calendar-pill")).toBe(3);
-  expect(app.count("id:calendar-day-2026-11-21 >> id:calendar-day-more")).toBe(1);
-  await app.press("id:calendar-day-2026-11-21 >> id:calendar-day-more");
-  await fake.pumpUntil(app, () => app.count("id:calendar-day-2026-11-21 >> id:calendar-pill") === 5);
+  // Each multi-day issue renders ONCE as a spanning bar in week 3 (capped at 4 lanes initially, expanding to all 5).
+  expect(app.count("id:calendar-week-3 >> id:calendar-pill")).toBe(4);
+  expect(app.count("id:calendar-week-3 >> id:calendar-week-more")).toBe(1);
+  await app.press("id:calendar-week-3 >> id:calendar-week-more");
+  await fake.pumpUntil(app, () => app.count("id:calendar-week-3 >> id:calendar-pill") === 5);
 
   // Month navigation next -> 2026 年 12 月, today -> 2026 年 11 月.
   await app.press("id:calendar-next");
@@ -385,7 +383,7 @@ test("IssuesPage supports Timeline (Gantt) direct drag/resize, short-bar #N labe
   await fake.pumpUntil(app, () => app.texts().includes("2026 年 11 月"));
 
   // Clicking a calendar pill opens Quick-Peek modal.
-  await app.press("id:calendar-day-2026-11-20 >> id:calendar-pill >> nth=0");
+  await app.press("id:calendar-week-3 >> id:calendar-pill >> nth=0");
   await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 1);
   await app.press("id:issue-peek-close");
   await fake.pumpUntil(app, () => app.count("id:issue-peek-modal") === 0);
@@ -534,6 +532,7 @@ test("regression: IssueCalendar keeps all 6 week rows completely accessible with
         laneCounts: { backlog: 0, todo: 1, inProgress: 8, inReview: 0, done: 0, canceled: 0 },
         runningSlots: 0,
         maxRunning: 3,
+        tags: [],
         byIssue: Object.fromEntries([
           ...scheduled.map((issue) => [
             issue.id,
@@ -589,9 +588,9 @@ test("regression: IssueCalendar keeps all 6 week rows completely accessible with
     expect(week6!.y + week6!.height).toBeLessThanOrEqual(vp.height);
     expect(dec6!.y + dec6!.height).toBeLessThanOrEqual(scrollBox!.y + scrollBox!.height + 1);
 
-    // Expanding a busy day cell grows the week row, and scrolling calendar-grid-scroll reaches week 6 cleanly.
-    await app.press("id:calendar-day-2026-11-20 >> id:calendar-day-more");
-    await fake.pumpUntil(app, () => app.count("id:calendar-day-2026-11-20 >> id:calendar-pill") === 8);
+    // Expanding a busy week grows the week row, and scrolling calendar-grid-scroll reaches week 6 cleanly.
+    await app.press("id:calendar-week-3 >> id:calendar-week-more");
+    await fake.pumpUntil(app, () => app.count("id:calendar-week-3 >> id:calendar-pill") === 8);
     await app.scroll("id:calendar-grid-scroll", 400);
     const week6AfterExpand = app.layout("id:calendar-week-5");
     const dec6AfterExpand = app.layout("id:calendar-day-2026-12-06");
@@ -621,4 +620,119 @@ test("computeViewportWindow slices visible timeline ticks/rows with overscan and
   expect(computeViewportWindow(0, 280, 28, 120, 4)).toEqual({ start: 0, end: 14 });
   expect(computeViewportWindow(280, 280, 28, 120, 4)).toEqual({ start: 6, end: 24 });
   expect(computeViewportWindow(3200, 280, 28, 120, 4)).toEqual({ start: 110, end: 120 });
+});
+
+test("IssueTimeline scroll throttle caps 120Hz bursts, delivers trailing offset, and cancels timers on cleanup", () => {
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancel = globalThis.cancelAnimationFrame;
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+
+  let clock = 1_000;
+  let nextRaf = 1;
+  let nextTimer = 1;
+  const rafs = new Map<number, (time: number) => void>();
+  const timers = new Map<number, { fn: () => void; at: number }>();
+  const clearedTimers: number[] = [];
+
+  globalThis.requestAnimationFrame = (cb: (time: number) => void) => {
+    const id = nextRaf++;
+    rafs.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id: number | undefined) => {
+    if (id !== undefined) rafs.delete(id);
+  };
+  globalThis.setTimeout = (fn: () => void, ms = 0) => {
+    const id = nextTimer++;
+    timers.set(id, { fn, at: clock + ms });
+    return id;
+  };
+  globalThis.clearTimeout = (id: number | undefined) => {
+    if (id !== undefined && timers.delete(id)) clearedTimers.push(id);
+  };
+
+  const drainRafs = () => {
+    for (const [id, cb] of [...rafs.entries()]) {
+      rafs.delete(id);
+      cb(clock);
+    }
+  };
+  const advanceTo = (target: number) => {
+    clock = target;
+    for (const [id, entry] of [...timers.entries()]) {
+      if (entry.at <= clock) {
+        timers.delete(id);
+        entry.fn();
+      }
+    }
+    drainRafs();
+  };
+
+  try {
+    const mounted = signal(true);
+    const flushed: number[] = [];
+    let throttle: ReturnType<typeof createScrollThrottle> | undefined;
+
+    effect(() => {
+      if (!mounted()) return;
+      const frames = createFrameQueue();
+      throttle = createScrollThrottle(
+        frames,
+        (v) => flushed.push(v),
+        32,
+        () => clock,
+      );
+    });
+
+    // Leading event flushes on first frame.
+    throttle!.push(10);
+    expect(rafs.size).toBe(1);
+    drainRafs();
+    expect(flushed).toEqual([10]);
+
+    // Rapid 120Hz scroll burst (8ms steps over 24ms) arms only one trailing timer.
+    clock = 1_008;
+    throttle!.push(20);
+    clock = 1_016;
+    throttle!.push(30);
+    clock = 1_024;
+    throttle!.push(45);
+    expect(rafs.size).toBe(0);
+    expect(timers.size).toBe(1);
+    expect(flushed).toEqual([10]);
+
+    // Trailing timer fires at 1_032 and delivers the latest offset (45).
+    advanceTo(1_032);
+    expect(flushed).toEqual([10, 45]);
+    expect(timers.size).toBe(0);
+
+    // Programmatic reset drops pending scroll updates.
+    clock = 1_040;
+    throttle!.push(80);
+    expect(timers.size).toBe(1);
+    throttle!.reset();
+    expect(timers.size).toBe(0);
+    advanceTo(1_080);
+    expect(flushed).toEqual([10, 45]);
+
+    // Unmount cancels any pending timer and rAF with zero post-cleanup flushes.
+    throttle!.push(120);
+    drainRafs();
+    expect(flushed).toEqual([10, 45, 120]);
+    clock = 1_088;
+    throttle!.push(200);
+    expect(timers.size).toBe(1);
+    mounted.set(false);
+    expect(timers.size).toBe(0);
+    expect(rafs.size).toBe(0);
+    expect(clearedTimers.length).toBeGreaterThan(0);
+    advanceTo(1_200);
+    expect(flushed).toEqual([10, 45, 120]);
+  } finally {
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancel;
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+  }
 });

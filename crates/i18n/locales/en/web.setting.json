@@ -14,7 +14,6 @@
     "on": "On",
     "closed": "Off",
     "configure": "Set up {label}",
-    "enabled": "On",
     "enable": "Turn on {label}",
     "noKey": "A local one needs no key",
     "address": "{label}'s address",
@@ -40,6 +39,7 @@
       "none": "Not configured"
     },
     "token": "GitHub Token",
+    "tokenInput": "Token value",
     "tokenHint": "Used to call the GitHub REST API directly for PRs and checks; can also be set via GITHUB_TOKEN",
     "tokenPlaceholder": "ghp_… or github_pat_… (leave empty to keep)",
     "tokenConfigured": "Token configured",
@@ -58,7 +58,6 @@
     "appearance": "Appearance",
     "providers": "Model Providers",
     "models": "Model routing",
-    "modelsVoice": "Models & Voice",
     "capabilities": "Memory & Capabilities",
     "mcp": "MCP Integrations",
     "remote": "Remote Access",
@@ -140,7 +139,15 @@
     "islandPolicyNormal": "Normal",
     "islandPolicyAlertsOnly": "Alerts only",
     "islandPolicyMuted": "Muted",
-    "islandShowEngineBadge": "Engine badge"
+    "islandShowEngineBadge": "Engine badge",
+    "islandColAgent": "Teammate",
+    "islandColVisibility": "Visibility",
+    "islandColRing": "Ring color",
+    "ringAuto": "Auto (by status)",
+    "ringLeaf": "Green",
+    "ringWheat": "Amber",
+    "ringBerry": "Red",
+    "ringWater": "Blue"
   },
   "appearance": {
     "theme": "Theme",
@@ -187,7 +194,7 @@
     "taglineHint": "A short bio or focus note",
     "taglinePlaceholder": "e.g. Building native AI workflows",
     "avatar": "Avatar",
-    "avatarHint": "Upload a custom image or pick a Papertrails preset",
+    "avatarHint": "Upload a custom image or pick a preset avatar",
     "upload": "Upload image",
     "uploading": "Uploading…",
     "clearCustom": "Remove custom",
@@ -197,7 +204,6 @@
   },
   "mcp": {
     "intro": "Connect VibeValley as an MCP server into your local coding agents with one click or copyable snippets.",
-    "detected": "Detected",
     "notDetected": "Not detected",
     "statusInstalled": "Installed ({transport})",
     "statusOutdated": "Outdated ({current})",
@@ -227,7 +233,8 @@
     "legacyGlobalBody": "Found legacy vibevalley entries in $HOME global host configs; clean up to avoid port conflicts",
     "cleanupLegacyGlobal": "Clean legacy global",
     "cleanedLegacyToast": "Removed {count} legacy global MCP config(s)",
-    "params": "Connection"
+    "params": "Connection",
+    "hostsTitle": "Coding Tools"
   },
   "data": {
     "storageTitle": "Storage Backend",
@@ -300,6 +307,9 @@
     "cliReady": "Use {command} in a terminal; agents on this Mac can read and write this farm with it",
     "cliNotOnPath": "Installed at {link}, but ~/.local/bin is not on your PATH: add export PATH=\"$HOME/.local/bin:$PATH\" to ~/.zshrc",
     "cliTaken": "{link} is another program's file and was not replaced: move it away, then install",
+    "cliReplace": "Overwrite install",
+    "cliReplaceQuestion": "Overwrite the existing command?",
+    "cliReplaceConsequence": "The file at {link} is deleted and replaced with a link to this app",
     "cliInstall": "Install",
     "cliRemove": "Remove"
   },

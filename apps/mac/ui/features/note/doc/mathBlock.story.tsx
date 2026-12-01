@@ -11,7 +11,7 @@ setLocale("en");
 
 type MathBlockData = Extract<DocBlock, { type: "math" }>;
 
-const checkMath: MathCheck = (source) => (source.includes("\\frac{1}{") ? JSON.stringify({ ok: false, error: "Expected '}'" }) : JSON.stringify({ ok: true }));
+const checkMath: MathCheck = (source) => (source.includes("\\frac{1}{") ? { ok: false, error: "Expected '}'" } : { ok: true });
 
 function MathBench() {
   const ok = signal<MathBlockData>({ id: "m_ok", type: "math", expression: "\\text{Gateway}_{p99} = 6.4\\,\\text{ms} \\le 12.0\\,\\text{ms}", display: true });

@@ -149,16 +149,16 @@ pub(super) fn build_inline_editor_overlay(st: &WbState) -> impl IntoElement {
                     TextVariant::Subtitle => pal.muted,
                     _ => pal.ink,
                 });
-                let (ox, oy, ow, fs, weight, multiline, serif) = match variant {
-                    TextVariant::Title => (0.0, 4.0, *w, font_size.unwrap_or(30.0), FontWeight::NORMAL, false, true),
-                    TextVariant::Subtitle => (0.0, 3.0, *w, font_size.unwrap_or(13.5), FontWeight::NORMAL, false, false),
-                    TextVariant::Callout => (28.0, 6.0, (*w - 34.0).max(60.0), font_size.unwrap_or(12.0), FontWeight::MEDIUM, true, false),
-                    TextVariant::Body => (8.0, 6.0, (*w - 16.0).max(48.0), font_size.unwrap_or(13.0), FontWeight::NORMAL, true, false),
+                let (ox, oy, ow, fs, weight, multiline) = match variant {
+                    TextVariant::Title => (0.0, 4.0, *w, font_size.unwrap_or(30.0), FontWeight::SEMIBOLD, false),
+                    TextVariant::Subtitle => (0.0, 3.0, *w, font_size.unwrap_or(13.5), FontWeight::NORMAL, false),
+                    TextVariant::Callout => (28.0, 6.0, (*w - 34.0).max(60.0), font_size.unwrap_or(12.0), FontWeight::MEDIUM, true),
+                    TextVariant::Body => (8.0, 6.0, (*w - 16.0).max(48.0), font_size.unwrap_or(13.0), FontWeight::NORMAL, true),
                 };
                 let tl = camera.world_to_screen(Point2::new(*x + ox, *y + oy));
                 let sw = (ow as f32 * zoom).max(64.0);
                 let sh = ((*h - oy).max(f64::from(fs) + 8.0) as f32 * zoom).max(20.0);
-                let mut field = apply_align(
+                let field = apply_align(
                     input()
                         .test_id("wb-inline-title")
                         .value(move || inline_title.get())
@@ -179,9 +179,6 @@ pub(super) fn build_inline_editor_overlay(st: &WbState) -> impl IntoElement {
                         }),
                     *align,
                 );
-                if serif {
-                    field = field.font_family("Georgia");
-                }
                 view()
                     .test_id("wb-inline-editor")
                     .absolute()

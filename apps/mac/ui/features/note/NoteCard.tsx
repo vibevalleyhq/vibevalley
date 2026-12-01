@@ -24,21 +24,12 @@ const notesQuery = defineQuery({
 export const useNote = (id: () => string) => useQuery(() => noteQuery(id()), { interval: () => fresh });
 export const useNotes = (q: () => NoteListRequest) => useQuery(() => notesQuery(q()), { interval: () => fresh });
 
+import { noteTypeLabel } from "../../infra/state/contentNav";
+
+export { noteTypeLabel };
+
 /** Where a note is looked at; a version other than the latest is in the query string. */
 export const noteHref = (id: string, version?: number) => `/notes/${id}${version != null && version !== 0 ? `?v=${version}` : ""}`;
-
-export function noteTypeLabel(type: NoteType): string {
-  switch (type) {
-    case "doc":
-      return t("web.note.types.doc");
-    case "base":
-      return t("web.note.types.base");
-    case "canvas":
-      return t("web.note.types.canvas");
-    case "media":
-      return t("web.note.types.media");
-  }
-}
 
 export const noteTypeIcon: Record<NoteType, IconName> = {
   doc: "notes",

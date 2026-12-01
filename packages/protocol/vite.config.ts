@@ -7,7 +7,7 @@ export default defineConfig({
   test: { include: ["src/**/*.test.ts"], env: { TZ: "Asia/Shanghai" }, testTimeout: 30_000 },
   // The types other packages check against (package.json's exports.
   pack: {
-    entry: ["src/index.ts", "src/rules/index.ts", "src/schema.ts", "src/api.ts", "src/remote/transport.ts", "src/store/index.ts", "src/ui/index.ts"],
+    entry: ["src/index.ts", "src/schema.ts", "src/api.ts", "src/remote/transport.ts", "src/store/index.ts", "src/ui/index.ts"],
     outDir: "dist",
     clean: true,
     fixedExtension: false,

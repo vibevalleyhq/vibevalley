@@ -118,7 +118,10 @@ impl<'a> Run<'a> {
             .await
             .is_none_or(|events| !events.iter().any(|e| e.r#type == SessionEventType::UserMessage))
         {
-            self.step(Step::Asked { text: text.into() });
+            self.step(Step::Asked {
+                text: text.into(),
+                attachments: vec![],
+            });
         }
     }
 
@@ -214,7 +217,7 @@ impl<'a> Run<'a> {
                 });
                 self.phase(Some(SessionAction::Thinking));
             }
-            AgentEvent::Error { message } => self.agent(K::Error { message }),
+            AgentEvent::Error { message, code } => self.agent(K::Error { message, code }),
             AgentEvent::Compacted { level, summary } => {
                 self.o
                     .memory

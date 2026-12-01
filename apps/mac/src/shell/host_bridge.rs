@@ -290,6 +290,7 @@ impl Shell {
             HostOp::CliState => return self.run_cli_op(CliOp::State, reply, cx),
             HostOp::CliInstall => return self.run_cli_op(CliOp::Install, reply, cx),
             HostOp::CliRemove => return self.run_cli_op(CliOp::Remove, reply, cx),
+            HostOp::CliReplace => return self.run_cli_op(CliOp::Replace, reply, cx),
             HostOp::Font(req) => {
                 let was_ui = Ui::get(cx).settings.ui_font_size;
                 let mut settings = Ui::get(cx).settings.clone();
@@ -757,6 +758,7 @@ impl Shell {
                 match cli_op {
                     CliOp::Install => cli.install(),
                     CliOp::Remove => cli.remove(),
+                    CliOp::Replace => cli.replace(),
                     CliOp::State if cli.available() => Ok(cli.state()),
                     CliOp::State => Err("the CLI is not installed beside the app".into()),
                 }
@@ -829,6 +831,7 @@ enum CliOp {
     State,
     Install,
     Remove,
+    Replace,
 }
 
 #[cfg(test)]

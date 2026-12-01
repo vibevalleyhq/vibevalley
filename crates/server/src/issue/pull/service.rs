@@ -1,10 +1,13 @@
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
-use vibevalley_protocol::{ApiError, BizCode, BranchPublication, Caller, PublishPlatform, PullRequest, PullRequestState, SubmitBranch};
+use vibevalley_kit::cache::ReadThrough;
+use vibevalley_protocol::{ApiError, BizCode, BranchPublication, Caller, GitHubRef, PublishPlatform, PullRequest, PullRequestState, SubmitBranch};
 
 use super::super::board::Board;
 use super::publish::{self, HostRun, HostRunner, HostedRepo, Publisher, hosted_origin};
@@ -16,6 +19,9 @@ use crate::service::internal_db;
 use crate::service::issue::{KnownPullEvent, PullRecord, UpsertPullInput};
 
 pub(super) const DEFAULT_POLL_SECONDS: u64 = 180;
+const CARD_CAPACITY: usize = 256;
+/// Long enough that reopening an issue does not ask GitHub again, short enough that a merge shows soon.
+const CARD_TTL: Duration = Duration::from_secs(60);
 
 /// Pull request tracking, publishing, and polling service.
 pub struct Pull {
@@ -29,6 +35,8 @@ pub struct Pull {
     pub(crate) poll_lock: tokio::sync::Mutex<()>,
     pub(super) closed: std::sync::atomic::AtomicBool,
     pub(super) poller: Mutex<Option<(CancellationToken, tokio::task::JoinHandle<()>)>>,
+    /// GitHub cards by URL (`issue.github.list`); only answers GitHub gave are kept.
+    pub(super) cards: ReadThrough<String, GitHubRef, ()>,
 }
 
 impl Pull {
@@ -42,7 +50,6 @@ impl Pull {
         glab: Option<HostRun>,
     ) -> Result<Arc<Pull>, ApiError> {
         Ok(Arc::new(Pull {
-            ctx,
             publisher,
             repos,
             board,
@@ -52,6 +59,8 @@ impl Pull {
             poll_lock: tokio::sync::Mutex::new(()),
             closed: Default::default(),
             poller: Mutex::new(None),
+            cards: ReadThrough::new(NonZeroUsize::new(CARD_CAPACITY).expect("non-zero"), CARD_TTL, ctx.kit.clock.clone()),
+            ctx,
         }))
     }
 

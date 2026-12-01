@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import { type Messages, t } from "@vibevalley/i18n";
 import type { NoteFileWriteItem } from "@vibevalley/protocol";
 
@@ -56,16 +54,11 @@ type StructuredDeliverableSeed =
 
 export type DeliverableTemplateSeed = DocDeliverableSeed | AppTemplateSeed | StructuredDeliverableSeed;
 
-const SeedAssetItemSchema = z.union([z.object({ path: z.string(), json: z.unknown() }), z.object({ path: z.string(), text: z.string(), mime: z.string() })]);
+type SeedAssetItem = { readonly path: string; readonly json: unknown } | { readonly path: string; readonly text: string; readonly mime: string };
 
-type SeedAssetItem = z.infer<typeof SeedAssetItemSchema>;
-
-const SeedAssetMapSchema = z.record(z.string(), z.array(SeedAssetItemSchema));
-const WhiteboardMapSchema = z.record(z.string(), z.record(z.string(), z.unknown()));
-
-const appSeedsMap = SeedAssetMapSchema.parse(rawAppSeeds);
-const deliverableSeedsMap = SeedAssetMapSchema.parse(rawDeliverableSeeds);
-const whiteboardSeedsMap = WhiteboardMapSchema.parse(rawWhiteboardSeeds);
+const appSeedsMap: Readonly<Record<string, readonly SeedAssetItem[]>> = rawAppSeeds;
+const deliverableSeedsMap: Readonly<Record<string, readonly SeedAssetItem[]>> = rawDeliverableSeeds;
+const whiteboardSeedsMap: Readonly<Record<string, Record<string, unknown>>> = rawWhiteboardSeeds;
 
 const TOKEN_RE = /\{\{(TITLE|\$t:([^|}]+)|\$t_key:([^}]+))\}\}/gu;
 

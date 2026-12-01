@@ -4,12 +4,14 @@
 //! shared/server/desktop dictionaries live in `vibevalley-i18n`, so editing UI strings never
 //! invalidates `vibevalley-core` or `vibevalley-server`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
 use nsh_core::prelude::module;
 use serde::Deserialize;
 use vibevalley_i18n::{Params, Value};
+
+use crate::wire::JsonObject;
 
 include!(concat!(env!("OUT_DIR"), "/web_catalogs.rs"));
 
@@ -91,6 +93,31 @@ pub fn translate_json(locale: &str, key: &str, params_json: Option<&str>) -> Str
     lookup_with_web(locale, key, &pairs)
 }
 
+fn translate_map(locale: &str, key: &str, params: Option<&BTreeMap<String, serde_json::Value>>) -> String {
+    let Some(map) = params.filter(|m| !m.is_empty()) else {
+        return lookup_with_web(locale, key, &[]);
+    };
+    let mut keys = Vec::with_capacity(map.len());
+    let mut vals = Vec::with_capacity(map.len());
+    for (k, v) in map {
+        let converted = match v {
+            serde_json::Value::Bool(b) => Some(Value::Bool(*b)),
+            serde_json::Value::Number(n) => n.as_f64().map(Value::Num),
+            serde_json::Value::String(s) => Some(Value::Str(s.clone())),
+            serde_json::Value::Null | serde_json::Value::Array(_) | serde_json::Value::Object(_) => None,
+        };
+        if let Some(val) = converted {
+            keys.push(k.as_str());
+            vals.push(val);
+        }
+    }
+    if keys.is_empty() {
+        return lookup_with_web(locale, key, &[]);
+    }
+    let pairs: Vec<(&str, Value)> = keys.into_iter().zip(vals).collect();
+    lookup_with_web(locale, key, &pairs)
+}
+
 /// Synchronous i18n dictionary lookup and formatting exported on `"vibevalley/rich"`.
 #[module]
 pub struct VvI18n;
@@ -98,8 +125,8 @@ pub struct VvI18n;
 #[module(flat)]
 impl VvI18n {
     /// Translates `key` in `locale` (`"zh"` or `"en"`, falling back to `"zh"` then `key`),
-    /// optionally filling placeholders from a JSON object of string, number, or boolean values.
-    pub fn translate(locale: String, key: String, params_json: Option<String>) -> String {
-        translate_json(&locale, &key, params_json.as_deref())
+    /// optionally filling placeholders from an object of string, number, or boolean values.
+    pub fn translate(locale: String, key: String, params: Option<JsonObject>) -> String {
+        translate_map(&locale, &key, params.as_ref().map(JsonObject::as_map))
     }
 }

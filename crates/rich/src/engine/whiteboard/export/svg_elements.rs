@@ -10,10 +10,17 @@ use crate::engine::whiteboard::model::{
 use crate::engine::whiteboard::stickers::resolve_sticker_svg;
 use crate::theme::DIAGRAM_FONT_SANS;
 
-use super::palette::{FONT_SERIF, SvgColors, fill_tone_hex, presence_hex, shape_tone_hex};
+use super::palette::{SvgColors, fill_tone_hex, presence_hex, shape_tone_hex};
 use super::svg::{esc_attr, esc_text, route_shape_svg_d, write_nested_svg, write_svg_head, write_svg_shape_geom};
 
-pub(super) fn write_svg_element(out: &mut String, el: &ElementRecord, lookup: &HashMap<ElementId, Rect2>, colors: &SvgColors, dark: bool) {
+pub(super) fn write_svg_element(
+    out: &mut String,
+    el: &ElementRecord,
+    lookup: &HashMap<ElementId, Rect2>,
+    colors: &SvgColors,
+    dark: bool,
+    arrow_label_pos: Option<Point2>,
+) {
     let has_rot = el.rotation_deg.abs() > 1e-4 && !el.is_arrow();
     let has_alpha = el.opacity < 0.995;
     if has_rot || has_alpha {
@@ -114,7 +121,10 @@ pub(super) fn write_svg_element(out: &mut String, el: &ElementRecord, lookup: &H
             stroke_width,
             label,
         } => {
-            if let Some(geom) = route_arrow(from, to, bends, *curve, lookup) {
+            if let Some(mut geom) = route_arrow(from, to, bends, *curve, lookup) {
+                if let Some(pos) = arrow_label_pos {
+                    geom.label_pos = pos;
+                }
                 let color = stroke.as_deref().unwrap_or(colors.arrow_default);
                 let dash = match style {
                     StrokeStyle::Solid => "",
@@ -298,19 +308,22 @@ pub(super) fn write_svg_element(out: &mut String, el: &ElementRecord, lookup: &H
                 && !b.trim().is_empty()
             {
                 let bw = (measure_text_span(b, 9.5, true) + 12.0).max(28.0);
+                let (badge_bg, badge_ink) = if matches!(fill, WbFill::Berry) {
+                    (colors.pill_bg, colors.pill_ink)
+                } else {
+                    (tone_border, tone_ink)
+                };
                 let _ = writeln!(
                     out,
-                    r#"<rect x="{:.1}" y="{:.1}" width="{bw:.1}" height="18" rx="9" fill="{}"/>"#,
+                    r#"<rect x="{:.1}" y="{:.1}" width="{bw:.1}" height="18" rx="9" fill="{badge_bg}"/>"#,
                     rect.right() - bw - 8.0,
                     rect.y + 8.0,
-                    colors.pill_bg
                 );
                 let _ = writeln!(
                     out,
-                    r#"<text x="{:.1}" y="{:.1}" text-anchor="middle" dominant-baseline="central" font-family="{DIAGRAM_FONT_SANS}" font-size="9.5" font-weight="600" fill="{}">{}</text>"#,
+                    r#"<text x="{:.1}" y="{:.1}" text-anchor="middle" dominant-baseline="central" font-family="{DIAGRAM_FONT_SANS}" font-size="9.5" font-weight="600" fill="{badge_ink}">{}</text>"#,
                     rect.right() - bw * 0.5 - 8.0,
                     rect.y + 17.0,
-                    colors.pill_ink,
                     esc_text(b)
                 );
             }
@@ -515,7 +528,7 @@ pub(super) fn write_svg_element(out: &mut String, el: &ElementRecord, lookup: &H
                     };
                     let _ = writeln!(
                         out,
-                        r#"<text x="{tx:.1}" y="{:.1}" text-anchor="{anchor}" font-family="{FONT_SERIF}" font-size="{fs:.1}" fill="{ink}">{}</text>"#,
+                        r#"<text x="{tx:.1}" y="{:.1}" text-anchor="{anchor}" font-family="{DIAGRAM_FONT_SANS}" font-size="{fs:.1}" font-weight="600" fill="{ink}">{}</text>"#,
                         y + f64::from(fs) * 0.92,
                         esc_text(label)
                     );

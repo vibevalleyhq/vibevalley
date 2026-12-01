@@ -1,11 +1,6 @@
 import type { CompareAnnotation, CompareAnnotationSide, CompareAnnotationTone, CompareImage, CompareMarkdownSegment, CompareSpec } from "@vibevalley/protocol";
-import { CompareSpec as CompareSpecWire } from "@vibevalley/protocol/schema";
 
 import { getDesignCoreBridge } from "./host";
-
-export const CompareSpecSchema = CompareSpecWire.refine((v) => v.before !== undefined || v.after !== undefined || v.image !== undefined, {
-  message: "Compare spec requires before, after, or image",
-});
 
 export type { CompareAnnotation, CompareAnnotationSide, CompareAnnotationTone, CompareImage, CompareMarkdownSegment, CompareSpec };
 
@@ -26,7 +21,7 @@ export function formatCompareBlock(spec: CompareSpec): string {
   return getDesignCoreBridge()?.formatCompareBlock?.(spec) ?? `\`\`\`compare\n${JSON.stringify(spec, null, 2)}\n\`\`\``;
 }
 
-/** Returns true when a spec has both Before and After images for dual comparison. */
+/** Returns true when a spec has both Before and After images for dual comparison via Rust `VvCore`. */
 export function isDualCompare(spec: CompareSpec): boolean {
-  return spec.before !== undefined && spec.after !== undefined;
+  return getDesignCoreBridge()?.isDualCompare?.(spec) ?? (spec.before !== undefined && spec.after !== undefined);
 }

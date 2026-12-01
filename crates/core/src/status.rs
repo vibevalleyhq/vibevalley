@@ -524,12 +524,48 @@ pub fn board_summary(issues: &[Issue], sessions: &[Session], channels: &[Channel
         max_running: MAX_RUNNING as i64,
         by_issue,
         schedule: board_schedule,
+        tags: ranked_tags(issues),
     }
+}
+
+/// The tags `issues` use, most used first, then most recently used (by the latest issue carrying it), then by name.
+pub fn ranked_tags(issues: &[Issue]) -> Vec<String> {
+    let mut seen: HashMap<&str, (usize, i64)> = HashMap::new();
+    for issue in issues {
+        for tag in &issue.tags {
+            let tag = tag.trim();
+            if tag.is_empty() {
+                continue;
+            }
+            let entry = seen.entry(tag).or_insert((0, i64::MIN));
+            entry.0 += 1;
+            entry.1 = entry.1.max(issue.created_at);
+        }
+    }
+    let mut ranked: Vec<(&str, (usize, i64))> = seen.into_iter().collect();
+    ranked.sort_by(|(a, (ua, la)), (b, (ub, lb))| ub.cmp(ua).then(lb.cmp(la)).then(a.cmp(b)));
+    ranked.into_iter().map(|(tag, _)| tag.to_string()).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags_rank_by_use_then_recency_then_name() {
+        let tagged = |id: &str, at: i64, tags: &[&str]| {
+            let mut issue = Issue::new(id, 1, "t", at);
+            issue.tags = tags.iter().map(|t| (*t).to_string()).collect();
+            issue
+        };
+        let issues = vec![
+            tagged("a", 100, &["Postgres", "HR"]),
+            tagged("b", 300, &["Onboarding", " HR "]),
+            tagged("c", 200, &["Postgres", ""]),
+            tagged("d", 50, &["Alpha"]),
+        ];
+        assert_eq!(ranked_tags(&issues), vec!["HR", "Postgres", "Onboarding", "Alpha"]);
+    }
 
     #[test]
     fn unsent_issues_preserve_tracked_in_progress_and_in_review_with_reviewing_stage() {

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use vibevalley_protocol::{BlockKind, DocBlock, JsNumber, NotePreview, NotePreviewMinimapShape, NotePreviewOutlineItem, NoteType};
+use vibevalley_protocol::{BaseCellValue, BaseColumn, BlockKind, DocBlock, JsNumber, NotePreview, NotePreviewMinimapShape, NotePreviewOutlineItem, NoteType};
 
 use crate::note::base::{cell_as_text, evaluate_row_formulas, parse_base_document};
 use crate::note::doc::parse_doc_document;
@@ -395,6 +395,25 @@ fn extract_doc(files: &BTreeMap<String, Vec<u8>>) -> NotePreview {
     }
 }
 
+fn resolve_option_label<'a>(col: &'a BaseColumn, raw: &'a str) -> &'a str {
+    col.options
+        .as_ref()
+        .and_then(|opts| opts.iter().find(|opt| opt.value == raw))
+        .and_then(|opt| opt.label.as_deref())
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+        .unwrap_or(raw)
+}
+
+fn preview_cell_text(col: &BaseColumn, cell: &BaseCellValue) -> String {
+    match cell {
+        BaseCellValue::Text { value } => resolve_option_label(col, value).to_owned(),
+        BaseCellValue::Strings { items } => items.iter().map(|item| resolve_option_label(col, item)).collect::<Vec<_>>().join(", "),
+        BaseCellValue::Bool { value } => if *value { "✓" } else { "—" }.to_owned(),
+        _ => cell_as_text(cell),
+    }
+}
+
 fn extract_base(files: &BTreeMap<String, Vec<u8>>) -> NotePreview {
     let Some(raw) = read_text(files, "structure/base.json") else {
         return NotePreview::Base {
@@ -424,17 +443,17 @@ fn extract_base(files: &BTreeMap<String, Vec<u8>>) -> NotePreview {
         };
     };
 
-    let col_ids: Vec<&str> = sheet.columns.iter().take(BASE_MAX_COLS).map(|c| c.id.as_str()).collect();
-    let columns: Vec<String> = sheet.columns.iter().take(BASE_MAX_COLS).map(|c| c.name.clone()).collect();
+    let preview_cols: Vec<&BaseColumn> = sheet.columns.iter().take(BASE_MAX_COLS).collect();
+    let columns: Vec<String> = preview_cols.iter().map(|c| c.name.clone()).collect();
     let rows: Vec<Vec<String>> = sheet
         .rows
         .iter()
         .take(BASE_MAX_ROWS)
         .map(|row| {
             let evaluated = evaluate_row_formulas(&sheet.columns, row);
-            col_ids
+            preview_cols
                 .iter()
-                .map(|cid| evaluated.cells.get(*cid).map(cell_as_text).unwrap_or_default())
+                .map(|col| evaluated.cells.get(&col.id).map(|cell| preview_cell_text(col, cell)).unwrap_or_default())
                 .collect()
         })
         .collect();
@@ -679,5 +698,73 @@ mod tests {
             frame_path: None,
         };
         assert_eq!(summary_from_note_preview(&media), "Voice memo");
+    }
+
+    #[test]
+    fn base_preview_resolves_select_option_labels_instead_of_raw_values() {
+        let base = serde_json::json!({
+            "version": 1,
+            "activeSheetId": "s1",
+            "sheets": [
+                {
+                    "id": "s1",
+                    "name": "UI Review",
+                    "activeViewId": "v1",
+                    "views": [{ "id": "v1", "name": "Table", "kind": "table" }],
+                    "columns": [
+                        { "id": "c_title", "name": "Item", "kind": "text" },
+                        {
+                            "id": "c_status",
+                            "name": "Status",
+                            "kind": "select",
+                            "options": [
+                                { "value": "in_progress", "label": "修复中", "color": "blue" },
+                                { "value": "resolved", "label": "已解决", "color": "green" }
+                            ]
+                        },
+                        {
+                            "id": "c_sev",
+                            "name": "Severity",
+                            "kind": "select",
+                            "options": [
+                                { "value": "p0", "label": "P0 阻塞", "color": "red" }
+                            ]
+                        },
+                        { "id": "c_done", "name": "Done", "kind": "checkbox" }
+                    ],
+                    "rows": [
+                        {
+                            "id": "r1",
+                            "createdAt": 1,
+                            "updatedAt": 1,
+                            "cells": {
+                                "c_title": { "_tag": "text", "value": "Header" },
+                                "c_status": { "_tag": "text", "value": "in_progress" },
+                                "c_sev": { "_tag": "text", "value": "p0" },
+                                "c_done": { "_tag": "bool", "value": false }
+                            }
+                        },
+                        {
+                            "id": "r2",
+                            "createdAt": 1,
+                            "updatedAt": 1,
+                            "cells": {
+                                "c_title": { "_tag": "text", "value": "Card" },
+                                "c_status": { "_tag": "text", "value": "resolved" },
+                                "c_sev": { "_tag": "text", "value": "p0" },
+                                "c_done": { "_tag": "bool", "value": true }
+                            }
+                        }
+                    ]
+                }
+            ]
+        });
+        let mut files = BTreeMap::new();
+        files.insert("structure/base.json".to_owned(), base.to_string().into_bytes());
+        let NotePreview::Base { rows, .. } = extract_note_preview(NoteType::Base, &files) else {
+            panic!("expected base preview");
+        };
+        assert_eq!(rows[0], vec!["Header", "修复中", "P0 阻塞", "—"]);
+        assert_eq!(rows[1], vec!["Card", "已解决", "P0 阻塞", "✓"]);
     }
 }

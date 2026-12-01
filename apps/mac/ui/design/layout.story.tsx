@@ -2,7 +2,7 @@ import "../infra/polyfill";
 import { mount, signal, Text, View } from "nsh";
 
 import { Button } from "./Button";
-import { Empty, PageHeader } from "./layout";
+import { Empty, PageHeader, pageColumn } from "./layout";
 import { Tag } from "./Tag";
 
 function EmptyStory() {
@@ -19,6 +19,19 @@ function EmptyStory() {
           </Button>
         }
       />
+      <PageHeader
+        testid="page-header-column"
+        title="Overview"
+        width="manage"
+        right={
+          <Button testID="page-header-column-right" size="compact">
+            Retro
+          </Button>
+        }
+      />
+      <View class={`${pageColumn.manage} px-6`}>
+        <View testID="page-column-body" class="h-4 w-full bg-side" />
+      </View>
       <View testID="narrow-tag" class="w-24">
         <Tag testid="narrow-tag-pill" tone="neutral" label="Release and publish 36 packages" />
       </View>

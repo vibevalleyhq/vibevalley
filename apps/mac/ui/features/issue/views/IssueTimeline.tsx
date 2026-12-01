@@ -46,6 +46,7 @@ const BAR_INNER_GAP = 6;
 const TODAY_CHIP_HALF = 20;
 const TICK_WINDOW_OVERSCAN = 6;
 const ROW_WINDOW_OVERSCAN = 6;
+const SCROLL_THROTTLE_MS = 32;
 
 export interface ViewportWindow {
   readonly start: number;
@@ -110,7 +111,7 @@ function barToneOf(row: ScheduledCardRow): Tone {
   if (spec.tone === "wheat" || spec.tone === "water") return spec.tone;
   if (row.issue.priority === "urgent") return "berry";
   if (row.issue.priority === "high") return "wheat";
-  return "water";
+  return "muted";
 }
 
 function barFillColor(tName: Tone): string {
@@ -180,6 +181,72 @@ export function createFrameQueue() {
   return { schedule, cancelAll };
 }
 
+/** Leading + trailing scroll throttle backed by `createFrameQueue` and `setTimeout`; cancels both on cleanup. */
+export function createScrollThrottle(
+  frames: ReturnType<typeof createFrameQueue>,
+  onFlush: (value: number) => void,
+  intervalMs = SCROLL_THROTTLE_MS,
+  now: () => number = () => Date.now(),
+) {
+  let disposed = false;
+  let pending: number | undefined;
+  let frameQueued = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastFlushAt: number | undefined;
+
+  const clearTimer = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+
+  const queueFrame = () => {
+    if (disposed || frameQueued) return;
+    frameQueued = true;
+    frames.schedule(() => {
+      frameQueued = false;
+      if (disposed) return;
+      const target = pending;
+      pending = undefined;
+      if (target !== undefined) {
+        lastFlushAt = now();
+        onFlush(target);
+      }
+    });
+  };
+
+  const push = (next: number) => {
+    if (disposed) return;
+    pending = Math.max(0, next);
+    if (frameQueued || timer !== undefined) return;
+    const elapsed = lastFlushAt === undefined ? intervalMs : now() - lastFlushAt;
+    if (elapsed >= intervalMs) {
+      queueFrame();
+    } else {
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!disposed && pending !== undefined) queueFrame();
+      }, intervalMs - elapsed);
+    }
+  };
+
+  const reset = () => {
+    pending = undefined;
+    clearTimer();
+  };
+
+  const cancel = () => {
+    disposed = true;
+    pending = undefined;
+    frameQueued = false;
+    clearTimer();
+  };
+
+  cleanup(cancel);
+  return { push, reset, cancel };
+}
+
 interface ActiveDragState {
   readonly issueId: string;
   readonly mode: TimelineDragMode;
@@ -218,34 +285,14 @@ export function IssueTimeline(props: {
   let timelineScroll: ScrollRef | undefined;
   let disposed = false;
   const frames = createFrameQueue();
-  let pendingScrollX: number | undefined;
-  let pendingScrollY: number | undefined;
-  const scheduleScrollX = (nextX: number) => {
-    const clamped = Math.max(0, nextX);
-    if (pendingScrollX !== undefined) {
-      pendingScrollX = clamped;
-      return;
-    }
-    pendingScrollX = clamped;
-    frames.schedule(() => {
-      const target = pendingScrollX;
-      pendingScrollX = undefined;
-      if (target !== undefined && target !== untracked(scrollX)) scrollX.set(target);
-    });
-  };
-  const scheduleScrollY = (nextY: number) => {
-    const clamped = Math.max(0, nextY);
-    if (pendingScrollY !== undefined) {
-      pendingScrollY = clamped;
-      return;
-    }
-    pendingScrollY = clamped;
-    frames.schedule(() => {
-      const target = pendingScrollY;
-      pendingScrollY = undefined;
-      if (target !== undefined && target !== untracked(scrollY)) scrollY.set(target);
-    });
-  };
+  const scrollXThrottle = createScrollThrottle(frames, (target) => {
+    if (target !== untracked(scrollX)) scrollX.set(target);
+  });
+  const scrollYThrottle = createScrollThrottle(frames, (target) => {
+    if (target !== untracked(scrollY)) scrollY.set(target);
+  });
+  const scheduleScrollX = scrollXThrottle.push;
+  const scheduleScrollY = scrollYThrottle.push;
 
   const issueIndex = computed(() => buildIssueIndex(props.allIssues));
   const isSelected = createSelector(() => props.selected);
@@ -274,9 +321,12 @@ export function IssueTimeline(props: {
   const todayX = computed(() => todayIndex() * dayWidth());
   const rows = computed(() => visibleTreeRows(timeline().rows, collapsedParents()));
   const tickWindow = computed(() => computeViewportWindow(scrollX(), gridViewportWidth(), dayWidth(), timeline().ticks.length, TICK_WINDOW_OVERSCAN));
+  const tickStart = computed(() => tickWindow().start);
+  const tickEnd = computed(() => tickWindow().end);
   const visibleTicks = computed(() => {
     const all = timeline().ticks;
-    const { start, end } = tickWindow();
+    const start = tickStart();
+    const end = tickEnd();
     const out: { readonly tick: (typeof all)[number]; readonly idx: number }[] = [];
     for (let i = start; i < end; i++) {
       const tick = all[i];
@@ -287,9 +337,12 @@ export function IssueTimeline(props: {
   const rowWindow = computed(() =>
     computeViewportWindow(Math.max(0, scrollY() - HEADER_HEIGHT), gridViewportHeight(), rowHeight(), rows().length, ROW_WINDOW_OVERSCAN),
   );
+  const rowStart = computed(() => rowWindow().start);
+  const rowEnd = computed(() => rowWindow().end);
   const visibleRows = computed(() => {
     const all = rows();
-    const { start, end } = rowWindow();
+    const start = rowStart();
+    const end = rowEnd();
     const dragId = activeDrag()?.issueId;
     const out: { readonly row: ScheduledCardRow; readonly idx: number }[] = [];
     let dragIncluded = dragId === undefined;
@@ -306,8 +359,8 @@ export function IssueTimeline(props: {
     }
     return out;
   });
-  const topRowSpacer = computed(() => rowWindow().start * rowHeight());
-  const bottomRowSpacer = computed(() => Math.max(0, rows().length - rowWindow().end) * rowHeight());
+  const topRowSpacer = computed(() => rowStart() * rowHeight());
+  const bottomRowSpacer = computed(() => Math.max(0, rows().length - rowEnd()) * rowHeight());
   const toggleCollapsed = (id: string) => {
     const next = new Set(collapsedParents());
     if (next.has(id)) next.delete(id);
@@ -328,6 +381,7 @@ export function IssueTimeline(props: {
     const vw = w > 0 ? w : 720;
     const maxScroll = Math.max(0, totalGridWidth() - vw);
     const x = Math.min(maxScroll, Math.max(0, todayX() - Math.round(vw * 0.32)));
+    scrollXThrottle.reset();
     scrollX.set(x);
     timelineScroll.scrollTo({ x, animated });
   };

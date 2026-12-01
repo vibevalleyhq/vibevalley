@@ -1076,9 +1076,15 @@ export function BaseView(props: BaseViewProps) {
                             </View>
 
                             <If when={summaries().length > 0 || props.onMutateView !== undefined}>
-                              <View testID="base-table-summary" class="flex-row items-center border-t border-line bg-side px-2 py-1.5">
+                              {/* Until a column has a summary the row stays blank; hovering a cell offers one. */}
+                              <View
+                                testID="base-table-summary"
+                                class={`flex-row items-center border-t border-line px-2 py-1.5 ${summaries().length > 0 ? "bg-side" : ""}`}
+                              >
                                 <View class="w-10 shrink-0 items-center justify-center">
-                                  <Text class="font-mono text-2xs font-semibold text-muted">Σ</Text>
+                                  <If when={summaries().length > 0}>
+                                    <Text class="text-2xs font-semibold text-muted">Σ</Text>
+                                  </If>
                                 </View>
                                 <Each of={columns()} key={(col) => col.id}>
                                   {(col) => {
@@ -1087,9 +1093,16 @@ export function BaseView(props: BaseViewProps) {
                                       <View
                                         role="button"
                                         testID={`base-summary-cell-${col().id}`}
-                                        class="h-6 w-full justify-center rounded-sm px-1.5 hover:bg-hover"
+                                        class="group relative h-6 w-full justify-center rounded-sm px-1.5 hover:bg-hover focus-visible:bg-hover"
                                       >
-                                        <If when={sum()} else={<Text class="text-2xs text-faint opacity-0 hover:opacity-100">Σ</Text>}>
+                                        <If
+                                          when={sum()}
+                                          else={
+                                            <Text class="absolute inset-x-1.5 truncate text-2xs text-faint opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100">
+                                              {t("web.note.base.addSummary")}
+                                            </Text>
+                                          }
+                                        >
                                           {(res) => (
                                             <Text class={`truncate text-xs font-semibold text-ink tabular-nums ${col().kind === "number" ? "text-right" : ""}`}>
                                               {`${summaryOpLabel(res().op)}: ${res().value}`}

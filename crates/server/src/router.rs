@@ -164,6 +164,7 @@ impl Router {
             E::SessionApprovalList => on!(p, SessionApprovalList, |r| orch.approvals_endpoint_async(r).await?),
             E::SessionApprovalResolve => void!(p, SessionApprovalResolve, |r| orch.resolve_approval_endpoint_async(r).await?),
             E::IssueConversationGet => on!(p, IssueConversationGet, |r| wf.issue.conversation_endpoint_async(&r.id).await?),
+            E::IssueGithubList => on!(p, IssueGithubList, |r| c.pull.issue_github_async(&r.id).await?),
             E::IssueCommentCreate => on!(p, IssueCommentCreate, |r| glue::issue_comment(c, r).await?),
             E::IssueDiffGet => on!(p, IssueDiffGet, |r| glue::issue_diff_req_async(c, ctx.caller, &r.id, r.since_tree.as_deref())
                 .await?),
@@ -335,11 +336,11 @@ impl Router {
 
 impl Server for Router {
     router_methods! {
-        fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> { Box::pin(async move { self.dispatch_op_async(ctx, &op, payload).await }) }
+        fn call_with_async(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> { Box::pin(vibevalley_runtime::rt::on_runtime(async move { self.dispatch_op_async(ctx, &op, payload).await })) }
         fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> { self.core.ctx.feed.snapshot_json(slice) }
-        fn slice_snapshot_json_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> { Box::pin(flush_and_snapshot_json(self.core.ctx.clone(), slice)) }
+        fn slice_snapshot_json_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> { Box::pin(vibevalley_runtime::rt::on_runtime(flush_and_snapshot_json(self.core.ctx.clone(), slice))) }
         fn subscribe_slice(&self, slice: SliceKind) -> Option<SliceSubscription> { Some(self.core.ctx.feed.subscribe(slice)) }
-        fn subscribe_slice_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<SliceSubscription>> { Box::pin(flush_and_subscribe_slice(self.core.ctx.clone(), slice)) }
+        fn subscribe_slice_async(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<SliceSubscription>> { Box::pin(vibevalley_runtime::rt::on_runtime(flush_and_subscribe_slice(self.core.ctx.clone(), slice))) }
         fn subscribe_board_typed(&self) -> Option<watch::Receiver<Arc<BoardSlice>>> { Some(self.core.ctx.feed.subscribe_board_typed()) }
         fn subscribe_sessions_typed(&self) -> Option<watch::Receiver<Arc<SessionsSlice>>> { Some(self.core.ctx.feed.subscribe_sessions_typed()) }
         fn subscribe_collab_typed(&self) -> Option<watch::Receiver<Arc<CollabSlice>>> { Some(self.core.ctx.feed.subscribe_collab_typed()) }
@@ -349,7 +350,7 @@ impl Server for Router {
         fn fault_gate(&self) -> Option<SharedFaultGate> { self.gw.fault_gate.clone() }
         fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> { bridge_live_receiver(self.core.ctx.live.subscribe_live(), self.core.ctx.token()) }
         fn subscribe_live(&self) -> Option<tokio::sync::broadcast::Receiver<LiveEvent>> { Some(self.core.ctx.live.subscribe_live()) }
-        fn subscribe_with_async(self: Arc<Self>, ctx: CallerContext, name: String, payload: Value) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> { Box::pin(async move { self.open_sub_async(&ctx, &name, payload).await }) }
+        fn subscribe_with_async(self: Arc<Self>, ctx: CallerContext, name: String, payload: Value) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> { Box::pin(vibevalley_runtime::rt::on_runtime(async move { self.open_sub_async(&ctx, &name, payload).await })) }
         fn ports(&self) -> GatewayPorts { self.gw.ports.clone() }
         fn host_debug(&self) -> Option<SharedHostDebug> { self.gw.host_debug.clone() }
     }

@@ -16,7 +16,7 @@ import { laneOrder } from "../../model/display";
 import type { IssueIndex } from "../../model/meta";
 import { StatusMark } from "../Marks";
 import { CardView, DropPlaceholder } from "./CardView";
-import { type BoardProps, type Drag, isOrderLane } from "./dragFsm";
+import { BOARD_COLLAPSED_LANE_WIDTH, type BoardProps, type Drag, isNewLane, isOrderLane } from "./dragFsm";
 
 /** Under the closed ones: how many older are folded away, or back to the recent ones. */
 export function OlderLink(props: { hidden: number; onClick: () => void }) {
@@ -260,6 +260,8 @@ export function LaneView(props: {
   laneWidth: number;
   cards: BoardCard[];
   count: number;
+  collapsed?: boolean | undefined;
+  onToggleCollapse?: (() => void) | undefined;
   emptyMode?: "full" | "quiet" | undefined;
   showClear: boolean;
   drag: Drag;
@@ -268,15 +270,17 @@ export function LaneView(props: {
 }) {
   const p = () => props.board;
   const over = computed(() => props.drag.overKey() === props.lane);
+  const isCollapsed = computed(() => props.collapsed === true && !props.narrow && !over());
   const emptyPlaceholderGhost = computed(() => (over() ? props.drag.ghost() : undefined));
   const guide = () => emptyLaneGuide[props.lane];
   const quietEmpty = computed(() => props.emptyMode === "quiet");
-  const showHeaderNew = computed(() => isOrderLane(props.lane) && (props.board.loading || props.cards.length > 0 || quietEmpty()));
+  // Backlog and todo show the button inside an empty lane; the header "+" covers the rest.
+  const showHeaderNew = computed(() => isNewLane(props.lane) && (!isOrderLane(props.lane) || props.board.loading || props.cards.length > 0 || quietEmpty()));
   const newButtonTestId = computed(() => (props.lane === "todo" ? "issue-new" : `issue-new-${props.lane}`));
   const laneStyle = () => {
     const bg = over() ? { backgroundColor: mix("leaf", 0.14) } : undefined;
     if (props.narrow) return bg;
-    return { width: props.laneWidth, ...bg };
+    return { width: isCollapsed() ? BOARD_COLLAPSED_LANE_WIDTH : props.laneWidth, ...bg };
   };
   const compact = computed(() => p().density === "compact");
   return (
@@ -284,94 +288,116 @@ export function LaneView(props: {
       ref={(r) => props.drag.lane(props.lane, props.lane, r)}
       accessibilityLabel={laneLabel[props.lane]}
       testID={`lane-${props.lane}`}
-      accessibilityState={{ selected: over() }}
-      class={`h-full ${props.narrow ? "min-w-55 flex-1" : "shrink-0"} rounded-xl border ${compact() ? "p-2" : "p-2.5"} ${over() ? "border-leaf" : "border-transparent bg-side"}`}
+      accessibilityState={{ selected: over(), expanded: !isCollapsed() }}
+      class={`h-full ${props.narrow ? "min-w-55 flex-1" : "shrink-0"} rounded-xl border ${
+        isCollapsed() ? "items-center px-1 py-2.5" : compact() ? "p-2" : "p-2.5"
+      } ${over() ? "border-leaf" : "border-transparent bg-side"}`}
       style={laneStyle()}
     >
-      <View class={compact() ? "mb-1" : "mb-1.5"}>
-        <LaneHeader lane={props.lane} count={props.count} showNew={showHeaderNew()} newButtonTestId={newButtonTestId()} onNew={() => p().onNew()} />
-      </View>
       <If
-        when={!p().loading && props.cards.length > 0}
+        when={!isCollapsed()}
         else={
-          <Scroll class="min-h-0 flex-1" contentClass="pb-0.5">
-            <If
-              when={p().loading}
-              else={
-                <If
-                  when={emptyPlaceholderGhost()}
-                  else={
-                    <If
-                      when={!quietEmpty()}
-                      else={
-                        <View
-                          testID="lane-empty"
-                          class={`items-center justify-center rounded-lg border px-3 py-8 ${over() ? "border-dashed border-leaf" : "border-transparent"}`}
-                        >
-                          <View testID={`lane-empty-${props.lane}`} class="items-center justify-center">
-                            <View testID={`lane-empty-quiet-${props.lane}`} class="h-px w-8 rounded-full bg-line" />
-                          </View>
-                        </View>
-                      }
-                    >
-                      <View
-                        testID="lane-empty"
-                        class={`mx-0.5 justify-center rounded-xl border border-dashed px-3 py-6 ${over() ? "border-leaf bg-ok-soft" : "border-line bg-page"}`}
-                      >
-                        <View testID={`lane-empty-${props.lane}`} class="items-center gap-2.5">
-                          <View testID={`lane-empty-guide-${props.lane}`} class="items-center justify-center">
-                            <LaneSlotArt lane={p().filtered === true ? "filtered" : props.lane} />
-                          </View>
-                          <If
-                            when={p().filtered === true}
-                            else={
-                              <View class="items-center gap-1">
-                                <Text class="text-center text-xs font-semibold text-ink">{t(guide().titleKey)}</Text>
-                                <Text class="text-center text-2xs leading-relaxed text-muted">{t(guide().bodyKey)}</Text>
-                              </View>
-                            }
-                          >
-                            <Text class="text-center text-xs leading-relaxed text-muted">{t("web.issue.board.emptyGuide.filtered")}</Text>
-                          </If>
-                          <If when={isOrderLane(props.lane) || props.showClear}>
-                            <View class="flex-row flex-wrap items-center justify-center gap-1.5 pt-0.5">
-                              <If when={isOrderLane(props.lane)}>
-                                <Button size="compact" tone="primary" icon="add" testID={newButtonTestId()} onPress={() => p().onNew()}>
-                                  {t("web.issue.new.card")}
-                                </Button>
-                                <Kbd size="sm">C</Kbd>
-                              </If>
-                              <If when={props.showClear}>
-                                <Button size="compact" tone="plain" icon="close" testID="board-clear-filter" onPress={() => p().onClearFilter?.()}>
-                                  {t("web.issue.page.clear")}
-                                </Button>
-                              </If>
-                            </View>
-                          </If>
-                        </View>
-                      </View>
-                    </If>
-                  }
-                >
-                  {(g) => <DropPlaceholder lane={props.lane} number={g().number} title={g().title} height={g().h} compact={compact()} />}
-                </If>
-              }
-            >
-              <Text class="px-1 text-xs text-faint">{t("web.issue.reading")}</Text>
-            </If>
-          </Scroll>
+          <View
+            role="button"
+            testID={`lane-collapsed-${props.lane}`}
+            accessibilityLabel={`${laneLabel[props.lane]} (${props.count})`}
+            tooltip={<Bubble text={`${laneLabel[props.lane]} · ${props.count}`} />}
+            onPress={() => props.onToggleCollapse?.()}
+            class="flex-1 items-center gap-2 rounded-lg px-0.5 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <StatusMark status={laneStatus[props.lane]} size={14} />
+            <Text testID={`lane-count-${props.lane}`} class="text-2xs font-medium text-muted tabular-nums">
+              {String(props.count)}
+            </Text>
+            <Text class="text-center text-2xs font-medium leading-tight text-muted">{laneLabel[props.lane]}</Text>
+          </View>
         }
       >
-        <CardListRows
-          board={props.board}
-          lane={props.lane}
-          laneKey={props.lane}
-          cards={props.cards}
-          drag={props.drag}
-          issueIndex={props.issueIndex}
-          isSelected={props.isSelected}
-          viewport="own"
-        />
+        <View class={compact() ? "mb-1" : "mb-1.5"}>
+          <LaneHeader lane={props.lane} count={props.count} showNew={showHeaderNew()} newButtonTestId={newButtonTestId()} onNew={() => p().onNew(props.lane)} />
+        </View>
+        <If
+          when={!p().loading && props.cards.length > 0}
+          else={
+            <Scroll class="min-h-0 flex-1" contentClass="pb-0.5">
+              <If
+                when={p().loading}
+                else={
+                  <If
+                    when={emptyPlaceholderGhost()}
+                    else={
+                      <If
+                        when={!quietEmpty()}
+                        else={
+                          <View
+                            testID="lane-empty"
+                            class={`items-center justify-center rounded-lg border px-3 py-8 ${over() ? "border-dashed border-leaf" : "border-transparent"}`}
+                          >
+                            <View testID={`lane-empty-${props.lane}`} class="items-center justify-center">
+                              <View testID={`lane-empty-quiet-${props.lane}`} class="h-px w-8 rounded-full bg-line" />
+                            </View>
+                          </View>
+                        }
+                      >
+                        <View
+                          testID="lane-empty"
+                          class={`mx-0.5 justify-center rounded-xl border border-dashed px-3 py-6 ${over() ? "border-leaf bg-ok-soft" : "border-line bg-page"}`}
+                        >
+                          <View testID={`lane-empty-${props.lane}`} class="items-center gap-2.5">
+                            <View testID={`lane-empty-guide-${props.lane}`} class="items-center justify-center">
+                              <LaneSlotArt lane={p().filtered === true ? "filtered" : props.lane} />
+                            </View>
+                            <If
+                              when={p().filtered === true}
+                              else={
+                                <View class="items-center gap-1">
+                                  <Text class="text-center text-xs font-semibold text-ink">{t(guide().titleKey)}</Text>
+                                  <Text class="text-center text-2xs leading-relaxed text-muted">{t(guide().bodyKey)}</Text>
+                                </View>
+                              }
+                            >
+                              <Text class="text-center text-xs leading-relaxed text-muted">{t("web.issue.board.emptyGuide.filtered")}</Text>
+                            </If>
+                            <If when={isOrderLane(props.lane) || props.showClear}>
+                              <View class="flex-row flex-wrap items-center justify-center gap-1.5 pt-0.5">
+                                <If when={isOrderLane(props.lane)}>
+                                  <Button size="compact" tone="primary" icon="add" testID={newButtonTestId()} onPress={() => p().onNew(props.lane)}>
+                                    {t("web.issue.new.card")}
+                                  </Button>
+                                  <Kbd size="sm">C</Kbd>
+                                </If>
+                                <If when={props.showClear}>
+                                  <Button size="compact" tone="plain" icon="close" testID="board-clear-filter" onPress={() => p().onClearFilter?.()}>
+                                    {t("web.issue.page.clear")}
+                                  </Button>
+                                </If>
+                              </View>
+                            </If>
+                          </View>
+                        </View>
+                      </If>
+                    }
+                  >
+                    {(g) => <DropPlaceholder lane={props.lane} number={g().number} title={g().title} height={g().h} compact={compact()} />}
+                  </If>
+                }
+              >
+                <Text class="px-1 text-xs text-faint">{t("web.issue.reading")}</Text>
+              </If>
+            </Scroll>
+          }
+        >
+          <CardListRows
+            board={props.board}
+            lane={props.lane}
+            laneKey={props.lane}
+            cards={props.cards}
+            drag={props.drag}
+            issueIndex={props.issueIndex}
+            isSelected={props.isSelected}
+            viewport="own"
+          />
+        </If>
       </If>
     </View>
   );

@@ -4,13 +4,14 @@ import { expect, open, test } from "nsh/test";
 import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import type { Attachment, Channel, ChatMessage, Issue, IssueId, MessageId, SliceBundle } from "@vibevalley/protocol";
+import { CompareSpec as CompareSpecCodec } from "@vibevalley/protocol/schema";
 
 import { sampleBoardSlice } from "../fixtures/board";
 import { fakeHost } from "../fixtures/fakeHost";
 import { movesFrom } from "../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../fixtures/scenarios";
 import { coreBridge, setCoreBridgeForTest } from "../infra/rich";
-import { CompareSpecSchema, formatCompareBlock, parseCompareSpec, splitMarkdownCompareBlocks, type CompareSpec } from "./compareModel";
+import { formatCompareBlock, parseCompareSpec, splitMarkdownCompareBlocks, type CompareSpec } from "./compareModel";
 import { registerDesignCoreBridge } from "./host";
 
 registerDesignCoreBridge(coreBridge);
@@ -61,7 +62,7 @@ test("compareModel delegates parse/split/format cleanly to Rust VvCore bridge", 
     expect(seenRaw).toBe("{}");
     expect(splitMarkdownCompareBlocks("```compare\n{}\n```")).toEqual([{ kind: "compare", raw: JSON.stringify(spec), spec }]);
     expect(seenSplit).toContain("compare");
-    expect(CompareSpecSchema.safeParse(spec).success).toBe(true);
+    expect(CompareSpecCodec.safeParse(spec).success).toBe(true);
     expect(formatCompareBlock(spec)).toContain("```compare");
   } finally {
     restore();

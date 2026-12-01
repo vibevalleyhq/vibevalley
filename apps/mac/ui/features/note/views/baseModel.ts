@@ -54,8 +54,9 @@ export function columnKindIcon(kind: BaseColumnKind): IconName {
       return "spend";
     case "select":
       return "choose";
+    // Not "filter": the toolbar's filter button uses it, and a column head would read as filterable.
     case "multiSelect":
-      return "filter";
+      return "catalog";
     case "date":
       return "calendar";
     case "checkbox":

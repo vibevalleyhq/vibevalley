@@ -24,7 +24,7 @@ import { useSkills } from "../runtime";
 import { assignWorkerAvatars, withDefaultWorkerAvatar } from "./AgentLook";
 import { AgentPage } from "./AgentPage";
 import { orchestratorHref } from "./OrchestratorProfile";
-import { localizeAgentProblem, type LocalizedAgentProblem } from "./readiness";
+import { agentProblemView, type LocalizedAgentProblem } from "./readiness";
 import { type CategoryFilter, categoryLabel, matchesTemplateQuery, TemplateCard, templateCategoryOf } from "./TemplateCard";
 import { TemplatesPage } from "./TemplatesPage";
 
@@ -171,7 +171,7 @@ function AgentsPage() {
     const map = new Map<string, LocalizedAgentProblem[]>();
     const all = problems();
     for (const [id, list] of Object.entries(all)) {
-      const errs = list.filter((item) => item.level === "error").map((item) => localizeAgentProblem(item.text));
+      const errs = list.filter((item) => item.level === "error").map(agentProblemView);
       if (errs.length > 0) map.set(id, errs);
     }
     return map;

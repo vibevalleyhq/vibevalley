@@ -140,6 +140,54 @@ fn live_events_reach_every_receiver() {
     }
 }
 
+/// Polls `future` on a plain thread with no Tokio context, the way the desktop's GPUI executors poll the bridge.
+fn poll_outside_tokio<F: std::future::Future + Send + 'static>(future: F) -> F::Output
+where
+    F::Output: Send + 'static,
+{
+    struct Unpark(std::thread::Thread);
+    impl std::task::Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    std::thread::spawn(move || {
+        assert!(tokio::runtime::Handle::try_current().is_err());
+        let waker = std::task::Waker::from(Arc::new(Unpark(std::thread::current())));
+        let mut cx = std::task::Context::from_waker(&waker);
+        let mut future = std::pin::pin!(future);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let std::task::Poll::Ready(out) = future.as_mut().poll(&mut cx) {
+                return out;
+            }
+            assert!(Instant::now() < deadline, "future polled outside Tokio never finished");
+            std::thread::park_timeout(Duration::from_millis(50));
+        }
+    })
+    .join()
+    .expect("a router entry point polled outside Tokio must not panic")
+}
+
+#[test]
+fn regression_router_async_entry_points_complete_when_polled_outside_tokio() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = app(dir.path());
+    let router = Arc::clone(started.router());
+    let general = started.test_internals().channel.default_channel();
+
+    let listed = poll_outside_tokio(Arc::clone(&router).call_with_async(CallerContext::local(), "channel.list".into(), json!({})));
+    assert_eq!(listed.biz_code, 0, "{}", listed.message);
+    let (id, _rx) =
+        poll_outside_tokio(Arc::clone(&router).subscribe_with_async(CallerContext::local(), "channel.follow".into(), json!({ "id": general, "after": 0 })))
+            .unwrap();
+    router.unsubscribe(id);
+    let snapshot = poll_outside_tokio(Arc::clone(&router).slice_snapshot_json_async(SliceKind::Board));
+    assert!(serde_json::from_str::<Value>(&snapshot).unwrap().is_object());
+    assert!(poll_outside_tokio(Arc::clone(&router).subscribe_slice_async(SliceKind::Board)).is_some());
+    vibevalley_runtime::rt::block_on(started.close());
+}
+
 #[test]
 fn subscriptions_send_until_stopped_and_refuse_before_the_first_event() {
     let dir = tempfile::tempdir().unwrap();

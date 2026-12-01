@@ -1815,7 +1815,8 @@
      "todayDayMs": 0,
      "scheduled": [],
      "unscheduledIds": []
-    }
+    },
+    "tags": []
    }
   },
   {
@@ -1846,7 +1847,8 @@
      "todayDayMs": 0,
      "scheduled": [],
      "unscheduledIds": []
-    }
+    },
+    "tags": []
    }
   }
  ],
@@ -1947,7 +1949,8 @@
       "todayDayMs": 0,
       "scheduled": [],
       "unscheduledIds": []
-     }
+     },
+     "tags": []
     }
    },
    "sessions": {

@@ -12,6 +12,8 @@ use vibevalley_protocol::{
     TrajectoryWaterfall, TrajectoryWaterfallLane, TrajectoryWaterfallRun,
 };
 
+use crate::tool_preview::tool_preview;
+
 pub const DEFAULT_STEP_LIMIT: usize = 240;
 const WATERFALL_RATIO_THRESHOLD: f64 = 8.0;
 const WATERFALL_MIN_RUN_SHARE: f64 = 0.08;
@@ -134,6 +136,9 @@ fn filter_shown_events(log: &[SessionEvent], hidden: impl Fn(SessionEventType) -
             }
             if res.ok.is_some() {
                 merged.ok = res.ok;
+            }
+            if res.attachments.is_some() {
+                merged.attachments = res.attachments.clone();
             }
             out.push(merged);
             continue;
@@ -357,6 +362,8 @@ pub fn waterfall_of(log: &[SessionEvent], end_ms: i64) -> TrajectoryWaterfall {
                 | SessionEventType::PermissionResolved
                 | SessionEventType::InteractionRequest
                 | SessionEventType::InteractionResolved
+                | SessionEventType::ContextCompacted
+                | SessionEventType::HookNotice
                 | SessionEventType::RunEnd
                 | SessionEventType::RunStart => {}
             }
@@ -465,15 +472,29 @@ fn is_situation_line(line: &str) -> bool {
         || line.starts_with('│')
 }
 
+/// Strips Markdown formatting to plain single-line text for collapsed step previews.
+fn strip_markdown_summary(body: &str) -> String {
+    if !body.contains("```") {
+        return crate::rules::plain_text(body);
+    }
+    let without_fences: String = body.lines().filter(|line| !line.trim_start().starts_with("```")).collect::<Vec<_>>().join("\n");
+    let plain = crate::rules::plain_text(&without_fences);
+    if !plain.is_empty() {
+        plain
+    } else {
+        collapse_whitespace(&without_fences).trim().to_string()
+    }
+}
+
 /// Strips internal orchestrator prompt-injection scaffolding for collapsed trajectory rows.
 /// Returns empty string when only scaffolding was present so callers can localize a context-update label.
 pub fn collapsed_step_summary_raw(step_type: SessionEventType, body: &str) -> String {
     if step_type != SessionEventType::UserMessage || !PROMPT_SCAFFOLDING_RE.is_match(body) {
-        return collapse_whitespace(body).trim().to_string();
+        return strip_markdown_summary(body);
     }
     if let Some(pos) = body.rfind("用户说：") {
         let after = &body[pos + "用户说：".len()..];
-        let said = collapse_whitespace(after).trim().to_string();
+        let said = strip_markdown_summary(after);
         if !said.is_empty() {
             return said;
         }
@@ -482,14 +503,19 @@ pub fn collapsed_step_summary_raw(step_type: SessionEventType, body: &str) -> St
         let target = cap.get(1).map_or("", |m| m.as_str()).trim();
         let first = first_payload_line(cap.get(2).map_or("", |m| m.as_str()));
         if !first.is_empty() {
-            let one = collapse_whitespace(&first).trim().to_string();
-            return if target.is_empty() { one } else { format!("{target} · {one}") };
+            let one = strip_markdown_summary(&first);
+            if !one.is_empty() {
+                return if target.is_empty() { one } else { format!("{target} · {one}") };
+            }
         }
     }
     if let Some(cap) = EVENT_BLOCK_RE.captures(body) {
         let first = first_payload_line(cap.get(1).map_or("", |m| m.as_str()));
         if !first.is_empty() {
-            return collapse_whitespace(&first).trim().to_string();
+            let one = strip_markdown_summary(&first);
+            if !one.is_empty() {
+                return one;
+            }
         }
     }
 
@@ -531,7 +557,7 @@ pub fn collapsed_step_summary_raw(step_type: SessionEventType, body: &str) -> St
         kept.push(clean_envelope_line(line));
     }
 
-    let summary = collapse_whitespace(&kept.join(" ")).trim().to_string();
+    let summary = strip_markdown_summary(&kept.join(" "));
     if !summary.is_empty() {
         return if source_label.is_empty() {
             summary
@@ -580,7 +606,11 @@ pub fn project_trajectory(events: &[SessionEvent], end_ms: i64) -> SessionTrajec
         .iter()
         .map(|s| {
             let readable = readable_input(s);
-            let collapsed = (s.r#type == SessionEventType::UserMessage).then(|| collapsed_step_summary_raw(s.r#type, &s.text));
+            let collapsed = matches!(
+                s.r#type,
+                SessionEventType::UserMessage | SessionEventType::AssistantMessage | SessionEventType::AssistantThinking | SessionEventType::RunError
+            )
+            .then(|| collapsed_step_summary_raw(s.r#type, &s.text));
             TrajectoryStepMeta {
                 seq: s.seq,
                 duration_ms: duration_map.get(&s.seq).copied().unwrap_or(0),
@@ -761,7 +791,28 @@ fn is_intermediate_step(step: &SessionEvent) -> bool {
     matches!(
         step.r#type,
         SessionEventType::AssistantThinking | SessionEventType::ToolCall | SessionEventType::MemoryRecalled
-    )
+    ) && !is_subagent_call(step)
+}
+
+/// A call that runs a subagent (`Task`, newer `Agent`): the steps it runs carry its `seq` in `under`.
+pub fn is_subagent_call(step: &SessionEvent) -> bool {
+    step.r#type == SessionEventType::ToolCall && matches!(step.tool.as_deref(), Some("Task" | "Agent"))
+}
+
+/// For each of `steps`, the index of the outermost subagent call it runs under (following `under` through nested
+/// calls), if any; a subagent call itself has none.
+pub(crate) fn subagent_roots(steps: &[SessionEvent]) -> Vec<Option<usize>> {
+    let index_of: HashMap<i64, usize> = steps.iter().enumerate().filter(|(_, s)| is_subagent_call(s)).map(|(i, s)| (s.seq, i)).collect();
+    let mut roots: Vec<Option<usize>> = Vec::with_capacity(steps.len());
+    for step in steps {
+        // A parent always comes before its steps, so its own root is already known.
+        let root = step
+            .under
+            .and_then(|parent| index_of.get(&parent).copied())
+            .map(|parent| roots.get(parent).copied().flatten().unwrap_or(parent));
+        roots.push(root);
+    }
+    roots
 }
 
 fn extract_command_text(step: &SessionEvent) -> Option<String> {
@@ -885,11 +936,14 @@ pub fn group_chat_steps(steps: &[SessionEvent]) -> Vec<ChatFeedItem> {
 
 /// [`group_chat_steps`] for `steps[start..]`, where `start` begins a feed item, so the items equal the tail of the whole
 /// grouping (`trailing` and durations read the steps after, which are all there); also each item's first step index.
+/// Steps a subagent ran fold into its call's [`ChatFeedItem::Subagent`]; a caller regrouping from `start` must start at
+/// or before the call of every subagent step it changes (`chat_watch`).
 pub(crate) fn group_chat_steps_from(steps: &[SessionEvent], start: usize) -> (Vec<ChatFeedItem>, Vec<usize>) {
     let mut items: Vec<ChatFeedItem> = Vec::new();
     let mut starts: Vec<usize> = Vec::new();
     let mut buffer: Vec<ActivityStep> = Vec::new();
     let mut buffer_start = start;
+    let roots = subagent_roots(steps);
 
     let flush = |buf: &mut Vec<ActivityStep>, first_idx: usize, items: &mut Vec<ChatFeedItem>, starts: &mut Vec<usize>| {
         let (Some(first), Some(last)) = (buf.first(), buf.last()) else {
@@ -921,8 +975,15 @@ pub(crate) fn group_chat_steps_from(steps: &[SessionEvent], start: usize) -> (Ve
     };
 
     for (i, step) in steps.iter().enumerate().skip(start) {
+        if roots[i].is_some() {
+            continue;
+        }
         let duration_ms = steps.get(i + 1).map(|next| (next.time - step.time).max(0));
-        if is_intermediate_step(step) {
+        if is_subagent_call(step) {
+            flush(&mut buffer, buffer_start, &mut items, &mut starts);
+            starts.push(i);
+            items.push(subagent_item(steps, &roots, i));
+        } else if is_intermediate_step(step) {
             if buffer.is_empty() {
                 buffer_start = i;
             }
@@ -943,6 +1004,31 @@ pub(crate) fn group_chat_steps_from(steps: &[SessionEvent], start: usize) -> (Ve
     }
     flush(&mut buffer, buffer_start, &mut items, &mut starts);
     (items, starts)
+}
+
+/// The subagent call at `at` with every later step whose root it is.
+fn subagent_item(steps: &[SessionEvent], roots: &[Option<usize>], at: usize) -> ChatFeedItem {
+    let task = &steps[at];
+    let members: Vec<usize> = (at + 1..steps.len()).filter(|&j| roots[j] == Some(at)).collect();
+    let last = members.last().copied().unwrap_or(at);
+    let after = steps.get(last + 1).map(|s| s.time);
+    let end_time = after.unwrap_or(steps[last].time);
+    let children: Vec<ActivityStep> = members
+        .iter()
+        .map(|&j| ActivityStep {
+            step: steps[j].clone(),
+            duration_ms: steps.get(j + 1).map(|next| (next.time - steps[j].time).max(0)),
+        })
+        .collect();
+    let summary = summarize_activity(&children, end_time);
+    ChatFeedItem::Subagent {
+        key: format!("t:{}", task.seq),
+        task: task.clone(),
+        duration_ms: after.map(|t| (t - task.time).max(0)),
+        steps: children,
+        summary,
+        trailing: last + 1 == steps.len(),
+    }
 }
 
 /// Extracts scannable headline, formatted input, and output line count for a tool step.
@@ -968,7 +1054,17 @@ pub fn format_tool_details(step: &SessionEvent) -> ToolDetails {
         }
     });
 
-    if let Some(todo) = parse_todo_checklist(step.seq, step.r#type, step.tool.as_deref(), step.input.as_deref()) {
+    if is_subagent_call(step)
+        && let Some(m) = &obj
+        && let Some(description) = first_string_field(m, &["description"])
+    {
+        headline = description;
+    } else if matches!(step.tool.as_deref(), Some("BashOutput" | "KillShell" | "KillBash"))
+        && let Some(m) = &obj
+        && let Some(shell) = first_string_field(m, &["bash_id", "shell_id"])
+    {
+        headline = shell;
+    } else if let Some(todo) = parse_todo_checklist(step.seq, step.r#type, step.tool.as_deref(), step.input.as_deref()) {
         headline = match todo.active_step {
             Some(active) => format!("{}/{} · {}", todo.done_count, todo.total_count, active.title),
             None => format!("{}/{}", todo.done_count, todo.total_count),
@@ -1047,6 +1143,8 @@ pub fn compute_telemetry(steps: &[SessionEvent], latest_tokens: Option<&EventTok
         }
     };
 
+    let mut cost_micros = 0_i64;
+    let mut last_turn_cost_micros = None;
     for step in steps {
         if step.r#type == SessionEventType::UserMessage && step.under.is_none() {
             turns += 1;
@@ -1057,6 +1155,10 @@ pub fn compute_telemetry(steps: &[SessionEvent], latest_tokens: Option<&EventTok
         if let Some(tok) = &step.tokens {
             has_data = true;
             fold(tok);
+            if let Some(cost) = tok.cost_micros.filter(|c| *c >= 0) {
+                cost_micros += cost;
+                last_turn_cost_micros = Some(cost);
+            }
         }
     }
 
@@ -1100,6 +1202,8 @@ pub fn compute_telemetry(steps: &[SessionEvent], latest_tokens: Option<&EventTok
         turns,
         tool_count,
         has_data,
+        cost_micros,
+        last_turn_cost_micros,
     }
 }
 
@@ -1147,6 +1251,7 @@ pub(crate) fn chat_tool_entry(s: &SessionEvent) -> ChatToolStepProjection {
         target: extract_tool_target(s.action, s.tool.as_deref(), s.input.as_deref(), &s.text),
         details: format_tool_details(s),
         todo: parse_todo_checklist(s.seq, s.r#type, s.tool.as_deref(), s.input.as_deref()),
+        preview: tool_preview(s.tool.as_deref(), s.input.as_deref(), s.output.as_deref(), s.ok),
     }
 }
 
@@ -1196,6 +1301,8 @@ mod tests {
             permission: None,
             interaction: None,
             interaction_resolution: None,
+            attachments: None,
+            fix: None,
         }
     }
 
@@ -1246,6 +1353,16 @@ mod tests {
         assert_eq!(p.summary.model_ms, p.runs.iter().map(|r| r.summary.model_ms).sum::<i64>());
         assert_eq!(p.waterfall.runs.len(), 2);
         assert!((p.waterfall.runs.iter().map(|r| r.share).sum::<f64>() - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn collapsed_step_summary_strips_markdown_for_user_and_assistant() {
+        let md_user = "【现在】 2026-11-30\n\n用户说：**网关架构双周同步** — 见 [文档](https://x.dev/a)";
+        assert_eq!(collapsed_step_summary_raw(SessionEventType::UserMessage, md_user), "网关架构双周同步 — 见 文档");
+        let md_code = "```rust\nfn main() {}\n```";
+        assert_eq!(collapsed_step_summary_raw(SessionEventType::AssistantMessage, md_code), "fn main() {}");
+        let unclosed = "```rust\nlet x = 1;";
+        assert_eq!(collapsed_step_summary_raw(SessionEventType::AssistantThinking, unclosed), "let x = 1;");
     }
 
     #[test]
@@ -1454,6 +1571,7 @@ mod tests {
             reasoning: Some(2_100),
             context_used: Some(76_000),
             context_window: Some(200_000),
+            cost_micros: None,
         });
         let tel = compute_telemetry(&[u, tc, tr, lu], None, 200_000);
         assert!(tel.has_data);
@@ -1627,5 +1745,113 @@ mod tests {
         assert_eq!(log.len(), DEFAULT_STEP_LIMIT);
         assert_eq!(log.first().map(|s| s.seq), Some(21));
         assert_eq!(log.last().map(|s| s.seq), Some(260));
+    }
+
+    fn tool(seq: i64, name: &str, input: &str, under: Option<i64>) -> SessionEvent {
+        SessionEvent {
+            tool: Some(name.into()),
+            input: Some(input.into()),
+            under,
+            ..step(seq, SessionEventType::ToolCall)
+        }
+    }
+
+    #[test]
+    fn a_subagent_call_folds_the_steps_it_ran_into_one_group() {
+        let task = SessionEvent {
+            output: Some("Found 3 callers.".into()),
+            ok: Some(true),
+            ..tool(
+                2,
+                "Task",
+                r#"{"description":"Find callers","prompt":"List every caller of foo()","subagent_type":"Explore"}"#,
+                None,
+            )
+        };
+        let steps = vec![
+            SessionEvent {
+                text: "find foo".into(),
+                ..step(1, SessionEventType::UserMessage)
+            },
+            task,
+            SessionEvent {
+                action: Some(ToolAction::Search),
+                ..tool(3, "Grep", r#"{"pattern":"foo\\(","path":"src"}"#, Some(2))
+            },
+            SessionEvent {
+                text: "looking".into(),
+                under: Some(2),
+                ..step(4, SessionEventType::AssistantThinking)
+            },
+            SessionEvent {
+                action: Some(ToolAction::ReadFile),
+                ..tool(5, "Read", r#"{"file_path":"src/a.rs"}"#, Some(2))
+            },
+            SessionEvent {
+                text: "3 callers".into(),
+                ..step(6, SessionEventType::AssistantMessage)
+            },
+        ];
+        let items = group_chat_steps(&steps);
+        let kinds: Vec<&str> = items
+            .iter()
+            .map(|i| match i {
+                ChatFeedItem::Step { .. } => "step",
+                ChatFeedItem::Activity { .. } => "activity",
+                ChatFeedItem::Subagent { .. } => "subagent",
+            })
+            .collect();
+        assert_eq!(kinds, vec!["step", "subagent", "step"]);
+        let ChatFeedItem::Subagent {
+            key,
+            task,
+            steps: children,
+            summary,
+            duration_ms,
+            trailing,
+        } = &items[1]
+        else {
+            panic!("the Task call is a subagent group");
+        };
+        assert_eq!(key, "t:2");
+        assert_eq!(task.seq, 2);
+        assert_eq!(children.iter().map(|c| c.step.seq).collect::<Vec<_>>(), vec![3, 4, 5]);
+        assert_eq!((summary.search_count, summary.read_count, summary.thinking_count), (1, 1, 1));
+        assert_eq!(*duration_ms, Some(4_000));
+        assert!(!trailing);
+        let entry = chat_tool_entry(&steps[1]);
+        assert_eq!(entry.details.headline, "Find callers");
+        assert!(matches!(entry.preview, Some(vibevalley_protocol::ToolPreview::Subagent { .. })));
+    }
+
+    #[test]
+    fn nested_subagent_steps_fold_into_the_outer_call_and_unknown_parents_stay_flat() {
+        let steps = vec![
+            tool(1, "Task", r#"{"description":"outer","prompt":"p"}"#, None),
+            tool(2, "Task", r#"{"description":"inner","prompt":"q"}"#, Some(1)),
+            tool(3, "Read", r#"{"file_path":"a"}"#, Some(2)),
+            tool(4, "Read", r#"{"file_path":"b"}"#, Some(-1)),
+        ];
+        let items = group_chat_steps(&steps);
+        assert_eq!(items.len(), 2);
+        let ChatFeedItem::Subagent { steps: children, .. } = &items[0] else {
+            panic!("outer group");
+        };
+        assert_eq!(children.iter().map(|c| c.step.seq).collect::<Vec<_>>(), vec![2, 3]);
+        assert!(matches!(&items[1], ChatFeedItem::Step { step, .. } if step.seq == 4));
+    }
+
+    #[test]
+    fn an_edit_call_projects_its_own_patch() {
+        let entry = chat_tool_entry(&tool(
+            1,
+            "Edit",
+            r#"{"file_path":"/w/src/main.rs","old_string":"let x = 1;","new_string":"let x = 2;"}"#,
+            None,
+        ));
+        let Some(vibevalley_protocol::ToolPreview::Edit { added, removed, .. }) = entry.preview else {
+            panic!("an Edit projects a patch");
+        };
+        assert_eq!((added, removed), (1, 1));
     }
 }

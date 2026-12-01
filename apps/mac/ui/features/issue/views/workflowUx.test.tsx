@@ -33,7 +33,7 @@ function makeUnsentIssue(overrides: Partial<Omit<Issue, "id">> & { id: string; n
   };
 }
 
-test("cardMove unlocks 6-lane tracking for unsent todo cards while keeping backlog->todo dispatch as start", () => {
+test("cardMove unlocks 6-lane tracking for unsent todo cards; backlog->todo starts only with an assigned agent", () => {
   setLocale("zh");
   const manualTodo: BoardCard = {
     kind: "todo",
@@ -45,7 +45,8 @@ test("cardMove unlocks 6-lane tracking for unsent todo cards while keeping backl
   expect(cardMove(manualTodo, "in_review")).toBe("track");
   expect(cardMove(manualTodo, "done")).toBe("complete");
   expect(cardMove(manualTodo, "canceled")).toBe("drop");
-  expect(cardMove(manualTodo, "todo")).toBe("start");
+  // regression: an unassigned card still lands in todo instead of bouncing back.
+  expect(cardMove(manualTodo, "todo")).toBe("track");
 
   const assignedTodo: BoardCard = {
     kind: "todo",
@@ -65,6 +66,9 @@ test("cardMove unlocks 6-lane tracking for unsent todo cards while keeping backl
           executions: [],
         },
       ],
+      // The page reads moves, it does not derive them: with an agent assigned the server offers backlog->todo as
+      // `start` (`moves.rs` `start_or_track`, tested there); the golden table holds the unassigned row.
+      moves: [{ to: "todo", does: "start" }, ...movesFrom("backlog", ["in_progress", "in_review", "done", "canceled"])],
     }),
   };
   expect(cardMove(assignedTodo, "todo")).toBe("start");

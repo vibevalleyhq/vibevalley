@@ -13,12 +13,12 @@ import {
   type SettingsUpdate,
 } from "@vibevalley/protocol";
 
-import { KeyRow, SettingRow, SettingsGroup } from "../../design/domain/settings";
+import { SettingRow, SettingsGroup } from "../../design/domain/settings";
 import { TextInput } from "../../design/Field";
-import { Form, formControl, formMessages } from "../../design/Form";
+import { Form, formMessages } from "../../design/Form";
 import { Icon } from "../../design/Icon";
-import { IconButton } from "../../design/IconButton";
-import { KeyField, SaveBar } from "../../design/KeyField";
+import { IconButton, OutLink } from "../../design/IconButton";
+import { KeyField, KeyMark, SaveBar } from "../../design/KeyField";
 import { Quiet, SecretInput, Toggle } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { Hint, Tip } from "../../design/Tip";
@@ -192,7 +192,7 @@ function SourceField(props: { draft: SourceDraft; last: boolean; set: (change: P
         <SourceMark draft={props.draft} />
         <View class="flex-1" />
         <Toggle
-          label={t("web.setting.source.enabled")}
+          bare
           ariaLabel={t("web.setting.source.enable", { label: label() })}
           testid="source-enable"
           checked={props.draft.enabled}
@@ -316,20 +316,39 @@ function GitHubTokenForm(props: { status: SettingsStatus; onSaved: () => void })
       {(submit) => (
         <View class="gap-4">
           <SettingsGroup>
-            <KeyRow
+            <SettingRow
               label={t("web.setting.github.token")}
-              testid="github-token"
               hint={t("web.setting.github.tokenHint")}
-              status={status().githubToken}
-              value={key.value()}
-              onInput={key.setValue}
-              control={formControl(key)}
-              removing={removing.value()}
-              onRemove={removing.setValue}
-              placeholder={t("web.setting.github.tokenPlaceholder")}
-              link={{ href: "https://github.com/settings/tokens", label: "github.com/settings/tokens" }}
-              last
-            />
+              below={<OutLink href="https://github.com/settings/tokens" label="github.com/settings/tokens" />}
+            >
+              <KeyMark status={status().githubToken} removing={removing.value()} />
+            </SettingRow>
+            <SettingRow label={t("web.setting.github.tokenInput")} testid="github-token" wide last>
+              <View class="w-full flex-row items-center gap-2">
+                <View class="min-w-0 flex-1" style={{ opacity: removing.value() ? 0.4 : 1, pointerEvents: removing.value() ? "none" : "auto" }}>
+                  <SecretInput
+                    testID="secret"
+                    accessibilityLabel={t("web.setting.github.token")}
+                    placeholder={t("web.setting.github.tokenPlaceholder")}
+                    value={key.value()}
+                    onInput={(v) => key.setValue(v)}
+                  />
+                </View>
+                <If when={status().githubToken.source === "settings"}>
+                  <IconButton
+                    testid="remove-key"
+                    icon={removing.value() ? "undo" : "delete"}
+                    tone={removing.value() ? undefined : "danger"}
+                    label={
+                      removing.value()
+                        ? t("web.base.form.keepKey", { label: t("web.setting.github.token") })
+                        : t("web.base.form.removeKey", { label: t("web.setting.github.token") })
+                    }
+                    onClick={() => removing.setValue(!removing.value())}
+                  />
+                </If>
+              </View>
+            </SettingRow>
           </SettingsGroup>
           <If when={dirty() || form.submitError() !== undefined}>
             <SaveBar dirty={dirty()} busy={form.submitting()} onSave={submit} onUndo={() => form.reset(blankGithubToken)} />

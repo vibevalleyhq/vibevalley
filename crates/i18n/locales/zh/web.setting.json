@@ -14,7 +14,6 @@
     "on": "接上了",
     "closed": "关着",
     "configure": "配置 {label}",
-    "enabled": "启用",
     "enable": "启用 {label}",
     "noKey": "本机的不用 key",
     "address": "{label} 的地址",
@@ -40,6 +39,7 @@
       "none": "均未配置"
     },
     "token": "GitHub 令牌",
+    "tokenInput": "输入令牌",
     "tokenHint": "用于直接调用 GitHub REST API（创建、刷新、合并 PR 与检查状态），也可用环境变量 GITHUB_TOKEN",
     "tokenPlaceholder": "ghp_… 或 github_pat_…（不改就空着）",
     "tokenConfigured": "已配置 Token",
@@ -58,7 +58,6 @@
     "appearance": "外观",
     "providers": "模型商",
     "models": "模型分配",
-    "modelsVoice": "模型与语音",
     "capabilities": "记忆与能力",
     "mcp": "MCP 接入",
     "remote": "远程访问",
@@ -140,7 +139,15 @@
     "islandPolicyNormal": "标准跟随",
     "islandPolicyAlertsOnly": "仅提问与异常",
     "islandPolicyMuted": "静默隐藏",
-    "islandShowEngineBadge": "环境角标"
+    "islandShowEngineBadge": "环境角标",
+    "islandColAgent": "队友",
+    "islandColVisibility": "显示级别",
+    "islandColRing": "状态环颜色",
+    "ringAuto": "自动（随状态）",
+    "ringLeaf": "绿色",
+    "ringWheat": "琥珀色",
+    "ringBerry": "红色",
+    "ringWater": "蓝色"
   },
   "appearance": {
     "theme": "主题",
@@ -187,7 +194,7 @@
     "taglineHint": "一句话说明你当前关注的项目或方向",
     "taglinePlaceholder": "例如：打造全原生 AI 工作台",
     "avatar": "头像",
-    "avatarHint": "上传自定义图片，或从 Papertrails 角色头像中选择",
+    "avatarHint": "上传自定义图片，或从内置角色头像中选择",
     "upload": "上传图片",
     "uploading": "上传中…",
     "clearCustom": "移除自定义头像",
@@ -197,7 +204,6 @@
   },
   "mcp": {
     "intro": "将 VibeValley 作为 MCP 服务一键接入本机编码工具，或复制标准配置片段。",
-    "detected": "已检测到应用",
     "notDetected": "未检测到",
     "statusInstalled": "已接入 ({transport})",
     "statusOutdated": "需要更新 ({current})",
@@ -227,7 +233,8 @@
     "legacyGlobalBody": "检测到 $HOME 全局配置目录下仍有历史 vibevalley 条目，建议清理以防跨项目端口冲突",
     "cleanupLegacyGlobal": "一键清理全局残留",
     "cleanedLegacyToast": "已清理 {count} 处旧版全局 MCP 配置",
-    "params": "接入参数"
+    "params": "接入参数",
+    "hostsTitle": "本机编码工具"
   },
   "data": {
     "storageTitle": "存储后端",
@@ -300,13 +307,16 @@
     "cliReady": "在终端里用 {command}；本机的 agent 也能用它读写这个 VibeValley",
     "cliNotOnPath": "已经装到 {link}，但 ~/.local/bin 不在 PATH 里：在 ~/.zshrc 里加一行 export PATH=\"$HOME/.local/bin:$PATH\"",
     "cliTaken": "{link} 已经有别的文件，没有换掉：先挪开它再装",
+    "cliReplace": "覆盖安装",
+    "cliReplaceQuestion": "覆盖已有的命令？",
+    "cliReplaceConsequence": "{link} 现在的文件会被删掉，换成指向本应用的命令",
     "cliInstall": "安装",
     "cliRemove": "移除"
   },
   "missing": {
-    "deepseekKey": "还没填 DeepSeek 的钥匙",
+    "deepseekKey": "还没填 DeepSeek 的 API 密钥",
     "mossAccount": "还没有 MOSS 账号",
-    "mossKey": "MOSS 账号还没填钥匙",
+    "mossKey": "MOSS 账号还没填 API 密钥",
     "mossOff": "用到的 MOSS 账号停用了",
     "binding": "还没选用哪个账号和模型"
   },

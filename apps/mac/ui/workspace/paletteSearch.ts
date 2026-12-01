@@ -4,8 +4,9 @@ import { t } from "@vibevalley/i18n";
 import { isClosedIssueStatus, type Issue, type Note, type NoteType, type Session, type SessionView } from "@vibevalley/protocol";
 
 import type { IconName } from "../design/icons";
-import { oneLine } from "../infra/base/format";
+import { singleLine } from "../infra/base/format";
 import { matches, spelled } from "../infra/base/search";
+import { noteTypeLabel } from "../infra/state/contentNav";
 
 export interface PaletteEntryInput extends CommandItem {
   readonly detail?: string | undefined;
@@ -74,6 +75,11 @@ const COMMAND_ICONS: Readonly<Record<string, IconName>> = {
   "nav.settings": "settings",
   "issue.new": "add",
   "issue.next_reviewable": "next",
+  // What the issues page adds for itself (`context_palette_commands`).
+  "route:/issues/new": "add",
+  "route:/issues?view=list": "log",
+  "route:/issues?view=board": "issues",
+  "route:/issues?scope=review": "diff",
   "theme.dark": "themeDark",
   "theme.light": "themeLight",
   "theme.system": "themeSystem",
@@ -128,34 +134,8 @@ const NOTE_TYPE_ICONS: Record<NoteType, IconName> = {
   media: "video",
 };
 
-function noteTypeLabel(type: NoteType): string {
-  switch (type) {
-    case "doc":
-      return t("web.note.types.doc");
-    case "base":
-      return t("web.note.types.base");
-    case "canvas":
-      return t("web.note.types.canvas");
-    case "media":
-      return t("web.note.types.media");
-  }
-}
-
 function issueStatusLabel(status: Issue["status"]): string {
-  switch (status) {
-    case "backlog":
-      return t("web.issue.boardLabels.lane.backlog");
-    case "todo":
-      return t("web.issue.boardLabels.lane.todo");
-    case "in_progress":
-      return t("web.issue.boardLabels.lane.in_progress");
-    case "in_review":
-      return t("web.issue.boardLabels.lane.in_review");
-    case "done":
-      return t("web.issue.boardLabels.lane.done");
-    case "canceled":
-      return t("web.issue.boardLabels.lane.canceled");
-  }
+  return t(`shared.status.${status}`);
 }
 
 function runStatusLabel(session: Session | SessionView): string {
@@ -313,7 +293,7 @@ export function buildCommandsPaletteEntries(input: {
   const matchedRuns = [...mergedSessions.values()]
     .filter((s) => {
       const linked = issueBySession.get(s.id);
-      return matches(q, [s.id, s.name, s.profile, s.runtime, repoOf(s), oneLine(s.brief), linked ? `#${linked.number}` : undefined, linked?.title]);
+      return matches(q, [s.id, s.name, s.profile, s.runtime, repoOf(s), singleLine(s.brief), linked ? `#${linked.number}` : undefined, linked?.title]);
     })
     .toSorted((a, b) => {
       const aWorking = a.phase._tag === "working" ? 0 : 1;

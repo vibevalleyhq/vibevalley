@@ -114,7 +114,7 @@ impl WorkerDriver {
                     message: (!message.is_empty()).then_some(message),
                 });
             }
-            AgentEvent::Error { message } => sink.emit_root(EventKind::Error { message }),
+            AgentEvent::Error { message, code } => sink.emit_root(EventKind::Error { message, code }),
             AgentEvent::AgentStart
             | AgentEvent::TurnStart { .. }
             | AgentEvent::ToolUpdate { .. }
@@ -236,7 +236,8 @@ impl WorkerDriver {
                 Ok(done) => done,
                 Err(StoreError::Closed) => return,
                 Err(e) => {
-                    core.emit_root(EventKind::Error { message: e.to_string() });
+                    let code = matches!(e, StoreError::MissingApiKey).then_some(vibevalley_oar::ErrorCode::MissingApiKey);
+                    core.emit_root(EventKind::Error { message: e.to_string(), code });
                     core.emit_root(EventKind::TurnFinished {
                         reason: StopReason::Error,
                         usage: Usage::default(),
@@ -262,6 +263,7 @@ impl WorkerDriver {
                             if unmet.is_empty() { "" } else { ": " },
                             unmet
                         ),
+                        code: None,
                     });
                     StopReason::MaxTurns
                 } else {
@@ -280,6 +282,7 @@ impl WorkerDriver {
                 if !result.error_text.is_empty() {
                     core.emit_root(EventKind::Error {
                         message: result.error_text.clone(),
+                        code: None,
                     });
                 }
                 if let Some(sub) = task.checkpoint["submission"].as_str().map(str::to_owned) {

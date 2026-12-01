@@ -120,6 +120,8 @@ fn status_fold_transitions_to_waiting_reply_on_interaction() {
                 question: "Pick one".into(),
                 options: vec![],
                 allow_custom: true,
+                header: None,
+                multi_select: false,
             },
         )),
         SessionStatus::WaitingReply
@@ -758,6 +760,7 @@ async fn antigravity_interaction_never_auto_approved_in_bypass_and_normalizes_to
         question,
         options,
         allow_custom,
+        ..
     } = &before.last().unwrap().kind
     else {
         unreachable!()
@@ -913,7 +916,7 @@ async fn antigravity_silent_db_error_upgrades_end_turn_and_marks_unresumable() {
     let err1 = t1
         .iter()
         .find_map(|e| match &e.kind {
-            EventKind::Error { message } => Some(message.as_str()),
+            EventKind::Error { message, .. } => Some(message.as_str()),
             _ => None,
         })
         .expect("Error event emitted");
@@ -1074,7 +1077,7 @@ async fn live_antigravity_local_smoke() {
             .expect("channel open");
         match ev.kind {
             EventKind::TextDelta { text } => reply.push_str(&text),
-            EventKind::Error { message } => panic!("unexpected error on fresh turn: {message}"),
+            EventKind::Error { message, .. } => panic!("unexpected error on fresh turn: {message}"),
             EventKind::TurnFinished { reason, usage } => {
                 assert_eq!(reason, StopReason::Completed, "fresh turn reason");
                 break usage;
@@ -1124,7 +1127,7 @@ async fn live_antigravity_local_smoke() {
             .expect("channel open");
         match ev.kind {
             EventKind::TextDelta { text } => reply2.push_str(&text),
-            EventKind::Error { message } => panic!("unexpected error on resumed turn: {message}"),
+            EventKind::Error { message, .. } => panic!("unexpected error on resumed turn: {message}"),
             EventKind::TurnFinished { reason, usage } => {
                 assert_eq!(reason, StopReason::Completed, "resumed turn reason");
                 break usage;

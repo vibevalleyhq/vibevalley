@@ -289,6 +289,7 @@ fn tokens_from_voyage_record(rec: &VoyageRecord) -> Option<EventTokens> {
                     reasoning,
                     context_used,
                     context_window,
+                    cost_micros: None,
                 },
             );
         }
@@ -407,6 +408,8 @@ fn detect_redacted_session_event_errors(ev: &SessionEvent, out: &mut Vec<String>
         | SessionEventType::InteractionResolved
         | SessionEventType::LlmRetry
         | SessionEventType::LlmUsage
+        | SessionEventType::ContextCompacted
+        | SessionEventType::HookNotice
         | SessionEventType::RunEnd => {}
     }
     detect_redacted_text_silent_errors(&ev.text, out);
@@ -431,7 +434,9 @@ fn session_event_has_silent_error(ev: &SessionEvent) -> bool {
         | SessionEventType::InteractionRequest
         | SessionEventType::InteractionResolved
         | SessionEventType::LlmRetry
-        | SessionEventType::LlmUsage => false,
+        | SessionEventType::LlmUsage
+        | SessionEventType::ContextCompacted
+        | SessionEventType::HookNotice => false,
     };
     is_error_type || text_has_silent_error(&ev.text) || ev.output.as_deref().is_some_and(text_has_silent_error)
 }
@@ -439,7 +444,7 @@ fn session_event_has_silent_error(ev: &SessionEvent) -> bool {
 fn detect_voyage_record_errors(rec: &VoyageRecord, clean_raw: Option<&str>, redactor: &Redactor, count: &mut u32, out: &mut Vec<String>) {
     for native in &rec.native_events {
         match &native.kind {
-            OarEventKind::Error { message } => push_unique_error(out, redactor.redact_str(message, count)),
+            OarEventKind::Error { message, .. } => push_unique_error(out, redactor.redact_str(message, count)),
             OarEventKind::TurnFinished { reason: StopReason::Error, .. } => push_unique_error(out, "turn_finished: error".into()),
             OarEventKind::SessionStarted { .. }
             | OarEventKind::TurnStarted { .. }
@@ -458,6 +463,12 @@ fn detect_voyage_record_errors(rec: &VoyageRecord, clean_raw: Option<&str>, reda
             | OarEventKind::InteractionRequested { .. }
             | OarEventKind::InteractionResolved { .. }
             | OarEventKind::Question { .. }
+            | OarEventKind::PlanProposed { .. }
+            | OarEventKind::PermissionModeChanged { .. }
+            | OarEventKind::CommandsAvailable { .. }
+            | OarEventKind::ContextCompacted { .. }
+            | OarEventKind::ToolImages { .. }
+            | OarEventKind::HookNotice { .. }
             | OarEventKind::TurnFinished { .. }
             | OarEventKind::SessionEnded => {}
         }
@@ -504,7 +515,7 @@ fn detect_voyage_record_errors(rec: &VoyageRecord, clean_raw: Option<&str>, reda
 fn voyage_record_has_silent_error(rec: &VoyageRecord) -> bool {
     for native in &rec.native_events {
         let is_err = match &native.kind {
-            OarEventKind::Error { message } => !message.trim().is_empty(),
+            OarEventKind::Error { message, .. } => !message.trim().is_empty(),
             OarEventKind::TurnFinished { reason: StopReason::Error, .. } => true,
             OarEventKind::SessionStarted { .. }
             | OarEventKind::TurnStarted { .. }
@@ -523,6 +534,12 @@ fn voyage_record_has_silent_error(rec: &VoyageRecord) -> bool {
             | OarEventKind::InteractionRequested { .. }
             | OarEventKind::InteractionResolved { .. }
             | OarEventKind::Question { .. }
+            | OarEventKind::PlanProposed { .. }
+            | OarEventKind::PermissionModeChanged { .. }
+            | OarEventKind::CommandsAvailable { .. }
+            | OarEventKind::ContextCompacted { .. }
+            | OarEventKind::ToolImages { .. }
+            | OarEventKind::HookNotice { .. }
             | OarEventKind::TurnFinished { .. }
             | OarEventKind::SessionEnded => false,
         };
@@ -714,6 +731,8 @@ fn should_start_session_turn(kind: SessionEventType, last: Option<TurnFlags>) ->
         | SessionEventType::LlmRetry
         | SessionEventType::LlmUsage
         | SessionEventType::RunError
+        | SessionEventType::ContextCompacted
+        | SessionEventType::HookNotice
         | SessionEventType::RunEnd => false,
     }
 }

@@ -15,7 +15,7 @@ import { useNow } from "../../../infra/base/dom";
 import { useCollabSlice, useOpsSlice, useSessionsSlice } from "../../../infra/frame";
 import { useRouter } from "../../../infra/router";
 import { chatPath, sessionThreadOf } from "../model/places";
-import { Dot, HelperFace, PhaseGlyph, phaseDot, phaseText } from "./presence";
+import { Dot, HelperFace, PhaseGlyph, phaseDot, sessionPhaseText } from "./presence";
 
 /** The sessions arranged in this channel; the general holds those arranged in no channel. */
 export function Sessions(props: { channel: Channel }) {
@@ -73,7 +73,7 @@ export function Sessions(props: { channel: Channel }) {
                   </If>
                   <View class="flex-row items-center gap-1.5">
                     <PhaseGlyph phase={h().phase} size={12} />
-                    <Text class="min-w-0 flex-1 truncate text-xs text-muted">{phaseText(h(), now())}</Text>
+                    <Text class="min-w-0 flex-1 truncate text-xs text-muted">{sessionPhaseText(h(), now())}</Text>
                   </View>
                 </View>
                 <If when={thread()}>

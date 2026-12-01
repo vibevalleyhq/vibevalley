@@ -102,7 +102,7 @@ impl StatusFold {
                 self.pending_permissions.clear();
                 self.pending_interactions.clear();
             }
-            EventKind::PermissionRequested { request_id, .. } => {
+            EventKind::PermissionRequested { request_id, .. } | EventKind::PlanProposed { request_id, .. } => {
                 self.pending_permissions.push((request_id.clone(), event.agent_path.clone()));
             }
             EventKind::PermissionResolved { request_id, .. } => {
@@ -378,7 +378,7 @@ impl SessionCore {
         // Lock-free atomic check avoids cloning when no observer is installed; callbacks run after callers drop `state`.
         let observed = has_observer().then(|| (envelope.session_id.clone(), event.clone()));
         if event.agent_path.is_empty() {
-            if let EventKind::Error { message } = &event.kind {
+            if let EventKind::Error { message, .. } = &event.kind {
                 state.last_error = Some(message.clone());
             }
             if matches!(event.kind, EventKind::TurnStarted { .. }) {
@@ -792,7 +792,7 @@ impl SessionCore {
                 && !disposed
             {
                 state.exit_error = Some(message.clone());
-                out[0] = self.emit_locked(&mut state, Vec::new(), EventKind::Error { message });
+                out[0] = self.emit_locked(&mut state, Vec::new(), EventKind::Error { message, code: None });
             }
             if state.fold.turn_active() {
                 let reason = if disposed || clean { StopReason::Aborted } else { StopReason::Error };
@@ -911,7 +911,10 @@ impl<D: Driver> CoreSession<D> {
     /// The turn's start is already recorded; a failed hand-over ends it.
     async fn run_turn(&self, content: Vec<ContentBlock>) -> Result<()> {
         if let Err(error) = self.driver.start_turn(content).await {
-            self.core.emit_root(EventKind::Error { message: error.to_string() });
+            self.core.emit_root(EventKind::Error {
+                message: error.to_string(),
+                code: None,
+            });
             self.core.emit_root(EventKind::TurnFinished {
                 reason: StopReason::Error,
                 usage: Usage::default(),

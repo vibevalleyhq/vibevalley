@@ -598,6 +598,7 @@ fn worker_report_followed_by_error_disconnect_retains_both_summary_and_disconnec
         Ok(vec![
             Step::Emit(EventKind::Error {
                 message: "peer reset connection".into(),
+                code: None,
             }),
             Step::finish(StopReason::Error),
         ])

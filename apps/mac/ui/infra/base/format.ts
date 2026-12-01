@@ -2,7 +2,7 @@ import { currentLocale, t } from "@vibevalley/i18n";
 import type { Spent } from "@vibevalley/protocol";
 
 /** Runs of white space are one space. */
-export const oneLine = (s: string) => s.replace(/\s+/gu, " ");
+export const singleLine = (s: string) => s.replace(/\s+/gu, " ");
 
 export function ago(at: number, now: number) {
   const s = Math.max(0, Math.round((now - at) / 1000));
@@ -22,6 +22,12 @@ export function tookText(ms: number) {
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
+
+/** Formats a duration in seconds as `mm:ss` (or `h:mm:ss` when >= 1 hour). */
+export const durationText = (seconds: number): string => {
+  const s = Math.max(0, Math.round(seconds));
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${two(Math.floor(s / 60))}:${two(s % 60)}`;
+};
 
 export function wallClockText(at: number) {
   const d = new Date(Math.round(at));
@@ -43,6 +49,15 @@ export function shortMomentText(at: number, now = Date.now()) {
   const ref = new Date(Math.round(now));
   const clock = `${two(d.getHours())}:${two(d.getMinutes())}`;
   if (d.getFullYear() === ref.getFullYear() && d.getMonth() === ref.getMonth() && d.getDate() === ref.getDate()) return clock;
+  const date = d.getFullYear() === ref.getFullYear() ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+  return `${date} ${clock}`;
+}
+
+/** A date + clock timestamp that always includes month/day (M/D HH:MM this year, YYYY/M/D HH:MM otherwise). */
+export function dateClockText(at: number, now = Date.now()) {
+  const d = new Date(Math.round(at));
+  const ref = new Date(Math.round(now));
+  const clock = `${two(d.getHours())}:${two(d.getMinutes())}`;
   const date = d.getFullYear() === ref.getFullYear() ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
   return `${date} ${clock}`;
 }

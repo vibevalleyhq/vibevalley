@@ -140,7 +140,11 @@ impl IslandState {
                 target: None,
                 error: (!act.text.trim().is_empty()).then(|| act.text.trim().to_string()),
             },
-            SessionEventType::MemoryRecalled | SessionEventType::ToolResult | SessionEventType::LlmUsage => return,
+            SessionEventType::MemoryRecalled
+            | SessionEventType::ToolResult
+            | SessionEventType::LlmUsage
+            | SessionEventType::ContextCompacted
+            | SessionEventType::HookNotice => return,
         };
         self.live_sessions.insert(ev.id.clone(), next);
     }
@@ -814,6 +818,8 @@ mod tests {
                 permission: None,
                 interaction: None,
                 interaction_resolution: None,
+                attachments: None,
+                fix: None,
             },
         }));
 
@@ -862,9 +868,12 @@ mod tests {
                     tool: "bash".into(),
                     summary: "rm -rf /tmp/old".into(),
                     input: None,
+                    plan: None,
                 }),
                 interaction: None,
                 interaction_resolution: None,
+                attachments: None,
+                fix: None,
             },
         }));
         let asking = state.build_glance(&IslandSettings::default());

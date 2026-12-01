@@ -9,6 +9,7 @@ import "@vibevalley/i18n/catalogs";
 import { fakeHost } from "../../fixtures/fakeHost";
 import { SCENARIO_NOW, scenarios } from "../../fixtures/scenarios";
 import { splitKpiValue } from "./Kpi";
+import { formatTriageText } from "./MorningDigestPanel";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -504,7 +505,16 @@ test("Morning Digest gives every repo health row a right value and keeps the tri
   expect(app.count("id:digest-health-list >> text:2 in progress · 1 in review")).toBe(1);
 
   expect(app.count("id:triage-item-auto:i1:priority >> text:Raise #1 priority to High")).toBe(1);
+  expect(app.count("id:triage-confirm-all")).toBe(1);
   expect(app.count("id:digest-refresh")).toBe(1);
   await app.press("id:triage-issue-auto:i1:priority");
   await fake.pumpUntil(app, () => app.count("id:dashboard-overview") === 0);
+});
+
+test("formatTriageText localizes leaked priority and status enum tokens", () => {
+  setLocale("zh");
+  expect(formatTriageText("建议提优至 high")).toBe("建议提优至 高");
+  expect(formatTriageText("从 backlog 移至 in_progress")).toBe("从 需求池 移至 进行中");
+  setLocale("en");
+  expect(formatTriageText("Raise #1 priority to high")).toBe("Raise #1 priority to High");
 });

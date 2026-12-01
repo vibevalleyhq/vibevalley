@@ -3,9 +3,10 @@ import { expect, open, test } from "nsh/test";
 
 import { setLocale, t } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
-import type { Issue, IssueId, RuntimeInfo, SliceBundle } from "@vibevalley/protocol";
+import type { Agent, Issue, IssueId, RuntimeInfo, SliceBundle } from "@vibevalley/protocol";
 
 import { TOOLTIP_DELAY_MS } from "../../../design/Tip";
+import { responses as agentResponses } from "../../../fixtures/agents";
 import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost, type FakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
@@ -124,32 +125,28 @@ test("empty board always renders the unified toolbar, kanban columns, and calm e
 test("empty lanes render actionable contextual guidance and unassigned Todo cards show assign hint", async () => {
   setLocale("zh");
 
-  // minimal has 1 in_progress issue: todo is the primary empty actionable lane (full guide), other empty lanes stay quiet.
+  // minimal has 1 in_progress issue: empty lanes (backlog, todo, in_review, done, canceled) collapse to narrow strips.
   const min = await mountBoard("minimal");
-  expect(min.app.count("id:lane-empty-backlog")).toBe(1);
-  expect(min.app.count("id:lane-empty-todo")).toBe(1);
+  expect(min.app.count("id:lane-collapsed-backlog")).toBe(1);
+  expect(min.app.count("id:lane-collapsed-todo")).toBe(1);
   expect(min.app.count("id:lane-empty-in_progress")).toBe(0);
-  expect(min.app.count("id:lane-empty-in_review")).toBe(1);
-  expect(min.app.count("id:lane-empty-done")).toBe(1);
-  expect(min.app.count("id:lane-empty-canceled")).toBe(1);
-  expect(min.app.count("id:lane-empty-guide-todo")).toBe(1);
-  expect(min.app.count("id:lane-empty-quiet-backlog")).toBe(1);
-  expect(min.app.count("id:lane-empty-quiet-in_review")).toBe(1);
-  expect(min.app.count("id:lane-empty-quiet-done")).toBe(1);
-  expect(min.app.count("id:lane-empty-quiet-canceled")).toBe(1);
-  expect(min.app.texts()).toContain(t("web.issue.board.emptyGuide.todoTitle"));
-  expect(min.app.texts()).not.toContain(t("web.issue.board.emptyGuide.in_reviewTitle"));
-  expect(min.app.texts()).not.toContain(t("web.issue.board.emptyGuide.doneTitle"));
-  expect(min.app.texts()).not.toContain(t("web.issue.board.emptyGuide.canceledTitle"));
+  expect(min.app.count("id:lane-collapsed-in_review")).toBe(1);
+  expect(min.app.count("id:lane-collapsed-done")).toBe(1);
+  expect(min.app.count("id:lane-collapsed-canceled")).toBe(1);
 
-  // Quick "+ New issue" inside empty todo lane opens NewIssue.
+  // Clicking a collapsed empty lane expands it to show its contextual guidance and "+ New issue" CTA.
+  await min.app.press("id:lane-collapsed-todo");
+  await min.fake.pumpUntil(min.app, () => min.app.count("id:lane-empty-guide-todo") === 1);
+  expect(min.app.texts()).toContain(t("web.issue.board.emptyGuide.todoTitle"));
+
+  // Quick "+ New issue" inside expanded empty todo lane opens NewIssue.
   await min.app.press("id:lane-empty-todo >> id:issue-new");
   expect(min.app.count("id:issue-new-dialog")).toBe(1);
   await min.app.press("id:issue-new-dialog-never");
 
-  // Filter with no matches switches empty lanes to the filtered hint and offers one-click reset.
+  // Filter with no matches keeps primaryEmptyLane expanded with filtered hint and one-click reset.
   await min.app.type("id:issue-search", "no-matching-issue-xyz");
-  expect(min.app.count("id:lane-empty-in_progress")).toBe(1);
+  expect(min.app.count("id:lane-empty-todo")).toBe(1);
   expect(min.app.texts()).toContain(t("web.issue.board.emptyGuide.filtered"));
   expect(min.app.count("id:board-clear-filter")).toBe(1);
   expect(min.app.count("id:issue-search-clear")).toBe(1);
@@ -157,7 +154,7 @@ test("empty lanes render actionable contextual guidance and unassigned Todo card
   await min.fake.pumpUntil(min.app, () => min.app.count("id:issue-card") === 1);
   expect(min.app.value("id:issue-search")).toBe("");
 
-  // Custom board with 1 unassigned todo + 1 assigned todo: todo is non-empty so backlog gets the single full guide, while in_progress/in_review/done/canceled stay quiet.
+  // Custom board with 1 unassigned todo + 1 assigned todo: non-empty todo stays expanded, empty lanes collapse.
   const unassigned = makeTodoIssue("i-unassigned", "需要认领的待办");
   const assigned = makeTodoIssue("i-assigned", "已指派角色的待办", "laozhou");
   const customState: SliceBundle = {
@@ -175,10 +172,8 @@ test("empty lanes render actionable contextual guidance and unassigned Todo card
     { state: customState },
   );
   await todoBoard.fake.pumpUntil(todoBoard.app, () => todoBoard.app.count("id:issue-card") === 2);
-  expect(todoBoard.app.count("id:lane-empty-guide-backlog")).toBe(1);
-  expect(todoBoard.app.count("id:lane-empty-quiet-in_progress")).toBe(1);
-  expect(todoBoard.app.texts()).toContain(t("web.issue.board.emptyGuide.backlogTitle"));
-  expect(todoBoard.app.texts()).not.toContain(t("web.issue.board.emptyGuide.in_progressTitle"));
+  expect(todoBoard.app.count("id:lane-collapsed-backlog")).toBe(1);
+  expect(todoBoard.app.count("id:lane-collapsed-in_progress")).toBe(1);
   expect(todoBoard.app.count("id:card-unassigned")).toBe(1);
   expect(todoBoard.app.texts()).toContain(t("web.issue.card.assignHelper"));
 });
@@ -239,13 +234,13 @@ test("english locale, dark theme, and narrow viewport render empty board cleanly
   setLocale("en");
   const emptyEn = await mountBoard("empty", undefined, { locale: "en", width: 560, height: 800 });
   await emptyEn.app.setColorScheme("dark");
-  await emptyEn.fake.pumpUntil(emptyEn.app, () => emptyEn.app.count("id:lane-empty-backlog") === 1);
+  await emptyEn.fake.pumpUntil(emptyEn.app, () => emptyEn.app.count("id:lane-empty-todo") === 1);
   expect(emptyEn.app.count("id:issues-empty-onboarding")).toBe(0);
   expect(emptyEn.app.count("id:workflow-guide")).toBe(0);
-  expect(emptyEn.app.texts()).toContain("Backlog is empty");
-  await emptyEn.app.press("id:board-lane-tab-todo");
-  await emptyEn.fake.pumpUntil(emptyEn.app, () => emptyEn.app.count("id:lane-empty-todo") === 1);
   expect(emptyEn.app.texts()).toContain("No to-dos yet");
+  await emptyEn.app.press("id:board-lane-tab-backlog");
+  await emptyEn.fake.pumpUntil(emptyEn.app, () => emptyEn.app.count("id:lane-empty-backlog") === 1);
+  expect(emptyEn.app.texts()).toContain("Backlog is empty");
 });
 
 test("IssueList empty-filter CTA resets search and IssueDetail copies issue reference", async () => {
@@ -495,6 +490,33 @@ test("board cards keep progress and topic marks on two fixed rows, show no urgen
 
   expect(app.count("id:lane-new-backlog")).toBe(1);
   expect(app.count("id:issue-new-backlog")).toBe(1);
+  expect(app.count("id:lane-new-in_progress")).toBe(1);
+  expect(app.count("id:lane-new-in_review")).toBe(1);
+  expect(app.count("id:lane-new-done")).toBe(0);
+  expect(app.count("id:lane-new-canceled")).toBe(0);
+});
+
+test("a lane header's add makes the new issue in that lane's status", async () => {
+  setLocale("zh");
+  const made = makeTodoIssue("i-lane-new", "Lane add");
+  const { app, fake } = await mountBoard(
+    "typical",
+    (f) => {
+      f.respond("issue.create", { ...made, status: "backlog" });
+      f.respond("issue.refine", { ...made, status: "backlog" });
+      f.respond("issue.status.update", { ...made, status: "in_review" });
+    },
+    { width: 1920, height: 900 },
+  );
+  await fake.pumpUntil(app, () => app.count("id:issue-new-in_review") === 1);
+  await app.press("id:issue-new-in_review");
+  await fake.pumpUntil(app, () => app.count("id:issue-new-text") === 1);
+  // The lane's status is preset and shown in the dialog.
+  expect(app.shows(`id:issue-new-dialog >> text:${t("shared.status.in_review")}`)).toBe(true);
+  await app.type("id:issue-new-text", "Lane add");
+  await app.press("id:issue-new-keep");
+  await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "issue.status.update"));
+  expect(fake.calls.findLast((c) => c.op === "issue.status.update")?.payload).toMatchObject({ id: "i-lane-new", status: "in_review" });
 });
 
 test("list rows line their repo and owner cells up in fixed columns", async () => {
@@ -512,4 +534,59 @@ test("list rows line their repo and owner cells up in fixed columns", async () =
       expect(box.width).toBe(first.width);
     }
   }
+});
+
+test("the new-issue tag picker suggests the workspace's tags as the server ranks them", async () => {
+  setLocale("en");
+  const base = scenarios.typical.state;
+  const state: SliceBundle = { ...base, board: { ...base.board, boardSummary: { ...base.board.boardSummary, tags: ["Postgres", "HR", "Onboarding"] } } };
+  const { app, fake } = await mountBoard("typical", undefined, { state, width: 1440, height: 900 });
+  await fake.pumpUntil(app, () => app.count("id:issue-toolbar-new") === 1);
+  await app.press("id:issue-toolbar-new");
+  await fake.pumpUntil(app, () => app.count("id:tag-preset-Postgres") === 1);
+  expect(app.count("id:tag-preset-HR")).toBe(1);
+  expect(app.count("id:tag-preset-Onboarding")).toBe(1);
+  await app.type("id:issue-new-tags-input", "board");
+  await fake.pumpUntil(app, () => app.count("id:tag-preset-Postgres") === 0);
+  expect(app.count("id:tag-preset-Onboarding")).toBe(1);
+  expect(app.count("id:tag-create")).toBe(1);
+});
+
+test("a list row marks an externally connected helper with a corner badge and names the mode on hover", async () => {
+  setLocale("en");
+  const { app, fake } = await mountBoard(
+    "typical",
+    (f) =>
+      f.respond(
+        "agent.list",
+        (agentResponses["agent.list"] as Agent[]).map((a) => (a.id === "laozhou" ? { ...a, mode: "external" as const } : a)),
+      ),
+    { width: 1600, height: 900 },
+  );
+  await app.press("id:issue-view-list");
+  await fake.pumpUntil(app, () => app.count("id:row-who-cell >> id:agent-mode-corner") > 0);
+  expect(app.count("id:row-who-cell >> id:agent-mode-corner")).toBeLessThan(app.count("id:row-who-cell"));
+});
+
+test("the owner filter keeps only my issues from the palette's link and from the filter menu", async () => {
+  setLocale("en");
+  const base = scenarios.typical.state;
+  const mine = new Set(["i21", "i18"]);
+  const issues = base.board.issues.map((i) => (mine.has(i.id) ? { ...i, owner: { kind: "user" as const, id: "self" } } : i));
+  const state: SliceBundle = { ...base, board: { ...base.board, issues } };
+  const openCount = issues.filter((i) => i.status !== "done" && i.status !== "canceled").length;
+  const { app, fake } = await mountBoard("typical", undefined, { state, width: 1920, height: 900 });
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === openCount);
+  expect(app.count("id:lane-collapsed-done")).toBe(1);
+  expect(app.count("id:lane-collapsed-canceled")).toBe(1);
+
+  // The palette's "Only mine" is a link with `owner=me`.
+  await app.host.send("route", "/issues?owner=me");
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === mine.size);
+
+  // Clearing it in the filter menu brings everyone back.
+  await app.press("id:issue-filter-popover");
+  await fake.pumpUntil(app, () => app.count("id:filter-popover-clear") === 1);
+  await app.press("id:filter-popover-clear");
+  await fake.pumpUntil(app, () => app.count("id:issue-card") === openCount);
 });

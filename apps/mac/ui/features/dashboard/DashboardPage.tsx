@@ -43,6 +43,7 @@ function statusDot(badge: RunStatusBadge): DotTone {
       return "leaf";
     case "resting":
     case "interrupted":
+    case "unavailable":
       return "wheat";
     case "failed":
       return "berry";
@@ -315,6 +316,7 @@ export function DashboardPage(props: { tab?: DashboardTab | undefined; approvals
       <PageHeader
         testid="dashboard-header"
         title={t("web.base.dashboard.title")}
+        width={tab() === "runs" ? "wide" : "manage"}
         right={
           <Segmented
             label={t("web.base.dashboard.tabsLabel")}

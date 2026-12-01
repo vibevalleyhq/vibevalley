@@ -10,7 +10,7 @@ import { OpenTerminal } from "../../design/domain/OpenTerminal";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Empty, ListCard, ListRow, Card, PageHeader } from "../../design/layout";
-import { middleEllipsis } from "../../design/textOverflow";
+import { homeRelativePath, middleEllipsis } from "../../design/textOverflow";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { mix } from "../../design/tone";
@@ -70,15 +70,6 @@ function healthBadgeClasses(status: RepoHealthStatus): { box: string; ink: strin
   }
 }
 
-function RepoHealthBadge(props: { status: RepoHealthStatus; testid?: string }) {
-  const style = () => healthBadgeClasses(props.status);
-  return (
-    <View testID={props.testid ?? "repo-health-badge"} class={`rounded-sm px-1.5 py-0.5 ${style().box}`}>
-      <Text class={`text-xs font-medium ${style().ink}`}>{t(`shared.repoHealth.${props.status}`)}</Text>
-    </View>
-  );
-}
-
 /** A repo's recency badge tile. */
 function Plot(props: { recency: Recency; size: number; label?: string }) {
   return (
@@ -133,15 +124,19 @@ export function ReposPage(props: { rest: string }) {
       </PageHeader>
       <View class="min-h-0 flex-1 md:flex-row">
         <Scroll class="max-h-60 shrink-0 border-b border-line bg-side md:max-h-none md:w-70 md:border-r md:border-b-0" contentClass="px-2 py-3">
-          <ListCard bare title={t("web.repo.list")} label={t("web.repo.list")} testid="repos">
-            <View class="flex-row items-center justify-between px-2 pt-1 pb-1.5">
-              <Text class="text-xs text-muted">{t("web.repo.repos")}</Text>
+          <ListCard
+            bare
+            title={t("web.repo.repos")}
+            label={t("web.repo.list")}
+            testid="repos"
+            action={
               <If when={sorted().length > 0}>
                 <View class="rounded-sm bg-hover px-1.5 py-px">
                   <Text class="text-2xs font-medium text-muted tabular-nums">{String(sorted().length)}</Text>
                 </View>
               </If>
-            </View>
+            }
+          >
             <If when={ready(list, undefined)} else={<Text class="px-2.5 pb-2 text-sm text-muted">{t("web.repo.finding")}</Text>}>
               <If when={sorted().length > 0} else={<Text class="px-2.5 pb-2 text-sm text-muted">{t("web.repo.none")}</Text>}>
                 <ListRow to="/repos" item="" active={!selected()} title={t("web.repo.all")} line={t("web.repo.allLine")} />
@@ -228,7 +223,7 @@ function ReposOverviewEmpty(props: { hasRepos: boolean; onMountLocal: () => void
 function RepoPanel(props: { name: string; repos: () => RepoSummary[]; healthFor: (r: RepoSummary) => RepoHealth | undefined; now: number }) {
   const repo = createMemo<RepoSummary | undefined>((last) => props.repos().find((p) => p.name === props.name) ?? last);
   return (
-    <View testID="repo" class="max-w-4xl gap-3">
+    <View testID="repo" class="mx-auto w-full max-w-4xl gap-3">
       <If when={repo()}>{(p) => <Details repo={p()} health={props.healthFor(p())} now={props.now} />}</If>
     </View>
   );
@@ -295,7 +290,7 @@ function Details(props: { repo: RepoSummary; health: RepoHealth | undefined; now
 export function formatRepoPath(rawPath: string, maxLen = 44): string {
   const trimmed = rawPath.trim();
   if (trimmed === "") return "";
-  const normalized = trimmed.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/u, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+(?=\\|$)/u, "~");
+  const normalized = homeRelativePath(trimmed);
   if (normalized.length <= maxLen) return normalized;
   const sep = normalized.includes("/") ? "/" : "\\";
   const parts = normalized.split(sep).filter((p) => p.length > 0);
@@ -404,7 +399,6 @@ function Overview(props: { repo: RepoSummary; health: RepoHealth | undefined; la
           <View class={`rounded-sm px-1.5 py-0.5 ${badge().box}`}>
             <Text class={`text-xs font-medium ${badge().ink}`}>{recencyText(recency())}</Text>
           </View>
-          <If when={props.health}>{(h) => <RepoHealthBadge status={h().status} />}</If>
         </View>
         <View testID="repo-count-row" class="shrink-0 flex-row items-center gap-1.5">
           <If when={counted()}>{(c) => <Text class="text-xs tabular-nums text-faint">{t("web.repo.countedAgo", { ago: since(c().at, props.now) })}</Text>}</If>

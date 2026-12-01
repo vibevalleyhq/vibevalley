@@ -57,7 +57,7 @@ pub struct GitHubPullSnapshot {
     pub comments: Vec<GitHubComment>,
 }
 
-const FAILED_CHECKS: &[&str] = &[
+pub(super) const FAILED_CHECKS: &[&str] = &[
     "FAILURE",
     "ERROR",
     "CANCELLED",
@@ -185,7 +185,7 @@ struct RawPrView {
 }
 
 #[derive(Deserialize)]
-struct RawCheck {
+pub(super) struct RawCheck {
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
@@ -193,9 +193,9 @@ struct RawCheck {
     #[serde(default)]
     status: Option<String>,
     #[serde(default)]
-    state: Option<String>,
+    pub(super) state: Option<String>,
     #[serde(default)]
-    conclusion: Option<String>,
+    pub(super) conclusion: Option<String>,
     #[serde(default, rename = "detailsUrl")]
     details_url: Option<String>,
     #[serde(default, rename = "targetUrl")]

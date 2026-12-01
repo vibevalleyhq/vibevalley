@@ -1,6 +1,5 @@
 {
   "upload": "上传",
-  "uploading": "正在上传…",
   "make": "生成",
   "makeTitle": "生成",
   "empty": "还没有媒体文件",
@@ -631,7 +630,7 @@
         "sheetUiReviewSevP1": "P1 体验",
         "sheetUiReviewSevP2": "P2 润色",
         "sheetUiReviewSevUx": "UX 建议",
-        "sheetUiReviewStOpen": "待处理",
+        "sheetUiReviewStOpen": "未解决",
         "sheetUiReviewStFixing": "修复中",
         "sheetUiReviewStResolved": "已解决",
         "sheetUiReviewR1Title": "深色模式下侧栏边框对比度偏硬",

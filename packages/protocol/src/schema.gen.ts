@@ -14,10 +14,12 @@ const branded = <B extends T.Branded<string>>(): z.ZodType<B, string> =>
 export { ParticipantId };
 
 export const AgentProblemLevel = z.enum(T.AgentProblemLevelValues) satisfies Codec<T.AgentProblemLevel>;
+export const Missing = z.enum(T.MissingValues) satisfies Codec<T.Missing>;
 export const AgentProblem = z.object({
   field: z.string(),
   level: AgentProblemLevel,
   text: z.string(),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.AgentProblem>;
 export const PersonaMode = z.enum(T.PersonaModeValues) satisfies Codec<T.PersonaMode>;
 export const Toolset = z.enum(T.ToolsetValues) satisfies Codec<T.Toolset>;
@@ -1238,6 +1240,7 @@ export const LastRun = z.object({
   at: z.number(),
   spent: z.exactOptional(Spent),
   answer: z.exactOptional(IssueAnswer),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.LastRun>;
 export const SessionClose = z.enum(T.SessionCloseValues) satisfies Codec<T.SessionClose>;
 export const PhaseClosed = z.object({
@@ -1418,6 +1421,7 @@ export const BoardSummary = z.object({
   maxRunning: z.number(),
   byIssue: z.record(z.string(), BoardIssueSummary),
   schedule: BoardSchedule,
+  tags: z.array(z.string()),
 }) satisfies Codec<T.BoardSummary>;
 export const RepoHealthReason = z.enum(T.RepoHealthReasonValues) satisfies Codec<T.RepoHealthReason>;
 export const RepoHealthStatus = z.enum(T.RepoHealthStatusValues) satisfies Codec<T.RepoHealthStatus>;
@@ -1741,6 +1745,7 @@ export const EventTokens = z.object({
   reasoning: z.exactOptional(z.number()),
   contextUsed: z.exactOptional(z.number()),
   contextWindow: z.exactOptional(z.number()),
+  costMicros: z.exactOptional(z.number()),
 }) satisfies Codec<T.EventTokens>;
 export const SessionEventType = z.enum(T.SessionEventTypeValues) satisfies Codec<T.SessionEventType>;
 export const SessionInteractionOption = z.object({
@@ -1754,6 +1759,8 @@ export const SessionInteractionRequest = z.object({
   question: z.string(),
   options: z.array(SessionInteractionOption),
   allowCustom: z.boolean(),
+  header: z.exactOptional(z.string()),
+  multiSelect: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.SessionInteractionRequest>;
 export const SessionInteractionResolution = z.object({
   requestId: z.string(),
@@ -1765,6 +1772,7 @@ export const SessionPermissionRequest = z.object({
   tool: z.string(),
   summary: z.string(),
   input: z.exactOptional(z.string()),
+  plan: z.exactOptional(z.string()),
 }) satisfies Codec<T.SessionPermissionRequest>;
 export const SessionEvent = z.object({
   seq: z.number(),
@@ -1787,6 +1795,8 @@ export const SessionEvent = z.object({
   permission: z.exactOptional(SessionPermissionRequest),
   interaction: z.exactOptional(SessionInteractionRequest),
   interactionResolution: z.exactOptional(SessionInteractionResolution),
+  attachments: z.exactOptional(z.array(z.string())),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.SessionEvent>;
 export const LiveEventSession = z.object({
   type: z.literal("event"),
@@ -1845,6 +1855,7 @@ export const InstallationUnsupported = z.object({
   status: z.literal("unsupported"),
   reason: z.string(),
   signInCommand: z.exactOptional(z.string()),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.InstallationUnsupported>;
 export const Installation = z.discriminatedUnion("status", [InstallationAvailable, InstallationNotFound, InstallationChecking, InstallationUnsupported]) satisfies Codec<T.Installation>;
 export const InventoryEntry = z.object({
@@ -2216,9 +2227,41 @@ export const DebugBundleResult = z.object({
   files: z.array(z.string()),
   redactedCount: z.number(),
 }) satisfies Codec<T.DebugBundleResult>;
+export const DebugRouteTab = z.object({
+  id: z.exactOptional(z.number()),
+  title: z.exactOptional(z.string()),
+  kind: z.exactOptional(z.string()),
+  active: z.exactOptional(z.boolean()),
+  running: z.exactOptional(z.boolean()),
+  runningState: z.exactOptional(z.string()),
+}) satisfies Codec<T.DebugRouteTab>;
+export const DebugRouteProject = z.object({
+  id: z.exactOptional(z.number()),
+  name: z.exactOptional(z.string()),
+  path: z.exactOptional(z.string()),
+  root: z.exactOptional(z.string()),
+  active: z.exactOptional(z.boolean()),
+  branch: z.exactOptional(z.string()),
+  tabs: z.exactOptional(z.array(DebugRouteTab)),
+}) satisfies Codec<T.DebugRouteProject>;
+export const DebugRouteDiorama = z.object({
+  kind: z.string(),
+  framesSeen: z.number(),
+}) satisfies Codec<T.DebugRouteDiorama>;
+export const DebugRouteState = z.object({
+  current: z.exactOptional(z.string()),
+  loaded: z.exactOptional(z.boolean()),
+  nativeWorkspace: z.exactOptional(z.boolean()),
+  panel: z.exactOptional(z.string()),
+  sidebarVisible: z.exactOptional(z.boolean()),
+  inspectorOpen: z.exactOptional(z.boolean()),
+  activeProjectId: z.exactOptional(z.number()),
+  projects: z.exactOptional(z.array(DebugRouteProject)),
+  activeDiorama: z.exactOptional(DebugRouteDiorama),
+}) satisfies Codec<T.DebugRouteState>;
 export const DebugSnapshot = z.object({
   overview: DebugOverview,
-  routes: z.unknown(),
+  routes: DebugRouteState,
   overrides: DebugOverrideConfig,
   graph: DebugGraph,
   stateCache: DebugStateCache,
@@ -2234,6 +2277,7 @@ export const Next = z.object({
 export const ApiErrorDetail = z.object({
   next: z.exactOptional(z.array(Next)),
   settings: z.exactOptional(VoiceFix),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.ApiErrorDetail>;
 export const BizErrorCode = z.union([z.literal(100001), z.literal(100002), z.literal(100003), z.literal(100004), z.literal(100005), z.literal(100006), z.literal(100007), z.literal(100008), z.literal(100009), z.literal(100010), z.literal(100011), z.literal(200001), z.literal(200002), z.literal(200003), z.literal(200004), z.literal(200005), z.literal(200006), z.literal(300001), z.literal(300002), z.literal(300003), z.literal(300004), z.literal(400001), z.literal(400002), z.literal(400003), z.literal(400004), z.literal(400005), z.literal(400006), z.literal(400007), z.literal(400008), z.literal(500001), z.literal(500002), z.literal(500003), z.literal(500004), z.literal(500005), z.literal(500006), z.literal(600001), z.literal(600002), z.literal(600005), z.literal(600006), z.literal(600007), z.literal(600008), z.literal(600009), z.literal(700001), z.literal(700002), z.literal(700004), z.literal(700005), z.literal(700006), z.literal(700007)]) satisfies Codec<T.BizErrorCode>;
 export const AchievementCategory = z.enum(T.AchievementCategoryValues) satisfies Codec<T.AchievementCategory>;
@@ -3089,6 +3133,8 @@ export const HostOp = z.discriminatedUnion("op", [z.object({
 }), z.object({
   op: z.literal("host.cliRemove"),
 }), z.object({
+  op: z.literal("host.cliReplace"),
+}), z.object({
   op: z.literal("host.font"),
   payload: HostFontPayload,
 }), z.object({
@@ -3216,6 +3262,30 @@ export const IssueRef = z.object({
   id: z.string(),
   number: z.exactOptional(z.number()),
 }) satisfies Codec<T.IssueRef>;
+export const GitHubRefKind = z.enum(T.GitHubRefKindValues) satisfies Codec<T.GitHubRefKind>;
+export const GitHubRefState = z.enum(T.GitHubRefStateValues) satisfies Codec<T.GitHubRefState>;
+export const GitHubRefOrigin = z.enum(T.GitHubRefOriginValues) satisfies Codec<T.GitHubRefOrigin>;
+export const GitHubChecks = z.object({
+  passed: z.number(),
+  failed: z.number(),
+  pending: z.number(),
+}) satisfies Codec<T.GitHubChecks>;
+export const GitHubRef = z.object({
+  kind: GitHubRefKind,
+  origin: GitHubRefOrigin,
+  url: z.string(),
+  repo: z.string(),
+  number: z.number(),
+  title: z.exactOptional(z.string()),
+  state: z.exactOptional(GitHubRefState),
+  author: z.exactOptional(z.string()),
+  head: z.exactOptional(z.string()),
+  base: z.exactOptional(z.string()),
+  additions: z.exactOptional(z.number()),
+  deletions: z.exactOptional(z.number()),
+  checks: z.exactOptional(GitHubChecks),
+  labels: z.exactOptional(z.array(z.string())),
+}) satisfies Codec<T.GitHubRef>;
 export const MilestoneKind = z.enum(T.MilestoneKindValues) satisfies Codec<T.MilestoneKind>;
 export const Milestone = z.object({
   at: z.number(),
@@ -3224,11 +3294,35 @@ export const Milestone = z.object({
   text: z.string(),
   said: z.exactOptional(z.string()),
   run: z.exactOptional(z.string()),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.Milestone>;
 export const IssueTimeline = z.object({
   milestones: z.array(Milestone),
   spent: z.exactOptional(Spent),
 }) satisfies Codec<T.IssueTimeline>;
+export const ActivityFoldEntry = z.object({
+  key: z.string(),
+  at: z.number(),
+  dayKey: z.string(),
+  isMessage: z.boolean(),
+  milestoneKind: z.exactOptional(MilestoneKind),
+  hasSaid: z.boolean(),
+  attachRunSteps: z.boolean(),
+}) satisfies Codec<T.ActivityFoldEntry>;
+export const ActivityFoldRow = z.discriminatedUnion("kind", [z.object({
+  kind: z.literal("day"),
+  key: z.string(),
+  at: z.number(),
+}), z.object({
+  kind: z.literal("item"),
+  key: z.string(),
+  index: z.number(),
+  quiet: z.boolean(),
+}), z.object({
+  kind: z.literal("fold"),
+  key: z.string(),
+  indices: z.array(z.number()),
+})]) satisfies Codec<T.ActivityFoldRow>;
 export const IssueReportMemoryScope = z.enum(T.IssueReportMemoryScopeValues) satisfies Codec<T.IssueReportMemoryScope>;
 export const IssueReportMemory = z.object({
   text: z.string(),
@@ -3411,6 +3505,9 @@ export const IssueWatch = z.discriminatedUnion("kind", [z.object({
 export const IssueConversationGetInput = z.object({
   id: z.string(),
 }) satisfies Codec<T.IssueConversationGetInput>;
+export const IssueGithubListInput = z.object({
+  id: z.string(),
+}) satisfies Codec<T.IssueGithubListInput>;
 export const IssueCommentCreateInput = z.object({
   id: z.string(),
   text: z.string(),
@@ -4485,6 +4582,17 @@ export const NoteLinkRef = z.object({
   relation: RelationKind,
   title: z.exactOptional(z.string()),
 }) satisfies Codec<T.NoteLinkRef>;
+export const WikiSegment = z.discriminatedUnion("kind", [z.object({
+  kind: z.literal("text"),
+  text: z.string(),
+}), z.object({
+  kind: z.literal("wiki"),
+  raw: z.string(),
+  target: z.string(),
+  alias: z.exactOptional(z.string()),
+  embed: z.boolean(),
+  link: z.exactOptional(NoteLinkRef),
+})]) satisfies Codec<T.WikiSegment>;
 export const NoteTreeMoveRequest = z.object({
   id: NoteId,
   parentId: z.exactOptional(NoteId),
@@ -5712,6 +5820,11 @@ export const McpServerRemoveInput = z.object({
   name: z.string(),
 }) satisfies Codec<T.McpServerRemoveInput>;
 export const SessionPermissionDecision = z.enum(T.SessionPermissionDecisionValues) satisfies Codec<T.SessionPermissionDecision>;
+export const SessionSlashCommand = z.object({
+  name: z.string(),
+  description: z.exactOptional(z.string()),
+  argumentHint: z.exactOptional(z.string()),
+}) satisfies Codec<T.SessionSlashCommand>;
 export const RunTriggerKind = z.enum(T.RunTriggerKindValues) satisfies Codec<T.RunTriggerKind>;
 export const RunTrigger = z.object({
   kind: RunTriggerKind,
@@ -5732,6 +5845,7 @@ export const Run = z.object({
   outcome: z.exactOptional(Outcome),
   summary: z.string(),
   spent: z.exactOptional(Spent),
+  fix: z.exactOptional(Missing),
 }) satisfies Codec<T.Run>;
 export const SessionStopInput = z.object({
   id: z.string(),
@@ -5857,6 +5971,14 @@ export const ChatFeedItem = z.discriminatedUnion("kind", [z.object({
   steps: z.array(ActivityStep),
   summary: ActivitySummary,
   trailing: z.boolean(),
+}), z.object({
+  kind: z.literal("subagent"),
+  key: z.string(),
+  task: SessionEvent,
+  durationMs: z.exactOptional(z.number()),
+  steps: z.array(ActivityStep),
+  summary: ActivitySummary,
+  trailing: z.boolean(),
 })]) satisfies Codec<T.ChatFeedItem>;
 export const ToolTarget = z.object({
   path: z.string(),
@@ -5868,11 +5990,73 @@ export const ToolDetails = z.object({
   formattedInput: z.string(),
   outputLines: z.number(),
 }) satisfies Codec<T.ToolDetails>;
+export const TerminalColor = z.enum(T.TerminalColorValues) satisfies Codec<T.TerminalColor>;
+export const TerminalSpan = z.object({
+  text: z.string(),
+  color: z.exactOptional(TerminalColor),
+  bold: z.boolean(),
+  dim: z.boolean(),
+}) satisfies Codec<T.TerminalSpan>;
+export const TerminalLine = z.object({
+  spans: z.array(TerminalSpan),
+}) satisfies Codec<T.TerminalLine>;
+export const ToolField = z.object({
+  key: z.string(),
+  value: z.string(),
+}) satisfies Codec<T.ToolField>;
+export const PlanOutcome = z.enum(T.PlanOutcomeValues) satisfies Codec<T.PlanOutcome>;
+export const ToolPreview = z.discriminatedUnion("kind", [z.object({
+  kind: z.literal("edit"),
+  path: z.string(),
+  patch: z.string(),
+  added: z.number(),
+  removed: z.number(),
+  rows: z.number(),
+  created: z.boolean(),
+}), z.object({
+  kind: z.literal("command"),
+  command: z.string(),
+  cwd: z.exactOptional(z.string()),
+  description: z.exactOptional(z.string()),
+  background: z.boolean(),
+  shell: z.exactOptional(z.string()),
+  exitCode: z.exactOptional(z.number()),
+  output: z.array(TerminalLine),
+  hiddenLines: z.number(),
+}), z.object({
+  kind: z.literal("subagent"),
+  description: z.exactOptional(z.string()),
+  prompt: z.string(),
+  agent: z.exactOptional(z.string()),
+}), z.object({
+  kind: z.literal("read"),
+  path: z.string(),
+  line: z.exactOptional(z.number()),
+}), z.object({
+  kind: z.literal("fields"),
+  fields: z.array(ToolField),
+}), z.object({
+  kind: z.literal("plan"),
+  plan: z.string(),
+  outcome: PlanOutcome,
+  feedback: z.exactOptional(z.string()),
+}), z.object({
+  kind: z.literal("web"),
+  url: z.exactOptional(z.string()),
+  query: z.exactOptional(z.string()),
+  excerpt: z.exactOptional(z.string()),
+}), z.object({
+  kind: z.literal("mcp"),
+  server: z.string(),
+  tool: z.string(),
+  fields: z.array(ToolField),
+})]) satisfies Codec<T.ToolPreview>;
 export const ChatToolStepProjection = z.object({
   seq: z.number(),
   target: z.exactOptional(ToolTarget),
   details: ToolDetails,
   todo: z.exactOptional(TodoChecklist),
+  preview: z.exactOptional(ToolPreview),
 }) satisfies Codec<T.ChatToolStepProjection>;
 export const ChatTelemetry = z.object({
   cachedRead: z.number(),
@@ -5887,6 +6071,8 @@ export const ChatTelemetry = z.object({
   turns: z.number(),
   toolCount: z.number(),
   hasData: z.boolean(),
+  costMicros: z.exactOptional(z.number()),
+  lastTurnCostMicros: z.exactOptional(z.number()),
 }) satisfies Codec<T.ChatTelemetry>;
 export const BoardTextTokenKind = z.enum(T.BoardTextTokenKindValues) satisfies Codec<T.BoardTextTokenKind>;
 export const BoardTextToken = z.object({
@@ -5972,6 +6158,7 @@ export const SessionRespondInteractionInput = z.object({
   id: z.string(),
   requestId: z.string(),
   optionId: z.exactOptional(z.string()),
+  optionIds: z.exactOptional(z.array(z.string())),
   text: z.exactOptional(z.string()),
   cancelled: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.SessionRespondInteractionInput>;
@@ -6119,6 +6306,7 @@ export const SessionWatchEvent = z.discriminatedUnion("kind", [z.object({
   pendingInteractions: z.array(SessionInteractionRequest),
   tokens: z.exactOptional(EventTokens),
   swarm: z.exactOptional(SessionSwarmState),
+  commands: z.exactOptional(z.array(SessionSlashCommand)),
 }), z.object({
   kind: z.literal("history"),
   session: SessionId,
@@ -6146,7 +6334,6 @@ export const MemorySource = z.object({
 export const SpacePaths = z.object({
   repos: z.string(),
 }) satisfies Codec<T.SpacePaths>;
-export const Missing = z.enum(T.MissingValues) satisfies Codec<T.Missing>;
 export const Readiness = z.union([z.object({
   ready: z.literal(true),
 }), z.object({
@@ -6220,6 +6407,69 @@ export const VdpEndpointInfo = z.object({
   token: z.string(),
   startedAt: z.number(),
 }) satisfies Codec<T.VdpEndpointInfo>;
+export const VdpTargetKind = z.enum(T.VdpTargetKindValues) satisfies Codec<T.VdpTargetKind>;
+export const VdpTarget = z.object({
+  id: z.string(),
+  kind: VdpTargetKind,
+  title: z.string(),
+  url: z.exactOptional(z.string()),
+  attached: z.boolean(),
+}) satisfies Codec<T.VdpTarget>;
+export const VdpTargetListResult = z.object({
+  targets: z.array(VdpTarget),
+}) satisfies Codec<T.VdpTargetListResult>;
+export const VdpScreenshotResult = z.object({
+  mime: z.string(),
+  data: z.string(),
+  width: z.number(),
+  height: z.number(),
+}) satisfies Codec<T.VdpScreenshotResult>;
+export const VdpPageMetrics = z.object({
+  width: z.number(),
+  height: z.number(),
+  scaleFactor: z.number(),
+  themeDark: z.boolean(),
+  lastFrameMs: z.exactOptional(z.number()),
+}) satisfies Codec<T.VdpPageMetrics>;
+export const VdpEvent = z.object({
+  method: z.string(),
+  params: z.exactOptional(z.unknown()),
+  sessionId: z.exactOptional(z.string()),
+}) satisfies Codec<T.VdpEvent>;
+export const VdpBufferedEvent = z.object({
+  id: z.number(),
+  event: VdpEvent,
+}) satisfies Codec<T.VdpBufferedEvent>;
+export const VdpLogEntriesResult = z.object({
+  entries: z.array(VdpBufferedEvent),
+  latestId: z.number(),
+}) satisfies Codec<T.VdpLogEntriesResult>;
+export const VdpShellStateSummary = z.object({
+  route: z.exactOptional(z.string()),
+  theme_dark: z.exactOptional(z.boolean()),
+}) satisfies Codec<T.VdpShellStateSummary>;
+export const VdpLogEventParams = z.object({
+  level: z.exactOptional(z.string()),
+  source: z.exactOptional(z.string()),
+  view: z.exactOptional(z.string()),
+  message: z.exactOptional(z.string()),
+  frameMs: z.exactOptional(z.number()),
+  timestamp: z.exactOptional(z.number()),
+}) satisfies Codec<T.VdpLogEventParams>;
+export const VdpUiNode: Codec<T.VdpUiNode> = z.lazy((): Codec<T.VdpUiNode> => z.object({
+  testId: z.exactOptional(z.string()),
+  role: z.exactOptional(z.string()),
+  text: z.exactOptional(z.string()),
+  route: z.exactOptional(z.string()),
+  source: z.exactOptional(z.string()),
+  bounds: z.exactOptional(VdpUiBounds),
+  pressable: z.exactOptional(z.boolean()),
+  children: z.exactOptional(z.array(VdpUiNode)),
+}));
+export const VdpUiQueryResult = z.object({
+  view: z.string(),
+  nodes: z.array(VdpUiNode),
+}) satisfies Codec<T.VdpUiQueryResult>;
 export const VdpUiGetTreeParams = z.object({
   view: z.exactOptional(z.string()),
   maxDepth: z.exactOptional(z.number()),

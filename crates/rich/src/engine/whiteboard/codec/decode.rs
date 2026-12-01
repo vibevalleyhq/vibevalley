@@ -136,15 +136,8 @@ pub fn decode_presence(fallback_id: &str, rev: i64, raw: &str) -> Result<Presenc
     presence_from_wire(fallback_id, rev, wire, (0.0, 0.0)).ok_or_else(|| CodecError::MissingId(fallback_id.to_owned()))
 }
 
-/// Decodes a JSON array of live collaborator presences (`ArtifactPresence`, `PresencePayload`,
-/// or simplified `{id, name, color, x, y, status}` records), deduplicating by `id`.
-pub fn decode_presences_json(raw: &str) -> Vec<Presence> {
-    if raw.trim().is_empty() {
-        return Vec::new();
-    }
-    let Ok(items) = serde_json::from_str::<Vec<WirePresence>>(raw) else {
-        return Vec::new();
-    };
+/// Normalizes and deduplicates live collaborator presences already decoded from structured props.
+pub fn decode_presences_wire(items: Vec<WirePresence>) -> Vec<Presence> {
     let mut out: Vec<Presence> = Vec::with_capacity(items.len());
     for wire in items {
         let Some(p) = presence_from_wire("", 0, wire, (120.0, 120.0)) else {
@@ -163,6 +156,18 @@ pub fn decode_presences_json(raw: &str) -> Vec<Presence> {
         }
     }
     out
+}
+
+/// Decodes a JSON array of live collaborator presences (`ArtifactPresence`, `PresencePayload`,
+/// or simplified `{id, name, color, x, y, status}` records), deduplicating by `id`.
+pub fn decode_presences_json(raw: &str) -> Vec<Presence> {
+    if raw.trim().is_empty() {
+        return Vec::new();
+    }
+    let Ok(items) = serde_json::from_str::<Vec<WirePresence>>(raw) else {
+        return Vec::new();
+    };
+    decode_presences_wire(items)
 }
 
 /// Merges live Loro presence updates into `doc.presences`, letting live records override matching IDs.

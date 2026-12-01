@@ -27,6 +27,43 @@ import { SkillInput } from "./skill-form";
 const installedPrefix = "installed:";
 const skillPath = (id?: string) => (id === undefined ? "/settings/skills" : `/settings/skills/${encodeURIComponent(id)}`);
 
+function builtInSkillDisplay(skill: Skill): { readonly name: string; readonly description: string; readonly body: string } {
+  switch (skill.id) {
+    case "collector":
+      return {
+        name: t("web.runtime.builtInSkills.collector.name"),
+        description: t("web.runtime.builtInSkills.collector.description"),
+        body: t("web.runtime.builtInSkills.collector.summary"),
+      };
+    case "notes":
+      return {
+        name: t("web.runtime.builtInSkills.notes.name"),
+        description: t("web.runtime.builtInSkills.notes.description"),
+        body: t("web.runtime.builtInSkills.notes.summary"),
+      };
+    case "pages":
+      return {
+        name: t("web.runtime.builtInSkills.pages.name"),
+        description: t("web.runtime.builtInSkills.pages.description"),
+        body: t("web.runtime.builtInSkills.pages.summary"),
+      };
+    case "reviewer":
+      return {
+        name: t("web.runtime.builtInSkills.reviewer.name"),
+        description: t("web.runtime.builtInSkills.reviewer.description"),
+        body: t("web.runtime.builtInSkills.reviewer.summary"),
+      };
+    case "slides":
+      return {
+        name: t("web.runtime.builtInSkills.slides.name"),
+        description: t("web.runtime.builtInSkills.slides.description"),
+        body: t("web.runtime.builtInSkills.slides.summary"),
+      };
+    default:
+      return { name: skill.name, description: skill.description, body: skill.body };
+  }
+}
+
 const skillsQuery = defineQuery({
   key: () => ["skills"],
   fetch: (_: void, context) => api.skill.list(context),
@@ -125,7 +162,10 @@ export function SkillsPage(props: { id?: string | undefined }) {
       >
         <View class="gap-0.5" testID="built-in-skills">
           <Each of={builtInShown()} key={(s) => s.id}>
-            {(s) => <Entry to={skillPath(s().id)} on={shownBuiltIn()?.id === s().id} title={s().name} detail={s().description} />}
+            {(s) => {
+              const display = () => builtInSkillDisplay(s());
+              return <Entry to={skillPath(s().id)} on={shownBuiltIn()?.id === s().id} title={display().name} detail={display().description} />;
+            }}
           </Each>
         </View>
       </SidebarSection>
@@ -221,18 +261,19 @@ function Entry(props: { to: string; on: boolean; title: string; detail: string }
 /** Read-only: it ships with VibeValley and changes with it. */
 function BuiltInCard(props: { skill: Skill }) {
   const allAgents = useAgents();
+  const display = computed(() => builtInSkillDisplay(props.skill));
   const agents = computed(() => {
     const id = props.skill.id;
     return ready(allAgents, []).filter((a) => a.skills.includes(id));
   });
   return (
-    <Card title={props.skill.name} class="max-w-3xl">
+    <Card title={display().name} class="max-w-3xl">
       <View testID="built-in-skill" class="gap-3">
         <Text class="text-xs text-muted">{t("web.runtime.library.builtInNote")}</Text>
-        <If when={props.skill.description !== ""}>
-          <Text class="text-sm text-ink">{props.skill.description}</Text>
+        <If when={display().description !== ""}>
+          <Text class="text-sm text-ink">{display().description}</Text>
         </If>
-        <Markdown text={props.skill.body} />
+        <Markdown text={display().body} />
         <SkillUsers agents={agents()} />
       </View>
     </Card>

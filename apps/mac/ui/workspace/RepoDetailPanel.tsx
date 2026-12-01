@@ -6,13 +6,13 @@ import type { RepoActivity as RepoActivityData, RepoLanguages as RepoLanguagesDa
 
 import { Icon } from "../design/Icon";
 import { motionClass } from "../design/motion";
-import { middleEllipsis } from "../design/textOverflow";
+import { homeRelativePath, middleEllipsis } from "../design/textOverflow";
 import { Bubble } from "../design/Tip";
 import { mix } from "../design/tone";
 import { api, background } from "../infra/api";
 import { act } from "../infra/bridge";
 import { languageShares, number as formatNumber, percent as formatPercent } from "../infra/repos";
-import { formatDisplayPath, ShellIconButton } from "./chrome";
+import { ShellIconButton } from "./chrome";
 
 export interface RepoDetailWorktree {
   readonly id: string;
@@ -22,6 +22,9 @@ export interface RepoDetailWorktree {
   readonly isMain: boolean;
   readonly active: boolean;
   readonly sessionRunning: boolean;
+  readonly agentName?: string;
+  readonly issueLabel?: string;
+  readonly shortHash?: string;
   readonly tabsCount: number;
 }
 
@@ -112,7 +115,7 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
 
   return (
     <View testID="workspace-repo-detail" class="flex-1 bg-side">
-      <View desktop={{ windowDrag: true }} class="h-9 flex-row items-center justify-between gap-1.5 border-b border-line pr-2 pl-2">
+      <View desktop={{ windowDrag: true }} class="h-11 flex-row items-center justify-between gap-1.5 border-b border-line pr-2 pl-2">
         <View class="min-w-0 flex-1 flex-row items-center gap-1">
           <Button
             testID="repo-detail-back"
@@ -164,7 +167,7 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
           <View class="flex-row items-center gap-1 rounded-md border border-line bg-page px-2 py-1">
             <View class="min-w-0 flex-1" tooltip={<Bubble text={props.repo.path} />}>
               <Text testID="repo-detail-path" class="line-clamp-1 font-mono text-2xs text-muted" style={middleEllipsis}>
-                {formatDisplayPath(props.repo.path)}
+                {homeRelativePath(props.repo.path)}
               </Text>
             </View>
             <Button
@@ -279,16 +282,19 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
                   testID={`repo-detail-worktree-${wt().isMain ? "main" : wt().label}`}
                   onPress={() => act({ type: "activate_path", path: wt().path })}
                   tooltip={<Bubble text={wt().path} />}
-                  class={`h-7.5 flex-row items-center gap-1.5 rounded-md px-2 ${motionClass("transition-opacity duration-120 ease-out")} ${
+                  class={`flex-row items-center gap-1.5 rounded-md px-2 py-1.5 ${motionClass("transition-opacity duration-120 ease-out")} ${
                     wt().active ? "bg-selected" : "hover:bg-hover"
                   } active:opacity-80 focus-visible:outline-2 focus-visible:outline-focus`}
                 >
                   <Icon name="branch" size={12} tone={wt().sessionRunning ? "leaf" : wt().active ? "ink" : "muted"} />
-                  <View class="min-w-0 flex-1 flex-row items-center gap-1">
-                    <Text class="shrink truncate text-xs font-medium text-ink">{wt().label}</Text>
-                    <If when={wt().isMain}>
-                      <Text class="shrink-0 text-2xs text-faint">{t("web.shell.sidebar.mainLabel")}</Text>
-                    </If>
+                  <View class="min-w-0 flex-1 gap-0.5">
+                    <View class="min-w-0 flex-row items-center gap-1">
+                      <Text class="shrink truncate text-xs font-medium text-ink">{wt().label}</Text>
+                      <If when={wt().isMain}>
+                        <Text class="shrink-0 text-2xs text-faint">{t("web.shell.sidebar.mainLabel")}</Text>
+                      </If>
+                    </View>
+                    <If when={wt().shortHash}>{(hash) => <Text class="truncate font-mono text-2xs text-faint">{hash()}</Text>}</If>
                   </View>
                   <View class="shrink-0 flex-row items-center gap-1">
                     <If when={wt().sessionRunning}>

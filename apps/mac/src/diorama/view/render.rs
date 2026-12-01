@@ -55,7 +55,7 @@ impl DioramaView {
             }
             HostedEvent::Action(crate::hosted::Action::FarmCall { id, answered }) => {
                 if let SceneState::Ready(d) = &mut this.scene
-                    && let Some(call) = d.frame.inbox.iter().find(|c| &c.id == id).cloned()
+                    && let Some(call) = d.frame.inbox_items().iter().find(|c| &c.id == id).cloned()
                 {
                     d.phone.settle(call, *answered);
                 }
@@ -90,7 +90,7 @@ impl DioramaView {
             open: phone.open,
             narrow: d.view_size.0 - 16.0 < 640.0,
             ringing: phone.ringing.clone(),
-            missed: phone.missed(&d.frame.inbox).cloned().collect(),
+            missed: phone.missed(d.frame.inbox_items()).cloned().collect(),
             log: phone.log.iter().cloned().collect(),
         };
         let unfolded = phone.unfolded;

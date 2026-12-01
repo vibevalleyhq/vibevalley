@@ -88,6 +88,7 @@ pub struct VdpVersionInfo {
 
 /// Kind of inspectable target exposed by `GET /json/list` and `Target.list`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub enum VdpTargetKind {
     Shell,
@@ -120,6 +121,8 @@ impl VdpTargetKind {
 /// One inspectable target inside a running VibeValley instance.
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpTarget {
     pub id: String,
@@ -287,10 +290,13 @@ impl VdpResponse {
 /// Host-to-client unsolicited notification frame.
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpEvent {
     pub method: String,
     #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    #[cfg_attr(feature = "ts-gen", ts(type = "unknown"))]
     pub params: serde_json::Value,
     #[serde(default)]
     pub session_id: Option<String>,
@@ -329,6 +335,7 @@ pub struct VdpAckResult {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpTargetListResult {
     pub targets: Vec<VdpTarget>,
@@ -473,6 +480,7 @@ pub struct VdpCaptureScreenshotParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpScreenshotResult {
     pub mime: String,
@@ -483,6 +491,8 @@ pub struct VdpScreenshotResult {
 
 #[skip_serializing_none]
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpPageMetrics {
     pub width: f32,
@@ -699,6 +709,8 @@ pub struct VdpUiBounds {
 
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpUiNode {
     #[serde(default)]
@@ -783,8 +795,11 @@ pub struct VdpUiTreeResult {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpUiQueryResult {
+    #[serde(default)]
     pub view: String,
     pub nodes: Vec<VdpUiNode>,
 }
@@ -834,6 +849,7 @@ pub struct VdpLogGetEntriesParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpBufferedEvent {
     pub id: u64,
@@ -841,6 +857,7 @@ pub struct VdpBufferedEvent {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VdpLogEntriesResult {
     pub entries: Vec<VdpBufferedEvent>,
@@ -1329,11 +1346,56 @@ pub enum VdpUiProbeError {
     },
 }
 
+/// Summary fields extracted from a `Shell.getState` VDP response by DevTools.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+pub struct VdpShellStateSummary {
+    #[serde(default)]
+    pub route: Option<String>,
+    #[serde(default)]
+    pub theme_dark: Option<bool>,
+}
+
+/// Event parameter fields shared across `Log.entry`, `UI.console`, and `Page.frame` buffered VDP events.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct VdpLogEventParams {
+    #[serde(default)]
+    pub level: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub view: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub frame_ms: Option<f64>,
+    #[serde(default)]
+    pub timestamp: Option<i64>,
+}
+
 #[cfg(feature = "ts-gen")]
 crate::typescript::module! {
     "vdp";
     types: [VdpEndpointInfo,
+    VdpTargetKind,
+    VdpTarget,
+    VdpTargetListResult,
+    VdpScreenshotResult,
+    VdpPageMetrics,
+    VdpEvent,
+    VdpBufferedEvent,
+    VdpLogEntriesResult,
+    VdpShellStateSummary,
+    VdpLogEventParams,
     VdpUiBounds,
+    VdpUiNode,
+    VdpUiQueryResult,
     VdpUiInspectAtResult,
     VdpUiGetTreeParams,
     VdpUiDumpLayoutParams,

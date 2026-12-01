@@ -663,7 +663,15 @@ impl Shell {
         let shell_weak = cx.weak_entity();
         let win_handle = window.window_handle();
         cx.spawn(async move |_, cx| {
-            let best = crate::vdp_bus::inspect_hosted_views_at(hosted_views, x, y, native_hit, Duration::from_millis(800)).await;
+            // The VDP dispatcher waits with tokio::time::timeout, which needs a Tokio context this GPUI task does not have.
+            let best = vibevalley_kit::rt::on_runtime(crate::vdp_bus::inspect_hosted_views_at(
+                hosted_views,
+                x,
+                y,
+                native_hit,
+                Duration::from_millis(800),
+            ))
+            .await;
             if let Some(hit) = best {
                 let _ = cx.update_window(win_handle, |_, _, cx| {
                     let _ = shell_weak.update(cx, |shell, cx| {

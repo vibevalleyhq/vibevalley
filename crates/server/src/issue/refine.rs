@@ -143,7 +143,7 @@ impl Board {
                 IssueChange::DraftCleared,
             ),
         };
-        if let Err(err) = sessions.settle_report_async(&session, outcome, told, spent, None, None, None).await {
+        if let Err(err) = sessions.settle_report_async(&session, outcome, told, spent, None, None, None, None).await {
             tracing::warn!(issue_id = %issue.id, session_id = %session.id, error = %err, "issue.refine failed to settle report");
         }
         // Not under `work`: a draft only touches its own issue and session.

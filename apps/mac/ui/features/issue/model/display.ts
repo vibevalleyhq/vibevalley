@@ -4,7 +4,7 @@ import { t } from "@vibevalley/i18n";
 import { isClosedIssueStatus, type ActorRef, type Issue, type Priority } from "@vibevalley/protocol";
 
 import { omitUndefined } from "../../../infra/base/omit";
-import { compareText, or } from "../../../infra/base/search";
+import { compareStrings, or } from "../../../infra/base/search";
 import { defineStored, orFallback } from "../../../infra/state/stored";
 import { type BoardCard, type Lane, lanes } from "./cards";
 import { endedAt } from "./issue";
@@ -222,18 +222,18 @@ export function groupCards(cards: readonly BoardCard[], groupBy: GroupBy, allIss
         case "priority":
           return priorityRank(asPriority(a)) - priorityRank(asPriority(b));
         case "owner":
-          return or(ownerGroupSortRank(a) - ownerGroupSortRank(b), compareText(a, b));
+          return or(ownerGroupSortRank(a) - ownerGroupSortRank(b), compareStrings(a, b));
         case "parent": {
           const emptyDiff = Number(a === "") - Number(b === "");
           if (emptyDiff !== 0) return emptyDiff;
           const pa = parentMap?.get(a);
           const pb = parentMap?.get(b);
           if (pa && pb) return pa.number - pb.number;
-          return compareText(a, b);
+          return compareStrings(a, b);
         }
         case "repo":
         case "agent":
-          return or(Number(a === "") - Number(b === ""), compareText(a, b));
+          return or(Number(a === "") - Number(b === ""), compareStrings(a, b));
       }
     })
     .map(([key, groupCards]) => {
@@ -307,7 +307,7 @@ export function groupRows<T>(rows: T[], grouping: Grouping, facts: (row: T) => R
         const k = (grouping === "repo" ? f.repo : f.agent) ?? "";
         by.set(k, [...(by.get(k) ?? []), r]);
       }
-      return [...by].toSorted(([a], [b]) => or(Number(a === "") - Number(b === ""), compareText(a, b))).map(([key, rows]) => ({ key, rows }));
+      return [...by].toSorted(([a], [b]) => or(Number(a === "") - Number(b === ""), compareStrings(a, b))).map(([key, rows]) => ({ key, rows }));
     }
   }
 }

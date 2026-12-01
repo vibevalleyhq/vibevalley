@@ -2,7 +2,6 @@ import { t } from "@vibevalley/i18n";
 import type { SessionEval, SessionEvent } from "@vibevalley/protocol";
 
 import { mix } from "../../../design/tone";
-import { localizeRuntimeError } from "../../../infra/runtimeError";
 import { cacheHit, type Lane, secondsText, tokensText, type TrajectorySummary } from "../runs";
 
 /** Saves the model turn its user/message `step` began as a case of the orchestrator's evals; `want` is what it should have done. */
@@ -92,12 +91,15 @@ export function tagToneOf(step: SessionEvent): TagTone {
     case "run/start":
     case "run/end":
     case "tool/result":
+    case "context/compacted":
       return { bgClass: "bg-hover", text: "text-muted" };
+    case "hook/notice":
+      return { bgClass: "bg-warn-soft", text: "text-warn-ink" };
   }
 }
 
 export function stepTextOf(step: SessionEvent): string {
-  if (step.text) return localizeRuntimeError(step.text).text;
+  if (step.text) return step.text;
   if (step.type === "llm/usage" && step.tokens) {
     return t("web.session.trajectory.tokens", {
       input: tokensText(Math.round(step.tokens.input + step.tokens.cacheRead)),

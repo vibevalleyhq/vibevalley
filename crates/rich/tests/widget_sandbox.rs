@@ -204,7 +204,13 @@ fn WidgetAndMarkdownHarness() -> impl IntoElement {
                     RECORDED.with(|r| r.borrow_mut().states.push((ev.widget_id.to_string(), ev.state_json.to_string())));
                 })
                 .on_widget_action(|ev: &VvWidgetActionEvent| {
-                    RECORDED.with(|r| r.borrow_mut().actions.push((ev.action.to_string(), ev.payload_json.to_string())));
+                    let payload = serde_json::json!({
+                        "text": ev.payload.text.as_deref(),
+                        "kind": ev.payload.kind.as_deref(),
+                        "message": ev.payload.message.as_deref(),
+                    })
+                    .to_string();
+                    RECORDED.with(|r| r.borrow_mut().actions.push((ev.action.to_string(), payload)));
                 }),
         )
         .child(
@@ -213,7 +219,13 @@ fn WidgetAndMarkdownHarness() -> impl IntoElement {
                 .title(Some(SharedString::from("Broken")))
                 .source("export function render() { while (true) {} }")
                 .on_action(|ev: &VvWidgetActionEvent| {
-                    RECORDED.with(|r| r.borrow_mut().actions.push((ev.action.to_string(), ev.payload_json.to_string())));
+                    let payload = serde_json::json!({
+                        "text": ev.payload.text.as_deref(),
+                        "kind": ev.payload.kind.as_deref(),
+                        "message": ev.payload.message.as_deref(),
+                    })
+                    .to_string();
+                    RECORDED.with(|r| r.borrow_mut().actions.push((ev.action.to_string(), payload)));
                 }),
         )
 }

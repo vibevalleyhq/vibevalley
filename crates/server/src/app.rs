@@ -219,6 +219,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     let (runtime, opened) = Box::pin(Runtime::open_with_paused_async(ctx.clone(), drivers, board_config, &paused_issues))
         .await
         .map_err(|e| failed("the runtime")(&e))?;
+    runtime.session_engine().keep_images_in(storage.clone());
     let board = Box::pin(Board::with_storage(
         ctx.clone(),
         runtime.clone(),

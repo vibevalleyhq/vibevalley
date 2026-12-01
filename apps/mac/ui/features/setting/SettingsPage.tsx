@@ -7,7 +7,7 @@ import { matchParts, SettingsPage as Page, SettingsSearch, SettingsTarget } from
 import { SearchField } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
-import { ActiveBar } from "../../design/layout";
+import { ActiveBar, PageHeader } from "../../design/layout";
 import { Splitter, usePaneWidth } from "../../design/Splitter";
 import { matches } from "../../infra/base/search";
 import { Link as A, Navigate, useRouter } from "../../infra/router";
@@ -99,7 +99,7 @@ const searchCatalog = (): readonly SettingRowEntry[] => {
 
 const settingRowCatalog = (): readonly Omit<SettingRowEntry, "section">[] => {
   const generalLabel = t("web.setting.nav.generalAppearance");
-  const modelsLabel = t("web.setting.nav.modelsVoice");
+  const modelsLabel = t("web.setting.nav.groupModels");
   const capabilitiesLabel = t("web.setting.nav.capabilities");
   const integrationsLabel = t("web.setting.nav.integrations");
   const aboutLabel = t("web.setting.nav.dataAbout");
@@ -513,11 +513,11 @@ export function SettingsPage(props: { rest: string }) {
                   class={`shrink-0 border-line bg-side ${md() ? "h-full min-h-0 border-r" : "max-h-60 border-b"}`}
                   style={md() ? { width: navWidth() } : undefined}
                 >
-                  <View desktop={{ windowDrag: true }} class="h-3 shrink-0" />
                   <If when={md()}>
                     <Splitter pane="settingsNav" side="right" width={navWidth()} min={184} max={320} label={t("web.setting.nav.width")} />
                   </If>
-                  <View class="shrink-0 px-2.5 pt-1 pb-2.5">
+                  {/* 44pt with a hairline like every page's header, so the bottom edge stays put when the rail switches pages. */}
+                  <View desktop={{ windowDrag: true }} class="mb-2.5 h-11 shrink-0 justify-center border-b border-line px-2.5">
                     <SearchField
                       testid="settings-search"
                       clearTestid="settings-search-clear"
@@ -587,33 +587,33 @@ export function SettingsPage(props: { rest: string }) {
                     </Scroll>
                   </If>
                 </View>
-                <If
-                  when={current().id === "skills"}
-                  else={
-                    <Scroll
-                      testID={`settings-${current().id}`}
-                      class="min-h-0 min-w-0 flex-1 bg-page"
-                      contentClass={md() ? "px-8 pt-7 pb-10" : "px-5 pt-5 pb-10"}
-                    >
-                      <Each of={[current()]} key={(x) => x.id}>
-                        {(x) => <SectionBody id={x().id} connectorId={connectorId()} />}
-                      </Each>
-                    </Scroll>
-                  }
-                >
-                  {/* The skills catalog is a master/detail pane that needs the full height, so it skips the page scroll. */}
-                  <View testID="settings-skills-page" class={`min-h-0 min-w-0 flex-1 gap-5 bg-page ${md() ? "px-8 pt-7 pb-6" : "px-5 pt-5 pb-6"}`}>
-                    <View class="w-full max-w-180 shrink-0 gap-1">
-                      <Text role="header" class="text-xl font-semibold text-ink">
-                        {t("web.setting.nav.skills")}
-                      </Text>
-                      <Text class="text-xs leading-relaxed text-muted">{t("web.setting.pages.skills")}</Text>
+                <View class="min-h-0 min-w-0 flex-1 bg-page">
+                  <PageHeader testid="settings-header" title={current().label} width="prose" />
+                  <If
+                    when={current().id === "skills"}
+                    else={
+                      <Scroll
+                        testID={`settings-${current().id}`}
+                        class="min-h-0 min-w-0 flex-1 bg-page"
+                        contentClass={md() ? "px-8 pt-6 pb-10" : "px-5 pt-5 pb-10"}
+                      >
+                        <Each of={[current()]} key={(x) => x.id}>
+                          {(x) => <SectionBody id={x().id} connectorId={connectorId()} />}
+                        </Each>
+                      </Scroll>
+                    }
+                  >
+                    {/* The skills catalog is a master/detail pane that needs the full height, so it skips the page scroll. */}
+                    <View testID="settings-skills-page" class={`min-h-0 min-w-0 flex-1 gap-5 bg-page ${md() ? "px-8 pt-6 pb-6" : "px-5 pt-5 pb-6"}`}>
+                      <View class="w-full max-w-180 shrink-0">
+                        <Text class="text-sm leading-relaxed text-muted">{t("web.setting.pages.skills")}</Text>
+                      </View>
+                      <View testID="settings-skills" class="min-h-0 flex-1">
+                        <SkillsPage id={skillId()} />
+                      </View>
                     </View>
-                    <View testID="settings-skills" class="min-h-0 flex-1">
-                      <SkillsPage id={skillId()} />
-                    </View>
-                  </View>
-                </If>
+                  </If>
+                </View>
               </View>
             </SettingsTarget.Provider>
           </SettingsSearch.Provider>

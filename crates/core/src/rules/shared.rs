@@ -145,12 +145,17 @@ pub fn short_title(text: &str) -> String {
 
 /// `closedText`: done with what it delivered, or canceled and why.
 pub fn closed_text(issue: &Issue) -> String {
-    if let Some(d) = issue.delivered {
+    closed_text_parts(issue.status, issue.delivered, issue.canceled)
+}
+
+/// Formats closed-status copy from the status and optional delivery/cancel reason.
+pub fn closed_text_parts(status: IssueStatus, delivered: Option<Landing>, canceled: Option<IssueCanceled>) -> String {
+    if let Some(d) = delivered {
         t("shared.doneWith", &[("what", t(&format!("shared.delivered.{}", d.as_str()), &[]).into())])
-    } else if let Some(c) = issue.canceled {
+    } else if let Some(c) = canceled {
         t("shared.canceledFor", &[("why", t(&format!("shared.canceled.{}", c.as_str()), &[]).into())])
     } else {
-        t(&format!("shared.status.{}", issue.status.as_str()), &[])
+        t(&format!("shared.status.{}", status.as_str()), &[])
     }
 }
 

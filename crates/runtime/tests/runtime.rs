@@ -222,7 +222,7 @@ async fn writes_a_file_and_reports_cost() {
 async fn without_a_key_it_is_unusable_and_resume_needs_a_known_session() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = VibeValleyRuntime::new(Arc::new(|| None), dir.path().to_path_buf());
-    assert!(matches!(runtime.installation().await, Installation::Unusable { .. }));
+    assert!(matches!(runtime.installation().await, Installation::MissingApiKey));
     let err = runtime
         .open(SessionOptions {
             cwd: std::env::temp_dir(),

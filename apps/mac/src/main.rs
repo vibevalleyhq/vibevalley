@@ -157,10 +157,10 @@ fn main() {
             debug::shutdown(cx);
             applet::AppletHost::shutdown(cx);
             let running = serving::RunningServer::take_for_shutdown(cx);
-            let background = cx.background_executor().clone();
             async move {
                 if let Some(running) = running {
-                    background.spawn(async move { running.shutdown_async().await }).await;
+                    // Closing the server drains Tokio tasks and sqlx pools, so it must run on the shared runtime, not a GPUI executor.
+                    vibevalley_kit::rt::on_runtime(running.shutdown_async()).await;
                 }
             }
         })

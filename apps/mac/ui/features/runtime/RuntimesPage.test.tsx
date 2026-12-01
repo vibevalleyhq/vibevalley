@@ -724,8 +724,45 @@ test("RuntimesPage quota bar runs up to its remaining value on the same row", as
   await fake.pumpUntil(app, () => app.count("id:runtime-quota-row-5 小时") === 1);
 
   const row = app.layout("id:runtime-quota-row-5 小时")!;
-  const value = app.layout("text:62% left")!;
+  const value = app.layout("text:38% used · 62% left")!;
   expect(Math.abs(value.y + value.height / 2 - (row.y + row.height / 2))).toBeLessThan(4);
   expect(Math.abs(row.x + row.width - (value.x + value.width))).toBeLessThan(4);
-  expect(value.x - row.x).toBeGreaterThan(row.width * 0.7);
+  expect(value.x - row.x).toBeGreaterThan(row.width * 0.6);
+});
+
+test("RuntimesPage quota bar draws used share and shows warning color when remaining <10%", async () => {
+  setLocale("zh");
+  const state = withMachines(scenarios.typical.state, [
+    {
+      id: "local",
+      name: "Studio Mac",
+      here: true,
+      online: true,
+      joinedAt: SCENARIO_NOW - 120_000,
+      platform: "macos",
+      status: "online",
+      ephemeral: false,
+      runtimes: ["claude"],
+    },
+  ]);
+  const { app, fake } = await mountRoute("/runtimes/local/claude", state, (f) => {
+    const base = scenarios.typical.responses["runtime.list"] as RuntimeInfo[];
+    const lowClaude = {
+      ...base.find((r) => r.id === "claude")!,
+      quota: { left: 2, text: "剩余 2%" },
+      usage: {
+        status: "ok" as const,
+        subscription: "Max",
+        windows: [
+          { label: "Current session", usedPercent: 98, resetsAt: SCENARIO_NOW + 3_600_000 },
+          { label: "Weekly included usage", usedPercent: 63, resetsAt: SCENARIO_NOW + 86_400_000 },
+        ],
+      },
+    };
+    f.respond("runtime.list", () => base.map((r) => (r.id === "claude" ? lowClaude : r)));
+  });
+  await fake.pumpUntil(app, () => app.count("id:runtime-quota-row-Current session") === 1);
+
+  expect(app.shows("id:runtime-quota-row-Current session >> text:98% used · 2% left")).toBe(true);
+  expect(app.shows("id:runtime-quota-row-Weekly included usage >> text:63% used · 37% left")).toBe(true);
 });

@@ -1,9 +1,7 @@
 import { colorScheme, computed, effect, Scroll, signal, Text, untracked, View, type Accessor } from "nsh";
-import { z } from "zod";
 
 import { currentLocale, t } from "@vibevalley/i18n";
 import { LOCAL_USER_PARTICIPANT, type Note, type NotePresenceKind, type ViewportRect } from "@vibevalley/protocol";
-import { jsonString } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../design/Button";
 import { TextInput } from "../../design/Field";
@@ -12,6 +10,7 @@ import { toast } from "../../design/toasts";
 import { tone } from "../../design/tone";
 import { createAct } from "../../infra/act";
 import { Keyed } from "../../infra/base/dom";
+import { asJsonObject, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../infra/base/json";
 import { useSessionsSlice } from "../../infra/frame";
 import {
   richNative,
@@ -36,48 +35,48 @@ interface WhiteboardViewerProps {
   readonly frameClass?: string | undefined;
 }
 
-const WhiteboardWriteSchema = z.object({
-  op: z.enum(["set", "patch", "delete", "copy"]),
-  path: z.string(),
-  kind: z.exactOptional(z.enum(["text", "json", "asset"])),
-  value: z.exactOptional(z.string()),
-  from: z.exactOptional(z.string()),
-  mime: z.exactOptional(z.string()),
-  ifRev: z.exactOptional(z.number().int().min(0)),
-});
+interface BoardElement {
+  readonly id: string;
+  readonly type: string;
+  readonly shape?: string | undefined;
+  readonly title?: string | undefined;
+  readonly label?: string | undefined;
+  readonly text?: string | undefined;
+  readonly body?: string | undefined;
+  readonly x?: number | undefined;
+  readonly y?: number | undefined;
+  readonly w?: number | undefined;
+  readonly h?: number | undefined;
+}
 
-const BoardElementSchema = z
-  .object({
-    id: z.string().min(1),
-    type: z.string().min(1),
-    shape: z.optional(z.string()),
-    title: z.optional(z.string()),
-    label: z.optional(z.string()),
-    text: z.optional(z.string()),
-    body: z.optional(z.string()),
-    x: z.optional(z.number()),
-    y: z.optional(z.number()),
-    w: z.optional(z.number()),
-    h: z.optional(z.number()),
-  })
-  .loose();
-
-type BoardElement = z.output<typeof BoardElementSchema>;
-
-function parseBoardElement(elKey: string, rawEl: unknown, context: string): BoardElement | undefined {
-  const parsed = BoardElementSchema.safeParse(rawEl);
-  if (!parsed.success) {
-    console.warn(`[WhiteboardView] ignored malformed board element (${context})`, { elKey, issues: parsed.error.issues });
+function parseBoardElement(elKey: string, rawEl: JsonObject[string], context: string): BoardElement | undefined {
+  const obj = asJsonObject(rawEl);
+  const id = obj ? jsonStr(obj, "id") : undefined;
+  const type = obj ? jsonStr(obj, "type") : undefined;
+  if (!obj || !id || !type) {
+    console.warn(`[WhiteboardView] ignored malformed board element (${context})`, { elKey });
     return undefined;
   }
-  return parsed.data;
+  return {
+    id,
+    type,
+    shape: jsonStr(obj, "shape"),
+    title: jsonStr(obj, "title"),
+    label: jsonStr(obj, "label"),
+    text: jsonStr(obj, "text"),
+    body: jsonStr(obj, "body"),
+    x: jsonNum(obj, "x"),
+    y: jsonNum(obj, "y"),
+    w: jsonNum(obj, "w"),
+    h: jsonNum(obj, "h"),
+  };
 }
 
 interface BoardDocument {
   readonly version: number;
   readonly grid: string | boolean;
   readonly viewport: { readonly x: number; readonly y: number; readonly zoom: number };
-  readonly elements: Record<string, Record<string, unknown>>;
+  readonly elements: Record<string, JsonObject>;
 }
 
 interface PresenceWire {
@@ -97,29 +96,17 @@ interface PresenceWire {
   readonly hideLabel?: boolean | undefined;
 }
 
-const JsonRecordSchema = z.record(z.string(), z.unknown());
-const JsonRecordJsonSchema = jsonString(JsonRecordSchema);
-const BoardViewportRawSchema = z.looseObject({
-  x: z.number().optional().catch(undefined),
-  y: z.number().optional().catch(undefined),
-  zoom: z.number().optional().catch(undefined),
-});
-const BoardDocJsonSchema = jsonString(
-  z.looseObject({
-    version: z.number().optional().catch(undefined),
-    grid: z.union([z.string(), z.boolean()]).optional().catch(undefined),
-    viewport: BoardViewportRawSchema.optional().catch(undefined),
-    elements: JsonRecordSchema.optional().catch(undefined),
-  }),
-);
-const BoardMetaJsonSchema = jsonString(
-  z.looseObject({
-    grid: z.union([z.string(), z.boolean()]).optional().catch(undefined),
-    viewport: BoardViewportRawSchema.optional().catch(undefined),
-  }),
-);
-const WhiteboardBatchJsonSchema = jsonString(z.array(WhiteboardWriteSchema));
-const StringArrayJsonSchema = jsonString(z.array(z.string()));
+function parseBoardViewport(
+  raw: JsonObject[string],
+): { readonly x?: number | undefined; readonly y?: number | undefined; readonly zoom?: number | undefined } | undefined {
+  const obj = asJsonObject(raw);
+  if (!obj) return undefined;
+  return { x: jsonNum(obj, "x"), y: jsonNum(obj, "y"), zoom: jsonNum(obj, "zoom") };
+}
+
+function parseGrid(raw: JsonObject[string]): string | boolean | undefined {
+  return typeof raw === "string" || typeof raw === "boolean" ? raw : undefined;
+}
 
 function computeFittedCamera(doc: BoardDocument, vw: number, vh: number): { readonly panX: number; readonly panY: number; readonly zoom: number } {
   let minX = Number.POSITIVE_INFINITY;
@@ -148,12 +135,12 @@ function computeFittedCamera(doc: BoardDocument, vw: number, vh: number): { read
   return { panX: vw * 0.5 - cx * zoom, panY: vh * 0.5 - cy * zoom, zoom };
 }
 
-function boardPeerCursorPosition(
+export function boardPeerCursorPosition(
   peer: PresenceWire,
   doc: BoardDocument,
   cam: { readonly panX: number; readonly panY: number; readonly zoom: number },
   stage: { readonly w: number; readonly h: number },
-): { readonly left: number; readonly top: number } {
+): { readonly left?: number; readonly right?: number; readonly top: number; readonly flipLeft: boolean } {
   const rawEl = peer.selector !== undefined ? doc.elements[peer.selector] : undefined;
   const el = rawEl !== undefined && peer.selector !== undefined ? parseBoardElement(peer.selector, rawEl, "cursor") : undefined;
   const x = el?.x ?? peer.x ?? 120;
@@ -164,32 +151,40 @@ function boardPeerCursorPosition(
   const wy = y + h - 10;
   const sx = wx * cam.zoom + cam.panX;
   const sy = wy * cam.zoom + cam.panY;
+  const top = Math.round(Math.max(52, Math.min(stage.h - 76, sy)));
+  const flipLeft = sx > stage.w - 280;
+  if (flipLeft) {
+    const right = Math.round(Math.max(16, Math.min(stage.w - 280, stage.w - sx)));
+    return { right, top, flipLeft: true };
+  }
   return {
-    left: Math.round(Math.max(16, Math.min(stage.w - 260, sx))),
-    top: Math.round(Math.max(52, Math.min(stage.h - 76, sy))),
+    left: Math.round(Math.max(16, sx)),
+    top,
+    flipLeft: false,
   };
 }
 
 export function parseBoardDocument(raw: string | undefined): BoardDocument {
   const empty: BoardDocument = { version: 1, grid: "architectural", viewport: { x: 0, y: 0, zoom: 1 }, elements: {} };
   if (!raw) return empty;
-  const parsed = BoardDocJsonSchema.safeParse(raw);
-  if (!parsed.success) return empty;
-  const data = parsed.data;
-  const elements: Record<string, Record<string, unknown>> = {};
-  if (data.elements) {
-    for (const [k, v] of Object.entries(data.elements)) {
-      const el = JsonRecordSchema.safeParse(v);
-      if (el.success) elements[k] = el.data;
+  const data = parseJsonObject(raw);
+  if (!data) return empty;
+  const elements: Record<string, JsonObject> = {};
+  const rawElements = asJsonObject(data.elements);
+  if (rawElements) {
+    for (const [k, v] of Object.entries(rawElements)) {
+      const el = asJsonObject(v);
+      if (el) elements[k] = el;
     }
   }
+  const vp = parseBoardViewport(data.viewport);
   return {
-    version: data.version ?? 1,
-    grid: data.grid ?? "architectural",
+    version: jsonNum(data, "version") ?? 1,
+    grid: parseGrid(data.grid) ?? "architectural",
     viewport: {
-      x: data.viewport?.x ?? 0,
-      y: data.viewport?.y ?? 0,
-      zoom: data.viewport?.zoom ?? 1,
+      x: vp?.x ?? 0,
+      y: vp?.y ?? 0,
+      zoom: vp?.zoom ?? 1,
     },
     elements,
   };
@@ -321,34 +316,30 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
   const native = richNative();
   if (native) {
     const VvWhiteboard = native.VvWhiteboard;
-    const presencesJson = computed(() => JSON.stringify(presences()));
 
     // Presence is strictly ephemeral via `note.presence.update`; never persist `presence/*`.
     const handleNativeBatch = (ev: VvWhiteboardBatchEvent) => {
       if (props.version !== undefined) return;
-      const parsed = WhiteboardBatchJsonSchema.safeParse(ev.writesJson);
-      if (!parsed.success) {
-        console.error("[WhiteboardView] dropped malformed native whiteboard batch", { issues: parsed.error.issues });
-        return;
-      }
-      const writes = parsed.data.filter((w) => !w.path.startsWith("presence/"));
+      const writes = ev.writes.filter((w) => !w.path.startsWith("presence/"));
       if (writes.length === 0) return;
 
       const cur = untracked(boardDoc);
-      const nextElements: Record<string, Record<string, unknown>> = { ...cur.elements };
+      const nextElements: Record<string, JsonObject> = { ...cur.elements };
       let nextGrid = cur.grid;
       let nextViewport = cur.viewport;
 
       for (const w of writes) {
         if (w.path === "board/meta" && w.value) {
-          const meta = BoardMetaJsonSchema.safeParse(w.value);
-          if (meta.success) {
-            if (meta.data.grid !== undefined) nextGrid = meta.data.grid;
-            if (meta.data.viewport) {
+          const meta = parseJsonObject(w.value);
+          if (meta) {
+            const g = parseGrid(meta.grid);
+            if (g !== undefined) nextGrid = g;
+            const vp = parseBoardViewport(meta.viewport);
+            if (vp) {
               nextViewport = {
-                x: meta.data.viewport.x ?? nextViewport.x,
-                y: meta.data.viewport.y ?? nextViewport.y,
-                zoom: meta.data.viewport.zoom ?? nextViewport.zoom,
+                x: vp.x ?? nextViewport.x,
+                y: vp.y ?? nextViewport.y,
+                zoom: vp.zoom ?? nextViewport.zoom,
               };
             }
           }
@@ -359,13 +350,13 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
         if (w.op === "delete") {
           delete nextElements[elId];
         } else if (w.op === "set" && w.value) {
-          const val = JsonRecordJsonSchema.safeParse(w.value);
-          if (val.success) nextElements[elId] = val.data;
+          const val = parseJsonObject(w.value);
+          if (val) nextElements[elId] = val;
         } else if (w.op === "patch" && w.value) {
-          const patch = JsonRecordJsonSchema.safeParse(w.value);
-          if (patch.success) {
+          const patch = parseJsonObject(w.value);
+          if (patch) {
             const prev = { ...(nextElements[elId] ?? { id: elId }) };
-            for (const [k, v] of Object.entries(patch.data)) {
+            for (const [k, v] of Object.entries(patch)) {
               if (v === null) delete prev[k];
               else prev[k] = v;
             }
@@ -378,13 +369,8 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
     };
 
     const handleNativeSelection = (ev: VvWhiteboardSelectionEvent) => {
-      const parsed = StringArrayJsonSchema.safeParse(ev.idsJson);
-      if (!parsed.success) {
-        console.warn("[WhiteboardView] dropped malformed native selection payload", { issues: parsed.error.issues });
-        return;
-      }
-      selectedIds.set(parsed.data);
-      publishSelectionPresence(parsed.data);
+      selectedIds.set(ev.ids);
+      publishSelectionPresence(ev.ids);
     };
 
     const handleNativeCursorMove = (ev: VvWhiteboardCursorEvent) => {
@@ -460,7 +446,7 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
             {() => (
               <VvWhiteboard
                 boardJson={boardRaw() ?? ""}
-                presencesJson={presencesJson()}
+                presences={presences()}
                 seq={seq()}
                 readOnly={props.version !== undefined}
                 title={props.note.title}
@@ -484,8 +470,9 @@ export function WhiteboardView(props: WhiteboardViewerProps) {
                 <CollaboratorCursor
                   peer={peer()}
                   testIdPrefix="whiteboard-presence-badge"
+                  flipLeft={pos().flipLeft}
                   class="pointer-events-none absolute z-30"
-                  style={{ left: pos().left, top: pos().top }}
+                  style={pos().flipLeft ? { right: pos().right, top: pos().top } : { left: pos().left, top: pos().top }}
                 />
               );
             }}

@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import { ISSUE_STATUS_SPECS, type BoardSummary, type Issue, type IssueStatusTone, type Priority } from "@vibevalley/protocol";
@@ -15,12 +15,13 @@ import { useVdpNode } from "../../../infra/vdpProbe";
 import type { BoardCard } from "../model/cards";
 import { type BoardDensity, defaultFields, type IssueFieldVisibility } from "../model/display";
 import { formatIsoDate } from "../model/meta";
-import { buildMonthGrid, buildScheduleForCards, groupScheduledByDay, monthDateParts, type ScheduledCardRow, shiftMonth } from "../model/schedule";
+import { buildMonthGrid, buildScheduleForCards, monthDateParts, type ScheduledCardRow, shiftMonth } from "../model/schedule";
 import { EmptyNote } from "./Board";
+import { buildWeekScheduleLanes } from "./calendarLayout";
 import { OwnerMark } from "./IssueMetaControls";
 import type { NewIssueAt } from "./NewIssue";
 
-const MAX_PILLS_PER_DAY = 3;
+const MAX_LANES_PER_WEEK = 4;
 /** Shared by the weekday header and day cells so headings and day numbers share one left edge. */
 const cellPadX = (compact: boolean) => (compact ? "px-1" : "px-1.5");
 const weekdayKeys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
@@ -28,7 +29,7 @@ const weekdayKeys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 const priorityDotTone: Record<Priority, DotTone> = {
   urgent: "berry",
   high: "wheat",
-  medium: "water",
+  medium: "muted",
   low: "faint",
 };
 
@@ -71,11 +72,38 @@ export function IssueCalendar(props: {
   const fields = computed(() => props.fields ?? defaultFields);
   const initial = untracked(() => monthDateParts(now()));
   const cursor = signal<{ year: number; month: number }>(initial);
-  const expandedDays = signal<ReadonlySet<string>>(new Set());
+  const expandedWeeks = signal<ReadonlySet<string>>(new Set());
+  let gridScroll: ScrollRef | undefined;
+  const weekOffsets = new Map<string, number>();
+  let scrolledInitialToday = false;
 
   const timeline = computed(() => buildScheduleForCards(props.cards, "month", props.summary?.schedule));
   const grid = computed(() => buildMonthGrid(cursor().year, cursor().month, timeline().todayDayMs));
-  const byDay = computed(() => groupScheduledByDay(grid(), timeline().rows));
+  const todayWeekKey = computed(() => {
+    const todayWeek = grid().weeks.find((w) => w.some((c) => c.isToday));
+    return todayWeek?.[0]?.dateKey;
+  });
+
+  const scrollToTodayWeek = (animated: boolean) => {
+    const key = untracked(todayWeekKey);
+    if (!key || !gridScroll) return;
+    const y = weekOffsets.get(key);
+    if (y !== undefined) {
+      gridScroll.scrollTo({ y, animated });
+      scrolledInitialToday = true;
+    }
+  };
+
+  effect(() => {
+    if (props.loading) return;
+    const key = todayWeekKey();
+    if (!key || scrolledInitialToday) return;
+    const y = weekOffsets.get(key);
+    if (y !== undefined && gridScroll) {
+      gridScroll.scrollTo({ y, animated: false });
+      scrolledInitialToday = true;
+    }
+  });
 
   const goMonth = (delta: number) => {
     const cur = cursor();
@@ -83,13 +111,15 @@ export function IssueCalendar(props: {
   };
   const goToday = () => {
     cursor.set(monthDateParts(now()));
+    scrolledInitialToday = false;
+    scrollToTodayWeek(true);
   };
 
-  const toggleExpandDay = (dateKey: string) => {
-    const next = new Set(expandedDays());
-    if (next.has(dateKey)) next.delete(dateKey);
-    else next.add(dateKey);
-    expandedDays.set(next);
+  const toggleExpandWeek = (weekKey: string) => {
+    const next = new Set(expandedWeeks());
+    if (next.has(weekKey)) next.delete(weekKey);
+    else next.add(weekKey);
+    expandedWeeks.set(next);
   };
 
   return (
@@ -136,111 +166,168 @@ export function IssueCalendar(props: {
         </View>
 
         {/* 7-column month grid */}
-        <Scroll testID="calendar-grid-scroll" class="min-h-0 flex-1" contentClass="grow">
+        <Scroll
+          ref={(el) => {
+            gridScroll = el;
+          }}
+          testID="calendar-grid-scroll"
+          class="min-h-0 flex-1"
+          contentClass="grow"
+        >
           <View class="grow">
             <Each of={grid().weeks} key={(week) => week[0]?.dateKey ?? ""}>
-              {(week, weekIdx) => (
-                <View
-                  testID={`calendar-week-${weekIdx()}`}
-                  class={`${compact() ? (compactHeight() ? "min-h-16" : "min-h-22") : compactHeight() ? "min-h-20" : "min-h-28"} grow flex-row ${weekIdx() < grid().weeks.length - 1 ? "border-b border-line" : ""}`}
-                >
-                  <Each of={week()} key={(cell) => cell.dateKey}>
-                    {(cell, colIdx) => {
-                      const items = computed(() => byDay().get(cell().dateKey) ?? []);
-                      const expanded = computed(() => expandedDays().has(cell().dateKey));
-                      const shown = computed(() => (expanded() ? items() : items().slice(0, MAX_PILLS_PER_DAY)));
-                      const hiddenCount = computed(() => Math.max(0, items().length - MAX_PILLS_PER_DAY));
-                      return (
-                        <View
-                          testID={`calendar-day-${cell().dateKey}`}
-                          class={`group min-w-0 flex-1 ${compact() ? "gap-0.5 py-1" : "gap-1 py-1.5"} ${cellPadX(compact())} ${colIdx() < 6 ? "border-r border-line" : ""} ${
-                            cell().inMonth ? "bg-page" : "bg-side opacity-65"
-                          }`}
-                          style={cell().isWeekend && cell().inMonth ? { backgroundColor: mix("side", 0.45) } : undefined}
-                        >
-                          {/* Day number + quick create button */}
-                          <View testID="calendar-day-head" class="relative mb-1 h-4 flex-row items-center justify-between gap-1 pr-5">
-                            <If
-                              when={cell().isToday}
-                              else={
-                                <Text
-                                  testID={`calendar-day-num-${cell().dateKey}`}
-                                  class={`px-1 text-2xs tabular-nums ${cell().inMonth ? "font-medium text-ink" : "text-faint"}`}
-                                >
-                                  {String(cell().day)}
-                                </Text>
-                              }
-                            >
-                              <View testID="calendar-today-badge" class="h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1">
-                                <Text testID={`calendar-day-num-${cell().dateKey}`} class="text-2xs font-semibold text-page tabular-nums">
-                                  {String(cell().day)}
-                                </Text>
+              {(week, weekIdx) => {
+                const weekKey = () => week()[0]?.dateKey ?? "";
+                const lanes = computed(() => buildWeekScheduleLanes(week(), timeline().rows));
+                const expanded = computed(() => expandedWeeks().has(weekKey()));
+                const shownLanes = computed(() => (expanded() ? lanes() : lanes().slice(0, MAX_LANES_PER_WEEK)));
+                const hiddenLanes = computed(() => Math.max(0, lanes().length - MAX_LANES_PER_WEEK));
+                return (
+                  <View
+                    testID={`calendar-week-${weekIdx()}`}
+                    onLayout={(e) => {
+                      const k = weekKey();
+                      weekOffsets.set(k, e.bounds.origin.y);
+                      if (!scrolledInitialToday && k === untracked(todayWeekKey) && gridScroll) {
+                        gridScroll.scrollTo({ y: e.bounds.origin.y, animated: false });
+                        scrolledInitialToday = true;
+                      }
+                    }}
+                    class={`relative ${compact() ? (compactHeight() ? "min-h-16" : "min-h-22") : compactHeight() ? "min-h-20" : "min-h-28"} grow flex-col ${
+                      weekIdx() < grid().weeks.length - 1 ? "border-b border-line" : ""
+                    }`}
+                  >
+                    {/* 7-column day background & vertical dividers */}
+                    <View class="pointer-events-none absolute inset-0 flex-row">
+                      <Each of={week()} key={(cell) => cell.dateKey}>
+                        {(cell, colIdx) => (
+                          <View
+                            class={`min-w-0 flex-1 ${colIdx() < 6 ? "border-r border-line" : ""} ${cell().inMonth ? "bg-page" : "bg-side opacity-65"}`}
+                            style={cell().isWeekend && cell().inMonth ? { backgroundColor: mix("side", 0.45) } : undefined}
+                          />
+                        )}
+                      </Each>
+                    </View>
+
+                    {/* Day header row (day number + hover quick-create button) */}
+                    <View class={`flex-row ${compact() ? "pt-1" : "pt-1.5"}`}>
+                      <Each of={week()} key={(cell) => cell.dateKey}>
+                        {(cell) => (
+                          <View testID={`calendar-day-${cell().dateKey}`} class={`group min-w-0 flex-1 ${cellPadX(compact())}`}>
+                            <View testID="calendar-day-head" class="relative mb-1 h-4 flex-row items-center justify-between gap-1 pr-5">
+                              <If
+                                when={cell().isToday}
+                                else={
+                                  <Text
+                                    testID={`calendar-day-num-${cell().dateKey}`}
+                                    class={`px-1 text-2xs tabular-nums ${cell().inMonth ? "font-medium text-ink" : "text-faint"}`}
+                                  >
+                                    {String(cell().day)}
+                                  </Text>
+                                }
+                              >
+                                <View testID="calendar-today-badge" class="h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1">
+                                  <Text testID={`calendar-day-num-${cell().dateKey}`} class="text-2xs font-semibold text-page tabular-nums">
+                                    {String(cell().day)}
+                                  </Text>
+                                </View>
+                              </If>
+                              <View
+                                role="button"
+                                testID="calendar-day-add"
+                                accessibilityLabel={t("web.issue.calendar.newOnDate", { date: cell().dateKey })}
+                                tooltip={<Bubble text={t("web.issue.calendar.newOnDate", { date: cell().dateKey })} />}
+                                onPress={() => props.onNew({ startAt: cell().dayMs, dueAt: cell().dayMs })}
+                                class={`absolute top-0 right-0 size-5 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 hover:bg-hover focus-visible:opacity-100 ${motionClass(
+                                  "transition-transform duration-120 ease-out",
+                                )} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
+                              >
+                                <Icon name="add" size={11} tone="muted" />
                               </View>
-                            </If>
-                            <View
-                              role="button"
-                              testID="calendar-day-add"
-                              accessibilityLabel={t("web.issue.calendar.newOnDate", { date: cell().dateKey })}
-                              tooltip={<Bubble text={t("web.issue.calendar.newOnDate", { date: cell().dateKey })} />}
-                              onPress={() => props.onNew({ startAt: cell().dayMs, dueAt: cell().dayMs })}
-                              class={`absolute top-0 right-0 size-5 items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 hover:bg-hover focus:opacity-100 ${motionClass(
-                                "transition-transform duration-120 ease-out",
-                              )} active:translate-y-px focus-visible:outline-2 focus-visible:outline-focus`}
-                            >
-                              <Icon name="add" size={11} tone="muted" />
                             </View>
                           </View>
+                        )}
+                      </Each>
+                    </View>
 
-                          {/* Day issue pills */}
-                          <View class="gap-1">
-                            <Each of={shown()} key={(r) => r.card.id}>
-                              {(r) => {
-                                const bg = () => pillBackground(r());
-                                const isSelected = () => props.selected === r().card.id;
+                    {/* Week spanning issue lanes */}
+                    <View class={`${compact() ? "gap-0.5 pb-1" : "gap-1 pb-1.5"}`}>
+                      <Each of={shownLanes()} key={(lane) => lane.key}>
+                        {(lane) => (
+                          <View testID="calendar-week-lane" class="flex-row items-center">
+                            <Each of={lane().slots} key={(slot) => slot.key}>
+                              {(slot) => {
+                                const barValue = () => {
+                                  const s = slot();
+                                  return s.kind === "bar" ? s.bar : undefined;
+                                };
+                                const gapCols = () => {
+                                  const s = slot();
+                                  return s.kind === "gap" ? s.cols : 0;
+                                };
                                 return (
-                                  <View
-                                    role="button"
-                                    testID="calendar-pill"
-                                    accessibilityLabel={`#${r().issue.number} ${r().issue.title}`}
-                                    accessibilityState={{ selected: isSelected() }}
-                                    tooltip={<Bubble text={pillTooltip(r())} />}
-                                    onPress={() => props.onOpen(r().card.id)}
-                                    class={`flex-row items-center gap-1 rounded-sm border px-1.5 ${compact() ? "py-0" : "py-0.5"} hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus ${
-                                      isSelected() ? "border-accent bg-selected" : "border-line bg-side"
-                                    }`}
-                                    style={bg() && !isSelected() ? { backgroundColor: bg() } : undefined}
-                                  >
-                                    <If when={fields().priority}>
-                                      <Dot tone={priorityDotTone[r().issue.priority]} size={6} ring={false} />
-                                    </If>
-                                    <If when={fields().number}>
-                                      <Text class="shrink-0 text-2xs text-faint tabular-nums">{`#${r().issue.number}`}</Text>
-                                    </If>
-                                    <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{r().issue.title}</Text>
-                                    <If when={fields().owner ? r().issue.owner : undefined}>{(owner) => <OwnerMark owner={owner()} size={12} />}</If>
-                                  </View>
+                                  <If when={barValue()} else={<View style={{ flexGrow: gapCols(), flexBasis: 0 }} />}>
+                                    {(bar) => {
+                                      const row = () => bar().row;
+                                      const bg = () => pillBackground(row());
+                                      const isSelected = () => props.selected === row().card.id;
+                                      const rounding = () =>
+                                        bar().continuesLeft && bar().continuesRight
+                                          ? "rounded-none"
+                                          : bar().continuesLeft
+                                            ? "rounded-l-none rounded-r-sm"
+                                            : bar().continuesRight
+                                              ? "rounded-l-sm rounded-r-none"
+                                              : "rounded-sm";
+                                      return (
+                                        <View style={{ flexGrow: bar().spanCols, flexBasis: 0 }} class={`min-w-0 ${compact() ? "px-0.5" : "px-1"}`}>
+                                          <View
+                                            role="button"
+                                            testID="calendar-pill"
+                                            accessibilityLabel={`#${row().issue.number} ${row().issue.title}`}
+                                            accessibilityState={{ selected: isSelected() }}
+                                            tooltip={<Bubble text={pillTooltip(row())} />}
+                                            onPress={() => props.onOpen(row().card.id)}
+                                            class={`flex-row items-center gap-1 border px-1.5 ${rounding()} ${compact() ? "py-0" : "py-0.5"} hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus ${
+                                              isSelected() ? "border-accent bg-selected" : "border-line bg-side"
+                                            }`}
+                                            style={bg() && !isSelected() ? { backgroundColor: bg() } : undefined}
+                                          >
+                                            <If when={fields().priority}>
+                                              <Dot tone={priorityDotTone[row().issue.priority]} size={6} ring={false} />
+                                            </If>
+                                            <If when={fields().number}>
+                                              <Text class="shrink-0 text-2xs text-faint tabular-nums">{`#${row().issue.number}`}</Text>
+                                            </If>
+                                            <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-ink">{row().issue.title}</Text>
+                                            <If when={fields().owner ? row().issue.owner : undefined}>{(owner) => <OwnerMark owner={owner()} size={12} />}</If>
+                                          </View>
+                                        </View>
+                                      );
+                                    }}
+                                  </If>
                                 );
                               }}
                             </Each>
-                            <If when={hiddenCount() > 0}>
-                              <View
-                                role="button"
-                                testID="calendar-day-more"
-                                onPress={() => toggleExpandDay(cell().dateKey)}
-                                class="self-start rounded-sm px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-                              >
-                                <Text class="text-2xs font-medium text-muted">
-                                  {expanded() ? t("web.issue.calendar.collapseDay") : t("web.issue.calendar.moreItems", { n: hiddenCount() })}
-                                </Text>
-                              </View>
-                            </If>
                           </View>
+                        )}
+                      </Each>
+                      <If when={hiddenLanes() > 0}>
+                        <View
+                          role="button"
+                          testID="calendar-week-more"
+                          onPress={() => toggleExpandWeek(weekKey())}
+                          class="mx-1 self-start rounded-sm px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+                        >
+                          <Text class="text-2xs font-medium text-muted">
+                            {expanded() ? t("web.issue.calendar.collapseDay") : t("web.issue.calendar.moreItems", { n: hiddenLanes() })}
+                          </Text>
                         </View>
-                      );
-                    }}
-                  </Each>
-                </View>
-              )}
+                      </If>
+                    </View>
+                  </View>
+                );
+              }}
             </Each>
           </View>
         </Scroll>

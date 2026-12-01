@@ -17,7 +17,7 @@
 
 | 运行时 | 进程协议 | 恢复时怎样算用量 |
 | --- | --- | --- |
-| Claude Code | 双向 stream-json，工具调用 ID 串起子 agent 路径。MCP 配置放在权限为 `0600` 的临时文件里。 | 开轮前通过 `get_usage` 读取基线，对照模型累计量计算本次增量。读不到基线则记录未知原因。 |
+| Claude Code | 双向 stream-json，工具调用 ID 串起子 agent 路径。MCP 配置放在权限为 `0600` 的临时文件里。始终带 `--allow-dangerously-skip-permissions` 启动，换权限模式（`set_permission_mode`）、换模型（`set_model`）和思考强度（`apply_flag_settings` 的 `effortLevel`）都是对运行中进程的控制请求。 | 开轮前通过 `get_usage` 读取基线，对照模型累计量计算本次增量。读不到基线则记录未知原因。 |
 | Codex | app-server 的 `thread/start`、`turn/start`、`turn/steer` 和 `thread/compact/start`；通知标出线程、工具、轮次，并捕获根线程标题（`thread/started`、`thread/name/updated`）。 | 从恢复响应或开轮前的 token 通知取基线；子线程用量独立归属。 |
 | Antigravity（`agy >= 1.5.0`） | ACP v1+v2 握手（关闭 `fs.readTextFile` / `fs.writeTextFile` / `terminal`），前置过滤 stdout 认证链接，`session/new` 与 `session/resume` 均透传 `_meta.antigravity.systemPrompt.append`；从 `session/{new,resume,load}` 与 `session_info_update` 捕获真实会话标题；永不发 `yolo`/`auto_edit`，客户端按权限模式裁决并将 `interaction_*` 分流为独立提问；轮中直接发 `session/prompt` 引导，跟踪后台命令/定时脱离尾流；轮末只读查本地 `conversations/<sessionId>.db` 的 `step_type = 17` 升级静默错误，并经 [antigravity_swarm.rs](crates/oar/src/acp/antigravity_swarm.rs) 只读观测 Swarm 旁路状态（总览/成员/黑板）及 `step_type = 127` 子代理的有界 `session.childTranscript` 下钻。 | 按轮上报，采用 Gemini 加法语义（`input + cachedRead`、`output + thought`）并上报 `cacheRead`/`cacheWrite`/`reasoning` 及上下文窗口占用；恢复会话同样保留每轮用量。 |
 | OpenCode、Grok、Kimi、CodeBuddy | ACP 协商会话、模型、推理强度和工具。OpenCode（实测 `1.19.5`，`opencode acp`）广告 `loadSession`/`close`/`fork`/`list`/`resume` 与 45 个 `configOptions.model`，不广告 `modes` 与 `systemPrompt`；Grok（实测 `1.0.92`，`grok agent stdio`）支持 `list`/`resume`/`close` 与 `reasoning_effort`（`xhigh/high/medium/low`），ACP 无 `modes` 数组且 `grok usage --json` 返回不支持命令行展示；Kimi（实测 `2.3.2`，`kimi acp`）支持 `list`/`resume`/`close`/`delete`/`fork`/`additionalDirectories`、`modes`（`default/plan/auto/yolo`）及 `thinking`（`low/high/max`），且首条输入携带工作规则；CodeBuddy 本机未安装（由离线回放覆盖）。 | 新会话累计已报告用量；恢复会话缺少可查的历史基线，标记未知。 |
@@ -28,6 +28,19 @@
 每个 `oar-voyage/3` JSONL 文件先写头，再写带序号、厂商会话 ID、轮次跨度和子 agent 路径的记录。原生进程帧、控制回执和生命周期标记分开存放。消费者可从已有序号订阅后续记录；同一路径重开时续写文件序号。[运行时接口](crates/oar/src/lib.rs) · [记录格式](crates/oar/src/voyage.rs)
 
 `cargo test -p vibevalley-runtime` 使用真实子进程离线回放三类协议。样本中的响应和有序事件由 Go 基线 `a2c1851ab` 的 `pkg/oar/replaytest` 与实际驱动生成。验收逐条核对八种农机的帧类型、子 agent 路径和事件内容，另测恢复缺少用量基线、压缩期间排队、撤回、子会话限额和记录读回。[跨实现对照](crates/runtime/tests/oar/go_drivers.rs) · [生命周期](crates/runtime/tests/oar/lifecycle.rs)
+
+## 工作区对话里驱动 Claude Code
+
+工作区直连对话把 Claude Code 需要人决定的几件事变成类型化事件，页面只渲染。[驱动](crates/oar/src/claude.rs) · [映射](crates/server/src/runtime/session/workspace.rs)
+
+- **计划模式**：输入框切换权限模式（全自动 `bypass` 为默认、先问我 `ask`、计划模式 `plan`），`session.setConfig` 对运行中进程生效。计划模式下 `ExitPlanMode` 的 `can_use_tool` 成为 `EventKind::PlanProposed`，在 StatusFold 里像权限请求一样挂起；服务端记成带 `plan`（Markdown）的 `SessionPermissionRequest`，任何模式下都不自动批准。批准以 `setMode` 回到进入计划前的模式（从计划模式启动则回到 `bypass`），claude 随后报出的 `system/status.permissionMode` 成为 `PermissionModeChanged`，工作区的模式跟着变；「继续修改」以 `deny` 带上用户的话。
+- **选项提问**：`AskUserQuestion` 每个问题成为一条 `InteractionRequested`（`header`、`multi_select`，选项 ID 为 `o0`、`o1`…，请求 ID 为 `<工具请求>#<序号>`），始终允许自填。全部答完才以 `allow` 和按问题原文为键的 `answers` 回写；多选的标签以 `, ` 连接；拒答任一问题即拒掉整次提问并关闭其余问题。
+- **换配置**：农机拒绝的切换以 `RuntimeRefused` 报给页面，不再吞掉；不支持运行中切换的农机在空闲时以同一厂商会话 `resume` 重启，轮中则拒绝。
+- **斜杠命令**：`initialize` 回执里的 `commands` 成为 `CommandsAvailable`，经 `session.watch` 的 `state.commands` 下发；`system/compact_boundary` 成为 `ContextCompacted`，在轨迹里记成 `context/compacted` 步骤（`text` 为 `manual`/`auto`，`tokens.contextUsed` 为压缩后剩余）。
+
+- **看懂一轮**：计划在批准或继续修改后仍留在历史里，`ExitPlanMode` 工具行的 `ToolPreview::Plan` 记下结局（等批准、已批准、继续修改及用户的话）；`WebFetch`/`WebSearch` 是 `ToolPreview::Web`（地址或查询词与返回开头），`mcp__<服务>__<工具>` 是 `ToolPreview::Mcp`（服务 · 工具与入参字段）。工具结果里的 base64 图片成为 `ToolImages`，服务端存成附件挂在结果步骤的 `attachments` 上；输入框粘贴的图片先存附件，随消息以 `ContentBlock::Image` 发出，用户消息步骤同样带 `attachments`。以 `--include-hook-events` 启动，钩子拦下（退出码 2）或出错成为 `HookNotice`，记成 `hook/notice` 步骤（`tool` 为钩子名，拦下时 `ok: false`），通过的钩子不记。每轮 `Usage.cost_usd` 记进 `EventTokens.costMicros`（百万分之一美元），`ChatTelemetry` 汇总本会话与最近一轮。
+
+回放样本是真实 `claude 2.1.322` 的 stream-json 录制（去掉账户、路径和本机插件）：[提问](crates/oar/tests/fixtures/claude-ask.jsonl)、[计划](crates/oar/tests/fixtures/claude-plan.jsonl)、[换配置与压缩](crates/oar/tests/fixtures/claude-config.jsonl)、[工具图片与钩子](crates/oar/tests/fixtures/claude-hook-image.jsonl)。驱动层用它们测解析与回写（含一个按样本应答的假 `claude` 进程），服务端用模拟农机测到 `session.watch` 的全链路，页面用 nsh `Transport` 测卡片与菜单。[驱动测试](crates/oar/src/tests.rs) · [服务端测试](crates/server/tests/session/workspace.rs) · [页面测试](apps/mac/ui/workspace/workspace.test.tsx)
 
 ## Codex 子线程的进度
 
@@ -78,6 +91,7 @@
 
 - **用 oar 驱动农机，不自己写各家协议的循环**：Claude Code、Codex、ACP 各有各的协议，oar 收成一个会话接口（事件、插话、关闭）。Antigravity 仅支持 `agy >= 1.5.0` 并收在 `oar/acp/` 枚举分支里，避免旧版 PyInstaller 与客户端白名单包袱，任务会话、私聊与工作区直连共享同一实现。
 - **对话视图只在 Rust 折叠一次**：`session.watch` 先发 `History`（服务端对这段事件的 `ChatSessionProjection` 快照），之后每个轨迹事件发一个 `Event { event, delta }`；`delta`（`ChatProjectionDelta`）是可见步骤、信息流条目与工具条目三张表各自"从 `from` 起换成这些"的拼接，外加待办与遥测。服务端的 `ChatWatch`（[chat_watch.rs](crates/core/src/chat_watch.rs)）只从第一处变动的条目重组，不再每个事件全量重投影；桌面与移动端用同一个 `applySessionWatchEvent`（`@vibevalley/protocol/store`）摆放拼接，页面不折叠事件。随机事件序列的属性测试与共享金样 `crates/protocol/golden/chat_watch.json`（Rust 写、TS 读）守住"快照加逐个增量 = 同一批事件的整体投影"。轨迹页同理：实时事件只触发合批重读 `session.event.list`，`trajectory` 一律由服务端投影。模型和工具用时只在 [trajectory.rs](crates/core/src/trajectory.rs) 的 `waterfall_of` 里算：新的 `user/message` 在上一步的时刻收住模型段，模型在被问后 30 分钟以上才开口时从开口算起，轮与轮之间的空闲不计入。`summary` 是整段的合计，每个 `TrajectoryRunView.summary` 是这一轮自己的，瀑布图的每一轮带 `share`（占轨道宽度的比例，悬殊时开方压缩、短轮保底）。页面照搬这些值，只把 `share` 乘以自己的宽度；只有正在跑的一轮，工作日志按首步时刻走秒。
+- **工具调用按它做的事呈现**：每个工具条目带 `preview`（`ToolPreview`，[tool_preview.rs](crates/core/src/tool_preview.rs)）：`Edit` / `MultiEdit` / `Write` / `NotebookEdit` 用调用自带的 old/new/content 拼成只含这一次改动的统一补丁并给出 ±行数与视图行数；`Bash` 一类命令读出 ANSI 颜色（SGR 前景、粗细，丢弃其他转义，裸 `\r` 重写本行）、`Exit code N` 退出码与后台 shell id，只保留最后 400 行；`Task` / `Agent` 给出任务简述。子 agent 的步骤经 `under` 链折进它的调用，成为一个 `ChatFeedItem::Subagent`（任务、默认折叠的步骤与计数、结果）；`ChatWatch` 从被改步骤所属的子 agent 组起重组，属性测试同时覆盖带子 agent 的随机序列。页面只渲染：工具调用默认一行（图标、动作、目标、±行数或退出码、时长），失败或正在输出的命令自动展开，补丁交给原生 `DiffView`，工作区整体 diff 退为次要按钮；权限卡经原生 `VvCore.permissionPreview` 显示命令行、补丁、路径或键值，不露原始 JSON。
 - **会话遥测只有一份**：`SessionsSlice`、`session.list` 与 `session.get` 里的 `telemetry` 都是 `settled_session_telemetry` 的结果（整段轨迹的折叠，再按阶段补足：重试中至少计 `max(1, attempt)` 次重试，失败至少计 1 次错误）；不限轮次的 `session.event.list` 页的 `trajectory.telemetry` 也是整段日志的折叠，而不是这一页的。页面有会话就用会话的，没有（如空闲助手）才用页上的，不取两者的较大值。
 - **工作区直连对话、私聊与工单统一复用领域无关 `AgentSession`**：不按场景拆平行进程管理器，也不用 `AgentRole::Worker` 伪装直连会话；所有会话共享 `Sessions`、`session_mailbox`、`session_event` 与 `session.watch`，通过 `controller`、`policy` 与 `bindings` 严格隔离上层消费者。
 - **不做命令级权限确认，靠工作目录与回环监听划边界**：逐条批准会让帮工停在命令上等人，与无人值守冲突。

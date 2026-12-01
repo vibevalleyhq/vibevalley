@@ -1,30 +1,17 @@
 import { Text, View } from "nsh";
 
-import type { Note as NoteDoc, NoteType } from "@vibevalley/protocol";
+import type { Note as NoteDoc, NoteId, NoteType } from "@vibevalley/protocol";
+import { noteId as toNoteId } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../../design/Icon";
+import { wikilinkSegments } from "../../infra/rich";
 import { Link as A } from "../../infra/router";
 import { noteHref, noteTypeIcon } from "./NoteCard";
 
 interface ResolvedNoteLink {
-  readonly id: string;
+  readonly id: NoteId;
   readonly label: string;
   readonly noteType?: NoteType | undefined;
-}
-
-const NOTE_WIKILINK_RE = /!?\[\[note:([^\]|\n]+?)(?:\|([^\]\n]*))?\]\]/gu;
-
-function rewriteInlineNoteLinks(segment: string, notesById: ReadonlyMap<string, NoteDoc>, seen: Map<string, ResolvedNoteLink>): string {
-  return segment.replace(NOTE_WIKILINK_RE, (_full, rawId: string, rawAlias?: string) => {
-    const id = rawId.trim();
-    if (!id) return _full;
-    const target = notesById.get(id);
-    const label = rawAlias?.trim() || target?.title || id;
-    if (!seen.has(id)) {
-      seen.set(id, { id, label, ...(target ? { noteType: target.noteType } : {}) });
-    }
-    return `[${label}](${noteHref(id)})`;
-  });
 }
 
 /** Rewrites `[[note:<id>]]` wikilinks outside code blocks into `/notes/<id>` Markdown links and collects unique targets. */
@@ -35,20 +22,20 @@ export function resolveDescriptionNoteLinks(
   if (!text.includes("[[note:")) return { markdown: text, links: [] };
   const notesById = new Map(notes.map((n) => [n.id, n]));
   const seen = new Map<string, ResolvedNoteLink>();
-  let inFence = false;
-  const outLines = text.split("\n").map((line) => {
-    const trimmed = line.trimStart();
-    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-      inFence = !inFence;
-      return line;
-    }
-    if (inFence || !line.includes("[[note:")) return line;
-    return line
-      .split(/(`[^`]*`)/gu)
-      .map((part) => (part.startsWith("`") && part.endsWith("`") ? part : rewriteInlineNoteLinks(part, notesById, seen)))
-      .join("");
-  });
-  return { markdown: outLines.join("\n"), links: [...seen.values()] };
+  const markdown = wikilinkSegments(text)
+    .map((seg) => {
+      if (seg.kind === "text") return seg.text;
+      if (seg.link?.kind !== "note") return seg.raw;
+      const id = toNoteId(seg.link.id);
+      const target = notesById.get(id);
+      const label = seg.alias || target?.title || seg.link.id;
+      if (!seen.has(id)) {
+        seen.set(id, { id, label, ...(target ? { noteType: target.noteType } : {}) });
+      }
+      return `[${label}](${noteHref(id)})`;
+    })
+    .join("");
+  return { markdown, links: [...seen.values()] };
 }
 
 /** Clickable Note pills rendered for `[[note:<id>]]` references in Markdown content. */

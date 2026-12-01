@@ -6,9 +6,8 @@ import type { SessionEval, SessionEvent, Spent } from "@vibevalley/protocol";
 import type { DotTone } from "../../../design/Tag";
 import { mix } from "../../../design/tone";
 import { api } from "../../../infra/api";
-import { ago, yuan, formatTokens, oneLine } from "../../../infra/base/format";
+import { ago, yuan, formatTokens, singleLine } from "../../../infra/base/format";
 import { defineQuery, retryRead } from "../../../infra/query";
-import { localizeRuntimeError } from "../../../infra/runtimeError";
 import { runActivityAt, type RunEntry, type RunsScope, type RunStatusBadge } from "../runsView";
 
 /** Provided by app/: orchestrator links to runs, so session does not import orchestrator back. */
@@ -98,6 +97,13 @@ export function statusMeta(status: RunStatusBadge): StatusPresentation {
         pillClass: "bg-hover",
         textClass: "text-muted",
       };
+    case "unavailable":
+      return {
+        label: t("web.session.hub.status.unavailable"),
+        dot: "wheat",
+        pillClass: "bg-warn-soft",
+        textClass: "text-warn-ink",
+      };
   }
 }
 
@@ -113,10 +119,12 @@ export function entryName(entry: RunEntry): string {
 export function entrySubtitle(entry: RunEntry): string {
   switch (entry.kind) {
     case "orchestrator":
-      return (entry.live?.phaseText ? localizeRuntimeError(entry.live.phaseText).text : "") || entry.agent.duty || t("web.agent.list.orchestratorLine");
+      if (entry.ready === false) return t("web.session.hub.status.unavailable");
+      if (entry.live?.phase._tag === "working" && entry.live.phaseText) return entry.live.phaseText;
+      return entry.agent.duty || t("web.agent.list.orchestratorLine");
     case "worker":
       if (entry.issue) return entry.issue.title;
-      return oneLine(entry.session.brief).trim() || entry.repo || "";
+      return singleLine(entry.session.brief).trim() || entry.repo || "";
   }
 }
 

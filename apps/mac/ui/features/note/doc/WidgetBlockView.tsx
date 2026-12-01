@@ -1,16 +1,15 @@
 import { Clipboard, computed, effect, ErrorBoundary, signal, Text, untracked, View } from "nsh";
 import { Editor } from "nsh/base";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock } from "@vibevalley/protocol";
-import { jsonString } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
-import { followDesignHref, useDesignHost, type DesignWidgetActionEvent, type DesignWidgetStateEvent } from "../../../design/host";
+import { followDesignHref, useDesignHost, type DesignJsonObject, type DesignWidgetActionEvent, type DesignWidgetStateEvent } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
 import { api } from "../../../infra/api";
+import { parseJsonValueObject } from "../../../infra/base/json";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { activeNoteViewContext } from "../store";
 
@@ -18,30 +17,9 @@ export type WidgetBlockData = Extract<DocBlock, { readonly type: "widget" }>;
 export type WidgetMode = "preview" | "source" | "state";
 
 const WIDGET_MODES: readonly WidgetMode[] = ["preview", "source", "state"];
-const JsonRecordSchema = z.record(z.string(), z.unknown());
-const JsonRecordCodec = jsonString(JsonRecordSchema);
-const CopyPayloadCodec = jsonString(z.object({ text: z.string() }));
-const NavigatePayloadCodec = jsonString(z.object({ path: z.string().optional(), href: z.string().optional() }));
-const SuggestPayloadCodec = jsonString(
-  z.object({
-    path: z.string().optional(),
-    content: z.string().optional(),
-    patch: z.string().optional(),
-    summary: z.string().optional(),
-  }),
-);
-const FixPayloadCodec = jsonString(
-  z.object({
-    kind: z.string().optional(),
-    message: z.string().optional(),
-    line: z.number().optional(),
-  }),
-);
 
-function parseRecord(raw: string | undefined): Record<string, unknown> {
-  if (!raw || raw.trim() === "") return {};
-  const parsed = JsonRecordCodec.safeParse(raw);
-  return parsed.success ? parsed.data : {};
+function parseRecord(raw: string | undefined): DesignJsonObject {
+  return parseJsonValueObject(raw);
 }
 
 function modeLabel(mode: WidgetMode): string {
@@ -59,9 +37,9 @@ export interface WidgetBlockViewProps {
   readonly block: WidgetBlockData;
   readonly onUpdate: (next: WidgetBlockData) => void;
   readonly initialMode?: WidgetMode | undefined;
-  readonly initialState?: Record<string, unknown> | undefined;
+  readonly initialState?: DesignJsonObject | undefined;
   readonly onWidgetAction?: ((event: DesignWidgetActionEvent) => void) | undefined;
-  readonly onStateSync?: ((stateKey: string, state: Record<string, unknown>, patchJson: string) => void) | undefined;
+  readonly onStateSync?: ((stateKey: string, state: DesignJsonObject, patchJson: string) => void) | undefined;
 }
 
 function WidgetErrorFallback(props: { readonly blockId: string; readonly error: unknown; readonly reset: () => void }) {
@@ -100,7 +78,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
   const mode = signal<WidgetMode>(untracked(() => props.initialMode ?? "preview"));
   const draftTitle = signal(untracked(() => props.block.title ?? ""));
   const draftSource = signal(untracked(() => props.block.source ?? ""));
-  const widgetState = signal<Record<string, unknown>>(untracked(() => props.initialState ?? {}));
+  const widgetState = signal<DesignJsonObject>(untracked(() => props.initialState ?? {}));
   const lastPatchJson = signal("[]");
 
   effect(() => {
@@ -116,7 +94,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
   const stateEntries = computed(() => Object.entries(widgetState()));
   const hasSource = computed(() => (props.block.source ?? "").trim() !== "");
 
-  const persistState = (nextState: Record<string, unknown>, patchJson: string) => {
+  const persistState = (nextState: DesignJsonObject, patchJson: string) => {
     const key = untracked(resolvedStateKey);
     props.onStateSync?.(key, nextState, patchJson);
     const noteId = untracked(activeNoteViewContext)?.noteId;
@@ -155,33 +133,31 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
       resetState();
       return;
     }
+    const payload = ev.payload;
     if (ev.action === "copy") {
-      const parsed = CopyPayloadCodec.safeParse(ev.payloadJson);
-      if (parsed.success) {
-        void Clipboard.writeText(parsed.data.text);
+      if (typeof payload.text === "string") {
+        void Clipboard.writeText(payload.text);
         host.toast(t("web.base.rich.copied"), "info");
       }
       return;
     }
     if (ev.action === "navigate") {
-      const parsed = NavigatePayloadCodec.safeParse(ev.payloadJson);
-      const target = parsed.success ? (parsed.data.path ?? parsed.data.href) : undefined;
+      const target = payload.path ?? payload.href ?? undefined;
       if (target) followDesignHref(host, target);
       return;
     }
     if (ev.action === "suggest") {
       const noteId = untracked(activeNoteViewContext)?.noteId;
-      const parsed = SuggestPayloadCodec.safeParse(ev.payloadJson);
-      if (noteId && parsed.success && (parsed.data.content || parsed.data.patch)) {
+      if (noteId && (payload.content || payload.patch)) {
         void api.note.suggestion
           .create({
             id: noteId,
-            path: parsed.data.path ?? "structure/doc.json",
+            path: payload.path ?? "structure/doc.json",
             baseRev: 0,
             change: {
-              ...(parsed.data.content !== undefined ? { content: parsed.data.content } : {}),
-              ...(parsed.data.patch !== undefined ? { patch: parsed.data.patch } : {}),
-              ...(parsed.data.summary !== undefined ? { summary: parsed.data.summary } : {}),
+              ...(payload.content != null ? { content: payload.content } : {}),
+              ...(payload.patch != null ? { patch: payload.patch } : {}),
+              ...(payload.summary != null ? { summary: payload.summary } : {}),
             },
           })
           .catch(() => {});
@@ -190,8 +166,10 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
     }
     if (ev.action === "askAgentFix") {
       const noteId = untracked(activeNoteViewContext)?.noteId;
-      const parsed = FixPayloadCodec.safeParse(ev.payloadJson);
-      const summary = parsed.success ? `Fix QuickJS widget (${parsed.data.kind ?? "fault"}): ${parsed.data.message ?? ""}` : t("web.note.widget.askAgentFix");
+      const summary =
+        payload.kind != null || payload.message != null
+          ? `Fix QuickJS widget (${payload.kind ?? "fault"}): ${payload.message ?? ""}`
+          : t("web.note.widget.askAgentFix");
       if (noteId) {
         void api.note.suggestion
           .create({
@@ -227,7 +205,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
           title={props.block.title ?? null}
           source={props.block.source ?? ""}
           propsJson={props.block.propsJson ?? null}
-          stateJson={stateJson()}
+          state={widgetState()}
           stateKey={resolvedStateKey()}
           height={props.block.height ?? null}
           onStateChange={handleStateChange}

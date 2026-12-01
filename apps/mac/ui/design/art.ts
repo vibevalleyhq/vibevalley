@@ -50,13 +50,15 @@ export function useAssetsDir(): () => string | undefined {
 /** Builds a `file://` URL for `relPath` inside the host's `assets/` root. */
 const assetUrl = (dir: string, relPath: string) => `file://${encodeURI(`${dir.replace(/\/+$/u, "")}/${relPath.replace(/^\/+/u, "")}`)}`;
 
-export function roleAvatarUrl(dir: string, avatar: string | undefined): string | undefined {
+export function roleAvatarUrl(dir: string, avatar: string | undefined, railDpr?: 1 | 2): string | undefined {
   if (!avatar || !ROLE_AVATAR_SET.has(avatar)) return undefined;
+  if (railDpr === 1 || railDpr === 2) return assetUrl(dir, `avatars/rail/${avatar}-${railDpr}x.png`);
   return assetUrl(dir, `avatars/${avatar}.png`);
 }
 
-export function speciesPortraitUrl(dir: string, species: string): string {
+export function speciesPortraitUrl(dir: string, species: string, railDpr?: 1 | 2): string {
   const key = SPECIES_PORTRAITS.has(species) ? species : "bear";
+  if (railDpr === 1 || railDpr === 2) return assetUrl(dir, `avatars/rail/species-${key}-${railDpr}x.png`);
   return assetUrl(dir, `avatars/species-${key}.png`);
 }
 
@@ -66,7 +68,10 @@ export function orchestratorPortraitUrl(dir: string, look: string, railDpr?: 1 |
   return assetUrl(dir, `avatars/manager-${key}.png`);
 }
 
-export const ownerPortraitUrl = (dir: string): string => assetUrl(dir, "avatars/owner.png");
+export function ownerPortraitUrl(dir: string, railDpr?: 1 | 2): string {
+  if (railDpr === 1 || railDpr === 2) return assetUrl(dir, `avatars/rail/owner-${railDpr}x.png`);
+  return assetUrl(dir, "avatars/owner.png");
+}
 
 export function engineLogoUrl(dir: string, runtime: string | undefined): string | undefined {
   if (!runtime) return undefined;

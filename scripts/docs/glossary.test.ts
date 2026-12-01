@@ -78,6 +78,25 @@ describe("catalog words", () => {
       wordProblems(glossary, "en", messages({ "web.issue.a": "A job well done", "web.issue.b": "Jobs", "web.issue.c": "jobless ticket runtime" })),
     ).toEqual([expect.stringContaining("web.issue.a says job"), expect.stringContaining("web.issue.b says job")]);
   });
+
+  it("reject internal implementation names and setting Papertrails brand leakage in user-facing UI catalogs", () => {
+    const problems = wordProblems(
+      glossary,
+      "zh",
+      messages({
+        "web.runtime.binPathHint": "对应 oar 的 OAR_{id}_BIN",
+        "web.provider.kimi": "支持 $web_search",
+        "web.setting.profile.avatarHint": "从 Papertrails 角色头像选择",
+        "web.farm.ok": "oar Papertrails",
+      }),
+    );
+    expect(problems).toEqual([
+      expect.stringContaining("web.runtime.binPathHint exposes internal term oar"),
+      expect.stringContaining("web.runtime.binPathHint exposes internal term OAR_*_BIN"),
+      expect.stringContaining("web.provider.kimi exposes internal term $web_search"),
+      expect.stringContaining("web.setting.profile.avatarHint exposes internal term Papertrails"),
+    ]);
+  });
 });
 
 describe("code names", () => {

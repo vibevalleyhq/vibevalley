@@ -1,40 +1,17 @@
-import { computed, nativeModule, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Editor, Popover } from "nsh/base";
-import { z } from "zod";
 
 import { t } from "@vibevalley/i18n";
 import type { DocBlock } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { Markdown } from "../../../design/Markdown";
+import { richNative, type VvMathCheckResult } from "../../../infra/rich";
 
 type MathBlockData = Extract<DocBlock, { type: "math" }>;
 
-/** Native `VvRichExport::check_math`: `{ ok }` or `{ ok: false, error }` JSON for one formula. */
-export type MathCheck = (source: string, display: boolean) => string;
-
-const MathCheckSchema = z.object({
-  ok: z.boolean(),
-  error: z.string().optional(),
-});
-
-interface RichMathNative {
-  readonly checkMath?: MathCheck | undefined;
-}
-
-let cachedMathNative: RichMathNative | undefined;
-let mathNativeLoaded = false;
-
-function getRichMathNative(): RichMathNative | undefined {
-  if (mathNativeLoaded) return cachedMathNative;
-  mathNativeLoaded = true;
-  try {
-    cachedMathNative = nativeModule<RichMathNative>("vibevalley/rich");
-  } catch {
-    cachedMathNative = undefined;
-  }
-  return cachedMathNative;
-}
+/** Native `VvRichExport::check_math`: `{ ok, error? }` for one formula. */
+export type MathCheck = (source: string, display: boolean) => VvMathCheckResult;
 
 export function mathMarkdown(expression: string, display: boolean): string {
   const tex = expression.trim();
@@ -42,15 +19,11 @@ export function mathMarkdown(expression: string, display: boolean): string {
 }
 
 export function mathRenderError(expression: string, display: boolean, check?: MathCheck): string | undefined {
-  const fn = check ?? getRichMathNative()?.checkMath;
+  const fn = check ?? richNative()?.checkMath;
   if (!fn) return undefined;
-  try {
-    const parsed = MathCheckSchema.safeParse(JSON.parse(fn(expression, display)));
-    if (!parsed.success || parsed.data.ok) return undefined;
-    return parsed.data.error ?? "";
-  } catch {
-    return undefined;
-  }
+  const res = fn(expression, display);
+  if (res.ok) return undefined;
+  return res.error ?? "";
 }
 
 export function MathBlockView(props: {

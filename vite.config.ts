@@ -36,7 +36,6 @@ export default defineConfig({
         "vpx scripts/gen/capabilities.ts --check",
         "vpx scripts/gen/primitives.ts --check",
         "vpx scripts/gen/icons.ts --check",
-        "vpx scripts/gen/rich.ts --check",
       ],
       "site:check": { command: "vp run --filter @vibevalley/site check", cache: false },
       "site:build": { command: "vp run --filter @vibevalley/site build", cache: false },

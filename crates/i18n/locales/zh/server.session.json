@@ -19,7 +19,10 @@
     "notWorkspace": "该执行会话不是项目对话",
     "emptyMessage": "消息内容不能为空",
     "notLive": "执行会话当前未运行",
-    "interactionDecisionRequired": "需要选择选项、填写回复或取消"
+    "interactionDecisionRequired": "需要选择选项、填写回复或取消",
+    "planProposed": "提出了计划，等你批准",
+    "configRefused": "环境没能切换：{why}",
+    "configBusy": "这个环境要重启才能换配置，等这一轮做完再换"
   },
   "compact": {
     "empty": "该会话还没有可压缩的持久化对话记录",

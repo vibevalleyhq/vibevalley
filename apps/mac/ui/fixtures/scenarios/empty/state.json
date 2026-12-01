@@ -19,7 +19,8 @@
         "todayDayMs": 0,
         "scheduled": [],
         "unscheduledIds": []
-      }
+      },
+      "tags": []
     }
   },
   "sessions": {

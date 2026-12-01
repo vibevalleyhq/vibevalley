@@ -3,6 +3,7 @@
 //! `Collab`).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use vibevalley_protocol::{
     BoardSlice, CallState, Chat, CollabSlice, FarmFrame, FarmLevel, FarmView, GameEffect, InboxItem, InboxSlice, Issue, PhaseView, PlotView, Progress,
@@ -37,33 +38,37 @@ impl SessionExt for SessionView {
 #[derive(Debug, Clone)]
 pub struct Frame {
     pub seq: u64,
-    pub effects: Vec<GameEffect>,
-    pub inbox: Vec<InboxItem>,
-    pub call: CallState,
-    pub sessions: Vec<SessionView>,
-    pub issues: Vec<Issue>,
-    pub progress: Option<Progress>,
-    pub chat: Chat,
-    pub view: FarmView,
+    pub farm: Arc<FarmFrame>,
+    pub board: Arc<BoardSlice>,
+    pub sessions: Arc<SessionsSlice>,
+    pub inbox: Arc<InboxSlice>,
+    pub collab: Arc<CollabSlice>,
 }
 
 impl Default for Frame {
     fn default() -> Self {
         Self {
             seq: 0,
-            effects: Vec::new(),
-            inbox: Vec::new(),
-            call: CallState::Idle,
-            sessions: Vec::new(),
-            issues: Vec::new(),
-            progress: None,
-            chat: Chat::default(),
-            view: FarmView {
-                level: FarmLevel { level: 1, xp: 0, need: 10 },
-                plots: BTreeMap::new(),
-                plays: BTreeMap::new(),
-                decorations: Vec::new(),
-            },
+            farm: Arc::new(FarmFrame {
+                seq: 0,
+                view: FarmView {
+                    level: FarmLevel { level: 1, xp: 0, need: 10 },
+                    plots: BTreeMap::new(),
+                    plays: BTreeMap::new(),
+                    decorations: Vec::new(),
+                },
+                progress: None,
+                effects: Vec::new(),
+            }),
+            board: Arc::new(BoardSlice::default()),
+            sessions: Arc::new(SessionsSlice::default()),
+            inbox: Arc::new(InboxSlice {
+                seq: 0,
+                items: Vec::new(),
+                call: CallState::Idle,
+                call_reason: String::new(),
+            }),
+            collab: Arc::new(CollabSlice::default()),
         }
     }
 }
@@ -75,49 +80,79 @@ impl Frame {
             seq: bundle.seq.max(0) as u64,
             ..Self::default()
         };
-        frame.apply_board(bundle.board);
-        frame.apply_sessions(bundle.sessions);
-        frame.apply_collab(bundle.collab);
-        frame.apply_inbox(bundle.inbox);
-        frame.apply_farm(bundle.farm);
+        frame.apply_board(Arc::new(bundle.board));
+        frame.apply_sessions(Arc::new(bundle.sessions));
+        frame.apply_collab(Arc::new(bundle.collab));
+        frame.apply_inbox(Arc::new(bundle.inbox));
+        frame.apply_farm(Arc::new(bundle.farm));
         frame
     }
 
-    pub fn apply_board(&mut self, board: BoardSlice) {
+    pub fn apply_board(&mut self, board: Arc<BoardSlice>) {
         self.seq = self.seq.max(board.seq.max(0) as u64);
-        self.issues = board.issues;
+        self.board = board;
     }
 
-    pub fn apply_sessions(&mut self, sessions: SessionsSlice) {
+    pub fn apply_sessions(&mut self, sessions: Arc<SessionsSlice>) {
         self.seq = self.seq.max(sessions.seq.max(0) as u64);
-        self.sessions = sessions.sessions;
+        self.sessions = sessions;
     }
 
-    pub fn apply_collab(&mut self, collab: CollabSlice) {
+    pub fn apply_collab(&mut self, collab: Arc<CollabSlice>) {
         self.seq = self.seq.max(collab.seq.max(0) as u64);
-        self.chat = collab.chat.unwrap_or_default();
+        self.collab = collab;
     }
 
-    pub fn apply_inbox(&mut self, inbox: InboxSlice) {
+    pub fn apply_inbox(&mut self, inbox: Arc<InboxSlice>) {
         self.seq = self.seq.max(inbox.seq.max(0) as u64);
-        self.inbox = inbox.items;
-        self.call = inbox.call;
+        self.inbox = inbox;
     }
 
-    pub fn apply_farm(&mut self, farm: FarmFrame) {
+    pub fn apply_farm(&mut self, farm: Arc<FarmFrame>) {
         self.seq = self.seq.max(farm.seq.max(0) as u64);
-        self.view = farm.view;
-        self.progress = farm.progress;
-        self.effects = farm.effects;
+        self.farm = farm;
+    }
+
+    pub fn issues(&self) -> &[Issue] {
+        &self.board.issues
+    }
+
+    pub fn sessions(&self) -> &[SessionView] {
+        &self.sessions.sessions
+    }
+
+    pub fn inbox_items(&self) -> &[InboxItem] {
+        &self.inbox.items
+    }
+
+    pub fn call(&self) -> CallState {
+        self.inbox.call
+    }
+
+    pub fn effects(&self) -> &[GameEffect] {
+        &self.farm.effects
+    }
+
+    pub fn view(&self) -> &FarmView {
+        &self.farm.view
+    }
+
+    pub fn progress(&self) -> Option<&Progress> {
+        self.farm.progress.as_ref()
+    }
+
+    #[allow(dead_code)]
+    pub fn chat(&self) -> Option<&Chat> {
+        self.collab.chat.as_ref()
     }
 
     /// 0..5, or -1 while every bed is taken.
     pub fn station_of(&self, s: &SessionView) -> i32 {
-        self.view.plays.get(&s.id).map(|p| p.station as i32).unwrap_or(-1)
+        self.farm.view.plays.get(&s.id).map(|p| p.station as i32).unwrap_or(-1)
     }
 
     pub fn plot_of(&self, s: &SessionView) -> Option<&PlotView> {
-        self.view.plots.get(s.plot_key(&self.issues))
+        self.farm.view.plots.get(s.plot_key(&self.board.issues))
     }
 }
 
@@ -130,7 +165,7 @@ mod tests {
     fn reads_empty_bundle_and_incremental_slices() {
         let f = Frame::from_bundle(vibevalley_server::gateway::bridge::fake::empty_bundle(3));
         assert_eq!(f.seq, 3);
-        assert!(f.sessions.is_empty());
+        assert!(f.sessions().is_empty());
 
         let mut frame = Frame::default();
         let mut issue = Issue::new("i1", 1, "Issue 1", 0);
@@ -145,14 +180,16 @@ mod tests {
                 started_at: 0,
             }],
         }];
-        frame.apply_board(BoardSlice {
+        let board = Arc::new(BoardSlice {
             seq: 1,
             issues: vec![issue],
             board_summary: Default::default(),
             commits: None,
             repo_health: vec![],
         });
-        frame.apply_sessions(SessionsSlice {
+        frame.apply_board(Arc::clone(&board));
+        assert!(Arc::ptr_eq(&frame.board, &board), "apply_board must share Arc without cloning");
+        let sessions = Arc::new(SessionsSlice {
             seq: 1,
             sessions: vec![SessionView {
                 id: "s1".into(),
@@ -192,6 +229,8 @@ mod tests {
             }],
             machines: vec![],
         });
+        frame.apply_sessions(Arc::clone(&sessions));
+        assert!(Arc::ptr_eq(&frame.sessions, &sessions), "apply_sessions must share Arc without cloning");
         let mut plots = BTreeMap::new();
         plots.insert(
             "i1".into(),
@@ -208,7 +247,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        frame.apply_farm(FarmFrame {
+        let farm = Arc::new(FarmFrame {
             seq: 2,
             view: FarmView {
                 level: FarmLevel { level: 3, xp: 4, need: 30 },
@@ -219,8 +258,10 @@ mod tests {
             progress: None,
             effects: vec![],
         });
+        frame.apply_farm(Arc::clone(&farm));
+        assert!(Arc::ptr_eq(&frame.farm, &farm), "apply_farm must share Arc without cloning");
         assert_eq!(frame.seq, 2);
-        let s = &frame.sessions[0];
+        let s = &frame.sessions()[0];
         assert_eq!(frame.station_of(s), 2);
         assert_eq!(frame.plot_of(s).map(|p| p.crop), Some(Crop::Leafy));
         assert_eq!(s.doing(), Some("read_file"));

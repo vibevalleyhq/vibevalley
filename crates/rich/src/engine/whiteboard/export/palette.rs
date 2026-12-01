@@ -1,7 +1,5 @@
 use crate::engine::whiteboard::model::{PresenceColor, ShapeKind, WbFill};
 
-pub(super) const FONT_SERIF: &str = "Georgia, Songti SC, STSong, Times New Roman, serif";
-
 pub(super) struct SvgColors {
     pub(super) page: &'static str,
     pub(super) side: &'static str,

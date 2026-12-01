@@ -3,6 +3,16 @@
   "quit": "Quit",
   "waiting": "{n} for you",
   "working": "{n} working",
+  "palette": {
+    "context": {
+      "group": "This page",
+      "newIssue": "New issue",
+      "listView": "Switch to list view",
+      "boardView": "Switch to board view",
+      "review": "Show only issues to review",
+      "mine": "Only mine"
+    }
+  },
   "menu": {
     "about": "About {app}",
     "settings": "Settings…",

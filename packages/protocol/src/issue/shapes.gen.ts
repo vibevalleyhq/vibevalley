@@ -4,6 +4,7 @@ import type { Attachment } from "../attachment/shapes.gen";
 import type { ActorKind, IssueId, NoteId, Outcome, SessionId, Spent } from "../common/shapes.gen";
 import type { Conflict, RepoHealth, ReviewRevision } from "../repo/shapes.gen";
 import type { IssueAnswer, PhaseRestingOnly, Session, SessionEvent } from "../session/shapes.gen";
+import type { Missing } from "../setting/shapes.gen";
 
 /**
  * Lightweight typed owner/actor reference on issues (`user` or `agent`).
@@ -156,12 +157,59 @@ export type BoardSchedule = { todayDayMs: number, scheduled: Array<BoardSchedule
 
 export type BoardIssueSummary = { lane: IssueLane, cardKind: IssueCardKind, familyDone: number, familyTotal: number, preview?: BoardCardPreview, schedule?: IssueScheduleSpan, };
 
-export type BoardSummary = { laneCounts: BoardLaneCounts, runningSlots: number, maxRunning: number, byIssue: { [key in string]: BoardIssueSummary }, schedule: BoardSchedule, };
+export type BoardSummary = { laneCounts: BoardLaneCounts, runningSlots: number, maxRunning: number, byIssue: { [key in string]: BoardIssueSummary }, schedule: BoardSchedule,
+/**
+ * Every tag the issues use, most used first, then most recently used: what tag pickers suggest.
+ */
+tags: Array<string>, };
 
 export const PullRequestStateValues = ["open", "merged", "closed"] as const;
 export type PullRequestState = (typeof PullRequestStateValues)[number];
 
 export type PullRequest = { url: string, number: number, state: PullRequestState, };
+
+/**
+ * What a GitHub link on an issue points at.
+ */
+export const GitHubRefKindValues = ["pull_request", "issue"] as const;
+/**
+ * What a GitHub link on an issue points at.
+ */
+export type GitHubRefKind = (typeof GitHubRefKindValues)[number];
+
+/**
+ * Where a GitHub card shows: one GitHub reports, so a pull request is a draft before it is open.
+ */
+export const GitHubRefStateValues = ["draft", "open", "merged", "completed", "closed"] as const;
+/**
+ * Where a GitHub card shows: one GitHub reports, so a pull request is a draft before it is open.
+ */
+export type GitHubRefState = (typeof GitHubRefStateValues)[number];
+
+/**
+ * Why the issue carries the link: its own delivery, or a mention in its body.
+ */
+export const GitHubRefOriginValues = ["delivery", "mention"] as const;
+/**
+ * Why the issue carries the link: its own delivery, or a mention in its body.
+ */
+export type GitHubRefOrigin = (typeof GitHubRefOriginValues)[number];
+
+export type GitHubChecks = { passed: number, failed: number, pending: number, };
+
+/**
+ * A GitHub pull request or issue as a card. `repo` and `number` always come from the link; the rest is
+ * what GitHub answered and stays absent when `gh` is missing, signed out or offline.
+ */
+export type GitHubRef = { kind: GitHubRefKind, origin: GitHubRefOrigin, url: string,
+/**
+ * `owner/name`.
+ */
+repo: string, number: number, title?: string, state?: GitHubRefState, author?: string,
+/**
+ * Pull requests only: the branch it brings in, and the one it goes into.
+ */
+head?: string, base?: string, additions?: number, deletions?: number, checks?: GitHubChecks, labels?: Array<string>, };
 
 export type Finding = { id: string, text: string, at: number, resolved: boolean, };
 
@@ -220,9 +268,29 @@ said?: string,
 /**
  * Run id that produced this milestone, if any.
  */
-run?: string, };
+run?: string,
+/**
+ * Settings fix target propagated from a failed run, when actionable.
+ */
+fix?: Missing, };
 
 export type IssueTimeline = { milestones: Array<Milestone>, spent?: Spent, };
+
+/**
+ * Lightweight descriptor of one entry in a merged issue activity stream, passed to Rust's milestone folder
+ * (`vibevalley_core::brief::fold_activity`) so heavy message/run payloads never cross the native bridge.
+ */
+export type ActivityFoldEntry = { key: string, at: number,
+/**
+ * Calendar day bucket (e.g. local `YYYY-M-D`) used to insert day headers and break folds across days.
+ */
+dayKey: string, isMessage: boolean, milestoneKind?: MilestoneKind, hasSaid: boolean, attachRunSteps: boolean, };
+
+/**
+ * One display row emitted by Rust's issue activity folder (`vibevalley_core::brief::fold_activity`).
+ * Indices refer back to the input `ActivityFoldEntry` slice.
+ */
+export type ActivityFoldRow = { "kind": "day", key: string, at: number, } | { "kind": "item", key: string, index: number, quiet: boolean, } | { "kind": "fold", key: string, indices: Array<number>, };
 
 export const DeliverableValues = ["change", "branch", "answer", "pull_request"] as const;
 export type Deliverable = (typeof DeliverableValues)[number];
@@ -411,6 +479,8 @@ export type FactIssueRemoved = { "type": "issueRemoved", at: number, id: IssueId
 export type IssueWatch = { "kind": "history", session: SessionId, events: Array<SessionEvent>, } | { "kind": "state", issue: Issue, sessions: Array<Session>, sessionIds: Array<SessionId>, settled: boolean, omittedSessions: number, } | { "kind": "event", session: SessionId, event: SessionEvent, } | { "kind": "gap", session: SessionId, before?: number, } | { "kind": "missing", issue: IssueId, };
 
 export type IssueConversationGetInput = { id: string, };
+
+export type IssueGithubListInput = { id: string, };
 
 export type IssueCommentCreateInput = { id: string, text: string, sendKey?: string, };
 

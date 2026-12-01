@@ -55,6 +55,7 @@ async fn session_reported_keeps_issue_worker_and_skips_workspace_sessions() {
         summary: "workspace reply".into(),
         spent: None,
         answer: None,
+        fix: None,
     });
     memories.keep_session_reported_async(&ws).await;
 
@@ -93,6 +94,7 @@ async fn session_reported_keeps_issue_worker_and_skips_workspace_sessions() {
         summary: "fixed it".into(),
         spent: None,
         answer: None,
+        fix: None,
     });
     memories.keep_session_reported_async(&worker).await;
 

@@ -136,5 +136,5 @@ test("Voice Stage respects reduceMotion off, previews voice catalog, and navigat
   expect(centerHeight).toBeGreaterThan(edgeHeight);
 
   await app.press("id:voice-go-models");
-  await fake.pumpUntil(app, () => app.count("id:models-policy-form") === 1);
+  await fake.pumpUntil(app, () => app.count("id:model-providers-form") === 1);
 });

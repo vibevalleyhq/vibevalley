@@ -104,7 +104,6 @@ export const catalogs = {
       fine: "配置没问题，可以派活。",
       problems: "派不出去的原因",
       cannot: "派不出去：",
-      missingApiKey: "还没填模型 API 密钥",
       random: "随机一个",
       avatar: "角色头像",
       avatarHint: "在工作台与频道里展示这个头像；留空时显示农场里的小动物。",
@@ -187,7 +186,7 @@ export const catalogs = {
       ownSkills: "{runtime} 自己装的技能",
       ownSkillsTip: "环境自己报告的，在这台机器上已经能用，不用在这里勾。",
       mcp: "MCP 服务器",
-      mcpHint: "派出执行会话时交给环境（oar 的 SessionOptions.mcpServers）。",
+      mcpHint: "派出执行会话时自动注入的 MCP 服务。",
       removeNamed: "删除 {name}",
       mcpKind: "MCP 的种类",
       mcpName: "MCP 名字",
@@ -398,7 +397,7 @@ export const catalogs = {
         chat: { label: "频道", hint: "频道与话题" },
         issues: { label: "工单", hint: "每张工单从记下到完成" },
         workspace: { hint: "管理仓库与项目", name: "项目" },
-        content: { label: "笔记", hint: "文档、白板、多维表与素材" },
+        content: { label: "笔记", hint: "块文档、自由画布、多维库与媒体记录" },
         farm: { label: "农场", hint: "3D 纸雕农场与院落现场" },
         runtimes: { label: "环境", hint: "本机与远端已安装的编码环境" },
         team: { label: "队友", hint: "队友角色与能力模板" },
@@ -700,7 +699,7 @@ export const catalogs = {
       emptyPreview: "暂无消息",
       emptyList: "这里还没有频道",
       runsEntry: "查看执行会话",
-      mood: { idle: "在歇着", listening: "在听", thinking: "在想", speaking: "在说" },
+      mood: { idle: "空闲", listening: "在线", thinking: "在想", speaking: "在说", unavailable: "不可用" },
       orchestrator: "主助手",
       nobodyOnIt: "现在没有执行会话在干，串还留着",
       replies: "{n} 条回复",
@@ -902,6 +901,8 @@ export const catalogs = {
         orchestratorNote: "派活、拆计划、问进度",
         everyone: "所有人",
         everyoneNote: "叫醒在场的每个执行会话",
+        teammateNote: "{code} · 不在此频道",
+        noteRef: "笔记",
       },
       threadWidth: "话题的宽窄（拖动，双击回默认）",
       commands: {
@@ -1353,6 +1354,8 @@ export const catalogs = {
         pick: "选择负责人",
         search: "搜索人员或队友…",
         self: "我（本人）",
+        mine: "我负责的",
+        anyone: "任何人",
         selfNamed: "{name}（本人）",
         unassigned: "未指定负责人",
         clear: "清除负责人",
@@ -1585,6 +1588,7 @@ export const catalogs = {
         conflict: "合入 {base} 会冲突：{files}",
         deleteIssue: "删除工单",
         discardIssue: "废弃工单",
+        discardQuestion: "废弃 #{n}？",
         properties: "属性",
         status: "状态",
         priority: "优先级",
@@ -1665,7 +1669,6 @@ export const catalogs = {
         view: { board: "看板", list: "列表", timeline: "甘特图", calendar: "日历" },
         grouping: { status: "状态", repo: "仓库", agent: "角色", none: "不分组" },
         ordering: { manual: "默认", priority: "优先级", updated: "最近更新", created: "创建时间" },
-        lane: { backlog: "需求池", todo: "待办", in_progress: "进行中", in_review: "待验收", done: "已完成", canceled: "已取消" },
         newIssue: "新工单",
       },
       trigger: {
@@ -1678,6 +1681,15 @@ export const catalogs = {
         runtime: "环境自己",
       },
       run: { working: "正在干", heard: "中途听到 {n} 句" },
+      github: {
+        group: "GitHub 关联",
+        kinds: { pull_request: "拉取请求", issue: "议题" },
+        states: { draft: "草稿", open: "打开", merged: "已合并", completed: "已完成", closed: "已关闭" },
+        ref: "{repo} #{n}",
+        branches: "{head} → {base}",
+        checksLabel: "CI：{passed} 通过，{failed} 失败，{pending} 进行中",
+        open: "在 GitHub 打开 {ref}",
+      },
       receipt: {
         title: "交付回执",
         hint: "可选附上交付凭证（PR、提交、笔记或结论）。",
@@ -1754,12 +1766,22 @@ export const catalogs = {
         justNow: "刚刚",
         reviewAfterFailedCheck: "核对修复后，再次完成工单以重跑检查",
       },
+      shortcuts: {
+        title: "键盘快捷键",
+        new: "新建工单",
+        next: "选中下一张",
+        previous: "选中上一张",
+        peek: "预览选中的工单",
+        open: "打开选中的工单",
+        status: "在详情里改状态",
+        palette: "命令面板",
+        help: "显示快捷键",
+      },
       new: {
         title: "新工单",
         card: "新工单",
         words: "要做什么",
         placeholder: "要做什么？一句话就行，执行会话会照它起草",
-        statusHint: "新工单先放进需求池，理清后再移到待办",
         discardAgain: "草稿还在。再按一次 Esc 放弃",
         editsKept: "刚才的内容已提交，修改后的草稿已保留。",
         machine: "执行机器",
@@ -1796,7 +1818,7 @@ export const catalogs = {
         uploading: "正在上传 {name}…",
         remove: "移除附件 {name}",
       },
-      error: { missingApiKey: "未配置模型 API Key，请先在设置中配置后再重试。", goSettings: "去设置" },
+      error: { missingApiKey: "未配置模型 API 密钥，请先在「设置 -> 模型商」中配置后再重试。", goSettings: "去设置" },
       timeline: {
         today: "今天",
         unscheduled: "未排期",
@@ -1826,7 +1848,7 @@ export const catalogs = {
       deps: { blockedBy: "阻塞于", pick: "选择前置工单…", none: "无前置阻塞", clear: "清除前置依赖", blockedByChip: "被 #{n} 阻塞" },
       relations: {
         title: "非阻塞关联",
-        pick: "添加关联或重复工单…",
+        pick: "添加…",
         none: "暂无关联工单",
         clear: "清除关联",
         related: "相关",
@@ -1846,6 +1868,8 @@ export const catalogs = {
         healthTitle: "二、仓库健康度",
         triageTitle: "三、需求池梳理建议（点击确认后修改）",
         triageConfirm: "确认应用",
+        triageApply: "应用",
+        triageConfirmAll: "全部应用",
         triageDismiss: "忽略",
         triageEmpty: "当前没有待确认的需求池梳理建议。",
         quiet: "本时段暂无新增进展或待处理事项。",
@@ -1856,7 +1880,6 @@ export const catalogs = {
     },
     "web.library": {
       upload: "上传",
-      uploading: "正在上传…",
       make: "生成",
       makeTitle: "生成",
       empty: "还没有媒体文件",
@@ -2287,7 +2310,7 @@ export const catalogs = {
             sheetUiReviewSevP1: "P1 体验",
             sheetUiReviewSevP2: "P2 润色",
             sheetUiReviewSevUx: "UX 建议",
-            sheetUiReviewStOpen: "待处理",
+            sheetUiReviewStOpen: "未解决",
             sheetUiReviewStFixing: "修复中",
             sheetUiReviewStResolved: "已解决",
             sheetUiReviewR1Title: "深色模式下侧栏边框对比度偏硬",
@@ -2831,6 +2854,7 @@ export const catalogs = {
         empty: "暂无数据行",
         rowsCount: "{n} 行",
         uncategorized: "未分类",
+        addSummary: "添加汇总",
         summary: {
           count: "计数",
           countEmpty: "空值数",
@@ -3282,7 +3306,7 @@ export const catalogs = {
         deepseek: "DeepSeek 大模型（主助手对话、思考链与文本润色）",
         minimax: "MiniMax 文本、语音与多模态模型",
         moss: "MOSS 语音听写（ASR）、语音合成（TTS）、实时通话、视觉与生图",
-        kimi: "Kimi (Moonshot) 长上下文与 $web_search 联网模型",
+        kimi: "Kimi (Moonshot) 长上下文与内置联网搜索模型",
         openrouter: "OpenRouter 多模型聚合路由与在线检索通道",
         qwen: "阿里百炼通义千问（Qwen / Qwen-VL / 万相）",
         zhipu: "智谱 GLM 大模型（GLM-4 / CogView / 推理模型）",
@@ -3336,7 +3360,7 @@ export const catalogs = {
       voiceDesignHint: "用一句描述生成新的音色。",
       sceneGroupTitle: "{group} · {capabilities}",
       addProviderFirst: "先添加模型商",
-      verifyNeedsKey: "先填入 API Key 再验证",
+      verifyNeedsKey: "先填入 API 密钥再验证",
       visionHint: "实时通话里理解摄像头与屏幕画面。",
     },
     "web.remote": {
@@ -3578,8 +3602,8 @@ export const catalogs = {
       unreadable: "读不到：{why}",
       balance: "{enough, select, true {按量计费，这里是 {provider} 账户余额。} other {按量计费，这里是 {provider} 账户余额，不够用了。}}",
       subscription: "套餐：{tier}",
-      left: "剩 {pct}%",
-      windowLeft: "{label} 剩 {pct}%",
+      usedAndLeft: "已用 {used}% · 剩 {left}%",
+      windowUsedAndLeft: "{label} 已用 {used}% · 剩 {left}%",
       resets: "{moment} 重置",
       can: "能做什么",
       steer: "干活时能接话（steer）",
@@ -3588,16 +3612,16 @@ export const catalogs = {
       ownProcess: "· 作为单独的命令行进程运行",
       refused: "不接受的开 session 参数",
       acceptsAll: "都接受。",
-      queries: "oar 提供的查询",
+      queries: "支持的能力查询",
       noEffort: "这个模型没有推理强度可选。",
       settings: "设置",
       discard: "放弃",
       save: "保存",
-      enabled: "让 agent 用它",
-      enabledHint: "停用后，用它的 agent 都派不出去。",
+      enabled: "启用此环境",
+      enabledHint: "停用后，使用该环境的队友将无法派发任务。",
       binPath: "命令路径",
-      binPathHint: "对应 oar 的 OAR_{id}_BIN。留空就在 PATH 里找。",
-      binPathResolved: "当前：{path} · 对应 oar 的 OAR_{id}_BIN，留空就在 PATH 里找。",
+      binPathHint: "可执行文件路径，留空则从系统 PATH 查找。",
+      binPathResolved: "当前：{path} · 留空则从系统 PATH 查找。",
       auto: "自动查找",
       defaultModel: "默认模型",
       defaultModelHint: "agent 没指定模型时用它。",
@@ -3652,7 +3676,16 @@ export const catalogs = {
         who: "谁在用",
         nobody: "还没有 agent 带这个技能。到 agent 的「技能」页签里勾上。",
       },
-      quota: { session: "当前会话", weekly: "本周额度", week: "本周（{models}）", oneWeek: "· 一周", unreported: "不报额度", signedOut: "没登录" },
+      quota: {
+        session: "当前会话",
+        weekly: "本周额度",
+        week: "本周（{models}）",
+        allModels: "全部模型",
+        oauthApps: "OAuth 应用",
+        oneWeek: "· 一周",
+        unreported: "不报额度",
+        signedOut: "没登录",
+      },
       spentToday: "今天执行会话花了约 {spent}，没设每日预算。",
       spentTodayBudget: "今天执行会话花了约 {spent}，每日预算 {budget}。",
       signInTerminal: "打开终端登录",
@@ -3712,6 +3745,38 @@ export const catalogs = {
         savedToast: "已保存 MCP 服务器 {name}",
         removedToast: "已移除 MCP 服务器 {name}",
         toggledToast: "{enabled, select, true {已启用 MCP 服务器 {name}} other {已停用 MCP 服务器 {name}}}",
+      },
+      builtInSkills: {
+        collector: {
+          name: "收集素材",
+          description: "按需检索图片、参考资料与链接并整理入媒体库，附带来源与授权说明。",
+          summary:
+            "当你需要搜集配图、设计参考或网页资料时启用。\n\n- **检索与筛选**：按用途和风格筛选可靠来源，确认原页面内容与授权许可。\n- **自动入库**：将整理好的素材保存到「媒体库」，并记录来源链接与采集者。",
+        },
+        notes: {
+          name: "笔记与表格",
+          description: "创建和协作编辑文档、多维数据表、空间画布以及音视频转写笔记。",
+          summary:
+            "在工作台为你创建或更新结构化笔记。\n\n- **文档**：撰写方案、复盘与验收汇报，支持图表、KPI 与双向链接。\n- **多维表与画布**：维护多列台账、空间白板与多媒体转写内容，支持实时协同。",
+        },
+        pages: {
+          name: "网页和报表",
+          description: "生成包含图表、看板或交互小工具的自包含调研报表与展示页。",
+          summary:
+            "当你需要交互式看板、调研报表或独立演示页时启用。\n\n- **自包含交付**：样式、脚本与数据完整打包，支持图表与静态资源内联。\n- **安全沙箱**：页面在本地离线沙箱中运行，不发起外部网络请求。",
+        },
+        reviewer: {
+          name: "代码审查",
+          description: "只读审查分支改动或指定代码，按严重程度列出逻辑、安全与测试问题。",
+          summary:
+            "用于只读代码评审，不修改仓库文件或提交代码。\n\n- **正确性与边界**：核对逻辑缺陷、空值/并发边界与错误处理。\n- **安全与测试**：检查输入校验、密钥泄露风险及对应测试覆盖情况。",
+        },
+        slides: {
+          name: "幻灯片与演示大纲",
+          description: "整理演示提纲与汇报结构，输出分页演示文档或空间视觉展板。",
+          summary:
+            "当你需要制作演示提纲或汇报幻灯片时启用。\n\n- **分页大纲**：按演讲节奏编排标题、要点、图表与分页结构。\n- **视觉展板**：按需搭配空间画布与配图完成自由排版。",
+        },
       },
     },
     "web.session": {
@@ -3815,7 +3880,16 @@ export const catalogs = {
         openIssue: "看工单",
         openProfile: "看角色",
         orchestratorRole: "主助手",
-        status: { working: "进行中", listening: "在听", resting: "待命", done: "已完成", failed: "失败", interrupted: "已中断", closed: "已结束" },
+        status: {
+          working: "进行中",
+          listening: "在线",
+          resting: "空闲",
+          done: "已完成",
+          failed: "失败",
+          interrupted: "已中断",
+          closed: "已结束",
+          unavailable: "不可用",
+        },
         telemetry: {
           tokenBreakdown: "输入 {input} · 缓存 {cached} · 输出 {output}",
           context: "上下文 {pct}%（{used}/{window}）",
@@ -3892,7 +3966,6 @@ export const catalogs = {
         on: "接上了",
         closed: "关着",
         configure: "配置 {label}",
-        enabled: "启用",
         enable: "启用 {label}",
         noKey: "本机的不用 key",
         address: "{label} 的地址",
@@ -3914,6 +3987,7 @@ export const catalogs = {
         statusHint: "优先使用 GitHub Token 直连，未配置时回退到本机 gh 登录",
         mode: { token: "已通过 Token 直连", gh: "已通过 gh 登录", none: "均未配置" },
         token: "GitHub 令牌",
+        tokenInput: "输入令牌",
         tokenHint: "用于直接调用 GitHub REST API（创建、刷新、合并 PR 与检查状态），也可用环境变量 GITHUB_TOKEN",
         tokenPlaceholder: "ghp_… 或 github_pat_…（不改就空着）",
         tokenConfigured: "已配置 Token",
@@ -3932,7 +4006,6 @@ export const catalogs = {
         appearance: "外观",
         providers: "模型商",
         models: "模型分配",
-        modelsVoice: "模型与语音",
         capabilities: "记忆与能力",
         mcp: "MCP 接入",
         remote: "远程访问",
@@ -4004,6 +4077,14 @@ export const catalogs = {
         islandPolicyAlertsOnly: "仅提问与异常",
         islandPolicyMuted: "静默隐藏",
         islandShowEngineBadge: "环境角标",
+        islandColAgent: "队友",
+        islandColVisibility: "显示级别",
+        islandColRing: "状态环颜色",
+        ringAuto: "自动（随状态）",
+        ringLeaf: "绿色",
+        ringWheat: "琥珀色",
+        ringBerry: "红色",
+        ringWater: "蓝色",
       },
       appearance: {
         theme: "主题",
@@ -4042,7 +4123,7 @@ export const catalogs = {
         taglineHint: "一句话说明你当前关注的项目或方向",
         taglinePlaceholder: "例如：打造全原生 AI 工作台",
         avatar: "头像",
-        avatarHint: "上传自定义图片，或从 Papertrails 角色头像中选择",
+        avatarHint: "上传自定义图片，或从内置角色头像中选择",
         upload: "上传图片",
         uploading: "上传中…",
         clearCustom: "移除自定义头像",
@@ -4052,7 +4133,6 @@ export const catalogs = {
       },
       mcp: {
         intro: "将 VibeValley 作为 MCP 服务一键接入本机编码工具，或复制标准配置片段。",
-        detected: "已检测到应用",
         notDetected: "未检测到",
         statusInstalled: "已接入 ({transport})",
         statusOutdated: "需要更新 ({current})",
@@ -4083,6 +4163,7 @@ export const catalogs = {
         cleanupLegacyGlobal: "一键清理全局残留",
         cleanedLegacyToast: "已清理 {count} 处旧版全局 MCP 配置",
         params: "接入参数",
+        hostsTitle: "本机编码工具",
       },
       data: {
         storageTitle: "存储后端",
@@ -4149,13 +4230,16 @@ export const catalogs = {
         cliReady: "在终端里用 {command}；本机的 agent 也能用它读写这个 VibeValley",
         cliNotOnPath: '已经装到 {link}，但 ~/.local/bin 不在 PATH 里：在 ~/.zshrc 里加一行 export PATH="$HOME/.local/bin:$PATH"',
         cliTaken: "{link} 已经有别的文件，没有换掉：先挪开它再装",
+        cliReplace: "覆盖安装",
+        cliReplaceQuestion: "覆盖已有的命令？",
+        cliReplaceConsequence: "{link} 现在的文件会被删掉，换成指向本应用的命令",
         cliInstall: "安装",
         cliRemove: "移除",
       },
       missing: {
-        deepseekKey: "还没填 DeepSeek 的钥匙",
+        deepseekKey: "还没填 DeepSeek 的 API 密钥",
         mossAccount: "还没有 MOSS 账号",
-        mossKey: "MOSS 账号还没填钥匙",
+        mossKey: "MOSS 账号还没填 API 密钥",
         mossOff: "用到的 MOSS 账号停用了",
         binding: "还没选用哪个账号和模型",
       },
@@ -4338,6 +4422,12 @@ export const catalogs = {
         toolInput: "输入",
         toolOutput: "输出",
         toolLines: "{n} 行",
+        toolExit: "退出 {code}",
+        toolShell: "后台进程 {id}",
+        toolHiddenLines: "前面还有 {n} 行",
+        toolDiffWorkingTree: "查看工作区 Diff",
+        subagentPrompt: "任务",
+        subagentResult: "结果",
         copy: "复制",
         copied: "已复制",
         interactionBadge: "需要你确认 · 不会自动批准",
@@ -4376,6 +4466,74 @@ export const catalogs = {
         attachFile: "添加文件",
         removeFile: "移除 {name}",
         chooseModel: "切换环境与模型",
+        permissionMode: "权限模式",
+        modeBypass: "全自动",
+        modeBypassHint: "不询问，直接改文件、跑命令",
+        modeAsk: "先问我",
+        modeAskHint: "改文件、跑命令前先问你",
+        modePlan: "计划模式",
+        modePlanHint: "只读，先拿出计划，你批准后才动手",
+        modeFailed: "没能切换权限模式：{why}",
+        planBadge: "计划",
+        planApprove: "批准并开始",
+        planKeep: "继续修改",
+        planKeepPlaceholder: "想改哪里（可不填）",
+        interactionMulti: "可多选",
+        compacted: "上下文已压缩",
+        compactedManual: "手动",
+        compactedAuto: "自动",
+        compactedLeft: "剩 {tokens}",
+        compactFailed: "没能压缩：{why}",
+        slashTitle: "命令",
+        slashCompact: "压缩上下文，腾出空间",
+        slashClear: "开始新对话",
+        slashModel: "换模型",
+        slashPlan: "切到计划模式",
+        slashEmpty: "没有匹配的命令",
+        hookNotice: "钩子",
+        hookBlocked: "钩子 {hook} 拦下了这一步",
+        hookFailed: "钩子 {hook} 出错",
+        planApproved: "计划已批准",
+        planKept: "计划继续修改",
+        planWaiting: "计划等你批准",
+        planFeedback: "你的意见：{words}",
+        telemetryCost: "花费",
+        telemetryCostValue: "本会话 {total} · 最近一轮 {last}",
+        turnCost: "本轮 {cost}",
+        pasteFailed: "图片没贴上：{why}",
+        webExcerpt: "返回内容",
+        pastedImage: "粘贴的图片",
+        thinkingBeforeReply: "正在思考…",
+        startingSession: "正在启动会话…",
+        turnDuration: "本轮耗时 {duration}",
+        copyMarkdown: "复制 Markdown",
+        retryMessage: "重试",
+        editMessage: "编辑",
+        jumpToLatest: "跳到最新",
+        unreadCount: "{n} 条新消息",
+        errorCategoryNetwork: "网络错误",
+        errorCategoryModel: "模型错误",
+        errorCategoryRateLimit: "触发限流",
+        errorCategoryQuota: "额度不足",
+        errorCategoryUnknown: "出错了",
+        retryCountdown: "{s}s 后重试",
+        nonImageDropped: "暂不支持直接粘贴非图片文件：{name}（请使用添加文件）",
+        mentionTitle: "工作区文件",
+        mentionEmpty: "没有匹配的文件",
+        permissionDenyReasonPlaceholder: "拒绝原因（可不填）",
+        permissionDenied: "已拒绝",
+        permissionAllowed: "已允许",
+        sendDisabledSending: "正在发送…",
+        sendDisabledEmpty: "输入内容或添加文件后发送",
+        composerHints: "Enter 发送 · Shift+Enter 换行 · / 命令 · @ 文件 · ↑ 编辑上一条",
+        steerHints: "Enter 插入引导 · Esc 停止",
+        emptyExample1: "解释一下这个模块的工作原理",
+        emptyExample2: "排查并修复潜在的边界问题",
+        emptyExample3: "为最近的改动补充单元测试",
+        runtimeReady: "可用",
+        runtimeUnavailable: "不可用",
+        renameTab: "重命名标签",
+        tabTitlePlaceholder: "会话标题…",
       },
       swarm: {
         pill: "Swarm · {working}/{active}",
@@ -4476,9 +4634,9 @@ export const catalogs = {
         voicesHint: "保存语音合成连接后自动拉取可用音色",
         voicesCount: "{n} 个可用音色",
         voicesEmpty: "当前连接下暂无可用音色",
-        manageAll: "在「场景策略」中调整模型",
+        manageAll: "在「模型商」中调整模型",
         bindingSummaryTitle: "语音模型绑定概览",
-        bindingSummaryNote: "单一真源：模型与密钥统一由「模型与语音」维护",
+        bindingSummaryNote: "模型与 API 密钥统一由「模型商」维护",
       },
     },
   },
@@ -4595,7 +4753,6 @@ export const catalogs = {
       fine: "The configuration is fine: it can be sent work.",
       problems: "Why it cannot be sent",
       cannot: "Cannot be sent: ",
-      missingApiKey: "No model API key set yet",
       random: "A random one",
       avatar: "Role avatar",
       avatarHint: "Shown in lists and chat; when unset, the farm animal face is shown.",
@@ -4682,7 +4839,7 @@ export const catalogs = {
       ownSkills: "Skills {runtime} installed itself",
       ownSkillsTip: "Reported by the environment: already usable on this machine, no need to tick them here.",
       mcp: "MCP servers",
-      mcpHint: "Given to the environment when a session opens (oar's SessionOptions.mcpServers).",
+      mcpHint: "MCP servers passed to the environment when a session opens.",
       removeNamed: "Delete {name}",
       mcpKind: "MCP kind",
       mcpName: "MCP name",
@@ -4714,7 +4871,7 @@ export const catalogs = {
         managed: "Managed",
         external: "External",
         externalNotice:
-          "Registered as an external coding teammate ({code}). It is not auto-dispatched to VibeValley's OAR queue and can serve as issue assignee or note collaborator.",
+          "Registered as an external coding teammate ({code}). It is not auto-dispatched to VibeValley's execution queue and can serve as issue assignee or note collaborator.",
       },
       templates: {
         title: "Templates",
@@ -5210,7 +5367,7 @@ export const catalogs = {
       emptyPreview: "No messages yet",
       emptyList: "No channels yet",
       runsEntry: "View running sessions",
-      mood: { idle: "resting", listening: "listening", thinking: "thinking", speaking: "speaking" },
+      mood: { idle: "Idle", listening: "Online", thinking: "thinking", speaking: "speaking", unavailable: "Unavailable" },
       orchestrator: "Assistant",
       nobodyOnIt: "No helper is on it now; the thread stays",
       replies: "{n, plural, one {# reply} other {# replies}}",
@@ -5416,6 +5573,8 @@ export const catalogs = {
         orchestratorNote: "sends work, splits plans, answers how it goes",
         everyone: "Everyone",
         everyoneNote: "wakes every helper here",
+        teammateNote: "{code} · not in this channel",
+        noteRef: "Note",
       },
       threadWidth: "Thread width (drag; double-click for the default)",
       commands: {
@@ -5925,6 +6084,8 @@ export const catalogs = {
         pick: "Set assignee",
         search: "Search people or teammates…",
         self: "Me (Self)",
+        mine: "Mine",
+        anyone: "Anyone",
         selfNamed: "{name} (Me)",
         unassigned: "Unassigned",
         clear: "Clear assignee",
@@ -6167,6 +6328,7 @@ export const catalogs = {
         conflict: "Merging into {base} would conflict: {files}",
         deleteIssue: "Delete issue",
         discardIssue: "Discard issue",
+        discardQuestion: "Discard #{n}?",
         properties: "Properties",
         status: "Status",
         priority: "Priority",
@@ -6247,7 +6409,6 @@ export const catalogs = {
         view: { board: "Board", list: "List", timeline: "Timeline", calendar: "Calendar" },
         grouping: { status: "Status", repo: "Repo", agent: "Helper", none: "No grouping" },
         ordering: { manual: "Default", priority: "Priority", updated: "Last updated", created: "Created" },
-        lane: { backlog: "Backlog", todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done", canceled: "Canceled" },
         newIssue: "New ticket",
       },
       trigger: {
@@ -6260,6 +6421,15 @@ export const catalogs = {
         runtime: "the environment itself",
       },
       run: { working: "working", heard: "{n, plural, one {heard # word on the way} other {heard # words on the way}}" },
+      github: {
+        group: "GitHub",
+        kinds: { pull_request: "Pull request", issue: "Issue" },
+        states: { draft: "Draft", open: "Open", merged: "Merged", completed: "Completed", closed: "Closed" },
+        ref: "{repo} #{n}",
+        branches: "{head} → {base}",
+        checksLabel: "CI: {passed} passed, {failed} failed, {pending} pending",
+        open: "Open {ref} on GitHub",
+      },
       receipt: {
         title: "Delivery receipt",
         hint: "Record proof of delivery (PR, commit, note, or answer).",
@@ -6336,12 +6506,22 @@ export const catalogs = {
         justNow: "just now",
         reviewAfterFailedCheck: "Review the fix, then complete the issue to rerun the check",
       },
+      shortcuts: {
+        title: "Keyboard shortcuts",
+        new: "New issue",
+        next: "Select next",
+        previous: "Select previous",
+        peek: "Peek at the selected issue",
+        open: "Open the selected issue",
+        status: "Change status in the detail",
+        palette: "Command palette",
+        help: "Show shortcuts",
+      },
       new: {
         title: "New issue",
         card: "New issue",
         words: "What to do",
         placeholder: "What needs doing? A sentence is enough; it is drafted from your words",
-        statusHint: "New issues start in the backlog; move one to To do when it is ready",
         discardAgain: "Draft kept. Press Esc again to discard",
         editsKept: "The previous version was submitted. Your edits are still in the draft.",
         machine: "Execution machine",
@@ -6408,7 +6588,7 @@ export const catalogs = {
       deps: { blockedBy: "Blocked by", pick: "Add blockers…", none: "No blockers", clear: "Clear blockers", blockedByChip: "Blocked by #{n}" },
       relations: {
         title: "Relations",
-        pick: "Link related or duplicate…",
+        pick: "Add…",
         none: "No relations",
         clear: "Clear relations",
         related: "Related",
@@ -6428,6 +6608,8 @@ export const catalogs = {
         healthTitle: "2. Repo Health",
         triageTitle: "3. Backlog Triage (Confirm to Apply)",
         triageConfirm: "Confirm & Apply",
+        triageApply: "Apply",
+        triageConfirmAll: "Apply all",
         triageDismiss: "Dismiss",
         triageEmpty: "No backlog triage suggestions right now.",
         quiet: "No overnight progress or attention items in the selected window.",
@@ -6438,7 +6620,6 @@ export const catalogs = {
     },
     "web.library": {
       upload: "Upload",
-      uploading: "Uploading…",
       make: "Generate",
       makeTitle: "Generate",
       empty: "Nothing here yet",
@@ -7449,6 +7630,7 @@ export const catalogs = {
         empty: "No rows yet",
         rowsCount: "{n} rows",
         uncategorized: "Uncategorized",
+        addSummary: "Add summary",
         summary: {
           count: "Count",
           countEmpty: "Empty",
@@ -7913,7 +8095,7 @@ export const catalogs = {
         deepseek: "DeepSeek models for assistant chat, reasoning, and text polish",
         minimax: "MiniMax chat, speech, and multimodal models",
         moss: "MOSS ASR dictation, TTS speech, realtime voice, vision, and image generation",
-        kimi: "Kimi (Moonshot) long-context models with built-in $web_search",
+        kimi: "Kimi (Moonshot) long-context models with built-in web search",
         openrouter: "OpenRouter multi-model router with live :online search",
         qwen: "Alibaba Cloud DashScope Qwen chat and multimodal models",
         zhipu: "Zhipu GLM chat, reasoning, and vision models",
@@ -8216,8 +8398,8 @@ export const catalogs = {
       balance:
         "{enough, select, true {Pay as you go: this is the {provider} account's balance.} other {Pay as you go: this is the {provider} account's balance, and it is running out.}}",
       subscription: "Plan: {tier}",
-      left: "{pct}% left",
-      windowLeft: "{label}: {pct}% left",
+      usedAndLeft: "{used}% used · {left}% left",
+      windowUsedAndLeft: "{label}: {used}% used · {left}% left",
       resets: "resets {moment}",
       can: "What it can do",
       steer: "Takes words while it works (steer)",
@@ -8226,16 +8408,16 @@ export const catalogs = {
       ownProcess: "· Runs as its own command-line process",
       refused: "Session options it refuses",
       acceptsAll: "Accepts them all.",
-      queries: "Queries oar offers",
+      queries: "Supported queries",
       noEffort: "This model has no effort levels.",
       settings: "Settings",
       discard: "Discard",
       save: "Save",
-      enabled: "Let agents use it",
-      enabledHint: "Disabled, the agents using it cannot be sent.",
+      enabled: "Enable environment",
+      enabledHint: "Disabled, teammates using it cannot be dispatched.",
       binPath: "Command path",
-      binPathHint: "oar's OAR_{id}_BIN. Empty searches the PATH.",
-      binPathResolved: "Resolved: {path} · oar's OAR_{id}_BIN; empty searches PATH.",
+      binPathHint: "Executable path; leave empty to search PATH.",
+      binPathResolved: "Resolved: {path} · Leave empty to search PATH.",
       auto: "Find it",
       defaultModel: "Default model",
       defaultModelHint: "Used when an agent names no model.",
@@ -8296,6 +8478,8 @@ export const catalogs = {
         session: "This session",
         weekly: "This week's allowance",
         week: "This week ({models})",
+        allModels: "all models",
+        oauthApps: "OAuth apps",
         oneWeek: "· a week",
         unreported: "reports no allowance",
         signedOut: "Not signed in",
@@ -8359,6 +8543,38 @@ export const catalogs = {
         savedToast: "Saved MCP server {name}",
         removedToast: "Removed MCP server {name}",
         toggledToast: "{enabled, select, true {Enabled MCP server {name}} other {Disabled MCP server {name}}}",
+      },
+      builtInSkills: {
+        collector: {
+          name: "Collect Assets",
+          description: "Search for images, references, and web resources, then save them to the library with source and license details.",
+          summary:
+            "Use when you need images, design references, or web materials gathered for a task.\n\n- **Search & verify**: Check reliable sources, original pages, and usage licenses.\n- **Save to Library**: Store curated items in the Library with source URLs and attribution.",
+        },
+        notes: {
+          name: "Notes & Bases",
+          description: "Create and collaborate on structured documents, multi-dimensional tables, spatial canvases, and media notes.",
+          summary:
+            "Create and update structured workspace notes.\n\n- **Documents**: Write specs, retrospectives, and reports with charts, KPIs, and backlinks.\n- **Bases & Canvases**: Maintain typed tables, spatial boards, and media transcripts with real-time collaboration.",
+        },
+        pages: {
+          name: "Web Pages & Reports",
+          description: "Build self-contained interactive dashboards, research reports, or demo pages with charts.",
+          summary:
+            "Use when you need an interactive dashboard, research report, or standalone demo page.\n\n- **Self-contained output**: Styles, scripts, charts, and assets bundled cleanly.\n- **Offline sandbox**: Runs locally in an isolated sandbox without external network requests.",
+        },
+        reviewer: {
+          name: "Code Review",
+          description: "Read-only review of branch diffs or code changes, listing logic, security, and test findings by severity.",
+          summary:
+            "Read-only code review that never modifies repository files or commits.\n\n- **Correctness & edge cases**: Check logic bugs, null/concurrency boundaries, and error handling.\n- **Security & tests**: Verify input validation, secret safety, and test coverage.",
+        },
+        slides: {
+          name: "Slides & Outlines",
+          description: "Structure presentation outlines and reports into paginated slide decks or visual boards.",
+          summary:
+            "Use when preparing presentation outlines or slide decks.\n\n- **Paginated outlines**: Organize headings, key points, charts, and slide breaks.\n- **Visual boards**: Pair with spatial canvases and assets for custom layouts.",
+        },
       },
     },
     "web.session": {
@@ -8472,7 +8688,16 @@ export const catalogs = {
         openIssue: "Open ticket",
         openProfile: "Open profile",
         orchestratorRole: "Assistant",
-        status: { working: "Working", listening: "Listening", resting: "Idle", done: "Done", failed: "Failed", interrupted: "Interrupted", closed: "Closed" },
+        status: {
+          working: "Working",
+          listening: "Online",
+          resting: "Idle",
+          done: "Done",
+          failed: "Failed",
+          interrupted: "Interrupted",
+          closed: "Closed",
+          unavailable: "Unavailable",
+        },
         telemetry: {
           tokenBreakdown: "in {input} · cached {cached} · out {output}",
           context: "Context {pct}% ({used}/{window})",
@@ -8549,7 +8774,6 @@ export const catalogs = {
         on: "On",
         closed: "Off",
         configure: "Set up {label}",
-        enabled: "On",
         enable: "Turn on {label}",
         noKey: "A local one needs no key",
         address: "{label}'s address",
@@ -8571,6 +8795,7 @@ export const catalogs = {
         statusHint: "Uses GitHub Token when configured; falls back to local gh login",
         mode: { token: "Connected via Token", gh: "Signed in via gh", none: "Not configured" },
         token: "GitHub Token",
+        tokenInput: "Token value",
         tokenHint: "Used to call the GitHub REST API directly for PRs and checks; can also be set via GITHUB_TOKEN",
         tokenPlaceholder: "ghp_… or github_pat_… (leave empty to keep)",
         tokenConfigured: "Token configured",
@@ -8589,7 +8814,6 @@ export const catalogs = {
         appearance: "Appearance",
         providers: "Model Providers",
         models: "Model routing",
-        modelsVoice: "Models & Voice",
         capabilities: "Memory & Capabilities",
         mcp: "MCP Integrations",
         remote: "Remote Access",
@@ -8662,6 +8886,14 @@ export const catalogs = {
         islandPolicyAlertsOnly: "Alerts only",
         islandPolicyMuted: "Muted",
         islandShowEngineBadge: "Engine badge",
+        islandColAgent: "Teammate",
+        islandColVisibility: "Visibility",
+        islandColRing: "Ring color",
+        ringAuto: "Auto (by status)",
+        ringLeaf: "Green",
+        ringWheat: "Amber",
+        ringBerry: "Red",
+        ringWater: "Blue",
       },
       appearance: {
         theme: "Theme",
@@ -8700,7 +8932,7 @@ export const catalogs = {
         taglineHint: "A short bio or focus note",
         taglinePlaceholder: "e.g. Building native AI workflows",
         avatar: "Avatar",
-        avatarHint: "Upload a custom image or pick a Papertrails preset",
+        avatarHint: "Upload a custom image or pick a preset avatar",
         upload: "Upload image",
         uploading: "Uploading…",
         clearCustom: "Remove custom",
@@ -8710,7 +8942,6 @@ export const catalogs = {
       },
       mcp: {
         intro: "Connect VibeValley as an MCP server into your local coding agents with one click or copyable snippets.",
-        detected: "Detected",
         notDetected: "Not detected",
         statusInstalled: "Installed ({transport})",
         statusOutdated: "Outdated ({current})",
@@ -8741,6 +8972,7 @@ export const catalogs = {
         cleanupLegacyGlobal: "Clean legacy global",
         cleanedLegacyToast: "Removed {count} legacy global MCP config(s)",
         params: "Connection",
+        hostsTitle: "Coding Tools",
       },
       data: {
         storageTitle: "Storage Backend",
@@ -8809,6 +9041,9 @@ export const catalogs = {
         cliReady: "Use {command} in a terminal; agents on this Mac can read and write this farm with it",
         cliNotOnPath: 'Installed at {link}, but ~/.local/bin is not on your PATH: add export PATH="$HOME/.local/bin:$PATH" to ~/.zshrc',
         cliTaken: "{link} is another program's file and was not replaced: move it away, then install",
+        cliReplace: "Overwrite install",
+        cliReplaceQuestion: "Overwrite the existing command?",
+        cliReplaceConsequence: "The file at {link} is deleted and replaced with a link to this app",
         cliInstall: "Install",
         cliRemove: "Remove",
       },
@@ -8998,6 +9233,12 @@ export const catalogs = {
         toolInput: "Input",
         toolOutput: "Output",
         toolLines: "{n} lines",
+        toolExit: "exit {code}",
+        toolShell: "shell {id}",
+        toolHiddenLines: "{n} earlier lines",
+        toolDiffWorkingTree: "View working-tree diff",
+        subagentPrompt: "Prompt",
+        subagentResult: "Result",
         copy: "Copy",
         copied: "Copied",
         interactionBadge: "Needs your confirmation · never auto-approved",
@@ -9036,6 +9277,74 @@ export const catalogs = {
         attachFile: "Attach file",
         removeFile: "Remove {name}",
         chooseModel: "Switch environment & model",
+        permissionMode: "Permission mode",
+        modeBypass: "Auto",
+        modeBypassHint: "Edits files and runs commands without asking",
+        modeAsk: "Ask first",
+        modeAskHint: "Asks before editing files or running commands",
+        modePlan: "Plan",
+        modePlanHint: "Read-only; proposes a plan and acts once you approve it",
+        modeFailed: "Could not switch the permission mode: {why}",
+        planBadge: "Plan",
+        planApprove: "Approve and start",
+        planKeep: "Keep planning",
+        planKeepPlaceholder: "What should change (optional)",
+        interactionMulti: "Pick any",
+        compacted: "Context compacted",
+        compactedManual: "manual",
+        compactedAuto: "auto",
+        compactedLeft: "{tokens} left",
+        compactFailed: "Could not compact: {why}",
+        slashTitle: "Commands",
+        slashCompact: "Summarize the conversation to free context",
+        slashClear: "Start a new conversation",
+        slashModel: "Switch model",
+        slashPlan: "Switch to plan mode",
+        slashEmpty: "No matching command",
+        hookNotice: "Hook",
+        hookBlocked: "Hook {hook} blocked this step",
+        hookFailed: "Hook {hook} failed",
+        planApproved: "Plan approved",
+        planKept: "Kept planning",
+        planWaiting: "Plan awaiting approval",
+        planFeedback: "Your words: {words}",
+        telemetryCost: "Cost",
+        telemetryCostValue: "Session {total} · last turn {last}",
+        turnCost: "This turn {cost}",
+        pasteFailed: "Could not paste the image: {why}",
+        webExcerpt: "What came back",
+        pastedImage: "Pasted image",
+        thinkingBeforeReply: "Thinking…",
+        startingSession: "Starting session…",
+        turnDuration: "Turn {duration}",
+        copyMarkdown: "Copy Markdown",
+        retryMessage: "Retry",
+        editMessage: "Edit",
+        jumpToLatest: "Jump to latest",
+        unreadCount: "{n} new",
+        errorCategoryNetwork: "Network error",
+        errorCategoryModel: "Model error",
+        errorCategoryRateLimit: "Rate limited",
+        errorCategoryQuota: "Quota exceeded",
+        errorCategoryUnknown: "Error",
+        retryCountdown: "Retrying in {s}s",
+        nonImageDropped: "Skipped non-image file: {name} (use Attach file instead)",
+        mentionTitle: "Workspace files",
+        mentionEmpty: "No matching files",
+        permissionDenyReasonPlaceholder: "Reason for denying (optional)",
+        permissionDenied: "Denied",
+        permissionAllowed: "Allowed",
+        sendDisabledSending: "Sending…",
+        sendDisabledEmpty: "Type a message or attach a file to send",
+        composerHints: "Enter send · Shift+Enter newline · / commands · @ files · ↑ edit last",
+        steerHints: "Enter steer · Esc stop",
+        emptyExample1: "Explain how this module works",
+        emptyExample2: "Find and fix any edge-case bugs",
+        emptyExample3: "Write unit tests for recent changes",
+        runtimeReady: "Ready",
+        runtimeUnavailable: "Unavailable",
+        renameTab: "Rename tab",
+        tabTitlePlaceholder: "Session title…",
       },
       swarm: {
         pill: "Swarm · {working}/{active}",
@@ -9139,9 +9448,9 @@ export const catalogs = {
         voicesHint: "Loaded from the saved Speech connection",
         voicesCount: "{n} voices available",
         voicesEmpty: "No voices returned by this connection",
-        manageAll: "Adjust models in Scene Policy",
+        manageAll: "Adjust models in Model Providers",
         bindingSummaryTitle: "Active Voice Bindings",
-        bindingSummaryNote: "Single source of truth under Models & Voice",
+        bindingSummaryNote: "Models and API keys are managed under Model Providers",
       },
     },
   },
@@ -9319,7 +9628,6 @@ export interface Messages {
   "web.agent.mcpKind": undefined;
   "web.agent.mcpName": undefined;
   "web.agent.mcpTarget": undefined;
-  "web.agent.missingApiKey": undefined;
   "web.agent.mode.external": undefined;
   "web.agent.mode.externalNotice": { readonly code: string | number };
   "web.agent.mode.managed": undefined;
@@ -10056,6 +10364,7 @@ export interface Messages {
   "web.channel.mood.listening": undefined;
   "web.channel.mood.speaking": undefined;
   "web.channel.mood.thinking": undefined;
+  "web.channel.mood.unavailable": undefined;
   "web.channel.more.copied": undefined;
   "web.channel.more.copyLink": undefined;
   "web.channel.more.jump": undefined;
@@ -10069,8 +10378,10 @@ export interface Messages {
   "web.channel.names.mention.everyone": undefined;
   "web.channel.names.mention.orchestrator": undefined;
   "web.channel.names.mention.user": undefined;
+  "web.channel.names.noteRef": undefined;
   "web.channel.names.orchestratorNote": undefined;
   "web.channel.names.talkThread": { readonly who: string | number };
+  "web.channel.names.teammateNote": { readonly code: string | number };
   "web.channel.names.thread": undefined;
   "web.channel.newChannel": undefined;
   "web.channel.newChat": undefined;
@@ -10604,12 +10915,6 @@ export interface Messages {
   "web.issue.boardLabels.grouping.none": undefined;
   "web.issue.boardLabels.grouping.repo": undefined;
   "web.issue.boardLabels.grouping.status": undefined;
-  "web.issue.boardLabels.lane.backlog": undefined;
-  "web.issue.boardLabels.lane.canceled": undefined;
-  "web.issue.boardLabels.lane.done": undefined;
-  "web.issue.boardLabels.lane.in_progress": undefined;
-  "web.issue.boardLabels.lane.in_review": undefined;
-  "web.issue.boardLabels.lane.todo": undefined;
   "web.issue.boardLabels.newIssue": undefined;
   "web.issue.boardLabels.ordering.created": undefined;
   "web.issue.boardLabels.ordering.manual": undefined;
@@ -10703,6 +11008,7 @@ export interface Messages {
   "web.issue.detail.deleteIssue": undefined;
   "web.issue.detail.deliver": undefined;
   "web.issue.detail.discardIssue": undefined;
+  "web.issue.detail.discardQuestion": { readonly n: string | number };
   "web.issue.detail.evidence": undefined;
   "web.issue.detail.fileCount": { readonly n: string | number };
   "web.issue.detail.from": undefined;
@@ -10773,7 +11079,9 @@ export interface Messages {
   };
   "web.issue.digest.subtitle": undefined;
   "web.issue.digest.title": undefined;
+  "web.issue.digest.triageApply": undefined;
   "web.issue.digest.triageConfirm": undefined;
+  "web.issue.digest.triageConfirmAll": undefined;
   "web.issue.digest.triageDismiss": undefined;
   "web.issue.digest.triageEmpty": undefined;
   "web.issue.digest.triageTitle": undefined;
@@ -10819,6 +11127,18 @@ export interface Messages {
   "web.issue.family.openInFull": undefined;
   "web.issue.family.parent": undefined;
   "web.issue.family.subProgress": { readonly done: string | number; readonly total: string | number };
+  "web.issue.github.branches": { readonly base: string | number; readonly head: string | number };
+  "web.issue.github.checksLabel": { readonly failed: string | number; readonly passed: string | number; readonly pending: string | number };
+  "web.issue.github.group": undefined;
+  "web.issue.github.kinds.issue": undefined;
+  "web.issue.github.kinds.pull_request": undefined;
+  "web.issue.github.open": { readonly ref: string | number };
+  "web.issue.github.ref": { readonly n: string | number; readonly repo: string | number };
+  "web.issue.github.states.closed": undefined;
+  "web.issue.github.states.completed": undefined;
+  "web.issue.github.states.draft": undefined;
+  "web.issue.github.states.merged": undefined;
+  "web.issue.github.states.open": undefined;
   "web.issue.groupBy.agent": undefined;
   "web.issue.groupBy.label": undefined;
   "web.issue.groupBy.noParent": undefined;
@@ -10900,14 +11220,15 @@ export interface Messages {
   "web.issue.new.missingRepo": undefined;
   "web.issue.new.missingRuntime": undefined;
   "web.issue.new.placeholder": undefined;
-  "web.issue.new.statusHint": undefined;
   "web.issue.new.title": undefined;
   "web.issue.new.words": undefined;
   "web.issue.noHelper": undefined;
   "web.issue.orchestrator": undefined;
+  "web.issue.owner.anyone": undefined;
   "web.issue.owner.clear": undefined;
   "web.issue.owner.expertsGroup": undefined;
   "web.issue.owner.label": undefined;
+  "web.issue.owner.mine": undefined;
   "web.issue.owner.peopleGroup": undefined;
   "web.issue.owner.pick": undefined;
   "web.issue.owner.search": undefined;
@@ -10989,6 +11310,15 @@ export interface Messages {
   "web.issue.scope.label": undefined;
   "web.issue.sheet.less": undefined;
   "web.issue.sheet.more": undefined;
+  "web.issue.shortcuts.help": undefined;
+  "web.issue.shortcuts.new": undefined;
+  "web.issue.shortcuts.next": undefined;
+  "web.issue.shortcuts.open": undefined;
+  "web.issue.shortcuts.palette": undefined;
+  "web.issue.shortcuts.peek": undefined;
+  "web.issue.shortcuts.previous": undefined;
+  "web.issue.shortcuts.status": undefined;
+  "web.issue.shortcuts.title": undefined;
   "web.issue.tags.add": undefined;
   "web.issue.tags.allTags": undefined;
   "web.issue.tags.byTag": undefined;
@@ -11726,7 +12056,6 @@ export interface Messages {
   "web.library.understandTitle": { readonly name: string | number };
   "web.library.understood": undefined;
   "web.library.upload": undefined;
-  "web.library.uploading": undefined;
   "web.media.advanced": undefined;
   "web.media.cancel": undefined;
   "web.media.cancelAsk": undefined;
@@ -11938,6 +12267,7 @@ export interface Messages {
   "web.note.base.addRow": undefined;
   "web.note.base.addRowInline": undefined;
   "web.note.base.addSortRule": undefined;
+  "web.note.base.addSummary": undefined;
   "web.note.base.addView": undefined;
   "web.note.base.agentPrompt": undefined;
   "web.note.base.agentRanToast": { readonly n: string | number };
@@ -12847,11 +13177,26 @@ export interface Messages {
   "web.runtime.available": undefined;
   "web.runtime.balance": { readonly enough: boolean; readonly provider: string | number };
   "web.runtime.binPath": undefined;
-  "web.runtime.binPathHint": { readonly id: string | number };
-  "web.runtime.binPathResolved": { readonly id: string | number; readonly path: string | number };
+  "web.runtime.binPathHint": undefined;
+  "web.runtime.binPathResolved": { readonly path: string | number };
   "web.runtime.budget": undefined;
   "web.runtime.budgetHint": { readonly pi: boolean; readonly spent: string | number };
   "web.runtime.budgetLabel": undefined;
+  "web.runtime.builtInSkills.collector.description": undefined;
+  "web.runtime.builtInSkills.collector.name": undefined;
+  "web.runtime.builtInSkills.collector.summary": undefined;
+  "web.runtime.builtInSkills.notes.description": undefined;
+  "web.runtime.builtInSkills.notes.name": undefined;
+  "web.runtime.builtInSkills.notes.summary": undefined;
+  "web.runtime.builtInSkills.pages.description": undefined;
+  "web.runtime.builtInSkills.pages.name": undefined;
+  "web.runtime.builtInSkills.pages.summary": undefined;
+  "web.runtime.builtInSkills.reviewer.description": undefined;
+  "web.runtime.builtInSkills.reviewer.name": undefined;
+  "web.runtime.builtInSkills.reviewer.summary": undefined;
+  "web.runtime.builtInSkills.slides.description": undefined;
+  "web.runtime.builtInSkills.slides.name": undefined;
+  "web.runtime.builtInSkills.slides.summary": undefined;
   "web.runtime.can": undefined;
   "web.runtime.capability.accountUsage": undefined;
   "web.runtime.capability.checkUpdate": undefined;
@@ -12880,7 +13225,6 @@ export interface Messages {
   "web.runtime.inspectorShow": undefined;
   "web.runtime.inspectorTitle": undefined;
   "web.runtime.installation": undefined;
-  "web.runtime.left": { readonly pct: string | number };
   "web.runtime.library.body": undefined;
   "web.runtime.library.bodyExample": undefined;
   "web.runtime.library.bodyHint": undefined;
@@ -12969,6 +13313,8 @@ export interface Messages {
   "web.runtime.ownProcess": undefined;
   "web.runtime.queries": undefined;
   "web.runtime.quickActions": undefined;
+  "web.runtime.quota.allModels": undefined;
+  "web.runtime.quota.oauthApps": undefined;
   "web.runtime.quota.oneWeek": undefined;
   "web.runtime.quota.session": undefined;
   "web.runtime.quota.signedOut": undefined;
@@ -13007,8 +13353,9 @@ export interface Messages {
   "web.runtime.unreported": undefined;
   "web.runtime.unsupported": undefined;
   "web.runtime.unsupportedWhy": { readonly why: string | number };
+  "web.runtime.usedAndLeft": { readonly left: string | number; readonly used: string | number };
   "web.runtime.usedBy": { readonly n: string | number };
-  "web.runtime.windowLeft": { readonly label: string | number; readonly pct: string | number };
+  "web.runtime.windowUsedAndLeft": { readonly label: string | number; readonly left: string | number; readonly used: string | number };
   "web.session.hub.back": undefined;
   "web.session.hub.clear": undefined;
   "web.session.hub.clearFilter": undefined;
@@ -13063,6 +13410,7 @@ export interface Messages {
   "web.session.hub.status.interrupted": undefined;
   "web.session.hub.status.listening": undefined;
   "web.session.hub.status.resting": undefined;
+  "web.session.hub.status.unavailable": undefined;
   "web.session.hub.status.working": undefined;
   "web.session.hub.telemetry.context": { readonly pct: string | number; readonly used: string | number; readonly window: string | number };
   "web.session.hub.telemetry.contextCompact": { readonly pct: string | number };
@@ -13187,6 +13535,9 @@ export interface Messages {
   "web.setting.about.cliNotOnPath": { readonly link: string | number };
   "web.setting.about.cliReady": { readonly command: string | number };
   "web.setting.about.cliRemove": undefined;
+  "web.setting.about.cliReplace": undefined;
+  "web.setting.about.cliReplaceConsequence": { readonly link: string | number };
+  "web.setting.about.cliReplaceQuestion": undefined;
   "web.setting.about.cliTaken": { readonly link: string | number };
   "web.setting.about.copied": undefined;
   "web.setting.about.copy": undefined;
@@ -13281,6 +13632,9 @@ export interface Messages {
   "web.setting.general.island": undefined;
   "web.setting.general.islandAgentsHint": undefined;
   "web.setting.general.islandAgentsTitle": undefined;
+  "web.setting.general.islandColAgent": undefined;
+  "web.setting.general.islandColRing": undefined;
+  "web.setting.general.islandColVisibility": undefined;
   "web.setting.general.islandHint": undefined;
   "web.setting.general.islandPolicyAlertsOnly": undefined;
   "web.setting.general.islandPolicyMuted": undefined;
@@ -13300,6 +13654,11 @@ export interface Messages {
   "web.setting.general.islandTriggerAlerts": undefined;
   "web.setting.general.islandTriggerAlways": undefined;
   "web.setting.general.languageHint": undefined;
+  "web.setting.general.ringAuto": undefined;
+  "web.setting.general.ringBerry": undefined;
+  "web.setting.general.ringLeaf": undefined;
+  "web.setting.general.ringWater": undefined;
+  "web.setting.general.ringWheat": undefined;
   "web.setting.general.start": undefined;
   "web.setting.general.startHint": undefined;
   "web.setting.general.starts.farm": undefined;
@@ -13320,6 +13679,7 @@ export interface Messages {
   "web.setting.github.token": undefined;
   "web.setting.github.tokenConfigured": undefined;
   "web.setting.github.tokenHint": undefined;
+  "web.setting.github.tokenInput": undefined;
   "web.setting.github.tokenPlaceholder": undefined;
   "web.setting.integrations.chatHint": undefined;
   "web.setting.integrations.githubHint": undefined;
@@ -13336,10 +13696,10 @@ export interface Messages {
   "web.setting.mcp.configPath": undefined;
   "web.setting.mcp.copiedSnippet": undefined;
   "web.setting.mcp.copySnippet": undefined;
-  "web.setting.mcp.detected": undefined;
   "web.setting.mcp.gitExcludeHint": undefined;
   "web.setting.mcp.gitExcludeLabel": undefined;
   "web.setting.mcp.hideSnippet": undefined;
+  "web.setting.mcp.hostsTitle": undefined;
   "web.setting.mcp.httpEndpoint": undefined;
   "web.setting.mcp.install": undefined;
   "web.setting.mcp.installedToast": { readonly label: string | number };
@@ -13387,7 +13747,6 @@ export interface Messages {
   "web.setting.nav.mcp": undefined;
   "web.setting.nav.memory": undefined;
   "web.setting.nav.models": undefined;
-  "web.setting.nav.modelsVoice": undefined;
   "web.setting.nav.profile": undefined;
   "web.setting.nav.providers": undefined;
   "web.setting.nav.remote": undefined;
@@ -13433,7 +13792,6 @@ export interface Messages {
   "web.setting.source.closed": undefined;
   "web.setting.source.configure": { readonly label: string | number };
   "web.setting.source.enable": { readonly label: string | number };
-  "web.setting.source.enabled": undefined;
   "web.setting.source.everything": undefined;
   "web.setting.source.everythingHint": undefined;
   "web.setting.source.key": { readonly label: string | number };
@@ -13472,39 +13830,104 @@ export interface Messages {
   "web.shell.chat.activityThinking": { readonly n: string | number };
   "web.shell.chat.attachFile": undefined;
   "web.shell.chat.chooseModel": undefined;
+  "web.shell.chat.compactFailed": { readonly why: string | number };
+  "web.shell.chat.compacted": undefined;
+  "web.shell.chat.compactedAuto": undefined;
+  "web.shell.chat.compactedLeft": { readonly tokens: string | number };
+  "web.shell.chat.compactedManual": undefined;
+  "web.shell.chat.composerHints": undefined;
   "web.shell.chat.composerPlaceholder": { readonly runtime: string | number };
   "web.shell.chat.configFailed": { readonly why: string | number };
   "web.shell.chat.copied": undefined;
   "web.shell.chat.copy": undefined;
+  "web.shell.chat.copyMarkdown": undefined;
+  "web.shell.chat.editMessage": undefined;
+  "web.shell.chat.emptyExample1": undefined;
+  "web.shell.chat.emptyExample2": undefined;
+  "web.shell.chat.emptyExample3": undefined;
   "web.shell.chat.emptyHint": undefined;
   "web.shell.chat.emptyTitle": undefined;
+  "web.shell.chat.errorCategoryModel": undefined;
+  "web.shell.chat.errorCategoryNetwork": undefined;
+  "web.shell.chat.errorCategoryQuota": undefined;
+  "web.shell.chat.errorCategoryRateLimit": undefined;
+  "web.shell.chat.errorCategoryUnknown": undefined;
+  "web.shell.chat.hookBlocked": { readonly hook: string | number };
+  "web.shell.chat.hookFailed": { readonly hook: string | number };
+  "web.shell.chat.hookNotice": undefined;
   "web.shell.chat.interactionAnswered": undefined;
   "web.shell.chat.interactionBadge": undefined;
   "web.shell.chat.interactionConfirm": undefined;
   "web.shell.chat.interactionCustomPlaceholder": undefined;
   "web.shell.chat.interactionDecline": undefined;
   "web.shell.chat.interactionDeclined": undefined;
+  "web.shell.chat.interactionMulti": undefined;
+  "web.shell.chat.jumpToLatest": undefined;
+  "web.shell.chat.mentionEmpty": undefined;
+  "web.shell.chat.mentionTitle": undefined;
+  "web.shell.chat.modeAsk": undefined;
+  "web.shell.chat.modeAskHint": undefined;
+  "web.shell.chat.modeBypass": undefined;
+  "web.shell.chat.modeBypassHint": undefined;
+  "web.shell.chat.modeFailed": { readonly why: string | number };
+  "web.shell.chat.modePlan": undefined;
+  "web.shell.chat.modePlanHint": undefined;
   "web.shell.chat.model": undefined;
+  "web.shell.chat.nonImageDropped": { readonly name: string | number };
+  "web.shell.chat.pasteFailed": { readonly why: string | number };
+  "web.shell.chat.pastedImage": undefined;
   "web.shell.chat.permissionAllowOnce": undefined;
   "web.shell.chat.permissionAllowSession": undefined;
+  "web.shell.chat.permissionAllowed": undefined;
   "web.shell.chat.permissionBadge": undefined;
+  "web.shell.chat.permissionDenied": undefined;
   "web.shell.chat.permissionDeny": undefined;
+  "web.shell.chat.permissionDenyReasonPlaceholder": undefined;
+  "web.shell.chat.permissionMode": undefined;
+  "web.shell.chat.planApprove": undefined;
+  "web.shell.chat.planApproved": undefined;
+  "web.shell.chat.planBadge": undefined;
+  "web.shell.chat.planFeedback": { readonly words: string | number };
+  "web.shell.chat.planKeep": undefined;
+  "web.shell.chat.planKeepPlaceholder": undefined;
+  "web.shell.chat.planKept": undefined;
+  "web.shell.chat.planWaiting": undefined;
   "web.shell.chat.removeFile": { readonly name: string | number };
+  "web.shell.chat.renameTab": undefined;
   "web.shell.chat.respondFailed": { readonly why: string | number };
+  "web.shell.chat.retryCountdown": { readonly s: string | number };
+  "web.shell.chat.retryMessage": undefined;
   "web.shell.chat.runtime": undefined;
+  "web.shell.chat.runtimeReady": undefined;
+  "web.shell.chat.runtimeUnavailable": undefined;
   "web.shell.chat.send": undefined;
+  "web.shell.chat.sendDisabledEmpty": undefined;
+  "web.shell.chat.sendDisabledSending": undefined;
   "web.shell.chat.sendFailed": { readonly why: string | number };
+  "web.shell.chat.slashClear": undefined;
+  "web.shell.chat.slashCompact": undefined;
+  "web.shell.chat.slashEmpty": undefined;
+  "web.shell.chat.slashModel": undefined;
+  "web.shell.chat.slashPlan": undefined;
+  "web.shell.chat.slashTitle": undefined;
+  "web.shell.chat.startingSession": undefined;
   "web.shell.chat.statusWaiting": undefined;
   "web.shell.chat.steer": undefined;
+  "web.shell.chat.steerHints": undefined;
   "web.shell.chat.steerPlaceholder": undefined;
   "web.shell.chat.steerTag": undefined;
   "web.shell.chat.stop": undefined;
   "web.shell.chat.stopFailed": { readonly why: string | number };
+  "web.shell.chat.subagentPrompt": undefined;
+  "web.shell.chat.subagentResult": undefined;
+  "web.shell.chat.tabTitlePlaceholder": undefined;
   "web.shell.chat.telemetryCache": { readonly pct: string | number };
   "web.shell.chat.telemetryCacheTitle": undefined;
   "web.shell.chat.telemetryCached": undefined;
   "web.shell.chat.telemetryContext": { readonly pct: string | number };
   "web.shell.chat.telemetryContextTitle": undefined;
+  "web.shell.chat.telemetryCost": undefined;
+  "web.shell.chat.telemetryCostValue": { readonly last: string | number; readonly total: string | number };
   "web.shell.chat.telemetryDetails": undefined;
   "web.shell.chat.telemetryHide": undefined;
   "web.shell.chat.telemetryOutput": undefined;
@@ -13515,6 +13938,7 @@ export interface Messages {
   "web.shell.chat.telemetryTurns": { readonly tools: string | number; readonly turns: string | number };
   "web.shell.chat.telemetryUncached": undefined;
   "web.shell.chat.thinking": undefined;
+  "web.shell.chat.thinkingBeforeReply": undefined;
   "web.shell.chat.thoughtHigh": undefined;
   "web.shell.chat.thoughtLevel": undefined;
   "web.shell.chat.thoughtLow": undefined;
@@ -13523,7 +13947,10 @@ export interface Messages {
   "web.shell.chat.title": undefined;
   "web.shell.chat.todoTitle": undefined;
   "web.shell.chat.todoToolLabel": undefined;
+  "web.shell.chat.toolDiffWorkingTree": undefined;
+  "web.shell.chat.toolExit": { readonly code: string | number };
   "web.shell.chat.toolFailed": undefined;
+  "web.shell.chat.toolHiddenLines": { readonly n: string | number };
   "web.shell.chat.toolInput": undefined;
   "web.shell.chat.toolLines": { readonly n: string | number };
   "web.shell.chat.toolNoOutput": undefined;
@@ -13533,6 +13960,11 @@ export interface Messages {
   "web.shell.chat.toolOutput": undefined;
   "web.shell.chat.toolPending": undefined;
   "web.shell.chat.toolRunning": undefined;
+  "web.shell.chat.toolShell": { readonly id: string | number };
+  "web.shell.chat.turnCost": { readonly cost: string | number };
+  "web.shell.chat.turnDuration": { readonly duration: string | number };
+  "web.shell.chat.unreadCount": { readonly n: string | number };
+  "web.shell.chat.webExcerpt": undefined;
   "web.shell.fileTree.collapseAllDirs": undefined;
   "web.shell.fileTree.copyAbsPath": undefined;
   "web.shell.fileTree.copyRelPath": undefined;

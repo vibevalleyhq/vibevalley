@@ -12,9 +12,8 @@ import {
   TrajectoryWaterfallLaneValues,
 } from "@vibevalley/protocol";
 
-import { big, tookText, oneLine } from "../../infra/base/format";
+import { big, tookText, singleLine } from "../../infra/base/format";
 import { coreBridge } from "../../infra/rich";
-import { localizeRuntimeError } from "../../infra/runtimeError";
 
 export type { TrajectorySummary };
 export type RunView = TrajectoryRunView;
@@ -131,6 +130,10 @@ export function spanLabel(step: SessionEvent) {
       return t("web.shell.chat.statusWaiting");
     case "interaction/resolved":
       return t("web.shell.chat.interactionAnswered");
+    case "context/compacted":
+      return t("web.shell.chat.compacted");
+    case "hook/notice":
+      return t("web.shell.chat.hookNotice");
     case "run/start":
     case "run/end":
     case "tool/result":
@@ -164,7 +167,10 @@ export function spanTone(step: SessionEvent): string {
     case "run/start":
     case "run/end":
     case "tool/result":
+    case "context/compacted":
       return "cream-200";
+    case "hook/notice":
+      return "wheat-hover";
     case "tool/call":
       if (step.ok === false) return "berry";
       switch (step.action ?? "other") {
@@ -185,19 +191,18 @@ export function spanTone(step: SessionEvent): string {
   }
 }
 
-/** Localizes a Rust-collapsed step summary, falling back to `contextUpdate` when scaffolding-only. */
-export function localizeCollapsedSummary(rawSummary: string): string {
-  const resolved = rawSummary === "" ? t("web.session.trajectory.contextUpdate") : rawSummary;
-  return localizeRuntimeError(resolved).text;
+/** Formats a Rust-collapsed step summary, falling back to `contextUpdate` when scaffolding-only. */
+export function collapsedSummaryText(summary: string): string {
+  return summary === "" ? t("web.session.trajectory.contextUpdate") : summary;
 }
 
-/** Strips internal orchestrator prompt-injection scaffolding via Rust `VvCore` and localizes runtime errors. */
+/** Strips internal orchestrator prompt-injection scaffolding via Rust `VvCore`. */
 export function collapsedStepSummary(step: SessionEvent, body: string): string {
   const native = coreBridge()?.collapsedStepSummary;
   if (native !== undefined) {
-    return localizeCollapsedSummary(native(step.type, body));
+    return collapsedSummaryText(native(step.type, body));
   }
-  return localizeRuntimeError(oneLine(body).trim()).text;
+  return collapsedSummaryText(singleLine(body).trim());
 }
 
 /** What started a run, as its fold says it: the first word is the issue, later ones are words carried to it. */
@@ -235,6 +240,30 @@ function toolName(tool: string) {
   return at >= 0 && at + 2 < tool.length ? tool.slice(at + 2) : tool;
 }
 
+export interface RunToolSummary {
+  readonly name: string;
+  readonly failed: boolean;
+}
+
+/** Unique tool names used in a run (in first-seen order), flagging any tool with a failed call or result. */
+export function runToolsSummary(steps: readonly SessionEvent[]): readonly RunToolSummary[] {
+  const failedCalls = new Set<number>();
+  for (const s of steps) {
+    if (s.type === "tool/result" && s.ok === false && s.call !== undefined) {
+      failedCalls.add(s.call);
+    }
+  }
+  const byName = new Map<string, boolean>();
+  for (const s of steps) {
+    if (s.type !== "tool/call" || !s.tool) continue;
+    const name = toolName(s.tool);
+    if (!name) continue;
+    const failed = s.ok === false || failedCalls.has(s.seq);
+    byName.set(name, (byName.get(name) ?? false) || failed);
+  }
+  return Array.from(byName, ([name, failed]) => ({ name, failed }));
+}
+
 /** The trajectory's tag for a step; `asked` names what began a run. */
 export function tagOf(step: SessionEvent, asked?: string, issue = false): string {
   const sub = step.under !== undefined;
@@ -261,6 +290,10 @@ export function tagOf(step: SessionEvent, asked?: string, issue = false): string
       return t("web.shell.chat.statusWaiting");
     case "interaction/resolved":
       return t("web.shell.chat.interactionAnswered");
+    case "context/compacted":
+      return t("web.shell.chat.compacted");
+    case "hook/notice":
+      return t("web.shell.chat.hookNotice");
     case "tool/call":
       if (farmToolText(step.text) !== undefined) return t("web.session.runs.span.farm");
       return step.tool ? toolName(step.tool) : spanLabel(step);

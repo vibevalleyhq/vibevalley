@@ -1,5 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import { VibeValleyApi, VibeValleyApiError } from "@vibevalley/protocol";
+import { type Missing, VibeValleyApi, VibeValleyApiError } from "@vibevalley/protocol";
 import { type ApiErrorKind, BIZ_CODE_META, type BizErrorCode, type Next, type VoiceFix } from "@vibevalley/protocol/api";
 
 import { messageOf } from "./base/format";
@@ -19,6 +19,7 @@ export interface UiFault {
   readonly reason: string;
   readonly next?: readonly Next[];
   readonly settings?: VoiceFix;
+  readonly fix?: Missing;
   readonly retryable: boolean;
 }
 
@@ -45,6 +46,7 @@ export function faultOf(e: unknown): UiFault {
         reason: e.reason,
         ...(e.error?.next ? { next: e.error.next } : {}),
         ...(e.error?.settings ? { settings: e.error.settings } : {}),
+        ...(e.error?.fix ? { fix: e.error.fix } : {}),
         retryable: e.bizCode !== undefined ? BIZ_CODE_META[e.bizCode].retryable : e.tag === "VoiceCallFailed" || e.status >= 500,
       };
     }

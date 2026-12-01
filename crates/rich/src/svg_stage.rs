@@ -1,24 +1,27 @@
 //! Native `VvSvgStage` component rendering interactive Papertrails SVG architecture stages
 //! via `ImageSrc::svg_markup` + bounded `LruCache` + pointer hover/click hit-testing (zero `WKWebView`).
 
+use std::collections::BTreeMap;
 use std::hash::{Hash as _, Hasher as _};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
+use serde_json::Value;
 use vibevalley_i18n::t;
 
 use crate::cache::{CacheStats, LruCache, hash_str};
-use crate::svg_stage_hit::{PreparedSvgStage, prepare_svg_stage, render_svg_stage_overlay};
+use crate::svg_stage_hit::{PreparedSvgStage, prepare_svg_stage_with_state, render_svg_stage_overlay};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
+use crate::wire::JsonObject;
 
 const SVG_STAGE_CACHE_CAPACITY: usize = 64;
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq)]
 struct SvgStageCacheKey {
     dark: bool,
     active_step: Option<u32>,
-    state_json: Option<String>,
+    state: BTreeMap<String, Value>,
     svg_markup: String,
 }
 
@@ -29,36 +32,78 @@ fn svg_stage_cache() -> &'static Mutex<LruCache<SvgStageCacheKey, SvgStageCacheE
     CACHE.get_or_init(|| Mutex::new(LruCache::new(SVG_STAGE_CACHE_CAPACITY)))
 }
 
-fn cache_hash(svg_markup: &str, state_json: Option<&str>, active_step: Option<u32>, dark: bool) -> u64 {
+fn hash_json_value<H: std::hash::Hasher>(value: &Value, h: &mut H) {
+    match value {
+        Value::Null => 0u8.hash(h),
+        Value::Bool(b) => {
+            1u8.hash(h);
+            b.hash(h);
+        }
+        Value::Number(n) => {
+            2u8.hash(h);
+            n.hash(h);
+        }
+        Value::String(s) => {
+            3u8.hash(h);
+            s.hash(h);
+        }
+        Value::Array(items) => {
+            4u8.hash(h);
+            items.len().hash(h);
+            for item in items {
+                hash_json_value(item, h);
+            }
+        }
+        Value::Object(map) => {
+            5u8.hash(h);
+            map.len().hash(h);
+            for (k, v) in map {
+                k.hash(h);
+                hash_json_value(v, h);
+            }
+        }
+    }
+}
+
+fn cache_hash(svg_markup: &str, state: &BTreeMap<String, Value>, active_step: Option<u32>, dark: bool) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     hash_str(svg_markup).hash(&mut h);
-    state_json.hash(&mut h);
+    state.len().hash(&mut h);
+    for (k, v) in state {
+        k.hash(&mut h);
+        hash_json_value(v, &mut h);
+    }
     active_step.hash(&mut h);
     dark.hash(&mut h);
     h.finish()
 }
 
 /// Renders and caches a prepared [`PreparedSvgStage`] in a bounded LRU cache.
-pub fn cached_prepare_svg_stage(svg_markup: &str, state_json: Option<&str>, active_step: Option<u32>, dark: bool) -> Result<Arc<PreparedSvgStage>, String> {
-    let hash = cache_hash(svg_markup, state_json, active_step, dark);
+pub fn cached_prepare_svg_stage(
+    svg_markup: &str,
+    state: &BTreeMap<String, Value>,
+    active_step: Option<u32>,
+    dark: bool,
+) -> Result<Arc<PreparedSvgStage>, String> {
+    let hash = cache_hash(svg_markup, state, active_step, dark);
     if let Some(hit) = svg_stage_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
-        k.dark == dark && k.active_step == active_step && k.state_json.as_deref() == state_json && k.svg_markup == svg_markup
+        k.dark == dark && k.active_step == active_step && k.state == *state && k.svg_markup == svg_markup
     }) {
         return hit;
     }
 
-    let prepared = prepare_svg_stage(svg_markup, state_json, active_step, dark).map(Arc::new);
+    let prepared = prepare_svg_stage_with_state(svg_markup, state, active_step, dark).map(Arc::new);
     let key = SvgStageCacheKey {
         dark,
         active_step,
-        state_json: state_json.map(str::to_owned),
+        state: state.clone(),
         svg_markup: svg_markup.to_owned(),
     };
     svg_stage_cache()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .insert_by(hash, key, prepared.clone(), |k| {
-            k.dark == dark && k.active_step == active_step && k.state_json.as_deref() == state_json && k.svg_markup == svg_markup
+            k.dark == dark && k.active_step == active_step && k.state == *state && k.svg_markup == svg_markup
         });
     prepared
 }
@@ -97,9 +142,9 @@ pub enum VvSvgStageEvent {
 pub struct VvSvgStageProps {
     /// Raw SVG markup containing `data-node`, `data-step`, `data-edge-*`, or `data-bind-*` annotations.
     pub svg_markup: Prop<SharedString>,
-    /// Optional JSON object string binding dynamic SVG text, visibility, and stroke tones.
+    /// Optional state object binding dynamic SVG text, visibility, and stroke tones.
     #[prop(default)]
-    pub state_json: Prop<Option<SharedString>>,
+    pub state: Prop<Option<JsonObject>>,
     /// Optional active walkthrough step number (`0` or omitted shows all steps at full opacity).
     #[prop(default)]
     pub active_step: Prop<Option<u32>>,
@@ -123,13 +168,14 @@ pub fn VvSvgStage(props: VvSvgStageProps, cx: Scope<VvSvgStageEvent>) -> impl In
         .max_w(relative(1.0))
         .child(dynamic(move || {
             let markup = props.svg_markup.get();
-            let state_json = props.state_json.get();
+            let state = props.state.get();
             let active_step = props.active_step.get();
             let max_width = props.max_width.get();
             let is_dark = dark();
 
-            let state_slice = state_json.as_ref().map(SharedString::as_str);
-            match cached_prepare_svg_stage(markup.as_str(), state_slice, active_step, is_dark) {
+            let empty_state = BTreeMap::new();
+            let state_map = state.as_ref().map_or(&empty_state, JsonObject::as_map);
+            match cached_prepare_svg_stage(markup.as_str(), state_map, active_step, is_dark) {
                 Ok(prepared) => {
                     let intrinsic_w = prepared.width.max(1.0);
                     let intrinsic_h = prepared.height.max(1.0);

@@ -512,6 +512,65 @@ fn adler32(bytes: &[u8]) -> u32 {
     (s2 << 16) | s1
 }
 
+/// Typed SVG & optional retina PNG export result returned by [`VvRichExport`].
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct VvRichExportResult {
+    /// Whether rendering succeeded.
+    pub ok: bool,
+    /// Rendered SVG markup when `ok` is `true`.
+    pub svg: Option<SharedString>,
+    /// Optional 2x retina PNG data URL when `include_png` was requested.
+    pub png_data_url: Option<SharedString>,
+    /// Intrinsic SVG width in points.
+    pub width: Option<f64>,
+    /// Intrinsic SVG height in points.
+    pub height: Option<f64>,
+    /// Human-readable error message when `ok` is `false`.
+    pub error: Option<SharedString>,
+}
+
+/// Typed Mermaid preview result returned by [`VvRichExport::render_diagram_preview`].
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct VvDiagramPreviewResult {
+    /// Whether Mermaid rendering succeeded.
+    pub ok: bool,
+    /// Rendered SVG markup when `ok` is `true`.
+    pub svg: Option<SharedString>,
+    /// Intrinsic SVG width in points.
+    pub width: Option<f64>,
+    /// Intrinsic SVG height in points.
+    pub height: Option<f64>,
+    /// Human-readable parse/layout error when `ok` is `false`.
+    pub error: Option<SharedString>,
+}
+
+/// Typed LaTeX check result returned by [`VvRichExport::check_math`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
+pub struct VvMathCheckResult {
+    /// Whether the LaTeX expression typesets cleanly.
+    pub ok: bool,
+    /// Typesetting error detail when `ok` is `false`.
+    pub error: Option<SharedString>,
+}
+
+/// One tabular series extracted from a chart specification for CSV/table preview.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct VvChartTableSeries {
+    /// Series display name.
+    pub name: SharedString,
+    /// Numeric values aligned with `labels`.
+    pub data: Vec<f64>,
+}
+
+/// Tabular labels and series extracted from a chart specification.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct VvChartTableData {
+    /// Category labels along the primary axis.
+    pub labels: Vec<SharedString>,
+    /// Numeric series columns.
+    pub series: Vec<VvChartTableSeries>,
+}
+
 /// Native SVG & PNG export helpers for charts and Mermaid diagrams, registered on `"vibevalley/rich"`.
 #[module]
 pub struct VvRichExport;
@@ -519,77 +578,157 @@ pub struct VvRichExport;
 #[module(flat)]
 impl VvRichExport {
     /// Renders a chart spec to SVG and optional retina PNG data URL (`include_png`).
-    pub fn export_chart(spec: String, dark: bool, include_png: bool) -> String {
+    pub fn export_chart(spec: String, dark: bool, include_png: bool) -> VvRichExportResult {
         let mut parsed = match crate::engine::chart::parse_spec(&spec) {
             Ok(parsed) => parsed,
             Err(err) => {
-                return serde_json::json!({ "ok": false, "error": err.to_string() }).to_string();
+                return VvRichExportResult {
+                    ok: false,
+                    error: Some(SharedString::from(err.to_string())),
+                    ..Default::default()
+                };
             }
         };
         let options = crate::engine::chart::RenderOptions::default().with_theme(crate::engine::chart::ThemeMode::resolved(vv_chart_palette(dark)));
         let rendered = match crate::engine::chart::render(&parsed, &options) {
             Ok(r) => r,
             Err(err) => {
-                return serde_json::json!({ "ok": false, "error": err.to_string() }).to_string();
+                return VvRichExportResult {
+                    ok: false,
+                    error: Some(SharedString::from(err.to_string())),
+                    ..Default::default()
+                };
             }
         };
         let _ = &mut parsed;
         let png_data_url = if include_png {
-            rasterize_svg_to_png_data_url(&rendered.svg, 2.0).ok()
+            rasterize_svg_to_png_data_url(&rendered.svg, 2.0).ok().map(SharedString::from)
         } else {
             None
         };
-        serde_json::json!({
-            "ok": true,
-            "svg": rendered.svg,
-            "width": rendered.width,
-            "height": rendered.height,
-            "pngDataUrl": png_data_url,
-        })
-        .to_string()
+        VvRichExportResult {
+            ok: true,
+            svg: Some(SharedString::from(rendered.svg)),
+            png_data_url,
+            width: Some(rendered.width),
+            height: Some(rendered.height),
+            error: None,
+        }
     }
 
     /// Renders a Mermaid diagram to SVG and optional retina PNG data URL (`include_png`).
-    pub fn export_diagram(source: String, dark: bool, include_png: bool) -> String {
+    pub fn export_diagram(source: String, dark: bool, include_png: bool) -> VvRichExportResult {
         match crate::diagram::render_diagram(&source, dark) {
             Ok(rendered) => {
                 let png_data_url = if include_png {
-                    rasterize_svg_to_png_data_url(&rendered.svg, 2.0).ok()
+                    rasterize_svg_to_png_data_url(&rendered.svg, 2.0).ok().map(SharedString::from)
                 } else {
                     None
                 };
-                serde_json::json!({
-                    "ok": true,
-                    "svg": rendered.svg,
-                    "width": rendered.width,
-                    "height": rendered.height,
-                    "pngDataUrl": png_data_url,
-                })
-                .to_string()
+                VvRichExportResult {
+                    ok: true,
+                    svg: Some(SharedString::from(rendered.svg)),
+                    png_data_url,
+                    width: Some(f64::from(rendered.width)),
+                    height: Some(f64::from(rendered.height)),
+                    error: None,
+                }
             }
-            Err(err) => serde_json::json!({ "ok": false, "error": err.message }).to_string(),
+            Err(err) => VvRichExportResult {
+                ok: false,
+                error: Some(SharedString::from(err.message)),
+                ..Default::default()
+            },
         }
     }
 
     /// Renders a Mermaid preview SVG payload (used by interactive split editor & lightbox).
-    pub fn render_diagram_preview(source: String, dark: bool) -> String {
+    pub fn render_diagram_preview(source: String, dark: bool) -> VvDiagramPreviewResult {
         match crate::diagram::render_diagram(&source, dark) {
-            Ok(rendered) => serde_json::json!({
-                "ok": true,
-                "svg": rendered.svg,
-                "width": rendered.width,
-                "height": rendered.height,
-            })
-            .to_string(),
-            Err(err) => serde_json::json!({ "ok": false, "error": err.message }).to_string(),
+            Ok(rendered) => VvDiagramPreviewResult {
+                ok: true,
+                svg: Some(SharedString::from(rendered.svg)),
+                width: Some(f64::from(rendered.width)),
+                height: Some(f64::from(rendered.height)),
+                error: None,
+            },
+            Err(err) => VvDiagramPreviewResult {
+                ok: false,
+                error: Some(SharedString::from(err.message)),
+                ..Default::default()
+            },
         }
     }
 
-    /// Typesets a LaTeX formula and returns `{ ok }` or `{ ok: false, error }` so editors can show why it stays source.
-    pub fn check_math(source: String, display: bool) -> String {
+    /// Extracts tabular labels and numeric series from a JSON/JSONC chart specification.
+    pub fn chart_table_data(spec: String) -> Option<VvChartTableData> {
+        let parsed = crate::engine::chart::parse_spec(&spec).ok()?;
+        let (labels, series): (Vec<SharedString>, Vec<VvChartTableSeries>) = match parsed.kind {
+            ChartKind::Bar(bar) => (
+                bar.categories.into_iter().map(SharedString::from).collect(),
+                bar.series
+                    .into_iter()
+                    .map(|s| VvChartTableSeries {
+                        name: SharedString::from(s.name),
+                        data: s.data.into_iter().map(|n| n.filter(|v| v.is_finite()).unwrap_or(0.0)).collect(),
+                    })
+                    .collect(),
+            ),
+            ChartKind::Line(line) => (
+                line.categories.into_iter().map(SharedString::from).collect(),
+                line.series
+                    .into_iter()
+                    .map(|s| VvChartTableSeries {
+                        name: SharedString::from(s.name),
+                        data: s.data.into_iter().map(|n| n.filter(|v| v.is_finite()).unwrap_or(0.0)).collect(),
+                    })
+                    .collect(),
+            ),
+            ChartKind::Area(area) => (
+                area.categories.into_iter().map(SharedString::from).collect(),
+                area.series
+                    .into_iter()
+                    .map(|s| VvChartTableSeries {
+                        name: SharedString::from(s.name),
+                        data: s.data.into_iter().map(|n| n.filter(|v| v.is_finite()).unwrap_or(0.0)).collect(),
+                    })
+                    .collect(),
+            ),
+            ChartKind::Combo(combo) => {
+                let mut cols: Vec<VvChartTableSeries> = combo
+                    .bars
+                    .into_iter()
+                    .map(|s| VvChartTableSeries {
+                        name: SharedString::from(s.name),
+                        data: s.data.into_iter().map(|n| n.filter(|v| v.is_finite()).unwrap_or(0.0)).collect(),
+                    })
+                    .collect();
+                cols.extend(combo.lines.into_iter().map(|s| VvChartTableSeries {
+                    name: SharedString::from(s.name),
+                    data: s.data.into_iter().map(|n| n.filter(|v| v.is_finite()).unwrap_or(0.0)).collect(),
+                }));
+                (combo.categories.into_iter().map(SharedString::from).collect(), cols)
+            }
+            ChartKind::Pie(pie) | ChartKind::Donut(pie) => (
+                pie.slices.iter().map(|s| SharedString::from(s.label.clone())).collect(),
+                vec![VvChartTableSeries {
+                    name: SharedString::from("Value"),
+                    data: pie.slices.into_iter().map(|s| if s.value.is_finite() { s.value } else { 0.0 }).collect(),
+                }],
+            ),
+            _ => return None,
+        };
+        Some(VvChartTableData { labels, series })
+    }
+
+    /// Typesets a LaTeX formula and returns `{ ok, error? }` so editors can show why it stays source.
+    pub fn check_math(source: String, display: bool) -> VvMathCheckResult {
         match crate::math::math_render_error(&source, display) {
-            None => serde_json::json!({ "ok": true }).to_string(),
-            Some(error) => serde_json::json!({ "ok": false, "error": error }).to_string(),
+            None => VvMathCheckResult { ok: true, error: None },
+            Some(error) => VvMathCheckResult {
+                ok: false,
+                error: Some(SharedString::from(error)),
+            },
         }
     }
 

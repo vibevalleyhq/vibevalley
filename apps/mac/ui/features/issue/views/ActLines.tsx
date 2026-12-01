@@ -7,8 +7,8 @@ import { IconButton } from "../../../design/IconButton";
 import { motionClass } from "../../../design/motion";
 import { TextLink } from "../../../design/TextLink";
 import { mix } from "../../../design/tone";
+import { fixHrefOf } from "../../../infra/readiness";
 import { useIntents } from "../../../infra/state/intent";
-import { localizeIssueError } from "../model/issueError";
 import { issueMove, issueMoveOf } from "../model/moves";
 import type { PendingWords } from "../model/write";
 
@@ -28,7 +28,7 @@ export function ActLines(props: {
         <If when={move()}>
           {(m) => {
             const failed = () => m().state === "failed";
-            const moveErr = () => (m().reason ? localizeIssueError(m().reason!) : undefined);
+            const moveHref = () => (failed() ? fixHrefOf(m().fix) : undefined);
             return (
               <View
                 testID="issue-move"
@@ -49,9 +49,9 @@ export function ActLines(props: {
                   </View>
                 </If>
                 <Text class={`min-w-0 flex-1 truncate text-sm ${failed() ? "font-medium text-berry" : "text-muted"}`}>
-                  {m().state === "moving" ? t("web.issue.acts.moving") : (moveErr()?.text ?? t("web.issue.board.moveFailed"))}
+                  {m().state === "moving" ? t("web.issue.acts.moving") : (m().reason ?? t("web.issue.board.moveFailed"))}
                 </Text>
-                <If when={failed() ? moveErr()?.settingsHref : undefined}>
+                <If when={moveHref()}>
                   {(href) => (
                     <TextLink href={href()} testid="move-error-settings">
                       {t("web.issue.error.goSettings")}
@@ -71,7 +71,7 @@ export function ActLines(props: {
         <Each of={props.words ?? []} key={(w) => w.key}>
           {(w) => {
             const failed = () => w().state === "failed";
-            const wordErr = () => (w().reason ? localizeIssueError(w().reason!) : undefined);
+            const wordHref = () => (failed() ? fixHrefOf(w().fix) : undefined);
             return (
               <View
                 testID="issue-said"
@@ -94,8 +94,8 @@ export function ActLines(props: {
                   <Text class="line-clamp-3 text-sm text-ink">{w().text}</Text>
                   <If when={failed()}>
                     <View class="flex-row flex-wrap items-center gap-2">
-                      <Text class="text-xs text-berry">{wordErr()?.text ?? t("web.issue.acts.notSaid")}</Text>
-                      <If when={wordErr()?.settingsHref}>
+                      <Text class="text-xs text-berry">{w().reason ?? t("web.issue.acts.notSaid")}</Text>
+                      <If when={wordHref()}>
                         {(href) => (
                           <TextLink href={href()} testid="said-error-settings">
                             {t("web.issue.error.goSettings")}

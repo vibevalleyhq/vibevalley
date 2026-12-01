@@ -22,12 +22,12 @@ import { type Quota, quotaLevel, quotaOf, windowLabel } from "./quota";
 export { InventoryCard, mcpEntryDescription, mcpHostOf } from "./RuntimeInventoryCard";
 export { RuntimeRunStatsCard } from "./RuntimeRunStatsCard";
 
-const staminaTone = {
-  plenty: "bg-accent",
-  low: "bg-wheat",
-  gold: "bg-wheat",
-  empty: "bg-berry",
-  unknown: "bg-idle",
+const quotaTone = {
+  plenty: { bar: "bg-accent", box: "bg-ok-soft", text: "text-ok-ink" },
+  low: { bar: "bg-wheat", box: "bg-warn-soft", text: "text-warn-ink" },
+  gold: { bar: "bg-wheat", box: "bg-warn-soft", text: "text-warn-ink" },
+  empty: { bar: "bg-berry", box: "bg-bad-soft", text: "text-berry" },
+  unknown: { bar: "bg-idle", box: "bg-hover", text: "text-muted" },
 };
 
 export const capabilityLabel: Record<RuntimeCapability, string> = {
@@ -55,7 +55,7 @@ function Stamina(props: { quota: Quota; cells?: number; height: number }) {
       style={{ height: props.height }}
     >
       <Each of={Array.from({ length: cells() }, (_, i) => i)} key={(i) => i}>
-        {(i) => <View class={`flex-1 rounded-full ${i() < lit() ? staminaTone[props.quota.level] : "bg-side"}`} />}
+        {(i) => <View class={`flex-1 rounded-full ${i() < lit() ? quotaTone[props.quota.level].bar : "bg-side"}`} />}
       </Each>
     </View>
   );
@@ -126,8 +126,8 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
                       <If when={u().subscription}>
                         <View class={`flex-row items-center justify-between gap-4 px-4 py-3 ${u().windows.length > 0 ? "border-b border-line" : ""}`}>
                           <Text class="text-xs font-medium text-muted">{t("web.runtime.subscription", { tier: u().subscription ?? "" })}</Text>
-                          <View class="rounded-full bg-ok-soft px-2 py-0.5">
-                            <Text class="text-2xs font-medium text-ok-ink tabular-nums">{quota().short || "—"}</Text>
+                          <View class={`rounded-full px-2 py-0.5 ${quotaTone[quota().level].box}`}>
+                            <Text class={`text-2xs font-medium tabular-nums ${quotaTone[quota().level].text}`}>{quota().short || "—"}</Text>
                           </View>
                         </View>
                       </If>
@@ -155,7 +155,9 @@ export function Usage(props: { info: RuntimeInfo; terminalDirectory?: string | u
 const pct = (n: number) => String(Math.round(n * 100) / 100);
 
 function Window(props: { window: UsageWindow; last: boolean }) {
-  const left = () => 100 - props.window.usedPercent;
+  const used = () => Math.max(0, Math.min(100, props.window.usedPercent));
+  const left = () => Math.max(0, Math.min(100, 100 - used()));
+  const level = () => quotaLevel(left());
   const label = () => windowLabel(props.window.label);
   return (
     <View class={`gap-2 px-4 py-3 ${props.last ? "" : "border-b border-line"}`}>
@@ -165,18 +167,20 @@ function Window(props: { window: UsageWindow; last: boolean }) {
           {(at) => <Text class="shrink-0 text-xs text-faint tabular-nums">{t("web.runtime.resets", { moment: momentText(at()) })}</Text>}
         </If>
       </View>
-      {/* The bar runs up to its value so the number reads as this bar's. */}
+      {/* The bar consistently draws the used share; low remaining quota (<15%, including <10%) uses the warning color. */}
       <View testID={`runtime-quota-row-${props.window.label}`} class="flex-row items-center gap-3">
         <Stamina
           quota={{
-            level: quotaLevel(left()),
-            fill: left() / 100,
+            level: level(),
+            fill: used() / 100,
             short: `${pct(left())}%`,
-            text: t("web.runtime.windowLeft", { label: label(), pct: pct(left()) }),
+            text: t("web.runtime.windowUsedAndLeft", { label: label(), used: pct(used()), left: pct(left()) }),
           }}
           height={8}
         />
-        <Text class="w-16 shrink-0 text-right text-xs font-medium text-ink tabular-nums">{t("web.runtime.left", { pct: pct(left()) })}</Text>
+        <Text class={`shrink-0 text-right text-xs font-medium tabular-nums ${level() === "empty" ? "text-berry" : "text-ink"}`}>
+          {t("web.runtime.usedAndLeft", { used: pct(used()), left: pct(left()) })}
+        </Text>
       </View>
     </View>
   );
@@ -293,8 +297,7 @@ export function SettingsCard(props: { info: RuntimeInfo; onSaved: (got: RuntimeI
   };
   const binPathHint = () => {
     const cmd = resolvedCommand();
-    const upper = props.info.id.toUpperCase();
-    return cmd ? t("web.runtime.binPathResolved", { path: cmd, id: upper }) : t("web.runtime.binPathHint", { id: upper });
+    return cmd ? t("web.runtime.binPathResolved", { path: cmd }) : t("web.runtime.binPathHint");
   };
   return (
     <SettingsGroup

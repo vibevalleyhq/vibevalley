@@ -87,12 +87,12 @@ export const agentPlayScenario = defineScenario({
         parentId: "grp_lane1",
         x: 72,
         y: 132,
-        w: 228,
+        w: 248,
         h: 102,
         badge: "9/9 签发",
         title: "秋招 Offer 定级归档",
         body: "首批 6 名同学入职资料与保密协议审核完成",
-        fill: "water",
+        fill: "leaf",
       },
     };
 

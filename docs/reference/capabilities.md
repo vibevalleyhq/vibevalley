@@ -126,6 +126,7 @@ GitHub 的检测：gh 装没装、登没登录
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
 |---|---|---|---|---|---|---|
 | `issue.conversation.get` | 任务讨论串的位置 | `/api/v1/issue/conversation/get` | ✓ | ✓ |   |   |
+| `issue.github.list` | cap.op.issue.github.list | `/api/v1/issue/github/list` | ✓ | ✓ |   |   |
 | `issue.comment.create` | 给任务带一句话，交给它最新的执行会话 | `/api/v1/issue/comment/create` | ✓ | ✓ | ✓ |   |
 | `issue.diff.get` | 看任务的改动：提交、文件和 diff | `/api/v1/issue/diff/get` | ✓ | ✓ | ✓ |   |
 | `issue.history.list` | 任务和它们的执行会话历史，缺了记录的也列出 | `/api/v1/issue/history/list` | ✓ | ✓ |   |   |

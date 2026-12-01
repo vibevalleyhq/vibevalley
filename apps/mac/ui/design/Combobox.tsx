@@ -154,11 +154,12 @@ export function Combobox<V extends string = string>(props: ComboboxProps<V>) {
           </View>
         </If>
       }
-      inputClass={`min-w-16 flex-1 bg-transparent text-ink placeholder:text-faint ${textClass()} ${isMulti() ? "h-6 px-1" : ""}`}
+      inputClass={`${selectedChips().length > 0 ? "min-w-16" : "min-w-0"} flex-1 bg-transparent text-ink placeholder:text-faint ${textClass()} ${isMulti() ? "h-6 px-1" : ""}`}
       class={[
         "min-w-0 flex-row rounded-md border",
         isMulti()
-          ? `${props.size === "control" ? "min-h-7 py-0.5" : "min-h-8 py-1"} flex-wrap items-center gap-1 px-1.5`
+          ? // Padding leaves exactly the 24px chip/input line inside the border, so an empty picker is as tall as a single-value one.
+            `${props.size === "control" ? "min-h-7 py-px" : "min-h-8 py-0.5"} ${selectedChips().length > 0 ? "flex-wrap" : "flex-nowrap"} items-center gap-1 px-1.5`
           : props.size === "control"
             ? "h-7 items-center gap-1.5 px-2"
             : "h-8 items-center gap-1.5 px-2.5",

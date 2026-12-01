@@ -1,4 +1,3 @@
-import { t } from "@vibevalley/i18n";
 import { type Agent, type AgentProblem, DEFAULT_ORCHESTRATOR, type RuntimeInfo } from "@vibevalley/protocol";
 
 import { api } from "./api";
@@ -12,19 +11,13 @@ export interface LocalizedAgentProblem {
   readonly fixHref?: string | undefined;
 }
 
-const DEEPSEEK_KEY_RE = /no\s+deepseek\s+api\s+key\s+is\s+set/iu;
-const GENERIC_API_KEY_RE = /no\s+api\s+key\s+is\s+set/iu;
-
-/** Localizes raw English engine readiness errors and attaches the matching settings route when actionable. */
-export function localizeAgentProblem(raw: string): LocalizedAgentProblem {
-  if (DEEPSEEK_KEY_RE.test(raw)) {
-    const fix = fixOf("deepseekKey");
-    return { text: fix.words, fixHref: fix.href };
+/** Projects a typed server `AgentProblem` into display copy and its settings route when actionable. */
+export function agentProblemView(problem: AgentProblem): LocalizedAgentProblem {
+  if (problem.fix !== undefined) {
+    const fix = fixOf(problem.fix);
+    return { text: problem.text || fix.words, fixHref: fix.href };
   }
-  if (GENERIC_API_KEY_RE.test(raw)) {
-    return { text: t("web.agent.missingApiKey"), fixHref: fixOf("deepseekKey").href };
-  }
-  return { text: raw };
+  return { text: problem.text };
 }
 
 export type AgentReadinessStatus = "ready" | "warn" | "error" | "checking";
@@ -139,8 +132,8 @@ export function useWorkAgentReadiness(enabled = true) {
       const rt = runtimeList.find((r) => r.id === agent.runtime);
       const runtimeLabel = rt?.preset.label ?? agent.runtime;
       const rawProblems = byId.get(agent.id) ?? [];
-      const errors = rawProblems.filter((p) => p.level === "error").map((p) => localizeAgentProblem(p.text));
-      const warnings = rawProblems.filter((p) => p.level === "warn").map((p) => localizeAgentProblem(p.text));
+      const errors = rawProblems.filter((p) => p.level === "error").map(agentProblemView);
+      const warnings = rawProblems.filter((p) => p.level === "warn").map(agentProblemView);
       const problems = [...errors, ...warnings];
       const status: AgentReadinessStatus = pending
         ? "checking"

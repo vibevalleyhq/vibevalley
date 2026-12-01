@@ -325,17 +325,11 @@ export const between = (given: { readonly ids: readonly string[]; readonly from:
   return out;
 };
 
+export { durationText } from "../../infra/base/format";
+
 export const extOf = (name: string): string => {
   const found = /[^./][^/]*\.([^./]+)$/u.exec(name);
   return found?.[1] === undefined ? "" : found[1].toUpperCase();
-};
-
-const pad = (s: string) => s.padStart(2, "0");
-
-export const durationText = (seconds: number): string => {
-  const s = Math.max(0, Math.round(seconds));
-  const two = (n: number) => pad(String(n));
-  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
 };
 
 export interface Names {

@@ -22,6 +22,7 @@ import { issueId, noteId } from "@vibevalley/protocol/schema";
 
 import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
+import { IconButton } from "../../design/IconButton";
 import { Lightbox, type Picture } from "../../design/Lightbox";
 import { motionClass, motionOff, popupTransition } from "../../design/motion";
 import { SkeletonLines } from "../../design/Skeleton";
@@ -1003,9 +1004,8 @@ export function BlockDocView(props: BlockDocViewProps) {
               </Text>
             </If>
             <If when={stats().slideCount > 1 && props.onOpenPresenter !== undefined}>
-              <Button size="compact" tone="quiet" icon="present" testID="doc-presenter-btn" onPress={() => props.onOpenPresenter?.()}>
-                {t("web.note.doc.presenter")}
-              </Button>
+              {/* An icon, not a labelled button: a label here pushed the title's last character onto a line of its own. */}
+              <IconButton icon="present" size={16} label={t("web.note.doc.presenter")} testid="doc-presenter-btn" onClick={() => props.onOpenPresenter?.()} />
             </If>
           </View>
         </View>
@@ -1298,6 +1298,7 @@ export function BlockDocView(props: BlockDocViewProps) {
                       onCreateIssueFromBlock={props.onCreateIssueFromBlock}
                       onOpenNote={props.onOpenNote}
                       onOpenIssue={props.onOpenIssue}
+                      outlineShown={!embedded() && showOutlineRail()}
                       onScrollToBlock={(targetId) => {
                         highlightedBlockId.set(targetId);
                         requestFocus({ blockId: targetId, caret: "end" });

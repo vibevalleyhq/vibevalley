@@ -123,6 +123,8 @@ interface BlockItemProps {
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
   readonly onScrollToBlock?: ((blockId: string) => void) | undefined;
+  /** The page's outline rail is showing, so an in-doc table of contents starts folded. */
+  readonly outlineShown?: boolean | undefined;
   readonly onOpenLightbox?: ((pic: Picture) => void) | undefined;
   readonly onOpenMediaLightbox?: ((blockId: string) => void) | undefined;
   readonly annotationIndex?: DocAnnotationIndex | undefined;
@@ -315,6 +317,7 @@ function renderNestedChild(child: () => DocBlock, props: BlockItemProps, prevChi
       onOpenIssue={props.onOpenIssue}
       onRequestAiImage={props.onRequestAiImage}
       onScrollToBlock={props.onScrollToBlock}
+      outlineShown={props.outlineShown}
       onOpenLightbox={props.onOpenLightbox}
       onOpenMediaLightbox={props.onOpenMediaLightbox}
       annotationIndex={props.annotationIndex}
@@ -527,6 +530,7 @@ function renderBlockContent(blockType: BlockType, props: BlockItemProps): JSX.El
               allBlocks={props.allBlocks}
               onUpdate={(next) => props.onUpdateBlock(b().id, next)}
               onScrollToBlock={props.onScrollToBlock}
+              outlineShown={props.outlineShown}
             />
           )}
         </If>

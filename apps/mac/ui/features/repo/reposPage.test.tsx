@@ -158,9 +158,9 @@ test("ReposPage displays SSOT repo health status badge and breakdown card", asyn
     host: fake.options,
   });
 
-  await fake.pumpUntil(app, () => app.count("id:repo-health-badge") === 1 && app.count("id:repo-health-card") === 1);
+  await fake.pumpUntil(app, () => app.count("id:repo-health-card") === 1);
+  expect(app.count("id:repo-health-badge")).toBe(0);
   expect(app.count("id:repo-health-card-badge")).toBe(0);
-  expect(app.shows("id:repo-health-badge >> text:Off track")).toBe(true);
   expect(app.shows("id:repo-health-card >> text:Open")).toBe(true);
   expect(app.texts().some((line) => line === "Open 4")).toBe(false);
   expect(app.texts().some((line) => line.includes("Stuck issues need attention"))).toBe(true);
@@ -185,7 +185,8 @@ test("ReposPage displays SSOT repo health status badge and breakdown card", asyn
 
   // On-track repos omit redundant reason tautology and duplicate card badge.
   await app.press("id:list-row-beta");
-  await fake.pumpUntil(app, () => app.shows("id:repo-health-badge >> text:On track"));
+  await fake.pumpUntil(app, () => app.count("id:repo-risk-overdue") === 0);
+  expect(app.count("id:repo-health-badge")).toBe(0);
   expect(app.count("id:repo-health-card-badge")).toBe(0);
   expect(app.texts().some((line) => line.includes("Healthy and moving smoothly"))).toBe(false);
   expect(app.count("id:repo-risk-overdue")).toBe(0);
