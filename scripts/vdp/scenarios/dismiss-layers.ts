@@ -1,6 +1,8 @@
 import type { NoteId } from "@vibevalley/protocol";
 import { defineScenario, type VdpScenarioContext } from "@vibevalley/vdp";
 
+import { seedNoteShowcase } from "../fixtures/note.ts";
+
 // #339: every transient surface is a layer on one stack. Real mouse presses (Input.dispatchMouse) outside each kind:
 // an inline edit commits and lets the press through, a popover closes and swallows it, a selection clears, and one press
 // dismisses one layer.
@@ -47,6 +49,8 @@ function assertThat(cond: boolean, message: string): void {
  * The open layers, bottom first, as `kind:name` words (apps/mac/ui/app/Workbench.tsx registers `layer-stack`). The
  * stack says what is open: a cell editor, a popover and a picker are layers while they show.
  */
+const present = async (v: VdpScenarioContext, testId: string) => (await v.query({ testId })).count > 0;
+
 async function stackOf(v: VdpScenarioContext): Promise<string> {
   const node = (await v.query({ testId: "layer-stack" })).nodes[0];
   return (node?.text ?? "").trim();
@@ -174,6 +178,138 @@ export const dismissLayersScenario = defineScenario({
     await v.settle(200);
     const afterOutside = await stackOf(v);
     v.check("outside-grid-clears-selection", afterOutside === "", `layers after a press outside the grid: "${afterOutside}"`);
+
+    // The same frames in the other theme: a selected cell, its editor, an open popover.
+    const other = theme === "dark" ? "light" : "dark";
+    await v.theme(other);
+    await v.clickTestId(cell("r3", TITLE));
+    await waitStack(v, SELECTED);
+    await v.shot(`05-dismiss-selected-${other}`, { label: `Selected cell (${other})`, settleMs: 80 });
+    await v.key("enter");
+    await waitStack(v, EDIT);
+    await v.shot(`06-dismiss-editing-${other}`, { label: `Editing in place (${other})`, settleMs: 80 });
+    await v.key("escape");
+    await waitStack(v, SELECTED);
+    await v.key("escape");
+    await waitStack(v, "");
+    await v.clickTestId(cell("r1", STAGE), { offsetY: -32 });
+    await waitStack(v, "floating:base-column");
+    await v.shot(`07-dismiss-popover-${other}`, { label: `Column popover open (${other})`, settleMs: 80 });
+    await v.key("escape");
+    await waitStack(v, "");
+    await v.theme(theme);
+
+    const ids = await seedNoteShowcase(v);
+
+    // Doc menus: the slash menu closes on a press outside and swallows it; the link menu closes on Escape.
+    const doc = await v.rpc("note.create", {
+      title: "Layer menus",
+      noteType: "doc",
+      content: JSON.stringify({
+        version: 1,
+        blocks: [
+          { id: "dl_h1", type: "heading", level: 1, text: "Menus" },
+          { id: "dl_p1", type: "prose", text: "Start" },
+        ],
+      }),
+    });
+    await v.nav(`/notes/${doc.id}`);
+    await v.waitRoute(`/notes/${doc.id}`);
+    await v.wait("note-block-doc-view");
+    await v.settle(150);
+    const prose = (await present(v, "doc-block-input-dl_p1")) ? "doc-block-input-dl_p1" : "doc-prose-rich-dl_p1";
+    const proseAt = await v.clickTestId(prose, { offsetX: 120 });
+    await v.settle(80);
+    await v.key("end");
+    await v.type(" /");
+    const slash = await waitStack(v, "floating:doc-slash-menu");
+    v.check("slash-menu-is-floating-layer", slash === "floating:doc-slash-menu", `layers after typing /: "${slash}"`);
+    await v.shot(`08-dismiss-slash-menu-${theme}`, { label: `Slash menu open (${theme})`, settleMs: 60 });
+    await v.click(Math.round(proseAt.x), Math.round(proseAt.bounds.y + 260));
+    await v.settle(200);
+    const afterSlash = await stackOf(v);
+    v.check("slash-menu-outside-press-closes", afterSlash === "", `layers after a press outside the slash menu: "${afterSlash}"`);
+    await v.clickTestId(prose, { offsetX: 120 });
+    await v.settle(80);
+    await v.key("end");
+    await v.type(" [[");
+    const link = await waitStack(v, "floating:doc-wikilink-menu");
+    v.check("link-menu-is-floating-layer", link === "floating:doc-wikilink-menu", `layers after typing [[: "${link}"`);
+    await v.key("escape");
+    const afterLink = await waitStack(v, "");
+    v.check("link-menu-escape-closes", afterLink === "", `layers after Escape on the link menu: "${afterLink}"`);
+
+    // The composer's mention list: a press on a channel filter closes it and does not switch the filter.
+    await v.nav(`/chat/${encodeURIComponent(ids.channelId)}`);
+    await v.waitRoute("/chat");
+    await v.wait("composer-input");
+    await v.settle(150);
+    await v.clickTestId("composer-input");
+    await v.settle(80);
+    await v.type("@");
+    const mentions = await waitStack(v, "floating:mentions");
+    v.check("mention-list-is-floating-layer", mentions === "floating:mentions", `layers after typing @: "${mentions}"`);
+    await v.shot(`09-dismiss-mentions-${theme}`, { label: `Mention list open (${theme})`, settleMs: 60 });
+    await v.clickTestId("chat-filter-direct");
+    await v.settle(200);
+    const afterMentions = await stackOf(v);
+    v.check("mention-outside-press-closes", afterMentions === "", `layers after a press outside the mention list: "${afterMentions}"`);
+    await v.key("escape");
+
+    // An inline edit outside Base: the issue title commits on a press outside it.
+    const issueId = ids.issueIds[0]!;
+    await v.nav(`/issues/${issueId}`);
+    await v.waitRoute(`/issues/${issueId}`);
+    await v.wait("issue-title-trigger");
+    await v.settle(150);
+    const titleAt = await v.clickTestId("issue-title-trigger");
+    const titleEdit = await waitStack(v, "edit:todo-title");
+    v.check("issue-title-is-edit-layer", titleEdit.startsWith("edit:"), `layers while renaming: "${titleEdit}"`);
+    await v.key("cmd-right");
+    await v.type(" renamed");
+    await v.click(Math.round(titleAt.x), Math.round(titleAt.bounds.y + titleAt.bounds.height + 160));
+    await v.settle(200);
+    let title = "";
+    for (let i = 0; i < 40 && !title.endsWith(" renamed"); i++) {
+      title = (await v.rpc("issue.get", { id: issueId })).title;
+      if (!title.endsWith(" renamed")) await v.settle(50);
+    }
+    const afterTitle = await stackOf(v);
+    v.check("issue-title-outside-press-commits", title.endsWith(" renamed") && afterTitle === "", `title: ${JSON.stringify(title)}; layers: "${afterTitle}"`);
+
+    // Issue rows: j picks a row; a press outside the cards lets it go.
+    await v.nav("/issues");
+    await v.waitRoute("/issues");
+    await v.wait("issue-view-board");
+    await v.settle(200);
+    await v.key("j");
+    const row = await waitStack(v, "selection:issue-rows");
+    v.check("issue-row-is-selection-layer", row === "selection:issue-rows", `layers after j: "${row}"`);
+    // The empty stretch of the left rail between the places and settings: outside the cards, and no title-bar drag area.
+    await v.clickTestId("place-team", { offsetY: 140 });
+    await v.settle(200);
+    const afterRow = await stackOf(v);
+    v.check("issue-row-outside-press-clears", afterRow === "", `layers after a press outside the cards: "${afterRow}"`);
+
+    // A wrapped Select: a press on another settings section closes it and does not navigate there.
+    await v.nav("/settings/appearance");
+    await v.waitRoute("/settings/appearance");
+    await v.wait("mono-font-trigger");
+    await v.settle(150);
+    await v.clickTestId("mono-font-trigger");
+    const select = await waitStack(v, "floating:select");
+    v.check("select-is-floating-layer", select === "floating:select", `layers with the font select open: "${select}"`);
+    await v.shot(`10-dismiss-select-${theme}`, { label: `Select open (${theme})`, settleMs: 60 });
+    await v.clickTestId("settings-section-general");
+    await v.settle(250);
+    const afterSelect = await stackOf(v);
+    const state = await v.state();
+    const routeAfter = typeof state === "object" && state !== null && "route" in state && typeof state.route === "string" ? state.route : "";
+    v.check(
+      "select-press-swallowed",
+      afterSelect === "" && routeAfter.startsWith("/settings/appearance"),
+      `layers: "${afterSelect}"; route after the press: ${routeAfter} (general means the press went through)`,
+    );
 
     const failed = v.checks.filter((c) => !c.passed).map((c) => c.name);
     assertThat(failed.length === 0, `failed checks: ${failed.join(", ")}`);

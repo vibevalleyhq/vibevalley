@@ -1,8 +1,9 @@
-import { computed, signal, Text, View, type InputRef, type JSX } from "nsh";
+import { computed, signal, Text, View, type InputRef, type JSX, type ViewRef } from "nsh";
 import { Input, Select as Base } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
 
+import { useDesignProbe } from "./host";
 import { Icon } from "./Icon";
 import { EditSession, usePlatformPopup } from "./Layer";
 import { motionClass, popupTransition } from "./motion";
@@ -259,6 +260,11 @@ export function Select<V extends string>(props: {
     if (tinted()) return "font-medium text-ok-ink";
     return "text-ink";
   };
+  let selectTrigger: ViewRef | undefined;
+  useDesignProbe(
+    () => (props.testid ? `${props.testid}-trigger` : undefined),
+    () => ({ role: "button", getRef: () => selectTrigger }),
+  );
   const popup = usePlatformPopup(() => "select", { open: () => props.open, defaultOpen: () => undefined, onOpenChange: (e) => props.onOpenChange?.(e.open) });
   return (
     <>
@@ -320,6 +326,9 @@ export function Select<V extends string>(props: {
         class={props.class}
         trigger={
           <View
+            ref={(el) => {
+              selectTrigger = el;
+            }}
             testID={props.testid ? `${props.testid}-trigger` : undefined}
             accessibilityState={{ busy: props.state === "pending", invalid: props.state === "failed" }}
             class={[

@@ -1,4 +1,4 @@
-import { Clipboard, computed, signal, Text, View, type InputRef } from "nsh";
+import { Clipboard, computed, signal, Text, View, type InputRef, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { list, t } from "@vibevalley/i18n";
@@ -29,6 +29,7 @@ import { plainText } from "../../../infra/rich";
 import { Link as A, useRouter } from "../../../infra/router";
 import { createEffect, createMemo, untrack } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import { IssueBodyEditor, issueLinksQuery, IssueNotes, noteHref, useNotes } from "../../note";
 import { SubagentProgress } from "../../session";
 import { createIssueActs } from "../model/acts";
@@ -918,6 +919,8 @@ function IssueTitle(props: { shown: string; full: string; editable: boolean; sta
     },
     { defer: true },
   );
+  let titleTrigger: ViewRef | undefined;
+  useVdpNode({ testId: "issue-title-trigger", role: "button", getRef: () => titleTrigger });
   let typed = "";
   const finish = (keep: boolean) => {
     if (!editing()) return;
@@ -942,6 +945,9 @@ function IssueTitle(props: { shown: string; full: string; editable: boolean; sta
               }
             >
               <View
+                ref={(el) => {
+                  titleTrigger = el;
+                }}
                 role="button"
                 testID="issue-title-trigger"
                 accessibilityLabel={t("web.issue.detail.rename")}

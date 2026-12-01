@@ -1,4 +1,4 @@
-import { computed, effect, keymap, signal, Text, View, type InputRef } from "nsh";
+import { computed, effect, keymap, signal, Text, View, type InputRef, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -17,6 +17,7 @@ import { createAct } from "../../../infra/act";
 import { api } from "../../../infra/api";
 import { useQueryClient } from "../../../infra/query";
 import { untrack } from "../../../infra/solid";
+import { useVdpNode } from "../../../infra/vdpProbe";
 
 export const criteriaList = (text: string) =>
   text
@@ -378,6 +379,8 @@ export function TodoCriteriaSection(props: {
 /** Preview-first wrapping draft title with isomorphic view/edit box model (0px vertical shift). */
 export function TodoTitle(props: { value: string; editable: boolean; onCommit: (title: string) => void }) {
   const editing = signal(false);
+  let titleTrigger: ViewRef | undefined;
+  useVdpNode({ testId: "issue-title-trigger", role: "button", getRef: () => titleTrigger });
   let typed = "";
   const finish = (keep: boolean) => {
     if (!editing()) return;
@@ -400,6 +403,9 @@ export function TodoTitle(props: { value: string; editable: boolean; onCommit: (
           }
         >
           <View
+            ref={(el) => {
+              titleTrigger = el;
+            }}
             role="button"
             testID="issue-title-trigger"
             accessibilityLabel={t("web.issue.detail.rename")}

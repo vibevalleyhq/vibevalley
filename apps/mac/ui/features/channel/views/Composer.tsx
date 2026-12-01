@@ -26,6 +26,7 @@ import { createDictation } from "../../../infra/dictation";
 import { useCollabSlice, useSessionsSlice } from "../../../infra/frame";
 import { useRouter } from "../../../infra/router";
 import { useIntents } from "../../../infra/state/intent";
+import { useVdpNode } from "../../../infra/vdpProbe";
 import { activeNoteViewContext, clearActiveNoteViewContext, noteChatFocus } from "../../note";
 import { MicWaveform } from "../../voice";
 import {
@@ -258,6 +259,7 @@ export function Composer(props: {
   });
   let inputRef: InputRef | undefined;
   let composerRef: ViewRef | undefined;
+  useVdpNode({ testId: "composer-input", role: "textbox", getRef: () => inputRef });
   const initialPrefill = untracked(prefilled)?.seq ?? 0;
   effect(() => {
     const req = prefilled();
