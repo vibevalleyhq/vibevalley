@@ -1080,11 +1080,11 @@ export function BaseView(props: BaseViewProps) {
                                       onPress={() => selectedRowId.set(row().id)}
                                       class="relative h-6 min-w-0 flex-1 items-center justify-center rounded-xs hover:bg-selected"
                                     >
-                                      <Text
-                                        class={`text-2xs text-faint tabular-nums ${props.onMutateRow !== undefined ? "group-hover:opacity-0 group-focus-within:opacity-0" : ""}`}
+                                      <View
+                                        class={`absolute inset-0 items-center justify-center ${props.onMutateRow !== undefined ? "group-hover:opacity-0 group-focus-within:opacity-0" : ""}`}
                                       >
-                                        {String(idx() + 1)}
-                                      </Text>
+                                        <Text class="text-2xs text-faint tabular-nums">{String(idx() + 1)}</Text>
+                                      </View>
                                       <If when={props.onMutateRow !== undefined}>
                                         <RowGrip />
                                       </If>
