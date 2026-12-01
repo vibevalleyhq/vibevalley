@@ -4,13 +4,13 @@
 use std::collections::HashSet;
 
 use serde_json::json;
-use vibevalley_core::collab::doc::block_text_key;
-use vibevalley_core::collab::{
+use vibevalley_note::collab::doc::block_text_key;
+use vibevalley_note::collab::{
     CollabDoc, CommitMeta, DEFAULT_PRESENCE_TTL_MS, HTML_TEXT_KEY, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, SuggestionSpan,
     coalesce_suggestions, decode_frontiers, decode_version_vector, encode_frontiers, encode_version_vector,
 };
-use vibevalley_core::note::doc::DocDocument;
-use vibevalley_core::note::{presence_highlight_from_payloads, presence_highlight_script};
+use vibevalley_note::doc::DocDocument;
+use vibevalley_note::{presence_highlight_from_payloads, presence_highlight_script};
 use vibevalley_protocol::{BlockKind, DocBlock, DocMutationOp, JsNumber};
 
 fn sample_presence(id: &str, name: &str, updated_at: i64) -> PresencePayload {

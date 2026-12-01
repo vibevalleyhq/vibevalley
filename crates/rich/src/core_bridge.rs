@@ -3,7 +3,8 @@
 //! Contract values cross as [`Wire`] (plain JS objects typed by the generated contract), never as JSON strings.
 
 use nsh_core::prelude::module;
-use vibevalley_core::{brief, compare, note, repo, rules, tool_preview, trajectory};
+use vibevalley_core::{brief, compare, repo, rules, status, tool_preview, trajectory};
+use vibevalley_note as note;
 
 use crate::issue_chip;
 use vibevalley_protocol::{
@@ -78,23 +79,23 @@ impl VvCore {
         issue_chip::set_directory(&issues.0)
     }
 
-    /// `text` cut at its wikilinks by the one Rust parser (`vibevalley_core::note::links::wikilink_segments`).
+    /// `text` cut at its wikilinks by the one Rust parser (`vibevalley_note::links::wikilink_segments`).
     pub fn wikilink_segments(text: String) -> Wire<Vec<WikiSegment>> {
         Wire(note::links::wikilink_segments(&text))
     }
 
-    /// Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`.
+    /// Converts Markdown text into canonical doc blocks via `vibevalley_note::doc::markdown_to_blocks`.
     pub fn markdown_to_blocks(markdown: String) -> Wire<Vec<DocBlock>> {
         Wire(note::doc::markdown_to_blocks(&markdown))
     }
 
-    /// Renders doc blocks as Markdown via `vibevalley_core::note::doc::blocks_to_markdown`.
+    /// Renders doc blocks as Markdown via `vibevalley_note::doc::blocks_to_markdown`.
     pub fn blocks_to_markdown(blocks: Wire<Vec<DocBlock>>) -> String {
         note::doc::blocks_to_markdown(&blocks.0)
     }
 
     /// The number each sibling block shows in a numbered list, given whether each sibling is `numbered`, in order; 0
-    /// for a block that is not (`vibevalley_core::note::doc::list_ordinals`).
+    /// for a block that is not (`vibevalley_note::doc::list_ordinals`).
     pub fn doc_list_ordinals(numbered: Vec<bool>) -> Vec<u32> {
         note::doc::list_ordinals(numbered)
     }
@@ -107,7 +108,7 @@ impl VvCore {
         tag: Option<String>,
         limit: Option<u32>,
     ) -> Wire<Vec<Issue>> {
-        Wire(note::doc::issue_list_issues(
+        Wire(status::issue_list_issues(
             &issues.0,
             repo.as_deref(),
             status.map(|s| s.0),
@@ -121,7 +122,7 @@ impl VvCore {
         cell.map(|c| note::base::cell_as_text(&c.0)).unwrap_or_default()
     }
 
-    /// Whether a board or gallery card draws the cell (`vibevalley_core::note::base::card_shows_cell`).
+    /// Whether a board or gallery card draws the cell (`vibevalley_note::base::card_shows_cell`).
     pub fn base_card_shows_cell(kind: Wire<BaseColumnKind>, cell: Option<Wire<BaseCellValue>>) -> bool {
         note::base::card_shows_cell(kind.0, cell.as_ref().map(|c| &c.0))
     }
@@ -178,7 +179,7 @@ impl VvCore {
         vibevalley_core::channel::rank_switch_targets(&targets.0, &query, max as usize, crate::engine::pinyin::match_continuous)
     }
 
-    /// True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_core::note::path::is_text_file`).
+    /// True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_note::path::is_text_file`).
     pub fn is_text_mime(mime: String, path: String) -> bool {
         note::path::is_text_file(&mime, &path)
     }

@@ -1,7 +1,7 @@
 import type { MediaAudioSegment, MediaSpeakersRequest } from "@vibevalley/protocol";
 
 export function supportsStreamingTranscription(model: string | undefined) {
-  return model === "moss-transcribe-diarize-pro" || model === "moss-transcribe-diarize-pro-2026-07-03";
+  return Boolean(model && model.startsWith("moss-transcribe-diarize-"));
 }
 
 export function dialogueComplete(speakers: MediaSpeakersRequest["speakers"], segments: MediaSpeakersRequest["segments"]) {

@@ -8,13 +8,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use vibevalley_protocol::{
-    BlockKind, ColumnAlign, CompareImage, CompareSpec, DocBlock, DocMutationOp, DocView, EntityKind, Issue, IssueFilter, IssueStatus, JsNumber, MediaKind,
-    NoteLinkRef, RelationKind,
+    BlockKind, ColumnAlign, CompareImage, CompareSpec, DocBlock, DocMutationOp, DocView, EntityKind, JsNumber, MediaKind, NoteLinkRef, RelationKind,
+    parse_compare_spec,
 };
 
-use crate::compare::parse_compare_spec;
-use crate::note::annotation::{doc_annotation_summary, extract_annotation_links};
-use crate::note::links::{dedup_links, extract_markdown_links};
+use crate::annotation::{doc_annotation_summary, extract_annotation_links};
+use crate::links::{dedup_links, extract_markdown_links};
 
 /// Current `structure/doc.json` schema version.
 pub const DOC_SCHEMA_VERSION: u32 = 1;
@@ -334,23 +333,6 @@ fn format_column_width_ratio(ratio: JsNumber) -> String {
     } else {
         format!("{v}")
     }
-}
-
-/// Issues an `issueList` block shows when it names no limit.
-pub const ISSUE_LIST_DEFAULT_LIMIT: u32 = 10;
-
-/// The issues an `issueList` block shows: its repo, status and tag narrow them, open ones only unless it names a
-/// closed status, at most its limit.
-pub fn issue_list_issues(all: &[Issue], repo: Option<&str>, status: Option<IssueStatus>, tag: Option<&str>, limit: Option<u32>) -> Vec<Issue> {
-    let present = |v: Option<&str>| v.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-    let filter = IssueFilter {
-        status,
-        repo: present(repo),
-        tag: present(tag),
-        limit: Some(i64::from(limit.filter(|n| *n > 0).unwrap_or(ISSUE_LIST_DEFAULT_LIMIT))),
-        ..IssueFilter::default()
-    };
-    crate::status::pick_issues(all, &filter, 0)
 }
 
 /// The lines of a `::: column` body up to its closing `:::`, skipping fenced code and nested directives; returns the
@@ -1575,12 +1557,14 @@ const TITLE_ECHO_LIKENESS: f64 = 0.8;
 /// The doc's first block when it is an H1 that repeats `title` (same words, give or take punctuation and a few
 /// characters): the title already says it, so the page folds it.
 pub fn title_echo_block_id(title: &str, blocks: &[DocBlock]) -> Option<String> {
+    static INLINE_LINK_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"!?\[([^\]]*)\]\([^)]*\)").unwrap());
     let first = blocks.first()?;
     let BlockKind::Heading { level: 1, text } = &first.kind else {
         return None;
     };
     let squash = |s: &str| -> Vec<char> { s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() };
-    let (a, b) = (squash(title), squash(&crate::rules::plain_text(text)));
+    let unlinked = INLINE_LINK_RE.replace_all(text, "$1");
+    let (a, b) = (squash(title), squash(&unlinked));
     if a.is_empty() || b.is_empty() {
         return None;
     }
@@ -1665,28 +1649,6 @@ mod tests {
 
         let again = markdown_to_blocks(&blocks_to_markdown(&blocks));
         assert_eq!(again[0].kind, blocks[0].kind);
-    }
-
-    #[test]
-    fn issue_list_block_narrows_by_repo_status_and_tag_and_hides_closed_issues_by_default() {
-        let mk = |id: &str, n: i64, repo: &str, status: vibevalley_protocol::IssueStatus, tags: &[&str]| {
-            let mut issue = Issue::new(id, n, id, n);
-            issue.repo = Some(repo.to_owned());
-            issue.status = status;
-            issue.tags = tags.iter().map(|t| (*t).to_owned()).collect();
-            issue
-        };
-        use vibevalley_protocol::IssueStatus::{Backlog, Done};
-        let all = vec![
-            mk("i1", 1, "r1", Backlog, &["ui"]),
-            mk("i2", 2, "r1", Done, &["ui"]),
-            mk("i3", 3, "r2", Backlog, &[]),
-        ];
-        let ids = |v: Vec<Issue>| v.into_iter().map(|i| i.id).collect::<Vec<_>>();
-
-        assert_eq!(ids(issue_list_issues(&all, Some("r1"), None, Some("ui"), None)), ["i1"]);
-        assert_eq!(ids(issue_list_issues(&all, None, Some(Done), None, None)), ["i2"]);
-        assert_eq!(ids(issue_list_issues(&all, None, None, None, Some(1))), ["i1"]);
     }
 
     #[test]

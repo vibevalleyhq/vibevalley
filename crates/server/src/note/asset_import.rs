@@ -6,7 +6,7 @@ use std::time::Duration;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use sha2::{Digest, Sha256};
 use vibevalley_core::SliceMask;
-use vibevalley_core::note::{ASSET_FILE_MAX_BYTES, NotePathZone, validate_note_path};
+use vibevalley_note::{ASSET_FILE_MAX_BYTES, NotePathZone, validate_note_path};
 use vibevalley_protocol::{
     ApiError, BizCode, BlockKind, DocBlock, MediaJob, MediaPhase, NoteAssetImportRequest, NoteAssetImportResult, NoteCoverSetRequest,
     NoteDocAppendBlockRequest, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest,

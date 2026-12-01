@@ -170,15 +170,34 @@ type SidebarSession = SliceMap["sessions"]["sessions"][number];
 type SidebarIssue = SliceMap["board"]["issues"][number];
 
 /**
- * Whether a session or issue (which name a registered repo) belongs to the folder at `rootPath`. Two folders can share a
- * name (a clone and a copy elsewhere), so the name is resolved to its registered path; an unregistered name falls back to
- * the session's working directory.
+ * Whether a session or issue belongs to the folder at `rootPath`. A session with a `cwd` is attributed by its actual
+ * path (and known worktree owner) first so a stale `repo` name never pulls another folder's session across trees.
  */
-function belongsTo(rootPath: string, repoPathByName: ReadonlyMap<string, string>, repo: string | undefined, cwd?: string): boolean {
-  const registered = repo === undefined ? undefined : repoPathByName.get(repo);
-  if (registered !== undefined) return registered === rootPath;
+function belongsTo(
+  rootPath: string,
+  repoPathByName: ReadonlyMap<string, string>,
+  seenRoots: ReadonlySet<string>,
+  worktreeOwnerByPath: ReadonlyMap<string, string>,
+  repo: string | undefined,
+  cwd?: string,
+): boolean {
   const dir = normPath(cwd);
-  return dir !== "" && (dir === rootPath || dir.startsWith(`${rootPath}/`));
+  if (dir !== "") {
+    if (dir === rootPath) return true;
+    if (seenRoots.has(dir)) return false;
+    const owner = worktreeOwnerByPath.get(dir);
+    if (owner !== undefined) return owner === rootPath;
+    if (dir.startsWith(`${rootPath}/`)) {
+      for (const other of seenRoots) {
+        if (other !== rootPath && other.startsWith(`${rootPath}/`) && (dir === other || dir.startsWith(`${other}/`))) {
+          return false;
+        }
+      }
+      return true;
+    }
+  }
+  const registered = repo === undefined ? undefined : repoPathByName.get(repo);
+  return registered !== undefined && registered === rootPath;
 }
 
 const repoPathsByName = (repos: Iterable<VvRepo>): ReadonlyMap<string, string> => new Map([...repos].map((r) => [r.name, normPath(r.path)]));
@@ -198,12 +217,20 @@ export function buildRepoTree(args: {
   }
 
   const worktreePaths = new Set<string>();
+  const worktreeOwnerByPath = new Map<string, string>();
   for (const proj of projects) {
+    const mainPath = proj.mainRoot ? normPath(proj.mainRoot) : normPath(proj.path);
     for (const w of proj.worktrees ?? []) {
-      if (!w.main && w.path) worktreePaths.add(normPath(w.path));
+      if (!w.main && w.path) {
+        const wp = normPath(w.path);
+        worktreePaths.add(wp);
+        if (mainPath) worktreeOwnerByPath.set(wp, mainPath);
+      }
     }
     if (proj.mainRoot && normPath(proj.mainRoot) !== normPath(proj.path)) {
-      worktreePaths.add(normPath(proj.path));
+      const pp = normPath(proj.path);
+      worktreePaths.add(pp);
+      worktreeOwnerByPath.set(pp, normPath(proj.mainRoot));
     }
   }
 
@@ -234,7 +261,7 @@ export function buildRepoTree(args: {
     const mainProj = byPath.get(root.path);
     const mainSession = sessions.find((s) => {
       if (s.freeUser === true || s.orchestrator === true || s.phase._tag === "closed") return false;
-      if (!belongsTo(root.path, repoPathByName, s.repo, s.cwd)) return false;
+      if (!belongsTo(root.path, repoPathByName, seenRoots, worktreeOwnerByPath, s.repo, s.cwd)) return false;
       const cwd = normPath(s.cwd);
       return !cwd || cwd === root.path;
     });
@@ -256,7 +283,7 @@ export function buildRepoTree(args: {
 
     const sessionByPath = new Map<string, SidebarSession>();
     for (const s of sessions) {
-      if (!belongsTo(root.path, repoPathByName, s.repo, s.cwd)) continue;
+      if (!belongsTo(root.path, repoPathByName, seenRoots, worktreeOwnerByPath, s.repo, s.cwd)) continue;
       const wp = normPath(s.cwd);
       if (!wp || wp === root.path) continue;
       const prev = sessionByPath.get(wp);
@@ -266,9 +293,9 @@ export function buildRepoTree(args: {
     }
 
     for (const s of sessions) {
-      if (s.phase._tag === "closed" || !belongsTo(root.path, repoPathByName, s.repo, s.cwd)) continue;
+      if (s.phase._tag === "closed" || !belongsTo(root.path, repoPathByName, seenRoots, worktreeOwnerByPath, s.repo, s.cwd)) continue;
       const wp = normPath(s.cwd);
-      if (!wp || seenGroupPaths.has(wp)) continue;
+      if (!wp || seenGroupPaths.has(wp) || seenRoots.has(wp)) continue;
       seenGroupPaths.add(wp);
       const wtProj = byPath.get(wp);
       const iid = s.issue;
@@ -370,9 +397,22 @@ export function buildRepoDetailTarget(args: {
   if (!repo) return null;
   const vv = vvRepoByPath.get(repo.path);
   const repoPathByName = repoPathsByName(vvRepoByPath.values());
-  const openIssues = issues.filter((i) => belongsTo(repo.path, repoPathByName, i.repo) && !isClosedIssueStatus(i.status)).length;
+  const seenRoots = new Set(orderedRepos.map((r) => r.path));
+  const worktreeOwnerByPath = new Map<string, string>();
+  for (const r of orderedRepos) {
+    for (const g of r.groups) {
+      if (!g.isMain) worktreeOwnerByPath.set(g.path, r.path);
+    }
+  }
+  const openIssues = issues.filter(
+    (i) => belongsTo(repo.path, repoPathByName, seenRoots, worktreeOwnerByPath, i.repo) && !isClosedIssueStatus(i.status),
+  ).length;
   const activeSessions = sessions.filter(
-    (s) => s.freeUser !== true && s.orchestrator !== true && s.phase._tag === "working" && belongsTo(repo.path, repoPathByName, s.repo, s.cwd),
+    (s) =>
+      s.freeUser !== true &&
+      s.orchestrator !== true &&
+      s.phase._tag === "working" &&
+      belongsTo(repo.path, repoPathByName, seenRoots, worktreeOwnerByPath, s.repo, s.cwd),
   ).length;
   const totalTabs = repo.groups.reduce((sum, g) => sum + g.tabs.length, 0);
   return {

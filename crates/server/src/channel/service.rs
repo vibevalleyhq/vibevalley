@@ -4,8 +4,8 @@ use arc_swap::{ArcSwap, Guard as SnapshotGuard};
 use parking_lot::RwLock;
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard, broadcast};
 use vibevalley_core::SliceMask;
-use vibevalley_core::note::links::extract_markdown_links;
 use vibevalley_i18n::t;
+use vibevalley_note::links::extract_markdown_links;
 use vibevalley_protocol::{
     ApiError, ChatMessage, DEFAULT_ORCHESTRATOR, Embed, EntityKind, EntityRef, NoteLinkRef, ParticipantId, RelationKind, SubjectKind, UserMention,
 };

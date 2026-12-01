@@ -1,15 +1,12 @@
 //! VibeValley's projection and domain rules: core state folding (`reduce`),
 //! per-domain slice projections (`board_slice`, `sessions_slice`, `collab_slice`,
-//! `inbox_slice`, `ops_slice`, `farm_frame`), schedules (`cron`),
-//! and notes (`note`).
+//! `inbox_slice`, `ops_slice`, `farm_frame`), and schedules (`cron`).
 
 pub mod audio;
 pub mod brief;
 pub mod channel;
 pub mod chat_blocks;
 pub mod chat_watch;
-#[cfg(feature = "collab")]
-pub mod collab;
 pub mod compare;
 pub mod core;
 pub mod cron;
@@ -19,7 +16,6 @@ pub mod github;
 pub mod health;
 mod inbox;
 pub mod moves;
-pub mod note;
 pub mod pr;
 pub mod projection;
 pub mod prompts;

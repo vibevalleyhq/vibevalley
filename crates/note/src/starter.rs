@@ -12,11 +12,11 @@ use vibevalley_protocol::{
     NoteType,
 };
 
-use crate::note::acceptance::acceptance_base_document;
-use crate::note::base::{BaseDocument, ensure_primary_column, serialize_base_document};
-use crate::note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
-use crate::note::manifest::{NoteManifest, default_manifest, serialize_manifest, type_spec};
-use crate::note::path::MANIFEST_FILE;
+use crate::acceptance::acceptance_base_document;
+use crate::base::{BaseDocument, ensure_primary_column, serialize_base_document};
+use crate::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
+use crate::manifest::{NoteManifest, default_manifest, serialize_manifest, type_spec};
+use crate::path::MANIFEST_FILE;
 
 /// One initial file written when creating a note directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -859,8 +859,8 @@ pub fn starter_directory(id: &str, note_type: NoteType, title: &str) -> StarterD
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::note::base::parse_base_document;
-    use crate::note::doc::parse_doc_document;
+    use crate::base::parse_base_document;
+    use crate::doc::parse_doc_document;
 
     #[test]
     fn markdown_seeds_each_note_type_entry() {

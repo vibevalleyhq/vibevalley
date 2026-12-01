@@ -1,0 +1,18 @@
+[package]
+name = "vibevalley-note"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "VibeValley's unified 3+1 note primitives, structured block docs, Base projection engine, acceptance tables, and Loro CRDT collaboration kernel"
+
+[dependencies]
+vibevalley-i18n = { version = "0.1.0", path = "../i18n" }
+vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
+base64 = { workspace = true }
+loro = { workspace = true }
+regex = { workspace = true }
+roxmltree = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }

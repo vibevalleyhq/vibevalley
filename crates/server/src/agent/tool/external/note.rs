@@ -4,10 +4,10 @@ use std::path::Path;
 
 use base64::Engine as _;
 use serde_json::{Value, json};
-use vibevalley_core::collab::CommitMeta;
-use vibevalley_core::note::{apply_json_merge_patch, type_spec, validate_deletable_path, validate_note_path, validate_prefix};
 use vibevalley_core::{CanonicalLink, SliceMask, reject_hard_blocker_relation_name};
 use vibevalley_mcp::{ContentBlock, ToolCallResult};
+use vibevalley_note::collab::CommitMeta;
+use vibevalley_note::{apply_json_merge_patch, type_spec, validate_deletable_path, validate_note_path, validate_prefix};
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
     EntityKind, EntityLinkListRequest, EntityRef, LinkOrigin, NoteAssetImportRequest, NoteCard, NoteCoverSetRequest, NoteDocAppendBlockRequest,

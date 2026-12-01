@@ -209,7 +209,7 @@ impl Board {
                 self.refresh_queue_unlocked_async().await;
             }
             if upd.description.is_some() {
-                let links = vibevalley_core::note::links::extract_markdown_links(&updated_desc);
+                let links = vibevalley_note::links::extract_markdown_links(&updated_desc);
                 if let Err(err) = self
                     .ctx
                     .service

@@ -91,18 +91,23 @@ rust-fmt:
     cargo fmt --all --check
 
 [group('rust')]
-rust-clippy packages="":
+rust-clippy packages="" targets="--all-targets":
     #!/usr/bin/env bash
     set -euo pipefail
+    read -r -a target_flags <<< "{{ targets }}"
     if [[ -z "{{ packages }}" ]]; then
-        cargo clippy --workspace --all-targets -- -D warnings
+        cargo clippy --workspace "${target_flags[@]}" -- -D warnings
     else
         pkgs=()
         for p in {{ packages }}; do
             pkgs+=(-p "$p")
         done
-        cargo clippy "${pkgs[@]}" --all-targets -- -D warnings
+        cargo clippy "${pkgs[@]}" "${target_flags[@]}" -- -D warnings
     fi
+
+[group('tool')]
+rust-test pkg *args:
+    cargo test -p {{ pkg }} {{ args }}
 
 # `profile` is a .config/nextest.toml profile; `filter` a nextest filterset.
 [group('rust')]
@@ -183,10 +188,10 @@ gen-protocol-check:
     cargo xtask protocol
 
 # Their checks run with the core tests in rust-nextest.
-# The vibevalley-core goldens (slice projection, chat watch, channel), rewritten from Rust after a deliberate change.
+# The vibevalley-core and vibevalley-note goldens (slice projection, chat watch, channel, note edit rules), rewritten from Rust after a deliberate change.
 [group('gen')]
 gen-goldens:
-    VIBEVALLEY_WRITE_GOLDENS=1 cargo test -q -p vibevalley-core
+    VIBEVALLEY_WRITE_GOLDENS=1 cargo test -q -p vibevalley-core -p vibevalley-note
 
 # The multi-density scenario fixtures and trajectories the pages run on; checked by the core tests.
 [group('gen')]

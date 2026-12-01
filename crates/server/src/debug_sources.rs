@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use serde_json::json;
 use vibevalley_agent::durable::ExportOptions;
-use vibevalley_core::collab::{CollabDoc, DEFAULT_PRESENCE_TTL_MS, encode_frontiers, encode_version_vector};
 use vibevalley_core::projection::{InboxInput, project_inbox};
+use vibevalley_note::collab::{CollabDoc, DEFAULT_PRESENCE_TTL_MS, encode_frontiers, encode_version_vector};
 use vibevalley_oar::set_observer;
 use vibevalley_protocol::{
     ApiError, BizCode, DebugCollabClock, DebugCollabNoteState, DebugCollabPresence, DebugRuntimeSummary, DebugTrajectoryKind, NoteListRequest,

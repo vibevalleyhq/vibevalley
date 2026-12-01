@@ -8,10 +8,10 @@ use vibevalley_protocol::{
     ReviewSyncDirection,
 };
 
-use crate::note::acceptance::{ACC_COL_KIND, ACC_COL_MEDIA, ACC_COL_RESULT, ACC_COL_SEVERITY, ACC_COL_STANDARD, ACC_COL_TO_ISSUE, AcceptanceRowKind};
-use crate::note::annotation::{collect_doc_annotations, mutate_doc_annotation_by_id};
-use crate::note::base::{BaseDocument, cell_as_text, text_cell};
-use crate::note::doc::DocDocument;
+use crate::acceptance::{ACC_COL_KIND, ACC_COL_MEDIA, ACC_COL_RESULT, ACC_COL_SEVERITY, ACC_COL_STANDARD, ACC_COL_TO_ISSUE, AcceptanceRowKind};
+use crate::annotation::{collect_doc_annotations, mutate_doc_annotation_by_id};
+use crate::base::{BaseDocument, cell_as_text, text_cell};
+use crate::doc::DocDocument;
 
 /// The columns of the UI review acceptance table that `MediaAnnotation`s sync with.
 pub const REVIEW_COL_TITLE: &str = ACC_COL_STANDARD;
@@ -411,7 +411,7 @@ mod tests {
     use vibevalley_protocol::{AcceptancePreset, BlockKind, DocBlock, JsNumber, MediaAnnotationKind, MediaAnnotationRect};
 
     use super::*;
-    use crate::note::acceptance::acceptance_base_document;
+    use crate::acceptance::acceptance_base_document;
 
     #[test]
     fn template_and_bidirectional_reconcile_sync_doc_and_base() {

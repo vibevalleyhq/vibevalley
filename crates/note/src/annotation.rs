@@ -10,7 +10,7 @@ use vibevalley_protocol::{
     MediaAnnotationStatus, MediaAnnotationSummary, NoteLinkRef, RelationKind,
 };
 
-use crate::note::links::{dedup_links, extract_markdown_links};
+use crate::links::{dedup_links, extract_markdown_links};
 
 /// Flattened reference to a [`MediaAnnotation`] inside a `DocDocument`.
 #[derive(Debug, Clone, PartialEq)]

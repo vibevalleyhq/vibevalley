@@ -82,5 +82,5 @@ pub fn minute_of(at: i64) -> String {
 
 /// Infers a MIME type from a file extension for upload convenience.
 pub fn guess_mime(path: &Path) -> &'static str {
-    vibevalley_core::note::infer_mime(&path.to_string_lossy())
+    vibevalley_note::infer_mime(&path.to_string_lossy())
 }

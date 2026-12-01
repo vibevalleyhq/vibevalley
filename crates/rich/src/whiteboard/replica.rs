@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde_json::Value;
-use vibevalley_core::collab::{CollabDoc, CommitMeta, VersionVector, encode_version_vector};
+use vibevalley_note::collab::{CollabDoc, CommitMeta, VersionVector, encode_version_vector};
 
 use crate::engine::whiteboard::{WhiteboardEntry, WhiteboardEntryKind, WhiteboardEntryOp, WhiteboardWriteInput};
 

@@ -10,8 +10,9 @@ use vibevalley_protocol::{
     AcceptanceCheck, AcceptancePreset, AcceptanceProgress, AcceptanceResult, BaseAgentColumnConfig, BaseCellValue, BaseColumn, BaseColumnKind, BaseRow,
     BaseSelectOption, BaseSheet, BaseSummaryConfig, BaseSummaryOp, BaseViewConfig, BaseViewKind, BlockKind, ComparePair, DocBlock, EvidenceSide, NoteType,
 };
+pub use vibevalley_protocol::{AcceptanceRow, AcceptanceRowKind, VerifyMethod};
 
-use crate::note::base::{BaseDocument, cell_as_text, iso_day, parse_base_document, text_cell};
+use crate::base::{BaseDocument, cell_as_text, iso_day, parse_base_document, text_cell};
 
 pub const ACCEPTANCE_SHEET: &str = "sheet1";
 pub const ACC_COL_STANDARD: &str = "c_standard";
@@ -26,62 +27,6 @@ pub const ACC_COL_SEVERITY: &str = "c_severity";
 pub const ACC_COL_VERIFIER: &str = "c_verifier";
 pub const ACC_COL_VERIFIED_AT: &str = "c_verified_at";
 pub const ACC_COL_TO_ISSUE: &str = "c_to_issue";
-
-/// What a row is: a standard set before dispatch, a standard added after it, or something found while reviewing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AcceptanceRowKind {
-    Standard,
-    Supplement,
-    Finding,
-}
-
-impl AcceptanceRowKind {
-    pub const ALL: [AcceptanceRowKind; 3] = [AcceptanceRowKind::Standard, AcceptanceRowKind::Supplement, AcceptanceRowKind::Finding];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AcceptanceRowKind::Standard => "standard",
-            AcceptanceRowKind::Supplement => "supplement",
-            AcceptanceRowKind::Finding => "finding",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.as_str() == raw.trim())
-    }
-}
-
-/// How a row is verified.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VerifyMethod {
-    Test,
-    Vdp,
-    Manual,
-}
-
-impl VerifyMethod {
-    pub const ALL: [VerifyMethod; 3] = [VerifyMethod::Test, VerifyMethod::Vdp, VerifyMethod::Manual];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            VerifyMethod::Test => "test",
-            VerifyMethod::Vdp => "vdp",
-            VerifyMethod::Manual => "manual",
-        }
-    }
-}
-
-/// One row of an acceptance table, read for briefs, rubrics and tools.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AcceptanceRow {
-    pub id: String,
-    pub standard: String,
-    pub kind: AcceptanceRowKind,
-    pub method: Option<String>,
-    pub result: AcceptanceResult,
-    pub proof: String,
-    pub compare: Vec<ComparePair>,
-}
 
 /// Why an edit to a dispatched issue's acceptance table is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -709,7 +654,7 @@ mod tests {
         let mut files = BTreeMap::new();
         files.insert(
             "structure/base.json".to_owned(),
-            crate::note::base::serialize_base_document(&doc).unwrap().into_bytes(),
+            crate::base::serialize_base_document(&doc).unwrap().into_bytes(),
         );
         assert_eq!(acceptance_progress_of_files(NoteType::Base, &files).map(|p| p.total), Some(4));
         assert_eq!(acceptance_progress_of_files(NoteType::Doc, &files), None);
@@ -798,17 +743,17 @@ mod tests {
 
     #[test]
     fn bodies_embed_the_table_once_even_after_a_markdown_round_trip() {
-        let mut blocks = crate::note::doc::markdown_to_blocks("做个按钮");
+        let mut blocks = crate::doc::markdown_to_blocks("做个按钮");
         ensure_acceptance_embed(&mut blocks, "n_acc");
         ensure_acceptance_embed(&mut blocks, "n_acc");
         assert_eq!(blocks.iter().filter(|b| embeds(b, "n_acc")).count(), 1);
-        let md = crate::note::doc::blocks_to_markdown(&blocks);
-        let mut again = crate::note::doc::markdown_to_blocks(&md);
+        let md = crate::doc::blocks_to_markdown(&blocks);
+        let mut again = crate::doc::markdown_to_blocks(&md);
         ensure_acceptance_embed(&mut again, "n_acc");
         assert_eq!(again.iter().filter(|b| embeds(b, "n_acc")).count(), 1);
         assert_eq!(again.len(), blocks.len());
         drop_acceptance_embed(&mut again, "n_acc");
-        assert_eq!(crate::note::doc::blocks_to_markdown(&again).trim(), "做个按钮");
+        assert_eq!(crate::doc::blocks_to_markdown(&again).trim(), "做个按钮");
     }
 
     #[test]

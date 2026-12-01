@@ -335,7 +335,7 @@ async fn stream_import_to_staging_async(root: &Path, input: &AttachmentImportPat
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| vibevalley_core::note::infer_mime(&path.to_string_lossy()))
+        .unwrap_or_else(|| vibevalley_note::infer_mime(&path.to_string_lossy()))
         .to_owned();
     Ok((id, name, mime, size, staging))
 }

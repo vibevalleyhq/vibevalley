@@ -537,19 +537,19 @@ export interface VvCoreModule {
   permissionPreview: (tool: string, input?: string | null) => ToolPreview | null;
   /** Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a `VvMarkdown` takes as `issueRevision` so its chips redraw. */
   setIssueDirectory: (issues: Issue[]) => number;
-  /** `text` cut at its wikilinks by the one Rust parser (`vibevalley_core::note::links::wikilink_segments`). */
+  /** `text` cut at its wikilinks by the one Rust parser (`vibevalley_note::links::wikilink_segments`). */
   wikilinkSegments: (text: string) => WikiSegment[];
-  /** Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`. */
+  /** Converts Markdown text into canonical doc blocks via `vibevalley_note::doc::markdown_to_blocks`. */
   markdownToBlocks: (markdown: string) => DocBlock[];
-  /** Renders doc blocks as Markdown via `vibevalley_core::note::doc::blocks_to_markdown`. */
+  /** Renders doc blocks as Markdown via `vibevalley_note::doc::blocks_to_markdown`. */
   blocksToMarkdown: (blocks: DocBlock[]) => string;
-  /** The number each sibling block shows in a numbered list, given whether each sibling is `numbered`, in order; 0 for a block that is not (`vibevalley_core::note::doc::list_ordinals`). */
+  /** The number each sibling block shows in a numbered list, given whether each sibling is `numbered`, in order; 0 for a block that is not (`vibevalley_note::doc::list_ordinals`). */
   docListOrdinals: (numbered: boolean[]) => number[];
   /** The issues a doc `issueList` block with these fields shows. */
   issueListIssues: (issues: Issue[], repo?: string | null, status?: IssueStatus | null, tag?: string | null, limit?: number | null) => Issue[];
   /** A base cell as display text; no cell is `""`. */
   baseCellText: (cell?: BaseCellValue | null) => string;
-  /** Whether a board or gallery card draws the cell (`vibevalley_core::note::base::card_shows_cell`). */
+  /** Whether a board or gallery card draws the cell (`vibevalley_note::base::card_shows_cell`). */
   baseCardShowsCell: (kind: BaseColumnKind, cell?: BaseCellValue | null) => boolean;
   /** A base cell as a number; a cell that holds none is 0. */
   baseCellNumber: (cell?: BaseCellValue | null) => number;
@@ -571,7 +571,7 @@ export interface VvCoreModule {
   foldChannelFeed: (entries: FeedFoldEntry[]) => FeedFoldRow[];
   /** The quick switcher's rows for `query`, best first, as indices into `targets`, matched by case and pinyin (`vibevalley_core::channel::rank_switch_targets`). */
   rankSwitchTargets: (targets: SwitchTarget[], query: string, max: number) => number[];
-  /** True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_core::note::path::is_text_file`). */
+  /** True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_note::path::is_text_file`). */
   isTextMime: (mime: string, path: string) => boolean;
   /** Formats closed issue status text from status and optional delivery/cancel reason (`vibevalley_core::rules::closed_text_parts`). */
   closedText: (status: IssueStatus, delivered?: Landing | null, canceled?: IssueCanceled | null) => string;

@@ -286,7 +286,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     .await
     .map_err(|e| failed("the connectors")(&e.message))?;
 
-    let game = Game::open_async(&config.home, ctx.clone(), repo.clone()).await;
+    let game = crate::game::open_game_async(&config.home, ctx.clone(), repo.clone()).await;
     game.count_commits(config.git_emails.clone());
     spawn_skin_event_bridge(&ctx, &game, &runtime, &channel).await;
     register_session_reported_outbox(

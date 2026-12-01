@@ -14,13 +14,13 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
-use vibevalley_core::note::{
+use vibevalley_i18n::t;
+use vibevalley_kit::cache::LruCache;
+use vibevalley_note::{
     ASSET_FILE_MAX_BYTES, FILE_MAX_COUNT, MANIFEST_FILE, NotePathZone, STRUCTURE_DIR, canonical_json, default_manifest, extract_note_preview, infer_encoding,
     infer_mime, is_text_mime, parse_manifest, preview_frame_asset, serialize_manifest, set_preview_frame_path, starter_directory, type_spec,
     validate_deletable_path, validate_manifest, validate_note_path, validate_prefix,
 };
-use vibevalley_i18n::t;
-use vibevalley_kit::cache::LruCache;
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, NoteCover, NoteCoverSetRequest, NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NotePreview, NoteType,
 };

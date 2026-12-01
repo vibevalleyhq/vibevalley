@@ -197,7 +197,13 @@ pub(super) async fn apply_live_config_async(
     }
 }
 
-fn prepare_relaunch_session(session: &mut Session, cwd: String, input: SessionOpenWorkspaceInput, permission_mode: SessionPermissionMode) {
+fn prepare_relaunch_session(
+    session: &mut Session,
+    cwd: String,
+    input: SessionOpenWorkspaceInput,
+    repo_name: Option<String>,
+    permission_mode: SessionPermissionMode,
+) {
     let runtime_id = if !input.runtime.trim().is_empty() {
         input.runtime.trim().to_string()
     } else {
@@ -212,9 +218,8 @@ fn prepare_relaunch_session(session: &mut Session, cwd: String, input: SessionOp
     if !cwd.is_empty() {
         session.cwd = Some(cwd);
     }
-    let next_repo = input.repo.filter(|r| !r.trim().is_empty()).or_else(|| session.repo_name().map(String::from));
     session.policy = ExecutionPolicy::DirectCwd {
-        repo: next_repo,
+        repo: repo_name,
         permission_mode,
     };
 }
@@ -478,6 +483,23 @@ impl SessionEngine {
         self.create_workspace_async(cwd, input).await
     }
 
+    async fn resolve_workspace_repo_async(&self, cwd: &str, requested_repo: Option<&str>) -> Option<String> {
+        let requested = requested_repo.map(str::trim).filter(|r| !r.is_empty()).map(String::from);
+        if !cwd.is_empty()
+            && let Some(repos) = &self.0.config.repo
+        {
+            if let Some(inferred) = repos.infer_name_for_dir_async(Path::new(cwd)).await {
+                return Some(inferred);
+            }
+            if let Some(name) = &requested
+                && repos.find_async(name).await.is_some()
+            {
+                return None;
+            }
+        }
+        requested
+    }
+
     async fn reconnect_workspace_async(&self, existing_id: &str, cwd: String, input: SessionOpenWorkspaceInput) -> Result<SessionWorkspace> {
         let mut session = self.session_async(existing_id).await.ok_or_else(|| missing_session(existing_id))?;
         if session.controller != SessionController::User {
@@ -503,7 +525,11 @@ impl SessionEngine {
             self.notify_workspace(&session.id);
             return Ok(self.workspace_reply_async(self.session_async(&session.id).await.unwrap_or(session)).await);
         }
-        prepare_relaunch_session(&mut session, cwd, input, next_meta.permission_mode);
+        let effective_cwd = if cwd.is_empty() { session.cwd.as_deref().unwrap_or("") } else { &cwd };
+        let resolved_repo = self
+            .resolve_workspace_repo_async(effective_cwd, input.repo.as_deref().or_else(|| session.repo_name()))
+            .await;
+        prepare_relaunch_session(&mut session, cwd, input, resolved_repo, next_meta.permission_mode);
         let session = self.launch_workspace_agent_async(session, next_meta, true).await?;
         Ok(self.workspace_reply_async(session).await)
     }
@@ -532,7 +558,11 @@ impl SessionEngine {
             .clone()
             .filter(|_| !drive.runtime.refused_options().contains(&RefusableOption::Effort));
         let title = input.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
-        let repo_name = input.repo.filter(|r| !r.trim().is_empty());
+        let repo_name = if drive.is_local {
+            self.resolve_workspace_repo_async(&cwd, input.repo.as_deref()).await
+        } else {
+            input.repo.filter(|r| !r.trim().is_empty())
+        };
         let policy = if !cwd.is_empty() || repo_name.is_some() {
             ExecutionPolicy::DirectCwd {
                 repo: repo_name.clone(),
@@ -1502,5 +1532,63 @@ mod tests {
         assert_eq!(next.title.as_deref(), Some("New title"));
         assert_eq!(session.name, "New title");
         assert_eq!(session.brief, "New title");
+    }
+
+    #[tokio::test]
+    async fn open_workspace_resolves_repo_by_canonical_path_when_basenames_collide() {
+        let dir = tempfile::tempdir().unwrap();
+        let managed = dir.path().join("repos/vibevalley");
+        let external = dir.path().join("projects/vibevalley");
+        std::fs::create_dir_all(&managed).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+
+        let repos = crate::repo::Repo::open_async(dir.path(), 3).await.unwrap();
+        repos
+            .mount_repo_async(&vibevalley_protocol::MountRepo {
+                path: external.to_string_lossy().into_owned(),
+                name: Some("vibevalley-2".into()),
+                init_git: Some(true),
+            })
+            .await
+            .unwrap();
+
+        let ctx = test_context(dir.path()).await;
+        let _opened = reopen_sessions_async(&ctx, &std::collections::HashSet::new()).await.unwrap();
+        let mut config = RuntimeConfig::under(dir.path());
+        config.repo = Some(repos);
+        let config = Arc::new(config);
+
+        let mut registry = Registry::new();
+        registry.register(Arc::new(StubRuntime {
+            aborts: Arc::new(AtomicUsize::new(0)),
+            disposes: Arc::new(AtomicUsize::new(0)),
+        }));
+        let drivers = Arc::new(RuntimeDriver {
+            registry: Arc::new(registry),
+            model: None,
+        });
+        let sessions = SessionEngine::new_async(ctx.clone(), Arc::new(tokio::sync::Mutex::new(())), drivers, config, None)
+            .await
+            .unwrap();
+
+        let opened = sessions
+            .open_workspace_async(SessionOpenWorkspaceInput {
+                runtime: "stub".into(),
+                cwd: Some(external.to_string_lossy().into_owned()),
+                repo: Some("vibevalley".into()),
+                model: None,
+                effort: None,
+                permission_mode: None,
+                title: None,
+                session_id: None,
+            })
+            .await
+            .unwrap();
+        let saved = sessions.session_async(&opened.id).await.unwrap();
+        assert_eq!(saved.repo_name(), Some("vibevalley-2"));
+
+        sessions.close_workspace_async(&opened.id).await;
+        let _ = ctx.shutdown(Duration::from_secs(1)).await;
+        ctx.service.close().await;
     }
 }

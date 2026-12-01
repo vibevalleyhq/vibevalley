@@ -83,6 +83,7 @@ models! {
     TranscribeModel {
         DiarizePro => "moss-transcribe-diarize-pro",
         DiarizePro20260703 => "moss-transcribe-diarize-pro-2026-07-03",
+        DiarizeFlash20260902 => "moss-transcribe-diarize-flash-2026-09-02",
     }
 }
 
@@ -106,6 +107,10 @@ mod tests {
             assert_eq!(m.as_str().parse::<SpeechModel>(), Ok(*m));
         }
         assert_eq!(serde_json::to_string(&LiveModel::Live).unwrap(), "\"moss-live-1.0\"");
+        assert_eq!(
+            "moss-transcribe-diarize-flash-2026-09-02".parse::<TranscribeModel>(),
+            Ok(TranscribeModel::DiarizeFlash20260902)
+        );
         assert!("moss-transcribe-1.0".parse::<TranscribeModel>().is_err());
         assert!(serde_json::from_str::<DialogueModel>("\"moss-ttsd-9\"").is_err());
     }

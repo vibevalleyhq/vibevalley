@@ -6,6 +6,7 @@
 pub mod acceptance;
 pub mod annotation;
 pub mod base;
+pub mod collab;
 pub mod doc;
 pub mod dolly;
 pub mod edit_rules;
@@ -36,7 +37,6 @@ pub use starter::{StarterDirectory, StarterFile, starter_directory, starter_file
 
 use serde::{Deserialize, Serialize};
 
-#[cfg(feature = "collab")]
 use crate::collab::PresencePayload;
 
 /// Highlight payload rendered inside a sandboxed note preview frame.
@@ -69,7 +69,6 @@ pub struct PresenceHighlightCommand {
     pub items: Vec<PresenceHighlight>,
 }
 
-#[cfg(feature = "collab")]
 pub fn presence_highlight_from_payloads<'a>(payloads: impl IntoIterator<Item = &'a PresencePayload>) -> PresenceHighlightCommand {
     let items = payloads
         .into_iter()

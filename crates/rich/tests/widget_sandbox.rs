@@ -7,7 +7,7 @@ use std::time::Instant;
 use nsh_core::element::Root;
 use nsh_core::prelude::*;
 use serde_json::json;
-use vibevalley_core::collab::{CollabDoc, CommitMeta};
+use vibevalley_note::collab::{CollabDoc, CommitMeta};
 use vibevalley_rich::widget::{
     WidgetContextInfo, WidgetFaultKind, WidgetLimits, WidgetStateOp, apply_widget_state_patch_to_collab, eval_widget_render, eval_widget_with_event,
     read_widget_state_from_collab, vv_widget,

@@ -1093,7 +1093,7 @@ fn vv_whiteboard_hud_anchors_zoom_and_minimap_bottom_right_without_overlap() {
 #[test]
 fn vv_whiteboard_local_loro_replica_emits_incremental_delta_and_converges_with_remote_updates() {
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-    use vibevalley_core::collab::{CollabDoc, CommitMeta, decode_version_vector};
+    use vibevalley_note::collab::{CollabDoc, CommitMeta, decode_version_vector};
 
     // Remote peer creates an initial element in Loro and exports a snapshot.
     let remote = CollabDoc::with_peer_id(77).unwrap();

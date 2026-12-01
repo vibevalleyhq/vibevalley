@@ -23,7 +23,7 @@ use vibevalley_protocol::{
     Outcome, Phase, Priority, PullRequestState, ResumeCondition, Run, RunTriggerKind, Session, SessionClose, SliceBundle, StuckReason,
 };
 
-use vibevalley_core::note::acceptance::AcceptanceRow;
+use vibevalley_note::acceptance::AcceptanceRow;
 
 use super::store::{BoardConfig, BoardError, IssueChange, IssueState, Opened, Result, find_issue};
 use super::types::{board_io, read_round};
@@ -772,7 +772,7 @@ impl Board {
                 issue.description = existing_note
                     .preview
                     .as_ref()
-                    .map(vibevalley_core::note::summary_from_note_preview)
+                    .map(vibevalley_note::summary_from_note_preview)
                     .unwrap_or_default();
                 issue.body_note_id = existing_note.id;
                 issue.acceptance_note_id = Some(ids.acceptance);
@@ -850,7 +850,7 @@ impl Board {
         };
         let created = self.stored_async(&id).await?;
         let prompt_markdown = self.read_body_note_markdown_async(&created).await;
-        let links = vibevalley_core::note::links::extract_markdown_links(&prompt_markdown);
+        let links = vibevalley_note::links::extract_markdown_links(&prompt_markdown);
         if let Err(err) = self
             .ctx
             .service

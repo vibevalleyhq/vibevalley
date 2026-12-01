@@ -39,9 +39,10 @@ tokio-util = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 vibevalley-agent = { workspace = true, optional = true }
-vibevalley-core = { path = "../core", default-features = false }
+vibevalley-core = { path = "../core" }
 vibevalley-git = { path = "../git" }
 vibevalley-kit = { workspace = true }
+vibevalley-note = { path = "../note" }
 vibevalley-oar = { workspace = true }
 vibevalley-protocol = { path = "../protocol" }
 which = { workspace = true }

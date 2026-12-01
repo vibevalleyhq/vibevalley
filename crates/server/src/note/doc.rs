@@ -1,9 +1,9 @@
 //! Structured Block Doc view projection and block-append endpoints (#38, #39).
 
-use vibevalley_core::collab::encode_frontiers;
-use vibevalley_core::note::acceptance::acceptance_progress_of_files;
-use vibevalley_core::note::doc::{DOC_SCHEMA_VERSION, DocDocument, append_block, parse_doc_document, project_doc_view, serialize_doc_document};
-use vibevalley_core::note::extract_note_preview;
+use vibevalley_note::acceptance::acceptance_progress_of_files;
+use vibevalley_note::collab::encode_frontiers;
+use vibevalley_note::doc::{DOC_SCHEMA_VERSION, DocDocument, append_block, parse_doc_document, project_doc_view, serialize_doc_document};
+use vibevalley_note::extract_note_preview;
 use vibevalley_protocol::{
     ApiError, DocView, NoteDocAppendBlockRequest, NoteDocApplyOpsRequest, NoteEvent, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteType,
 };

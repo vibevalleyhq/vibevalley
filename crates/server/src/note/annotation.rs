@@ -1,14 +1,14 @@
 //! Non-destructive image annotation mutations (`#144`) and bidirectional
 //! `BaseEmbed × MediaAnnotation` review checklist sync (`#145`).
 
-use vibevalley_core::note::acceptance::acceptance_base_document;
-use vibevalley_core::note::annotation::{
+use vibevalley_note::acceptance::acceptance_base_document;
+use vibevalley_note::annotation::{
     collect_doc_annotations, delete_doc_block_annotation, delete_media_doc_annotation, doc_annotation_summary, find_first_base_embed,
     mutate_doc_annotation_by_id, summarize_annotations, upsert_doc_block_annotation, upsert_media_doc_annotation,
 };
-use vibevalley_core::note::base::{BaseDocument, serialize_base_document};
-use vibevalley_core::note::doc::{DocDocument, append_block, parse_doc_document, serialize_doc_document};
-use vibevalley_core::note::review::{
+use vibevalley_note::base::{BaseDocument, serialize_base_document};
+use vibevalley_note::doc::{DocDocument, append_block, parse_doc_document, serialize_doc_document};
+use vibevalley_note::review::{
     apply_annotation_to_base_row, apply_base_row_patch_to_annotation, clear_annotation_ref_on_base_sheet, extract_annotation_patch_from_base_row,
     reconcile_review_checklist,
 };

@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use vibevalley_protocol::{BaseCellValue, BaseColumn, BlockKind, DocBlock, JsNumber, NotePreview, NotePreviewMinimapShape, NotePreviewOutlineItem, NoteType};
 
-use crate::note::base::{cell_as_text, evaluate_row_formulas, parse_base_document};
-use crate::note::doc::parse_doc_document;
-use crate::note::path::{infer_mime, validate_note_path};
+use crate::base::{cell_as_text, evaluate_row_formulas, parse_base_document};
+use crate::doc::parse_doc_document;
+use crate::path::{infer_mime, validate_note_path};
 
 const DOC_EXCERPT_MAX_CHARS: usize = 220;
 const OUTLINE_MAX_ITEMS: usize = 5;
@@ -98,7 +98,7 @@ fn clean_opt(raw: Option<&str>, max_chars: usize) -> Option<String> {
 }
 
 fn is_raster_image_asset(path: &str) -> bool {
-    if validate_note_path(path).ok() != Some(crate::note::NotePathZone::Asset) {
+    if validate_note_path(path).ok() != Some(crate::NotePathZone::Asset) {
         return false;
     }
     matches!(infer_mime(path), "image/png" | "image/jpeg" | "image/webp" | "image/gif")
@@ -541,7 +541,7 @@ fn extract_media(files: &BTreeMap<String, Vec<u8>>) -> NotePreview {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::note::starter_directory;
+    use crate::starter_directory;
 
     fn files_from_starter(ty: NoteType, title: &str) -> BTreeMap<String, Vec<u8>> {
         let dir = starter_directory("n_test", ty, title);

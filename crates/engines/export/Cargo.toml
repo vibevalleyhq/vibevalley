@@ -12,7 +12,7 @@ ratex-layout = "0.1.16"
 ratex-parser = "0.1.16"
 ratex-types = "0.1.16"
 ttf-parser = { workspace = true }
-vibevalley-core = { path = "../../core" }
+vibevalley-note = { path = "../../note" }
 vibevalley-pele = { path = "../pele" }
 vibevalley-protocol = { path = "../../protocol" }
 vibevalley-shiki = { path = "../shiki" }

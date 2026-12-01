@@ -413,7 +413,12 @@ pub(crate) fn multipart(parts: Vec<Part>) -> (String, Box<dyn Read + Send>) {
         let disposition = match &part.filename {
             Some(f) => {
                 let f: String = f.chars().map(|c| if c == '"' || c.is_control() { '_' } else { c }).collect();
-                format!("form-data; name=\"{}\"; filename=\"{f}\"\r\nContent-Type: application/octet-stream", part.name)
+                let mime = if f.to_ascii_lowercase().ends_with(".wav") {
+                    "audio/wav"
+                } else {
+                    "application/octet-stream"
+                };
+                format!("form-data; name=\"{}\"; filename=\"{f}\"\r\nContent-Type: {mime}", part.name)
             }
             None => format!("form-data; name=\"{}\"", part.name),
         };

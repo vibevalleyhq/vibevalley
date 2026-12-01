@@ -3,7 +3,7 @@
 //! and starter directory builder.
 
 use serde_json::Value;
-use vibevalley_core::note::{
+use vibevalley_note::{
     MANIFEST_FILE, NotePathZone, all_type_specs, apply_json_merge_patch, canonical_json, default_manifest, format_directory_summary, infer_encoding,
     infer_mime, parse_manifest, serialize_manifest, starter_directory, title_problem, type_spec, validate_deletable_path, validate_note_path, validate_prefix,
 };

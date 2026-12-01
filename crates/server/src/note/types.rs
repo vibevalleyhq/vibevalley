@@ -2,8 +2,8 @@
 //! `assets/note/types/`.
 
 use include_dir::{Dir, include_dir};
-use vibevalley_core::note::type_spec;
 use vibevalley_i18n::{list, t};
+use vibevalley_note::type_spec;
 use vibevalley_protocol::{ApiError, NoteType, NoteTypeGuide, NoteTypeInfo, NoteTypeReadRequest};
 
 use super::{Manager, refused};

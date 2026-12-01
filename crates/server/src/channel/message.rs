@@ -433,7 +433,7 @@ impl Chat {
             if files_changed {
                 channels.set_meta_in_tx(&wtx.tx, id, text_meta.as_deref(), revision).await.q()?;
             }
-            let parsed_links = vibevalley_core::note::links::extract_markdown_links(&words);
+            let parsed_links = vibevalley_note::links::extract_markdown_links(&words);
             self.ctx
                 .service
                 .link

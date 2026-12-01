@@ -1017,7 +1017,7 @@ impl Moss {
     }
 
     pub fn streams_transcripts(body: &MossBody) -> bool {
-        body.0["model"].as_str().is_some_and(|m| m.starts_with("moss-transcribe-diarize-pro"))
+        body.0["model"].as_str().is_some_and(|m| m.starts_with("moss-transcribe-diarize-"))
     }
 
     pub async fn transcription_stream(

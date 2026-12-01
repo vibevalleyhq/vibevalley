@@ -145,14 +145,25 @@ fn select(root: &Path, args: &RunArgs) -> Result<Selection, String> {
         }
         if why.contains_key(&StepId::RustClippy) || why.contains_key(&StepId::RustNextest) {
             let changed_rust = scope::changed_rust_packages(root, &changed)?;
-            if why.contains_key(&StepId::RustClippy) && !changed_rust.all && !changed_rust.packages.is_empty() {
-                clippy_args.push(changed_rust.packages.join(" "));
+            if why.contains_key(&StepId::RustClippy) {
+                if !changed_rust.all && !changed_rust.packages.is_empty() {
+                    clippy_args.push(changed_rust.packages.join(" "));
+                } else if args.view == View::Check {
+                    clippy_args.push(String::new());
+                }
             }
             if why.contains_key(&StepId::RustNextest) {
                 nextest_args.push(scope::nextest_filter_from(&changed_rust));
             }
         }
+        if args.view == View::Check && why.contains_key(&StepId::RustClippy) {
+            clippy_args.push("--lib --bins".to_owned());
+        }
     } else {
+        if args.view == View::Check {
+            clippy_args.push(String::new());
+            clippy_args.push("--lib --bins".to_owned());
+        }
         for id in &chosen {
             why.insert(*id, format!("the {} view runs every step", args.view.name()));
         }

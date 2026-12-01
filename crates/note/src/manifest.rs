@@ -7,7 +7,7 @@ use serde_json::Value;
 use vibevalley_protocol::{NoteFileMeta, NoteType};
 pub use vibevalley_protocol::{NoteTypeSpec, all_type_specs, type_spec};
 
-use crate::note::path::{NotePathZone, validate_note_path};
+use crate::path::{NotePathZone, validate_note_path};
 
 /// Current manifest schema version for directory-backed notes.
 pub const MANIFEST_SCHEMA_VERSION: u32 = 1;

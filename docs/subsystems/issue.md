@@ -36,7 +36,7 @@
 | 位置 | 职责 |
 |---|---|
 | `crates/server/src/issue/board.rs` | `Board`：建单、挪状态（`move_to` / `move_with_receipt_async`）、对帮工说话（`tell`）、叫停、排队（`refresh_queue`）、交付收单（`complete_for_issue_async`）与取消；不含任何 `vibevalley_git` 或 worktree 逻辑 |
-| `crates/server/src/issue/acceptance.rs`、`crates/core/src/note/acceptance.rs` | 建单时建验收表并嵌进正文、派发前替换标准行、读表给派活说明与审查；表的列、锁定、按行写与进度是纯函数 |
+| `crates/server/src/issue/acceptance.rs`、`crates/note/src/acceptance.rs` | 建单时建验收表并嵌进正文、派发前替换标准行、读表给派活说明与审查；表的列、锁定、按行写与进度是纯函数 |
 | `crates/server/src/issue/edit.rs`、`family.rs`、`refine.rs` | 改字段、删单、验收（`edit`、`remove`、`review`）；纯 DAG 父子拆单（`split`）；起草（`refine`）和读回草稿 |
 | `crates/server/src/service/issue.rs` | 工单持久化与多态 `DeliveryReceipt` 编解码（与 `delivery_evidence` 同列兼容存储，同时支持 SQLite 与 PostgreSQL） |
 | `crates/server/src/runtime/session/engine.rs`、`runs.rs` | 帮工与每一轮（支持 `cwd: Option<PathBuf>` 无目录启动）：见 [帮工](docs/subsystems/session.md) |
@@ -155,7 +155,7 @@ PR/MR 创建或更新后在串内记录真实链接；关联保存在 Issue，�
 - `crates/server/tests/issue_board.rs`、`crates/server/tests/multi_helper.rs`：从待办到合并、失败与修、提问、中断续上、取消、排队与空位、按仓库的上限、重启接续、冲突、检查失败退回、调研单、留分支、没动静，以及自动只读审查、讨论 `@<agent>` 只读协同与 Hoe Handoff 单写锁交接。
 - `crates/server/tests/issue_family.rs`：父子拆单、验收子工单与冻结文件、起草。
 - `crates/server/tests/issue_edits.rs`：改字段、排位与删单。
-- `crates/server/tests/issue_acceptance.rs`、`crates/core/src/note/acceptance.rs`：验收表随建单建出并嵌进正文、派发后标准锁定、`issue_report` 按行写、证据挂到 before/after、看板带进度。
+- `crates/server/tests/issue_acceptance.rs`、`crates/note/src/acceptance.rs`：验收表随建单建出并嵌进正文、派发后标准锁定、`issue_report` 按行写、证据挂到 before/after、看板带进度。
 - `crates/server/tests/issue.rs`、`crates/server/tests/cron.rs`：经端点走一张工单；定时任务的增删、拒绝与到期。
 - `crates/core/src/core.rs`、`crates/core/src/tests_round2.rs` 与 `crates/core/tests/projection.rs`：状态派生、挪动、切片投影与依赖的纯函数。
 - `apps/mac/ui/app/scenarios.test.tsx`、`apps/mac/ui/app/interactions.test.tsx`：工单多密度看板、详情与核心写路径防回归测试（`nsh/test`）。

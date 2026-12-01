@@ -8,13 +8,13 @@ use std::time::Duration;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
-use vibevalley_core::collab::{
+use vibevalley_i18n::t;
+use vibevalley_note::acceptance::acceptance_progress_of_files;
+use vibevalley_note::collab::{
     CollabDoc, CommitMeta, DocSnapshot, HistoryEntry, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, TextRangeAnchor, decode_frontiers,
     decode_version_vector, encode_frontiers, encode_version_vector,
 };
-use vibevalley_core::note::acceptance::acceptance_progress_of_files;
-use vibevalley_core::note::{apply_json_merge_patch, extract_note_preview, infer_mime, is_text_mime, parse_manifest, serialize_manifest, validate_note_path};
-use vibevalley_i18n::t;
+use vibevalley_note::{apply_json_merge_patch, extract_note_preview, infer_mime, is_text_mime, parse_manifest, serialize_manifest, validate_note_path};
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, Note as Wire, NoteCollabExportRequest, NoteCollabExportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteEvent,
     NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NoteFileWriteRequest, NoteHistoryCompactRequest, NoteHistoryEntry,
@@ -300,7 +300,7 @@ fn upsert_single_file_in_doc(doc: &CollabDoc, path: &str, mime: &str, bytes: &[u
         doc.text_update_diff(path, text).internal_ctx(&format!("collab text `{path}`"))?;
         doc.entry_put_text(path, mime, text).internal_ctx(&format!("collab entry `{path}`"))?;
         if path == "structure/doc.json"
-            && let Ok(parsed_doc) = vibevalley_core::note::doc::parse_doc_document(text)
+            && let Ok(parsed_doc) = vibevalley_note::doc::parse_doc_document(text)
         {
             doc.sync_doc_blocks(&parsed_doc.blocks).internal_ctx("collab sync doc blocks")?;
         }
@@ -316,12 +316,12 @@ pub(super) fn export_doc_snapshot(doc: &CollabDoc) -> Result<Vec<u8>, ApiError> 
 }
 
 fn projected_doc_json_from_snapshot(snap: &DocSnapshot) -> Option<String> {
-    let blocks = vibevalley_core::collab::doc::doc_blocks_from_snapshot(snap)?;
-    let doc = vibevalley_core::note::doc::DocDocument {
-        version: vibevalley_core::note::doc::DOC_SCHEMA_VERSION,
+    let blocks = vibevalley_note::collab::doc::doc_blocks_from_snapshot(snap)?;
+    let doc = vibevalley_note::doc::DocDocument {
+        version: vibevalley_note::doc::DOC_SCHEMA_VERSION,
         blocks,
     };
-    vibevalley_core::note::doc::serialize_doc_document(&doc).ok()
+    vibevalley_note::doc::serialize_doc_document(&doc).ok()
 }
 
 fn snapshot_to_raw_files(snap: &DocSnapshot, disk_fallback: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {

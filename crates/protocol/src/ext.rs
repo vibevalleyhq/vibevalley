@@ -516,3 +516,106 @@ impl Default for Deliverable {
         Deliverable::Change
     }
 }
+
+/// What an acceptance table row is: a standard set before dispatch, a standard added after it, or a review finding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcceptanceRowKind {
+    Standard,
+    Supplement,
+    Finding,
+}
+
+impl AcceptanceRowKind {
+    pub const ALL: [AcceptanceRowKind; 3] = [AcceptanceRowKind::Standard, AcceptanceRowKind::Supplement, AcceptanceRowKind::Finding];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AcceptanceRowKind::Standard => "standard",
+            AcceptanceRowKind::Supplement => "supplement",
+            AcceptanceRowKind::Finding => "finding",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == raw.trim())
+    }
+}
+
+/// How an acceptance row is verified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerifyMethod {
+    Test,
+    Vdp,
+    Manual,
+}
+
+impl VerifyMethod {
+    pub const ALL: [VerifyMethod; 3] = [VerifyMethod::Test, VerifyMethod::Vdp, VerifyMethod::Manual];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            VerifyMethod::Test => "test",
+            VerifyMethod::Vdp => "vdp",
+            VerifyMethod::Manual => "manual",
+        }
+    }
+}
+
+/// One row of an acceptance table, read for briefs, rubrics and tools.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AcceptanceRow {
+    pub id: String,
+    pub standard: String,
+    pub kind: AcceptanceRowKind,
+    pub method: Option<String>,
+    pub result: AcceptanceResult,
+    pub proof: String,
+    pub compare: Vec<ComparePair>,
+}
+
+fn validate_compare_image(img: &CompareImage) -> bool {
+    if img.attachment.as_ref().is_some_and(String::is_empty) {
+        return false;
+    }
+    if img.url.as_ref().is_some_and(String::is_empty) {
+        return false;
+    }
+    img.attachment.as_ref().is_some_and(|s| !s.is_empty()) || img.url.as_ref().is_some_and(|s| !s.is_empty())
+}
+
+fn validate_compare_annotation(ann: &CompareAnnotation) -> bool {
+    ann.n > 0 && ann.rect.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+}
+
+/// Parses and validates raw JSON from a fenced `compare` block; returns `None` on malformed input.
+pub fn parse_compare_spec(raw: &str) -> Option<CompareSpec> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let spec: CompareSpec = serde_json::from_str(trimmed).ok()?;
+    if spec.before.is_none() && spec.after.is_none() && spec.image.is_none() {
+        return None;
+    }
+    if let Some(before) = &spec.before
+        && !validate_compare_image(before)
+    {
+        return None;
+    }
+    if let Some(after) = &spec.after
+        && !validate_compare_image(after)
+    {
+        return None;
+    }
+    if let Some(image) = &spec.image
+        && !validate_compare_image(image)
+    {
+        return None;
+    }
+    if let Some(annotations) = &spec.annotations
+        && !annotations.iter().all(validate_compare_annotation)
+    {
+        return None;
+    }
+    Some(spec)
+}

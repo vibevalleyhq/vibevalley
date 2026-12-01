@@ -16,7 +16,7 @@ use vibevalley_protocol::{
     NoteLinkRef, RelationKind,
 };
 
-use crate::note::links::{dedup_links, extract_markdown_links};
+use crate::links::{dedup_links, extract_markdown_links};
 
 /// Current `structure/base.json` schema version.
 pub const BASE_SCHEMA_VERSION: u32 = 1;

@@ -393,6 +393,20 @@ fn asr_dictation_and_transcription_work_offline() {
     );
     assert!(!f.voice().can_transcribe());
     assert!(f.voice().asr_line().is_ok());
+
+    // Flash transcription model is also recognized as a valid batch ASR target.
+    f.ok(
+        "provider.update",
+        json!({
+            "revision": 2,
+            "connections": [{ "id": "moss", "name": "MOSS", "adapter": "moss", "enabled": true, "key": "test-key" }],
+            "live": { "connection": "moss", "model": "moss-live-1.0" },
+            "transcription": { "connection": "moss", "model": "moss-transcribe-diarize-flash-2026-09-02" },
+            "image": null, "understanding": null, "speech": null, "speakers": null,
+            "voiceDesign": null, "vision": null
+        }),
+    );
+    assert!(f.voice().can_transcribe());
 }
 
 #[test]

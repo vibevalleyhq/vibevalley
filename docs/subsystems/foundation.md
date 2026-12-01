@@ -99,7 +99,7 @@
 | 纸雕场景 | 切片映射、开场资源与 `vibevalley-diorama` 单测 | `apps/mac/src/diorama/`、`apps/mac/crates/diorama/` |
 
 - **不靠睡眠等待**：Rust 测试用 `until` 与 `TurnGate`（[support/mod.rs](crates/server/tests/support/mod.rs)）确定性同步轮次；TS 测试禁止写死 `setTimeout` 或 `waitForTimeout`（`vibevalley/no-test-sleep` 查）。
-- **对照 golden**：`reduce` 与出帧、`note` 的规则对着 golden；golden 由 `vibevalley-core` 的测试校验（`crates/core/tests/projection.rs`、`crates/core/tests/note_golden.rs`，随 `just rust-nextest` 跑）；有意改了投影后用 `just gen-goldens` 重写切片投影的 golden。
+- **对照 golden**：`reduce` 与出帧、`note` 的规则对着 golden；golden 由 `vibevalley-core` 与 `vibevalley-note` 的测试校验（`crates/core/tests/projection.rs`、`crates/note/tests/note_golden.rs`）；有意改了投影或笔记规则后用 `just gen-goldens` 重写 golden。
 
 ### 话放在哪
 

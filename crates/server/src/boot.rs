@@ -327,7 +327,7 @@ mod tests {
             ..RuntimeConfig::under(&home)
         };
         let (runtime, _) = Runtime::open_with_registry_async(ctx.clone(), Arc::new(Registry::new()), cfg).await.unwrap();
-        let game = Game::open_async(&home, ctx.clone(), repo).await;
+        let game = crate::game::open_game_async(&home, ctx.clone(), repo).await;
 
         let mut issue = Issue::new("i1", 1, "Ship harvest", 10);
         issue.repo = Some("demo".into());

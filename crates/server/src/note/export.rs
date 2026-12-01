@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use tokio::io::AsyncWriteExt;
-use vibevalley_core::note::doc::parse_doc_document;
 use vibevalley_export::{DocHtmlInput, render_doc_html};
 use vibevalley_i18n::t;
+use vibevalley_note::doc::parse_doc_document;
 use vibevalley_protocol::{ApiError, BizCode, NoteExportHtmlRequest, NoteExportHtmlResult, NoteType};
 
 use super::{Manager, q, refused};

@@ -541,7 +541,16 @@ fn decode_entities(raw: &str) -> String {
 }
 
 fn truncate_clean(s: &str, max_chars: usize) -> String {
-    crate::rules::cut(s.trim(), max_chars)
+    let trimmed = s.trim();
+    let units: Vec<u16> = trimmed.encode_utf16().collect();
+    if units.len() > max_chars {
+        let prefix: String = char::decode_utf16(units[..max_chars].iter().copied())
+            .map(|r| r.unwrap_or('\u{FFFD}'))
+            .collect();
+        format!("{prefix}…")
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 #[cfg(test)]

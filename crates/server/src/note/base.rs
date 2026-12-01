@@ -2,15 +2,15 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use vibevalley_core::collab::encode_frontiers;
-use vibevalley_core::note::acceptance::acceptance_progress_of_files;
-use vibevalley_core::note::base::{
+use vibevalley_note::acceptance::acceptance_progress_of_files;
+use vibevalley_note::base::{
     BaseDocument, cell_as_text, ensure_primary_column, format_agent_prompt, format_validation_errors, parse_base_document, primary_column, project_base_view,
     row_primary_title, serialize_base_document, text_cell, upsert_row, validate_row_cells,
 };
-use vibevalley_core::note::doc::{DocDocument, serialize_doc_document};
-use vibevalley_core::note::extract_note_preview;
-use vibevalley_core::note::starter::base_document_for_template;
+use vibevalley_note::collab::encode_frontiers;
+use vibevalley_note::doc::{DocDocument, serialize_doc_document};
+use vibevalley_note::extract_note_preview;
+use vibevalley_note::starter::base_document_for_template;
 use vibevalley_protocol::{
     ApiError, BaseCellValue, BaseColumn, BaseColumnKind, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseMutateOp, BaseRow,
     BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, BaseSheet, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,

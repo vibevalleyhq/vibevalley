@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use clap::{ArgGroup, Args, Subcommand, ValueEnum};
 use tokio_util::sync::CancellationToken;
-use vibevalley_core::note::acceptance::{AcceptanceRow, acceptance_rows};
-use vibevalley_core::note::base::BaseDocument;
+use vibevalley_note::acceptance::{AcceptanceRow, acceptance_rows};
+use vibevalley_note::base::BaseDocument;
 use vibevalley_protocol::{
     AcceptancePreset, ActWords, ActorRef, AppliedIssue, BacklogTriageConfirmInput, BacklogTriageDismissInput, BaseSheet, BaseViewRequest, BoardSlice, Changes,
     DeliveryReceipt, EvidenceSide, Issue, IssueAction, IssueCommentCreateInput, IssueDeleteInput, IssueDiffGetInput, IssueDigestGetInput, IssueEvidenceInput,

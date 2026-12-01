@@ -1180,8 +1180,8 @@ fn check_env_registry_drift(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Str
 // ============================================================================
 
 const DOC_BLOCKS_LOOP_ALLOWLIST: &[&str] = &[
-    "crates/core/src/note/doc.rs",
-    "crates/core/src/collab/doc.rs",
+    "crates/note/src/doc.rs",
+    "crates/note/src/collab/doc.rs",
     "crates/engines/export/src/html.rs",
     "apps/mac/ui/features/note/doc/docOps.ts",
     "apps/mac/ui/features/note/PresenterPage.tsx",
@@ -1214,7 +1214,7 @@ fn check_doc_blocks_loops(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Strin
     let mut diagnostics = Vec::new();
     let mut scanned = Vec::new();
 
-    let rust_files = collect_non_test_rust_files(root, &["crates/core/src", "crates/server/src"])?;
+    let rust_files = collect_non_test_rust_files(root, &["crates/core/src", "crates/note/src", "crates/farm/src", "crates/server/src"])?;
     for (file, stripped) in &rust_files {
         scanned.push(file.path.clone());
         if DOC_BLOCKS_LOOP_ALLOWLIST.contains(&file.path.as_str()) {
@@ -1229,7 +1229,7 @@ fn check_doc_blocks_loops(root: &Path) -> Result<(Vec<SsotDiagnostic>, Vec<Strin
                     line: idx + 1,
                     symbol: line.trim().to_owned(),
                     why: "ad-hoc `.blocks` loop skips nested `Columns` and `Toggle`/`children` blocks".to_owned(),
-                    fix_hint: "Use `vibevalley_core::note::doc::{visit_blocks, visit_blocks_mut}` instead of iterating `.blocks` directly".to_owned(),
+                    fix_hint: "Use `vibevalley_note::doc::{visit_blocks, visit_blocks_mut}` instead of iterating `.blocks` directly".to_owned(),
                 });
             }
         }
@@ -2306,7 +2306,7 @@ const d = process.env["VIBEVALLEY_TS_DRIFT"];
             "pub fn bad_rs(doc: &Doc) {\n    for b in &doc.blocks {\n        let _ = b;\n    }\n}\n",
         );
         dir.write(
-            "crates/core/src/note/doc.rs",
+            "crates/note/src/doc.rs",
             "pub fn ok_visitor(doc: &Doc) {\n    for b in &doc.blocks {\n        let _ = b;\n    }\n}\n",
         );
 

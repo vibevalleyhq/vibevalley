@@ -8,7 +8,9 @@ VibeValley 是 AI 版的 Linear，一个在本机管编码 agent 的工作台，
 crates/kit/                Ring 0 通用基础框架（vibevalley-kit，零工作区依赖、零 ORM 实体、`default = []`）：内聚 rt 共享 Tokio 运行时 + core/sync/cache/trace/task/queue 与可选 storage、db（SQLite+PG）、net
 crates/protocol/           契约与环境约定（vibevalley-protocol）：src/contract/ 一个概念一个文件（含 EndpointId 与 SUBSCRIPTIONS），native.rs 为 NativeEndpointId，typescript.rs 写出 packages/protocol 的 shapes.gen.ts 和 endpoints.gen.ts；home.rs 为家目录与 server.json 约定
 crates/i18n/               对用户说的话（vibevalley-i18n）：locales/<语言>/<宿主.模块>.json 的词典，Rust 里 t("key")
-crates/core/               纯领域规则、切片投影与内容协同内核（vibevalley-core）：projection.rs 6 路切片投影（board/sessions/collab/inbox/ops/farm）、任务状态和阶段、收件箱、巡查、农场画面、简报起草、定时任务（cron/）与 Loro 内容平面协同内核（collab/）
+crates/note/               笔记与内容协同领域包（vibevalley-note，零 ORM/Context）：目录化 3+1 笔记原语、30 块 Doc、Base 公式与多维投影、验收表规则、双向链接与 Loro 内容平面协同内核（collab/）
+crates/core/               纯领域规则与切片投影内核（vibevalley-core）：projection.rs 6 路切片投影（board/sessions/collab/inbox/ops/farm）、任务状态和阶段、收件箱、巡查、农场画面计算、简报起草与定时任务（cron/）
+crates/farm/               Papertrails 农场领域包（vibevalley-farm，经窄端口 FarmHost 解耦）：账本（ledger.jsonl）落盘与折叠、田头小摊、每日任务自动结算与瞬态工位管理（Game）
 crates/git/ · files/       仓库 Git 封装（vibevalley-git）与工作区文件搜索和监听（vibevalley-files）
 crates/oar/                编码引擎驱动（vibevalley-oar）：Claude Code、Codex、ACP、scripted；含基于 arc-swap 的零开销 OarObserver、oar-voyage/3 记录与项目 MCP 安装
 crates/agent/              自研 Agent 内核（vibevalley-agent）：三协议族（OpenAICompat / Anthropic / Gemini）模型路由、持久执行引擎、扩展（Grader/Budget/Todo/Subagent/CodeMode）与工具循环
@@ -62,7 +64,7 @@ just plan [view]                                                # 看某个视�
 just fix                                                        # 格式化 Rust + TS（cargo fmt、vp check --fix --deny-warnings）
 just gen                                                        # 改完契约、词典、图标、令牌或 golden 后，全部生成器一起写；just gen-check 只查是不是最新
 just gen-protocol                                               # 单写一项：改了 crates/protocol/src/contract 重写 TS 契约；gen-i18n、gen-icons、gen-tokens、gen-goldens、gen-workbench 同理
-just rust-nextest default 'package(<crate>)'                    # 单跑一个 crate 的测试（core 测试里含 golden 检查）
+cargo test -p <crate>                                           # 单跑一个 crate 的测试（core 测试里含 golden 检查）
 just rust-loom [package]                                        # 对并发状态机内核跑 loom 穷举模型检验，不进任何视图
 just vdp <场景...> [--ui-only] [--out /tmp/vv-vdp]              # 用单条 WebSocket 跑固定 VDP 场景（note/issues/chat/library/dashboard/settings/all）；--ui-only 跳过 Cargo 重编，--skip-build 复用已有包
 just site-check && just site-build                              # 改完 apps/site/：素材和静态生成测试，再构建

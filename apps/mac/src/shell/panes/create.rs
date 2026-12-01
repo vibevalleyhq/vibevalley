@@ -78,9 +78,6 @@ impl Shell {
                 params.insert("sessionId".into(), json!(session_id));
                 params.insert("runtime".into(), json!(runtime));
                 params.insert("cwd".into(), json!(cwd));
-                if let Some(repo) = root.file_name().and_then(|n| n.to_str()) {
-                    params.insert("repo".into(), json!(repo));
-                }
                 if let Some(title) = title {
                     params.insert("title".into(), json!(title));
                 }

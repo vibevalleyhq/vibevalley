@@ -6,10 +6,10 @@ use base64::Engine;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
-use vibevalley_core::note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
-use vibevalley_core::note::is_text_mime;
 use vibevalley_mcp::ContentBlock;
 use vibevalley_mcp::ToolCallResult;
+use vibevalley_note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
+use vibevalley_note::is_text_mime;
 use vibevalley_protocol::{
     AcceptancePreset, ActorRef, AppliedIssue, AttachmentUpload, EvidenceSide, Issue, IssueEvidenceInput, IssueFilter, IssueRequest, IssueStatus,
     IssueStatusUpdateInput, IssueUpdate, IssueUpdateInput, JsNumber, NoteSuggestionCreateInput, NoteUpdateRequest, Priority, SuggestionChange,

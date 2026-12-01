@@ -5,7 +5,9 @@ members = [
   "crates/protocol",
   "crates/mcp",
   "crates/i18n",
+  "crates/note",
   "crates/core",
+  "crates/farm",
   "crates/git",
   "crates/files",
   "crates/oar",
@@ -160,6 +162,14 @@ debug = false
 strip = "none"
 
 [profile.dev.package.vibevalley-protocol]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-server]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-mac]
 debug = false
 strip = "none"
 

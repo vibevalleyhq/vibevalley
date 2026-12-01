@@ -3,10 +3,10 @@
 //! records who verified a row.
 
 use std::collections::BTreeMap;
-use vibevalley_core::note::acceptance::{apply_acceptance_check, attach_compare_evidence, ensure_compare_column, is_acceptance_table, settle_acceptance_edit};
+use vibevalley_note::acceptance::{apply_acceptance_check, attach_compare_evidence, ensure_compare_column, is_acceptance_table, settle_acceptance_edit};
 
-use vibevalley_core::note::base::{BaseDocument, parse_base_document, serialize_base_document};
 use vibevalley_i18n::t;
+use vibevalley_note::base::{BaseDocument, parse_base_document, serialize_base_document};
 use vibevalley_protocol::{AcceptanceCheck, ApiError, BizCode, ComparePair, EvidenceSide, IssueEvidenceInput, NoteAssetImportRequest, NoteType};
 
 const BASE_FILE: &str = "structure/base.json";

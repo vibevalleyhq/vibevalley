@@ -604,7 +604,7 @@ async fn fetch_models_for_adapter_async(
         });
     }
     if adapter == ProviderConnectionAdapter::Moss {
-        const CANONICAL_MOSS_MODELS: [&str; 11] = [
+        const CANONICAL_MOSS_MODELS: [&str; 12] = [
             "moss-live-1.0",
             "moss-image-base-1.0",
             "moss-image-sft-1.0",
@@ -614,6 +614,7 @@ async fn fetch_models_for_adapter_async(
             "moss-ttsd-1.0",
             "moss-voice-generator-1.0",
             "moss-transcribe-diarize-pro",
+            "moss-transcribe-diarize-flash-2026-09-02",
             "moss-vl-1.0",
             "moss-vl-realtime-1.0",
         ];

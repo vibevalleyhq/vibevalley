@@ -355,12 +355,24 @@ impl Repo {
             .unwrap_or_default()
     }
 
-    /// Discovers the git root for `dir` and returns the matching managed/mounted repo name, if any.
+    /// Discovers the git root (or main worktree root) for `dir` and returns the matching managed/mounted repo name, if any.
     pub async fn infer_name_for_dir_async(&self, dir: &Path) -> Option<String> {
-        let discovered_root = vibevalley_git::Repo::discover_async(dir).await.ok().flatten().map(|r| r.root().to_path_buf())?;
-        let root_real = tokio::fs::canonicalize(&discovered_root).await.ok()?;
+        let dir_real = tokio::fs::canonicalize(dir).await.ok()?;
+        let git_root_real = match vibevalley_git::Repo::discover_async(dir).await.ok().flatten() {
+            Some(repo) => {
+                let main_root = repo
+                    .worktrees_async()
+                    .await
+                    .ok()
+                    .and_then(|ws| ws.into_iter().find(|w| w.is_main).map(|w| w.path))
+                    .unwrap_or_else(|| repo.root().to_path_buf());
+                Some(tokio::fs::canonicalize(&main_root).await.unwrap_or(main_root))
+            }
+            None => None,
+        };
         for p in self.list_async().await {
-            if tokio::fs::canonicalize(&p.path).await.ok().as_ref() == Some(&root_real) {
+            let p_real = tokio::fs::canonicalize(&p.path).await.unwrap_or_else(|_| p.path.clone());
+            if git_root_real.as_ref() == Some(&p_real) || dir_real == p_real || dir_real.starts_with(&p_real) {
                 return Some(p.name);
             }
         }

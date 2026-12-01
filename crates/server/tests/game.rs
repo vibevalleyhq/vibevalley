@@ -124,7 +124,7 @@ fn the_users_commits_are_counted_once_per_repository() {
             Arc::new(PublicDownload),
         ));
         let repo = Repo::open_async(dir.path(), 2).await.unwrap();
-        let game = Game::open_async(dir.path(), ctx.clone(), repo).await;
+        let game = vibevalley_server::game::open_game_async(dir.path(), ctx.clone(), repo).await;
         game.set_commits(&counted);
         assert_eq!(ctx.live.commits_snapshot().map(|c| c.total), Some(2));
         let _ = ctx.shutdown(Duration::from_secs(1)).await;

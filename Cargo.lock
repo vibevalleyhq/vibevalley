@@ -12482,6 +12482,7 @@ dependencies = [
  "vibevalley-core",
  "vibevalley-git",
  "vibevalley-kit",
+ "vibevalley-note",
  "vibevalley-oar",
  "vibevalley-protocol",
  "vibevalley-server",
@@ -12492,16 +12493,11 @@ dependencies = [
 name = "vibevalley-core"
 version = "0.1.0"
 dependencies = [
- "base64 0.23.1",
  "jiff 1.0.3",
- "loro",
  "regex",
- "roxmltree 0.21.2",
  "serde",
  "serde_json",
  "similar",
- "thiserror 2.0.21",
- "url",
  "vibevalley-i18n",
  "vibevalley-protocol",
 ]
@@ -12529,10 +12525,25 @@ dependencies = [
  "ratex-types",
  "tempfile",
  "ttf-parser",
- "vibevalley-core",
+ "vibevalley-note",
  "vibevalley-pele",
  "vibevalley-protocol",
  "vibevalley-shiki",
+]
+
+[[package]]
+name = "vibevalley-farm"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "vibevalley-core",
+ "vibevalley-i18n",
+ "vibevalley-kit",
+ "vibevalley-protocol",
 ]
 
 [[package]]
@@ -12690,6 +12701,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibevalley-note"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "loro",
+ "regex",
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+ "vibevalley-i18n",
+ "vibevalley-protocol",
+]
+
+[[package]]
 name = "vibevalley-oar"
 version = "0.1.0"
 dependencies = [
@@ -12791,6 +12818,7 @@ dependencies = [
  "vibevalley-core",
  "vibevalley-i18n",
  "vibevalley-kit",
+ "vibevalley-note",
  "vibevalley-pele",
  "vibevalley-protocol",
  "vibevalley-shiki",
@@ -12846,12 +12874,14 @@ dependencies = [
  "vibevalley-agent",
  "vibevalley-core",
  "vibevalley-export",
+ "vibevalley-farm",
  "vibevalley-files",
  "vibevalley-git",
  "vibevalley-i18n",
  "vibevalley-kit",
  "vibevalley-machine",
  "vibevalley-mcp",
+ "vibevalley-note",
  "vibevalley-oar",
  "vibevalley-protocol",
  "vibevalley-realtime",

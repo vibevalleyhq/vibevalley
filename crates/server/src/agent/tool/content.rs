@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use vibevalley_core::collab::CommitMeta;
 use vibevalley_core::{CanonicalLink, SliceMask, reject_hard_blocker_relation_name};
+use vibevalley_note::collab::CommitMeta;
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
     EntityKind, EntityLinkDeleteRequest, EntityLinkListRequest, EntityRef, LibraryAddRequest, LibraryListRequest, LinkOrigin, MediaImageRequest, MediaSource,

@@ -6,10 +6,10 @@
 use std::collections::BTreeMap;
 
 use vibevalley_core::SliceMask;
-use vibevalley_core::collab::{CollabDoc, CommitMeta, encode_frontiers};
-use vibevalley_core::note::acceptance::{AcceptanceRow, acceptance_base_document, acceptance_progress, acceptance_rows, replace_standards};
-use vibevalley_core::note::base::{BaseDocument, parse_base_document, serialize_base_document};
-use vibevalley_core::note::{default_manifest, extract_note_preview, serialize_manifest};
+use vibevalley_note::acceptance::{AcceptanceRow, acceptance_base_document, acceptance_progress, acceptance_rows, replace_standards};
+use vibevalley_note::base::{BaseDocument, parse_base_document, serialize_base_document};
+use vibevalley_note::collab::{CollabDoc, CommitMeta, encode_frontiers};
+use vibevalley_note::{default_manifest, extract_note_preview, serialize_manifest};
 use vibevalley_protocol::{AcceptancePreset, AcceptanceProgress, Issue, NoteFileEncoding, NoteFileWriteItem, NoteType};
 
 use super::board::Board;
@@ -212,7 +212,7 @@ impl Board {
         self.acceptance_rows_async(issue)
             .await
             .into_iter()
-            .filter(|r| r.kind == vibevalley_core::note::acceptance::AcceptanceRowKind::Standard)
+            .filter(|r| r.kind == vibevalley_note::acceptance::AcceptanceRowKind::Standard)
             .map(|r| r.standard)
             .collect()
     }

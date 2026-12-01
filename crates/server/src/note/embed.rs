@@ -9,11 +9,11 @@ use parking_lot::{Mutex, RwLock};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
-use vibevalley_core::note::embed::{enrich_embed_from_html, parse_embed_url};
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::TtlCache;
 use vibevalley_kit::core::time::SharedClock;
 use vibevalley_kit::net::outbound::{Fetch, Request, is_forbidden_ip, pinned_public_client, read_max, resolve_public_v4};
+use vibevalley_note::embed::{enrich_embed_from_html, parse_embed_url};
 use vibevalley_protocol::{ApiError, BizCode, EmbedKind, EmbedMeta, NoteEmbedUnfurlRequest};
 
 use super::Manager;

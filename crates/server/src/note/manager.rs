@@ -9,14 +9,14 @@ use futures_util::stream::{self, StreamExt as _};
 use parking_lot::Mutex;
 use tokio::sync::broadcast;
 use vibevalley_core::SliceMask;
-use vibevalley_core::collab::{CommitMeta, encode_frontiers};
-use vibevalley_core::note::acceptance::acceptance_progress_of_files;
-use vibevalley_core::note::annotation::{extract_annotation_links, extract_media_doc_annotations};
-use vibevalley_core::note::base::extract_base_links;
-use vibevalley_core::note::doc::project_doc_view;
-use vibevalley_core::note::links::{dedup_links, extract_markdown_links};
-use vibevalley_core::note::{extract_note_preview, type_spec, validate_deletable_path, validate_note_path};
 use vibevalley_i18n::t;
+use vibevalley_note::acceptance::acceptance_progress_of_files;
+use vibevalley_note::annotation::{extract_annotation_links, extract_media_doc_annotations};
+use vibevalley_note::base::extract_base_links;
+use vibevalley_note::collab::{CommitMeta, encode_frontiers};
+use vibevalley_note::doc::project_doc_view;
+use vibevalley_note::links::{dedup_links, extract_markdown_links};
+use vibevalley_note::{extract_note_preview, type_spec, validate_deletable_path, validate_note_path};
 use vibevalley_protocol::{
     ApiError, BizCode, Caller, EmbedMeta, EntityKind, EntityLinkListRequest, EntityLinkListResult, EntityRef, Note as Wire, NoteAssetImportRequest,
     NoteAssetImportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteContent, NoteCover, NoteCoverSetRequest, NoteDocAppendBlockRequest,
@@ -478,7 +478,7 @@ impl Manager {
         let seeded = req
             .markdown
             .as_deref()
-            .map(|md| vibevalley_core::note::starter::markdown_entry_content(ty, &title, md));
+            .map(|md| vibevalley_note::starter::markdown_entry_content(ty, &title, md));
         if let Some(content) = req.content.as_ref().or(seeded.as_ref()) {
             let entry = type_spec(ty).entry_path;
             if !initial_files.iter().any(|f| f.path == entry) {
@@ -508,7 +508,7 @@ impl Manager {
 
         let at = self.ctx.now();
         let meta = commit_meta_for_maker(maker, req.note.clone().or_else(|| Some(format!("Create {title}"))), at);
-        let doc = vibevalley_core::collab::CollabDoc::new();
+        let doc = vibevalley_note::collab::CollabDoc::new();
         ingest_files_into_doc(&doc, &raw_files, &HashSet::new())?;
         let frontiers = doc.commit(&meta).internal_ctx("collab commit")?;
         let frontiers_b64 = encode_frontiers(&frontiers);
@@ -999,7 +999,7 @@ impl Manager {
         if written_paths.iter().any(|p| p == "manifest.json")
             && let Some(m_bytes) = fresh_disk.get("manifest.json")
             && let Ok(m_str) = std::str::from_utf8(m_bytes)
-            && let Ok(manifest) = vibevalley_core::note::parse_manifest(m_str)
+            && let Ok(manifest) = vibevalley_note::parse_manifest(m_str)
             && !manifest.title.trim().is_empty()
         {
             updated_title = manifest.title.trim().to_string();

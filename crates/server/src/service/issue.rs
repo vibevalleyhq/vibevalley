@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use sea_orm::sea_query::{Alias, Condition, Expr, Func, OnConflict};
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Update};
-use vibevalley_core::note::doc::{DOC_SCHEMA_VERSION, DocDocument, markdown_to_blocks, serialize_doc_document};
-use vibevalley_core::note::{extract_note_preview, summary_from_note_preview};
+use vibevalley_note::doc::{DOC_SCHEMA_VERSION, DocDocument, markdown_to_blocks, serialize_doc_document};
+use vibevalley_note::{extract_note_preview, summary_from_note_preview};
 use vibevalley_protocol::{
     AcceptanceProgress, DeliveryEvidence, EntityKind, Issue, IssueRefining, JsNumber, NotePreview, NoteType, PublishPlatform, PullRequest, PullRequestState,
     RelationKind,

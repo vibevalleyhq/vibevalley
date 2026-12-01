@@ -6,7 +6,7 @@ use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel, Validation, VoiceCall, VoiceFix, VoiceGrant};
-use vibevalley_realtime::moss::{LiveModel, Setup, ToolCall};
+use vibevalley_realtime::moss::{LiveModel, Setup, ToolCall, TranscribeModel};
 
 use super::moss::{self, HttpTranscriber, Realtime, Transcriber, Verdict};
 use crate::context::api::{LiveVoiceLine, LiveVoiceOutbound};
@@ -190,7 +190,10 @@ impl Voice {
     }
 
     pub fn can_transcribe(&self) -> bool {
-        self.setting.providers().account(Use::Transcription).is_some()
+        self.setting
+            .providers()
+            .account(Use::Transcription)
+            .is_some_and(|account| account.model.parse::<TranscribeModel>().is_ok())
     }
 
     /// The account MOSS Live calls on, or why there is none, as the voice page says it.

@@ -55,7 +55,11 @@ pub const SPEECH_MODELS: [&str; 6] = [
     "moss-tts-1.0-pro-2026-02-07",
 ];
 /// `moss-transcribe-1.0` went offline on 2026-11-30.
-pub const TRANSCRIPTION_MODELS: [&str; 2] = ["moss-transcribe-diarize-pro", "moss-transcribe-diarize-pro-2026-07-03"];
+pub const TRANSCRIPTION_MODELS: [&str; 3] = [
+    "moss-transcribe-diarize-pro",
+    "moss-transcribe-diarize-pro-2026-07-03",
+    "moss-transcribe-diarize-flash-2026-09-02",
+];
 pub const UNDERSTANDING_MODELS: [&str; 2] = ["moss-vl-1.0", "moss-vl-1.0-2026-07-08"];
 pub const VISION_MODELS: [&str; 2] = ["moss-vl-realtime-1.0", "moss-vl-realtime-1.0-2026-09-09"];
 pub const VOICE_DESIGN_MODELS: [&str; 2] = ["moss-voice-generator-1.0", "moss-voice-generator-1.0-2026-07-22"];

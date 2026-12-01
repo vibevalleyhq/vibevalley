@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use vibevalley_core::collab::{CollabDoc, CollabError};
+use vibevalley_note::collab::{CollabDoc, CollabError};
 
 /// Closed classification of sandbox faults caught by the QuickJS widget boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

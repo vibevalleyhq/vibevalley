@@ -46,8 +46,9 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 ttf-parser = { workspace = true }
 usvg = { workspace = true, features = ["default"] }
-vibevalley-core = { path = "../core", features = ["collab"] }
+vibevalley-core = { path = "../core" }
 vibevalley-i18n = { path = "../i18n" }
+vibevalley-note = { path = "../note" }
 vibevalley-kit = { workspace = true }
 vibevalley-pele = { path = "../engines/pele" }
 vibevalley-protocol = { path = "../protocol" }
