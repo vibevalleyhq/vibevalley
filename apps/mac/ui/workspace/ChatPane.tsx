@@ -8,6 +8,7 @@ import { TextInput } from "../design/Field";
 import { Icon } from "../design/Icon";
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
 import { act, frame } from "../infra/bridge";
+import type { DictateSlot } from "../infra/dictation";
 import { readChatPaneParams } from "../infra/hostParams";
 import { formatGenUiAction } from "../infra/rich";
 import { ChatComposer } from "./chat/ChatComposer";
@@ -68,7 +69,7 @@ function phaseFromSessionTag(tag: PhaseView["_tag"]): ChatPhase {
   }
 }
 
-export function WorkspaceChatPane() {
+export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | undefined }) {
   const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime, title: initialTitle } = readChatPaneParams();
   const filesFrame = frame("files");
   const gitFrame = frame("git");
@@ -696,6 +697,7 @@ export function WorkspaceChatPane() {
       />
 
       <ChatComposer
+        dictate={props.dictate}
         errorText={errorText()}
         onClearError={() => errorText.set(undefined)}
         onRetryError={retryError}

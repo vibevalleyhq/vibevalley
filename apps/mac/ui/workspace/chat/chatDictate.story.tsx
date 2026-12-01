@@ -5,6 +5,7 @@ import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import { EMPTY_CHAT } from "@vibevalley/protocol/store";
 
+import { dictateSlot } from "../../features/voice";
 import { scenarios } from "../../fixtures/scenarios";
 import { fixtureTransport } from "../../infra/fixtures";
 import { setLink } from "../../infra/transport";
@@ -40,6 +41,7 @@ const noop = () => {};
 
 mount(() => (
   <ChatComposer
+    dictate={dictateSlot}
     errorText={undefined}
     onClearError={noop}
     latestTodos={undefined}

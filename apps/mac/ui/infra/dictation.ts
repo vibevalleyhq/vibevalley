@@ -1,4 +1,4 @@
-import { cleanup, signal, untracked } from "nsh";
+import { cleanup, signal, untracked, type JSX } from "nsh";
 
 import type { HostAsrPhase, HostAsrState } from "@vibevalley/protocol";
 
@@ -205,3 +205,13 @@ export function createDictation(target: DictationTarget): Dictation {
     },
   };
 }
+
+/**
+ * A mic control bound to a text box, built in `features/voice` and handed to views that may not import features (the
+ * workspace shell) by whoever mounts them (`ShellApp`).
+ */
+export type DictateSlot = (
+  text: () => string,
+  set: (next: string) => void,
+  testid: string,
+) => { readonly control: () => JSX.Element; readonly select: (range: { readonly start: number; readonly end: number }) => void };

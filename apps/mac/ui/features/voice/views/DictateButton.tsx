@@ -8,7 +8,7 @@ import { motionClass } from "../../../design/motion";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
-import { createDictation, type Dictation } from "../../../infra/dictation";
+import { createDictation, type DictateSlot, type Dictation } from "../../../infra/dictation";
 import { MicWaveform } from "./VoiceVisuals";
 
 export type DictateInto = Dictation & {
@@ -123,3 +123,9 @@ export function DictateButton(props: { dictate: Dictation; testid: string; disab
     </If>
   );
 }
+
+/** The mic control as a slot, for the workspace chat box (see `DictateSlot`). */
+export const dictateSlot: DictateSlot = (text, set, testid) => {
+  const dictate = useDictateInto(text, set);
+  return { control: () => <DictateButton dictate={dictate} testid={testid} />, select: dictate.select };
+};

@@ -10,7 +10,7 @@ import type { IconName } from "../../design/icons";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Dot } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
-import { DictateButton, useDictateInto } from "../../features/voice";
+import type { DictateSlot } from "../../infra/dictation";
 import type {
   ChatPhase,
   ComposerFile,
@@ -55,6 +55,8 @@ function chatModeOf(mode: SessionPermissionMode): ChatMode {
 }
 
 export function ChatComposer(props: {
+  /** The mic control, when whoever mounts the pane provides one. */
+  dictate?: DictateSlot | undefined;
   readonly errorText: string | undefined;
   readonly onClearError: () => void;
   readonly onRetryError?: (() => void) | undefined;
@@ -102,9 +104,11 @@ export function ChatComposer(props: {
 }) {
   let inputRef: InputRef | undefined;
   const modelMenuOpen = signal(false);
-  const dictate = useDictateInto(
+  // The slot is fixed for the pane's life; reading it once at mount is intended.
+  const dictate = untracked(() => props.dictate)?.(
     () => props.draft,
     (next) => props.onDraftChange(next),
+    "chat-dictate",
   );
   const chatMode = computed(() => chatModeOf(props.permissionMode));
   const slashText = computed(() => slashQuery(props.draft));
@@ -327,7 +331,7 @@ export function ChatComposer(props: {
           }
           value={props.draft}
           onChange={(e) => props.onDraftChange(e.value)}
-          onSelectionChange={dictate.select}
+          onSelectionChange={dictate?.select}
           onSubmit={submit}
           onPaste={(e) => props.onPasteFiles(e.files ?? [])}
           onFocus={() => props.onComposerFocusChange(true)}
@@ -347,7 +351,7 @@ export function ChatComposer(props: {
             >
               <Icon name="attach" size={15} tone="muted" />
             </View>
-            <DictateButton dictate={dictate} testid="chat-dictate" />
+            {dictate?.control()}
 
             <Menu
               open={modelMenuOpen()}
