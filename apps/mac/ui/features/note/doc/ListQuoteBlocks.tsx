@@ -1,4 +1,4 @@
-import { Text, View, type ViewRef } from "nsh";
+import { Text, untracked, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -6,6 +6,7 @@ import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protoco
 
 import { useVdpNode } from "../../../infra/vdpProbe";
 import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
+import { useInlineSlash } from "./inlineSlash";
 import { RichInlineField } from "./RichInlineField";
 
 type ListItemBlockData = Extract<DocBlock, { type: "bulleted" | "numbered" }>;
@@ -33,10 +34,21 @@ export function ListItemBlockView(props: {
   readonly onSplit: (beforeMarkdown: string, afterMarkdown: string) => void;
   readonly onMergeBackward?: (() => void) | undefined;
   readonly onUpdate: (next: ListItemBlockData) => void;
+  /** Turns the item into another block (a `/` pick on an empty item). */
+  readonly onReplace: (next: DocBlock) => void;
+  readonly onInsertAfter: (newBlock: DocBlock) => void;
   readonly onOpenNote?: ((id: NoteId) => void) | undefined;
   readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
 }) {
+  const slash = useInlineSlash({
+    blockId: () => props.block.id,
+    text: () => props.block.text,
+    focused: () => props.focused,
+    onText: (text) => props.onUpdate({ ...props.block, text }),
+    onReplace: (next) => props.onReplace(next),
+    onInsertAfter: (next) => props.onInsertAfter(next),
+  });
   const ordered = () => props.block.type === "numbered";
   const marker = () => listMarker(props.block, props.ordinal, props.depth);
   let itemRef: ViewRef | undefined;
@@ -55,8 +67,9 @@ export function ListItemBlockView(props: {
           {marker()}
         </Text>
       </View>
-      <View class="min-w-0 flex-1">
+      <View ref={slash.anchorRef} class="relative min-w-0 flex-1">
         <RichInlineField
+          ref={slash.field.ref}
           testID={`doc-block-input-${props.block.id}`}
           blockId={props.block.id}
           accessibilityLabel={props.block.text || t("web.note.doc.listItemPlaceholder")}
@@ -68,15 +81,28 @@ export function ListItemBlockView(props: {
           focusRequest={props.focusRequest}
           contentClass="px-0 py-0.5"
           textClass="text-sm leading-5 text-ink"
-          onFocus={props.onFocus}
-          onUpdate={(nextText) => props.onUpdate({ ...props.block, text: nextText })}
-          onSplit={props.onSplit}
+          popupOpen={slash.popupOpen()}
+          onFocus={() => {
+            slash.focus(true);
+            props.onFocus();
+          }}
+          onBlur={() => slash.focus(false)}
+          onSelectionChange={slash.field.onSelectionChange}
+          onCapturedPopupKey={slash.field.onCapturedPopupKey}
+          onUpdate={(nextText, ctx) => {
+            slash.noteInput(ctx);
+            props.onUpdate({ ...props.block, text: nextText });
+          }}
+          onSplit={(before, after) => {
+            if (!untracked(slash.popupOpen)) props.onSplit(before, after);
+          }}
           onMergeBackward={props.onMergeBackward}
           onFocusAdjacent={props.onFocusAdjacent}
           onOpenNote={props.onOpenNote}
           onOpenIssue={props.onOpenIssue}
           onEditorTelemetry={props.onEditorTelemetry}
         />
+        {slash.menu(`doc-slash-menu-${props.block.id}`)}
       </View>
     </View>
   );
@@ -86,20 +112,33 @@ export function QuoteBlockView(props: {
   readonly block: QuoteBlockData;
   readonly notes: readonly Note[];
   readonly issues: readonly Issue[];
+  readonly focused: boolean;
   readonly focusRequest?: FocusRequest | undefined;
   readonly onFocus: () => void;
   readonly onFocusAdjacent?: ((dir: "prev" | "next") => void) | undefined;
   readonly onMergeBackward?: (() => void) | undefined;
   readonly onUpdate: (next: QuoteBlockData) => void;
+  /** Turns the quote into another block (a `/` pick on an empty quote). */
+  readonly onReplace: (next: DocBlock) => void;
+  readonly onInsertAfter: (newBlock: DocBlock) => void;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
   readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
 }) {
+  const slash = useInlineSlash({
+    blockId: () => props.block.id,
+    text: () => props.block.text,
+    focused: () => props.focused,
+    onText: (text) => props.onUpdate({ ...props.block, text }),
+    onReplace: (next) => props.onReplace(next),
+    onInsertAfter: (next) => props.onInsertAfter(next),
+  });
   return (
     <View testID={`doc-quote-${props.block.id}`} class="min-w-0 flex-row gap-2.5 py-1">
       <View class="w-0.5 shrink-0 self-stretch rounded-full bg-accent" />
-      <View class="min-w-0 flex-1 gap-1">
+      <View ref={slash.anchorRef} class="relative min-w-0 flex-1 gap-1">
         <RichInlineField
+          ref={slash.field.ref}
           testID={`doc-quote-text-${props.block.id}`}
           blockId={props.block.id}
           accessibilityLabel={props.block.text || t("web.note.doc.quotePlaceholder")}
@@ -109,14 +148,25 @@ export function QuoteBlockView(props: {
           issues={props.issues}
           focusRequest={props.focusRequest}
           textClass="text-sm italic leading-6 text-muted"
-          onFocus={props.onFocus}
-          onUpdate={(nextText) => props.onUpdate({ ...props.block, text: nextText })}
+          popupOpen={slash.popupOpen()}
+          onFocus={() => {
+            slash.focus(true);
+            props.onFocus();
+          }}
+          onBlur={() => slash.focus(false)}
+          onSelectionChange={slash.field.onSelectionChange}
+          onCapturedPopupKey={slash.field.onCapturedPopupKey}
+          onUpdate={(nextText, ctx) => {
+            slash.noteInput(ctx);
+            props.onUpdate({ ...props.block, text: nextText });
+          }}
           onMergeBackward={props.onMergeBackward}
           onFocusAdjacent={props.onFocusAdjacent}
           onOpenNote={props.onOpenNote}
           onOpenIssue={props.onOpenIssue}
           onEditorTelemetry={props.onEditorTelemetry}
         />
+        {slash.menu(`doc-slash-menu-${props.block.id}`)}
         <If when={props.block.attribution !== undefined}>
           <Input
             testID={`doc-quote-attr-${props.block.id}`}

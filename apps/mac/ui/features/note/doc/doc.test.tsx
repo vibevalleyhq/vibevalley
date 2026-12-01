@@ -1090,3 +1090,28 @@ describe("BlockDocView UI: text blocks read until they are edited", () => {
     }
   });
 });
+
+describe("BlockDocView UI: the slash menu in every text block", () => {
+  test("regression: '/' in a todo inserts the pick below and keeps the item; in an emptied heading it turns the heading into the pick", async () => {
+    setLocale("en");
+    const app = await open("./doc.story.tsx", { width: 1100, height: 860, colorScheme: "light", platform: "macos" });
+    // The bench prints how many top-level blocks the last save held: the story starts with 31.
+    await app.press("id:doc-block-input-b_todo");
+    await app.keyboard.press("end");
+    await app.type("id:doc-block-input-b_todo", " /divi");
+    await app.waitFor("id:doc-slash-menu-b_todo");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:doc-slash-menu-b_todo", { state: "gone" });
+    await app.waitFor("text:savedBlocks:32");
+    expect(app.count("id:doc-todo-b_todo")).toBe(1);
+
+    await app.press("id:doc-block-input-b_h3");
+    await app.keyboard.press("mod+a");
+    await app.keyboard.press("backspace");
+    await app.type("id:doc-block-input-b_h3", "/quote");
+    await app.waitFor("id:doc-slash-menu-b_h3");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:doc-quote-b_h3");
+    expect(app.count("id:doc-heading-b_h3")).toBe(0);
+  });
+});

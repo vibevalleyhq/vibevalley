@@ -2653,6 +2653,9 @@ export const catalogs = {
         outgoing: "引用去向 ({n})",
         backlinks: "反向链接 ({n})",
         agentDiscovered: "Agent 发现 · {reason}",
+        missingNote: "已删除的笔记",
+        missingIssue: "已删除的工单",
+        missingEntity: "已删除的条目",
         removeLink: "移除关联",
         relation: {
           link: "引用",
@@ -7425,6 +7428,9 @@ export const catalogs = {
         outgoing: "Outgoing links ({n})",
         backlinks: "Backlinks ({n})",
         agentDiscovered: "Agent discovered · {reason}",
+        missingNote: "Deleted note",
+        missingIssue: "Deleted issue",
+        missingEntity: "Deleted item",
         removeLink: "Remove link",
         relation: {
           link: "link",
@@ -12664,6 +12670,9 @@ export interface Messages {
   "web.note.issue.unlinkedToast": { readonly title: string | number };
   "web.note.links.agentDiscovered": { readonly reason: string | number };
   "web.note.links.backlinks": { readonly n: string | number };
+  "web.note.links.missingEntity": undefined;
+  "web.note.links.missingIssue": undefined;
+  "web.note.links.missingNote": undefined;
   "web.note.links.outgoing": { readonly n: string | number };
   "web.note.links.relation.discusses": undefined;
   "web.note.links.relation.duplicate": undefined;

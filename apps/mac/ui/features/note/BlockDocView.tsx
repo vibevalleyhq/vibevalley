@@ -5,6 +5,7 @@ import { t } from "@vibevalley/i18n";
 import type {
   DocBlock,
   DocView,
+  EntityKind,
   EntityLink,
   EntityLinkListResult,
   Issue,
@@ -141,6 +142,22 @@ function relationLabel(rel: RelationKind): string {
   }
 }
 
+/** What a link row says when the server found no title for its other end: that end was deleted. Never its raw id. */
+function missingEntityLabel(kind: EntityKind): string {
+  switch (kind) {
+    case "note":
+      return t("web.note.links.missingNote");
+    case "issue":
+      return t("web.note.links.missingIssue");
+    case "channel":
+    case "project":
+    case "message":
+    case "session":
+    case "pull":
+      return t("web.note.links.missingEntity");
+  }
+}
+
 function LinkRowItem(props: {
   readonly link: EntityLink;
   readonly idPrefix: string;
@@ -162,7 +179,9 @@ function LinkRowItem(props: {
       class="flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-hover"
     >
       <Icon name={entityKind() === "note" ? "notes" : entityKind() === "channel" ? "chat" : "issues"} size={13} tone="muted" />
-      <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{props.link.title || entityId()}</Text>
+      <Text class={`min-w-0 flex-1 truncate text-xs font-medium ${props.link.title ? "text-ink" : "text-faint"}`}>
+        {props.link.title || missingEntityLabel(entityKind())}
+      </Text>
       <If when={props.link.origin === "agent" ? props.link.reason : undefined}>
         {(reason) => (
           <View class="shrink-0 rounded-xs bg-side px-1.5 py-px">

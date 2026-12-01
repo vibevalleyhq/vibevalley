@@ -50,6 +50,7 @@ import {
   updateTableCell,
   updateTableHeader,
 } from "./docOps";
+import { useInlineSlash } from "./inlineSlash";
 import { LinkCard } from "./LinkCard";
 import { RichInlineField, type RichInlineFieldRef } from "./RichInlineField";
 
@@ -139,12 +140,22 @@ export function CalloutBlockView(props: {
   readonly block: CalloutBlockData;
   readonly notes: readonly Note[];
   readonly issues: readonly Issue[];
+  readonly focused: boolean;
   readonly focusRequest?: FocusRequest | undefined;
   readonly onFocus?: (() => void) | undefined;
   readonly onUpdate: (next: CalloutBlockData) => void;
+  readonly onInsertAfter: (newBlock: DocBlock) => void;
   readonly onOpenNote: (id: NoteId) => void;
   readonly onOpenIssue: (id: IssueId) => void;
 }) {
+  // A pick never replaces the callout (its tone and title would go): the chosen block lands below it.
+  const slash = useInlineSlash({
+    blockId: () => props.block.id,
+    text: () => props.block.text,
+    focused: () => props.focused,
+    onText: (text) => props.onUpdate({ ...props.block, text }),
+    onInsertAfter: (next) => props.onInsertAfter(next),
+  });
   const toneOpen = signal(false);
   const visual = () => calloutVisualOf(props.block.tone);
   const tint = () => visual().tint;
@@ -217,19 +228,33 @@ export function CalloutBlockView(props: {
             onOpenIssue={props.onOpenIssue}
           />
         </View>
-        <RichInlineField
-          testID={`doc-callout-text-${props.block.id}`}
-          blockId={props.block.id}
-          value={props.block.text}
-          placeholder={t("web.note.doc.calloutPlaceholder")}
-          notes={props.notes}
-          issues={props.issues}
-          focusRequest={props.focusRequest}
-          onFocus={props.onFocus}
-          onUpdate={(nextText) => props.onUpdate({ ...props.block, text: nextText })}
-          onOpenNote={props.onOpenNote}
-          onOpenIssue={props.onOpenIssue}
-        />
+        <View ref={slash.anchorRef} class="relative min-w-0">
+          <RichInlineField
+            ref={slash.field.ref}
+            testID={`doc-callout-text-${props.block.id}`}
+            blockId={props.block.id}
+            value={props.block.text}
+            placeholder={t("web.note.doc.calloutPlaceholder")}
+            notes={props.notes}
+            issues={props.issues}
+            focusRequest={props.focusRequest}
+            popupOpen={slash.popupOpen()}
+            onFocus={() => {
+              slash.focus(true);
+              props.onFocus?.();
+            }}
+            onBlur={() => slash.focus(false)}
+            onSelectionChange={slash.field.onSelectionChange}
+            onCapturedPopupKey={slash.field.onCapturedPopupKey}
+            onUpdate={(nextText, ctx) => {
+              slash.noteInput(ctx);
+              props.onUpdate({ ...props.block, text: nextText });
+            }}
+            onOpenNote={props.onOpenNote}
+            onOpenIssue={props.onOpenIssue}
+          />
+          {slash.menu(`doc-slash-menu-${props.block.id}`)}
+        </View>
       </View>
     </View>
   );

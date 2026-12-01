@@ -49,6 +49,9 @@
     "outgoing": "引用去向 ({n})",
     "backlinks": "反向链接 ({n})",
     "agentDiscovered": "Agent 发现 · {reason}",
+    "missingNote": "已删除的笔记",
+    "missingIssue": "已删除的工单",
+    "missingEntity": "已删除的条目",
     "removeLink": "移除关联",
     "relation": {
       "link": "引用",
