@@ -183,7 +183,7 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
         </View>
       </If>
 
-      <View class="overflow-hidden rounded-md border border-line bg-page">
+      <View class="overflow-hidden rounded-md bg-page">
         <WebView
           ref={(el) => {
             webViewRef = el;
