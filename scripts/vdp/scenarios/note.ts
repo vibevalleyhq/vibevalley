@@ -15,7 +15,13 @@ export const noteScenario = defineScenario({
     await v.nav("/issues");
     await v.waitRoute("/issues");
     await v.wait("place-content");
+    // The content place opens the library, or the note last opened there (an earlier scenario may have opened one).
     await v.press("place-content");
+    await v.settle(200);
+    const routeNode = (await v.query({ testId: "route:current" })).nodes[0];
+    const contentRoute = routeNode?.route ?? routeNode?.text ?? "";
+    v.check("place-content-opens-content", contentRoute.startsWith("/library") || contentRoute.startsWith("/notes/"), `route: ${contentRoute}`);
+    await v.nav("/library");
     await v.waitRoute("/library");
     await v.wait("library-page");
 
