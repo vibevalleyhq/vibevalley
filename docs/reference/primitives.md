@@ -12,7 +12,8 @@
 | `MOTION_ENTER_CLASSES` | `index.ts` |  |
 | `TACTILE_PRESS_CLASS` | `index.ts` | Shared tactile press transition class (always gated through `motionClass`). |
 | `mixHexColor` | `index.ts` | Tints a `#RRGGBB` or `#RRGGBBAA` hex color at `part` (0..1) over transparent (`rgba(...)`). |
-| `resolveIconColorHex` | `index.ts` | Resolves an icon's hex color: explicit `color`, explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. |
+| `resolveIconTone` | `index.ts` | The theme color an icon without an explicit `color` paints with: explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. |
+| `resolveIconColorHex` | `index.ts` | Resolves an icon's hex color: explicit `color`, else the theme color of `resolveIconTone`. |
 | `extractAttachmentIdFromSrc` | `media.ts` | Extracts an attachment ID from `/api/v1/attachment/<id>`, `http(s)://.../api/v1/attachment/<id>`, or `attachment:<id>`. |
 | `normalizeNoteAssetPath` | `media.ts` | Normalizes a note-relative asset/structure path (e.g. `./asset/shot.png` -> `asset/shot.png`). |
 | `noteFileContentToDataUri` | `media.ts` | Converts a `NoteFileContent` payload into a renderable `data:` URI when it contains image bytes or SVG markup. |

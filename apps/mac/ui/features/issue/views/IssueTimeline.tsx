@@ -11,6 +11,7 @@ import { Empty } from "../../../design/layout";
 import { motionClass } from "../../../design/motion";
 import { Segmented } from "../../../design/Segmented";
 import { CountPill } from "../../../design/Tag";
+import { estimateLabelWidth } from "../../../design/textOverflow";
 import { Bubble } from "../../../design/Tip";
 import { mix, tone } from "../../../design/tone";
 import { createSelector } from "../../../infra/base/selector";
@@ -66,16 +67,6 @@ export function computeViewportWindow(offset: number, viewportSize: number, item
 /** Day-tick label step per scale, so labels stay evenly spaced; month starts and today get their own markers. */
 const tickLabelStep: Record<TimelineScale, number> = { week: 1, month: 2, quarter: 7 };
 const tickLabelHalfWidth: Record<TimelineScale, number> = { week: 22, month: 8, quarter: 8 };
-
-/** Rough `text-2xs` (11px) advance width; only decides whether a bar title fits inside its bar. */
-export function estimateLabelWidth(text: string): number {
-  let w = 0;
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0;
-    w += code >= 0x2e80 ? 11 : 6.6;
-  }
-  return Math.ceil(w);
-}
 
 /** Rows arrive in depth-first order with `depth` set. */
 export function visibleTreeRows<R extends { readonly issue: { readonly id: string }; readonly depth: number; readonly isParent: boolean }>(

@@ -167,7 +167,9 @@ export interface DesignRichNative {
     },
   ) => JSX.Element;
   readonly inspectSvgStage?: (svgMarkup: string, stateJson: string | null, activeStep: number | null, dark: boolean) => string;
-  readonly VvIcon: (props: ComponentHostProps & { name: string; size?: number; color?: string; label?: string | null }) => JSX.Element;
+  readonly VvIcon: (
+    props: ComponentHostProps & { name: string; size?: number; color?: string; tone?: string; alpha?: number; label?: string | null },
+  ) => JSX.Element;
   readonly VvMarkdown: (
     props: ComponentHostProps & {
       text: string;

@@ -2,7 +2,7 @@
 /* oxlint-disable vibevalley/one-absent -- Rust Option<T> native props accept either null or omission from JS */
 import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
-import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, ToolPreview, WikiSegment } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
 /** Tabular labels and series extracted from a chart specification. */
 export interface VvChartTableData {
@@ -355,14 +355,18 @@ export interface VvGenUiProps extends ComponentHostProps {
   onAction?: (event: VvGenUiActionEvent) => void;
 }
 
-/** Native vector icon view backed by the static reicon path registry in `vibevalley-rich`. Draws directly on `nsh_core::prelude::canvas` with lazily cached parsed SVG paths, scaling crisply to any `size` and repainting reactively on `name`, `size`, `color`, or light/dark appearance changes. */
+/** Native vector icon view backed by the static reicon path registry in `vibevalley-rich`. Draws directly on `nsh_core::prelude::canvas` with lazily cached parsed SVG paths, scaling crisply to any `size` and repainting reactively on `name`, `size`, `color`, `tone`, `alpha`, theme tokens, or light/dark appearance changes. */
 export interface VvIconProps extends ComponentHostProps {
   /** Workbench icon name from `ICON_NAMES`. */
   name: string;
   /** Square icon edge length in points (default: `16.0`). */
   size?: number;
-  /** CSS color string (hex, `rgb()`, `rgba()`, `hsl()`, or named color); empty falls back to theme ink. */
+  /** CSS color string (hex, `rgb()`, `rgba()`, `hsl()`, or named color); wins over `tone` when set. */
   color?: string;
+  /** Theme color name (`ink`, `muted`, `on-rail`, ...) resolved natively for the appearance shown, so a light/dark switch repaints without JS pushing a new `color`; unknown or empty falls back to ink. */
+  tone?: string;
+  /** Opacity multiplier (0..1) applied to the resolved color (default: `1.0`). */
+  alpha?: number;
   /** Optional accessible label; when non-empty, exposes the icon as an accessible image. */
   label?: string | null;
 }
@@ -527,6 +531,8 @@ export interface VvCoreModule {
   issueListIssues: (issues: Issue[], repo?: string | null, status?: string | null, tag?: string | null, limit?: number | null) => Issue[];
   /** A base cell as display text; no cell is `""`. */
   baseCellText: (cell?: BaseCellValue | null) => string;
+  /** Whether a board or gallery card draws the cell (`vibevalley_core::note::base::card_shows_cell`). */
+  baseCardShowsCell: (kind: BaseColumnKind, cell?: BaseCellValue | null) => boolean;
   /** A base cell as a number; a cell that holds none is 0. */
   baseCellNumber: (cell?: BaseCellValue | null) => number;
   /** The values a multi-select or media cell holds. */

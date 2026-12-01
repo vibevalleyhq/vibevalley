@@ -13,6 +13,7 @@ import { AgentFace } from "../../../design/domain/Face";
 import { SearchField } from "../../../design/Field";
 import { useDesignHost } from "../../../design/host";
 import { Icon } from "../../../design/Icon";
+import { IconButton } from "../../../design/IconButton";
 import { Dot } from "../../../design/Tag";
 import { Bubble } from "../../../design/Tip";
 import { mix } from "../../../design/tone";
@@ -709,6 +710,10 @@ export function BaseCellControl(props: BaseCellContext) {
               );
             }}
           </Each>
+          {/* Beside a wider field the score is also spelled out; a grid column has room for the marks only. */}
+          <If when={props.dense !== true && Math.round(baseCellAsNumber(props.cell)) > 0}>
+            <Text class="ml-1.5 text-xs text-muted tabular-nums">{`${Math.round(baseCellAsNumber(props.cell))}/${ratingRangeOf(props.col).max}`}</Text>
+          </If>
         </View>
       </If>
 
@@ -1249,51 +1254,85 @@ export function BaseCellControl(props: BaseCellContext) {
       </If>
 
       <If when={props.col.kind === "agentAction"}>
-        <View
-          testID={`base-cell-agent-action-${props.rowId}-${props.col.id}`}
-          class={props.dense === true ? "w-full min-w-0 flex-row items-center gap-1 overflow-hidden px-1" : "flex-row flex-wrap items-center gap-1.5"}
-        >
-          <Button
-            size="compact"
-            tone="plain"
-            icon="play"
-            testID={`base-run-row-${props.rowId}-${props.col.id}`}
-            disabled={props.busy}
-            onPress={() => props.onRunAgentRow(props.col.id, props.rowId)}
-          >
-            {t("web.note.base.runAgentColumn")}
-          </Button>
-          <If when={props.cell?._tag === "agentRun" ? props.cell : undefined}>
-            {(run) => {
-              const st = () => agentStatusTone(run().status);
-              return (
-                <>
-                  <View class={`h-5 items-center justify-center rounded-sm px-1.5 ${st().bg}`}>
-                    <Text class={`text-2xs font-medium ${st().text}`}>{agentStatusLabel(run().status)}</Text>
+        <If
+          when={props.dense === true}
+          else={
+            // A field row: the run is a small icon on the value's first line, its state and result on the line under it.
+            <View testID={`base-cell-agent-action-${props.rowId}-${props.col.id}`} class="min-w-0 gap-0.5">
+              <View class="h-7 flex-row items-center">
+                <IconButton
+                  icon="play"
+                  size={12}
+                  label={t("web.note.base.runAgentColumn")}
+                  testid={`base-run-row-${props.rowId}-${props.col.id}`}
+                  disabled={props.busy}
+                  onClick={() => props.onRunAgentRow(props.col.id, props.rowId)}
+                />
+              </View>
+              <If when={props.cell?._tag === "agentRun" ? props.cell : undefined}>
+                {(run) => (
+                  <View class={`min-w-0 flex-row flex-wrap items-center gap-1.5 ${BASE_CELL_INSET}`}>
+                    <AgentRunResult run={run()} rowId={props.rowId} colId={props.col.id} issuesById={props.issuesById} onOpenIssue={props.onOpenIssue} />
                   </View>
-                  <If when={run().summary}>{(sum) => <Text class="max-w-36 truncate text-2xs text-muted">{sum()}</Text>}</If>
-                  <If when={run().spawnedIssueId}>
-                    {(issId) => {
-                      const linked = () => props.issuesById.get(issId());
-                      return (
-                        <View
-                          role="button"
-                          testID={`base-agent-spawned-issue-${props.rowId}-${props.col.id}`}
-                          onPress={() => props.onOpenIssue(issId())}
-                          class="h-5 flex-row items-center gap-1 rounded-sm border border-line bg-page px-1.5 hover:bg-hover"
-                        >
-                          <Icon name="issues" size={10} tone="accent" />
-                          <Text class="tabular-nums text-2xs font-medium text-ink">{linked() ? `#${linked()?.number}` : issId()}</Text>
-                        </View>
-                      );
-                    }}
-                  </If>
-                </>
-              );
-            }}
-          </If>
-        </View>
+                )}
+              </If>
+            </View>
+          }
+        >
+          <View testID={`base-cell-agent-action-${props.rowId}-${props.col.id}`} class="w-full min-w-0 flex-row items-center gap-1 overflow-hidden px-1">
+            <Button
+              size="compact"
+              tone="plain"
+              icon="play"
+              testID={`base-run-row-${props.rowId}-${props.col.id}`}
+              disabled={props.busy}
+              onPress={() => props.onRunAgentRow(props.col.id, props.rowId)}
+            >
+              {t("web.note.base.runAgentColumn")}
+            </Button>
+            <If when={props.cell?._tag === "agentRun" ? props.cell : undefined}>
+              {(run) => <AgentRunResult run={run()} rowId={props.rowId} colId={props.col.id} issuesById={props.issuesById} onOpenIssue={props.onOpenIssue} />}
+            </If>
+          </View>
+        </If>
       </If>
     </View>
+  );
+}
+
+type AgentRunCell = Extract<BaseCellValue, { readonly _tag: "agentRun" }>;
+
+/** An agent column's last run: its state, its summary and the issue it opened. */
+function AgentRunResult(props: {
+  readonly run: AgentRunCell;
+  readonly rowId: string;
+  readonly colId: string;
+  readonly issuesById: ReadonlyMap<string, Issue>;
+  readonly onOpenIssue: (id: IssueId) => void;
+}) {
+  const st = () => agentStatusTone(props.run.status);
+  return (
+    <>
+      <View class={`h-5 items-center justify-center rounded-sm px-1.5 ${st().bg}`}>
+        <Text class={`text-2xs font-medium ${st().text}`}>{agentStatusLabel(props.run.status)}</Text>
+      </View>
+      <If when={props.run.summary}>{(sum) => <Text class="max-w-36 truncate text-2xs text-muted">{sum()}</Text>}</If>
+      <If when={props.run.spawnedIssueId}>
+        {(issId) => {
+          const linked = () => props.issuesById.get(issId());
+          return (
+            <View
+              role="button"
+              testID={`base-agent-spawned-issue-${props.rowId}-${props.colId}`}
+              onPress={() => props.onOpenIssue(issId())}
+              class="h-5 flex-row items-center gap-1 rounded-sm px-1 hover:bg-hover"
+            >
+              <Icon name="issues" size={10} tone="accent" />
+              <Text class="tabular-nums text-2xs font-medium text-ink">{linked() ? `#${linked()?.number}` : issId()}</Text>
+            </View>
+          );
+        }}
+      </If>
+    </>
   );
 }

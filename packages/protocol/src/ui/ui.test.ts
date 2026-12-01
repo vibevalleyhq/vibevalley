@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vite-plus/test";
 
-import { mixHexColor, MOTION_DURATIONS, MOTION_ENTER_CLASSES, resolveIconColorHex, TACTILE_PRESS_CLASS } from "./index";
+import { mixHexColor, MOTION_DURATIONS, MOTION_ENTER_CLASSES, resolveIconColorHex, resolveIconTone, TACTILE_PRESS_CLASS } from "./index";
 
 const root = join(import.meta.dirname, "../../../..");
 const uiDirs = ["apps/mac/ui/app", "apps/mac/ui/design", "apps/mac/ui/workspace", "apps/mac/ui/features", "apps/mac/ui/farm", "apps/mac/ui/infra"];
@@ -37,6 +37,12 @@ describe("shared UI primitives (@vibevalley/protocol/ui)", () => {
     expect(resolveIconColorHex({ name: "cross" }, lookup)).toBe("hex:berry");
     expect(resolveIconColorHex({ name: "warn" }, lookup)).toBe("hex:wheat");
     expect(resolveIconColorHex({ name: "notes" }, lookup)).toBe("hex:ink");
+  });
+
+  test("resolveIconTone names the theme color without resolving it", () => {
+    expect(resolveIconTone({ name: "check" })).toBe("leaf");
+    expect(resolveIconTone({ name: "check", tone: "on-rail" })).toBe("on-rail");
+    expect(resolveIconTone({ name: "notes" })).toBe("ink");
   });
 
   test("motion constants match tiered 120/180/280ms ladder", () => {

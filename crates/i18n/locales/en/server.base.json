@@ -1,3 +1,15 @@
 {
-  "requestKeyLong": "requestKey is too long (at most {max} characters)"
+  "requestKeyLong": "requestKey is too long (at most {max} characters)",
+  "starter": {
+    "untitled": "Untitled Base",
+    "firstRow": "{label} Item 1",
+    "title": "Title",
+    "status": "Status",
+    "issue": "Issue",
+    "notes": "Notes",
+    "table": "Table",
+    "todo": "Todo",
+    "doing": "Doing",
+    "done": "Done"
+  }
 }

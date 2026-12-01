@@ -106,12 +106,16 @@ export function SearchField(props: {
   testid?: string | undefined;
   clearTestid?: string | undefined;
   clearLabel?: string | undefined;
+  /** No frame until hovered or focused: for a search among a toolbar's frameless controls. */
+  quiet?: boolean | undefined;
   class?: string | undefined;
 }) {
   const clearLabel = () => props.clearLabel ?? t("web.issue.page.clear");
   return (
     <View
-      class={`h-7 flex-row items-center gap-1.5 rounded-md border border-line bg-page px-2 hover:border-faint focus-within:border-focus ${props.class ?? ""}`}
+      class={`h-7 flex-row items-center gap-1.5 rounded-md border px-2 focus-within:border-focus ${
+        props.quiet === true ? "border-transparent bg-transparent hover:bg-hover focus-within:bg-page" : "border-line bg-page hover:border-faint"
+      } ${props.class ?? ""}`}
     >
       <Icon name="search" size={14} tone="faint" />
       <Input

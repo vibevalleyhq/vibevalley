@@ -96,7 +96,8 @@ fn native_vv_chart_renders_resolved_light_and_dark_svgs_with_lru_cache_and_error
     assert!(light.svg.contains("<text"));
     assert!(light.svg.contains("Monthly Throughput"));
     assert!(!light.svg.contains("var(--"));
-    assert!(light.svg.contains("#fcfcfb"));
+    assert!(light.svg.contains("#1c1917"), "the title takes the light ink token");
+    assert!(!light.svg.contains("data-role=\"background\""), "charts draw no frame or backdrop of their own");
     let doc = roxmltree::Document::parse(&light.svg).expect("valid light chart xml");
     assert_eq!(doc.root_element().tag_name().name(), "svg");
 
@@ -107,7 +108,7 @@ fn native_vv_chart_renders_resolved_light_and_dark_svgs_with_lru_cache_and_error
     assert_eq!(stats_after_hit.misses, 1);
 
     let dark = render_chart(spec, true).expect("dark chart svg");
-    assert!(dark.svg.contains("#151413"));
+    assert!(dark.svg.contains("#ecebe8"), "the title takes the dark ink token");
     assert_ne!(light.svg, dark.svg);
 
     // Mount in nsh Core: must use ViewKind::Image with ImageSrc::svg_markup, NEVER ViewKind::Canvas.
@@ -117,13 +118,13 @@ fn native_vv_chart_renders_resolved_light_and_dark_svgs_with_lru_cache_and_error
     let light_id = harness.find_test_id("chart-image").expect("chart-image mounted");
     let light_src = harness.images.get(&light_id).expect("chart image src").clone();
     let mounted_light_svg = assert_inline_svg_image(&light_src);
-    assert!(mounted_light_svg.contains("#fcfcfb"));
+    assert!(mounted_light_svg.contains("#1c1917"));
 
     harness.set_dark(true);
     let dark_id = harness.find_test_id("chart-image").expect("dark chart-image mounted");
     let dark_src = harness.images.get(&dark_id).expect("dark chart image src").clone();
     let mounted_dark_svg = assert_inline_svg_image(&dark_src);
-    assert!(mounted_dark_svg.contains("#151413"));
+    assert!(mounted_dark_svg.contains("#ecebe8"));
     assert_ne!(light_src.uri, dark_src.uri);
 
     // Invalid spec falls back to VvCodeBlock + chart-error cleanly.

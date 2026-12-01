@@ -6,12 +6,13 @@ import { setLocale } from "@vibevalley/i18n";
 import "@vibevalley/i18n/catalogs";
 import { DAY_MS, type Issue, type IssueId, type IssueScheduleSpan, type SliceBundle } from "@vibevalley/protocol";
 
+import { estimateLabelWidth } from "../../../design/textOverflow";
 import { sampleBoardSlice } from "../../../fixtures/board";
 import { fakeHost } from "../../../fixtures/fakeHost";
 import { movesFrom } from "../../../fixtures/issueMoves";
 import { SCENARIO_NOW, scenarios } from "../../../fixtures/scenarios";
 import { computeTimelineDrag, timelineScaleSpec } from "../model/schedule";
-import { computeViewportWindow, createFrameQueue, createScrollThrottle, estimateLabelWidth, visibleTreeRows } from "./IssueTimeline";
+import { computeViewportWindow, createFrameQueue, createScrollThrottle, visibleTreeRows } from "./IssueTimeline";
 
 const addUtcDays = (dayMs: number, days: number) => dayMs + days * DAY_MS;
 const utcDayStart = (ms: number) => ms - (ms % DAY_MS);

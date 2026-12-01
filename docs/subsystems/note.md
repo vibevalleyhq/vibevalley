@@ -223,10 +223,10 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 | `BaseViewKind` | 布局与核心交互 | 关键配置字段 |
 |---|---|---|
-| `table` | 冻结表头与左侧首列（Title）、列宽拖拽、单元格内联编辑（文本/数字/下拉/日期/复选框/引用选择器）、底部每列聚合汇总栏 `summaries` | `hidden_columns`、`sorts`、`filters`、`summaries` |
-| `board` | 按 `group_by`（通常为 `select` 或 `agentRef` 列）生成横向看板泳道，支持跨泳道拖拽更新单元格并即时重算分组计数 | `group_by`（未分类行归入 `"Uncategorized"`） |
-| `gallery` | 响应式卡片网格，优先以行内 `media` 列缩略图或关联 `page_note_id` 封面作为头图，下方紧凑展示前 3–4 个可见属性 | `hidden_columns`、`filters`、`sorts` |
-| `timeline` | 按 `date` 列渲染水平时间轴与甘特条，支持周/月缩放及拖拽调整起止日期并经 `note.base.upsertRow` 写回 | `date` 列（缺失时回落 `created_at`–`updated_at` 展示） |
+| `table` | 冻结表头与左侧首列（Title）、列宽拖拽、单元格内联编辑（文本/数字/下拉/日期/复选框/引用选择器）、底部每列聚合汇总栏 `summaries`；右侧还有列时边缘渐隐；行高紧凑 28 / 默认 32 / 宽松 40 在「字段」弹层里选，暂由本机按「笔记/视图」保存（`BaseViewConfig` 尚无此字段） | `hidden_columns`、`sorts`、`filters`、`summaries` |
+| `board` | 按 `group_by`（通常为 `select` 或 `agentRef` 列）生成横向看板泳道，支持跨泳道拖拽更新单元格并即时重算分组计数；卡片只列该行有值的前 3 个字段 | `group_by`（未分类行归入 `"Uncategorized"`） |
+| `gallery` | 响应式卡片网格，优先以行内 `media` 列缩略图或关联 `page_note_id` 封面作为头图，下方紧凑展示前 4 个有值的可见属性（空值字段不占行） | `hidden_columns`、`filters`、`sorts` |
+| `timeline` | 按 `date` 列渲染水平时间轴与甘特条，支持周/月缩放及拖拽调整起止日期并经 `note.base.upsertRow` 写回；今天一条 `accent` 细线；条色取分组列（否则首个单选列）选项的语义色，未着色的为 `idle`；标题放得下就写在条内，放不下写在条旁，日期在悬停提示里 | `date` 列（缺失时回落 `created_at`–`updated_at` 展示） |
 
 #### 5.4 Row = Page 侧边 Peek 抽屉与 Agent 批量执行
 

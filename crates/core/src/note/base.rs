@@ -681,6 +681,19 @@ pub fn date_bounds(text: &str) -> BaseDateBounds {
     }
 }
 
+/// Whether a board or gallery card has anything to draw for the cell: not empty, and not an unticked checkbox or an
+/// unrated rating, which a card would only draw as blank marks.
+pub fn card_shows_cell(kind: BaseColumnKind, cell: Option<&BaseCellValue>) -> bool {
+    if cell_is_empty(cell) {
+        return false;
+    }
+    match (kind, cell) {
+        (BaseColumnKind::Checkbox, Some(BaseCellValue::Bool { value })) => *value,
+        (BaseColumnKind::Rating, Some(BaseCellValue::Number { value })) => value.0 > 0.0,
+        _ => true,
+    }
+}
+
 fn cell_is_empty(cell: Option<&BaseCellValue>) -> bool {
     match cell {
         None => true,
@@ -2071,6 +2084,20 @@ pub fn number_cell(v: f64) -> BaseCellValue {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn regression_cards_skip_empty_cells_unticked_checkboxes_and_unrated_ratings() {
+        use super::card_shows_cell;
+        let text = |v: &str| BaseCellValue::Text { value: v.into() };
+        assert!(!card_shows_cell(BaseColumnKind::Text, None));
+        assert!(!card_shows_cell(BaseColumnKind::Text, Some(&text("  "))));
+        assert!(card_shows_cell(BaseColumnKind::Text, Some(&text("a"))));
+        assert!(!card_shows_cell(BaseColumnKind::Checkbox, Some(&BaseCellValue::Bool { value: false })));
+        assert!(card_shows_cell(BaseColumnKind::Checkbox, Some(&BaseCellValue::Bool { value: true })));
+        assert!(!card_shows_cell(BaseColumnKind::Rating, Some(&BaseCellValue::Number { value: JsNumber(0.0) })));
+        assert!(card_shows_cell(BaseColumnKind::Rating, Some(&BaseCellValue::Number { value: JsNumber(3.0) })));
+        assert!(card_shows_cell(BaseColumnKind::Number, Some(&BaseCellValue::Number { value: JsNumber(0.0) })));
+    }
+
     use super::*;
     use vibevalley_protocol::BaseColumnConstraints;
 

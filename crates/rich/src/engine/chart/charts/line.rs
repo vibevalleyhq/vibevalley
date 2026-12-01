@@ -32,7 +32,6 @@ pub(crate) fn render_line(spec: &ChartSpec, line: &LineSpec, ctx: DrawCtx<'_>, s
     let default_legend = if line.series.len() > 1 { ResolvedLegend::Top } else { ResolvedLegend::None };
 
     let chrome = ChromeLayout::compute(spec, ctx, &legend_items, default_legend);
-    chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
 
     let (min_y, max_y) = line_extent(&line.series);
@@ -167,7 +166,6 @@ pub(crate) fn render_area(spec: &ChartSpec, area: &AreaSpec, ctx: DrawCtx<'_>, s
     let default_legend = if area.series.len() > 1 { ResolvedLegend::Top } else { ResolvedLegend::None };
 
     let chrome = ChromeLayout::compute(spec, ctx, &legend_items, default_legend);
-    chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
 
     let x_len = area.x_values.as_ref().map_or(area.categories.len(), Vec::len);

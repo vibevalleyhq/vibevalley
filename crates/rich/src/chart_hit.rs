@@ -9,14 +9,37 @@ use vibevalley_i18n::t;
 use crate::engine::chart::{ChartHitMap, ChartHoverTarget, ChartKind, ChartSeriesMeta, ChartSpec, ThemePalette as ChartThemePalette};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, UiPalette};
 
-/// Builds a resolved `crate::engine::chart::ThemePalette` matching `apps/mac/ui/design/theme.json`.
+/// Builds a resolved `crate::engine::chart::ThemePalette` from VibeValley's design tokens ([`UiPalette`]).
 ///
-/// Uses concrete hex colors (zero CSS `var()`) and VibeValley's macOS UI font stack so
-/// `resvg` renders chart axes, legends, and labels accurately.
+/// Charts sit unframed on the page, so text, axes and grid take the page's ink, muted, faint and
+/// line tokens, flattened over `page` into concrete hex (zero CSS `var()`) so `resvg` renders them.
 pub fn vv_chart_palette(dark: bool) -> ChartThemePalette {
+    let ui = UiPalette::for_mode(dark);
     let mut palette = if dark { ChartThemePalette::dark() } else { ChartThemePalette::light() };
+    palette.background = opaque_hex(ui.page, ui.page);
+    palette.surface = opaque_hex(ui.side, ui.page);
+    palette.text = opaque_hex(ui.ink, ui.page);
+    palette.text_muted = opaque_hex(ui.muted, ui.page);
+    palette.text_faint = opaque_hex(ui.faint, ui.page);
+    // The grid is the page's hairline; the axis and borders twice as strong.
+    palette.grid = opaque_hex(ui.line, ui.page);
+    palette.axis = opaque_hex(
+        Hsla {
+            a: (ui.line.a * 2.0).min(1.0),
+            ..ui.line
+        },
+        ui.page,
+    );
+    palette.border = palette.axis.clone();
     palette.font_family = DIAGRAM_FONT_SANS.to_owned();
     palette
+}
+
+/// `color` composited over the opaque `under`, as `#rrggbb`.
+fn opaque_hex(color: Hsla, under: Hsla) -> String {
+    let (top, bottom) = (Rgba::from(color), Rgba::from(under));
+    let mix = |t: f32, b: f32| ((t * top.a + b * (1.0 - top.a)).clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", mix(top.r, bottom.r), mix(top.g, bottom.g), mix(top.b, bottom.b))
 }
 
 /// Injects `fallback_title` into `spec.title` when `spec.title` is missing or blank.

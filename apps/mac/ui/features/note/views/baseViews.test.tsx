@@ -122,6 +122,8 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
   await app.waitFor("id:base-timeline-view");
   expect(app.texts()).toContain("selectView:sheet1:timeline");
   expect(app.count("id:base-timeline-row-r1")).toBe(1);
+  // The story's timeline spans the days around today, so its line is drawn.
+  expect(app.count("id:base-timeline-today")).toBe(1);
 
   await app.press("id:base-view-switcher-table");
   await app.waitFor("id:base-table-view");
@@ -215,7 +217,7 @@ test("Base grid selects before editing, column headers open a quick menu, kind c
   await app.press("id:base-col-header-c_score");
   await app.waitFor("id:base-col-menu-c_score");
   await app.press("id:base-col-menu-desc-c_score");
-  await app.waitFor("text:Sort: Score descending");
+  await app.waitFor("text:Sort · Score descending");
 
   await app.press("id:base-col-header-c_score");
   await app.press("id:base-col-menu-edit-c_score");

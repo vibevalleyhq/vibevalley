@@ -36,7 +36,6 @@ pub(crate) fn render(spec: &ChartSpec, pie: &PieSpec, is_donut: bool, ctx: DrawC
         .collect();
 
     let chrome = ChromeLayout::compute(spec, ctx, &legend_items, ResolvedLegend::Right);
-    chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
 
     let show_labels = pie.show_labels.unwrap_or(true);

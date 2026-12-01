@@ -9,7 +9,6 @@ use crate::engine::chart::theme::PaintTokens;
 
 pub(crate) fn render(spec: &ChartSpec, hm: &HeatmapSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let chrome = ChromeLayout::compute(spec, ctx, &[], ResolvedLegend::None);
-    chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
 
     let mut obs_min = f64::INFINITY;

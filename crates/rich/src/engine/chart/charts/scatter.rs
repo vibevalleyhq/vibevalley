@@ -34,7 +34,6 @@ pub(crate) fn render(spec: &ChartSpec, scatter: &ScatterSpec, is_bubble: bool, c
     };
 
     let chrome = ChromeLayout::compute(spec, ctx, &legend_items, default_legend);
-    chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
 
     let mut min_x = f64::INFINITY;
