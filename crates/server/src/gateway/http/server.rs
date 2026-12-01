@@ -37,15 +37,27 @@ pub fn is_remote_allow_all() -> bool {
     std::env::var("VIBEVALLEY_REMOTE_ALLOW_ALL").ok().as_deref() == Some("1")
 }
 
-/// True for addresses the remote listener is allowed to bind:
-/// loopback (`127.0.0.1` / `::1`), Tailscale CGNAT (`100.64.0.0/10`),
-/// private RFC1918 LAN IPv4, or IPv6 ULA (`fc00::/7`).
-/// Refuses unspecified (`0.0.0.0`, `::`) and public internet addresses unless
-/// `VIBEVALLEY_REMOTE_ALLOW_ALL=1` is set explicitly.
+/// True when explicit `VIBEVALLEY_REMOTE_ALLOW_LAN=1` permits binding plaintext
+/// RFC1918 private LAN IPv4 or IPv6 ULA (`fc00::/7`) addresses.
+pub fn is_remote_allow_lan() -> bool {
+    std::env::var("VIBEVALLEY_REMOTE_ALLOW_LAN").ok().as_deref() == Some("1")
+}
+
+/// True for addresses the remote listener is allowed to bind by default:
+/// loopback (`127.0.0.1` / `::1`) or Tailscale CGNAT (`100.64.0.0/10`, WireGuard-encrypted).
+/// Refuses plaintext RFC1918 LAN, IPv6 ULA, unspecified (`0.0.0.0`, `::`), and public internet
+/// addresses unless LAN opt-in (`allowLan` / `VIBEVALLEY_REMOTE_ALLOW_LAN=1`) or
+/// `VIBEVALLEY_REMOTE_ALLOW_ALL=1` is explicitly enabled.
 pub fn is_allowed_remote_ip(ip: std::net::IpAddr) -> bool {
+    is_allowed_remote_ip_with_lan(ip, false)
+}
+
+/// Like [`is_allowed_remote_ip`], additionally permitting RFC1918 private LAN IPv4
+/// and IPv6 ULA (`fc00::/7`) when `allow_lan` is explicitly `true`.
+pub fn is_allowed_remote_ip_with_lan(ip: std::net::IpAddr, allow_lan: bool) -> bool {
     match ip {
-        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64),
-        std::net::IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00,
+        std::net::IpAddr::V4(v4) => v4.is_loopback() || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64) || (allow_lan && v4.is_private()),
+        std::net::IpAddr::V6(v6) => v6.is_loopback() || (allow_lan && (v6.segments()[0] & 0xfe00) == 0xfc00),
     }
 }
 
@@ -103,14 +115,20 @@ pub fn serve_with_ports(server: Shared, ports: GatewayPorts, addr: SocketAddr) -
     bind_and_serve(server, Some(ports), addr, false)
 }
 
-/// Serves `server` for remote clients on `addr` (Tailscale CGNAT, loopback,
-/// or private LAN / ULA by default; any address when `VIBEVALLEY_REMOTE_ALLOW_ALL=1`).
+/// Serves `server` for remote clients on `addr` (Tailscale CGNAT or loopback by default;
+/// RFC1918 LAN / ULA when `VIBEVALLEY_REMOTE_ALLOW_LAN=1`; any address when `VIBEVALLEY_REMOTE_ALLOW_ALL=1`).
 /// Every request requires a valid paired-device Bearer token except `POST /api/v1/remote/pair/exchange`.
 pub fn serve_remote(server: Shared, addr: SocketAddr) -> std::io::Result<Listener> {
-    if !is_allowed_remote_ip(addr.ip()) && !is_remote_allow_all() {
+    serve_remote_with_lan(server, addr, false)
+}
+
+/// Like [`serve_remote`], allowing explicit opt-in to plaintext LAN binding via `allow_lan`.
+pub fn serve_remote_with_lan(server: Shared, addr: SocketAddr, allow_lan: bool) -> std::io::Result<Listener> {
+    let lan_enabled = allow_lan || is_remote_allow_lan();
+    if !is_allowed_remote_ip_with_lan(addr.ip(), lan_enabled) && !is_remote_allow_all() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "remote listener allows loopback, Tailscale, or private LAN addresses only",
+            "remote listener allows loopback or Tailscale addresses only (enable allowLan or VIBEVALLEY_REMOTE_ALLOW_LAN=1 for plaintext LAN)",
         ));
     }
     bind_and_serve(server, None, addr, true)
@@ -118,10 +136,10 @@ pub fn serve_remote(server: Shared, addr: SocketAddr) -> std::io::Result<Listene
 
 /// Like [`serve_remote`], explicitly supplying non-RPC [`GatewayPorts`].
 pub fn serve_remote_with_ports(server: Shared, ports: GatewayPorts, addr: SocketAddr) -> std::io::Result<Listener> {
-    if !is_allowed_remote_ip(addr.ip()) && !is_remote_allow_all() {
+    if !is_allowed_remote_ip_with_lan(addr.ip(), is_remote_allow_lan()) && !is_remote_allow_all() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "remote listener allows loopback, Tailscale, or private LAN addresses only",
+            "remote listener allows loopback or Tailscale addresses only (enable allowLan or VIBEVALLEY_REMOTE_ALLOW_LAN=1 for plaintext LAN)",
         ));
     }
     bind_and_serve(server, Some(ports), addr, true)

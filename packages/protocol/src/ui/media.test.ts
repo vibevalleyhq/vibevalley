@@ -38,9 +38,14 @@ describe("protocol media resource URI rules", () => {
 
   it("resolves attachments, paths, and relative assets consistently across local and remote host modes", () => {
     expect(resolveResourceUri("/api/v1/attachment/att_1", { kind: "local", attachmentPath: "/tmp/my shot.png" })).toBe("file:///tmp/my%20shot.png");
-    expect(resolveResourceUri("/api/v1/attachment/att_1", { kind: "remote", baseUrl: "https://mac.tail.ts.net/", token: "tok_1" })).toBe(
-      "https://mac.tail.ts.net/api/v1/attachment/att_1?token=tok_1",
-    );
+    const signedRemote = resolveResourceUri("/api/v1/attachment/att_1", {
+      kind: "remote",
+      baseUrl: "https://mac.tail.ts.net/",
+      signedUrl: "/api/v1/attachment/att_1?did=dev_1&exp=1800000000000&sig=deadbeef",
+    });
+    expect(signedRemote).toBe("https://mac.tail.ts.net/api/v1/attachment/att_1?did=dev_1&exp=1800000000000&sig=deadbeef");
+    expect(signedRemote).not.toContain("token=");
+    expect(signedRemote).not.toContain("vv_dev_");
     expect(resolveResourceUri("attachment:att_2", { kind: "remote", baseUrl: "https://mac.tail.ts.net" })).toBe(
       "https://mac.tail.ts.net/api/v1/attachment/att_2",
     );

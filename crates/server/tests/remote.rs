@@ -282,23 +282,23 @@ fn remote_security_wall_rejects_privileged_ops_mcp_and_invalid_or_revoked_tokens
     let started = start_server(dir.path());
     let local_listener = serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
 
-    for forbidden_ip in ["0.0.0.0", "8.8.8.8", "1.1.1.1", "::"] {
+    for forbidden_ip in [
+        "0.0.0.0",
+        "8.8.8.8",
+        "1.1.1.1",
+        "::",
+        "10.0.0.5",
+        "172.16.0.9",
+        "192.168.1.42",
+        "fd7a:115c:a1e0::1",
+    ] {
         let ip = forbidden_ip.parse::<IpAddr>().unwrap();
         assert!(!is_allowed_remote_ip(ip), "{forbidden_ip}");
         let err = started.router().call_as(Caller::User, "remote.enable", json!({ "bindAddr": forbidden_ip }));
         assert_eq!(err.biz_code, BizCode::Refused.code(), "{forbidden_ip}: {err:?}");
         assert!(serve_remote(started.server(), SocketAddr::new(ip, 0)).is_err());
     }
-    for allowed_ip in [
-        "127.0.0.1",
-        "::1",
-        "100.64.0.1",
-        "100.127.255.254",
-        "10.0.0.5",
-        "172.16.0.9",
-        "192.168.1.42",
-        "fd7a:115c:a1e0::1",
-    ] {
+    for allowed_ip in ["127.0.0.1", "::1", "100.64.0.1", "100.127.255.254"] {
         assert!(is_allowed_remote_ip(allowed_ip.parse::<IpAddr>().unwrap()), "{allowed_ip}");
     }
 

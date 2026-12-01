@@ -23,6 +23,8 @@ pub struct RemoteAccessConfig {
     #[serde(default)]
     pub port: u16,
     #[serde(default)]
+    pub allow_lan: bool,
+    #[serde(default)]
     pub updated_at: vibevalley_protocol::Millis,
 }
 
@@ -228,6 +230,16 @@ pub struct RemoteDeviceIdentity {
 pub trait RemoteAuth: Send + Sync + 'static {
     fn is_enabled(&self) -> bool;
     fn verify_bearer_async(self: Arc<Self>, token: String) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>>;
+    fn verify_signed_media_url_async(
+        self: Arc<Self>,
+        path: String,
+        device_id: String,
+        expires_at: vibevalley_protocol::Millis,
+        signature: String,
+    ) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
+        let _ = (path, device_id, expires_at, signature);
+        Box::pin(async { Err(ApiError::new(vibevalley_protocol::BizCode::Unauthorized, "invalid signed media URL")) })
+    }
 }
 
 pub type SharedRemoteAuth = Arc<dyn RemoteAuth>;

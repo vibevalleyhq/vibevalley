@@ -517,6 +517,26 @@ impl RemoteAuth for StaticRemoteAuth {
             }
         })
     }
+
+    fn verify_signed_media_url_async(
+        self: Arc<Self>,
+        path: String,
+        device_id: String,
+        expires_at: vibevalley_protocol::Millis,
+        signature: String,
+    ) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
+        Box::pin(async move {
+            if device_id == "dev_1" && expires_at > 0 && signature == format!("sig:{path}:{expires_at}") {
+                Ok(RemoteDeviceIdentity {
+                    device_id,
+                    name: "Test Phone".into(),
+                    scope: self.scope.into(),
+                })
+            } else {
+                Err(ApiError::new(BizCode::Unauthorized, "invalid signed media url"))
+            }
+        })
+    }
 }
 
 struct WithRemoteAuth {
@@ -604,12 +624,24 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
     assert_eq!(st, 200);
     assert_eq!(body["data"]["paired"], true);
 
-    // AuthenticatedQuery: /api/v1/attachment/{id} accepts ?token= on remote listener and rejects missing/bad tokens.
+    // AuthenticatedQuery: /api/v1/attachment/{id} rejects long-lived ?token= in URL query strings,
+    // and accepts short-lived resource-scoped signed URLs (?did=&exp=&sig=).
     let res = agent().get(format!("{}/api/v1/attachment/a1", remote.url())).send().unwrap();
     assert_eq!(res.status().as_u16(), 403);
-    let res = agent().get(format!("{}/api/v1/attachment/a1?token=vv_dev_bad", remote.url())).send().unwrap();
-    assert_eq!(res.status().as_u16(), 401);
     let res = agent().get(format!("{}/api/v1/attachment/a1?token=vv_dev_good", remote.url())).send().unwrap();
+    assert_eq!(res.status().as_u16(), 401, "long-lived ?token= must be rejected on media/attachment routes");
+    let res = agent()
+        .get(format!("{}/api/v1/attachment/a1?did=dev_1&exp=9999999999999&sig=bad", remote.url()))
+        .send()
+        .unwrap();
+    assert_eq!(res.status().as_u16(), 401);
+    let res = agent()
+        .get(format!(
+            "{}/api/v1/attachment/a1?did=dev_1&exp=9999999999999&sig=sig:/api/v1/attachment/a1:9999999999999",
+            remote.url()
+        ))
+        .send()
+        .unwrap();
     assert_eq!(res.status().as_u16(), 200);
     assert_eq!(res.text().unwrap(), "hello attachment");
 
@@ -634,12 +666,12 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
     assert_eq!(res.status().as_u16(), 403);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
 
-    // Remote media routes require valid non-machine auth (403 missing, 401 bad token, cross-origin loopback 403)
-    // and proceed past auth with valid remote client Bearer or ?token= (reaching media_input/speech port check).
+    // Remote media routes reject missing auth (403), long-lived ?token= (401), and cross-origin loopback (403),
+    // and proceed past auth with valid remote client Bearer or signed URL (reaching media_input/speech port check).
     let res = agent().get(format!("{}/api/v1/media/input/{media_id}/content", remote.url())).send().unwrap();
     assert_eq!(res.status().as_u16(), 403);
     let res = agent()
-        .get(format!("{}/api/v1/media/input/{media_id}/content?token=vv_dev_bad", remote.url()))
+        .get(format!("{}/api/v1/media/input/{media_id}/content?token=vv_dev_good", remote.url()))
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 401);
@@ -649,9 +681,13 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 403);
-    // Valid client token passes auth on content (no media_input port attached -> 404).
+    // Valid signed media URL passes auth on content (no media_input port attached -> 404).
+    let content_path = format!("/api/v1/media/input/{media_id}/content");
     let res = agent()
-        .get(format!("{}/api/v1/media/input/{media_id}/content?token=vv_dev_good", remote.url()))
+        .get(format!(
+            "{}{content_path}?did=dev_1&exp=9999999999999&sig=sig:{content_path}:9999999999999",
+            remote.url()
+        ))
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 404);
@@ -664,13 +700,14 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 503);
-    // Valid client Bearer or ?token= passes auth on speech stream (no speech port attached -> 503).
+    // Valid client Bearer or signed URL passes auth on speech stream (no speech port attached -> 503).
+    let speech_path = format!("/api/v1/media/speech/{media_id}/stream");
     for url in [
-        format!("{}/api/v1/media/speech/{media_id}/stream?token=vv_dev_good", remote.url()),
-        format!("{}/api/v1/media/speech/{media_id}/stream", remote.url()),
+        format!("{}{speech_path}?did=dev_1&exp=9999999999999&sig=sig:{speech_path}:9999999999999", remote.url()),
+        format!("{}{speech_path}", remote.url()),
     ] {
         let mut req = agent().get(&url);
-        if !url.contains("token=") {
+        if !url.contains("sig=") {
             req = req.header("authorization", "Bearer vv_dev_good");
         }
         let res = req.send().unwrap();
@@ -1309,7 +1346,7 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
     let media_id = "0196f8e2-7c0a-7f10-8b2d-9e5a4c1d2e3f";
     let port: crate::gateway::api::media::SharedMediaInputs = Arc::new(StubMediaPort { file: media_file });
 
-    // Client scope gets 200 full body and 206 Range via both Bearer and ?token=.
+    // Client scope gets 200 full body and 206 Range via signed URL and Bearer (and rejects ?token=).
     let client_server: Shared = Arc::new(RemoteMediaServer {
         inner: Arc::new(FakeServer::new()),
         auth: Arc::new(StaticRemoteAuth {
@@ -1320,15 +1357,22 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
         media: port.clone(),
     });
     let remote = serve_remote(client_server, "127.0.0.1:0".parse().unwrap()).unwrap();
+    let content_path = format!("/api/v1/media/input/{media_id}/content");
+    let rejected_query_tok = agent().get(format!("{}{content_path}?token=vv_dev_good", remote.url())).send().unwrap();
+    assert_eq!(rejected_query_tok.status().as_u16(), 401);
+
     let full = agent()
-        .get(format!("{}/api/v1/media/input/{media_id}/content?token=vv_dev_good", remote.url()))
+        .get(format!(
+            "{}{content_path}?did=dev_1&exp=9999999999999&sig=sig:{content_path}:9999999999999",
+            remote.url()
+        ))
         .send()
         .unwrap();
     assert_eq!(full.status().as_u16(), 200);
     assert_eq!(full.bytes().unwrap().as_ref(), b"0123456789abcdef");
 
     let partial = agent()
-        .get(format!("{}/api/v1/media/input/{media_id}/content", remote.url()))
+        .get(format!("{}{content_path}", remote.url()))
         .header("authorization", "Bearer vv_dev_good")
         .header("range", "bytes=4-9")
         .send()
@@ -1349,12 +1393,13 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
     });
     let machine_remote = serve_remote(machine_server, "127.0.0.1:0".parse().unwrap()).unwrap();
     let res = agent()
-        .get(format!("{}/api/v1/media/input/{media_id}/content?token=vv_dev_machine", machine_remote.url()))
+        .get(format!("{}{content_path}", machine_remote.url()))
+        .header("authorization", "Bearer vv_dev_machine")
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 403);
     let res = agent()
-        .put(format!("{}/api/v1/media/input/{media_id}/content", machine_remote.url()))
+        .put(format!("{}{content_path}", machine_remote.url()))
         .header("authorization", "Bearer vv_dev_machine")
         .header("content-type", "application/octet-stream")
         .body(vec![1, 2, 3])
@@ -1363,9 +1408,31 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
     assert_eq!(res.status().as_u16(), 403);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
     let res = agent()
-        .get(format!("{}/api/v1/media/speech/{media_id}/stream?token=vv_dev_machine", machine_remote.url()))
+        .get(format!("{}/api/v1/media/speech/{media_id}/stream", machine_remote.url()))
+        .header("authorization", "Bearer vv_dev_machine")
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 403);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
+}
+
+#[test]
+fn is_allowed_remote_ip_rejects_plaintext_lan_by_default_and_allows_when_opted_in() {
+    use std::net::IpAddr;
+
+    for default_allowed in ["127.0.0.1", "::1", "100.64.0.1", "100.127.255.254"] {
+        let ip: IpAddr = default_allowed.parse().unwrap();
+        assert!(is_allowed_remote_ip(ip), "{default_allowed} must be allowed by default");
+        assert!(is_allowed_remote_ip_with_lan(ip, true), "{default_allowed}");
+    }
+    for lan_ip in ["10.0.0.5", "172.16.0.9", "192.168.1.42", "fd7a:115c:a1e0::1"] {
+        let ip: IpAddr = lan_ip.parse().unwrap();
+        assert!(!is_allowed_remote_ip(ip), "{lan_ip} must be rejected by default");
+        assert!(is_allowed_remote_ip_with_lan(ip, true), "{lan_ip} must be allowed with explicit opt-in");
+    }
+    for always_forbidden in ["0.0.0.0", "::", "8.8.8.8", "1.1.1.1"] {
+        let ip: IpAddr = always_forbidden.parse().unwrap();
+        assert!(!is_allowed_remote_ip(ip), "{always_forbidden}");
+        assert!(!is_allowed_remote_ip_with_lan(ip, true), "{always_forbidden}");
+    }
 }

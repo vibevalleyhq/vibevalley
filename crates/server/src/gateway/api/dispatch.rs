@@ -204,7 +204,7 @@ pub(crate) fn check_remote_scope(ctx: &CallerContext, op: &str) -> Option<Envelo
             }
         }
         CallerPrincipal::RemoteDevice { scope, .. } if scope == vibevalley_protocol::SCOPE_REMOTE_MACHINE => {
-            if matches!(op, "remote.whoami" | "server.health.get") {
+            if matches!(op, "remote.whoami" | "remote.device.rotate" | "server.health.get") {
                 None
             } else {
                 Some(refusal(BizCode::Forbidden, format!("remote scope `{scope}` does not permit {op}")))

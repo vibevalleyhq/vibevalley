@@ -335,7 +335,7 @@ export function IssuesTab(props: {
               <RemoteAttachmentStrip
                 attachments={issue().attachments}
                 baseUrl={() => props.session.credentials()?.baseUrl}
-                token={() => props.session.credentials()?.token}
+                signMediaUrl={props.session.signMediaUrl}
                 testIDPrefix="issue-detail"
               />
               <If when={issue().moves.length > 0}>

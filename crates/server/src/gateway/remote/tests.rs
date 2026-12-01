@@ -48,6 +48,7 @@ async fn pairing_code_format_expiry_cap_and_rate_limit_work() {
             RemoteEnableRequest {
                 bind_addr: Some("127.0.0.1".into()),
                 port: Some(0),
+                allow_lan: None,
             },
             fake,
         )
@@ -199,6 +200,7 @@ async fn verify_bearer_async_reads_wal_read_pool_while_writer_holds_transaction(
             RemoteEnableRequest {
                 bind_addr: Some("127.0.0.1".into()),
                 port: Some(0),
+                allow_lan: None,
             },
             fake,
         )
@@ -239,7 +241,7 @@ async fn verify_bearer_async_reads_wal_read_pool_while_writer_holds_transaction(
 }
 
 #[test]
-fn auto_bind_resolution_prefers_online_tailscale_then_lan_then_loopback() {
+fn auto_bind_resolution_prefers_online_tailscale_then_loopback_and_requires_opt_in_for_lan() {
     let ts_online = TailscaleInfo {
         online: true,
         ipv4: Some("100.64.1.23".into()),
@@ -252,19 +254,24 @@ fn auto_bind_resolution_prefers_online_tailscale_then_lan_then_loopback() {
     };
     let ts_absent = TailscaleInfo::default();
 
+    // Default (allow_lan = false): never falls back to plaintext LAN.
     assert_eq!(
-        resolve_auto_bind_ip(&ts_online, Some("192.168.1.42")),
+        resolve_auto_bind_ip(&ts_online, Some("192.168.1.42"), false),
         IpAddr::V4(Ipv4Addr::new(100, 64, 1, 23))
     );
+    assert_eq!(resolve_auto_bind_ip(&ts_offline, Some("192.168.1.42"), false), IpAddr::V4(Ipv4Addr::LOCALHOST));
+    assert_eq!(resolve_auto_bind_ip(&ts_absent, Some("192.168.1.42"), false), IpAddr::V4(Ipv4Addr::LOCALHOST));
+    assert_eq!(resolve_auto_bind_ip(&ts_absent, None, false), IpAddr::V4(Ipv4Addr::LOCALHOST));
+
+    // Explicit opt-in (allow_lan = true): falls back to LAN when Tailscale is offline/absent.
     assert_eq!(
-        resolve_auto_bind_ip(&ts_offline, Some("192.168.1.42")),
+        resolve_auto_bind_ip(&ts_offline, Some("192.168.1.42"), true),
         IpAddr::V4(Ipv4Addr::new(192, 168, 1, 42))
     );
     assert_eq!(
-        resolve_auto_bind_ip(&ts_absent, Some("192.168.1.42")),
+        resolve_auto_bind_ip(&ts_absent, Some("192.168.1.42"), true),
         IpAddr::V4(Ipv4Addr::new(192, 168, 1, 42))
     );
-    assert_eq!(resolve_auto_bind_ip(&ts_absent, None), IpAddr::V4(Ipv4Addr::LOCALHOST));
 }
 
 #[tokio::test]
@@ -272,24 +279,25 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
-    let ctx = test_context(dir.path(), clock).await;
+    let ctx = test_context(dir.path(), clock.clone()).await;
     let fake: Arc<dyn Server> = Arc::new(FakeServer::new());
     let remote = Remote::open(ctx.clone(), Arc::new(MemoryRemoteConfigStore::default()), "0.1.0-test".into())
         .await
         .unwrap();
 
     let detected_lan = lan::detect_lan_ipv4();
-    let expected_bind = detected_lan.clone().unwrap_or_else(|| "127.0.0.1".into());
     let probe = NetworkProbe {
         tailscale: TailscaleInfo::default(),
         lan_ip: detected_lan.clone(),
     };
 
+    // Without allow_lan, auto-bind falls back to loopback instead of plaintext LAN.
     let status = remote
         .enable_with_probe_async(
             RemoteEnableRequest {
                 bind_addr: None,
                 port: Some(0),
+                allow_lan: None,
             },
             fake,
             probe,
@@ -301,8 +309,8 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
     assert!(!status.tailscale_online);
     assert_eq!(status.tailscale_ip, None);
     assert_eq!(status.lan_ip, detected_lan);
-    assert_eq!(status.bind_addr.as_deref(), Some(expected_bind.as_str()));
-    let expected_url = format!("http://{expected_bind}:{}", status.port);
+    assert_eq!(status.bind_addr.as_deref(), Some("127.0.0.1"));
+    let expected_url = format!("http://127.0.0.1:{}", status.port);
     assert_eq!(status.url.as_deref(), Some(expected_url.as_str()));
 
     let pair = remote.pair_create().unwrap();
@@ -321,10 +329,64 @@ async fn enable_pair_and_token_auth_work_without_tailscale() {
         .unwrap();
     assert!(exchanged.token.starts_with(TOKEN_PREFIX));
     assert_eq!(exchanged.device.scope, SCOPE_REMOTE_CLIENT);
+    assert!(exchanged.device.expires_at.is_some());
 
-    let identity = RemoteAuth::verify_bearer_async(remote.clone(), exchanged.token).await.unwrap();
+    let identity = RemoteAuth::verify_bearer_async(remote.clone(), exchanged.token.clone()).await.unwrap();
     assert_eq!(identity.device_id, exchanged.device.id);
     assert_eq!(identity.scope, SCOPE_REMOTE_CLIENT);
+
+    // Signed media URL works for the signed path, never contains the long-lived token, fails for other paths and after expiry.
+    let principal = crate::gateway::api::CallerPrincipal::RemoteDevice {
+        device_id: exchanged.device.id.clone(),
+        scope: SCOPE_REMOTE_CLIENT.into(),
+    };
+    let signed = remote
+        .sign_media_url_async(
+            &principal,
+            vibevalley_protocol::RemoteMediaSignRequest {
+                path: "/api/v1/attachment/att_123".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!signed.url.contains(&exchanged.token), "signed media URL must never contain long-lived token");
+    assert!(!signed.url.contains("token="), "signed media URL must not use ?token=");
+    let parsed_url = url::Url::parse(&format!("http://127.0.0.1{}", signed.url)).unwrap();
+    let params: std::collections::HashMap<String, String> = parsed_url.query_pairs().into_owned().collect();
+    let did = params["did"].clone();
+    let exp: i64 = params["exp"].parse().unwrap();
+    let sig = params["sig"].clone();
+    let verified = RemoteAuth::verify_signed_media_url_async(remote.clone(), "/api/v1/attachment/att_123".into(), did.clone(), exp, sig.clone())
+        .await
+        .unwrap();
+    assert_eq!(verified.device_id, exchanged.device.id);
+    assert!(
+        RemoteAuth::verify_signed_media_url_async(remote.clone(), "/api/v1/attachment/att_other".into(), did.clone(), exp, sig.clone())
+            .await
+            .is_err(),
+        "signed URL must be bound to its exact resource path"
+    );
+
+    // Silent token rotation replaces the old token and extends expiration.
+    clock.advance(std::time::Duration::from_secs(3600));
+    let rotated = remote.rotate_device_token_async(&principal).await.unwrap();
+    assert_ne!(rotated.token, exchanged.token);
+    assert!(rotated.device.expires_at.unwrap() > exchanged.device.expires_at.unwrap());
+    assert!(RemoteAuth::verify_bearer_async(remote.clone(), exchanged.token).await.is_err());
+    assert!(RemoteAuth::verify_bearer_async(remote.clone(), rotated.token.clone()).await.is_ok());
+
+    // Advancing past the signed URL TTL invalidates the signed URL; advancing past device TTL invalidates the Bearer token.
+    assert!(
+        RemoteAuth::verify_signed_media_url_async(remote.clone(), "/api/v1/attachment/att_123".into(), did, exp, sig)
+            .await
+            .is_err(),
+        "signed URL must fail after its short TTL expires"
+    );
+    clock.advance(std::time::Duration::from_secs(91 * 24 * 60 * 60));
+    assert!(
+        RemoteAuth::verify_bearer_async(remote.clone(), rotated.token).await.is_err(),
+        "expired device token must be rejected"
+    );
 
     remote.disable_async().await.unwrap();
     remote.close_async().await;
@@ -361,6 +423,7 @@ async fn status_exposes_both_lan_and_tailscale_addresses_and_switches_bind_addr(
             RemoteEnableRequest {
                 bind_addr: Some("127.0.0.1".into()),
                 port: Some(0),
+                allow_lan: None,
             },
             fake.clone(),
             NetworkProbe::default(),
@@ -371,11 +434,32 @@ async fn status_exposes_both_lan_and_tailscale_addresses_and_switches_bind_addr(
     assert_eq!(first_pair.url, format!("http://127.0.0.1:{}", first.port));
 
     if let Some(real_lan) = lan::detect_lan_ipv4() {
+        // Plaintext LAN bind is rejected by default without allow_lan: Some(true).
+        assert!(
+            remote
+                .enable_with_probe_async(
+                    RemoteEnableRequest {
+                        bind_addr: Some(real_lan.clone()),
+                        port: None,
+                        allow_lan: None,
+                    },
+                    fake.clone(),
+                    NetworkProbe {
+                        tailscale: TailscaleInfo::default(),
+                        lan_ip: Some(real_lan.clone()),
+                    },
+                )
+                .await
+                .is_err()
+        );
+
+        // Explicit allow_lan: Some(true) permits LAN binding.
         let switched = remote
             .enable_with_probe_async(
                 RemoteEnableRequest {
                     bind_addr: Some(real_lan.clone()),
                     port: None,
+                    allow_lan: Some(true),
                 },
                 fake,
                 NetworkProbe {

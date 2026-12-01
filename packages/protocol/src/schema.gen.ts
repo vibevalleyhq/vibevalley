@@ -5593,6 +5593,7 @@ export const RemoteDeviceSummary = z.object({
   scope: z.string(),
   createdAt: z.number(),
   lastSeenAt: z.exactOptional(z.number()),
+  expiresAt: z.exactOptional(z.number()),
   revokedAt: z.exactOptional(z.number()),
 }) satisfies Codec<T.RemoteDeviceSummary>;
 export const RemoteStatus = z.object({
@@ -5610,6 +5611,7 @@ export const RemoteStatus = z.object({
 export const RemoteEnableRequest = z.object({
   bindAddr: z.exactOptional(z.string()),
   port: z.exactOptional(z.number()),
+  allowLan: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.RemoteEnableRequest>;
 export const RemotePairCode = z.object({
   code: z.string(),
@@ -5633,6 +5635,17 @@ export const RemotePairExchangeResult = z.object({
 export const RemoteDeviceRevokeRequest = z.object({
   id: z.string(),
 }) satisfies Codec<T.RemoteDeviceRevokeRequest>;
+export const RemoteDeviceRotateResult = z.object({
+  device: RemoteDeviceSummary,
+  token: z.string(),
+}) satisfies Codec<T.RemoteDeviceRotateResult>;
+export const RemoteMediaSignRequest = z.object({
+  path: z.string(),
+}) satisfies Codec<T.RemoteMediaSignRequest>;
+export const RemoteMediaSignResult = z.object({
+  url: z.string(),
+  expiresAt: z.number(),
+}) satisfies Codec<T.RemoteMediaSignResult>;
 export const RemoteWhoami = z.object({
   device: z.exactOptional(RemoteDeviceSummary),
   caller: z.string(),

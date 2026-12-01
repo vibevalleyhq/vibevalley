@@ -1,4 +1,4 @@
-import { computed, Image, openUrl, View } from "nsh";
+import { computed, effect, Image, openUrl, signal, View } from "nsh";
 
 import type { Attachment } from "@vibevalley/protocol";
 import { resolveResourceUri } from "@vibevalley/protocol/ui";
@@ -11,23 +11,43 @@ function isImageAttachment(att: Attachment): boolean {
 }
 
 /**
- * Renders message/issue attachments for authenticated remote mobile clients via
- * `resolveResourceUri(..., { kind: "remote" })` without emitting desktop-only `file://` URLs.
+ * Renders message/issue attachments for authenticated remote mobile clients using
+ * short-lived signed URLs (`remote.media.sign`) without emitting `file://` or long-lived device tokens.
  */
 export function RemoteAttachmentStrip(props: {
   readonly attachments: readonly Attachment[] | undefined;
   readonly baseUrl: () => string | undefined;
-  readonly token: () => string | undefined;
+  readonly signMediaUrl: (path: string) => Promise<string | undefined>;
   readonly testIDPrefix: string;
 }) {
   const items = computed(() => props.attachments ?? []);
+  const signedPaths = signal<Readonly<Record<string, string>>>({});
+
+  effect(() => {
+    const list = items();
+    const baseUrl = props.baseUrl()?.trim() ?? "";
+    if (baseUrl === "" || list.length === 0) return;
+    let cancelled = false;
+    for (const att of list) {
+      const path = `/api/v1/attachment/${att.id}`;
+      void props.signMediaUrl(path).then((signed) => {
+        if (cancelled || !signed) return;
+        signedPaths.update((prev) => (prev[att.id] === signed ? prev : { ...prev, [att.id]: signed }));
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  });
+
   const remoteUriFor = (att: Attachment): string | undefined => {
     const baseUrl = props.baseUrl()?.trim() ?? "";
-    if (baseUrl === "") return undefined;
+    const signedUrl = signedPaths()[att.id];
+    if (baseUrl === "" || !signedUrl) return undefined;
     return resolveResourceUri(`/api/v1/attachment/${att.id}`, {
       kind: "remote",
       baseUrl,
-      token: props.token(),
+      signedUrl,
     });
   };
 

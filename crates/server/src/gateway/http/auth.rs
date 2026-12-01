@@ -23,6 +23,21 @@ struct TokenQuery {
     token: Option<String>,
 }
 
+#[derive(serde::Deserialize)]
+struct SignedMediaQuery {
+    did: Option<String>,
+    exp: Option<i64>,
+    sig: Option<String>,
+}
+
+fn signed_media_query(uri: &Uri) -> Option<(String, i64, String)> {
+    let Query(q) = Query::<SignedMediaQuery>::try_from_uri(uri).ok()?;
+    let did = q.did.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())?;
+    let exp = q.exp?;
+    let sig = q.sig.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())?;
+    Some((did, exp, sig))
+}
+
 #[cfg(test)]
 pub(super) fn is_loopback(host: &str) -> bool {
     kit_remote::is_loopback_host(host)
@@ -73,11 +88,10 @@ pub(super) fn matches_local_token(state: &HttpState, token: &str) -> bool {
             .is_some_and(|expected| !expected.is_empty() && constant_time_eq(token.as_bytes(), expected.expose().as_bytes()))
 }
 
-async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_query_token: bool) -> Result<CallerContext, ApiError> {
-    let query_tok = allow_query_token.then(|| query_token(&parts.uri)).flatten();
-    let token = bearer_token(&parts.headers).or_else(|| query_tok.as_deref().map(str::trim).filter(|t| !t.is_empty()));
+async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query: bool) -> Result<CallerContext, ApiError> {
+    let normalized_path = parts.uri.path().trim_end_matches('/');
     let remote_auth = state.ports().remote;
-    if let Some(token) = token {
+    if let Some(token) = bearer_token(&parts.headers) {
         if matches_local_token(state, token) {
             if !from_the_farm(&parts.headers) {
                 return Err(ApiError::new(BizCode::Forbidden, "forbidden"));
@@ -105,7 +119,39 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_query_token:
             trace_id: 0,
         });
     }
-    let normalized_path = parts.uri.path().trim_end_matches('/');
+    if allow_signed_query {
+        if query_token(&parts.uri).as_deref().is_some_and(|t| !t.trim().is_empty()) {
+            return Err(ApiError::new(
+                BizCode::Unauthorized,
+                "long-lived tokens are not permitted in URL query parameters; use a signed media URL",
+            ));
+        }
+        if let Some((did, exp, sig)) = signed_media_query(&parts.uri) {
+            let Some(auth) = remote_auth else {
+                return Err(ApiError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])));
+            };
+            let identity = auth.verify_signed_media_url_async(normalized_path.to_string(), did, exp, sig).await?;
+            if identity.device_id == "local" {
+                if state.is_remote || !from_the_farm(&parts.headers) {
+                    return Err(ApiError::new(BizCode::Forbidden, "forbidden"));
+                }
+                return Ok(http_caller_context(&parts.headers, CallerPrincipal::LocalOwner));
+            }
+            return Ok(CallerContext {
+                caller: Caller::Remote,
+                principal: CallerPrincipal::RemoteDevice {
+                    device_id: identity.device_id.clone(),
+                    scope: identity.scope,
+                },
+                client: Some(ClientIdentity {
+                    id: identity.device_id,
+                    kind: ClientKind::RemoteDevice,
+                    label: identity.name,
+                }),
+                trace_id: 0,
+            });
+        }
+    }
     if normalized_path == "/api/v1/remote/pair/exchange" && remote_auth.is_some_and(|a| a.is_enabled()) {
         return Ok(CallerContext {
             caller: Caller::Remote,

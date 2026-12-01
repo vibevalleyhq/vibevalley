@@ -331,8 +331,19 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
     assert_eq!(full.headers().get("accept-ranges").unwrap().to_str().unwrap(), "bytes");
     assert_eq!(full.bytes().unwrap().as_ref(), payload_bytes);
 
-    // Authenticated via ?token=<token> query parameter (used by <Image src>).
-    let query_full = client.get(format!("{remote_att}?token={token}")).send().unwrap();
+    // Long-lived ?token=<token> in query string is rejected; short-lived signed URL minted via remote.media.sign succeeds.
+    assert_eq!(client.get(format!("{remote_att}?token={token}")).send().unwrap().status().as_u16(), 401);
+    let signed_resp: Value = client
+        .post(format!("{remote_url}/api/v1/remote/media/sign"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(&json!({ "path": format!("/api/v1/attachment/{att_id}") }))
+        .send()
+        .unwrap()
+        .json()
+        .unwrap();
+    let signed_url = signed_resp["data"]["url"].as_str().unwrap();
+    assert!(!signed_url.contains(&token));
+    let query_full = client.get(format!("{remote_url}{signed_url}")).send().unwrap();
     assert_eq!(query_full.status().as_u16(), 200);
     assert_eq!(query_full.bytes().unwrap().as_ref(), payload_bytes);
 
