@@ -12623,6 +12623,7 @@ dependencies = [
  "loom",
  "parking_lot",
  "percent-encoding",
+ "regex",
  "reqwest",
  "roxmltree 0.21.2",
  "rustls",
@@ -12730,6 +12731,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "vibevalley-kit",
 ]
 
 [[package]]

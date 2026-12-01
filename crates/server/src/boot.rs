@@ -107,9 +107,12 @@ pub(crate) fn build_runtimes(setting: &Arc<Setting>, home: &std::path::Path, exe
     }
     let s_key = setting.clone();
     let s_search = setting.clone();
-    let builtin = VibeValleyRuntime::new(Arc::new(move || s_key.deepseek_api_key()), home.join("conversations"))
-        .with_execution(Arc::new(OnceLock::from(execution)))
-        .with_search(Arc::new(move || s_search.search_settings()));
+    let builtin = VibeValleyRuntime::new(
+        Arc::new(move || s_key.deepseek_api_key().map(|s| s.expose().to_string())),
+        home.join("conversations"),
+    )
+    .with_execution(Arc::new(OnceLock::from(execution)))
+    .with_search(Arc::new(move || s_search.search_settings()));
     let builtin = match model {
         Some(model) => builtin.with_client(model),
         None => {

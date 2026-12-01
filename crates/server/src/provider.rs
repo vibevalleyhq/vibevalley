@@ -669,7 +669,7 @@ impl Provider {
             } else if c.adapter == ProviderConnectionAdapter::DeepSeek
                 && let Some(env_key) = self.setting.config_deepseek_key()
             {
-                Secret::new(env_key)
+                env_key.clone()
             } else {
                 return Err(provider_refuse("server.provider.noKey", c.adapter));
             };
@@ -678,7 +678,7 @@ impl Provider {
         if connection == "deepseek"
             && let Some(env_key) = self.setting.config_deepseek_key()
         {
-            return Ok((ProviderConnectionAdapter::DeepSeek, None, Secret::new(env_key)));
+            return Ok((ProviderConnectionAdapter::DeepSeek, None, env_key.clone()));
         }
         Err(provider_refuse("server.provider.noKey", ProviderConnectionAdapter::Moss))
     }

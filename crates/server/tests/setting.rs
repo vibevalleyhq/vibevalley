@@ -86,7 +86,7 @@ fn legacy_top_level_deepseek_key_folds_into_unified_providers_on_open() {
         version: "test".into(),
         ..Default::default()
     }));
-    assert_eq!(setting.deepseek_api_key().as_deref(), Some("sk-legacy-5678"));
+    assert_eq!(setting.deepseek_api_key().as_ref().map(Secret::expose), Some("sk-legacy-5678"));
     let p_status = setting.provider_status();
     assert_eq!(p_status.connections.len(), 1);
     assert_eq!(p_status.connections[0].adapter, vibevalley_protocol::ProviderConnectionAdapter::DeepSeek);

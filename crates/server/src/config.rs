@@ -22,7 +22,7 @@ pub struct Config {
     pub work_root: PathBuf,
     pub version: String,
     /// Optional fallback API key outside `settings.json` (`DEEPSEEK_API_KEY`).
-    pub deepseek_api_key: String,
+    pub deepseek_api_key: Secret,
     /// Optional fallback GitHub token outside `settings.json` (`GITHUB_TOKEN`).
     pub github_token: Option<Secret>,
     /// Built-in templates installed beside the orchestrator on a fresh farm.
@@ -80,7 +80,7 @@ impl Config {
             home: dir.clone(),
             work_root: dir,
             version: env!("CARGO_PKG_VERSION").into(),
-            deepseek_api_key: String::new(),
+            deepseek_api_key: Secret::default(),
             github_token: None,
             starters: vec![],
             registry: None,
@@ -115,7 +115,7 @@ impl Config {
         Config {
             work_root: Self::default_work_root(),
             version: version.into(),
-            deepseek_api_key: env_str("DEEPSEEK_API_KEY").unwrap_or_default(),
+            deepseek_api_key: env_str("DEEPSEEK_API_KEY").map(|s| Secret::new(s.trim())).unwrap_or_default(),
             github_token: env_str("GITHUB_TOKEN").map(|s| Secret::new(s.trim())).filter(|s| !s.is_empty()),
             starters: csv("VIBEVALLEY_AGENT_STARTERS"),
             git_emails: csv("VIBEVALLEY_GIT_EMAILS"),

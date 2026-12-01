@@ -80,7 +80,11 @@ impl tracing::field::Visit for OsLogVisitor {
             if !self.fields.is_empty() {
                 self.fields.push(' ');
             }
-            let _ = write!(self.fields, "{}={value:?}", field.name());
+            if vibevalley_kit::core::secret::is_sensitive_key(field.name()) {
+                let _ = write!(self.fields, "{}={}", field.name(), vibevalley_kit::core::secret::REDACTED);
+            } else {
+                let _ = write!(self.fields, "{}={value:?}", field.name());
+            }
         }
     }
 
@@ -91,7 +95,11 @@ impl tracing::field::Visit for OsLogVisitor {
             if !self.fields.is_empty() {
                 self.fields.push(' ');
             }
-            let _ = write!(self.fields, "{}={value}", field.name());
+            if vibevalley_kit::core::secret::is_sensitive_key(field.name()) {
+                let _ = write!(self.fields, "{}={}", field.name(), vibevalley_kit::core::secret::REDACTED);
+            } else {
+                let _ = write!(self.fields, "{}={value}", field.name());
+            }
         }
     }
 }
@@ -117,7 +125,9 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for OsLogLayer {
         }
         let mut visitor = OsLogVisitor::new();
         event.record(&mut visitor);
-        let formatted = visitor.finish(meta.target()).replace('\0', " ");
+        let raw = visitor.finish(meta.target()).replace('\0', " ");
+        let mut count = 0u32;
+        let formatted = vibevalley_kit::core::secret::global_redactor().redact_owned(raw, &mut count);
         let Ok(c_msg) = CString::new(formatted) else {
             return;
         };

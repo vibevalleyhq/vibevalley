@@ -6,12 +6,14 @@ use std::fmt::Write as _;
 use std::fs::{File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
+use vibevalley_kit::core::secret::{REDACTED, global_redactor, is_sensitive_key};
+use vibevalley_kit::trace::RedactingMakeWriter;
 
 use crate::env::StartupFailure;
 
@@ -122,7 +124,11 @@ impl tracing::field::Visit for LineVisitor {
             if !self.fields.is_empty() {
                 self.fields.push(' ');
             }
-            let _ = write!(self.fields, "{}={value:?}", field.name());
+            if is_sensitive_key(field.name()) {
+                let _ = write!(self.fields, "{}={REDACTED}", field.name());
+            } else {
+                let _ = write!(self.fields, "{}={value:?}", field.name());
+            }
         }
     }
 
@@ -133,18 +139,39 @@ impl tracing::field::Visit for LineVisitor {
             if !self.fields.is_empty() {
                 self.fields.push(' ');
             }
-            let _ = write!(self.fields, "{}={value}", field.name());
+            if is_sensitive_key(field.name()) {
+                let _ = write!(self.fields, "{}={REDACTED}", field.name());
+            } else {
+                let _ = write!(self.fields, "{}={value}", field.name());
+            }
         }
     }
 }
 
-struct LogBufferLayer;
+struct LogBufferLayer {
+    ring: Option<Arc<Mutex<LogRing>>>,
+}
+
+impl LogBufferLayer {
+    fn global() -> Self {
+        Self { ring: None }
+    }
+
+    #[cfg(test)]
+    fn with_ring(ring: Arc<Mutex<LogRing>>) -> Self {
+        Self { ring: Some(ring) }
+    }
+}
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogBufferLayer {
     fn on_event(&self, event: &tracing::Event<'_>, _ctx: tracing_subscriber::layer::Context<'_, S>) {
         let meta = event.metadata();
         let mut visitor = LineVisitor::new();
         event.record(&mut visitor);
+        let redactor = global_redactor();
+        let mut count = 0u32;
+        visitor.message = redactor.redact_owned(visitor.message, &mut count);
+        visitor.fields = redactor.redact_owned(visitor.fields, &mut count);
         if crate::vdp_bus::is_vdp_log_active() {
             let level = match *meta.level() {
                 tracing::Level::TRACE => vibevalley_protocol::VdpLogLevel::Trace,
@@ -157,7 +184,10 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogBufferLayer {
             crate::vdp_bus::emit_log_entry(level, meta.target(), visitor.message.clone(), fields);
         }
         let line = visitor.format_line(meta.level(), meta.target());
-        log_ring().lock().push_line(line);
+        match &self.ring {
+            Some(ring) => ring.lock().push_line(line),
+            None => log_ring().lock().push_line(line),
+        }
     }
 }
 
@@ -176,9 +206,9 @@ pub fn init() {
 
     let _ = tracing_subscriber::registry()
         .with(filter)
-        .with(tracing_subscriber::fmt::layer().with_target(true))
+        .with(tracing_subscriber::fmt::layer().with_target(true).with_writer(RedactingMakeWriter::stderr()))
         .with(crate::host::OsLogLayer::new())
-        .with(LogBufferLayer)
+        .with(LogBufferLayer::global())
         .try_init();
 }
 
@@ -203,14 +233,17 @@ pub fn format_diagnostic_report(failure: Option<&StartupFailure>, lines: &[Strin
     let _ = writeln!(out, "Workspace store: {}", store_path.display());
     let _ = writeln!(out, "Desktop log file: {}", log_path.display());
 
+    let redactor = global_redactor();
+    let mut redacted_count = 0u32;
+
     if let Some(fail) = failure {
         let _ = writeln!(out);
         let _ = writeln!(out, "Failure kind: {}", fail.kind.as_str());
-        let _ = writeln!(out, "Summary: {}", fail.summary);
+        let _ = writeln!(out, "Summary: {}", redactor.redact_cow(&fail.summary, &mut redacted_count));
         if let Some(detail) = &fail.detail {
             let _ = writeln!(out);
             let _ = writeln!(out, "Details:");
-            let _ = writeln!(out, "{detail}");
+            let _ = writeln!(out, "{}", redactor.redact_cow(detail, &mut redacted_count));
         }
     }
 
@@ -218,7 +251,7 @@ pub fn format_diagnostic_report(failure: Option<&StartupFailure>, lines: &[Strin
         && !note.trim().is_empty()
     {
         let _ = writeln!(out);
-        let _ = writeln!(out, "Note: {note}");
+        let _ = writeln!(out, "Note: {}", redactor.redact_cow(note, &mut redacted_count));
     }
 
     let _ = writeln!(out);
@@ -227,7 +260,7 @@ pub fn format_diagnostic_report(failure: Option<&StartupFailure>, lines: &[Strin
         let _ = writeln!(out, "(none)");
     } else {
         for line in lines {
-            let _ = writeln!(out, "{line}");
+            let _ = writeln!(out, "{}", redactor.redact_cow(line, &mut redacted_count));
         }
     }
     out
@@ -291,6 +324,37 @@ mod tests {
         assert!(report.contains("Desktop log file: /tmp/alpha/logs/desktop.log"));
         assert!(report.contains("missing columns: controller"));
         assert!(report.contains("[15:20:00.001] ERROR"));
+    }
+
+    #[test]
+    fn info_event_with_fake_secret_is_redacted_in_desktop_log_and_diagnostic_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("logs/desktop.log");
+        let ring = Arc::new(Mutex::new(LogRing::open_with_file(path.clone())));
+        let subscriber = tracing_subscriber::registry().with(LogBufferLayer::with_ring(ring.clone()));
+
+        let fake_api_key = "fake-plain-api-key-0001";
+        let fake_sk = "sk-fake-deepseek-987654321";
+        let fake_gh = "ghp_FakeGitHubToken123456";
+
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!(
+                api_key = fake_api_key,
+                token = fake_gh,
+                "request failed with {fake_sk} and Bearer rawbearer9999"
+            );
+        });
+
+        let disk_log = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<String> = ring.lock().lines.iter().cloned().collect();
+        let report = format_diagnostic_report(None, &lines, &path, Some(&format!("extra note with {fake_sk} and api_key={fake_api_key}")));
+
+        for output in [&disk_log, &report] {
+            assert!(output.contains(REDACTED), "expected redaction marker in: {output}");
+            for secret in [fake_api_key, fake_sk, fake_gh, "rawbearer9999"] {
+                assert!(!output.contains(secret), "secret `{secret}` leaked in: {output}");
+            }
+        }
     }
 
     #[test]

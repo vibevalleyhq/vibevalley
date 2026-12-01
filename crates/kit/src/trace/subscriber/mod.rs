@@ -2,4 +2,4 @@
 
 mod init;
 
-pub use init::init_subscriber;
+pub use init::{RedactingMakeWriter, RedactingWriter, init_subscriber};

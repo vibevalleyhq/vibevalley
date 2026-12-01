@@ -6,4 +6,4 @@ pub mod subscriber;
 
 pub use hook::{JsonlSink, MemorySink, Observer, ObserverSlot};
 pub use span::{spawn_blocking_traced, spawn_traced};
-pub use subscriber::init_subscriber;
+pub use subscriber::{RedactingMakeWriter, RedactingWriter, init_subscriber};

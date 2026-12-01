@@ -46,6 +46,7 @@ pub enum RustRatchetRule {
     NoUnboundedResidentCache,
     NoRawIntervalOrUnboundedSink,
     NoTokioIoInGpuiTask,
+    NoPlaintextSecretField,
 }
 
 impl RustRatchetRule {
@@ -65,6 +66,7 @@ impl RustRatchetRule {
             Self::NoUnboundedResidentCache => "no-unbounded-resident-cache",
             Self::NoRawIntervalOrUnboundedSink => "no-raw-interval-or-unbounded-sink",
             Self::NoTokioIoInGpuiTask => "no-tokio-io-in-gpui-task",
+            Self::NoPlaintextSecretField => "no-plaintext-secret-field",
         }
     }
 }
@@ -1159,7 +1161,93 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
         }
     }
 
+    for file in &sorted {
+        if !is_secret_field_audited_path(&file.path) {
+            continue;
+        }
+        if is_excluded_by_cfg_test(&file.path, &excluded_server_tests) {
+            continue;
+        }
+        let code = strip_rust_comments_and_literals(&file.text);
+        let cfg_test_start = first_cfg_test_line(&file.text);
+        for (idx, line) in code.lines().enumerate() {
+            let line_no = idx + 1;
+            if cfg_test_start.is_some_and(|start| line_no >= start) {
+                break;
+            }
+            if let Some(field) = find_plaintext_secret_field(line) {
+                let raw_line = file.text.lines().nth(idx).unwrap_or("").trim();
+                violations.push(RatchetViolation {
+                    rule: RustRatchetRule::NoPlaintextSecretField,
+                    file: file.path.clone(),
+                    line: line_no,
+                    message: format!("plaintext credential field `{field}` must use `Secret` instead of `String` ({raw_line})"),
+                    fix: "Wrap the credential field in `Secret` (or `Option<Secret>`) and call `.expose()` only at the outbound request boundary.".to_owned(),
+                    see: "AGENTS.md",
+                    details: Vec::new(),
+                });
+            }
+        }
+    }
+
     (block_on_sites.len(), violations)
+}
+
+fn is_secret_field_audited_path(rel_path: &str) -> bool {
+    if !rel_path.ends_with(".rs") || rel_path.ends_with("_tests.rs") || rel_path.ends_with("/tests.rs") || rel_path.contains("/tests/") {
+        return false;
+    }
+    const PREFIXES: &[&str] = &[
+        "crates/server/src/",
+        "crates/execution/src/",
+        "crates/oar/src/",
+        "crates/machine/src/",
+        "crates/store-sql/src/",
+        "apps/mac/src/",
+    ];
+    PREFIXES.iter().any(|p| rel_path.starts_with(p))
+}
+
+fn first_cfg_test_line(contents: &str) -> Option<usize> {
+    contents.lines().enumerate().find_map(|(i, l)| {
+        let t = l.trim();
+        (t == "#[cfg(test)]" || t.starts_with("#[cfg(test)] ")).then_some(i + 1)
+    })
+}
+
+fn find_plaintext_secret_field(line: &str) -> Option<&str> {
+    const SUFFIXES: &[&str] = &[
+        "api_key",
+        "secret_key",
+        "private_key",
+        "access_token",
+        "refresh_token",
+        "auth_token",
+        "github_token",
+        "api_token",
+        "bearer_token",
+        "bot_token",
+    ];
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with("fn ") || trimmed.starts_with("pub fn ") || trimmed.starts_with("let ") {
+        return None;
+    }
+    let without_vis = trimmed
+        .strip_prefix("pub(crate) ")
+        .or_else(|| trimmed.strip_prefix("pub(super) "))
+        .or_else(|| trimmed.strip_prefix("pub "))
+        .unwrap_or(trimmed);
+    let (name, rest) = without_vis.split_once(':')?;
+    let name = name.trim();
+    if name.is_empty() || !name.bytes().all(is_ident_char) || !is_ident_start(name.as_bytes()[0]) {
+        return None;
+    }
+    if !SUFFIXES.iter().any(|s| name == *s || name.ends_with(&format!("_{s}"))) {
+        return None;
+    }
+    let ty = rest.trim().trim_end_matches(',').trim();
+    let is_plain_string = ty == "String" || ty == "Option<String>";
+    is_plain_string.then_some(name)
 }
 
 #[cfg(test)]
@@ -1674,5 +1762,31 @@ mod tests {
         assert_eq!(dirty_res.violations.len(), 1);
         assert_eq!(dirty_res.violations[0].rule, RustRatchetRule::NoBlockOnInAsyncServer);
         assert_eq!(run(&dirty.0), Ok(1));
+    }
+
+    #[test]
+    fn flags_plaintext_secret_fields_and_allows_secret_wrapper() {
+        let files = vec![SourceFile {
+            path: "crates/server/src/sample_cfg.rs".into(),
+            text: "\
+pub struct Sample {
+    pub deepseek_api_key: String,
+    pub github_token: Option<String>,
+    pub safe_api_key: Secret,
+    pub safe_token: Option<Secret>,
+    pub cache_key: String,
+}
+"
+            .into(),
+        }];
+        let violations = audit_rust_ratchets(&files, None);
+        let hits: Vec<String> = violations.iter().map(|v| format!("{}@{}:{}", v.rule.as_str(), v.file, v.line)).collect();
+        assert_eq!(
+            hits,
+            vec![
+                "no-plaintext-secret-field@crates/server/src/sample_cfg.rs:2",
+                "no-plaintext-secret-field@crates/server/src/sample_cfg.rs:3",
+            ]
+        );
     }
 }

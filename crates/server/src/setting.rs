@@ -408,7 +408,7 @@ pub struct SettingConfig {
     /// The work root: local repositories live under it.
     pub work_root: PathBuf,
     pub version: String,
-    pub deepseek_api_key: String,
+    pub deepseek_api_key: Secret,
     pub github_token: Option<Secret>,
     pub storage_backend: Option<String>,
 }
@@ -658,11 +658,13 @@ impl Setting {
         fold_legacy_deepseek_key(&mut stored);
         register_cached_prices(stored.providers.as_ref());
         vibevalley_i18n::set_locale(stored.locale.unwrap_or(Locale::Zh).as_str());
-        Arc::new(Setting {
+        let setting = Arc::new(Setting {
             config,
             file,
             stored: Mutex::new(stored),
-        })
+        });
+        vibevalley_kit::core::secret::set_global_secrets(setting.live_secrets());
+        setting
     }
 
     fn stored(&self) -> Stored {
@@ -698,22 +700,22 @@ impl Setting {
     }
 
     /// Optional DeepSeek key supplied via server config / environment variable.
-    pub fn config_deepseek_key(&self) -> Option<&str> {
-        (!self.config.deepseek_api_key.is_empty()).then_some(self.config.deepseek_api_key.as_str())
+    pub fn config_deepseek_key(&self) -> Option<&Secret> {
+        (!self.config.deepseek_api_key.is_empty()).then_some(&self.config.deepseek_api_key)
     }
 
     /// The DeepSeek key the orchestrator calls with (unified provider store, else startup config).
-    pub fn deepseek_api_key(&self) -> Option<String> {
+    pub fn deepseek_api_key(&self) -> Option<Secret> {
         let providers = self.providers();
         if let Some(c) = providers.usable_adapter(ProviderConnectionAdapter::DeepSeek) {
-            return Some(c.key.expose().to_string());
+            return Some(c.key.clone());
         }
         (!self.config.deepseek_api_key.is_empty()).then(|| self.config.deepseek_api_key.clone())
     }
 
     fn env_keys(&self) -> EnvKeys<'_> {
         EnvKeys {
-            deepseek: self.config_deepseek_key(),
+            deepseek: self.config_deepseek_key().map(Secret::expose),
         }
     }
 
@@ -749,7 +751,7 @@ impl Setting {
     /// Resolves an ordered multi-provider target plan and web-search flag for `scene` and `requested_model`.
     pub fn resolve_routed_plan(&self, scene: ProviderScene, requested_model: &str) -> RoutedPlan {
         let providers = self.providers();
-        let env_deepseek = (!self.config.deepseek_api_key.trim().is_empty()).then_some(self.config.deepseek_api_key.trim());
+        let env_deepseek = self.config_deepseek_key().map(|s| s.expose().trim()).filter(|s| !s.is_empty());
         let requested = requested_model.trim();
         let primary_binding = providers.binding(Use::from_scene(scene));
         let web_search = providers
@@ -911,7 +913,7 @@ impl Setting {
     pub fn provider_status(&self) -> ProviderStatus {
         let mut status = self.providers().status();
         if !self.config.deepseek_api_key.is_empty() {
-            let env_key = Secret::new(&self.config.deepseek_api_key).status(KeySource::Config);
+            let env_key = self.config.deepseek_api_key.status(KeySource::Config);
             if let Some(conn) = status.connections.iter_mut().find(|c| c.adapter == ProviderConnectionAdapter::DeepSeek) {
                 if conn.key.source.is_none() {
                     conn.key = env_key;
@@ -944,7 +946,7 @@ impl Setting {
             }
         };
         push(st.deepseek_api_key.expose());
-        push(&self.config.deepseek_api_key);
+        push(self.config.deepseek_api_key.expose());
         push(st.github_token.expose());
         if let Some(token) = &self.config.github_token {
             push(token.expose());
@@ -969,7 +971,7 @@ impl Setting {
         let c = &self.config;
         let providers = st.providers.clone().unwrap_or_default();
         let saved_deepseek = Self::saved_deepseek_secret(&providers);
-        let deepseek = Self::pick(&saved_deepseek, &c.deepseek_api_key);
+        let deepseek = Self::pick(&saved_deepseek, c.deepseek_api_key.expose());
         let github_token = self.github_token_with_source();
         let picked = |k: &Option<(Secret, KeySource)>| match k {
             Some((v, from)) => v.status(*from),
@@ -1133,6 +1135,7 @@ impl Setting {
         self.persist_async(&next).await?;
         vibevalley_i18n::set_locale(next.locale.unwrap_or(Locale::Zh).as_str());
         *self.stored.lock() = next;
+        vibevalley_kit::core::secret::set_global_secrets(self.live_secrets());
         Ok(self.status())
     }
 
@@ -1148,6 +1151,7 @@ impl Setting {
         };
         self.persist_async(&next).await?;
         *self.stored.lock() = next;
+        vibevalley_kit::core::secret::set_global_secrets(self.live_secrets());
         Ok(providers)
     }
 
