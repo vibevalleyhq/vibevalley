@@ -965,6 +965,16 @@ impl Manager {
             });
         }
 
+        for item in &mut direct_items {
+            if item.path == "structure/base.json" && item.encoding != Some(NoteFileEncoding::Base64) {
+                let settled = self
+                    .settle_acceptance_file_async(maker, &row.id, ty, &disk_files, Some(item.content.as_bytes()))
+                    .await?;
+                if let Some(settled) = settled {
+                    item.content = settled;
+                }
+            }
+        }
         let written_metas = self.storage.note.write_files_async(&row.id, ty, &row.title, &direct_items).await?;
 
         let fresh_disk = self.storage.note.read_all_raw_async(&row.id, None).await?;
@@ -1060,6 +1070,9 @@ impl Manager {
         let path = req.path.trim().to_string();
         let disk_files = self.storage.note.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
+        if path == "structure/base.json" {
+            self.settle_acceptance_file_async(_maker, &row.id, ty, &disk_files, None).await?;
+        }
 
         self.storage.note.delete_file_async(&row.id, ty, &row.title, &path).await?;
         let _ = doc.entry_delete(&path);

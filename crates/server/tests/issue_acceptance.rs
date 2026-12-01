@@ -170,6 +170,26 @@ fn the_acceptance_table_is_made_with_the_issue_locked_at_dispatch_and_written_by
     assert!(locked["message"].as_str().unwrap().contains("r1"), "{locked}");
     let removed = call("note.base.mutateRow", json!({ "id": table, "op": "delete", "rowIds": ["r2"] }));
     assert_ne!(removed["bizCode"], 0, "a dispatched standard cannot be deleted: {removed}");
+
+    // Raw writes of the table's file hold the same lock: a worker with note write tools cannot reword a standard.
+    let raw = call("note.file.get", json!({ "id": table, "path": "structure/base.json" }));
+    let mut doc: Value = serde_json::from_str(raw["data"]["content"].as_str().unwrap()).unwrap();
+    doc["sheets"][0]["rows"][0]["cells"]["c_standard"]["value"] = json!("卡片间距随便");
+    let reworded_raw = call(
+        "note.file.write",
+        json!({ "id": table, "files": [{ "path": "structure/base.json", "content": doc.to_string() }], "origin": "agent:worker" }),
+    );
+    assert_ne!(reworded_raw["bizCode"], 0, "a raw write cannot reword a dispatched standard: {reworded_raw}");
+    let deleted_raw = call("note.file.delete", json!({ "id": table, "path": "structure/base.json" }));
+    assert_ne!(deleted_raw["bizCode"], 0, "a raw delete cannot drop dispatched standards: {deleted_raw}");
+    let mut verdict: Value = serde_json::from_str(raw["data"]["content"].as_str().unwrap()).unwrap();
+    verdict["sheets"][0]["rows"][1]["cells"]["c_proof"] = json!({ "_tag": "text", "value": "看过深色" });
+    let proof_raw = call(
+        "note.file.write",
+        json!({ "id": table, "files": [{ "path": "structure/base.json", "content": verdict.to_string() }] }),
+    );
+    assert_eq!(proof_raw["bizCode"], 0, "the other columns stay writable: {proof_raw}");
+    assert_eq!(rows_of(&view(&call))[0].1, "卡片间距 12px");
     let added = call(
         "note.base.mutateRow",
         json!({ "id": table, "op": "add", "rows": [{ "rowId": "r3", "cells": { "c_standard": { "_tag": "text", "value": "窄屏不换行" } } }] }),

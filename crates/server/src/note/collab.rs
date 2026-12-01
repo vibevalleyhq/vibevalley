@@ -620,8 +620,16 @@ impl Manager {
 
         let mut changed_files_meta = Vec::new();
         let mut deleted_paths = Vec::new();
+        let resolver_maker = Maker {
+            from: resolver.to_owned(),
+            by: resolver.to_owned(),
+            run: None,
+        };
 
         if sug.change.delete == Some(true) {
+            if path == "structure/base.json" {
+                self.settle_acceptance_file_async(&resolver_maker, &row.id, ty, &disk_files, None).await?;
+            }
             if let (Some(expected), Some(actual_bytes)) = (sug.base_hash.as_deref(), disk_files.get(&path)) {
                 let actual = sha256_hex_bytes(actual_bytes);
                 if actual != expected {
@@ -643,6 +651,10 @@ impl Manager {
             doc.apply_anchored_replacement(&anchor, content)
                 .map_err(|e| ApiError::new(BizCode::NoteRefused, format!("apply anchored suggestion: {e}")))?;
             let updated_text = doc.text_get(&path).unwrap_or_default();
+            if path == "structure/base.json" {
+                self.settle_acceptance_file_async(&resolver_maker, &row.id, ty, &disk_files, Some(updated_text.as_bytes()))
+                    .await?;
+            }
             let mime = guess_mime(&path, updated_text.as_bytes());
             doc.entry_put_text(&path, &mime, &updated_text)
                 .internal_ctx(&format!("collab entry `{path}`"))?;
@@ -678,6 +690,13 @@ impl Manager {
                 apply_json_merge_patch(current_raw, patch_raw).map_err(refused)?
             } else {
                 sug.change.content.clone().unwrap_or_default()
+            };
+            let new_content = if path == "structure/base.json" {
+                self.settle_acceptance_file_async(&resolver_maker, &row.id, ty, &disk_files, Some(new_content.as_bytes()))
+                    .await?
+                    .unwrap_or(new_content)
+            } else {
+                new_content
             };
             let mime = guess_mime(&path, new_content.as_bytes());
             let written = self
@@ -935,6 +954,8 @@ impl Manager {
         let new_frontiers = doc.restore_to(&target, &meta).internal_ctx("collab restore")?;
         let snap = doc.project_snapshot();
         let mut restored_files = snapshot_to_raw_files(&snap, &disk_files);
+        self.settle_acceptance_file_async(maker, &row.id, ty, &disk_files, restored_files.get("structure/base.json").map(Vec::as_slice))
+            .await?;
 
         let mut new_title = row.title.clone();
         if let Some(manifest_bytes) = restored_files.get("manifest.json")
@@ -1133,6 +1154,8 @@ impl Manager {
 
         let snap = doc.project_snapshot();
         let mut updated_files = snapshot_to_raw_files(&snap, &disk_files);
+        self.settle_acceptance_file_async(maker, &row.id, ty, &disk_files, updated_files.get("structure/base.json").map(Vec::as_slice))
+            .await?;
         encode_manifest_title_if_needed(&mut updated_files, ty, &row.title)?;
         let (files_meta, deleted_paths) = self.storage.note.materialize_directory_async(&row.id, ty, &row.title, &updated_files).await?;
         let frontiers_b64 = encode_frontiers(&doc.frontiers());
@@ -1263,6 +1286,8 @@ impl Manager {
 
         let snap = doc.project_snapshot();
         let mut merged_files = snapshot_to_raw_files(&snap, &disk_files);
+        self.settle_acceptance_file_async(maker, &row.id, ty, &disk_files, merged_files.get("structure/base.json").map(Vec::as_slice))
+            .await?;
 
         let mut changed_paths = HashSet::new();
         for (path, bytes) in &merged_files {

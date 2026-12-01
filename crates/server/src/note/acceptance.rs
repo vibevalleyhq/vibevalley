@@ -2,10 +2,14 @@
 //! and before/after evidence. Both land through [`Manager::save_base_doc_async`], which holds the dispatch lock and
 //! records who verified a row.
 
+use std::collections::BTreeMap;
 use vibevalley_core::note::acceptance::{apply_acceptance_check, attach_compare_evidence, ensure_compare_column, is_acceptance_table, settle_acceptance_edit};
-use vibevalley_core::note::base::BaseDocument;
+
+use vibevalley_core::note::base::{BaseDocument, parse_base_document, serialize_base_document};
 use vibevalley_i18n::t;
-use vibevalley_protocol::{AcceptanceCheck, ApiError, BizCode, ComparePair, EvidenceSide, IssueEvidenceInput, NoteAssetImportRequest};
+use vibevalley_protocol::{AcceptanceCheck, ApiError, BizCode, ComparePair, EvidenceSide, IssueEvidenceInput, NoteAssetImportRequest, NoteType};
+
+const BASE_FILE: &str = "structure/base.json";
 
 use super::{Maker, Manager, NOTE_USER_ORIGIN, refused};
 
@@ -66,6 +70,41 @@ impl Manager {
             .map_err(super::q)?
             .is_some_and(|issue| issue.executions().next().is_some());
         settle_acceptance_edit(before, after, dispatched, &Self::verifier_name(maker), self.ctx.now()).map_err(|e| refused(e.message()))
+    }
+
+    /// Holds a raw write of a Base's files (a file write, an accepted suggestion, a restore, an undo, a collab import) to
+    /// the same lock: `after` is the new `structure/base.json`, none when it is deleted. Returns the settled file to write
+    /// in its place when the note is an acceptance table, so supplements and verifiers are stamped as through the Base
+    /// endpoints.
+    pub(super) async fn settle_acceptance_file_async(
+        &self,
+        maker: &Maker,
+        note_id: &str,
+        ty: NoteType,
+        before: &BTreeMap<String, Vec<u8>>,
+        after: Option<&[u8]>,
+    ) -> Result<Option<String>, ApiError> {
+        if ty != NoteType::Base {
+            return Ok(None);
+        }
+        let Some(old) = before
+            .get(BASE_FILE)
+            .and_then(|b| std::str::from_utf8(b).ok())
+            .and_then(|raw| parse_base_document(raw).ok())
+            .filter(is_acceptance_table)
+        else {
+            return Ok(None);
+        };
+        let mut new = match after.map(|b| std::str::from_utf8(b).map_err(|e| e.to_string()).and_then(parse_base_document)) {
+            Some(Ok(doc)) => doc,
+            Some(Err(e)) => return Err(refused(format!("{BASE_FILE}: {e}"))),
+            None => BaseDocument {
+                version: old.version,
+                sheets: Vec::new(),
+            },
+        };
+        self.settle_acceptance_async(maker, note_id, Some(&old), &mut new).await?;
+        serialize_base_document(&new).map(Some).map_err(refused)
     }
 
     async fn store_evidence_async(&self, maker: &Maker, note_id: &str, source: EvidenceSource) -> Result<String, ApiError> {

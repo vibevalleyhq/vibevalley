@@ -433,19 +433,22 @@ pub fn replace_standards(doc: &mut BaseDocument, standards: &[String], now: i64)
 /// Settles an edit of an acceptance table: after dispatch a standard's text and existence are locked and new rows
 /// counted as standards become supplements; a row whose verdict changed records who verified it and when.
 pub fn settle_acceptance_edit(before: &BaseDocument, after: &mut BaseDocument, dispatched: bool, verifier: &str, now: i64) -> Result<(), AcceptanceEditError> {
-    let (Some(old_sheet), Some(new_sheet)) = (sheet_of(before), sheet_of_mut(after)) else {
+    let Some(old_sheet) = sheet_of(before) else {
         return Ok(());
+    };
+    let is_standard = |r: &&BaseRow| kind_of(r) == AcceptanceRowKind::Standard && !text_of(r, ACC_COL_STANDARD).is_empty();
+    let Some(new_sheet) = sheet_of_mut(after) else {
+        return match old_sheet.rows.iter().find(is_standard) {
+            Some(row) if dispatched => Err(AcceptanceEditError::StandardRemoved { row: row.id.clone() }),
+            _ => Ok(()),
+        };
     };
     if dispatched && !new_sheet.columns.iter().any(|c| c.id == ACC_COL_STANDARD && c.kind == BaseColumnKind::Text) {
         return Err(AcceptanceEditError::StandardColumn);
     }
     let old_rows: BTreeMap<&str, &BaseRow> = old_sheet.rows.iter().map(|r| (r.id.as_str(), r)).collect();
     if dispatched {
-        for old in old_sheet
-            .rows
-            .iter()
-            .filter(|r| kind_of(r) == AcceptanceRowKind::Standard && !text_of(r, ACC_COL_STANDARD).is_empty())
-        {
+        for old in old_sheet.rows.iter().filter(is_standard) {
             match new_sheet.rows.iter().find(|r| r.id == old.id) {
                 None => return Err(AcceptanceEditError::StandardRemoved { row: old.id.clone() }),
                 Some(new) if text_of(new, ACC_COL_STANDARD) != text_of(old, ACC_COL_STANDARD) || kind_of(new) != AcceptanceRowKind::Standard => {
@@ -729,6 +732,16 @@ mod tests {
         assert_eq!(
             settle_acceptance_edit(&before, &mut removed, true, "user", 2),
             Err(AcceptanceEditError::StandardRemoved { row: "r2".into() })
+        );
+
+        let mut emptied = BaseDocument {
+            version: 1,
+            sheets: Vec::new(),
+        };
+        assert_eq!(
+            settle_acceptance_edit(&before, &mut emptied, true, "user", 2),
+            Err(AcceptanceEditError::StandardRemoved { row: "r1".into() }),
+            "dropping the sheet drops its standards"
         );
 
         let mut added = before.clone();
