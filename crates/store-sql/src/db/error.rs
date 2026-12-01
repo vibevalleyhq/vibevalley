@@ -11,6 +11,13 @@ pub enum DbError {
     Driver(#[from] DbErr),
     #[error("{0}")]
     SchemaMismatch(Box<SchemaMismatchReport>),
+    #[error("{entity} {id} revision conflict: expected {expected}, actual {actual:?}")]
+    RevisionConflict {
+        entity: &'static str,
+        id: String,
+        expected: i64,
+        actual: Option<i64>,
+    },
 }
 
 /// Result alias returned by [`crate::db::Database`] and `crate::service::*` methods.
@@ -50,12 +57,16 @@ impl DbError {
     pub fn schema_mismatch(&self) -> Option<&SchemaMismatchReport> {
         match self {
             Self::SchemaMismatch(report) => Some(report.as_ref()),
-            Self::Driver(_) => None,
+            Self::Driver(_) | Self::RevisionConflict { .. } => None,
         }
     }
 
     pub fn is_schema_mismatch(&self) -> bool {
         matches!(self, Self::SchemaMismatch(_))
+    }
+
+    pub fn is_revision_conflict(&self) -> bool {
+        matches!(self, Self::RevisionConflict { .. })
     }
 
     pub fn is_unique_violation(&self) -> bool {
@@ -75,13 +86,17 @@ impl DbError {
     }
 
     pub fn into_api_error(self) -> ApiError {
-        ApiError::new(BizCode::InternalError, self.to_string())
+        match self {
+            Self::RevisionConflict { .. } => ApiError::new(BizCode::Refused, self.to_string()),
+            other => ApiError::new(BizCode::InternalError, other.to_string()),
+        }
     }
 
     pub fn into_durable_error(self) -> vibevalley_agent::durable::Error {
         match self {
             Self::Driver(err) => vibevalley_agent::durable::Error::Db(err),
             Self::SchemaMismatch(report) => vibevalley_agent::durable::Error::Db(DbErr::Custom(report.to_string())),
+            err @ Self::RevisionConflict { .. } => vibevalley_agent::durable::Error::Db(DbErr::Custom(err.to_string())),
         }
     }
 }

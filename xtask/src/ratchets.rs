@@ -56,6 +56,8 @@ pub enum RustRatchetRule {
     CjkLiteralCeiling,
     MirrorEnumBranchCeiling,
     QueueLeaseAndReconcile,
+    NoRawSystemTimeNow,
+    NoUnboundedCommandOutput,
 }
 
 impl RustRatchetRule {
@@ -79,6 +81,8 @@ impl RustRatchetRule {
             Self::CjkLiteralCeiling => "cjk-literal-ceiling",
             Self::MirrorEnumBranchCeiling => "mirror-enum-branch-ceiling",
             Self::QueueLeaseAndReconcile => "queue-lease-and-reconcile",
+            Self::NoRawSystemTimeNow => "no-raw-system-time-now",
+            Self::NoUnboundedCommandOutput => "no-unbounded-command-output",
         }
     }
 }
@@ -1090,7 +1094,16 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
             violations.extend(check_no_attach_slots(file, &stripped_rust, non_test_code.as_deref()));
             if let Some(code) = non_test_code.as_deref() {
                 violations.extend(check_singular_server_store_names(file, code));
+                violations.extend(check_no_raw_system_time_now(file, code));
+                if !file.path.starts_with("crates/server/src/fake/") {
+                    violations.extend(check_no_unbounded_command_output(file, code));
+                }
             }
+        }
+        if file.path.starts_with("crates/work/src/") && !is_excluded_by_cfg_test(&file.path, &excluded_server_tests) {
+            let code = strip_rust_non_code(&file.text, &file.path);
+            violations.extend(check_no_raw_system_time_now(file, &code));
+            violations.extend(check_no_unbounded_command_output(file, &code));
         }
 
         if is_thread_sleep_zeroed_zone(&file.path) {
@@ -1578,6 +1591,49 @@ fn check_queue_lease_and_reconcile(files: &[SourceFile]) -> Vec<RatchetViolation
 #[cfg(test)]
 pub fn audit_rust_ratchets(files: &[SourceFile], ceiling: Option<usize>) -> Vec<RatchetViolation> {
     run_ratchets(files, ceiling.unwrap_or(SERVER_BLOCK_ON_CEILING)).1
+}
+
+fn check_no_raw_system_time_now(file: &SourceFile, code: &str) -> Vec<RatchetViolation> {
+    let index = LineIndex::new(&file.text);
+    let mut violations = Vec::new();
+    for (idx, line) in code.lines().enumerate() {
+        if line.contains("SystemTime::now()") {
+            let line_no = idx + 1;
+            violations.push(RatchetViolation {
+                rule: RustRatchetRule::NoRawSystemTimeNow,
+                file: file.path.clone(),
+                line: line_no,
+                message: format!("direct `SystemTime::now()` bypasses injectable `Clock` ({})", index.snippet_at(line_no)),
+                fix: "Read timestamps through `ctx.now()` or `vibevalley_kit::core::time::Clock` instead of calling `SystemTime::now()` directly.".to_owned(),
+                see: CONCURRENCY_DOC,
+                details: Vec::new(),
+            });
+        }
+    }
+    violations
+}
+
+fn check_no_unbounded_command_output(file: &SourceFile, code: &str) -> Vec<RatchetViolation> {
+    let index = LineIndex::new(&file.text);
+    let mut violations = Vec::new();
+    if !code.contains("Command::new") {
+        return violations;
+    }
+    for (idx, line) in code.lines().enumerate() {
+        if line.contains(".output()") {
+            let line_no = idx + 1;
+            violations.push(RatchetViolation {
+                rule: RustRatchetRule::NoUnboundedCommandOutput,
+                file: file.path.clone(),
+                line: line_no,
+                message: format!("unbounded subprocess `.output()` without a timeout ({})", index.snippet_at(line_no)),
+                fix: "Run subprocesses through `vibevalley_oar::run_output_with_timeout` or `vibevalley_git` with an explicit timeout.".to_owned(),
+                see: CONCURRENCY_DOC,
+                details: Vec::new(),
+            });
+        }
+    }
+    violations
 }
 
 pub fn audit_workspace_ratchets(root: &Path, ceiling: Option<usize>) -> Result<AuditRatchetsResult, String> {
@@ -2156,5 +2212,30 @@ pub struct Sample {
         );
         let ok = audit_rust_ratchets(&[enums, good_entity, good_reconcile], None);
         assert!(ok.is_empty(), "unexpected violations: {ok:?}");
+    }
+
+    #[test]
+    fn enforces_no_raw_system_time_now_and_no_unbounded_command_output() {
+        let dirty = vec![
+            sf(
+                "crates/server/src/issue/bad.rs",
+                "pub fn f() { let _ = SystemTime::now(); let _ = tokio::process::Command::new(\"gh\").output(); }\n",
+            ),
+            sf(
+                "crates/work/src/repo/bad.rs",
+                "pub fn g() { let _ = SystemTime::now(); let _ = std::process::Command::new(\"git\").output(); }\n",
+            ),
+        ];
+        let (_, violations) = run_ratchets(&dirty, 0);
+        let rules: Vec<RustRatchetRule> = violations.iter().map(|v| v.rule).collect();
+        assert_eq!(
+            rules,
+            vec![
+                RustRatchetRule::NoRawSystemTimeNow,
+                RustRatchetRule::NoUnboundedCommandOutput,
+                RustRatchetRule::NoRawSystemTimeNow,
+                RustRatchetRule::NoUnboundedCommandOutput,
+            ]
+        );
     }
 }

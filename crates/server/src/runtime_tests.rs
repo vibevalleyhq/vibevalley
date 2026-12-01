@@ -8,7 +8,9 @@ use crate::runtime::session::*;
 
 use crate::runtime::session::journal::*;
 
-use crate::context::now;
+fn now() -> i64 {
+    vibevalley_kit::core::time::system_clock().now_ms()
+}
 use std::path::PathBuf;
 use tokio::sync::mpsc;
 use vibevalley_oar::{ContentBlock, PermissionDecision};
@@ -780,7 +782,8 @@ mod engine_tests {
     };
     use vibevalley_protocol::{ExecutionPolicy, Phase, Session, SessionAction, SessionController};
 
-    use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup, now};
+    use super::now;
+    use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
     use crate::runtime::session::RuntimeDriver;
     use crate::runtime::{RuntimeConfig, SessionEngine, reopen_sessions_async, runtime_host};
     use crate::service::Service;

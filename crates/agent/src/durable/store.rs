@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::storage::{
-    BoxFuture, DbTx, JsonlOptions, JsonlStorage, ReadAsyncOp, SeaOrmStorage, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp, WriteOutcome,
+    BoxFuture, DbTx, JsonlOptions, JsonlStorage, PruneReport, ReadAsyncOp, SeaOrmStorage, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp, WriteOutcome,
 };
 use super::telemetry::{NoopTelemetrySink, TelemetryEvent, TelemetrySink};
 use super::{CommitStats, Document, DocumentEvent, Error, Result};
@@ -117,6 +117,12 @@ impl Store {
 
     pub fn is_read_only(&self) -> bool {
         self.backend.is_read_only()
+    }
+
+    /// Prunes up to `limit` expired rows per durable table (`durable_task`, `durable_submission`,
+    /// `durable_signal`, `durable_entry`, and unreferenced stale `durable_conversation`).
+    pub async fn prune_expired_batch_async(&self, before_ms: i64, limit: u64) -> Result<PruneReport> {
+        self.backend.prune_expired_batch_async(before_ms, limit).await
     }
 
     pub fn now_ms(&self) -> i64 {

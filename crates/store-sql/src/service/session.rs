@@ -1,7 +1,7 @@
 //! Dual-backend persistence for agent sessions (`session`), runs (`session_run`),
 //! cursor-paged event trajectories (`session_event`), and durable delivery mailboxes (`session_mailbox`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
@@ -1329,5 +1329,112 @@ impl SessionService {
             }
             deleted
         })
+    }
+
+    /// Caps long-lived (non-departed) sessions to at most `keep_per_session` newest `session_event`
+    /// rows each, deleting up to `limit` oldest excess rows per batch.
+    pub async fn prune_excess_active_events_batch(&self, keep_per_session: u64, limit: u64) -> DbResult<u64> {
+        if keep_per_session == 0 || limit == 0 {
+            return Ok(0);
+        }
+        with_write_tx(&self.db, async |tx| {
+            let session_ids: Vec<String> = session_event::Entity::find()
+                .select_only()
+                .column(session_event::Column::SessionId)
+                .distinct()
+                .into_tuple()
+                .all(tx)
+                .await?;
+            if session_ids.is_empty() {
+                return Ok((0, Vec::new()));
+            }
+            let mut remaining = usize::try_from(limit).unwrap_or(usize::MAX);
+            let mut deleted = 0u64;
+            let mut pruned_sessions = Vec::new();
+            for sid in session_ids {
+                if remaining == 0 {
+                    break;
+                }
+                let excess_seqs: Vec<i64> = session_event::Entity::find()
+                    .select_only()
+                    .column(session_event::Column::Seq)
+                    .filter(session_event::Column::SessionId.eq(&sid))
+                    .order_by_desc(session_event::Column::Seq)
+                    .offset(keep_per_session)
+                    .limit(remaining as u64)
+                    .into_tuple()
+                    .all(tx)
+                    .await?;
+                if excess_seqs.is_empty() {
+                    continue;
+                }
+                remaining = remaining.saturating_sub(excess_seqs.len());
+                let mut sid_deleted = 0u64;
+                for chunk in excess_seqs.chunks(super::MAX_SQL_BIND_PARAMS - 1) {
+                    let res = session_event::Entity::delete_many()
+                        .filter(session_event::Column::SessionId.eq(&sid))
+                        .filter(session_event::Column::Seq.is_in(chunk.iter().copied()))
+                        .exec(tx)
+                        .await?;
+                    sid_deleted += res.rows_affected;
+                }
+                if sid_deleted > 0 {
+                    deleted += sid_deleted;
+                    pruned_sessions.push(sid);
+                }
+            }
+            Ok((deleted, pruned_sessions))
+        })
+        .await
+        .map(|(deleted, pruned_sessions)| {
+            if !pruned_sessions.is_empty() {
+                self.telemetry_cache.lock().invalidate_many(pruned_sessions.iter().map(String::as_str));
+            }
+            deleted
+        })
+    }
+
+    /// Returns session IDs that are still active (`departed = false`) or whose latest activity
+    /// (`MAX(session_run.ended_at)` / `hired_at`) is `>= cutoff_ms`.
+    pub async fn list_live_or_recent_session_ids(&self, cutoff_ms: i64) -> DbResult<HashSet<String>> {
+        let rows: Vec<(String, bool, i64)> = session::Entity::find()
+            .select_only()
+            .columns([session::Column::Id, session::Column::Departed, session::Column::HiredAt])
+            .into_tuple()
+            .all(self.db.read_conn())
+            .await?;
+        let mut protected = HashSet::new();
+        let mut departed = Vec::new();
+        for (id, is_departed, hired_at) in rows {
+            if !is_departed {
+                protected.insert(id);
+            } else {
+                departed.push((id, hired_at));
+            }
+        }
+        if departed.is_empty() {
+            return Ok(protected);
+        }
+        let departed_ids: Vec<String> = departed.iter().map(|(id, _)| id.clone()).collect();
+        let mut latest_ended: HashMap<String, i64> = HashMap::new();
+        for chunk in departed_ids.chunks(super::MAX_SQL_BIND_PARAMS) {
+            let runs: Vec<(String, Option<i64>, i64)> = session_run::Entity::find()
+                .select_only()
+                .columns([session_run::Column::Session, session_run::Column::EndedAt, session_run::Column::StartedAt])
+                .filter(session_run::Column::Session.is_in(chunk.iter().cloned()))
+                .into_tuple()
+                .all(self.db.read_conn())
+                .await?;
+            for (sid, ended_at, started_at) in runs {
+                let ts = ended_at.unwrap_or(started_at);
+                latest_ended.entry(sid).and_modify(|prev| *prev = std::cmp::Ord::max(*prev, ts)).or_insert(ts);
+            }
+        }
+        for (sid, hired_at) in departed {
+            if latest_ended.get(&sid).copied().unwrap_or(hired_at) >= cutoff_ms {
+                protected.insert(sid);
+            }
+        }
+        Ok(protected)
     }
 }

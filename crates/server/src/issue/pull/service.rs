@@ -12,8 +12,8 @@ use vibevalley_protocol::{ApiError, BizCode, BranchPublication, Caller, GitHubRe
 use super::super::board::Board;
 use super::publish::{self, HostRun, HostRunner, HostedRepo, Publisher, hosted_origin};
 use super::snapshot::{self, GitHubPullSnapshot};
+use crate::context::Context;
 use crate::context::error::refused as refuse;
-use crate::context::{Context, now};
 use crate::repo::Repo;
 use crate::service::internal_db;
 use crate::service::issue::{KnownPullEvent, PullRecord, UpsertPullInput};
@@ -178,7 +178,7 @@ impl Pull {
             None => self.find_async(&hosted.name, number).await,
         };
         if let Some(row) = existing {
-            if let Err(err) = self.set_state_async(&row.id, PullRequestState::Merged, now()).await {
+            if let Err(err) = self.set_state_async(&row.id, PullRequestState::Merged, self.ctx.now()).await {
                 tracing::warn!(pull_id = %row.id, error = %err, "pull.merge failed to persist merged PR state");
             }
             if let (Some(board), Some(issue_id)) = (self.board.as_ref(), row.issue_id.as_deref())
@@ -208,7 +208,7 @@ impl Pull {
                 base: out.base.clone(),
                 state: PullRequestState::Open,
                 issue_id: issue_id.map(str::to_owned),
-                at: now(),
+                at: self.ctx.now(),
             })
             .await?;
             if let (Some(board), Some(id)) = (self.board.as_ref(), issue_id) {

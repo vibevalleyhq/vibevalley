@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use sea_orm::sea_query::{Alias, Condition, Expr, Func, OnConflict};
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Update};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Update,
+};
 use vibevalley_note::doc::{DOC_SCHEMA_VERSION, DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_note::{extract_note_preview, summary_from_note_preview};
 use vibevalley_protocol::{
@@ -138,17 +140,20 @@ async fn all_issues_impl<C: ConnectionTrait>(db: &C) -> DbResult<Vec<Issue>> {
     Ok(items)
 }
 
-async fn get_issue_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<Issue>> {
-    let found = issue::Entity::find_by_id(id)
-        .find_also_related(note::Entity)
-        .one(db)
-        .await?
-        .map(|(r, n)| read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref())));
-    let Some(mut item) = found else {
+async fn get_issue_with_revision_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<(Issue, i64)>> {
+    let found = issue::Entity::find_by_id(id).find_also_related(note::Entity).one(db).await?.map(|(r, n)| {
+        let rev = r.revision;
+        (read_issue(r, n.as_ref().and_then(|m| m.preview_json.as_deref())), rev)
+    });
+    let Some((mut item, rev)) = found else {
         return Ok(None);
     };
     super::link::hydrate_issue_links(db, std::slice::from_mut(&mut item)).await?;
-    Ok(Some(item))
+    Ok(Some((item, rev)))
+}
+
+async fn get_issue_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<Issue>> {
+    Ok(get_issue_with_revision_impl(db, id).await?.map(|(item, _)| item))
 }
 
 const ISSUE_BATCH_ROWS: usize = batch_chunk_rows(36);
@@ -276,6 +281,7 @@ fn issue_active_model(t: &Issue, existing_auto_review: Option<StoredAutoReview>)
         auto_review: Set(auto_review),
         acceptance_note_id: Set(t.acceptance_note_id.clone()),
         acceptance: Set(t.acceptance.map(DbJson)),
+        revision: Set(1),
     }
 }
 
@@ -315,8 +321,60 @@ fn issue_on_conflict() -> OnConflict {
             issue::Column::BodyNoteId,
             issue::Column::AutoReview,
             issue::Column::AcceptanceNoteId,
+            issue::Column::Acceptance,
         ])
+        .value(issue::Column::Revision, Expr::col((issue::Entity, issue::Column::Revision)).add(1))
         .to_owned()
+}
+
+async fn put_issue_checked_impl<C: ConnectionTrait>(db: &C, t: &Issue, expected_revision: i64) -> DbResult<i64> {
+    ensure_issue_body_notes_impl(db, &[t]).await?;
+    let existing: Option<(Option<DbJson<StoredAutoReview>>, i64)> = issue::Entity::find_by_id(t.id.clone())
+        .select_only()
+        .columns([issue::Column::AutoReview, issue::Column::Revision])
+        .into_tuple()
+        .one(db)
+        .await?;
+    let Some((existing_auto_review, actual_rev)) = existing else {
+        return Err(DbError::RevisionConflict {
+            entity: "issue",
+            id: t.id.clone(),
+            expected: expected_revision,
+            actual: None,
+        });
+    };
+    if actual_rev != expected_revision {
+        return Err(DbError::RevisionConflict {
+            entity: "issue",
+            id: t.id.clone(),
+            expected: expected_revision,
+            actual: Some(actual_rev),
+        });
+    }
+    let next_rev = expected_revision.saturating_add(1);
+    let mut model = issue_active_model(t, existing_auto_review.map(DbJson::into_inner));
+    model.revision = Set(next_rev);
+    let res = issue::Entity::update_many()
+        .set(model)
+        .filter(issue::Column::Id.eq(&t.id))
+        .filter(issue::Column::Revision.eq(expected_revision))
+        .exec(db)
+        .await?;
+    if res.rows_affected == 0 {
+        let actual: Option<i64> = issue::Entity::find_by_id(t.id.clone())
+            .select_only()
+            .column(issue::Column::Revision)
+            .into_tuple()
+            .one(db)
+            .await?;
+        return Err(DbError::RevisionConflict {
+            entity: "issue",
+            id: t.id.clone(),
+            expected: expected_revision,
+            actual,
+        });
+    }
+    Ok(next_rev)
 }
 
 async fn put_issue_impl<C: ConnectionTrait>(db: &C, t: &Issue) -> DbResult<()> {
@@ -651,6 +709,28 @@ impl IssueService {
 
     pub async fn put_in_tx(&self, tx: &Tx, issue: &Issue) -> DbResult<()> {
         put_issue_impl(tx, issue).await
+    }
+
+    /// Reads an issue alongside its optimistic-locking `revision`.
+    pub async fn get_with_revision(&self, id: &str) -> DbResult<Option<(Issue, i64)>> {
+        get_issue_with_revision_impl(self.db.read_conn(), id).await
+    }
+
+    /// Reads an issue alongside its optimistic-locking `revision` inside `tx`.
+    pub async fn get_with_revision_in_tx(&self, tx: &Tx, id: &str) -> DbResult<Option<(Issue, i64)>> {
+        get_issue_with_revision_impl(tx, id).await
+    }
+
+    /// Updates an existing issue inside `tx` only if its stored `revision == expected_revision`,
+    /// bumping `revision` by 1 and returning the new revision (or [`DbError::RevisionConflict`]).
+    pub async fn put_checked_in_tx(&self, tx: &Tx, issue: &Issue, expected_revision: i64) -> DbResult<i64> {
+        put_issue_checked_impl(tx, issue, expected_revision).await
+    }
+
+    /// Updates an existing issue only if its stored `revision == expected_revision`,
+    /// bumping `revision` by 1 and returning the new revision (or [`DbError::RevisionConflict`]).
+    pub async fn put_checked(&self, issue: &Issue, expected_revision: i64) -> DbResult<i64> {
+        with_write_tx(&self.db, async |tx| put_issue_checked_impl(tx, issue, expected_revision).await).await
     }
 
     pub async fn put_batch(&self, issues: &[Issue]) -> DbResult<()> {

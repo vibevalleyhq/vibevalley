@@ -702,6 +702,17 @@ impl NoteService {
     }
 
     /// Prunes excess `note_change` rows per note, keeping only the newest `keep_per_note` sequences.
+    /// Returns the set of all persisted note IDs (used by orphan note directory GC).
+    pub async fn list_all_note_ids(&self) -> DbResult<HashSet<String>> {
+        let ids: Vec<String> = note::Entity::find()
+            .select_only()
+            .column(note::Column::Id)
+            .into_tuple()
+            .all(self.db.read_conn())
+            .await?;
+        Ok(ids.into_iter().collect())
+    }
+
     pub async fn prune_excess_note_changes_batch(&self, keep_per_note: u64, limit: u64) -> DbResult<u64> {
         if keep_per_note == 0 || limit == 0 {
             return Ok(0);

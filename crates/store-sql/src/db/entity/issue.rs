@@ -90,6 +90,7 @@ pub struct Model {
     pub acceptance_note_id: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
     pub acceptance: Option<DbJson<AcceptanceProgress>>,
+    pub revision: i64,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

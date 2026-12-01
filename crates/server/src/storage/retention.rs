@@ -1,8 +1,9 @@
-//! Configurable periodic retention housekeeping for append-only database tables
-//! (`outbox_item`, `channel_delivery`, `session_mailbox`, `note_change`,
-//! `session_event`), host disk artifact directories (`debug-bundles/`,
-//! `records/`), and safe orphan attachment GC with grace period and dry-run
-//! preview.
+//! Configurable periodic retention housekeeping across all append-only database
+//! tables (`outbox_item`, `channel_delivery`, `session_mailbox`, `note_change`,
+//! `session_event`, `durable_*`), host disk artifact directories
+//! (`debug-bundles/`, `records/`, `issues/talk/`), orphan attachment GC, and
+//! orphan note directory GC, backed by an exhaustive compile-time retention
+//! catalog ([`RetentionTarget`] -> [`RetentionStrategy`]).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -11,8 +12,11 @@ use std::time::{Duration, SystemTime};
 
 use parking_lot::Mutex as SyncMutex;
 use serde::{Deserialize, Serialize};
+use vibevalley_agent::durable::{DurableTable, PruneReport as DurablePruneReport};
 use vibevalley_kit::storage::{OrphanSweeper, extract_sha256_tokens, is_sha256_hex};
 use vibevalley_protocol::ApiError;
+use vibevalley_protocol::home::{HomeSubdir, debug_bundles_dir, records_dir, talk_dir};
+use vibevalley_store_sql::SchemaTable;
 
 use super::attachment::AttachmentStorage;
 use super::backend::StorageBackend;
@@ -21,6 +25,99 @@ use crate::context::{Context, Ticker, internal};
 const DAY_SECS: u64 = 86_400;
 const HOUR_SECS: u64 = 3_600;
 const MIB: u64 = 1024 * 1024;
+
+/// Retention policy classification assigned to every database table and `<home>` subdirectory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetentionStrategy {
+    /// Pruned by TTL (and optional size cap) during [`Housekeeper::run_once_async`].
+    Ttl,
+    /// Bounded by per-parent row count or max file/size cap during [`Housekeeper::run_once_async`].
+    BoundedCap,
+    /// Reclaimed by orphan/grace GC against DB references during [`Housekeeper::run_once_async`].
+    OrphanGc,
+    /// Lifecycle bound to a parent entity (deleted on parent delete or cascade/state transition).
+    FollowParent,
+    /// Managed by its own dedicated sweeper or rotation (e.g. `MediaInputStorage`, log rotation).
+    DedicatedSweeper,
+    /// Durable user/system state kept until explicitly deleted.
+    Permanent,
+}
+
+/// Exhaustive union of every persisted table and `<home>` subdirectory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RetentionTarget {
+    StoreTable(SchemaTable),
+    DurableTable(DurableTable),
+    HomeSubdir(HomeSubdir),
+}
+
+/// Compile-time exhaustive retention classification for every table and `<home>` subdirectory.
+///
+/// Adding a new entity in `vibevalley-store-sql`, `vibevalley-agent::durable`, or a new
+/// subdirectory in [`HomeSubdir`] causes a compile error here until its strategy is declared.
+pub const fn retention_strategy(target: RetentionTarget) -> RetentionStrategy {
+    match target {
+        RetentionTarget::StoreTable(table) => match table {
+            SchemaTable::Attachment => RetentionStrategy::OrphanGc,
+            SchemaTable::Channel => RetentionStrategy::Permanent,
+            SchemaTable::ChannelDelivery => RetentionStrategy::Ttl,
+            SchemaTable::ChannelMention => RetentionStrategy::FollowParent,
+            SchemaTable::ChannelMessage => RetentionStrategy::FollowParent,
+            SchemaTable::ChannelParticipant => RetentionStrategy::Permanent,
+            SchemaTable::ConnectorAccount => RetentionStrategy::Permanent,
+            SchemaTable::ConnectorInbound => RetentionStrategy::FollowParent,
+            SchemaTable::ConnectorOutbox => RetentionStrategy::FollowParent,
+            SchemaTable::Cron => RetentionStrategy::Permanent,
+            SchemaTable::EntityLink => RetentionStrategy::FollowParent,
+            SchemaTable::Issue => RetentionStrategy::Permanent,
+            SchemaTable::MediaInput => RetentionStrategy::DedicatedSweeper,
+            SchemaTable::MediaInputPin => RetentionStrategy::FollowParent,
+            SchemaTable::MediaJob => RetentionStrategy::Permanent,
+            SchemaTable::MediaLibraryItem => RetentionStrategy::Permanent,
+            SchemaTable::Memory => RetentionStrategy::Permanent,
+            SchemaTable::Note => RetentionStrategy::Permanent,
+            SchemaTable::NoteChange => RetentionStrategy::BoundedCap,
+            SchemaTable::NoteCollab => RetentionStrategy::FollowParent,
+            SchemaTable::NoteSuggestion => RetentionStrategy::FollowParent,
+            SchemaTable::NoteVersion => RetentionStrategy::FollowParent,
+            SchemaTable::OutboxItem => RetentionStrategy::Ttl,
+            SchemaTable::Pull => RetentionStrategy::Permanent,
+            SchemaTable::RemoteDevice => RetentionStrategy::Permanent,
+            SchemaTable::SeqCounter => RetentionStrategy::Permanent,
+            SchemaTable::Session => RetentionStrategy::Permanent,
+            SchemaTable::SessionEvent => RetentionStrategy::Ttl,
+            SchemaTable::SessionMailbox => RetentionStrategy::Ttl,
+            SchemaTable::SessionRun => RetentionStrategy::FollowParent,
+        },
+        RetentionTarget::DurableTable(table) => match table {
+            DurableTable::Conversation => RetentionStrategy::Ttl,
+            DurableTable::Document => RetentionStrategy::Permanent,
+            DurableTable::Entry => RetentionStrategy::Ttl,
+            DurableTable::Signal => RetentionStrategy::Ttl,
+            DurableTable::Submission => RetentionStrategy::Ttl,
+            DurableTable::Task => RetentionStrategy::Ttl,
+        },
+        RetentionTarget::HomeSubdir(subdir) => match subdir {
+            HomeSubdir::Records => RetentionStrategy::Ttl,
+            HomeSubdir::Backup => RetentionStrategy::BoundedCap,
+            HomeSubdir::DebugBundles => RetentionStrategy::BoundedCap,
+            HomeSubdir::Attachments => RetentionStrategy::OrphanGc,
+            HomeSubdir::MediaStaging => RetentionStrategy::DedicatedSweeper,
+            HomeSubdir::AttachmentCache => RetentionStrategy::OrphanGc,
+            HomeSubdir::Note => RetentionStrategy::OrphanGc,
+            HomeSubdir::NoteSnapshot => RetentionStrategy::OrphanGc,
+            HomeSubdir::Issues => RetentionStrategy::Permanent,
+            HomeSubdir::IssuesTalk => RetentionStrategy::Ttl,
+            HomeSubdir::IssuesReports => RetentionStrategy::FollowParent,
+            HomeSubdir::Agent => RetentionStrategy::Permanent,
+            HomeSubdir::AgentTemplates => RetentionStrategy::Permanent,
+            HomeSubdir::Skills => RetentionStrategy::Permanent,
+            HomeSubdir::Conversations => RetentionStrategy::Permanent,
+            HomeSubdir::Evals => RetentionStrategy::Permanent,
+            HomeSubdir::Logs => RetentionStrategy::DedicatedSweeper,
+        },
+    }
+}
 
 /// Configurable retention windows, batch ceilings, and disk quotas for [`Housekeeper`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,14 +138,22 @@ pub struct RetentionPolicy {
     pub note_changes_keep_per_note: u64,
     /// Retention window for historical `session_event` rows belonging to `departed = true` sessions.
     pub departed_session_events_ttl: Duration,
+    /// Maximum newest `session_event` rows retained per long-lived session (0 disables capping).
+    pub active_session_events_keep_per_session: u64,
+    /// Retention window for settled/terminal `durable_*` rows (`task`, `submission`, `signal`, compacted `entry`, stale `conversation`).
+    pub durable_ttl: Duration,
     /// Number of newest diagnostic ZIP archives to retain under `<home>/debug-bundles/`.
     pub debug_bundles_keep: usize,
     /// Retention window for `oar-voyage/3` JSONL files under `<home>/records/`.
     pub records_ttl: Duration,
     /// Maximum total bytes retained under `<home>/records/` after TTL pruning.
     pub records_max_bytes: u64,
+    /// Retention window for departed/orphan direct-talk sandboxes under `<home>/issues/talk/`.
+    pub talk_dirs_ttl: Duration,
     /// Grace window protecting recently created attachments from orphan GC.
     pub orphan_attachment_grace: Duration,
+    /// Grace window protecting recently created note directories from orphan GC.
+    pub orphan_note_dir_grace: Duration,
 }
 
 impl Default for RetentionPolicy {
@@ -62,10 +167,14 @@ impl Default for RetentionPolicy {
             session_mailbox_ttl: Duration::from_secs(30 * DAY_SECS),
             note_changes_keep_per_note: 256,
             departed_session_events_ttl: Duration::from_secs(14 * DAY_SECS),
+            active_session_events_keep_per_session: 2_000,
+            durable_ttl: Duration::from_secs(30 * DAY_SECS),
             debug_bundles_keep: 10,
             records_ttl: Duration::from_secs(14 * DAY_SECS),
             records_max_bytes: 256 * MIB,
+            talk_dirs_ttl: Duration::from_secs(30 * DAY_SECS),
             orphan_attachment_grace: Duration::from_secs(24 * HOUR_SECS),
+            orphan_note_dir_grace: Duration::from_secs(24 * HOUR_SECS),
         }
     }
 }
@@ -96,6 +205,12 @@ impl RetentionPolicy {
         if let Some(days) = env_u64("VIBEVALLEY_RETENTION_SESSION_EVENTS_DAYS") {
             policy.departed_session_events_ttl = Duration::from_secs(days.saturating_mul(DAY_SECS));
         }
+        if let Some(keep) = env_u64("VIBEVALLEY_RETENTION_SESSION_EVENTS_KEEP") {
+            policy.active_session_events_keep_per_session = keep;
+        }
+        if let Some(days) = env_u64("VIBEVALLEY_RETENTION_DURABLE_DAYS") {
+            policy.durable_ttl = Duration::from_secs(days.saturating_mul(DAY_SECS));
+        }
         if let Some(keep) = env_u64("VIBEVALLEY_RETENTION_DEBUG_BUNDLES_KEEP") {
             policy.debug_bundles_keep = keep as usize;
         }
@@ -105,8 +220,14 @@ impl RetentionPolicy {
         if let Some(mb) = env_u64("VIBEVALLEY_RETENTION_RECORDS_MAX_MB") {
             policy.records_max_bytes = mb.saturating_mul(MIB);
         }
+        if let Some(days) = env_u64("VIBEVALLEY_RETENTION_TALK_DAYS") {
+            policy.talk_dirs_ttl = Duration::from_secs(days.saturating_mul(DAY_SECS));
+        }
         if let Some(hours) = env_u64("VIBEVALLEY_RETENTION_ORPHAN_GRACE_HOURS") {
             policy.orphan_attachment_grace = Duration::from_secs(hours.saturating_mul(HOUR_SECS));
+        }
+        if let Some(hours) = env_u64("VIBEVALLEY_RETENTION_ORPHAN_NOTE_GRACE_HOURS") {
+            policy.orphan_note_dir_grace = Duration::from_secs(hours.saturating_mul(HOUR_SECS));
         }
         policy
     }
@@ -124,10 +245,22 @@ pub struct RetentionReport {
     pub session_mailbox: u64,
     pub note_changes: u64,
     pub departed_session_events: u64,
+    pub active_session_events: u64,
+    pub durable_tasks: u64,
+    pub durable_submissions: u64,
+    pub durable_signals: u64,
+    pub durable_entries: u64,
+    pub durable_conversations: u64,
     pub debug_bundles_removed: u64,
     pub debug_bundles_bytes: u64,
     pub records_removed: u64,
     pub records_bytes: u64,
+    pub talk_dirs_removed: u64,
+    pub talk_dirs_bytes: u64,
+    pub orphan_attachments_removed: u64,
+    pub orphan_attachments_bytes: u64,
+    pub orphan_note_dirs_removed: u64,
+    pub orphan_note_dirs_bytes: u64,
 }
 
 impl RetentionReport {
@@ -137,9 +270,36 @@ impl RetentionReport {
             + self.session_mailbox
             + self.note_changes
             + self.departed_session_events
+            + self.active_session_events
+            + self.durable_tasks
+            + self.durable_submissions
+            + self.durable_signals
+            + self.durable_entries
+            + self.durable_conversations
             + self.debug_bundles_removed
             + self.records_removed
+            + self.talk_dirs_removed
+            + self.orphan_attachments_removed
+            + self.orphan_note_dirs_removed
     }
+}
+
+/// One unreferenced note directory eligible for orphan GC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrphanNoteDirCandidate {
+    pub note_id: String,
+    pub is_snapshot: bool,
+    pub bytes: u64,
+}
+
+/// Result of [`Housekeeper::gc_orphan_note_dirs_async`] (supports `dry_run = true` preview).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrphanNoteDirReport {
+    pub dry_run: bool,
+    pub candidates: Vec<OrphanNoteDirCandidate>,
+    pub total_bytes: u64,
+    pub removed_count: u64,
+    pub removed_bytes: u64,
 }
 
 /// One unreferenced attachment eligible for orphan GC.
@@ -277,8 +437,37 @@ impl Housekeeper {
         })
         .await?;
 
+        let active_session_events = if self.policy.active_session_events_keep_per_session > 0 {
+            let keep = self.policy.active_session_events_keep_per_session;
+            prune_in_batches(batch, max_batches, |limit| async move {
+                self.ctx.service.session.prune_excess_active_events_batch(keep, limit).await.map_err(internal)
+            })
+            .await?
+        } else {
+            0
+        };
+
+        let durable_cutoff = cutoff_ms(now_ms, self.policy.durable_ttl);
+        let durable_store = self.ctx.service.durable().await.map_err(internal)?;
+        let mut durable_pruned = DurablePruneReport::default();
+        for _ in 0..max_batches {
+            let step = durable_store.prune_expired_batch_async(durable_cutoff, batch).await.map_err(internal)?;
+            durable_pruned.add_assign(step);
+            if step.total() == 0 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+
         let (debug_bundles_removed, debug_bundles_bytes) = prune_debug_bundles_async(&self.home, self.policy.debug_bundles_keep).await?;
         let (records_removed, records_bytes) = prune_records_async(&self.home, now_ms, self.policy.records_ttl, self.policy.records_max_bytes).await?;
+
+        let talk_cutoff = cutoff_ms(now_ms, self.policy.talk_dirs_ttl);
+        let live_or_recent_sessions = self.ctx.service.session.list_live_or_recent_session_ids(talk_cutoff).await.map_err(internal)?;
+        let (talk_dirs_removed, talk_dirs_bytes) = prune_talk_dirs_async(&self.home, &live_or_recent_sessions, talk_cutoff).await?;
+
+        let orphan_attachments = self.gc_orphan_attachments_async(false).await?;
+        let orphan_note_dirs = self.gc_orphan_note_dirs_async(false).await?;
 
         let report = RetentionReport {
             outbox_done,
@@ -286,10 +475,22 @@ impl Housekeeper {
             session_mailbox,
             note_changes,
             departed_session_events,
+            active_session_events,
+            durable_tasks: durable_pruned.tasks,
+            durable_submissions: durable_pruned.submissions,
+            durable_signals: durable_pruned.signals,
+            durable_entries: durable_pruned.entries,
+            durable_conversations: durable_pruned.conversations,
             debug_bundles_removed,
             debug_bundles_bytes,
             records_removed,
             records_bytes,
+            talk_dirs_removed,
+            talk_dirs_bytes,
+            orphan_attachments_removed: orphan_attachments.removed_count,
+            orphan_attachments_bytes: orphan_attachments.removed_bytes,
+            orphan_note_dirs_removed: orphan_note_dirs.removed_count,
+            orphan_note_dirs_bytes: orphan_note_dirs.removed_bytes,
         };
         if report.total_removed() > 0 {
             tracing::info!(
@@ -298,12 +499,142 @@ impl Housekeeper {
                 session_mailbox = report.session_mailbox,
                 note_changes = report.note_changes,
                 departed_session_events = report.departed_session_events,
+                active_session_events = report.active_session_events,
+                durable_tasks = report.durable_tasks,
+                durable_submissions = report.durable_submissions,
+                durable_signals = report.durable_signals,
+                durable_entries = report.durable_entries,
+                durable_conversations = report.durable_conversations,
                 debug_bundles_removed = report.debug_bundles_removed,
                 records_removed = report.records_removed,
+                talk_dirs_removed = report.talk_dirs_removed,
+                orphan_attachments_removed = report.orphan_attachments_removed,
+                orphan_note_dirs_removed = report.orphan_note_dirs_removed,
                 "storage.retention pass pruned stale entries"
             );
         }
         Ok(report)
+    }
+
+    /// Scans for unreferenced note directories under `<home>/note/` and `<home>/note_snapshot/`
+    /// (and matching object-storage prefixes) whose note ID no longer exists in the `note` table
+    /// and whose modification time is older than `policy.orphan_note_dir_grace`.
+    pub async fn gc_orphan_note_dirs_async(&self, dry_run: bool) -> Result<OrphanNoteDirReport, ApiError> {
+        let cutoff = cutoff_ms(self.ctx.now(), self.policy.orphan_note_dir_grace);
+        let live_note_ids = self.ctx.service.note.list_all_note_ids().await.map_err(internal)?;
+
+        let mut candidates = Vec::new();
+        let mut seen = HashSet::new();
+
+        for (subdir, is_snapshot) in [(HomeSubdir::Note, false), (HomeSubdir::NoteSnapshot, true)] {
+            let root = subdir.path_under(&self.home);
+            let dirs = list_subdirs_async(&root).await?;
+            for entry in dirs {
+                if live_note_ids.contains(&entry.name) || entry.modified_ms >= cutoff {
+                    continue;
+                }
+                let bytes = dir_size_bytes_async(&entry.path).await;
+                seen.insert((is_snapshot, entry.name.clone()));
+                candidates.push(OrphanNoteDirCandidate {
+                    note_id: entry.name,
+                    is_snapshot,
+                    bytes,
+                });
+            }
+        }
+
+        // For non-local backends (S3/Memory), also scan backend prefixes `note/` and `note_snapshot/`.
+        let mut backend_orphan_keys: Vec<(bool, String, String, u64)> = Vec::new();
+        for (prefix, is_snapshot) in [("note/", false), ("note_snapshot/", true)] {
+            if self.backend.local_path(prefix).is_some() {
+                continue;
+            }
+            let objects = self.backend.list(prefix).await.map_err(internal)?;
+            let mut by_note: std::collections::HashMap<String, (i64, u64, Vec<String>)> = std::collections::HashMap::new();
+            for obj in objects {
+                let Some(rest) = obj.key.strip_prefix(prefix) else {
+                    continue;
+                };
+                let Some(note_id) = rest.split('/').next().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                if live_note_ids.contains(note_id) {
+                    continue;
+                }
+                let slot = by_note.entry(note_id.to_owned()).or_insert((0, 0, Vec::new()));
+                slot.0 = slot.0.max(obj.last_modified_ms.unwrap_or(0));
+                slot.1 = slot.1.saturating_add(obj.size);
+                slot.2.push(obj.key);
+            }
+            for (note_id, (latest_ms, bytes, keys)) in by_note {
+                if latest_ms >= cutoff {
+                    continue;
+                }
+                if seen.insert((is_snapshot, note_id.clone())) {
+                    candidates.push(OrphanNoteDirCandidate {
+                        note_id: note_id.clone(),
+                        is_snapshot,
+                        bytes,
+                    });
+                }
+                for key in keys {
+                    backend_orphan_keys.push((is_snapshot, note_id.clone(), key, 0));
+                }
+            }
+        }
+
+        let total_bytes: u64 = candidates.iter().map(|c| c.bytes).sum();
+        if dry_run || candidates.is_empty() {
+            return Ok(OrphanNoteDirReport {
+                dry_run,
+                candidates,
+                total_bytes,
+                removed_count: 0,
+                removed_bytes: 0,
+            });
+        }
+
+        let mut removed_count = 0u64;
+        let mut removed_bytes = 0u64;
+        for candidate in &candidates {
+            let subdir = if candidate.is_snapshot { HomeSubdir::NoteSnapshot } else { HomeSubdir::Note };
+            let local_dir = subdir.path_under(&self.home).join(&candidate.note_id);
+            let mut removed_any = false;
+            if tokio::fs::try_exists(&local_dir).await.unwrap_or(false) {
+                if let Err(err) = tokio::fs::remove_dir_all(&local_dir).await {
+                    tracing::warn!(note_id = %candidate.note_id, path = %local_dir.display(), error = %err, "storage.orphan_note_gc failed to remove directory");
+                    continue;
+                }
+                removed_any = true;
+            }
+            for (_, nid, key, _) in backend_orphan_keys
+                .iter()
+                .filter(|(snap, nid, _, _)| *snap == candidate.is_snapshot && nid == &candidate.note_id)
+            {
+                match self.backend.delete(key).await {
+                    Ok(_) => removed_any = true,
+                    Err(err) => {
+                        tracing::warn!(note_id = %nid, key = %key, error = %err, "storage.orphan_note_gc failed to delete backend object");
+                    }
+                }
+            }
+            if removed_any {
+                removed_count += 1;
+                removed_bytes = removed_bytes.saturating_add(candidate.bytes);
+            }
+        }
+
+        if removed_count > 0 {
+            tracing::info!(removed_count, removed_bytes, "storage.orphan_note_gc reclaimed unreferenced note directories");
+        }
+
+        Ok(OrphanNoteDirReport {
+            dry_run: false,
+            candidates,
+            total_bytes,
+            removed_count,
+            removed_bytes,
+        })
     }
 
     /// Scans for unreferenced attachments older than `policy.orphan_attachment_grace`.
@@ -479,8 +810,58 @@ async fn list_flat_files_async(dir: &Path, suffix: &str) -> Result<Vec<DiskEntry
     Ok(entries)
 }
 
+async fn list_subdirs_async(dir: &Path) -> Result<Vec<DiskEntry>, ApiError> {
+    let mut rd = match tokio::fs::read_dir(dir).await {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(internal(format!("read_dir {}: {e}", dir.display()))),
+    };
+    let mut entries = Vec::new();
+    while let Some(entry) = rd.next_entry().await.map_err(internal)? {
+        let Ok(ft) = entry.file_type().await else {
+            continue;
+        };
+        if !ft.is_dir() {
+            continue;
+        }
+        let Ok(meta) = entry.metadata().await else {
+            continue;
+        };
+        entries.push(DiskEntry {
+            path: entry.path(),
+            name: entry.file_name().to_string_lossy().into_owned(),
+            size: 0,
+            modified_ms: system_time_ms(meta.modified()),
+        });
+    }
+    Ok(entries)
+}
+
+async fn dir_size_bytes_async(root: &Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(mut rd) = tokio::fs::read_dir(&dir).await else {
+            continue;
+        };
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            let Ok(ft) = entry.file_type().await else {
+                continue;
+            };
+            if ft.is_dir() {
+                stack.push(entry.path());
+            } else if ft.is_file()
+                && let Ok(meta) = entry.metadata().await
+            {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
 async fn prune_debug_bundles_async(home: &Path, keep: usize) -> Result<(u64, u64), ApiError> {
-    let dir = home.join("debug-bundles");
+    let dir = debug_bundles_dir(home);
     let mut entries = list_flat_files_async(&dir, ".zip").await?;
     if entries.len() <= keep {
         return Ok((0, 0));
@@ -499,7 +880,7 @@ async fn prune_debug_bundles_async(home: &Path, keep: usize) -> Result<(u64, u64
 }
 
 async fn prune_records_async(home: &Path, now_ms: i64, ttl: Duration, max_bytes: u64) -> Result<(u64, u64), ApiError> {
-    let dir = home.join("records");
+    let dir = records_dir(home);
     let entries = list_flat_files_async(&dir, ".jsonl").await?;
     if entries.is_empty() {
         return Ok((0, 0));
@@ -537,6 +918,27 @@ async fn prune_records_async(home: &Path, now_ms: i64, ttl: Duration, max_bytes:
         }
     }
 
+    Ok((removed, bytes_removed))
+}
+
+async fn prune_talk_dirs_async(home: &Path, live_or_recent_sessions: &HashSet<String>, cutoff_ms: i64) -> Result<(u64, u64), ApiError> {
+    let dir = talk_dir(home);
+    let subdirs = list_subdirs_async(&dir).await?;
+    if subdirs.is_empty() {
+        return Ok((0, 0));
+    }
+    let mut removed = 0u64;
+    let mut bytes_removed = 0u64;
+    for entry in subdirs {
+        if live_or_recent_sessions.contains(&entry.name) || entry.modified_ms >= cutoff_ms {
+            continue;
+        }
+        let size = dir_size_bytes_async(&entry.path).await;
+        if tokio::fs::remove_dir_all(&entry.path).await.is_ok() {
+            removed += 1;
+            bytes_removed = bytes_removed.saturating_add(size);
+        }
+    }
     Ok((removed, bytes_removed))
 }
 
@@ -668,6 +1070,7 @@ mod tests {
             records_ttl: Duration::from_secs(14 * DAY_SECS),
             records_max_bytes: 10 * MIB,
             orphan_attachment_grace: Duration::from_secs(24 * HOUR_SECS),
+            ..Default::default()
         };
 
         // Seed 5 done outbox rows (exceeding batch_size = 2), 1 pending, and 1 failed at `base_ms`.
@@ -1123,5 +1526,299 @@ mod tests {
         assert_eq!(internals.ctx.outbox.failed_count_async().await.unwrap(), 0);
 
         app.close().await;
+    }
+
+    #[test]
+    fn retention_catalog_exhaustively_covers_every_table_and_home_subdir() {
+        let mut store_names = HashSet::new();
+        for &table in SchemaTable::ALL {
+            assert!(store_names.insert(table.table_name()), "duplicate SchemaTable: {}", table.table_name());
+            let strategy = retention_strategy(RetentionTarget::StoreTable(table));
+            assert!(matches!(
+                strategy,
+                RetentionStrategy::Ttl
+                    | RetentionStrategy::BoundedCap
+                    | RetentionStrategy::OrphanGc
+                    | RetentionStrategy::FollowParent
+                    | RetentionStrategy::DedicatedSweeper
+                    | RetentionStrategy::Permanent
+            ));
+        }
+
+        let mut durable_names = HashSet::new();
+        for &table in DurableTable::ALL {
+            assert!(durable_names.insert(table.table_name()), "duplicate DurableTable: {}", table.table_name());
+            let strategy = retention_strategy(RetentionTarget::DurableTable(table));
+            assert!(matches!(
+                strategy,
+                RetentionStrategy::Ttl
+                    | RetentionStrategy::BoundedCap
+                    | RetentionStrategy::OrphanGc
+                    | RetentionStrategy::FollowParent
+                    | RetentionStrategy::DedicatedSweeper
+                    | RetentionStrategy::Permanent
+            ));
+        }
+
+        let mut subdir_paths = HashSet::new();
+        for &subdir in HomeSubdir::ALL {
+            assert!(subdir_paths.insert(subdir.rel_path()), "duplicate HomeSubdir: {}", subdir.rel_path());
+            let strategy = retention_strategy(RetentionTarget::HomeSubdir(subdir));
+            assert!(matches!(
+                strategy,
+                RetentionStrategy::Ttl
+                    | RetentionStrategy::BoundedCap
+                    | RetentionStrategy::OrphanGc
+                    | RetentionStrategy::FollowParent
+                    | RetentionStrategy::DedicatedSweeper
+                    | RetentionStrategy::Permanent
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn execution_session_record_path_matches_housekeeper_records_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = crate::runtime::RuntimeConfig::under(dir.path());
+        assert_eq!(cfg.records_dir, records_dir(dir.path()));
+
+        tokio::fs::create_dir_all(&cfg.records_dir).await.unwrap();
+        let session_record = cfg.records_dir.join("w42.jsonl");
+        tokio::fs::write(&session_record, b"{\"seq\":1}\n").await.unwrap();
+
+        let far_future = system_time_ms(Ok(SystemTime::now())) + 30 * 86_400_000;
+        let (removed, _) = prune_records_async(dir.path(), far_future, Duration::from_secs(14 * DAY_SECS), 256 * MIB)
+            .await
+            .unwrap();
+        assert_eq!(removed, 1);
+        assert!(!session_record.exists());
+    }
+
+    #[tokio::test]
+    async fn housekeeper_prunes_active_events_talk_dirs_durable_tables_orphan_attachments_and_note_dirs() {
+        use vibevalley_agent::durable::{SubmissionStatus, Task, TaskStatus};
+        use vibevalley_protocol::{ExecutionPolicy, Session, SessionController, SessionEvent, SessionEventType};
+
+        use crate::service::note::NewNote;
+
+        let dir = tempfile::tempdir().unwrap();
+        let now_real = system_time_ms(Ok(SystemTime::now()));
+        let t0 = now_real;
+        let clock = Arc::new(ManualClock::new(t0));
+        let ctx = open_test_ctx(dir.path(), clock.clone()).await;
+
+        let policy = RetentionPolicy {
+            interval: Duration::ZERO,
+            batch_size: 10,
+            max_batches_per_tick: 10,
+            active_session_events_keep_per_session: 3,
+            durable_ttl: Duration::from_secs(7 * DAY_SECS),
+            talk_dirs_ttl: Duration::from_secs(7 * DAY_SECS),
+            orphan_attachment_grace: Duration::from_secs(24 * HOUR_SECS),
+            orphan_note_dir_grace: Duration::from_secs(24 * HOUR_SECS),
+            ..Default::default()
+        };
+        let storage = Storage::open_with_backend_and_policy_async(dir.path(), Arc::new(crate::storage::LocalFsBackend::new(dir.path())), ctx.clone(), policy)
+            .await
+            .unwrap();
+
+        // 1. Long-lived active session with 6 events -> capped to newest 3 (seqs 4, 5, 6).
+        let active_session = Session::new("orch-live", SessionController::Channel, "orch", "scripted", ExecutionPolicy::SandboxDir, t0);
+        ctx.service.session.put(&active_session, false).await.unwrap();
+        let make_ev = |seq: i64| SessionEvent {
+            seq,
+            revision: 1,
+            time: t0 + seq,
+            r#type: SessionEventType::AssistantMessage,
+            run: None,
+            call: None,
+            under: None,
+            thread_id: None,
+            text: format!("ev-{seq}"),
+            action: None,
+            action_text: None,
+            tool: None,
+            input: None,
+            output: None,
+            ok: None,
+            tokens: None,
+            connection: None,
+            permission: None,
+            interaction: None,
+            interaction_resolution: None,
+            attachments: None,
+            fix: None,
+            send_key: None,
+        };
+        ctx.service
+            .session
+            .upsert_events_batch(&[("orch-live".into(), (1..=6).map(make_ev).collect())])
+            .await
+            .unwrap();
+
+        // 2. Talk dirs: one for live session (protected), one for departed/orphan session (pruned).
+        let live_talk = talk_dir(dir.path()).join("orch-live");
+        let stale_talk = talk_dir(dir.path()).join("w-stale");
+        tokio::fs::create_dir_all(&live_talk).await.unwrap();
+        tokio::fs::create_dir_all(&stale_talk).await.unwrap();
+        tokio::fs::write(live_talk.join("keep.txt"), b"live").await.unwrap();
+        tokio::fs::write(stale_talk.join("old.txt"), b"stale-talk-bytes").await.unwrap();
+
+        // 3. Orphan attachment uploaded at t0 (reclaimed automatically by run_housekeeping_async after grace).
+        let orphan_att = storage
+            .keep_async(b"orphan-periodic-bytes".to_vec(), "orphan.bin".into(), "application/octet-stream".into())
+            .await
+            .unwrap();
+
+        // 4. Live note dir (protected) + orphan note dir & snapshot dir (reclaimed after grace).
+        let ctx_n = ctx.clone();
+        ctx.service
+            .write_dirty(move |tx| {
+                Box::pin(async move {
+                    ctx_n
+                        .service
+                        .note
+                        .add_in_tx(
+                            tx,
+                            NewNote {
+                                id: "note-live".into(),
+                                title: "Live Note".into(),
+                                note_type: vibevalley_protocol::NoteType::Doc,
+                                parent_id: None,
+                                sort_order: 0,
+                                in_tree: true,
+                                preview: None,
+                                by_id: "user".into(),
+                                by_name: "User".into(),
+                                version: 1,
+                                created_at: t0,
+                            },
+                        )
+                        .await
+                        .map_err(internal)?;
+                    Ok::<_, ApiError>(((), SliceMask::NONE))
+                })
+            })
+            .await
+            .unwrap();
+        let live_note_dir = HomeSubdir::Note.path_under(dir.path()).join("note-live");
+        let orphan_note_dir = HomeSubdir::Note.path_under(dir.path()).join("note-orphan");
+        let orphan_snap_dir = HomeSubdir::NoteSnapshot.path_under(dir.path()).join("note-orphan");
+        tokio::fs::create_dir_all(&live_note_dir).await.unwrap();
+        tokio::fs::create_dir_all(&orphan_note_dir).await.unwrap();
+        tokio::fs::create_dir_all(&orphan_snap_dir).await.unwrap();
+        tokio::fs::write(live_note_dir.join("manifest.json"), b"{}").await.unwrap();
+        tokio::fs::write(orphan_note_dir.join("manifest.json"), b"{}").await.unwrap();
+        tokio::fs::write(orphan_snap_dir.join("snap.json"), b"{}").await.unwrap();
+
+        // 5. Durable tables: expired terminal task, settled submission, consumed signal, stale conversation + entries,
+        //    plus an active conversation with a document & pending task (must survive).
+        let durable = ctx.service.durable().await.unwrap();
+        durable
+            .write_async(move |tx| {
+                Box::pin(async move {
+                    tx.create_conversation_async("conv-stale", "").await?;
+                    tx.append_entry_async("conv-stale", "message", &serde_json::json!({"text":"old"})).await?;
+                    tx.create_task_async(Task {
+                        id: "task-done".into(),
+                        conversation_id: "conv-stale".into(),
+                        owner_task_id: String::new(),
+                        dedup_key: String::new(),
+                        kind: "turn".into(),
+                        is_model_task: true,
+                        status: TaskStatus::Terminal,
+                        terminal_reason: "done".into(),
+                        restart_count: 0,
+                        restart_limit: 3,
+                        phase_name: String::new(),
+                        checkpoint: serde_json::json!(null),
+                        wake_until_ms: 0,
+                        wait_mode: None,
+                        wait_task_ids: vec![],
+                        wait_signal_name: String::new(),
+                        memo: serde_json::json!(null),
+                        result: serde_json::json!(null),
+                        error_text: String::new(),
+                        created_at_ms: t0,
+                        updated_at_ms: t0,
+                    })
+                    .await?;
+                    let (sub, _) = tx.submit_async("conv-stale", "req-1", "prompt", &serde_json::json!({}), None).await?;
+                    tx.settle_async(&sub.id, SubmissionStatus::Done, &serde_json::json!({})).await?;
+                    tx.send_signal_async("task-done", "ping", None, &serde_json::json!({})).await?;
+                    tx.consume_first_signal_async("task-done", "ping").await?;
+
+                    // Protected active conversation with document + pending task.
+                    tx.create_conversation_async("conv-active", "").await?;
+                    tx.put_document_async("conversation", "conv-active", "pi.route", &serde_json::json!({"ok":true}))
+                        .await?;
+                    tx.create_task_async(Task {
+                        id: "task-active".into(),
+                        conversation_id: "conv-active".into(),
+                        owner_task_id: String::new(),
+                        dedup_key: String::new(),
+                        kind: "turn".into(),
+                        is_model_task: true,
+                        status: TaskStatus::Running,
+                        terminal_reason: String::new(),
+                        restart_count: 0,
+                        restart_limit: 3,
+                        phase_name: String::new(),
+                        checkpoint: serde_json::json!(null),
+                        wake_until_ms: 0,
+                        wait_mode: None,
+                        wait_task_ids: vec![],
+                        wait_signal_name: String::new(),
+                        memo: serde_json::json!(null),
+                        result: serde_json::json!(null),
+                        error_text: String::new(),
+                        created_at_ms: t0,
+                        updated_at_ms: t0,
+                    })
+                    .await?;
+                    Ok(())
+                })
+            })
+            .await
+            .unwrap();
+
+        // Advance clock by 15 days so all TTLs & grace windows have expired.
+        clock.set(t0 + 15 * (DAY_SECS as i64) * 1000);
+        let report = storage.run_housekeeping_async().await.unwrap();
+
+        assert_eq!(report.active_session_events, 3);
+        let remaining_evs = ctx.service.session.list_events_after("orch-live", "", 0, 10).await.unwrap();
+        let remaining_seqs: Vec<i64> = remaining_evs.into_iter().map(|e| e.seq).collect();
+        assert_eq!(remaining_seqs, vec![4, 5, 6]);
+
+        assert_eq!(report.talk_dirs_removed, 1);
+        assert!(live_talk.exists());
+        assert!(!stale_talk.exists());
+
+        assert_eq!(report.orphan_attachments_removed, 1);
+        assert!(!storage.attachment.exists_blob_async(&orphan_att.id).await);
+
+        assert_eq!(report.orphan_note_dirs_removed, 2);
+        assert!(live_note_dir.exists());
+        assert!(!orphan_note_dir.exists());
+        assert!(!orphan_snap_dir.exists());
+
+        assert_eq!(report.durable_signals, 1);
+        assert_eq!(report.durable_submissions, 1);
+        assert_eq!(report.durable_tasks, 1);
+        assert_eq!(report.durable_entries, 1);
+        assert_eq!(report.durable_conversations, 1);
+
+        // Verify protected active durable rows survived.
+        let (active_conv, active_task) = durable
+            .read_async(|r| Box::pin(async move { Ok((r.conversation_async("conv-active").await?, r.task_async("task-active").await?)) }))
+            .await
+            .unwrap();
+        assert_eq!(active_conv.id, "conv-active");
+        assert_eq!(active_task.id, "task-active");
+
+        storage.close_async().await;
+        let _ = ctx.shutdown(Duration::from_secs(2)).await;
+        ctx.service.close().await;
     }
 }

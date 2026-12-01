@@ -16,7 +16,7 @@ use vibevalley_protocol::{Issue, Millis, Session, SliceBundle};
 
 pub use super::types::{BoardConfig, BoardError, IssueChange, Result};
 pub(crate) use super::types::{best_pull_for_issue, best_pulls_by_issue, derive_all_issues, find_issue};
-use crate::context::{Context, now};
+use crate::context::Context;
 use crate::runtime::AtomicTxHook;
 pub use crate::runtime::{Opened, RuntimeBoxFuture, Step};
 use crate::service::{DatabaseConfig, Service, Tx};
@@ -229,7 +229,13 @@ impl IssueState {
 
         let (saved_issue, enqueued_episode) = {
             let _issue_guard = self.lock_issue(&resolved_id).await;
-            let mut issue = self.ctx.service.issue.get(&resolved_id).await?.ok_or_else(|| BoardError::NoIssue(id.into()))?;
+            let (mut issue, expected_rev) = self
+                .ctx
+                .service
+                .issue
+                .get_with_revision(&resolved_id)
+                .await?
+                .ok_or_else(|| BoardError::NoIssue(id.into()))?;
             let session = if record_episode && let Some(sid) = issue.latest_session_id() {
                 match self.ctx.service.session.get(sid).await.ok().flatten() {
                     Some(s) => Some(s),
@@ -238,7 +244,7 @@ impl IssueState {
             } else {
                 None
             };
-            let at = now();
+            let at = self.ctx.now();
             change.fold(&mut issue, at);
             let episode = record_episode.then(|| {
                 let agent = issue
@@ -276,7 +282,7 @@ impl IssueState {
                 .service
                 .write_dirty_with(BoardError::Store, |tx| {
                     Box::pin(async move {
-                        issue_svc.put_in_tx(tx, &to_save).await?;
+                        issue_svc.put_checked_in_tx(tx, &to_save, expected_rev).await?;
                         if let Some(ev) = episode {
                             outbox.enqueue_event_in_tx(tx, &ev).await.map_err(BoardError::Api)?;
                         }

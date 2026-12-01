@@ -127,7 +127,7 @@ impl Runtime {
         paused_issues: &HashSet<String>,
     ) -> Result<(Arc<Runtime>, Opened)> {
         tokio::fs::create_dir_all(config.data_dir.join("reports")).await.map_err(io)?;
-        tokio::fs::create_dir_all(config.data_dir.join("records")).await.map_err(io)?;
+        tokio::fs::create_dir_all(&config.records_dir).await.map_err(io)?;
         let opened = reopen_sessions_async(&host, paused_issues).await?;
         let config = Arc::new(config);
         let trajectory = Trajectory::open(host.clone());

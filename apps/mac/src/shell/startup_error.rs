@@ -32,19 +32,19 @@ impl StartupUiState {
     }
 }
 
-fn next_backup_path(db_path: &Path, stamp: &str) -> PathBuf {
-    let file_name = db_path.file_name().and_then(|n| n.to_str()).unwrap_or("server.db");
-    let first = db_path.with_file_name(format!("{file_name}.bak-{stamp}"));
+fn next_archive_path(target: &Path, default_name: &str, stamp: &str) -> PathBuf {
+    let file_name = target.file_name().and_then(|n| n.to_str()).unwrap_or(default_name);
+    let first = target.with_file_name(format!("{file_name}.bak-{stamp}"));
     if !first.exists() {
         return first;
     }
     for n in 2..=999 {
-        let candidate = db_path.with_file_name(format!("{file_name}.bak-{stamp}-{n}"));
+        let candidate = target.with_file_name(format!("{file_name}.bak-{stamp}-{n}"));
         if !candidate.exists() {
             return candidate;
         }
     }
-    db_path.with_file_name(format!("{file_name}.bak-{stamp}-{}", std::process::id()))
+    target.with_file_name(format!("{file_name}.bak-{stamp}-{}", std::process::id()))
 }
 
 fn move_sidecar_if_present(db_path: &Path, backup_path: &Path, suffix: &str) -> Result<(), String> {
@@ -60,25 +60,38 @@ fn move_sidecar_if_present(db_path: &Path, backup_path: &Path, suffix: &str) -> 
     std::fs::rename(&src, &dst).map_err(|e| format!("rename {}: {e}", src.display()))
 }
 
-/// Moves `db_path` (plus `-wal` and `-shm` sidecars) to a timestamped backup
-/// next to it and clears a stale `server.json` if no server is alive on `home_dir`.
-pub fn backup_sqlite_database(db_path: &Path, home_dir: &Path) -> Result<PathBuf, String> {
-    if !db_path.exists() {
-        return Err(format!("database file not found: {}", db_path.display()));
+/// Archives the entire `home_dir` (database, note directories, attachments, and runtime data)
+/// into a timestamped sibling directory `<home>.bak-<ts>` and recreates an empty `home_dir`
+/// so the fresh database stays consistent with disk storage.
+///
+/// If `db_path` points to a custom SQLite path outside `home_dir`, that database (and its
+/// `-wal`/`-shm` sidecars) is also moved into the archive directory.
+pub fn archive_home_for_reset(db_path: &Path, home_dir: &Path) -> Result<PathBuf, String> {
+    if !home_dir.exists() {
+        return Err(format!("home directory not found: {}", home_dir.display()));
     }
-    let now = jiff::ZonedDateTime::now();
-    let stamp = now.strftime("%Y%m%d-%H%M%S").to_string();
-    let backup_path = next_backup_path(db_path, &stamp);
-
-    std::fs::rename(db_path, &backup_path).map_err(|e| format!("rename {}: {e}", db_path.display()))?;
-    move_sidecar_if_present(db_path, &backup_path, "-wal")?;
-    move_sidecar_if_present(db_path, &backup_path, "-shm")?;
-
     let server_file = home_dir.join(vibevalley_protocol::home::SERVER_FILE);
     if server_file.exists() && vibevalley_protocol::home::announced(home_dir).is_none() {
         let _ = std::fs::remove_file(server_file);
     }
-    Ok(backup_path)
+
+    let now = jiff::ZonedDateTime::now();
+    let stamp = now.strftime("%Y%m%d-%H%M%S").to_string();
+    let archive_path = next_archive_path(home_dir, "vibevalley-home", &stamp);
+
+    std::fs::rename(home_dir, &archive_path).map_err(|e| format!("archive {}: {e}", home_dir.display()))?;
+    std::fs::create_dir_all(home_dir).map_err(|e| format!("recreate {}: {e}", home_dir.display()))?;
+
+    // If `db_path` lived outside `home_dir` (custom `--database-url`), move it into the archive too.
+    if db_path.exists() {
+        let db_name = db_path.file_name().and_then(|n| n.to_str()).unwrap_or("server.db");
+        let archived_db = archive_path.join(db_name);
+        std::fs::rename(db_path, &archived_db).map_err(|e| format!("rename {}: {e}", db_path.display()))?;
+        move_sidecar_if_present(db_path, &archived_db, "-wal")?;
+        move_sidecar_if_present(db_path, &archived_db, "-shm")?;
+    }
+
+    Ok(archive_path)
 }
 
 fn bundled_app_root_from(exe: Option<&Path>) -> Option<PathBuf> {
@@ -203,7 +216,7 @@ impl Shell {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let backup_path = backup_sqlite_database(&db_path, &home_dir)?;
+                    let backup_path = archive_home_for_reset(&db_path, &home_dir)?;
                     // tokio::process needs a Tokio reactor; this future runs on the GPUI background executor.
                     let relaunched = vibevalley_kit::rt::on_runtime(relaunch_bundled_app()).await?;
                     Ok::<(PathBuf, bool), String>((backup_path, relaunched))
@@ -535,35 +548,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn backup_sqlite_database_moves_main_wal_shm_and_preserves_config() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
+    fn archive_home_for_reset_moves_entire_home_and_recreates_empty_dir() {
+        let parent = tempfile::tempdir().unwrap();
+        let home = parent.path().join(".vibevalley-alpha");
         let db = home.join("server.db");
         let wal = home.join("server.db-wal");
         let shm = home.join("server.db-shm");
-        let cfg = home.join("config.json");
+        let note_file = home.join("note/n1/manifest.json");
+        let attachment_file = home.join("attachments/abc");
         let server_json = home.join("server.json");
 
+        std::fs::create_dir_all(note_file.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(attachment_file.parent().unwrap()).unwrap();
         std::fs::write(&db, b"sqlite-main").unwrap();
         std::fs::write(&wal, b"sqlite-wal").unwrap();
         std::fs::write(&shm, b"sqlite-shm").unwrap();
-        std::fs::write(&cfg, br#"{"ok":true}"#).unwrap();
+        std::fs::write(&note_file, br#"{"id":"n1"}"#).unwrap();
+        std::fs::write(&attachment_file, b"blob").unwrap();
         std::fs::write(&server_json, br#"{"url":"http://127.0.0.1:8789","pid":99999999}"#).unwrap();
 
-        let backup = backup_sqlite_database(&db, home).unwrap();
-        assert!(!db.exists());
-        assert!(!wal.exists());
-        assert!(!shm.exists());
-        assert!(!server_json.exists(), "dead server.json should be cleaned up");
-        assert!(cfg.exists(), "config.json must stay untouched");
+        let archive = archive_home_for_reset(&db, &home).unwrap();
+        assert!(home.is_dir(), "home directory should be recreated empty");
+        assert!(std::fs::read_dir(&home).unwrap().next().is_none(), "recreated home must be empty");
 
-        assert_eq!(std::fs::read(&backup).unwrap(), b"sqlite-main");
-        let mut wal_bak = backup.as_os_str().to_os_string();
-        wal_bak.push("-wal");
-        assert_eq!(std::fs::read(PathBuf::from(wal_bak)).unwrap(), b"sqlite-wal");
-        let mut shm_bak = backup.as_os_str().to_os_string();
-        shm_bak.push("-shm");
-        assert_eq!(std::fs::read(PathBuf::from(shm_bak)).unwrap(), b"sqlite-shm");
+        assert_eq!(std::fs::read(archive.join("server.db")).unwrap(), b"sqlite-main");
+        assert_eq!(std::fs::read(archive.join("server.db-wal")).unwrap(), b"sqlite-wal");
+        assert_eq!(std::fs::read(archive.join("server.db-shm")).unwrap(), b"sqlite-shm");
+        assert_eq!(std::fs::read(archive.join("note/n1/manifest.json")).unwrap(), br#"{"id":"n1"}"#);
+        assert_eq!(std::fs::read(archive.join("attachments/abc")).unwrap(), b"blob");
+        assert!(!archive.join("server.json").exists(), "dead server.json should be cleaned up");
     }
 
     #[test]

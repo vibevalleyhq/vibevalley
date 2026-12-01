@@ -28,29 +28,28 @@ enum AuthTier {
     Done,
 }
 
-fn is_approved_cron(f: &ToolRegistry, route: &Route) -> bool {
+async fn is_approved_cron(f: &ToolRegistry, route: &Route) -> bool {
     if route.source != Some(RouteSource::Cron) {
         return false;
     }
     let Some(cron_id) = route.cron_id.as_deref().map(str::trim).filter(|id| !id.is_empty()) else {
         return false;
     };
-    f.cron.list().into_iter().any(|c| {
-        c.id == cron_id
-            && !c.pending
+    f.cron.find_async(cron_id).await.is_ok_and(|c| {
+        !c.pending
             && (c.enabled || (matches!(c.when, vibevalley_protocol::CronWhen::Once(_)) && c.last_run.is_some()))
             && (c.by == ActorKind::User || !matches!(c.when, vibevalley_protocol::CronWhen::Once(_)) || c.agent.is_some())
     })
 }
 
-fn authorize_orchestrator(f: &ToolRegistry, route: &Route, tier: AuthTier) -> Result<(), String> {
+async fn authorize_orchestrator(f: &ToolRegistry, route: &Route, tier: AuthTier) -> Result<(), String> {
     if route.user {
         return Ok(());
     }
     match tier {
         AuthTier::Done => Err("没成：没有用户当轮明确确认，不能把工单标记为已完成或合并（后台、巡查与定时回合一律拦截）。".into()),
         AuthTier::CreateAndStart | AuthTier::Split | AuthTier::Update => {
-            if is_approved_cron(f, route) {
+            if is_approved_cron(f, route).await {
                 Ok(())
             } else {
                 Err("没成：当前属于无用户原话的后台或巡查回合（或未批准的定时触发），缺少授权；请先在频道询问用户确认。".into())
@@ -59,9 +58,9 @@ fn authorize_orchestrator(f: &ToolRegistry, route: &Route, tier: AuthTier) -> Re
     }
 }
 
-fn authorize_who(f: &ToolRegistry, who: &Who, tier: AuthTier) -> Result<(), String> {
+async fn authorize_who(f: &ToolRegistry, who: &Who, tier: AuthTier) -> Result<(), String> {
     match who {
-        Who::Orchestrator(route) => authorize_orchestrator(f, route, tier),
+        Who::Orchestrator(route) => authorize_orchestrator(f, route, tier).await,
         Who::Helper(_) => Err("没成：执行会话不能直接执行该工单管理操作。".into()),
     }
 }
@@ -192,7 +191,7 @@ pub async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result<String
         Err(why) => return Ok(why),
     };
     match who {
-        Who::Orchestrator(_) => authorize_who(f, who, AuthTier::Update)?,
+        Who::Orchestrator(_) => authorize_who(f, who, AuthTier::Update).await?,
         Who::Helper(h) => {
             let helper_issue = f.ctx.service.issue_for_session(&h.id).await.ok().flatten();
             if f.session_mode_async(h).await != crate::agent::mcp::HelperRunMode::ReadOnlyReview
@@ -352,7 +351,7 @@ pub async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result<String
         && a.relations.is_none()
         && a.attachments.is_none();
     if !helper_receipt_only {
-        authorize_who(f, who, AuthTier::Update)?;
+        authorize_who(f, who, AuthTier::Update).await?;
     }
     let mut req = IssueUpdateInput {
         id: item.id.clone(),
@@ -402,7 +401,7 @@ pub struct StatusArgs {
 pub async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result<String, String> {
     let to = text::status_named(&a.status).ok_or_else(|| format!("Expected one of: {}", text::STATUS_WORDS))?;
     let tier = if to == IssueStatus::Done { AuthTier::Done } else { AuthTier::Update };
-    authorize_who(f, who, tier)?;
+    authorize_who(f, who, tier).await?;
     let item = match f.issue_async(&a.id).await {
         Ok(i) => i,
         Err(why) => return Ok(why),
@@ -483,14 +482,14 @@ pub async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result<String
         return Ok("没记：起草交回来以前开不了工。要马上做就不起草；要起草就先不开工。".into());
     }
     if a.start || a.draft {
-        authorize_orchestrator(f, route, AuthTier::CreateAndStart)?;
+        authorize_orchestrator(f, route, AuthTier::CreateAndStart).await?;
     }
     if a.auto_submit_pr == Some(true) && !route.user {
         return Err("没记：仅在用户当轮明确授权时才允许开启自动提交 PR。".into());
     }
     let mandate = if route.user {
         IssueMandate::explicit(&route.envelope, a.auto_submit_pr == Some(true))
-    } else if is_approved_cron(f, route) {
+    } else if is_approved_cron(f, route).await {
         IssueMandate::explicit(&format!("cron:{}", route.cron_id.as_deref().unwrap_or("")), false)
     } else {
         IssueMandate::inferred(&route.envelope)
@@ -643,7 +642,7 @@ pub struct SplitArgs {
 
 pub async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<String, String> {
     if let Who::Orchestrator(route) = who {
-        authorize_orchestrator(f, route, AuthTier::Split)?;
+        authorize_orchestrator(f, route, AuthTier::Split).await?;
     }
     let (me, mut issue) = helper_issue_async(f, who).await?;
     let mode = RunMode::from_session_issue(&me, Some(&issue));

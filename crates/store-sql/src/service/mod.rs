@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::db::DbBackend;
+pub use crate::db::entity::SchemaTable;
 pub use crate::db::error::internal_db;
 use crate::db::{BoxFuture, Database, commit_tx, rollback_tx};
 pub use crate::db::{DatabaseConfig, DbError, DbResult, PostCommitHooks, Tx};

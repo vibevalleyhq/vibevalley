@@ -16,7 +16,6 @@ postgres = [
 ]
 
 [dependencies]
-backon = { workspace = true }
 futures-util = { workspace = true }
 globset = "0.4.22"
 ignore = { workspace = true }

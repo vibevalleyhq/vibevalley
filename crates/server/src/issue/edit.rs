@@ -8,7 +8,6 @@ use vibevalley_protocol::{Assignment, Finding, Issue, IssueStatus, IssueUpdate, 
 
 use super::board::Board;
 use super::store::{BoardError, IssueChange, Result};
-use crate::context::now;
 
 const RANK_STEP: i64 = 1024;
 const RANK_BOUND: i64 = 2_000_000_000;
@@ -61,7 +60,7 @@ impl Board {
             if let Some(agent) = upd.agent.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
                 self.runtime.driver().check(agent)?;
             }
-            let at = now();
+            let at = self.ctx.now();
             let mut issue = was.clone();
             issue.title = title;
             issue.description = description;
@@ -306,7 +305,7 @@ impl Board {
             if fresh.is_empty() && text.is_empty() {
                 return Err(refused("server.issue.failNeedsFindings", &[]));
             }
-            let at = now();
+            let at = self.ctx.now();
             let mut all = issue.findings.clone();
             for f in fresh {
                 all.push(Finding {
@@ -386,7 +385,7 @@ impl Board {
                 if fresh.is_empty() && text.is_empty() {
                     return Err(refused("server.issue.failNeedsFindings", &[]));
                 }
-                let at = now();
+                let at = self.ctx.now();
                 let mut all = issue.findings.clone();
                 for f in fresh {
                     all.push(Finding {

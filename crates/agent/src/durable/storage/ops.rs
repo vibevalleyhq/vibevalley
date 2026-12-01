@@ -2,10 +2,15 @@
 //!
 //! Written once against `sea_orm::ConnectionTrait` for `SeaOrmStorage` (SQLite + PostgreSQL).
 
-use sea_orm::sea_query::{Expr, Func, OnConflict, Order, Query, SubQueryStatement};
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, QueryFilter, QueryOrder, Update};
+use std::collections::{HashMap, HashSet};
+
+use sea_orm::sea_query::{Condition, Expr, Func, OnConflict, Order, Query, SubQueryStatement};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect, Update,
+};
 use serde_json::{Value, json};
 
+use super::PruneReport;
 use crate::durable::entities::{durable_conversation, durable_document, durable_entry, durable_signal, durable_submission, durable_task};
 use crate::durable::{Conversation, Document, Entry, Error, Result, Signal, Submission, SubmissionStatus, Task, TaskStatus, WaitMode};
 
@@ -579,4 +584,219 @@ pub(crate) async fn consume_first_signal<C: ConnectionTrait>(db: &C, task_id: &s
         .exec_with_returning(db)
         .await?;
     rows.into_iter().next().map(TryInto::try_into).transpose()
+}
+
+const MAX_IN_PARAMS: usize = 500;
+
+/// Deletes up to `limit` expired rows per durable table (`durable_signal`, `durable_submission`,
+/// `durable_task`, `durable_entry`, and unreferenced stale `durable_conversation`).
+pub(crate) async fn prune_expired_batch<C: ConnectionTrait>(db: &C, before_ms: i64, limit: u64) -> Result<PruneReport> {
+    if limit == 0 {
+        return Ok(PruneReport::default());
+    }
+    let mut report = PruneReport::default();
+
+    // 1. Consumed signals older than `before_ms`.
+    let expired_signals: Vec<String> = durable_signal::Entity::find()
+        .select_only()
+        .column(durable_signal::Column::Id)
+        .filter(durable_signal::Column::Consumed.eq(true))
+        .filter(
+            Condition::any()
+                .add(
+                    Condition::all()
+                        .add(durable_signal::Column::ConsumedAtMs.gt(0))
+                        .add(durable_signal::Column::ConsumedAtMs.lt(before_ms)),
+                )
+                .add(
+                    Condition::all()
+                        .add(durable_signal::Column::ConsumedAtMs.eq(0))
+                        .add(durable_signal::Column::CreatedAtMs.lt(before_ms)),
+                ),
+        )
+        .order_by_asc(durable_signal::Column::InsertSeq)
+        .limit(limit)
+        .into_tuple()
+        .all(db)
+        .await?;
+    for chunk in expired_signals.chunks(MAX_IN_PARAMS) {
+        let res = durable_signal::Entity::delete_many()
+            .filter(durable_signal::Column::Id.is_in(chunk.iter().cloned()))
+            .exec(db)
+            .await?;
+        report.signals = report.signals.saturating_add(res.rows_affected);
+    }
+
+    // 2. Settled submissions (`done` or `unanswered`) older than `before_ms`.
+    let expired_subs: Vec<String> = durable_submission::Entity::find()
+        .select_only()
+        .column(durable_submission::Column::Id)
+        .filter(durable_submission::Column::Status.is_in([SubmissionStatus::Done.as_str(), SubmissionStatus::Unanswered.as_str()]))
+        .filter(durable_submission::Column::UpdatedAtMs.lt(before_ms))
+        .order_by_asc(durable_submission::Column::UpdatedAtMs)
+        .limit(limit)
+        .into_tuple()
+        .all(db)
+        .await?;
+    for chunk in expired_subs.chunks(MAX_IN_PARAMS) {
+        let res = durable_submission::Entity::delete_many()
+            .filter(durable_submission::Column::Id.is_in(chunk.iter().cloned()))
+            .exec(db)
+            .await?;
+        report.submissions = report.submissions.saturating_add(res.rows_affected);
+    }
+
+    // 3. Terminal tasks older than `before_ms` that are not owners of any still-active task.
+    let active_owners: HashSet<String> = durable_task::Entity::find()
+        .select_only()
+        .column(durable_task::Column::OwnerTaskId)
+        .filter(durable_task::Column::Status.ne(TaskStatus::Terminal.as_str()))
+        .filter(durable_task::Column::OwnerTaskId.ne(""))
+        .into_tuple::<String>()
+        .all(db)
+        .await?
+        .into_iter()
+        .collect();
+    let candidate_tasks: Vec<String> = durable_task::Entity::find()
+        .select_only()
+        .column(durable_task::Column::Id)
+        .filter(durable_task::Column::Status.eq(TaskStatus::Terminal.as_str()))
+        .filter(durable_task::Column::UpdatedAtMs.lt(before_ms))
+        .order_by_asc(durable_task::Column::UpdatedAtMs)
+        .limit(limit.saturating_add(active_owners.len() as u64))
+        .into_tuple()
+        .all(db)
+        .await?;
+    let prunable_tasks: Vec<String> = candidate_tasks
+        .into_iter()
+        .filter(|id| !active_owners.contains(id))
+        .take(usize::try_from(limit).unwrap_or(usize::MAX))
+        .collect();
+    for chunk in prunable_tasks.chunks(MAX_IN_PARAMS) {
+        let res = durable_task::Entity::delete_many()
+            .filter(durable_task::Column::Id.is_in(chunk.iter().cloned()))
+            .exec(db)
+            .await?;
+        report.tasks = report.tasks.saturating_add(res.rows_affected);
+    }
+
+    // 4. Compacted entries (`seq < head_seq`) older than `before_ms` not referenced by any child fork.
+    let convs: Vec<(String, String, i64, i64, i64)> = durable_conversation::Entity::find()
+        .select_only()
+        .columns([
+            durable_conversation::Column::Id,
+            durable_conversation::Column::ParentId,
+            durable_conversation::Column::ForkEntrySeq,
+            durable_conversation::Column::HeadSeq,
+            durable_conversation::Column::UpdatedAtMs,
+        ])
+        .into_tuple()
+        .all(db)
+        .await?;
+    let mut min_child_fork: HashMap<&str, i64> = HashMap::new();
+    let mut parent_has_children: HashSet<&str> = HashSet::new();
+    for (_, parent_id, fork_seq, _, _) in &convs {
+        if !parent_id.is_empty() {
+            parent_has_children.insert(parent_id.as_str());
+            min_child_fork
+                .entry(parent_id.as_str())
+                .and_modify(|prev| *prev = Ord::min(*prev, *fork_seq))
+                .or_insert(*fork_seq);
+        }
+    }
+
+    let mut entries_remaining = usize::try_from(limit).unwrap_or(usize::MAX);
+    for (conv_id, _, _, head_seq, _) in &convs {
+        if entries_remaining == 0 {
+            break;
+        }
+        let safe_before_seq = match min_child_fork.get(conv_id.as_str()) {
+            Some(&fork_seq) => Ord::min(*head_seq, fork_seq),
+            None => *head_seq,
+        };
+        if safe_before_seq <= 1 {
+            continue;
+        }
+        let seqs: Vec<i64> = durable_entry::Entity::find()
+            .select_only()
+            .column(durable_entry::Column::Seq)
+            .filter(durable_entry::Column::ConversationId.eq(conv_id))
+            .filter(durable_entry::Column::Seq.lt(safe_before_seq))
+            .filter(durable_entry::Column::CreatedAtMs.lt(before_ms))
+            .order_by_asc(durable_entry::Column::Seq)
+            .limit(entries_remaining as u64)
+            .into_tuple()
+            .all(db)
+            .await?;
+        if seqs.is_empty() {
+            continue;
+        }
+        entries_remaining = entries_remaining.saturating_sub(seqs.len());
+        for chunk in seqs.chunks(MAX_IN_PARAMS) {
+            let res = durable_entry::Entity::delete_many()
+                .filter(durable_entry::Column::ConversationId.eq(conv_id))
+                .filter(durable_entry::Column::Seq.is_in(chunk.iter().copied()))
+                .exec(db)
+                .await?;
+            report.entries = report.entries.saturating_add(res.rows_affected);
+        }
+    }
+
+    // 5. Stale, unreferenced conversations (no tasks, no submissions, no child forks, no conversation docs).
+    let stale_conv_candidates: Vec<&str> = convs
+        .iter()
+        .filter(|(id, _, _, _, updated_at)| *updated_at < before_ms && !parent_has_children.contains(id.as_str()))
+        .map(|(id, _, _, _, _)| id.as_str())
+        .collect();
+    if !stale_conv_candidates.is_empty() {
+        let task_convs: HashSet<String> = durable_task::Entity::find()
+            .select_only()
+            .column(durable_task::Column::ConversationId)
+            .distinct()
+            .into_tuple()
+            .all(db)
+            .await?
+            .into_iter()
+            .collect();
+        let sub_convs: HashSet<String> = durable_submission::Entity::find()
+            .select_only()
+            .column(durable_submission::Column::ConversationId)
+            .distinct()
+            .into_tuple()
+            .all(db)
+            .await?
+            .into_iter()
+            .collect();
+        let doc_convs: HashSet<String> = durable_document::Entity::find()
+            .select_only()
+            .column(durable_document::Column::ScopeId)
+            .filter(durable_document::Column::ScopeKind.eq(crate::durable::CONVERSATION_SCOPE))
+            .distinct()
+            .into_tuple()
+            .all(db)
+            .await?
+            .into_iter()
+            .collect();
+
+        let prunable_convs: Vec<String> = stale_conv_candidates
+            .into_iter()
+            .filter(|id| !task_convs.contains(*id) && !sub_convs.contains(*id) && !doc_convs.contains(*id))
+            .take(usize::try_from(limit).unwrap_or(usize::MAX))
+            .map(str::to_owned)
+            .collect();
+        for chunk in prunable_convs.chunks(MAX_IN_PARAMS) {
+            let entry_res = durable_entry::Entity::delete_many()
+                .filter(durable_entry::Column::ConversationId.is_in(chunk.iter().cloned()))
+                .exec(db)
+                .await?;
+            report.entries = report.entries.saturating_add(entry_res.rows_affected);
+            let conv_res = durable_conversation::Entity::delete_many()
+                .filter(durable_conversation::Column::Id.is_in(chunk.iter().cloned()))
+                .exec(db)
+                .await?;
+            report.conversations = report.conversations.saturating_add(conv_res.rows_affected);
+        }
+    }
+
+    Ok(report)
 }

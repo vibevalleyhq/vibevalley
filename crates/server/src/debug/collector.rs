@@ -13,7 +13,9 @@ use vibevalley_protocol::{DebugCacheStat, DebugOverrideConfig, DebugTimelineEven
 
 use super::redact::{Redactor, contains_ascii_ci};
 use crate::context::api::{CallerContext, FaultGate};
-use crate::context::now;
+fn wall_now_ms() -> i64 {
+    vibevalley_kit::core::time::system_clock().now_ms()
+}
 use crate::log::InvokeObserver;
 use crate::setting::Setting;
 
@@ -153,7 +155,7 @@ impl DebugCollector {
                 continue;
             }
             prev_seq = seq;
-            let time = frame.get("time").and_then(Value::as_i64).unwrap_or_else(now);
+            let time = frame.get("time").and_then(Value::as_i64).unwrap_or_else(wall_now_ms);
             let duration_us = frame.get("durationUs").and_then(Value::as_i64);
             let slow = frame
                 .get("slow")
@@ -359,7 +361,7 @@ impl InvokeObserver for DebugCollector {
         let ms = duration_us as f64 / 1000.0;
         self.push(DebugTimelineEvent {
             id: 0,
-            time: now(),
+            time: wall_now_ms(),
             lane: DebugTimelineLane::BridgeRpc,
             kind: op.to_string(),
             trace_id: (ctx.trace_id != 0).then_some(ctx.trace_id as i64),
@@ -382,7 +384,7 @@ impl InvokeObserver for DebugCollector {
         let summary = format!("seq #{seq}: {} transitions [{}]", transitions.len(), dirty_slices.join(","));
         self.push(DebugTimelineEvent {
             id: 0,
-            time: now(),
+            time: wall_now_ms(),
             lane: DebugTimelineLane::CoreApply,
             kind: format!("apply#{seq}"),
             trace_id: None,
@@ -420,7 +422,7 @@ impl OarObserver for DebugCollector {
         });
         self.push(DebugTimelineEvent {
             id: 0,
-            time: i64::try_from(event.at_ms).unwrap_or_else(|_| now()),
+            time: i64::try_from(event.at_ms).unwrap_or_else(|_| wall_now_ms()),
             lane: DebugTimelineLane::OarWire,
             kind: kind.to_string(),
             trace_id: None,

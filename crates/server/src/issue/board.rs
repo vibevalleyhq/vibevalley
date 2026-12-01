@@ -27,7 +27,7 @@ use vibevalley_note::acceptance::AcceptanceRow;
 
 use super::store::{BoardConfig, BoardError, IssueChange, IssueState, Opened, Result, find_issue};
 use super::types::{board_io, read_round};
-use crate::context::{AsyncRequestKeys, Context, now};
+use crate::context::{AsyncRequestKeys, Context};
 use crate::repo::Repo;
 use crate::runtime::{
     DraftEnd, Hire, MailboxSource, MailboxStatus, Report, RoundEnd, Rounds, RunMode, Runtime, SessionEngine, combine_report_and_failure, trigger_of,
@@ -337,7 +337,7 @@ impl Board {
     ) -> Result<Arc<Board>> {
         let config = runtime.config();
         tokio::fs::create_dir_all(config.data_dir.join("reports")).await.map_err(board_io)?;
-        tokio::fs::create_dir_all(config.data_dir.join("records")).await.map_err(board_io)?;
+        tokio::fs::create_dir_all(&config.records_dir).await.map_err(board_io)?;
         let lock_path = config.data_dir.join("board.lock");
         let file = tokio::fs::File::create(&lock_path).await.map_err(board_io)?.into_std().await;
         // A child process forked while the last holder had it open may hold
@@ -560,7 +560,7 @@ impl Board {
         self.ctx
             .service
             .channel
-            .append_standalone_issue_thread_word(&issue.id, &issue.title, trimmed, send_key, now())
+            .append_standalone_issue_thread_word(&issue.id, &issue.title, trimmed, send_key, self.ctx.now())
             .await?;
         Ok(())
     }
@@ -752,7 +752,7 @@ impl Board {
             if !problems.is_empty() {
                 return Err(BoardError::Other(format!("the dependencies do not form a DAG: {problems:?}")));
             }
-            let at = now();
+            let at = self.ctx.now();
             let mut issue = Issue::new(&id, number, title.clone(), at);
             if let Some(existing_id) = new.body_note_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 let Some(existing_note) = self.ctx.service.note.get(existing_id).await? else {
@@ -855,7 +855,12 @@ impl Board {
             .ctx
             .service
             .link
-            .replace_parsed_links(&vibevalley_protocol::EntityRef::Issue { id: created.id.clone() }, &links, "user:self", now())
+            .replace_parsed_links(
+                &vibevalley_protocol::EntityRef::Issue { id: created.id.clone() },
+                &links,
+                "user:self",
+                self.ctx.now(),
+            )
             .await
         {
             tracing::warn!(issue_id = %created.id, error = %err, "issue.create failed to sync markdown entity links");
@@ -988,7 +993,7 @@ impl Board {
                     tracked.closed_at = None;
                     tracked.delivered = None;
                     tracked.canceled = None;
-                    tracked.reviewed_at = (to == IssueStatus::InReview).then(now);
+                    tracked.reviewed_at = (to == IssueStatus::InReview).then(|| self.ctx.now());
                     self.state.put_issues_async(&[tracked]).await?;
                 }
                 Move::Complete => {
@@ -1177,7 +1182,7 @@ impl Board {
         let pause = HumanPause {
             source,
             clear_condition: ResumeCondition::ExplicitUserResume,
-            paused_at: now(),
+            paused_at: self.ctx.now(),
             session_id,
             note: None,
         };
@@ -1204,7 +1209,7 @@ impl Board {
         let pause = HumanPause {
             source,
             clear_condition: ResumeCondition::ExplicitUserResume,
-            paused_at: now(),
+            paused_at: self.ctx.now(),
             session_id: session.clone(),
             note: None,
         };
@@ -1616,7 +1621,7 @@ impl Board {
             let port = self.thread_port.read().as_ref().and_then(Weak::upgrade);
             if let Some(port) = port {
                 port.seat_worker_caught_up(&issue.id, &sid, latest).await;
-            } else if let Err(err) = self.ctx.service.channel.set_read_cursor(&sid, &thread_id, latest, now()).await {
+            } else if let Err(err) = self.ctx.service.channel.set_read_cursor(&sid, &thread_id, latest, self.ctx.now()).await {
                 tracing::warn!(issue_id = %issue.id, session_id = %sid, error = %err, "issue.hire failed to seat worker cursor");
             }
         }

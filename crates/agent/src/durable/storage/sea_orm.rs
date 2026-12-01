@@ -16,7 +16,7 @@ use vibevalley_kit::db::engine::{PostgresPoolConfig, SqlitePoolConfig, connect_s
 
 use super::live::LiveHub;
 use super::ops;
-use super::{BoxFuture, ReadAsyncOp, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp};
+use super::{BoxFuture, PruneReport, ReadAsyncOp, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp};
 use crate::durable::migration::Migrator;
 use crate::durable::{
     CommitStats, Conversation, Document, DocumentEvent, Entry, Error, Result, Signal, Submission, SubmissionStatus, Task, TaskStatus, now_ms,
@@ -308,6 +308,20 @@ impl StorageBackend for SeaOrmStorage {
 
     fn subscribe_tasks(&self) -> Result<mpsc::Receiver<()>> {
         self.0.hub.subscribe_tasks()
+    }
+
+    fn prune_expired_batch_async(&self, before_ms: i64, limit: u64) -> BoxFuture<'_, Result<PruneReport>> {
+        Box::pin(async move {
+            if self.0.read_only {
+                return Err(Error::Invalid("durable store is read-only".into()));
+            }
+            let _write_guard = self.0.write_lock.lock().await;
+            let conn = self.0.write_conn.lock().clone().ok_or(Error::Closed)?;
+            let tx = conn.begin_with_options(self.write_tx_options()).await?;
+            let report = ops::prune_expired_batch(&tx, before_ms, limit).await?;
+            tx.commit().await?;
+            Ok(report)
+        })
     }
 
     fn close(&self) -> BoxFuture<'_, Result<()>> {

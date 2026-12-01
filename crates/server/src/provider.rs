@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::Value;
 use vibevalley_i18n::t;
@@ -437,7 +437,7 @@ pub fn connections_over(current: &Providers, update: &ProviderUpdate) -> Result<
 }
 
 fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
+    vibevalley_kit::core::time::system_clock().now_ms()
 }
 
 fn provider_refuse(key: &str, adapter: ProviderConnectionAdapter) -> ApiError {

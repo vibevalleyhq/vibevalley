@@ -199,34 +199,36 @@ export function MessageList(props: {
 
   const header = () => (
     <View class="mx-auto w-full max-w-3xl px-4 pt-3">
-      <View class="items-center pb-2">
-        <If
-          when={hasOlder() && !searching()}
-          else={
-            <Text class="text-xs text-muted">
-              {searching()
-                ? search()?.state !== "done" && searchFailed() === undefined
-                  ? t("web.channel.messages.searching")
-                  : t("web.channel.messages.containingCount", { text: (props.filter ?? "").trim(), n: items().length })
-                : t("web.channel.messages.start")}
-            </Text>
-          }
-        >
-          <View
-            role="button"
-            testID="messages-older"
-            onPress={() => {
-              const ch = id();
-              if (ch) void followed.loadOlder(ch);
-            }}
-            class="rounded-sm px-2 py-1"
+      <If when={items().length > 0 || searching()}>
+        <View class="items-center pb-2">
+          <If
+            when={hasOlder() && !searching()}
+            else={
+              <Text class="text-xs text-muted">
+                {searching()
+                  ? search()?.state !== "done" && searchFailed() === undefined
+                    ? t("web.channel.messages.searching")
+                    : t("web.channel.messages.containingCount", { text: (props.filter ?? "").trim(), n: items().length })
+                  : t("web.channel.messages.start")}
+              </Text>
+            }
           >
-            <Text class="text-xs text-faint hover:text-ink">
-              {said().loadingOlder ? t("web.channel.messages.loadingOlder") : t("web.channel.messages.older")}
-            </Text>
-          </View>
-        </If>
-      </View>
+            <View
+              role="button"
+              testID="messages-older"
+              onPress={() => {
+                const ch = id();
+                if (ch) void followed.loadOlder(ch);
+              }}
+              class="rounded-sm px-2 py-1"
+            >
+              <Text class="text-xs text-faint hover:text-ink">
+                {said().loadingOlder ? t("web.channel.messages.loadingOlder") : t("web.channel.messages.older")}
+              </Text>
+            </View>
+          </If>
+        </View>
+      </If>
       <If when={parent()}>
         {(m) => (
           <View class="mb-2 border-b border-line pb-2">

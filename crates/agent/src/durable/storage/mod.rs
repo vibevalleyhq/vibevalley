@@ -21,6 +21,30 @@ pub struct WriteOutcome {
     pub tasks_changed: bool,
 }
 
+/// Counts of expired rows removed by a single durable retention batch.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PruneReport {
+    pub tasks: u64,
+    pub submissions: u64,
+    pub signals: u64,
+    pub entries: u64,
+    pub conversations: u64,
+}
+
+impl PruneReport {
+    pub fn total(&self) -> u64 {
+        self.tasks + self.submissions + self.signals + self.entries + self.conversations
+    }
+
+    pub fn add_assign(&mut self, other: Self) {
+        self.tasks = self.tasks.saturating_add(other.tasks);
+        self.submissions = self.submissions.saturating_add(other.submissions);
+        self.signals = self.signals.saturating_add(other.signals);
+        self.entries = self.entries.saturating_add(other.entries);
+        self.conversations = self.conversations.saturating_add(other.conversations);
+    }
+}
+
 /// Read-only storage operations executed inside an async read or write transaction.
 pub trait StorageRead: Sync {
     fn document_async<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Option<Document>>>;
@@ -100,5 +124,8 @@ pub trait StorageBackend: Send + Sync {
     fn stats(&self) -> CommitStats;
     fn subscribe_documents(&self) -> Result<mpsc::UnboundedReceiver<DocumentEvent>>;
     fn subscribe_tasks(&self) -> Result<mpsc::Receiver<()>>;
+    fn prune_expired_batch_async(&self, _before_ms: i64, _limit: u64) -> BoxFuture<'_, Result<PruneReport>> {
+        Box::pin(async { Ok(PruneReport::default()) })
+    }
     fn close(&self) -> BoxFuture<'_, Result<()>>;
 }

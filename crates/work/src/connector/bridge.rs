@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
@@ -16,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
+use vibevalley_kit::core::{ExponentialBackoff, RetryPolicy};
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 
 use super::adapter::{App, AppFailed, ConnectorHost, ConnectorStore, FailedKind, Inbound, InboundDispatch, LoginIo, Progress, Receiving};
@@ -92,12 +92,7 @@ pub struct Env {
 
 impl Env {
     fn retry_backoff(&self) -> ExponentialBackoff {
-        ExponentialBuilder::new()
-            .with_factor(2.0)
-            .with_min_delay(self.retry_first.min(self.retry_most))
-            .with_max_delay(self.retry_most)
-            .without_max_times()
-            .build()
+        RetryPolicy::new(0, self.retry_first, self.retry_most).unbounded_backoff()
     }
 }
 
