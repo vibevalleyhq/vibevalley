@@ -103,9 +103,7 @@ pub fn VvWidget(props: VvWidgetProps, cx: Scope<VvWidgetEvent>) -> impl IntoElem
                     }
                 });
                 // No frame of its own: the host block draws the one frame, so the widget's cards are the only boxes inside.
-                let mut box_el = vstack(8.0)
-                    .test_id("widget-surface")
-                    .max_w(relative(1.0));
+                let mut box_el = vstack(8.0).test_id("widget-surface").max_w(relative(1.0));
                 if let Some(h) = props.height.get().filter(|&v| v > 0) {
                     box_el = box_el.min_h(px(h as f32));
                 }
