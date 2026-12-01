@@ -71,9 +71,14 @@ function AnnotationInspectorCard(props: AnnotationInspectorCardProps) {
   const isResolved = () => props.ann.status === "resolved";
   const isEditing = () => props.isEditing && props.editable !== false;
   const resolvedIssue = () => (props.ann.issueId ? resolveIssueRef(props.issues ?? [], props.ann.issueId) : undefined);
+  let cardRef: ViewRef | undefined;
+  useVdpNode({ testId: untracked(() => `media-annot-popover-${props.ann.id}`), role: "dialog", getRef: () => cardRef });
 
   return (
     <View
+      ref={(el) => {
+        cardRef = el;
+      }}
       testID={`media-annot-popover-${props.ann.id}`}
       class={props.class ?? "w-full gap-2 rounded-lg border border-line bg-elevated p-2.5 shadow-raise"}
       style={props.style}
