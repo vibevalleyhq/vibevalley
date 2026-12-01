@@ -176,7 +176,7 @@ export function IssueList(props: {
             </View>
           }
         >
-          <View testID="issue-list-column" class={`w-full max-w-5xl self-center ${compact() ? "px-3 py-2" : "px-4 py-3"}`}>
+          <View testID="issue-list-column" class={`w-full max-w-5xl self-center ${compact() ? "p-3" : "p-4"}`}>
             <Each of={groups()} key={(g) => g.key}>
               {(g) => {
                 const groupLane = computed(() => g().lane);
