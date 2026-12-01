@@ -88,4 +88,4 @@ jobs:
           jq -e --arg version "$version" --arg zip "$stem.zip" '.version == $version and (.builds | length == 1) and .builds[0].arch == "arm64" and .builds[0].file == $zip' apps/mac/dist/release.json >/dev/null
           jq -r '.notes | map("- " + .) | join("\n")' apps/mac/dist/release.json > notes.md
           gh release create "$TAG" --draft --verify-tag --title "VibeValley $version" --notes-file notes.md \
-            "apps/mac/dist/$stem.dmg" "apps/mac/dist/$stem.zip" apps/mac/dist/release.json
+            "apps/mac/dist/$stem.dmg" "apps/mac/dist/$stem.zip" "apps/mac/dist/$stem.dSYM.zip" apps/mac/dist/release.json
