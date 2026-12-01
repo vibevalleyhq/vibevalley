@@ -264,6 +264,9 @@ test("Base row height and cards' empty fields are saved on the view, not on this
   await app.press("id:base-row-density-comfortable");
   await app.waitFor("text:mutateView:update:v_table");
   await app.waitUntil(() => app.layout("id:base-table-row-r1")?.height === 40);
+  // The open popover is a layer: close it before switching views, as a press outside would only close it.
+  await app.press("id:base-toolbar-fields");
+  await app.waitUntil(() => app.count("id:base-row-density-compact") === 0);
 
   await app.press("id:base-view-switcher-board");
   await app.waitFor("id:base-board-view");
