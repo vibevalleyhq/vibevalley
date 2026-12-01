@@ -272,3 +272,19 @@ test("Base row height and cards' empty fields are saved on the view, not on this
   await app.press("id:base-show-empty-fields");
   await app.waitFor("text:mutateView:update:board");
 });
+
+test("Base row number is the drag handle: a press selects the row, a hover shows the grip, a drag reorders", async () => {
+  setLocale("en");
+  const app = await open("./baseViews.story.tsx", { width: 1280, height: 840, colorScheme: "light", platform: "macos" });
+  await app.waitFor("id:base-table-row-r1");
+  expect(app.layout("id:base-row-drag-r1")!.width).toBe(32);
+  expect(app.count("id:base-row-grip")).toBe(2);
+
+  await app.press("id:base-row-open-r1");
+  await app.waitFor("id:base-row-drawer");
+  await app.press("id:base-row-drawer-close");
+  await app.waitFor("id:base-table-view");
+
+  await app.drag("id:base-row-drag-r1", { x: 0, y: 40 });
+  await app.waitFor("text:mutateRow:reorder:r2,r1");
+});

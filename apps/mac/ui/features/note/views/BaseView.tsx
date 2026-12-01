@@ -107,6 +107,30 @@ interface BaseViewProps {
   readonly onCreatePageForRow?: ((row: BaseRow) => Promise<NoteId | undefined>) | undefined;
 }
 
+/** Two columns of three dots: no reicon draws a grip, and a ⋯ would read as a menu. Shown in place of the row number while the row is hovered. */
+function RowGrip() {
+  const dot = "size-0.5 rounded-full bg-faint";
+  return (
+    <View
+      testID="base-row-grip"
+      class="pointer-events-none absolute inset-0 items-center justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+    >
+      <View class="flex-row gap-0.5">
+        <View class="gap-0.5">
+          <View class={dot} />
+          <View class={dot} />
+          <View class={dot} />
+        </View>
+        <View class="gap-0.5">
+          <View class={dot} />
+          <View class={dot} />
+          <View class={dot} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function BaseView(props: BaseViewProps) {
   const allAgents = useAgents();
   const filterText = signal("");
@@ -875,7 +899,7 @@ export function BaseView(props: BaseViewProps) {
                             class="relative z-30 min-h-7 flex-row items-center border-b border-line bg-page px-3"
                             style={{ transform: [{ translateY: tableScrollY() }] }}
                           >
-                            <View class="w-10 shrink-0 justify-center">
+                            <View class="w-8 shrink-0 items-center justify-center">
                               <Text class="text-2xs text-faint">#</Text>
                             </View>
                             <Each of={columns()} key={(col) => col.id}>
@@ -1015,8 +1039,8 @@ export function BaseView(props: BaseViewProps) {
                             {(row, idx) => {
                               const selected = () => isRowSelected(row().id);
                               const isDropTarget = () => isRowDropTarget(row().id);
+                              // The row number is the handle: a press selects the row, a vertical drag past a few points moves it.
                               const rowDragPan = PanResponder.create({
-                                onStartShouldSetPanResponder: () => props.onMutateRow !== undefined,
                                 onMoveShouldSetPanResponder: (_, g) => props.onMutateRow !== undefined && Math.abs(g.dy) > 3,
                                 onPanResponderGrant: () => {
                                   draggingRowId.set(row().id);
@@ -1049,24 +1073,22 @@ export function BaseView(props: BaseViewProps) {
                                     selected() ? "bg-selected" : "bg-page hover:bg-hover"
                                   } ${isDropTarget() ? "border-t-2 border-t-focus" : ""}`}
                                 >
-                                  <View class="relative w-10 shrink-0 flex-row items-center">
+                                  <View testID={`base-row-drag-${row().id}`} {...rowDragPan.panHandlers} class="w-8 shrink-0 flex-row items-center">
                                     <Pressable
                                       role="button"
                                       testID={`base-row-open-${row().id}`}
                                       onPress={() => selectedRowId.set(row().id)}
-                                      class="h-6 min-w-0 flex-1 justify-center rounded-xs hover:bg-selected"
+                                      class="relative h-6 min-w-0 flex-1 items-center justify-center rounded-xs hover:bg-selected"
                                     >
-                                      <Text class="text-2xs text-faint tabular-nums">{String(idx() + 1)}</Text>
-                                    </Pressable>
-                                    <If when={props.onMutateRow !== undefined}>
-                                      <View
-                                        testID={`base-row-drag-${row().id}`}
-                                        {...rowDragPan.panHandlers}
-                                        class="absolute top-1 right-0 z-10 size-4 items-center justify-center rounded-xs opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-selected"
+                                      <Text
+                                        class={`text-2xs text-faint tabular-nums ${props.onMutateRow !== undefined ? "group-hover:opacity-0 group-focus-within:opacity-0" : ""}`}
                                       >
-                                        <Icon name="more" size={11} tone="faint" />
-                                      </View>
-                                    </If>
+                                        {String(idx() + 1)}
+                                      </Text>
+                                      <If when={props.onMutateRow !== undefined}>
+                                        <RowGrip />
+                                      </If>
+                                    </Pressable>
                                   </View>
 
                                   <Each of={columns()} key={(col) => col.id}>
@@ -1148,7 +1170,7 @@ export function BaseView(props: BaseViewProps) {
                               testID="base-table-summary"
                               class={`min-h-8 flex-row items-center border-t border-line px-3 ${summaries().length > 0 ? "bg-side" : ""}`}
                             >
-                              <View class="w-10 shrink-0 justify-center">
+                              <View class="w-8 shrink-0 items-center justify-center">
                                 <If when={summaries().length > 0}>
                                   <Text class="text-2xs font-semibold text-muted">Σ</Text>
                                 </If>
