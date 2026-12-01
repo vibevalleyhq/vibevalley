@@ -582,11 +582,11 @@ export function MediaAnnotationStage(props: MediaAnnotationStageProps) {
     const nat = natSame();
     const ratio = nat && nat.width > 0 && nat.height > 0 ? nat.width / nat.height : 16 / 9;
     const availW = wrapWidth();
-    if (nat && availW > 0 && availW / ratio > MAX_RESPONSIVE_STAGE_HEIGHT) {
-      const fitWidth = Math.max(120, Math.round(MAX_RESPONSIVE_STAGE_HEIGHT * ratio));
-      return { width: fitWidth, aspectRatio: ratio };
-    }
-    return { width: "100%" as const, aspectRatio: ratio };
+    if (nat === undefined || availW <= 0) return { width: "100%" as const, aspectRatio: ratio };
+    // Never wider than the picture itself (a small image is not blown up and blurred) nor taller than the cap; it
+    // sits on the text's left edge, where its caption starts.
+    const width = Math.min(availW, nat.width, MAX_RESPONSIVE_STAGE_HEIGHT * ratio);
+    return width >= availW ? { width: "100%" as const, aspectRatio: ratio } : { width: Math.max(48, Math.round(width)), aspectRatio: ratio };
   });
   const fallbackStageHeight = computed(() => {
     if (props.stageClass !== undefined) return 256;
