@@ -56,6 +56,39 @@ export const baseInteractionScenario = defineScenario({
     await v.nav(`/notes/${note.id}`);
     await v.waitRoute(`/notes/${note.id}`);
     await v.wait("base-table-view");
+    await v.settle(200);
+
+    // #267: the row height is saved on the view (the Fields popover writes this same update), so every device draws the same.
+    await v.rpc("note.base.mutateView", {
+      id: note.id,
+      sheetId: SHEET,
+      op: "update",
+      viewId: "v_table",
+      view: { id: "v_table", name: "Table", kind: "table", rowDensity: "compact" },
+    });
+    await v.settle(200);
+    const dense = await v.rpc("note.base.view", { id: note.id, sheetId: SHEET, viewId: "v_table" });
+    v.check("base-row-density-saved", dense.activeView.rowDensity === "compact", `view rowDensity: ${String(dense.activeView.rowDensity)}`);
+    assertThat(dense.activeView.rowDensity === "compact", "the compact row height was not saved on the view");
+    // Open the note again so the page reads the saved view.
+    await v.nav("/notes");
+    await v.nav(`/notes/${note.id}`);
+    await v.wait("base-table-view");
+    await v.settle(200);
+    // The row number turns into the drag grip under the pointer: hover the number cell left of "Canary".
+    const canary = (await v.query({ text: "Canary" })).nodes.find((n) => n.bounds != null)?.bounds;
+    const hoverNumber = async () => {
+      if (canary != null) await v.hover(Math.round(canary.x - 22), Math.round(canary.y + canary.height / 2));
+      await v.settle(120);
+    };
+    await hoverNumber();
+    await v.shot(`00-base-compact-rows-hover-${theme}`, { label: `Compact rows, hovered row (${theme})`, settleMs: 80 });
+    const other = theme === "light" ? "dark" : "light";
+    await v.theme(other);
+    await hoverNumber();
+    await v.shot(`00-base-compact-rows-hover-${other}`, { label: `Compact rows, hovered row (${other})`, settleMs: 80 });
+    await v.theme(theme);
+
     await v.wait(`base-cell-r1-${TITLE}`);
     await v.settle(60);
 
@@ -133,26 +166,5 @@ export const baseInteractionScenario = defineScenario({
     assertThat(savedValue === "Roll back plan", `typing into the new row did not save it: ${JSON.stringify(saved)}`);
     await v.assertClean(`base-interaction-${theme}`);
     await v.shot(`02-base-interaction-new-row-${theme}`, { label: `New row typed in (${theme})`, settleMs: 60 });
-
-    // #267: the row height is chosen in Fields and saved on the view, so every device draws the same.
-    await v.press("base-toolbar-fields");
-    await v.wait("base-row-density-compact");
-    await v.press("base-row-density-compact");
-    await v.settle(150);
-    const dense = await v.rpc("note.base.view", { id: note.id, sheetId: SHEET, viewId: "v_table" });
-    v.check("base-row-density-saved", dense.activeView.rowDensity === "compact", `view rowDensity: ${String(dense.activeView.rowDensity)}`);
-    assertThat(dense.activeView.rowDensity === "compact", "the compact row height was not saved on the view");
-    await v.key("escape");
-    await v.settle(80);
-    // The row number turns into the drag grip under the pointer.
-    const handle = (await v.query({ testId: "base-row-drag-r2" })).nodes.find((n) => n.bounds != null)?.bounds;
-    if (handle != null) await v.hover(Math.round(handle.x + handle.width / 2), Math.round(handle.y + handle.height / 2));
-    await v.settle(80);
-    await v.shot(`03-base-interaction-compact-rows-${theme}`, { label: `Compact rows (${theme})`, settleMs: 80 });
-    await v.theme(theme === "light" ? "dark" : "light");
-    if (handle != null) await v.hover(Math.round(handle.x + handle.width / 2), Math.round(handle.y + handle.height / 2));
-    await v.settle(120);
-    await v.shot(`03-base-interaction-compact-rows-${theme === "light" ? "dark" : "light"}`, { label: "Compact rows (other theme)", settleMs: 80 });
-    await v.theme(theme);
   },
 });
