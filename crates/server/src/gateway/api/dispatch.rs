@@ -289,22 +289,26 @@ where
     use tracing::Instrument as _;
     let is_debug = op.starts_with("debug.");
     let observer = (!is_debug).then_some(observer).flatten();
-    let envelope = async {
-        if !is_debug && let Some(gate) = fault_gate {
-            let delay = gate.delay_ms(op);
-            if delay > 0 {
-                tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+    let envelope = vibevalley_kit::trace::with_trace_id(
+        ctx.trace_id.clone(),
+        async {
+            if !is_debug && let Some(gate) = fault_gate {
+                let delay = gate.delay_ms(op);
+                if delay > 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+                }
             }
+            call.await
         }
-        call.await
-    }
-    .instrument(crate::log::request_span(op, ctx.trace_id))
-    .await;
+        .instrument(crate::log::request_span(op, &ctx.trace_id)),
+    )
+    .await
+    .with_trace_id(ctx.trace_id.clone());
     let duration_us = started.map_or(0, |t0| t0.elapsed().as_micros() as u64);
     if let Some(obs) = observer {
         obs.on_call_end(ctx, op, envelope.biz_code, duration_us);
     }
-    crate::log::record_call(op, ctx.trace_id, envelope.biz_code, duration_us);
+    crate::log::record_call(op, &ctx.trace_id, envelope.biz_code, duration_us);
     envelope
 }
 
@@ -431,7 +435,6 @@ pub(crate) struct GatewayMeta {
     pub(crate) fault_gate: Option<SharedFaultGate>,
     pub(crate) host_debug: Option<SharedHostDebug>,
     pub(crate) subs: SubscriptionRegistry,
-    pub(crate) next_trace_id: std::sync::atomic::AtomicU64,
 }
 
 impl GatewayMeta {
@@ -448,7 +451,6 @@ impl GatewayMeta {
             fault_gate,
             host_debug,
             subs: SubscriptionRegistry::with_counter(active_subscriptions),
-            next_trace_id: std::sync::atomic::AtomicU64::new(1),
         }
     }
 }
@@ -466,8 +468,8 @@ where
     F: for<'a> FnOnce(&'a T, &'a CallerContext, vibevalley_protocol::EndpointId, Value) -> BoxFuture<'a, Result<Value, ApiError>>,
     FN: for<'a> FnOnce(&'a T, NativeEndpointInput) -> BoxFuture<'a, Result<NativeEndpointOutput, ApiError>>,
 {
-    if ctx.trace_id == 0 {
-        ctx.trace_id = gw.next_trace_id.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if ctx.trace_id.trim().is_empty() || ctx.trace_id == "0" {
+        ctx.trace_id = vibevalley_protocol::new_trace_id();
     }
     let started = begin_observed(gw.observer.as_ref(), &ctx, op, &payload);
     run_observed_async(gw.observer.as_ref(), gw.fault_gate.as_ref(), &ctx, op, started, async {
@@ -504,7 +506,7 @@ mod tests {
             caller: Caller::Remote,
             principal,
             client: None,
-            trace_id: 1,
+            trace_id: vibevalley_protocol::new_trace_id(),
         }
     }
 
@@ -559,5 +561,66 @@ mod tests {
             check_can(&unknown_scope, issue_list.op, issue_list).unwrap().biz_code,
             BizCode::Forbidden.code()
         );
+    }
+
+    #[tokio::test]
+    async fn rpc_warn_log_includes_trace_id_under_info_filter_and_envelope_echoes_trace_id() {
+        use std::io::Write;
+        use std::sync::{Arc, Mutex};
+        use tracing::instrument::WithSubscriber as _;
+        use tracing_subscriber::EnvFilter;
+
+        #[derive(Clone, Default)]
+        struct BufWriter(Arc<Mutex<Vec<u8>>>);
+        impl Write for BufWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let buf = BufWriter::default();
+        let writer = buf.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_env_filter(EnvFilter::new("info"))
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+
+        let gw = GatewayMeta::new(GatewayPorts::default(), None, None, None, Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+        let ctx = CallerContext {
+            caller: Caller::User,
+            principal: CallerPrincipal::LocalOwner,
+            client: None,
+            trace_id: String::new(),
+        };
+
+        let env = dispatch_boundary_async(
+            &(),
+            &gw,
+            ctx,
+            "server.health.get",
+            serde_json::json!({}),
+            |_, _, _, _| {
+                Box::pin(async move {
+                    let active = vibevalley_kit::trace::current_trace_id();
+                    assert!(active.as_deref().is_some_and(vibevalley_protocol::is_valid_trace_id));
+                    tracing::warn!("simulated rpc warning for trace_id check");
+                    Ok(serde_json::json!({ "ok": true, "version": "test" }))
+                })
+            },
+            |_, _| Box::pin(async { Err(ApiError::new(BizCode::RouteNotFound, "unused")) }),
+        )
+        .with_subscriber(subscriber)
+        .await;
+
+        let trace_id = env.trace_id.as_deref().expect("envelope must echo traceId");
+        assert!(vibevalley_protocol::is_valid_trace_id(trace_id), "expected valid ULID, got {trace_id}");
+        let logs = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        assert!(logs.contains("simulated rpc warning for trace_id check"), "missing warn log: {logs}");
+        assert!(logs.contains(trace_id), "warn log must include trace_id {trace_id}, got: {logs}");
     }
 }

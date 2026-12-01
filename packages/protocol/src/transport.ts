@@ -35,10 +35,11 @@ export interface Refusal {
   readonly bizCode: BizErrorCode;
   readonly message: string;
   readonly error?: ApiErrorDetail;
+  readonly traceId?: string;
 }
 
 /** An op's answer: its data on success, else the refusal. `bizCode === 0` tells them apart. */
-export type Reply<T> = { readonly bizCode: 0; readonly message: string; readonly data: T } | Refusal;
+export type Reply<T> = { readonly bizCode: 0; readonly message: string; readonly data: T; readonly traceId?: string } | Refusal;
 
 export interface Transport {
   readonly call: <O extends Op>(op: O, payload: OpInput<O>, options?: { readonly signal?: AbortSignal }) => Promise<Reply<OpResult<O>>>;
@@ -60,8 +61,17 @@ const isRegistered = (code: number): code is BizErrorCode => Object.hasOwn(BIZ_C
 /** A non-zero envelope as a refusal; an unregistered code reads as an internal error that keeps the message. */
 const refusalOf = (env: Envelope): Refusal =>
   isRegistered(env.bizCode)
-    ? { bizCode: env.bizCode, message: env.message, ...(env.error ? { error: env.error } : {}) }
-    : { bizCode: BizCode.InternalError, message: env.message };
+    ? {
+        bizCode: env.bizCode,
+        message: env.message,
+        ...(env.error ? { error: env.error } : {}),
+        ...(env.traceId ? { traceId: env.traceId } : {}),
+      }
+    : {
+        bizCode: BizCode.InternalError,
+        message: env.message,
+        ...(env.traceId ? { traceId: env.traceId } : {}),
+      };
 
 /** A bridge slice frame typed by its kind without a check; see `trusted`. For readers that hold the bridge's frames
  * themselves (the desktop's reactive slice stores). */
@@ -85,7 +95,9 @@ export function trusted(link: Link): Transport {
     call: async (op, payload, options) => {
       const env = await link.call(op, payload, options);
       // The server built it from the same generated contract.
-      return env.bizCode === 0 ? { bizCode: 0, message: env.message, data: env.data as OpResult<typeof op> } : refusalOf(env);
+      return env.bizCode === 0
+        ? { bizCode: 0, message: env.message, data: env.data as OpResult<typeof op>, ...(env.traceId ? { traceId: env.traceId } : {}) }
+        : refusalOf(env);
     },
     slice: (kind, on) => link.slice(kind, (raw) => on(trustedSlice(kind, raw))),
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server built it from the same generated contract
@@ -135,12 +147,21 @@ export function validated(link: Link, onReject: (rejection: Rejection) => void =
       if (env.bizCode !== 0) return refusalOf(env);
       const codec = resultCodecOf(op);
       if (codec === undefined) {
-        return { bizCode: 0, message: env.message, data: undefined as OpResult<typeof op> };
+        return {
+          bizCode: 0,
+          message: env.message,
+          data: undefined as OpResult<typeof op>,
+          ...(env.traceId ? { traceId: env.traceId } : {}),
+        };
       }
       const decoded = check(codec, env.data, "call", op);
       return "value" in decoded
-        ? { bizCode: 0, message: env.message, data: decoded.value }
-        : { bizCode: BizCode.InternalError, message: `${op}: an answer not in its shape (${decoded.reason})` };
+        ? { bizCode: 0, message: env.message, data: decoded.value, ...(env.traceId ? { traceId: env.traceId } : {}) }
+        : {
+            bizCode: BizCode.InternalError,
+            message: `${op}: an answer not in its shape (${decoded.reason})`,
+            ...(env.traceId ? { traceId: env.traceId } : {}),
+          };
     },
     slice: (kind, on) =>
       link.slice(kind, (raw) => {

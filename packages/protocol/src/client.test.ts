@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { BizCode } from "./api";
-import { VibeValleyApi, VibeValleyApiError } from "./client";
+import { formatErrorDiagnostics, reasonOfError, traceIdOfError, VibeValleyApi, VibeValleyApiError } from "./client";
 import type { Envelope } from "./endpoint";
 import { type Link, trusted } from "./transport";
 
@@ -64,5 +64,16 @@ describe("the API client over a transport", () => {
     await rejected;
     expect(await api.server.health.get()).toEqual({ ok: true, version: "test" });
     expect(signals).toEqual([controller.signal, undefined]);
+  });
+
+  it("propagates Envelope.traceId into VibeValleyApiError, reasonOfError, and formatErrorDiagnostics", async () => {
+    const traceId = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    const error = await failure({ bizCode: BizCode.IssueNotFound, message: "not found", traceId });
+    expect(error.traceId).toBe(traceId);
+    expect(traceIdOfError(error)).toBe(traceId);
+    expect(reasonOfError(error)).toBe(`not found (trace: ${traceId})`);
+    const diag = formatErrorDiagnostics(error);
+    expect(diag).toContain(`traceId: ${traceId}`);
+    expect(diag).toContain(`bizCode: ${BizCode.IssueNotFound}`);
   });
 });

@@ -15,8 +15,10 @@ export class VibeValleyApiError extends Error {
   readonly error: ApiErrorDetail | undefined;
   /** The response exactly as received, including plain text that was not JSON. */
   readonly body: string | undefined;
+  /** Gateway ULID trace identifier echoed by the server envelope for log correlation. */
+  readonly traceId: string | undefined;
 
-  constructor(status: number, tag: ApiErrorKind | undefined, reason: string, error?: ApiErrorDetail, body?: string, bizCode?: BizErrorCode) {
+  constructor(status: number, tag: ApiErrorKind | undefined, reason: string, error?: ApiErrorDetail, body?: string, bizCode?: BizErrorCode, traceId?: string) {
     super(reason);
     this.status = status;
     this.bizCode = bizCode;
@@ -24,6 +26,7 @@ export class VibeValleyApiError extends Error {
     this.reason = reason;
     this.error = error;
     this.body = body;
+    this.traceId = traceId;
   }
 }
 
@@ -40,10 +43,33 @@ export function isRetryableError(error: unknown): boolean {
   return error instanceof TypeError || (error instanceof Error && error.name === "ApiConnectionError");
 }
 
-/** Human-readable refusal or error message. */
+/** Human-readable refusal or error message, appending the server `traceId` when present for log lookup. */
 export function reasonOfError(error: unknown): string {
-  if (error instanceof VibeValleyApiError) return error.reason;
+  if (error instanceof VibeValleyApiError) {
+    return error.traceId ? `${error.reason} (trace: ${error.traceId})` : error.reason;
+  }
   if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+/** Extracts the server gateway trace id from an error when available. */
+export function traceIdOfError(error: unknown): string | undefined {
+  return error instanceof VibeValleyApiError ? error.traceId : undefined;
+}
+
+/** Formats a diagnostic block suitable for "Copy Diagnostics" including `traceId` when present. */
+export function formatErrorDiagnostics(error: unknown): string {
+  if (error instanceof VibeValleyApiError) {
+    const lines = [`message: ${error.reason}`];
+    if (error.bizCode !== undefined) lines.push(`bizCode: ${error.bizCode}`);
+    if (error.tag !== undefined) lines.push(`kind: ${error.tag}`);
+    lines.push(`status: ${error.status}`);
+    if (error.traceId) lines.push(`traceId: ${error.traceId}`);
+    return lines.join("\n");
+  }
+  if (error instanceof Error) {
+    return error.stack ? `${error.message}\n${error.stack}` : error.message;
+  }
   return String(error);
 }
 
@@ -91,6 +117,6 @@ export class VibeValleyApi extends VibeValleyApiMethods {
           });
     if (reply.bizCode === 0) return reply.data;
     const meta = BIZ_CODE_META[reply.bizCode];
-    throw new VibeValleyApiError(meta.status, meta.kind, reply.message, reply.error, undefined, reply.bizCode);
+    throw new VibeValleyApiError(meta.status, meta.kind, reply.message, reply.error, undefined, reply.bizCode, reply.traceId);
   }
 }

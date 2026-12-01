@@ -76,7 +76,7 @@ fn http_caller_context(headers: &HeaderMap, principal: CallerPrincipal) -> Calle
             kind,
             label: label.into(),
         }),
-        trace_id: 0,
+        trace_id: vibevalley_protocol::new_trace_id(),
     }
 }
 
@@ -116,7 +116,7 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
                 kind: ClientKind::RemoteDevice,
                 label: identity.name,
             }),
-            trace_id: 0,
+            trace_id: vibevalley_protocol::new_trace_id(),
         });
     }
     if allow_signed_query {
@@ -148,7 +148,7 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
                     kind: ClientKind::RemoteDevice,
                     label: identity.name,
                 }),
-                trace_id: 0,
+                trace_id: vibevalley_protocol::new_trace_id(),
             });
         }
     }
@@ -161,7 +161,7 @@ async fn authenticate_parts(state: &HttpState, parts: &Parts, allow_signed_query
                 kind: ClientKind::RemoteDevice,
                 label: "Remote pairing".into(),
             }),
-            trace_id: 0,
+            trace_id: vibevalley_protocol::new_trace_id(),
         });
     }
     if !state.is_remote && from_the_farm(&parts.headers) && normalized_path == "/api/v1/server/health/get" {
@@ -181,7 +181,7 @@ impl FromRequestParts<HttpState> for Authenticated {
         authenticate_parts(state, parts, false)
             .await
             .map(Self)
-            .map_err(|err| reply(Envelope::failure(&err)))
+            .map_err(|err| reply(Envelope::failure(&err).with_trace_id(vibevalley_protocol::new_trace_id())))
     }
 }
 
@@ -196,7 +196,7 @@ impl FromRequestParts<HttpState> for AuthenticatedQuery {
         authenticate_parts(state, parts, true)
             .await
             .map(Self)
-            .map_err(|err| reply(Envelope::failure(&err)))
+            .map_err(|err| reply(Envelope::failure(&err).with_trace_id(vibevalley_protocol::new_trace_id())))
     }
 }
 

@@ -607,6 +607,7 @@ impl SessionEngine {
         } else {
             PathBuf::new()
         };
+        let trace_id = Some(vibevalley_kit::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
         let opts = SessionOptions {
             cwd: spawn_cwd,
             model: drive.model.clone(),
@@ -617,6 +618,7 @@ impl SessionEngine {
             effort: effective_effort,
             mcp_servers,
             remote_dispatch,
+            trace_id,
             ..Default::default()
         };
         let agent = self.open_runtime_for_session_async(drive.runtime.as_ref(), &session, opts).await?;
@@ -690,6 +692,7 @@ impl SessionEngine {
         } else {
             PathBuf::new()
         };
+        let trace_id = Some(vibevalley_kit::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
         let opts = SessionOptions {
             cwd: spawn_cwd,
             model: meta.model.clone(),
@@ -700,6 +703,7 @@ impl SessionEngine {
             effort: meta.effort.clone(),
             mcp_servers,
             remote_dispatch,
+            trace_id,
             ..Default::default()
         };
         let agent = self.open_runtime_for_session_async(drive.runtime.as_ref(), &session, opts).await?;
@@ -716,7 +720,7 @@ impl SessionEngine {
         self.send_workspace_with_trace_async(input, None).await
     }
 
-    pub async fn send_workspace_with_trace_async(&self, input: SessionSendInput, trace_id: Option<u64>) -> Result<Session> {
+    pub async fn send_workspace_with_trace_async(&self, input: SessionSendInput, trace_id: Option<String>) -> Result<Session> {
         let has_text = !input.text.trim().is_empty();
         let has_attachments = input.attachments.as_ref().is_some_and(|a| !a.is_empty());
         let has_context = input.context_files.as_ref().is_some_and(|f| !f.is_empty());

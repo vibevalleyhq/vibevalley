@@ -827,6 +827,7 @@ impl SessionEngine {
                 }
             }
         }
+        let trace_id = Some(vibevalley_kit::trace::current_trace_id().unwrap_or_else(vibevalley_protocol::new_trace_id));
         let opts = SessionOptions {
             cwd,
             model: drive.model.clone(),
@@ -840,6 +841,7 @@ impl SessionEngine {
             disallowed_tools,
             system_prompt,
             remote_dispatch,
+            trace_id,
             ..Default::default()
         };
         let agent = self.open_runtime_for_session_async(drive.runtime.as_ref(), session, opts).await?;

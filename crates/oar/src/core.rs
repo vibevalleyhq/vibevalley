@@ -213,14 +213,15 @@ struct CoreState {
     manual_compaction: bool,
     input_id: String,
     span_id: String,
-    trace_id: Option<u64>,
+    session_trace_id: Option<String>,
+    trace_id: Option<String>,
 }
 
 struct QueuedInput {
     content: Vec<ContentBlock>,
     id: String,
     span: String,
-    trace_id: Option<u64>,
+    trace_id: Option<String>,
 }
 
 type TurnHook = Arc<dyn Fn() + Send + Sync>;
@@ -278,10 +279,16 @@ impl SessionCore {
                 manual_compaction: false,
                 input_id: String::new(),
                 span_id: String::new(),
+                session_trace_id: None,
                 trace_id: None,
             }),
             after_turn: Mutex::new(None),
         })
+    }
+
+    /// Sets the session-level trace id shared by all recorded events and logs when no per-turn trace id overrides it.
+    pub fn set_session_trace_id(&self, trace_id: Option<String>) {
+        self.lock().session_trace_id = normalize_trace_id(trace_id);
     }
 
     fn lock(&self) -> MutexGuard<'_, CoreState> {
@@ -467,7 +474,9 @@ impl SessionCore {
         if record.span_id.is_empty() {
             record.span_id = state.span_id.clone();
         }
-        record.trace_id = normalize_trace_id(record.trace_id).or(state.trace_id);
+        record.trace_id = normalize_trace_id(record.trace_id)
+            .or_else(|| state.trace_id.clone())
+            .or_else(|| state.session_trace_id.clone());
         if record.agent_path.is_empty() {
             for e in &record.events {
                 if e["kind"] == "usage" {
@@ -614,7 +623,7 @@ impl SessionCore {
         record.raw = line.as_bytes().to_vec();
         record.frame_type = kind.to_string();
         record.span_id = state.span_id.clone();
-        record.trace_id = state.trace_id;
+        record.trace_id = state.trace_id.clone().or_else(|| state.session_trace_id.clone());
         self.flush_frame(&mut state, producer);
         state.frames.insert(producer, record);
         guard
@@ -698,7 +707,7 @@ impl SessionCore {
         self.begin_span(prompt, "", "", opts.trace_id)
     }
 
-    fn begin_span(&self, prompt: &str, input_id: &str, span: &str, trace_id: Option<u64>) -> Result<()> {
+    fn begin_span(&self, prompt: &str, input_id: &str, span: &str, trace_id: Option<String>) -> Result<()> {
         let observed = {
             let mut state = self.lock();
             if let Some(error) = Self::unreachable(&state) {
@@ -722,7 +731,7 @@ impl SessionCore {
     }
 
     /// Starts the turn when idle (`Ok(true)`), else holds the input (`Ok(false)`).
-    fn begin_turn_or_queue(&self, content: &[ContentBlock], id: &str, span: &str, trace_id: Option<u64>) -> Result<bool> {
+    fn begin_turn_or_queue(&self, content: &[ContentBlock], id: &str, span: &str, trace_id: Option<String>) -> Result<bool> {
         let trace_id = normalize_trace_id(trace_id);
         let observed = {
             let mut state = self.lock();
@@ -954,7 +963,7 @@ impl<D: Driver> CoreSession<D> {
         let result = match action {
             A::Prompt => match self
                 .check(&content)
-                .and_then(|_| self.core.begin_span(&render_text(&content), input_id, span_id, trace_id))
+                .and_then(|_| self.core.begin_span(&render_text(&content), input_id, span_id, trace_id.clone()))
             {
                 Ok(()) => self.run_turn(content).await,
                 Err(err) => Err(err),
@@ -962,7 +971,7 @@ impl<D: Driver> CoreSession<D> {
             A::Steer => self.steer_input(content).await,
             A::Queue if self.capabilities.queue => match self
                 .check(&content)
-                .and_then(|_| self.core.begin_turn_or_queue(&content, input_id, span_id, trace_id))
+                .and_then(|_| self.core.begin_turn_or_queue(&content, input_id, span_id, trace_id.clone()))
             {
                 Ok(true) => self.run_turn(content).await,
                 Ok(false) => Ok(()),
@@ -1002,7 +1011,7 @@ impl<D: Driver> CoreSession<D> {
                             state.compacting = true;
                             state.manual_compaction = true;
                             state.span_id = format!("compact-{}", state.next_record_seq);
-                            state.trace_id = trace_id;
+                            state.trace_id = trace_id.clone();
                             self.core.compact_event(&mut state, true, "manual");
                         }
                         Ok(())
@@ -1060,7 +1069,7 @@ impl<D: Driver> CoreSession<D> {
         };
         let mut rec = crate::voyage::Record::new(crate::voyage::Kind::Control, self.id(), now_ms());
         rec.span_id = span;
-        rec.trace_id = trace_id.or(state.trace_id);
+        rec.trace_id = trace_id.or_else(|| state.trace_id.clone()).or_else(|| state.session_trace_id.clone());
         let mut control = serde_json::json!({"action":action,"outcome":outcome});
         if !outcome.input_id.is_empty() {
             control["inputId"] = serde_json::json!(outcome.input_id);

@@ -114,7 +114,7 @@ pub struct CallerContext {
     pub caller: Caller,
     pub principal: CallerPrincipal,
     pub client: Option<ClientIdentity>,
-    pub trace_id: u64,
+    pub trace_id: String,
 }
 
 impl CallerContext {
@@ -123,7 +123,7 @@ impl CallerContext {
             caller: Caller::User,
             principal: CallerPrincipal::LocalOwner,
             client: None,
-            trace_id: 0,
+            trace_id: vibevalley_protocol::new_trace_id(),
         }
     }
 
@@ -139,7 +139,7 @@ impl CallerContext {
             caller,
             principal,
             client: None,
-            trace_id: 0,
+            trace_id: vibevalley_protocol::new_trace_id(),
         }
     }
 

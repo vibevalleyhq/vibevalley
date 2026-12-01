@@ -65,14 +65,26 @@ fn raw_bytes<S: Serializer>(bytes: &[u8], serializer: S) -> std::result::Result<
 fn decode_raw<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<u8>, D::Error> {
     STANDARD.decode(String::deserialize(d)?).map_err(serde::de::Error::custom)
 }
-pub(crate) fn normalize_trace_id(trace_id: Option<u64>) -> Option<u64> {
-    trace_id.filter(|&id| id != 0)
+pub(crate) fn normalize_trace_id(trace_id: Option<String>) -> Option<String> {
+    trace_id.and_then(|raw| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed == "0" {
+            None
+        } else if trimmed.len() == raw.len() {
+            Some(raw)
+        } else {
+            Some(trimmed.to_string())
+        }
+    })
 }
-fn is_absent_trace_id(trace_id: &Option<u64>) -> bool {
-    matches!(trace_id, None | Some(0))
+fn is_absent_trace_id(trace_id: &Option<String>) -> bool {
+    match trace_id.as_deref().map(str::trim) {
+        None | Some("") | Some("0") => true,
+        Some(_) => false,
+    }
 }
-fn decode_trace_id<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<u64>, D::Error> {
-    Ok(normalize_trace_id(Option::<u64>::deserialize(d)?))
+fn decode_trace_id<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<String>, D::Error> {
+    Ok(normalize_trace_id(Option::<String>::deserialize(d)?))
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,7 +99,7 @@ pub struct Record {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub span_id: String,
     #[serde(default, skip_serializing_if = "is_absent_trace_id", deserialize_with = "decode_trace_id")]
-    pub trace_id: Option<u64>,
+    pub trace_id: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub frame_type: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty", serialize_with = "raw_bytes", deserialize_with = "decode_raw")]

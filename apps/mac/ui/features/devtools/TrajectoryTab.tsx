@@ -104,7 +104,7 @@ function SubagentTreeNode(props: {
 export function TrajectoryTab(props: {
   refreshTick: () => number;
   focus?: () => TrajectoryJumpFocus | undefined;
-  onJumpToTimeline?: (target: { traceId?: number | undefined; timestampMs: number }) => void;
+  onJumpToTimeline?: (target: { traceId?: string | undefined; timestampMs: number }) => void;
 }) {
   const list = signal<readonly DebugTrajectorySummary[]>([]);
   const loadingList = signal(true);
@@ -532,7 +532,7 @@ function TurnCard(props: {
   turn: () => DebugTrajectoryTurn;
   highlighted?: () => boolean;
   highlightedRawSeq?: () => number | undefined;
-  onJumpToTimeline?: ((target: { traceId?: number | undefined; timestampMs: number }) => void) | undefined;
+  onJumpToTimeline?: ((target: { traceId?: string | undefined; timestampMs: number }) => void) | undefined;
 }) {
   const expandedRawSeq = signal<number | undefined>(undefined);
   const turn = () => props.turn();
@@ -647,7 +647,7 @@ function TurnCard(props: {
                       </If>
                       <Text class="min-w-0 flex-1 truncate text-xs text-ink">{entry().summary}</Text>
                       <If when={entry().traceId !== undefined}>
-                        <Tag tone="neutral" label={t("web.devtools.timeline.correlationId", { id: entry().traceId ?? 0 })} />
+                        <Tag tone="neutral" label={t("web.devtools.timeline.correlationId", { id: entry().traceId ?? "" })} />
                       </If>
                       <If when={props.onJumpToTimeline !== undefined && entry().traceId !== undefined}>
                         <View

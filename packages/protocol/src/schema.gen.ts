@@ -2043,7 +2043,7 @@ export const DebugTimelineEvent = z.object({
   time: z.number(),
   lane: DebugTimelineLane,
   kind: z.string(),
-  traceId: z.exactOptional(z.number()),
+  traceId: z.exactOptional(z.string()),
   durationUs: z.exactOptional(z.number()),
   summary: z.string(),
   detail: z.exactOptional(z.unknown()),
@@ -2079,7 +2079,7 @@ export const DebugTrajectoryRawEntry = z.object({
   kind: z.string(),
   frameType: z.exactOptional(z.string()),
   agentPath: z.array(z.string()),
-  traceId: z.exactOptional(z.number()),
+  traceId: z.exactOptional(z.string()),
   summary: z.string(),
   payload: z.exactOptional(z.string()),
   originalBytes: z.number(),
@@ -2095,7 +2095,7 @@ export const DebugTrajectoryTurn = z.object({
   rawEntries: z.array(DebugTrajectoryRawEntry),
   tokens: z.exactOptional(EventTokens),
   silentErrors: z.array(z.string()),
-  traceIds: z.array(z.number()),
+  traceIds: z.array(z.string()),
 }) satisfies Codec<T.DebugTrajectoryTurn>;
 export const DebugTrajectorySubagentNode = z.object({
   id: z.string(),
@@ -2109,7 +2109,7 @@ export const DebugTrajectorySubagentNode = z.object({
   rawCount: z.number(),
   startedAt: z.exactOptional(z.number()),
   endedAt: z.exactOptional(z.number()),
-  traceIds: z.array(z.number()),
+  traceIds: z.array(z.string()),
 }) satisfies Codec<T.DebugTrajectorySubagentNode>;
 export const DebugTrajectoryDetail = z.object({
   summary: DebugTrajectorySummary,

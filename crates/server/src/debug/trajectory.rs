@@ -657,7 +657,7 @@ fn raw_entry_of(rec: &VoyageRecord, clean_raw: Option<String>, redactor: &Redact
         kind: voyage_kind_str(rec.kind).to_string(),
         frame_type: (!rec.frame_type.is_empty()).then(|| rec.frame_type.clone()),
         agent_path: rec.agent_path.clone(),
-        trace_id: rec.trace_id.map(|t| t as i64),
+        trace_id: rec.trace_id.clone(),
         summary: redactor.redact_str(&summary_raw, count),
         payload,
         original_bytes,
@@ -917,7 +917,7 @@ fn build_turns(events: Vec<SessionEvent>, voyage: Option<&LoadedVoyage>, redacto
 
     for turn in &mut turns {
         turn.duration_ms = turn.ended_at.map(|end| (end - turn.started_at).max(0));
-        let trace_set: BTreeSet<i64> = turn.raw_entries.iter().filter_map(|e| e.trace_id).collect();
+        let trace_set: BTreeSet<String> = turn.raw_entries.iter().filter_map(|e| e.trace_id.clone()).collect();
         turn.trace_ids = trace_set.into_iter().collect();
     }
     (turns, subagent_paths)
@@ -959,7 +959,7 @@ struct SubagentNodeAccum {
     raw_count: u32,
     started_at: Option<i64>,
     ended_at: Option<i64>,
-    trace_ids: BTreeSet<i64>,
+    trace_ids: BTreeSet<String>,
 }
 
 fn touch_subagent_time(acc: &mut SubagentNodeAccum, ts: i64) {
@@ -1069,8 +1069,8 @@ fn build_subagent_nodes(
                 entry.turns.insert(turn.index);
                 entry.raw_count += 1;
                 touch_subagent_time(entry, raw.time);
-                if let Some(trace) = raw.trace_id {
-                    entry.trace_ids.insert(trace);
+                if let Some(trace) = raw.trace_id.as_ref() {
+                    entry.trace_ids.insert(trace.clone());
                 }
             }
         }
@@ -1107,8 +1107,8 @@ fn build_subagent_nodes(
                             entry.agent_name = agent_clean;
                         }
                         touch_subagent_time(entry, rec.received_at as i64);
-                        if let Some(trace) = rec.trace_id {
-                            entry.trace_ids.insert(trace as i64);
+                        if let Some(trace) = rec.trace_id.as_ref() {
+                            entry.trace_ids.insert(trace.clone());
                         }
                     }
                     OarEventKind::SubagentStatusChanged { thread_id, status, .. } => {

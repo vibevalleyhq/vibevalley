@@ -78,7 +78,7 @@ pub struct DebugCollector {
     setting: Arc<Setting>,
     lanes: Mutex<LaneState>,
     next_id: AtomicI64,
-    in_flight: Mutex<HashMap<(u64, String), Value>>,
+    in_flight: Mutex<HashMap<(String, String), Value>>,
     overrides: RwLock<DebugOverrideConfig>,
 }
 
@@ -332,14 +332,14 @@ impl InvokeObserver for DebugCollector {
         if in_flight.len() >= MAX_IN_FLIGHT {
             in_flight.clear();
         }
-        in_flight.insert((ctx.trace_id, op.to_string()), clean);
+        in_flight.insert((ctx.trace_id.clone(), op.to_string()), clean);
     }
 
     fn on_call_end(&self, ctx: &CallerContext, op: &str, biz_code: u32, duration_us: u64) {
         if op.starts_with("debug.") {
             return;
         }
-        let payload = self.in_flight.lock().remove(&(ctx.trace_id, op.to_string()));
+        let payload = self.in_flight.lock().remove(&(ctx.trace_id.clone(), op.to_string()));
         let client = ctx.client.as_ref().map(|c| {
             let redactor = Redactor::from_setting(&self.setting);
             let mut count = 0u32;
@@ -362,7 +362,7 @@ impl InvokeObserver for DebugCollector {
             time: now(),
             lane: DebugTimelineLane::BridgeRpc,
             kind: op.to_string(),
-            trace_id: (ctx.trace_id != 0).then_some(ctx.trace_id as i64),
+            trace_id: vibevalley_protocol::normalize_trace_id(Some(ctx.trace_id.clone())),
             duration_us: Some(duration_us as i64),
             summary: format!("{op} -> {biz_code} ({ms:.1}ms)"),
             detail: Some(detail),

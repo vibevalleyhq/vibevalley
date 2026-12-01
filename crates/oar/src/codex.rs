@@ -1267,6 +1267,7 @@ impl Runtime for CodexRuntime {
             }
             let recorder = crate::record::Recorder::start(record_file, ID, &thread_id, &opts.cwd, model.as_deref());
             let core = SessionCore::new(ID, &thread_id, recorder);
+            core.set_session_trace_id(opts.trace_id.clone());
             if opts.resume.is_some() {
                 core.resume_meter(&reply, "missing_codex_resume_baseline");
             }

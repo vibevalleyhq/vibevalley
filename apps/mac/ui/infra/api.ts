@@ -1,5 +1,14 @@
 import { t } from "@vibevalley/i18n";
-import { isApiErrorRetryable, type Missing, newSendKey, reasonOfError, VibeValleyApi, VibeValleyApiError } from "@vibevalley/protocol";
+import {
+  formatErrorDiagnostics,
+  isApiErrorRetryable,
+  type Missing,
+  newSendKey,
+  reasonOfError,
+  traceIdOfError,
+  VibeValleyApi,
+  VibeValleyApiError,
+} from "@vibevalley/protocol";
 import { type ApiErrorKind, type BizErrorCode, type Next, type VoiceFix } from "@vibevalley/protocol/api";
 
 import { transport } from "./transport";
@@ -16,6 +25,7 @@ export interface UiFault {
   readonly bizCode?: BizErrorCode;
   readonly tag: ApiErrorKind | "Network" | "Client";
   readonly reason: string;
+  readonly traceId?: string;
   readonly next?: readonly Next[];
   readonly settings?: VoiceFix;
   readonly fix?: Missing;
@@ -35,6 +45,12 @@ export const api = VibeValleyApi.over(async (op, input) => {
 /** What a refusal says, for a toast or an inline line. */
 export const reasonOf = reasonOfError;
 
+/** Gateway trace identifier attached to a refusal, if present. */
+export const traceIdOf = traceIdOfError;
+
+/** Diagnostic summary (message, bizCode, kind, traceId) for copy-diagnostics actions. */
+export const diagnosticOf = formatErrorDiagnostics;
+
 /** The fault a refusal or connection failure carries. */
 export function faultOf(e: unknown): UiFault {
   if (e instanceof VibeValleyApiError) {
@@ -44,13 +60,14 @@ export function faultOf(e: unknown): UiFault {
         ...(e.bizCode !== undefined ? { bizCode: e.bizCode } : {}),
         tag: e.tag,
         reason: e.reason,
+        ...(e.traceId ? { traceId: e.traceId } : {}),
         ...(e.error?.next ? { next: e.error.next } : {}),
         ...(e.error?.settings ? { settings: e.error.settings } : {}),
         ...(e.error?.fix ? { fix: e.error.fix } : {}),
         retryable,
       };
     }
-    return { tag: "Client", reason: e.reason, retryable };
+    return { tag: "Client", reason: e.reason, ...(e.traceId ? { traceId: e.traceId } : {}), retryable };
   }
   if (e instanceof ApiConnectionError) {
     return { tag: "Network", reason: e.message, retryable: true };

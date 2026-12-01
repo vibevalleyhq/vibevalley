@@ -292,7 +292,7 @@ impl Runtime {
         self.session.close_workspace_endpoint_async(id).await
     }
 
-    pub async fn send_workspace_endpoint_async(&self, input: SessionSendInput, trace_id: Option<u64>) -> std::result::Result<Session, ApiError> {
+    pub async fn send_workspace_endpoint_async(&self, input: SessionSendInput, trace_id: Option<String>) -> std::result::Result<Session, ApiError> {
         self.session.send_workspace_endpoint_async(input, trace_id).await
     }
 

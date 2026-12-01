@@ -1436,3 +1436,71 @@ fn is_allowed_remote_ip_rejects_plaintext_lan_by_default_and_allows_when_opted_i
         assert!(!is_allowed_remote_ip_with_lan(ip, true), "{always_forbidden}");
     }
 }
+
+#[test]
+fn http_gateway_assigns_unique_non_empty_ulid_trace_id_on_each_request() {
+    use parking_lot::Mutex;
+
+    struct RecordingServer {
+        inner: Arc<FakeServer>,
+        traces: Mutex<Vec<String>>,
+    }
+    impl Server for RecordingServer {
+        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+            self.traces.lock().push(ctx.trace_id.clone());
+            Box::pin(async move {
+                let env = self.inner.clone().call_with_raw(ctx.clone(), op, payload).await;
+                env.with_trace_id(ctx.trace_id)
+            })
+        }
+        fn slice_snapshot_json(&self, kind: SliceKind) -> Arc<str> {
+            self.inner.slice_snapshot_json(kind)
+        }
+        fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
+            self.inner.live()
+        }
+        fn subscribe_with_raw(
+            self: Arc<Self>,
+            ctx: CallerContext,
+            name: String,
+            payload: Value,
+        ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
+            self.inner.clone().subscribe_with_raw(ctx, name, payload)
+        }
+        fn unsubscribe(&self, id: u64) {
+            self.inner.unsubscribe(id)
+        }
+    }
+
+    let recorder = Arc::new(RecordingServer {
+        inner: Arc::new(FakeServer::new()),
+        traces: Mutex::new(Vec::new()),
+    });
+    let srv = serve(recorder.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let token = srv.local_token().expect("local token");
+
+    let r1: Value = agent()
+        .post(format!("{}/api/v1/server/health/get", srv.url()))
+        .header("authorization", format!("Bearer {token}"))
+        .json(&json!({}))
+        .send()
+        .unwrap()
+        .json()
+        .unwrap();
+    let r2: Value = agent()
+        .post(format!("{}/api/v1/server/health/get", srv.url()))
+        .header("authorization", format!("Bearer {token}"))
+        .json(&json!({}))
+        .send()
+        .unwrap()
+        .json()
+        .unwrap();
+
+    let traces = recorder.traces.lock().clone();
+    assert_eq!(traces.len(), 2);
+    assert!(vibevalley_protocol::is_valid_trace_id(&traces[0]), "got {}", traces[0]);
+    assert!(vibevalley_protocol::is_valid_trace_id(&traces[1]), "got {}", traces[1]);
+    assert_ne!(traces[0], traces[1]);
+    assert_eq!(r1["traceId"].as_str(), Some(traces[0].as_str()));
+    assert_eq!(r2["traceId"].as_str(), Some(traces[1].as_str()));
+}

@@ -12840,6 +12840,7 @@ dependencies = [
  "serde_with",
  "tempfile",
  "ts-rs",
+ "uuid",
 ]
 
 [[package]]

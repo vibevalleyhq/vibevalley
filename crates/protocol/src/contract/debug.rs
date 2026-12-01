@@ -49,7 +49,7 @@ pub struct DebugTimelineEvent {
     pub time: Millis,
     pub lane: DebugTimelineLane,
     pub kind: String,
-    pub trace_id: Option<i64>,
+    pub trace_id: Option<String>,
     pub duration_us: Option<i64>,
     pub summary: String,
     #[cfg_attr(feature = "ts-gen", ts(optional, type = "unknown"))]
@@ -135,7 +135,7 @@ pub struct DebugTrajectoryRawEntry {
     pub kind: String,
     pub frame_type: Option<String>,
     pub agent_path: Vec<String>,
-    pub trace_id: Option<i64>,
+    pub trace_id: Option<String>,
     pub summary: String,
     pub payload: Option<String>,
     pub original_bytes: u32,
@@ -158,7 +158,7 @@ pub struct DebugTrajectoryTurn {
     pub tokens: Option<EventTokens>,
     pub silent_errors: Vec<String>,
     #[serde(default)]
-    pub trace_ids: Vec<i64>,
+    pub trace_ids: Vec<String>,
 }
 
 #[skip_serializing_none]
@@ -179,7 +179,7 @@ pub struct DebugTrajectorySubagentNode {
     pub started_at: Option<Millis>,
     pub ended_at: Option<Millis>,
     #[serde(default)]
-    pub trace_ids: Vec<i64>,
+    pub trace_ids: Vec<String>,
 }
 
 #[skip_serializing_none]

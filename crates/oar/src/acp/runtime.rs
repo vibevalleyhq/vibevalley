@@ -432,6 +432,7 @@ impl Runtime for AcpRuntime {
             let Connected { shared, opened } = self.connect(&opts, false).await?;
             let recorder = Recorder::start(file, &self.spec.id, &opened.session_id, &opts.cwd, opened.model.as_deref());
             let core = SessionCore::new(&self.spec.id, &opened.session_id, recorder);
+            core.set_session_trace_id(opts.trace_id.clone());
             if opts.resume.is_some() && self.flavor() == AcpFlavor::Generic {
                 core.resume_meter(&Value::Null, "acp_resume_baseline_unknown");
             }
