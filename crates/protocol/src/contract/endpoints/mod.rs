@@ -12,6 +12,7 @@ mod memory;
 mod note;
 mod provider;
 mod repo;
+mod resources;
 mod runtime;
 mod session;
 mod setting;
@@ -22,6 +23,7 @@ mod voice;
 use crate::wire::Endpoint;
 
 pub use self::id::EndpointId;
+pub use self::resources::{EndpointKind, EndpointResources};
 pub use self::subscription::{SUBSCRIPTIONS, subscriptions};
 
 const ENDPOINT_GROUPS: &[&[Endpoint]] = &[
