@@ -390,7 +390,7 @@ impl Driver for ScriptedDriver {
             let answers_rx = Arc::clone(&self.answers_rx);
             let core = self.core.clone();
             let prompt = render_text(&content);
-            vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+            self.core.tasks().spawn_named("oar.scripted_turn", async move {
                 let steps = match computed {
                     None => steps,
                     Some(turn) => {

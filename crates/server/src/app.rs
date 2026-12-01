@@ -67,6 +67,7 @@ pub struct TestInternals<'a> {
 /// Assembled server handle returned by [`create_app`].
 pub struct App {
     router: Arc<Router>,
+    home_lock: std::sync::Mutex<Option<crate::home::HomeLock>>,
 }
 
 impl App {
@@ -122,6 +123,7 @@ impl App {
         self.router.close_subscriptions();
         self.router.remote.close_async().await;
         self.router.core.close_all_async().await;
+        *self.home_lock.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -146,6 +148,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     let boot_started = std::time::Instant::now();
     install_tls();
     apply_env_overrides(&mut config);
+    let home_lock = crate::home::acquire_lock(&config.home).map_err(StartError::from_home_lock)?;
     let ctx = open_context(&config).await?;
     let active_subscriptions = Arc::new(AtomicUsize::new(0));
 
@@ -363,5 +366,82 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     core.board.refresh_queue_async().await.map_err(|e| failed("the queue")(&e))?;
     remote.restore_if_enabled_async(router.clone()).await;
 
-    Ok(App { router })
+    Ok(App {
+        router,
+        home_lock: std::sync::Mutex::new(Some(home_lock)),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_config(dir: &std::path::Path) -> Config {
+        let mut registry = vibevalley_oar::Registry::new();
+        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+        Config {
+            registry: Some(Arc::new(registry)),
+            probe_runtimes: false,
+            orchestrator_listens: false,
+            link_previews: false,
+            ..Config::under(dir)
+        }
+    }
+
+    #[test]
+    fn second_instance_on_same_home_fails_with_already_running() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let first = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
+        let err = match vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))) {
+            Ok(_) => panic!("second instance on same home must fail"),
+            Err(err) => err,
+        };
+        assert_eq!(err.kind, StartErrorKind::AlreadyRunning);
+
+        vibevalley_kit::rt::block_on(first.close());
+        let second = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).expect("lock released after close");
+        vibevalley_kit::rt::block_on(second.close());
+    }
+
+    #[test]
+    fn reopen_reaps_surviving_orphan_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let first = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
+        let run_id = vibevalley_kit::rt::block_on(first.test_internals().runtime.session_engine().begin_run_async(
+            "orphan-session",
+            vibevalley_protocol::RunTrigger {
+                kind: vibevalley_protocol::RunTriggerKind::Runtime,
+                message: None,
+                channel: None,
+                cron: None,
+                missed: None,
+            },
+        ))
+        .unwrap();
+
+        // Spawn an isolated process group held outside `first` to simulate a crash where
+        // `LineChild::drop` never ran, and register its pgid in `session_run`.
+        let mut cmd = tokio::process::Command::new("sleep");
+        cmd.arg("60");
+        let mut orphan = {
+            let _enter = vibevalley_kit::rt::handle().enter();
+            vibevalley_oar::spawn_in_process_group(&mut cmd).expect("spawn orphan sleep")
+        };
+        let pgid = orphan.id().expect("orphan pid");
+        vibevalley_kit::rt::block_on(first.test_internals().service.session.set_run_pgid(&run_id, Some(pgid))).unwrap();
+        vibevalley_kit::rt::block_on(first.close());
+
+        // Rebooting the server must reap the surviving process group before session reconciliation.
+        let second = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
+        let status = vibevalley_kit::rt::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(3), orphan.wait()).await })
+            .expect("orphan process group must be terminated on boot")
+            .expect("wait on orphan");
+        assert!(!status.success(), "orphan should exit via signal, got {status}");
+
+        let remaining = vibevalley_kit::rt::block_on(second.test_internals().service.session.active_run_pgids()).unwrap();
+        assert!(remaining.is_empty(), "pgid must be cleared after boot reap: {remaining:?}");
+        vibevalley_kit::rt::block_on(second.close());
+    }
 }

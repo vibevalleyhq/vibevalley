@@ -1,0 +1,214 @@
+//! Deferred macOS application termination (`applicationShouldTerminate:` -> `NSTerminateLater`).
+//!
+//! GPUI's built-in `on_app_quit` runs inside `applicationWillTerminate:` with a fixed
+//! 200ms `SHUTDOWN_TIMEOUT`, which truncates the embedded server's 15s graceful drain
+//! (`App::close`). Installing `applicationShouldTerminate:` on GPUI's `NSApplicationDelegate`
+//! class lets AppKit wait asynchronously (`NSTerminateLater`) until `Running::shutdown_async`
+//! completes (bounded by `vibevalley_server::SHUTDOWN_BUDGET`), then replies with
+//! `[NSApp replyToApplicationShouldTerminate:YES]`.
+
+use std::ffi::c_void;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Duration;
+
+use objc2::runtime::{AnyObject, Bool, Imp, Sel};
+use objc2::{msg_send, sel};
+use objc2_app_kit::NSApplication;
+use objc2_foundation::MainThreadMarker;
+
+/// `NSApplicationTerminateReply::NSTerminateNow`
+const NS_TERMINATE_NOW: usize = 1;
+/// `NSApplicationTerminateReply::NSTerminateLater`
+const NS_TERMINATE_LATER: usize = 2;
+
+const STATE_IDLE: u8 = 0;
+const STATE_IN_PROGRESS: u8 = 1;
+const STATE_DONE: u8 = 2;
+
+type ShutdownFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+type TakeShutdown = Box<dyn Fn() -> Option<ShutdownFuture> + Send + Sync>;
+
+struct TerminationHook {
+    budget: Duration,
+    take_shutdown: TakeShutdown,
+    state: AtomicU8,
+}
+
+static HOOK: OnceLock<TerminationHook> = OnceLock::new();
+
+// SAFETY: libdispatch's main queue global symbol and `dispatch_async_f` are part of macOS libSystem.
+unsafe extern "C" {
+    static _dispatch_main_q: c_void;
+    fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Decision {
+    TerminateNow,
+    TerminateLater,
+}
+
+impl TerminationHook {
+    fn decide(&self, spawn_and_reply: impl FnOnce(Duration, ShutdownFuture)) -> Decision {
+        match self.state.load(Ordering::SeqCst) {
+            STATE_DONE => return Decision::TerminateNow,
+            STATE_IN_PROGRESS => return Decision::TerminateLater,
+            _ => {}
+        }
+        if self
+            .state
+            .compare_exchange(STATE_IDLE, STATE_IN_PROGRESS, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return if self.state.load(Ordering::SeqCst) == STATE_DONE {
+                Decision::TerminateNow
+            } else {
+                Decision::TerminateLater
+            };
+        }
+        let Some(fut) = (self.take_shutdown)() else {
+            self.state.store(STATE_DONE, Ordering::SeqCst);
+            return Decision::TerminateNow;
+        };
+        spawn_and_reply(self.budget, fut);
+        Decision::TerminateLater
+    }
+}
+
+extern "C" fn reply_terminate_yes(_: *mut c_void) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: Called on `_dispatch_main_q` in response to `NSTerminateLater`.
+    unsafe {
+        let _: () = msg_send![&*app, replyToApplicationShouldTerminate: Bool::YES];
+    }
+}
+
+extern "C-unwind" fn application_should_terminate(_this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> usize {
+    let Some(hook) = HOOK.get() else {
+        return NS_TERMINATE_NOW;
+    };
+    let decision = hook.decide(|budget, fut| {
+        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+            if tokio::time::timeout(budget, fut).await.is_err() {
+                tracing::warn!(
+                    budget_secs = budget.as_secs(),
+                    "desktop deferred termination timed out waiting for server shutdown"
+                );
+            }
+            if let Some(hook) = HOOK.get() {
+                hook.state.store(STATE_DONE, Ordering::SeqCst);
+            }
+            // SAFETY: `_dispatch_main_q` is Apple's static main dispatch queue; `reply_terminate_yes` takes no context.
+            unsafe {
+                dispatch_async_f((&raw const _dispatch_main_q).cast::<c_void>(), std::ptr::null_mut(), reply_terminate_yes);
+            }
+        });
+    });
+    match decision {
+        Decision::TerminateNow => NS_TERMINATE_NOW,
+        Decision::TerminateLater => NS_TERMINATE_LATER,
+    }
+}
+
+/// Installs `applicationShouldTerminate:` on the active `NSApplication`'s delegate class
+/// so Cmd+Q / Menu Quit / Dock Quit / `cx.quit()` wait for `take_shutdown` up to `budget`.
+pub fn install_deferred_termination(budget: Duration, take_shutdown: impl Fn() -> Option<ShutdownFuture> + Send + Sync + 'static) {
+    let _ = HOOK.set(TerminationHook {
+        budget,
+        take_shutdown: Box::new(take_shutdown),
+        state: AtomicU8::new(STATE_IDLE),
+    });
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        tracing::warn!("install_deferred_termination called off the main thread");
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: Reading `NSApp.delegate` on the main thread returns the GPUI delegate installed by `app.run`.
+    let delegate: *mut AnyObject = unsafe { msg_send![&*app, delegate] };
+    if delegate.is_null() {
+        tracing::warn!("NSApplication has no delegate; deferred termination not installed");
+        return;
+    }
+    // SAFETY: `delegate` is a valid non-null ObjC object; `class_addMethod` registers
+    // `applicationShouldTerminate:` (encoding `Q@:@`: `NSUInteger (id, SEL, id)`) if not already present.
+    unsafe {
+        let cls = objc2::ffi::object_getClass(delegate.cast()).cast_mut();
+        if !cls.is_null() {
+            let imp: Imp = std::mem::transmute(application_should_terminate as extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize);
+            let added = objc2::ffi::class_addMethod(cls, sel!(applicationShouldTerminate:), imp, c"Q@:@".as_ptr());
+            if !added.as_bool() {
+                tracing::debug!("applicationShouldTerminate: already present on delegate class");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn terminates_immediately_when_no_shutdown_work_is_pending() {
+        let hook = TerminationHook {
+            budget: Duration::from_secs(16),
+            take_shutdown: Box::new(|| None),
+            state: AtomicU8::new(STATE_IDLE),
+        };
+        let spawned = Arc::new(AtomicUsize::new(0));
+        let s = spawned.clone();
+        assert_eq!(
+            hook.decide(|_, _| {
+                s.fetch_add(1, Ordering::SeqCst);
+            }),
+            Decision::TerminateNow
+        );
+        assert_eq!(spawned.load(Ordering::SeqCst), 0);
+        assert_eq!(hook.state.load(Ordering::SeqCst), STATE_DONE);
+    }
+
+    #[test]
+    fn defers_once_and_returns_now_after_completion() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let c = calls.clone();
+        let hook = TerminationHook {
+            budget: Duration::from_secs(16),
+            take_shutdown: Box::new(move || {
+                c.fetch_add(1, Ordering::SeqCst);
+                Some(Box::pin(async {}))
+            }),
+            state: AtomicU8::new(STATE_IDLE),
+        };
+        let spawned = Arc::new(AtomicUsize::new(0));
+        let s1 = spawned.clone();
+        assert_eq!(
+            hook.decide(|budget, _| {
+                assert_eq!(budget, Duration::from_secs(16));
+                s1.fetch_add(1, Ordering::SeqCst);
+            }),
+            Decision::TerminateLater
+        );
+        // Repeated quit request while draining must stay TerminateLater without re-invoking take_shutdown.
+        let s2 = spawned.clone();
+        assert_eq!(
+            hook.decide(|_, _| {
+                s2.fetch_add(1, Ordering::SeqCst);
+            }),
+            Decision::TerminateLater
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(spawned.load(Ordering::SeqCst), 1);
+
+        // Once shutdown finishes, subsequent check returns TerminateNow.
+        hook.state.store(STATE_DONE, Ordering::SeqCst);
+        assert_eq!(hook.decide(|_, _| unreachable!()), Decision::TerminateNow);
+    }
+}

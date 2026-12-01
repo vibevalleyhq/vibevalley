@@ -856,6 +856,9 @@ impl CodexDriver {
 }
 
 impl Driver for CodexDriver {
+    fn process_group_id(&self) -> Option<u32> {
+        self.shared.proc.pid()
+    }
     fn read_subagent<'a>(&'a self, thread_id: &'a str, turn_id: Option<&'a str>) -> BoxFuture<'a, Result<crate::SubagentSnapshot>> {
         Box::pin(async move {
             let reply = self

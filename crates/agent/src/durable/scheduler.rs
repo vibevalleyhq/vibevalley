@@ -154,6 +154,7 @@ struct Engine {
     max_workers: usize,
     wake: Notify,
     shutdown: CancellationToken,
+    tasks: vibevalley_kit::task::TaskGroup,
 }
 
 struct Owner {
@@ -180,6 +181,7 @@ impl Owner {
             let _ = handle.await;
         }
         wait_idle(&self.engine).await;
+        let _ = self.engine.tasks.shutdown(std::time::Duration::from_secs(2)).await;
     }
 }
 
@@ -221,10 +223,10 @@ impl Scheduler {
             max_workers: if max_workers == 0 { 32 } else { max_workers },
             wake: Notify::new(),
             shutdown: CancellationToken::new(),
+            tasks: vibevalley_kit::task::TaskGroup::new(),
         });
-        let handle = vibevalley_kit::rt::current_or_global_handle();
         let e = Arc::clone(&engine);
-        let coordinator = handle.spawn(run_scheduler(e, changes));
+        let coordinator = engine.tasks.spawn_named("agent.durable.coordinator", run_scheduler(e, changes));
         Self(Arc::new(Owner {
             engine,
             coordinator: Mutex::new(Some(coordinator)),
@@ -596,7 +598,6 @@ async fn dispatch(e: &Arc<Engine>) -> Result<Option<Duration>> {
         })
         .await?;
 
-    let handle = vibevalley_kit::rt::current_or_global_handle();
     for (task, signal, children) in claimed {
         let cancel = e.shutdown.child_token();
         let handler = {
@@ -612,7 +613,7 @@ async fn dispatch(e: &Arc<Engine>) -> Result<Option<Duration>> {
             store: e.store.clone(),
             cancel,
         };
-        handle.spawn(async move {
+        e.tasks.spawn_named("agent.durable.task", async move {
             let started_ms = engine.store.now_ms();
             let attempt = tc.task.restart_count.saturating_add(1);
             let resumed = tc.task.restart_count > 0 || !tc.task.checkpoint.is_null();

@@ -79,6 +79,9 @@ impl SessionEngine {
             .map_err(RuntimeError::Store)?;
         self.0.extras.lock().insert(session.into(), saved_extra);
         drop(_extra_guard);
+        if let Some(pgid) = self.0.live.get(session).and_then(|agent| agent.process_group_id()) {
+            let _ = self.0.host.session_run_set_pgid(&id, Some(pgid)).await;
+        }
         self.record_async(session, Step::RunStarted { run: id.clone() }).await;
         Ok(id)
     }

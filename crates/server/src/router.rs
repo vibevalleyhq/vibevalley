@@ -11,6 +11,7 @@ use serde_json::Value;
 use vibevalley_protocol::{ApiError, BizCode, Caller, EndpointId, EndpointId as E, Envelope, LiveEvent, NativeEndpointId, Op, SUBSCRIPTIONS, SliceKind, ops};
 
 pub(crate) use self::glue::AppCore;
+pub use self::glue::SHUTDOWN_BUDGET;
 use crate::context::{SliceSubscription, bridge_live_receiver};
 use crate::gateway::api::{
     BoxFuture, CallerContext, GatewayMeta, GatewayPorts, Server, SharedFaultGate, SharedHostDebug, decode, dispatch_boundary_async, flush_and_snapshot_json,

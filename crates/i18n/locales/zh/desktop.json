@@ -85,10 +85,12 @@
     "inspectingHint": "点击页面或画布元素以检视 · 按 Esc 取消"
   },
   "startup": {
+    "titleAlreadyRunning": "已有实例在运行",
     "titleSchema": "数据库结构不匹配",
     "titleFailed": "VibeValley 无法启动",
     "titleLogs": "启动日志",
     "subtitle": "通道 {channel} · v{version}",
+    "alreadyRunningSummary": "已有实例正在使用数据目录 {home}。请先关闭已有实例，或改用其他 VIBEVALLEY_HOME。",
     "schemaSummary": "检测到数据库 {path} 的表结构与当前版本不匹配，或来自尚未接入迁移跟踪的旧版本。",
     "schemaSummaryNoPath": "检测到当前数据库的表结构与当前版本不匹配，或来自尚未接入迁移跟踪的旧版本。",
     "genericSummary": "服务启动失败：{summary}",

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::vdp::VdpEndpointInfo;
 
 pub const SERVER_FILE: &str = "server.json";
+pub const LOCK_FILE: &str = "server.lock";
 pub const DEBUG_FILE: &str = "debug.json";
 pub const SETTINGS_FILE: &str = "settings.json";
 
@@ -236,6 +237,85 @@ pub fn home() -> PathBuf {
     let env_home = std::env::var_os("VIBEVALLEY_HOME");
     let user_home = std::env::var_os("HOME").map(PathBuf::from);
     home_from(env_home.as_deref(), user_home.as_deref(), current_channel())
+}
+
+/// Error returned by [`acquire_lock`].
+#[derive(Debug)]
+pub enum HomeLockError {
+    /// Another VibeValley instance already holds the exclusive `flock` on `path`.
+    AlreadyLocked { path: PathBuf, pid: Option<u32> },
+    /// Filesystem error creating `home` or opening/locking `server.lock`.
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for HomeLockError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::AlreadyLocked { path, pid: Some(pid) } => {
+                write!(f, "another VibeValley instance (pid {pid}) already holds {}", path.display())
+            }
+            Self::AlreadyLocked { path, pid: None } => {
+                write!(f, "another VibeValley instance already holds {}", path.display())
+            }
+            Self::Io(err) => write!(f, "could not lock home directory: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for HomeLockError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::AlreadyLocked { .. } => None,
+            Self::Io(err) => Some(err),
+        }
+    }
+}
+
+/// Exclusive advisory `flock` guard on `$VIBEVALLEY_HOME/server.lock`.
+/// Released automatically on drop or process exit/crash; the lock file itself is
+/// intentionally left on disk to avoid the classic unlink-while-locked inode race.
+#[derive(Debug)]
+pub struct HomeLock {
+    _file: std::fs::File,
+    path: PathBuf,
+}
+
+impl HomeLock {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// Acquires an exclusive non-blocking `flock` on `<home>/server.lock`.
+pub fn acquire_lock(home: &Path) -> Result<HomeLock, HomeLockError> {
+    use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    std::fs::create_dir_all(home).map_err(HomeLockError::Io)?;
+    let path = home.join(LOCK_FILE);
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&path)
+        .map_err(HomeLockError::Io)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            let mut text = String::new();
+            let _ = file.read_to_string(&mut text);
+            let pid = text.trim().parse::<u32>().ok();
+            return Err(HomeLockError::AlreadyLocked { path, pid });
+        }
+        Err(std::fs::TryLockError::Error(err)) => return Err(HomeLockError::Io(err)),
+    }
+    let _ = file.set_len(0);
+    let _ = file.seek(SeekFrom::Start(0));
+    let _ = writeln!(file, "{}", std::process::id());
+    let _ = file.flush();
+    Ok(HomeLock { _file: file, path })
 }
 
 /// Says where this server listens until the returned guard is dropped.
@@ -660,5 +740,18 @@ mod tests {
             empty_dir.path().to_path_buf(),
         ]);
         assert_eq!(found, vec![live_info]);
+    }
+
+    #[test]
+    fn acquire_lock_rejects_second_holder_until_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = acquire_lock(dir.path()).expect("first lock succeeds");
+        match acquire_lock(dir.path()) {
+            Err(HomeLockError::AlreadyLocked { pid, .. }) => assert_eq!(pid, Some(std::process::id())),
+            other => panic!("expected AlreadyLocked, got {other:?}"),
+        }
+        drop(first);
+        let second = acquire_lock(dir.path()).expect("second lock succeeds after release");
+        assert_eq!(second.path(), dir.path().join(LOCK_FILE));
     }
 }

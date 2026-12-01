@@ -274,6 +274,14 @@ impl RuntimeHost for ServerRuntimeHost {
         Box::pin(async move { self.ctx.service.session.run(run_id).await.map_err(|e| e.to_string()) })
     }
 
+    fn session_run_set_pgid<'a>(&'a self, run_id: &'a str, pgid: Option<u32>) -> RuntimeBoxFuture<'a, std::result::Result<(), String>> {
+        Box::pin(async move { self.ctx.service.session.set_run_pgid(run_id, pgid).await.map_err(|e| e.to_string()) })
+    }
+
+    fn session_run_active_pgids<'a>(&'a self) -> RuntimeBoxFuture<'a, std::result::Result<Vec<(String, u32)>, String>> {
+        Box::pin(async move { self.ctx.service.session.active_run_pgids().await.map_err(|e| e.to_string()) })
+    }
+
     fn session_list_events_tail<'a>(
         &'a self,
         id: &'a str,

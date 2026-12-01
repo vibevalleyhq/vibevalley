@@ -484,21 +484,23 @@ async fn put_run_impl<C: ConnectionTrait>(db: &C, r: &Run) -> DbResult<()> {
         fix: Set(r.fix.map(Into::into)),
         ..Default::default()
     };
-    let on_conflict = OnConflict::column(session_run::Column::Id)
-        .update_columns([
-            session_run::Column::Session,
-            session_run::Column::TriggeredBy,
-            session_run::Column::Heard,
-            session_run::Column::StartedAt,
-            session_run::Column::EndedAt,
-            session_run::Column::Outcome,
-            session_run::Column::Summary,
-            session_run::Column::Spent,
-            session_run::Column::NeedsReconciliation,
-            session_run::Column::Fix,
-        ])
-        .to_owned();
-    session_run::Entity::insert(model).on_conflict(on_conflict).exec(db).await?;
+    let mut on_conflict = OnConflict::column(session_run::Column::Id);
+    on_conflict.update_columns([
+        session_run::Column::Session,
+        session_run::Column::TriggeredBy,
+        session_run::Column::Heard,
+        session_run::Column::StartedAt,
+        session_run::Column::EndedAt,
+        session_run::Column::Outcome,
+        session_run::Column::Summary,
+        session_run::Column::Spent,
+        session_run::Column::NeedsReconciliation,
+        session_run::Column::Fix,
+    ]);
+    if r.ended_at.is_some() {
+        on_conflict.value(session_run::Column::Pgid, Expr::value(Option::<i64>::None));
+    }
+    session_run::Entity::insert(model).on_conflict(on_conflict.to_owned()).exec(db).await?;
     Ok(())
 }
 
@@ -824,6 +826,30 @@ impl SessionService {
 
     pub async fn put_run_in_tx(&self, tx: &Tx, run: &Run) -> DbResult<()> {
         put_run_impl(tx, run).await
+    }
+
+    pub async fn set_run_pgid(&self, run_id: &str, pgid: Option<u32>) -> DbResult<()> {
+        let value = pgid.map(i64::from);
+        Update::many(session_run::Entity)
+            .col_expr(session_run::Column::Pgid, Expr::value(value))
+            .filter(session_run::Column::Id.eq(run_id))
+            .exec(self.db.write_conn())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn active_run_pgids(&self) -> DbResult<Vec<(String, u32)>> {
+        let rows: Vec<(String, Option<i64>)> = session_run::Entity::find()
+            .select_only()
+            .columns([session_run::Column::Id, session_run::Column::Pgid])
+            .filter(session_run::Column::Pgid.is_not_null())
+            .into_tuple()
+            .all(self.db.read_conn())
+            .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, pgid)| pgid.and_then(|p| u32::try_from(p).ok()).map(|p| (id, p)))
+            .collect())
     }
 
     /// Atomically persists batched dirty events across multiple sessions in one write transaction.

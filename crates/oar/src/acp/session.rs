@@ -74,6 +74,7 @@ pub(super) struct Shared {
     pub(super) runtime_id: String,
     pub(super) flavor: AcpFlavor,
     pub(super) proc: ChildProcess,
+    pub(super) tasks: vibevalley_kit::task::TaskGroup,
     pub(super) core: OnceLock<Arc<SessionCore>>,
     pub(super) acp_session: OnceLock<String>,
     pub(super) session_title: Mutex<Option<String>>,

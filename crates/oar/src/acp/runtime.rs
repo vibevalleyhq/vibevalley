@@ -48,6 +48,9 @@ impl AcpDriver {
 }
 
 impl Driver for AcpDriver {
+    fn process_group_id(&self) -> Option<u32> {
+        self.shared.proc.pid()
+    }
     fn read_subagent<'a>(&'a self, thread_id: &'a str, turn_id: Option<&'a str>) -> BoxFuture<'a, Result<SubagentSnapshot>> {
         Box::pin(self.shared.read_subagent(thread_id, turn_id))
     }
@@ -226,6 +229,7 @@ impl AcpRuntime {
             runtime_id: self.spec.id.clone(),
             flavor,
             proc: ChildProcess::new(),
+            tasks: vibevalley_kit::task::TaskGroup::new(),
             core: OnceLock::new(),
             acp_session: OnceLock::new(),
             session_title: Mutex::new(None),
@@ -303,15 +307,10 @@ impl AcpRuntime {
             on_exit,
         )?;
         shared.proc.attach(child.clone());
-        vibevalley_kit::rt::current_or_global_handle().spawn(run_connection(
-            shared.clone(),
-            child.clone(),
-            incoming_rx,
-            opts.clone(),
-            probe_models,
-            commands_rx,
-            ready_tx,
-        ));
+        shared.tasks.spawn_named(
+            "oar.acp_connection",
+            run_connection(shared.clone(), child.clone(), incoming_rx, opts.clone(), probe_models, commands_rx, ready_tx),
+        );
         match tokio::time::timeout(opts.request_timeout.unwrap_or(OPEN_TIMEOUT), ready_rx.recv()).await {
             Ok(Some(Ok(opened))) => {
                 if flavor == AcpFlavor::Antigravity

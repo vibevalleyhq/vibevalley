@@ -153,7 +153,7 @@ pub(super) struct Inner {
     events: broadcast::Sender<SessionLifecycleEvent>,
     doing_events: broadcast::Sender<(String, Millis, Doing)>,
     permission_events: broadcast::Sender<PermissionEvent>,
-    live: SessionGenerationTable<Arc<dyn vibevalley_oar::Session>>,
+    pub(super) live: SessionGenerationTable<Arc<dyn vibevalley_oar::Session>>,
     pub(super) extras: Mutex<HashMap<String, SessionExtra>>,
     door: DoorRegistry,
     rounds: OnceLock<Box<dyn Rounds>>,
@@ -681,6 +681,9 @@ impl SessionEngine {
             let _ = self.dismiss_async(&session.id).await;
             return Err(e.into());
         }
+        if let Some(pgid) = agent.process_group_id() {
+            let _ = self.0.host.session_run_set_pgid(&run, Some(pgid)).await;
+        }
         Ok((session.id, run))
     }
 
@@ -1039,6 +1042,9 @@ impl SessionEngine {
                 )
                 .await;
                 Self::prompt_run_async(&agent, session.machine.is_some(), &run, &words).await?;
+                if let Some(pgid) = agent.process_group_id() {
+                    let _ = self.0.host.session_run_set_pgid(&run, Some(pgid)).await;
+                }
                 Ok((session.id.clone(), run))
             }
             None => {

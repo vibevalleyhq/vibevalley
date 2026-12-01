@@ -24,6 +24,7 @@ pub struct Model {
     pub subagent_summary: Option<DbJson<SessionSubagents>>,
     pub needs_reconciliation: bool,
     pub fix: Option<DbMissing>,
+    pub pgid: Option<i64>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

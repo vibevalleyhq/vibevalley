@@ -60,7 +60,8 @@ impl AbortWatchdog {
     {
         let this = Arc::clone(self);
         let turn = this.turns_finished.load(Ordering::SeqCst);
-        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+        let tasks = core.tasks().clone();
+        tasks.spawn_named("oar.abort_watchdog", async move {
             let deadline = tokio::time::Instant::now() + grace;
             loop {
                 let notified = this.turn_done.notified();
@@ -203,6 +204,44 @@ pub async fn reap_process_group(child: &mut Child, pid: u32, grace: Duration) ->
     child.wait().await.ok()
 }
 
+/// Spawns `command` in its own OS process group (`process_group(0)`) with
+/// `kill_on_drop(true)`. Centralized here so workspace Clippy rules restrict
+/// `process_group` to `oar::process`.
+pub fn spawn_in_process_group(command: &mut Command) -> std::io::Result<Child> {
+    #[allow(clippy::disallowed_methods, reason = "oar::process owns subprocess process-group isolation")]
+    command.process_group(0).kill_on_drop(true).spawn()
+}
+
+/// Reaps a surviving orphan process group (`pgid`) left behind by a previous crashed
+/// server instance: sends `SIGTERM`, waits up to `grace` polling `killpg(pgid, None)`,
+/// and escalates to `SIGKILL` if any member remains alive. Returns `true` if the
+/// process group was alive when checked.
+pub async fn reap_orphan_process_group(pgid: u32, grace: Duration) -> bool {
+    if pgid == std::process::id() {
+        return false;
+    }
+    let Some(pgid) = pgid_of(pgid) else {
+        return false;
+    };
+    if killpg(pgid, None) == Err(Errno::ESRCH) {
+        return false;
+    }
+    let _ = killpg(pgid, Signal::SIGTERM);
+    let deadline = tokio::time::Instant::now() + grace;
+    loop {
+        if killpg(pgid, None) == Err(Errno::ESRCH) {
+            return true;
+        }
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50).min(deadline - now)).await;
+    }
+    let _ = killpg(pgid, Signal::SIGKILL);
+    true
+}
+
 /// Captured output of a bounded-timeout subprocess run.
 #[derive(Debug, Clone)]
 pub struct CommandOutput {
@@ -280,6 +319,7 @@ async fn drain_pipe_task(mut task: tokio::task::JoinHandle<(Vec<u8>, bool)>, dea
 ///
 /// Returns `Err(io::Error)` only when spawning or waiting fails (preserving `ErrorKind::NotFound`).
 pub async fn run_output_with_timeout(mut command: Command, timeout: Duration, max_bytes: Option<usize>) -> std::io::Result<CommandOutput> {
+    #[allow(clippy::disallowed_methods, reason = "oar::process owns subprocess process-group isolation")]
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -484,6 +524,7 @@ struct LineChildInner {
     killed: AtomicBool,
     kill_notify: Notify,
     exit_rx: watch::Receiver<Option<Option<ExitStatus>>>,
+    tasks: vibevalley_kit::task::TaskGroup,
 }
 
 impl LineChildInner {
@@ -521,6 +562,10 @@ impl Drop for LineChild {
 }
 
 impl LineChild {
+    pub(crate) fn pid(&self) -> u32 {
+        self.inner.pid
+    }
+
     pub(crate) fn spawn<FL, FE>(
         spec: Spawn<'_>,
         mut on_line: impl FnMut(String) -> FL + Send + 'static,
@@ -531,6 +576,7 @@ impl LineChild {
         FE: std::future::Future<Output = ()> + Send + 'static,
     {
         let mut command = Command::new(spec.binary);
+        #[allow(clippy::disallowed_methods, reason = "oar::process owns subprocess process-group isolation")]
         command
             .args(&spec.args)
             .current_dir(spec.cwd)
@@ -581,6 +627,7 @@ impl LineChild {
             killed: AtomicBool::new(false),
             kill_notify: Notify::new(),
             exit_rx,
+            tasks: vibevalley_kit::task::TaskGroup::new(),
         });
 
         let this = Arc::new(Self {
@@ -590,7 +637,7 @@ impl LineChild {
 
         // Task A: exclusively owns `Child` and reaps the process group on exit, kill, or stdout EOF.
         let reaper_inner = inner.clone();
-        rt.spawn(async move {
+        inner.tasks.spawn_named("oar.child.reaper", async move {
             let status = tokio::select! {
                 res = child.wait() => {
                     let status = res.ok();
@@ -635,7 +682,7 @@ impl LineChild {
         // Task B: captures the rolling 40-line stderr tail asynchronously.
         let stderr_task = stderr.map(|stderr| {
             let stderr_inner = inner.clone();
-            rt.spawn(async move {
+            inner.tasks.spawn_named("oar.child.stderr", async move {
                 let mut lines = BufReader::new(stderr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     let mut tail = stderr_inner.stderr_tail.lock();
@@ -649,7 +696,7 @@ impl LineChild {
 
         // Task C: streams stdout lines into `on_line`, then waits for exit + stderr before `on_exit`.
         let reader_inner = inner.clone();
-        rt.spawn(async move {
+        inner.tasks.spawn_named("oar.child.stdout", async move {
             let mut lines = BufReader::new(stdout);
             let mut buffer = Vec::new();
             loop {

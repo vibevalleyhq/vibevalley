@@ -85,10 +85,12 @@
     "inspectingHint": "Click an element to inspect · Esc to cancel"
   },
   "startup": {
+    "titleAlreadyRunning": "Already Running",
     "titleSchema": "Database Schema Mismatch",
     "titleFailed": "VibeValley Failed to Start",
     "titleLogs": "Startup Logs",
     "subtitle": "{channel} · v{version}",
+    "alreadyRunningSummary": "Another VibeValley instance is already running for {home}. Close it first or use a different VIBEVALLEY_HOME.",
     "schemaSummary": "The database at {path} does not match this build's schema, or comes from an older build without migration tracking.",
     "schemaSummaryNoPath": "The database does not match this build's schema, or comes from an older build without migration tracking.",
     "genericSummary": "Startup failed: {summary}",

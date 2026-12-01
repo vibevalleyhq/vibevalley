@@ -129,6 +129,7 @@ impl Config {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartErrorKind {
+    AlreadyRunning,
     DatabaseSchema,
     Database,
     Storage,
@@ -150,6 +151,21 @@ impl StartError {
             message: message.into(),
             detail: None,
             db_path: None,
+        }
+    }
+
+    pub(crate) fn from_home_lock(err: crate::home::HomeLockError) -> Self {
+        match err {
+            crate::home::HomeLockError::AlreadyLocked { path, pid } => Self {
+                kind: StartErrorKind::AlreadyRunning,
+                message: match pid {
+                    Some(pid) => format!("already running (pid {pid})"),
+                    None => "already running".to_string(),
+                },
+                detail: Some(format!("exclusive lock held on {}", path.display())),
+                db_path: None,
+            },
+            crate::home::HomeLockError::Io(io_err) => Self::new(StartErrorKind::Boot, format!("home lock: {io_err}")),
         }
     }
 

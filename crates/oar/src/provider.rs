@@ -85,6 +85,10 @@ impl ChildProcess {
         let _ = self.child.set(child);
     }
 
+    pub(crate) fn pid(&self) -> Option<u32> {
+        self.child.get().map(|c| c.pid())
+    }
+
     pub(crate) fn require(&self, label: &str) -> Result<&Arc<LineChild>> {
         self.child.get().ok_or_else(|| AgentError::Io(format!("{label} is not running")))
     }

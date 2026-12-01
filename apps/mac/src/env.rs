@@ -51,6 +51,7 @@ pub fn devtools_enabled() -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartupFailureKind {
+    AlreadyRunning,
     DatabaseSchema,
     Database,
     ServerBoot,
@@ -62,6 +63,7 @@ pub enum StartupFailureKind {
 impl StartupFailureKind {
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::AlreadyRunning => "already_running",
             Self::DatabaseSchema => "database_schema",
             Self::Database => "database",
             Self::ServerBoot => "server_boot",
@@ -94,6 +96,7 @@ impl StartupFailure {
 
     pub fn from_start_error(err: &vibevalley_server::StartError, home_dir: PathBuf) -> Self {
         let kind = match err.kind {
+            vibevalley_server::StartErrorKind::AlreadyRunning => StartupFailureKind::AlreadyRunning,
             vibevalley_server::StartErrorKind::DatabaseSchema => StartupFailureKind::DatabaseSchema,
             vibevalley_server::StartErrorKind::Database => StartupFailureKind::Database,
             vibevalley_server::StartErrorKind::Storage | vibevalley_server::StartErrorKind::Boot => StartupFailureKind::ServerBoot,

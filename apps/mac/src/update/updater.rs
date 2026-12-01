@@ -557,6 +557,10 @@ impl Updater {
             return fail(staged, FailureKind::Install, format!("{}: {e}", script.display()));
         }
         use std::os::unix::process::CommandExt as _;
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "macOS self-update swap helper must intentionally outlive the terminating app process"
+        )]
         let spawned = std::process::Command::new("/bin/sh")
             .arg(&script)
             .arg(std::process::id().to_string())

@@ -230,6 +230,7 @@ pub struct SessionCore {
     session_id: Mutex<String>,
     state: Mutex<CoreState>,
     after_turn: Mutex<Option<TurnHook>>,
+    tasks: vibevalley_kit::task::TaskGroup,
 }
 
 pub(crate) struct FrameGuard<'a> {
@@ -281,7 +282,12 @@ impl SessionCore {
                 trace_id: None,
             }),
             after_turn: Mutex::new(None),
+            tasks: vibevalley_kit::task::TaskGroup::new(),
         })
+    }
+
+    pub fn tasks(&self) -> &vibevalley_kit::task::TaskGroup {
+        &self.tasks
     }
 
     fn lock(&self) -> MutexGuard<'_, CoreState> {
@@ -833,6 +839,9 @@ pub trait Driver: Send + Sync + 'static {
     fn session_title(&self) -> Option<String> {
         None
     }
+    fn process_group_id(&self) -> Option<u32> {
+        None
+    }
     /// Refuses content the runtime cannot take, before the turn is recorded.
     fn check_content(&self, _content: &[ContentBlock]) -> Result<()> {
         Ok(())
@@ -902,7 +911,8 @@ impl<D: Driver> CoreSession<D> {
 
     fn drain_queue(self: Arc<Self>) {
         if let Some(content) = self.core.next_queued() {
-            vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+            let tasks = self.core.tasks().clone();
+            tasks.spawn_named("oar.drain_queue", async move {
                 let _ = self.run_turn(content).await;
             });
         }
@@ -1114,6 +1124,10 @@ impl<D: Driver> Session for CoreSession<D> {
         self.core.session_id()
     }
 
+    fn process_group_id(&self) -> Option<u32> {
+        self.driver.process_group_id()
+    }
+
     fn control<'a>(&'a self, action: crate::ControlAction, arg: &'a str, input_id: &'a str, span_id: &'a str) -> BoxFuture<'a, Result<crate::ControlOutcome>> {
         self.control_with(action, arg, input_id, span_id, TurnOptions::default())
     }
@@ -1316,6 +1330,7 @@ impl<D: Driver> Session for CoreSession<D> {
             }
             self.driver.dispose().await;
             self.core.finish(None);
+            let _ = self.core.tasks().shutdown(std::time::Duration::from_secs(2)).await;
         })
     }
 
@@ -1329,6 +1344,7 @@ impl<D: Driver> Session for CoreSession<D> {
         }
         self.driver.signal_dispose();
         self.core.finish(None);
+        self.core.tasks().token().cancel();
     }
 }
 

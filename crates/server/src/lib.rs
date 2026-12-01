@@ -38,4 +38,4 @@ pub use crate::app::{App, Config, StartError, StartErrorKind, TestInternals, cre
 pub use crate::context::{Sink, SliceFeed, SliceFrame, SliceSubscription, install_tls, now};
 pub use crate::gateway::api::*;
 pub use crate::log::spawn_blocking_traced;
-pub use crate::router::Router;
+pub use crate::router::{Router, SHUTDOWN_BUDGET};

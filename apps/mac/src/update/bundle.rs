@@ -42,6 +42,10 @@ pub(super) fn merge_path_entries(existing: Option<&std::ffi::OsStr>, login: &std
 fn read_command_output_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Option<String> {
     use std::os::unix::process::CommandExt as _;
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "pre-Tokio macOS login shell PATH probe; reaped via read_child_stdout_with_timeout"
+    )]
     let mut child = std::process::Command::new(program)
         .args(args)
         .stdin(std::process::Stdio::null())

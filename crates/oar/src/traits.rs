@@ -51,6 +51,11 @@ pub trait Session: Send + Sync {
     fn resume_id(&self) -> Option<String> {
         Some(self.id())
     }
+    /// OS process group ID (`pgid`) of the backing child process, when this
+    /// session is driven by an isolated subprocess (`process_group(0)`).
+    fn process_group_id(&self) -> Option<u32> {
+        None
+    }
     /// Resolves the outcome of the specified child turn. Without its turn id,
     /// only thread identity is recoverable.
     fn read_subagent<'a>(&'a self, _thread_id: &'a str, _turn_id: Option<&'a str>) -> BoxFuture<'a, Result<SubagentSnapshot>> {

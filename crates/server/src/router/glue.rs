@@ -27,8 +27,10 @@ use crate::setting::Setting;
 use crate::storage::Storage;
 use crate::voice::Voice;
 
-const SHUTDOWN_DRAIN_GRACE: Duration = Duration::from_secs(10);
-const RUNTIME_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+pub const SHUTDOWN_DRAIN_GRACE: Duration = Duration::from_secs(10);
+pub const RUNTIME_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+/// Total upper bound for graceful server shutdown (module drain + runtime drain + 1s headroom).
+pub const SHUTDOWN_BUDGET: Duration = Duration::from_secs(16);
 
 pub(crate) struct AppCore {
     pub ctx: Arc<Context>,

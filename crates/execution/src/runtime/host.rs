@@ -88,6 +88,8 @@ pub trait RuntimeHost: Send + Sync + 'static {
     fn session_put_config<'a>(&'a self, id: &'a str, cfg: &'a SessionConfig) -> RuntimeBoxFuture<'a, Result<(), String>>;
     fn session_configs<'a>(&'a self) -> RuntimeBoxFuture<'a, Result<HashMap<String, SessionConfig>, String>>;
     fn session_run<'a>(&'a self, run_id: &'a str) -> RuntimeBoxFuture<'a, Result<Option<Run>, String>>;
+    fn session_run_set_pgid<'a>(&'a self, run_id: &'a str, pgid: Option<u32>) -> RuntimeBoxFuture<'a, Result<(), String>>;
+    fn session_run_active_pgids<'a>(&'a self) -> RuntimeBoxFuture<'a, Result<Vec<(String, u32)>, String>>;
 
     // ── Session events (Trajectory) ──
     fn session_list_events_tail<'a>(&'a self, id: &'a str, run_id: &'a str, limit: i64) -> RuntimeBoxFuture<'a, Result<Vec<SessionEvent>, String>>;

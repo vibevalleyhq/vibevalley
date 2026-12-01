@@ -146,6 +146,12 @@ fn main() {
         theme::Ui::apply(theme::Settings::default(), cx);
         shell::bind_keys(cx);
         hosted::BridgeHub::install(cx);
+        if cx.has_global::<serving::RunningServer>() {
+            let shutdown_handle = cx.global::<serving::RunningServer>().shutdown_handle();
+            platform::terminate_ffi::install_deferred_termination(vibevalley_server::SHUTDOWN_BUDGET, move || {
+                shutdown_handle.take().map(|running| Box::pin(running.shutdown_async()) as _)
+            });
+        }
         applet::set_open_note_handler(cx, open_note_in_host);
         applet::AppletHost::install(cx);
         update::install(cx);

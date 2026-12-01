@@ -107,6 +107,10 @@ async fn relaunch_bundled_app() -> Result<bool, String> {
 
 fn diagnostic_summary(failure: &StartupFailure) -> String {
     match failure.kind {
+        StartupFailureKind::AlreadyRunning => {
+            let home_str = failure.home_dir.display().to_string();
+            t("desktop.startup.alreadyRunningSummary", &[("home", home_str.as_str().into())])
+        }
         StartupFailureKind::DatabaseSchema => match &failure.db_path {
             Some(path) => {
                 let path_str = path.display().to_string();
@@ -294,10 +298,10 @@ impl Shell {
         let (title, badge_color, summary_text, detail_text, can_backup_reset, reveal_target) = match &failure {
             Some(fail) => {
                 let is_schema = fail.kind == StartupFailureKind::DatabaseSchema;
-                let title = if is_schema {
-                    t("desktop.startup.titleSchema", &[])
-                } else {
-                    t("desktop.startup.titleFailed", &[])
+                let title = match fail.kind {
+                    StartupFailureKind::AlreadyRunning => t("desktop.startup.titleAlreadyRunning", &[]),
+                    StartupFailureKind::DatabaseSchema => t("desktop.startup.titleSchema", &[]),
+                    _ => t("desktop.startup.titleFailed", &[]),
                 };
                 let can_reset = is_schema && fail.db_path.is_some();
                 let target = fail.db_path.clone().unwrap_or_else(|| fail.home_dir.clone());
