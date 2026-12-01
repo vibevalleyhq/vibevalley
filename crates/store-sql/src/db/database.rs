@@ -31,6 +31,86 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 const READ_POOL_MAX_CONNECTIONS: u32 = 6;
 const SQLITE_OPTIMIZE_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
+const MIGRATION_BACKUPS_KEEP: usize = 5;
+
+async fn sqlite_has_user_tables(conn: &DatabaseConnection) -> DbResult<bool> {
+    let count: i64 = conn
+        .query_one_raw(Statement::from_string(
+            DatabaseBackend::Sqlite,
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';",
+        ))
+        .await?
+        .map(|row| row.try_get_by_index::<i64>(0))
+        .transpose()?
+        .unwrap_or(0);
+    Ok(count > 0)
+}
+
+async fn prune_old_migration_backups(backup_dir: &Path, keep: usize) {
+    let Ok(mut rd) = tokio::fs::read_dir(backup_dir).await else {
+        return;
+    };
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    while let Ok(Some(entry)) = rd.next_entry().await {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".db") && entry.file_type().await.is_ok_and(|ft| ft.is_file()) {
+            files.push((name, entry.path()));
+        }
+    }
+    if files.len() <= keep {
+        return;
+    }
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in files.into_iter().skip(keep) {
+        let _ = tokio::fs::remove_file(path).await;
+    }
+}
+
+fn next_migration_backup_path(backup_dir: &Path, ts_ms: u128) -> PathBuf {
+    let first = backup_dir.join(format!("{ts_ms}.db"));
+    if !first.exists() {
+        return first;
+    }
+    for n in 2..=999 {
+        let candidate = backup_dir.join(format!("{ts_ms}-{n}.db"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    backup_dir.join(format!("{ts_ms}-{}.db", std::process::id()))
+}
+
+async fn backup_sqlite_before_migration(conn: &DatabaseConnection, db_path: &Path) -> DbResult<Option<PathBuf>> {
+    if !sqlite_has_user_tables(conn).await? {
+        return Ok(None);
+    }
+    let server_pending = !migration::Migrator::get_pending_migrations(conn).await?.is_empty();
+    let durable_pending = !vibevalley_agent::durable::migration::Migrator::get_pending_migrations(conn).await?.is_empty();
+    if !server_pending && !durable_pending {
+        return Ok(None);
+    }
+
+    let Some(home) = db_path.parent() else {
+        return Ok(None);
+    };
+    let backup_dir = vibevalley_protocol::home::backup_dir(home);
+    tokio::fs::create_dir_all(&backup_dir)
+        .await
+        .map_err(|e| DbError::custom(format!("create backup dir {}: {e}", backup_dir.display())))?;
+
+    let ts_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let backup_path = next_migration_backup_path(&backup_dir, ts_ms);
+    let escaped = backup_path.to_string_lossy().replace('\'', "''");
+    let sql = format!("VACUUM INTO '{escaped}';");
+    conn.execute_unprepared(&sql).await?;
+    tracing::info!(backup = %backup_path.display(), "created pre-migration sqlite backup");
+
+    prune_old_migration_backups(&backup_dir, MIGRATION_BACKUPS_KEEP).await;
+    Ok(Some(backup_path))
+}
 
 enum DbBackendState {
     Sqlite {
@@ -60,6 +140,11 @@ pub struct Database {
 }
 
 async fn run_migrations_and_verify(conn: &DatabaseConnection, backend: DbBackend, db_path: Option<&Path>) -> DbResult<()> {
+    if backend == DbBackend::Sqlite
+        && let Some(path) = db_path
+    {
+        let _ = backup_sqlite_before_migration(conn, path).await?;
+    }
     tracing::info!(backend = ?backend, path = ?db_path, "running database migrations");
     migration::Migrator::up(conn, None).await?;
     vibevalley_agent::durable::migration::Migrator::up(conn, None).await?;
@@ -706,5 +791,58 @@ mod tests {
 
         db.run_pragma_optimize().await.unwrap();
         db.close().await;
+    }
+
+    #[tokio::test]
+    async fn sqlite_migration_creates_vacuum_into_backup_and_rotates_oldest() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("server.db");
+        let backup_dir = vibevalley_protocol::home::backup_dir(dir.path());
+
+        // Seed an existing SQLite DB with a user table before opening via `Database::open_at`
+        // so pending migrations trigger a `VACUUM INTO` backup.
+        {
+            let write_cfg = SqlitePoolConfig::writer(&db_path).with_server_pragmas();
+            let pool = connect_sqlite_pool(&write_cfg).await.unwrap();
+            let conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
+            conn.execute_unprepared("CREATE TABLE pre_migration_probe (id INTEGER PRIMARY KEY);")
+                .await
+                .unwrap();
+            conn.execute_unprepared("INSERT INTO pre_migration_probe (id) VALUES (42);").await.unwrap();
+            conn.close().await.unwrap();
+        }
+
+        // Pre-seed 5 older backup files to verify rotation keeps at most `MIGRATION_BACKUPS_KEEP`.
+        tokio::fs::create_dir_all(&backup_dir).await.unwrap();
+        for i in 1..=MIGRATION_BACKUPS_KEEP {
+            tokio::fs::write(backup_dir.join(format!("000000000000{i}.db")), b"old").await.unwrap();
+        }
+
+        let db = Database::open_at(&db_path).await.unwrap();
+        db.close().await;
+
+        let mut backups: Vec<PathBuf> = std::fs::read_dir(&backup_dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("db"))
+            .collect();
+        backups.sort();
+        assert_eq!(backups.len(), MIGRATION_BACKUPS_KEEP, "should rotate oldest backup");
+        assert!(!backup_dir.join("0000000000001.db").exists(), "oldest backup should be evicted");
+
+        // The newest backup must be a valid SQLite DB containing the pre-migration table/row.
+        let newest = backups.last().unwrap();
+        let read_cfg = SqlitePoolConfig::reader(newest, 1);
+        let read_pool = connect_sqlite_pool(&read_cfg).await.unwrap();
+        let read_conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(read_pool);
+        let probe: i64 = read_conn
+            .query_one_raw(Statement::from_string(DatabaseBackend::Sqlite, "SELECT id FROM pre_migration_probe;"))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get_by_index(0)
+            .unwrap();
+        assert_eq!(probe, 42);
+        read_conn.close().await.unwrap();
     }
 }

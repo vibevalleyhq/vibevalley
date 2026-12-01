@@ -26,6 +26,7 @@ pub enum BoundaryRule {
     KitZeroProductImport,
     KitZeroOrmEntity,
     KitNoGlobalState,
+    NoEntityShadowCache,
 }
 
 impl BoundaryRule {
@@ -44,6 +45,7 @@ impl BoundaryRule {
             Self::KitZeroProductImport => "kit-zero-product-import",
             Self::KitZeroOrmEntity => "kit-zero-orm-entity",
             Self::KitNoGlobalState => "kit-no-global-state",
+            Self::NoEntityShadowCache => "no-entity-shadow-cache",
         }
     }
 }
@@ -1301,6 +1303,54 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
         }
     }
 
+    // Rule: no in-memory entity shadow caches (`Mutex<Vec<Entity>>`) outside the SQL service layer.
+    const SHADOW_ENTITIES: &[&str] = &[
+        "Attachment",
+        "Channel",
+        "ChannelMessage",
+        "ConnectorAccount",
+        "Cron",
+        "Issue",
+        "MediaJob",
+        "MediaLibraryItem",
+        "Memory",
+        "Note",
+        "Pull",
+        "RemoteDevice",
+        "Session",
+    ];
+    for file in files {
+        let in_domain_crate = file.path.ends_with(".rs")
+            && (file.path.starts_with("crates/server/src/")
+                || file.path.starts_with("crates/work/src/")
+                || file.path.starts_with("crates/execution/src/")
+                || file.path.starts_with("crates/note/src/")
+                || file.path.starts_with("crates/media/src/")
+                || file.path.starts_with("crates/farm/src/"));
+        if !in_domain_crate || file.path.starts_with("crates/store-sql/src/service/") || file.path.ends_with("_tests.rs") {
+            continue;
+        }
+        let no_comments = strip_rust_comments_and_literals(&file.text);
+        let stripped = strip_cfg_test_and_collect_excluded(&file.text, &no_comments, &file.path);
+        for (idx, line) in stripped.code.lines().enumerate() {
+            let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+            for entity in SHADOW_ENTITIES {
+                let needle = format!("Mutex<Vec<{entity}>>");
+                if compact.contains(&needle) {
+                    violations.push(BoundaryViolation {
+                        rule: BoundaryRule::NoEntityShadowCache,
+                        file: file.path.clone(),
+                        line: idx + 1,
+                        message: format!("in-memory entity shadow cache `{needle}` is forbidden outside the SQL service layer"),
+                        fix: "Query the database directly via the domain service / host port instead of maintaining a `Mutex<Vec<Entity>>` shadow copy."
+                            .to_owned(),
+                        details: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
+
     violations
 }
 
@@ -1312,6 +1362,8 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
             "crates/note",
             "crates/farm",
             "crates/media",
+            "crates/work/src",
+            "crates/execution/src",
             "crates/store-sql",
             "crates/server/src",
             "apps/mac/src",
@@ -1322,6 +1374,8 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
                 rel,
                 "crates/kit/Cargo.toml" | "crates/note/Cargo.toml" | "crates/farm/Cargo.toml" | "crates/media/Cargo.toml" | "crates/store-sql/Cargo.toml"
             ) || (rel.starts_with("crates/kit/src/") && rel.ends_with(".rs"))
+                || (rel.starts_with("crates/work/src/") && rel.ends_with(".rs"))
+                || (rel.starts_with("crates/execution/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/store-sql/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/server/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("apps/mac/src/") && rel.ends_with(".rs"))
@@ -1838,5 +1892,19 @@ mod tests {
         assert_eq!(dirty_res.violations.len(), 1);
         assert_eq!(dirty_res.violations[0].rule, BoundaryRule::SpineNoModuleImport);
         assert_eq!(run(&dirty.0), Ok(1));
+    }
+
+    #[test]
+    fn enforces_no_entity_shadow_cache_outside_service() {
+        let clean = vec![sf("crates/work/src/cron/service.rs", "pub struct Scheduler { host: Arc<dyn CronHost> }\n")];
+        assert!(audit_files(&clean).is_empty());
+
+        let dirty = vec![
+            sf("crates/work/src/cron/service.rs", "pub struct Scheduler { crons: Mutex<Vec<Cron>> }\n"),
+            sf("crates/server/src/issue/board.rs", "pub struct Board { cache: Mutex<Vec<Issue>> }\n"),
+        ];
+        let violations = audit_files(&dirty);
+        assert_eq!(violations.len(), 2);
+        assert!(violations.iter().all(|v| v.rule == BoundaryRule::NoEntityShadowCache));
     }
 }

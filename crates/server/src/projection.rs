@@ -170,7 +170,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
             },
             SliceKind::Inbox => match (&shared_bundle, &chat_bundle) {
                 (Ok(Some((_, _, shared))), Ok(chat)) => {
-                    let crons = sources.cron.list();
+                    let crons = sources.cron.list_async().await.unwrap_or_default();
                     let (call, call_reason) = sources.ctx.live.call_snapshot();
                     let slice = Arc::new(project_inbox_shared(
                         shared,
@@ -191,7 +191,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
             SliceKind::Ops => match sources.note.media.list_async().await {
                 Ok(media) => {
                     let input = OpsInput {
-                        crons: sources.cron.list(),
+                        crons: sources.cron.list_async().await.unwrap_or_default(),
                         media: Some(media),
                     };
                     let slice = Arc::new(project_ops(&input, seq));

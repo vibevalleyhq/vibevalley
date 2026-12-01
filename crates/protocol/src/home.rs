@@ -18,6 +18,7 @@ pub const SETTINGS_FILE: &str = "settings.json";
 ///
 /// Every entry is enumerated by [`HomeSubdir`] so retention policy checks stay exhaustive.
 pub const RECORDS_DIR: &str = "records";
+pub const BACKUP_DIR: &str = "backup";
 pub const DEBUG_BUNDLES_DIR: &str = "debug-bundles";
 pub const ATTACHMENTS_DIR: &str = "attachments";
 pub const MEDIA_STAGING_DIR: &str = "attachments/.staging/media";
@@ -38,6 +39,7 @@ pub const LOGS_DIR: &str = "logs";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HomeSubdir {
     Records,
+    Backup,
     DebugBundles,
     Attachments,
     MediaStaging,
@@ -58,6 +60,7 @@ pub enum HomeSubdir {
 impl HomeSubdir {
     pub const ALL: &'static [Self] = &[
         Self::Records,
+        Self::Backup,
         Self::DebugBundles,
         Self::Attachments,
         Self::MediaStaging,
@@ -78,6 +81,7 @@ impl HomeSubdir {
     pub const fn rel_path(self) -> &'static str {
         match self {
             Self::Records => RECORDS_DIR,
+            Self::Backup => BACKUP_DIR,
             Self::DebugBundles => DEBUG_BUNDLES_DIR,
             Self::Attachments => ATTACHMENTS_DIR,
             Self::MediaStaging => MEDIA_STAGING_DIR,
@@ -104,6 +108,11 @@ impl HomeSubdir {
 /// Canonical directory for `oar-voyage/3` JSONL trajectory records (`<home>/records`).
 pub fn records_dir(home: &Path) -> PathBuf {
     HomeSubdir::Records.path_under(home)
+}
+
+/// Canonical directory for pre-migration SQLite backups (`<home>/backup`).
+pub fn backup_dir(home: &Path) -> PathBuf {
+    HomeSubdir::Backup.path_under(home)
 }
 
 /// Canonical directory for diagnostic ZIP bundles (`<home>/debug-bundles`).

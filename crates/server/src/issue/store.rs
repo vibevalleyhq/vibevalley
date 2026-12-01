@@ -229,7 +229,13 @@ impl IssueState {
 
         let (saved_issue, enqueued_episode) = {
             let _issue_guard = self.lock_issue(&resolved_id).await;
-            let mut issue = self.ctx.service.issue.get(&resolved_id).await?.ok_or_else(|| BoardError::NoIssue(id.into()))?;
+            let (mut issue, expected_rev) = self
+                .ctx
+                .service
+                .issue
+                .get_with_revision(&resolved_id)
+                .await?
+                .ok_or_else(|| BoardError::NoIssue(id.into()))?;
             let session = if record_episode && let Some(sid) = issue.latest_session_id() {
                 match self.ctx.service.session.get(sid).await.ok().flatten() {
                     Some(s) => Some(s),
@@ -276,7 +282,7 @@ impl IssueState {
                 .service
                 .write_dirty_with(BoardError::Store, |tx| {
                     Box::pin(async move {
-                        issue_svc.put_in_tx(tx, &to_save).await?;
+                        issue_svc.put_checked_in_tx(tx, &to_save, expected_rev).await?;
                         if let Some(ev) = episode {
                             outbox.enqueue_event_in_tx(tx, &ev).await.map_err(BoardError::Api)?;
                         }

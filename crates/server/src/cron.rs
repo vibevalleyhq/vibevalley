@@ -31,6 +31,10 @@ impl CronHost for ServerCronHost {
         Box::pin(async { self.ctx.service.cron.list().await.map_err(internal_db) })
     }
 
+    fn get_cron_with_revision_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Result<Option<(Cron, i64)>, ApiError>> {
+        Box::pin(async move { self.ctx.service.cron.get_with_revision(cron_id).await.map_err(internal_db) })
+    }
+
     fn issue_of_cron_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Option<String>> {
         Box::pin(async move { self.ctx.service.cron.issue_of_cron(cron_id).await.ok().flatten() })
     }
@@ -39,8 +43,20 @@ impl CronHost for ServerCronHost {
         Box::pin(async move { self.ctx.service.cron.cron_of_issue(issue_id).await.ok().flatten() })
     }
 
-    fn upsert_cron_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>) -> CronBoxFuture<'a, Result<(), ApiError>> {
-        Box::pin(async move { self.ctx.service.cron.upsert(cron, issue_id).await.map_err(internal_db) })
+    fn upsert_cron_checked_async<'a>(
+        &'a self,
+        cron: &'a Cron,
+        issue_id: Option<&'a str>,
+        expected_revision: Option<i64>,
+    ) -> CronBoxFuture<'a, Result<i64, ApiError>> {
+        Box::pin(async move {
+            self.ctx
+                .service
+                .cron
+                .upsert_checked(cron, issue_id, expected_revision)
+                .await
+                .map_err(ApiError::from)
+        })
     }
 
     fn set_cron_issue_async<'a>(&'a self, cron_id: &'a str, issue_id: Option<&'a str>) -> CronBoxFuture<'a, Result<(), ApiError>> {

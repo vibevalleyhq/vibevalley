@@ -146,7 +146,7 @@ fn crons_are_kept_refused_and_run_when_due() {
 
     // Kept through a restart, including Issue.cron projected from cron.issue_id.
     let again = server(dir.path(), clock);
-    let reloaded_crons = again.test_internals().cron.list();
+    let reloaded_crons = again.test_internals().cron.list_async().await.unwrap();
     assert_eq!(reloaded_crons.len(), 1);
     assert_eq!(reloaded_crons[0].name, "say hi");
     let reloaded = vibevalley_kit::rt::block_on(

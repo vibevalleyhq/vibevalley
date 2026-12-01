@@ -23,6 +23,7 @@ pub struct Model {
     pub last_run: Option<i64>,
     pub set_by: DbActorKind,
     pub pending: bool,
+    pub revision: i64,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

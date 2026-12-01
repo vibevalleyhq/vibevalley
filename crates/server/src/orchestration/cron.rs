@@ -393,7 +393,7 @@ mod tests {
         clock.advance(Duration::from_millis(1));
         crons.tick_async().await;
         assert_eq!(heard.load(Ordering::SeqCst), 1);
-        let after = scheduler.find(&once.id).unwrap();
+        let after = scheduler.find_async(&once.id).await.unwrap();
         assert!(!after.enabled);
         assert_eq!(after.last_run, Some(due_at));
 

@@ -99,6 +99,7 @@ pub const fn retention_strategy(target: RetentionTarget) -> RetentionStrategy {
         },
         RetentionTarget::HomeSubdir(subdir) => match subdir {
             HomeSubdir::Records => RetentionStrategy::Ttl,
+            HomeSubdir::Backup => RetentionStrategy::BoundedCap,
             HomeSubdir::DebugBundles => RetentionStrategy::BoundedCap,
             HomeSubdir::Attachments => RetentionStrategy::OrphanGc,
             HomeSubdir::MediaStaging => RetentionStrategy::DedicatedSweeper,

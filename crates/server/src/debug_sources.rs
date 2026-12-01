@@ -149,7 +149,7 @@ impl DebugDataSource for ServerDebugSources {
             let collab_rows = self.ctx.service.note.list_collab_snapshots(64).await.unwrap_or_default();
             let collab = self.inspect_collab_states_async(&notes, collab_rows).await;
             let media_jobs = self.note.media.list_async().await.unwrap_or_default();
-            let crons = self.cron.list();
+            let crons = self.cron.list_async().await.unwrap_or_default();
             let (call, call_reason) = self.ctx.live.call_snapshot();
             let live_snap = self.ctx.live.to_core_snapshot(false);
             let inbox = project_inbox(
