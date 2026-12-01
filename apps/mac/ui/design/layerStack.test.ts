@@ -68,6 +68,24 @@ describe("layer stack", () => {
     expect(calls).toEqual([]);
   });
 
+  test("a pane takes Escape but lets presses reach the layer under it", () => {
+    const { stack, calls, open } = setup();
+    open("edit", "title");
+    const pane = stack.open({ kind: "pane", name: "swarm", escape: () => calls.push("swarm:escape") });
+    expect(pane.pressOutside()).toBe(false);
+    expect(pane.escape()).toBe(true);
+    expect(calls).toEqual(["swarm:escape"]);
+  });
+
+  test("an edit under a pane still commits on a press outside", () => {
+    const { stack, calls, open } = setup();
+    const edit = open("edit", "title");
+    stack.open({ kind: "pane", name: "swarm", escape: () => calls.push("swarm:escape") });
+    expect(edit.escape()).toBe(false);
+    expect(edit.pressOutside()).toBe(true);
+    expect(calls).toEqual(["title:outside"]);
+  });
+
   test("entries list the open layers bottom first and drop closed ones", () => {
     const { stack, open } = setup();
     const a = open("selection", "rows");

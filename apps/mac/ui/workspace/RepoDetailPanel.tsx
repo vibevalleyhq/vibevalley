@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, host, keymap, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, host, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -6,6 +6,7 @@ import type { RepoActivity as RepoActivityData, RepoLanguages as RepoLanguagesDa
 
 import { useCopy } from "../design/copy";
 import { Icon } from "../design/Icon";
+import { PaneLayer } from "../design/Layer";
 import { motionClass } from "../design/motion";
 import { homeRelativePath, middleEllipsis } from "../design/textOverflow";
 import { Bubble } from "../design/Tip";
@@ -72,8 +73,6 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
   let loadedRepoName: string | null = null;
   let fetchSeq = 0;
 
-  keymap.bind("escape", () => props.onClose(), { when: "always" });
-
   cleanup(() => {
     fetchSeq += 1;
   });
@@ -105,6 +104,7 @@ export function RepoDetailPanel(props: { repo: RepoDetailTarget; onClose: () => 
 
   return (
     <View testID="workspace-repo-detail" class="flex-1 bg-side">
+      <PaneLayer active name="repo-detail" onClose={() => props.onClose()} />
       <View desktop={{ windowDrag: true }} class="h-11 flex-row items-center justify-between gap-1.5 border-b border-line pr-2 pl-2">
         <View class="min-w-0 flex-1 flex-row items-center gap-1">
           <Button

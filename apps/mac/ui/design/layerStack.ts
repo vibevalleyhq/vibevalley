@@ -3,16 +3,17 @@ import { signal } from "nsh";
 /**
  * What a transient surface is, which decides what a press outside it does:
  * a `floating` one (popover, menu, panel) closes and swallows the press, an `edit` one commits and lets it through,
- * a `selection` one clears and lets it through. Escape closes a floating one, cancels an edit, clears a selection.
+ * a `selection` one clears and lets it through, a `pane` (a drawer laid out beside the page) ignores it.
+ * Escape closes a floating one, cancels an edit, clears a selection, closes a pane.
  */
-export type LayerKind = "floating" | "edit" | "selection";
+export type LayerKind = "floating" | "edit" | "selection" | "pane";
 
 export interface LayerSpec {
   readonly kind: LayerKind;
   /** What a test or VDP reads the layer as (`base-cell-edit`, `display-menu`). */
   readonly name: string;
-  /** A press landed outside the layer while it was the top one. */
-  readonly outside: () => void;
+  /** A press landed outside the layer while it was the top one that hears presses; a `pane` has none and lets the layers under it hear them. */
+  readonly outside?: (() => void) | undefined;
   /** Escape while it was the top one. */
   readonly escape: () => void;
 }
@@ -66,12 +67,17 @@ export function createLayerStack(afterDispatch: (fn: () => void) => void = (fn) 
         const list = stack();
         return list[list.length - 1]?.id === entry.id;
       };
+      const isTopHearingPresses = () => {
+        const list = stack().filter((e) => e.spec.outside !== undefined);
+        return list[list.length - 1]?.id === entry.id;
+      };
       return {
         isTop,
         pressOutside() {
-          if (!isTop() || spent) return false;
+          const outside = entry.spec.outside;
+          if (outside === undefined || !isTopHearingPresses() || spent) return false;
           spendPress();
-          entry.spec.outside();
+          outside();
           return true;
         },
         escape() {

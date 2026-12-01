@@ -12,13 +12,14 @@ function OutsideSentinel(props: {
   readonly kind: LayerKind;
   readonly name: string;
   readonly inside: () => ViewRef | undefined;
-  readonly onOutside: () => void;
+  readonly onOutside: (() => void) | undefined;
   readonly onEscape: () => void;
 }) {
+  const hearsPresses = untracked(() => props.onOutside !== undefined);
   const handle = layers.open({
     kind: untracked(() => props.kind),
     name: untracked(() => props.name),
-    outside: () => props.onOutside(),
+    outside: hearsPresses ? () => props.onOutside?.() : undefined,
     escape: () => props.onEscape(),
   });
   cleanup(() => handle.close());
@@ -61,6 +62,18 @@ export function SelectionLayer(props: {
   return (
     <If when={props.active}>
       <OutsideSentinel kind="selection" name={props.name} inside={props.inside} onOutside={() => props.onClear()} onEscape={() => props.onClear()} />
+    </If>
+  );
+}
+
+/**
+ * A drawer or side panel laid out beside the page (not over it): while `active`, Escape closes it when it is the top
+ * layer; presses go on to the page and to the layers under it, since its toggle usually sits outside it.
+ */
+export function PaneLayer(props: { readonly active: boolean; readonly name: string; readonly onClose: () => void }) {
+  return (
+    <If when={props.active}>
+      <OutsideSentinel kind="pane" name={props.name} inside={() => undefined} onOutside={undefined} onEscape={() => props.onClose()} />
     </If>
   );
 }
