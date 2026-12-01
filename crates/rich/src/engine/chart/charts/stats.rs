@@ -65,7 +65,6 @@ fn percentile_sorted(sorted: &[f64], p: f64) -> f64 {
 
 pub(crate) fn render_boxplot(spec: &ChartSpec, bp: &BoxplotSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let chrome = ChromeLayout::compute(spec, ctx, &[], ResolvedLegend::None);
-    chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
     let mut hit_map = ChartHitMap::new(ctx.width, ctx.height);
 
@@ -398,7 +397,6 @@ fn auto_bin_count(sorted: &[f64]) -> usize {
 
 pub(crate) fn render_histogram(spec: &ChartSpec, hist: &HistogramSpec, ctx: DrawCtx<'_>, svg: &mut SvgBuilder) -> ChartHitMap {
     let chrome = ChromeLayout::compute(spec, ctx, &[], ResolvedLegend::None);
-    chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
     let mut hit_map = ChartHitMap::new(ctx.width, ctx.height);
 

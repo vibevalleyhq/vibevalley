@@ -62,7 +62,6 @@ pub(crate) fn render(spec: &ChartSpec, bar: &BarSpec, ctx: DrawCtx<'_>, svg: &mu
     let default_legend = if bar.series.len() > 1 { ResolvedLegend::Top } else { ResolvedLegend::None };
 
     let chrome = ChromeLayout::compute(spec, ctx, &legend_items, default_legend);
-    chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
 
     let mut hit_map = ChartHitMap::new(ctx.width, ctx.height);

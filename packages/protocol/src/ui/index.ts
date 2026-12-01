@@ -34,12 +34,15 @@ export function mixHexColor(color: string, part: number): string {
   return `rgba(${(rgb >> 16) & 255},${(rgb >> 8) & 255},${rgb & 255},${(alpha * part).toFixed(3)})`;
 }
 
-/** Resolves an icon's hex color: explicit `color`, explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. */
+/** The theme color an icon without an explicit `color` paints with: explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. */
+export function resolveIconTone(opts: { readonly name: string; readonly tone?: string | undefined }): string {
+  return opts.tone ?? DEFAULT_ICON_TONES[opts.name] ?? "ink";
+}
+
+/** Resolves an icon's hex color: explicit `color`, else the theme color of `resolveIconTone`. */
 export function resolveIconColorHex(
   opts: { readonly name: string; readonly color?: string | undefined; readonly tone?: string | undefined },
   lookupTone: (name: string) => string,
 ): string {
-  if (opts.color !== undefined) return opts.color;
-  if (opts.tone !== undefined) return lookupTone(opts.tone);
-  return lookupTone(DEFAULT_ICON_TONES[opts.name] ?? "ink");
+  return opts.color ?? lookupTone(resolveIconTone(opts));
 }

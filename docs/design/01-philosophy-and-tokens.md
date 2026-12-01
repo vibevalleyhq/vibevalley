@@ -178,6 +178,8 @@ UI 代码由 `scripts/audit/ui-tokens.ts` 通过 AST 扫描校验（覆盖工作
 
 工作台与工作区外壳的全部 97 枚矢量图标路径已下沉至原生 Rust `crates/rich/src/icon.rs`（`VvIcon` 无锁 `OnceLock` 缓存共享），TS 侧 `apps/mac/ui/design/icons.ts` 仅保留纯类型 `IconName` 与 `<Icon name>` 入口，具体跨载体核查见 [第九篇](docs/design/09-design-system-audit.md)。
 
+图标颜色写成主题色名：`<Icon tone="on-rail" alpha={0.65}>`，由 `VvIcon` 在原生侧按当前浅色或深色取令牌，切换主题时自己重画；不要把 `mix()`、`tone()` 算出的颜色值传给 `color`，那样切换主题时原生画布可能停在旧颜色。`color` 只留给与主题无关的固定颜色。
+
 ## 1.6 动效时长与缓动曲线全集
 
 工作台与工作区外壳禁止为常规交互添加长动画或无节制的弹簧回弹，所有载体统一尊重系统的 `reduceMotion()` 开关。

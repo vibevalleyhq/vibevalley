@@ -5,10 +5,11 @@ use crate::engine::chart::spec::{Annotation, AxisSpec, ChartSpec, LegendPosition
 use crate::engine::chart::svg::{DominantBaseline, Paint, SvgBuilder, TextAnchor, TextStyle};
 use crate::engine::chart::theme::PaintTokens;
 
-pub const PAD_X: f64 = 20.0;
+// Charts sit unframed in the document column, so only a hairline inset keeps strokes off the edge.
+pub const PAD_X: f64 = 4.0;
 pub const PAD_TOP: f64 = 18.0;
 pub const PAD_BOTTOM: f64 = 18.0;
-pub const TITLE_FONT: f64 = 15.0;
+pub const TITLE_FONT: f64 = 14.0;
 pub const SUBTITLE_FONT: f64 = 11.5;
 pub const AXIS_TITLE_FONT: f64 = 11.5;
 pub const TICK_FONT: f64 = 10.5;
@@ -103,8 +104,6 @@ struct PlacedLegendItem {
 
 #[derive(Debug, Clone)]
 pub struct ChromeLayout {
-    pub width: f64,
-    pub height: f64,
     pub title_lines: Vec<String>,
     pub subtitle_lines: Vec<String>,
     pub title_top: f64,
@@ -218,8 +217,6 @@ impl ChromeLayout {
         }
 
         Self {
-            width: ctx.width,
-            height: ctx.height,
             title_lines,
             subtitle_lines,
             title_top,
@@ -234,19 +231,6 @@ impl ChromeLayout {
                 height: (content_bottom - content_y).max(32.0),
             },
         }
-    }
-
-    pub fn draw_background(&self, svg: &mut SvgBuilder, tokens: &PaintTokens) {
-        svg.open_group("background");
-        svg.rect(
-            0.5,
-            0.5,
-            self.width - 1.0,
-            self.height - 1.0,
-            Some(8.0),
-            Paint::fill(&tokens.background).with_stroke(&tokens.border, 1.0),
-        );
-        svg.close_group();
     }
 
     pub fn draw_header(&self, svg: &mut SvgBuilder, tokens: &PaintTokens) {

@@ -847,16 +847,26 @@ fn sanitize_size(size: f32) -> f32 {
     if size.is_finite() && size > 0.0 { size } else { 0.0 }
 }
 
-/// Parses a CSS color string for [`VvIcon`], falling back to the active VibeValley ink color
-/// when `raw` is empty or unparseable.
-pub fn resolve_icon_color(raw: &str, dark: bool) -> Hsla {
+/// Resolves the color [`VvIcon`] paints with: a parseable CSS `raw` color as given, else the theme
+/// color `tone` names in the appearance shown, else the VibeValley ink color; `alpha` (0..1) then
+/// scales its opacity.
+pub fn resolve_icon_color(raw: &str, tone: Option<AdaptiveColor>, dark: bool, alpha: f32) -> Hsla {
     let trimmed = raw.trim();
-    if !trimmed.is_empty()
-        && let Ok(parsed) = trimmed.parse::<Hsla>()
-    {
-        return parsed;
+    let mut color = match (trimmed.parse::<Hsla>(), tone) {
+        (Ok(parsed), _) if !trimmed.is_empty() => parsed,
+        (_, Some(tone)) => {
+            if dark {
+                tone.dark
+            } else {
+                tone.light
+            }
+        }
+        _ => UiPalette::for_mode(dark).ink,
+    };
+    if alpha.is_finite() {
+        color.a *= alpha.clamp(0.0, 1.0);
     }
-    UiPalette::for_mode(dark).ink
+    color
 }
 
 fn paint_shapes(shapes: &[IconShape], paths: &[Path], size: f32, color: Hsla) -> Painter {
@@ -906,9 +916,16 @@ pub struct VvIconProps {
     /// Square icon edge length in points (default: `16.0`).
     #[prop(default = DEFAULT_ICON_SIZE)]
     pub size: Prop<f32>,
-    /// CSS color string (hex, `rgb()`, `rgba()`, `hsl()`, or named color); empty falls back to theme ink.
+    /// CSS color string (hex, `rgb()`, `rgba()`, `hsl()`, or named color); wins over `tone` when set.
     #[prop(default)]
     pub color: Prop<SharedString>,
+    /// Theme color name (`ink`, `muted`, `on-rail`, ...) resolved natively for the appearance shown,
+    /// so a light/dark switch repaints without JS pushing a new `color`; unknown or empty falls back to ink.
+    #[prop(default)]
+    pub tone: Prop<SharedString>,
+    /// Opacity multiplier (0..1) applied to the resolved color (default: `1.0`).
+    #[prop(default = 1.0)]
+    pub alpha: Prop<f32>,
     /// Optional accessible label; when non-empty, exposes the icon as an accessible image.
     #[prop(default)]
     pub label: Prop<Option<SharedString>>,
@@ -917,13 +934,15 @@ pub struct VvIconProps {
 /// Native vector icon view backed by the static reicon path registry in `vibevalley-rich`.
 ///
 /// Draws directly on `nsh_core::prelude::canvas` with lazily cached parsed SVG paths, scaling
-/// crisply to any `size` and repainting reactively on `name`, `size`, `color`, or light/dark
-/// appearance changes.
+/// crisply to any `size` and repainting reactively on `name`, `size`, `color`, `tone`, `alpha`, theme
+/// tokens, or light/dark appearance changes.
 #[component]
 pub fn VvIcon(props: VvIconProps) -> impl IntoElement {
     let name = props.name;
     let size = props.size;
     let color = props.color;
+    let tone = props.tone;
+    let alpha = props.alpha;
     let label = props.label;
 
     canvas(move || {
@@ -931,7 +950,13 @@ pub fn VvIcon(props: VvIconProps) -> impl IntoElement {
         let icon_name = name.get();
         let sz = sanitize_size(size.get());
         let raw_color = color.get();
-        let resolved = resolve_icon_color(raw_color.as_str(), is_dark);
+        let tone_name = tone.get();
+        let tone_color = if tone_name.trim().is_empty() {
+            None
+        } else {
+            tokens().color(tone_name.trim())
+        };
+        let resolved = resolve_icon_color(raw_color.as_str(), tone_color, is_dark, alpha.get());
         paint_icon(icon_name.as_str(), sz, resolved)
     })
     .w(move || px(sanitize_size(size.get())))
@@ -1027,18 +1052,33 @@ mod tests {
 
     #[test]
     fn color_resolution_parses_css_and_falls_back_to_theme_ink() {
-        assert_eq!(resolve_icon_color("", false), UiPalette::LIGHT.ink);
-        assert_eq!(resolve_icon_color("   ", true), UiPalette::DARK.ink);
-        assert_eq!(resolve_icon_color("not-a-color", false), UiPalette::LIGHT.ink);
+        assert_eq!(resolve_icon_color("", None, false, 1.0), UiPalette::LIGHT.ink);
+        assert_eq!(resolve_icon_color("   ", None, true, 1.0), UiPalette::DARK.ink);
+        assert_eq!(resolve_icon_color("not-a-color", None, false, 1.0), UiPalette::LIGHT.ink);
 
-        let hex = resolve_icon_color("#74a046", false);
+        let hex = resolve_icon_color("#74a046", None, false, 1.0);
         assert_eq!(hex, UiPalette::LIGHT.leaf);
 
-        let short_hex = resolve_icon_color("#fff", true);
+        let short_hex = resolve_icon_color("#fff", None, true, 1.0);
         assert_eq!(short_hex, rgb(0xffffff).to_hsla());
 
-        let rgba_val = resolve_icon_color("rgba(28, 25, 23, 0.5)", false);
+        let rgba_val = resolve_icon_color("rgba(28, 25, 23, 0.5)", None, false, 1.0);
         assert!((rgba_val.a - 0.5).abs() < 0.02);
+    }
+
+    #[test]
+    fn regression_tone_resolves_per_appearance_and_explicit_color_wins() {
+        let tone = AdaptiveColor {
+            light: UiPalette::LIGHT.ink,
+            dark: UiPalette::DARK.ink,
+        };
+        assert_eq!(resolve_icon_color("", Some(tone), false, 1.0), UiPalette::LIGHT.ink);
+        assert_eq!(resolve_icon_color("", Some(tone), true, 1.0), UiPalette::DARK.ink);
+        assert_eq!(resolve_icon_color("#74a046", Some(tone), true, 1.0), UiPalette::LIGHT.leaf);
+
+        let faded = resolve_icon_color("", Some(tone), true, 0.65);
+        assert!((faded.a - 0.65).abs() < 1e-4);
+        assert_eq!(faded.l, UiPalette::DARK.ink.l);
     }
 
     #[test]

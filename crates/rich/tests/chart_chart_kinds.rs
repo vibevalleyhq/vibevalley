@@ -784,7 +784,7 @@ fn sparkline_variants_and_custom_theme_palette() {
 
     // Custom ThemePalette override.
     let mut custom_palette = ThemePalette::light();
-    custom_palette.background = "#fffaf0".to_string();
+    custom_palette.axis = "#8a7f70".to_string();
     custom_palette.series = vec!["#1f5c3e".to_string(), "#c84a3a".to_string()];
     let spec = ChartSpec::new(ChartKind::Bar(BarSpec {
         categories: vec!["A".into(), "B".into()],
@@ -800,6 +800,6 @@ fn sparkline_variants_and_custom_theme_palette() {
     }));
     let out = render(&spec, &RenderOptions::default().with_theme(ThemeMode::resolved(custom_palette))).expect("custom palette");
     assert_valid_resolved_svg(&out);
-    assert!(out.svg.contains("#fffaf0"));
+    assert!(out.svg.contains("#8a7f70"));
     assert!(out.svg.contains("#1f5c3e"));
 }

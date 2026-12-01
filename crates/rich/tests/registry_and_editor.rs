@@ -327,3 +327,40 @@ fn vv_icon_mounts_all_98_icons_and_exposes_accessible_label() {
     let dark_ops = harness.canvases.get(&sidebar_id).expect("dark drawing").ops.clone();
     assert_ne!(light_ops, dark_ops, "default-color VvIcon should repaint when light/dark mode flips");
 }
+
+#[component]
+fn TonedIconHarness() -> impl IntoElement {
+    let icon = |label: &'static str| vv_icon().name(SharedString::from("chat")).size(24.0).label(Some(SharedString::from(label)));
+    view()
+        .flex_row()
+        .child(icon("Toned").tone(SharedString::from("on-rail")).alpha(0.65))
+        .child(icon("Light reference").color(SharedString::from("rgba(28, 25, 23, 0.65)")))
+        .child(icon("Dark reference").color(SharedString::from("rgba(236, 235, 232, 0.65)")))
+}
+
+#[test]
+fn regression_toned_vv_icon_repaints_from_theme_tokens_on_appearance_switch() {
+    let mut tokens = Tokens::default();
+    tokens.set_color(
+        "on-rail",
+        AdaptiveColor {
+            light: rgb(0x1c1917).to_hsla(),
+            dark: rgb(0xecebe8).to_hsla(),
+        },
+    );
+    let mut harness = TestHarness::mount(Root::of::<TonedIconHarness>().tokens(tokens));
+    let ops = |harness: &TestHarness, label: &str| {
+        let id = harness.find_label(label).unwrap_or_else(|| panic!("{label} icon"));
+        harness.canvases.get(&id).unwrap_or_else(|| panic!("{label} drawing")).ops.clone()
+    };
+
+    assert_eq!(ops(&harness, "Toned"), ops(&harness, "Light reference"));
+    harness.set_dark(true);
+    assert_eq!(
+        ops(&harness, "Toned"),
+        ops(&harness, "Dark reference"),
+        "a toned icon follows the dark token without a new color prop"
+    );
+    harness.set_dark(false);
+    assert_eq!(ops(&harness, "Toned"), ops(&harness, "Light reference"));
+}

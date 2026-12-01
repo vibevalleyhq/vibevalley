@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use vibevalley_i18n::t;
 use vibevalley_protocol::{
     BaseCellValue, BaseColumn, BaseColumnConstraints, BaseColumnKind, BaseDecoration, BaseGalleryAspectRatio, BaseGalleryCardSize, BaseGalleryConfig,
     BaseGalleryFit, BaseRow, BaseSelectOption, BaseSheet, BaseTemplateKind, BaseViewConfig, BaseViewKind, BlockKind, DocBlock, JsNumber, NoteType,
@@ -156,12 +157,12 @@ fn opt(value: &str, label: &str, color: &str) -> BaseSelectOption {
 pub fn base_document_for_template(template: BaseTemplateKind, title: &str) -> BaseDocument {
     let mut doc = match template {
         BaseTemplateKind::Blank => {
-            let label = clean_title(title, "Untitled Base");
+            let label = clean_title(title, &t("server.base.starter.untitled", &[]));
             let mut starter_cells = BTreeMap::new();
             starter_cells.insert(
                 "c_title".to_owned(),
                 BaseCellValue::Text {
-                    value: format!("{label} Item 1"),
+                    value: t("server.base.starter.firstRow", &[("label", label.clone().into())]),
                 },
             );
             starter_cells.insert("c_status".to_owned(), BaseCellValue::Text { value: "todo".to_owned() });
@@ -174,16 +175,20 @@ pub fn base_document_for_template(template: BaseTemplateKind, title: &str) -> Ba
                         BaseColumn {
                             width: Some(260),
                             is_primary: Some(true),
-                            ..base_col("c_title", "Title", BaseColumnKind::Text)
+                            ..base_col("c_title", &t("server.base.starter.title", &[]), BaseColumnKind::Text)
                         },
                         BaseColumn {
-                            options: Some(vec![opt("todo", "Todo", "stone"), opt("doing", "Doing", "amber"), opt("done", "Done", "green")]),
+                            options: Some(vec![
+                                opt("todo", &t("server.base.starter.todo", &[]), "stone"),
+                                opt("doing", &t("server.base.starter.doing", &[]), "amber"),
+                                opt("done", &t("server.base.starter.done", &[]), "green"),
+                            ]),
                             width: Some(140),
-                            ..base_col("c_status", "Status", BaseColumnKind::Select)
+                            ..base_col("c_status", &t("server.base.starter.status", &[]), BaseColumnKind::Select)
                         },
                         BaseColumn {
                             width: Some(140),
-                            ..base_col("c_issue", "Issue", BaseColumnKind::IssueRef)
+                            ..base_col("c_issue", &t("server.base.starter.issue", &[]), BaseColumnKind::IssueRef)
                         },
                     ],
                     rows: vec![BaseRow {
@@ -197,7 +202,7 @@ pub fn base_document_for_template(template: BaseTemplateKind, title: &str) -> Ba
                     views: vec![
                         BaseViewConfig {
                             id: "v_table".to_owned(),
-                            name: "Table".to_owned(),
+                            name: t("server.base.starter.table", &[]),
                             kind: BaseViewKind::Table,
                             ..Default::default()
                         },
@@ -760,11 +765,11 @@ pub fn markdown_entry_content(note_type: NoteType, title: &str, markdown: &str) 
                 columns: vec![
                     BaseColumn {
                         width: Some(240),
-                        ..base_col("c_title", "Title", BaseColumnKind::Text)
+                        ..base_col("c_title", &t("server.base.starter.title", &[]), BaseColumnKind::Text)
                     },
                     BaseColumn {
                         width: Some(360),
-                        ..base_col("c_notes", "Notes", BaseColumnKind::Text)
+                        ..base_col("c_notes", &t("server.base.starter.notes", &[]), BaseColumnKind::Text)
                     },
                 ],
                 rows: vec![BaseRow {
@@ -777,7 +782,7 @@ pub fn markdown_entry_content(note_type: NoteType, title: &str, markdown: &str) 
                 }],
                 views: vec![BaseViewConfig {
                     id: "v_table".to_owned(),
-                    name: "Table".to_owned(),
+                    name: t("server.base.starter.table", &[]),
                     kind: BaseViewKind::Table,
                     ..Default::default()
                 }],
@@ -875,5 +880,15 @@ mod tests {
         let media: Value = serde_json::from_str(&markdown_entry_content(NoteType::Media, "", md)).unwrap();
         assert_eq!(media["caption"], md);
         assert_eq!(media["title"], type_spec(NoteType::Media).slug);
+    }
+
+    #[test]
+    fn regression_starter_base_column_names_follow_the_locale() {
+        let names = |doc: &BaseDocument| doc.sheets[0].columns.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+        let blank = base_document_for_template(BaseTemplateKind::Blank, "");
+        assert_eq!(names(&blank), ["标题", "状态", "工单"]);
+        assert_eq!(blank.sheets[0].name, "未命名多维表");
+        let seeded = parse_base_document(&markdown_entry_content(NoteType::Base, "x", "y")).unwrap();
+        assert_eq!(names(&seeded), ["标题", "备注"]);
     }
 }

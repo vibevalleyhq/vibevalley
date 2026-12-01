@@ -41,7 +41,6 @@ pub(crate) fn render(spec: &ChartSpec, combo: &ComboSpec, ctx: DrawCtx<'_>, svg:
     let default_legend = if legend_items.len() > 1 { ResolvedLegend::Top } else { ResolvedLegend::None };
 
     let chrome = ChromeLayout::compute(spec, ctx, &legend_items, default_legend);
-    chrome.draw_background(svg, ctx.tokens);
     chrome.draw_header(svg, ctx.tokens);
 
     let (mut left_min, mut left_max) = if combo.bars.is_empty() {
