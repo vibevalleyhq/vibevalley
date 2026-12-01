@@ -749,12 +749,37 @@ impl NoteStorage {
         let mut updated_metas = Vec::new();
         for (rel, bytes) in files {
             let abs = root.join(rel);
-            write_atomic_async(&abs, bytes).await.map_err(internal)?;
-            self.mirror_live_file_async(note_id, rel, bytes).await?;
-            let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
             let hash = sha256_hex(bytes);
-            let updated_at = mtime_ms(meta.modified(), now_at);
-            self.file_hash_cache.lock().insert((abs, meta.len(), updated_at), hash.clone());
+            let unchanged = if current.contains_key(rel)
+                && let Ok(meta) = tokio::fs::metadata(&abs).await
+                && meta.len() == bytes.len() as u64
+            {
+                let mtime = mtime_ms(meta.modified(), now_at);
+                let cache_key = (abs.clone(), meta.len(), mtime);
+                let existing_hash = self.file_hash_cache.lock().get(&cache_key).cloned();
+                let existing_hash = match existing_hash {
+                    Some(h) => Some(h),
+                    None => tokio::fs::read(&abs).await.ok().map(|disk| {
+                        let h = sha256_hex(&disk);
+                        self.file_hash_cache.lock().insert(cache_key, h.clone());
+                        h
+                    }),
+                };
+                if existing_hash.as_deref() == Some(hash.as_str()) { Some(mtime) } else { None }
+            } else {
+                None
+            };
+
+            let updated_at = if let Some(existing_mtime) = unchanged {
+                existing_mtime
+            } else {
+                write_atomic_async(&abs, bytes).await.map_err(internal)?;
+                self.mirror_live_file_async(note_id, rel, bytes).await?;
+                let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
+                let mtime = mtime_ms(meta.modified(), now_at);
+                self.file_hash_cache.lock().insert((abs, meta.len(), mtime), hash.clone());
+                mtime
+            };
             updated_metas.push(NoteFileMeta {
                 path: rel.clone(),
                 mime: infer_mime(rel).to_owned(),
@@ -1377,4 +1402,50 @@ struct DirectoryCoverInput<'a> {
     focal_y: Option<f64>,
     source: Option<String>,
     prompt: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt as _;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn materialize_directory_skips_rewriting_unchanged_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let storage = NoteStorage::open(dir.path(), vibevalley_kit::core::system_clock());
+        let mut files = BTreeMap::new();
+        files.insert("structure/doc.json".to_owned(), b"{\"blocks\":[]}".to_vec());
+        files.insert("asset/hero.bin".to_owned(), vec![42u8; 4096]);
+
+        storage
+            .materialize_directory_async("n1", NoteType::Doc, "Title", &files)
+            .await
+            .expect("initial materialize");
+
+        let asset_path = dir.path().join("note/n1/asset/hero.bin");
+        let doc_path = dir.path().join("note/n1/structure/doc.json");
+        #[cfg(unix)]
+        let asset_ino_before = std::fs::metadata(&asset_path).expect("asset meta").ino();
+        #[cfg(unix)]
+        let doc_ino_before = std::fs::metadata(&doc_path).expect("doc meta").ino();
+
+        // Update only structure/doc.json; asset/hero.bin is untouched and must not be atomically rewritten.
+        files.insert("structure/doc.json".to_owned(), b"{\"blocks\":[{\"id\":\"1\"}]}".to_vec());
+        storage
+            .materialize_directory_async("n1", NoteType::Doc, "Title", &files)
+            .await
+            .expect("second materialize");
+
+        #[cfg(unix)]
+        {
+            let asset_ino_after = std::fs::metadata(&asset_path).expect("asset meta after").ino();
+            let doc_ino_after = std::fs::metadata(&doc_path).expect("doc meta after").ino();
+            assert_eq!(asset_ino_before, asset_ino_after, "unchanged asset must not be rewritten");
+            assert_ne!(doc_ino_before, doc_ino_after, "changed doc must be atomically rewritten");
+        }
+        assert_eq!(std::fs::read(&doc_path).expect("read doc"), b"{\"blocks\":[{\"id\":\"1\"}]}");
+    }
 }

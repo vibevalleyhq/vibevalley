@@ -410,6 +410,9 @@ impl NoteManager {
 
     pub(super) fn presence_room(&self, note_id: &str) -> Arc<PresenceRoom> {
         let mut rooms = self.presence_rooms.lock();
+        if rooms.len() >= 16 {
+            rooms.retain(|id, room| id == note_id || Arc::strong_count(room) > 1 || !room.hub.is_empty());
+        }
         rooms.entry(note_id.to_string()).or_insert_with(|| Arc::new(PresenceRoom::default())).clone()
     }
 
