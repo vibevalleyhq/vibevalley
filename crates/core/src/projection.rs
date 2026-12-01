@@ -887,6 +887,7 @@ mod tests {
             interaction_resolution: None,
             attachments: None,
             fix: None,
+            send_key: None,
         };
 
         assert_eq!(fold_session_telemetry(&[base_event(1, SessionEventType::UserMessage)]), None);

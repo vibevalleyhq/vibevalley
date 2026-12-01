@@ -819,6 +819,8 @@ pub struct SessionEvent {
     /// Settings fix target when this step reports a known configuration gap (such as a missing API key).
     #[serde(default)]
     pub fix: Option<Missing>,
+    /// On a `user/message`: the key the client sent it with (`SessionSendInput.send_key`), so the client can tell its own echo apart.
+    pub send_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1714,6 +1716,8 @@ pub struct SessionSendInput {
     pub text: String,
     pub attachments: Option<Vec<String>>,
     pub context_files: Option<Vec<SessionContextFile>>,
+    /// Chosen by the client for this message; the `user/message` step it records carries it back.
+    pub send_key: Option<String>,
 }
 
 #[skip_serializing_none]

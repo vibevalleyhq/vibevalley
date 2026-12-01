@@ -689,6 +689,7 @@ impl SessionEngine {
             Step::Asked {
                 text: prompt.clone(),
                 attachments: vec![],
+                send_key: None,
             },
         )
         .await;
@@ -1074,6 +1075,7 @@ impl SessionEngine {
                     Step::Asked {
                         text: words.clone(),
                         attachments: vec![],
+                        send_key: None,
                     },
                 )
                 .await;
@@ -1112,6 +1114,7 @@ impl SessionEngine {
                 Step::Asked {
                     text: words.clone(),
                     attachments: vec![],
+                    send_key: None,
                 },
             )
             .await;
@@ -1138,6 +1141,7 @@ impl SessionEngine {
             Step::Asked {
                 text: words.to_string(),
                 attachments: vec![],
+                send_key: None,
             },
         )
         .await;

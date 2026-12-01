@@ -286,6 +286,7 @@ mod batch_tests {
             interaction_resolution: None,
             attachments: None,
             fix: None,
+            send_key: None,
         }
     }
 

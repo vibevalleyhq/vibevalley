@@ -69,6 +69,7 @@ fn blank(kind: SessionEventType, text: String) -> SessionEvent {
         interaction_resolution: None,
         attachments: None,
         fix: None,
+        send_key: None,
     }
 }
 
@@ -334,9 +335,10 @@ impl Journal {
         self.started.retain(|k, _| self.calls.contains_key(k));
     }
 
-    pub fn asked(&mut self, text: &str, attachments: Vec<String>, from: From) {
+    pub fn asked(&mut self, text: &str, attachments: Vec<String>, send_key: Option<String>, from: From) {
         let mut step = blank(SessionEventType::UserMessage, cut(text.trim(), ASKED_MAX));
         step.attachments = (!attachments.is_empty()).then_some(attachments);
+        step.send_key = send_key;
         self.add(step, from);
     }
 
@@ -960,7 +962,7 @@ impl Trajectory {
                         j.run_ended(&run, outcome);
                         j.close();
                     }
-                    Step::Asked { text, attachments } => j.asked(&text, attachments, &[]),
+                    Step::Asked { text, attachments, send_key } => j.asked(&text, attachments, send_key, &[]),
                     Step::ToolImages { call, from, attachments } => j.tool_images(&call, attachments, &from),
                     Step::Agent(event) => {
                         let from = event.agent_path.as_slice();
@@ -1128,7 +1130,7 @@ mod tests {
     fn evicted_dirty_prunes_after_flush_and_started_calls_stay_bounded() {
         let mut j = Journal::new(vec![]);
         for i in 0..(KEEP_EVENTS + 40) {
-            j.asked(&format!("msg-{i}"), vec![], &[]);
+            j.asked(&format!("msg-{i}"), vec![], None, &[]);
         }
         assert!(!j.evicted_dirty.is_empty(), "evicted unsaved events must be retained until flushed");
         let pushed = j.due(true);
@@ -1168,9 +1170,12 @@ mod tests {
             Step::Asked {
                 text: "hello".into(),
                 attachments: vec![],
+                send_key: Some("send-1".into()),
             },
         )
         .await;
+        let recorded = tr.open_events("w1");
+        assert_eq!(recorded[0].send_key.as_deref(), Some("send-1"), "the recorded message carries the client's key back");
         assert!(tr.next_deadline().is_some());
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
@@ -1201,6 +1206,7 @@ mod tests {
                 Step::Asked {
                     text: format!("step-{i}"),
                     attachments: vec![],
+                    send_key: None,
                 },
             )
             .await;
@@ -1244,6 +1250,7 @@ mod tests {
                 Step::Asked {
                     text: format!("burst-{i}"),
                     attachments: vec![],
+                    send_key: None,
                 },
             )
             .await;
@@ -1283,6 +1290,7 @@ mod tests {
             Step::Asked {
                 text: "virtual".into(),
                 attachments: vec![],
+                send_key: None,
             },
         )
         .await;

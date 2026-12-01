@@ -43,7 +43,7 @@ function actionIconFor(action: SessionEvent["action"]): IconName {
 export function thoughtLabel(level: ThoughtLevel): string {
   switch (level) {
     case "minimal":
-      return "Min";
+      return t("web.shell.chat.thoughtMinimal");
     case "low":
       return t("web.shell.chat.thoughtLow");
     case "medium":
@@ -51,6 +51,7 @@ export function thoughtLabel(level: ThoughtLevel): string {
     case "high":
       return t("web.shell.chat.thoughtHigh");
     case "xhigh":
+      return t("web.shell.chat.thoughtXhigh");
     case "max":
       return t("web.shell.chat.thoughtMax");
   }

@@ -1023,6 +1023,7 @@ mod tests {
             interaction_resolution: None,
             attachments: None,
             fix: None,
+            send_key: None,
         };
         ctx.service.session.put(&make_session("sess-departed"), true).await.unwrap();
         ctx.service.session.put(&make_session("sess-active"), false).await.unwrap();

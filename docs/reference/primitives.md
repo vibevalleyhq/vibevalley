@@ -102,7 +102,7 @@
 | `compareStrings` | `base/search.ts` |  |
 | `or` | `base/search.ts` |  |
 | `createSelector` | `base/selector.ts` | Solid's `createSelector`: `isSelected(key)` is true while `source()` equals `key`, and a change of `source` wakes |
-| `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden. |
+| `useInterval` | `base/timer.ts` | fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden or `when` says no. |
 | `useTimeout` | `base/timer.ts` | A timeout to set from a handler: setting it again replaces the one waiting, and the reactive owner's end clears it. |
 | `typedMarks` | `base/typedMarks.ts` | The text with the marks just typed before the caret as the syntax they stand for. undefined when there are none. |
 | `call` | `bridge.ts` | One op by name, answered by the server or the shell. Never rejects for a refusal: that is an envelope with a non-zero |
@@ -301,6 +301,7 @@
 | `defineIntent` | `state/intent.ts` |  |
 | `defineIntent` | `state/intent.ts` |  |
 | `defineIntent` | `state/intent.ts` |  |
+| `useIntentRunner` | `state/intent.ts` | A type's intents in the page's registry, for a caller that only starts them (no list to watch). |
 | `useIntents` | `state/intent.ts` | A type's intents in the page's registry, with the list as an accessor. |
 | `pendingNewIssue` | `state/issueDraft.ts` | Prefilled issue draft handed off from a channel message when promoting to an issue. |
 | `ScaleValues` | `state/prefs.ts` | The workbench's size, in percent; the farm keeps its own whole-number scaling. |

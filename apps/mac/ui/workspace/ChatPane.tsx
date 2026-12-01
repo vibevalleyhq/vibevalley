@@ -8,6 +8,7 @@ import { formatGenUiAction } from "../design/code/GenUi";
 import { TextInput } from "../design/Field";
 import { Icon } from "../design/Icon";
 import { RichPreviewModal, type RichPreviewPayload } from "../design/RichPreviewModal";
+import { newSendKey } from "../infra/api";
 import { act, frame } from "../infra/bridge";
 import type { DictateSlot } from "../infra/dictation";
 import { readChatPaneParams } from "../infra/hostParams";
@@ -51,6 +52,7 @@ import {
   type SessionPermissionRequest,
   type SessionSlashCommand,
   type SessionSwarmState,
+  type SessionWatchEvent,
   type ThoughtLevel,
   type WorkspaceRuntimeOption,
 } from "./chatSession";
@@ -69,6 +71,9 @@ function phaseFromSessionTag(tag: PhaseView["_tag"]): ChatPhase {
       return "ready";
   }
 }
+
+const WATCH_RETRY_MIN_MS = 1_000;
+const WATCH_RETRY_MAX_MS = 15_000;
 
 export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | undefined }) {
   const { tabId, cwd, repo, sessionId: initialSessionId, runtime: initialRuntime, title: initialTitle } = readChatPaneParams();
@@ -108,7 +113,8 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   const richPreview = signal<RichPreviewPayload | undefined>(undefined);
   let localSeq = 0;
   let lastSentText = "";
-  const inFlightOptimistic = new Map<number, string>();
+  /** Placeholders whose send has not returned yet, by local seq. */
+  const inFlightOptimistic = new Set<number>();
 
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
   const flushDraft = () => {
@@ -195,98 +201,134 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     });
   }
 
+  /** A placeholder's echo is the `user/message` that brings back its send key; a steer mark moves to the echo. */
+  const settleEcho = (step: SessionEvent) => {
+    if (step.type !== "user/message" || step.sendKey === undefined) return;
+    const echo = untracked(localSteps).find((s) => s.sendKey === step.sendKey);
+    if (echo === undefined) return;
+    inFlightOptimistic.delete(echo.seq);
+    localSteps.set(untracked(localSteps).filter((s) => s !== echo));
+    const steered = untracked(steeredSeqs);
+    if (steered.has(echo.seq)) {
+      const next = new Set(steered);
+      next.delete(echo.seq);
+      next.add(step.seq);
+      steeredSeqs.set(next);
+    }
+  };
+
+  const onWatchEvent = (ev: SessionWatchEvent) => {
+    switch (ev.kind) {
+      case "state": {
+        phase.set(phaseFromSessionTag(ev.session.phase._tag));
+        if (ev.model !== undefined) model.set(ev.model);
+        const activeModelId = ev.model ?? untracked(model);
+        const info = untracked(currentModels).find((m) => m.id === activeModelId);
+        const nextEffort = asThoughtLevel(ev.effort);
+        if (nextEffort !== undefined) {
+          thoughtLevel.set(info !== undefined ? clampThoughtLevel(info, nextEffort) : nextEffort);
+        } else if (ev.effort === undefined || (info !== undefined && info.effortLevels.length === 0)) {
+          thoughtLevel.set(undefined);
+        }
+        permissionMode.set(ev.permissionMode);
+        commands.set(ev.commands ?? []);
+        pendingPermissions.set(ev.pendingPermissions);
+        pendingInteractions.set(ev.pendingInteractions);
+        swarm.set(ev.swarm);
+        if (ev.swarm === undefined) swarmOpen.set(false);
+        break;
+      }
+      case "history": {
+        chat.set(ev.projection);
+        // A placeholder the history already echoes is done; one still in flight stays until its echo comes.
+        for (const step of ev.projection.visibleSteps) settleEcho(step);
+        localSteps.set(untracked(localSteps).filter((s) => inFlightOptimistic.has(s.seq)));
+        break;
+      }
+      case "event": {
+        const step = ev.event;
+        chat.set(applyChatDelta(untracked(chat), ev.delta));
+        settleEcho(step);
+        switch (step.type) {
+          case "run/start":
+            phase.set("working");
+            break;
+          case "run/end":
+            phase.set("ready");
+            break;
+          case "run/error":
+            phase.set("error");
+            break;
+          case "interaction/request":
+            if (step.interaction !== undefined) {
+              const req = step.interaction;
+              pendingInteractions.set([...untracked(pendingInteractions).filter((i) => i.requestId !== req.requestId), req]);
+            }
+            break;
+          case "interaction/resolved":
+            if (step.interactionResolution !== undefined) {
+              const rid = step.interactionResolution.requestId;
+              pendingInteractions.set(untracked(pendingInteractions).filter((i) => i.requestId !== rid));
+            }
+            break;
+          case "permission/request":
+            if (step.permission !== undefined) {
+              const req = step.permission;
+              pendingPermissions.set([...untracked(pendingPermissions).filter((p) => p.requestId !== req.requestId), req]);
+            }
+            break;
+          case "permission/resolved":
+            if (step.permission !== undefined) {
+              const rid = step.permission.requestId;
+              pendingPermissions.set(untracked(pendingPermissions).filter((p) => p.requestId !== rid));
+            }
+            break;
+          default:
+            break;
+        }
+        break;
+      }
+      case "missing": {
+        sessionId.set("");
+        swarm.set(undefined);
+        swarmOpen.set(false);
+        phase.set("ready");
+        if (host.available() && tabId > 0) {
+          act({ type: "bind_chat_session", tab_id: tabId, session_id: "", runtime: untracked(runtime) });
+        }
+        break;
+      }
+    }
+  };
+
+  // The watch ends when the connection drops; a new one starts with the full history, so nothing in between is lost.
   effect(() => {
     const sid = sessionId();
     if (!sid || !host.available()) return;
-    return watchWorkspaceSession(sid, (ev) => {
-      switch (ev.kind) {
-        case "state": {
-          phase.set(phaseFromSessionTag(ev.session.phase._tag));
-          if (ev.model !== undefined) model.set(ev.model);
-          const activeModelId = ev.model ?? untracked(model);
-          const info = untracked(currentModels).find((m) => m.id === activeModelId);
-          const nextEffort = asThoughtLevel(ev.effort);
-          if (nextEffort !== undefined) {
-            thoughtLevel.set(info !== undefined ? clampThoughtLevel(info, nextEffort) : nextEffort);
-          } else if (ev.effort === undefined || (info !== undefined && info.effortLevels.length === 0)) {
-            thoughtLevel.set(undefined);
-          }
-          permissionMode.set(ev.permissionMode);
-          commands.set(ev.commands ?? []);
-          pendingPermissions.set(ev.pendingPermissions);
-          pendingInteractions.set(ev.pendingInteractions);
-          swarm.set(ev.swarm);
-          if (ev.swarm === undefined) swarmOpen.set(false);
-          break;
-        }
-        case "history": {
-          chat.set(ev.projection);
-          // A placeholder the history already echoes is done; one still in flight stays until its echo comes.
-          const echoed = new Set(ev.projection.visibleSteps.filter((e) => e.type === "user/message").map((e) => e.text));
-          localSteps.set(untracked(localSteps).filter((s) => inFlightOptimistic.has(s.seq) && !echoed.has(s.text)));
-          break;
-        }
-        case "event": {
-          const step = ev.event;
-          chat.set(applyChatDelta(untracked(chat), ev.delta));
-          if (step.type === "user/message") {
-            const echo = untracked(localSteps).find((s) => s.text === step.text);
-            if (echo !== undefined) {
-              inFlightOptimistic.delete(echo.seq);
-              localSteps.set(untracked(localSteps).filter((s) => s !== echo));
-            }
-          }
-          switch (step.type) {
-            case "run/start":
-              phase.set("working");
-              break;
-            case "run/end":
-              phase.set("ready");
-              break;
-            case "run/error":
-              phase.set("error");
-              break;
-            case "interaction/request":
-              if (step.interaction !== undefined) {
-                const req = step.interaction;
-                pendingInteractions.set([...untracked(pendingInteractions).filter((i) => i.requestId !== req.requestId), req]);
-              }
-              break;
-            case "interaction/resolved":
-              if (step.interactionResolution !== undefined) {
-                const rid = step.interactionResolution.requestId;
-                pendingInteractions.set(untracked(pendingInteractions).filter((i) => i.requestId !== rid));
-              }
-              break;
-            case "permission/request":
-              if (step.permission !== undefined) {
-                const req = step.permission;
-                pendingPermissions.set([...untracked(pendingPermissions).filter((p) => p.requestId !== req.requestId), req]);
-              }
-              break;
-            case "permission/resolved":
-              if (step.permission !== undefined) {
-                const rid = step.permission.requestId;
-                pendingPermissions.set(untracked(pendingPermissions).filter((p) => p.requestId !== rid));
-              }
-              break;
-            default:
-              break;
-          }
-          break;
-        }
-        case "missing": {
-          sessionId.set("");
-          swarm.set(undefined);
-          swarmOpen.set(false);
-          phase.set("ready");
-          if (host.available() && tabId > 0) {
-            act({ type: "bind_chat_session", tab_id: tabId, session_id: "", runtime: untracked(runtime) });
-          }
-          break;
-        }
-      }
-    });
+    let stopWatch: (() => void) | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let delayMs = WATCH_RETRY_MIN_MS;
+    let disposed = false;
+    const watch = () => {
+      stopWatch = watchWorkspaceSession(
+        sid,
+        (ev) => {
+          delayMs = WATCH_RETRY_MIN_MS;
+          onWatchEvent(ev);
+        },
+        () => {
+          if (disposed) return;
+          retry = setTimeout(watch, delayMs);
+          delayMs = Math.min(delayMs * 2, WATCH_RETRY_MAX_MS);
+        },
+      );
+    };
+    watch();
+    return () => {
+      disposed = true;
+      if (retry !== undefined) clearTimeout(retry);
+      stopWatch?.();
+    };
   });
 
   const ensureSession = async (): Promise<string | undefined> => {
@@ -366,8 +408,9 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       attachedFiles.set([]);
     }
     const seq = --localSeq;
+    const sendKey = newSendKey();
     const displayText = text.length > 0 ? text : `[${files.map((f) => f.name).join(", ")}]`;
-    inFlightOptimistic.set(seq, displayText);
+    inFlightOptimistic.add(seq);
     if (isSteer) {
       const next = new Set(untracked(steeredSeqs));
       next.add(seq);
@@ -376,7 +419,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
     const kept = files.flatMap((f) => (f.attachmentId !== undefined ? [f.attachmentId] : []));
     localSteps.set([
       ...untracked(localSteps),
-      { seq, revision: 1, time: Date.now(), type: "user/message", text: displayText, ...(kept.length > 0 ? { attachments: kept } : {}) },
+      { seq, revision: 1, time: Date.now(), type: "user/message", text: displayText, sendKey, ...(kept.length > 0 ? { attachments: kept } : {}) },
     ]);
     phase.set(untracked(sessionId) ? "working" : "starting");
 
@@ -408,6 +451,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       const res = await sendWorkspaceMessage(
         sid,
         text,
+        sendKey,
         files.filter((f) => f.attachmentId === undefined).map((f) => ({ path: f.path })),
         kept,
       );
@@ -483,12 +527,10 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
       act({ type: "open_route", path: payload });
       return;
     }
+    // The action's words go out on their own; what the user is typing stays in the composer.
     if (action !== "state_change") {
       const text = formatGenUiAction(ev);
-      if (text) {
-        draft.set(text);
-        void send();
-      }
+      if (text) void send(text);
     }
   };
 

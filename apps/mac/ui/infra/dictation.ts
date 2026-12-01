@@ -1,4 +1,4 @@
-import { cleanup, signal, untracked, type JSX } from "nsh";
+import { cleanup, computed, signal, untracked, type JSX } from "nsh";
 
 import type { HostAsrPhase, HostAsrState } from "@vibevalley/protocol";
 
@@ -161,21 +161,27 @@ export function createDictation(target: DictationTarget): Dictation {
     }
   };
 
-  useInterval(() => {
-    if (since() !== undefined) now.set(Date.now());
-    if (polling || asr().phase === "idle") return;
-    polling = true;
-    void call("state")
-      .catch((error: unknown) => {
-        anchor.set(undefined);
-        since.set(undefined);
-        asr.set(idle);
-        target.onProblem(reasonOf(error), false);
-      })
-      .finally(() => {
-        polling = false;
-      });
-  }, 80);
+  // Only a running dictation polls: an idle composer keeps no timer.
+  const running = computed(() => asr().phase !== "idle");
+  useInterval(
+    () => {
+      if (since() !== undefined) now.set(Date.now());
+      if (polling || asr().phase === "idle") return;
+      polling = true;
+      void call("state")
+        .catch((error: unknown) => {
+          anchor.set(undefined);
+          since.set(undefined);
+          asr.set(idle);
+          target.onProblem(reasonOf(error), false);
+        })
+        .finally(() => {
+          polling = false;
+        });
+    },
+    80,
+    running,
+  );
 
   cleanup(() => {
     closed = true;

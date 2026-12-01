@@ -211,8 +211,8 @@ export function createComposer(
         : { ...body, id: channelOf(body.id)?.id ?? body.id };
     edit("", 0);
     ways.sent?.();
-    const end = await ways.says.send(said).done;
-    if (!disposed && end?.phase === "failed") ways.failed(end.fault.reason);
+    // A failed line says why and offers retry and discard where it sits; the composer does not repeat it.
+    ways.says.send(said);
   };
 
   const onKey = (e: ComposerKey) => {

@@ -228,6 +228,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
         Step::Asked {
             text: format!("Use {live_secret} and {sk_token} with {bearer_token}"),
             attachments: vec![],
+            send_key: None,
         },
     ));
     vibevalley_kit::rt::block_on(started.test_internals().runtime.trajectory().flush_async(true));
@@ -556,6 +557,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
             Step::Asked {
                 text: "Fix the silent failure".into(),
                 attachments: vec![],
+                send_key: None,
             },
         )
         .await;
@@ -593,6 +595,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
         Step::Asked {
             text: "Explain this diff".into(),
             attachments: vec![],
+            send_key: None,
         },
     ));
     vibevalley_kit::rt::block_on(traj.flush_async(true));

@@ -4395,9 +4395,11 @@ export const catalogs = {
         runtime: "编码环境",
         model: "模型",
         thoughtLevel: "思考深度",
+        thoughtMinimal: "最少",
         thoughtLow: "低",
         thoughtMedium: "中",
         thoughtHigh: "高",
+        thoughtXhigh: "超高",
         thoughtMax: "极深",
         statusWaiting: "等待确认",
         emptyTitle: "在当前项目直接对话",
@@ -9214,9 +9216,11 @@ export const catalogs = {
         runtime: "Environment",
         model: "Model",
         thoughtLevel: "Thinking",
+        thoughtMinimal: "Min",
         thoughtLow: "Low",
         thoughtMedium: "Med",
         thoughtHigh: "High",
+        thoughtXhigh: "X-High",
         thoughtMax: "Max",
         statusWaiting: "Needs reply",
         emptyTitle: "Direct coding chat in this project",
@@ -13982,6 +13986,8 @@ export interface Messages {
   "web.shell.chat.thoughtLow": undefined;
   "web.shell.chat.thoughtMax": undefined;
   "web.shell.chat.thoughtMedium": undefined;
+  "web.shell.chat.thoughtMinimal": undefined;
+  "web.shell.chat.thoughtXhigh": undefined;
   "web.shell.chat.title": undefined;
   "web.shell.chat.todoTitle": undefined;
   "web.shell.chat.todoToolLabel": undefined;

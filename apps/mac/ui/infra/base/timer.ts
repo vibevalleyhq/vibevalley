@@ -3,11 +3,11 @@ import { effect } from "nsh";
 import { onCleanup } from "../solid";
 import { useActive } from "./activity";
 
-/** fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden. */
-export function useInterval(fn: () => void, ms: number) {
+/** fn every ms for as long as the reactive owner lives, paused while a kept-alive route around it is hidden or `when` says no. */
+export function useInterval(fn: () => void, ms: number, when?: () => boolean) {
   const active = useActive();
   effect(() => {
-    if (!active()) return;
+    if (!active() || (when !== undefined && !when())) return;
     const t = setInterval(fn, ms);
     return () => clearInterval(t);
   });

@@ -121,6 +121,7 @@ impl<'a> Run<'a> {
             self.step(Step::Asked {
                 text: text.into(),
                 attachments: vec![],
+                send_key: None,
             });
         }
     }

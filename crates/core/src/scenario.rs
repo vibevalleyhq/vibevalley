@@ -1567,6 +1567,7 @@ fn session_event(seq: i64, time: Millis, r#type: SessionEventType, run: &str, te
         interaction_resolution: None,
         attachments: None,
         fix: None,
+        send_key: None,
     }
 }
 

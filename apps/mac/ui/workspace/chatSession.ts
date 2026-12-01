@@ -235,15 +235,19 @@ export async function pickWorkspaceFile(): Promise<ComposerFile | undefined> {
   return file ? { path: file.path, name: file.name, mime: file.type } : undefined;
 }
 
+/** `sendKey` comes back on the recorded `user/message`, so the pane knows its own echo. */
 export async function sendWorkspaceMessage(
   id: string,
   text: string,
+  sendKey: string,
   contextFiles?: readonly { readonly path: string }[],
   attachments?: readonly string[],
 ): Promise<Outcome> {
   const files = contextFiles?.map((f) => ({ path: f.path })) ?? [];
   const kept = attachments ?? [];
-  return done(api.session.send({ id, text, ...(files.length > 0 ? { contextFiles: files } : {}), ...(kept.length > 0 ? { attachments: [...kept] } : {}) }));
+  return done(
+    api.session.send({ id, text, sendKey, ...(files.length > 0 ? { contextFiles: files } : {}), ...(kept.length > 0 ? { attachments: [...kept] } : {}) }),
+  );
 }
 
 export async function fetchChildTranscript(id: string, conversationId: string, limit = 25): Promise<Outcome<{ steps: SessionChildStep[] }>> {

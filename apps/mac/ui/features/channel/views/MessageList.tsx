@@ -32,7 +32,7 @@ import { plainText } from "../../../infra/rich";
 import { useRouter, Link as A } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
 import { useLatest } from "../../../infra/state/atom";
-import { useIntents } from "../../../infra/state/intent";
+import { useIntentRunner, useIntents } from "../../../infra/state/intent";
 import { NoteCard } from "../../note";
 import { RunSteps } from "../../session";
 import { chatSay, editingId, pendingLines, prefillComposer, setEditingId } from "../model/composing";
@@ -352,7 +352,7 @@ function FeedRow(props: {
   );
 }
 
-/** The user's lines on their way here (composing.ts), under the messages: sending, or failed with a retry. */
+/** The user's lines on their way here (composing.ts), under the messages, drawn as the landed message will be: sending, or failed with a retry. */
 function PendingLines(props: { channel: string | undefined; messages: readonly ChatMessage[] }) {
   const says = useIntents(chatSay);
   const lines = computed(() => pendingLines(says.list(), props.channel, props.messages));
@@ -365,7 +365,7 @@ function PendingLines(props: { channel: string | undefined; messages: readonly C
             name={t("web.channel.messages.user")}
             meta={l().state === "sending" ? t("web.channel.messages.sending") : t("web.channel.messages.notSent")}
           >
-            <Text class="text-base text-ink">{l().text}</Text>
+            <Markdown text={l().text} mentions />
             <If when={l().state === "failed"}>
               <View class="mt-1 flex-row items-center gap-2">
                 <Text class="min-w-0 shrink truncate text-xs text-berry">{l().reason ?? t("web.channel.messages.notSent")}</Text>
@@ -473,6 +473,7 @@ function Frame(props: {
 
 /** A dispatch said as what it is for the user: who went to which issue; one line until it is opened, then the whole task. */
 function Dispatch(props: { m: ChatMessage }) {
+  const says = useIntentRunner(chatSay);
   const open = signal(false);
   createEffect(
     () => props.m.id,
@@ -510,7 +511,7 @@ function Dispatch(props: { m: ChatMessage }) {
             </If>
           }
         >
-          <Markdown text={props.m.text} mentions onGenUiAction={(ev) => handleChannelGenUiAction(props.m, ev)} />
+          <Markdown text={props.m.text} mentions onGenUiAction={(ev) => handleChannelGenUiAction(says, props.m, ev)} />
         </If>
       </View>
       <View

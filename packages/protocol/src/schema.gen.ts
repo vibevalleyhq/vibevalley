@@ -1797,6 +1797,7 @@ export const SessionEvent = z.object({
   interactionResolution: z.exactOptional(SessionInteractionResolution),
   attachments: z.exactOptional(z.array(z.string())),
   fix: z.exactOptional(Missing),
+  sendKey: z.exactOptional(z.string()),
 }) satisfies Codec<T.SessionEvent>;
 export const LiveEventSession = z.object({
   type: z.literal("event"),
@@ -6159,6 +6160,7 @@ export const SessionSendInput = z.object({
   text: z.string(),
   attachments: z.exactOptional(z.array(z.string())),
   contextFiles: z.exactOptional(z.array(SessionContextFile)),
+  sendKey: z.exactOptional(z.string()),
 }) satisfies Codec<T.SessionSendInput>;
 export const SessionRespondPermissionInput = z.object({
   id: z.string(),

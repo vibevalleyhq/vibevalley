@@ -1,4 +1,4 @@
-import { Clipboard, Image, keymap, signal, Text, untracked, View } from "nsh";
+import { Clipboard, computed, Image, keymap, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { list, t } from "@vibevalley/i18n";
@@ -30,7 +30,7 @@ import { toast } from "../../../design/toasts";
 import { mix, tone } from "../../../design/tone";
 import { verb } from "../../../design/verbs";
 import { createAct } from "../../../infra/act";
-import { api, background, newSendKey, reasonOf } from "../../../infra/api";
+import { api, background, reasonOf } from "../../../infra/api";
 import { fileUrl, openAttachment, playAudio, useAttachmentFile } from "../../../infra/attachmentFile";
 import { useMessage } from "../../../infra/channelFollow";
 import { channelOf } from "../../../infra/channelMeta";
@@ -39,10 +39,10 @@ import { useQueryClient } from "../../../infra/query";
 import { type VvGenUiActionEvent } from "../../../infra/rich";
 import { useRouter } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
-import { useIntents } from "../../../infra/state/intent";
+import { type Intents, useIntentRunner, useIntents } from "../../../infra/state/intent";
 import { pendingNewIssue } from "../../../infra/state/issueDraft";
 import { noteHref, noteTypeLabel } from "../../note";
-import { drafts } from "../model/composing";
+import { chatSay, drafts, type Said } from "../model/composing";
 import { pinSet, reactionSet, sameMessage, sameReaction, setMark, markUnread, unreadMark } from "../model/marks";
 import { workbenchClock, type LinkedMessage, channelLabel, linkedMessages, messagePath } from "../model/places";
 import { buildPromotedIssueDraft, buildPromotedNoteDraft } from "../model/promote";
@@ -87,8 +87,12 @@ export function ReplyQuote(props: { channel: string; number: number }) {
 /** Past this height a message's words start folded: aligned to 15 lines of Base markdown (23pt line height). */
 const foldPx = 345;
 
-/** Dispatches a GenUI action emitted inside a channel message: state edits show feedback; explicit actions post a reply. */
-export function handleChannelGenUiAction(m: Pick<ChatMessage, "channel" | "number">, event: Pick<VvGenUiActionEvent, "action" | "payload">): void {
+/** Dispatches a GenUI action emitted inside a channel message: state edits show feedback; explicit actions post a reply the way a typed line goes (a sending line, retry on failure). */
+export function handleChannelGenUiAction(
+  says: Intents<Said, void>,
+  m: Pick<ChatMessage, "channel" | "number">,
+  event: Pick<VvGenUiActionEvent, "action" | "payload">,
+): void {
   const action = event.action.trim();
   const summary = formatGenUiAction(event);
   if (!summary) return;
@@ -96,16 +100,28 @@ export function handleChannelGenUiAction(m: Pick<ChatMessage, "channel" | "numbe
     toast(summary);
     return;
   }
-  void api.channel.message.send({ id: m.channel, text: summary, replyTo: m.number, sendKey: newSendKey() }).catch((e: unknown) => bad(reasonOf(e)));
+  says.send({ id: m.channel, text: summary, replyTo: m.number });
+}
+
+/** Long messages the user opened, by id: a list cell reused for another message must not carry it, and scrolling back keeps it. */
+const expandedMessages = signal<ReadonlySet<string>>(new Set());
+
+function setMessageExpanded(id: string, open: boolean) {
+  const next = new Set(untracked(expandedMessages));
+  if (open) next.add(id);
+  else next.delete(id);
+  expandedMessages.set(next);
 }
 
 export function MessageBody(props: { m: ChatMessage }) {
-  const fold = signal<"short" | "folded" | "expanded">("short");
+  const says = useIntentRunner(chatSay);
+  const long = signal(false);
   createEffect(
     () => props.m.id,
-    () => fold.set("short"),
+    () => long.set(false),
     { defer: true },
   );
+  const fold = computed((): "short" | "folded" | "expanded" => (!long() ? "short" : expandedMessages().has(props.m.id) ? "expanded" : "folded"));
   const isFolded = () => fold() === "folded";
   const isExpanded = () => fold() === "expanded";
   return (
@@ -118,12 +134,12 @@ export function MessageBody(props: { m: ChatMessage }) {
         >
           <View
             onLayout={(e) => {
+              // Folded, the box is cut but this inner view keeps its full height, so the reading stays true.
               const isLong = e.bounds.size.height > foldPx + 40;
-              const prev = untracked(fold);
-              fold.set(!isLong ? "short" : prev === "short" ? "folded" : prev);
+              if (isLong !== untracked(long)) long.set(isLong);
             }}
           >
-            <Markdown text={props.m.text} mentions onGenUiAction={(ev) => handleChannelGenUiAction(props.m, ev)} />
+            <Markdown text={props.m.text} mentions onGenUiAction={(ev) => handleChannelGenUiAction(says, props.m, ev)} />
           </View>
           <If when={isFolded()}>
             <View
@@ -138,7 +154,7 @@ export function MessageBody(props: { m: ChatMessage }) {
             role="button"
             testID="message-more"
             accessibilityState={{ expanded: isExpanded() }}
-            onPress={() => fold.set(isExpanded() ? "folded" : "expanded")}
+            onPress={() => setMessageExpanded(props.m.id, !isExpanded())}
             class="mt-1 self-start rounded-sm px-1 hover:bg-hover"
           >
             <Text class="text-xs text-muted">{isExpanded() ? t("web.base.rich.longLess") : t("web.base.rich.longMore")}</Text>
