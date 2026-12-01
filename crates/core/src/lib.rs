@@ -17,6 +17,7 @@ pub mod game;
 pub mod github;
 pub mod health;
 mod inbox;
+pub mod links;
 pub mod moves;
 pub mod pr;
 pub mod projection;

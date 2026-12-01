@@ -10,6 +10,7 @@ members = [
   "crates/farm",
   "crates/media",
   "crates/work",
+  "crates/execution",
   "crates/git",
   "crates/files",
   "crates/oar",
@@ -181,6 +182,10 @@ debug = false
 strip = "none"
 
 [profile.dev.package.vibevalley-work]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-execution]
 debug = false
 strip = "none"
 

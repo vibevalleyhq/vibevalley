@@ -4,27 +4,14 @@ use std::sync::Arc;
 
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder};
-use vibevalley_protocol::{ActorKind, Memory, MemoryKind};
+use vibevalley_protocol::{Memory, MemoryKind};
+
+pub use vibevalley_execution::store_types::NewMemory;
 
 use super::{MAX_SQL_BIND_PARAMS, batch_chunk_rows, with_write_tx};
 use crate::db::entity::memory;
 use crate::db::enums::{DbActorKind, DbMemoryKind};
 use crate::db::{Database, DbResult, Tx};
-
-#[derive(Debug, Clone)]
-pub struct NewMemory {
-    pub id: String,
-    pub agent: String,
-    pub kind: MemoryKind,
-    pub scope: String,
-    pub title: Option<String>,
-    pub body: String,
-    pub repo: Option<String>,
-    pub session: Option<String>,
-    pub author: ActorKind,
-    pub importance: i64,
-    pub created_at: i64,
-}
 
 fn read_memory(row: memory::Model) -> Memory {
     Memory {

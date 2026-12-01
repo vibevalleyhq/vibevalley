@@ -39,11 +39,11 @@
 | `crates/server/src/issue/acceptance.rs`、`crates/note/src/acceptance.rs` | 建单时建验收表并嵌进正文、派发前替换标准行、读表给派活说明与审查；表的列、锁定、按行写与进度是纯函数 |
 | `crates/server/src/issue/edit.rs`、`family.rs`、`refine.rs` | 改字段、删单、验收（`edit`、`remove`、`review`）；纯 DAG 父子拆单（`split`）；起草（`refine`）和读回草稿 |
 | `crates/store-sql/src/service/issue.rs` | 工单持久化与多态 `DeliveryReceipt` 编解码（与 `delivery_evidence` 同列兼容存储，同时支持 SQLite 与 PostgreSQL） |
-| `crates/server/src/runtime/session/engine.rs`、`runs.rs` | 帮工与每一轮（支持 `cwd: Option<PathBuf>` 无目录启动）：见 [帮工](docs/subsystems/session.md) |
+| `crates/execution/src/runtime/session/engine.rs`、`runs.rs` | 帮工与每一轮（支持 `cwd: Option<PathBuf>` 无目录启动）：见 [帮工](docs/subsystems/session.md) |
 | `crates/core/src/status.rs`、`moves.rs` | 状态派生、展示阶段与可执行动作；合法挪动（`status_move`），投影成 `Issue.moves`：每个可去的状态和这次挪动算哪种 `IssueMove`，看板拖放只读它、不自己判断 |
 | `crates/core/src/deps.rs`、`refine.rs`、`brief.rs`、`pr.rs` | 父子依赖与 DAG；起草的提示与读回；对帮工说的话；PR 的纯规则 |
 | `crates/server/src/issue/mod.rs`、`chat.rs` | `issue.*` 端点（含 `issue.comment.create`）与 `IssueChat`：经异步 `EventBus`（`issue-watch`）开串/续串（`open_threads`、`handed_on`）、单轮贴汇报与 `issue.report` 重放，并按工单串行异步消费 `Chat::dispatches()` 调用 `Board::tell_message` |
-| `crates/server/src/cron/`、`crates/core/src/cron/mod.rs` | 定时任务：增删改与到期（`server.db` 的 `cron` 表，`issue_id references issue(id) on delete set null`，经 `Board::use_cron_of_issue` 投影）；时间规格与 `next_run` |
+| `crates/work/src/cron/`、`crates/core/src/cron/mod.rs` | 定时任务：增删改与到期（`server.db` 的 `cron` 表，`issue_id references issue(id) on delete set null`，经 `Board::use_cron_of_issue` 投影）；时间规格与 `next_run` |
 
 接口见 [capabilities.md](docs/reference/capabilities.md)（`issue.*`），CLI 命令为 `vibevalley issue ...`。
 
@@ -134,9 +134,9 @@ PR/MR 创建或更新后在串内记录真实链接；关联保存在 Issue，�
 
 ## 和谁打交道
 
-- **帮工（oar 和档案）**：`Runtime` 经 `SessionDriver`（`crates/server/src/runtime/session/driver.rs`，服务端给的是 `crates/server/src/agent/drive.rs`）把指派的档案变成农机和参数，在可选 `cwd`（或无目录模式）里跑一轮；轨迹由 `crates/server/src/runtime/session/journal.rs` 记。
+- **帮工（oar 和档案）**：`Runtime` 经 `SessionDriver`（`crates/execution/src/runtime/session/driver.rs`，服务端给的是 `crates/server/src/agent/drive.rs`）把指派的档案变成农机和参数，在可选 `cwd`（或无目录模式）里跑一轮；轨迹由 `crates/execution/src/runtime/session/journal.rs` 记。
 - **频道、助手、工具**：`IssueChat` 订阅频道的 `Chat::dispatches()` 与 `Hub` 的异步 `EventBus`（`issue-watch`）维护工单串、汇报与 `Board::tell_message` 投递；助手和帮工的工单工具在 `crates/server/src/agent/tool/issue.rs`。
-- **仓库（`crates/server/src/repo/`）**：仅用于可选仓库提示解析与按需只读 diff 查询；`crates/server/src/issue/**` 与 `crates/server/src/runtime/**` 零 `vibevalley_git` 依赖。
+- **仓库（`crates/work/src/repo/`）**：仅用于可选仓库提示解析与按需只读 diff 查询；`crates/server/src/issue/**` 与 `crates/execution/src/runtime/**` 零 `vibevalley_git` 依赖。
 
 ## 为什么这样
 
@@ -162,7 +162,7 @@ PR/MR 创建或更新后在串内记录真实链接；关联保存在 Issue，�
 
 ## 定时任务
 
-定时任务（`Cron`，存在 `server.db` 的 `cron` 表，`issue_id references issue(id) on delete set null` 并建 `cron_by_issue` 索引，经 `Board::use_cron_of_issue` 投影到 `Issue.cron`）是工单的时间触发器：每次到期，更新运行时间，随后准备它固定的那张工单（最近建的那张，或重开，或新建），交给帮工，或在它的频道交给助手。接口见 [capabilities.md](docs/reference/capabilities.md)（`cron.*`，其中 `cron.update` 仅对用户与 `remote` 开放），服务端在 `crates/server/src/cron/`（`mod.rs`、`db.rs`）与 `crates/store-sql/src/db/{schema,queries,generated}/work_cron.*`，时间规则在 `vibevalley-core::cron`。
+定时任务（`Cron`，存在 `server.db` 的 `cron` 表，`issue_id references issue(id) on delete set null` 并建 `cron_by_issue` 索引，经 `Board::use_cron_of_issue` 投影到 `Issue.cron`）是工单的时间触发器：每次到期，更新运行时间，随后准备它固定的那张工单（最近建的那张，或重开，或新建），交给帮工，或在它的频道交给助手。接口见 [capabilities.md](docs/reference/capabilities.md)（`cron.*`，其中 `cron.update` 仅对用户与 `remote` 开放），服务端在 `crates/work/src/cron/`（`mod.rs`、`db.rs`）与 `crates/store-sql/src/db/{schema,queries,generated}/work_cron.*`，时间规则在 `vibevalley-core::cron`。
 
 - **五种时间规格（`CronWhen`）**：`once`、`every`、`daily`、`weekly` 与五段式 `cron`（`once` 跑完自动关闭）；每项携带 IANA 时区或偏移量，缺省取本机时区；8 年内无合法触发时刻的表达式（如 2 月 30 日）直接拒绝。
 - **下次运行时间不落库，实时从 `last_run` 推导**：`nextRun` 计算严格晚于 `last_run`（未运行过则取创建时间）的下一个匹配分钟；夏令时跳过的时刻顺延，重复的时刻取第一次；重新开启已关闭的周期任务时将 `last_run` 设为当前时间，不补跑关闭期间的时刻。
@@ -173,6 +173,6 @@ PR/MR 创建或更新后在串内记录真实链接；关联保存在 Issue，�
 
 ## 观察执行
 
-`GET /api/v1/issue/watch/:id` 是本机的 SSE 观察流，CLI `issue watch` 使用它。路由（`crates/server/src/gateway/http/mod.rs`）只解析工单引用；`issue.watch` 订阅（`crates/server/src/runtime/session/mod.rs`）先订阅实时事件，再读折好的工单和会话，补最近会话的保留轨迹。历史以批次发送（每批最多 241 条），实时发送 `SessionEvent`；新会话和进入交回阶段时补读历史，使尚未推送的末尾草稿也在退出前交出。`gap.before` 标明保留历史的起点；归档会话没有保留日志时发送不带 `before` 的 `gap`。`omittedSessions` 标明省略的较早会话数。
+`GET /api/v1/issue/watch/:id` 是本机的 SSE 观察流，CLI `issue watch` 使用它。路由（`crates/server/src/gateway/http/mod.rs`）只解析工单引用；`issue.watch` 订阅（`crates/execution/src/runtime/session/mod.rs`）先订阅实时事件，再读折好的工单和会话，补最近会话的保留轨迹。历史以批次发送（每批最多 241 条），实时发送 `SessionEvent`；新会话和进入交回阶段时补读历史，使尚未推送的末尾草稿也在退出前交出。`gap.before` 标明保留历史的起点；归档会话没有保留日志时发送不带 `before` 的 `gap`。`omittedSessions` 标明省略的较早会话数。
 
 缓冲、心跳和积压断开和其余 SSE 流一样（[SSE 流](docs/subsystems/core.md#sse-流和其余路由)），客户端重连补读。客户端只按会话、事件 `seq`、`revision` 去重，不比较不同连接的 Core 帧序号；宿主重启不改变轨迹的持久序号。状态来自服务端；`IssueStageKind::wants_user`（页面读生成的 `ISSUE_STAGE_WANTS_USER`）、完成和取消决定 `settled`，CLI 不重新判断业务进度。观察流结束只释放队列与连接，不停会话。JSONL（`--json`）字段和退出方式见命令行 `vibevalley issue watch --help`（`crates/cli/src/domains/work/issue.rs`）。

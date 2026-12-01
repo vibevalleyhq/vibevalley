@@ -402,7 +402,7 @@ impl Board {
             registry,
             model: config.model.clone(),
         });
-        let (runtime, opened) = Runtime::open_with_paused_async(ctx.clone(), drivers, config, &paused).await?;
+        let (runtime, opened) = crate::runtime::open_runtime_with_paused_async(ctx.clone(), None, drivers, config, &paused).await?;
         Board::open_async(ctx, runtime, opened, None).await
     }
 

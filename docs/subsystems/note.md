@@ -352,7 +352,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 - `crates/note/tests/collab_loro.rs`：Loro 1.18.0 并发收敛、30 s TTL 在场驱逐、同毫秒单调更新、`TextRangeAnchor` 游标、时间旅行、浅快照压缩与按 `origin` 选择性撤销。
 - `crates/note/tests/note_golden.rs`：4 原语目录布局、路径白名单与防逃逸校验、Manifest 编解码与 RFC 7396 Merge Patch golden 校验。
-- `crates/note/src/doc.rs`、`crates/note/src/base.rs`、`crates/note/src/links.rs`、`crates/note/src/preview.rs` 单元测试：30 块 Markdown 往返、Base 过滤/排序/分组/汇总/公式、`[[note:...]]`/`[[issue:...]]`/`#N` 提取与 `NotePreview` 提取。
+- `crates/note/src/doc.rs`、`crates/note/src/base.rs`、`crates/core/src/links.rs`、`crates/note/src/preview.rs` 单元测试：30 块 Markdown 往返、Base 过滤/排序/分组/汇总/公式、`[[note:...]]`/`[[issue:...]]`/`#N` 提取与 `NotePreview` 提取。
 - `crates/server/tests/note.rs`：4 原语 CRUD、不可变快照、Tree 防环移动、`entity_link` 跨实体查询、`note.doc.*`、`note.base.*`（含派生工单）、协同同步、建议流与实时在场。
 - `crates/server/tests/mcp.rs`：14 枚 `vv_note_*` / `vv_doc_*` / `vv_base_*` 工具与 SEP-2640 `skill://note/*` 渐进披露集成测试。
 

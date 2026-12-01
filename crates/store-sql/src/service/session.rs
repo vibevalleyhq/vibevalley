@@ -10,50 +10,18 @@ use sea_orm::sea_query::{Alias, Condition, Expr, Func, OnConflict, Order, Query,
 use sea_orm::{
     ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Update,
 };
-use serde::{Deserialize, Serialize};
 use vibevalley_core::{apply_session_telemetry, fold_session_telemetry};
+pub use vibevalley_execution::store_types::{MailboxEntry, MailboxSource, MailboxStatus, SessionConfig, SessionExtra};
 use vibevalley_kit::cache::LruCache;
 use vibevalley_protocol::{
-    ContextRef, ExecutionPolicy, LastRun, Phase, Run, RunTrigger, Session, SessionEvent, SessionPermissionMode, SessionSubagents, SessionTelemetry, Spent,
-    ToolConnection,
+    ContextRef, ExecutionPolicy, LastRun, Phase, Run, RunTrigger, Session, SessionEvent, SessionSubagents, SessionTelemetry, Spent, ToolConnection,
 };
 
 use super::{batch_chunk_rows, with_write_tx};
 use crate::db::column::DbJson;
 use crate::db::entity::{session, session_event, session_mailbox, session_run};
-use crate::db::enums::{DbAgentRole, DbMissing, DbOutcome, DbSessionController, DbSessionPermissionMode};
-pub use crate::db::enums::{MailboxSource, MailboxStatus};
+use crate::db::enums::{DbAgentRole, DbMailboxSource, DbMailboxStatus, DbMissing, DbOutcome, DbSessionController, DbSessionPermissionMode};
 use crate::db::{Database, DbError, DbResult, Tx};
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SessionConfig {
-    pub title: Option<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    pub permission_mode: Option<SessionPermissionMode>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SessionExtra {
-    pub agent_session: Option<String>,
-    pub base: Option<String>,
-    #[serde(default)]
-    pub run: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MailboxEntry {
-    pub id: i64,
-    pub session_id: String,
-    pub idempotency_key: String,
-    pub source: MailboxSource,
-    pub source_message_id: Option<String>,
-    pub payload: String,
-    pub status: MailboxStatus,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub result: Option<String>,
-}
 
 #[derive(FromQueryResult)]
 struct SessionQueryRow {
@@ -138,10 +106,10 @@ fn read_mailbox_row(r: session_mailbox::Model) -> MailboxEntry {
         id: r.id,
         session_id: r.session_id,
         idempotency_key: r.idempotency_key,
-        source: r.source,
+        source: r.source.into(),
         source_message_id: r.source_message_id,
         payload: r.payload,
-        status: r.status,
+        status: r.status.into(),
         created_at: r.created_at,
         updated_at: r.updated_at,
         result: r.result,
@@ -350,7 +318,6 @@ async fn put_subagents_impl<C: ConnectionTrait>(db: &C, summary: &SessionSubagen
     Ok(())
 }
 
-#[cfg(any(test, feature = "fake"))]
 async fn config_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<Option<SessionConfig>> {
     let row = session::Entity::find_by_id(id.to_owned())
         .select_only()
@@ -621,10 +588,10 @@ async fn enqueue_mailbox_impl<C: ConnectionTrait>(
     let model = session_mailbox::ActiveModel {
         session_id: Set(session_id.to_owned()),
         idempotency_key: Set(idempotency_key.to_owned()),
-        source: Set(source),
+        source: Set(source.into()),
         source_message_id: Set(source_message_id.map(str::to_owned)),
         payload: Set(payload.to_owned()),
-        status: Set(MailboxStatus::Pending),
+        status: Set(DbMailboxStatus::Pending),
         created_at: Set(at),
         updated_at: Set(at),
         result: Set(None),
@@ -642,12 +609,12 @@ async fn enqueue_mailbox_impl<C: ConnectionTrait>(
     Ok(read_mailbox_row(row))
 }
 
-async fn transition_mailbox_by_key_impl<C: ConnectionTrait>(db: &C, idempotency_key: &str, to_status: MailboxStatus, at: i64) -> DbResult<bool> {
+async fn transition_mailbox_by_key_impl<C: ConnectionTrait>(db: &C, idempotency_key: &str, to_status: DbMailboxStatus, at: i64) -> DbResult<bool> {
     let res = Update::many(session_mailbox::Entity)
         .col_expr(session_mailbox::Column::Status, Expr::value(to_status))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
         .filter(session_mailbox::Column::IdempotencyKey.eq(idempotency_key))
-        .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
+        .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
         .exec(db)
         .await?;
     Ok(res.rows_affected > 0)
@@ -655,10 +622,10 @@ async fn transition_mailbox_by_key_impl<C: ConnectionTrait>(db: &C, idempotency_
 
 async fn withdraw_mailbox_by_message_impl<C: ConnectionTrait>(db: &C, message_id: &str, at: i64) -> DbResult<u64> {
     let res = Update::many(session_mailbox::Entity)
-        .col_expr(session_mailbox::Column::Status, Expr::value(MailboxStatus::Withdrawn))
+        .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Withdrawn))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
         .filter(session_mailbox::Column::SourceMessageId.eq(message_id))
-        .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
+        .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
         .exec(db)
         .await?;
     Ok(res.rows_affected)
@@ -669,22 +636,22 @@ async fn claim_next_mailbox_impl<C: ConnectionTrait>(db: &C, session_id: &str, a
         .column(session_mailbox::Column::Id)
         .from(session_mailbox::Entity)
         .and_where(session_mailbox::Column::SessionId.eq(session_id))
-        .and_where(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
+        .and_where(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
         .order_by(session_mailbox::Column::Id, Order::Asc)
         .limit(1)
         .to_owned();
     let rows = Update::many(session_mailbox::Entity)
-        .col_expr(session_mailbox::Column::Status, Expr::value(MailboxStatus::Claimed))
+        .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Claimed))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
         .filter(session_mailbox::Column::Id.in_subquery(next_id_subquery))
-        .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
+        .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
         .exec_with_returning(db)
         .await?;
     Ok(rows.into_iter().next().map(read_mailbox_row))
 }
 
 async fn settle_mailbox_impl<C: ConnectionTrait>(db: &C, id: i64, ok: bool, result: Option<&str>, at: i64) -> DbResult<()> {
-    let status = if ok { MailboxStatus::Done } else { MailboxStatus::Failed };
+    let status = if ok { DbMailboxStatus::Done } else { DbMailboxStatus::Failed };
     Update::many(session_mailbox::Entity)
         .col_expr(session_mailbox::Column::Status, Expr::value(status))
         .col_expr(session_mailbox::Column::Result, Expr::value(result.map(str::to_owned)))
@@ -708,11 +675,11 @@ async fn list_mailbox_impl<C: ConnectionTrait>(db: &C, session_id: &str) -> DbRe
 
 async fn drain_passive_context_impl<C: ConnectionTrait>(db: &C, session_id: &str, at: i64) -> DbResult<Vec<MailboxEntry>> {
     let mut rows = Update::many(session_mailbox::Entity)
-        .col_expr(session_mailbox::Column::Status, Expr::value(MailboxStatus::Done))
+        .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Done))
         .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
         .filter(session_mailbox::Column::SessionId.eq(session_id))
-        .filter(session_mailbox::Column::Source.eq(MailboxSource::PassiveContext))
-        .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
+        .filter(session_mailbox::Column::Source.eq(DbMailboxSource::PassiveContext))
+        .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
         .exec_with_returning(db)
         .await?;
     rows.sort_by_key(|r| r.id);
@@ -799,7 +766,6 @@ impl SessionService {
         put_subagents_impl(tx, summary).await
     }
 
-    #[cfg(any(test, feature = "fake"))]
     pub async fn config(&self, id: &str) -> DbResult<Option<SessionConfig>> {
         config_impl(self.db.read_conn(), id).await
     }
@@ -1056,7 +1022,7 @@ impl SessionService {
     }
 
     pub async fn withdraw_mailbox(&self, idempotency_key: &str, at: i64) -> DbResult<bool> {
-        transition_mailbox_by_key_impl(self.db.write_conn(), idempotency_key, MailboxStatus::Withdrawn, at).await
+        transition_mailbox_by_key_impl(self.db.write_conn(), idempotency_key, DbMailboxStatus::Withdrawn, at).await
     }
 
     pub async fn withdraw_mailbox_by_message(&self, message_id: &str, at: i64) -> DbResult<u64> {
@@ -1068,7 +1034,7 @@ impl SessionService {
     }
 
     pub async fn claim_mailbox_by_key(&self, idempotency_key: &str, at: i64) -> DbResult<bool> {
-        transition_mailbox_by_key_impl(self.db.write_conn(), idempotency_key, MailboxStatus::Claimed, at).await
+        transition_mailbox_by_key_impl(self.db.write_conn(), idempotency_key, DbMailboxStatus::Claimed, at).await
     }
 
     pub async fn settle_mailbox(&self, id: i64, ok: bool, result: Option<&str>, at: i64) -> DbResult<()> {
@@ -1086,8 +1052,8 @@ impl SessionService {
     pub async fn has_pending_issue_comments(&self, session_id: &str) -> DbResult<bool> {
         let count = session_mailbox::Entity::find()
             .filter(session_mailbox::Column::SessionId.eq(session_id))
-            .filter(session_mailbox::Column::Source.eq(MailboxSource::IssueComment))
-            .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
+            .filter(session_mailbox::Column::Source.eq(DbMailboxSource::IssueComment))
+            .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
             .count(self.db.read_conn())
             .await?;
         Ok(count > 0)
@@ -1095,11 +1061,11 @@ impl SessionService {
 
     pub async fn claim_pending_issue_comments(&self, session_id: &str, at: i64) -> DbResult<Vec<MailboxEntry>> {
         let rows = Update::many(session_mailbox::Entity)
-            .col_expr(session_mailbox::Column::Status, Expr::value(MailboxStatus::Claimed))
+            .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Claimed))
             .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
             .filter(session_mailbox::Column::SessionId.eq(session_id))
-            .filter(session_mailbox::Column::Source.eq(MailboxSource::IssueComment))
-            .filter(session_mailbox::Column::Status.eq(MailboxStatus::Pending))
+            .filter(session_mailbox::Column::Source.eq(DbMailboxSource::IssueComment))
+            .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Pending))
             .exec_with_returning(self.db.write_conn())
             .await?;
         let mut entries: Vec<MailboxEntry> = rows.into_iter().map(read_mailbox_row).collect();
@@ -1113,10 +1079,10 @@ impl SessionService {
         }
         for chunk in ids.chunks(super::MAX_SQL_BIND_PARAMS) {
             Update::many(session_mailbox::Entity)
-                .col_expr(session_mailbox::Column::Status, Expr::value(MailboxStatus::Pending))
+                .col_expr(session_mailbox::Column::Status, Expr::value(DbMailboxStatus::Pending))
                 .col_expr(session_mailbox::Column::UpdatedAt, Expr::value(at))
                 .filter(session_mailbox::Column::Id.is_in(chunk.iter().copied()))
-                .filter(session_mailbox::Column::Status.eq(MailboxStatus::Claimed))
+                .filter(session_mailbox::Column::Status.eq(DbMailboxStatus::Claimed))
                 .exec(self.db.write_conn())
                 .await?;
         }
@@ -1132,7 +1098,7 @@ impl SessionService {
             let ids: Vec<i64> = session_mailbox::Entity::find()
                 .select_only()
                 .column(session_mailbox::Column::Id)
-                .filter(session_mailbox::Column::Status.is_not_in([MailboxStatus::Pending, MailboxStatus::Claimed]))
+                .filter(session_mailbox::Column::Status.is_not_in([DbMailboxStatus::Pending, DbMailboxStatus::Claimed]))
                 .filter(session_mailbox::Column::UpdatedAt.lt(before_ms))
                 .order_by_asc(session_mailbox::Column::Id)
                 .limit(limit)

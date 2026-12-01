@@ -76,7 +76,7 @@
 
 | 什么 | 形状 | 例子 |
 |---|---|---|
-| 服务端的模块 | 单数，平铺于 `crates/server/src/` 顶层，概念的词 | `crates/server/src/runtime/`、`crates/server/src/issue/`、`crates/server/src/channel/`、`crates/store-sql/src/service/` |
+| 服务端的模块 | 单数，平铺于 `crates/server/src/` 顶层，概念的词 | `crates/execution/src/runtime/`、`crates/server/src/issue/`、`crates/work/src/channel/`、`crates/store-sql/src/service/` |
 | 数据库表实体 | 严格一表一文件，单数蛇形小写，位于 `crates/store-sql/src/db/entity/` | `crates/store-sql/src/db/entity/<table_name>.rs`（如 `artifact.rs`、`artifact_version.rs`） |
 | 页面的 feature | 和服务端的模块同名 | `apps/mac/ui/features/issue` |
 | 包 | `@vibevalley/<文件夹>`（`scripts/audit/catalog.test.ts` 查） | `packages/protocol` 是 `@vibevalley/protocol` |

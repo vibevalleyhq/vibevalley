@@ -576,7 +576,7 @@ fn usage_is_read_again_and_told() {
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
-        let profile = Profile::open_async(ctx.clone(), home.path(), &starters(), Arc::new(registry), false)
+        let profile = vibevalley_server::agent::profile::open_profile_async(ctx.clone(), home.path(), &starters(), Arc::new(registry), false)
             .await
             .unwrap();
         let fleet = profile.fleet.clone();

@@ -15,6 +15,10 @@ name = "publish"
 path = "tests/publish.rs"
 
 [[test]]
+name = "runtime_pump_span"
+path = "tests/runtime_pump_span.rs"
+
+[[test]]
 name = "dual_db"
 path = "tests/dual_db.rs"
 required-features = ["postgres"]
@@ -70,6 +74,7 @@ url = { workspace = true }
 uuid = { workspace = true }
 vibevalley-agent = { workspace = true }
 vibevalley-core = { version = "0.1.0", path = "../core" }
+vibevalley-execution = { version = "0.1.0", path = "../execution", features = ["service"] }
 vibevalley-farm = { version = "0.1.0", path = "../farm" }
 vibevalley-files = { version = "0.1.0", path = "../files" }
 vibevalley-git = { version = "0.1.0", path = "../git" }

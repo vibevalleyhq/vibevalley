@@ -16,12 +16,11 @@ manager = [
     "dep:sha2",
     "dep:tokio",
     "dep:uuid",
-    "dep:vibevalley-core",
     "vibevalley-kit/storage-fs",
 ]
 
 [dependencies]
-vibevalley-core = { version = "0.1.0", path = "../core", optional = true }
+vibevalley-core = { version = "0.1.0", path = "../core" }
 vibevalley-i18n = { version = "0.1.0", path = "../i18n" }
 vibevalley-kit = { workspace = true, features = ["net-client"], optional = true }
 vibevalley-protocol = { version = "0.1.0", path = "../protocol" }

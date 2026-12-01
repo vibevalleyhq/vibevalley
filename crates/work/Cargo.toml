@@ -31,7 +31,6 @@ service = [
     "dep:vibevalley-git",
     "dep:vibevalley-i18n",
     "dep:vibevalley-kit",
-    "dep:vibevalley-note",
     "dep:vibevalley-oar",
 ]
 
@@ -59,7 +58,6 @@ vibevalley-files = { version = "0.1.0", path = "../files", optional = true }
 vibevalley-git = { version = "0.1.0", path = "../git", optional = true }
 vibevalley-i18n = { version = "0.1.0", path = "../i18n", optional = true }
 vibevalley-kit = { workspace = true, features = ["net-client"], optional = true }
-vibevalley-note = { version = "0.1.0", path = "../note", optional = true }
 vibevalley-oar = { workspace = true, optional = true }
 vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
 

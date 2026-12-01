@@ -63,7 +63,7 @@
 
 三者不必拆成三个服务。只有职责可独立命名且能降低耦合时才提取，保留在原业务模块内；不新建一个收集所有规则的技术层。
 
-以定时任务为例，[到期计算](crates/core/src/cron/mod.rs)与[服务执行](crates/server/src/cron/mod.rs)分别承担日期决定和持久化、投递责任。测试直接调用 tick 能验证一次执行，不能单独证明周期驱动已接好；测试拨钟能验证调度，不能替代事务失败与恢复测试。
+以定时任务为例，[到期计算](crates/core/src/cron/mod.rs)与[服务执行](crates/work/src/cron/mod.rs)分别承担日期决定和持久化、投递责任。测试直接调用 tick 能验证一次执行，不能单独证明周期驱动已接好；测试拨钟能验证调度，不能替代事务失败与恢复测试。
 
 提取纯决定时，应保留「读取、判断、提交」的并发边界。把判断挪到锁外可能引入过期快照；函数变纯不代表整个流程变正确。
 
@@ -79,7 +79,7 @@
 
 ### 显式状态
 
-一件事沿一条线走（签了、正在接、通话中；等着、就绪、关了），就用一个联合表示它：每个状态一个标签，只有这个状态才有的东西挂在这个状态上（失败的意图才有 `fault`，通话中的授权才有 agent id），存在一个 `let` 或信号里。例子：[意图](apps/mac/ui/infra/state/intent.ts)的 `IntentAt`、[媒体任务](crates/media/src/job.rs)的 `Held`、[谁听见](crates/server/src/channel/dispatch.rs)的 `HeldBy`。Rust 里就是带数据的 enum，`match` 穷尽。
+一件事沿一条线走（签了、正在接、通话中；等着、就绪、关了），就用一个联合表示它：每个状态一个标签，只有这个状态才有的东西挂在这个状态上（失败的意图才有 `fault`，通话中的授权才有 agent id），存在一个 `let` 或信号里。例子：[意图](apps/mac/ui/infra/state/intent.ts)的 `IntentAt`、[媒体任务](crates/media/src/job.rs)的 `Held`、[谁听见](crates/work/src/channel/dispatch.rs)的 `HeldBy`。Rust 里就是带数据的 enum，`match` 穷尽。
 
 - **各管各的维度分开放。** 在任一状态下都可能为真的，不并进联合：表单的校验、提交、输入法组字（[表单](apps/mac/ui/infra/form/form.ts)）。硬并只会得到它们的乘积。
 - **永远同值的删掉副本。** 读源头，不另存一份跟着改。

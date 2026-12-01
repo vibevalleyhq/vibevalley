@@ -2,11 +2,11 @@
 //! transitions through `ctx.service.issue` and `ctx.service.session`, overlays
 //! live session state, and marks dirty slices on `ctx.feed`.
 
+use std::any::Any;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use vibevalley_agent::durable::BoxFuture;
 use vibevalley_core::{
     BOARD_KEEP_CLOSED_ISSUES, BoardInput, LiveSnapshot, SessionInput, SliceMask, derive_issues, derive_single_issue, overlay_sessions, project_board,
     project_sessions,
@@ -18,8 +18,8 @@ pub use super::types::{BoardConfig, BoardError, IssueChange, Result};
 pub(crate) use super::types::{best_pull_for_issue, best_pulls_by_issue, derive_all_issues, find_issue};
 use crate::context::{Context, now};
 use crate::runtime::AtomicTxHook;
-pub use crate::runtime::{Opened, Step};
-use crate::service::{DatabaseConfig, DbError, Service, Tx};
+pub use crate::runtime::{Opened, RuntimeBoxFuture, Step};
+use crate::service::{DatabaseConfig, Service, Tx};
 
 /// Atomic transaction hook folding an [`IssueChange`] inside a [`crate::runtime::SessionEngine`] transaction.
 struct FoldIssueChangeHook {
@@ -29,12 +29,13 @@ struct FoldIssueChangeHook {
 }
 
 impl AtomicTxHook for FoldIssueChangeHook {
-    fn apply<'a>(self: Box<Self>, tx: &'a Tx, at: Millis) -> BoxFuture<'a, std::result::Result<SliceMask, DbError>> {
+    fn apply<'a>(self: Box<Self>, tx: &'a (dyn Any + Send + Sync), at: Millis) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>> {
+        let tx = tx.downcast_ref::<Tx>().expect("ServerRuntimeHost passes store_sql::Tx");
         Box::pin(async move {
             let dirty = self.change.dirty_mask();
-            if let Some(mut item) = self.service.issue.get_in_tx(tx, &self.issue_id).await? {
+            if let Some(mut item) = self.service.issue.get_in_tx(tx, &self.issue_id).await.map_err(|e| e.to_string())? {
                 self.change.fold(&mut item, at);
-                self.service.issue.put_in_tx(tx, &item).await?;
+                self.service.issue.put_in_tx(tx, &item).await.map_err(|e| e.to_string())?;
             }
             Ok(dirty)
         })

@@ -13,8 +13,8 @@ pub mod edit_rules;
 pub mod embed;
 #[cfg(feature = "manager")]
 pub mod host;
-pub mod links;
 pub mod manifest;
+pub use vibevalley_core::links;
 pub mod path;
 pub mod preview;
 pub mod review;

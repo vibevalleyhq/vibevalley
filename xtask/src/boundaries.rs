@@ -909,18 +909,34 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
             check_kit_cargo_toml(&file.path, &file.text, &mut violations);
             continue;
         }
-        if matches!(
-            file.path.as_str(),
-            "crates/note/Cargo.toml" | "crates/farm/Cargo.toml" | "crates/media/Cargo.toml"
-        ) {
-            for forbidden in ["sea-orm", "sqlx", "vibevalley-server", "vibevalley-store-sql"] {
-                if file.text.contains(forbidden) {
+        if let Some(self_crate) = match file.path.as_str() {
+            "crates/note/Cargo.toml" => Some("vibevalley-note"),
+            "crates/farm/Cargo.toml" => Some("vibevalley-farm"),
+            "crates/media/Cargo.toml" => Some("vibevalley-media"),
+            "crates/work/Cargo.toml" => Some("vibevalley-work"),
+            "crates/execution/Cargo.toml" => Some("vibevalley-execution"),
+            _ => None,
+        } {
+            for forbidden in [
+                "sea-orm",
+                "sqlx",
+                "vibevalley-server",
+                "vibevalley-store-sql",
+                "vibevalley-note",
+                "vibevalley-farm",
+                "vibevalley-media",
+                "vibevalley-work",
+                "vibevalley-execution",
+            ] {
+                if forbidden != self_crate && file.text.contains(forbidden) {
                     violations.push(BoundaryViolation {
                         rule: BoundaryRule::SeaOrmBoundary,
                         file: file.path.clone(),
                         line: 1,
-                        message: format!("domain crate `{}` depends on forbidden crate `{forbidden}`", file.path),
-                        fix: format!("Keep L1 domain crates (`crates/note`, `crates/farm`, `crates/media`) decoupled from `{forbidden}`; invert persistence via narrow port traits. See {TOPOLOGY_DOC}."),
+                        message: format!("L1 domain crate `{}` depends on forbidden crate `{forbidden}`", file.path),
+                        fix: format!(
+                            "Keep L1 domain crates (`note`, `farm`, `media`, `work`, `execution`) decoupled from `{forbidden}` and each other; invert persistence/cross-domain calls via narrow port traits or `crates/core`. See {TOPOLOGY_DOC}."
+                        ),
                         details: Vec::new(),
                     });
                 }

@@ -49,7 +49,7 @@ impl From<RuntimeError> for BoardError {
         match err {
             RuntimeError::Durable(e) => Self::Durable(e),
             RuntimeError::Agent(e) => Self::Agent(e),
-            RuntimeError::Store(e) => Self::Store(e),
+            RuntimeError::Store(e) => Self::Store(crate::service::DbError::custom(e)),
             RuntimeError::Other(s) => Self::Other(s),
             RuntimeError::Api(e) => Self::Api(e),
         }

@@ -31,6 +31,7 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 vibevalley-agent = { workspace = true }
 vibevalley-core = { version = "0.1.0", path = "../core" }
+vibevalley-execution = { version = "0.1.0", path = "../execution" }
 vibevalley-kit = { workspace = true, features = ["db-sql"] }
 vibevalley-note = { version = "0.1.0", path = "../note" }
 vibevalley-protocol = { version = "0.1.0", path = "../protocol" }

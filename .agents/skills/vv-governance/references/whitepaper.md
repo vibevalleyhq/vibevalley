@@ -45,9 +45,9 @@
 | 2.4 三级上下文和原语词典 | 已有、已做、不做 | `CLAUDE.md` 只引 `AGENTS.md`；子目录的 `AGENTS.md` 和各包 README；[primitives.md](docs/reference/primitives.md) 从导出生成；不做 `@invariant`、`@primitive` 标记；重复代码 lint 见提案 |
 | 3.1 三层只读契约墙 | 已有、改写 | 形状只在 `packages/protocol`（`Codec<T.X>` 对不上就编不过，生成 Rust 类型）；`regression: ` 点名；`refactor/` 禁改契约见提案 |
 | 3.2 内存假实现和属性测试 | 已有、以后做 | 假的只在端口上（oar 的 scripted 运行时、替身农机 `pi`），git 和库用真的（[地基](docs/subsystems/foundation.md)）；`reduce` 的属性测试见提案 |
-| 3.3 确定性混沌和启动对账 | 已有、以后做 | 开机接回帮工（`crates/server/src/runtime/session`），`crates/server/tests` 覆盖重启；流按任意切片测见提案 |
+| 3.3 确定性混沌和启动对账 | 已有、以后做 | 开机接回帮工（`crates/execution/src/runtime/session`），`crates/server/tests` 覆盖重启；流按任意切片测见提案 |
 | 3.4 历史存档的黄金快照 | 不做 | 内部不留兼容，旧库开机时挪开；对外 HTTP 的 v1 例外 |
-| 3.5 故障胶囊和自愈飞轮 | 已有、以后做 | `crates/server/src/runtime/session/journal.rs` 记轨迹；`regression: ` 测试受门禁保护 |
+| 3.5 故障胶囊和自愈飞轮 | 已有、以后做 | `crates/execution/src/runtime/session/journal.rs` 记轨迹；`regression: ` 测试受门禁保护 |
 | 4.1 3+1 播种除草 | 改写 | 同铁律 5；jscpd 不做 |
 | 4.2 代数归约的重构指令 | 改写 | [SKILL.md](.agents/skills/vv-governance/SKILL.md#4-做一张纯重构的单)：行数不设门槛，没变少或变简单就不合 |
 | 4.3 跨文件重构用 codemod | 改写 | 同铁律 6；脚本出错就把碰过的文件从 `origin/main` 恢复重来 |

@@ -426,7 +426,7 @@ impl Chat {
             if files_changed {
                 wtx.tx.set_meta(id, text_meta.as_deref(), revision).await?;
             }
-            let parsed_links = vibevalley_note::links::extract_markdown_links(&words);
+            let parsed_links = vibevalley_core::links::extract_markdown_links(&words);
             wtx.tx
                 .replace_parsed_links(
                     &vibevalley_protocol::EntityRef::Message { id: id.to_owned() },

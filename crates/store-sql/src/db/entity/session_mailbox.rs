@@ -1,6 +1,6 @@
 use sea_orm::entity::prelude::*;
 
-use crate::db::enums::{MailboxSource, MailboxStatus};
+use crate::db::enums::{DbMailboxSource, DbMailboxStatus};
 
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
 #[sea_orm(table_name = "session_mailbox")]
@@ -10,11 +10,11 @@ pub struct Model {
     pub session_id: String,
     #[sea_orm(unique)]
     pub idempotency_key: String,
-    pub source: MailboxSource,
+    pub source: DbMailboxSource,
     pub source_message_id: Option<String>,
     #[sea_orm(column_type = "Text")]
     pub payload: String,
-    pub status: MailboxStatus,
+    pub status: DbMailboxStatus,
     pub created_at: i64,
     pub updated_at: i64,
     #[sea_orm(column_type = "Text", nullable)]

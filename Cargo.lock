@@ -12515,6 +12515,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibevalley-execution"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "base64 0.23.1",
+ "flate2",
+ "futures-util",
+ "include_dir",
+ "jiff 1.0.3",
+ "loom",
+ "parking_lot",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "vibevalley-agent",
+ "vibevalley-core",
+ "vibevalley-git",
+ "vibevalley-i18n",
+ "vibevalley-kit",
+ "vibevalley-machine",
+ "vibevalley-mcp",
+ "vibevalley-oar",
+ "vibevalley-protocol",
+]
+
+[[package]]
 name = "vibevalley-export"
 version = "0.1.0"
 dependencies = [
@@ -12906,6 +12938,7 @@ dependencies = [
  "uuid",
  "vibevalley-agent",
  "vibevalley-core",
+ "vibevalley-execution",
  "vibevalley-export",
  "vibevalley-farm",
  "vibevalley-files",
@@ -12955,6 +12988,7 @@ dependencies = [
  "uuid",
  "vibevalley-agent",
  "vibevalley-core",
+ "vibevalley-execution",
  "vibevalley-kit",
  "vibevalley-note",
  "vibevalley-protocol",
@@ -13005,7 +13039,6 @@ dependencies = [
  "vibevalley-git",
  "vibevalley-i18n",
  "vibevalley-kit",
- "vibevalley-note",
  "vibevalley-oar",
  "vibevalley-protocol",
 ]

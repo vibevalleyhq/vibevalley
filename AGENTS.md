@@ -8,10 +8,12 @@ VibeValley 是 AI 版的 Linear，一个在本机管编码 agent 的工作台，
 crates/kit/                Ring 0 通用基础框架（vibevalley-kit，零工作区依赖、零 ORM 实体、`default = []`）：内聚 rt 共享 Tokio 运行时 + core/sync/cache/trace/task/queue 与可选 storage、db（SQLite+PG）、net
 crates/protocol/           契约与环境约定（vibevalley-protocol）：src/contract/ 一个概念一个文件（含 EndpointId 与 SUBSCRIPTIONS），native.rs 为 NativeEndpointId，typescript.rs 写出 packages/protocol 的 shapes.gen.ts 和 endpoints.gen.ts；home.rs 为家目录与 server.json 约定
 crates/i18n/               对用户说的话（vibevalley-i18n）：locales/<语言>/<宿主.模块>.json 的词典，Rust 里 t("key")
-crates/note/               笔记与内容协同领域包（vibevalley-note，零 ORM/Context）：目录化 3+1 笔记原语、30 块 Doc、Base 公式与多维投影、验收表规则、双向链接与 Loro 内容平面协同内核（collab/）
-crates/core/               纯领域规则与切片投影内核（vibevalley-core）：projection.rs 6 路切片投影（board/sessions/collab/inbox/ops/farm）、任务状态和阶段、收件箱、巡查、农场画面计算、简报起草与定时任务（cron/）
-crates/farm/               Papertrails 农场领域包（vibevalley-farm，经窄端口 FarmHost 解耦）：账本（ledger.jsonl）落盘与折叠、田头小摊、每日任务自动结算与瞬态工位管理（Game）
-crates/media/              媒体与素材库领域包（vibevalley-media，经窄端口 MediaHost 解耦）：symphonia 音频与容器校验（validate）、PNG 校验、MOSS 多模态客户端（vendor）、11 状态媒体任务引擎（Media）与素材库（Library）
+crates/note/               笔记与内容协同领域包（vibevalley-note，L1，零 ORM/Context）：目录化 3+1 笔记原语、30 块 Doc、Base 公式与多维投影、验收表规则与 Loro 内容平面协同内核（collab/）；双向链接解析统一收敛于 vibevalley-core::links
+crates/core/               纯领域规则与切片投影内核（vibevalley-core，L0）：projection.rs 6 路切片投影（board/sessions/collab/inbox/ops/farm）、任务状态和阶段、收件箱、巡查、农场画面计算、简报起草、双向链接解析（links.rs）与定时任务（cron/）
+crates/farm/               Papertrails 农场领域包（vibevalley-farm，L1，经窄端口 FarmHost 解耦）：账本（ledger.jsonl）落盘与折叠、田头小摊、每日任务自动结算与瞬态工位管理（Game）
+crates/media/              媒体与素材库领域包（vibevalley-media，L1，经窄端口 MediaHost 解耦）：symphonia 音频与容器校验（validate）、PNG 校验、MOSS 多模态客户端（vendor）、11 状态媒体任务引擎（Media）与素材库（Library）
+crates/work/               工作协作领域包（vibevalley-work，L1，经 CronHost/ConnectorStore/ChannelHost 解耦）：仓库管理与 GitHub PR 发布（repo/）、定时任务调度（cron/）、外部 IM 连接器（connector/）与频道/消息/提及（channel/）
+crates/execution/          Agent 执行域包（vibevalley-execution，L1，经 ProfileHost/MemoryHost/MachineHost/RuntimeHost 解耦）：Agent 档案与配额探测（profile/）、记忆召回与写回（memory/）、本机/远端机器节点（machine/）与会话执行引擎/轨迹/邮箱（runtime/）
 crates/store-sql/          双后端 SQL 持久化适配包（vibevalley-store-sql，L2）：严格一表一文件 31 张 SeaORM 实体（db/entity/，包内 pub(crate) 隔离）、前向迁移（db/migration/）、Database/Tx 与类型化数据服务 Service（service/）
 crates/git/ · files/       仓库 Git 封装（vibevalley-git）与工作区文件搜索和监听（vibevalley-files）
 crates/oar/                编码引擎驱动（vibevalley-oar）：Claude Code、Codex、ACP、scripted；含基于 arc-swap 的零开销 OarObserver、oar-voyage/3 记录与项目 MCP 安装

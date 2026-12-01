@@ -5,7 +5,6 @@
 //! invalid database values fail loudly at `TryGetable` decode time instead of falling back.
 
 use sea_orm::entity::prelude::*;
-use serde::{Deserialize, Serialize};
 use vibevalley_protocol::{
     ActorKind, AgentRole, ChannelType, Deliverable, EntityKind, IssueCanceled, IssueStatus, Landing, LibraryOriginKind, LinkOrigin, MediaInputPhase,
     MemoryKind, MessageKind, Missing, NoteType, Outcome, Priority, PublishPlatform, PullRequestState, RelationKind, RemotePlatform, SessionController,
@@ -227,60 +226,23 @@ db_active_enum! {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, EnumIter, DeriveActiveEnum)]
-#[serde(rename_all = "snake_case")]
-#[sea_orm(rs_type = "String", db_type = "String(StringLen::None)")]
-pub enum MailboxSource {
-    #[sea_orm(string_value = "workspace_user")]
-    WorkspaceUser,
-    #[sea_orm(string_value = "channel_direct")]
-    ChannelDirect,
-    #[sea_orm(string_value = "channel_orchestrator")]
-    ChannelOrchestrator,
-    #[sea_orm(string_value = "issue_comment")]
-    IssueComment,
-    /// Durable passive context written for `wakes: false` deliveries; drained on next `wakes: true` turn.
-    #[sea_orm(string_value = "passive_context")]
-    PassiveContext,
-}
-
-impl MailboxSource {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::WorkspaceUser => "workspace_user",
-            Self::ChannelDirect => "channel_direct",
-            Self::ChannelOrchestrator => "channel_orchestrator",
-            Self::IssueComment => "issue_comment",
-            Self::PassiveContext => "passive_context",
-        }
+db_active_enum! {
+    pub(crate) enum DbMailboxSource <=> vibevalley_execution::store_types::MailboxSource {
+        WorkspaceUser = "workspace_user",
+        ChannelDirect = "channel_direct",
+        ChannelOrchestrator = "channel_orchestrator",
+        IssueComment = "issue_comment",
+        PassiveContext = "passive_context",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, EnumIter, DeriveActiveEnum)]
-#[serde(rename_all = "snake_case")]
-#[sea_orm(rs_type = "String", db_type = "String(StringLen::None)")]
-pub enum MailboxStatus {
-    #[sea_orm(string_value = "pending")]
-    Pending,
-    #[sea_orm(string_value = "claimed")]
-    Claimed,
-    #[sea_orm(string_value = "done")]
-    Done,
-    #[sea_orm(string_value = "failed")]
-    Failed,
-    #[sea_orm(string_value = "withdrawn")]
-    Withdrawn,
-}
-
-impl MailboxStatus {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Claimed => "claimed",
-            Self::Done => "done",
-            Self::Failed => "failed",
-            Self::Withdrawn => "withdrawn",
-        }
+db_active_enum! {
+    pub(crate) enum DbMailboxStatus <=> vibevalley_execution::store_types::MailboxStatus {
+        Pending = "pending",
+        Claimed = "claimed",
+        Done = "done",
+        Failed = "failed",
+        Withdrawn = "withdrawn",
     }
 }
 

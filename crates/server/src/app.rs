@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
-use crate::agent::{Agent, AgentAssemblyParts, AgentDriver, Memory, PendingExecution, Profile};
+use crate::agent::{Agent, AgentAssemblyParts, AgentDriver, PendingExecution};
 pub use crate::boot::Overrides;
 use crate::boot::{
     apply_env_overrides, build_runtimes, open_context, register_session_reported_outbox, seat_orchestrators_and_watch, seed_starter_issues_on_boot,
@@ -23,14 +23,14 @@ use crate::game::Game;
 use crate::gateway::api::{GatewayMeta, GatewayPorts, Server};
 use crate::gateway::remote::Remote;
 use crate::issue::{Board, Pull};
-use crate::machine::Machine;
+use crate::machine::{Machine, machine_bus, open_machine};
 use crate::note::Manager as NoteManager;
 use crate::orchestration::{IssueChat, Orchestration, OrchestrationParts, SessionChat};
 use crate::projection::finish_boot_and_start_feeds;
 use crate::provider::Provider;
 use crate::repo::{Repo, RepoServerExt as _};
 use crate::router::{AppCore, Router};
-use crate::runtime::{Runtime, RuntimeConfig, SessionDriver};
+use crate::runtime::{Runtime, RuntimeConfig, SessionDriver, open_runtime_with_paused_async, repo_resolver};
 use crate::service::Service;
 use crate::setting::{Setting, SettingConfig};
 use crate::storage::{Storage, StorageConfig};
@@ -170,8 +170,8 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
         .registry
         .clone()
         .unwrap_or_else(|| Arc::new(build_runtimes(&setting, &config.home, shared_execution, config.model_client.clone())));
-    let machine = Machine::open(ctx.clone(), registry.clone(), storage.clone(), config.version.clone());
-    let profile = Box::pin(Profile::open_with_machines_async(
+    let machine = open_machine(ctx.clone(), registry.clone(), storage.clone(), config.version.clone());
+    let profile = Box::pin(crate::agent::profile::open_profile_with_machines_async(
         ctx.clone(),
         &config.home,
         &config.starters,
@@ -185,8 +185,8 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
         .await
         .map_err(|e| failed("remote access")(&e.message))?;
 
-    let memory = Memory::open(ctx.clone(), profile.clone());
-    memory.register_outbox();
+    let memory = crate::agent::memory::open_memory(ctx.clone(), profile.clone());
+    crate::agent::memory::register_memory_outbox(&ctx, &memory);
 
     let channel = Box::pin(open_chat_async(ctx.clone(), storage.clone(), config.link_previews))
         .await
@@ -210,16 +210,21 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     let board_config = RuntimeConfig {
         data_dir: config.home.join("issues"),
         repos_dir: Some(config.work_root.join("repos")),
-        repo: Some(repo.clone()),
+        repo: Some(repo_resolver(repo.clone())),
         ..RuntimeConfig::under(&config.home)
     };
 
     let drivers: Arc<dyn SessionDriver> = Arc::new(AgentDriver::new(profile.clone(), Some(memory.clone())));
     let paused_issues = Board::paused_issue_ids_async(&ctx).await.map_err(|e| failed("the board")(&e))?;
-    let (runtime, opened) = Box::pin(Runtime::open_with_paused_async(ctx.clone(), drivers, board_config, &paused_issues))
-        .await
-        .map_err(|e| failed("the runtime")(&e))?;
-    runtime.session_engine().keep_images_in(storage.clone());
+    let (runtime, opened) = Box::pin(open_runtime_with_paused_async(
+        ctx.clone(),
+        Some(storage.clone()),
+        drivers,
+        board_config,
+        &paused_issues,
+    ))
+    .await
+    .map_err(|e| failed("the runtime")(&e))?;
     let board = Box::pin(Board::with_storage(
         ctx.clone(),
         runtime.clone(),
@@ -321,7 +326,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     let ports = GatewayPorts {
         mcp: Some(agent.mcp.clone()),
         remote: Some(remote.clone()),
-        machine: Some(machine.bus()),
+        machine: Some(machine_bus(&machine)),
         media_input: Some(storage.clone()),
         voice: Some(orchestration.voice.clone()),
         speech: Some(note.speech_streams()),

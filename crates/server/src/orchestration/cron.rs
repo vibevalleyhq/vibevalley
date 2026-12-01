@@ -304,7 +304,7 @@ mod tests {
 
     use super::*;
     use crate::context::{Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
-    use crate::runtime::{Runtime, RuntimeConfig, RuntimeDriver};
+    use crate::runtime::{RuntimeConfig, RuntimeDriver};
     use crate::service::Service;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -329,7 +329,9 @@ mod tests {
             registry: registry.clone(),
             model: None,
         });
-        let (runtime, opened) = Runtime::open_async(ctx.clone(), driver, RuntimeConfig::under(dir.path())).await.unwrap();
+        let (runtime, opened) = crate::runtime::open_runtime_async(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
+            .await
+            .unwrap();
         let board = Board::open_async(ctx.clone(), runtime.clone(), opened, None).await.unwrap();
         let scheduler = crate::cron::open_scheduler_async(ctx.clone()).await.unwrap();
 
@@ -425,7 +427,9 @@ mod tests {
         ));
         let registry = Arc::new(Registry::new());
         let driver = Arc::new(RuntimeDriver { registry, model: None });
-        let (runtime, opened) = Runtime::open_async(ctx.clone(), driver, RuntimeConfig::under(dir.path())).await.unwrap();
+        let (runtime, opened) = crate::runtime::open_runtime_async(ctx.clone(), None, driver, RuntimeConfig::under(dir.path()))
+            .await
+            .unwrap();
         let board = Board::open_async(ctx.clone(), runtime, opened, None).await.unwrap();
         let scheduler = crate::cron::open_scheduler_async(ctx.clone()).await.unwrap();
 
