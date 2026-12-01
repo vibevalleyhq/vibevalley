@@ -11,7 +11,7 @@ tags: [note, writing, doc]
 ## Operations
 
 - Inspect blocks and extracted links via `note_doc_view`.
-- Append or insert any of the 28 `BlockKind` blocks via `note_doc_append_block` (including `svgArtifact`, `embed`, and `motionScene`).
+- Append or insert any of the 30 `BlockKind` blocks via `note_doc_append_block` (including `svgArtifact`, `embed`, and `motionScene`).
 - Use `svgArtifact` with `data-node`, `data-step`, `data-bind-*`, Papertrails `var(--vv-*)` palette tokens, and an optional linked `widgetSpec` GenUI panel for interactive explainable architecture diagrams.
 - Use `embed` for privacy-first external links (YouTube/Bilibili click-to-load facades, zero-WebView X/Twitter cards, OpenGraph web/GitHub/Figma cards).
 - Reference other notes or issues with `[[note:<id>]]`, `[[issue:<id>]]`, or `#123`; backlinks are indexed automatically (`note_link_list`).

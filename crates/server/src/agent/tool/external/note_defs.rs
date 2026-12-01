@@ -643,7 +643,7 @@ pub(super) fn tool_definitions() -> Vec<ToolDef> {
                 "type": "object",
                 "properties": {
                     "id": { "type": "string", "description": "Note id of a `doc` note." },
-                    "block": { "type": "object", "description": "DocBlock JSON object (`{ id, type, ... }`)." },
+                    "block": { "type": "object", "description": "DocBlock JSON object (`{ id, type, ..., collapsed?, children? }`). `children` is the only nesting: one block per list item (`bulleted`, `numbered`, `todo`) with sub-items in `children`; `toggle` has only `title` and keeps its body in `children`; `columns` holds `column` blocks (`widthRatio?`) whose `children` are the column content." },
                     "afterBlockId": { "type": "string", "description": "Optional existing block id after which to insert." },
                     "origin": { "type": "string", "description": "Optional Loro attribution origin." }
                 },
