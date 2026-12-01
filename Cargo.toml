@@ -203,8 +203,12 @@ strip = "none"
 
 [profile.release]
 # Keep default unwinding (`panic = "unwind"`): nsh-core's SVG engine relies on catch_unwind.
+# Preserve line tables in a packed .dSYM bundle so release crash reports remain symbolizable
+# while keeping the shipped binary stripped.
 lto = "thin"
 codegen-units = 1
+debug = "line-tables-only"
+split-debuginfo = "packed"
 strip = "symbols"
 
 [profile.alpha]

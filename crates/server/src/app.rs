@@ -444,4 +444,48 @@ mod tests {
         assert!(remaining.is_empty(), "pgid must be cleared after boot reap: {remaining:?}");
         vibevalley_kit::rt::block_on(second.close());
     }
+
+    #[test]
+    fn bundle_export_works_in_normal_mode_and_includes_metrics_logs_crashes_and_oar_wire() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = test_config(dir.path());
+        cfg.debug_enabled = false;
+        let app = vibevalley_kit::rt::block_on(create_app(cfg)).unwrap();
+
+        vibevalley_kit::trace::write_crash_report(
+            dir.path(),
+            "vibevalley-server",
+            "0.1.0",
+            "main",
+            "test:1:1",
+            "boom sk-fake-bundle-secret-1234",
+            "bt",
+        )
+        .unwrap();
+
+        let res = vibevalley_kit::rt::block_on(
+            app.router()
+                .invoke_as_async::<vibevalley_protocol::ops::DebugBundleExport>(vibevalley_protocol::Caller::User, ()),
+        )
+        .expect("diagnostic bundle export must work even when debug_enabled=false");
+
+        for expected in ["metrics.json", "settings.json", "logs.json", "crashes.json", "oar-wire.json"] {
+            assert!(
+                res.files.iter().any(|f| f == expected),
+                "expected {expected} in diagnostic bundle files: {:?}",
+                res.files
+            );
+        }
+        assert!(std::path::Path::new(&res.path).is_file());
+        vibevalley_kit::rt::block_on(app.close());
+    }
+
+    #[test]
+    fn server_and_mac_main_install_panic_hook() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
+        for rel in ["crates/server/src/main.rs", "apps/mac/src/main.rs"] {
+            let src = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+            assert!(src.contains("install_panic_hook"), "{rel} must call vibevalley_kit::trace::install_panic_hook");
+        }
+    }
 }

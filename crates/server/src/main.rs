@@ -60,10 +60,11 @@ fn env(name: &str) -> Option<String> {
 fn main() {
     let home = vibevalley_server::home::home();
     let verbose = env("VIBEVALLEY_DEBUG").as_deref() == Some("1");
-    if let Err(why) = vibevalley_server::log::init(home, verbose) {
+    if let Err(why) = vibevalley_server::log::init(home.clone(), verbose) {
         eprintln!("vibevalley: {why}");
         std::process::exit(1);
     }
+    vibevalley_kit::trace::install_panic_hook(home, "vibevalley-server", env!("CARGO_PKG_VERSION"));
     if let Err(why) = run() {
         eprintln!("vibevalley: {why}");
         std::process::exit(1);

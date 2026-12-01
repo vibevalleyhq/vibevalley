@@ -231,6 +231,15 @@ async function main(): Promise<void> {
     requireDeveloperId(result.stderr);
   }
   const name = `VibeValley-${version}-${arch}`;
+  const dsym = join(target, "vibevalley-mac.dSYM");
+  if (profile === "release") {
+    if (!existsSync(dsym)) {
+      throw new Error(`Missing release debug symbols bundle: ${dsym}`);
+    }
+    const dsymZip = join(out, `${name}.dSYM.zip`);
+    rmSync(dsymZip, { force: true });
+    run("ditto", ["-c", "-k", "--keepParent", dsym, dsymZip]);
+  }
   const zip = join(out, `${name}.zip`);
   const makeZip = () => {
     rmSync(zip, { force: true });

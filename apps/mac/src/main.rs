@@ -128,6 +128,11 @@ where
 
 fn main() {
     log::init();
+    let home = env::server_home();
+    vibevalley_kit::trace::install_panic_hook(home.clone(), "vibevalley-mac", env!("CARGO_PKG_VERSION"));
+    if let Some(crash) = vibevalley_kit::trace::latest_crash_report(&home) {
+        tracing::warn!(path = %crash.display(), "previous crash report detected; export a diagnostic bundle to inspect");
+    }
     debug::configure_from_env_and_args();
     host::disable_default_font_smoothing();
     update::enter_bundle();

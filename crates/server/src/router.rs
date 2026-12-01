@@ -88,7 +88,13 @@ impl Router {
         open_subscription_channel(&self.gw, ctx, name, payload, |sub, sink| glue::open_sub_domain_async(&self.core, sub, sink)).await
     }
     router_methods! {
-        async fn dispatch_op_async(&self, ctx: CallerContext, op: &str, payload: Value) -> Envelope { dispatch_boundary_async(self, &self.gw, ctx, op, payload, |r, c, id, p| r.dispatch_endpoint_async(c, id, p), |r, n| Box::pin(glue::dispatch_native_domain_async(&r.core.storage, n))).await }
+        async fn dispatch_op_async(&self, ctx: CallerContext, op: &str, payload: Value) -> Envelope {
+            let started = std::time::Instant::now();
+            let env = dispatch_boundary_async(self, &self.gw, ctx, op, payload, |r, c, id, p| r.dispatch_endpoint_async(c, id, p), |r, n| Box::pin(glue::dispatch_native_domain_async(&r.core.storage, n))).await;
+            let elapsed_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
+            vibevalley_kit::trace::global_metrics().record_rpc(elapsed_us, env.biz_code != 0);
+            env
+        }
     }
 
     fn dispatch_endpoint_async<'a>(&'a self, ctx: &'a CallerContext, id: EndpointId, p: Value) -> BoxFuture<'a, Result<Value, ApiError>> {
