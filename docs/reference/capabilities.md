@@ -302,7 +302,7 @@ MOSS Live 语音通话
 | `note.collab.import` | 导入端上的 Loro 增量更新并合入笔记目录，可选返回服务端缺失增量 | `/api/v1/note/collab/import` | ✓ | ✓ |   |   |
 | `note.cover.set` | cap.op.note.cover.set | `/api/v1/note/cover/set` | ✓ | ✓ | ✓ | ✓ |
 | `note.asset.import` | cap.op.note.asset.import | `/api/v1/note/asset/import` | ✓ | ✓ | ✓ | ✓ |
-| `note.export.pdf` | cap.op.note.export.pdf | `/api/v1/note/export/pdf` | ✓ | ✓ | ✓ | ✓ |
+| `note.export.html` | cap.op.note.export.html | `/api/v1/note/export/html` | ✓ | ✓ | ✓ | ✓ |
 | `note.embed.unfurl` | cap.op.note.embed.unfurl | `/api/v1/note/embed/unfurl` | ✓ | ✓ | ✓ | ✓ |
 
 ## entity

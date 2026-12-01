@@ -212,7 +212,6 @@
       "embed": { "label": "外部富嵌入", "desc": "YouTube、B站、X 与网页隐私门面卡片" },
       "toc": { "label": "目录", "desc": "根据标题实时生成大纲" },
       "math": { "label": "数学公式", "desc": "LaTeX 公式块" },
-      "typst": { "label": "Typst 高阶排版", "desc": "复杂公式推导、三线表与论文级矢量排版块" },
       "svgArtifact": { "label": "交互式架构画布", "desc": "可点击分步导览的 SVG 架构图并联动控件" },
       "motionScene": { "label": "Dolly 2D 动效", "desc": "WebView 矢量场景树与单帧时间轴动效" },
       "columns": { "label": "分栏布局", "desc": "并排 2–4 栏排版" },
@@ -590,24 +589,15 @@
     "dismiss": "收起",
     "imported": "已导入笔记资源目录"
   },
-  "typst": {
-    "titlePlaceholder": "Typst 模块标题（可选）",
-    "editSource": "编辑源码",
-    "done": "完成预览",
-    "diagnostics": "第 {line} 行第 {col} 列：{message}",
-    "rendering": "正在排版…",
-    "snippetMath": "多行推导",
-    "snippetTable": "三线表",
-    "snippetAlgo": "算法框",
-    "snippetPlot": "矢量框图"
-  },
   "export": {
     "pdfDoc": "导出 PDF 文档",
     "pdfSlides": "导出 PDF 演示讲义",
+    "html": "导出 HTML",
     "markdown": "导出 Markdown",
     "longPng": "导出长图",
-    "pdfReady": "PDF 已导出（{pages} 页）",
-    "pngReady": "长图已导出"
+    "printReady": "已在浏览器中打开：在打印对话框里选「存储为 PDF」",
+    "pngReady": "长图已导出",
+    "htmlReady": "HTML 已导出"
   },
   "svgStage": {
     "titlePlaceholder": "架构画布标题（可选）",

@@ -147,8 +147,6 @@ export const noteScenario = defineScenario({
     await v.press("doc-outline-item-b9");
     await v.wait("doc-chart-b_chart");
     await v.wait("doc-diagram-b_diagram");
-    await v.wait("doc-typst-block-b_typst");
-    await v.wait("doc-typst-image-b_typst");
     await v.wait("doc-svg-stage-b_svg_stage");
     await v.wait("doc-embed-b_embed_x");
     await v.wait("doc-embed-b_embed_bili");
@@ -186,12 +184,6 @@ export const noteScenario = defineScenario({
       await v.shot("02f-doc-dolly-dark", { label: "Doc Dolly 2D Motion Scene & Scrubber (dark)", settleMs: 180 });
       await v.theme(primaryTheme);
     }
-
-    await v.press("doc-typst-toggle-b_typst");
-    await v.wait("doc-typst-split-b_typst");
-    await v.wait("doc-typst-image-b_typst");
-    await v.shot(`02c-doc-typst-${primaryTheme}`, { label: "Doc Typst Vector Block & Live Split Preview", settleMs: 120 });
-    await v.press("doc-typst-toggle-b_typst");
 
     await v.press("doc-diagram-expand-b_diagram");
     await v.wait("rich-preview-modal");

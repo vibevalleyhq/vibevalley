@@ -573,8 +573,6 @@ export interface VvRichExportModule {
   renderDiagramPreview: (source: string, dark: boolean) => VvDiagramPreviewResult;
   /** Extracts tabular labels and numeric series from a JSON/JSONC chart specification. */
   chartTableData: (spec: string) => VvChartTableData | null;
-  /** Compiles a standalone Typst snippet to SVG + retina PNG preview and structured diagnostics. */
-  renderTypstSvg: (source: string, noteDir: string | null | undefined, dark: boolean, maxWidth?: number | null) => string;
   /** Typesets a LaTeX formula and returns `{ ok, error? }` so editors can show why it stays source. */
   checkMath: (source: string, display: boolean) => VvMathCheckResult;
   /** Instruments an interactive SVG stage with theme tokens, `state_json`, and `active_step` and returns `{ ok, svg, width, height, hitMap }` JSON. */

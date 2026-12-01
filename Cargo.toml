@@ -19,7 +19,7 @@ members = [
   "crates/engines/onig",
   "crates/engines/pele",
   "crates/engines/shiki",
-  "crates/engines/typst",
+  "crates/engines/export",
   "apps/mac",
   "apps/mac/crates/diorama",
   "apps/mac/crates/terminal",
@@ -63,7 +63,7 @@ proptest = "1.12.0"
 quick-xml = "0.42.0"
 regex = "1.13.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json", "stream"] }
-resvg = { version = "0.46.0", default-features = false }
+resvg = { version = "0.48.1", default-features = false }
 roxmltree = "0.21.2"
 rquickjs = { package = "quickjs-jit", version = "0.14.2" }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
@@ -93,20 +93,16 @@ tokio-util = { version = "0.7.20", features = ["rt", "io", "io-util", "codec"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 ttf-parser = "0.25"
-typst = "0.15.1"
-typst-pdf = "0.15.1"
-typst-svg = "0.15.1"
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.3"
 url = "2.5.9"
-usvg = { version = "0.46.0", default-features = false }
+usvg = { version = "0.48.1", default-features = false }
 uuid = { version = "1.29.3", features = ["v4", "v7"] }
 vibevalley-agent = { path = "crates/agent" }
 vibevalley-kit = { path = "crates/kit" }
 vibevalley-machine = { path = "crates/machine" }
 vibevalley-mcp = { path = "crates/mcp" }
 vibevalley-oar = { path = "crates/oar" }
-vibevalley-typst = { path = "crates/engines/typst" }
 wgpu = "29.0.4"
 which = "8.0.6"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
@@ -163,25 +159,9 @@ strip = "none"
 debug = false
 strip = "none"
 
-[profile.dev.package.vibevalley-typst]
-debug = false
-strip = "none"
-
 [profile.dev.package.vibevalley-protocol]
 debug = false
 strip = "none"
-
-[profile.dev.package.typst]
-opt-level = 2
-
-[profile.dev.package.typst-layout]
-opt-level = 2
-
-[profile.dev.package.typst-pdf]
-opt-level = 2
-
-[profile.dev.package.typst-svg]
-opt-level = 2
 
 [profile.release]
 # Keep default unwinding (`panic = "unwind"`): nsh-core's SVG engine relies on catch_unwind.

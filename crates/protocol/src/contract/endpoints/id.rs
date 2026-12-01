@@ -250,7 +250,7 @@ endpoint_ids! {
     NoteCollabImport => "note.collab.import",
     NoteCoverSet => "note.cover.set",
     NoteAssetImport => "note.asset.import",
-    NoteExportPdf => "note.export.pdf",
+    NoteExportHtml => "note.export.html",
     NoteEmbedUnfurl => "note.embed.unfurl",
     // provider & setting
     ProviderGet => "provider.get",

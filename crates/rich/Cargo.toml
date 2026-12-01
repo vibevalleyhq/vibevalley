@@ -20,10 +20,6 @@ name = "suite"
 path = "tests/suite.rs"
 
 [[test]]
-name = "typst_pdf"
-path = "tests/typst_pdf.rs"
-
-[[test]]
 name = "svg_stage_test"
 path = "tests/svg_stage_test.rs"
 
@@ -55,7 +51,6 @@ vibevalley-kit = { workspace = true }
 vibevalley-pele = { path = "../engines/pele" }
 vibevalley-protocol = { path = "../protocol" }
 vibevalley-shiki = { path = "../engines/shiki" }
-vibevalley-typst = { workspace = true }
 zstd = { version = "0.14", default-features = false }
 
 [dev-dependencies]

@@ -28,7 +28,7 @@
 | `crates/core/src/` | 纯规则中心：`reduce`、`SliceMask` 与按域切片投影、状态派生、收件箱、依赖、挂钟抽象 [clock.rs](crates/core/src/clock.rs)（`Clock` / `ManualClock`）、定时任务（`cron/`）、笔记内核（`note/`） |
 | `crates/kit/src/` | Ring 0 通用基础框架（`vibevalley-kit`，`default=[]`，零工作区依赖、零 ORM 实体、零可变全局状态）：`rt/` 进程级共享 Tokio 运行时（`vibevalley_kit::rt`）、`core/`（`Clock`/`ManualClock`/`Secret`/`RetryPolicy`/UTF-16/`ErrorClass`/`DirtyMask`）、`sync/`（`loom` 垫片、`KeyLock`、`FlightGroup`、`WakeGate`、`AsyncTeardownGate`）、`cache/`（`NonZeroUsize` `LruCache`/`TtlCache`/`ReadThrough`）、`trace/`、`task/`（`TaskGroup`/`Ticker`/`CronExpr`/`QuotaPool`/`DirLease`）、`queue/`（`KeyedLane`/`BatchCoalescer`/`BoundedSink`/事务性 `outbox`）及按需特性 `storage`、`db`、`net` |
 | `crates/runtime/src/` | 门面重导出 `vibevalley_kit::rt`、`crates/oar/` 驱动、`crates/machine/` 执行机与自研 `crates/agent/` 持久对话引擎（`execution.db`） |
-| `crates/rich/`、`crates/engines/{onig,pele,shiki}` | 原生富内容组件与内部引擎（`canvas`、`chart`、`genui`、`pinyin`）及底层正则/高亮/图谱引擎 |
+| `crates/rich/`、`crates/engines/{onig,pele,shiki,export}` | 原生富内容组件与内部引擎（`canvas`、`chart`、`genui`、`pinyin`）及底层正则/高亮/图谱引擎；`export` 把 `doc` 笔记画成自包含可打印 HTML，不依赖 UI，服务端直接用 |
 | `apps/mac/crates/workspace/src/store/mod.rs` | 原生应用外壳的 `state.db`（SQLite）：项目、终端与布局；连同 `diorama`、`terminal` 共 3 个桌面支撑 crate |
 | `crates/i18n/src/lib.rs`、`crates/i18n/locales/` | 消息格式与词典；词典构建时编进去，前端 `web.*` 词典挂在可选特性 `web` 下（仅 `crates/rich` 开启） |
 | `crates/server/src/fake/runtime.rs` | 测试和验收沙箱用的替身农机 `pi`（`VIBEVALLEY_TEST_RUNTIMES=1`） |
@@ -39,7 +39,7 @@
 ### 仓库和包
 
 - **Rust 为准**：服务端（`vibevalley-server`）、命令行（`vibevalley-cli`）、原生应用（`apps/mac`）都是 Rust；TS 承接桌面工作台（`apps/mac/ui`）、独立原生移动端（`apps/mobile`，`nsh/mobile`，iOS 优先、Android 就绪）、2 个共用包（`packages/{protocol,i18n}`）、官网（`apps/site`）与脚本，不维护浏览器应用与 Electron 桌面壳。
-- **一个 Cargo 工作区（22 个成员）**：成员按四环分层组织为 Ring 0 `crates/kit`、Ring 1 `crates/{protocol,core,i18n}`、Ring 2 `crates/{mcp,git,files,oar,machine,agent,runtime,rich}` 与 `crates/engines/{onig,pele,shiki}`、Ring 3 `crates/{server,cli}`、`apps/mac`、桌面支撑 `apps/mac/crates/{diorama,terminal,workspace}` 与 `xtask`（包名仍保留 `vibevalley-*`，使 `core` 不遮蔽 `::core`），版本与 edition 写在根 `Cargo.toml` 的 `[workspace.package]`，依赖各 crate 自己写；`just check` 的 `rust` 道跑 `cargo fmt --check`、`cargo clippy -D warnings` 与 nextest。
+- **一个 Cargo 工作区（22 个成员）**：成员按四环分层组织为 Ring 0 `crates/kit`、Ring 1 `crates/{protocol,core,i18n}`、Ring 2 `crates/{mcp,git,files,oar,machine,agent,runtime,rich}` 与 `crates/engines/{onig,pele,shiki,export}`、Ring 3 `crates/{server,cli}`、`apps/mac`、桌面支撑 `apps/mac/crates/{diorama,terminal,workspace}` 与 `xtask`（包名仍保留 `vibevalley-*`，使 `core` 不遮蔽 `::core`），版本与 edition 写在根 `Cargo.toml` 的 `[workspace.package]`，依赖各 crate 自己写；`just check` 的 `rust` 道跑 `cargo fmt --check`、`cargo clippy -D warnings` 与 nextest。
 - **TS 依赖版本集中**：版本在 `pnpm-workspace.yaml` 的 catalog，各包写 `catalog:`（`scripts/audit/catalog.test.ts` 查）。
 - **跨包走包名**：TS 跨包写 `@vibevalley/*`（`no-cross-package-path` 查）；`apps/mac/ui` 经 `nsh.json` 的别名解析它们；`packages/*` 的类型导出指向 `dist/*.d.ts`（`just packages-build`）。
 

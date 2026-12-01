@@ -254,23 +254,24 @@ pub struct NoteAssetImportResult {
     pub appended_block_id: Option<String>,
 }
 
+/// The page layout of an export: A4 portrait pages, or 16:9 slides cut at each `pageBreak`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[serde(rename_all = "camelCase")]
-pub enum NotePdfPreset {
+pub enum NoteExportPreset {
     #[default]
     Doc,
     Slides,
 }
 
-impl NotePdfPreset {
-    pub const ALL: [NotePdfPreset; 2] = [NotePdfPreset::Doc, NotePdfPreset::Slides];
+impl NoteExportPreset {
+    pub const ALL: [NoteExportPreset; 2] = [NoteExportPreset::Doc, NoteExportPreset::Slides];
 
     /// The string on the wire.
     pub fn as_str(self) -> &'static str {
         match self {
-            NotePdfPreset::Doc => "doc",
-            NotePdfPreset::Slides => "slides",
+            NoteExportPreset::Doc => "doc",
+            NoteExportPreset::Slides => "slides",
         }
     }
 }
@@ -280,12 +281,14 @@ impl NotePdfPreset {
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
-pub struct NoteExportPdfRequest {
+pub struct NoteExportHtmlRequest {
     #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::NoteId"))]
     pub id: NoteId,
     pub version: Option<i64>,
-    pub preset: Option<NotePdfPreset>,
+    pub preset: Option<NoteExportPreset>,
     pub include_speaker_notes: Option<bool>,
+    /// The page opens the browser's print dialog once it loads, so the user saves it as PDF.
+    pub print: Option<bool>,
 }
 
 #[skip_serializing_none]
@@ -293,13 +296,11 @@ pub struct NoteExportPdfRequest {
 #[cfg_attr(feature = "ts-gen", derive(TS))]
 #[cfg_attr(feature = "ts-gen", ts(optional_fields))]
 #[serde(rename_all = "camelCase")]
-pub struct NoteExportPdfResult {
+pub struct NoteExportHtmlResult {
     pub path: String,
     pub url: String,
     pub filename: String,
     pub bytes: u64,
-    pub page_count: u32,
-    pub bookmark_count: u32,
 }
 
 #[skip_serializing_none]
@@ -2071,8 +2072,6 @@ pub enum BlockKind {
     Toc { max_level: Option<u8> },
     #[serde(rename = "math", rename_all = "camelCase")]
     Math { expression: String, display: Option<bool> },
-    #[serde(rename = "typst", rename_all = "camelCase")]
-    Typst { source: String, title: Option<String> },
     #[serde(rename = "svgArtifact", rename_all = "camelCase")]
     SvgArtifact {
         title: Option<String>,
@@ -3035,9 +3034,9 @@ crate::typescript::module! {
     NoteCoverSetRequest,
     NoteAssetImportRequest,
     NoteAssetImportResult,
-    NotePdfPreset,
-    NoteExportPdfRequest,
-    NoteExportPdfResult,
+    NoteExportPreset,
+    NoteExportHtmlRequest,
+    NoteExportHtmlResult,
     NotePreviewOutlineItem,
     NotePreviewSwatch,
     NotePreviewKpi,

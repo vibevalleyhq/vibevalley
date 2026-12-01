@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use portable_pty::CommandBuilder;
+use crate::command::CommandBuilder;
 
 use super::{ENV_TERM_HOOK_ZSH, PathShimSpec, ResolvedTerminalHooks, is_valid_shim_name};
 

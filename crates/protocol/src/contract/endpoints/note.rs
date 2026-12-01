@@ -472,14 +472,14 @@ pub(super) const ENDPOINTS: &[Endpoint] = &[
         result: Some("NoteAssetImportResult"),
     },
     Endpoint {
-        op: "note.export.pdf",
-        doc: "Exports a `doc` note to a publication-grade vector PDF via Typst.",
+        op: "note.export.html",
+        doc: "Exports a `doc` note to one self-contained, print-ready HTML file; printing it from a browser makes the PDF.",
         module: "note",
         about: &["id"],
         can: &[Caller::User, Caller::Remote, Caller::Orchestrator, Caller::Session],
         dry_run: None,
-        input: Some("NoteExportPdfRequest"),
-        result: Some("NoteExportPdfResult"),
+        input: Some("NoteExportHtmlRequest"),
+        result: Some("NoteExportHtmlResult"),
     },
     Endpoint {
         op: "note.embed.unfurl",
@@ -822,12 +822,12 @@ pub mod ops {
         type Input = t::NoteAssetImportRequest;
         type Result = t::NoteAssetImportResult;
     }
-    /// Exports a `doc` note into a vector PDF compiled cleanly via pure-Rust Typst.
-    pub struct NoteExportPdf;
-    impl Op for NoteExportPdf {
-        const NAME: &'static str = "note.export.pdf";
-        type Input = t::NoteExportPdfRequest;
-        type Result = t::NoteExportPdfResult;
+    /// Exports a `doc` note into one self-contained, print-ready HTML file.
+    pub struct NoteExportHtml;
+    impl Op for NoteExportHtml {
+        const NAME: &'static str = "note.export.html";
+        type Input = t::NoteExportHtmlRequest;
+        type Result = t::NoteExportHtmlResult;
     }
     /// Resolves structured metadata for external embed URLs (YouTube, Bilibili, Twitter/X, GitHub, Figma, Web).
     pub struct NoteEmbedUnfurl;

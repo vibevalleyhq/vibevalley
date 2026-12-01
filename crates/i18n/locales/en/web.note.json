@@ -212,7 +212,6 @@
       "embed": { "label": "Rich Embed", "desc": "YouTube, Bilibili, X/Twitter, and Web privacy facade card" },
       "toc": { "label": "Table of Contents", "desc": "Live outline from document headings" },
       "math": { "label": "Math Formula", "desc": "LaTeX equation block" },
-      "typst": { "label": "Typst Typesetting", "desc": "Publication-grade equations, three-line tables, and vector layouts" },
       "svgArtifact": { "label": "Interactive SVG Stage", "desc": "Walkthrough SVG architecture diagram with linked widgets" },
       "motionScene": { "label": "Dolly 2D Motion", "desc": "Deterministic 2D scene tree & SVG animation in WebView" },
       "columns": { "label": "Columns", "desc": "Side-by-side 2-4 column layout" },
@@ -590,24 +589,15 @@
     "dismiss": "Dismiss",
     "imported": "Imported into note assets"
   },
-  "typst": {
-    "titlePlaceholder": "Typst section title (optional)",
-    "editSource": "Edit Source",
-    "done": "Done",
-    "diagnostics": "Line {line}, Col {col}: {message}",
-    "rendering": "Typesetting…",
-    "snippetMath": "Aligned Math",
-    "snippetTable": "Booktabs Table",
-    "snippetAlgo": "Algorithm Box",
-    "snippetPlot": "Vector Diagram"
-  },
   "export": {
     "pdfDoc": "Export PDF (Document)",
     "pdfSlides": "Export PDF (Slides)",
+    "html": "Export HTML",
     "markdown": "Export Markdown",
     "longPng": "Export Long PNG",
-    "pdfReady": "Exported PDF ({pages} pages)",
-    "pngReady": "Exported PNG snapshot"
+    "printReady": "Opened in your browser: choose “Save as PDF” in the print dialog",
+    "pngReady": "Exported PNG snapshot",
+    "htmlReady": "Exported HTML"
   },
   "svgStage": {
     "titlePlaceholder": "Stage title (optional)",

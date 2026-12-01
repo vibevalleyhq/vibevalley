@@ -39,7 +39,6 @@ pub mod pinyin;
 pub mod svg_stage;
 pub mod svg_stage_hit;
 pub mod theme;
-pub mod typst;
 pub mod whiteboard;
 pub mod widget;
 pub mod wire;
@@ -91,7 +90,6 @@ pub use svg_stage_hit::{PreparedSvgStage, SvgEdgeHit, SvgHitMap, SvgNodeHit, Svg
 pub use theme::{
     AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, SHIKI_DARK_THEME, SHIKI_LIGHT_THEME, UiPalette, vv_pele_palette, vv_shiki_dark_theme, vv_shiki_light_theme,
 };
-pub use typst::{DocPdfInput, ExportedPdf, RenderedTypstSvg, TypstDiagnostic, compile_typst_svg, export_doc_to_pdf, render_typst_svg_json};
 pub use vibevalley_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
 pub use whiteboard::{
     VvWhiteboard, VvWhiteboardBatchEvent, VvWhiteboardChatEvent, VvWhiteboardCursorEvent, VvWhiteboardElement, VvWhiteboardEvent, VvWhiteboardExportEvent,

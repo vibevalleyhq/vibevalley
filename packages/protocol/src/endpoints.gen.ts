@@ -303,8 +303,8 @@ export interface Handlers {
   readonly "note.cover.set": (a: T.NoteCoverSetRequest) => Promise<T.NoteCover | null>;
   /** Imports an image into `asset/` from local path, attachment, media job, or safe URL. */
   readonly "note.asset.import": (a: T.NoteAssetImportRequest) => Promise<T.NoteAssetImportResult>;
-  /** Exports a `doc` note to a publication-grade vector PDF via Typst. */
-  readonly "note.export.pdf": (a: T.NoteExportPdfRequest) => Promise<T.NoteExportPdfResult>;
+  /** Exports a `doc` note to one self-contained, print-ready HTML file; printing it from a browser makes the PDF. */
+  readonly "note.export.html": (a: T.NoteExportHtmlRequest) => Promise<T.NoteExportHtmlResult>;
   /** Unfurls external URL metadata (YouTube, Bilibili, Twitter/X, GitHub, Figma, Web). */
   readonly "note.embed.unfurl": (a: T.NoteEmbedUnfurlRequest) => Promise<T.EmbedMeta>;
   readonly "provider.get": () => Promise<T.ProviderStatus>;
@@ -532,7 +532,7 @@ export interface OpTypes {
   readonly "note.collab.import": { readonly input: T.NoteCollabImportRequest; readonly result: T.NoteCollabImportResult };
   readonly "note.cover.set": { readonly input: T.NoteCoverSetRequest; readonly result: T.NoteCover | null };
   readonly "note.asset.import": { readonly input: T.NoteAssetImportRequest; readonly result: T.NoteAssetImportResult };
-  readonly "note.export.pdf": { readonly input: T.NoteExportPdfRequest; readonly result: T.NoteExportPdfResult };
+  readonly "note.export.html": { readonly input: T.NoteExportHtmlRequest; readonly result: T.NoteExportHtmlResult };
   readonly "note.embed.unfurl": { readonly input: T.NoteEmbedUnfurlRequest; readonly result: T.EmbedMeta };
   readonly "provider.get": { readonly input: undefined; readonly result: T.ProviderStatus };
   readonly "provider.update": { readonly input: T.ProviderUpdate; readonly result: T.ProviderStatus };
@@ -809,7 +809,7 @@ export const endpoints: readonly Endpoint[] = [
   { op: "note.collab.import", about: ["id"], input: S.NoteCollabImportRequest, result: S.NoteCollabImportResult, can: ["user", "remote"] },
   { op: "note.cover.set", about: ["id"], input: S.NoteCoverSetRequest, result: S.NoteCover.nullable(), can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.asset.import", about: ["id"], input: S.NoteAssetImportRequest, result: S.NoteAssetImportResult, can: ["user", "remote", "orchestrator", "session"] },
-  { op: "note.export.pdf", about: ["id"], input: S.NoteExportPdfRequest, result: S.NoteExportPdfResult, can: ["user", "remote", "orchestrator", "session"] },
+  { op: "note.export.html", about: ["id"], input: S.NoteExportHtmlRequest, result: S.NoteExportHtmlResult, can: ["user", "remote", "orchestrator", "session"] },
   { op: "note.embed.unfurl", about: [], input: S.NoteEmbedUnfurlRequest, result: S.EmbedMeta, can: ["user", "remote", "orchestrator", "session"] },
   { op: "provider.get", about: [], input: undefined, result: S.ProviderStatus, can: ["user"] },
   { op: "provider.update", about: [], input: S.ProviderUpdate, result: S.ProviderStatus, can: ["user"] },

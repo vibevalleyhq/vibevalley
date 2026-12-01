@@ -4213,21 +4213,20 @@ export const NoteAssetImportResult = z.object({
   cover: z.exactOptional(NoteCover),
   appendedBlockId: z.exactOptional(z.string()),
 }) satisfies Codec<T.NoteAssetImportResult>;
-export const NotePdfPreset = z.enum(T.NotePdfPresetValues) satisfies Codec<T.NotePdfPreset>;
-export const NoteExportPdfRequest = z.object({
+export const NoteExportPreset = z.enum(T.NoteExportPresetValues) satisfies Codec<T.NoteExportPreset>;
+export const NoteExportHtmlRequest = z.object({
   id: NoteId,
   version: z.exactOptional(z.number()),
-  preset: z.exactOptional(NotePdfPreset),
+  preset: z.exactOptional(NoteExportPreset),
   includeSpeakerNotes: z.exactOptional(z.boolean()),
-}) satisfies Codec<T.NoteExportPdfRequest>;
-export const NoteExportPdfResult = z.object({
+  print: z.exactOptional(z.boolean()),
+}) satisfies Codec<T.NoteExportHtmlRequest>;
+export const NoteExportHtmlResult = z.object({
   path: z.string(),
   url: z.string(),
   filename: z.string(),
   bytes: z.number(),
-  pageCount: z.number(),
-  bookmarkCount: z.number(),
-}) satisfies Codec<T.NoteExportPdfResult>;
+}) satisfies Codec<T.NoteExportHtmlResult>;
 export const NotePreviewSwatch = z.object({
   name: z.string(),
   light: z.string(),
@@ -5089,10 +5088,6 @@ export const DocBlock: Codec<T.DocBlock> = z.lazy((): Codec<T.DocBlock> => z.int
   expression: z.string(),
   display: z.exactOptional(z.boolean()),
 }), z.object({
-  type: z.literal("typst"),
-  source: z.string(),
-  title: z.exactOptional(z.string()),
-}), z.object({
   type: z.literal("svgArtifact"),
   title: z.exactOptional(z.string()),
   svgMarkup: z.string(),
@@ -5236,10 +5231,6 @@ export const BlockKind = z.discriminatedUnion("type", [z.object({
   type: z.literal("math"),
   expression: z.string(),
   display: z.exactOptional(z.boolean()),
-}), z.object({
-  type: z.literal("typst"),
-  source: z.string(),
-  title: z.exactOptional(z.string()),
 }), z.object({
   type: z.literal("svgArtifact"),
   title: z.exactOptional(z.string()),

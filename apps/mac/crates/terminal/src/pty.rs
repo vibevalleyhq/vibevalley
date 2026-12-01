@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
-use portable_pty::{CommandBuilder, MasterPty, PtySize, SlavePty, native_pty_system};
+use crate::command::CommandBuilder;
 
 use crate::hooks::{HookRuntime, ResolvedTerminalHooks};
 use crate::session::Msg;
@@ -16,13 +16,33 @@ const READ_CHUNK: usize = 64 * 1024;
 /// Bytes the reader may have queued for the session thread before it waits.
 const MAX_OUTSTANDING: usize = 512 * 1024;
 
-pub(crate) fn pty_size(size: TermSize) -> PtySize {
-    PtySize {
-        rows: size.rows.max(1),
-        cols: size.cols.max(1),
-        pixel_width: size.cols.saturating_mul(size.cell_width_px),
-        pixel_height: size.rows.saturating_mul(size.cell_height_px),
+fn winsize(size: TermSize) -> libc::winsize {
+    libc::winsize {
+        ws_row: size.rows.max(1),
+        ws_col: size.cols.max(1),
+        ws_xpixel: size.cols.saturating_mul(size.cell_width_px),
+        ws_ypixel: size.rows.saturating_mul(size.cell_height_px),
     }
+}
+
+/// A new PTY pair at `size`, both ends close-on-exec (the child gets the slave as its stdio, not by inheritance).
+fn open_pty(size: TermSize) -> std::io::Result<(OwnedFd, OwnedFd)> {
+    // macOS openpty finds the slave through ptsname, which returns a static buffer: two threads opening PTYs at
+    // once can read each other's name and fail (errno -6). One at a time.
+    static OPENPTY: Mutex<()> = Mutex::new(());
+    let (mut master, mut slave): (RawFd, RawFd) = (-1, -1);
+    let mut ws = winsize(size);
+    {
+        let _one = OPENPTY.lock().unwrap_or_else(|p| p.into_inner());
+        if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &mut ws) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+    for fd in [&master, &slave] {
+        unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    Ok((master, slave))
 }
 
 /// Backpressure between the reader thread and the session thread, so a flood
@@ -80,10 +100,10 @@ impl Budget {
 }
 
 pub(crate) struct Pty {
-    pub master: Box<dyn MasterPty + Send>,
+    pub master: OwnedFd,
     /// Kept open until the child exits: macOS discards output still buffered
     /// in the PTY when the last slave descriptor closes.
-    pub slave: Option<Box<dyn SlavePty + Send>>,
+    pub slave: Option<OwnedFd>,
     pub pid: Option<i32>,
     pub budget: Arc<Budget>,
     pub writer: mpsc::Sender<Vec<u8>>,
@@ -101,11 +121,12 @@ impl Pty {
     }
 
     pub(crate) fn resize(&self, size: TermSize) {
-        let _ = self.master.resize(pty_size(size));
+        let ws = winsize(size);
+        unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &ws) };
     }
 
     pub(crate) fn foreground_pgid(&self) -> Option<i32> {
-        self.master.process_group_leader()
+        foreground_pgid(self.master.as_raw_fd())
     }
 
     pub(crate) fn release_slave(&mut self) {
@@ -176,12 +197,12 @@ fn command(opts: &SpawnOptions, hooks: &ResolvedTerminalHooks) -> Result<(Comman
 /// Opens the PTY, starts the child and the three helper threads. Returns the
 /// PTY plus a duplicate of the master descriptor for the session handle.
 pub(crate) fn spawn(opts: &SpawnOptions, hooks: &ResolvedTerminalHooks, tx: mpsc::Sender<Msg>) -> Result<(Pty, OwnedFd)> {
-    let pair = native_pty_system().openpty(pty_size(opts.size)).map_err(spawn_err)?;
+    let (master, slave) = open_pty(opts.size).map_err(spawn_err)?;
     let (cmd, hook_runtime) = command(opts, hooks)?;
-    let mut child = pair.slave.spawn_command(cmd).map_err(spawn_err)?;
-    let pid = child.process_id().map(|pid| pid as i32);
+    let mut child = cmd.spawn_on(&slave).map_err(spawn_err)?;
+    let pid = i32::try_from(child.id()).ok();
 
-    let master_fd = pair.master.as_raw_fd().ok_or_else(|| spawn_err("pty master has no file descriptor"))?;
+    let master_fd = master.as_raw_fd();
     // O_NONBLOCK lives on the shared open file description, so one call
     // covers the reader and writer duplicates too.
     unsafe {
@@ -211,18 +232,16 @@ pub(crate) fn spawn(opts: &SpawnOptions, hooks: &ResolvedTerminalHooks, tx: mpsc
         .map_err(spawn_err)?;
     thread("vibevalley-terminal-wait")
         .spawn(move || {
-            let code = child
-                .wait()
-                .ok()
-                .and_then(|status| status.signal().is_none().then_some(status.exit_code() as i32));
+            // A child ended by a signal has no exit code.
+            let code = child.wait().ok().and_then(|status| status.code());
             let _ = tx.send(Msg::ChildExited(code));
         })
         .map_err(spawn_err)?;
 
     Ok((
         Pty {
-            master: pair.master,
-            slave: Some(pair.slave),
+            master,
+            slave: Some(slave),
             pid,
             budget,
             writer: writer_tx,

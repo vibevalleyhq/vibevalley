@@ -26,7 +26,7 @@
 Every block in `blocks` (or passed as `block` to `note_doc_append_block` / `vv_doc_append_block`) uses camelCase wire keys:
 
 - `id` (`string`, required): stable block identifier (e.g. `"b1"`, `"b_kpi_1"`).
-- `type` (`string`, required): one of the 29 `BlockKind` wire discriminators below; its variant fields are flattened at the top level of the block object.
+- `type` (`string`, required): one of the 28 `BlockKind` wire discriminators below; its variant fields are flattened at the top level of the block object.
 - `collapsed` (`boolean`, optional): initial fold state (commonly `true` on `toggle` blocks holding long logs).
 - `children` (`DocBlock[]`, optional): nested child blocks (e.g. indented `list` items or `toggle` body blocks).
 
@@ -46,7 +46,7 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 }
 ```
 
-## All 29 `BlockKind` Contracts
+## All 28 `BlockKind` Contracts
 
 ### Basic (6)
 
@@ -263,7 +263,6 @@ Incremental append call shape (`note_doc_append_block` / `vv_doc_append_block`):
 
 | `type` | Required Fields | Optional Fields | Notes |
 |---|---|---|---|
-| `typst` | `source: string` | `title?: string` | Native Typst mathematical & document typesetting block |
 | `svgArtifact` | `svgMarkup: string` | `title?: string`, `steps?: SvgArtifactStep[]`, `annotations?: SvgNodeAnnotation[]`, `widgetSpec?: string` | Native `VvSvgStage` interactive architecture stage with walkthrough stepper and bidirectional `VvGenUi` state sync |
 | `embed` | `url: string` | `mode?: "card"\|"player"`, `meta?: EmbedMeta`, `caption?: string` | Rich external embed (YouTube/Bilibili click-to-load facade, zero-WebView X/Twitter card, GitHub/Figma/Web OpenGraph card) |
 | `motionScene` | `source: string` | `title?: string`, `durationSecs?: number`, `posterTimeSecs?: number`, `height?: number`, `autoplay?: boolean`, `loopPlayback?: boolean` | Deterministic 2D + SVG Dolly motion timeline block |
@@ -309,10 +308,6 @@ When authoring `svgMarkup` for `svgArtifact`:
   "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42",
   "mode": "player"
 }
-```
-
-```json
-{ "id": "b_typst", "type": "typst", "title": "Throughput", "source": "$ Q = N / R $" }
 ```
 
 ```json

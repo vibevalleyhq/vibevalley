@@ -29,10 +29,10 @@ function extractSerdeRenames(rustSource: string, enumName: string): string[] {
 describe("Note 3+1 format.md contract alignment (#162)", () => {
   const noteContract = readFileSync(resolve(root, "crates/protocol/src/contract/note.rs"), "utf8");
 
-  test("doc/references/format.md documents all 29 BlockKind wire names", () => {
+  test("doc/references/format.md documents all 28 BlockKind wire names", () => {
     const docFormat = readFileSync(resolve(root, "crates/server/assets/note/types/doc/references/format.md"), "utf8");
     const kinds = extractSerdeRenames(noteContract, "BlockKind");
-    expect(kinds).toHaveLength(29);
+    expect(kinds).toHaveLength(28);
     for (const wire of kinds) {
       expect(docFormat, `missing BlockKind "${wire}" in doc/references/format.md`).toContain(`"${wire}"`);
     }
