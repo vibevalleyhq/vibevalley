@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex as AsyncMutex;
-use vibevalley_core::{Move, status_move};
+use tokio::sync::{Mutex as AsyncMutex, broadcast};
+use vibevalley_core::{IssueEvent, Move, status_move};
 use vibevalley_kit::sync::{KeyLock, KeyLockGuard};
 use vibevalley_oar::Registry;
 use vibevalley_protocol::{
@@ -88,6 +88,13 @@ pub struct NewIssue {
     /// Optional existing NoteId to bind zero-copy as this issue's body note.
     #[serde(default)]
     pub body_note_id: Option<String>,
+}
+
+pub(super) fn effective_assignee(issue: &Issue) -> Option<ActorRef> {
+    if let Some(active) = issue.assignments.iter().rev().find(|a| a.ended_at.is_none()) {
+        return Some(ActorRef::Agent { id: active.agent.clone() });
+    }
+    issue.owner.clone()
 }
 
 pub(super) fn resolve_blocked_by(all_issues: &[Issue], self_id: Option<&str>, refs: &[String]) -> Result<Vec<String>> {
@@ -260,6 +267,7 @@ pub struct Board {
     pub(super) triage: AsyncMutex<TriageStore>,
     issue_locks: KeyLock<String>,
     in_flight: Mutex<HashMap<String, Option<String>>>,
+    events: broadcast::Sender<IssueEvent>,
     lock: Mutex<Option<tokio::fs::File>>,
 }
 
@@ -372,6 +380,7 @@ impl Board {
             triage: AsyncMutex::new(triage_store),
             issue_locks: KeyLock::new(),
             in_flight: Mutex::new(HashMap::new()),
+            events: broadcast::channel(256).0,
             lock: Mutex::new(Some(tokio::fs::File::from_std(file))),
         });
         board.runtime.session_engine().on_rounds(Box::new(Heard(Arc::downgrade(&board))));
@@ -695,12 +704,37 @@ impl Board {
         self.issue_async(reference).await?.ok_or_else(|| BoardError::NoIssue(reference.to_string()))
     }
 
+    /// Subscribes to typed [`IssueEvent`]s emitted when issues are assigned or move status.
+    pub fn subscribe_events(&self) -> broadcast::Receiver<IssueEvent> {
+        self.events.subscribe()
+    }
+
+    pub(super) fn emit_event(&self, event: IssueEvent) {
+        let _ = self.events.send(event);
+    }
+
     pub(super) fn change_async<'a>(
         &'a self,
         id: &'a str,
         change: IssueChange,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Issue>> + Send + 'a>> {
-        Box::pin(async move { self.state.change_async(id, change).await })
+        Box::pin(async move {
+            let prev_status = self.state.issue_async(id).await.ok().flatten().map(|i| i.status);
+            let updated = self.state.change_async(id, change).await?;
+            if let Some(from) = prev_status
+                && from != updated.status
+            {
+                self.emit_event(IssueEvent::StatusChanged {
+                    issue_id: updated.id.clone(),
+                    issue_number: updated.number,
+                    from,
+                    to: updated.status,
+                    assignee: effective_assignee(&updated),
+                    at: now(),
+                });
+            }
+            Ok(updated)
+        })
     }
 
     pub async fn create_async(&self, new: NewIssue) -> Result<Issue> {
