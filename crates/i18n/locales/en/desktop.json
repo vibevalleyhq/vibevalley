@@ -3,6 +3,7 @@
   "quit": "Quit",
   "waiting": "{n} for you",
   "working": "{n} working",
+  "islandIdle": "Nothing in flight",
   "palette": {
     "context": {
       "group": "This page",

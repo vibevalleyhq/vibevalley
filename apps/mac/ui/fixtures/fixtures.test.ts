@@ -14,7 +14,10 @@ Date.now = realNow;
 test("workbench fixture as JSON", () => {
   expect(state.board.issues.length).toBe(7);
   console.log(`@@state.json ${JSON.stringify(state)}`);
-  console.log(`@@responses.json ${JSON.stringify(responses)}`);
+  // host.assetsDir is this checkout's absolute path and the app answers it natively; committing it would make the
+  // file differ in every other checkout.
+  const { "host.assetsDir": _checkoutPath, ...committed } = responses;
+  console.log(`@@responses.json ${JSON.stringify(committed)}`);
 });
 
 test("scenario bundles and workbench responses match protocol schemas", () => {

@@ -230,6 +230,7 @@ impl IslandState {
             strip: Strip {
                 working: t("desktop.working", &[("n", working.into())]),
                 waiting: t("desktop.waiting", &[("n", waiting.into())]),
+                idle: t("desktop.islandIdle", &[]),
             },
             rows: entries.into_iter().map(|(_, r)| r).collect(),
             compact_style: settings.compact_style,
@@ -757,6 +758,17 @@ mod tests {
             }),
             phase_text: String::new(),
         }
+    }
+
+    #[test]
+    fn regression_an_empty_glance_carries_the_idle_line_the_island_opens_to() {
+        vibevalley_i18n::set_locale("zh");
+        let empty = glance(&BoardSlice::default());
+        assert!(empty.rows.is_empty());
+        assert!(
+            !empty.strip.idle.is_empty(),
+            "hovering an always-on island with nothing in flight must open to a line"
+        );
     }
 
     #[test]

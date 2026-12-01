@@ -3743,9 +3743,6 @@
     "fading": false
   },
   "memory.delete": null,
-  "host.assetsDir": {
-    "path": "/private/tmp/vv-pr319-merge/assets"
-  },
   "host.playSound": null,
   "note.list": [
     {
