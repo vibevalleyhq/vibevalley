@@ -19,30 +19,12 @@ pub struct RecallPreview {
     pub limit: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MemoryKind {
-    #[serde(rename = "note")]
-    Note,
-    #[serde(rename = "issue")]
-    Issue,
-    #[serde(rename = "profile")]
-    Profile,
-    #[serde(rename = "episode")]
-    Episode,
-}
-
-impl MemoryKind {
-    pub const ALL: [MemoryKind; 4] = [MemoryKind::Note, MemoryKind::Issue, MemoryKind::Profile, MemoryKind::Episode];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MemoryKind::Note => "note",
-            MemoryKind::Issue => "issue",
-            MemoryKind::Profile => "profile",
-            MemoryKind::Episode => "episode",
-        }
+crate::wire_enum! {
+    pub enum MemoryKind {
+        Note => "note",
+        Issue => "issue",
+        Profile => "profile",
+        Episode => "episode",
     }
 }
 

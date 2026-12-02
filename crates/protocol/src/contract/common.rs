@@ -144,49 +144,20 @@ pub struct Validation {
     pub problem: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ActorKind {
-    #[serde(rename = "user")]
-    User,
-    #[serde(rename = "agent")]
-    Agent,
-    #[serde(rename = "system")]
-    System,
-}
-
-impl ActorKind {
-    pub const ALL: [ActorKind; 3] = [ActorKind::User, ActorKind::Agent, ActorKind::System];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ActorKind::User => "user",
-            ActorKind::Agent => "agent",
-            ActorKind::System => "system",
-        }
+crate::wire_enum! {
+    pub enum ActorKind {
+        User => "user",
+        Agent => "agent",
+        System => "system",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-pub enum AgentRole {
-    #[serde(rename = "orchestrator")]
-    Orchestrator,
-    #[serde(rename = "worker")]
-    Worker,
-}
-
-impl AgentRole {
-    pub const ALL: [AgentRole; 2] = [AgentRole::Orchestrator, AgentRole::Worker];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AgentRole::Orchestrator => "orchestrator",
-            AgentRole::Worker => "worker",
-        }
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum AgentRole {
+        Orchestrator => "orchestrator",
+        Worker => "worker",
     }
 }
 
@@ -209,27 +180,11 @@ pub enum Actor {
     System { id: String, name: Option<String> },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Outcome {
-    #[serde(rename = "completed")]
-    Completed,
-    #[serde(rename = "failed")]
-    Failed,
-    #[serde(rename = "interrupted")]
-    Interrupted,
-}
-
-impl Outcome {
-    pub const ALL: [Outcome; 3] = [Outcome::Completed, Outcome::Failed, Outcome::Interrupted];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Outcome::Completed => "completed",
-            Outcome::Failed => "failed",
-            Outcome::Interrupted => "interrupted",
-        }
+crate::wire_enum! {
+    pub enum Outcome {
+        Completed => "completed",
+        Failed => "failed",
+        Interrupted => "interrupted",
     }
 }
 
@@ -274,24 +229,10 @@ pub struct Applied {
     pub seq: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum KeySource {
-    #[serde(rename = "settings")]
-    Settings,
-    #[serde(rename = "config")]
-    Config,
-}
-
-impl KeySource {
-    pub const ALL: [KeySource; 2] = [KeySource::Settings, KeySource::Config];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            KeySource::Settings => "settings",
-            KeySource::Config => "config",
-        }
+crate::wire_enum! {
+    pub enum KeySource {
+        Settings => "settings",
+        Config => "config",
     }
 }
 
@@ -307,73 +248,27 @@ pub struct KeyStatus {
     pub hint: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-pub enum Locale {
-    #[serde(rename = "zh")]
-    Zh,
-    #[serde(rename = "en")]
-    En,
-}
-
-impl Locale {
-    pub const ALL: [Locale; 2] = [Locale::Zh, Locale::En];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Locale::Zh => "zh",
-            Locale::En => "en",
-        }
+crate::wire_enum! {
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum Locale {
+        Zh => "zh",
+        En => "en",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum CompareAnnotationSide {
-    #[serde(rename = "before")]
-    Before,
-    #[serde(rename = "after")]
-    After,
-    #[serde(rename = "both")]
-    Both,
-}
-
-impl CompareAnnotationSide {
-    pub const ALL: [CompareAnnotationSide; 3] = [CompareAnnotationSide::Before, CompareAnnotationSide::After, CompareAnnotationSide::Both];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            CompareAnnotationSide::Before => "before",
-            CompareAnnotationSide::After => "after",
-            CompareAnnotationSide::Both => "both",
-        }
+crate::wire_enum! {
+    pub enum CompareAnnotationSide {
+        Before => "before",
+        After => "after",
+        Both => "both",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum CompareAnnotationTone {
-    #[serde(rename = "issue")]
-    Issue,
-    #[serde(rename = "fixed")]
-    Fixed,
-    #[serde(rename = "note")]
-    Note,
-}
-
-impl CompareAnnotationTone {
-    pub const ALL: [CompareAnnotationTone; 3] = [CompareAnnotationTone::Issue, CompareAnnotationTone::Fixed, CompareAnnotationTone::Note];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            CompareAnnotationTone::Issue => "issue",
-            CompareAnnotationTone::Fixed => "fixed",
-            CompareAnnotationTone::Note => "note",
-        }
+crate::wire_enum! {
+    pub enum CompareAnnotationTone {
+        Issue => "issue",
+        Fixed => "fixed",
+        Note => "note",
     }
 }
 

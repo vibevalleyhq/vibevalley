@@ -37,84 +37,30 @@ pub struct SpaceState {
     pub runtime_inbox_items: Vec<InboxItem>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-#[serde(rename_all = "camelCase")]
-pub enum SliceKind {
-    Board,
-    Sessions,
-    Collab,
-    Inbox,
-    Ops,
-    Farm,
+crate::wire_enum! {
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum SliceKind {
+        Board => "board",
+        Sessions => "sessions",
+        Collab => "collab",
+        Inbox => "inbox",
+        Ops => "ops",
+        Farm => "farm",
+    }
 }
 
 impl SliceKind {
-    pub const ALL: [SliceKind; 6] = [
-        SliceKind::Board,
-        SliceKind::Sessions,
-        SliceKind::Collab,
-        SliceKind::Inbox,
-        SliceKind::Ops,
-        SliceKind::Farm,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SliceKind::Board => "board",
-            SliceKind::Sessions => "sessions",
-            SliceKind::Collab => "collab",
-            SliceKind::Inbox => "inbox",
-            SliceKind::Ops => "ops",
-            SliceKind::Farm => "farm",
-        }
-    }
-
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<SliceKind> {
-        match s {
-            "board" => Some(SliceKind::Board),
-            "sessions" => Some(SliceKind::Sessions),
-            "collab" => Some(SliceKind::Collab),
-            "inbox" => Some(SliceKind::Inbox),
-            "ops" => Some(SliceKind::Ops),
-            "farm" => Some(SliceKind::Farm),
-            _ => None,
-        }
+        Self::from_wire(s)
     }
 }
 
-impl std::str::FromStr for SliceKind {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        SliceKind::from_str(s).ok_or(())
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum NoticeLevel {
-    #[serde(rename = "info")]
-    Info,
-    #[serde(rename = "warn")]
-    Warn,
-    #[serde(rename = "error")]
-    Error,
-}
-
-impl NoticeLevel {
-    pub const ALL: [NoticeLevel; 3] = [NoticeLevel::Info, NoticeLevel::Warn, NoticeLevel::Error];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            NoticeLevel::Info => "info",
-            NoticeLevel::Warn => "warn",
-            NoticeLevel::Error => "error",
-        }
+crate::wire_enum! {
+    pub enum NoticeLevel {
+        Info => "info",
+        Warn => "warn",
+        Error => "error",
     }
 }
 
@@ -327,30 +273,12 @@ pub struct ChannelReportsPayload {
     pub after: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum RetroWindow {
-    #[serde(rename = "7d")]
-    Days7,
-    #[serde(rename = "14d")]
-    Days14,
-    #[serde(rename = "30d")]
-    Days30,
-    #[serde(rename = "all")]
-    All,
-}
-
-impl RetroWindow {
-    pub const ALL: [RetroWindow; 4] = [RetroWindow::Days7, RetroWindow::Days14, RetroWindow::Days30, RetroWindow::All];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            RetroWindow::Days7 => "7d",
-            RetroWindow::Days14 => "14d",
-            RetroWindow::Days30 => "30d",
-            RetroWindow::All => "all",
-        }
+crate::wire_enum! {
+    pub enum RetroWindow {
+        Days7 => "7d",
+        Days14 => "14d",
+        Days30 => "30d",
+        All => "all",
     }
 }
 

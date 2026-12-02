@@ -144,11 +144,7 @@ impl SessionEngine {
 
     /// A talking round's end: what it said, whole, as its report.
     pub(super) async fn finish_talk_async(&self, session: &Session, reason: StopReason, said: &str, spent: Option<vibevalley_protocol::Spent>) {
-        let outcome = match reason {
-            StopReason::Aborted => Outcome::Interrupted,
-            StopReason::Error | StopReason::MaxTurns => Outcome::Failed,
-            StopReason::Completed => Outcome::Completed,
-        };
+        let outcome = super::stop_reason_to_outcome(reason);
         let said = said.trim();
         let summary = if !said.is_empty() {
             said.to_string()

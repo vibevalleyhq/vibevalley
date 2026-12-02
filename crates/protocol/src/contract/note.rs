@@ -10,34 +10,19 @@ use ts_rs::TS;
 use super::*;
 use crate::wire::*;
 
-/// Four consolidated note primitives (`doc`, `base`, `canvas`, `media`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-pub enum NoteType {
-    #[serde(rename = "doc")]
-    Doc,
-    #[serde(rename = "base")]
-    Base,
-    #[serde(rename = "canvas")]
-    Canvas,
-    #[serde(rename = "media")]
-    Media,
+crate::wire_enum! {
+    /// Four consolidated note primitives (`doc`, `base`, `canvas`, `media`).
+    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum NoteType {
+        Doc => "doc",
+        Base => "base",
+        Canvas => "canvas",
+        Media => "media",
+    }
 }
 
 impl NoteType {
-    pub const ALL: [NoteType; 4] = [NoteType::Doc, NoteType::Base, NoteType::Canvas, NoteType::Media];
-
-    /// The kebab-case string on the wire and skill folder name under `crates/server/assets/note/types/`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            NoteType::Doc => "doc",
-            NoteType::Base => "base",
-            NoteType::Canvas => "canvas",
-            NoteType::Media => "media",
-        }
-    }
-
     pub fn parse(raw: &str) -> Option<Self> {
         match raw {
             "doc" => Some(NoteType::Doc),
@@ -117,25 +102,12 @@ pub fn type_spec(note_type: NoteType) -> &'static NoteTypeSpec {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-pub enum NoteFileEncoding {
-    #[serde(rename = "utf8")]
-    Utf8,
-    #[serde(rename = "base64")]
-    Base64,
-}
-
-impl NoteFileEncoding {
-    pub const ALL: [NoteFileEncoding; 2] = [NoteFileEncoding::Utf8, NoteFileEncoding::Base64];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            NoteFileEncoding::Utf8 => "utf8",
-            NoteFileEncoding::Base64 => "base64",
-        }
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum NoteFileEncoding {
+        Utf8 => "utf8",
+        Base64 => "base64",
     }
 }
 
@@ -256,26 +228,14 @@ pub struct NoteAssetImportResult {
     pub appended_block_id: Option<String>,
 }
 
-/// The page layout of an export: A4 portrait pages, or 16:9 slides cut at each `pageBreak`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-#[serde(rename_all = "camelCase")]
-pub enum NoteExportPreset {
-    #[default]
-    Doc,
-    Slides,
-}
-
-impl NoteExportPreset {
-    pub const ALL: [NoteExportPreset; 2] = [NoteExportPreset::Doc, NoteExportPreset::Slides];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            NoteExportPreset::Doc => "doc",
-            NoteExportPreset::Slides => "slides",
-        }
+crate::wire_enum! {
+    /// The page layout of an export: A4 portrait pages, or 16:9 slides cut at each `pageBreak`.
+    #[derive(Default)]
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum NoteExportPreset {
+        #[default]
+        Doc => "doc",
+        Slides => "slides",
     }
 }
 
@@ -768,27 +728,11 @@ pub enum NoteEvent {
     Reset {},
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum SuggestionStatus {
-    #[serde(rename = "open")]
-    Open,
-    #[serde(rename = "accepted")]
-    Accepted,
-    #[serde(rename = "rejected")]
-    Rejected,
-}
-
-impl SuggestionStatus {
-    pub const ALL: [SuggestionStatus; 3] = [SuggestionStatus::Open, SuggestionStatus::Accepted, SuggestionStatus::Rejected];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SuggestionStatus::Open => "open",
-            SuggestionStatus::Accepted => "accepted",
-            SuggestionStatus::Rejected => "rejected",
-        }
+crate::wire_enum! {
+    pub enum SuggestionStatus {
+        Open => "open",
+        Accepted => "accepted",
+        Rejected => "rejected",
     }
 }
 
@@ -849,21 +793,9 @@ pub struct SuggestionCreate {
     pub end_offset: Option<u32>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum SuggestionEventKind {
-    #[serde(rename = "Suggestions")]
-    Suggestions,
-}
-
-impl SuggestionEventKind {
-    pub const ALL: [SuggestionEventKind; 1] = [SuggestionEventKind::Suggestions];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SuggestionEventKind::Suggestions => "Suggestions",
-        }
+crate::wire_enum! {
+    pub enum SuggestionEventKind {
+        Suggestions => "Suggestions",
     }
 }
 
@@ -928,35 +860,12 @@ pub struct NoteSuggestionFollowPayload {
     pub id: NoteId,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum NotePresenceKind {
-    #[serde(rename = "cursor")]
-    Cursor,
-    #[serde(rename = "selection")]
-    Selection,
-    #[serde(rename = "highlight")]
-    Highlight,
-    #[serde(rename = "viewport")]
-    Viewport,
-}
-
-impl NotePresenceKind {
-    pub const ALL: [NotePresenceKind; 4] = [
-        NotePresenceKind::Cursor,
-        NotePresenceKind::Selection,
-        NotePresenceKind::Highlight,
-        NotePresenceKind::Viewport,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            NotePresenceKind::Cursor => "cursor",
-            NotePresenceKind::Selection => "selection",
-            NotePresenceKind::Highlight => "highlight",
-            NotePresenceKind::Viewport => "viewport",
-        }
+crate::wire_enum! {
+    pub enum NotePresenceKind {
+        Cursor => "cursor",
+        Selection => "selection",
+        Highlight => "highlight",
+        Viewport => "viewport",
     }
 }
 
@@ -1208,43 +1117,21 @@ pub struct NoteCollabImportResult {
 // Page Tree & Unified Cross-System Entity Links (#131, #180)
 // ============================================================================
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-#[serde(rename_all = "snake_case")]
-pub enum EntityKind {
-    Channel,
-    Message,
-    Issue,
-    Project,
-    Note,
-    Session,
-    Pull,
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    pub enum EntityKind {
+        Channel => "channel",
+        Message => "message",
+        Issue => "issue",
+        Project => "project",
+        Note => "note",
+        Session => "session",
+        Pull => "pull",
+    }
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 7] = [
-        EntityKind::Channel,
-        EntityKind::Message,
-        EntityKind::Issue,
-        EntityKind::Project,
-        EntityKind::Note,
-        EntityKind::Session,
-        EntityKind::Pull,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            EntityKind::Channel => "channel",
-            EntityKind::Message => "message",
-            EntityKind::Issue => "issue",
-            EntityKind::Project => "project",
-            EntityKind::Note => "note",
-            EntityKind::Session => "session",
-            EntityKind::Pull => "pull",
-        }
-    }
-
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim() {
             "channel" | "talk" => Some(EntityKind::Channel),
@@ -1259,51 +1146,23 @@ impl EntityKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum RelationKind {
-    Link,
-    Embed,
-    Mentions,
-    PrimaryThread,
-    Discusses,
-    PrimaryProject,
-    InProject,
-    Related,
-    Duplicate,
-    HelperSession,
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    pub enum RelationKind {
+        Link => "link",
+        Embed => "embed",
+        Mentions => "mentions",
+        PrimaryThread => "primary_thread",
+        Discusses => "discusses",
+        PrimaryProject => "primary_project",
+        InProject => "in_project",
+        Related => "related",
+        Duplicate => "duplicate",
+        HelperSession => "helper_session",
+    }
 }
 
 impl RelationKind {
-    pub const ALL: [RelationKind; 10] = [
-        RelationKind::Link,
-        RelationKind::Embed,
-        RelationKind::Mentions,
-        RelationKind::PrimaryThread,
-        RelationKind::Discusses,
-        RelationKind::PrimaryProject,
-        RelationKind::InProject,
-        RelationKind::Related,
-        RelationKind::Duplicate,
-        RelationKind::HelperSession,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            RelationKind::Link => "link",
-            RelationKind::Embed => "embed",
-            RelationKind::Mentions => "mentions",
-            RelationKind::PrimaryThread => "primary_thread",
-            RelationKind::Discusses => "discusses",
-            RelationKind::PrimaryProject => "primary_project",
-            RelationKind::InProject => "in_project",
-            RelationKind::Related => "related",
-            RelationKind::Duplicate => "duplicate",
-            RelationKind::HelperSession => "helper_session",
-        }
-    }
-
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim() {
             "link" => Some(RelationKind::Link),
@@ -1319,40 +1178,27 @@ impl RelationKind {
             _ => None,
         }
     }
-
     pub fn is_system_slot(self) -> bool {
         matches!(self, RelationKind::PrimaryThread | RelationKind::PrimaryProject | RelationKind::HelperSession)
     }
-
     pub fn is_primary_slot(self) -> bool {
         matches!(self, RelationKind::PrimaryThread | RelationKind::PrimaryProject)
     }
-
     pub fn is_symmetric(self) -> bool {
         matches!(self, RelationKind::Related)
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum LinkOrigin {
-    Parsed,
-    Explicit,
-    Agent,
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    pub enum LinkOrigin {
+        Parsed => "parsed",
+        Explicit => "explicit",
+        Agent => "agent",
+    }
 }
 
 impl LinkOrigin {
-    pub const ALL: [LinkOrigin; 3] = [LinkOrigin::Parsed, LinkOrigin::Explicit, LinkOrigin::Agent];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            LinkOrigin::Parsed => "parsed",
-            LinkOrigin::Explicit => "explicit",
-            LinkOrigin::Agent => "agent",
-        }
-    }
-
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim() {
             "parsed" => Some(LinkOrigin::Parsed),
@@ -1552,67 +1398,27 @@ pub struct EntityLinkDeleteRequest {
 // Non-Destructive Image Annotation Layer (#144) & Review Checklist Linkage (#145)
 // ============================================================================
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaAnnotationKind {
-    #[serde(rename = "pin")]
-    Pin,
-    #[serde(rename = "rect")]
-    Rect,
-    #[serde(rename = "arrow")]
-    Arrow,
-    #[serde(rename = "callout")]
-    Callout,
-}
-
-impl MediaAnnotationKind {
-    pub const ALL: [MediaAnnotationKind; 4] = [
-        MediaAnnotationKind::Pin,
-        MediaAnnotationKind::Rect,
-        MediaAnnotationKind::Arrow,
-        MediaAnnotationKind::Callout,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaAnnotationKind::Pin => "pin",
-            MediaAnnotationKind::Rect => "rect",
-            MediaAnnotationKind::Arrow => "arrow",
-            MediaAnnotationKind::Callout => "callout",
-        }
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    pub enum MediaAnnotationKind {
+        Pin => "pin",
+        Rect => "rect",
+        Arrow => "arrow",
+        Callout => "callout",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaAnnotationSeverity {
-    #[serde(rename = "p0")]
-    P0,
-    #[serde(rename = "p1")]
-    P1,
-    #[serde(rename = "p2")]
-    P2,
-    #[serde(rename = "ux")]
-    Ux,
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    pub enum MediaAnnotationSeverity {
+        P0 => "p0",
+        P1 => "p1",
+        P2 => "p2",
+        Ux => "ux",
+    }
 }
 
 impl MediaAnnotationSeverity {
-    pub const ALL: [MediaAnnotationSeverity; 4] = [
-        MediaAnnotationSeverity::P0,
-        MediaAnnotationSeverity::P1,
-        MediaAnnotationSeverity::P2,
-        MediaAnnotationSeverity::Ux,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaAnnotationSeverity::P0 => "p0",
-            MediaAnnotationSeverity::P1 => "p1",
-            MediaAnnotationSeverity::P2 => "p2",
-            MediaAnnotationSeverity::Ux => "ux",
-        }
-    }
-
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "p0" => Some(MediaAnnotationSeverity::P0),
@@ -1624,25 +1430,15 @@ impl MediaAnnotationSeverity {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaAnnotationStatus {
-    #[serde(rename = "open")]
-    Open,
-    #[serde(rename = "resolved")]
-    Resolved,
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    pub enum MediaAnnotationStatus {
+        Open => "open",
+        Resolved => "resolved",
+    }
 }
 
 impl MediaAnnotationStatus {
-    pub const ALL: [MediaAnnotationStatus; 2] = [MediaAnnotationStatus::Open, MediaAnnotationStatus::Resolved];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaAnnotationStatus::Open => "open",
-            MediaAnnotationStatus::Resolved => "resolved",
-        }
-    }
-
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "open" | "todo" | "doing" | "in_progress" => Some(MediaAnnotationStatus::Open),
@@ -1652,23 +1448,11 @@ impl MediaAnnotationStatus {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MediaAnnotationSide {
-    #[serde(rename = "before")]
-    Before,
-    #[serde(rename = "after")]
-    After,
-}
-
-impl MediaAnnotationSide {
-    pub const ALL: [MediaAnnotationSide; 2] = [MediaAnnotationSide::Before, MediaAnnotationSide::After];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaAnnotationSide::Before => "before",
-            MediaAnnotationSide::After => "after",
-        }
+crate::wire_enum! {
+    #[derive(schemars::JsonSchema)]
+    pub enum MediaAnnotationSide {
+        Before => "before",
+        After => "after",
     }
 }
 
@@ -1753,23 +1537,10 @@ pub struct BaseAnnotationRef {
     pub number: Option<u32>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ReviewSyncDirection {
-    #[serde(rename = "docToBase")]
-    DocToBase,
-    #[serde(rename = "baseToDoc")]
-    BaseToDoc,
-}
-
-impl ReviewSyncDirection {
-    pub const ALL: [ReviewSyncDirection; 2] = [ReviewSyncDirection::DocToBase, ReviewSyncDirection::BaseToDoc];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ReviewSyncDirection::DocToBase => "docToBase",
-            ReviewSyncDirection::BaseToDoc => "baseToDoc",
-        }
+crate::wire_enum! {
+    pub enum ReviewSyncDirection {
+        DocToBase => "docToBase",
+        BaseToDoc => "baseToDoc",
     }
 }
 

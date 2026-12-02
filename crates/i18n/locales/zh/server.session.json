@@ -32,5 +32,11 @@
   "codemode": {
     "emptyScript": "脚本内容不能为空",
     "unsupportedRuntime": "环境 `{runtime}` 不支持持久化 CodeMode 脚本执行"
+  },
+  "disconnect": {
+    "unexpected": "会话连接在未结束前意外断开",
+    "maxTurns": "达到最大轮次",
+    "abnormal": "会话连接异常断开",
+    "withError": "{summary}（连接异常：{error}）"
   }
 }

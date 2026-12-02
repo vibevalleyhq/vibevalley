@@ -7,55 +7,17 @@ use ts_rs::TS;
 
 use super::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum InboxKind {
-    #[serde(rename = "review")]
-    Review,
-    #[serde(rename = "ask")]
-    Ask,
-    #[serde(rename = "fix")]
-    Fix,
-    #[serde(rename = "interrupted")]
-    Interrupted,
-    #[serde(rename = "conflict")]
-    Conflict,
-    #[serde(rename = "quiet")]
-    Quiet,
-    #[serde(rename = "mention")]
-    Mention,
-    #[serde(rename = "cron-ask")]
-    CronAsk,
-    #[serde(rename = "budget_reached")]
-    BudgetReached,
-}
-
-impl InboxKind {
-    pub const ALL: [InboxKind; 9] = [
-        InboxKind::Review,
-        InboxKind::Ask,
-        InboxKind::Fix,
-        InboxKind::Interrupted,
-        InboxKind::Conflict,
-        InboxKind::Quiet,
-        InboxKind::Mention,
-        InboxKind::CronAsk,
-        InboxKind::BudgetReached,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            InboxKind::Review => "review",
-            InboxKind::Ask => "ask",
-            InboxKind::Fix => "fix",
-            InboxKind::Interrupted => "interrupted",
-            InboxKind::Conflict => "conflict",
-            InboxKind::Quiet => "quiet",
-            InboxKind::Mention => "mention",
-            InboxKind::CronAsk => "cron-ask",
-            InboxKind::BudgetReached => "budget_reached",
-        }
+crate::wire_enum! {
+    pub enum InboxKind {
+        Review => "review",
+        Ask => "ask",
+        Fix => "fix",
+        Interrupted => "interrupted",
+        Conflict => "conflict",
+        Quiet => "quiet",
+        Mention => "mention",
+        CronAsk => "cron-ask",
+        BudgetReached => "budget_reached",
     }
 }
 

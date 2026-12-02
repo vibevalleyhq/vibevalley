@@ -5,71 +5,23 @@ use serde_with::skip_serializing_none;
 #[cfg(feature = "ts-gen")]
 use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ConnectorID {
-    #[serde(rename = "weixin")]
-    Weixin,
-    #[serde(rename = "feishu")]
-    Feishu,
-    #[serde(rename = "qq")]
-    Qq,
-}
-
-impl ConnectorID {
-    pub const ALL: [ConnectorID; 3] = [ConnectorID::Weixin, ConnectorID::Feishu, ConnectorID::Qq];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ConnectorID::Weixin => "weixin",
-            ConnectorID::Feishu => "feishu",
-            ConnectorID::Qq => "qq",
-        }
+crate::wire_enum! {
+    pub enum ConnectorID {
+        Weixin => "weixin",
+        Feishu => "feishu",
+        Qq => "qq",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ConnectorState {
-    #[serde(rename = "off")]
-    Off,
-    #[serde(rename = "waiting")]
-    Waiting,
-    #[serde(rename = "scanned")]
-    Scanned,
-    #[serde(rename = "verify")]
-    Verify,
-    #[serde(rename = "pairing")]
-    Pairing,
-    #[serde(rename = "connected")]
-    Connected,
-    #[serde(rename = "paused")]
-    Paused,
-}
-
-impl ConnectorState {
-    pub const ALL: [ConnectorState; 7] = [
-        ConnectorState::Off,
-        ConnectorState::Waiting,
-        ConnectorState::Scanned,
-        ConnectorState::Verify,
-        ConnectorState::Pairing,
-        ConnectorState::Connected,
-        ConnectorState::Paused,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ConnectorState::Off => "off",
-            ConnectorState::Waiting => "waiting",
-            ConnectorState::Scanned => "scanned",
-            ConnectorState::Verify => "verify",
-            ConnectorState::Pairing => "pairing",
-            ConnectorState::Connected => "connected",
-            ConnectorState::Paused => "paused",
-        }
+crate::wire_enum! {
+    pub enum ConnectorState {
+        Off => "off",
+        Waiting => "waiting",
+        Scanned => "scanned",
+        Verify => "verify",
+        Pairing => "pairing",
+        Connected => "connected",
+        Paused => "paused",
     }
 }
 

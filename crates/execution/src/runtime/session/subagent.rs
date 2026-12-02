@@ -3,6 +3,14 @@ use vibevalley_protocol::{Session, SessionSubagents, SubagentStatus, SubagentSte
 
 use super::journal::tool_detail;
 
+vibevalley_kit::mirror_enum!(
+    fn plan_status_to_step(vibevalley_oar::SubagentPlanStatus) -> SubagentStepStatus {
+        Pending,
+        InProgress,
+        Completed,
+    }
+);
+
 pub(super) fn relevant(event: &Event) -> bool {
     match &event.kind {
         EventKind::TurnStarted { .. } | EventKind::TurnFinished { .. } | EventKind::SessionEnded => event.agent_path.is_empty(),
@@ -47,11 +55,7 @@ pub(super) fn observe(session: &Session, run: &str, root: &str, event: &Event) -
                 .iter()
                 .map(|s| SubagentStep {
                     step: bounded(&s.step),
-                    status: match s.status {
-                        vibevalley_oar::SubagentPlanStatus::Pending => SubagentStepStatus::Pending,
-                        vibevalley_oar::SubagentPlanStatus::InProgress => SubagentStepStatus::InProgress,
-                        vibevalley_oar::SubagentPlanStatus::Completed => SubagentStepStatus::Completed,
-                    },
+                    status: plan_status_to_step(s.status),
                 })
                 .collect::<Vec<_>>();
             if target.steps.as_ref() != Some(&steps) {

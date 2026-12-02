@@ -1,11 +1,20 @@
 //! Reading what an agent said. Agents are told to write in English, so the
 //! question marker is `Ask the user:`; `要问用户：` is read too.
 
+use std::sync::LazyLock;
+
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use vibevalley_protocol::Question;
 
-const ASK_MARKERS: [&str; 2] = ["ask the user", "要问用户"];
+#[derive(Deserialize)]
+struct TextMarkers {
+    ask_markers: Vec<String>,
+    options_markers: Vec<String>,
+}
+
+static MARKERS: LazyLock<TextMarkers> = LazyLock::new(|| serde_json::from_str(include_str!("../assets/text_markers.json")).expect("valid text_markers.json"));
 
 fn strip_emphasis(s: &str) -> &str {
     s.trim().trim_start_matches("**").trim_end_matches("**").trim()
@@ -21,7 +30,7 @@ fn question_of(line: &str) -> Option<Question> {
     let line = line.trim_start_matches(|c: char| c.is_whitespace() || ">*#_-".contains(c));
     let line = line.trim_start_matches("**");
     let lower = line.to_lowercase();
-    let marker = ASK_MARKERS.iter().find(|m| lower.starts_with(*m))?;
+    let marker = MARKERS.ask_markers.iter().find(|m| lower.starts_with(m.as_str()))?;
     let rest = &line[marker.len()..];
     let rest = strip_emphasis(rest);
     let rest = rest.strip_prefix(':').or_else(|| rest.strip_prefix('：'))?;
@@ -50,7 +59,10 @@ fn options_tail(raw: &str) -> Option<(usize, Vec<String>)> {
     let inner = &trimmed[open..trimmed.len() - close.len_utf8()];
     let inner = inner.trim_start_matches(['(', '（']).trim();
     let lower = inner.to_lowercase();
-    let body = ["options", "选项"].iter().find_map(|w| lower.starts_with(w).then(|| &inner[w.len()..]))?;
+    let body = MARKERS
+        .options_markers
+        .iter()
+        .find_map(|w| lower.starts_with(w.as_str()).then(|| &inner[w.len()..]))?;
     let body = body.trim_start();
     let body = body.strip_prefix(':').or_else(|| body.strip_prefix('：'))?;
     let options = body.split(['|', '｜']).map(str::trim).filter(|o| !o.is_empty()).map(String::from).collect();

@@ -10,59 +10,21 @@ pub const SCOPE_REMOTE_CLIENT: &str = "remote:default";
 /// Bearer token scope for remote execution machines and ephemeral sandboxes.
 pub const SCOPE_REMOTE_MACHINE: &str = "remote:runtime";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum RemotePlatform {
-    Ios,
-    Android,
-    Cli,
-    Machine,
-    Sandbox,
-    Other,
+crate::wire_enum! {
+    pub enum RemotePlatform {
+        Ios => "ios",
+        Android => "android",
+        Cli => "cli",
+        Machine => "machine",
+        Sandbox => "sandbox",
+        Other => "other",
+    }
 }
 
 impl RemotePlatform {
-    pub const ALL: [RemotePlatform; 6] = [
-        RemotePlatform::Ios,
-        RemotePlatform::Android,
-        RemotePlatform::Cli,
-        RemotePlatform::Machine,
-        RemotePlatform::Sandbox,
-        RemotePlatform::Other,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            RemotePlatform::Ios => "ios",
-            RemotePlatform::Android => "android",
-            RemotePlatform::Cli => "cli",
-            RemotePlatform::Machine => "machine",
-            RemotePlatform::Sandbox => "sandbox",
-            RemotePlatform::Other => "other",
-        }
-    }
-
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<RemotePlatform> {
-        match s {
-            "ios" => Some(RemotePlatform::Ios),
-            "android" => Some(RemotePlatform::Android),
-            "cli" => Some(RemotePlatform::Cli),
-            "machine" => Some(RemotePlatform::Machine),
-            "sandbox" => Some(RemotePlatform::Sandbox),
-            "other" => Some(RemotePlatform::Other),
-            _ => None,
-        }
-    }
-}
-
-impl std::str::FromStr for RemotePlatform {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        RemotePlatform::from_str(s).ok_or(())
+        Self::from_wire(s)
     }
 }
 

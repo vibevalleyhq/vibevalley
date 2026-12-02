@@ -1261,7 +1261,8 @@ impl SessionEngine {
                     && let Some(session) = self.session_async(&session_id).await
                     && session.controller != vibevalley_protocol::SessionController::User
                 {
-                    let disconnect_error = state.failure.trimmed_non_empty().unwrap_or("会话连接在未结束前意外断开");
+                    let fallback_disconnect = t("server.session.disconnect.unexpected", &[]);
+                    let disconnect_error = state.failure.trimmed_non_empty().unwrap_or(&fallback_disconnect);
                     self.finish_async(
                         &session_id,
                         StopReason::Error,
@@ -1849,13 +1850,13 @@ impl SessionEngine {
             });
         let failed = matches!(reason, StopReason::Error | StopReason::MaxTurns);
         if failed {
-            let error_fact = failure.trimmed_non_empty().or_else(|| {
+            let error_fact = failure.trimmed_non_empty().map(str::to_owned).or_else(|| {
                 report.as_ref().map(|_| match reason {
-                    StopReason::MaxTurns => "达到最大轮次",
-                    _ => "会话连接异常断开",
+                    StopReason::MaxTurns => t("server.session.disconnect.maxTurns", &[]),
+                    _ => t("server.session.disconnect.abnormal", &[]),
                 })
             });
-            if let Some(error) = error_fact {
+            if let Some(error) = error_fact.as_deref() {
                 summary = combine_report_and_failure(report.as_ref(), error);
             }
         } else if let Some(error) = failure.trimmed_non_empty()
@@ -1893,14 +1894,18 @@ pub fn combine_report_and_failure(report: Option<&Report>, error: &str) -> Strin
         if error.is_empty() {
             return vibevalley_core::text::clip(rep_summary, 400);
         }
-        let joined = format!("{rep_summary}（连接异常：{error}）");
+        let joined = t(
+            "server.session.disconnect.withError",
+            &[("summary", rep_summary.into()), ("error", error.into())],
+        );
         if joined.encode_utf16().count() <= 400 {
             joined
         } else {
-            format!(
-                "{}（连接异常：{}）",
-                vibevalley_core::text::clip(rep_summary, 240),
-                vibevalley_core::text::clip(error, 140)
+            let clipped_summary = vibevalley_core::text::clip(rep_summary, 240);
+            let clipped_error = vibevalley_core::text::clip(error, 140);
+            t(
+                "server.session.disconnect.withError",
+                &[("summary", clipped_summary.as_str().into()), ("error", clipped_error.as_str().into())],
             )
         }
     } else {

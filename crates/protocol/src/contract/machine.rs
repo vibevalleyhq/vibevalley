@@ -158,59 +158,21 @@ pub struct MachineInfo {
     pub runtimes: Vec<MachineRuntimeSummary>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum MachineInputKind {
-    Prompt,
-    Steer,
-    Queue,
-    Abort,
-    SetConfig,
-    Dispose,
+crate::wire_enum! {
+    pub enum MachineInputKind {
+        Prompt => "prompt",
+        Steer => "steer",
+        Queue => "queue",
+        Abort => "abort",
+        SetConfig => "setConfig",
+        Dispose => "dispose",
+    }
 }
 
 impl MachineInputKind {
-    pub const ALL: [MachineInputKind; 6] = [
-        MachineInputKind::Prompt,
-        MachineInputKind::Steer,
-        MachineInputKind::Queue,
-        MachineInputKind::Abort,
-        MachineInputKind::SetConfig,
-        MachineInputKind::Dispose,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MachineInputKind::Prompt => "prompt",
-            MachineInputKind::Steer => "steer",
-            MachineInputKind::Queue => "queue",
-            MachineInputKind::Abort => "abort",
-            MachineInputKind::SetConfig => "setConfig",
-            MachineInputKind::Dispose => "dispose",
-        }
-    }
-
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<MachineInputKind> {
-        match s {
-            "prompt" => Some(MachineInputKind::Prompt),
-            "steer" => Some(MachineInputKind::Steer),
-            "queue" => Some(MachineInputKind::Queue),
-            "abort" => Some(MachineInputKind::Abort),
-            "setConfig" => Some(MachineInputKind::SetConfig),
-            "dispose" => Some(MachineInputKind::Dispose),
-            _ => None,
-        }
-    }
-}
-
-impl FromStr for MachineInputKind {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        MachineInputKind::from_str(s).ok_or(())
+        Self::from_wire(s)
     }
 }
 

@@ -75,20 +75,25 @@ impl Execution {
     }
 }
 
-impl From<ToolAction> for SessionAction {
-    fn from(action: ToolAction) -> Self {
-        match action {
-            ToolAction::RunCommand => Self::RunCommand,
-            ToolAction::ReadFile => Self::ReadFile,
-            ToolAction::EditFile => Self::EditFile,
-            ToolAction::Search => Self::Search,
-            ToolAction::Web => Self::Web,
-            ToolAction::Mcp => Self::Mcp,
-            ToolAction::Wait => Self::Wait,
-            ToolAction::Other => Self::Other,
-        }
-    }
-}
+crate::wire::wire_mirror_from!(ToolAction => SessionAction {
+    RunCommand,
+    ReadFile,
+    EditFile,
+    Search,
+    Web,
+    Mcp,
+    Wait,
+    Other,
+});
+
+crate::wire::wire_mirror_from!(IssueStatus => IssueLane {
+    Backlog,
+    Todo,
+    InProgress,
+    InReview,
+    Done,
+    Canceled,
+});
 
 impl MachinePlatform {
     /// Returns the platform of the host executing the current binary.

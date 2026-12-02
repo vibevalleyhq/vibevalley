@@ -177,30 +177,12 @@ pub struct PhaseFailed {}
 #[serde(rename_all = "camelCase")]
 pub struct PhaseResting {}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum SessionClose {
-    #[serde(rename = "merged")]
-    Merged,
-    #[serde(rename = "completed")]
-    Completed,
-    #[serde(rename = "dismissed")]
-    Dismissed,
-    #[serde(rename = "lost")]
-    Lost,
-}
-
-impl SessionClose {
-    pub const ALL: [SessionClose; 4] = [SessionClose::Merged, SessionClose::Completed, SessionClose::Dismissed, SessionClose::Lost];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SessionClose::Merged => "merged",
-            SessionClose::Completed => "completed",
-            SessionClose::Dismissed => "dismissed",
-            SessionClose::Lost => "lost",
-        }
+crate::wire_enum! {
+    pub enum SessionClose {
+        Merged => "merged",
+        Completed => "completed",
+        Dismissed => "dismissed",
+        Lost => "lost",
     }
 }
 
@@ -283,39 +265,13 @@ pub struct LastRun {
     pub fix: Option<Missing>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ToolConnectionStatus {
-    #[serde(rename = "unknown")]
-    Unknown,
-    #[serde(rename = "starting")]
-    Starting,
-    #[serde(rename = "ready")]
-    Ready,
-    #[serde(rename = "failed")]
-    Failed,
-    #[serde(rename = "cancelled")]
-    Cancelled,
-}
-
-impl ToolConnectionStatus {
-    pub const ALL: [ToolConnectionStatus; 5] = [
-        ToolConnectionStatus::Unknown,
-        ToolConnectionStatus::Starting,
-        ToolConnectionStatus::Ready,
-        ToolConnectionStatus::Failed,
-        ToolConnectionStatus::Cancelled,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ToolConnectionStatus::Unknown => "unknown",
-            ToolConnectionStatus::Starting => "starting",
-            ToolConnectionStatus::Ready => "ready",
-            ToolConnectionStatus::Failed => "failed",
-            ToolConnectionStatus::Cancelled => "cancelled",
-        }
+crate::wire_enum! {
+    pub enum ToolConnectionStatus {
+        Unknown => "unknown",
+        Starting => "starting",
+        Ready => "ready",
+        Failed => "failed",
+        Cancelled => "cancelled",
     }
 }
 
@@ -401,32 +357,12 @@ pub struct SessionSubagents {
     pub waits: Vec<SubagentWait>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum SessionController {
-    User,
-    IssueBoard,
-    Channel,
-    Daemon,
-}
-
-impl SessionController {
-    pub const ALL: [SessionController; 4] = [
-        SessionController::User,
-        SessionController::IssueBoard,
-        SessionController::Channel,
-        SessionController::Daemon,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SessionController::User => "user",
-            SessionController::IssueBoard => "issueBoard",
-            SessionController::Channel => "channel",
-            SessionController::Daemon => "daemon",
-        }
+crate::wire_enum! {
+    pub enum SessionController {
+        User => "user",
+        IssueBoard => "issueBoard",
+        Channel => "channel",
+        Daemon => "daemon",
     }
 }
 
@@ -605,62 +541,25 @@ pub struct SessionTelemetry {
     pub run_errors: i64,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum SessionPermissionMode {
-    #[default]
-    Ask,
-    AcceptEdits,
-    Bypass,
-    ReadOnly,
-    /// Read-only until the agent proposes a plan and the user approves it
-    /// (`SessionPermissionRequest::plan`); then the mode before it.
-    Plan,
-}
-
-impl SessionPermissionMode {
-    pub const ALL: [SessionPermissionMode; 5] = [
-        SessionPermissionMode::Ask,
-        SessionPermissionMode::AcceptEdits,
-        SessionPermissionMode::Bypass,
-        SessionPermissionMode::ReadOnly,
-        SessionPermissionMode::Plan,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SessionPermissionMode::Ask => "ask",
-            SessionPermissionMode::AcceptEdits => "acceptEdits",
-            SessionPermissionMode::Bypass => "bypass",
-            SessionPermissionMode::ReadOnly => "readOnly",
-            SessionPermissionMode::Plan => "plan",
-        }
+crate::wire_enum! {
+    #[derive(Default)]
+    pub enum SessionPermissionMode {
+        #[default]
+        Ask => "ask",
+        AcceptEdits => "acceptEdits",
+        Bypass => "bypass",
+        ReadOnly => "readOnly",
+        /// Read-only until the agent proposes a plan and the user approves it
+        /// (`SessionPermissionRequest::plan`); then the mode before it.
+        Plan => "plan",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum SessionPermissionDecision {
-    AllowOnce,
-    AllowAlways,
-    Deny,
-}
-
-impl SessionPermissionDecision {
-    pub const ALL: [SessionPermissionDecision; 3] = [
-        SessionPermissionDecision::AllowOnce,
-        SessionPermissionDecision::AllowAlways,
-        SessionPermissionDecision::Deny,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SessionPermissionDecision::AllowOnce => "allowOnce",
-            SessionPermissionDecision::AllowAlways => "allowAlways",
-            SessionPermissionDecision::Deny => "deny",
-        }
+crate::wire_enum! {
+    pub enum SessionPermissionDecision {
+        AllowOnce => "allowOnce",
+        AllowAlways => "allowAlways",
+        Deny => "deny",
     }
 }
 
@@ -1260,39 +1159,13 @@ impl SessionEvent {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum RunTriggerKind {
-    #[serde(rename = "issue")]
-    Issue,
-    #[serde(rename = "comment")]
-    Comment,
-    #[serde(rename = "cron")]
-    Cron,
-    #[serde(rename = "refine")]
-    Refine,
-    #[serde(rename = "runtime")]
-    Runtime,
-}
-
-impl RunTriggerKind {
-    pub const ALL: [RunTriggerKind; 5] = [
-        RunTriggerKind::Issue,
-        RunTriggerKind::Comment,
-        RunTriggerKind::Cron,
-        RunTriggerKind::Refine,
-        RunTriggerKind::Runtime,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            RunTriggerKind::Issue => "issue",
-            RunTriggerKind::Comment => "comment",
-            RunTriggerKind::Cron => "cron",
-            RunTriggerKind::Refine => "refine",
-            RunTriggerKind::Runtime => "runtime",
-        }
+crate::wire_enum! {
+    pub enum RunTriggerKind {
+        Issue => "issue",
+        Comment => "comment",
+        Cron => "cron",
+        Refine => "refine",
+        Runtime => "runtime",
     }
 }
 
@@ -1518,27 +1391,11 @@ pub struct TrajectoryRunView {
     pub summary: TrajectorySummary,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum TrajectoryWaterfallLane {
-    #[serde(rename = "asked")]
-    Asked,
-    #[serde(rename = "model")]
-    Model,
-    #[serde(rename = "tool")]
-    Tool,
-}
-
-impl TrajectoryWaterfallLane {
-    pub const ALL: [TrajectoryWaterfallLane; 3] = [TrajectoryWaterfallLane::Asked, TrajectoryWaterfallLane::Model, TrajectoryWaterfallLane::Tool];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            TrajectoryWaterfallLane::Asked => "asked",
-            TrajectoryWaterfallLane::Model => "model",
-            TrajectoryWaterfallLane::Tool => "tool",
-        }
+crate::wire_enum! {
+    pub enum TrajectoryWaterfallLane {
+        Asked => "asked",
+        Model => "model",
+        Tool => "tool",
     }
 }
 
@@ -1662,39 +1519,13 @@ pub struct ActivityCommandPreview {
     pub failed: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum TodoStepStatus {
-    #[serde(rename = "pending")]
-    Pending,
-    #[serde(rename = "in_progress")]
-    InProgress,
-    #[serde(rename = "done")]
-    Done,
-    #[serde(rename = "skipped")]
-    Skipped,
-    #[serde(rename = "failed")]
-    Failed,
-}
-
-impl TodoStepStatus {
-    pub const ALL: [TodoStepStatus; 5] = [
-        TodoStepStatus::Pending,
-        TodoStepStatus::InProgress,
-        TodoStepStatus::Done,
-        TodoStepStatus::Skipped,
-        TodoStepStatus::Failed,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            TodoStepStatus::Pending => "pending",
-            TodoStepStatus::InProgress => "in_progress",
-            TodoStepStatus::Done => "done",
-            TodoStepStatus::Skipped => "skipped",
-            TodoStepStatus::Failed => "failed",
-        }
+crate::wire_enum! {
+    pub enum TodoStepStatus {
+        Pending => "pending",
+        InProgress => "in_progress",
+        Done => "done",
+        Skipped => "skipped",
+        Failed => "failed",
     }
 }
 
@@ -1956,35 +1787,12 @@ pub struct ChatTelemetry {
     pub last_turn_cost_micros: Option<i64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum BoardTextTokenKind {
-    #[serde(rename = "text")]
-    Text,
-    #[serde(rename = "mention")]
-    Mention,
-    #[serde(rename = "seq")]
-    Seq,
-    #[serde(rename = "tag")]
-    Tag,
-}
-
-impl BoardTextTokenKind {
-    pub const ALL: [BoardTextTokenKind; 4] = [
-        BoardTextTokenKind::Text,
-        BoardTextTokenKind::Mention,
-        BoardTextTokenKind::Seq,
-        BoardTextTokenKind::Tag,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BoardTextTokenKind::Text => "text",
-            BoardTextTokenKind::Mention => "mention",
-            BoardTextTokenKind::Seq => "seq",
-            BoardTextTokenKind::Tag => "tag",
-        }
+crate::wire_enum! {
+    pub enum BoardTextTokenKind {
+        Text => "text",
+        Mention => "mention",
+        Seq => "seq",
+        Tag => "tag",
     }
 }
 
@@ -2196,50 +2004,19 @@ pub struct SessionSetConfigInput {
     pub permission_mode: Option<SessionPermissionMode>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum SessionSwarmRole {
-    Coordinator,
-    Worker,
-}
-
-impl SessionSwarmRole {
-    pub const ALL: [SessionSwarmRole; 2] = [SessionSwarmRole::Coordinator, SessionSwarmRole::Worker];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SessionSwarmRole::Coordinator => "coordinator",
-            SessionSwarmRole::Worker => "worker",
-        }
+crate::wire_enum! {
+    pub enum SessionSwarmRole {
+        Coordinator => "coordinator",
+        Worker => "worker",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum SessionSwarmMemberState {
-    Working,
-    Waiting,
-    Stopped,
-    Killed,
-}
-
-impl SessionSwarmMemberState {
-    pub const ALL: [SessionSwarmMemberState; 4] = [
-        SessionSwarmMemberState::Working,
-        SessionSwarmMemberState::Waiting,
-        SessionSwarmMemberState::Stopped,
-        SessionSwarmMemberState::Killed,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SessionSwarmMemberState::Working => "working",
-            SessionSwarmMemberState::Waiting => "waiting",
-            SessionSwarmMemberState::Stopped => "stopped",
-            SessionSwarmMemberState::Killed => "killed",
-        }
+crate::wire_enum! {
+    pub enum SessionSwarmMemberState {
+        Working => "working",
+        Waiting => "waiting",
+        Stopped => "stopped",
+        Killed => "killed",
     }
 }
 

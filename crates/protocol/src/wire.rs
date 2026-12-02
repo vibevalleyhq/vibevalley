@@ -604,3 +604,16 @@ macro_rules! wire_enum {
         }
     };
 }
+
+macro_rules! wire_mirror_from {
+    ($src:ty => $dst:ty { $($variant:ident),+ $(,)? }) => {
+        impl From<$src> for $dst {
+            fn from(value: $src) -> Self {
+                match value {
+                    $(<$src>::$variant => <$dst>::$variant,)+
+                }
+            }
+        }
+    };
+}
+pub(crate) use wire_mirror_from;

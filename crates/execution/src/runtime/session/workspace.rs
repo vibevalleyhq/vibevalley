@@ -44,6 +44,15 @@ vibevalley_kit::mirror_enum!(
 );
 
 vibevalley_kit::mirror_enum!(
+    fn allow_permission_decision(SessionPermissionDecision) -> Option<PermissionDecision> {
+        AllowOnce, AllowAlways
+    }
+    extra {
+        SessionPermissionDecision::Deny => None,
+    }
+);
+
+vibevalley_kit::mirror_enum!(
     fn map_swarm_member_state(SwarmMemberState) -> SessionSwarmMemberState {
         Working, Waiting, Stopped, Killed
     }
@@ -861,11 +870,7 @@ impl SessionEngine {
         let agent = self
             .live_agent(&session.id)
             .ok_or_else(|| refused_session(t("server.session.workspace.notLive", &[])))?;
-        let decision = match input.decision {
-            SessionPermissionDecision::AllowOnce => PermissionDecision::AllowOnce,
-            SessionPermissionDecision::AllowAlways => PermissionDecision::AllowAlways,
-            SessionPermissionDecision::Deny => PermissionDecision::Deny { message: input.message },
-        };
+        let decision = allow_permission_decision(input.decision).unwrap_or_else(|| PermissionDecision::Deny { message: input.message });
         agent.respond_permission(&input.request_id, decision).await?;
         self.on_workspace_permission_resolved(&session.id, &input.request_id);
         Ok(())
@@ -1141,11 +1146,7 @@ impl SessionEngine {
     }
 
     pub(super) async fn finish_workspace_async(&self, session: &Session, reason: StopReason, spent: Option<Spent>, said: &str, failure: Option<&str>) {
-        let outcome = match reason {
-            StopReason::Aborted => Outcome::Interrupted,
-            StopReason::Error | StopReason::MaxTurns => Outcome::Failed,
-            StopReason::Completed => Outcome::Completed,
-        };
+        let outcome = super::stop_reason_to_outcome(reason);
         let summary = if outcome == Outcome::Failed {
             failure
                 .map(|e| vibevalley_core::text::clip(e, 400))

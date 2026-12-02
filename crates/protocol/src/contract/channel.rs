@@ -9,54 +9,20 @@ use ts_rs::TS;
 
 use super::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum MessageKind {
-    #[serde(rename = "chat")]
-    Chat,
-    #[serde(rename = "dispatch")]
-    Dispatch,
-    #[serde(rename = "report")]
-    Report,
-    #[serde(rename = "notice")]
-    Notice,
-}
-
-impl MessageKind {
-    pub const ALL: [MessageKind; 4] = [MessageKind::Chat, MessageKind::Dispatch, MessageKind::Report, MessageKind::Notice];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MessageKind::Chat => "chat",
-            MessageKind::Dispatch => "dispatch",
-            MessageKind::Report => "report",
-            MessageKind::Notice => "notice",
-        }
+crate::wire_enum! {
+    pub enum MessageKind {
+        Chat => "chat",
+        Dispatch => "dispatch",
+        Report => "report",
+        Notice => "notice",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum Notify {
-    #[serde(rename = "all")]
-    All,
-    #[serde(rename = "mentions")]
-    Mentions,
-    #[serde(rename = "none")]
-    None,
-}
-
-impl Notify {
-    pub const ALL: [Notify; 3] = [Notify::All, Notify::Mentions, Notify::None];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Notify::All => "all",
-            Notify::Mentions => "mentions",
-            Notify::None => "none",
-        }
+crate::wire_enum! {
+    pub enum Notify {
+        All => "all",
+        Mentions => "mentions",
+        None => "none",
     }
 }
 
@@ -125,48 +91,18 @@ pub struct ChatMessage {
     pub view_context: Option<NoteViewContext>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ChannelType {
-    #[serde(rename = "channel")]
-    Channel,
-    #[serde(rename = "direct")]
-    Direct,
-    #[serde(rename = "thread")]
-    Thread,
-}
-
-impl ChannelType {
-    pub const ALL: [ChannelType; 3] = [ChannelType::Channel, ChannelType::Direct, ChannelType::Thread];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ChannelType::Channel => "channel",
-            ChannelType::Direct => "direct",
-            ChannelType::Thread => "thread",
-        }
+crate::wire_enum! {
+    pub enum ChannelType {
+        Channel => "channel",
+        Direct => "direct",
+        Thread => "thread",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum SubjectKind {
-    #[serde(rename = "issue")]
-    Issue,
-    #[serde(rename = "talk")]
-    Talk,
-}
-
-impl SubjectKind {
-    pub const ALL: [SubjectKind; 2] = [SubjectKind::Issue, SubjectKind::Talk];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SubjectKind::Issue => "issue",
-            SubjectKind::Talk => "talk",
-        }
+crate::wire_enum! {
+    pub enum SubjectKind {
+        Issue => "issue",
+        Talk => "talk",
     }
 }
 
