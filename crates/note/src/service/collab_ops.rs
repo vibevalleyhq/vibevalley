@@ -6,11 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_i18n::t;
+use vibevalley_kit::crypt::sha256_hex;
 use vibevalley_kit::queue::Sink;
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, Note as Wire, NoteCollabExportRequest, NoteCollabExportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteEvent,
@@ -252,7 +252,7 @@ fn history_entry_to_wire(e: &HistoryEntry) -> NoteHistoryEntry {
 }
 
 pub(super) fn sha256_hex_bytes(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
+    sha256_hex(bytes)
 }
 
 pub(super) fn guess_mime(path: &str, bytes: &[u8]) -> String {
@@ -476,7 +476,7 @@ impl NoteManager {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {},
-                _ = tokio::time::sleep(window) => {},
+                _ = vibevalley_kit::task::sleep(window) => {},
             }
             this.flush_batch_bucket_async(&key).await;
         });
@@ -1279,7 +1279,7 @@ impl NoteManager {
 
     pub async fn follow_files_async(&self, id: &str, after: i64, sink: Sink) -> Result<(), ApiError> {
         let row = self.row_async(id).await?;
-        let mut rx = self.changes.subscribe();
+        let rx = self.changes.subscribe();
 
         let mut last_seq = after;
         if row.seq > after {
@@ -1311,33 +1311,26 @@ impl NoteManager {
 
         let note_id = row.id;
         self.host.task().spawn_named("note.follow", async move {
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = sink.stop.cancelled() => return,
-                    msg = rx.recv() => match msg {
-                        Ok((id, ev)) => {
-                            if id == note_id {
-                                if let NoteEvent::Files { seq, .. } = &ev {
-                                    if *seq <= last_seq {
-                                        continue;
-                                    }
-                                    last_seq = *seq;
-                                }
-                                if !sink.send(&ev) {
-                                    return;
-                                }
+            let cancel = sink.stop.clone();
+            vibevalley_kit::broadcast::run_subscribe_loop(
+                "note.follow",
+                rx,
+                cancel,
+                |_| std::future::ready(sink.send(&NoteEvent::Reset {})),
+                |(id, ev)| {
+                    if id == note_id {
+                        if let NoteEvent::Files { seq, .. } = &ev {
+                            if *seq <= last_seq {
+                                return std::future::ready(true);
                             }
+                            last_seq = *seq;
                         }
-                        Err(broadcast::error::RecvError::Lagged(_)) => {
-                            if !sink.send(&NoteEvent::Reset {}) {
-                                return;
-                            }
-                        }
-                        Err(broadcast::error::RecvError::Closed) => return,
+                        return std::future::ready(sink.send(&ev));
                     }
-                }
-            }
+                    std::future::ready(true)
+                },
+            )
+            .await;
         });
         Ok(())
     }
@@ -1348,24 +1341,18 @@ impl NoteManager {
             tag: SuggestionEventKind::Suggestions,
             suggestions: initial,
         });
-        let mut rx = self.suggestion_events.subscribe();
+        let rx = self.suggestion_events.subscribe();
         let note_id = id.to_string();
         self.host.task().spawn_named("note.suggestion.follow", async move {
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = sink.stop.cancelled() => return,
-                    msg = rx.recv() => match msg {
-                        Ok((id, ev)) => {
-                            if id == note_id && !sink.send(&ev) {
-                                return;
-                            }
-                        }
-                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(broadcast::error::RecvError::Closed) => return,
-                    }
-                }
-            }
+            let cancel = sink.stop.clone();
+            vibevalley_kit::broadcast::run_subscribe_loop(
+                "note.suggestion.follow",
+                rx,
+                cancel,
+                |_| std::future::ready(true),
+                move |(id, ev)| std::future::ready(id != note_id || sink.send(&ev)),
+            )
+            .await;
         });
         Ok(())
     }

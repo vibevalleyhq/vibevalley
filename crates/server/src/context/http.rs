@@ -11,8 +11,9 @@ mod tests {
     use std::convert::Infallible;
     use std::io::{Cursor, Read};
     use std::net::SocketAddr;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use std::time::Duration;
+    use vibevalley_kit::sync::Mutex;
 
     use tokio::net::TcpListener;
     use vibevalley_kit::sync::{CancellationToken, DropGuard};
@@ -89,7 +90,7 @@ mod tests {
                 "/upload",
                 post(move |headers: HeaderMap, body: Bytes| {
                     let x_test = headers.get("x-test").and_then(|v| v.to_str().ok()).map(ToString::to_string);
-                    *seen_for_route.lock().unwrap() = Some((x_test, body.to_vec()));
+                    *seen_for_route.lock() = Some((x_test, body.to_vec()));
                     async move { (StatusCode::CREATED, [(header::CONTENT_TYPE, "application/json")], r#"{"ok":true}"#) }
                 }),
             )
@@ -121,7 +122,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(body, "{\"ok\":true}");
-        assert_eq!(seen.lock().unwrap().as_ref(), Some(&(Some("ok".to_string()), b"payload".to_vec())));
+        assert_eq!(seen.lock().as_ref(), Some(&(Some("ok".to_string()), b"payload".to_vec())));
 
         let redirect = Http::fetch_async(
             Request {
@@ -240,7 +241,7 @@ mod tests {
 
         let cancel_trigger = cancel.clone();
         let canceller = vibevalley_kit::task::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
             cancel_trigger.cancel();
         });
         let started = std::time::Instant::now();

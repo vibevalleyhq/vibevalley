@@ -355,7 +355,7 @@ impl Board {
             if Instant::now() > deadline {
                 return Err(BoardError::Busy(lock_path));
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            vibevalley_kit::task::sleep(Duration::from_millis(50)).await;
         }
         let state = Arc::new(IssueState::new(ctx.clone()));
         let triage_path = config.data_dir.join("triage.json");

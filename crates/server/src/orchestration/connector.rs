@@ -551,7 +551,7 @@ impl ConnectorWorkflow {
 async fn feed(connector: Arc<Connector>, chat: Arc<Chat>, mut events: broadcast::Receiver<ChannelEvent>, cancel: CancellationToken) {
     loop {
         connector.prune_history_async().await;
-        let day = tokio::time::sleep(DAY);
+        let day = vibevalley_kit::task::sleep(DAY);
         tokio::pin!(day);
         loop {
             enum Fed {

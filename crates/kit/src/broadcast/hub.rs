@@ -1,10 +1,11 @@
 use std::future::Future;
 use std::num::NonZeroUsize;
 
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 use tracing::Instrument as _;
 
 use crate::schedule::ScheduledHandle;
+use crate::sync::CancellationToken;
 use crate::task::TaskGroup;
 
 /// Outcome of receiving from a [`Broadcaster`] subscription with structured lag logging.
@@ -13,6 +14,84 @@ pub enum RecvOutcome<T> {
     Item(T),
     Lagged(u64),
     Closed,
+}
+
+/// Runs a managed broadcast receive loop in-place with `biased` cancellation,
+/// structured `tracing::warn!` on `RecvError::Lagged` (invoking `on_lagged`), and
+/// clean exit on cancellation, `Closed`, or when `on_lagged` / `on_item` returns `false`.
+pub async fn run_subscribe_loop<T, L, LFut, F, Fut>(
+    channel_name: &'static str,
+    mut rx: broadcast::Receiver<T>,
+    cancel: CancellationToken,
+    mut on_lagged: L,
+    mut on_item: F,
+) where
+    T: Clone + Send + 'static,
+    L: FnMut(u64) -> LFut,
+    LFut: Future<Output = bool>,
+    F: FnMut(T) -> Fut,
+    Fut: Future<Output = bool>,
+{
+    loop {
+        let recv_res = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return,
+            res = rx.recv() => res,
+        };
+        if cancel.is_cancelled() {
+            return;
+        }
+        match recv_res {
+            Ok(item) => {
+                if !on_item(item).await {
+                    return;
+                }
+            }
+            Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                tracing::warn!(channel = channel_name, skipped, "kit.broadcast subscriber lagged");
+                if !on_lagged(skipped).await {
+                    return;
+                }
+            }
+            Err(broadcast::error::RecvError::Closed) => return,
+        }
+    }
+}
+
+/// Bridges a `broadcast::Receiver<T>` into a bounded `mpsc::Receiver<T>` with
+/// disconnect-on-full slow-consumer backpressure, `biased` cancellation, and structured
+/// lag telemetry.
+pub fn bridge_to_mpsc<T>(channel_name: &'static str, rx: broadcast::Receiver<T>, cancel: CancellationToken, capacity: usize) -> mpsc::Receiver<T>
+where
+    T: Clone + Send + 'static,
+{
+    let cap = capacity.max(1);
+    let (tx, out) = mpsc::channel(cap);
+    crate::task::spawn(async move {
+        let tx_send = tx.clone();
+        tokio::select! {
+            biased;
+            () = tx.closed() => {}
+            () = run_subscribe_loop(
+                channel_name,
+                rx,
+                cancel,
+                |_| std::future::ready(true),
+                move |item| {
+                    let keep_going = match tx_send.try_send(item) {
+                        Ok(()) => true,
+                        Err(mpsc::error::TrySendError::Full(_)) => {
+                            tracing::warn!(channel = channel_name, capacity = cap, "kit.broadcast bridge full; disconnecting slow consumer");
+                            false
+                        }
+                        Err(mpsc::error::TrySendError::Closed(_)) => false,
+                    };
+                    std::future::ready(keep_going)
+                },
+            ) => {}
+        }
+    });
+    out
 }
 
 /// Spawns a managed broadcast subscriber loop onto `task_group` with `biased` cancellation,
@@ -33,9 +112,9 @@ where
 pub fn subscribe_loop_resync<T, R, RFut, F, Fut>(
     task_group: &TaskGroup,
     channel_name: &'static str,
-    mut rx: broadcast::Receiver<T>,
+    rx: broadcast::Receiver<T>,
     mut resync: R,
-    mut handler: F,
+    handler: F,
 ) -> ScheduledHandle
 where
     T: Clone + Send + 'static,
@@ -53,30 +132,7 @@ where
             if task_cancel.is_cancelled() || !resync().await {
                 return;
             }
-            loop {
-                let recv_res = tokio::select! {
-                    biased;
-                    () = task_cancel.cancelled() => return,
-                    res = rx.recv() => res,
-                };
-                if task_cancel.is_cancelled() {
-                    return;
-                }
-                match recv_res {
-                    Ok(item) => {
-                        if !handler(item).await {
-                            return;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                        tracing::warn!(channel = channel_name, skipped, "kit.broadcast subscriber lagged");
-                        if !resync().await {
-                            return;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Closed) => return,
-                }
-            }
+            run_subscribe_loop(channel_name, rx, task_cancel, |_skipped| resync(), handler).await;
         }
         .instrument(span),
     );

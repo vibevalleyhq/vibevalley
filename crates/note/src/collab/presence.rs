@@ -4,7 +4,8 @@
 //! TTL eviction (default 30 s) and binary incremental `encode` / `apply` sync.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use vibevalley_kit::sync::Mutex;
 
 use loro::LoroValue;
 use loro::awareness::EphemeralStore;
@@ -118,7 +119,7 @@ impl PresenceHub {
     /// the encoded Loro frame's timestamp by 1 ms and re-apply it locally so rapid
     /// upserts/tombstones always propagate without sleeping.
     fn mutate_with_monotonic_clock(&self, key: &str, op: impl FnOnce()) -> Result<Vec<u8>, CollabError> {
-        let mut last_writes = self.last_write_ms.lock().unwrap_or_else(|p| p.into_inner());
+        let mut last_writes = self.last_write_ms.lock();
         let t_before = unix_now_ms();
         op();
         let t_after = unix_now_ms();
@@ -176,7 +177,7 @@ impl PresenceHub {
         let mut evicted: Vec<String> = before.into_iter().filter(|k| !after.contains(k)).collect();
         evicted.sort();
         let cutoff = unix_now_ms().saturating_sub(self.ttl_ms.max(0));
-        self.last_write_ms.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, ts| *ts >= cutoff);
+        self.last_write_ms.lock().retain(|_, ts| *ts >= cutoff);
         evicted
     }
 

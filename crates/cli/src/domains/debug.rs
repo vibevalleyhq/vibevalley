@@ -520,7 +520,7 @@ impl VdpWsClient {
             .await
             .map_err(|e| Failure::new(exit::UNREACHABLE, "Disconnected", format!("failed to send VDP request {method}: {e}")))?;
 
-        tokio::time::timeout(timeout, async {
+        vibevalley_kit::task::timeout(timeout, async {
             loop {
                 match self.recv_wire().await? {
                     Some(VdpWireMessage::Response(res)) if res.id == id => return res.into_result().map_err(vdp_error_failure),

@@ -413,7 +413,7 @@ async fn slice(
                         }
                         let delay = gate.delay_ms(topic);
                         if delay > 0 {
-                            tokio::time::sleep(Duration::from_millis(delay)).await;
+                            vibevalley_kit::task::sleep(Duration::from_millis(delay)).await;
                         }
                     }
                     Some(Event::default().id(seq.to_string()).data(&*json_str))

@@ -3,9 +3,10 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use vibevalley_kit::sync::Mutex;
 
 use serde_json::{Value, json};
 use vibevalley_diorama::pick::pick;
@@ -73,12 +74,11 @@ impl Drop for PooledFrameBuf {
     fn drop(&mut self) {
         if let Some(buf) = self.data.take() {
             let needed = self.expected_bytes.load(Ordering::Relaxed);
-            if buf.capacity() >= needed
-                && (needed == 0 || buf.capacity() <= needed.saturating_mul(2))
-                && let Ok(mut guard) = self.pool.lock()
-                && guard.len() < 3
-            {
-                guard.push(buf);
+            if buf.capacity() >= needed && (needed == 0 || buf.capacity() <= needed.saturating_mul(2)) {
+                let mut guard = self.pool.lock();
+                if guard.len() < 3 {
+                    guard.push(buf);
+                }
             }
         }
     }
@@ -155,25 +155,23 @@ impl RenderWorker {
             }
             let needed_bytes = (req.width as usize) * (req.height as usize) * 4;
             expected_bytes.store(needed_bytes, Ordering::Relaxed);
-            let reuse_buf = buf_pool
-                .lock()
-                .ok()
-                .and_then(|mut pool| {
-                    while let Some(buf) = pool.pop() {
-                        if buf.capacity() >= needed_bytes && buf.capacity() <= needed_bytes.saturating_mul(2) {
-                            return Some(buf);
-                        }
+            let reuse_buf = {
+                let mut pool = buf_pool.lock();
+                let mut found = None;
+                while let Some(buf) = pool.pop() {
+                    if buf.capacity() >= needed_bytes && buf.capacity() <= needed_bytes.saturating_mul(2) {
+                        found = Some(buf);
+                        break;
                     }
-                    None
-                })
-                .unwrap_or_default();
-            let Ok(mut guard) = renderer.lock() else { return };
+                }
+                found.unwrap_or_default()
+            };
+            let mut guard = renderer.lock();
             if !alive.load(Ordering::Acquire) {
                 return;
             }
-            if let Ok((stats, bgra)) = guard.render_bgra_with_buf(&req.scene_input, req.width, req.height, req.quality, reuse_buf)
-                && let Ok(mut out) = completed.lock()
-            {
+            if let Ok((stats, bgra)) = guard.render_bgra_with_buf(&req.scene_input, req.width, req.height, req.quality, reuse_buf) {
+                let mut out = completed.lock();
                 *out = Some(RenderedFrame {
                     width: req.width,
                     height: req.height,
@@ -771,9 +769,7 @@ impl DioramaScene {
 
         let Some(worker) = &self.worker else { return };
 
-        if let Ok(mut slot) = worker.completed.lock()
-            && let Some(done) = slot.take()
-        {
+        if let Some(done) = worker.completed.lock().take() {
             self.last_telemetry = done.telemetry;
             self.latest_frame = Some(done);
             self.frame_gen = self.frame_gen.wrapping_add(1).max(1);
@@ -824,7 +820,7 @@ impl DioramaScene {
             || self
                 .worker
                 .as_ref()
-                .is_some_and(|w| w.busy.load(Ordering::Acquire) || w.completed.lock().is_ok_and(|slot| slot.is_some()))
+                .is_some_and(|w| w.busy.load(Ordering::Acquire) || w.completed.lock().is_some())
     }
 
     pub fn latest_bgra(&self) -> Option<(u32, u32, u64, &[u8])> {

@@ -193,7 +193,7 @@ async fn regression_cancelling_an_mcp_call_preserves_its_peer_and_dropping_the_l
     let tool = hub.tools().pop().unwrap();
     let (events, _) = listener.accept().await.unwrap();
     let mut lines = BufReader::new(events).lines();
-    let pid = tokio::time::timeout(Duration::from_secs(10), lines.next_line())
+    let pid = vibevalley_kit::task::timeout(Duration::from_secs(10), lines.next_line())
         .await
         .unwrap()
         .unwrap()
@@ -206,14 +206,14 @@ async fn regression_cancelling_an_mcp_call_preserves_its_peer_and_dropping_the_l
         let ctx = vibevalley_agent::ToolContext::with_cancel(vibevalley_agent::ai::CancelToken::from_tokio(cancel_token));
         running_tool.execute_with_context(&json!({}), &ctx).await
     });
-    let sent = tokio::time::timeout(Duration::from_secs(10), lines.next_line())
+    let sent = vibevalley_kit::task::timeout(Duration::from_secs(10), lines.next_line())
         .await
         .unwrap()
         .unwrap()
         .unwrap();
     let id = sent.strip_prefix("begin:").unwrap();
     cancel.cancel();
-    let cancelled_line = tokio::time::timeout(Duration::from_secs(10), lines.next_line())
+    let cancelled_line = vibevalley_kit::task::timeout(Duration::from_secs(10), lines.next_line())
         .await
         .unwrap()
         .unwrap()
@@ -224,7 +224,10 @@ async fn regression_cancelling_an_mcp_call_preserves_its_peer_and_dropping_the_l
     drop(hub);
     assert_eq!(tool.execute(&json!({"ping":true})).await.text, "pong");
     drop(tool);
-    let eof = tokio::time::timeout(Duration::from_secs(10), lines.next_line()).await.unwrap().unwrap();
+    let eof = vibevalley_kit::task::timeout(Duration::from_secs(10), lines.next_line())
+        .await
+        .unwrap()
+        .unwrap();
     assert!(eof.is_none(), "MCP process still owns its socket");
     let deadline = Instant::now() + Duration::from_secs(5);
     while Command::new("kill").args(["-0", &pid]).stderr(Stdio::null()).status().await.unwrap().success() {

@@ -346,7 +346,7 @@ impl Orchestrator {
                     tokio::select! {
                         biased;
                         _ = cancel.cancelled() => return,
-                        _ = tokio::time::timeout(std::time::Duration::from_secs(1), notified) => {}
+                        _ = vibevalley_kit::task::timeout(std::time::Duration::from_secs(1), notified) => {}
                     }
                 };
                 if !ready || cancel.is_cancelled() {
@@ -706,7 +706,7 @@ impl Orchestrator {
         let cancel_token = CancellationToken::new();
         let cancel = CancelToken::from_tokio(cancel_token.clone());
         let mut sink = |_delta: Delta| {};
-        let completion = tokio::time::timeout(std::time::Duration::from_secs(10), client.complete_cancellable(&req, &cancel, &mut sink))
+        let completion = vibevalley_kit::task::timeout(std::time::Duration::from_secs(10), client.complete_cancellable(&req, &cancel, &mut sink))
             .await
             .map_err(|_| {
                 cancel_token.cancel();

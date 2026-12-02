@@ -301,7 +301,7 @@ async fn pump_slice_subscription(pump: SlicePump, mut sub: SliceSubscription, ta
                 tokio::select! {
                     biased;
                     _ = task_cancel.cancelled() => break,
-                    _ = tokio::time::sleep(Duration::from_millis(delay)) => {}
+                    _ = vibevalley_kit::task::sleep(Duration::from_millis(delay)) => {}
                 }
             }
         }
@@ -347,31 +347,27 @@ async fn pump_slice_subscription(pump: SlicePump, mut sub: SliceSubscription, ta
     }
 }
 
-async fn pump_live_broadcast(mut rx: broadcast::Receiver<LiveEvent>, outlet: Arc<dyn Outlet>, task_cancel: CancellationToken) {
+async fn pump_live_broadcast(rx: broadcast::Receiver<LiveEvent>, outlet: Arc<dyn Outlet>, task_cancel: CancellationToken) {
     let mut rev = 0u64;
-    loop {
-        let event = tokio::select! {
-            biased;
-            _ = task_cancel.cancelled() => break,
-            res = rx.recv() => match res {
-                Ok(ev) => ev,
-                Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                    tracing::warn!(skipped, "bridge.live broadcast lagged; skipped live events");
-                    continue;
+    vibevalley_kit::broadcast::run_subscribe_loop(
+        "bridge.live",
+        rx,
+        task_cancel,
+        |_| std::future::ready(true),
+        move |event| {
+            match serde_json::to_value(&event) {
+                Ok(data) => {
+                    rev += 1;
+                    outlet.send("frame:live", json!({ "rev": rev, "data": data }));
                 }
-                Err(broadcast::error::RecvError::Closed) => break,
-            },
-        };
-        let data = match serde_json::to_value(&event) {
-            Ok(data) => data,
-            Err(err) => {
-                tracing::error!(error = %err, "bridge.live serialize failed; skipping malformed event");
-                continue;
+                Err(err) => {
+                    tracing::error!(error = %err, "bridge.live serialize failed; skipping malformed event");
+                }
             }
-        };
-        rev += 1;
-        outlet.send("frame:live", json!({ "rev": rev, "data": data }));
-    }
+            std::future::ready(true)
+        },
+    )
+    .await;
 }
 
 impl Client {
@@ -646,7 +642,7 @@ mod tests {
 
         fn wait_for(&self, what: &str, mut f: impl FnMut(&Self) -> bool) {
             vibevalley_kit::rt::block_on(async {
-                tokio::time::timeout(Duration::from_secs(3), async {
+                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.notify.notified();
                         tokio::pin!(notified);
@@ -680,7 +676,7 @@ mod tests {
 
         fn wait_subscribers(&self, what: &str, expected: usize) {
             vibevalley_kit::rt::block_on(async {
-                tokio::time::timeout(Duration::from_secs(3), async {
+                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.on_subscribe.notified();
                         tokio::pin!(notified);
@@ -698,7 +694,7 @@ mod tests {
 
         fn wait_live_watcher(&self, what: &str) {
             vibevalley_kit::rt::block_on(async {
-                tokio::time::timeout(Duration::from_secs(3), async {
+                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.on_live.notified();
                         tokio::pin!(notified);
@@ -755,14 +751,14 @@ mod tests {
 
     fn wait_task_cleanup(what: &str, mut f: impl FnMut() -> bool) {
         vibevalley_kit::rt::block_on(async {
-            tokio::time::timeout(Duration::from_secs(3), async {
+            vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                 let mut yields = 0usize;
                 while !f() {
                     if yields < 64 {
                         yields += 1;
                         tokio::task::yield_now().await;
                     } else {
-                        tokio::time::sleep(Duration::from_millis(1)).await;
+                        vibevalley_kit::task::sleep(Duration::from_millis(1)).await;
                     }
                 }
             })
@@ -888,7 +884,7 @@ mod tests {
             let cancel = CancellationToken::new();
             let task = vibevalley_kit::task::spawn(pump_live_broadcast(rx, rec.clone(), cancel.clone()));
 
-            tokio::time::timeout(Duration::from_secs(2), async {
+            vibevalley_kit::task::timeout(Duration::from_secs(2), async {
                 loop {
                     if rec.named("frame:live").len() >= 2 {
                         break;
@@ -933,11 +929,11 @@ mod tests {
             };
             let task = vibevalley_kit::task::spawn(pump_slice_subscription(pump, sub, cancel.clone()));
 
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
             assert!(rec.named("frame:slice:board").is_empty(), "malformed JSON must not emit null frame");
 
             feed.feed(SliceKind::Board).publish(2, r#"{"seq":2,"issues":[]}"#);
-            tokio::time::timeout(Duration::from_secs(2), async {
+            vibevalley_kit::task::timeout(Duration::from_secs(2), async {
                 while rec.named("frame:slice:board").is_empty() {
                     tokio::task::yield_now().await;
                 }
@@ -1012,7 +1008,7 @@ mod tests {
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         while rec.named("reply:1").is_empty() {
             assert!(std::time::Instant::now() < deadline, "timed out waiting for bridge reply");
-            vibevalley_kit::rt::block_on(async { tokio::time::sleep(Duration::from_millis(5)).await });
+            vibevalley_kit::rt::block_on(async { vibevalley_kit::task::sleep(Duration::from_millis(5)).await });
         }
         let traces = server.traces.lock().clone();
         assert_eq!(traces.len(), 1);

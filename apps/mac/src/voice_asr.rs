@@ -342,7 +342,7 @@ async fn transcribe_chunk_with_retry(backend: &dyn AsrBackend, wav: Vec<u8>, abo
                     tokio::select! {
                         biased;
                         () = abort.cancelled() => return Err("dictation aborted".into()),
-                        () = tokio::time::sleep(delay) => {}
+                        () = vibevalley_kit::task::sleep(delay) => {}
                     }
                 }
             }
@@ -772,7 +772,7 @@ where
         return Ok(());
     }
 
-    let deadline = tokio::time::sleep(SETUP_TIMEOUT);
+    let deadline = vibevalley_kit::task::sleep(SETUP_TIMEOUT);
     tokio::pin!(deadline);
     let mut tick = tokio::time::interval(Duration::from_millis(20));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

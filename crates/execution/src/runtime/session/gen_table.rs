@@ -10,7 +10,7 @@ use std::collections::HashMap;
 #[cfg(feature = "loom")]
 use loom::sync::Mutex;
 #[cfg(not(feature = "loom"))]
-use std::sync::Mutex;
+use vibevalley_kit::sync::Mutex;
 
 struct Entry<V> {
     generation: u64,
@@ -46,7 +46,7 @@ impl<V> SessionGenerationTable<V> {
     /// Atomically allocates the next strictly monotonic generation and installs
     /// `value` for `id`, returning `(generation, replaced_value)`.
     pub(crate) fn install(&self, id: String, value: V) -> (u64, Option<V>) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.inner.lock();
         guard.next_generation = guard.next_generation.checked_add(1).expect("session generation overflow");
         let generation = guard.next_generation;
         let previous = guard.entries.insert(id, Entry { generation, value }).map(|entry| entry.value);
@@ -55,20 +55,20 @@ impl<V> SessionGenerationTable<V> {
 
     /// Whether `id` currently has any live entry.
     pub(crate) fn contains(&self, id: &str) -> bool {
-        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self.inner.lock();
         guard.entries.contains_key(id)
     }
 
     /// Whether `id` is currently installed at `generation`.
     pub(crate) fn is_current(&self, id: &str, generation: u64) -> bool {
-        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self.inner.lock();
         guard.entries.get(id).is_some_and(|entry| entry.generation == generation)
     }
 
     /// Invokes `f` with the handle for `id` only if `generation` is still current.
     #[allow(dead_code, reason = "part of SessionGenerationTable contract alongside get_if_current")]
     pub(crate) fn with_current<R>(&self, id: &str, generation: u64, f: impl FnOnce(&V) -> R) -> Option<R> {
-        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self.inner.lock();
         guard
             .entries
             .get(id)
@@ -78,20 +78,20 @@ impl<V> SessionGenerationTable<V> {
 
     /// Removes and returns the handle for `id` only if `generation` is still current.
     pub(crate) fn remove_if_current(&self, id: &str, generation: u64) -> Option<V> {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.inner.lock();
         let is_match = guard.entries.get(id).is_some_and(|entry| entry.generation == generation);
         if is_match { guard.entries.remove(id).map(|entry| entry.value) } else { None }
     }
 
     /// Unconditionally removes and returns the current handle for `id`, if any.
     pub(crate) fn remove_any(&self, id: &str) -> Option<V> {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.inner.lock();
         guard.entries.remove(id).map(|entry| entry.value)
     }
 
     /// Drains and returns every live handle in the table.
     pub(crate) fn drain_all(&self) -> Vec<V> {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.inner.lock();
         guard.entries.drain().map(|(_, entry)| entry.value).collect()
     }
 }
@@ -99,13 +99,13 @@ impl<V> SessionGenerationTable<V> {
 impl<V: Clone> SessionGenerationTable<V> {
     /// Clones the current handle for `id`, regardless of generation.
     pub(crate) fn get(&self, id: &str) -> Option<V> {
-        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self.inner.lock();
         guard.entries.get(id).map(|entry| entry.value.clone())
     }
 
     /// Clones the handle for `id` only if `generation` is still current.
     pub(crate) fn get_if_current(&self, id: &str, generation: u64) -> Option<V> {
-        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self.inner.lock();
         guard
             .entries
             .get(id)

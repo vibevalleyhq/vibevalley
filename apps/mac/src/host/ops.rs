@@ -47,15 +47,13 @@ pub fn mono_fonts() -> Vec<String> {
 
 /// Lowercase hex SHA-256 digest of UTF-8 `text`.
 pub fn sha256_hex(text: &str) -> String {
-    use sha2::{Digest as _, Sha256};
-    let digest = Sha256::digest(text.as_bytes());
-    hex::encode(digest)
+    vibevalley_kit::crypt::sha256_hex(text.as_bytes())
 }
 
 /// Generates `length` uniformly random bytes using OS CSPRNG entropy via `uuid::Uuid::new_v4`
 /// whitened with SHA-256, returned as lowercase hex.
 pub fn random_bytes_hex(length: usize) -> Result<String, String> {
-    use sha2::{Digest as _, Sha256};
+    use vibevalley_kit::crypt::{Digest as _, Sha256, hex_encode};
     if length == 0 || length > MAX_RANDOM_BYTES {
         return Err(format!("randomBytes length must be between 1 and {MAX_RANDOM_BYTES}"));
     }
@@ -69,7 +67,7 @@ pub fn random_bytes_hex(length: usize) -> Result<String, String> {
         let take = (length - bytes.len()).min(block.len());
         bytes.extend_from_slice(&block[..take]);
     }
-    Ok(hex::encode(&bytes))
+    Ok(hex_encode(&bytes))
 }
 
 /// 256-bit OS CSPRNG seed (64 lowercase hex chars) injected into each hosted view's `host.params`.

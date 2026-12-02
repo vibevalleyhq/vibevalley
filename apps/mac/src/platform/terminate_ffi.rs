@@ -95,7 +95,7 @@ extern "C-unwind" fn application_should_terminate(_this: &AnyObject, _cmd: Sel, 
     };
     let decision = hook.decide(|budget, fut| {
         vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-            if tokio::time::timeout(budget, fut).await.is_err() {
+            if vibevalley_kit::task::timeout(budget, fut).await.is_err() {
                 tracing::warn!(
                     budget_secs = budget.as_secs(),
                     "desktop deferred termination timed out waiting for server shutdown"

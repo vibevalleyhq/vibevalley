@@ -925,32 +925,28 @@ fn message_of(event: ChannelEvent) -> Option<ChatMessage> {
 }
 
 /// Each message change that `keep` keeps, until the subscriber stops or the server shuts down.
-async fn relay(mut live: broadcast::Receiver<ChannelEvent>, cancel: CancellationToken, sink: &Sink, keep: impl Fn(&ChatMessage) -> bool) {
-    loop {
-        if sink.stopped() {
-            return;
-        }
-        let next = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return,
-            _ = sink.stop.cancelled() => return,
-            res = live.recv() => res,
-        };
-        match next {
-            Ok(ev) => {
-                if let Some(m) = message_of(ev)
-                    && keep(&m)
-                    && !sink.send(&ProtocolChannelEvent::Message { message: m })
-                {
-                    return;
-                }
-            }
-            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                tracing::warn!(skipped, "channel subscription broadcast lagged; emitting reset");
+async fn relay(live: broadcast::Receiver<ChannelEvent>, cancel: CancellationToken, sink: &Sink, keep: impl Fn(&ChatMessage) -> bool) {
+    if sink.stopped() {
+        return;
+    }
+    tokio::select! {
+        biased;
+        () = sink.stop.cancelled() => {}
+        () = vibevalley_kit::broadcast::run_subscribe_loop(
+            "channel.relay",
+            live,
+            cancel,
+            |_| {
                 let _ = sink.send(&ProtocolChannelEvent::Reset {});
-                return;
-            }
-            Err(broadcast::error::RecvError::Closed) => return,
-        }
+                std::future::ready(false)
+            },
+            |ev| {
+                let keep_going = match message_of(ev) {
+                    Some(m) if keep(&m) => sink.send(&ProtocolChannelEvent::Message { message: m }),
+                    _ => true,
+                };
+                std::future::ready(keep_going)
+            },
+        ) => {}
     }
 }

@@ -1,0 +1,16 @@
+id: no-direct-subtle
+language: Rust
+severity: error
+message: "Direct `subtle` usage is forbidden outside `crates/kit`; use `vibevalley_kit::crypt::constant_time_eq` instead."
+note: "See docs/subsystems/kit.md for `kit::crypt::constant_time_eq`."
+files:
+  - "crates/**/*.rs"
+  - "apps/**/*.rs"
+ignores:
+  - "crates/kit/**"
+rule:
+  any:
+    - pattern: "use subtle::$$$;"
+    - pattern: "use subtle::{$$$};"
+    - pattern: "use subtle;"
+    - pattern: "subtle::$$$"

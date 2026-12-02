@@ -146,7 +146,7 @@ fn regression_dropping_diorama_bridge_and_task_releases_all_slice_watches() {
         });
 
         vibevalley_kit::rt::block_on(async {
-            tokio::time::timeout(Duration::from_secs(3), async {
+            vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                 loop {
                     let notified = notify.notified();
                     tokio::pin!(notified);
@@ -169,7 +169,7 @@ fn regression_dropping_diorama_bridge_and_task_releases_all_slice_watches() {
             stop_next.store(true, std::sync::atomic::Ordering::Release);
             fake.swap_bundle(empty_bundle((visit + 2) as i64));
             vibevalley_kit::rt::block_on(async {
-                tokio::time::timeout(Duration::from_secs(3), pump_handle)
+                vibevalley_kit::task::timeout(Duration::from_secs(3), pump_handle)
                     .await
                     .expect("slice pump task should exit once apply returns false")
                     .expect("slice pump task should not panic");
@@ -177,19 +177,19 @@ fn regression_dropping_diorama_bridge_and_task_releases_all_slice_watches() {
         } else {
             pump_handle.abort();
             vibevalley_kit::rt::block_on(async {
-                let _ = tokio::time::timeout(Duration::from_secs(1), pump_handle).await;
+                let _ = vibevalley_kit::task::timeout(Duration::from_secs(1), pump_handle).await;
             });
         }
 
         vibevalley_kit::rt::block_on(async {
-            tokio::time::timeout(Duration::from_secs(3), async {
+            vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                 let mut yields = 0usize;
                 while DIORAMA_SLICES.iter().any(|slice| fake.slice_watchers(*slice) != 0) {
                     if yields < 64 {
                         yields += 1;
                         tokio::task::yield_now().await;
                     } else {
-                        tokio::time::sleep(Duration::from_millis(1)).await;
+                        vibevalley_kit::task::sleep(Duration::from_millis(1)).await;
                     }
                 }
             })

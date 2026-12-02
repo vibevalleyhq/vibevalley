@@ -1245,7 +1245,7 @@ impl SessionEngine {
                 let event = tokio::select! {
                     biased;
                     _ = cancel.cancelled() => return,
-                    res = tokio::time::timeout(tick, events.recv()) => match res {
+                    res = vibevalley_kit::task::timeout(tick, events.recv()) => match res {
                         Ok(Some(event)) => event,
                         Ok(None) => break,
                         Err(_) => {

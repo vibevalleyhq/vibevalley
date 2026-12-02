@@ -3,7 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use vibevalley_kit::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
@@ -71,7 +72,7 @@ impl<T: Clone> AsyncRequestKeys<T> {
         };
         loop {
             let notify = {
-                let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                let mut map = self.inner.lock();
                 match map.get(&k) {
                     Some(KeyState::Done(val)) => return Ok(val.clone()),
                     Some(KeyState::Running(n)) => Some(n.clone()),
@@ -86,7 +87,7 @@ impl<T: Clone> AsyncRequestKeys<T> {
                 continue;
             }
             let res = f.await;
-            let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut map = self.inner.lock();
             let prev = match &res {
                 Ok(v) => map.insert(k.clone(), KeyState::Done(v.clone())),
                 Err(_) => map.remove(&k),

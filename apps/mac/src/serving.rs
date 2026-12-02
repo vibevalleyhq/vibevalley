@@ -4,7 +4,8 @@
 //! [`RunningServer`] global instead of a process-wide static mutex.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use vibevalley_kit::sync::Mutex;
 
 pub use crate::env::work_root;
 
@@ -61,7 +62,7 @@ pub struct ShutdownHandle(Arc<Mutex<RunningServerState>>);
 
 impl ShutdownHandle {
     pub fn take(&self) -> Option<Running> {
-        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.0.lock();
         state.shut_down = true;
         state.running.take()
     }
@@ -88,7 +89,7 @@ impl RunningServer {
     /// Stores `running` unless shutdown already started, in which case it
     /// returns `running` so the caller can close it immediately off the UI thread.
     pub fn install(&mut self, running: Running) -> Option<Running> {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock();
         if state.shut_down {
             return Some(running);
         }
@@ -97,7 +98,7 @@ impl RunningServer {
 
     /// Marks the server as shutting down and takes ownership of the active instance once.
     pub fn take(&mut self) -> Option<Running> {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock();
         state.shut_down = true;
         state.running.take()
     }
@@ -142,7 +143,7 @@ mod tests {
     fn running_server_slot_marks_shutdown_idempotently() {
         let mut slot = RunningServer::new();
         assert!(slot.take().is_none());
-        assert!(slot.state.lock().unwrap().shut_down);
+        assert!(slot.state.lock().shut_down);
         assert!(slot.take().is_none());
     }
 }

@@ -301,7 +301,7 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
             break;
         }
         assert!(Instant::now() < deadline, "media job did not finish: {j}");
-        vibevalley_kit::rt::block_on(async { tokio::time::sleep(Duration::from_millis(25)).await });
+        vibevalley_kit::rt::block_on(async { vibevalley_kit::task::sleep(Duration::from_millis(25)).await });
     }
     let imported_ai = call(
         "note.asset.import",
@@ -406,7 +406,7 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
             break job["attachment"]["id"].as_str().unwrap().to_string();
         }
         assert!(Instant::now() < deadline, "ext-img-1 did not finish: {job}");
-        vibevalley_kit::rt::block_on(async { tokio::time::sleep(Duration::from_millis(25)).await });
+        vibevalley_kit::rt::block_on(async { vibevalley_kit::task::sleep(Duration::from_millis(25)).await });
     };
 
     // vv_attachment_read returns ContentBlock::Image + Text meta (and exportToPath writes raw bytes without base64)

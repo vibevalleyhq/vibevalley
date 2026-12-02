@@ -43,7 +43,7 @@ pub struct Reply {
 impl Reply {
     /// The next words, none once the turn is over or nothing came in `wait`.
     pub async fn next_async(&mut self, wait: std::time::Duration) -> Option<String> {
-        tokio::time::timeout(wait, self.words.recv()).await.ok().flatten()
+        vibevalley_kit::task::timeout(wait, self.words.recv()).await.ok().flatten()
     }
 
     /// Everything said until the turn ends, or what came within `wait` of each other.

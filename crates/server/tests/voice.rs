@@ -240,7 +240,7 @@ fn a_farm_call_runs_over_moss_live() {
     assert!(f.voice().moss_line().is_err());
     let mut outgoing = line.take_outgoing().unwrap();
     let recv_timeout = |rx: &mut tokio::sync::mpsc::Receiver<LiveVoiceOutbound>, wait: Duration| -> Option<LiveVoiceOutbound> {
-        vibevalley_kit::rt::block_on(async { tokio::time::timeout(wait, rx.recv()).await.ok().flatten() })
+        vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(wait, rx.recv()).await.ok().flatten() })
     };
     assert_eq!(update["session"]["persona"]["prompt"], "你是助手。");
     assert_eq!(update["session"]["tools"][0]["name"], "ask_orchestrator");
@@ -318,7 +318,7 @@ fn a_moss_call_answering_a_ring_speaks_what_rang() {
 
     let grant = f.voice().grant().unwrap();
     let call = f.voice().start_with_about(&grant.channel, &grant.uid, Some("#3 等你验收")).unwrap();
-    let outbound = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(30), outgoing.recv()).await })
+    let outbound = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(30), outgoing.recv()).await })
         .ok()
         .flatten()
         .expect("ring commentary delivered");

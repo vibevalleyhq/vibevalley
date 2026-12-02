@@ -36,7 +36,12 @@ async fn sdk_streams_keep_secrets_private_and_resume_with_the_vendors_id() {
         session.prompt(vec![ContentBlock::Text("multiline\nprompt".into())]).await.unwrap();
         let mut heard = false;
         loop {
-            match tokio::time::timeout(Duration::from_secs(5), events.recv()).await.unwrap().unwrap().kind {
+            match vibevalley_kit::task::timeout(Duration::from_secs(5), events.recv())
+                .await
+                .unwrap()
+                .unwrap()
+                .kind
+            {
                 EventKind::TextDelta { text } => heard |= text == "hello sdk",
                 EventKind::TurnFinished { reason, usage } => {
                     assert_eq!(reason, StopReason::Completed);

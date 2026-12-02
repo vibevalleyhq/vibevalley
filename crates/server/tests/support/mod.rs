@@ -468,7 +468,7 @@ pub async fn try_wait_until_transition_async<T>(ctx: &Context, timeout: Duration
     let mut live = ctx.live.subscribe_live();
     let _ = *dirty.borrow_and_update();
     let _ = *cycles.borrow_and_update();
-    tokio::time::timeout(timeout, async {
+    vibevalley_kit::task::timeout(timeout, async {
         loop {
             if ctx.feed.has_unprojected_dirty() {
                 ctx.feed.flush().await;
@@ -519,7 +519,7 @@ pub fn try_wait_until_transition<T>(ctx: &Context, timeout: Duration, mut pred: 
         }
         let remaining = deadline.checked_duration_since(Instant::now())?;
         let res = block_on(async {
-            tokio::time::timeout(remaining, async {
+            vibevalley_kit::task::timeout(remaining, async {
                 tokio::select! {
                     r = dirty.changed() => r.is_ok(),
                     r = cycles.changed() => r.is_ok(),
@@ -548,7 +548,7 @@ pub fn wait_until_transition<T>(ctx: &Context, timeout: Duration, what: &str, pr
 /// Async event-driven waiter subscribed to a single `SliceFeed`.
 pub async fn wait_until_slice_async<T>(ctx: &Context, kind: SliceKind, timeout: Duration, what: &str, mut pred: impl FnMut() -> Option<T>) -> T {
     let mut sub = ctx.feed.subscribe(kind);
-    tokio::time::timeout(timeout, async {
+    vibevalley_kit::task::timeout(timeout, async {
         loop {
             let _ = sub.borrow_and_update(false);
             if let Some(val) = pred() {
@@ -577,7 +577,7 @@ pub fn wait_until_slice<T>(ctx: &Context, kind: SliceKind, timeout: Duration, wh
         let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
             panic!("timed out after {timeout:?} waiting for {what}");
         };
-        let changed = block_on(async { tokio::time::timeout(remaining, sub.changed()).await });
+        let changed = block_on(async { vibevalley_kit::task::timeout(remaining, sub.changed()).await });
         match changed {
             Ok(true) => {}
             Ok(false) | Err(_) => {
@@ -606,7 +606,7 @@ pub fn wait_until_channel_event<T>(chat: &Chat, timeout: Duration, what: &str, m
         let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
             panic!("timed out after {timeout:?} waiting for {what}");
         };
-        let res = block_on(async { tokio::time::timeout(remaining, rx.recv()).await });
+        let res = block_on(async { vibevalley_kit::task::timeout(remaining, rx.recv()).await });
         match res {
             Ok(Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {}
             Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) | Err(_) => {
@@ -635,7 +635,7 @@ pub fn wait_until_settled<T>(ctx: Option<&Context>, timeout: Duration, what: &st
         let step = remaining.min(Duration::from_millis(5));
         if let (Some(d), Some(c)) = (dirty.as_mut(), cycles.as_mut()) {
             let _ = block_on(async {
-                tokio::time::timeout(step, async {
+                vibevalley_kit::task::timeout(step, async {
                     tokio::select! {
                         _ = d.changed() => {}
                         _ = c.changed() => {}
@@ -748,7 +748,7 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
                         tokio::select! {
                             biased;
                             _ = stop.cancelled() => break,
-                            _ = tokio::time::sleep(Duration::from_millis(delay)) => {}
+                            _ = vibevalley_kit::task::sleep(Duration::from_millis(delay)) => {}
                         }
                     }
                 }

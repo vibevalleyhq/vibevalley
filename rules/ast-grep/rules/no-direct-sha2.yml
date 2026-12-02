@@ -1,0 +1,16 @@
+id: no-direct-sha2
+language: Rust
+severity: error
+message: "Direct `sha2` usage is forbidden outside `crates/kit`; use `vibevalley_kit::crypt` instead."
+note: "See docs/subsystems/kit.md for `kit::crypt::{sha256_hex, sha256_bytes, sha512_hex, Sha256, Sha512, Digest}`."
+files:
+  - "crates/**/*.rs"
+  - "apps/**/*.rs"
+ignores:
+  - "crates/kit/**"
+rule:
+  any:
+    - pattern: "use sha2::$$$;"
+    - pattern: "use sha2::{$$$};"
+    - pattern: "use sha2;"
+    - pattern: "sha2::$$$"

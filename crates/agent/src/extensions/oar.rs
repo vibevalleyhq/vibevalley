@@ -1503,7 +1503,7 @@ mod tests {
                 ..Default::default()
             })
             .await?;
-        tokio::time::timeout(Duration::from_secs(3), entered_rx.recv()).await.unwrap().unwrap();
+        vibevalley_kit::task::timeout(Duration::from_secs(3), entered_rx.recv()).await.unwrap().unwrap();
 
         // Turn 2 on SAME cwd with mutating mode (`bypass`) is rejected cleanly via tool error!
         let c2 = Arc::new(QueueClient::new(vec![

@@ -160,7 +160,7 @@ impl Stop {
         tokio::select! {
             biased;
             _ = self.0.cancelled() => true,
-            _ = tokio::time::sleep(duration) => false,
+            _ = vibevalley_kit::task::sleep(duration) => false,
         }
     }
 }

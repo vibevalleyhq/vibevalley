@@ -245,7 +245,7 @@ async fn watch_session(
                 Err(broadcast::error::RecvError::Closed) => Msg::Stop,
             },
             // Poll mtime-cached native-swarm snapshots on the 500 ms tick only while a native-swarm agent is live.
-            _ = tokio::time::sleep(Duration::from_millis(500)), if poll_swarm => Msg::SwarmTick,
+            _ = vibevalley_kit::task::sleep(Duration::from_millis(500)), if poll_swarm => Msg::SwarmTick,
         };
         match got {
             Msg::Stop => return,

@@ -106,14 +106,14 @@ impl GpuiVdpDispatcher {
         };
         self.sender().send(cmd).map_err(|_| VdpError::unavailable("main window is closed"))?;
 
-        match tokio::time::timeout(GPUI_DISPATCH_TIMEOUT, send_rx).await {
+        match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, send_rx).await {
             Ok(Ok(Ok(_resolved_view))) => {}
             Ok(Ok(Err(err))) => return Err(err),
             Ok(Err(_)) => return Err(VdpError::unavailable("main window closed before UI request dispatched")),
             Err(_) => return Err(VdpError::timeout("timed out dispatching UI request to main window")),
         }
 
-        match tokio::time::timeout(timeout, resp_rx).await {
+        match vibevalley_kit::task::timeout(timeout, resp_rx).await {
             Ok(Ok(result)) => {
                 guard.disarm();
                 result
@@ -128,7 +128,7 @@ impl GpuiVdpDispatcher {
         self.sender()
             .send(GpuiCommand::PrepareInspectAt { x, y, reply: tx })
             .map_err(|_| VdpError::unavailable("main window is closed"))?;
-        let (hosted_views, native_hit) = match tokio::time::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
+        let (hosted_views, native_hit) = match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
             Ok(Ok(pair)) => pair,
             Ok(Err(_)) => return Err(VdpError::unavailable("main window closed during inspect preparation")),
             Err(_) => return Err(VdpError::timeout("UI.inspectAt preparation timed out")),
@@ -169,7 +169,7 @@ impl GpuiVdpDispatcher {
                 }),
                 reply: htx,
             });
-            let _ = tokio::time::timeout(GPUI_DISPATCH_TIMEOUT, hrx).await;
+            let _ = vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, hrx).await;
         }
         serde_json::to_value(best).map_err(|e| VdpError::internal(e.to_string()))
     }
@@ -179,7 +179,7 @@ impl GpuiVdpDispatcher {
         self.sender()
             .send(GpuiCommand::PrepareDumpLayout { reply: tx })
             .map_err(|_| VdpError::unavailable("main window is closed"))?;
-        let (hosted_views, metrics, route) = match tokio::time::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
+        let (hosted_views, metrics, route) = match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
             Ok(Ok(triple)) => triple,
             Ok(Err(_)) => return Err(VdpError::unavailable("main window closed during layout dump")),
             Err(_) => return Err(VdpError::timeout("UI.dumpLayout preparation timed out")),
@@ -251,7 +251,7 @@ impl VdpDispatcher for GpuiVdpDispatcher {
             self.sender()
                 .send(GpuiCommand::ListTargets { attached, reply: tx })
                 .map_err(|_| VdpError::unavailable("main window is closed"))?;
-            match tokio::time::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
+            match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
                 Ok(Ok(res)) => res,
                 Ok(Err(_)) => Err(VdpError::unavailable("main window closed while listing targets")),
                 Err(_) => Err(VdpError::timeout("Target.list timed out")),
@@ -306,14 +306,14 @@ impl VdpDispatcher for GpuiVdpDispatcher {
                     self.sender()
                         .send(GpuiCommand::Execute { command: other, reply: tx })
                         .map_err(|_| VdpError::unavailable("main window is closed"))?;
-                    let outcome = match tokio::time::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
+                    let outcome = match vibevalley_kit::task::timeout(GPUI_DISPATCH_TIMEOUT, rx).await {
                         Ok(Ok(outcome)) => outcome,
                         Ok(Err(_)) => return Err(VdpError::unavailable("main window closed while handling VDP command")),
                         Err(_) => return Err(VdpError::timeout("VDP command timed out on main window")),
                     };
                     match outcome {
                         GpuiExecResult::Ready(res) => res,
-                        GpuiExecResult::PendingWebviewCapture(cap_rx) => match tokio::time::timeout(Duration::from_secs(8), cap_rx).await {
+                        GpuiExecResult::PendingWebviewCapture(cap_rx) => match vibevalley_kit::task::timeout(Duration::from_secs(8), cap_rx).await {
                             Ok(Ok(Ok(cover))) => serde_json::to_value(VdpScreenshotResult {
                                 mime: cover.mime,
                                 data: cover.data,
@@ -648,8 +648,7 @@ struct TokenQuery {
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    use subtle::ConstantTimeEq as _;
-    a.ct_eq(b).into()
+    vibevalley_kit::crypt::constant_time_eq(a, b)
 }
 
 fn bearer_from_headers(headers: &HeaderMap) -> Option<&str> {
@@ -709,6 +708,7 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<WsFrame>();
     let mut events_rx = hub.events_tx.subscribe();
     let owned_sessions = Arc::new(Mutex::new(Vec::<String>::new()));
+    let rpc_tasks = vibevalley_kit::task::TaskGroup::new();
 
     let writer_shutdown = shutdown.clone();
     let writer = vibevalley_kit::task::spawn(async move {
@@ -756,7 +756,7 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
                         let hub = hub.clone();
                         let out = out_tx.clone();
                         let owned = owned_sessions.clone();
-                        vibevalley_kit::task::spawn(async move {
+                        rpc_tasks.spawn_named("vdp.rpc", async move {
                             let resp = hub.handle_request(req, Some(&owned)).await;
                             if let Ok(wire) = serde_json::to_string(&resp) {
                                 let _ = out.send(WsFrame::Text(wire));
@@ -788,6 +788,7 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
         }
     }
 
+    let _ = rpc_tasks.shutdown(Duration::from_secs(2)).await;
     let cleanup: Vec<String> = std::mem::take(&mut *owned_sessions.lock());
     hub.cleanup_sessions(&cleanup);
     drop(out_tx);

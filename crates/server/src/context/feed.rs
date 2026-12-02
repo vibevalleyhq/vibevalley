@@ -953,7 +953,7 @@ mod tests {
 
         let mut resume_stream = feed.subscribe(SliceKind::Farm).into_json_watch_stream(Some(5));
         assert!(
-            tokio::time::timeout(Duration::from_millis(30), resume_stream.next()).await.is_err(),
+            vibevalley_kit::task::timeout(Duration::from_millis(30), resume_stream.next()).await.is_err(),
             "matching Last-Event-ID must skip initial snapshot"
         );
 

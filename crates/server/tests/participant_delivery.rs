@@ -160,7 +160,7 @@ fn multi_human_and_multi_agent_mentions_and_human_dm() {
         ..Default::default()
     }))
     .unwrap();
-    let dispatched = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.unwrap().unwrap() });
+    let dispatched = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(2), rx.recv()).await.unwrap().unwrap() });
     assert_eq!(dispatched.committed.row.id, dm_msg.id);
     assert!(
         dispatched.deliveries.iter().any(|d| d.recipient == bob && d.wakes),
@@ -223,7 +223,7 @@ fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
     let next_for = |rx: &mut tokio::sync::broadcast::Receiver<vibevalley_server::channel::ChannelDispatched>, msg_id: &str| {
         vibevalley_kit::rt::block_on(async {
             loop {
-                let d = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.unwrap().unwrap();
+                let d = vibevalley_kit::task::timeout(Duration::from_secs(2), rx.recv()).await.unwrap().unwrap();
                 if d.committed.row.id == msg_id {
                     return d.deliveries;
                 }

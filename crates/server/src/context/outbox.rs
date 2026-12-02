@@ -521,7 +521,7 @@ mod tests {
         });
 
         outbox.start(&task);
-        tokio::time::timeout(Duration::from_secs(2), done_notify.notified()).await.unwrap();
+        vibevalley_kit::task::timeout(Duration::from_secs(2), done_notify.notified()).await.unwrap();
 
         let delivered2 = Arc::new(Notify::new());
         let delivered2_tx = delivered2.clone();
@@ -543,7 +543,7 @@ mod tests {
             .await
             .unwrap();
         outbox.wake();
-        tokio::time::timeout(Duration::from_secs(2), delivered2.notified()).await.unwrap();
+        vibevalley_kit::task::timeout(Duration::from_secs(2), delivered2.notified()).await.unwrap();
 
         assert!(task.shutdown(Duration::from_secs(2)).await);
         let rows = service.outbox.list().await.unwrap();
@@ -742,7 +742,7 @@ mod tests {
             .await
             .unwrap();
         assert!(id > 0);
-        tokio::time::timeout(Duration::from_secs(2), delivered.notified()).await.unwrap();
+        vibevalley_kit::task::timeout(Duration::from_secs(2), delivered.notified()).await.unwrap();
         assert!(task.shutdown(Duration::from_secs(2)).await);
         service.close().await;
     }

@@ -191,7 +191,7 @@ where
         tokio::select! {
             biased;
             _ = cancel.cancelled() => return LoopExit::Cancelled,
-            _ = tokio::time::sleep(delay) => {}
+            _ = vibevalley_kit::task::sleep(delay) => {}
         }
     }
 
@@ -538,35 +538,10 @@ impl Server for RemoteServer {
     }
 
     fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> {
-        let (tx, rx) = tokio::sync::mpsc::channel::<LiveEvent>(LIVE_BROADCAST_CAP);
-        if let Some(mut live_rx) = self.subscribe_live() {
-            let cancel = self.shutdown.child_token();
-            vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-                loop {
-                    let event = tokio::select! {
-                        biased;
-                        _ = cancel.cancelled() => break,
-                        _ = tx.closed() => break,
-                        res = live_rx.recv() => match res {
-                            Ok(ev) => ev,
-                            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                                tracing::warn!(skipped, "remote_server.live broadcast lagged; skipped live events");
-                                continue;
-                            }
-                            Err(broadcast::error::RecvError::Closed) => break,
-                        },
-                    };
-                    match tx.try_send(event) {
-                        Ok(()) => {}
-                        Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                            tracing::warn!(capacity = LIVE_BROADCAST_CAP, "remote_server.live buffer full; disconnecting slow consumer");
-                            break;
-                        }
-                        Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => break,
-                    }
-                }
-            });
+        if let Some(live_rx) = self.subscribe_live() {
+            return vibevalley_kit::broadcast::bridge_to_mpsc("remote_server.live", live_rx, self.shutdown.child_token(), LIVE_BROADCAST_CAP);
         }
+        let (_tx, rx) = tokio::sync::mpsc::channel::<LiveEvent>(1);
         rx
     }
 
@@ -658,9 +633,8 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use tokio_util::codec::{FramedRead, LinesCodec};
-    use tokio_util::io::StreamReader;
     use vibevalley_kit::stream::StreamExt as _;
+    use vibevalley_kit::stream::{FramedRead, LinesCodec, StreamReader};
     use vibevalley_server::gateway::api::ServerExt;
 
     use serde_json::json;
@@ -731,7 +705,7 @@ mod tests {
     impl AuthedFake {
         fn wait_live_watchers(&self, what: &str, min: usize) {
             vibevalley_kit::rt::block_on(async {
-                tokio::time::timeout(Duration::from_secs(5), async {
+                vibevalley_kit::task::timeout(Duration::from_secs(5), async {
                     loop {
                         let notified = self.on_live.notified();
                         tokio::pin!(notified);
@@ -808,7 +782,7 @@ mod tests {
 
         fn wait_for(&self, what: &str, mut f: impl FnMut(&Self) -> bool) {
             vibevalley_kit::rt::block_on(async {
-                tokio::time::timeout(Duration::from_secs(5), async {
+                vibevalley_kit::task::timeout(Duration::from_secs(5), async {
                     loop {
                         let notified = self.notify.notified();
                         tokio::pin!(notified);
@@ -875,7 +849,7 @@ mod tests {
                     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, Infallible>>(2);
                     vibevalley_kit::task::spawn(async move {
                         let _ = tx.send(Ok(Bytes::from(part1))).await;
-                        tokio::time::sleep(Duration::from_millis(20)).await;
+                        vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
                         let _ = tx.send(Ok(Bytes::from(part2))).await;
                     });
                     let stream = vibevalley_kit::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|x| (x, rx)) });
@@ -887,7 +861,7 @@ mod tests {
 
         let remote = RemoteServer::new(format!("http://{addr}"), Secret::new("vv_dev_utf8_test"), None).unwrap();
         let mut live_rx = remote.live();
-        let received = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(5), live_rx.recv()).await })
+        let received = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(5), live_rx.recv()).await })
             .unwrap()
             .unwrap();
         match received {
@@ -1059,7 +1033,7 @@ mod tests {
         // 4. subscribe_slice SSE receives initial snapshot + live update cleanly.
         let mut sub = remote.subscribe_slice(SliceKind::Board).expect("remote slice subscription");
         let initial = vibevalley_kit::rt::block_on(async {
-            tokio::time::timeout(Duration::from_secs(5), async {
+            vibevalley_kit::task::timeout(Duration::from_secs(5), async {
                 loop {
                     let frame = sub.borrow_and_update(true);
                     if frame.seq >= 1 {
@@ -1078,7 +1052,7 @@ mod tests {
         fake.swap_bundle(next);
 
         let updated = vibevalley_kit::rt::block_on(async {
-            tokio::time::timeout(Duration::from_secs(5), async {
+            vibevalley_kit::task::timeout(Duration::from_secs(5), async {
                 loop {
                     let frame = sub.borrow_and_update(false);
                     if frame.seq >= 2 {
@@ -1100,7 +1074,7 @@ mod tests {
             .subscribe_typed::<vibevalley_protocol::BoardSlice>()
             .expect("remote typed board subscription");
         let typed_snap = vibevalley_kit::rt::block_on(async {
-            tokio::time::timeout(Duration::from_secs(5), async {
+            vibevalley_kit::task::timeout(Duration::from_secs(5), async {
                 loop {
                     let current = typed_board.borrow_and_update().clone();
                     if current.seq >= 2 {
@@ -1163,7 +1137,7 @@ mod tests {
             text: "hello remote".into(),
         });
         fake.push_live(expected_notice.clone());
-        let ev = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(5), live_rx.recv()).await })
+        let ev = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(5), live_rx.recv()).await })
             .unwrap()
             .unwrap();
         assert_eq!(ev, expected_notice);
@@ -1179,7 +1153,7 @@ mod tests {
         fake.emit("channel.follow", json!({ "seq": 10, "text": "ping" }));
         // Not a `ChannelEvent`: the relay drops it, and the next real event is the first one through.
         fake.emit("channel.follow", json!({ "_tag": "Reset" }));
-        let sub_ev = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(5), sub_rx.recv()).await })
+        let sub_ev = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(5), sub_rx.recv()).await })
             .unwrap()
             .unwrap();
         assert_eq!(sub_ev["_tag"], "Reset");

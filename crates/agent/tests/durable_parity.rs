@@ -285,7 +285,7 @@ async fn all_wait_modes_use_persisted_child_results() -> Result<()> {
         });
         sched.register("child", "finish", |_| async { Ok(Transition::Complete(Value::Null)) });
         let (parent, _) = sched.start(Task::new("family", "spawn")).await?;
-        let parked = tokio::time::timeout(MAX, seen.recv()).await.unwrap().unwrap();
+        let parked = vibevalley_kit::task::timeout(MAX, seen.recv()).await.unwrap().unwrap();
         if mode == WaitMode::AllSettled {
             sched.send_signal(&parked, "go", None, &Value::Null).await?;
         }
@@ -441,13 +441,13 @@ async fn cancellation_wakes_blocked_phase_and_ignores_late_completion() -> Resul
         let started = started.clone();
         async move {
             started.send(()).unwrap();
-            tokio::time::timeout(MAX, ctx.cancel_token().cancelled()).await.unwrap();
+            vibevalley_kit::task::timeout(MAX, ctx.cancel_token().cancelled()).await.unwrap();
             assert!(ctx.is_cancelled());
             Ok(Transition::Complete(json!("late")))
         }
     });
     let (task, _) = scheduler.start(Task::new("io", "run")).await?;
-    tokio::time::timeout(MAX, seen.recv()).await.unwrap().unwrap();
+    vibevalley_kit::task::timeout(MAX, seen.recv()).await.unwrap().unwrap();
     scheduler.abort(&task.id).await?;
     scheduler.close().await;
     let tid = task.id.clone();
@@ -486,7 +486,7 @@ async fn advancing_clock_wakes_sleepers_and_leaves_the_pool_free() -> Result<()>
         tasks.push(t.id);
     }
     let (last, _) = scheduler.start(Task::new("barrier", "done")).await?;
-    tokio::time::timeout(MAX, rx.recv()).await.unwrap().unwrap();
+    vibevalley_kit::task::timeout(MAX, rx.recv()).await.unwrap().unwrap();
     scheduler.wait(&last.id, MAX).await?;
     assert_eq!(
         s.read_async(|r| Box::pin(async move { r.tasks_by_status_async(TaskStatus::Sleeping).await }))
@@ -526,14 +526,14 @@ async fn wal_read_keeps_the_last_committed_snapshot_during_a_paired_write() -> R
                         held.send(()).unwrap();
                     }
                     if let Some(await_commit) = await_commit {
-                        tokio::time::timeout(MAX, await_commit).await.unwrap().unwrap();
+                        vibevalley_kit::task::timeout(MAX, await_commit).await.unwrap().unwrap();
                     }
                     Ok(())
                 })
             })
             .await
     });
-    tokio::time::timeout(MAX, started).await.unwrap().unwrap();
+    vibevalley_kit::task::timeout(MAX, started).await.unwrap().unwrap();
     assert_eq!(
         store
             .read_async(|r| Box::pin(async move { r.document_async("global", "desk", "pi.agent").await }))

@@ -175,7 +175,7 @@ impl<'a> Cmd<'a> {
             let ((), wait_out) = tokio::join!(write_stdin, child.wait_with_output());
             wait_out
         };
-        let out = match tokio::time::timeout(timeout, run).await {
+        let out = match vibevalley_kit::task::timeout(timeout, run).await {
             Ok(res) => res.map_err(|e| GitError::Io(e.to_string()))?,
             Err(_) => {
                 return Err(GitError::Command {

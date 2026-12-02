@@ -68,7 +68,7 @@ async fn read_paths_bypass_write_mutex_and_use_wal_read_pool() {
         assert_eq!(reader_chat.default_channel(), reader_gid);
     });
 
-    tokio::time::timeout(Duration::from_secs(2), reader)
+    vibevalley_kit::task::timeout(Duration::from_secs(2), reader)
         .await
         .expect("channel read paths must not block on AsyncMutex<Inner> or write_pool")
         .unwrap();
@@ -129,7 +129,7 @@ async fn channel_follow_and_reports_emit_reset_when_history_catch_up_fails() {
     let (follow_sink, mut follow_rx) = crate::context::Sink::with_default_capacity(vibevalley_kit::sync::CancellationToken::new());
     chat.follow(&cid, 0, follow_sink).unwrap();
     let follow_ev: vibevalley_protocol::ChannelEvent = serde_json::from_value(
-        tokio::time::timeout(Duration::from_secs(2), follow_rx.recv())
+        vibevalley_kit::task::timeout(Duration::from_secs(2), follow_rx.recv())
             .await
             .expect("follow must emit Reset instead of silently closing")
             .expect("expected Reset event on follow"),
@@ -140,7 +140,7 @@ async fn channel_follow_and_reports_emit_reset_when_history_catch_up_fails() {
     let (reports_sink, mut reports_rx) = crate::context::Sink::with_default_capacity(vibevalley_kit::sync::CancellationToken::new());
     chat.reports(None, reports_sink).unwrap();
     let reports_ev: vibevalley_protocol::ChannelEvent = serde_json::from_value(
-        tokio::time::timeout(Duration::from_secs(2), reports_rx.recv())
+        vibevalley_kit::task::timeout(Duration::from_secs(2), reports_rx.recv())
             .await
             .expect("reports must emit Reset instead of silently closing")
             .expect("expected Reset event on reports"),

@@ -37,7 +37,7 @@ async fn send_frame(ws: &mut WsStream, frame: &MachineWireFrame) {
 
 async fn recv_frame(ws: &mut WsStream) -> MachineWireFrame {
     let timeout = Duration::from_secs(10);
-    tokio::time::timeout(timeout, async {
+    vibevalley_kit::task::timeout(timeout, async {
         loop {
             match ws.recv().await {
                 Some(Ok(WsFrame::Text(text))) => return serde_json::from_str::<MachineWireFrame>(&text).unwrap(),
@@ -51,7 +51,7 @@ async fn recv_frame(ws: &mut WsStream) -> MachineWireFrame {
 }
 
 async fn accept_ws_with_auth(listener: &TcpListener, expected_bearer: &str) -> (WsStream, MachineHello) {
-    let (stream, _) = tokio::time::timeout(Duration::from_secs(10), listener.accept())
+    let (stream, _) = vibevalley_kit::task::timeout(Duration::from_secs(10), listener.accept())
         .await
         .expect("timed out waiting for WS accept")
         .unwrap();
@@ -286,7 +286,7 @@ fn machine_agent_reconnect_replays_missed_events_and_deduplicates_retried_inputs
         drop(ws1);
 
         // Wait briefly so the OAR turn finishes while disconnected, buffering events in the ring buffer.
-        tokio::time::sleep(Duration::from_millis(220)).await;
+        vibevalley_kit::task::sleep(Duration::from_millis(220)).await;
 
         // Connection #2: agent automatically reconnects and keeps the local OAR session alive!
         let (mut ws2, hello2) = accept_ws_with_auth(&listener, token).await;
@@ -651,7 +651,7 @@ struct MockControlPlaneState {
 }
 
 async fn recv_axum_frame(ws: &mut WebSocket) -> Option<MachineWireFrame> {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    vibevalley_kit::task::timeout(Duration::from_secs(10), async {
         loop {
             match ws.recv().await {
                 Some(Ok(AxumWsMessage::Text(text))) => return serde_json::from_str::<MachineWireFrame>(text.as_str()).ok(),

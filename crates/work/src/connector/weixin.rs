@@ -282,7 +282,7 @@ impl Weixin {
         match polled {
             Ok(status) => status,
             Err(_) => {
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                vibevalley_kit::task::sleep(Duration::from_secs(2)).await;
                 QrStatus::default()
             }
         }
@@ -312,7 +312,7 @@ impl Weixin {
                         state: ConnectorState::Verify,
                         qr: show.clone(),
                     });
-                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    vibevalley_kit::task::sleep(Duration::from_secs(1)).await;
                 }
                 "scaned_but_redirect" => {
                     if let Some(host) = status.redirect_host.filter(|h| !h.is_empty()) {
@@ -350,7 +350,7 @@ impl Weixin {
 
     /// Nothing within `within` reads as an empty answer.
     async fn updates(&self, keys: &Keys, buf: &str, within: Duration) -> Result<Updates, AppFailed> {
-        let polled = tokio::time::timeout(
+        let polled = vibevalley_kit::task::timeout(
             within,
             self.request::<Updates>(
                 "getupdates",
@@ -508,7 +508,8 @@ mod tests {
 
     #[tokio::test]
     async fn send_over_mock_http_handles_context_token_restricted_stale_and_64bit_id() {
-        use std::sync::{Arc, Mutex};
+        use std::sync::Arc;
+        use vibevalley_kit::sync::Mutex;
 
         use serde_json::Value;
         use vibevalley_kit::sync::CancellationToken;
@@ -533,7 +534,7 @@ mod tests {
                 async move {
                     let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).map(str::to_owned);
                     let json: Value = serde_json::from_slice(&body).unwrap();
-                    let mut guard = st.lock().unwrap();
+                    let mut guard = st.lock();
                     guard.captured.push((auth, json));
                     match guard.mode {
                         "restricted" => (StatusCode::TOO_MANY_REQUESTS, json!({ "ret": -2, "errmsg": "window closed" }).to_string()),
@@ -562,7 +563,7 @@ mod tests {
         let id = wx.send(&keys, "u@im.wechat", "【需要回复】请确认", "").await.unwrap();
         assert_eq!(id, "7445566778899001234");
         {
-            let guard = state.lock().unwrap();
+            let guard = state.lock();
             assert_eq!(guard.captured[0].0.as_deref(), Some("Bearer wx-secret-token"));
             assert!(guard.captured[0].1["msg"].get("context_token").is_none());
             assert_eq!(guard.captured[0].1["msg"]["to_user_id"], "u@im.wechat");
@@ -570,14 +571,14 @@ mod tests {
 
         // With reply context_token, context_token is sent.
         wx.send(&keys, "u@im.wechat", "带上下文", "ctx-99").await.unwrap();
-        assert_eq!(state.lock().unwrap().captured[1].1["msg"]["context_token"], "ctx-99");
+        assert_eq!(state.lock().captured[1].1["msg"]["context_token"], "ctx-99");
 
         // HTTP 429 / ret -2 maps to Restricted; ret -14 maps to Stale without leaking token.
-        state.lock().unwrap().mode = "restricted";
+        state.lock().mode = "restricted";
         let err = wx.send(&keys, "u@im.wechat", "hello", "").await.unwrap_err();
         assert_eq!(err.kind, FailedKind::Restricted);
 
-        state.lock().unwrap().mode = "stale";
+        state.lock().mode = "stale";
         let err = wx.send(&keys, "u@im.wechat", "hello", "").await.unwrap_err();
         assert_eq!(err.kind, FailedKind::Stale);
         assert!(!err.message.contains("wx-secret-token"));

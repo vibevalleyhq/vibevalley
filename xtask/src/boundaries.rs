@@ -34,6 +34,10 @@ pub enum BoundaryRule {
     NoDirectArcSwap,
     NoDirectTokioStream,
     NoDirectRustls,
+    NoDirectSha2,
+    NoDirectHex,
+    NoDirectSubtle,
+    NoDirectTokioUtil,
 }
 
 impl BoundaryRule {
@@ -60,6 +64,10 @@ impl BoundaryRule {
             Self::NoDirectArcSwap => "no-direct-arc-swap",
             Self::NoDirectTokioStream => "no-direct-tokio-stream",
             Self::NoDirectRustls => "no-direct-rustls",
+            Self::NoDirectSha2 => "no-direct-sha2",
+            Self::NoDirectHex => "no-direct-hex",
+            Self::NoDirectSubtle => "no-direct-subtle",
+            Self::NoDirectTokioUtil => "no-direct-tokio-util",
         }
     }
 }
@@ -581,6 +589,26 @@ fn check_no_direct_third_party_cargo_toml(file_path: &str, raw: &str, violations
             BoundaryRule::NoDirectRustls,
             "rustls",
             "Use `vibevalley_kit::net::install_default_tls()` instead of depending on `rustls` directly.",
+        ),
+        (
+            BoundaryRule::NoDirectSha2,
+            "sha2",
+            "Use `vibevalley_kit::crypt` (`sha256_hex`, `Sha256`, `Sha512`, `Digest`) instead of depending on `sha2` directly.",
+        ),
+        (
+            BoundaryRule::NoDirectHex,
+            "hex",
+            "Use `vibevalley_kit::crypt::{hex_encode, hex_decode}` instead of depending on `hex` directly.",
+        ),
+        (
+            BoundaryRule::NoDirectSubtle,
+            "subtle",
+            "Use `vibevalley_kit::crypt::constant_time_eq` instead of depending on `subtle` directly.",
+        ),
+        (
+            BoundaryRule::NoDirectTokioUtil,
+            "tokio-util",
+            "Use `vibevalley_kit::sync::CancellationToken` or `vibevalley_kit::stream::{StreamReader, SyncIoBridge, FramedRead, LinesCodec}` instead of depending on `tokio-util` directly.",
         ),
     ];
     let index = LineIndex::new(raw);
@@ -2043,7 +2071,7 @@ mod tests {
             ),
             sf(
                 "crates/server/Cargo.toml",
-                "[dependencies]\naxum = { workspace = true }\ntokio-stream = { workspace = true }\nrustls = { workspace = true }\n",
+                "[dependencies]\naxum = { workspace = true }\ntokio-stream = { workspace = true }\nrustls = { workspace = true }\nsha2 = { workspace = true }\nhex = { workspace = true }\nsubtle = { workspace = true }\ntokio-util = { workspace = true }\n",
             ),
             sf(
                 "apps/mac/Cargo.toml",
@@ -2062,6 +2090,10 @@ mod tests {
                 "no-direct-axum@crates/server/Cargo.toml:2",
                 "no-direct-tokio-stream@crates/server/Cargo.toml:3",
                 "no-direct-rustls@crates/server/Cargo.toml:4",
+                "no-direct-sha2@crates/server/Cargo.toml:5",
+                "no-direct-hex@crates/server/Cargo.toml:6",
+                "no-direct-subtle@crates/server/Cargo.toml:7",
+                "no-direct-tokio-util@crates/server/Cargo.toml:8",
                 "no-direct-reqwest@crates/work/Cargo.toml:2",
                 "no-direct-reqwest@crates/work/Cargo.toml:4",
                 "no-direct-arc-swap@crates/work/Cargo.toml:5",

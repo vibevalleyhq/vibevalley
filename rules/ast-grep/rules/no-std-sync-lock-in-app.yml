@@ -1,0 +1,33 @@
+id: no-std-sync-lock-in-app
+language: Rust
+severity: error
+message: "Direct `std::sync::{Mutex, RwLock}` is forbidden in app/service crates; use `vibevalley_kit::sync::{Mutex, RwLock}` (non-poisoning) instead."
+note: "See docs/subsystems/kit.md for `kit::sync::{Mutex, RwLock}`."
+files:
+  - "crates/server/src/**/*.rs"
+  - "crates/work/src/**/*.rs"
+  - "crates/execution/src/**/*.rs"
+  - "crates/note/src/**/*.rs"
+  - "crates/media/src/**/*.rs"
+  - "crates/farm/src/**/*.rs"
+  - "crates/agent/src/**/*.rs"
+  - "crates/cli/src/**/*.rs"
+  - "crates/machine/src/**/*.rs"
+  - "crates/oar/src/**/*.rs"
+  - "crates/realtime/src/**/*.rs"
+  - "crates/store-sql/src/**/*.rs"
+  - "apps/mac/src/**/*.rs"
+ignores:
+  - "crates/oar/src/bin/vv_test_fixture.rs"
+rule:
+  any:
+    - pattern: "use std::sync::Mutex;"
+    - pattern: "use std::sync::RwLock;"
+    - pattern: "std::sync::Mutex::$$$"
+    - pattern: "std::sync::RwLock::$$$"
+    - pattern:
+        context: "type _T = std::sync::Mutex<$T>;"
+        selector: generic_type
+    - pattern:
+        context: "type _T = std::sync::RwLock<$T>;"
+        selector: generic_type

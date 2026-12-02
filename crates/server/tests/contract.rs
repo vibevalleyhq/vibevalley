@@ -136,7 +136,7 @@ fn live_events_reach_every_receiver() {
     let (mut a, mut b) = (live.subscribe_live(), live.subscribe_live());
     live.publish_notice(0, NoticeLevel::Info, "hello");
     for rx in [&mut a, &mut b] {
-        let ev = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap() });
+        let ev = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap() });
         let e = serde_json::to_value(ev).unwrap();
         assert_eq!((e["type"].as_str(), e["text"].as_str()), (Some("notice"), Some("hello")));
     }
@@ -204,12 +204,13 @@ fn subscriptions_send_until_stopped_and_refuse_before_the_first_event() {
     let (id, mut rx) = router.subscribe("channel.follow", json!({ "id": general, "after": 0 })).unwrap();
     let sent = router.call_as(Caller::User, "channel.message.send", json!({ "id": general, "text": "hi" }));
     assert_eq!(sent.biz_code, 0, "{}", sent.message);
-    let first = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), rx.recv()).await })
+    let first = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(2), rx.recv()).await })
         .unwrap()
         .unwrap();
     assert_eq!(first["_tag"], "Message");
     router.unsubscribe(id);
-    let ended = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), async { while rx.recv().await.is_some() {} }).await });
+    let ended =
+        vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(2), async { while rx.recv().await.is_some() {} }).await });
     assert!(ended.is_ok());
     assert!(rx.is_closed());
     vibevalley_kit::rt::block_on(started.close());

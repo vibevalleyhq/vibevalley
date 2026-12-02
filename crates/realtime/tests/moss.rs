@@ -171,7 +171,11 @@ async fn a_call_over_a_real_socket_sets_up_plays_and_reports_receipts() {
     writer.send_async(&first).await.unwrap();
     let mut played = Duration::ZERO;
     let closed = loop {
-        let effects = match tokio::time::timeout(Duration::from_secs(5), reader.recv_async()).await.unwrap().unwrap() {
+        let effects = match vibevalley_kit::task::timeout(Duration::from_secs(5), reader.recv_async())
+            .await
+            .unwrap()
+            .unwrap()
+        {
             Incoming::Text(raw) => session.on_text(&raw).unwrap(),
             Incoming::Audio(audio) => session.on_binary(&audio).unwrap(),
             Incoming::Closed(c) => break c,

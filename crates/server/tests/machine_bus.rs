@@ -778,8 +778,8 @@ fn machine_attachment_fetch_and_system_wake_hook_work_end_to_end() {
         // Trigger `App::on_system_wake()` -> both subscribers wake AND connected machine gets an immediate MachinePing!
         started.on_system_wake();
         assert_eq!(started.ctx().task.wake_count(), 1);
-        tokio::time::timeout(Duration::from_secs(2), wake_a.changed()).await.unwrap().unwrap();
-        tokio::time::timeout(Duration::from_secs(2), wake_b.changed()).await.unwrap().unwrap();
+        vibevalley_kit::task::timeout(Duration::from_secs(2), wake_a.changed()).await.unwrap().unwrap();
+        vibevalley_kit::task::timeout(Duration::from_secs(2), wake_b.changed()).await.unwrap().unwrap();
         assert_eq!(*wake_a.borrow_and_update(), 1);
         assert_eq!(*wake_b.borrow_and_update(), 1);
 
@@ -789,7 +789,7 @@ fn machine_attachment_fetch_and_system_wake_hook_work_end_to_end() {
         }
 
         started.on_system_wake();
-        tokio::time::timeout(Duration::from_secs(2), wake_a.changed()).await.unwrap().unwrap();
+        vibevalley_kit::task::timeout(Duration::from_secs(2), wake_a.changed()).await.unwrap().unwrap();
         assert_eq!(*wake_a.borrow_and_update(), 2);
 
         let _ = ws.close().await;

@@ -1026,7 +1026,7 @@ mod engine_tests {
             {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
         }
         let settled = sessions.session_async("w1").await.unwrap();
         assert!(!settled.phase.is_working(), "{:?}", settled.phase);

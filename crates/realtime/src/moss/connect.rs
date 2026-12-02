@@ -78,7 +78,7 @@ pub async fn connect_async(url: &str, key: &Secret, cancel: &CancellationToken) 
 
 impl LiveWriter {
     pub async fn send_async(&mut self, frame: &LiveFrame) -> Result<(), Error> {
-        match tokio::time::timeout(SEND_TIMEOUT, self.0.send_text(frame.to_json())).await {
+        match vibevalley_kit::task::timeout(SEND_TIMEOUT, self.0.send_text(frame.to_json())).await {
             Err(_) => Err(Error::Timeout),
             Ok(Err(e)) => Err(Error::Network(format!("MOSS Live send failed: {e}"))),
             Ok(Ok(())) => Ok(()),
@@ -87,7 +87,7 @@ impl LiveWriter {
 
     /// One tagged uplink frame from [`super::Session::push_mic`].
     pub async fn send_binary_async(&mut self, frame: Vec<u8>) -> Result<(), Error> {
-        match tokio::time::timeout(SEND_TIMEOUT, self.0.send_binary(frame)).await {
+        match vibevalley_kit::task::timeout(SEND_TIMEOUT, self.0.send_binary(frame)).await {
             Err(_) => Err(Error::Timeout),
             Ok(Err(e)) => Err(Error::Network(format!("MOSS Live send failed: {e}"))),
             Ok(Ok(())) => Ok(()),
@@ -95,7 +95,7 @@ impl LiveWriter {
     }
 
     pub async fn close_async(mut self) {
-        let _ = tokio::time::timeout(Duration::from_millis(500), self.0.close()).await;
+        let _ = vibevalley_kit::task::timeout(Duration::from_millis(500), self.0.close()).await;
     }
 }
 

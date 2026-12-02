@@ -7,13 +7,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
 use vibevalley_kit::core::{ExponentialBackoff, RetryPolicy};
+use vibevalley_kit::crypt::{Digest, Sha256};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
@@ -175,7 +175,7 @@ async fn sleep_or_cancel(cancel: &CancellationToken, d: Duration) -> bool {
     tokio::select! {
         biased;
         _ = cancel.cancelled() => true,
-        _ = tokio::time::sleep(d) => false,
+        _ = vibevalley_kit::task::sleep(d) => false,
     }
 }
 
@@ -712,7 +712,7 @@ impl Bridge {
                     biased;
                     _ = cancel.cancelled() => Step::Stopped,
                     _ = notified => Step::Woke,
-                    _ = tokio::time::sleep(wait_for) => Step::TimedOut,
+                    _ = vibevalley_kit::task::sleep(wait_for) => Step::TimedOut,
                 };
                 match step {
                     Step::Stopped => break,
@@ -1011,7 +1011,7 @@ impl Bridge {
             let Some(left) = deadline.checked_duration_since(now_inst) else {
                 break;
             };
-            if tokio::time::timeout(left, notified).await.is_err() {
+            if vibevalley_kit::task::timeout(left, notified).await.is_err() {
                 break;
             }
         }

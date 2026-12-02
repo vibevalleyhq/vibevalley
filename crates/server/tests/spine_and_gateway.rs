@@ -552,7 +552,7 @@ fn state_feed_batch_flush_eliminates_four_times_read_amplification_and_defers_wa
     let before_lazy = started.ctx().service.query_metrics().snapshot().total_queries;
     let seq_lazy = started.ctx().mark_dirty(SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM);
     vibevalley_kit::rt::block_on(async {
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
     });
     assert_eq!(
         started.ctx().service.query_metrics().snapshot().total_queries,
@@ -580,7 +580,7 @@ fn state_feed_batch_flush_eliminates_four_times_read_amplification_and_defers_wa
             .any(|k| started.ctx().feed.feed(k).seq() < seq_prime)
         {
             assert!(tokio::time::Instant::now() < deadline, "leading prime timed out");
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            vibevalley_kit::task::sleep(Duration::from_millis(5)).await;
         }
     });
 

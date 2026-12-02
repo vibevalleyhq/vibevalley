@@ -178,29 +178,28 @@ impl Server for LateServer {
                 return;
             }
             let Some(server) = cell.get() else { return };
-            if let Some(mut live_rx) = server.subscribe_live() {
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = tx.closed() => break,
-                        res = live_rx.recv() => match res {
-                            Ok(ev) => {
-                                match tx.try_send(ev) {
-                                    Ok(()) => {}
-                                    Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                                        tracing::warn!("late_server.live buffer full; disconnecting slow consumer");
-                                        break;
-                                    }
-                                    Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => break,
+            if let Some(live_rx) = server.subscribe_live() {
+                let tx_send = tx.clone();
+                tokio::select! {
+                    biased;
+                    () = tx.closed() => {}
+                    () = vibevalley_kit::broadcast::run_subscribe_loop(
+                        "late_server.live",
+                        live_rx,
+                        vibevalley_kit::sync::CancellationToken::new(),
+                        |_| std::future::ready(true),
+                        move |ev| {
+                            let keep_going = match tx_send.try_send(ev) {
+                                Ok(()) => true,
+                                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                                    tracing::warn!("late_server.live buffer full; disconnecting slow consumer");
+                                    false
                                 }
-                            }
-                            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                                tracing::warn!(skipped, "late_server.live broadcast lagged; skipped live events");
-                                continue;
-                            }
-                            Err(broadcast::error::RecvError::Closed) => break,
+                                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => false,
+                            };
+                            std::future::ready(keep_going)
                         },
-                    }
+                    ) => {}
                 }
             } else {
                 let mut from = server.live();
@@ -291,7 +290,7 @@ mod tests {
 
         fn wait_for(&self, what: &str, mut f: impl FnMut(&Self) -> bool) {
             vibevalley_kit::rt::block_on(async {
-                tokio::time::timeout(Duration::from_secs(3), async {
+                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.notify.notified();
                         tokio::pin!(notified);
@@ -326,7 +325,7 @@ mod tests {
 
         fn wait_live_watchers(&self, what: &str, expected: usize) {
             vibevalley_kit::rt::block_on(async {
-                tokio::time::timeout(Duration::from_secs(3), async {
+                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.on_live.notified();
                         tokio::pin!(notified);
@@ -344,7 +343,7 @@ mod tests {
 
         fn wait_subscribers(&self, what: &str, expected: usize) {
             vibevalley_kit::rt::block_on(async {
-                tokio::time::timeout(Duration::from_secs(3), async {
+                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.on_subscribe.notified();
                         tokio::pin!(notified);
@@ -430,7 +429,7 @@ mod tests {
                 }
             });
             stop.cancel();
-            tokio::time::timeout(Duration::from_secs(2), task).await.unwrap().unwrap()
+            vibevalley_kit::task::timeout(Duration::from_secs(2), task).await.unwrap().unwrap()
         });
         assert!(finished);
         release.send(()).unwrap();
@@ -449,12 +448,12 @@ mod tests {
         vibevalley_kit::rt::block_on(async {
             let late_sub = Arc::clone(&late);
             let sub_task = vibevalley_kit::task::spawn(async move { late_sub.subscribe_slice_async(SliceKind::Board).await });
-            tokio::time::sleep(Duration::from_millis(15)).await;
+            vibevalley_kit::task::sleep(Duration::from_millis(15)).await;
             assert!(!sub_task.is_finished(), "no frame before the server is up");
             go_tx.send(()).unwrap();
             let env = Arc::clone(&late).call_with_async(CallerContext::local(), "issue.list".into(), json!({})).await;
             assert_eq!(env.data, Some(json!([])));
-            let mut sub = tokio::time::timeout(Duration::from_secs(5), sub_task).await.unwrap().unwrap().unwrap();
+            let mut sub = vibevalley_kit::task::timeout(Duration::from_secs(5), sub_task).await.unwrap().unwrap().unwrap();
             let frame = sub.borrow_and_update(true);
             assert_eq!(frame.seq, 4);
             let val: Value = serde_json::from_str(&frame.json).unwrap();
@@ -585,7 +584,7 @@ mod tests {
             });
 
             // Yield briefly to confirm pre-attach call stays pending until attach().
-            tokio::time::sleep(Duration::from_millis(15)).await;
+            vibevalley_kit::task::sleep(Duration::from_millis(15)).await;
             assert!(!pre_task.is_finished(), "pre-attach call_with_async should await readiness");
 
             late.attach(Arc::new(AsyncCallOnlyServer(fake.clone())));

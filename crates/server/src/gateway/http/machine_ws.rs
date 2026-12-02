@@ -63,6 +63,7 @@ async fn handle_socket(
     let (mut ws_tx, mut ws_rx) = ServerWs::new(socket).split();
     let (in_tx, in_rx) = tokio::sync::mpsc::channel::<MachineWireFrame>(WS_CHANNEL_CAPACITY);
     let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<MachineWireFrame>(WS_CHANNEL_CAPACITY);
+    let conn_tasks = vibevalley_kit::task::TaskGroup::new();
 
     bus.accept_connection(MachineConnection {
         device,
@@ -113,7 +114,7 @@ async fn handle_socket(
                             let srv = server.clone();
                             let bus_ref = bus.clone();
                             let tx = out_tx.clone();
-                            vibevalley_kit::task::spawn(async move {
+                            conn_tasks.spawn_named("machine.ws.mcp_tunnel", async move {
                                 let resp = bus_ref.mcp_tunnel_async(srv.mcp(), req).await;
                                 let _ = tx.send(MachineWireFrame::MachineMcpResponse(resp)).await;
                             });
@@ -154,4 +155,5 @@ async fn handle_socket(
 
     drop(in_tx);
     drop(out_tx);
+    let _ = conn_tasks.shutdown(Duration::from_secs(2)).await;
 }

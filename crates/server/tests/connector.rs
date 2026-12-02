@@ -167,7 +167,7 @@ where
 
 /// The next frame, `Ok(None)` on 10 ms poll timeout, `Err(())` once the socket is closed.
 async fn next_frame(socket: &mut WsStream) -> Result<Option<WsFrame>, ()> {
-    match tokio::time::timeout(Duration::from_millis(10), socket.recv()).await {
+    match vibevalley_kit::task::timeout(Duration::from_millis(10), socket.recv()).await {
         Ok(Some(Ok(frame))) => Ok(Some(frame)),
         Ok(Some(Err(_)) | None) => Err(()),
         Err(_) => Ok(None),
@@ -897,7 +897,7 @@ fn what_weixin_refuses_waits_then_goes_out_later_or_is_withdrawn() {
         tokio::pin!(notified);
         notified.as_mut().enable();
         assert_eq!(world.by("weixin").len(), 2);
-        let _ = tokio::time::timeout(Duration::from_millis(400), notified).await;
+        let _ = vibevalley_kit::task::timeout(Duration::from_millis(400), notified).await;
     });
     assert_eq!(world.by("weixin").len(), 2);
 

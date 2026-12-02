@@ -2,7 +2,7 @@
 
 pub use crate::Kit;
 pub use crate::app::{Application, ApplicationBuilder, Lifecycle, ServiceProvider, ShutdownPhase};
-pub use crate::broadcast::{BoundedSink, Broadcaster, LagGuard, RecvOutcome, subscribe_loop, subscribe_loop_resync};
+pub use crate::broadcast::{BoundedSink, Broadcaster, LagGuard, RecvOutcome, bridge_to_mpsc, run_subscribe_loop, subscribe_loop, subscribe_loop_resync};
 pub use crate::cache::Cache;
 pub use crate::core::{Clock, DirtyMask, ErrorClass, RetryPolicy, Secret, SharedClock, sleep_cancelable};
 #[cfg(feature = "db-sql")]

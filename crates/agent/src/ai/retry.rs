@@ -68,7 +68,7 @@ pub async fn sleep_interruptible(duration: Duration, cancel: &CancelToken) -> bo
     tokio::select! {
         biased;
         () = cancel.cancelled() => false,
-        () = tokio::time::sleep(duration) => true,
+        () = vibevalley_kit::task::sleep(duration) => true,
     }
 }
 

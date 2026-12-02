@@ -102,7 +102,7 @@ pub async fn preempt_for_call() {
         return;
     }
     let _ = stop(None);
-    let deadline = tokio::time::sleep(Duration::from_secs(1));
+    let deadline = vibevalley_kit::task::sleep(Duration::from_secs(1));
     tokio::pin!(deadline);
     loop {
         if playback().lock().state.phase == Phase::Idle && !crate::audio::output_reserved() {
@@ -148,7 +148,7 @@ async fn wait_capacity(cancel: &CancellationToken, output: &impl Output, seconds
         tokio::select! {
             biased;
             _ = cancel.cancelled() => return Ok(false),
-            _ = tokio::time::sleep(Duration::from_millis(20)) => {}
+            _ = vibevalley_kit::task::sleep(Duration::from_millis(20)) => {}
         }
     }
     Ok(!cancel.is_cancelled())
@@ -219,7 +219,7 @@ async fn play(mut claim: Claim, cancel: CancellationToken, output: &mut impl Out
                     tokio::select! {
                         biased;
                         _ = cancel.cancelled() => return Ok(()),
-                        _ = tokio::time::sleep(Duration::from_millis(20)) => {}
+                        _ = vibevalley_kit::task::sleep(Duration::from_millis(20)) => {}
                     }
                 }
                 return Ok(());
@@ -332,7 +332,7 @@ mod tests {
                 play(claim, task_cancel, &mut output, || {}).await.unwrap();
                 output.bytes
             });
-            tokio::time::timeout(Duration::from_secs(5), reached.recv()).await.unwrap().unwrap();
+            vibevalley_kit::task::timeout(Duration::from_secs(5), reached.recv()).await.unwrap().unwrap();
             cancel.cancel();
             assert_eq!(worker.await.unwrap(), 0);
             assert!(gone.load(Ordering::SeqCst));

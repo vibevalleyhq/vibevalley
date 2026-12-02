@@ -187,13 +187,13 @@ pub async fn reap_process_group(child: &mut Child, pid: u32, grace: Duration) ->
         return child.wait().await.ok();
     };
     let _ = killpg(pgid, Signal::SIGTERM);
-    let leader_status = match tokio::time::timeout(grace, child.wait()).await {
+    let leader_status = match vibevalley_kit::task::timeout(grace, child.wait()).await {
         Ok(res) => Some(res.ok()),
         Err(_) => None,
     };
     if let Some(status) = leader_status {
         if killpg(pgid, None) != Err(Errno::ESRCH) {
-            tokio::time::sleep(GRANDCHILD_SETTLE).await;
+            vibevalley_kit::task::sleep(GRANDCHILD_SETTLE).await;
             if killpg(pgid, None) != Err(Errno::ESRCH) {
                 let _ = killpg(pgid, Signal::SIGKILL);
             }
@@ -236,7 +236,7 @@ pub async fn reap_orphan_process_group(pgid: u32, grace: Duration) -> bool {
         if now >= deadline {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50).min(deadline - now)).await;
+        vibevalley_kit::task::sleep(Duration::from_millis(50).min(deadline - now)).await;
     }
     let _ = killpg(pgid, Signal::SIGKILL);
     true
@@ -757,7 +757,7 @@ impl LineChild {
                         && let Some(pgid) = pgid_of(pid)
                         && killpg(pgid, None) != Err(Errno::ESRCH)
                     {
-                        tokio::time::sleep(GRANDCHILD_SETTLE).await;
+                        vibevalley_kit::task::sleep(GRANDCHILD_SETTLE).await;
                         if killpg(pgid, None) != Err(Errno::ESRCH) {
                             let _ = killpg(pgid, Signal::SIGKILL);
                         }
@@ -778,7 +778,7 @@ impl LineChild {
                             reaper_inner.stdin.lock().await.take();
                             status
                         }
-                        _ = tokio::time::sleep(STDOUT_EOF_EXIT_GRACE) => {
+                        _ = vibevalley_kit::task::sleep(STDOUT_EOF_EXIT_GRACE) => {
                             let status = reap_process_group(&mut child, pid, Duration::from_millis(500)).await;
                             reaper_inner.stdin.lock().await.take();
                             status
@@ -899,9 +899,9 @@ mod tests {
     use super::*;
 
     async fn wait_until_dead(pid: i32, timeout: Duration) {
-        tokio::time::timeout(timeout, async {
+        vibevalley_kit::task::timeout(timeout, async {
             while nix::sys::signal::kill(Pid::from_raw(pid), None) != Err(Errno::ESRCH) {
-                tokio::time::sleep(Duration::from_millis(10)).await;
+                vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
@@ -934,7 +934,7 @@ mod tests {
         )
         .unwrap();
 
-        let (code, stderr) = tokio::time::timeout(Duration::from_secs(5), exit_rx).await.unwrap().unwrap();
+        let (code, stderr) = vibevalley_kit::task::timeout(Duration::from_secs(5), exit_rx).await.unwrap().unwrap();
         let mut lines = Vec::new();
         while let Ok(line) = line_rx.try_recv() {
             lines.push(line);
@@ -970,7 +970,7 @@ mod tests {
             |_, _| async {},
         )
         .unwrap();
-        let grandchild_pid = tokio::time::timeout(Duration::from_secs(5), pid_rx.recv()).await.unwrap().unwrap();
+        let grandchild_pid = vibevalley_kit::task::timeout(Duration::from_secs(5), pid_rx.recv()).await.unwrap().unwrap();
         child.kill().await;
         wait_until_dead(grandchild_pid, Duration::from_secs(2)).await;
 
@@ -997,7 +997,7 @@ mod tests {
             |_, _| async {},
         )
         .unwrap();
-        let orphan_grandchild = tokio::time::timeout(Duration::from_secs(5), drop_rx.recv()).await.unwrap().unwrap();
+        let orphan_grandchild = vibevalley_kit::task::timeout(Duration::from_secs(5), drop_rx.recv()).await.unwrap().unwrap();
         drop(orphan);
         wait_until_dead(orphan_grandchild, Duration::from_secs(4)).await;
     }

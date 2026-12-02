@@ -501,7 +501,7 @@ impl Client {
         };
 
         match timeout {
-            Some(dur) => tokio::time::timeout(dur, stream)
+            Some(dur) => vibevalley_kit::task::timeout(dur, stream)
                 .await
                 .map_err(|_| Failure::new(exit::OTHER, "Timeout", "timed out waiting for server event"))?,
             None => stream.await,

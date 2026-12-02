@@ -302,7 +302,7 @@ impl TokenCache {
 
 /// `work` with a deadline; past it, what `late` says.
 pub async fn timed<T>(within: Duration, late: impl FnOnce() -> AppFailed, work: impl Future<Output = Result<T, AppFailed>>) -> Result<T, AppFailed> {
-    match tokio::time::timeout(within, work).await {
+    match vibevalley_kit::task::timeout(within, work).await {
         Ok(done) => done,
         Err(_) => Err(late()),
     }

@@ -92,8 +92,7 @@ pub struct Account {
 }
 
 pub fn fingerprint(key: &str) -> String {
-    use sha2::Digest;
-    sha2::Sha256::digest(key.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    vibevalley_kit::crypt::sha256_hex(key.as_bytes())
 }
 
 /// Reads a response body up to `max` bytes, aborting if `stop` fires.

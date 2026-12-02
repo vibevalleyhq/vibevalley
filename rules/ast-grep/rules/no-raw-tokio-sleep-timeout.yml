@@ -1,0 +1,16 @@
+id: no-raw-tokio-sleep-timeout
+language: Rust
+severity: error
+message: "Direct `tokio::time::sleep` / `tokio::time::timeout` is forbidden outside `crates/kit`; use `vibevalley_kit::task::{sleep, timeout}` instead."
+note: "See docs/subsystems/kit.md for the unified `kit::task` timing surface."
+files:
+  - "crates/**/*.rs"
+  - "apps/**/*.rs"
+ignores:
+  - "crates/kit/**"
+rule:
+  any:
+    - pattern: "tokio::time::sleep($$$)"
+    - pattern: "tokio::time::timeout($$$)"
+    - pattern: "use tokio::time::sleep;"
+    - pattern: "use tokio::time::timeout;"

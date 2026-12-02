@@ -162,7 +162,7 @@ impl Runtime for BlockingRuntime {
         Box::pin(async move {
             let _ = self.entered.send(()).await;
             let mut rx = self.release.lock().await;
-            let _ = tokio::time::timeout(Duration::from_secs(15), rx.recv()).await;
+            let _ = vibevalley_kit::task::timeout(Duration::from_secs(15), rx.recv()).await;
             drop(rx);
             ScriptedRuntime::demo().open(opts).await
         })
@@ -212,7 +212,7 @@ fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
         "Chat::say blocked on slow direct wakeup: {:?}",
         started_at.elapsed()
     );
-    vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(5), entered_rx.recv()).await })
+    vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(5), entered_rx.recv()).await })
         .ok()
         .flatten()
         .expect("direct talk lane entered BlockingRuntime::open");
@@ -405,7 +405,7 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
 
     // First message enters BlockingRuntime::open so the lane thread is busy before second is claimed.
     call("channel.message.send", json!({ "id": direct, "text": "第一条", "sendKey": "mb-1" }));
-    vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(5), entered_rx.recv()).await })
+    vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(5), entered_rx.recv()).await })
         .ok()
         .flatten()
         .unwrap();

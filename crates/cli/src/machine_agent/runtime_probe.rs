@@ -61,7 +61,7 @@ async fn probe_single_runtime(runtime: &Arc<dyn Runtime>) -> MachineRuntimeSumma
     let label = runtime.display_name().to_string();
     let caps = runtime.capabilities();
 
-    let installation = tokio::time::timeout(RUNTIME_PROBE_TIMEOUT, runtime.installation())
+    let installation = vibevalley_kit::task::timeout(RUNTIME_PROBE_TIMEOUT, runtime.installation())
         .await
         .unwrap_or(oar::Installation::NotInstalled);
     let available = matches!(installation, oar::Installation::Available { .. });
