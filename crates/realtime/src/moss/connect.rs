@@ -60,7 +60,7 @@ pub struct LiveReader(WsReceiver);
 /// Opens `url` with the key in the `Authorization` header; MOSS refuses keys in the query.
 pub async fn connect_async(url: &str, key: &Secret, cancel: &CancellationToken) -> Result<(LiveWriter, LiveReader), Error> {
     let socket = vibevalley_kit::ws::connect(url)
-        .bearer_secret(key)
+        .bearer(key)
         .timeout(CONNECT_TIMEOUT)
         .cancel(cancel)
         .connect()

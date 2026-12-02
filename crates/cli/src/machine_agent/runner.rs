@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use vibevalley_kit::core::OptionStrExt;
 use vibevalley_kit::sync::{CancellationToken, Mutex};
 use vibevalley_kit::time::DurationExt;
 use vibevalley_kit::ws::{WsError, WsFrame, WsStream};
@@ -59,7 +60,7 @@ fn prepare_session_dir(root: &Path, session_id: &str) -> Result<PathBuf, String>
 /// Resolves the session working directory: starts in `explicit` when provided and valid on this host,
 /// otherwise creates a neutral isolated directory under `<root>/sessions/<session_id>` (returns `(path, created_neutral)`).
 fn resolve_session_workdir(root: &Path, session_id: &str, explicit: Option<&str>) -> Result<(PathBuf, bool), String> {
-    if let Some(dir) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(dir) = explicit.trimmed_non_empty() {
         let candidate = PathBuf::from(dir);
         if candidate.is_absolute() {
             if candidate.is_dir() {
@@ -81,6 +82,46 @@ fn resolve_session_workdir(root: &Path, session_id: &str, explicit: Option<&str>
     }
     let neutral = prepare_session_dir(root, session_id)?;
     Ok((neutral, true))
+}
+
+struct TempDirGuard(Option<PathBuf>);
+
+impl TempDirGuard {
+    fn new(dir: Option<PathBuf>) -> Self {
+        Self(dir)
+    }
+
+    fn disarm(&mut self) -> Option<PathBuf> {
+        self.0.take()
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        if let Some(dir) = self.0.take() {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}
+
+fn session_opened_ok(request_id: String, session_id: String, workdir: &Path) -> MachineWireFrame {
+    MachineWireFrame::MachineSessionOpened(MachineSessionOpened {
+        request_id,
+        session_id,
+        ok: true,
+        workdir: Some(workdir.display().to_string()),
+        error: None,
+    })
+}
+
+fn session_opened_err(request_id: String, session_id: String, error: String) -> MachineWireFrame {
+    MachineWireFrame::MachineSessionOpened(MachineSessionOpened {
+        request_id,
+        session_id,
+        ok: false,
+        workdir: None,
+        error: Some(error),
+    })
 }
 
 /// Execution-host daemon connecting outbound to `/api/v1/machine/ws` and serving local OAR runtimes.
@@ -269,24 +310,16 @@ impl MachineAgent {
 
     fn handle_session_open(&self, req: MachineSessionOpen) {
         if let Some(existing) = self.sessions.lock().get(&req.session_id).cloned() {
-            self.transport.send(MachineWireFrame::MachineSessionOpened(MachineSessionOpened {
-                request_id: req.request_id,
-                session_id: req.session_id,
-                ok: true,
-                workdir: Some(existing.workdir.display().to_string()),
-                error: None,
-            }));
+            self.transport.send(session_opened_ok(req.request_id, req.session_id, &existing.workdir));
             return;
         }
 
         let Some(runtime) = self.registry.get(&req.runtime_id) else {
-            self.transport.send(MachineWireFrame::MachineSessionOpened(MachineSessionOpened {
-                request_id: req.request_id,
-                session_id: req.session_id,
-                ok: false,
-                workdir: None,
-                error: Some(format!("runtime `{}` is not available on machine `{}`", req.runtime_id, self.config.machine_id)),
-            }));
+            self.transport.send(session_opened_err(
+                req.request_id,
+                req.session_id,
+                format!("runtime `{}` is not available on machine `{}`", req.runtime_id, self.config.machine_id),
+            ));
             return;
         };
 
@@ -310,32 +343,17 @@ impl MachineAgent {
             let (workdir, created_neutral) = match prepared {
                 Ok(Ok(pair)) => pair,
                 Ok(Err(err)) => {
-                    transport.send(MachineWireFrame::MachineSessionOpened(MachineSessionOpened {
-                        request_id: req.request_id,
-                        session_id: req.session_id,
-                        ok: false,
-                        workdir: None,
-                        error: Some(err),
-                    }));
+                    transport.send(session_opened_err(req.request_id, req.session_id, err));
                     return;
                 }
                 Err(join_err) => {
-                    transport.send(MachineWireFrame::MachineSessionOpened(MachineSessionOpened {
-                        request_id: req.request_id,
-                        session_id: req.session_id,
-                        ok: false,
-                        workdir: None,
-                        error: Some(format!("workdir task panicked: {join_err}")),
-                    }));
+                    transport.send(session_opened_err(req.request_id, req.session_id, format!("workdir task panicked: {join_err}")));
                     return;
                 }
             };
-            let ephemeral_dir = (ephemeral && created_neutral).then(|| workdir.clone());
+            let mut ephemeral_guard = TempDirGuard::new((ephemeral && created_neutral).then(|| workdir.clone()));
 
             if cancel.is_cancelled() {
-                if let Some(dir) = &ephemeral_dir {
-                    let _ = fs::remove_dir_all(dir);
-                }
                 return;
             }
 
@@ -350,22 +368,13 @@ impl MachineAgent {
             {
                 Ok(proxy) => proxy,
                 Err(err) => {
-                    if let Some(dir) = &ephemeral_dir {
-                        let _ = fs::remove_dir_all(dir);
-                    }
-                    transport.send(MachineWireFrame::MachineSessionOpened(MachineSessionOpened {
-                        request_id: req.request_id,
-                        session_id: req.session_id,
-                        ok: false,
-                        workdir: None,
-                        error: Some(err),
-                    }));
+                    transport.send(session_opened_err(req.request_id, req.session_id, err));
                     return;
                 }
             };
 
             let mut headers = Vec::new();
-            if let Some(tok) = req.mcp_session_token.as_deref().filter(|t| !t.is_empty()) {
+            if let Some(tok) = req.mcp_session_token.trimmed_non_empty() {
                 headers.push(("authorization".to_string(), format!("Bearer {tok}")));
             }
             let mcp_server = McpServer::Http {
@@ -377,20 +386,20 @@ impl MachineAgent {
             let refused = runtime.refused_options();
             let mut opts = SessionOptions {
                 cwd: workdir.clone(),
-                model: req.model.clone().filter(|s| !s.trim().is_empty()),
+                model: req.model.trimmed_non_empty().map(str::to_owned),
                 permission_mode: PermissionMode::Bypass,
                 env: req.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
                 mcp_servers: vec![mcp_server],
                 ..Default::default()
             };
-            if let Some(prompt) = req.system_prompt.clone().filter(|s| !s.trim().is_empty()) {
+            if let Some(prompt) = req.system_prompt.trimmed_non_empty().map(str::to_owned) {
                 if !refused.contains(&RefusableOption::SystemPrompt) {
                     opts.system_prompt = Some(prompt);
                 } else if !refused.contains(&RefusableOption::AppendSystemPrompt) {
                     opts.append_system_prompt = Some(prompt);
                 }
             }
-            if let Some(effort) = req.effort.clone().filter(|s| !s.trim().is_empty())
+            if let Some(effort) = req.effort.trimmed_non_empty().map(str::to_owned)
                 && !refused.contains(&RefusableOption::Effort)
             {
                 opts.effort = Some(effort);
@@ -400,16 +409,7 @@ impl MachineAgent {
                 Ok(session) => session,
                 Err(err) => {
                     proxy.shutdown();
-                    if let Some(dir) = &ephemeral_dir {
-                        let _ = fs::remove_dir_all(dir);
-                    }
-                    transport.send(MachineWireFrame::MachineSessionOpened(MachineSessionOpened {
-                        request_id: req.request_id,
-                        session_id: req.session_id,
-                        ok: false,
-                        workdir: None,
-                        error: Some(err.to_string()),
-                    }));
+                    transport.send(session_opened_err(req.request_id, req.session_id, err.to_string()));
                     return;
                 }
             };
@@ -417,9 +417,6 @@ impl MachineAgent {
             if cancel.is_cancelled() {
                 proxy.shutdown();
                 oar_session.dispose().await;
-                if let Some(dir) = &ephemeral_dir {
-                    let _ = fs::remove_dir_all(dir);
-                }
                 return;
             }
 
@@ -427,20 +424,14 @@ impl MachineAgent {
             let managed = Arc::new(ManagedSession::new(
                 req.session_id.clone(),
                 workdir.clone(),
-                ephemeral_dir,
+                ephemeral_guard.disarm(),
                 oar_session,
                 Some(proxy),
             ));
             sessions.lock().insert(req.session_id.clone(), managed.clone());
 
             // Emit `MachineSessionOpened` BEFORE spawning the event pump so the server always sees Opened before seq=1.
-            transport.send(MachineWireFrame::MachineSessionOpened(MachineSessionOpened {
-                request_id: req.request_id,
-                session_id: req.session_id,
-                ok: true,
-                workdir: Some(workdir.display().to_string()),
-                error: None,
-            }));
+            transport.send(session_opened_ok(req.request_id, req.session_id, &workdir));
 
             tasks.spawn_named("machine.session.events", async move {
                 loop {

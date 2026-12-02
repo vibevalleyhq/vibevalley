@@ -458,7 +458,7 @@ pub(crate) fn install_in(
             .args(["--force", "--sign", "-"])
             .arg(&bundle_path)
             .timeout(SUBPROCESS_TIMEOUT)
-            .run_ok(),
+            .run(),
     )
     .map_err(|e| format!("codesign {}: {e}", bundle_path.display()))?;
 

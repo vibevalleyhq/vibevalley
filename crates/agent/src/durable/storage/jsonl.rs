@@ -228,7 +228,9 @@ fn write_atomic(path: &Path, lines: &[&str], _fsync: bool) -> Result<()> {
         buf.extend_from_slice(line.as_bytes());
         buf.push(b'\n');
     }
-    vibevalley_kit::fs::write_atomic_sync(path, &buf).map_err(|e| Error::Invalid(format!("write {}: {e}", path.display())))
+    vibevalley_kit::fs::WriteFile::new(path)
+        .bytes_sync(&buf)
+        .map_err(|e| Error::Invalid(format!("write {}: {e}", path.display())))
 }
 
 fn load_and_maybe_repair(dir: &Path, opts: JsonlOptions) -> Result<(MemoryState, u64, DiskStamp)> {

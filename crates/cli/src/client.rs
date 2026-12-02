@@ -89,7 +89,10 @@ const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_JSON_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 
 pub(crate) fn build_http_client(server: &str) -> kit_http::Client {
-    let mut builder = kit_http::Client::builder().connect_timeout(5.seconds());
+    let mut builder = kit_http::Client::builder()
+        .connect_timeout(5.seconds())
+        .max_body(MAX_JSON_RESPONSE_BYTES)
+        .max_err_body(MAX_JSON_RESPONSE_BYTES);
     if vibevalley_kit::net::is_loopback_url(server) {
         builder = builder.no_proxy();
     }
@@ -212,11 +215,7 @@ pub fn resolve_target(
 }
 
 fn attach_headers(req: kit_http::RequestBuilder, token: Option<&Secret>) -> kit_http::RequestBuilder {
-    let req = req.header("x-vibevalley-client", "cli");
-    match token.filter(|t| !t.is_empty()) {
-        Some(secret) => req.bearer_auth(secret.expose()),
-        None => req,
-    }
+    req.header("x-vibevalley-client", "cli").bearer(token.map(Secret::expose))
 }
 
 /// Pooled HTTP client shared across a single CLI invocation.
@@ -350,7 +349,7 @@ impl Client {
             .await
             .map_err(|e| unreachable(&self.server, e))?;
         let status = response.status();
-        let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.map_err(|e| unreachable(&self.server, e))?;
+        let text = response.text().await.map_err(|e| unreachable(&self.server, e))?;
         decode_envelope(status, &text)
     }
 
@@ -363,7 +362,7 @@ impl Client {
             .await
             .map_err(|e| unreachable(&self.server, e))?;
         let status = response.status();
-        let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.map_err(|e| unreachable(&self.server, e))?;
+        let text = response.text().await.map_err(|e| unreachable(&self.server, e))?;
         if matches!(status, 404 | 405) {
             return self.ask::<ops::ServerHealthGet>(&()).await;
         }
@@ -399,7 +398,7 @@ impl Client {
     pub async fn get_text(&self, path: &str) -> Result<String, Failure> {
         let url = self.url(path);
         attach_headers(self.http.get(&url).header("accept", "application/json"), self.token.as_ref())
-            .send_text(MAX_JSON_RESPONSE_BYTES)
+            .send_text()
             .await
             .map_err(|err| match err {
                 HttpError::Status { status, body, .. } => failure_of(status, &body),
@@ -441,7 +440,7 @@ impl Client {
             .send()
             .await
             .map_err(|e| unreachable(&self.server, e))?
-            .ensure_success(MAX_JSON_RESPONSE_BYTES)
+            .ok()
             .await
             .map_err(|err| match err {
                 HttpError::Status { status, body, .. } => failure_of(status, &body),
@@ -472,7 +471,7 @@ impl Client {
             .await
             .map_err(|e| unreachable(&self.server, e))?;
         let status = response.status();
-        let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.map_err(|e| unreachable(&self.server, e))?;
+        let text = response.text().await.map_err(|e| unreachable(&self.server, e))?;
         let data = decode_envelope(status, &text)?;
         serde_json::from_value(data).map_err(decode_failure)
     }
@@ -485,7 +484,7 @@ impl Client {
                 .send()
                 .await
                 .map_err(|e| unreachable(&self.server, e))?
-                .ensure_success(MAX_JSON_RESPONSE_BYTES)
+                .ok()
                 .await
                 .map_err(|err| match err {
                     HttpError::Status { status, body, .. } => failure_of(status, &body),

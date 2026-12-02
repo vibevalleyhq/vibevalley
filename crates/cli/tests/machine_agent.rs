@@ -403,7 +403,7 @@ fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
                     .await
                     .map_err(|e| format!("local MCP POST failed: {e}"))?;
                 let status = resp.status();
-                let body = resp.text_bounded(1024 * 1024).await.map_err(|e| e.to_string())?;
+                let body = resp.text().await.map_err(|e| e.to_string())?;
                 Ok::<_, String>((status, body))
             })?;
             Ok(vec![
@@ -999,7 +999,7 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
             r503.header("content-type").is_some_and(|v| v.starts_with("application/json")),
             "expected application/json content-type on 503 disconnect"
         );
-        assert!(r503.text_bounded(1024 * 1024).await.unwrap().contains("machine websocket disconnected"));
+        assert!(r503.text().await.unwrap().contains("machine websocket disconnected"));
         assert!(pending.lock().is_empty());
 
         // Connect mock transport channel to exercise 200, 202, bearer fallback/override, 502, and shutdown 503.
@@ -1056,7 +1056,7 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         let (resp200, ()) = tokio::join!(req_fut, responder);
         let resp200 = resp200.unwrap();
         assert_eq!(resp200.status(), 200);
-        assert_eq!(resp200.text_bounded(1024 * 1024).await.unwrap(), r#"{"ok":true}"#);
+        assert_eq!(resp200.text().await.unwrap(), r#"{"ok":true}"#);
         assert!(pending.lock().is_empty());
 
         // 3. 502 Bad Gateway when upstream drops the response sender without sending.
@@ -1070,7 +1070,7 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         let (resp502, ()) = tokio::join!(req_fut, dropper);
         let resp502 = resp502.unwrap();
         assert_eq!(resp502.status(), 502);
-        assert_eq!(resp502.text_bounded(1024 * 1024).await.unwrap(), "upstream closed");
+        assert_eq!(resp502.text().await.unwrap(), "upstream closed");
         assert!(pending.lock().is_empty());
 
         // 4. 503 when proxy shuts down while a request is in flight; pending map cleaned up.
@@ -1084,7 +1084,7 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         let (resp_shutdown, ()) = tokio::join!(req_fut, canceller);
         let resp_shutdown = resp_shutdown.unwrap();
         assert_eq!(resp_shutdown.status(), 503);
-        assert_eq!(resp_shutdown.text_bounded(1024 * 1024).await.unwrap(), "proxy shutting down");
+        assert_eq!(resp_shutdown.text().await.unwrap(), "proxy shutting down");
         assert!(pending.lock().is_empty());
     });
 }

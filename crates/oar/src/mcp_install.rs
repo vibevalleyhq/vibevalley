@@ -644,7 +644,10 @@ pub(super) fn read_optional_file(path: &Path) -> Result<Option<String>, McpInsta
 }
 
 pub(super) fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), McpInstallError> {
-    vibevalley_kit::fs::write_atomic_private_sync(path, bytes).map_err(|e| io_err(path, e))
+    vibevalley_kit::fs::WriteFile::new(path)
+        .private()
+        .bytes_sync(bytes)
+        .map_err(|e| io_err(path, e))
 }
 
 // ---- Format-agnostic dispatch -----------------------------------------------

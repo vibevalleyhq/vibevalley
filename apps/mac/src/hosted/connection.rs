@@ -193,7 +193,10 @@ pub fn save(home: &Path, mode: &Mode) -> Result<PathBuf, String> {
     let mut body = serde_json::to_string_pretty(&stored).map_err(|err| format!("failed to encode desktop connection config: {err}"))?;
     body.push('\n');
     let path = connection_path(home);
-    vibevalley_kit::fs::write_atomic_private_sync(&path, body.as_bytes()).map_err(|err| format!("failed to write {}: {err}", path.display()))?;
+    vibevalley_kit::fs::WriteFile::new(&path)
+        .private()
+        .bytes_sync(body.as_bytes())
+        .map_err(|err| format!("failed to write {}: {err}", path.display()))?;
     Ok(path)
 }
 
@@ -298,10 +301,7 @@ pub async fn exchange_pair_code(base_url: &str, code: &str, device_name: &str) -
         .await
         .map_err(|e| format!("failed to reach {normalized}: {e}"))?;
     let status = response.status();
-    let text = response
-        .text_bounded(1024 * 1024)
-        .await
-        .map_err(|e| format!("failed to read pairing response: {e}"))?;
+    let text = response.text().await.map_err(|e| format!("failed to read pairing response: {e}"))?;
     let envelope: Envelope = serde_json::from_str(&text).map_err(|_| {
         let trimmed = text.trim();
         if trimmed.is_empty() {

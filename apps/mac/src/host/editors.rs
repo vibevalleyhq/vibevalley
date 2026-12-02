@@ -158,7 +158,7 @@ pub fn open_with_app(app_path: &Path, path: &Path) -> Result<(), String> {
             .arg(app_path)
             .arg(path)
             .timeout(OPEN_TIMEOUT)
-            .run_ok(),
+            .run(),
     )
     .map_err(|e| format!("failed to launch {}: {e}", app_path.display()))?;
     Ok(())

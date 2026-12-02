@@ -504,7 +504,7 @@ impl Updater {
         }
         let next = parent.join(format!(".VibeValley-update-{}.app", std::process::id()));
         let _ = tokio::fs::remove_dir_all(&next).await;
-        if let Err(e) = vibevalley_kit::process::command("/usr/bin/ditto").arg(&staged.app).arg(&next).run_ok().await {
+        if let Err(e) = vibevalley_kit::process::command("/usr/bin/ditto").arg(&staged.app).arg(&next).run().await {
             let _ = tokio::fs::remove_dir_all(&next).await;
             let (kind, detail) = match &e {
                 vibevalley_kit::process::ProcessError::Failed { stderr, .. } => {

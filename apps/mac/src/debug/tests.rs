@@ -237,14 +237,9 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
     }
 
     // 3. Authenticated GET /json/version (Bearer & ?token=) returns VdpVersionInfo without token.
-    let version_resp = client
-        .get(format!("{}/json/version", info.http_url))
-        .bearer_auth(&info.token)
-        .send()
-        .await
-        .unwrap();
+    let version_resp = client.get(format!("{}/json/version", info.http_url)).bearer(&info.token).send().await.unwrap();
     assert_eq!(version_resp.status(), 200);
-    let version_raw: Value = version_resp.json_bounded(1024 * 1024).await.unwrap();
+    let version_raw: Value = version_resp.json().await.unwrap();
     assert!(version_raw.get("token").is_none(), "/json/version must never expose token");
     let version: VdpVersionInfo = serde_json::from_value(version_raw).unwrap();
     assert_eq!(version.port, info.port);
@@ -253,7 +248,7 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
     // 4. Authenticated GET /json/list returns targets.
     let list_resp = client.get(format!("{}/json/list?token={}", info.http_url, info.token)).send().await.unwrap();
     assert_eq!(list_resp.status(), 200);
-    let targets: Vec<VdpTarget> = list_resp.json_bounded(1024 * 1024).await.unwrap();
+    let targets: Vec<VdpTarget> = list_resp.json().await.unwrap();
     assert!(targets.iter().any(|t| t.id == "shell" && t.kind == VdpTargetKind::Shell));
     assert!(targets.iter().any(|t| t.id == "view:workbench" && t.kind == VdpTargetKind::View));
 

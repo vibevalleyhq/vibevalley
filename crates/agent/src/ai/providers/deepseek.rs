@@ -5,7 +5,7 @@ use serde_json::Value;
 use vibevalley_kit::http::HttpError;
 
 use crate::ai::providers::openai_compat::{OpenAiCompatClient, OpenAiDialect, compat_request_body};
-use crate::ai::providers::{ERROR_BODY_MAX_BYTES, error_message, impl_model_client};
+use crate::ai::providers::{error_message, impl_model_client};
 use crate::ai::retry::RetryPolicy;
 use crate::ai::stream::CancelToken;
 use crate::ai::types::{ChatRequest, Completion, Delta};
@@ -67,17 +67,11 @@ impl OpenAiClient {
         let base = &self.0.base;
         let key = base.resolve_key(&CancelToken::never())?;
         let url = format!("{}/user/balance", base.base_url);
-        base.client
-            .get(&url)
-            .bearer_auth(&key)
-            .retry(base.retry)
-            .send_json(ERROR_BODY_MAX_BYTES)
-            .await
-            .map_err(|err| match err {
-                HttpError::Status { status, body, .. } => BrainError::Model(format!("HTTP {status}: {}", error_message(&body))),
-                HttpError::Decode(msg) => BrainError::Model(format!("invalid balance response: {msg}")),
-                other => BrainError::Network(other.to_string()),
-            })
+        base.client.get(&url).bearer(&key).retry(base.retry).send_json().await.map_err(|err| match err {
+            HttpError::Status { status, body, .. } => BrainError::Model(format!("HTTP {status}: {}", error_message(&body))),
+            HttpError::Decode(msg) => BrainError::Model(format!("invalid balance response: {msg}")),
+            other => BrainError::Network(other.to_string()),
+        })
     }
 
     pub(crate) async fn complete_cancellable_async(

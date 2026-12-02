@@ -473,7 +473,7 @@ pub(crate) struct VdpWsClient {
 impl VdpWsClient {
     pub(crate) async fn connect(endpoint: &ResolvedEndpoint) -> Result<Self, Failure> {
         let ws = vibevalley_kit::ws::connect(endpoint.ws_url.as_str())
-            .bearer_opt(endpoint.token.as_ref().map(|t| t.expose()))
+            .bearer(endpoint.token.as_ref().map(Secret::expose))
             .header("X-VibeValley-Client", "cli")
             .timeout(vibevalley_kit::time::DurationExt::seconds(5))
             .connect()
@@ -721,19 +721,21 @@ fn emit_event(json_mode: bool, ev: &VdpEvent) {
 async fn fetch_version(endpoint: &ResolvedEndpoint) -> Result<VdpVersionInfo, Failure> {
     let http = crate::client::build_http_client(&endpoint.http_url);
     let url = format!("{}/json/version", endpoint.http_url.trim_end_matches('/'));
-    let mut req = http.get(&url).header("accept", "application/json").header("x-vibevalley-client", "cli");
-    if let Some(tok) = endpoint.token.as_ref().filter(|t| !t.is_empty()) {
-        req = req.bearer_auth(tok.expose());
-    }
-    req.send_json(1024 * 1024).await.map_err(|err| match err {
-        vibevalley_kit::http::HttpError::Status { status, body, .. } => http_status_failure(status, &body),
-        vibevalley_kit::http::HttpError::Decode(msg) => decode_failure(msg),
-        other => {
-            let mut failure = Failure::new(exit::UNREACHABLE, "Unreachable", format!("cannot reach VDP at {url}: {other}"));
-            failure.next = debug_start_hint();
-            failure
-        }
-    })
+    http.get(&url)
+        .header("accept", "application/json")
+        .header("x-vibevalley-client", "cli")
+        .bearer(endpoint.token.as_ref().map(Secret::expose))
+        .send_json()
+        .await
+        .map_err(|err| match err {
+            vibevalley_kit::http::HttpError::Status { status, body, .. } => http_status_failure(status, &body),
+            vibevalley_kit::http::HttpError::Decode(msg) => decode_failure(msg),
+            other => {
+                let mut failure = Failure::new(exit::UNREACHABLE, "Unreachable", format!("cannot reach VDP at {url}: {other}"));
+                failure.next = debug_start_hint();
+                failure
+            }
+        })
 }
 
 fn parse_optional_json(raw: Option<String>) -> Result<Option<Value>, Failure> {
