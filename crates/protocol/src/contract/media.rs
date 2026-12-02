@@ -333,6 +333,7 @@ pub struct MediaAudioUsage {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum MediaInputKind {
     #[serde(rename = "image")]
     Image,
@@ -1164,6 +1165,7 @@ pub type LibraryItems = Vec<LibraryItem>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum LibraryOriginKind {
     #[serde(rename = "generated")]
     Generated,
@@ -1188,6 +1190,7 @@ impl LibraryOriginKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum LibraryFileKind {
     #[serde(rename = "image")]
     Image,
@@ -1215,6 +1218,7 @@ impl LibraryFileKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum LibrarySort {
     #[serde(rename = "recent")]
     Recent,

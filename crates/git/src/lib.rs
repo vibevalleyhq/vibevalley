@@ -12,7 +12,7 @@ mod cmd;
 mod diff;
 pub mod read;
 mod repo;
-pub use repo::{RawOutput, clone, clone_async, init, init_async};
+pub use repo::{RawOutput, clone_async, init_async};
 mod status;
 #[cfg(test)]
 mod tests;
@@ -179,7 +179,7 @@ pub struct Repo {
     root: PathBuf,
 }
 
-/// A working-tree snapshot made by [`Repo::snapshot`].
+/// A working-tree snapshot made by [`Repo::snapshot_async`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     /// The snapshot commit.

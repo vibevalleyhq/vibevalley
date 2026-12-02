@@ -919,8 +919,8 @@ mod tests {
         String::from_utf8_lossy(&out.stdout).trim_end_matches(['\n', '\r']).to_string()
     }
 
-    #[test]
-    fn parity_normal_unborn_detached_packed_and_remotes() {
+    #[tokio::test]
+    async fn parity_normal_unborn_detached_packed_and_remotes() {
         let tmp = tempfile::tempdir().unwrap();
         let outside = tmp.path().join("outside");
         fs::create_dir_all(&outside).unwrap();
@@ -1069,8 +1069,8 @@ mod tests {
             assert_eq!(commit_id_fast(&repo_dir, complex).unwrap(), None, "complex={complex}");
         }
         let repo = Repo::discover(&repo_dir).unwrap().unwrap();
-        assert_eq!(repo.commit_id("HEAD~1").unwrap(), c1);
-        assert_eq!(repo.commit_id("v1.0").unwrap(), c1);
+        assert_eq!(repo.commit_id_async("HEAD~1").await.unwrap(), c1);
+        assert_eq!(repo.commit_id_async("v1.0").await.unwrap(), c1);
 
         // Detached HEAD
         git_ok(&repo_dir, &["checkout", "-q", "--detach", &c1]);

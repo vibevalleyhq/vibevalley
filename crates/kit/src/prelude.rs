@@ -5,7 +5,7 @@ pub use crate::app::{
     Application, ApplicationBuilder, FnService, Lifecycle, ManagedService, ServiceProvider, ServiceState, ServiceStatus, ServiceSupervisor, ShutdownPhase,
     ShutdownReport, service,
 };
-pub use crate::broadcast::{BoundedSink, Broadcaster, LagGuard, RecvOutcome, SubscribeLoop, bridge_to_mpsc, subscribe};
+pub use crate::broadcast::{BoundedSink, BroadcastReceiver, Broadcaster, LagGuard, RecvOutcome, ReplayHub, SubscribeLoop, bridge_to_mpsc, subscribe};
 pub use crate::cache::Cache;
 pub use crate::core::{Clock, DirtyMask, ErrorClass, IntoBearer, OptionStrExt, RetryDecision, RetryError, RetryPolicy, Secret, SharedClock, sleep_cancelable};
 #[cfg(feature = "db-sql")]
@@ -16,7 +16,9 @@ pub use crate::queue::{Job, JobContext, KeyedLane, MemoryOutbox, OutboxDispatche
 pub use crate::schedule::{CronExpr, Schedule, ScheduledHandle, Ticker, Zone};
 #[cfg(any(feature = "storage-fs", feature = "storage-s3"))]
 pub use crate::storage::StorageBackend;
-pub use crate::sync::{CancellationToken, DropGuard, FlightGroup, IntoCancelToken, KeyLock, Snapshot, WakeGate};
+pub use crate::sync::{
+    CancellationToken, DropGuard, FlightGroup, IntoCancelToken, KeyLock, PendingRpcGuard, PendingRpcTable, RpcWaitError, Snapshot, WakeGate,
+};
 pub use crate::task::{TaskGroup, blocking, spawn, spawn_blocking, try_blocking};
 pub use crate::time::{self, DurationExt};
 #[cfg(feature = "net-web")]

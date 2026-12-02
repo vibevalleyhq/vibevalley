@@ -394,15 +394,18 @@ pub(crate) async fn run_capture(binary: &Path, args: &[&str], timeout: Duration)
 /// Exit status and output; `with_stderr` appends stderr (some CLIs print
 /// their status there). `None` when it could not run or timed out.
 pub(crate) async fn run_capture_streams(binary: &Path, args: &[&str], timeout: Duration, with_stderr: bool) -> Option<(bool, String)> {
-    let mut cmd = Command::new(binary);
-    cmd.args(args).env("PATH", child_path());
-    let output = run_output_with_timeout(cmd, timeout, None).await.ok()?;
-    if output.timed_out {
-        return None;
-    }
-    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let output = vibevalley_kit::process::command(binary)
+        .args(args)
+        .env("PATH", child_path())
+        .stdin_null()
+        .process_group(true)
+        .timeout(timeout)
+        .output()
+        .await
+        .ok()?;
+    let mut text = output.stdout_lossy();
     if with_stderr {
-        text.push_str(&String::from_utf8_lossy(&output.stderr));
+        text.push_str(&output.stderr_lossy());
     }
     Some((output.success(), text))
 }

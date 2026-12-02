@@ -12573,6 +12573,7 @@ dependencies = [
  "hmac 0.13.0",
  "jiff 1.0.3",
  "loom",
+ "nix 0.32.0",
  "parking_lot",
  "percent-encoding",
  "regex",
@@ -12766,6 +12767,7 @@ dependencies = [
 name = "vibevalley-protocol"
 version = "0.1.0"
 dependencies = [
+ "clap",
  "schemars 1.2.3",
  "serde",
  "serde_json",

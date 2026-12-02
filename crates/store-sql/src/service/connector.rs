@@ -22,17 +22,19 @@ const CONNECTOR_INBOUND_BATCH_ROWS: usize = batch_chunk_rows(9);
 const CONNECTOR_OUTBOX_BATCH_ROWS: usize = batch_chunk_rows(9);
 
 /// Default crash-recovery lease duration for claimed `connector_outbox` rows (5 minutes).
-pub const DEFAULT_CONNECTOR_OUTBOX_LEASE_MS: i64 = 5 * 60 * 1000;
+pub const DEFAULT_CONNECTOR_OUTBOX_LEASE_MS: i64 = vibevalley_kit::queue::outbox::DEFAULT_OUTBOX_LEASE_MS;
+
+fn expired_lease_condition(at: i64) -> Condition {
+    Condition::any()
+        .add(connector_outbox::Column::LockedUntil.is_null())
+        .add(connector_outbox::Column::LockedUntil.lte(at))
+}
 
 fn outbox_claimable_condition(at: i64) -> Condition {
     Condition::any().add(connector_outbox::Column::State.eq(DbConnectorOutboxState::Pending)).add(
         Condition::all()
             .add(connector_outbox::Column::State.eq(DbConnectorOutboxState::Processing))
-            .add(
-                Condition::any()
-                    .add(connector_outbox::Column::LockedUntil.is_null())
-                    .add(connector_outbox::Column::LockedUntil.lte(at)),
-            ),
+            .add(expired_lease_condition(at)),
     )
 }
 
@@ -354,11 +356,7 @@ impl ConnectorService {
             .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Pending))
             .col_expr(connector_outbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
             .filter(connector_outbox::Column::State.eq(DbConnectorOutboxState::Processing))
-            .filter(
-                Condition::any()
-                    .add(connector_outbox::Column::LockedUntil.is_null())
-                    .add(connector_outbox::Column::LockedUntil.lte(at)),
-            )
+            .filter(expired_lease_condition(at))
             .exec(self.db.write_conn())
             .await?;
         Ok(res.rows_affected)
@@ -391,19 +389,16 @@ impl ConnectorService {
         if rows.is_empty() {
             return Ok(());
         }
-        with_write_tx(&self.db, async |tx| {
-            Update::many(connector_outbox::Entity)
-                .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Sent))
-                .col_expr(connector_outbox::Column::SentAt, Expr::value(Some(at)))
-                .col_expr(connector_outbox::Column::ExtId, Expr::value(nonempty(ext)))
-                .col_expr(connector_outbox::Column::Error, Expr::value(Option::<String>::None))
-                .col_expr(connector_outbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
-                .filter(connector_outbox::Column::Seq.is_in(rows.iter().copied()))
-                .exec(tx)
-                .await?;
-            Ok(())
-        })
-        .await
+        Update::many(connector_outbox::Entity)
+            .col_expr(connector_outbox::Column::State, Expr::value(DbConnectorOutboxState::Sent))
+            .col_expr(connector_outbox::Column::SentAt, Expr::value(Some(at)))
+            .col_expr(connector_outbox::Column::ExtId, Expr::value(nonempty(ext)))
+            .col_expr(connector_outbox::Column::Error, Expr::value(Option::<String>::None))
+            .col_expr(connector_outbox::Column::LockedUntil, Expr::value(Option::<i64>::None))
+            .filter(connector_outbox::Column::Seq.is_in(rows.iter().copied()))
+            .exec(self.db.write_conn())
+            .await?;
+        Ok(())
     }
 
     pub async fn not_sent(&self, rows: &[i64], error: &str) -> DbResult<()> {

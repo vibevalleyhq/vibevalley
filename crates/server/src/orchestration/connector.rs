@@ -463,15 +463,8 @@ impl ConnectorWorkflow {
         self.set_channel_async(id, &req.channel).await
     }
 
-    fn has_paired_target(&self, target: Option<ConnectorID>) -> bool {
-        match target {
-            Some(id) => self.connector.is_paired(id),
-            None => self.notify.options().push_targets.iter().any(|id| self.connector.is_paired(*id)),
-        }
-    }
-
     pub async fn push_personal_event_async(&self, event: PersonalEvent) -> Result<Option<NotifyDecision>, ApiError> {
-        if self.connector.is_closing() || !self.has_paired_target(None) {
+        if self.connector.is_closing() || !has_paired_push_target(&self.connector, &self.notify) {
             return Ok(None);
         }
         let channel_notify = event.channel_id.as_deref().map(|cid| self.chat.notify_of(cid)).unwrap_or(Notify::All);
@@ -480,7 +473,7 @@ impl ConnectorWorkflow {
     }
 
     pub async fn on_session_reported_async(&self, report: &OutboxSessionReported) {
-        if self.connector.is_closing() || !self.has_paired_target(None) {
+        if self.connector.is_closing() || !has_paired_push_target(&self.connector, &self.notify) {
             return;
         }
         let session = match self.ctx.service.session.get(&report.id).await {
@@ -564,9 +557,6 @@ impl ConnectorWorkflow {
             });
             self.ctx.outbox.enqueue_event(&payload).await?;
             delivered += 1;
-        }
-        if delivered > 0 {
-            self.ctx.outbox.wake();
         }
         Ok(delivered)
     }
@@ -754,8 +744,7 @@ fn spawn_permission_watcher(
                     request,
                     at,
                 } => {
-                    let has_paired = notify.options().push_targets.iter().any(|id| connector.is_paired(*id));
-                    if !has_paired {
+                    if !has_paired_push_target(&connector, &notify) {
                         return true;
                     }
                     let top_channel = channel_id.as_deref().map(|cid| chat.top_of(cid).id);

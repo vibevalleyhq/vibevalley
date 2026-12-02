@@ -36,7 +36,7 @@ vibevalley-core = { workspace = true }
 vibevalley-kit = { workspace = true, features = ["net-client", "net-web", "net-ws"] }
 vibevalley-note = { workspace = true }
 vibevalley-oar = { workspace = true }
-vibevalley-protocol = { workspace = true }
+vibevalley-protocol = { workspace = true, features = ["clap"] }
 which = { workspace = true }
 
 [dev-dependencies]

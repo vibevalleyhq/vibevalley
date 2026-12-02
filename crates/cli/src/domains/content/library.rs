@@ -1,37 +1,12 @@
 //! `library list|add|delete`.
 
-use clap::{ArgGroup, Subcommand, ValueEnum};
+use clap::{ArgGroup, Subcommand};
 use vibevalley_protocol::{
     LibraryAddRequest, LibraryFileKind, LibraryItem, LibraryItemDeleteInput, LibraryListRequest, LibraryOrigin, LibraryOriginKind, LibrarySort, ops,
 };
 
 use crate::client::{Client, Done};
 use crate::output::{line, list_op, mutate_msg, mutate_op, subcommand_group};
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum OriginArg {
-    Generated,
-    Uploaded,
-    Fetched,
-}
-vibevalley_kit::mirror_enum!(impl From<OriginArg> for LibraryOriginKind { Generated, Uploaded, Fetched });
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum FileKindArg {
-    Image,
-    Audio,
-    Video,
-    Other,
-}
-vibevalley_kit::mirror_enum!(impl From<FileKindArg> for LibraryFileKind { Image, Audio, Video, Other });
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum SortArg {
-    Recent,
-    Name,
-    Size,
-}
-vibevalley_kit::mirror_enum!(impl From<SortArg> for LibrarySort { Recent, Name, Size });
 
 subcommand_group!(LibraryCmd => LibraryAction);
 
@@ -42,16 +17,16 @@ pub enum LibraryAction {
     List {
         /// Filter by item origin
         #[arg(long, value_enum)]
-        origin: Option<OriginArg>,
+        origin: Option<LibraryOriginKind>,
         /// Filter by file type
         #[arg(long = "type", value_enum)]
-        file_type: Option<FileKindArg>,
+        file_type: Option<LibraryFileKind>,
         /// Filter by filename substring
         #[arg(long)]
         text: Option<String>,
         /// Sort order
         #[arg(long, value_enum)]
-        sort: Option<SortArg>,
+        sort: Option<LibrarySort>,
     },
     /// Add an attachment, URL, or local file path to the library
     #[command(
@@ -102,10 +77,10 @@ pub async fn run(client: &Client, cmd: LibraryCmd) -> Done {
     match cmd.action {
         LibraryAction::List { origin, file_type, text, sort } => {
             let req = LibraryListRequest {
-                origin: origin.map(Into::into),
-                r#type: file_type.map(Into::into),
+                origin,
+                r#type: file_type,
                 text,
-                sort: sort.map(Into::into),
+                sort,
             };
             list_op::<ops::LibraryItemList, _>(client, &req, "", item_line).await
         }

@@ -1,13 +1,11 @@
-//! Spawning `git` via Tokio with a predictable environment.
+//! Spawning `git` via `vibevalley_kit::process` with a predictable environment.
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
+use vibevalley_kit::process::{ProcessError, command};
 pub(crate) use vibevalley_kit::rt::block_on;
 
 use crate::{GitError, Result};
@@ -124,72 +122,63 @@ impl<'a> Cmd<'a> {
 
     /// Runs git asynchronously and returns whatever it exited with.
     pub async fn output_async(self) -> Result<Output> {
-        let mut command = Command::new("git");
-        command.kill_on_drop(true);
-        command.current_dir(self.cwd);
-        for var in REPO_OVERRIDES {
-            command.env_remove(var);
-        }
+        let label = self.label();
+        let cwd = self.cwd;
+        let mut cmd = command("git")
+            .cwd(cwd)
+            .process_group(true)
+            .env_removes(REPO_OVERRIDES.iter().copied())
+            .timeout(self.timeout);
         if !self.user_facing {
-            command.args(["--no-pager", "-c", "core.quotepath=off", "-c", "color.ui=never"]);
-            command.env("LC_ALL", "C");
-            command.env("GIT_PAGER", "cat");
-            command.env("GIT_EDITOR", "true");
-            command.env("GIT_TERMINAL_PROMPT", "0");
-            // Paths come from file listings, never from a user typing globs.
-            command.env("GIT_LITERAL_PATHSPECS", "1");
+            cmd = cmd
+                .args(["--no-pager", "-c", "core.quotepath=off", "-c", "color.ui=never"])
+                .env("LC_ALL", "C")
+                .env("GIT_PAGER", "cat")
+                .env("GIT_EDITOR", "true")
+                .env("GIT_TERMINAL_PROMPT", "0")
+                // Paths come from file listings, never from a user typing globs.
+                .env("GIT_LITERAL_PATHSPECS", "1");
         }
         if self.read_only {
-            command.env("GIT_OPTIONAL_LOCKS", "0");
+            cmd = cmd.env("GIT_OPTIONAL_LOCKS", "0");
         }
         #[cfg(test)]
         for (key, value) in crate::tests::ISOLATED_ENV {
-            command.env(key, value);
+            cmd = cmd.env(key, value);
         }
-        command.envs(self.envs.iter().map(|(k, v)| (k, v)));
-        command.args(&self.args);
-        command.stdin(if self.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
-        command.stdout(Stdio::piped());
-        command.stderr(Stdio::piped());
+        cmd = cmd.envs(self.envs).args(self.args);
+        cmd = match self.stdin {
+            Some(data) => cmd.stdin_bytes(data),
+            None => cmd.stdin_null(),
+        };
 
-        let mut child = command.spawn().map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound && self.cwd.is_dir() {
-                GitError::GitNotFound
-            } else {
-                GitError::Io(format!("{}: {e}", self.cwd.display()))
+        let out = cmd.output().await.map_err(|err| match err {
+            ProcessError::Spawn { source, .. } => {
+                if source.kind() == std::io::ErrorKind::NotFound && cwd.is_dir() {
+                    GitError::GitNotFound
+                } else {
+                    GitError::Io(format!("{}: {source}", cwd.display()))
+                }
             }
+            ProcessError::Io { source, .. } => GitError::Io(source.to_string()),
+            ProcessError::Timeout { duration, .. } => GitError::Command {
+                command: label,
+                stderr: format!("timed out after {}ms", duration.as_millis()),
+            },
+            ProcessError::Cancelled { .. } => GitError::Command {
+                command: label,
+                stderr: "cancelled".into(),
+            },
+            ProcessError::Failed { stderr, .. } => GitError::Command { command: label, stderr },
         })?;
 
-        let label = self.label();
-        let timeout = self.timeout;
-        let stdin_pipe = child.stdin.take();
-        let stdin_data = self.stdin;
-        let run = async move {
-            // Write stdin concurrently so git cannot deadlock when stdout fills before stdin EOF.
-            let write_stdin = async move {
-                if let (Some(mut pipe), Some(data)) = (stdin_pipe, stdin_data) {
-                    let _ = pipe.write_all(&data).await;
-                    let _ = pipe.shutdown().await;
-                }
-            };
-            let ((), wait_out) = tokio::join!(write_stdin, child.wait_with_output());
-            wait_out
-        };
-        let out = match vibevalley_kit::task::timeout(timeout, run).await {
-            Ok(res) => res.map_err(|e| GitError::Io(e.to_string()))?,
-            Err(_) => {
-                return Err(GitError::Command {
-                    command: label,
-                    stderr: format!("timed out after {}ms", timeout.as_millis()),
-                });
-            }
-        };
-
+        let code = out.code().unwrap_or(-1);
+        let stderr = out.stderr_lossy().trim().to_string();
         Ok(Output {
             // Killed by a signal: report as a generic failure.
-            code: out.status.code().unwrap_or(-1),
+            code,
             stdout: out.stdout,
-            stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            stderr,
         })
     }
 

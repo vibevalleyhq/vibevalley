@@ -18,13 +18,13 @@ use std::time::Duration;
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, oneshot};
-use vibevalley_kit::sync::Mutex;
+use tokio::sync::mpsc;
+use vibevalley_kit::sync::{Mutex, PendingRpcGuard};
 
 use crate::BoxFuture;
 use crate::core::{CoreSession, Driver, SessionCore, absolute, file_as_text, rejected, rejection};
 use crate::process::{LineChild, LoginCheck, LoginStatus, Spawn, probe_installation_with, require_binary};
-use crate::provider::{ChildProcess, PendingCalls, PendingTable, format_exit_message, open_session_core, parse_stdout_json, ratio_from_percent};
+use crate::provider::{ChildProcess, PendingRpcCalls, PendingTable, format_exit_message, open_session_core, parse_stdout_json, ratio_from_percent};
 use crate::{
     AccountUsage, AgentError, Capabilities, ContentBlock, EventKind, FileChangeKind, ImageData, Installation, InteractionDecision, InteractionOption,
     ModelInfo, PermissionDecision, PermissionMode, Result, Runtime, Session, SessionOptions, SlashCommand, StopReason, Usage, UsageWindow,
@@ -1026,7 +1026,7 @@ struct Shared {
     pending: PendingTable<PendingPermission>,
     asks: Mutex<HashMap<String, PendingAsk>>,
     modes: Mutex<Modes>,
-    control: PendingCalls<String, oneshot::Sender<std::result::Result<Value, String>>>,
+    control: PendingRpcCalls<String, std::result::Result<Value, String>>,
     /// Steers written during the turn that just ended; one of them is the
     /// likely cause when claude starts another turn by itself.
     steers: Mutex<VecDeque<String>>,
@@ -1041,28 +1041,22 @@ impl Shared {
         self.proc.require(ID)
     }
 
-    async fn control_request(&self, request: Value) -> Result<oneshot::Receiver<std::result::Result<Value, String>>> {
+    async fn control_request(&self, request: Value) -> Result<PendingRpcGuard<String, std::result::Result<Value, String>>> {
         let id = format!("vibevalley-{}", self.control.next_seq());
-        let (tx, rx) = oneshot::channel();
-        self.control.insert(id.clone(), tx);
-        let sent = self
-            .child()?
+        let guard = self.control.register(id.clone());
+        self.child()?
             .write_json(&json!({ "type": "control_request", "request_id": id, "request": request }))
-            .await;
-        if let Err(err) = sent {
-            self.control.remove(&id);
-            return Err(err);
-        }
-        Ok(rx)
+            .await?;
+        Ok(guard)
     }
 
     /// Sends a control request and waits for its answer; claude's error comes back as `Rejected("<code>: ...")`.
     async fn call(&self, code: &'static str, request: Value) -> Result<Value> {
-        let rx = self.control_request(request).await?;
-        match vibevalley_kit::task::timeout(self.timeout, rx).await {
-            Ok(Ok(Ok(value))) => Ok(value),
-            Ok(Ok(Err(message))) => Err(rejected(code, message)),
-            Ok(Err(_)) | Err(_) => Err(rejected(code, "claude did not answer in time")),
+        let guard = self.control_request(request).await?;
+        match guard.wait((), Some(self.timeout)).await {
+            Ok(Ok(value)) => Ok(value),
+            Ok(Err(message)) => Err(rejected(code, message)),
+            Err(_) => Err(rejected(code, "claude did not answer in time")),
         }
     }
 
@@ -1118,9 +1112,7 @@ impl Shared {
                         self.core.emit(path, kind);
                     }
                     Out::ControlResponse { request_id, result } => {
-                        if let Some(waiter) = self.control.remove(&request_id) {
-                            let _ = waiter.send(result);
-                        }
+                        self.control.resolve(&request_id, result);
                     }
                     Out::Permission {
                         request_id,
@@ -1227,9 +1219,7 @@ impl Shared {
         self.core.observe_exit(self.proc.status());
         self.secrets.lock().take();
         let message = format_exit_message(self.core.runtime_id(), code, &stderr);
-        for (_, waiter) in self.control.drain_all() {
-            let _ = waiter.send(Err(message.clone()));
-        }
+        self.control.resolve_all_with(|_| Err(message.clone()));
         self.proc.record_exit(message.clone());
         let core = self.opened.load(Ordering::SeqCst).then_some(self.core.as_ref());
         self.proc.finish_exit(core, message);
@@ -1474,10 +1464,10 @@ impl Driver for ClaudeDriver {
     }
     fn stop_task<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            let rx = self.shared.control_request(json!({"subtype":"stop_task","task_id":id})).await?;
-            vibevalley_kit::task::timeout(self.shared.timeout, rx)
+            let guard = self.shared.control_request(json!({"subtype":"stop_task","task_id":id})).await?;
+            guard
+                .wait((), Some(self.shared.timeout))
                 .await
-                .map_err(|_| AgentError::Protocol("timed out stopping task".into()))?
                 .map_err(|_| AgentError::Protocol("timed out stopping task".into()))?
                 .map(|_| ())
                 .map_err(|e| rejected("stop_task_failed", e))
@@ -1540,7 +1530,7 @@ async fn start_stream(binary: &Path, opts: &SessionOptions, core: Arc<SessionCor
         pending: PendingTable::new(),
         asks: Mutex::new(HashMap::new()),
         modes: Mutex::new(Modes::new(opts.permission_mode)),
-        control: PendingCalls::new(),
+        control: PendingRpcCalls::new(),
         steers: Mutex::new(VecDeque::new()),
         opened: AtomicBool::new(false),
         cwd: opts.cwd.clone(),
@@ -1576,10 +1566,10 @@ async fn start_stream(binary: &Path, opts: &SessionOptions, core: Arc<SessionCor
         return Ok(Started { shared, init: Value::Null });
     };
     let init_res = match shared.control_request(initialize).await {
-        Ok(rx) => match vibevalley_kit::task::timeout(shared.timeout, rx).await {
-            Ok(Ok(Ok(init))) => Ok(init),
-            Ok(Ok(Err(message))) => Err(open_failure(opts, message)),
-            Ok(Err(_)) | Err(_) => Err(AgentError::Protocol(format!("{} did not answer `initialize` in time", launch.runtime))),
+        Ok(guard) => match guard.wait((), Some(shared.timeout)).await {
+            Ok(Ok(init)) => Ok(init),
+            Ok(Err(message)) => Err(open_failure(opts, message)),
+            Err(_) => Err(AgentError::Protocol(format!("{} did not answer `initialize` in time", launch.runtime))),
         },
         Err(error) => Err(error),
     };
@@ -1592,10 +1582,10 @@ async fn start_stream(binary: &Path, opts: &SessionOptions, core: Arc<SessionCor
     };
     if opts.resume.is_some() && launch.runtime == ID {
         let baseline = match shared.control_request(json!({"subtype":"get_usage"})).await {
-            Ok(rx) => vibevalley_kit::task::timeout(opts.baseline_timeout.unwrap_or(Duration::from_secs(5)), rx)
+            Ok(guard) => guard
+                .wait((), Some(opts.baseline_timeout.unwrap_or(Duration::from_secs(5))))
                 .await
                 .ok()
-                .and_then(|r| r.ok())
                 .and_then(|r| r.ok()),
             Err(_) => None,
         };

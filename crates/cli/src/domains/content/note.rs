@@ -20,50 +20,10 @@ use crate::output::{
 };
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum NoteTypeArg {
-    Doc,
-    Base,
-    Canvas,
-    Media,
-}
-
-vibevalley_kit::mirror_enum!(impl From<NoteTypeArg> for NoteType { Doc, Base, Canvas, Media });
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum FileEncodingArg {
-    Utf8,
-    Base64,
-}
-
-vibevalley_kit::mirror_enum!(impl From<FileEncodingArg> for NoteFileEncoding { Utf8, Base64 });
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum LinkEntityKindArg {
-    Channel,
-    Message,
-    Issue,
-    Project,
-    Note,
-    Session,
-    Pull,
-}
-
-vibevalley_kit::mirror_enum!(impl From<LinkEntityKindArg> for EntityKind {
-    Channel, Message, Issue, Project, Note, Session, Pull
-});
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum NoteExportFormatArg {
     Html,
     Md,
 }
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum NoteExportPresetArg {
-    Doc,
-    Slides,
-}
-vibevalley_kit::mirror_enum!(impl From<NoteExportPresetArg> for NoteExportPreset { Doc, Slides });
 
 subcommand_group!(
     NoteCmd => NoteAction,
@@ -86,7 +46,7 @@ pub enum NoteAction {
         channel: Option<String>,
         /// Filter by note type
         #[arg(long = "type", value_enum)]
-        note_type: Option<NoteTypeArg>,
+        note_type: Option<NoteType>,
         /// Filter by parent note id
         #[arg(long)]
         parent: Option<String>,
@@ -117,8 +77,8 @@ pub enum NoteAction {
         #[arg(long, value_enum, default_value_t = NoteExportFormatArg::Html)]
         format: NoteExportFormatArg,
         /// Page layout (`doc` or `slides`)
-        #[arg(long, value_enum, default_value_t = NoteExportPresetArg::Doc)]
-        preset: NoteExportPresetArg,
+        #[arg(long, value_enum, default_value_t = NoteExportPreset::Doc)]
+        preset: NoteExportPreset,
         /// Include presenter speaker notes (when `--preset slides`)
         #[arg(long)]
         speaker_notes: bool,
@@ -137,8 +97,8 @@ pub enum NoteAction {
         /// Note title
         title: String,
         /// Note type (`doc`, `base`, `canvas`, or `media`)
-        #[arg(long = "type", value_enum, default_value_t = NoteTypeArg::Doc)]
-        note_type: NoteTypeArg,
+        #[arg(long = "type", value_enum, default_value_t = NoteType::Doc)]
+        note_type: NoteType,
         /// Optional parent note id in the page tree
         #[arg(long)]
         parent: Option<String>,
@@ -214,7 +174,7 @@ pub enum NoteAction {
     Links {
         /// Entity kind (`note` or `issue`)
         #[arg(value_enum)]
-        kind: LinkEntityKindArg,
+        kind: EntityKind,
         /// Entity id or issue number
         id: String,
     },
@@ -324,7 +284,7 @@ pub enum NoteTypeAction {
     Read {
         /// Note type
         #[arg(value_enum)]
-        note_type: NoteTypeArg,
+        note_type: NoteType,
         /// Optional reference chapter name
         #[arg(long)]
         reference: Option<String>,
@@ -374,7 +334,7 @@ pub enum NoteFileAction {
         content: String,
         /// Content encoding (utf8 or base64)
         #[arg(long, value_enum)]
-        encoding: Option<FileEncodingArg>,
+        encoding: Option<NoteFileEncoding>,
         /// Optional MIME type override
         #[arg(long)]
         mime: Option<String>,
@@ -565,7 +525,7 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             let req = NoteListRequest {
                 issue: issue.map(|i| issue_ref(&i)),
                 channel,
-                note_type: note_type.map(Into::into),
+                note_type,
                 parent_id: parent,
             };
             list_op::<ops::NoteList, _>(client, &req, "", note_line).await
@@ -594,7 +554,7 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             let request = NoteRequest {
                 markdown: None,
                 title,
-                note_type: note_type.into(),
+                note_type,
                 parent_id: parent,
                 sort_order,
                 in_tree: None,
@@ -648,10 +608,9 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             mutate_op::<ops::NoteTreeMove>(client, "note move", &req, note_line).await
         }
         NoteAction::Links { kind, id } => {
-            let entity_kind: EntityKind = kind.into();
             let req = EntityLinkListRequest {
-                entity_kind,
-                entity_id: if matches!(entity_kind, EntityKind::Issue) { issue_ref(&id) } else { id },
+                entity_kind: kind,
+                entity_id: if matches!(kind, EntityKind::Issue) { issue_ref(&id) } else { id },
                 kind: None,
                 origin: None,
             };
@@ -772,7 +731,7 @@ async fn run_export(
     client: &Client,
     note: String,
     format: NoteExportFormatArg,
-    preset: NoteExportPresetArg,
+    preset: NoteExportPreset,
     speaker_notes: bool,
     version: Option<i64>,
     output: Option<PathBuf>,
@@ -783,7 +742,7 @@ async fn run_export(
                 .ask::<ops::NoteExportHtml>(&NoteExportHtmlRequest {
                     id: note,
                     version,
-                    preset: Some(preset.into()),
+                    preset: Some(preset),
                     include_speaker_notes: speaker_notes.then_some(true),
                     print: None,
                 })
@@ -810,10 +769,7 @@ async fn run_type(client: &Client, cmd: NoteTypeCmd) -> Done {
     match cmd.action {
         NoteTypeAction::List => list_op_empty::<ops::NoteTypeList, _>(client, "", |t| line(&[t.r#type.as_str(), &t.entry, &t.title])).await,
         NoteTypeAction::Read { note_type, reference } => {
-            let req = NoteTypeReadRequest {
-                r#type: note_type.into(),
-                reference,
-            };
+            let req = NoteTypeReadRequest { r#type: note_type, reference };
             call_op::<ops::NoteTypeRead>(client, &req, |g| g.content.clone()).await
         }
     }
@@ -843,7 +799,7 @@ async fn run_file(client: &Client, cmd: NoteFileCmd) -> Done {
             let item = NoteFileWriteItem {
                 path,
                 content: read_text_input(&content)?,
-                encoding: encoding.map(Into::into),
+                encoding,
                 mime,
                 expected_hash,
             };

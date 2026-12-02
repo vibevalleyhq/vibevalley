@@ -10,8 +10,9 @@ use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tracing::Instrument as _;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_kit::core::{ExponentialBackoff, RetryPolicy, sleep_cancelable};
+use vibevalley_kit::core::sleep_cancelable;
 use vibevalley_kit::crypt::sha256_hex;
+use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxDispatcherConfig};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::task::TaskGroup;
@@ -23,8 +24,8 @@ use crate::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutg
 
 /// WeChat's official client rests this long too.
 const STALE_PAUSE_MS: i64 = 60 * 60_000;
-/// The worker looks again this often when nothing wakes it.
-const IDLE: Duration = Duration::from_secs(60);
+/// Default idle poll interval when nothing wakes the connector outbox worker.
+pub(super) const OUTBOX_IDLE_POLL: Duration = Duration::from_secs(60);
 
 /// Account row hydrated with its credentials sealed inside [`Secret`].
 #[derive(Clone)]
@@ -79,20 +80,13 @@ fn inbound_from_row(r: ConnectorInboundRow) -> Inbound {
 pub struct Env {
     pub store: Arc<dyn ConnectorStore>,
     pub host: Arc<dyn ConnectorHost>,
-    /// What is held is tried again after this long, then twice as long after each try that fails, up to `retry_most`.
-    pub retry_first: Duration,
-    pub retry_most: Duration,
+    /// Outbox retry backoff, idle poll interval, and crash-recovery lease configuration.
+    pub outbox: OutboxDispatcherConfig,
     /// A connection that ended is opened again after this long.
     pub reconnect: Duration,
     /// A login's answer waits this long for the code to show.
     pub moment: Duration,
     pub closing: AtomicBool,
-}
-
-impl Env {
-    fn retry_backoff(&self) -> ExponentialBackoff {
-        RetryPolicy::new(0, self.retry_first, self.retry_most).unbounded_backoff()
-    }
 }
 
 /// Why a step did not go through: the database's or the farm's words.
@@ -490,11 +484,11 @@ impl Bridge {
             Ok(None) => return true,
             Err(()) => return false,
         };
-        const OUTBOX_LEASE_MS: i64 = 5 * 60 * 1000;
+        let lease_ms = self.env.outbox.lease_ms.unwrap_or(DEFAULT_OUTBOX_LEASE_MS);
         let id = self.id();
         let store = &self.env.store;
         for batch in batches {
-            match store.claim_outgoing_async(&batch.seqs, store.now(), OUTBOX_LEASE_MS).await {
+            match store.claim_outgoing_async(&batch.seqs, store.now(), lease_ms).await {
                 Ok(true) => {}
                 Ok(false) => continue,
                 Err(e) => {
@@ -659,8 +653,7 @@ impl Bridge {
     async fn work(self: Arc<Self>, cancel: CancellationToken) {
         let span = tracing::debug_span!("connector.bridge", account_id = self.id().as_str(), role = "work");
         async move {
-            let mut backoff = self.env.retry_backoff();
-            let mut current_delay: Option<Duration> = None;
+            let mut retry_attempt: i64 = 0;
             while !cancel.is_cancelled() {
                 let notified = self.wake.notified();
                 tokio::pin!(notified);
@@ -673,33 +666,24 @@ impl Bridge {
                     }
                 };
                 let held = !self.drain(false, &cancel).await || !taken;
-                if !held {
-                    backoff = self.env.retry_backoff();
-                    current_delay = None;
-                }
                 let wait_for = if held {
-                    *current_delay.get_or_insert_with(|| backoff.next().unwrap_or(self.env.retry_most))
-                } else {
-                    IDLE
-                };
-                enum Step {
-                    Stopped,
-                    Woke,
-                    TimedOut,
-                }
-                let step = tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => Step::Stopped,
-                    _ = notified => Step::Woke,
-                    _ = vibevalley_kit::task::sleep(wait_for) => Step::TimedOut,
-                };
-                match step {
-                    Step::Stopped => break,
-                    Step::Woke => {}
-                    Step::TimedOut if held => {
-                        current_delay = Some(backoff.next().unwrap_or(self.env.retry_most));
+                    if retry_attempt == 0 {
+                        retry_attempt = 1;
                     }
-                    Step::TimedOut => {}
+                    self.env.outbox.retry_policy.backoff_delay(retry_attempt)
+                } else {
+                    retry_attempt = 0;
+                    self.env.outbox.poll_interval
+                };
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => break,
+                    _ = notified => {}
+                    _ = vibevalley_kit::task::sleep(wait_for) => {
+                        if held {
+                            retry_attempt = retry_attempt.saturating_add(1);
+                        }
+                    }
                 }
             }
         }
@@ -1345,8 +1329,12 @@ mod tests {
             let env = Arc::new(Env {
                 store: store.clone(),
                 host: Arc::new(AlwaysUnseenHost),
-                retry_first: Duration::from_millis(50),
-                retry_most: Duration::from_millis(200),
+                outbox: OutboxDispatcherConfig {
+                    retry_policy: vibevalley_kit::queue::outbox::OutboxRetryPolicy::new(i64::MAX, Duration::from_millis(50), Duration::from_millis(200)),
+                    poll_interval: OUTBOX_IDLE_POLL,
+                    lease_ms: Some(DEFAULT_OUTBOX_LEASE_MS),
+                    ..Default::default()
+                },
                 reconnect: Duration::from_millis(50),
                 moment: Duration::from_millis(50),
                 closing: AtomicBool::new(false),

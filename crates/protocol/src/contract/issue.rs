@@ -129,6 +129,7 @@ impl IssueCanceled {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum Priority {
     #[serde(rename = "urgent")]
     Urgent,
@@ -156,6 +157,8 @@ impl Priority {
 
 crate::wire_enum! {
     #[derive(schemars::JsonSchema)]
+    #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    #[cfg_attr(feature = "clap", value(rename_all = "snake_case"))]
     pub enum IssueStatus (i18n_prefix = "shared.status.") {
         Backlog => "backlog",
         Todo => "todo",
@@ -588,6 +591,7 @@ impl AcceptancePreset {
 /// Which side of a before/after pair a piece of evidence fills.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum EvidenceSide {
     #[serde(rename = "before")]
     Before,

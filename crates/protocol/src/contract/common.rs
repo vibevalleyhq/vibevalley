@@ -170,6 +170,7 @@ impl ActorKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum AgentRole {
     #[serde(rename = "orchestrator")]
     Orchestrator,
@@ -308,6 +309,7 @@ pub struct KeyStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum Locale {
     #[serde(rename = "zh")]
     Zh,

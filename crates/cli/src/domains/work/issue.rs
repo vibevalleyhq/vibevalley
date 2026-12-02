@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use clap::{ArgGroup, Subcommand, ValueEnum};
+use clap::{ArgGroup, Subcommand};
 use vibevalley_kit::core::{RetryPolicy, sleep_cancelable};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_note::acceptance::{AcceptanceRow, acceptance_rows};
@@ -19,39 +19,6 @@ use super::repo::health_status_str;
 use crate::client::{Client, Done, Failure, decode_failure, exit};
 use crate::output::{call_op, issue_ref, line, list_op, list_op_empty, minute_of, mutate_msg, mutate_op, out, read_text_input, subcommand_group, url_segment};
 
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum IssueStatusArg {
-    Backlog,
-    Todo,
-    #[value(name = "in_progress")]
-    InProgress,
-    #[value(name = "in_review")]
-    InReview,
-    Done,
-    Canceled,
-}
-
-vibevalley_kit::mirror_enum!(impl From<IssueStatusArg> for IssueStatus {
-    Backlog, Todo, InProgress, InReview, Done, Canceled
-});
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum PriorityArg {
-    Urgent,
-    High,
-    Medium,
-    Low,
-}
-
-vibevalley_kit::mirror_enum!(impl From<PriorityArg> for Priority { Urgent, High, Medium, Low });
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum EvidenceSideArg {
-    Before,
-    After,
-}
-vibevalley_kit::mirror_enum!(impl From<EvidenceSideArg> for EvidenceSide { Before, After });
-
 subcommand_group!(IssueCmd => IssueActionCmd);
 
 #[derive(Debug, Subcommand)]
@@ -61,7 +28,7 @@ pub enum IssueActionCmd {
     List {
         /// Filter by status
         #[arg(long, value_enum)]
-        status: Option<IssueStatusArg>,
+        status: Option<IssueStatus>,
         /// Filter by repository name
         #[arg(long)]
         repo: Option<String>,
@@ -122,7 +89,7 @@ pub enum IssueActionCmd {
         owner: Option<String>,
         /// Priority level
         #[arg(long, value_enum)]
-        priority: Option<PriorityArg>,
+        priority: Option<Priority>,
         /// A standard for the acceptance table, one row each (repeatable)
         #[arg(long)]
         standard: Vec<String>,
@@ -167,7 +134,7 @@ pub enum IssueActionCmd {
         owner: Option<String>,
         /// New priority level
         #[arg(long, value_enum)]
-        priority: Option<PriorityArg>,
+        priority: Option<Priority>,
         /// Replace the acceptance table's standards before dispatch (repeatable)
         #[arg(long)]
         standard: Vec<String>,
@@ -197,7 +164,7 @@ pub enum IssueActionCmd {
         issue: String,
         /// Target status
         #[arg(value_enum)]
-        status: IssueStatusArg,
+        status: IssueStatus,
         /// Optional comment attached to the transition
         #[arg(long)]
         comment: Option<String>,
@@ -264,7 +231,7 @@ pub enum IssueActionCmd {
         row: String,
         /// Which side of the pair
         #[arg(value_enum)]
-        side: EvidenceSideArg,
+        side: EvidenceSide,
         /// Local image path, such as a VDP screenshot
         #[arg(required_unless_present = "attachment", conflicts_with = "attachment")]
         path: Option<std::path::PathBuf>,
@@ -554,7 +521,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             let filter = IssueFilter {
                 tag: None,
                 limit: Some(limit + 1),
-                status: status.map(Into::into),
+                status,
                 repo,
                 text,
                 wants_user: wants_user.then_some(true),
@@ -609,7 +576,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
                 repo,
                 agent,
                 owner: owner.as_deref().map(parse_actor_ref).transpose()?,
-                priority: priority.map(Into::into),
+                priority,
                 acceptance: (!standard.is_empty()).then_some(standard),
                 acceptance_preset: ui_review.then_some(AcceptancePreset::UiReview),
                 blocked_by: (!blocked_by.is_empty()).then(|| blocked_by.into_iter().map(|b| issue_ref(&b)).collect()),
@@ -655,7 +622,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
                 repo,
                 agent,
                 owner: owner.as_deref().map(parse_actor_ref).transpose()?,
-                priority: priority.map(Into::into),
+                priority,
                 acceptance: (!standard.is_empty()).then_some(standard),
                 blocked_by,
                 relations,
@@ -668,7 +635,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             let request = IssueStatusUpdateInput {
                 revision: None,
                 id: issue_ref(&issue),
-                status: status.into(),
+                status,
                 text: comment,
                 agent: None,
                 edit: None,
@@ -723,7 +690,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             let req = IssueEvidenceInput {
                 id: issue_ref(&issue),
                 row,
-                side: side.into(),
+                side,
                 label,
                 source_path: path.map(|p| std::path::absolute(&p).unwrap_or(p).to_string_lossy().into_owned()),
                 attachment_id: attachment,

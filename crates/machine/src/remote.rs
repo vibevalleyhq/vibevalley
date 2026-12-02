@@ -2,13 +2,14 @@
 //! (`RemoteRuntime`), and disconnect-resilient remote OAR session proxy
 //! (`RemoteSession`) multiplexed over a live `/api/v1/machine/ws` connection.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::{mpsc, oneshot};
-use vibevalley_kit::sync::Mutex;
+use tokio::sync::mpsc;
+use vibevalley_kit::broadcast::ReplayHub;
+use vibevalley_kit::sync::{Mutex, PendingRpcTable, RpcWaitError};
 use vibevalley_protocol::{
     MachineHello, MachineInfo, MachineInputKind, MachinePlatform, MachineRuntimeSummary, MachineSessionAck, MachineSessionAttach, MachineSessionEvent,
     MachineSessionInput, MachineSessionOpen, MachineSessionOpened, MachineSessionRecord, MachineSessionRespond, MachineStatus, MachineWireError,
@@ -159,7 +160,7 @@ struct RemoteMachineInner {
     machine_id: String,
     meta: Mutex<RemoteMeta>,
     link: Mutex<Option<LiveLink>>,
-    pending: Mutex<HashMap<String, oneshot::Sender<PendingReply>>>,
+    pending: PendingRpcTable<String, PendingReply>,
     sessions: Mutex<HashMap<String, Arc<RemoteSessionInner>>>,
 }
 
@@ -177,7 +178,7 @@ impl RemoteMachineInner {
                 runtimes: hello.runtimes.clone(),
             }),
             link: Mutex::new(Some(LiveLink { conn_id, outgoing })),
-            pending: Mutex::new(HashMap::new()),
+            pending: PendingRpcTable::new(),
             sessions: Mutex::new(HashMap::new()),
         })
     }
@@ -239,10 +240,7 @@ impl RemoteMachineInner {
             link.take();
         }
         let reason = format!("machine `{}` disconnected", self.machine_id);
-        let pending: Vec<_> = self.pending.lock().drain().map(|(_, tx)| tx).collect();
-        for tx in pending {
-            let _ = tx.send(PendingReply::Disconnected(reason.clone()));
-        }
+        self.pending.resolve_all_with(|_| PendingReply::Disconnected(reason.clone()));
         let ephemeral = {
             let mut meta = self.meta.lock();
             meta.status = MachineStatus::Offline;
@@ -259,10 +257,7 @@ impl RemoteMachineInner {
 
     pub(crate) fn close(&self) {
         self.link.lock().take();
-        let pending: Vec<_> = self.pending.lock().drain().map(|(_, tx)| tx).collect();
-        for tx in pending {
-            let _ = tx.send(PendingReply::Disconnected("server shutting down".into()));
-        }
+        self.pending.resolve_all_with(|_| PendingReply::Disconnected("server shutting down".into()));
         let sessions: Vec<_> = self.sessions.lock().drain().map(|(_, s)| s).collect();
         for session in sessions {
             session.finish_abruptly("server shutting down".into());
@@ -293,42 +288,28 @@ impl RemoteMachineInner {
     }
 
     async fn send_rpc(&self, request_id: String, frame: MachineWireFrame, timeout: Duration) -> Result<PendingReply, String> {
-        let (tx, rx) = oneshot::channel();
-        self.pending.lock().insert(request_id.clone(), tx);
-        if let Err(err) = self.send_frame(frame).await {
-            self.pending.lock().remove(&request_id);
-            return Err(err);
-        }
-        match vibevalley_kit::task::timeout(timeout, rx).await {
-            Ok(Ok(reply)) => Ok(reply),
-            Err(_) => {
-                self.pending.lock().remove(&request_id);
-                Err(format!("machine `{}` request `{request_id}` timed out", self.machine_id))
-            }
-            Ok(Err(_)) => {
-                self.pending.lock().remove(&request_id);
-                Err(format!("machine `{}` disconnected", self.machine_id))
-            }
+        let guard = self.pending.register(request_id.clone());
+        self.send_frame(frame).await?;
+        match guard.wait((), Some(timeout)).await {
+            Ok(reply) => Ok(reply),
+            Err(RpcWaitError::Timeout(_)) => Err(format!("machine `{}` request `{request_id}` timed out", self.machine_id)),
+            Err(RpcWaitError::Closed | RpcWaitError::Cancelled) => Err(format!("machine `{}` disconnected", self.machine_id)),
         }
     }
 
     pub(crate) fn handle_session_opened(&self, opened: MachineSessionOpened) {
-        if let Some(tx) = self.pending.lock().remove(&opened.request_id) {
-            let _ = tx.send(PendingReply::SessionOpened(opened));
-        }
+        let request_id = opened.request_id.clone();
+        self.pending.resolve(&request_id, PendingReply::SessionOpened(opened));
     }
 
     pub(crate) fn handle_session_ack(&self, ack: MachineSessionAck) {
-        if let Some(tx) = self.pending.lock().remove(&ack.request_id) {
-            let _ = tx.send(PendingReply::SessionAck(ack));
-        }
+        let request_id = ack.request_id.clone();
+        self.pending.resolve(&request_id, PendingReply::SessionAck(ack));
     }
 
     pub(crate) fn handle_wire_error(&self, err: MachineWireError) {
-        if let Some(req_id) = err.request_id.as_deref()
-            && let Some(tx) = self.pending.lock().remove(req_id)
-        {
-            let _ = tx.send(PendingReply::WireError(err));
+        if let Some(req_id) = err.request_id.clone() {
+            self.pending.resolve(&req_id, PendingReply::WireError(err));
         }
     }
 
@@ -619,13 +600,29 @@ impl Runtime for RemoteRuntime {
     }
 }
 
+fn fanout_mpsc<T: Clone>(subscribers: &mut Vec<mpsc::Sender<T>>, item: &T, session_id: &str, capacity: usize, kind: &'static str) {
+    subscribers.retain(|tx| match tx.try_send(item.clone()) {
+        Ok(()) => true,
+        Err(mpsc::error::TrySendError::Full(_)) => {
+            tracing::warn!(
+                session_id = %session_id,
+                capacity,
+                kind,
+                "remote session subscriber full; evicting slow consumer"
+            );
+            false
+        }
+        Err(mpsc::error::TrySendError::Closed(_)) => false,
+    });
+}
+
 struct RemoteSessionState {
     last_seq: u64,
     last_record_seq: Option<u64>,
     fold: StatusFold,
-    history: VecDeque<Event>,
+    event_hub: ReplayHub<Event>,
     subscribers: Vec<mpsc::Sender<Event>>,
-    records: VecDeque<voyage::Record>,
+    record_hub: ReplayHub<voyage::Record>,
     record_subscribers: Vec<mpsc::Sender<voyage::Record>>,
     workdir: Option<String>,
     ended: bool,
@@ -649,9 +646,9 @@ impl RemoteSessionInner {
                 last_seq: 0,
                 last_record_seq: None,
                 fold: StatusFold::new(),
-                history: VecDeque::new(),
+                event_hub: ReplayHub::new(HISTORY_LIMIT, EVENT_SUBSCRIBER_CAPACITY),
                 subscribers: Vec::new(),
-                records: VecDeque::new(),
+                record_hub: ReplayHub::new(RECORD_HISTORY_LIMIT, RECORD_SUBSCRIBER_CAPACITY),
                 record_subscribers: Vec::new(),
                 workdir,
                 ended: false,
@@ -662,23 +659,9 @@ impl RemoteSessionInner {
 
     fn emit_local_locked(session_id: &str, state: &mut RemoteSessionState, event: Event) {
         state.fold.apply(&event);
-        state.subscribers.retain(|tx| match tx.try_send(event.clone()) {
-            Ok(()) => true,
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                tracing::warn!(
-                    session_id = %session_id,
-                    capacity = EVENT_SUBSCRIBER_CAPACITY,
-                    "remote session event subscriber full; evicting slow consumer"
-                );
-                false
-            }
-            Err(mpsc::error::TrySendError::Closed(_)) => false,
-        });
-        if state.history.len() == HISTORY_LIMIT {
-            state.history.pop_front();
-        }
+        fanout_mpsc(&mut state.subscribers, &event, session_id, EVENT_SUBSCRIBER_CAPACITY, "event");
         let is_end = matches!(event.kind, EventKind::SessionEnded);
-        state.history.push_back(event);
+        state.event_hub.push(event);
         if is_end {
             state.ended = true;
             state.subscribers.clear();
@@ -731,22 +714,8 @@ impl RemoteSessionInner {
             return;
         }
         state.last_record_seq = Some(rec.seq);
-        state.record_subscribers.retain(|tx| match tx.try_send(record.clone()) {
-            Ok(()) => true,
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                tracing::warn!(
-                    session_id = %self.session_id,
-                    capacity = RECORD_SUBSCRIBER_CAPACITY,
-                    "remote session record subscriber full; evicting slow consumer"
-                );
-                false
-            }
-            Err(mpsc::error::TrySendError::Closed(_)) => false,
-        });
-        if state.records.len() == RECORD_HISTORY_LIMIT {
-            state.records.pop_front();
-        }
-        state.records.push_back(record);
+        fanout_mpsc(&mut state.record_subscribers, &record, &self.session_id, RECORD_SUBSCRIBER_CAPACITY, "record");
+        state.record_hub.push(record);
     }
 
     fn finish_abruptly(&self, reason: String) {
@@ -906,15 +875,15 @@ impl Session for RemoteSession {
     }
 
     fn records(&self) -> Vec<voyage::Record> {
-        self.inner.state.lock().records.iter().cloned().collect()
+        self.inner.state.lock().record_hub.snapshot().into_iter().map(|(_, rec)| rec).collect()
     }
 
     fn subscribe_records(&self, after: Option<u64>) -> mpsc::Receiver<voyage::Record> {
         let (tx, rx) = mpsc::channel(RECORD_SUBSCRIBER_CAPACITY);
         let mut state = self.inner.state.lock();
         let mut keep = true;
-        for rec in &state.records {
-            if after.is_none_or(|a| rec.seq > a) && tx.try_send(rec.clone()).is_err() {
+        for (_, rec) in state.record_hub.snapshot() {
+            if after.is_none_or(|a| rec.seq > a) && tx.try_send(rec).is_err() {
                 keep = false;
                 break;
             }
@@ -945,10 +914,11 @@ impl Session for RemoteSession {
     fn events_with_history(&self) -> mpsc::Receiver<Event> {
         let (tx, rx) = mpsc::channel(EVENT_SUBSCRIBER_CAPACITY);
         let mut state = self.inner.state.lock();
-        let skip = state.history.len().saturating_sub(EVENT_SUBSCRIBER_CAPACITY);
+        let history = state.event_hub.snapshot();
+        let skip = history.len().saturating_sub(EVENT_SUBSCRIBER_CAPACITY);
         let mut keep = true;
-        for event in state.history.iter().skip(skip) {
-            if tx.try_send(event.clone()).is_err() {
+        for (_, event) in history.into_iter().skip(skip) {
+            if tx.try_send(event).is_err() {
                 keep = false;
                 break;
             }
