@@ -12,17 +12,20 @@ use std::sync::{Arc, Mutex, OnceLock};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::{CacheStats, LruCache, hash_str};
+use vibevalley_kit::cache::CacheStats;
 use vibevalley_pele::{DiagramHitMap, DiagramType, RenderOptions, ThemeMode};
 
 use crate::code_block::{CODE_LINE_HEIGHT, vv_code_block};
 use crate::diagram_hit::{extract_node_link_parts, render_diagram_hover_overlay};
+use crate::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
 use crate::highlight::run_offloaded;
 use crate::icon::vv_icon;
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, vv_pele_palette};
 
 /// Maximum number of rendered Mermaid SVGs retained in the LRU cache.
 const DIAGRAM_CACHE_CAPACITY: usize = 64;
+/// Strict heap-byte ceiling (8 MiB) for rendered Mermaid SVGs.
+const DIAGRAM_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// Rendered Mermaid SVG with intrinsic layout dimensions and interactive node/edge hit-map.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,15 +55,28 @@ impl std::error::Error for DiagramError {}
 struct DiagramCacheKey {
     dark: bool,
     max_width_bits: Option<u32>,
-    source: String,
+    source_len: usize,
+    source_sha256: [u8; 32],
 }
 
 type DiagramCacheEntry = Result<Arc<RenderedDiagram>, DiagramError>;
 type DiagramAsyncSlot = Option<(u64, DiagramCacheEntry)>;
 
-fn diagram_cache() -> &'static Mutex<LruCache<DiagramCacheKey, DiagramCacheEntry>> {
-    static CACHE: OnceLock<Mutex<LruCache<DiagramCacheKey, DiagramCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(DIAGRAM_CACHE_CAPACITY).expect("non-zero capacity"))))
+fn diagram_entry_bytes(entry: &DiagramCacheEntry) -> usize {
+    match entry {
+        Ok(d) => d.svg.len() + (d.hit_map.nodes.len() + d.hit_map.edges.len()) * 160 + 128,
+        Err(e) => e.message.len() + 64,
+    }
+}
+
+fn diagram_cache() -> &'static Mutex<ByteWeightedLruCache<DiagramCacheKey, DiagramCacheEntry>> {
+    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<DiagramCacheKey, DiagramCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(ByteWeightedLruCache::new(
+            NonZeroUsize::new(DIAGRAM_CACHE_CAPACITY).expect("non-zero capacity"),
+            NonZeroUsize::new(DIAGRAM_CACHE_MAX_BYTES).expect("non-zero byte budget"),
+        ))
+    })
 }
 
 /// Quantizes `max_width` into 16px buckets so dragging a pane splitter does not thrash the LRU cache.
@@ -72,17 +88,17 @@ fn sanitize_max_width(max_width: Option<f32>) -> Option<u32> {
         .map(|w| ((w / WIDTH_BUCKET_PX).round() * WIDTH_BUCKET_PX).max(WIDTH_BUCKET_PX).to_bits())
 }
 
-fn diagram_cache_hash(source: &str, dark: bool, max_width_bits: Option<u32>) -> u64 {
-    hash_str(source) ^ u64::from(dark) ^ (u64::from(max_width_bits.unwrap_or(0)) << 1)
+fn diagram_cache_hash(source_len: usize, source_sha256: &[u8; 32], dark: bool, max_width_bits: Option<u32>) -> u64 {
+    digest_hash(source_len, source_sha256) ^ u64::from(dark) ^ (u64::from(max_width_bits.unwrap_or(0)) << 1)
 }
 
 pub(crate) fn cached_render_diagram_arc(source: &str, dark: bool, max_width: Option<f32>) -> Option<Result<Arc<RenderedDiagram>, DiagramError>> {
     let max_width_bits = sanitize_max_width(max_width);
-    let hash = diagram_cache_hash(source, dark, max_width_bits);
-    diagram_cache()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .get_by(hash, |k| k.dark == dark && k.max_width_bits == max_width_bits && k.source == source)
+    let (source_len, source_sha256) = digest_key(source);
+    let hash = diagram_cache_hash(source_len, &source_sha256, dark, max_width_bits);
+    diagram_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
+        k.dark == dark && k.max_width_bits == max_width_bits && k.source_len == source_len && k.source_sha256 == source_sha256
+    })
 }
 
 /// Looks up a previously rendered Mermaid diagram in the LRU cache without running layout.
@@ -99,13 +115,12 @@ pub fn render_diagram(source: &str, dark: bool) -> Result<RenderedDiagram, Diagr
 
 pub(crate) fn render_diagram_arc(source: &str, dark: bool, max_width: Option<f32>) -> Result<Arc<RenderedDiagram>, DiagramError> {
     let max_width_bits = sanitize_max_width(max_width);
-    let hash = diagram_cache_hash(source, dark, max_width_bits);
+    let (source_len, source_sha256) = digest_key(source);
+    let hash = diagram_cache_hash(source_len, &source_sha256, dark, max_width_bits);
 
-    if let Some(cached) = diagram_cache()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .get_by(hash, |k| k.dark == dark && k.max_width_bits == max_width_bits && k.source == source)
-    {
+    if let Some(cached) = diagram_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
+        k.dark == dark && k.max_width_bits == max_width_bits && k.source_len == source_len && k.source_sha256 == source_sha256
+    }) {
         return cached;
     }
 
@@ -130,16 +145,18 @@ pub(crate) fn render_diagram_arc(source: &str, dark: bool, max_width: Option<f32
         })
         .map_err(|err| DiagramError { message: err.to_string() });
 
+    let weight = diagram_entry_bytes(&result);
     let key = DiagramCacheKey {
         dark,
         max_width_bits,
-        source: source.to_owned(),
+        source_len,
+        source_sha256,
     };
     diagram_cache()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .insert_by(hash, key, result.clone(), |k| {
-            k.dark == dark && k.max_width_bits == max_width_bits && k.source == source
+        .insert_by(hash, key, result.clone(), weight, |k| {
+            k.dark == dark && k.max_width_bits == max_width_bits && k.source_len == source_len && k.source_sha256 == source_sha256
         });
     result
 }
@@ -152,6 +169,11 @@ pub fn render_diagram_with_max_width(source: &str, dark: bool, max_width: Option
 /// Returns LRU hit/miss/eviction metrics for [`render_diagram`].
 pub fn diagram_cache_stats() -> CacheStats {
     diagram_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
+}
+
+/// Returns byte-budget and eviction telemetry for [`render_diagram`].
+pub fn diagram_cache_byte_stats() -> ByteCacheStats {
+    diagram_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
 }
 
 /// Clears all cached Mermaid diagram SVGs.

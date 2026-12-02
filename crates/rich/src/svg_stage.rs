@@ -10,27 +10,44 @@ use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use serde_json::Value;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::{CacheStats, LruCache, hash_str};
+use vibevalley_kit::cache::CacheStats;
 
+use crate::engine::byte_cache::{ByteCacheStats, ByteWeightedLruCache, digest_hash, digest_key};
 use crate::svg_stage_hit::{PreparedSvgStage, prepare_svg_stage_with_state, render_svg_stage_overlay};
 use crate::theme::{AdaptiveUi, CODE_FONT_MONO};
 use crate::wire::JsonObject;
 
 const SVG_STAGE_CACHE_CAPACITY: usize = 64;
+/// Strict heap-byte ceiling (6 MiB) for prepared interactive SVG stages.
+const SVG_STAGE_CACHE_MAX_BYTES: usize = 6 * 1024 * 1024;
 
 #[derive(Clone, PartialEq, Eq)]
 struct SvgStageCacheKey {
     dark: bool,
     active_step: Option<u32>,
     state: BTreeMap<String, Value>,
-    svg_markup: String,
+    svg_len: usize,
+    svg_sha256: [u8; 32],
 }
 
 type SvgStageCacheEntry = Result<Arc<PreparedSvgStage>, String>;
 
-fn svg_stage_cache() -> &'static Mutex<LruCache<SvgStageCacheKey, SvgStageCacheEntry>> {
-    static CACHE: OnceLock<Mutex<LruCache<SvgStageCacheKey, SvgStageCacheEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(SVG_STAGE_CACHE_CAPACITY).expect("non-zero capacity"))))
+fn svg_stage_entry_bytes(entry: &SvgStageCacheEntry, state: &BTreeMap<String, Value>) -> usize {
+    let state_bytes: usize = state.keys().map(|k| k.len() + 48).sum();
+    match entry {
+        Ok(stage) => stage.svg.len() + (stage.hit_map.nodes.len() + stage.hit_map.edges.len()) * 160 + state_bytes + 128,
+        Err(err) => err.len() + state_bytes + 64,
+    }
+}
+
+fn svg_stage_cache() -> &'static Mutex<ByteWeightedLruCache<SvgStageCacheKey, SvgStageCacheEntry>> {
+    static CACHE: OnceLock<Mutex<ByteWeightedLruCache<SvgStageCacheKey, SvgStageCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(ByteWeightedLruCache::new(
+            NonZeroUsize::new(SVG_STAGE_CACHE_CAPACITY).expect("non-zero capacity"),
+            NonZeroUsize::new(SVG_STAGE_CACHE_MAX_BYTES).expect("non-zero byte budget"),
+        ))
+    })
 }
 
 fn hash_json_value<H: std::hash::Hasher>(value: &Value, h: &mut H) {
@@ -66,9 +83,9 @@ fn hash_json_value<H: std::hash::Hasher>(value: &Value, h: &mut H) {
     }
 }
 
-fn cache_hash(svg_markup: &str, state: &BTreeMap<String, Value>, active_step: Option<u32>, dark: bool) -> u64 {
+fn cache_hash(svg_len: usize, svg_sha256: &[u8; 32], state: &BTreeMap<String, Value>, active_step: Option<u32>, dark: bool) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    hash_str(svg_markup).hash(&mut h);
+    digest_hash(svg_len, svg_sha256).hash(&mut h);
     state.len().hash(&mut h);
     for (k, v) in state {
         k.hash(&mut h);
@@ -79,32 +96,35 @@ fn cache_hash(svg_markup: &str, state: &BTreeMap<String, Value>, active_step: Op
     h.finish()
 }
 
-/// Renders and caches a prepared [`PreparedSvgStage`] in a bounded LRU cache.
+/// Renders and caches a prepared [`PreparedSvgStage`] in a byte-bounded LRU cache.
 pub fn cached_prepare_svg_stage(
     svg_markup: &str,
     state: &BTreeMap<String, Value>,
     active_step: Option<u32>,
     dark: bool,
 ) -> Result<Arc<PreparedSvgStage>, String> {
-    let hash = cache_hash(svg_markup, state, active_step, dark);
+    let (svg_len, svg_sha256) = digest_key(svg_markup);
+    let hash = cache_hash(svg_len, &svg_sha256, state, active_step, dark);
     if let Some(hit) = svg_stage_cache().lock().unwrap_or_else(|p| p.into_inner()).get_by(hash, |k| {
-        k.dark == dark && k.active_step == active_step && k.state == *state && k.svg_markup == svg_markup
+        k.dark == dark && k.active_step == active_step && k.svg_len == svg_len && k.svg_sha256 == svg_sha256 && k.state == *state
     }) {
         return hit;
     }
 
     let prepared = prepare_svg_stage_with_state(svg_markup, state, active_step, dark).map(Arc::new);
+    let weight = svg_stage_entry_bytes(&prepared, state);
     let key = SvgStageCacheKey {
         dark,
         active_step,
         state: state.clone(),
-        svg_markup: svg_markup.to_owned(),
+        svg_len,
+        svg_sha256,
     };
     svg_stage_cache()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .insert_by(hash, key, prepared.clone(), |k| {
-            k.dark == dark && k.active_step == active_step && k.state == *state && k.svg_markup == svg_markup
+        .insert_by(hash, key, prepared.clone(), weight, |k| {
+            k.dark == dark && k.active_step == active_step && k.svg_len == svg_len && k.svg_sha256 == svg_sha256 && k.state == *state
         });
     prepared
 }
@@ -112,6 +132,11 @@ pub fn cached_prepare_svg_stage(
 /// Returns LRU cache hit/miss/eviction metrics for [`VvSvgStage`].
 pub fn svg_stage_cache_stats() -> CacheStats {
     svg_stage_cache().lock().unwrap_or_else(|p| p.into_inner()).stats()
+}
+
+/// Returns byte-budget and eviction telemetry for [`VvSvgStage`].
+pub fn svg_stage_cache_byte_stats() -> ByteCacheStats {
+    svg_stage_cache().lock().unwrap_or_else(|p| p.into_inner()).byte_stats()
 }
 
 /// Clears all cached prepared SVG stage outputs.
