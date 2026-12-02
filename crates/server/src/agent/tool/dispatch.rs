@@ -1,8 +1,6 @@
-use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use vibevalley_kit::sync::Snapshot;
@@ -10,60 +8,11 @@ use vibevalley_mcp::{ToolCallResult, ToolDef};
 use vibevalley_protocol::{Agent, Session};
 
 use super::registry::{Route, ToolRegistry, Who, Words};
-use super::{chat, content, external, issue, memory, plan, toolset};
+use super::{catalog, external, toolset};
 use crate::BoxFuture;
 use crate::agent::mcp::{
     HelperRunMode, McpResourceContentWire, McpResourceTemplateWire, McpResourceWire, ResourceReader, ToolDispatchPort, ToolSpecWire, tool_allowed_in_mode,
 };
-
-#[derive(Deserialize)]
-struct SharedWords {
-    name: String,
-    description: String,
-    parameters: Value,
-}
-
-#[derive(Deserialize)]
-struct RawWords {
-    op: String,
-    name: Option<String>,
-    description: Option<String>,
-    parameters: Option<Value>,
-}
-
-static SHARED: LazyLock<BTreeMap<String, SharedWords>> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../../../assets/tools/shared.json")).expect("shared tool words"));
-
-fn missing_word_field<T>(op: &str, field: &str) -> T {
-    panic!("tool {op} missing {field} and not in shared.json")
-}
-
-fn words_of(json: &str) -> Vec<Words> {
-    let raw: Vec<RawWords> = serde_json::from_str(json).expect("tool words");
-    raw.into_iter()
-        .map(|entry| {
-            let base = SHARED.get(&entry.op);
-            Words {
-                name: entry
-                    .name
-                    .or_else(|| base.map(|b| b.name.clone()))
-                    .unwrap_or_else(|| missing_word_field(&entry.op, "name")),
-                description: entry
-                    .description
-                    .or_else(|| base.map(|b| b.description.clone()))
-                    .unwrap_or_else(|| missing_word_field(&entry.op, "description")),
-                parameters: entry
-                    .parameters
-                    .or_else(|| base.map(|b| b.parameters.clone()))
-                    .unwrap_or_else(|| missing_word_field(&entry.op, "parameters")),
-                op: entry.op,
-            }
-        })
-        .collect()
-}
-
-static ORCHESTRATOR: LazyLock<Vec<Words>> = LazyLock::new(|| words_of(include_str!("../../../assets/tools/orchestrator.json")));
-static HELPER: LazyLock<Vec<Words>> = LazyLock::new(|| words_of(include_str!("../../../assets/tools/helper.json")));
 
 vibevalley_kit::mirror_enum!(
     fn to_helper_run_mode(crate::runtime::RunMode) -> HelperRunMode {
@@ -200,15 +149,46 @@ impl ToolDispatchPort for ToolRegistry {
 
 pub(super) fn parse_args<T: DeserializeOwned>(schema: &Value, raw_json: &str) -> Result<T, String> {
     let raw: Value = serde_json::from_str(raw_json).unwrap_or_else(|_| json!({}));
-    let lenient = coerce(schema, &raw);
+    let lenient = coerce(schema, schema, &raw);
     serde_json::from_value(lenient).map_err(|e| format!("参数不对：{e}"))
 }
 
-fn coerce(schema: &Value, v: &Value) -> Value {
-    let kind = schema["type"].as_str().unwrap_or("");
+fn resolve_schema<'a>(root: &'a Value, mut schema: &'a Value) -> &'a Value {
+    for _ in 0..4 {
+        if let Some(ref_path) = schema.get("$ref").and_then(Value::as_str)
+            && let Some(name) = ref_path.strip_prefix("#/$defs/")
+            && let Some(target) = root.get("$defs").and_then(|d| d.get(name))
+        {
+            schema = target;
+            continue;
+        }
+        if let Some(variants) = schema.get("anyOf").or_else(|| schema.get("oneOf")).and_then(Value::as_array) {
+            let non_null: Vec<&Value> = variants.iter().filter(|v| v.get("type").and_then(Value::as_str) != Some("null")).collect();
+            if non_null.len() == 1 {
+                schema = non_null[0];
+                continue;
+            }
+        }
+        break;
+    }
+    schema
+}
+
+fn schema_kind(schema: &Value) -> &str {
+    match schema.get("type") {
+        Some(Value::String(s)) => s.as_str(),
+        Some(Value::Array(arr)) => arr.iter().filter_map(Value::as_str).find(|&s| s != "null").unwrap_or(""),
+        _ => "",
+    }
+}
+
+fn coerce(root: &Value, schema: &Value, v: &Value) -> Value {
+    let schema = resolve_schema(root, schema);
+    let kind = schema_kind(schema);
     match (kind, v) {
         ("object", Value::Object(o)) => {
-            let props = schema["properties"].as_object();
+            let props = schema.get("properties").and_then(Value::as_object);
+            let allow_extra = props.is_none() || schema.get("additionalProperties").is_some_and(|a| !matches!(a, Value::Bool(false)));
             let mut out = serde_json::Map::new();
             for (k, x) in o {
                 if x.is_null() {
@@ -216,9 +196,9 @@ fn coerce(schema: &Value, v: &Value) -> Value {
                 }
                 match props.and_then(|p| p.get(k)) {
                     Some(s) => {
-                        out.insert(k.clone(), coerce(s, x));
+                        out.insert(k.clone(), coerce(root, s, x));
                     }
-                    None if props.is_none() => {
+                    None if allow_extra => {
                         out.insert(k.clone(), x.clone());
                     }
                     None => {}
@@ -226,7 +206,7 @@ fn coerce(schema: &Value, v: &Value) -> Value {
             }
             Value::Object(out)
         }
-        ("array", Value::Array(a)) => Value::Array(a.iter().map(|x| coerce(&schema["items"], x)).collect()),
+        ("array", Value::Array(a)) => Value::Array(a.iter().map(|x| coerce(root, &schema["items"], x)).collect()),
         ("integer", Value::String(s)) => s.trim().parse::<i64>().map(Value::from).unwrap_or_else(|_| v.clone()),
         ("integer", Value::Number(n)) if n.as_i64().is_none() => n.as_f64().map(|f| json!(f.trunc() as i64)).unwrap_or_else(|| v.clone()),
         ("number", Value::String(s)) => s
@@ -245,7 +225,7 @@ fn coerce(schema: &Value, v: &Value) -> Value {
     }
 }
 
-type Run = for<'a> fn(&'a ToolRegistry, &'a Who, &'a Words, &'a str) -> BoxFuture<'a, Result<String, String>>;
+pub(super) type Run = for<'a> fn(&'a ToolRegistry, &'a Who, &'a Words, &'a str) -> BoxFuture<'a, Result<String, String>>;
 
 #[derive(Clone)]
 pub struct Tool {
@@ -253,119 +233,11 @@ pub struct Tool {
     run: Run,
 }
 
-macro_rules! typed {
-    ($f:path) => {
-        |tools: &ToolRegistry, who: &Who, words: &Words, raw_json: &str| {
-            Box::pin(async move {
-                let parsed = parse_args(&words.parameters, raw_json)?;
-                $f(tools, who, parsed).await
-            })
-        }
-    };
-}
-
-fn handler(op: &str) -> Option<Run> {
-    Some(match op {
-        "issue.list" => typed!(issue::list),
-        "issue.get" => typed!(issue::get),
-        "issue.create" => typed!(issue::create),
-        "issue.update" => typed!(issue::update),
-        "issue.status.update" => typed!(issue::status),
-        "issue.comment.create" => typed!(issue::comment),
-        "issue.review" => typed!(issue::review),
-        "issue.diff.get" => typed!(issue::diff),
-        "issue.digest.get" => typed!(issue::digest_get),
-        "issue.triage.suggest" => typed!(issue::triage_suggest),
-        "issue.split" => typed!(issue::split),
-        "issue.report" => typed!(issue::report),
-        "issue.pr.submit" => typed!(issue::pr_submit),
-        "session.list" => typed!(issue::sessions),
-        "session.stop" => typed!(issue::stop),
-        "channel.message.list" => typed!(chat::read),
-        "channel.message.send" => typed!(chat::send),
-        "channel.unread.list" => typed!(chat::unread),
-        "channel.list" => typed!(chat::channels),
-        "channel.create" => typed!(chat::open),
-        "channel.update" => typed!(chat::update),
-        "repo.list" => typed!(plan::repos),
-        "cron.create" => typed!(plan::cron_create),
-        "cron.list" => typed!(plan::cron_list),
-        "cron.delete" => typed!(plan::cron_delete),
-        "resource.read" => typed!(content::resource_read),
-        "memory.search" => typed!(memory::search),
-        "memory.create" => typed!(memory::create),
-        "media.image.create" => typed!(content::image_for_who),
-        "media.speech.create" => typed!(content::speech),
-        "media.dialogue.create" => typed!(content::dialogue),
-        "media.voiceDesign.create" => typed!(content::voice_design),
-        "media.understanding.start" => typed!(content::understand),
-        "media.job.get" => typed!(content::job_get),
-        "media.job.list" => typed!(content::job_list),
-        "media.job.cancel" => typed!(content::job_cancel),
-        "media.job.download" => typed!(content::job_download),
-        "library.item.list" => typed!(content::library_list),
-        "library.item.add" => typed!(content::library_add),
-        "note.list" => typed!(content::note_list),
-        "note.get" => typed!(content::note_get),
-        "note.content.get" => typed!(content::note_content),
-        "note.create" => typed!(content::note_create),
-        "note.version.create" => typed!(content::note_version),
-        "note.tree.move" => typed!(content::note_tree_move),
-        "note.link.list" => typed!(content::note_link_list),
-        "entity.link.list" => typed!(content::entity_link_list),
-        "entity.link.upsert" => typed!(content::entity_link_create),
-        "entity.link.delete" => typed!(content::entity_link_delete),
-        "note.doc.view" => typed!(content::note_doc_view),
-        "note.doc.appendBlock" => typed!(content::note_doc_append_block),
-        "note.base.create" => typed!(content::note_base_create),
-        "note.base.view" => typed!(content::note_base_view),
-        "note.base.mutateColumn" => typed!(content::note_base_schema_mutate),
-        "note.base.mutateView" => typed!(content::note_base_view_mutate),
-        "note.base.mutateRow" => typed!(content::note_base_row_mutate),
-        "note.base.upsertRow" => typed!(content::note_base_upsert_row),
-        "note.base.runAgentColumn" => typed!(content::note_base_run_agent_column),
-        "note.file.list" => typed!(content::note_file_list),
-        "note.file.get" => typed!(content::note_file_get),
-        "note.file.write" => typed!(content::note_file_write),
-        "note.file.delete" => typed!(content::note_file_delete),
-        "note.suggestion.list" => typed!(content::note_suggestion_list),
-        "note.suggestion.create" => typed!(content::note_suggestion_create),
-        "note.type.list" => typed!(content::note_type_list),
-        "note.type.read" => typed!(content::note_type_read),
-        "note.cover.set" => typed!(content::note_cover_set),
-        "note.asset.import" => typed!(content::note_asset_import),
-        _ => return None,
-    })
-}
-
-fn tools_of(words: &[Words]) -> Vec<Tool> {
-    words
-        .iter()
-        .filter_map(|w| {
-            let run = handler(&w.op)?;
-            Some(Tool { words: w.clone(), run })
-        })
-        .collect()
-}
-
-pub fn orchestrator() -> Vec<Tool> {
-    tools_of(&ORCHESTRATOR)
-}
-
-pub fn helper() -> Vec<Tool> {
-    tools_of(&HELPER)
-}
-
-pub fn unrun() -> Vec<String> {
-    ORCHESTRATOR
-        .iter()
-        .chain(HELPER.iter())
-        .filter(|w| handler(&w.op).is_none())
-        .map(|w| w.name.clone())
-        .collect()
-}
-
 impl Tool {
+    pub(super) fn new(words: Words, run: Run) -> Self {
+        Self { words, run }
+    }
+
     pub(super) async fn run(&self, tools: &ToolRegistry, who: &Who, raw_json: &str) -> Result<String, String> {
         let profile = match who {
             Who::Orchestrator(route) if !route.agent.is_empty() => tools.profile.agent(&route.agent),
@@ -383,6 +255,18 @@ impl Tool {
         let op = self.words.op.as_str();
         op.ends_with(".list") || op.ends_with(".get") || op.ends_with(".read") || op.ends_with(".view") || op == "memory.search"
     }
+}
+
+pub fn orchestrator() -> Vec<Tool> {
+    catalog::orchestrator_tools()
+}
+
+pub fn helper() -> Vec<Tool> {
+    catalog::helper_tools()
+}
+
+pub fn unrun() -> Vec<String> {
+    Vec::new()
 }
 
 pub struct Held {

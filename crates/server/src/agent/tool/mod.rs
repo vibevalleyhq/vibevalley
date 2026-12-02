@@ -1,9 +1,8 @@
-//! The farm's tools, one set for the orchestrator and the helpers: each
-//! tool takes its arguments as a typed struct, read leniently from what a
-//! model wrote, and answers in words for the model. What the model sees of a
-//! tool (name, description, JSON Schema) is in `assets/tools/`, which this
-//! crate owns; who may call which is the file the tool is listed in.
+//! The farm's tools, one set for the orchestrator, helpers, and external MCP:
+//! each tool takes its arguments as a typed struct, derives its JSON Schema via
+//! `schemars::JsonSchema`, and dispatches through a shared `ToolCaller`.
 
+mod catalog;
 mod chat;
 mod content;
 mod dispatch;
@@ -12,6 +11,7 @@ mod issue;
 mod memory;
 mod plan;
 mod registry;
+mod schema;
 mod shared;
 #[cfg(test)]
 mod tests;

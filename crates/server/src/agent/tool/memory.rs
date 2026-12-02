@@ -1,5 +1,6 @@
 //! What the helpers' profiles remember (direct async calls into [`crate::agent::memory::Memory`]).
 
+use schemars::JsonSchema;
 use serde::Deserialize;
 
 use super::registry::{ToolRegistry, Who};
@@ -7,7 +8,8 @@ use super::shared::given;
 use crate::agent::memory::{By, Note};
 use crate::agent::profile::text;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Args {
     agent: Option<String>,
     repo: Option<String>,

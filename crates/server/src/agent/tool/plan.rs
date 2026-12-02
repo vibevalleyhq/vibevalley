@@ -1,5 +1,6 @@
 //! Repos and timers (direct calls into [`crate::repo::Repo`] and [`crate::cron::Scheduler`]).
 
+use schemars::JsonSchema;
 use serde::Deserialize;
 use vibevalley_protocol::{ActorKind, CronRequest, CronWhen, CronWhenDaily, CronWhenEvery, CronWhenExpr, CronWhenOnce, CronWhenWeekly};
 
@@ -55,7 +56,7 @@ pub(super) async fn cron_delete(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) ->
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub(super) enum When {
     Once {
@@ -82,11 +83,14 @@ pub(super) enum When {
     },
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct CronArgs {
     #[serde(default)]
+    #[schemars(required)]
     name: String,
     #[serde(default)]
+    #[schemars(required)]
     text: String,
     channel: Option<String>,
     agent: Option<String>,
