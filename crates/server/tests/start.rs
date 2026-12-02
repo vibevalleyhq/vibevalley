@@ -12,11 +12,14 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            link_previews: true,
+            orchestrator_listens: true,
+            ..vibevalley_server::Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
@@ -106,22 +109,21 @@ fn a_repo_is_made_by_name_and_an_issue_names_it() {
 #[test]
 fn a_closed_farm_opens_again_in_the_same_process() {
     let dir = tempfile::tempdir().unwrap();
-    let config = || {
+    let open = || {
         let mut registry = vibevalley_oar::Registry::new();
         registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-        vibevalley_server::Config {
-            registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            orchestrator_listens: false,
-            link_previews: false,
-            ..vibevalley_server::Config::under(dir.path())
-        }
+        (
+            vibevalley_server::Config::for_test(dir.path()),
+            vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+        )
     };
-    let first = vibevalley_kit::rt::block_on(vibevalley_server::create_app(config())).unwrap();
+    let (cfg, ov) = open();
+    let first = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).unwrap();
     let made = first.router().call_as(Caller::User, "issue.create", json!({ "title": "kept across a reopen" }));
     assert_eq!(made.biz_code, 0, "{}", made.message);
     vibevalley_kit::rt::block_on(first.close());
-    let second = vibevalley_kit::rt::block_on(vibevalley_server::create_app(config())).expect("the board's lock was let go");
+    let (cfg, ov) = open();
+    let second = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).expect("the board's lock was let go");
     let list = second.router().call_as(Caller::User, "issue.list", json!({})).data.unwrap();
     assert!(list.to_string().contains("kept across a reopen"), "{list}");
     vibevalley_kit::rt::block_on(second.close());
@@ -134,16 +136,15 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
     let work = dir.path().join("work");
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        home,
-        work_root: work.clone(),
-        version: "9.8.7-test".into(),
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            home,
+            work_root: work.clone(),
+            version: "9.8.7-test".into(),
+            ..vibevalley_server::Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
 
     assert!(work.join("repos").is_dir(), "repos");
@@ -190,13 +191,10 @@ fn sent_issue_hands_over_to_another_profile_and_split_renames_parent() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let call = |op: &str, p| app.router().call_as(Caller::User, op, p);
 
@@ -297,11 +295,14 @@ fn external_local_repo_mounts_runs_issue_in_worktree_and_unmounts_safely() {
 
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            link_previews: true,
+            orchestrator_listens: true,
+            ..vibevalley_server::Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);

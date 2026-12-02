@@ -25,17 +25,18 @@ fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
 fn start_server_with_observer(dir: &std::path::Path, invoke_observer: Option<Arc<dyn InvokeObserver>>) -> vibevalley_server::App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        version: "2.3.4-spine-test".into(),
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        tick_crons: false,
-        debug_enabled: false,
-        invoke_observer,
-        ..vibevalley_server::Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            version: "2.3.4-spine-test".into(),
+            debug_enabled: false,
+            ..vibevalley_server::Config::for_test(dir)
+        },
+        vibevalley_server::app::TestOverrides {
+            registry: Some(Arc::new(registry)),
+            invoke_observer,
+            ..Default::default()
+        },
+    ))
     .unwrap()
 }
 

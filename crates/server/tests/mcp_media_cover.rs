@@ -130,14 +130,10 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        offline_media: true,
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)).offline_media(),
+    ))
     .unwrap();
     setup_offline_image_provider(&app);
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
@@ -332,14 +328,10 @@ fn external_mcp_multimodal_tools_and_helper_media_unlock() {
         inner: ScriptedRuntime::demo(),
         opened: opened_tx,
     }));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        offline_media: true,
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)).offline_media(),
+    ))
     .unwrap();
     setup_offline_image_provider(&app);
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();

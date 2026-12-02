@@ -18,7 +18,7 @@ use vibevalley_oar::{
 };
 use vibevalley_protocol::{BizCode, Caller};
 use vibevalley_server::gateway::api::Server;
-use vibevalley_server::{App, Config, create_app};
+use vibevalley_server::{App, Config};
 
 use super::until;
 
@@ -660,14 +660,10 @@ impl Session for MockSession {
 fn start_with(home: &Path, runtime: Arc<MockRuntime>) -> App {
     let mut registry = Registry::new();
     registry.register(runtime);
-    vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(home)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config::for_test(home),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap()
 }
 
@@ -1168,14 +1164,10 @@ fn workspace_session_missing_reconnect_custom_cancel_and_board_room_isolation() 
     let mut registry = Registry::new();
     registry.register(rt);
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let server = vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(home.path())
-    }))
+    let server = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config::for_test(home.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let call = |op: &str, p: Value| server.router().call_as(Caller::User, op, p);
 

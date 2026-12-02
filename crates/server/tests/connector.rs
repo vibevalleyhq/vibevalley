@@ -572,15 +572,9 @@ fn start(dir: &std::path::Path, world: &World) -> App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        Config {
+        Config::for_test(dir),
+        vibevalley_server::app::TestOverrides {
             registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            tick_crons: false,
-            link_previews: false,
-            orchestrator_listens: false,
-            ..Config::under(dir)
-        },
-        vibevalley_server::app::Overrides {
             connector: Some(Options {
                 vendors: Vendors {
                     weixin: world.http.clone(),
@@ -1112,16 +1106,10 @@ fn start_with_clock_and_notify(
         turn.done("all checks green");
     }));
     vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        Config {
+        Config::for_test(dir),
+        vibevalley_server::app::TestOverrides {
             registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            tick_crons: false,
-            link_previews: false,
-            orchestrator_listens: false,
-            clock,
-            ..Config::under(dir)
-        },
-        vibevalley_server::app::Overrides {
+            clock: Some(clock),
             connector: Some(Options {
                 vendors: Vendors {
                     weixin: world.http.clone(),
@@ -1433,16 +1421,10 @@ fn weixin_quote_replies_drive_asking_reviewing_stuck_and_permission_requests() {
     ));
 
     let s = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        Config {
+        Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides {
             registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            tick_crons: false,
-            link_previews: false,
-            orchestrator_listens: false,
-            clock,
-            ..Config::under(dir.path())
-        },
-        vibevalley_server::app::Overrides {
+            clock: Some(clock),
             connector: Some(Options {
                 vendors: Vendors {
                     weixin: world.http.clone(),

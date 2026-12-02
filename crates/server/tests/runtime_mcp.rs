@@ -38,11 +38,7 @@ fn app(dir: &std::path::Path) -> App {
     std::fs::create_dir_all(work.join("repos")).unwrap();
     vibevalley_kit::rt::block_on(create_app(Config {
         work_root: work,
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(dir)
+        ..Config::for_test(dir)
     }))
     .unwrap()
 }

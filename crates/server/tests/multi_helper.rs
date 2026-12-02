@@ -354,13 +354,10 @@ fn auto_reviewer_dispatches_on_in_review_rejects_and_passes_within_max_bot_round
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(rev_rt.clone());
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     app.set_mcp_url(format!("{}/mcp", listener.url()));
@@ -469,13 +466,10 @@ fn auto_reviewer_stops_at_max_bot_review_rounds_and_respects_disabled_profile() 
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(rev_rt.clone());
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     app.set_mcp_url(format!("{}/mcp", listener.url()));
@@ -596,13 +590,10 @@ fn thread_agent_mentions_dispatch_readonly_collaborators_without_clobbering_prim
     let mut registry = Registry::new();
     registry.register(coder_rt.clone());
     registry.register(collab_rt.clone());
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     app.set_mcp_url(format!("{}/mcp", listener.url()));

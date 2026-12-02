@@ -7,7 +7,7 @@ use vibevalley_oar::{
     scripted::{Script, ScriptedRuntime, Step},
 };
 use vibevalley_protocol::Caller;
-use vibevalley_server::{App, Config, create_app};
+use vibevalley_server::{App, Config};
 
 fn open(home: &Path) -> App {
     let mut steps = vec![
@@ -66,13 +66,13 @@ fn open(home: &Path) -> App {
         "scripted",
         Script::new().turn(steps).turn(vec![Step::text("next")]),
     )));
-    vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        ..Config::under(home)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            orchestrator_listens: true,
+            ..Config::for_test(home)
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap()
 }
 

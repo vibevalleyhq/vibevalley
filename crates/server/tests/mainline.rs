@@ -11,7 +11,7 @@ use vibevalley_kit::core::time::{Clock, ManualClock, SharedClock};
 use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
 use vibevalley_oar::{McpServer, Registry};
 use vibevalley_protocol::{BizCode, Caller, IssueStageKind, IssueStatus};
-use vibevalley_server::{App, Config, create_app};
+use vibevalley_server::{App, Config};
 
 struct Model(Mutex<VecDeque<Completion>>);
 
@@ -72,7 +72,7 @@ fn until<T>(server: &App, what: &str, read: impl FnMut() -> Option<T>) -> T {
     crate::support::wait_until_settled(Some(server.ctx()), Duration::from_secs(20), what, read)
 }
 
-fn config(home: &Path, model: Arc<Model>, clock: SharedClock) -> Config {
+fn app_inputs(home: &Path, model: Arc<Model>, clock: SharedClock) -> (Config, vibevalley_server::app::TestOverrides) {
     let mut registry = Registry::new();
     registry.register(Arc::new(ScriptedRuntime::new("scripted", Script::computed(Arc::new(|ask| {
         let file = format!("round-{}.txt", ask.turn + 1);
@@ -105,15 +105,16 @@ fn config(home: &Path, model: Arc<Model>, clock: SharedClock) -> Config {
             }),
         ])
     })))));
-    Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        model_client: Some(model),
-        clock,
-        ..Config::under(home)
-    }
+    (
+        Config {
+            orchestrator_listens: true,
+            ..Config::for_test(home)
+        },
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_model_client(model)
+            .with_clock(clock),
+    )
 }
 
 #[test]
@@ -122,7 +123,8 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let model = Arc::new(Model(Mutex::new(VecDeque::new())));
-    let server = vibevalley_kit::rt::block_on(create_app(config(dir.path(), model.clone(), clock.clone()))).unwrap();
+    let (cfg, ov) = app_inputs(dir.path(), model.clone(), clock.clone());
+    let server = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).unwrap();
     let listener = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let url = listener.url();
     server.set_mcp_url(format!("{url}/mcp"));
@@ -282,7 +284,8 @@ fn regression_mainline_dispatch_report_follow_up_merge_schedule_and_reopen() {
     drop(listener);
     drop(server);
 
-    let reopened = vibevalley_kit::rt::block_on(create_app(config(dir.path(), model, Arc::new(ManualClock::new(clock.now_ms()))))).unwrap();
+    let (cfg, ov) = app_inputs(dir.path(), model, Arc::new(ManualClock::new(clock.now_ms())));
+    let reopened = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, ov)).unwrap();
     assert_eq!(
         crate::support::board_issue(reopened.test_internals().board, &id).unwrap().status,
         IssueStatus::Done

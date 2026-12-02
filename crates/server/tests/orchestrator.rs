@@ -144,15 +144,16 @@ fn the_orchestrator_hears_the_user_and_records_an_issue() {
     ]);
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        link_previews: false,
-        tick_crons: false,
-        model_client: Some(model.clone()),
-        clock: clock.clone(),
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            orchestrator_listens: true,
+            ..vibevalley_server::Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_model_client(model.clone())
+            .with_clock(clock.clone()),
+    ))
     .unwrap();
     let hub = started.router().clone();
     let user = |op: &str, p: Value| {
@@ -268,18 +269,16 @@ fn the_orchestrator_hears_the_user_and_records_an_issue() {
     vibevalley_kit::rt::block_on(started.close());
 }
 
-fn approval_fixture(home: &std::path::Path) -> (Arc<SignaledScripted>, vibevalley_server::Config) {
+fn approval_fixture(home: &std::path::Path) -> (Arc<SignaledScripted>, vibevalley_server::Config, vibevalley_server::app::TestOverrides) {
     use vibevalley_agent::extensions::governance::Policy;
     let model = SignaledScripted::new([call("approval-1", "issue_create", json!({"title":"Approved work"})), say("done")]);
     let mut cfg = vibevalley_server::Config {
-        model_client: Some(model.clone()),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(home)
+        orchestrator_listens: true,
+        ..vibevalley_server::Config::for_test(home)
     };
     cfg.tool_permissions.overrides.insert("issue_create".into(), Policy::AlwaysAsk);
-    (model, cfg)
+    let overrides = vibevalley_server::app::TestOverrides::new().with_model_client(model.clone());
+    (model, cfg, overrides)
 }
 
 fn ask_to_create_issue(started: &vibevalley_server::App) -> String {
@@ -302,8 +301,8 @@ fn pending_approvals(router: &vibevalley_server::Router) -> Value {
 #[test]
 fn durable_approval_survives_restart_and_one_competing_decision_wins() {
     let home = tempfile::tempdir().unwrap();
-    let (model, cfg) = approval_fixture(home.path());
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(cfg.clone())).unwrap();
+    let (model, cfg, overrides) = approval_fixture(home.path());
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg.clone(), overrides.clone())).unwrap();
     let channel = ask_to_create_issue(&started);
     let card = crate::support::wait_until_settled(Some(started.ctx()), Duration::from_secs(30), "pending approval", || {
         pending_approvals(started.router()).as_array()?.first().cloned()
@@ -312,7 +311,7 @@ fn durable_approval_survives_restart_and_one_competing_decision_wins() {
     assert_eq!(card["toolCallId"], "approval-1");
     vibevalley_kit::rt::block_on(started.close());
 
-    let reopened = vibevalley_kit::rt::block_on(vibevalley_server::create_app(cfg)).unwrap();
+    let reopened = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, overrides)).unwrap();
     assert_eq!(pending_approvals(reopened.router()), json!([card]));
     let resolve = |p| reopened.router().call_as(Caller::User, "session.approval.resolve", p);
     let approved = json!({
@@ -385,14 +384,10 @@ fn crash_restores_the_builtin_worker_in_the_same_issue_run() {
         }
     }
     fn launch(path: &std::path::Path, model: Arc<CrashModel>) -> (vibevalley_server::App, vibevalley_server::gateway::http::Listener) {
-        let server = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-            model_client: Some(model),
-            probe_runtimes: false,
-            tick_crons: false,
-            link_previews: false,
-            orchestrator_listens: false,
-            ..vibevalley_server::Config::under(path)
-        }))
+        let server = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+            vibevalley_server::Config::for_test(path),
+            vibevalley_server::app::TestOverrides::new().with_model_client(model),
+        ))
         .unwrap();
         let listen = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
         server.set_mcp_url(format!("{}/mcp", listen.url()));
@@ -503,18 +498,19 @@ fn regression_the_orchestrator_uses_one_mcp_connection_across_generation_phases(
     let starts = dir.path().join("starts");
     let fixture = vv_test_fixture_bin();
     let model = SignaledScripted::new([call("external", "probe__echo", json!({"text":"server roundtrip"})), say("external done")]);
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(vibevalley_oar::Registry::new())),
-        probe_runtimes: false,
-        link_previews: false,
-        tick_crons: false,
-        tool_permissions: Permissions {
-            overrides: [("probe__echo".into(), Policy::AlwaysAllow)].into(),
-            ..Default::default()
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            tool_permissions: Permissions {
+                overrides: [("probe__echo".into(), Policy::AlwaysAllow)].into(),
+                ..Default::default()
+            },
+            orchestrator_listens: true,
+            ..vibevalley_server::Config::for_test(dir.path())
         },
-        model_client: Some(model.clone()),
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(vibevalley_oar::Registry::new()))
+            .with_model_client(model.clone()),
+    ))
     .unwrap();
     let mut profile = started.test_internals().agent.profile.agent("orchestrator").unwrap();
     profile.mcp_servers.push(MCPServer::Stdio(MCPServerStdio {
@@ -564,13 +560,13 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
     use vibevalley_protocol::{Envelope, InboxFrom, InboxKind, InboxSlice, InboxTarget, Issue, SessionApproval, SliceKind};
 
     let home = tempfile::tempdir().unwrap();
-    let (model, cfg) = approval_fixture(home.path());
+    let (model, cfg, overrides) = approval_fixture(home.path());
     model
         .answers
         .lock()
         .unwrap()
         .insert(1, call("approval-2", "issue_create", json!({"title":"Denied work"})));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(cfg.clone())).unwrap();
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg.clone(), overrides)).unwrap();
     let http = vibevalley_server::gateway::http::serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let channel = ask_to_create_issue(&started);
     let request = |path: &str, input: Value| -> Envelope {
@@ -700,15 +696,16 @@ fn channel_command_invokes_user_skill_on_demand_and_orchestrator_toolsets_narrow
     ]);
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        link_previews: false,
-        tick_crons: false,
-        model_client: Some(model.clone()),
-        clock,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            orchestrator_listens: true,
+            ..vibevalley_server::Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_model_client(model.clone())
+            .with_clock(clock),
+    ))
     .unwrap();
     let hub = started.router().clone();
     let user = |op: &str, p: Value| {
@@ -782,15 +779,16 @@ fn orchestrator_manual_compact_and_run_code_work_end_to_end() {
     ]);
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        link_previews: false,
-        tick_crons: false,
-        model_client: Some(model),
-        clock,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            orchestrator_listens: true,
+            ..vibevalley_server::Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_model_client(model)
+            .with_clock(clock),
+    ))
     .unwrap();
     let hub = started.router().clone();
     let user = |op: &str, p: Value| hub.call_as(Caller::User, op, p);
@@ -859,14 +857,15 @@ fn orchestrator_exposes_web_tools_uses_primary_binding_and_rejects_unknown_provi
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let model = SignaledScripted::new([say("routed via binding")]);
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(vibevalley_oar::Registry::new())),
-        probe_runtimes: false,
-        link_previews: false,
-        tick_crons: false,
-        model_client: Some(model.clone()),
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            orchestrator_listens: true,
+            ..vibevalley_server::Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(vibevalley_oar::Registry::new()))
+            .with_model_client(model.clone()),
+    ))
     .unwrap();
     let hub = started.router().clone();
     let user = |op: &str, p: Value| {

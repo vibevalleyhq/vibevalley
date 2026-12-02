@@ -11,14 +11,7 @@ fn database(root: &Path) -> sqlx::SqliteConnection {
 }
 
 fn app_at(dir: &Path) -> App {
-    vibevalley_kit::rt::block_on(create_app(Config {
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(dir)
-    }))
-    .unwrap()
+    vibevalley_kit::rt::block_on(create_app(Config::for_test(dir))).unwrap()
 }
 
 fn setup() -> (tempfile::TempDir, App) {

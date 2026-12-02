@@ -573,11 +573,7 @@ async fn s3_storage_attachment_read_through_cache_media_inputs_and_artifact_mirr
 #[tokio::test]
 async fn create_app_with_storage_boots_cleanly_on_memory_backend() {
     let dir = tempfile::tempdir().unwrap();
-    let mut cfg = Config::under(dir.path());
-    cfg.probe_runtimes = false;
-    cfg.tick_crons = false;
-    cfg.link_previews = false;
-    cfg.orchestrator_listens = false;
+    let cfg = Config::for_test(dir.path());
 
     let app = create_app_with_storage(cfg, StorageConfig::Memory).await.expect("boot app with memory storage");
     let internals = app.test_internals();

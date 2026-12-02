@@ -17,16 +17,13 @@ fn start_with_fetch(dir: &std::path::Path, fetch: Arc<MemoryFetch>, clock: Arc<M
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
     let http: Arc<dyn vibevalley_kit::net::outbound::Fetch> = Arc::new(MemoryFetch::new());
     let download: Arc<dyn vibevalley_kit::net::outbound::Fetch> = fetch;
-    vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        media_network: Some((http, download)),
-        clock,
-        ..vibevalley_server::Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir),
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_media_network(http, download)
+            .with_clock(clock),
+    ))
     .unwrap()
 }
 

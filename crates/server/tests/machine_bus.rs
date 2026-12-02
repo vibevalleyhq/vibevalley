@@ -25,16 +25,14 @@ use vibevalley_server::gateway::http::serve;
 fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        version: "3.0.0-machine-test".into(),
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        tick_crons: false,
-        debug_enabled: false,
-        ..vibevalley_server::Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            version: "3.0.0-machine-test".into(),
+            debug_enabled: false,
+            ..vibevalley_server::Config::for_test(dir)
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap()
 }
 

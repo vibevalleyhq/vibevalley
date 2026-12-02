@@ -11,7 +11,7 @@ use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownloa
 use vibevalley_server::gateway::api::Server;
 use vibevalley_server::runtime::{Journal, Trajectory};
 use vibevalley_server::service::Service;
-use vibevalley_server::{App, Config, create_app};
+use vibevalley_server::{App, Config};
 
 fn line(e: &SessionEvent) -> String {
     let t = serde_json::to_value(e.event_type()).unwrap();
@@ -190,11 +190,14 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app: App = vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        ..Config::under(dir.path())
-    }))
+    let app: App = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            link_previews: true,
+            orchestrator_listens: true,
+            ..Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
@@ -262,11 +265,14 @@ fn session_telemetry_rolls_up_without_migrations() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app: App = vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        ..Config::under(dir.path())
-    }))
+    let app: App = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            link_previews: true,
+            orchestrator_listens: true,
+            ..Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);
@@ -321,11 +327,14 @@ fn session_telemetry_rolls_up_without_migrations() {
 
     let mut registry2 = vibevalley_oar::Registry::new();
     registry2.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app2: App = vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry2)),
-        probe_runtimes: false,
-        ..Config::under(dir.path())
-    }))
+    let app2: App = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            link_previews: true,
+            orchestrator_listens: true,
+            ..Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry2)),
+    ))
     .unwrap();
     let router2 = app2.router().clone();
     let listed = router2.call_as(Caller::User, "session.list", json!({ "profile": helper.id })).data.unwrap();
@@ -350,11 +359,14 @@ fn session_compact_and_run_code_respect_runtime_capabilities() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app: App = vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        ..Config::under(dir.path())
-    }))
+    let app: App = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            link_previews: true,
+            orchestrator_listens: true,
+            ..Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let router = app.router().clone();
     let call = |op: &str, p| router.call_as(Caller::User, op, p);

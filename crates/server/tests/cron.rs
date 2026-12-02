@@ -8,20 +8,15 @@ use std::time::Duration;
 use serde_json::json;
 use vibevalley_kit::core::time::{Clock, ManualClock, SharedClock};
 use vibevalley_protocol::{BizCode, Caller};
-use vibevalley_server::{App, Config, create_app};
+use vibevalley_server::{App, Config};
 
 fn server(dir: &std::path::Path, clock: SharedClock) -> App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        clock,
-        ..Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config::for_test(dir),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)).with_clock(clock),
+    ))
     .unwrap()
 }
 

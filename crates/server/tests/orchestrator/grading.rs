@@ -30,19 +30,16 @@ fn graded_issue(
         answers: Mutex::new(answers.into()),
         seen: Default::default(),
     });
-    let mut config = vibevalley_server::Config {
-        model_client: Some(model.clone()),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(home.path())
-    };
+    let mut config = vibevalley_server::Config::for_test(home.path());
     config
         .tool_permissions
         .overrides
         .insert("vibevalley__issue_report".into(), vibevalley_agent::extensions::governance::Policy::AlwaysAllow);
-    let server = vibevalley_kit::rt::block_on(vibevalley_server::create_app(config)).unwrap();
+    let server = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        config,
+        vibevalley_server::app::TestOverrides::new().with_model_client(model.clone()),
+    ))
+    .unwrap();
     let listener = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     server.set_mcp_url(format!("{}/mcp", listener.url()));
     let user = |op: &str, req| via_http(&listener, op, req);

@@ -241,17 +241,8 @@ fn the_repos_check_runs_before_the_push() {
 fn only_the_user_publishes() {
     let dir = tempfile::tempdir().unwrap();
     let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
-        vibevalley_server::Config {
-            probe_runtimes: false,
-            tick_crons: false,
-            link_previews: false,
-            orchestrator_listens: false,
-            ..vibevalley_server::Config::under(dir.path())
-        },
-        vibevalley_server::app::Overrides {
-            publisher: Some(Arc::new(farm().publisher)),
-            ..Default::default()
-        },
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_publisher(Arc::new(farm().publisher)),
     ))
     .unwrap();
     let asked = json!({ "cwd": "/tmp", "branch": "fix", "sha": "0", "base": "main", "title": "t", "body": "" });
@@ -268,7 +259,7 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
     use vibevalley_oar::{Registry, scripted::ScriptedRuntime};
     use vibevalley_protocol::{Landing, PullRequest, PullRequestState};
     use vibevalley_server::Config;
-    use vibevalley_server::app::{Overrides, create_app_with_overrides};
+    use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
 
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
@@ -296,19 +287,8 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
     registry.register(Arc::new(ScriptedRuntime::demo()));
 
     let started = vibevalley_kit::rt::block_on(create_app_with_overrides(
-        Config {
-            registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            tick_crons: false,
-            link_previews: false,
-            offline_media: true,
-            orchestrator_listens: false,
-            ..Config::under(&root)
-        },
-        Overrides {
-            publisher: Some(publisher),
-            ..Default::default()
-        },
+        Config::for_test(&root),
+        TestOverrides::new().with_registry(Arc::new(registry)).offline_media().with_publisher(publisher),
     ))
     .unwrap();
 
@@ -459,7 +439,7 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
     use vibevalley_kit::web::routing::{get, post, put};
     use vibevalley_protocol::{BizCode, PublishPlatform, PullRequestState};
     use vibevalley_server::Config;
-    use vibevalley_server::app::{Overrides, create_app_with_overrides};
+    use vibevalley_server::app::{TestOverrides, create_app_with_overrides};
 
     #[derive(Clone, Default)]
     struct MockPrState {
@@ -574,17 +554,8 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
         let pub_clone = publisher.clone();
         move || {
             vibevalley_kit::rt::block_on(create_app_with_overrides(
-                Config {
-                    probe_runtimes: false,
-                    tick_crons: false,
-                    link_previews: false,
-                    orchestrator_listens: false,
-                    ..Config::under(&home)
-                },
-                Overrides {
-                    publisher: Some(pub_clone),
-                    ..Default::default()
-                },
+                Config::for_test(&home),
+                TestOverrides::new().with_publisher(pub_clone),
             ))
             .unwrap()
         }

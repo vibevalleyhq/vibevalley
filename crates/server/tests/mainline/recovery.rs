@@ -69,14 +69,10 @@ fn launch(home: &Path, window: &str) -> (App, vibevalley_server::gateway::http::
             ])
         })),
     )));
-    let server = vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(home)
-    }))
+    let server = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config::for_test(home),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(server.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     server.set_mcp_url(format!("{}/mcp", listener.url()));
@@ -223,13 +219,7 @@ fn regression_replies_and_reports_across_process_exit() {
         "CREATE TRIGGER hold_recovery_ins BEFORE INSERT ON session_run WHEN NEW.needs_reconciliation=1 BEGIN SELECT RAISE(ABORT,'recovery held'); END;
          CREATE TRIGGER hold_recovery_upd BEFORE UPDATE ON session_run WHEN NEW.needs_reconciliation=1 BEGIN SELECT RAISE(ABORT,'recovery held'); END;",
     );
-    let failed = vibevalley_kit::rt::block_on(create_app(Config {
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(home.path())
-    }));
+    let failed = vibevalley_kit::rt::block_on(create_app(Config::for_test(home.path())));
     assert!(failed.err().expect("interrupted recovery should fail").to_string().contains("recovery held"));
     execute_sql(&mut db, "DROP TRIGGER hold_recovery_ins; DROP TRIGGER hold_recovery_upd;");
     let (server, listener) = launch(home.path(), "verify");

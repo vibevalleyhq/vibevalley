@@ -99,14 +99,7 @@ fn ok(env: vibevalley_protocol::Envelope) -> Value {
 fn multi_human_and_multi_agent_mentions_and_human_dm() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
-    .unwrap();
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config::for_test(dir.path()))).unwrap();
     let chat = app.test_internals().channel;
     let call = |op, p| ok(app.router().call_as(Caller::User, op, p));
 
@@ -179,14 +172,7 @@ fn multi_human_and_multi_agent_mentions_and_human_dm() {
 fn hop_limit_applies_only_to_agent_to_agent_and_never_human() {
     vibevalley_i18n::set_locale("zh");
     let dir = tempfile::tempdir().unwrap();
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
-    .unwrap();
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config::for_test(dir.path()))).unwrap();
     let chat = app.test_internals().channel;
     let alice = ParticipantId::user("alice");
     let orch = ParticipantId::agent(DEFAULT_ORCHESTRATOR);
@@ -300,14 +286,11 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
     let dir = tempfile::tempdir().unwrap();
     let model = RecordingModel::new([say("了解，已结合旁听上下文回复。")]);
     let cfg = vibevalley_server::Config {
-        model_client: Some(model.clone()),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
         orchestrator_listens: true,
-        ..vibevalley_server::Config::under(dir.path())
+        ..vibevalley_server::Config::for_test(dir.path())
     };
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(cfg.clone())).unwrap();
+    let overrides = vibevalley_server::app::TestOverrides::new().with_model_client(model.clone());
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg.clone(), overrides.clone())).unwrap();
 
     // 1. Verify unified Daemon AgentSession (cwd: None, controller: Daemon) and ZERO removed orchestrator.* endpoints.
     for removed in [
@@ -360,7 +343,7 @@ fn daemon_session_passive_context_mailbox_and_restart_recovery() {
     // 3. Restart the server to verify durable PassiveContext survives crash/restart and is drained
     //    on the very next `wakes: true` turn!
     vibevalley_kit::rt::block_on(app.close());
-    let reopened = vibevalley_kit::rt::block_on(vibevalley_server::create_app(cfg)).unwrap();
+    let reopened = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(cfg, overrides)).unwrap();
     ok(reopened.router().call_as(
         Caller::User,
         "channel.message.send",

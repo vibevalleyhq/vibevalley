@@ -20,16 +20,14 @@ use crate::support::inspect_db;
 fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        version: "2.3.4-remote-test".into(),
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        tick_crons: false,
-        debug_enabled: true,
-        ..vibevalley_server::Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            version: "2.3.4-remote-test".into(),
+            debug_enabled: true,
+            ..vibevalley_server::Config::for_test(dir)
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap()
 }
 
@@ -392,15 +390,13 @@ fn remote_manual_clock_drives_pair_expiry_rate_limit_and_last_seen_over_http() {
     vibevalley_i18n::set_locale("en");
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        version: "2.3.4-clock-test".into(),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        tick_crons: false,
-        clock: clock.clone(),
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            version: "2.3.4-clock-test".into(),
+            ..vibevalley_server::Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_clock(clock.clone()),
+    ))
     .unwrap();
     let router = started.router();
 

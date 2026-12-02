@@ -15,14 +15,7 @@ use vibevalley_server::gateway::bridge::Outlet;
 use vibevalley_server::{App, Config, create_app};
 
 fn app(dir: &std::path::Path) -> App {
-    vibevalley_kit::rt::block_on(create_app(Config {
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(dir)
-    }))
-    .unwrap()
+    vibevalley_kit::rt::block_on(create_app(Config::for_test(dir))).unwrap()
 }
 
 #[test]
@@ -356,16 +349,14 @@ fn spine_observer_fault_gate_and_host_debug_bridge_work() {
 
     let dir = tempfile::tempdir().unwrap();
     let obs = Arc::new(TestObserver::default());
-    let started = vibevalley_kit::rt::block_on(create_app(Config {
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        debug_enabled: true,
-        host_debug: Some(Arc::new(TestHostDebug)),
-        invoke_observer: Some(obs.clone()),
-        ..Config::under(dir.path())
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            debug_enabled: true,
+            host_debug: Some(Arc::new(TestHostDebug)),
+            ..Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_invoke_observer(obs.clone()),
+    ))
     .unwrap();
     let router = started.router();
     assert_eq!(

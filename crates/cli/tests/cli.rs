@@ -43,17 +43,14 @@ fn spawn_server() -> TestServer {
     ];
     let work = dir.path().join("work");
     std::fs::create_dir_all(work.join("repos")).unwrap();
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        starters: starters.iter().map(|s| s.to_string()).collect(),
-        work_root: work,
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        offline_media: true,
-        ..vibevalley_server::Config::under(dir.path().join("home"))
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            starters: starters.iter().map(|s| s.to_string()).collect(),
+            work_root: work,
+            ..vibevalley_server::Config::for_test(dir.path().join("home"))
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)).offline_media(),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let url = listener.url();

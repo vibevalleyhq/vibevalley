@@ -1,19 +1,15 @@
 //! Server startup configuration (`Config`) and error ([`StartError`]).
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use vibevalley_agent::ModelClient;
 use vibevalley_agent::extensions::governance::Permissions;
-use vibevalley_kit::core::time::SharedClock;
-use vibevalley_oar::Registry;
 use vibevalley_protocol::Secret;
 
-use crate::context::Fetch;
 use crate::context::api::SharedHostDebug;
-use crate::log::SharedInvokeObserver;
 
-/// Server configuration read from environment or test harness.
+/// Server runtime configuration read from environment or test harness.
+///
+/// Test-only dependency injection overrides live on [`crate::app::TestOverrides`].
 #[derive(Clone)]
 pub struct Config {
     /// Home directory holding `settings.json`, `config.json`, `server.db`, and `issues/`.
@@ -27,8 +23,6 @@ pub struct Config {
     pub github_token: Option<Secret>,
     /// Built-in templates installed beside the orchestrator on a fresh farm.
     pub starters: Vec<String>,
-    /// Override runtime registry (tests inject `ScriptedRuntime` here).
-    pub registry: Option<Arc<Registry>>,
     pub tool_permissions: Permissions,
     /// Probe every runtime at boot in the background.
     pub probe_runtimes: bool,
@@ -40,24 +34,14 @@ pub struct Config {
     pub link_previews: bool,
     /// Extra author emails counted as the user's commits.
     pub git_emails: Vec<String>,
-    /// Answers MOSS media/voice vendors offline (`crate::fake::moss::network()`).
-    pub offline_media: bool,
-    /// Explicit vendor + download fetchers overriding the network.
-    pub media_network: Option<(Arc<dyn Fetch>, Arc<dyn Fetch>)>,
-    /// Shared offline model client for orchestrator and built-in workers.
-    pub model_client: Option<Arc<dyn ModelClient>>,
     /// Whether orchestrator listens to incoming channel dispatches.
     pub orchestrator_listens: bool,
     /// Enables DevTools diagnostics (`debug.*` endpoints, timeline observer, fault gate).
     pub debug_enabled: bool,
     /// Optional GPUI shell debug bridge attached at startup (immutable on [`crate::Router`]).
     pub host_debug: Option<SharedHostDebug>,
-    /// Optional RPC invoke observer override for telemetry tests.
-    pub invoke_observer: Option<SharedInvokeObserver>,
     /// Optional database URL overriding `<home>/server.db`.
     pub database_url: Option<String>,
-    /// Wall clock for domain timers/TTLs (`cron`, `remote`, `media`, `issue`, `game`).
-    pub clock: SharedClock,
 }
 
 impl Config {
@@ -83,22 +67,28 @@ impl Config {
             deepseek_api_key: Secret::default(),
             github_token: None,
             starters: vec![],
-            registry: None,
             tool_permissions: Permissions::default(),
             probe_runtimes: true,
             poll_pulls: None,
             tick_crons: true,
             link_previews: true,
             git_emails: vec![],
-            model_client: None,
-            offline_media: false,
-            media_network: None,
             orchestrator_listens: true,
             debug_enabled: false,
             host_debug: None,
-            invoke_observer: None,
             database_url: None,
-            clock: vibevalley_kit::core::time::system_clock(),
+        }
+    }
+
+    /// Test-oriented config under `dir` with background runtime probes, link
+    /// previews, orchestrator listeners, and cron ticks disabled.
+    pub fn for_test(dir: impl Into<PathBuf>) -> Config {
+        Config {
+            probe_runtimes: false,
+            link_previews: false,
+            orchestrator_listens: false,
+            tick_crons: false,
+            ..Self::under(dir)
         }
     }
 

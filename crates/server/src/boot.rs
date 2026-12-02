@@ -7,6 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use vibevalley_agent::{ModelClient, RoutedModelClient, harness::SharedExecution, runtime::VibeValleyRuntime};
 use vibevalley_kit::broadcast::{Broadcaster, RecvOutcome};
+use vibevalley_kit::core::time::SharedClock;
 use vibevalley_oar::Registry;
 use vibevalley_protocol::{Phase, ProviderScene};
 
@@ -17,15 +18,29 @@ use crate::connector::Options as ConnectorOptions;
 use crate::context::{Context, Fetch, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use crate::game::Game;
 use crate::issue::{Board, Publisher};
+use crate::log::SharedInvokeObserver;
 use crate::orchestration::{ConnectorWorkflow, IssueChat, NotifyOptions, SessionChat};
 use crate::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime, SessionLifecycleEvent};
 use crate::service::Service;
 use crate::setting::Setting;
 use crate::voice::moss::{Realtime, Transcriber};
 
-/// Domain-level test and embedding overrides supplied at server composition time.
+/// Domain-level test and embedding dependency-injection overrides supplied at
+/// server composition time (via [`crate::app::create_app_with_overrides`]).
 #[derive(Clone, Default)]
-pub struct Overrides {
+pub struct TestOverrides {
+    /// Override runtime registry (tests inject `ScriptedRuntime` here).
+    pub registry: Option<Arc<Registry>>,
+    /// Shared offline model client for orchestrator and built-in workers.
+    pub model_client: Option<Arc<dyn ModelClient>>,
+    /// Explicit vendor + download fetchers overriding the network.
+    pub media_network: Option<(Arc<dyn Fetch>, Arc<dyn Fetch>)>,
+    /// Answers MOSS media/voice vendors offline (`crate::fake::moss::network()`).
+    pub offline_media: bool,
+    /// Optional RPC invoke observer override for telemetry tests.
+    pub invoke_observer: Option<SharedInvokeObserver>,
+    /// Optional wall clock override for domain timers/TTLs (`cron`, `remote`, `media`, `issue`, `game`).
+    pub clock: Option<SharedClock>,
     pub publisher: Option<Arc<Publisher>>,
     pub connector: Option<ConnectorOptions>,
     pub connector_notify: Option<NotifyOptions>,
@@ -33,12 +48,80 @@ pub struct Overrides {
     pub voice_transcriber: Option<Arc<dyn Transcriber>>,
 }
 
-pub(crate) fn apply_env_overrides(config: &mut Config) {
-    if config.registry.is_some() || config.model_client.is_some() || !vibevalley_protocol::env::var_flag("VIBEVALLEY_TEST_RUNTIMES") {
+/// Compatibility alias for [`TestOverrides`].
+pub type Overrides = TestOverrides;
+
+impl TestOverrides {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_registry(mut self, registry: Arc<Registry>) -> Self {
+        self.registry = Some(registry);
+        self
+    }
+
+    pub fn with_model_client(mut self, model_client: Arc<dyn ModelClient>) -> Self {
+        self.model_client = Some(model_client);
+        self
+    }
+
+    pub fn with_media_network(mut self, http: Arc<dyn Fetch>, download: Arc<dyn Fetch>) -> Self {
+        self.media_network = Some((http, download));
+        self
+    }
+
+    pub fn offline_media(mut self) -> Self {
+        self.offline_media = true;
+        self
+    }
+
+    pub fn with_invoke_observer(mut self, observer: SharedInvokeObserver) -> Self {
+        self.invoke_observer = Some(observer);
+        self
+    }
+
+    pub fn with_clock(mut self, clock: SharedClock) -> Self {
+        self.clock = Some(clock);
+        self
+    }
+
+    pub fn with_publisher(mut self, publisher: Arc<Publisher>) -> Self {
+        self.publisher = Some(publisher);
+        self
+    }
+
+    pub fn with_connector(mut self, connector: ConnectorOptions) -> Self {
+        self.connector = Some(connector);
+        self
+    }
+
+    pub fn with_connector_notify(mut self, notify: NotifyOptions) -> Self {
+        self.connector_notify = Some(notify);
+        self
+    }
+
+    pub fn with_voice_realtime(mut self, realtime: Arc<dyn Realtime>) -> Self {
+        self.voice_realtime = Some(realtime);
+        self
+    }
+
+    pub fn with_voice_transcriber(mut self, transcriber: Arc<dyn Transcriber>) -> Self {
+        self.voice_transcriber = Some(transcriber);
+        self
+    }
+}
+
+pub(crate) fn apply_env_overrides(config: &mut Config, overrides: &mut TestOverrides) {
+    if overrides.registry.is_some() || overrides.model_client.is_some() || !vibevalley_protocol::env::var_flag("VIBEVALLEY_TEST_RUNTIMES") {
         return;
     }
     #[cfg(any(test, feature = "fake"))]
-    crate::fake::runtime::configure(config, vibevalley_protocol::env::var_trimmed("VIBEVALLEY_TEST_MODEL_PORT").as_deref());
+    crate::fake::runtime::configure(
+        config,
+        overrides,
+        vibevalley_protocol::env::var_trimmed("VIBEVALLEY_TEST_MODEL_PORT").as_deref(),
+    );
     #[cfg(not(any(test, feature = "fake")))]
     tracing::warn!("VIBEVALLEY_TEST_RUNTIMES=1 ignored (built without `fake` feature)");
 }
@@ -60,14 +143,14 @@ pub(crate) async fn open_service(config: &Config) -> Result<Arc<Service>, StartE
 }
 
 /// Opens the database service and assembles [`Context`].
-pub(crate) async fn open_context(config: &Config) -> Result<Arc<Context>, StartError> {
+pub(crate) async fn open_context(config: &Config, overrides: &TestOverrides) -> Result<Arc<Context>, StartError> {
     let service = open_service(config).await?;
-    let (http, download): (Arc<dyn Fetch>, Arc<dyn Fetch>) = match &config.media_network {
+    let (http, download): (Arc<dyn Fetch>, Arc<dyn Fetch>) = match &overrides.media_network {
         Some(network) => network.clone(),
         #[cfg(any(test, feature = "fake"))]
-        None if config.offline_media => crate::fake::moss::network(),
+        None if overrides.offline_media => crate::fake::moss::network(),
         #[cfg(not(any(test, feature = "fake")))]
-        None if config.offline_media => {
+        None if overrides.offline_media => {
             return Err(StartError::new(
                 crate::config::StartErrorKind::Boot,
                 "offline_media requires the `fake` feature",
@@ -75,22 +158,28 @@ pub(crate) async fn open_context(config: &Config) -> Result<Arc<Context>, StartE
         }
         None => (Arc::new(Http), Arc::new(PublicDownload)),
     };
-    let outbox = Arc::new(Outbox::new(service.clone()).with_clock(config.clock.clone()));
+    let clock = overrides.clock.clone().unwrap_or_else(vibevalley_kit::core::time::system_clock);
+    let outbox = Arc::new(Outbox::new(service.clone()).with_clock(clock.clone()));
     Ok(Arc::new(Context::new(
         service,
         TaskGroup::new(),
         Arc::new(LiveState::new()),
         outbox,
         Arc::new(StateFeed::new()),
-        config.clock.clone(),
+        clock,
         http,
         download,
     )))
 }
 
 /// Seeds the 3 starter guide issues once on a fresh real-server database.
-pub(crate) async fn seed_starter_issues_on_boot(config: &Config, setting: &Setting, board: &Board) {
-    if !config.probe_runtimes || config.registry.is_some() || config.model_client.is_some() || config.media_network.is_some() || config.offline_media {
+pub(crate) async fn seed_starter_issues_on_boot(config: &Config, overrides: &TestOverrides, setting: &Setting, board: &Board) {
+    if !config.probe_runtimes
+        || overrides.registry.is_some()
+        || overrides.model_client.is_some()
+        || overrides.media_network.is_some()
+        || overrides.offline_media
+    {
         return;
     }
     if let Err(e) = board.seed_starter_issues_if_fresh_async(setting.status().locale).await {

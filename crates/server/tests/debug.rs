@@ -23,7 +23,7 @@ use vibevalley_protocol::{
 };
 use vibevalley_server::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, FaultGate, HostDebugBridge, InvokeObserver};
 use vibevalley_server::runtime::Step;
-use vibevalley_server::{App, Config, create_app};
+use vibevalley_server::{App, Config};
 
 static DEBUG_TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -34,17 +34,15 @@ fn start_server(dir: &Path, debug_enabled: bool, deepseek_key: &str) -> App {
 fn start_server_with_host(dir: &Path, debug_enabled: bool, deepseek_key: &str, host_debug: Option<Arc<dyn HostDebugBridge>>) -> App {
     let mut registry = Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        tick_crons: false,
-        deepseek_api_key: deepseek_key.into(),
-        debug_enabled,
-        host_debug,
-        ..Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            deepseek_api_key: deepseek_key.into(),
+            debug_enabled,
+            host_debug,
+            ..Config::for_test(dir)
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .expect("server starts")
 }
 

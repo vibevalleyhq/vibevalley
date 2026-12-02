@@ -12,7 +12,7 @@ use std::{
 };
 use vibevalley_protocol::Caller;
 use vibevalley_server::context::{Fetch, FetchError, Request, Response};
-use vibevalley_server::{App, BoxFuture, Config, create_app};
+use vibevalley_server::{App, BoxFuture, Config};
 
 struct RecordedFetch {
     inner: Arc<dyn Fetch>,
@@ -79,15 +79,12 @@ impl Network {
 fn start(dir: &std::path::Path, network: &Network) -> App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        media_network: Some((network.vendor.clone(), network.download.clone())),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config::for_test(dir),
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_media_network(network.vendor.clone(), network.download.clone()),
+    ))
     .unwrap()
 }
 fn ok(s: &App, op: &str, p: Value) -> Value {

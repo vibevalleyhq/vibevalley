@@ -209,15 +209,16 @@ fn patrol_and_cron_turns_obey_four_tier_issue_authorization_hard_gates() {
     let clock = Arc::new(ManualClock::new(1_700_000_000_000));
     let mut reg = Registry::new();
     reg.register(Arc::new(ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(reg)),
-        model_client: Some(model.clone()),
-        clock: clock.clone(),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            orchestrator_listens: true,
+            ..vibevalley_server::Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(reg))
+            .with_model_client(model.clone())
+            .with_clock(clock.clone()),
+    ))
     .unwrap();
 
     let created = app
@@ -301,14 +302,10 @@ fn three_run_modes_narrow_prompts_in_chinese_and_mcp_write_tools() {
         caps,
     }));
 
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(reg)),
-        probe_runtimes: false,
-        tick_crons: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(reg)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());
@@ -496,14 +493,10 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
         turn.done("resumed and finished");
     }));
 
-    let app1 = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(reg1)),
-        probe_runtimes: false,
-        tick_crons: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app1 = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(reg1)),
+    ))
     .unwrap();
     let profile = install_worker(&app1);
     let created = app1.router().call_as(
@@ -537,14 +530,10 @@ fn human_pause_persists_across_restart_blocks_auto_wake_and_clears_on_user_resum
         turn.commit("resumed.txt", "after pause\n");
         turn.done("resumed and completed");
     }));
-    let app2 = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(reg2)),
-        probe_runtimes: false,
-        tick_crons: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app2 = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(reg2)),
+    ))
     .unwrap();
 
     let reloaded = board_issue(app2.test_internals().board, &issue_id).unwrap();
@@ -602,14 +591,10 @@ fn worker_report_followed_by_error_disconnect_retains_both_summary_and_disconnec
         ])
     }));
     reg.register(Arc::new(ScriptedRuntime::new("scripted", script)));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(reg)),
-        probe_runtimes: false,
-        tick_crons: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(reg)),
+    ))
     .unwrap();
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let door = format!("{}/mcp", listener.url());

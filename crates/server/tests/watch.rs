@@ -20,12 +20,13 @@ fn the_watch_routes_the_chat_to_a_session() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            orchestrator_listens: true,
+            ..vibevalley_server::Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let hub = started.router().clone();
     let chat = started.test_internals().channel.clone();
@@ -181,14 +182,10 @@ fn regression_slow_session_wakeup_does_not_block_chat_say_in_other_channels() {
         entered: entered_tx,
         release: Arc::new(tokio::sync::Mutex::new(release_rx)),
     }));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        link_previews: false,
-        tick_crons: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let hub = started.router().clone();
     let call = |op: &str, p: Value| {
@@ -312,14 +309,10 @@ fn pr2_direct_talk_reopen_passes_resume() {
             inner: ScriptedRuntime::new("resumable", Script::new().turn(vec![ScriptStep::text(reply)])),
             resumes,
         }));
-        vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-            registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            link_previews: false,
-            tick_crons: false,
-            orchestrator_listens: false,
-            ..vibevalley_server::Config::under(dir.path())
-        }))
+        vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+            vibevalley_server::Config::for_test(dir.path()),
+            vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+        ))
         .unwrap()
     };
 
@@ -382,14 +375,10 @@ fn pr2_deleted_channel_message_withdraws_pending_mailbox_before_claim() {
         entered: entered_tx,
         release: Arc::new(tokio::sync::Mutex::new(release_rx)),
     }));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        link_previews: false,
-        tick_crons: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let call = |op: &str, p: Value| {
         let e = started.router().call_as(Caller::User, op, p);
@@ -460,14 +449,10 @@ fn regression_channel_delete_withdraws_pending_mailbox_by_source_message_across_
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::demo()));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        link_previews: false,
-        tick_crons: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let call = |op: &str, p: Value| {
         let e = started.router().call_as(Caller::User, op, p);
@@ -541,14 +526,10 @@ fn regression_issue_comment_clears_asking_in_board_slice_before_returning() {
         .turn(vec![ScriptStep::text("Configured port 8797.")]);
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(ScriptedRuntime::new("scripted", script)));
-    let started = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        link_previews: false,
-        tick_crons: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let started = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let hub = started.router().clone();
     let call = |op: &str, p: Value| {

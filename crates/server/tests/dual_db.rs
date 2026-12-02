@@ -209,23 +209,17 @@ fn start_server(home: &Path, database_url: Option<String>, weixin_url: &str) -> 
     vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
         vibevalley_server::Config {
             version: "0.1.0-dual-db-test".into(),
-            registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            orchestrator_listens: false,
-            link_previews: false,
-            tick_crons: false,
             debug_enabled: false,
             database_url,
-            ..vibevalley_server::Config::under(home)
+            ..vibevalley_server::Config::for_test(home)
         },
-        vibevalley_server::app::Overrides {
-            connector: Some(ConnectorOptions {
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_connector(ConnectorOptions {
                 vendors,
                 moment: Duration::from_secs(2),
                 ..ConnectorOptions::default()
             }),
-            ..Default::default()
-        },
     ))
     .unwrap()
 }

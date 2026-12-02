@@ -6,21 +6,17 @@ use std::sync::Arc;
 use crate::support::*;
 use serde_json::{Value, json};
 use vibevalley_protocol::{Caller, SliceKind};
-use vibevalley_server::{App, Config, Router, create_app};
+use vibevalley_server::{App, Config, Router};
 
 fn call(router: &Router, op: &str, payload: Value) -> Value {
     serde_json::to_value(router.call_as(Caller::User, op, payload)).unwrap()
 }
 
 fn app_with_registry(dir: &std::path::Path, registry: Arc<vibevalley_oar::Registry>) -> App {
-    vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(registry),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        tick_crons: false,
-        ..Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config::for_test(dir),
+        vibevalley_server::app::TestOverrides::new().with_registry(registry),
+    ))
     .unwrap()
 }
 

@@ -427,15 +427,13 @@ fn runtimes_over_the_hub() {
     let home = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        tick_crons: false,
-        starters: starters(),
-        ..Config::under(home.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config {
+            starters: starters(),
+            ..Config::for_test(home.path())
+        },
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let router = app.router();
     let mut live = app.ctx().live.subscribe_live();
@@ -688,13 +686,7 @@ fn agent_optional_voice_persists_through_config_without_migration() {
 #[test]
 fn teammate_codes_external_registration_and_non_dispatch() {
     let dir = tempfile::tempdir().unwrap();
-    let app = vibevalley_kit::rt::block_on(create_app(Config {
-        probe_runtimes: false,
-        orchestrator_listens: false,
-        link_previews: false,
-        ..Config::under(dir.path())
-    }))
-    .unwrap();
+    let app = vibevalley_kit::rt::block_on(create_app(Config::for_test(dir.path()))).unwrap();
     let rt_app = app.test_internals();
     let router = app.router();
 

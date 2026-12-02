@@ -15,14 +15,10 @@ fn notes_are_kept_searched_recalled_and_forgotten() {
     let dir = tempfile::tempdir().unwrap();
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        link_previews: false,
-        tick_crons: false,
-        orchestrator_listens: false,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config::for_test(dir.path()),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap();
     let call = |op: &str, p: Value| app.router().call_as(Caller::User, op, p);
     let ok = |op: &str, p: Value| {
@@ -93,10 +89,8 @@ fn regression_replacing_an_agents_notes_rolls_back_the_entire_set() {
     use vibevalley_server::agent::memory::{By, Note};
     let home = tempfile::tempdir().unwrap();
     let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        ..vibevalley_server::Config::under(home.path())
+        orchestrator_listens: true,
+        ..vibevalley_server::Config::for_test(home.path())
     }))
     .unwrap();
     let notes = &app.test_internals().agent.memory;
@@ -196,15 +190,15 @@ fn farm_profiles_issue_episode_compaction_episode_and_superseding_integration() 
             }),
         ])),
     });
-    let app = vibevalley_kit::rt::block_on(vibevalley_server::create_app(vibevalley_server::Config {
-        registry: Some(Arc::new(registry)),
-        model_client: Some(model),
-        probe_runtimes: false,
-        link_previews: false,
-        tick_crons: false,
-        orchestrator_listens: true,
-        ..vibevalley_server::Config::under(dir.path())
-    }))
+    let app = vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        vibevalley_server::Config {
+            orchestrator_listens: true,
+            ..vibevalley_server::Config::for_test(dir.path())
+        },
+        vibevalley_server::app::TestOverrides::new()
+            .with_registry(Arc::new(registry))
+            .with_model_client(model),
+    ))
     .unwrap();
 
     let call = |op: &str, p: Value| app.router().call_as(Caller::User, op, p);

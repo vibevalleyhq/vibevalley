@@ -7,19 +7,15 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use vibevalley_media::AddedBy;
 use vibevalley_protocol::{BizCode, Caller, Envelope, LibraryAddRequest, MediaJob};
-use vibevalley_server::{App, Config, context::Context, create_app};
+use vibevalley_server::{App, Config, context::Context};
 
 fn start(dir: &std::path::Path) -> App {
     let mut registry = vibevalley_oar::Registry::new();
     registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-    vibevalley_kit::rt::block_on(create_app(Config {
-        registry: Some(Arc::new(registry)),
-        probe_runtimes: false,
-        tick_crons: false,
-        link_previews: false,
-        orchestrator_listens: false,
-        ..Config::under(dir)
-    }))
+    vibevalley_kit::rt::block_on(vibevalley_server::app::create_app_with_overrides(
+        Config::for_test(dir),
+        vibevalley_server::app::TestOverrides::new().with_registry(Arc::new(registry)),
+    ))
     .unwrap()
 }
 
