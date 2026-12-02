@@ -34,22 +34,28 @@ struct RawWords {
 static SHARED: LazyLock<BTreeMap<String, SharedWords>> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../../assets/tools/shared.json")).expect("shared tool words"));
 
+fn missing_word_field<T>(op: &str, field: &str) -> T {
+    panic!("tool {op} missing {field} and not in shared.json")
+}
+
 fn words_of(json: &str) -> Vec<Words> {
     let raw: Vec<RawWords> = serde_json::from_str(json).expect("tool words");
     raw.into_iter()
         .map(|entry| {
             let base = SHARED.get(&entry.op);
-            let expect_field = |field: &str| panic!("tool {} missing {field} and not in shared.json", entry.op);
             Words {
-                name: entry.name.or_else(|| base.map(|b| b.name.clone())).unwrap_or_else(|| expect_field("name")),
+                name: entry
+                    .name
+                    .or_else(|| base.map(|b| b.name.clone()))
+                    .unwrap_or_else(|| missing_word_field(&entry.op, "name")),
                 description: entry
                     .description
                     .or_else(|| base.map(|b| b.description.clone()))
-                    .unwrap_or_else(|| expect_field("description")),
+                    .unwrap_or_else(|| missing_word_field(&entry.op, "description")),
                 parameters: entry
                     .parameters
                     .or_else(|| base.map(|b| b.parameters.clone()))
-                    .unwrap_or_else(|| expect_field("parameters")),
+                    .unwrap_or_else(|| missing_word_field(&entry.op, "parameters")),
                 op: entry.op,
             }
         })
@@ -66,14 +72,14 @@ vibevalley_kit::mirror_enum!(
 );
 
 fn helper_candidates(include_review_extras: bool) -> impl Iterator<Item = Tool> {
-    let extras = include_review_extras
-        .then(|| {
-            orchestrator()
-                .into_iter()
-                .filter(|t| matches!(t.words.name.as_str(), "issue_diff_get" | "issue_review"))
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let extras = if include_review_extras {
+        orchestrator()
+            .into_iter()
+            .filter(|t| matches!(t.words.name.as_str(), "issue_diff_get" | "issue_review"))
+            .collect()
+    } else {
+        Vec::new()
+    };
     helper().into_iter().chain(extras)
 }
 
