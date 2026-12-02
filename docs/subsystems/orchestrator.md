@@ -17,7 +17,7 @@
 |---|---|
 | `crates/server/src/agent/orchestrator/` | `Orchestrator`：每个助手档案一个 `vibevalley_agent` 的持久对话（数据库队列与 `Harness`，并配置 `record_to` 写出 `<家目录>/records/<id>.jsonl` 的 `oar-voyage/3` 记录），消费频道异步投递与未指定档案的定时任务，拼现状、跑一轮、把回复写回频道 |
 | `crates/server/src/agent/orchestrator/` 的 `words.rs` | 对助手说的话：来源头、现状与增量、长汇报截断；提示在 `crates/server/assets/orchestrator/prompts.json`（含 `Base` 与强类型 `DocBlock` 选型指引、`ketchup` + `Attention` 汇报协议、执行会话两败验前提/先减后加/有序单元纪律，以及回复内 `chart` 与 `genui` 块规范） |
-| `crates/server/src/agent/tool/` | 助手和帮工共用的工具：每个工具一个参数结构体，宽松解析写一处，按调用者分支；工具名、说明与 JSON Schema 在 `crates/server/assets/tools/orchestrator.json`、`crates/server/assets/tools/helper.json` |
+| `crates/server/src/agent/tool/` | 助手和帮工共用的工具：每个工具一个参数结构体，宽松解析写一处，按调用者分支；工具清单与 `schemars::JsonSchema` 在 `crates/server/src/agent/tool/catalog.rs`（说明在 `crates/server/assets/tools/descriptions.json`） |
 | `crates/server/src/agent/tool/` 的 `issue.rs`、`chat.rs`、`content.rs`、`plan.rs`、`memory.rs` | 按领域分的工具：工单与帮工、频道、3+1 `Note` 目录化与实时协同（创建、版本快照、`note_doc_*` 24 块文档、`note_base_*` 多维表与 Agent 列、人机建议、`note_type_list` / `note_type_read` 渐进披露指南）与媒体库/媒体任务、仓库与定时任务、记性 |
 | `crates/server/src/agent/mcp/` 的 `resource.rs` | `resource_read`：解析 `vv://` URI，按会话裁剪只读权限、分页 |
 
