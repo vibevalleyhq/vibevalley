@@ -4,7 +4,6 @@ use std::sync::LazyLock;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::io::AsyncWriteExt;
 use vibevalley_mcp::{ContentBlock, ToolCallResult, ToolDef};
 use vibevalley_protocol::ApiError;
 
@@ -142,26 +141,13 @@ pub(super) async fn write_exported_file(dest: &str, bytes: &[u8]) -> Result<Path
     if target.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
         return Err(format!("invalid exportToPath '{trimmed}': '..' path traversal is not allowed"));
     }
-    let parent = target
+    let _parent = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .ok_or_else(|| format!("invalid exportToPath '{trimmed}': missing parent directory"))?;
-    tokio::fs::create_dir_all(parent)
+    vibevalley_kit::fs::write_atomic(&target, bytes)
         .await
-        .map_err(|e| format!("failed to create export directory {}: {e}", parent.display()))?;
-    let tmp = parent.join(format!(".tmp-export-{}", uuid::Uuid::now_v7()));
-    let write_res: std::io::Result<()> = async {
-        let mut f = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).await?;
-        f.write_all(bytes).await?;
-        f.sync_all().await?;
-        tokio::fs::rename(&tmp, &target).await?;
-        Ok(())
-    }
-    .await;
-    if let Err(err) = write_res {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        return Err(format!("failed to write exportToPath '{}': {err}", target.display()));
-    }
+        .map_err(|err| format!("failed to write exportToPath '{}': {err}", target.display()))?;
     Ok(target)
 }
 

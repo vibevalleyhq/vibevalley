@@ -29,7 +29,6 @@ service = [
     "dep:vibevalley-git",
     "dep:vibevalley-i18n",
     "dep:vibevalley-kit",
-    "dep:vibevalley-oar",
 ]
 
 [dependencies]
@@ -54,9 +53,8 @@ vibevalley-files = { workspace = true, optional = true }
 vibevalley-git = { workspace = true, optional = true }
 vibevalley-i18n = { workspace = true, optional = true }
 vibevalley-kit = { workspace = true, features = ["net-client"], optional = true }
-vibevalley-oar = { workspace = true, optional = true }
 vibevalley-protocol = { workspace = true }
 [dev-dependencies]
-axum = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+vibevalley-kit = { workspace = true, features = ["net-client", "net-web"] }

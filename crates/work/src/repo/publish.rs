@@ -38,28 +38,27 @@ impl HostRunner {
     pub async fn run_async(&self, args: Vec<String>) -> Answer {
         match self {
             Self::Cli(tool) => {
-                let mut c = tokio::process::Command::new(tool);
-                c.args(&args);
+                let mut cmd = vibevalley_kit::process::command(tool).args(&args).timeout(Duration::from_secs(15));
                 if *tool == "glab" {
-                    c.env("GITLAB_HOST", "gitlab.com").env("GLAB_PROMPT_DISABLED", "1");
+                    cmd = cmd.env("GITLAB_HOST", "gitlab.com").env("GLAB_PROMPT_DISABLED", "1");
                 } else {
-                    c.env("GH_PROMPT_DISABLED", "1");
+                    cmd = cmd.env("GH_PROMPT_DISABLED", "1");
                 }
-                match output_within_async(c, Duration::from_secs(15)).await {
-                    Ok(Some((code, out))) => Answer {
-                        ok: code == 0,
-                        out,
+                match cmd.output().await {
+                    Ok(out) => Answer {
+                        ok: out.success(),
+                        out: out.stdout_lossy(),
                         missing: false,
                     },
-                    Ok(None) => Answer {
+                    Err(e) if e.is_timeout() => Answer {
                         ok: false,
                         out: String::new(),
                         missing: false,
                     },
-                    Err(missing) => Answer {
+                    Err(e) => Answer {
                         ok: false,
                         out: String::new(),
-                        missing,
+                        missing: e.is_not_found(),
                     },
                 }
             }
@@ -128,18 +127,6 @@ fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
     } else {
         Err(out.stderr.trim().lines().last().unwrap_or("git failed").to_string())
     }
-}
-
-/// A command's exit code and stdout; none when it ran out of time; Err(true)
-/// when it is not installed.
-pub async fn output_within_async(c: tokio::process::Command, limit: Duration) -> Result<Option<(i32, String)>, bool> {
-    let out = vibevalley_oar::run_output_with_timeout(c, limit, None)
-        .await
-        .map_err(|e| e.kind() == std::io::ErrorKind::NotFound)?;
-    if out.timed_out {
-        return Ok(None);
-    }
-    Ok(Some((out.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())))
 }
 
 /// `hostedOrigin`.
@@ -583,21 +570,18 @@ async fn run_project_check_script(cwd: &Path, limit: Duration) -> ScriptOutcome 
     };
     #[cfg(not(unix))]
     let executable = true;
-    let mut cmd = if executable {
-        tokio::process::Command::new(&script)
+    let cmd = if executable {
+        vibevalley_kit::process::command(&script)
     } else {
-        let mut sh = tokio::process::Command::new("sh");
-        sh.arg(&script);
-        sh
+        vibevalley_kit::process::command("sh").arg(&script)
     };
-    cmd.current_dir(cwd).env("PATH", path_with_local_bins(cwd)).kill_on_drop(true);
-    match vibevalley_oar::run_output_with_timeout(cmd, limit, None).await {
-        Ok(o) if o.timed_out => ScriptOutcome::TimedOut(limit),
+    match cmd.cwd(cwd).env("PATH", path_with_local_bins(cwd)).timeout(limit).output().await {
         Ok(o) if o.success() => ScriptOutcome::Passed,
         Ok(o) => ScriptOutcome::Exited {
             code: o.code().unwrap_or(-1),
-            output: format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
+            output: format!("{}{}", o.stdout_lossy(), o.stderr_lossy()),
         },
+        Err(e) if e.is_timeout() => ScriptOutcome::TimedOut(limit),
         Err(e) => ScriptOutcome::Failed(e.to_string()),
     }
 }

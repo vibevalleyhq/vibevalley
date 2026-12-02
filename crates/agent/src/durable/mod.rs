@@ -23,8 +23,6 @@ pub use storage::{
 pub use store::{Read, Store, Tx};
 pub use telemetry::{JsonlTelemetrySink, MemoryTelemetrySink, NoopTelemetrySink, TelemetryEvent, TelemetrySink, read_telemetry_jsonl};
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 pub const CONVERSATION_SCOPE: &str = "conversation";
 pub const TASK_SCOPE: &str = "task";
 
@@ -62,7 +60,7 @@ impl From<vibevalley_kit::db::DbEngineError> for Error {
 }
 
 pub fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).expect("wall clock before epoch").as_millis() as i64
+    vibevalley_kit::time::now_ms()
 }
 
 fn id() -> String {

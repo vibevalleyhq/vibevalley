@@ -1,0 +1,7 @@
+id: no-ts-debugger
+valid:
+  - |
+    export const answer = 42;
+invalid:
+  - |
+    export function debugMe() { debugger; }

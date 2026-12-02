@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -12,7 +11,7 @@ pub const FORMAT: &str = "oar-voyage/3";
 const VERSION: u8 = 3;
 
 pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    u64::try_from(vibevalley_kit::time::now_ms()).unwrap_or(0)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -748,9 +748,9 @@ async fn fetch_version(endpoint: &ResolvedEndpoint) -> Result<VdpVersionInfo, Fa
         failure.next = debug_start_hint();
         failure
     })?;
-    let status = response.status().as_u16();
+    let status = response.status();
     let text = response
-        .text()
+        .text_bounded(1024 * 1024)
         .await
         .map_err(|err| Failure::new(exit::UNREACHABLE, "Unreachable", format!("failed reading VDP response from {url}: {err}")))?;
     if status >= 300 {

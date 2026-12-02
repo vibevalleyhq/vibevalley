@@ -3,14 +3,14 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use axum::Router;
-use axum::body::Body;
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::Response;
-use axum::routing::get;
 use serde_json::json;
 use tokio::net::TcpListener;
 use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::web::Router;
+use vibevalley_kit::web::body::Body;
+use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
+use vibevalley_kit::web::response::Response;
+use vibevalley_kit::web::routing::get;
 
 use super::bundle::{extract_login_path, merge_path_entries};
 use super::fetch::{FailureKind, measure};
@@ -25,7 +25,9 @@ async fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
     let cancel = CancellationToken::new();
     let guard = cancel.clone().drop_guard();
     tokio::spawn(async move {
-        let _ = axum::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
+        let _ = vibevalley_kit::web::serve(listener, router)
+            .with_graceful_shutdown(cancel.cancelled_owned())
+            .await;
     });
     (addr, guard)
 }

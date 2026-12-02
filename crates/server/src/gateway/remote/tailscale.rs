@@ -75,10 +75,14 @@ pub fn parse_status_json(raw: &str) -> Result<TailscaleInfo, serde_json::Error> 
 }
 
 async fn run_tailscale_status_async(bin: &str) -> Option<String> {
-    let mut cmd = tokio::process::Command::new(bin);
-    cmd.args(["status", "--json"]);
-    let output = vibevalley_oar::run_output_with_timeout(cmd, PROBE_TIMEOUT, Some(MAX_OUTPUT_BYTES)).await.ok()?;
-    output.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    let output = vibevalley_kit::process::command(bin)
+        .args(["status", "--json"])
+        .timeout(PROBE_TIMEOUT)
+        .max_output_bytes(MAX_OUTPUT_BYTES)
+        .output()
+        .await
+        .ok()?;
+    output.success().then(|| output.stdout_lossy())
 }
 
 /// Probes the local Tailscale CLI asynchronously without panicking when Tailscale is missing or stopped.

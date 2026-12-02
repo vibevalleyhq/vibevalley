@@ -6,14 +6,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 
-use axum::Router;
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::IntoResponse;
-use axum::response::sse::{Event, Sse};
-use axum::routing::get;
 use serde_json::json;
 use tokio::net::TcpListener;
 use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::web::Router;
+use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
+use vibevalley_kit::web::response::IntoResponse;
+use vibevalley_kit::web::response::sse::{Event, Sse};
+use vibevalley_kit::web::routing::get;
 
 use crate::BrainError;
 use crate::ai::ModelClient;
@@ -29,7 +29,9 @@ async fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
     let cancel = CancellationToken::new();
     let guard = cancel.clone().drop_guard();
     tokio::spawn(async move {
-        let _ = axum::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
+        let _ = vibevalley_kit::web::serve(listener, router)
+            .with_graceful_shutdown(cancel.cancelled_owned())
+            .await;
     });
     (addr, guard)
 }
@@ -350,7 +352,9 @@ async fn complete_cancellable_async_honors_long_retry_after_on_virtual_clock() {
     let server_cancel = CancellationToken::new();
     let _server_guard = server_cancel.clone().drop_guard();
     tokio::spawn(async move {
-        let _ = axum::serve(listener, app).with_graceful_shutdown(server_cancel.cancelled_owned()).await;
+        let _ = vibevalley_kit::web::serve(listener, app)
+            .with_graceful_shutdown(server_cancel.cancelled_owned())
+            .await;
     });
 
     let wall = std::time::Instant::now();

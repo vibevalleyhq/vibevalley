@@ -39,9 +39,13 @@ fn start_server_with_observer(dir: &std::path::Path, invoke_observer: Option<Arc
     .unwrap()
 }
 
-fn http_client() -> reqwest::blocking::Client {
+fn http_client() -> vibevalley_kit::http::blocking::Client {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap()
+    vibevalley_kit::http::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap()
 }
 
 fn enable_and_pair(started: &vibevalley_server::App, platform: &str, name: &str, scope: Option<&str>) -> (String, String, Value) {
@@ -64,7 +68,7 @@ fn enable_and_pair(started: &vibevalley_server::App, platform: &str, name: &str,
         .json(&json!({ "code": code, "deviceName": name, "platform": platform }))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 200);
+    assert_eq!(res.status(), 200);
     let body: Value = res.json().unwrap();
     assert_eq!(body["bizCode"], 0, "{body}");
     let token = body["data"]["token"].as_str().unwrap().to_string();
@@ -251,14 +255,10 @@ fn subscribe_with_enforces_subscription_rbac_and_http_subscribe_authenticates() 
     let follow_query = format!("{remote_url}/api/v1/subscribe/channel.follow?payload=%7B%22id%22%3A%22{channel_id}%22%2C%22after%22%3A0%7D");
 
     let unauth_sub = client.get(&follow_query).send().unwrap();
-    assert_eq!(
-        unauth_sub.status().as_u16(),
-        403,
-        "unauthenticated remote /subscribe must not fall back to LocalOwner"
-    );
+    assert_eq!(unauth_sub.status(), 403, "unauthenticated remote /subscribe must not fall back to LocalOwner");
 
     let unauth_watch = client.get(format!("{remote_url}/api/v1/issue/watch/i-missing")).send().unwrap();
-    assert_eq!(unauth_watch.status().as_u16(), 403, "unauthenticated remote /issue/watch must be refused");
+    assert_eq!(unauth_watch.status(), 403, "unauthenticated remote /issue/watch must be refused");
 
     let bad_tok_loopback = client
         .get(format!(
@@ -268,10 +268,10 @@ fn subscribe_with_enforces_subscription_rbac_and_http_subscribe_authenticates() 
         .header("authorization", "Bearer vv_dev_bad")
         .send()
         .unwrap();
-    assert_eq!(bad_tok_loopback.status().as_u16(), 401);
+    assert_eq!(bad_tok_loopback.status(), 401);
 
     let authed_sub = client.get(&follow_query).header("authorization", format!("Bearer {token}")).send().unwrap();
-    assert_eq!(authed_sub.status().as_u16(), 200);
+    assert_eq!(authed_sub.status(), 200);
     assert_eq!(authed_sub.headers().get("content-type").unwrap().to_str().unwrap(), "text/event-stream");
     drop(authed_sub);
 
@@ -303,18 +303,17 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
     let remote_att = format!("{remote_url}/api/v1/attachment/{att_id}");
 
     // Remote unauthenticated and invalid tokens must be rejected (never silently drop to LocalOwner).
-    assert_eq!(client.get(&remote_att).send().unwrap().status().as_u16(), 403);
+    assert_eq!(client.get(&remote_att).send().unwrap().status(), 403);
     assert_eq!(
         client
             .get(&remote_att)
             .header("authorization", "Bearer vv_dev_invalid")
             .send()
             .unwrap()
-            .status()
-            .as_u16(),
+            .status(),
         401
     );
-    assert_eq!(client.get(format!("{remote_att}?token=vv_dev_invalid")).send().unwrap().status().as_u16(), 401);
+    assert_eq!(client.get(format!("{remote_att}?token=vv_dev_invalid")).send().unwrap().status(), 401);
 
     // POST /api/v1/attachment/file stays blocked as a native-only op even with valid Bearer token.
     let native_blocked = client
@@ -323,16 +322,16 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
         .json(&json!({ "id": att_id }))
         .send()
         .unwrap();
-    assert_ne!(native_blocked.status().as_u16(), 200);
+    assert_ne!(native_blocked.status(), 200);
 
     // Authenticated via Authorization: Bearer <token>.
     let full = client.get(&remote_att).header("authorization", format!("Bearer {token}")).send().unwrap();
-    assert_eq!(full.status().as_u16(), 200);
+    assert_eq!(full.status(), 200);
     assert_eq!(full.headers().get("accept-ranges").unwrap().to_str().unwrap(), "bytes");
-    assert_eq!(full.bytes().unwrap().as_ref(), payload_bytes);
+    assert_eq!(full.bytes().unwrap().as_slice(), payload_bytes);
 
     // Long-lived ?token=<token> in query string is rejected; short-lived signed URL minted via remote.media.sign succeeds.
-    assert_eq!(client.get(format!("{remote_att}?token={token}")).send().unwrap().status().as_u16(), 401);
+    assert_eq!(client.get(format!("{remote_att}?token={token}")).send().unwrap().status(), 401);
     let signed_resp: Value = client
         .post(format!("{remote_url}/api/v1/remote/media/sign"))
         .header("authorization", format!("Bearer {token}"))
@@ -344,8 +343,8 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
     let signed_url = signed_resp["data"]["url"].as_str().unwrap();
     assert!(!signed_url.contains(&token));
     let query_full = client.get(format!("{remote_url}{signed_url}")).send().unwrap();
-    assert_eq!(query_full.status().as_u16(), 200);
-    assert_eq!(query_full.bytes().unwrap().as_ref(), payload_bytes);
+    assert_eq!(query_full.status(), 200);
+    assert_eq!(query_full.bytes().unwrap().as_slice(), payload_bytes);
 
     // HTTP Range: prefix, open-ended, suffix, and out-of-bounds 416.
     let prefix = client
@@ -354,10 +353,10 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
         .header("range", "bytes=0-3")
         .send()
         .unwrap();
-    assert_eq!(prefix.status().as_u16(), 206);
+    assert_eq!(prefix.status(), 206);
     assert_eq!(prefix.headers().get("content-range").unwrap().to_str().unwrap(), "bytes 0-3/16");
     assert_eq!(prefix.headers().get("content-length").unwrap().to_str().unwrap(), "4");
-    assert_eq!(prefix.bytes().unwrap().as_ref(), b"0123");
+    assert_eq!(prefix.bytes().unwrap().as_slice(), b"0123");
 
     let tail = client
         .get(&remote_att)
@@ -365,9 +364,9 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
         .header("range", "bytes=12-")
         .send()
         .unwrap();
-    assert_eq!(tail.status().as_u16(), 206);
+    assert_eq!(tail.status(), 206);
     assert_eq!(tail.headers().get("content-range").unwrap().to_str().unwrap(), "bytes 12-15/16");
-    assert_eq!(tail.bytes().unwrap().as_ref(), b"cdef");
+    assert_eq!(tail.bytes().unwrap().as_slice(), b"cdef");
 
     let suffix = client
         .get(&remote_att)
@@ -375,9 +374,9 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
         .header("range", "bytes=-4")
         .send()
         .unwrap();
-    assert_eq!(suffix.status().as_u16(), 206);
+    assert_eq!(suffix.status(), 206);
     assert_eq!(suffix.headers().get("content-range").unwrap().to_str().unwrap(), "bytes 12-15/16");
-    assert_eq!(suffix.bytes().unwrap().as_ref(), b"cdef");
+    assert_eq!(suffix.bytes().unwrap().as_slice(), b"cdef");
 
     let oob = client
         .get(&remote_att)
@@ -385,7 +384,7 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
         .header("range", "bytes=999-")
         .send()
         .unwrap();
-    assert_eq!(oob.status().as_u16(), 416);
+    assert_eq!(oob.status(), 416);
     assert_eq!(oob.headers().get("content-range").unwrap().to_str().unwrap(), "bytes */16");
 
     // Loopback also supports Range streaming cleanly with its local token.
@@ -395,8 +394,8 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
         .header("range", "bytes=4-7")
         .send()
         .unwrap();
-    assert_eq!(local_range.status().as_u16(), 206);
-    assert_eq!(local_range.bytes().unwrap().as_ref(), b"4567");
+    assert_eq!(local_range.status(), 206);
+    assert_eq!(local_range.bytes().unwrap().as_slice(), b"4567");
 
     drop(local_listener);
     vibevalley_kit::rt::block_on(started.close());

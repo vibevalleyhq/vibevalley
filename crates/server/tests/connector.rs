@@ -11,13 +11,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::Router;
-use axum::body::Bytes;
-use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::web::Router;
+use vibevalley_kit::web::body::Bytes;
+use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode, Uri, header};
 use vibevalley_server::channel::{ChannelEvent, Posting};
 use vibevalley_server::connector::{Options, Vendors};
 use vibevalley_server::{App, Config};
@@ -137,7 +137,7 @@ where
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
         tokio::spawn(async move {
-            let _ = axum::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
+            let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
         (base, guard)
     })

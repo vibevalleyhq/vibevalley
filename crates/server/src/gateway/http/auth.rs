@@ -4,12 +4,12 @@
 //! missing authentication or loopback checks fail to compile rather than slipping
 //! through at runtime.
 
-use axum::extract::{FromRequestParts, Query};
-use axum::http::request::Parts;
-use axum::http::{HeaderMap, Uri};
-use axum::response::Response;
 use vibevalley_kit::core::constant_time_eq;
 use vibevalley_kit::net::gateway::remote as kit_remote;
+use vibevalley_kit::web::extract::{FromRequestParts, Query};
+use vibevalley_kit::web::http::request::Parts;
+use vibevalley_kit::web::http::{HeaderMap, Uri};
+use vibevalley_kit::web::response::Response;
 use vibevalley_protocol::{ApiError, BizCode, Caller, Envelope, SCOPE_REMOTE_MACHINE};
 
 use crate::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, RemoteDeviceIdentity};

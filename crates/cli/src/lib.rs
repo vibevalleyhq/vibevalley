@@ -118,45 +118,11 @@ pub fn load_secret_json<T: DeserializeOwned>(path: &Path, label: &str) -> Result
 
 /// Atomically writes a secret JSON record into `home/file_name` with `0o600` permissions on Unix.
 pub fn save_secret_json<T: Serialize>(home: &Path, file_name: &str, value: &T, label: &str) -> Result<PathBuf, Failure> {
-    fs::create_dir_all(home).map_err(|err| Failure::new(exit::OTHER, "Auth", format!("failed to create home directory {}: {err}", home.display())))?;
-    let body = serde_json::to_string_pretty(value).map_err(|err| Failure::new(exit::OTHER, "Auth", format!("failed to encode {label}: {err}")))?;
-
+    let mut body = serde_json::to_string_pretty(value).map_err(|err| Failure::new(exit::OTHER, "Auth", format!("failed to encode {label}: {err}")))?;
+    body.push('\n');
     let path = home.join(file_name);
-    let tmp_name = format!(
-        ".{file_name}.tmp.{}.{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    let tmp_path = home.join(tmp_name);
-
-    let write_res = (|| -> std::io::Result<()> {
-        let mut opts = fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut file = opts.open(&tmp_path)?;
-        file.write_all(body.as_bytes())?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))?;
-        }
-        fs::rename(&tmp_path, &path)?;
-        Ok(())
-    })();
-
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(Failure::new(exit::OTHER, "Auth", format!("failed to write {}: {err}", path.display())));
-    }
+    vibevalley_kit::fs::write_atomic_private_sync(&path, body.as_bytes())
+        .map_err(|err| Failure::new(exit::OTHER, "Auth", format!("failed to write {}: {err}", path.display())))?;
     Ok(path)
 }
 

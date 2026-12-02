@@ -52,5 +52,5 @@ vibevalley-kit = { workspace = true, features = ["db-sql", "net-client"] }
 vibevalley-oar = { workspace = true }
 vibevalley-protocol = { workspace = true }
 [dev-dependencies]
-axum = { workspace = true }
 proptest = { workspace = true }
+vibevalley-kit = { workspace = true, features = ["db-sql", "net-client", "net-web"] }

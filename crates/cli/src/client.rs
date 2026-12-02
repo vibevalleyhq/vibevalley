@@ -1,14 +1,11 @@
 //! Pooled HTTP client, target/auth resolution, typed protocol RPC (`ask`/`mutate`), SSE streaming, and structured CLI errors.
 
-use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use futures_util::{StreamExt, TryStreamExt};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use tokio_util::codec::{FramedRead, LinesCodec};
-use tokio_util::io::StreamReader;
+use vibevalley_kit::http::{self as kit_http};
 use vibevalley_protocol::home::AnnouncedServer;
 use vibevalley_protocol::{ApiErrorKind, BizCode, Envelope, Health, Next, Op, Preview, SliceKind, ops};
 
@@ -88,14 +85,14 @@ pub fn fallback_server() -> String {
 }
 
 const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_JSON_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 
-pub(crate) fn build_http_client(server: &str) -> reqwest::Client {
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let mut builder = reqwest::Client::builder().connect_timeout(Duration::from_secs(5));
+pub(crate) fn build_http_client(server: &str) -> kit_http::Client {
+    let mut builder = kit_http::Client::builder().connect_timeout(Duration::from_secs(5));
     if vibevalley_kit::net::is_loopback_url(server) {
         builder = builder.no_proxy();
     }
-    builder.build().expect("reqwest CLI client")
+    builder.build().expect("kit::http CLI client")
 }
 
 /// Origin of the active server base URL.
@@ -213,10 +210,10 @@ pub fn resolve_target(
     }
 }
 
-fn attach_headers(req: reqwest::RequestBuilder, token: Option<&Secret>) -> reqwest::RequestBuilder {
+fn attach_headers(req: kit_http::RequestBuilder, token: Option<&Secret>) -> kit_http::RequestBuilder {
     let req = req.header("x-vibevalley-client", "cli");
     match token.filter(|t| !t.is_empty()) {
-        Some(secret) => req.header("authorization", format!("Bearer {}", secret.expose())),
+        Some(secret) => req.bearer_auth(secret.expose()),
         None => req,
     }
 }
@@ -234,7 +231,7 @@ pub struct Client {
     flag_token: Option<Secret>,
     env_token: Option<Secret>,
     stored_auth: Option<AuthConfig>,
-    http: reqwest::Client,
+    http: kit_http::Client,
 }
 
 impl Client {
@@ -347,12 +344,12 @@ impl Client {
         let url = self.url(&format!("/api/v1/{}", op.replace('.', "/")));
         let body = if body.is_null() { json!({}) } else { body.clone() };
         let response = attach_headers(self.http.post(&url).header("content-type", "application/json"), self.token.as_ref())
-            .body(body.to_string())
+            .body_text(body.to_string())
             .send()
             .await
             .map_err(|e| unreachable(&self.server, e))?;
-        let status = response.status().as_u16();
-        let text = response.text().await.map_err(|e| unreachable(&self.server, e))?;
+        let status = response.status();
+        let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.map_err(|e| unreachable(&self.server, e))?;
         decode_envelope(status, &text)
     }
 
@@ -364,8 +361,8 @@ impl Client {
             .send()
             .await
             .map_err(|e| unreachable(&self.server, e))?;
-        let status = response.status().as_u16();
-        let text = response.text().await.map_err(|e| unreachable(&self.server, e))?;
+        let status = response.status();
+        let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.map_err(|e| unreachable(&self.server, e))?;
         if matches!(status, 404 | 405) {
             return self.ask::<ops::ServerHealthGet>(&()).await;
         }
@@ -404,8 +401,8 @@ impl Client {
             .send()
             .await
             .map_err(|e| unreachable(&self.server, e))?;
-        let status = response.status().as_u16();
-        let text = response.text().await.map_err(|e| unreachable(&self.server, e))?;
+        let status = response.status();
+        let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.map_err(|e| unreachable(&self.server, e))?;
         if status >= 300 {
             return Err(failure_of(status, &text));
         }
@@ -446,10 +443,10 @@ impl Client {
             .send()
             .await
             .map_err(|e| unreachable(&self.server, e))?;
-        let status = response.status().as_u16();
-        let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok()).map(ToString::to_string);
+        let status = response.status();
+        let content_type = response.header("content-type").map(ToString::to_string);
         if status >= 300 {
-            let text = response.text().await.unwrap_or_default();
+            let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.unwrap_or_default();
             return Err(failure_of(status, &text));
         }
         if let Some(len) = response.content_length()
@@ -471,12 +468,12 @@ impl Client {
     pub async fn put_bytes<T: DeserializeOwned>(&self, path: &str, content_type: &str, bytes: &[u8]) -> Result<T, Failure> {
         let url = self.url(path);
         let response = attach_headers(self.http.put(&url).header("content-type", content_type), self.token.as_ref())
-            .body(bytes.to_vec())
+            .body_bytes(bytes.to_vec())
             .send()
             .await
             .map_err(|e| unreachable(&self.server, e))?;
-        let status = response.status().as_u16();
-        let text = response.text().await.map_err(|e| unreachable(&self.server, e))?;
+        let status = response.status();
+        let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.map_err(|e| unreachable(&self.server, e))?;
         let data = decode_envelope(status, &text)?;
         serde_json::from_value(data).map_err(decode_failure)
     }
@@ -489,26 +486,15 @@ impl Client {
                 .send()
                 .await
                 .map_err(|e| unreachable(&self.server, e))?;
-            let status = response.status().as_u16();
+            let status = response.status();
             if status != 200 {
-                let text = response.text().await.unwrap_or_default();
+                let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.unwrap_or_default();
                 return Err(failure_of(status, &text));
             }
-            let lines = FramedRead::new(StreamReader::new(response.bytes_stream().map_err(io::Error::other)), LinesCodec::new());
-            tokio::pin!(lines);
-            let mut data = String::new();
-            while let Some(item) = lines.next().await {
-                let line = item.map_err(|_| unreachable(&self.server, "stream ended"))?;
-                if let Some(chunk) = line.strip_prefix("data:") {
-                    if !data.is_empty() {
-                        data.push('\n');
-                    }
-                    data.push_str(chunk.trim_start());
-                } else if line.is_empty() && !data.is_empty() {
-                    let payload = std::mem::take(&mut data);
-                    if !on(&payload).await? {
-                        return Ok(());
-                    }
+            let mut events = response.into_sse_stream();
+            while let Some(ev) = events.next_event().await.map_err(|_| unreachable(&self.server, "stream ended"))? {
+                if !ev.data.is_empty() && !on(&ev.data).await? {
+                    return Ok(());
                 }
             }
             Err(unreachable(&self.server, "stream ended"))
@@ -648,28 +634,30 @@ mod tests {
         assert_eq!(r.token_source, TokenSource::Env);
     }
 
-    async fn spawn_mock(router: axum::Router) -> (std::net::SocketAddr, tokio_util::sync::CancellationToken, tokio_util::sync::DropGuard) {
+    async fn spawn_mock(router: vibevalley_kit::web::Router) -> (std::net::SocketAddr, tokio_util::sync::CancellationToken, tokio_util::sync::DropGuard) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let cancel = tokio_util::sync::CancellationToken::new();
         let guard = cancel.clone().drop_guard();
         let shutdown = cancel.clone();
         tokio::spawn(async move {
-            let _ = axum::serve(listener, router).with_graceful_shutdown(shutdown.cancelled_owned()).await;
+            let _ = vibevalley_kit::web::serve(listener, router)
+                .with_graceful_shutdown(shutdown.cancelled_owned())
+                .await;
         });
         (addr, cancel, guard)
     }
 
     #[tokio::test]
     async fn sse_streams_multiline_events_and_enforces_timeout_with_bearer_header() {
-        use axum::http::HeaderMap;
-        use axum::response::sse::{Event, Sse};
-        use axum::routing::get;
+        use vibevalley_kit::web::http::HeaderMap;
+        use vibevalley_kit::web::response::sse::{Event, Sse};
+        use vibevalley_kit::web::routing::get;
 
         let (auth_tx, auth_rx) = std::sync::mpsc::channel::<Option<String>>();
         let stream_cancel = tokio_util::sync::CancellationToken::new();
         let stream_cancel_for_route = stream_cancel.clone();
-        let router = axum::Router::new().route(
+        let router = vibevalley_kit::web::Router::new().route(
             "/events",
             get(move |headers: HeaderMap| {
                 let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).map(ToString::to_string);
@@ -720,10 +708,10 @@ mod tests {
 
     #[tokio::test]
     async fn api_download_and_upload_attach_bearer_header() {
-        use axum::http::{HeaderMap, StatusCode, Uri, header};
+        use vibevalley_kit::web::http::{HeaderMap, StatusCode, Uri, header};
 
         let (req_tx, req_rx) = std::sync::mpsc::channel::<Option<String>>();
-        let router = axum::Router::new().fallback(move |uri: Uri, headers: HeaderMap| {
+        let router = vibevalley_kit::web::Router::new().fallback(move |uri: Uri, headers: HeaderMap| {
             let req_tx = req_tx.clone();
             async move {
                 let auth = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).map(ToString::to_string);

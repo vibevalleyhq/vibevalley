@@ -33,9 +33,13 @@ fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
     .unwrap()
 }
 
-fn http_agent() -> reqwest::blocking::Client {
+fn http_agent() -> vibevalley_kit::http::blocking::Client {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap()
+    vibevalley_kit::http::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap()
 }
 
 fn post_json(url: &str, token: Option<&str>, body: Value) -> (u16, Value) {
@@ -44,7 +48,7 @@ fn post_json(url: &str, token: Option<&str>, body: Value) -> (u16, Value) {
         req = req.header("authorization", format!("Bearer {tok}"));
     }
     let res = req.json(&body).send().unwrap();
-    let status = res.status().as_u16();
+    let status = res.status();
     let text = res.text().unwrap();
     let parsed = serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text }));
     (status, parsed)
@@ -56,7 +60,7 @@ fn get_json(url: &str, token: Option<&str>) -> (u16, Value) {
         req = req.header("authorization", format!("Bearer {tok}"));
     }
     let res = req.send().unwrap();
-    let status = res.status().as_u16();
+    let status = res.status();
     let text = res.text().unwrap();
     let parsed = serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text }));
     (status, parsed)
@@ -71,7 +75,7 @@ fn open_sse(url: &str, token: &str, last_event_id: Option<&str>) -> BufReader<Bo
         req = req.header("last-event-id", id);
     }
     let res = req.send().unwrap();
-    assert_eq!(res.status().as_u16(), 200);
+    assert_eq!(res.status(), 200);
     assert_eq!(res.headers().get("content-type").unwrap().to_str().unwrap(), "text/event-stream");
     BufReader::new(Box::new(res))
 }

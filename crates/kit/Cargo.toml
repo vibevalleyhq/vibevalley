@@ -14,10 +14,13 @@ storage-s3 = ["dep:hmac", "dep:percent-encoding", "dep:reqwest", "dep:roxmltree"
 db-sql = ["dep:sqlx", "dep:url", "tracing/log"]
 postgres = ["db-sql", "sqlx/postgres"]
 net-client = ["dep:futures-util", "dep:reqwest", "dep:url"]
+net-client-blocking = ["net-client", "reqwest/blocking"]
 net-gateway = ["dep:futures-util", "dep:percent-encoding", "dep:tokio-stream", "dep:url", "dep:uuid"]
+net-web = ["dep:axum", "dep:futures-util", "dep:tokio-stream"]
 
 [dependencies]
 arc-swap = { workspace = true }
+axum = { workspace = true, optional = true }
 backon = { workspace = true }
 futures-util = { workspace = true, optional = true }
 hex = { workspace = true }

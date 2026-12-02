@@ -203,7 +203,7 @@ fn gemini_openrouter_and_anthropic_verify_headers_discovery_and_dynamic_pricing(
             Err(FetchError::Network(format!("unexpected url: {}", req.url)))
         });
 
-        let provider = Provider::new(setting.clone(), fetch);
+        let provider = Provider::new(setting.clone(), fetch, vibevalley_kit::time::system_clock());
         let saved = provider
             .update_async(
                 &serde_json::from_value(json!({
@@ -276,7 +276,11 @@ fn web_search_settings_update_redaction_and_scene_policy_retention() {
             ..Default::default()
         })
         .await;
-        let provider = Provider::new(setting.clone(), Arc::new(vibevalley_server::context::Http));
+        let provider = Provider::new(
+            setting.clone(),
+            Arc::new(vibevalley_server::context::Http),
+            vibevalley_kit::time::system_clock(),
+        );
 
         let bad_url: ProviderUpdate = serde_json::from_value(json!({
             "revision": 0,

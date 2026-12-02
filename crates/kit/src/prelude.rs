@@ -14,3 +14,6 @@ pub use crate::schedule::{CronExpr, Schedule, ScheduledHandle, Ticker, Zone};
 pub use crate::storage::StorageBackend;
 pub use crate::sync::{FlightGroup, KeyLock, WakeGate};
 pub use crate::task::TaskGroup;
+pub use crate::time;
+#[cfg(feature = "net-web")]
+pub use crate::web;

@@ -8,13 +8,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
-use axum::extract::{FromRequestParts, Query, State};
-use axum::http::request::Parts;
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use axum::{Json, Router};
 use futures_util::{SinkExt as _, StreamExt as _};
 use gpui::{App, AppContext as _, Entity, WindowHandle};
 use parking_lot::{Mutex, RwLock};
@@ -22,6 +15,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::web::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
+use vibevalley_kit::web::extract::{FromRequestParts, Query, State};
+use vibevalley_kit::web::http::request::Parts;
+use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
+use vibevalley_kit::web::response::{IntoResponse, Response};
+use vibevalley_kit::web::routing::get;
+use vibevalley_kit::web::{Json, Router};
 use vibevalley_protocol::home::{DebugEndpointGuard, write_debug_endpoint};
 use vibevalley_protocol::{
     SliceKind, VDP_PROTOCOL_VERSION, VdpAckResult, VdpBufferedEvent, VdpCommand, VdpEndpointInfo, VdpError, VdpEvent, VdpLayoutNode, VdpLogEntriesResult,
@@ -857,7 +857,9 @@ impl VdpServer {
         let _entered = handle.enter();
         let listener = tokio::net::TcpListener::from_std(std_listener).map_err(|e| format!("failed to adopt tokio TcpListener: {e}"))?;
         handle.spawn(async move {
-            let _ = axum::serve(listener, router).with_graceful_shutdown(loop_cancel.cancelled_owned()).await;
+            let _ = vibevalley_kit::web::serve(listener, router)
+                .with_graceful_shutdown(loop_cancel.cancelled_owned())
+                .await;
         });
 
         Ok(Self {

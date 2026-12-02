@@ -25,10 +25,6 @@ pub const SERVER_BESPOKE_KEY_LOCK_CEILING: usize = 0;
 /// `crates/server/src/`.
 pub const SERVER_UNBOUNDED_CACHE_CEILING: usize = 0;
 
-/// Zero-ceiling ratchet for non-test direct `tokio::time::interval*` or `mpsc::unbounded_channel`
-/// calls under `crates/server/src/`.
-pub const SERVER_RAW_INTERVAL_OR_UNBOUNDED_SINK_CEILING: usize = 0;
-
 /// Shrink-only ceiling for non-test lines containing CJK string literals across
 /// `crates/{server,core,agent}/src/` (issue #300: prompts belong in `crates/server/assets`,
 /// user-facing copy belongs in `crates/i18n/locales`).
@@ -41,8 +37,6 @@ pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 1269;
 pub enum RustRatchetRule {
     NoPollster,
     NoThreadSleepInZeroedZones,
-    NoMacRtHandle,
-    NoRichSyncTryCurrent,
     NoRawTcpHttpMock,
     NoBlockOnInAsyncServer,
     NoAppHub,
@@ -51,13 +45,11 @@ pub enum RustRatchetRule {
     SingularServerStoreNames,
     NoBespokeKeyLock,
     NoUnboundedResidentCache,
-    NoRawIntervalOrUnboundedSink,
     NoTokioIoInGpuiTask,
     NoPlaintextSecretField,
     CjkLiteralCeiling,
     MirrorEnumBranchCeiling,
     QueueLeaseAndReconcile,
-    NoRawSystemTimeNow,
     NoUnboundedCommandOutput,
     NoScatteredVibeValleyEnv,
     RedundantAsyncSuffixCeiling,
@@ -68,8 +60,6 @@ impl RustRatchetRule {
         match self {
             Self::NoPollster => "no-pollster",
             Self::NoThreadSleepInZeroedZones => "no-thread-sleep-in-zeroed-zones",
-            Self::NoMacRtHandle => "no-mac-rt-handle",
-            Self::NoRichSyncTryCurrent => "no-rich-sync-try-current",
             Self::NoRawTcpHttpMock => "no-raw-tcp-http-mock",
             Self::NoBlockOnInAsyncServer => "no-block-on-in-async-server",
             Self::NoAppHub => "no-app-hub",
@@ -78,13 +68,11 @@ impl RustRatchetRule {
             Self::SingularServerStoreNames => "singular-server-store-names",
             Self::NoBespokeKeyLock => "no-bespoke-key-lock",
             Self::NoUnboundedResidentCache => "no-unbounded-resident-cache",
-            Self::NoRawIntervalOrUnboundedSink => "no-raw-interval-or-unbounded-sink",
             Self::NoTokioIoInGpuiTask => "no-tokio-io-in-gpui-task",
             Self::NoPlaintextSecretField => "no-plaintext-secret-field",
             Self::CjkLiteralCeiling => "cjk-literal-ceiling",
             Self::MirrorEnumBranchCeiling => "mirror-enum-branch-ceiling",
             Self::QueueLeaseAndReconcile => "queue-lease-and-reconcile",
-            Self::NoRawSystemTimeNow => "no-raw-system-time-now",
             Self::NoUnboundedCommandOutput => "no-unbounded-command-output",
             Self::NoScatteredVibeValleyEnv => "no-scattered-vibevalley-env",
             Self::RedundantAsyncSuffixCeiling => "redundant-async-suffix-ceiling",
@@ -388,28 +376,6 @@ fn check_thread_sleep(file: &SourceFile, stripped_rust: &str) -> Vec<RatchetViol
     violations
 }
 
-fn check_mac_rt_handle(file: &SourceFile, stripped_rust: &str) -> Vec<RatchetViolation> {
-    let index = LineIndex::new(&file.text);
-    let mut seen_line = BTreeSet::new();
-    let mut violations = Vec::new();
-    for offset in find_prefixed_call_matches(stripped_rust, "vibevalley_kit::", "rt::handle", false) {
-        let line = index.line_at(offset);
-        if !seen_line.insert(line) {
-            continue;
-        }
-        violations.push(RatchetViolation {
-            rule: RustRatchetRule::NoMacRtHandle,
-            file: file.path.clone(),
-            line,
-            message: format!("`rt::handle` is forbidden in `apps/mac/src/` ({})", index.snippet_at(line)),
-            fix: "Use async `Server::call_with_async` or GPUI `cx.spawn` instead of reaching for `vibevalley_kit::rt::handle`.".to_owned(),
-            see: CONCURRENCY_DOC,
-            details: Vec::new(),
-        });
-    }
-    violations
-}
-
 /// Tokio APIs that panic (`missing_rt`, "no reactor running") when a GPUI executor polls them.
 const TOKIO_BOUND_NEEDLES: &[&str] = &[
     "tokio::time::",
@@ -537,28 +503,6 @@ fn check_mac_gpui_task_tokio_io(file: &SourceFile, code: &str) -> Vec<RatchetVio
         }
     }
     violations.sort_by_key(|v| v.line);
-    violations
-}
-
-fn check_rich_sync_try_current(file: &SourceFile, stripped_rust: &str) -> Vec<RatchetViolation> {
-    let index = LineIndex::new(&file.text);
-    let mut seen_line = BTreeSet::new();
-    let mut violations = Vec::new();
-    for offset in find_word_matches(stripped_rust, "Handle::try_current") {
-        let line = index.line_at(offset);
-        if !seen_line.insert(line) {
-            continue;
-        }
-        violations.push(RatchetViolation {
-            rule: RustRatchetRule::NoRichSyncTryCurrent,
-            file: file.path.clone(),
-            line,
-            message: format!("`Handle::try_current()` is forbidden outside `crates/rich/src/highlight.rs` ({})", index.snippet_at(line)),
-            fix: "Move background CPU rendering behind `crate::highlight::run_offloaded` instead of probing `Handle::try_current()` and falling back synchronously on the UI thread.".to_owned(),
-            see: CONCURRENCY_DOC,
-            details: Vec::new(),
-        });
-    }
     violations
 }
 
@@ -1037,36 +981,6 @@ fn collect_unbounded_cache_sites(files: &[SourceFile], excluded_targets: &BTreeS
     sites
 }
 
-fn collect_raw_interval_or_unbounded_sink_sites(files: &[SourceFile], excluded_targets: &BTreeSet<String>) -> Vec<BlockOnSite> {
-    let mut sites = Vec::new();
-    for file in files {
-        if !is_domain_or_server_src_rs(&file.path) {
-            continue;
-        }
-        if is_excluded_by_cfg_test(&file.path, excluded_targets) {
-            continue;
-        }
-        let non_test_code = strip_rust_non_code(&file.text, &file.path);
-        let index = LineIndex::new(&file.text);
-        let mut seen_line = BTreeSet::new();
-        for offset in find_prefixed_call_matches(&non_test_code, "tokio::", "time::interval", true)
-            .into_iter()
-            .chain(find_prefixed_call_matches(&non_test_code, "tokio::", "time::interval_at", true))
-            .chain(find_word_matches(&non_test_code, "unbounded_channel"))
-        {
-            let line = index.line_at(offset);
-            if seen_line.insert(line) {
-                sites.push(BlockOnSite {
-                    file: file.path.clone(),
-                    line,
-                    snippet: index.snippet_at(line).to_owned(),
-                });
-            }
-        }
-    }
-    sites
-}
-
 fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViolation>) {
     let mut sorted: Vec<SourceFile> = files
         .iter()
@@ -1089,7 +1003,6 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
             continue;
         }
         let stripped_rust = strip_rust_comments_and_literals(&file.text);
-        violations.extend(check_pollster(file, &stripped_rust));
         violations.extend(check_no_app_hub(file, &stripped_rust));
 
         if file.path.starts_with("crates/server/") || file.path.starts_with("apps/mac/") {
@@ -1099,7 +1012,6 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
             violations.extend(check_no_attach_slots(file, &stripped_rust, non_test_code.as_deref()));
             if let Some(code) = non_test_code.as_deref() {
                 violations.extend(check_singular_server_store_names(file, code));
-                violations.extend(check_no_raw_system_time_now(file, code));
                 if !file.path.starts_with("crates/server/src/fake/") {
                     violations.extend(check_no_unbounded_command_output(file, code));
                 }
@@ -1107,7 +1019,6 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
         }
         if file.path.starts_with("crates/work/src/") && !is_excluded_by_cfg_test(&file.path, &excluded_server_tests) {
             let code = strip_rust_non_code(&file.text, &file.path);
-            violations.extend(check_no_raw_system_time_now(file, &code));
             violations.extend(check_no_unbounded_command_output(file, &code));
         }
 
@@ -1115,11 +1026,7 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
             violations.extend(check_thread_sleep(file, &stripped_rust));
         }
         if file.path.starts_with("apps/mac/src/") {
-            violations.extend(check_mac_rt_handle(file, &stripped_rust));
             violations.extend(check_mac_gpui_task_tokio_io(file, &strip_rust_non_code(&file.text, &file.path)));
-        }
-        if file.path.starts_with("crates/rich/src/") && file.path != "crates/rich/src/highlight.rs" {
-            violations.extend(check_rich_sync_try_current(file, &stripped_rust));
         }
         if file.path.starts_with("crates/server/tests/") {
             violations.extend(check_raw_tcp_http_mock(file, &stripped_rust));
@@ -1167,24 +1074,6 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
                 line: site.line,
                 message: format!("unbounded resident HashMap cache is forbidden ({})", site.snippet),
                 fix: "Use vibevalley_kit::cache::{LruCache, TtlCache} with an explicit NonZeroUsize capacity.".to_owned(),
-                see: CONCURRENCY_DOC,
-                details: Vec::new(),
-            });
-        }
-    }
-
-    let raw_interval_or_sink_sites = collect_raw_interval_or_unbounded_sink_sites(&sorted, &excluded_server_tests);
-    if raw_interval_or_sink_sites.len() > SERVER_RAW_INTERVAL_OR_UNBOUNDED_SINK_CEILING {
-        for site in &raw_interval_or_sink_sites {
-            violations.push(RatchetViolation {
-                rule: RustRatchetRule::NoRawIntervalOrUnboundedSink,
-                file: site.file.clone(),
-                line: site.line,
-                message: format!(
-                    "direct `tokio::time::interval*` or `mpsc::unbounded_channel` is forbidden in `crates/server/src/` ({})",
-                    site.snippet
-                ),
-                fix: "Use vibevalley_kit::task::Ticker and vibevalley_kit::queue::{KeyedLane, BoundedSink}.".to_owned(),
                 see: CONCURRENCY_DOC,
                 details: Vec::new(),
             });
@@ -1727,26 +1616,6 @@ pub fn audit_rust_ratchets(files: &[SourceFile], ceiling: Option<usize>) -> Vec<
     run_ratchets(files, ceiling.unwrap_or(SERVER_BLOCK_ON_CEILING)).1
 }
 
-fn check_no_raw_system_time_now(file: &SourceFile, code: &str) -> Vec<RatchetViolation> {
-    let index = LineIndex::new(&file.text);
-    let mut violations = Vec::new();
-    for (idx, line) in code.lines().enumerate() {
-        if line.contains("SystemTime::now()") {
-            let line_no = idx + 1;
-            violations.push(RatchetViolation {
-                rule: RustRatchetRule::NoRawSystemTimeNow,
-                file: file.path.clone(),
-                line: line_no,
-                message: format!("direct `SystemTime::now()` bypasses injectable `Clock` ({})", index.snippet_at(line_no)),
-                fix: "Read timestamps through `ctx.now()` or `vibevalley_kit::core::time::Clock` instead of calling `SystemTime::now()` directly.".to_owned(),
-                see: CONCURRENCY_DOC,
-                details: Vec::new(),
-            });
-        }
-    }
-    violations
-}
-
 fn check_no_unbounded_command_output(file: &SourceFile, code: &str) -> Vec<RatchetViolation> {
     let index = LineIndex::new(&file.text);
     let mut violations = Vec::new();
@@ -1907,41 +1776,22 @@ mod tests {
     }
 
     #[test]
-    fn no_pollster_forbids_cargo_and_rust_while_ignoring_comments_and_strings() {
+    fn no_pollster_forbids_cargo_toml_while_ignoring_comments() {
         let files = vec![
             sf("crates/server/Cargo.toml", "[dependencies]\npollster = \"0.4\"\n"),
             sf("apps/mac/Cargo.toml", "[dependencies]\npollster.workspace = true\n"),
-            sf("crates/kit/src/lib.rs", "pub fn run() { pollster::block_on(async {}); }\n"),
-            sf(
-                "apps/mac/src/shell/mod.rs",
-                "#[cfg(test)]\nmod tests { fn t() { let _ = pollster::block_on(async { 1 }); } }\n",
-            ),
         ];
         let violations = audit_rust_ratchets(&files, None);
         let tags: Vec<String> = violations.iter().map(|v| format!("{}@{}:{}", v.rule.as_str(), v.file, v.line)).collect();
-        assert_eq!(
-            tags,
-            vec![
-                "no-pollster@apps/mac/Cargo.toml:2",
-                "no-pollster@apps/mac/src/shell/mod.rs:2",
-                "no-pollster@crates/kit/src/lib.rs:1",
-                "no-pollster@crates/server/Cargo.toml:2",
-            ]
-        );
+        assert_eq!(tags, vec!["no-pollster@apps/mac/Cargo.toml:2", "no-pollster@crates/server/Cargo.toml:2",]);
         let formatted = format_ratchet_violations(&violations);
         assert!(formatted.contains("Fix:"));
         assert!(formatted.contains("See: docs/style/rust-async-concurrency.md"));
 
-        let clean = vec![
-            sf(
-                "crates/server/Cargo.toml",
-                "# Keep pollster out of dependencies.\n[dependencies]\ntokio = \"1\"\n",
-            ),
-            sf(
-                "crates/server/src/lib.rs",
-                "// Never call pollster::block_on.\nconst MSG: &str = \"pollster is banned\";\n",
-            ),
-        ];
+        let clean = vec![sf(
+            "crates/server/Cargo.toml",
+            "# Keep pollster out of dependencies.\n[dependencies]\ntokio = \"1\"\n",
+        )];
         assert!(audit_rust_ratchets(&clean, None).is_empty());
     }
 
@@ -1996,53 +1846,6 @@ mod tests {
         let violations = audit_rust_ratchets(&allowed, None);
         let tags: Vec<String> = violations.iter().map(|v| format!("{}@{}:{}", v.rule.as_str(), v.file, v.line)).collect();
         assert_eq!(tags, vec!["no-thread-sleep-in-zeroed-zones@crates/server/tests/watch.rs:2"]);
-    }
-
-    #[test]
-    fn no_mac_rt_handle_allows_current_or_global_handle() {
-        let files = vec![
-            sf("apps/mac/src/island.rs", "fn spawn_bad() { vibevalley_kit::rt::handle().spawn(async {}); }\n"),
-            sf(
-                "apps/mac/src/hosted/remote.rs",
-                "use vibevalley_kit::rt;\nfn spawn_bad2() { rt::handle().spawn(async {}); }\n",
-            ),
-            sf(
-                "apps/mac/src/live_voice.rs",
-                "fn spawn_ok() { vibevalley_kit::rt::current_or_global_handle().spawn(async {}); }\n",
-            ),
-        ];
-        let violations = audit_rust_ratchets(&files, None);
-        let tags: Vec<String> = violations.iter().map(|v| format!("{}@{}:{}", v.rule.as_str(), v.file, v.line)).collect();
-        assert_eq!(
-            tags,
-            vec!["no-mac-rt-handle@apps/mac/src/hosted/remote.rs:2", "no-mac-rt-handle@apps/mac/src/island.rs:1",]
-        );
-        assert!(format_ratchet_violations(&violations).contains("Server::call_with_async"));
-    }
-
-    #[test]
-    fn no_rich_sync_try_current_exempts_highlight_rs() {
-        let files = vec![
-            sf("crates/rich/src/code_block.rs", "if tokio::runtime::Handle::try_current().is_ok() {}\n"),
-            sf(
-                "crates/rich/src/mermaid.rs",
-                "use tokio::runtime::Handle;\nlet ok = Handle::try_current().is_ok();\n",
-            ),
-            sf(
-                "crates/rich/src/highlight.rs",
-                "pub fn run_offloaded() { let _ = tokio::runtime::Handle::try_current(); }\n",
-            ),
-        ];
-        let violations = audit_rust_ratchets(&files, None);
-        let tags: Vec<String> = violations.iter().map(|v| format!("{}@{}:{}", v.rule.as_str(), v.file, v.line)).collect();
-        assert_eq!(
-            tags,
-            vec![
-                "no-rich-sync-try-current@crates/rich/src/code_block.rs:1",
-                "no-rich-sync-try-current@crates/rich/src/mermaid.rs:2",
-            ]
-        );
-        assert!(format_ratchet_violations(&violations).contains("crate::highlight::run_offloaded"));
     }
 
     #[test]
@@ -2142,11 +1945,14 @@ mod tests {
         assert_eq!(clean.server_block_on_count, 0);
         assert!(clean.violations.is_empty());
 
-        dir.write("crates/rich/src/code_block.rs", "fn bad() { let _ = tokio::runtime::Handle::try_current(); }\n");
+        dir.write(
+            "crates/server/src/issue/bad.rs",
+            "pub fn bad() { let _ = vibevalley_kit::rt::block_on(async {}); }\n",
+        );
         let dirty = audit_workspace_ratchets(&dir.0, None).unwrap();
         assert_eq!(
             dirty.violations.iter().map(|v| v.rule).collect::<Vec<_>>(),
-            vec![RustRatchetRule::NoRichSyncTryCurrent]
+            vec![RustRatchetRule::NoBlockOnInAsyncServer]
         );
     }
 
@@ -2207,10 +2013,9 @@ mod tests {
     }
 
     #[test]
-    fn zero_ceiling_kit_ratchets_reject_bespoke_locks_unbounded_caches_and_raw_interval_or_sink() {
+    fn zero_ceiling_kit_ratchets_reject_bespoke_locks_and_unbounded_caches() {
         assert_eq!(SERVER_BESPOKE_KEY_LOCK_CEILING, 0);
         assert_eq!(SERVER_UNBOUNDED_CACHE_CEILING, 0);
-        assert_eq!(SERVER_RAW_INTERVAL_OR_UNBOUNDED_SINK_CEILING, 0);
 
         let files = vec![
             sf(
@@ -2231,16 +2036,8 @@ mod tests {
                 "struct Storage { preview_cache: RwLock<HashMap<String, usize>> }\n",
             ),
             sf(
-                "crates/server/src/connector/feishu.rs",
-                "async fn run() {\n    let mut p = tokio::time::interval(Duration::from_secs(5));\n    let (tx, rx) = mpsc::unbounded_channel::<String>();\n}\n",
-            ),
-            sf(
-                "crates/server/src/issue/pull/poll.rs",
-                "async fn poll() { let mut t = tokio::time::interval_at(now, dur); }\n#[cfg(test)]\nmod tests {\n    fn ok() { let _ = tokio::time::interval(dur); let _ = mpsc::unbounded_channel::<()>(); }\n}\n",
-            ),
-            sf(
                 "crates/server/src/runtime/session/journal.rs",
-                "struct Journal {\n    closed_next: Mutex<LruCache<String, i64>>,\n    locks: KeyLock<String>,\n}\nfn ok() { let _ = Ticker::periodic(dur); let _ = bounded_stream::<()>(cap, policy); }\n",
+                "struct Journal {\n    closed_next: Mutex<LruCache<String, i64>>,\n    locks: KeyLock<String>,\n}\n",
             ),
         ];
         let violations = audit_rust_ratchets(&files, None);
@@ -2253,15 +2050,11 @@ mod tests {
                 "no-bespoke-key-lock@crates/oar/src/session.rs:1",
                 "no-bespoke-key-lock@crates/server/src/issue/board.rs:1",
                 "no-unbounded-resident-cache@crates/note/src/storage.rs:1",
-                "no-raw-interval-or-unbounded-sink@crates/server/src/connector/feishu.rs:2",
-                "no-raw-interval-or-unbounded-sink@crates/server/src/connector/feishu.rs:3",
-                "no-raw-interval-or-unbounded-sink@crates/server/src/issue/pull/poll.rs:1",
             ]
         );
         let formatted = format_ratchet_violations(&violations);
         assert!(formatted.contains("vibevalley_kit::sync::KeyLock<K>"));
         assert!(formatted.contains("vibevalley_kit::cache::{LruCache, TtlCache}"));
-        assert!(formatted.contains("vibevalley_kit::task::Ticker and vibevalley_kit::queue::{KeyedLane, BoundedSink}"));
     }
 
     #[test]
@@ -2349,27 +2142,22 @@ pub struct Sample {
     }
 
     #[test]
-    fn enforces_no_raw_system_time_now_and_no_unbounded_command_output() {
+    fn enforces_no_unbounded_command_output() {
         let dirty = vec![
             sf(
                 "crates/server/src/issue/bad.rs",
-                "pub fn f() { let _ = SystemTime::now(); let _ = tokio::process::Command::new(\"gh\").output(); }\n",
+                "pub fn f() { let _ = tokio::process::Command::new(\"gh\").output(); }\n",
             ),
             sf(
                 "crates/work/src/repo/bad.rs",
-                "pub fn g() { let _ = SystemTime::now(); let _ = std::process::Command::new(\"git\").output(); }\n",
+                "pub fn g() { let _ = std::process::Command::new(\"git\").output(); }\n",
             ),
         ];
         let (_, violations) = run_ratchets(&dirty, 0);
         let rules: Vec<RustRatchetRule> = violations.iter().map(|v| v.rule).collect();
         assert_eq!(
             rules,
-            vec![
-                RustRatchetRule::NoRawSystemTimeNow,
-                RustRatchetRule::NoUnboundedCommandOutput,
-                RustRatchetRule::NoRawSystemTimeNow,
-                RustRatchetRule::NoUnboundedCommandOutput,
-            ]
+            vec![RustRatchetRule::NoUnboundedCommandOutput, RustRatchetRule::NoUnboundedCommandOutput,]
         );
     }
 

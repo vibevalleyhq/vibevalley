@@ -13,13 +13,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::State;
-use axum::extract::ws::rejection::WebSocketUpgradeRejection;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
+use vibevalley_kit::web::extract::State;
+use vibevalley_kit::web::extract::ws::rejection::WebSocketUpgradeRejection;
+use vibevalley_kit::web::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use vibevalley_kit::web::response::{IntoResponse, Response};
 use vibevalley_protocol::{BizCode, MachinePing, MachinePong, MachineWireError, MachineWireFrame};
 
 use crate::gateway::api::{MachineConnection, RemoteDeviceIdentity, Server, ServerExt as _, SharedMachineBus};
@@ -35,9 +35,11 @@ pub(super) async fn upgrade(
     MachineAuth(identity): MachineAuth,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
-    let Some(bus) = state.ports().machine else {
+    let ports = state.ports();
+    let Some(bus) = ports.machine else {
         return refuse(BizCode::ServiceUnavailable, "machine bus unavailable");
     };
+    let clock = ports.clock.unwrap_or_else(vibevalley_kit::time::system_clock);
 
     let ws = match ws {
         Ok(ws) => ws,
@@ -47,10 +49,17 @@ pub(super) async fn upgrade(
     let server = state.server;
     let shutdown = state.shutdown;
     let span = tracing::debug_span!("machine.ws", device_id = %identity.device_id);
-    ws.on_upgrade(move |socket| handle_socket(socket, server, shutdown, bus, identity).instrument(span))
+    ws.on_upgrade(move |socket| handle_socket(socket, server, shutdown, bus, identity, clock).instrument(span))
 }
 
-async fn handle_socket(socket: WebSocket, server: Arc<dyn Server>, shutdown: CancellationToken, bus: SharedMachineBus, device: RemoteDeviceIdentity) {
+async fn handle_socket(
+    socket: WebSocket,
+    server: Arc<dyn Server>,
+    shutdown: CancellationToken,
+    bus: SharedMachineBus,
+    device: RemoteDeviceIdentity,
+    clock: vibevalley_kit::time::SharedClock,
+) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     let (in_tx, in_rx) = tokio::sync::mpsc::channel::<MachineWireFrame>(WS_CHANNEL_CAPACITY);
     let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<MachineWireFrame>(WS_CHANNEL_CAPACITY);
@@ -84,7 +93,7 @@ async fn handle_socket(socket: WebSocket, server: Arc<dyn Server>, shutdown: Can
             },
             _ = heartbeat.tick() => {
                 let ping = MachineWireFrame::MachinePing(MachinePing {
-                    ts: vibevalley_kit::core::time::system_clock().now_ms(),
+                    ts: clock.now_ms(),
                 });
                 if let Ok(text) = serde_json::to_string(&ping)
                     && ws_tx.send(Message::Text(text.into())).await.is_err()

@@ -7,14 +7,14 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use axum::Router;
-use axum::body::Bytes;
-use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
-use axum::response::sse::{Event, Sse};
-use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::web::Router;
+use vibevalley_kit::web::body::Bytes;
+use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode, Uri, header};
+use vibevalley_kit::web::response::sse::{Event, Sse};
+use vibevalley_kit::web::response::{IntoResponse, Response};
 
 #[derive(Debug, Clone)]
 struct RecordedRequest {
@@ -101,7 +101,7 @@ impl MockServer {
             let cancel = CancellationToken::new();
             let guard = cancel.clone().drop_guard();
             tokio::spawn(async move {
-                let _ = axum::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
+                let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
             });
             (format!("http://{addr}"), guard)
         });

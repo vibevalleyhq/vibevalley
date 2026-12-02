@@ -101,6 +101,7 @@ pub async fn resolve_public_v4(host: &str) -> Result<Vec<SocketAddr>, String> {
 }
 
 /// Builds a `reqwest::Client` pinned to `addrs` with proxies and automatic redirects disabled.
+#[allow(clippy::disallowed_methods, reason = "vibevalley-kit DNS-pinned outbound client")]
 pub fn pinned_public_client(host: &str, addrs: &[SocketAddr]) -> Result<reqwest::Client, String> {
     install_tls();
     reqwest::Client::builder()

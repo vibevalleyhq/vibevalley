@@ -51,6 +51,8 @@ pub enum HttpError {
     Cancelled,
     #[error("request timed out")]
     Timeout,
+    #[error("redirect refused: {0}")]
+    Redirect(String),
     #[error("response body exceeds maximum size of {max_bytes} bytes")]
     BodyTooLarge { max_bytes: usize },
     #[error("failed to decode HTTP payload: {0}")]
@@ -64,7 +66,10 @@ impl HttpError {
         if err.is_timeout() {
             return Self::Timeout;
         }
-        let retryable = err.is_connect() || err.is_request() || err.is_body();
+        if err.is_redirect() {
+            return Self::Redirect(scrub(err.to_string()));
+        }
+        let retryable = !err.is_builder() && (err.is_connect() || err.is_request() || err.is_body());
         Self::Transport {
             message: scrub(err.to_string()),
             retryable,
@@ -79,11 +84,15 @@ impl HttpError {
         matches!(self, Self::Timeout)
     }
 
+    pub fn is_redirect(&self) -> bool {
+        matches!(self, Self::Redirect(_))
+    }
+
     pub fn is_retryable(&self) -> bool {
         match self {
             Self::Timeout => true,
             Self::Transport { retryable, .. } => *retryable,
-            Self::Cancelled | Self::BodyTooLarge { .. } | Self::Decode(_) => false,
+            Self::Cancelled | Self::Redirect(_) | Self::BodyTooLarge { .. } | Self::Decode(_) => false,
         }
     }
 }
@@ -125,6 +134,42 @@ impl ClientBuilder {
         self
     }
 
+    pub fn redirect_https_only(mut self, max_hops: usize) -> Self {
+        let policy = reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= max_hops {
+                return attempt.error("too many redirects");
+            }
+            if attempt.url().scheme() != "https" {
+                return attempt.error("redirect to non-https URL refused");
+            }
+            attempt.follow()
+        });
+        self.inner = self.inner.redirect(policy);
+        self
+    }
+
+    pub fn redirect_custom_local_disabled(mut self, local_http: bool, max_hops: usize) -> Self {
+        let policy = reqwest::redirect::Policy::custom(move |attempt| {
+            if local_http {
+                return attempt.error("redirects are disabled for local loopback feeds");
+            }
+            if attempt.previous().len() >= max_hops {
+                return attempt.error("too many redirects");
+            }
+            if attempt.url().scheme() != "https" {
+                return attempt.error("redirect to non-https URL refused");
+            }
+            attempt.follow()
+        });
+        self.inner = self.inner.redirect(policy);
+        self
+    }
+
+    pub fn user_agent(mut self, ua: impl Into<String>) -> Self {
+        self.inner = self.inner.user_agent(ua.into());
+        self
+    }
+
     pub fn no_proxy(mut self) -> Self {
         self.inner = self.inner.no_proxy();
         self
@@ -142,6 +187,7 @@ pub struct Client {
 }
 
 impl Client {
+    #[allow(clippy::disallowed_methods, reason = "vibevalley-kit HTTP facade")]
     pub fn builder() -> ClientBuilder {
         install_tls();
         ClientBuilder {
@@ -245,6 +291,10 @@ impl RequestBuilder {
         self
     }
 
+    pub fn body_text(self, text: impl Into<String>) -> Self {
+        self.body_bytes(text.into().into_bytes())
+    }
+
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout);
         self
@@ -339,6 +389,26 @@ impl Response {
 
     pub fn retry_after(&self) -> Option<Duration> {
         self.header("retry-after").and_then(parse_retry_after)
+    }
+
+    pub fn content_length(&self) -> Option<u64> {
+        self.inner.content_length()
+    }
+
+    /// Reads the next raw body chunk, respecting any request cancellation token.
+    pub async fn chunk(&mut self) -> Result<Option<Vec<u8>>, HttpError> {
+        if self.cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
+            return Err(HttpError::Cancelled);
+        }
+        let next = match &self.cancel {
+            Some(token) => tokio::select! {
+                biased;
+                () = token.cancelled() => return Err(HttpError::Cancelled),
+                res = self.inner.chunk() => res.map_err(HttpError::from_reqwest)?,
+            },
+            None => self.inner.chunk().await.map_err(HttpError::from_reqwest)?,
+        };
+        Ok(next.map(|b| b.to_vec()))
     }
 
     /// Reads the response body up to `max_bytes`, failing fast as soon as the limit is exceeded.
@@ -436,13 +506,17 @@ impl Response {
         SseStream::new(chunks, cancel)
     }
 
+    pub fn into_bytes_stream(self) -> ByteChunkStream {
+        self.into_parts().0
+    }
+
     pub(crate) fn into_parts(self) -> (ByteChunkStream, Option<CancellationToken>) {
         let stream = self.inner.bytes_stream().map_ok(|b| b.to_vec()).map_err(HttpError::from_reqwest);
         (Box::pin(stream), self.cancel)
     }
 }
 
-pub(crate) type ByteChunkStream = Pin<Box<dyn Stream<Item = Result<Vec<u8>, HttpError>> + Send>>;
+pub type ByteChunkStream = Pin<Box<dyn Stream<Item = Result<Vec<u8>, HttpError>> + Send>>;
 
 #[cfg(test)]
 mod tests {

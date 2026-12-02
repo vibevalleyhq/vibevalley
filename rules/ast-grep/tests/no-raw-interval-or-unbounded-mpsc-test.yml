@@ -1,0 +1,14 @@
+id: no-raw-interval-or-unbounded-mpsc
+valid:
+  - |
+    fn run() { let _ = tokio::sync::mpsc::channel::<u8>(16); }
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn ok_in_test() { let _ = tokio::sync::mpsc::unbounded_channel::<u8>(); }
+    }
+invalid:
+  - |
+    fn run() { let _ = tokio::time::interval(std::time::Duration::from_secs(1)); }
+  - |
+    fn run() { let _ = mpsc::unbounded_channel::<u8>(); }

@@ -250,7 +250,7 @@ fn real_http_upload_preview_ranges_and_origin_checks() {
     let (_dir, app) = setup();
     let inputs = &app.test_internals().storage.media_input;
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
-    let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
+    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
     let bearer = format!("Bearer {}", listener.local_token().unwrap());
     let r = block_on(inputs.create_async(&request())).unwrap();
     let url = format!("{}/api/v1/media/input/{}/content", listener.url(), r.id);
@@ -265,13 +265,13 @@ fn real_http_upload_preview_ranges_and_origin_checks() {
         .unwrap();
     assert_eq!(ready["data"]["phase"], "ready");
     let response = client.get(&url).header("authorization", &bearer).send().unwrap();
-    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.status(), 200);
     assert_eq!(response.headers()["content-security-policy"], "sandbox");
-    assert_eq!(response.bytes().unwrap().as_ref(), png().as_slice());
+    assert_eq!(response.bytes().unwrap().as_slice(), png().as_slice());
     let range = client.get(&url).header("authorization", &bearer).header("range", "bytes=2-7").send().unwrap();
-    assert_eq!(range.status().as_u16(), 206);
+    assert_eq!(range.status(), 206);
     assert_eq!(range.headers()["content-range"], "bytes 2-7/24");
-    assert_eq!(range.bytes().unwrap().as_ref(), &png()[2..8]);
+    assert_eq!(range.bytes().unwrap().as_slice(), &png()[2..8]);
     assert_eq!(
         client
             .get(&url)
@@ -279,8 +279,7 @@ fn real_http_upload_preview_ranges_and_origin_checks() {
             .header("range", "bytes=30-")
             .send()
             .unwrap()
-            .status()
-            .as_u16(),
+            .status(),
         416
     );
     assert_eq!(
@@ -290,8 +289,7 @@ fn real_http_upload_preview_ranges_and_origin_checks() {
             .header("origin", "https://evil.example")
             .send()
             .unwrap()
-            .status()
-            .as_u16(),
+            .status(),
         403
     );
     assert_eq!(
@@ -302,8 +300,7 @@ fn real_http_upload_preview_ranges_and_origin_checks() {
             .body(png())
             .send()
             .unwrap()
-            .status()
-            .as_u16(),
+            .status(),
         415
     );
     // A reserved upload interrupted before its declared size is failed, then
@@ -318,7 +315,6 @@ fn real_http_upload_preview_ranges_and_origin_checks() {
             .body(png()[..20].to_vec())
             .send()
             .unwrap()
-            .status()
             .is_success()
     );
     assert_eq!(block_on(inputs.get_async(&interrupted.id)).unwrap().phase, MediaInputPhase::Failed);
@@ -330,7 +326,6 @@ fn real_http_upload_preview_ranges_and_origin_checks() {
             .body(png())
             .send()
             .unwrap()
-            .status()
             .is_success()
     );
     assert_eq!(block_on(inputs.get_async(&interrupted.id)).unwrap().phase, MediaInputPhase::Ready);

@@ -162,7 +162,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
         storage_backend: Some(storage_config.kind().to_string()),
     })
     .await;
-    let provider = Arc::new(Provider::new(setting.clone(), ctx.http.clone()));
+    let provider = Arc::new(Provider::new(setting.clone(), ctx.http.clone(), ctx.clock.clone()));
     let storage = Storage::open_with_config_async(&config.home, &storage_config, ctx.clone())
         .await
         .map_err(|e| failed("the storage")(&e.message))?;
@@ -334,6 +334,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
         media_input: Some(storage.clone()),
         voice: Some(orchestration.voice.clone()),
         speech: Some(note.speech_streams()),
+        clock: Some(ctx.clock.clone()),
     };
     let core = Arc::new(AppCore {
         ctx,

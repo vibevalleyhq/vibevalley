@@ -2,14 +2,14 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use axum::Router;
-use axum::body::Bytes;
-use axum::http::{HeaderMap, StatusCode, Uri, header};
-use axum::routing::{get, post};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::web::Router;
+use vibevalley_kit::web::body::Bytes;
+use vibevalley_kit::web::http::{HeaderMap, StatusCode, Uri, header};
+use vibevalley_kit::web::routing::{get, post};
 
 use vibevalley_agent::ai::models::model_price;
 use vibevalley_agent::ai::retry::RetryPolicy;
@@ -27,7 +27,9 @@ async fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
     let cancel = CancellationToken::new();
     let guard = cancel.clone().drop_guard();
     tokio::spawn(async move {
-        let _ = axum::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
+        let _ = vibevalley_kit::web::serve(listener, router)
+            .with_graceful_shutdown(cancel.cancelled_owned())
+            .await;
     });
     (addr, guard)
 }

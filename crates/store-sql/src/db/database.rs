@@ -98,10 +98,7 @@ async fn backup_sqlite_before_migration(conn: &DatabaseConnection, db_path: &Pat
         .await
         .map_err(|e| DbError::custom(format!("create backup dir {}: {e}", backup_dir.display())))?;
 
-    let ts_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+    let ts_ms = u128::try_from(vibevalley_kit::time::now_ms()).unwrap_or(0);
     let backup_path = next_migration_backup_path(&backup_dir, ts_ms);
     let escaped = backup_path.to_string_lossy().replace('\'', "''");
     let sql = format!("VACUUM INTO '{escaped}';");

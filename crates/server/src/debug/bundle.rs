@@ -26,7 +26,13 @@ pub struct BundlePayloads {
     pub crashes_json: String,
 }
 
-pub async fn export_bundle_async(home: &Path, redactor: &Redactor, payloads: BundlePayloads, prior_redactions: u32) -> Result<DebugBundleResult, ApiError> {
+pub async fn export_bundle_async(
+    home: &Path,
+    now_ms: i64,
+    redactor: &Redactor,
+    payloads: BundlePayloads,
+    prior_redactions: u32,
+) -> Result<DebugBundleResult, ApiError> {
     let mut redacted_count = prior_redactions;
     let raw_entries: [(&str, String); 12] = [
         ("overview.json", payloads.overview_json),
@@ -56,14 +62,12 @@ pub async fn export_bundle_async(home: &Path, redactor: &Redactor, payloads: Bun
     let archive = write_zip_deflated(&zip_entries).internal_ctx("build debug bundle zip")?;
 
     let dir = vibevalley_protocol::home::debug_bundles_dir(home);
-    tokio::fs::create_dir_all(&dir).await.internal_ctx("create debug-bundles")?;
-    let stamp = vibevalley_kit::core::time::system_clock().now_ms();
-    let file_name = format!("debug-bundle-{stamp}.zip");
+    let file_name = format!("debug-bundle-{now_ms}.zip");
     let final_path = dir.join(&file_name);
-    let tmp_path = dir.join(format!(".{file_name}.tmp"));
 
-    write_private_bytes_async(&tmp_path, &archive).await.internal_ctx("write debug bundle")?;
-    tokio::fs::rename(&tmp_path, &final_path).await.internal_ctx("finalize debug bundle")?;
+    vibevalley_kit::fs::write_atomic_private(&final_path, &archive)
+        .await
+        .internal_ctx("write debug bundle")?;
 
     Ok(DebugBundleResult {
         path: final_path.to_string_lossy().into_owned(),
@@ -71,18 +75,6 @@ pub async fn export_bundle_async(home: &Path, redactor: &Redactor, payloads: Bun
         files: prepared.into_iter().map(|(n, _)| n.to_string()).collect(),
         redacted_count,
     })
-}
-
-async fn write_private_bytes_async(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut f = tokio::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)
-        .await?;
-    tokio::io::AsyncWriteExt::write_all(&mut f, bytes).await?;
-    f.sync_all().await
 }
 
 /// Packs `(name, bytes)` entries into a valid ZIP archive using DEFLATE compression.

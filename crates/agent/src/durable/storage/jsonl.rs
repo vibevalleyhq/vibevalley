@@ -221,25 +221,14 @@ fn collect_sidecar_paths(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn write_atomic(path: &Path, lines: &[&str], fsync: bool) -> Result<()> {
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| Error::Invalid("invalid sidecar path".into()))?;
-    let tmp = path.with_file_name(format!(".{file_name}.repair.tmp"));
-    {
-        let mut out = File::create(&tmp).map_err(|e| Error::Invalid(format!("create {}: {e}", tmp.display())))?;
-        for line in lines {
-            out.write_all(line.as_bytes()).map_err(|e| Error::Invalid(e.to_string()))?;
-            out.write_all(b"\n").map_err(|e| Error::Invalid(e.to_string()))?;
-        }
-        out.flush().map_err(|e| Error::Invalid(e.to_string()))?;
-        if fsync {
-            out.sync_data().map_err(|e| Error::Invalid(e.to_string()))?;
-        }
+fn write_atomic(path: &Path, lines: &[&str], _fsync: bool) -> Result<()> {
+    let total_len: usize = lines.iter().map(|line| line.len() + 1).sum();
+    let mut buf = Vec::with_capacity(total_len);
+    for line in lines {
+        buf.extend_from_slice(line.as_bytes());
+        buf.push(b'\n');
     }
-    fs::rename(&tmp, path).map_err(|e| Error::Invalid(format!("rename {} -> {}: {e}", tmp.display(), path.display())))?;
-    Ok(())
+    vibevalley_kit::fs::write_atomic_sync(path, &buf).map_err(|e| Error::Invalid(format!("write {}: {e}", path.display())))
 }
 
 fn load_and_maybe_repair(dir: &Path, opts: JsonlOptions) -> Result<(MemoryState, u64, DiskStamp)> {

@@ -17,6 +17,9 @@ disallowed-methods = [
   { path = "tokio::process::Command::process_group", reason = "Only `crates/oar/src/process.rs` may call `process_group`; use `vibevalley_oar::spawn_in_process_group`." },
   { path = "std::os::unix::process::CommandExt::process_group", reason = "Only `crates/oar/src/process.rs` may call `process_group`; macOS startup/updater OS boundaries must opt in with explicit `#[allow(clippy::disallowed_methods, reason = ...)]`." },
   { path = "backon::ExponentialBuilder::new", reason = "Use `vibevalley_kit::core::RetryPolicy` instead of constructing `backon` builders directly outside `crates/kit`." },
+  { path = "reqwest::Client::new", reason = "Use `vibevalley_kit::http::client()` / `loopback_client()` instead of calling `reqwest::Client` directly." },
+  { path = "reqwest::Client::builder", reason = "Use `vibevalley_kit::http::Client::builder()` instead of calling `reqwest::Client::builder()` directly." },
+  { path = "reqwest::get", reason = "Use `vibevalley_kit::http::client().get(...)` instead of calling `reqwest::get` directly." },
 ]
 
 disallowed-types = [

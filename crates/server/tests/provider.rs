@@ -211,7 +211,11 @@ fn updates_keep_the_key_and_follow_revisions() {
             ..Default::default()
         })
         .await;
-        let p = Provider::new(setting.clone(), Arc::new(vibevalley_server::context::Http));
+        let p = Provider::new(
+            setting.clone(),
+            Arc::new(vibevalley_server::context::Http),
+            vibevalley_kit::time::system_clock(),
+        );
         let first = p
             .update_async(&update(|u| u["speech"] = json!({ "connection": "moss", "model": "moss-tts-1.5-flash" })))
             .await
@@ -311,7 +315,7 @@ fn verify_auto_fetches_tagged_models_records_failures_and_validates_scene_polici
             Err(FetchError::Network("unexpected url".into()))
         });
 
-        let provider = Provider::new(setting.clone(), fetch);
+        let provider = Provider::new(setting.clone(), fetch, vibevalley_kit::time::system_clock());
         let saved = provider
             .update_async(
                 &serde_json::from_value(json!({
@@ -468,7 +472,7 @@ fn moss_discovery_deduplicates_supplements_canonical_models_and_validates_scene_
             Err(FetchError::Network("unexpected url".into()))
         });
 
-        let provider = Provider::new(setting.clone(), fetch);
+        let provider = Provider::new(setting.clone(), fetch, vibevalley_kit::time::system_clock());
         let saved = provider
             .update_async(
                 &serde_json::from_value(json!({

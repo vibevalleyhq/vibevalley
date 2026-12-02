@@ -144,11 +144,7 @@ fn arch() -> &'static str {
 }
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_millis()).ok())
-        .unwrap_or(0)
+    vibevalley_kit::time::now_ms()
 }
 
 pub(super) struct Staged {
@@ -261,18 +257,13 @@ fn leftover_pid(name: &str) -> Option<u32> {
 }
 
 async fn process_missing(pid: u32) -> bool {
-    let Ok(output) = tokio::process::Command::new("/bin/kill")
-        .args(["-0", &pid.to_string()])
-        .kill_on_drop(true)
-        .output()
-        .await
-    else {
+    let Ok(output) = vibevalley_kit::process::command("/bin/kill").args(["-0", &pid.to_string()]).output().await else {
         return false;
     };
-    if output.status.success() {
+    if output.success() {
         return false;
     }
-    String::from_utf8_lossy(&output.stderr).contains("No such process")
+    output.stderr_lossy().contains("No such process")
 }
 
 pub(super) async fn cleanup_stale_bundle_leftovers(bundle: &Path) {
@@ -513,17 +504,12 @@ impl Updater {
         }
         let next = parent.join(format!(".VibeValley-update-{}.app", std::process::id()));
         let _ = tokio::fs::remove_dir_all(&next).await;
-        let copied = tokio::process::Command::new("/usr/bin/ditto")
-            .arg(&staged.app)
-            .arg(&next)
-            .kill_on_drop(true)
-            .output()
-            .await;
+        let copied = vibevalley_kit::process::command("/usr/bin/ditto").arg(&staged.app).arg(&next).output().await;
         match copied {
-            Ok(out) if out.status.success() => {}
+            Ok(out) if out.success() => {}
             Ok(out) => {
                 let _ = tokio::fs::remove_dir_all(&next).await;
-                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                let stderr = out.stderr_lossy().trim().to_string();
                 let kind = if stderr.to_ascii_lowercase().contains("permission denied") || stderr.to_ascii_lowercase().contains("read-only") {
                     FailureKind::Permission
                 } else {
@@ -538,7 +524,7 @@ impl Updater {
             }
             Err(e) => {
                 let _ = tokio::fs::remove_dir_all(&next).await;
-                let kind = if e.kind() == std::io::ErrorKind::PermissionDenied {
+                let kind = if e.io_kind() == Some(std::io::ErrorKind::PermissionDenied) {
                     FailureKind::Permission
                 } else {
                     FailureKind::Install

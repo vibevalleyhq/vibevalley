@@ -83,6 +83,17 @@ impl ProcessError {
     pub fn is_cancelled(&self) -> bool {
         matches!(self, Self::Cancelled { .. })
     }
+
+    pub fn is_not_found(&self) -> bool {
+        self.io_kind() == Some(std::io::ErrorKind::NotFound)
+    }
+
+    pub fn io_kind(&self) -> Option<std::io::ErrorKind> {
+        match self {
+            Self::Spawn { source, .. } | Self::Io { source, .. } => Some(source.kind()),
+            Self::Timeout { .. } | Self::Cancelled { .. } => None,
+        }
+    }
 }
 
 /// Starts configuring a child subprocess (`laravel::process` counterpart) with `.kill_on_drop(true)`.
@@ -251,6 +262,69 @@ impl CommandBuilder {
         }
         outcome
     }
+
+    /// Spawns the child with `.kill_on_drop(true)` and awaits its exit status without capturing output.
+    pub async fn status(self) -> Result<ExitStatus, ProcessError> {
+        let program_label = self.program.to_string_lossy().into_owned();
+        if self.cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
+            return Err(ProcessError::Cancelled { program: program_label });
+        }
+
+        let mut cmd = Command::new(&self.program);
+        cmd.args(&self.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        if let Some(cwd) = &self.cwd {
+            cmd.current_dir(cwd);
+        }
+        for (k, v) in &self.envs {
+            cmd.env(k, v);
+        }
+
+        let mut child = cmd.spawn().map_err(|source| ProcessError::Spawn {
+            program: program_label.clone(),
+            source,
+        })?;
+
+        let drive = async {
+            child.wait().await.map_err(|source| ProcessError::Io {
+                program: program_label.clone(),
+                source,
+            })
+        };
+
+        let outcome = match (self.cancel.as_ref(), self.timeout) {
+            (Some(token), Some(dur)) => tokio::select! {
+                biased;
+                () = token.cancelled() => Err(ProcessError::Cancelled { program: program_label.clone() }),
+                res = tokio::time::timeout(dur, drive) => match res {
+                    Ok(inner) => inner,
+                    Err(_) => Err(ProcessError::Timeout { program: program_label.clone(), duration: dur }),
+                },
+            },
+            (Some(token), None) => tokio::select! {
+                biased;
+                () = token.cancelled() => Err(ProcessError::Cancelled { program: program_label.clone() }),
+                res = drive => res,
+            },
+            (None, Some(dur)) => match tokio::time::timeout(dur, drive).await {
+                Ok(inner) => inner,
+                Err(_) => Err(ProcessError::Timeout {
+                    program: program_label.clone(),
+                    duration: dur,
+                }),
+            },
+            (None, None) => drive.await,
+        };
+
+        if outcome.is_err() {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+        }
+        outcome
+    }
 }
 
 async fn read_bounded_optional<R: AsyncRead + Unpin>(pipe: Option<R>, max_bytes: usize) -> (Vec<u8>, bool) {
@@ -324,5 +398,12 @@ mod tests {
         cancel.cancel();
         let cancelled = command("sh").arg("-c").arg("echo nope").cancel(&cancel).output().await.unwrap_err();
         assert!(cancelled.is_cancelled());
+
+        // status() returns exit status and is_not_found() detects missing binaries.
+        let status = command("sh").args(["-c", "exit 0"]).timeout(Duration::from_secs(5)).status().await.unwrap();
+        assert!(status.success());
+
+        let missing = command("/definitely/missing/vibevalley-kit-bin").status().await.unwrap_err();
+        assert!(missing.is_not_found());
     }
 }

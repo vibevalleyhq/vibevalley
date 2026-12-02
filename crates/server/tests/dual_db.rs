@@ -8,15 +8,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::Router;
-use axum::extract::Query;
-use axum::routing::{get, post};
 use base64::Engine as _;
 use sea_orm::{ConnectionTrait, Database};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use vibevalley_agent::durable::now_ms;
+use vibevalley_kit::web::Router;
+use vibevalley_kit::web::extract::Query;
+use vibevalley_kit::web::routing::{get, post};
 use vibevalley_protocol::{Caller, PublishPlatform, PullRequestState, SliceKind};
 use vibevalley_server::channel::Noticing;
 use vibevalley_server::connector::{Options as ConnectorOptions, Vendors};
@@ -143,7 +143,7 @@ impl MockWeixin {
                 .route(
                     "/ilink/bot/get_bot_qrcode",
                     post(|| async move {
-                        axum::Json(json!({
+                        vibevalley_kit::web::Json(json!({
                             "qrcode": "qr-dual-db",
                             "qrcode_img_content": "https://example.com/qr-dual-db"
                         }))
@@ -154,7 +154,7 @@ impl MockWeixin {
                     get(move |_q: Query<std::collections::HashMap<String, String>>| {
                         let base = base_for_status.clone();
                         async move {
-                            axum::Json(json!({
+                            vibevalley_kit::web::Json(json!({
                                 "status": "confirmed",
                                 "bot_token": "wx-dual-tok",
                                 "ilink_bot_id": "wx-bot-dual",
@@ -173,7 +173,7 @@ impl MockWeixin {
                                 _ = c.cancelled() => {},
                                 _ = tokio::time::sleep(Duration::from_millis(50)) => {},
                             }
-                            axum::Json(json!({
+                            vibevalley_kit::web::Json(json!({
                                 "ret": 0,
                                 "msgs": [],
                                 "get_updates_buf": "wx-cur-1"
@@ -185,7 +185,7 @@ impl MockWeixin {
             let shutdown = token.cancelled_owned();
             vibevalley_kit::rt::spawn(async move {
                 ready_wait.notify_one();
-                let _ = axum::serve(listener, app).with_graceful_shutdown(shutdown).await;
+                let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(shutdown).await;
             });
             ready.notified().await;
             base
@@ -447,7 +447,11 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let pair_code = pair["code"].as_str().unwrap().to_string();
 
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let client = reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+    let client = vibevalley_kit::http::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
     let exchanged: Value = client
         .post(format!("{remote_url}/api/v1/remote/pair/exchange"))
         .json(&json!({ "code": pair_code, "deviceName": "DualDB CLI", "platform": "cli" }))

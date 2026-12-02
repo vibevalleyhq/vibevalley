@@ -366,6 +366,7 @@ impl Board {
             }),
             Err(_) => TriageStore::default(),
         };
+        let clock = ctx.clock.clone();
         let board = Arc::new(Board {
             ctx,
             state,
@@ -373,8 +374,8 @@ impl Board {
             repos,
             storage,
             thread_port: parking_lot::RwLock::new(None),
-            create_keys: AsyncRequestKeys::default(),
-            status_keys: AsyncRequestKeys::default(),
+            create_keys: AsyncRequestKeys::new(clock.clone()),
+            status_keys: AsyncRequestKeys::new(clock),
             work: AsyncMutex::new(()),
             triage_path,
             triage: AsyncMutex::new(triage_store),

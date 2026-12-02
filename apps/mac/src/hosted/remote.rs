@@ -6,19 +6,18 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
-use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use futures_util::{Stream, StreamExt, TryStreamExt};
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::broadcast;
-use tokio_util::codec::{FramedRead, LinesCodec, LinesCodecError};
-use tokio_util::io::StreamReader;
 use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::http as kit_http;
+#[cfg(test)]
+use vibevalley_kit::http::SseDecoder;
 use vibevalley_protocol::{BizCode, Envelope, LiveEvent, SliceKind};
 use vibevalley_server::gateway::api::{BoxFuture, CallerContext, Server, refusal};
 use vibevalley_server::gateway::bridge::fake::empty_bundle;
@@ -33,6 +32,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const LIVE_BROADCAST_CAP: usize = 256;
+const MAX_REMOTE_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SseMessage {
@@ -40,45 +40,30 @@ struct SseMessage {
     data: String,
 }
 
-/// Line-based Server-Sent Events accumulator matching W3C EventSource field framing.
+/// Line-based Server-Sent Events accumulator delegating framing to [`vibevalley_kit::http::SseDecoder`]
+/// while preserving sticky W3C EventSource `last_event_id` across frames.
+#[cfg(test)]
 #[derive(Default)]
 struct SseEventAccumulator {
+    decoder: SseDecoder,
     last_event_id: Option<String>,
-    data_lines: Vec<String>,
 }
 
+#[cfg(test)]
 impl SseEventAccumulator {
     fn push_line(&mut self, line: &str) -> Option<SseMessage> {
-        if line.is_empty() {
-            if self.data_lines.is_empty() {
-                return None;
-            }
-            let data = self.data_lines.join("\n");
-            self.data_lines.clear();
-            return Some(SseMessage {
-                id: self.last_event_id.clone(),
-                data,
-            });
+        let ev = self.decoder.push_line(line)?;
+        if let Some(id) = ev.id {
+            self.last_event_id = Some(id);
         }
-        if line.starts_with(':') {
+        if ev.data.is_empty() {
             return None;
         }
-        let (field, raw_value) = match line.split_once(':') {
-            Some((f, v)) => (f, v.strip_prefix(' ').unwrap_or(v)),
-            None => (line, ""),
-        };
-        match field {
-            "data" => self.data_lines.push(raw_value.to_string()),
-            "id" if !raw_value.contains('\0') => self.last_event_id = Some(raw_value.to_string()),
-            _ => {}
-        }
-        None
+        Some(SseMessage {
+            id: self.last_event_id.clone(),
+            data: ev.data,
+        })
     }
-}
-
-/// Decodes a streaming HTTP response body into UTF-8 lines across arbitrary TCP chunk boundaries.
-fn sse_lines(response: reqwest::Response) -> impl Stream<Item = Result<String, LinesCodecError>> + Send {
-    FramedRead::new(StreamReader::new(response.bytes_stream().map_err(io::Error::other)), LinesCodec::new())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +87,7 @@ enum LoopExit {
 }
 
 async fn drain_sse_response<F, Fut>(
-    response: reqwest::Response,
+    response: kit_http::Response,
     cancel: &CancellationToken,
     last_seq: &mut Option<i64>,
     is_closed: &mut impl FnMut() -> bool,
@@ -112,9 +97,8 @@ where
     F: FnMut(SseMessage) -> Fut,
     Fut: Future<Output = SseStep>,
 {
-    let lines = sse_lines(response);
-    tokio::pin!(lines);
-    let mut acc = SseEventAccumulator::default();
+    let mut events = response.into_sse_stream();
+    let mut last_event_id: Option<String> = None;
 
     loop {
         if is_closed() {
@@ -123,20 +107,28 @@ where
         let next = tokio::select! {
             biased;
             _ = cancel.cancelled() => return SseStop::Stopped,
-            item = lines.next() => item,
+            item = events.next_event() => item,
         };
-        let Some(Ok(line)) = next else {
+        let Ok(Some(ev)) = next else {
             return SseStop::StreamEnded;
         };
         if is_closed() {
             return SseStop::Stopped;
         }
-        if let Some(msg) = acc.push_line(&line) {
-            match on_message(msg).await {
-                SseStep::Continue => {}
-                SseStep::ContinueWithSeq(seq) => *last_seq = Some(seq),
-                SseStep::Stop => return SseStop::Stopped,
-            }
+        if let Some(id) = ev.id {
+            last_event_id = Some(id);
+        }
+        if ev.data.is_empty() {
+            continue;
+        }
+        let msg = SseMessage {
+            id: last_event_id.clone(),
+            data: ev.data,
+        };
+        match on_message(msg).await {
+            SseStep::Continue => {}
+            SseStep::ContinueWithSeq(seq) => *last_seq = Some(seq),
+            SseStep::Stop => return SseStop::Stopped,
         }
         if cancel.is_cancelled() {
             return SseStop::Stopped;
@@ -146,13 +138,13 @@ where
 
 #[allow(clippy::too_many_arguments)]
 async fn run_sse_loop<F, Fut>(
-    client: reqwest::Client,
+    client: kit_http::Client,
     token: Secret,
     url: String,
     cancel: CancellationToken,
     last_seq: &mut Option<i64>,
     mut is_closed: impl FnMut() -> bool,
-    mut on_auth_refused: impl FnMut(reqwest::StatusCode),
+    mut on_auth_refused: impl FnMut(u16),
     mut on_message: F,
 ) -> LoopExit
 where
@@ -171,18 +163,18 @@ where
             res = req.send() => res,
         };
         match response {
-            Ok(res) if matches!(res.status(), reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN) => {
+            Ok(res) if matches!(res.status(), 401 | 403) => {
                 on_auth_refused(res.status());
                 return LoopExit::AuthRefused;
             }
-            Ok(res) if res.status().is_success() => {
+            Ok(res) if res.is_success() => {
                 backoff = sse_backoff();
                 if drain_sse_response(res, &cancel, last_seq, &mut is_closed, &mut on_message).await == SseStop::Stopped {
                     return if cancel.is_cancelled() { LoopExit::Cancelled } else { LoopExit::Closed };
                 }
             }
             Ok(res) => {
-                tracing::warn!(target: "vibevalley::remote", status = %res.status(), url = %url, "remote SSE returned non-success status; retrying");
+                tracing::warn!(target: "vibevalley::remote", status = res.status(), url = %url, "remote SSE returned non-success status; retrying");
             }
             Err(err) => {
                 tracing::warn!(target: "vibevalley::remote", error = %err, url = %url, "remote SSE request failed; retrying");
@@ -210,8 +202,8 @@ fn parse_sse_seq(msg: &SseMessage, fallback_seq: i64) -> i64 {
     msg.id.as_deref().and_then(|id| id.trim().parse::<i64>().ok()).unwrap_or(fallback_seq)
 }
 
-fn fallback_biz_code(status: reqwest::StatusCode) -> BizCode {
-    match status.as_u16() {
+fn fallback_biz_code(status: u16) -> BizCode {
+    match status {
         400 => BizCode::InvalidInput,
         401 => BizCode::Unauthorized,
         403 => BizCode::Forbidden,
@@ -222,34 +214,27 @@ fn fallback_biz_code(status: reqwest::StatusCode) -> BizCode {
     }
 }
 
-fn parse_envelope_or_fallback(status: reqwest::StatusCode, text: &str) -> Envelope {
+fn parse_envelope_or_fallback(status: u16, text: &str) -> Envelope {
     if let Ok(env) = serde_json::from_str::<Envelope>(text) {
         return env;
     }
     let msg = text.trim();
-    let detail = if msg.is_empty() {
-        format!("HTTP {}", status.as_u16())
-    } else {
-        msg.to_string()
-    };
+    let detail = if msg.is_empty() { format!("HTTP {status}") } else { msg.to_string() };
     refusal(fallback_biz_code(status), detail)
 }
 
-fn build_client(base_url: &str) -> Result<reqwest::Client, String> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let mut builder = reqwest::Client::builder()
-        .connect_timeout(CONNECT_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none());
+fn build_client(base_url: &str) -> Result<kit_http::Client, String> {
+    let mut builder = kit_http::Client::builder().connect_timeout(CONNECT_TIMEOUT).redirect_none();
     if is_loopback_url(base_url) {
         builder = builder.no_proxy();
     }
     builder.build().map_err(|e| format!("failed to build remote HTTP client: {e}"))
 }
 
-fn attach_headers(req: reqwest::RequestBuilder, token: &Secret) -> reqwest::RequestBuilder {
+fn attach_headers(req: kit_http::RequestBuilder, token: &Secret) -> kit_http::RequestBuilder {
     let req = req.header("x-vibevalley-client", REMOTE_CLIENT_HEADER);
     match token.trimmed() {
-        Some(secret) => req.header("authorization", format!("Bearer {}", secret.expose())),
+        Some(secret) => req.bearer_auth(secret.expose()),
         None => req,
     }
 }
@@ -302,7 +287,7 @@ impl RemoteSlice {
                         &mut last_seq,
                         || !feed.has_watchers(),
                         |status| {
-                            tracing::warn!("remote slice stream {} refused with HTTP {}", kind.as_str(), status.as_u16());
+                            tracing::warn!("remote slice stream {} refused with HTTP {status}", kind.as_str());
                         },
                         |msg| {
                             let feed = &feed;
@@ -380,7 +365,7 @@ pub struct RemoteServer {
     base_url: String,
     token: Secret,
     label: Option<String>,
-    client: reqwest::Client,
+    client: kit_http::Client,
     subs: Arc<Mutex<HashMap<u64, CancellationToken>>>,
     next_sub_id: AtomicU64,
     shutdown: CancellationToken,
@@ -428,7 +413,7 @@ impl RemoteServer {
             Err(err) => return refusal(BizCode::ServiceUnavailable, format!("remote control plane unreachable: {err}")),
         };
         let status = response.status();
-        let text = match response.text().await {
+        let text = match response.text_bounded(MAX_REMOTE_BODY_BYTES).await {
             Ok(text) => text,
             Err(err) => return refusal(BizCode::ServiceUnavailable, format!("failed reading remote response: {err}")),
         };
@@ -452,10 +437,10 @@ impl RemoteServer {
         let Ok(response) = req.send().await else {
             return Arc::<str>::from("null");
         };
-        if !response.status().is_success() {
+        if !response.is_success() {
             return Arc::<str>::from("null");
         }
-        let Ok(text) = response.text().await else {
+        let Ok(text) = response.text_bounded(MAX_REMOTE_BODY_BYTES).await else {
             return Arc::<str>::from("null");
         };
         match serde_json::from_str::<Value>(&text) {
@@ -473,19 +458,15 @@ impl RemoteServer {
             .map_err(|e| refusal(BizCode::InvalidInput, format!("invalid subscription URL: {e}")))?;
         url.query_pairs_mut().append_pair("payload", &payload_json);
 
-        let req = attach_headers(self.client.get(url).header("accept", "text/event-stream"), &self.token);
+        let req = attach_headers(self.client.get(url.as_str()).header("accept", "text/event-stream"), &self.token);
         let response = req
             .send()
             .await
             .map_err(|e| refusal(BizCode::ServiceUnavailable, format!("remote subscription unreachable: {e}")))?;
         let status = response.status();
-        let is_json = response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|ct| ct.contains("application/json"));
-        if !status.is_success() || is_json {
-            let text = response.text().await.unwrap_or_default();
+        let is_json = response.header("content-type").is_some_and(|ct| ct.contains("application/json"));
+        if !response.is_success() || is_json {
+            let text = response.text_bounded(MAX_REMOTE_BODY_BYTES).await.unwrap_or_default();
             return Err(parse_envelope_or_fallback(status, &text));
         }
 
@@ -520,7 +501,7 @@ impl RemoteServer {
     }
 }
 
-// reqwest needs a Tokio reactor and the GPUI executors poll these futures, so every HTTP-bound entry runs on the shared runtime.
+// kit::http needs a Tokio reactor and the GPUI executors poll these futures, so every HTTP-bound entry runs on the shared runtime.
 impl Server for RemoteServer {
     fn call_with_raw(self: Arc<Self>, _ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
         Box::pin(vibevalley_kit::rt::on_runtime(async move { self.call_http(&op, payload).await }))
@@ -672,20 +653,24 @@ impl Server for RemoteServer {
 #[cfg(test)]
 mod tests {
     use std::convert::Infallible;
+    use std::io;
     use std::net::SocketAddr;
     use std::sync::Arc;
     use std::time::Duration;
 
+    use futures_util::StreamExt as _;
+    use tokio_util::codec::{FramedRead, LinesCodec};
+    use tokio_util::io::StreamReader;
     use vibevalley_server::gateway::api::ServerExt;
 
-    use axum::Router;
-    use axum::body::{Body, Bytes};
-    use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
-    use axum::routing::get;
     use parking_lot::Mutex;
     use serde_json::json;
     use tokio::net::TcpListener;
     use tokio::sync::Notify;
+    use vibevalley_kit::web::Router;
+    use vibevalley_kit::web::body::{Body, Bytes};
+    use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode, Uri, header};
+    use vibevalley_kit::web::routing::get;
     use vibevalley_protocol::{ApiError, BizCode, Issue, LiveEvent, NoticeLevel, RemoteDeviceSummary, RemotePlatform};
     use vibevalley_server::gateway::api::{GatewayPorts, RemoteAuth, RemoteDeviceIdentity};
     use vibevalley_server::gateway::bridge::fake::{FakeServer, empty_bundle};
@@ -702,7 +687,9 @@ mod tests {
             let cancel = CancellationToken::new();
             let guard = cancel.clone().drop_guard();
             tokio::spawn(async move {
-                let _ = axum::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
+                let _ = vibevalley_kit::web::serve(listener, router)
+                    .with_graceful_shutdown(cancel.cancelled_owned())
+                    .await;
             });
             (addr, guard)
         })
@@ -983,7 +970,7 @@ mod tests {
     fn regression_remote_server_http_entries_run_when_polled_outside_tokio() {
         let app = Router::new().route(
             "/api/v1/{*rest}",
-            axum::routing::post(|| async {
+            vibevalley_kit::web::routing::post(|| async {
                 (
                     [(header::CONTENT_TYPE, "application/json")],
                     r#"{"bizCode":0,"message":"ok","data":{"ok":true,"version":"1"}}"#,

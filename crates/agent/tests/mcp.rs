@@ -81,14 +81,14 @@ async fn an_http_server_s_tools_are_offered_and_called() {
     use std::convert::Infallible;
     use std::sync::{Arc, Mutex};
 
-    use axum::Router;
-    use axum::body::Bytes;
-    use axum::http::{HeaderMap, StatusCode, header};
-    use axum::response::IntoResponse;
-    use axum::response::sse::{Event, Sse};
-    use axum::routing::get;
     use tokio::net::TcpListener;
     use tokio_util::sync::CancellationToken;
+    use vibevalley_kit::web::Router;
+    use vibevalley_kit::web::body::Bytes;
+    use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
+    use vibevalley_kit::web::response::IntoResponse;
+    use vibevalley_kit::web::response::sse::{Event, Sse};
+    use vibevalley_kit::web::routing::get;
 
     let errors = Arc::new(Mutex::new(Vec::<String>::new()));
     let check_auth = |headers: &HeaderMap, errors: &Mutex<Vec<String>>| {
@@ -152,7 +152,7 @@ async fn an_http_server_s_tools_are_offered_and_called() {
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
     tokio::spawn(async move {
-        let _ = axum::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
+        let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
     });
 
     let cfg: McpConfig = serde_json::from_value(json!({"mcpServers": {

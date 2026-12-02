@@ -1,0 +1,37 @@
+id: no-raw-system-time-now
+language: Rust
+severity: error
+message: "Direct `SystemTime::now()`, `Timestamp::now()`, or `Zoned::now()` is forbidden in production crates; use an injected `vibevalley_kit::time::Clock` or `vibevalley_kit::time::now_ms()` so virtual-clock tests stay deterministic."
+files:
+  - "crates/kit/src/**/*.rs"
+  - "crates/server/src/**/*.rs"
+  - "crates/execution/src/**/*.rs"
+  - "crates/work/src/**/*.rs"
+  - "crates/farm/src/**/*.rs"
+  - "crates/note/src/**/*.rs"
+  - "crates/store-sql/src/**/*.rs"
+  - "crates/agent/src/**/*.rs"
+  - "crates/cli/src/**/*.rs"
+  - "crates/oar/src/**/*.rs"
+  - "apps/mac/src/**/*.rs"
+ignores:
+  - "crates/kit/src/core/time/clock.rs"
+  - "**/tests.rs"
+  - "**/*_tests.rs"
+  - "**/tests/**"
+  - "crates/oar/src/bin/**"
+rule:
+  any:
+    - pattern: "std::time::SystemTime::now()"
+    - pattern: "SystemTime::now()"
+    - pattern: "jiff::Timestamp::now()"
+    - pattern: "Timestamp::now()"
+    - pattern: "jiff::Zoned::now()"
+    - pattern: "Zoned::now()"
+  not:
+    inside:
+      kind: mod_item
+      stopBy: end
+      follows:
+        kind: attribute_item
+        regex: "cfg\\(test\\)"

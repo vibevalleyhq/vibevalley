@@ -2,15 +2,15 @@
 use super::auth::{Authenticated, AuthenticatedQuery};
 use super::shared::{FileRangeSpec, HttpState, is_media_input_uuid, refuse, reply, serve_file_range};
 use crate::gateway::api::CallerContext;
-use axum::{
+use futures_util::{Stream, StreamExt};
+use std::{io, time::Duration};
+use tokio_util::io::{StreamReader, SyncIoBridge};
+use vibevalley_kit::web::{
     body::{Body, Bytes},
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use futures_util::{Stream, StreamExt};
-use std::{io, time::Duration};
-use tokio_util::io::{StreamReader, SyncIoBridge};
 use vibevalley_protocol::{BizCode, Envelope};
 
 const MAX: u64 = 512_000_000;
@@ -137,7 +137,7 @@ pub(super) async fn speech(State(state): State<HttpState>, AuthenticatedQuery(ct
     let gone = Gone(Some(claim.gone));
     let lines = tokio_stream::wrappers::ReceiverStream::new(claim.events).map(move |event| {
         let _keep = &gone;
-        Ok::<_, std::convert::Infallible>(axum::body::Bytes::from(format!("{event}\n")))
+        Ok::<_, std::convert::Infallible>(vibevalley_kit::web::body::Bytes::from(format!("{event}\n")))
     });
     (
         [
@@ -146,7 +146,7 @@ pub(super) async fn speech(State(state): State<HttpState>, AuthenticatedQuery(ct
             ("x-accel-buffering", "no"),
             ("x-content-type-options", "nosniff"),
         ],
-        axum::body::Body::from_stream(lines),
+        vibevalley_kit::web::body::Body::from_stream(lines),
     )
         .into_response()
 }

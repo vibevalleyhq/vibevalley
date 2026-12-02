@@ -510,11 +510,11 @@ mod tests {
     async fn send_over_mock_http_handles_context_token_restricted_stale_and_64bit_id() {
         use std::sync::{Arc, Mutex};
 
-        use axum::Router;
-        use axum::body::Bytes;
-        use axum::http::{HeaderMap, StatusCode};
         use serde_json::Value;
         use tokio_util::sync::CancellationToken;
+        use vibevalley_kit::web::Router;
+        use vibevalley_kit::web::body::Bytes;
+        use vibevalley_kit::web::http::{HeaderMap, StatusCode};
 
         #[derive(Default)]
         struct StubState {
@@ -528,7 +528,7 @@ mod tests {
         let st = state.clone();
         let app = Router::new().route(
             "/ilink/bot/sendmessage",
-            axum::routing::post(move |headers: HeaderMap, body: Bytes| {
+            vibevalley_kit::web::routing::post(move |headers: HeaderMap, body: Bytes| {
                 let st = st.clone();
                 async move {
                     let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).map(str::to_owned);
@@ -548,7 +548,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
         tokio::spawn(async move {
-            let _ = axum::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
+            let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
 
         let wx = Weixin::new(base.clone());

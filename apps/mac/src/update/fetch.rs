@@ -173,24 +173,11 @@ fn validate_url(url: &str) -> Result<FetchTarget, UpdateError> {
     Err(UpdateError::network("only https URLs, loopback http feeds, or local file URLs are allowed"))
 }
 
-fn build_client(local_http: bool, total_timeout: Duration) -> Result<reqwest::Client, UpdateError> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
-        if local_http {
-            return attempt.error("redirects are disabled for local loopback feeds");
-        }
-        if attempt.previous().len() >= MAX_HTTPS_REDIRECTS {
-            return attempt.error("too many redirects");
-        }
-        if attempt.url().scheme() != "https" {
-            return attempt.error("redirect to non-https URL refused");
-        }
-        attempt.follow()
-    });
-    reqwest::Client::builder()
+fn build_client(local_http: bool, total_timeout: Duration) -> Result<vibevalley_kit::http::Client, UpdateError> {
+    vibevalley_kit::http::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(total_timeout)
-        .redirect(redirect_policy)
+        .redirect_custom_local_disabled(local_http, MAX_HTTPS_REDIRECTS)
         .user_agent(concat!("VibeValley/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| UpdateError::network(format!("http client: {e}")))
@@ -200,8 +187,8 @@ fn is_retryable_status(status: u16) -> bool {
     matches!(status, 408 | 429 | 500 | 502 | 503 | 504)
 }
 
-fn is_retryable_reqwest(error: &reqwest::Error) -> bool {
-    !error.is_redirect() && !error.is_builder()
+fn is_retryable_http(error: &vibevalley_kit::http::HttpError) -> bool {
+    error.is_retryable()
 }
 
 fn part_path_for(to: &Path) -> PathBuf {
@@ -237,17 +224,17 @@ fn compute_speed_bps(session_bytes: u64, elapsed: Duration) -> Option<u64> {
     Some((session_bytes as f64 / secs).round() as u64)
 }
 
-async fn text_once(client: &reqwest::Client, url: &str, cache: Option<&EtagCache>) -> Result<TextResponse, (UpdateError, bool)> {
+async fn text_once(client: &vibevalley_kit::http::Client, url: &str, cache: Option<&EtagCache>) -> Result<TextResponse, (UpdateError, bool)> {
     let cached = cache.and_then(|c| c.get(url));
-    let mut req = client.get(url).header(reqwest::header::ACCEPT, "application/json, application/vnd.github+json");
+    let mut req = client.get(url).header("accept", "application/json, application/vnd.github+json");
     if let Some(entry) = &cached {
-        req = req.header(reqwest::header::IF_NONE_MATCH, &entry.etag);
+        req = req.header("if-none-match", &entry.etag);
     }
     let mut resp = req
         .send()
         .await
-        .map_err(|e| (UpdateError::network(format!("http: {e}")), is_retryable_reqwest(&e)))?;
-    let status = resp.status().as_u16();
+        .map_err(|e| (UpdateError::network(format!("http: {e}")), is_retryable_http(&e)))?;
+    let status = resp.status();
     if status == 304 {
         if let Some(entry) = cached {
             return Ok(TextResponse {
@@ -258,13 +245,7 @@ async fn text_once(client: &reqwest::Client, url: &str, cache: Option<&EtagCache
         }
         return Err((UpdateError::network("http: unexpected 304 without cached response"), false));
     }
-    let etag = resp
-        .headers()
-        .get(reqwest::header::ETAG)
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
+    let etag = resp.header("etag").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     if let Some(len) = resp.content_length()
         && len > MAX_TEXT_BYTES as u64
     {
@@ -274,7 +255,7 @@ async fn text_once(client: &reqwest::Client, url: &str, cache: Option<&EtagCache
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|e| (UpdateError::network(format!("http: {e}")), is_retryable_reqwest(&e)))?
+        .map_err(|e| (UpdateError::network(format!("http: {e}")), is_retryable_http(&e)))?
     {
         if body.len().saturating_add(chunk.len()) > MAX_TEXT_BYTES {
             return Err((UpdateError::integrity(format!("response exceeds {MAX_TEXT_BYTES} byte limit")), false));
@@ -427,7 +408,7 @@ async fn text_with_backoff(url: &str, cache: Option<&EtagCache>, mut backoff: im
 }
 
 async fn download_http_attempt(
-    client: &reqwest::Client,
+    client: &vibevalley_kit::http::Client,
     url: &str,
     part: &Path,
     to: &Path,
@@ -468,15 +449,15 @@ async fn download_http_attempt(
 
     let mut req = client.get(url);
     if resume_from > 0 {
-        req = req.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
+        req = req.header("range", format!("bytes={resume_from}-"));
     }
     let mut resp = match req.send().await {
         Ok(resp) => resp,
-        Err(e) if is_retryable_reqwest(&e) => return Ok(DownloadOutcome::Retry(UpdateError::network(format!("http: {e}")))),
+        Err(e) if is_retryable_http(&e) => return Ok(DownloadOutcome::Retry(UpdateError::network(format!("http: {e}")))),
         Err(e) => return Err(UpdateError::network(format!("http: {e}"))),
     };
 
-    let status = resp.status().as_u16();
+    let status = resp.status();
     if status == 416 {
         let _ = tokio::fs::remove_file(part).await;
         if resume_from > 0 {
@@ -496,11 +477,7 @@ async fn download_http_attempt(
 
     let file = match status {
         206 if resume_from > 0 => {
-            let range_header = resp
-                .headers()
-                .get(reqwest::header::CONTENT_RANGE)
-                .and_then(|v| v.to_str().ok())
-                .and_then(parse_content_range);
+            let range_header = resp.header("content-range").and_then(parse_content_range);
             match range_header {
                 Some((start, total)) if start == resume_from => {
                     if total.is_some_and(|t| t > size) {
@@ -689,24 +666,22 @@ fn inspect_archive(zip_path: &Path) -> Result<(), UpdateError> {
 }
 
 async fn signature(app: &Path) -> Result<String, UpdateError> {
-    let verified = tokio::process::Command::new("/usr/bin/codesign")
+    let verified = vibevalley_kit::process::command("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict"])
         .arg(app)
-        .kill_on_drop(true)
         .output()
         .await
         .map_err(|e| UpdateError::signature(format!("codesign: {e}")))?;
-    if !verified.status.success() {
-        return Err(UpdateError::signature(String::from_utf8_lossy(&verified.stderr).trim().to_string()));
+    if !verified.success() {
+        return Err(UpdateError::signature(verified.stderr_lossy().trim().to_string()));
     }
-    let said = tokio::process::Command::new("/usr/bin/codesign")
+    let said = vibevalley_kit::process::command("/usr/bin/codesign")
         .args(["-dv", "--verbose=2"])
         .arg(app)
-        .kill_on_drop(true)
         .output()
         .await
         .map_err(|e| UpdateError::signature(format!("codesign: {e}")))?;
-    Ok(String::from_utf8_lossy(&said.stderr).into_owned())
+    Ok(said.stderr_lossy())
 }
 
 fn unpacked_app(folder: &Path, bundle: &Path) -> Result<PathBuf, UpdateError> {
@@ -818,20 +793,15 @@ pub(super) async fn staged_app(
     clear_unpacked_apps(folder).await;
 
     // ditto keeps what a .app holds that unzip would lose (symlinks, extended attributes).
-    let unpacked = tokio::process::Command::new("/usr/bin/ditto")
+    let unpacked = vibevalley_kit::process::command("/usr/bin/ditto")
         .args(["-x", "-k"])
         .arg(&zip)
         .arg(folder)
-        .kill_on_drop(true)
         .output()
         .await
         .map_err(|e| UpdateError::permission(format!("ditto: {e}")))?;
-    if !unpacked.status.success() {
-        return Err(UpdateError::permission(format!(
-            "{}: {}",
-            build.file,
-            String::from_utf8_lossy(&unpacked.stderr).trim()
-        )));
+    if !unpacked.success() {
+        return Err(UpdateError::permission(format!("{}: {}", build.file, unpacked.stderr_lossy().trim())));
     }
     let _ = tokio::fs::remove_file(&zip).await;
     let app = unpacked_app(folder, bundle)?;
@@ -856,13 +826,13 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use axum::Router;
-    use axum::body::Body;
-    use axum::http::{HeaderMap, StatusCode, header};
-    use axum::response::Response;
-    use axum::routing::get;
     use tokio::net::TcpListener;
     use tokio_util::sync::{CancellationToken, DropGuard};
+    use vibevalley_kit::web::Router;
+    use vibevalley_kit::web::body::Body;
+    use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
+    use vibevalley_kit::web::response::Response;
+    use vibevalley_kit::web::routing::get;
 
     use super::*;
 
@@ -872,7 +842,9 @@ mod tests {
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
         tokio::spawn(async move {
-            let _ = axum::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
+            let _ = vibevalley_kit::web::serve(listener, router)
+                .with_graceful_shutdown(cancel.cancelled_owned())
+                .await;
         });
         (addr, guard)
     }

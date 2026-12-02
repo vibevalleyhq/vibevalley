@@ -64,7 +64,7 @@ impl SseDecoder {
     pub fn with_max_line_bytes(max_line_bytes: usize) -> Self {
         Self {
             raw_buf: Vec::new(),
-            max_line_bytes: max_line_bytes.max(64),
+            max_line_bytes: max_line_bytes.max(1),
             first_line: true,
             event_type: None,
             data_lines: Vec::new(),
