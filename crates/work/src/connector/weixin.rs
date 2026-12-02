@@ -226,10 +226,8 @@ impl Weixin {
             call = call
                 .header("AuthorizationType", "ilink_bot_token")
                 .header("X-WECHAT-UIN", base64::engine::general_purpose::STANDARD.encode(uin))
+                .bearer(token)
                 .json(body);
-            if !token.is_empty() {
-                call = call.bearer_auth(token);
-            }
         }
         let (status, is_ok, bytes) = ConnectorHttp::send_bytes(call, why).await?;
         if !is_ok {

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use vibevalley_core::error::internal;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::Cache;
+use vibevalley_kit::core::OptionStrExt as _;
 use vibevalley_kit::core::time::SharedClock;
 use vibevalley_kit::crypt::sha256_hex;
 use vibevalley_kit::storage::{LocalFsStorage as LocalFsBackend, StorageBackend, StorageKind};
@@ -203,10 +204,6 @@ fn mtime_ms(modified: std::io::Result<std::time::SystemTime>, fallback: i64) -> 
         .map_or(fallback, |d| i64::try_from(d.as_millis()).unwrap_or(fallback))
 }
 
-async fn write_atomic_async(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    vibevalley_kit::fs::write_atomic(target, bytes).await
-}
-
 async fn collect_relative_files_async(root: &Path) -> std::io::Result<BTreeMap<String, PathBuf>> {
     let mut out = BTreeMap::new();
     if !tokio::fs::try_exists(root).await? {
@@ -312,7 +309,7 @@ async fn refresh_manifest_files_async(root: &Path, note_id: &str, note_type: Not
     let files_map = collect_relative_files_async(root).await.map_err(internal)?;
     manifest.files = files_map.into_keys().filter(|p| p != MANIFEST_FILE).collect();
     let encoded = serialize_manifest(&manifest).map_err(refused)?;
-    write_atomic_async(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
+    vibevalley_kit::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
     Ok(())
 }
 
@@ -410,7 +407,7 @@ impl NoteStorage {
                 continue;
             }
             if let Some(bytes) = self.backend.get(&obj.key).await.map_err(internal)? {
-                write_atomic_async(&target_root.join(rel), &bytes).await.map_err(internal)?;
+                vibevalley_kit::fs::write(&target_root.join(rel), &bytes).await.map_err(internal)?;
                 restored += 1;
             }
         }
@@ -441,7 +438,7 @@ impl NoteStorage {
             tokio::fs::create_dir_all(root.join(rel_dir)).await.map_err(internal)?;
         }
         for f in &starter.files {
-            write_atomic_async(&root.join(&f.path), f.content.as_bytes()).await.map_err(internal)?;
+            vibevalley_kit::fs::write(&root.join(&f.path), f.content.as_bytes()).await.map_err(internal)?;
         }
         if let Some(content) = entry_override {
             let entry_path = type_spec(note_type).entry_path;
@@ -454,7 +451,7 @@ impl NoteStorage {
             };
             let zone = validate_note_path(&item.path).map_err(refused)?;
             let bytes = decode_write_bytes(&item, zone)?;
-            write_atomic_async(&root.join(&item.path), &bytes).await.map_err(internal)?;
+            vibevalley_kit::fs::write(&root.join(&item.path), &bytes).await.map_err(internal)?;
         }
         for item in initial_files {
             let zone = validate_note_path(&item.path).map_err(refused)?;
@@ -464,11 +461,13 @@ impl NoteStorage {
                 let parsed = parse_manifest(text).map_err(refused)?;
                 validate_manifest(&parsed).map_err(refused)?;
             }
-            write_atomic_async(&root.join(&item.path), &bytes).await.map_err(internal)?;
+            vibevalley_kit::fs::write(&root.join(&item.path), &bytes).await.map_err(internal)?;
         }
         if !tokio::fs::try_exists(root.join(MANIFEST_FILE)).await.map_err(internal)? {
             let encoded = serialize_manifest(&starter.manifest).map_err(refused)?;
-            write_atomic_async(&root.join(MANIFEST_FILE), encoded.as_bytes()).await.map_err(internal)?;
+            vibevalley_kit::fs::write(&root.join(MANIFEST_FILE), encoded.as_bytes())
+                .await
+                .map_err(internal)?;
         }
         refresh_manifest_files_async(&root, id, note_type, title).await?;
 
@@ -627,7 +626,7 @@ impl NoteStorage {
                 wrote_manifest = true;
             }
             let abs = root.join(&rel);
-            write_atomic_async(&abs, &bytes).await.map_err(internal)?;
+            vibevalley_kit::fs::write(&abs, &bytes).await.map_err(internal)?;
             self.mirror_live_file_async(note_id, &rel, &bytes).await?;
             let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
             let hash = sha256_hex(&bytes);
@@ -696,7 +695,7 @@ impl NoteStorage {
             };
             manifest.in_tree = in_tree;
             let encoded = serialize_manifest(&manifest).map_err(refused)?;
-            write_atomic_async(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
+            vibevalley_kit::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
             refresh_manifest_files_async(&root, note_id, note_type, title).await?;
             self.mirror_manifest_from_disk_async(note_id).await?;
         }
@@ -754,7 +753,7 @@ impl NoteStorage {
             let updated_at = if let Some(existing_mtime) = unchanged {
                 existing_mtime
             } else {
-                write_atomic_async(&abs, bytes).await.map_err(internal)?;
+                vibevalley_kit::fs::write(&abs, bytes).await.map_err(internal)?;
                 self.mirror_live_file_async(note_id, rel, bytes).await?;
                 let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
                 let mtime = mtime_ms(meta.modified(), now_at);
@@ -789,7 +788,7 @@ impl NoteStorage {
         for (rel, abs) in files {
             let bytes = tokio::fs::read(&abs).await.map_err(internal)?;
             total_bytes += bytes.len() as i64;
-            write_atomic_async(&dst_root.join(&rel), &bytes).await.map_err(internal)?;
+            vibevalley_kit::fs::write(&dst_root.join(&rel), &bytes).await.map_err(internal)?;
             if self.mirrors_to_remote() {
                 let key = Self::snapshot_object_key(note_id, &storage_id, &rel);
                 self.backend.put(&key, bytes, Some(infer_mime(&rel))).await.map_err(internal)?;
@@ -883,7 +882,7 @@ impl NoteStorage {
         self.resolve_frame_path_async(&root, &mut preview).await;
 
         if tokio::fs::try_exists(&root).await.unwrap_or(false) {
-            let _ = vibevalley_kit::fs::write_json_atomic(
+            let _ = vibevalley_kit::fs::write_json(
                 &cache_file,
                 &StoredPreviewCache {
                     schema_version: PREVIEW_CACHE_VERSION,
@@ -939,9 +938,13 @@ impl NoteStorage {
 
     /// Reads the cover metadata for `note_id` if present (cached in memory).
     pub async fn cover_async(&self, note_id: &str) -> Option<NoteCover> {
-        self.cover_cache
-            .remember_infallible(note_id.to_owned(), || self.read_cover_from_disk_async(note_id))
-            .await
+        let Ok(cover) = self
+            .cover_cache
+            .remember(note_id.to_owned(), || async {
+                Ok::<_, std::convert::Infallible>(self.read_cover_from_disk_async(note_id).await)
+            })
+            .await;
+        cover
     }
 
     async fn cleanup_dot_cover_files_async(root: &Path, keep: Option<&str>) {
@@ -1015,7 +1018,7 @@ impl NoteStorage {
         let files_map = collect_relative_files_async(root).await.map_err(internal)?;
         manifest.files = files_map.into_keys().filter(|p| p != MANIFEST_FILE).collect();
         let encoded = serialize_manifest(&manifest).map_err(refused)?;
-        write_atomic_async(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
+        vibevalley_kit::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
         self.mirror_live_file_async(note_id, MANIFEST_FILE, encoded.as_bytes()).await?;
         Ok(cover_meta.is_some() || had_cover)
     }
@@ -1090,9 +1093,7 @@ impl NoteStorage {
         };
         stored.focal_y = Some(clamped);
         stored.updated_at = now_at;
-        vibevalley_kit::fs::write_json_atomic(&root.join(COVER_META_FILE), &stored)
-            .await
-            .map_err(internal)?;
+        vibevalley_kit::fs::write_json(&root.join(COVER_META_FILE), &stored).await.map_err(internal)?;
 
         let mut written_files = Vec::new();
         let mut touched_directory = false;
@@ -1152,7 +1153,7 @@ impl NoteStorage {
             return Err(refused(format!("note exceeds {FILE_MAX_COUNT} file limit")));
         }
 
-        write_atomic_async(&abs, bytes).await.map_err(internal)?;
+        vibevalley_kit::fs::write(&abs, bytes).await.map_err(internal)?;
         self.mirror_live_file_async(note_id, &rel, bytes).await?;
         let deleted_files = self.cleanup_asset_cover_files_async(note_id, &root, Some(&rel)).await?;
         Self::cleanup_dot_cover_files_async(&root, None).await;
@@ -1181,9 +1182,7 @@ impl NoteStorage {
             prompt,
             updated_at: now_at,
         };
-        vibevalley_kit::fs::write_json_atomic(&root.join(COVER_META_FILE), &stored)
-            .await
-            .map_err(internal)?;
+        vibevalley_kit::fs::write_json(&root.join(COVER_META_FILE), &stored).await.map_err(internal)?;
 
         let canonical = tokio::fs::canonicalize(&abs).await.unwrap_or(abs);
         let wire = cover_wire(note_id, &canonical, &stored);
@@ -1213,15 +1212,15 @@ impl NoteStorage {
         if req.clear == Some(true) {
             return self.clear_cover_async(note_id, note_type, title).await;
         }
-        let source = req.source.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-        let prompt = req.prompt.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let source = req.source.trimmed_non_empty().map(str::to_owned);
+        let prompt = req.prompt.trimmed_non_empty().map(str::to_owned);
         let focal_y = clamp_focal_y(req.focal_y)?;
 
         if req.asset_path.is_none() && req.data.is_none() && req.mime.is_none() {
             return self.update_cover_focal_only_async(note_id, note_type, title, req.focal_y).await;
         }
 
-        if let Some(raw_ap) = req.asset_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(raw_ap) = req.asset_path.trimmed_non_empty() {
             let (bytes, canonical_mime, ext, w, h, default_source) = if raw_ap.starts_with("preset:") {
                 let (bytes, mime, ext) = read_preset_asset_async(raw_ap).await?;
                 let (_, _, w, h) = validate_image_bytes(&bytes, false)?;
@@ -1326,10 +1325,8 @@ impl NoteStorage {
             updated_at,
         };
         let cover_abs = root.join(&filename);
-        write_atomic_async(&cover_abs, &bytes).await.map_err(internal)?;
-        vibevalley_kit::fs::write_json_atomic(&root.join(COVER_META_FILE), &stored)
-            .await
-            .map_err(internal)?;
+        vibevalley_kit::fs::write(&cover_abs, &bytes).await.map_err(internal)?;
+        vibevalley_kit::fs::write_json(&root.join(COVER_META_FILE), &stored).await.map_err(internal)?;
         Self::cleanup_dot_cover_files_async(&root, Some(&filename)).await;
 
         let canonical = tokio::fs::canonicalize(&cover_abs).await.unwrap_or(cover_abs);

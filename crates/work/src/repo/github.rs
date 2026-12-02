@@ -198,12 +198,12 @@ impl GitHubRest {
             .request(method, &url)
             .query(query)
             .timeout(15.seconds())
-            .bearer_auth(token.expose().trim())
+            .bearer(token.expose())
             .headers(GITHUB_HEADERS);
         if let Some(payload) = body {
             req = req.json(payload);
         }
-        req.send_json(GITHUB_MAX_JSON_BYTES).await.map_err(map_github_http_error)
+        req.max_body(GITHUB_MAX_JSON_BYTES).send_json().await.map_err(map_github_http_error)
     }
 
     pub async fn get_json<T: DeserializeOwned>(&self, path: &str, query: &[(&str, &str)]) -> Result<T, GitHubApiError> {
@@ -226,16 +226,22 @@ impl GitHubRest {
         let resp = client
             .get(&url)
             .timeout(15.seconds())
-            .bearer_auth(token.expose().trim())
+            .bearer(token.expose())
             .headers(GITHUB_HEADERS)
             .send()
             .await
             .ok()?;
         if resp.is_redirection() {
             let location = resp.header("location")?.to_string();
-            return client.get(&location).timeout(15.seconds()).send_text(GITHUB_MAX_LOG_BYTES).await.ok();
+            return client
+                .get(&location)
+                .timeout(15.seconds())
+                .max_body(GITHUB_MAX_LOG_BYTES)
+                .send_text()
+                .await
+                .ok();
         }
-        resp.ok_text_bounded(GITHUB_MAX_LOG_BYTES).await.ok()
+        resp.max_body(GITHUB_MAX_LOG_BYTES).ok_text().await.ok()
     }
 }
 

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use vibevalley_core::SliceMask;
+use vibevalley_kit::core::OptionStrExt as _;
 use vibevalley_kit::crypt::sha256_hex;
 use vibevalley_kit::net::outbound::{PublicDownload, public_https};
 use vibevalley_protocol::{
@@ -105,7 +106,7 @@ fn short_hash(bytes: &[u8]) -> String {
 }
 
 fn resolve_target_asset_path(target_path: Option<&str>, slug: &str, bytes: &[u8], ext: &str) -> Result<String, ApiError> {
-    let Some(raw) = target_path.map(str::trim).filter(|s| !s.is_empty()) else {
+    let Some(raw) = target_path.trimmed_non_empty() else {
         return Ok(format!("asset/{}-{}.{ext}", sanitize_slug(slug), short_hash(bytes)));
     };
     if has_parent_dir(raw) {
@@ -247,13 +248,7 @@ pub(super) async fn import_asset_async(mgr: &NoteManager, req: &NoteAssetImportR
     let (mime, ext, _w, _h) = validate_image_bytes(&loaded.bytes, true)?;
     let asset_path = resolve_target_asset_path(req.target_path.as_deref(), &loaded.slug, &loaded.bytes, ext)?;
 
-    let origin = req
-        .origin
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(NOTE_USER_ORIGIN)
-        .to_owned();
+    let origin = req.origin.trimmed_non_empty().unwrap_or(NOTE_USER_ORIGIN).to_owned();
     let maker = Maker {
         from: origin.clone(),
         by: origin.clone(),
@@ -290,7 +285,7 @@ pub(super) async fn import_asset_async(mgr: &NoteManager, req: &NoteAssetImportR
 
     let appended_block_id = if req.append_media_block == Some(true) {
         let block_id = new_id("blk");
-        let caption = req.caption.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+        let caption = req.caption.trimmed_non_empty().map(str::to_owned);
         let block = DocBlock {
             id: block_id.clone(),
             kind: BlockKind::Media {
@@ -318,20 +313,8 @@ pub(super) async fn import_asset_async(mgr: &NoteManager, req: &NoteAssetImportR
     };
 
     let cover = if req.set_as_cover == Some(true) {
-        let cover_source = req
-            .source
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .or(Some(loaded.default_source));
-        let cover_prompt = req
-            .prompt
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .or(loaded.default_prompt);
+        let cover_source = req.source.trimmed_non_empty().map(str::to_owned).or(Some(loaded.default_source));
+        let cover_prompt = req.prompt.trimmed_non_empty().map(str::to_owned).or(loaded.default_prompt);
         mgr.set_cover_async(&NoteCoverSetRequest {
             id: req.id.clone(),
             seq: None,
