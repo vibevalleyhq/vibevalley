@@ -1,12 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock, Weak};
 
-use arc_swap::ArcSwap;
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
 use vibevalley_agent::core::engine::{BrainProvider, Request};
 use vibevalley_agent::core::pipeline::Transcript;
 use vibevalley_agent::durable::{Error, Result, Scheduler, Store, SubmissionStatus, Task, TaskStatus};
@@ -18,6 +15,9 @@ use vibevalley_agent::extensions::subagent::SubagentExtension;
 use vibevalley_agent::extensions::todo::TodoExtension;
 use vibevalley_agent::harness::{Harness, SharedExecution, generation_kind};
 use vibevalley_agent::{AgentEvent, Brain, BrainError, Message, TurnOutcome};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::Snapshot;
 use vibevalley_oar::BoxFuture;
 use vibevalley_protocol::{ApiError, BizCode, SessionApproval, SessionApprovalResolveInput};
 
@@ -66,7 +66,7 @@ impl BrainProvider for Bound {
                 channel: o.chat.default_channel(),
                 ..Default::default()
             });
-            Ok(Some(Arc::new(o.brain_at_async(conv, &Arc::new(ArcSwap::from_pointee(route)), provider).await)))
+            Ok(Some(Arc::new(o.brain_at_async(conv, &Arc::new(Snapshot::new(route)), provider).await)))
         })
     }
 

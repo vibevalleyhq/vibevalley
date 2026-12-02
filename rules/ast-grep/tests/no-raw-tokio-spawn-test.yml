@@ -1,0 +1,12 @@
+id: no-raw-tokio-spawn
+valid:
+  - |
+    use vibevalley_kit::task::spawn;
+    fn run() { let _ = spawn(async {}); }
+  - |
+    fn run(group: &TaskGroup) { group.spawn("bg", |_c| async {}); }
+invalid:
+  - |
+    fn run() { let _ = tokio::spawn(async {}); }
+  - |
+    use tokio::spawn;

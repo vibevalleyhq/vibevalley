@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use parking_lot::Mutex;
+use vibevalley_kit::sync::Mutex;
 
 use serde_json::json;
 

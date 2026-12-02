@@ -3,12 +3,12 @@ use crate::{
     AgentError, ContentBlock, ControlAction, ControlOutcome, Event, PermissionDecision, Registry, Result, Session, SessionOptions, SessionStatus, TurnOptions,
     voyage::Record,
 };
-use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     sync::{Arc, Weak},
 };
 use tokio::sync::mpsc;
+use vibevalley_kit::sync::Mutex;
 
 const DEPTH: &str = "OAR_SUBAGENT_DEPTH";
 pub struct Pool {

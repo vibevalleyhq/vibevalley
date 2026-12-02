@@ -8,18 +8,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
-use parking_lot::Mutex;
 use serde_json::{Value, json};
-use tokio::net::{TcpListener, TcpStream};
-use tokio_tungstenite::tungstenite::Message as WsMessage;
-use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request as WsRequest, Response as WsResponse};
-use tokio_tungstenite::tungstenite::http::StatusCode;
-use tokio_util::sync::CancellationToken;
+use tokio::net::TcpListener;
 use vibevalley_cli::machine_agent::session::{EVENT_RING_CAPACITY, EventRingBuffer, InputDeduplicator, InputOutcome};
 use vibevalley_cli::machine_agent::{
     MACHINE_AUTH_FILE, MachineAgent, MachineAgentConfig, MachineAuthConfig, Secret, load_machine_auth, machine_ws_url, save_machine_auth,
 };
+use vibevalley_kit::sync::{CancellationToken, Mutex};
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::body::Bytes;
 use vibevalley_kit::web::extract::State;
@@ -27,6 +22,7 @@ use vibevalley_kit::web::extract::ws::{Message as AxumWsMessage, WebSocket, WebS
 use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode as AxumStatusCode, Uri, header};
 use vibevalley_kit::web::response::{IntoResponse, Response};
 use vibevalley_kit::web::routing::get;
+use vibevalley_kit::ws::{WsFrame, WsStream};
 use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
 use vibevalley_oar::{Event, EventKind, McpServer, Registry};
 use vibevalley_protocol::{
@@ -34,20 +30,18 @@ use vibevalley_protocol::{
     MachineSessionInput, MachineSessionOpen, MachineSessionRespond, MachineWireFrame,
 };
 
-type WsStream = tokio_tungstenite::WebSocketStream<TcpStream>;
-
 async fn send_frame(ws: &mut WsStream, frame: &MachineWireFrame) {
     let text = serde_json::to_string(frame).unwrap();
-    ws.send(WsMessage::Text(text.into())).await.unwrap();
+    ws.send_text(text).await.unwrap();
 }
 
 async fn recv_frame(ws: &mut WsStream) -> MachineWireFrame {
     let timeout = Duration::from_secs(10);
     tokio::time::timeout(timeout, async {
         loop {
-            match ws.next().await {
-                Some(Ok(WsMessage::Text(text))) => return serde_json::from_str::<MachineWireFrame>(text.as_str()).unwrap(),
-                Some(Ok(WsMessage::Ping(_) | WsMessage::Pong(_))) => continue,
+            match ws.recv().await {
+                Some(Ok(WsFrame::Text(text))) => return serde_json::from_str::<MachineWireFrame>(&text).unwrap(),
+                Some(Ok(WsFrame::Ping(_) | WsFrame::Pong(_))) => continue,
                 other => panic!("unexpected WS message while awaiting frame: {other:?}"),
             }
         }
@@ -56,22 +50,19 @@ async fn recv_frame(ws: &mut WsStream) -> MachineWireFrame {
     .expect("timed out waiting for MachineWireFrame")
 }
 
-#[allow(clippy::result_large_err)]
 async fn accept_ws_with_auth(listener: &TcpListener, expected_bearer: &str) -> (WsStream, MachineHello) {
     let (stream, _) = tokio::time::timeout(Duration::from_secs(10), listener.accept())
         .await
         .expect("timed out waiting for WS accept")
         .unwrap();
     let expected = format!("Bearer {expected_bearer}");
-    let mut ws = tokio_tungstenite::accept_hdr_async(stream, move |req: &WsRequest, resp: WsResponse| -> Result<WsResponse, ErrorResponse> {
-        let auth = req.headers().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
-        assert_eq!(req.uri().path(), "/api/v1/machine/ws");
+    let mut ws = vibevalley_kit::ws::accept_checked(stream, move |path, headers| {
+        let auth = headers.iter().find(|(k, _)| k == "authorization").map(|(_, v)| v.as_str()).unwrap_or("");
+        assert_eq!(path, "/api/v1/machine/ws");
         if auth != expected {
-            let mut err = ErrorResponse::new(Some("unauthorized".into()));
-            *err.status_mut() = StatusCode::UNAUTHORIZED;
-            return Err(err);
+            return Err((401, "unauthorized".into()));
         }
-        Ok(resp)
+        Ok(())
     })
     .await
     .unwrap();
@@ -228,7 +219,7 @@ fn machine_agent_reconnect_replays_missed_events_and_deduplicates_retried_inputs
         let agent = Arc::new(MachineAgent::new(cfg, Arc::new(registry), cancel.clone()).await);
         let agent_task = {
             let agent = agent.clone();
-            tokio::spawn(async move { agent.run().await })
+            vibevalley_kit::task::spawn(async move { agent.run().await })
         };
 
         // Connection #1: handshake, ping/pong, open session, send input, then drop WS mid-turn!
@@ -442,7 +433,7 @@ fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
         let agent = Arc::new(MachineAgent::new(cfg, Arc::new(registry), cancel.clone()).await);
         let agent_task = {
             let agent = agent.clone();
-            tokio::spawn(async move { agent.run().await })
+            vibevalley_kit::task::spawn(async move { agent.run().await })
         };
 
         let (mut ws, _) = accept_ws_with_auth(&listener, ws_token).await;
@@ -562,7 +553,7 @@ fn machine_agent_directoryless_and_explicit_workdir_session_open() {
         let agent = Arc::new(MachineAgent::new(cfg, Arc::new(registry), cancel.clone()).await);
         let agent_task = {
             let agent = agent.clone();
-            tokio::spawn(async move { agent.run().await })
+            vibevalley_kit::task::spawn(async move { agent.run().await })
         };
 
         let (mut ws, hello) = accept_ws_with_auth(&listener, token).await;
@@ -803,7 +794,7 @@ fn cli_machine_list_and_machine_up_pair_exchange_persistence_and_ephemeral() {
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
         (format!("http://{addr}"), guard)

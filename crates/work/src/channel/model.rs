@@ -4,10 +4,10 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
 use vibevalley_core::error::{LookIn, internal, missing};
 use vibevalley_core::rules::compare_text;
 use vibevalley_i18n::{list, t};
+use vibevalley_kit::sync::Snapshot;
 use vibevalley_protocol::{ApiError, Channel, ChannelLast, ChannelUnread, DEFAULT_ORCHESTRATOR, EVERYONE, ParticipantId, UserMention};
 
 use super::host::{ChannelHost, ChannelWriteTx, PostCommitHooks};
@@ -91,12 +91,12 @@ pub struct ChatModel {
 pub struct Inner {
     pub(super) model: ChatModel,
     pub(super) reach: Reach,
-    pub(super) snapshot: Arc<ArcSwap<ChatModel>>,
+    pub(super) snapshot: Arc<Snapshot<ChatModel>>,
 }
 
 impl Inner {
     pub(super) fn publish_snapshot(&self) {
-        self.snapshot.store(Arc::new(self.model.clone()));
+        self.snapshot.set(self.model.clone());
     }
 }
 

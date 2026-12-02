@@ -82,7 +82,7 @@ async fn an_http_server_s_tools_are_offered_and_called() {
     use std::sync::{Arc, Mutex};
 
     use tokio::net::TcpListener;
-    use tokio_util::sync::CancellationToken;
+    use vibevalley_kit::sync::CancellationToken;
     use vibevalley_kit::web::Router;
     use vibevalley_kit::web::body::Bytes;
     use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
@@ -151,7 +151,7 @@ async fn an_http_server_s_tools_are_offered_and_called() {
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
-    tokio::spawn(async move {
+    vibevalley_kit::task::spawn(async move {
         let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
     });
 
@@ -179,7 +179,7 @@ async fn regression_cancelling_an_mcp_call_preserves_its_peer_and_dropping_the_l
     use tokio::io::{AsyncBufReadExt, BufReader};
     use tokio::net::TcpListener;
     use tokio::process::Command;
-    use tokio_util::sync::CancellationToken;
+    use vibevalley_kit::sync::CancellationToken;
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let cfg = serde_json::from_value(json!({"mcpServers": {"slow": {
@@ -202,7 +202,7 @@ async fn regression_cancelling_an_mcp_call_preserves_its_peer_and_dropping_the_l
     let cancel_token = cancel.clone();
     let tool: std::sync::Arc<dyn vibevalley_agent::Tool> = std::sync::Arc::from(tool);
     let running_tool = tool.clone();
-    let running = tokio::spawn(async move {
+    let running = vibevalley_kit::task::spawn(async move {
         let ctx = vibevalley_agent::ToolContext::with_cancel(vibevalley_agent::ai::CancelToken::from_tokio(cancel_token));
         running_tool.execute_with_context(&json!({}), &ctx).await
     });

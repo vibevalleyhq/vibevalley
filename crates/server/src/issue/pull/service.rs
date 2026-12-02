@@ -3,10 +3,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
-use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::ReadThrough;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ApiError, BizCode, BranchPublication, Caller, GitHubRef, PublishPlatform, PullRequest, PullRequestState, SubmitBranch};
 
 use super::super::board::Board;

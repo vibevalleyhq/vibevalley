@@ -9,9 +9,9 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use futures_util::FutureExt as _;
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex as AsyncMutex;
+use vibevalley_kit::sync::Mutex;
 
 use super::live::LiveHub;
 use super::memory::{JournalOp, MemoryRead, MemoryState, MemoryTx};

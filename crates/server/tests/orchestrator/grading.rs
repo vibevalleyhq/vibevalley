@@ -1,7 +1,7 @@
 use super::*;
 
 fn via_http(gate: &vibevalley_server::gateway::http::Listener, op: &str, req: Value) -> Value {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    vibevalley_kit::net::install_default_tls();
     let url = format!("{}/api/v1/{}", gate.url(), op.replace('.', "/"));
     let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
     let response = client

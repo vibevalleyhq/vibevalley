@@ -2,7 +2,6 @@ use super::{
     CodeModeResult, CodeModeSpec, Outcome, Tool, ToolRecord,
     instrument::{Guards, compile},
 };
-use parking_lot::Mutex;
 use rquickjs::{CatchResultExt, Context, Ctx, Exception, Function, Runtime, Value as JsValue};
 use serde_json::{Value, json};
 use std::{
@@ -10,7 +9,8 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio_util::sync::CancellationToken;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 
 struct Replay {
     id: String,

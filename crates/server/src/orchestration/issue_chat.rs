@@ -9,12 +9,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use tokio::sync::oneshot;
-use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
 use vibevalley_kit::broadcast::subscribe_loop_resync;
 use vibevalley_kit::schedule::ScheduledHandle;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ApiError, Applied, BizCode, ChannelType, MessageKind, NoteViewContext, NoticeLevel, Outcome, ParticipantId, Session, SubjectKind};
 
 use crate::channel::{Chat, Committed, Meta, Note, Noticing, QueuedDelivery, Saying, Seat, ThreadSubject, meta_of};
@@ -834,7 +834,7 @@ mod tests {
         // 1. Active waiter wakes immediately when the lane settles the delivery.
         let waiter_ic = ic.clone();
         let msg_id = msg.id.clone();
-        let waiter = tokio::spawn(async move { waiter_ic.await_comment_delivery_for("i-1", &msg_id, COMMENT_DELIVERY_TIMEOUT).await });
+        let waiter = vibevalley_kit::task::spawn(async move { waiter_ic.await_comment_delivery_for("i-1", &msg_id, COMMENT_DELIVERY_TIMEOUT).await });
         while !ic.delivery_waiters.lock().contains_key(&msg.id) {
             assert!(!waiter.is_finished(), "waiter exited before settlement while delivery was pending");
             tokio::task::yield_now().await;
@@ -866,7 +866,7 @@ mod tests {
         let (waiter_id, rx) = ic.register_delivery_waiter("m-stuck").expect("waiter registered");
         let wall_start = Instant::now();
         let waiter_ic = ic.clone();
-        let waiter = tokio::spawn(async move {
+        let waiter = vibevalley_kit::task::spawn(async move {
             waiter_ic
                 .wait_for_delivery_signal("i-1", "m-stuck", waiter_id, rx, COMMENT_DELIVERY_TIMEOUT)
                 .await

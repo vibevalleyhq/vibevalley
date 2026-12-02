@@ -6,12 +6,12 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 

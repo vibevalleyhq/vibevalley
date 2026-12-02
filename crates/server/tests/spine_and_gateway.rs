@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
-use parking_lot::Mutex;
 use serde_json::{Value, json};
 use vibevalley_core::SliceMask;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     BizCode, Caller, InboxFrom, InboxFromRuntime, InboxItem, InboxKind, InboxSlice, InboxTarget, InboxTargetRuntime, InboxWords, IssueFilter, RemotePlatform,
     SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE, SettingsUpdate, SliceKind, ops,
@@ -40,7 +40,7 @@ fn start_server_with_observer(dir: &std::path::Path, invoke_observer: Option<Arc
 }
 
 fn http_client() -> vibevalley_kit::http::blocking::Client {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    vibevalley_kit::net::install_default_tls();
     vibevalley_kit::http::blocking::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(5))

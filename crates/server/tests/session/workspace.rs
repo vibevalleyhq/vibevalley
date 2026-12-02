@@ -336,7 +336,7 @@ impl Session for MockSession {
                         summary: "Run ls -la".into(),
                     });
                     let subs = self.subs.lock().unwrap().clone();
-                    tokio::spawn(async move {
+                    vibevalley_kit::task::spawn(async move {
                         if let Ok(Ok(decision)) = tokio::time::timeout(Duration::from_secs(10), rx).await {
                             for (idx, kind) in [
                                 EventKind::PermissionResolved { request_id, decision },
@@ -374,7 +374,7 @@ impl Session for MockSession {
                         input: json!({ "command": "echo hi" }),
                         summary: "Run echo".into(),
                     });
-                    tokio::spawn(async move {
+                    vibevalley_kit::task::spawn(async move {
                         let send = |seq: u64, kind: EventKind| {
                             let ev = Event {
                                 seq,
@@ -448,7 +448,7 @@ impl Session for MockSession {
                         plan: "# Plan\n\n1. Write hello.txt".into(),
                     });
                     let subs = self.subs.lock().unwrap().clone();
-                    tokio::spawn(async move {
+                    vibevalley_kit::task::spawn(async move {
                         if let Ok(Ok(decision)) = tokio::time::timeout(Duration::from_secs(10), rx).await {
                             let approved = !matches!(decision, PermissionDecision::Deny { .. });
                             let mut kinds = vec![EventKind::PermissionResolved { request_id, decision }];
@@ -492,7 +492,7 @@ impl Session for MockSession {
                         multi_select: true,
                     });
                     let subs = self.subs.lock().unwrap().clone();
-                    tokio::spawn(async move {
+                    vibevalley_kit::task::spawn(async move {
                         if let Ok(Ok(decision)) = tokio::time::timeout(Duration::from_secs(10), rx).await {
                             for (idx, kind) in [
                                 EventKind::InteractionResolved { request_id, decision },
@@ -559,7 +559,7 @@ impl Session for MockSession {
                     let (atx, arx) = tokio::sync::oneshot::channel();
                     *self.abort_waiter.lock().unwrap() = Some(atx);
                     let subs = self.subs.lock().unwrap().clone();
-                    tokio::spawn(async move {
+                    vibevalley_kit::task::spawn(async move {
                         if matches!(tokio::time::timeout(Duration::from_secs(10), arx).await, Ok(Ok(()))) {
                             let ev = Event {
                                 seq: 300,

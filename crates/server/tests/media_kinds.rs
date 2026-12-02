@@ -21,7 +21,7 @@ struct RecordedFetch {
 }
 
 impl Fetch for RecordedFetch {
-    fn fetch_async(self: Arc<Self>, r: Request, cancel: tokio_util::sync::CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
+    fn fetch_async(self: Arc<Self>, r: Request, cancel: vibevalley_kit::sync::CancellationToken) -> BoxFuture<'static, Result<Response, FetchError>> {
         Box::pin(async move {
             let path = r.url.trim_start_matches("https://api.mosi.cn/v1").to_string();
             self.calls.lock().unwrap().push(format!("{} {path}", r.method));
@@ -171,11 +171,11 @@ fn understanding(id: &str, revision: i64, input: &str, prompt: &str) -> Value {
 }
 type Tools = (
     Vec<Box<dyn vibevalley_agent::Tool>>,
-    Arc<arc_swap::ArcSwap<vibevalley_server::agent::tool::Route>>,
+    Arc<vibevalley_kit::sync::Snapshot<vibevalley_server::agent::tool::Route>>,
 );
 fn tools(s: &App, channel: &str) -> Tools {
     use vibevalley_server::agent::tool::{Route, held};
-    let route = Arc::new(arc_swap::ArcSwap::from_pointee(Route {
+    let route = Arc::new(vibevalley_kit::sync::Snapshot::new(Route {
         agent: "orchestrator".into(),
         channel: channel.into(),
         ..Route::default()

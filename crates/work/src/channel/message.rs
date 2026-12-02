@@ -657,7 +657,7 @@ impl Chat {
     }
 
     async fn recent_async(&self, channel: &str, n: i64) -> Result<Vec<AddressedMessage>, ApiError> {
-        let model = self.snapshot.load_full();
+        let model = self.snapshot.get();
         if model.channel(channel).is_none() {
             return Ok(vec![]);
         }
@@ -671,7 +671,7 @@ impl Chat {
         if q.words.is_empty() && q.from.is_none() && q.r#in.is_none() && q.has.is_empty() && q.before.is_none() && q.after.is_none() {
             return Err(refused(t("server.channel.empty", &[])));
         }
-        let model = self.snapshot.load_full();
+        let model = self.snapshot.get();
         let mut scope = channel.unwrap_or("").to_string();
         if let Some(name) = &q.r#in {
             let named = model.channel_by_name(name).ok_or_else(|| {

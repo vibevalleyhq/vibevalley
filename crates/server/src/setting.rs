@@ -7,10 +7,10 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use vibevalley_agent::{OpenAiDialect, Price, ProviderEndpoint, ResolvedTarget, RoutedPlan, SearchProviderKind, SearchSettings, register_dynamic_price};
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     ApiError, BizCode, Feature, KeySource, KeyStatus, LitFalse, LitTrue, Locale, MemorySource, MemorySourceKind, Missing, ModelCapability, ProviderBinding,
     ProviderConnection, ProviderConnectionAdapter, ProviderModel, ProviderScene, ProviderScenePolicy, ProviderStatus, ProviderVerification, Readiness,

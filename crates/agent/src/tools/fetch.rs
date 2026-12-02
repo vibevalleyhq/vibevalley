@@ -3,11 +3,11 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
+use vibevalley_kit::sync::Mutex;
 
 use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
 use crate::ai::CancelToken;
@@ -165,7 +165,7 @@ impl WebFetchTool {
                 let media_type = resp.media_type();
                 let mut body = resp.body;
                 let cancel_flag = cancel.clone();
-                let bytes = tokio::task::spawn_blocking(move || read_max_until(&mut *body, MAX_FETCH_BYTES, || cancel_flag.is_cancelled()))
+                let bytes = vibevalley_kit::task::spawn_blocking(move || read_max_until(&mut *body, MAX_FETCH_BYTES, || cancel_flag.is_cancelled()))
                     .await
                     .map_err(|e| format!("fetch join failed: {e}"))?
                     .map_err(|e| format!("fetch read failed: {e}"))?;

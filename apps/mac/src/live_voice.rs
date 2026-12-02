@@ -3,8 +3,8 @@ use std::pin::Pin;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use parking_lot::Mutex;
-use tokio_util::sync::CancellationToken;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::HostLiveVoicePhase as Phase;
 pub use vibevalley_protocol::HostLiveVoiceState as State;
 use vibevalley_realtime::moss::{
@@ -198,7 +198,7 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
     }
     let setup_voice = voice.clone();
     let setup_cancel = cancel.clone();
-    let Some((audio, line, voice_call)) = tokio::task::spawn_blocking(move || -> Result<_, String> {
+    let Some((audio, line, voice_call)) = vibevalley_kit::task::spawn_blocking(move || -> Result<_, String> {
         if setup_cancel.is_cancelled() {
             return Ok(None);
         }
@@ -253,7 +253,7 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
     }
     .await;
     let agent_id = voice_call.agent_id;
-    let _ = tokio::task::spawn_blocking(move || voice.stop(&agent_id)).await;
+    let _ = vibevalley_kit::task::spawn_blocking(move || voice.stop(&agent_id)).await;
     match result {
         Ok(()) | Err(WireError::Cancelled) => Ok(()),
         Err(WireError::Failed(error)) => {
@@ -515,9 +515,8 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-    use futures_util::{SinkExt, StreamExt};
     use serde_json::json;
-    use tokio_tungstenite::tungstenite::Message;
+    use vibevalley_kit::ws::WsFrame;
     use vibevalley_realtime::moss::LiveModel;
 
     use super::*;
@@ -582,63 +581,57 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let probe = Arc::new(Probe::default());
         let server_probe = probe.clone();
-        let server = tokio::spawn(async move {
+        let server = vibevalley_kit::task::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
-            let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
-            let attach = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            let mut socket = vibevalley_kit::ws::accept(tcp).await.unwrap();
+            let attach = socket.recv().await.unwrap().unwrap().into_text().unwrap();
             let attach_json: serde_json::Value = serde_json::from_str(&attach).unwrap();
             assert_eq!(attach_json["action"], "attach_session");
             assert_eq!(attach_json["delegation"]["type"], "none");
             assert!(!server_probe.started.load(Ordering::SeqCst));
             socket
-                .send(Message::text(
-                    r#"{"action":"session_attached","data":{"session_id":"s","memory_scope":"session","delegation":"none"}}"#,
-                ))
+                .send_text(r#"{"action":"session_attached","data":{"session_id":"s","memory_scope":"session","delegation":"none"}}"#)
                 .await
                 .unwrap();
-            let update = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            let update = socket.recv().await.unwrap().unwrap().into_text().unwrap();
             assert_eq!(serde_json::from_str::<serde_json::Value>(&update).unwrap()["action"], "session.update");
             assert!(!server_probe.started.load(Ordering::SeqCst));
             // Absent `error` field in `session.updated` must succeed.
-            socket.send(Message::text(r#"{"action":"session.updated","data":{}}"#)).await.unwrap();
-            let media_req = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            socket.send_text(r#"{"action":"session.updated","data":{}}"#).await.unwrap();
+            let media_req = socket.recv().await.unwrap().unwrap().into_text().unwrap();
             assert_eq!(serde_json::from_str::<serde_json::Value>(&media_req).unwrap()["action"], "media.configure");
             assert!(!server_probe.started.load(Ordering::SeqCst));
             // Server negotiates 24 kHz PCM output.
             socket
-                .send(Message::text(
-                    r#"{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":24000},"playback":"client"}}"#,
-                ))
+                .send_text(r#"{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":24000},"playback":"client"}}"#)
                 .await
                 .unwrap();
             for action in ["media.mode", "mic_state"] {
-                let message = socket.next().await.unwrap().unwrap().into_text().unwrap();
+                let message = socket.recv().await.unwrap().unwrap().into_text().unwrap();
                 assert_eq!(serde_json::from_str::<serde_json::Value>(&message).unwrap()["action"], action);
             }
             socket
-                .send(Message::text(
-                    r#"{"action":"response.audio.context","data":{"chunk_id":"c","run_id":"r","turn_id":"t"}}"#,
-                ))
+                .send_text(r#"{"action":"response.audio.context","data":{"chunk_id":"c","run_id":"r","turn_id":"t"}}"#)
                 .await
                 .unwrap();
             // 20 ms of 24 kHz mono PCM16 = 960 bytes.
-            socket.send(Message::Binary(vec![0; 960].into())).await.unwrap();
+            socket.send_binary(vec![0; 960]).await.unwrap();
             socket
-                .send(Message::text(r#"{"action":"response.audio.done","data":{"run_id":"r","turn_id":"t"}}"#))
+                .send_text(r#"{"action":"response.audio.done","data":{"run_id":"r","turn_id":"t"}}"#)
                 .await
                 .unwrap();
             let mut microphone = false;
             let mut chunk = false;
             let mut completed = false;
             while !(microphone && chunk && completed) {
-                match tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap() {
-                    Message::Binary(bytes) => {
+                match tokio::time::timeout(Duration::from_secs(5), socket.recv()).await.unwrap().unwrap().unwrap() {
+                    WsFrame::Binary(bytes) => {
                         assert_eq!(bytes.len(), 641);
                         assert_eq!(bytes[0], 0);
                         assert!(bytes[1..].iter().all(|b| *b == 1));
                         microphone = true;
                     }
-                    Message::Text(text) => {
+                    WsFrame::Text(text) => {
                         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
                         match value["action"].as_str().unwrap() {
                             "playback.chunk.completed" => {
@@ -655,7 +648,7 @@ mod tests {
                     unexpected => panic!("unexpected {unexpected:?}"),
                 }
             }
-            socket.send(Message::text(r#"{"action":"session.closing"}"#)).await.unwrap();
+            socket.send_text(r#"{"action":"session.closing"}"#).await.unwrap();
         });
         let cancel = CancellationToken::new();
         let (writer, reader) = connect_async(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
@@ -689,14 +682,12 @@ mod tests {
     async fn regression_moss_rejected_setup_never_opens_the_microphone() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
+        let server = vibevalley_kit::task::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
-            let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
-            socket.next().await.unwrap().unwrap();
+            let mut socket = vibevalley_kit::ws::accept(tcp).await.unwrap();
+            socket.recv().await.unwrap().unwrap();
             socket
-                .send(Message::text(
-                    r#"{"action":"session_attached","data":{"session_id":"s","memory_scope":"user","delegation":"none"}}"#,
-                ))
+                .send_text(r#"{"action":"session_attached","data":{"session_id":"s","memory_scope":"user","delegation":"none"}}"#)
                 .await
                 .unwrap();
         });
@@ -731,72 +722,62 @@ mod tests {
     async fn regression_interrupted_moss_runs_report_played_ms_drop_late_frames_and_keep_subsequent_runs_synced() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
+        let server = vibevalley_kit::task::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
-            let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
-            socket.next().await.unwrap().unwrap();
+            let mut socket = vibevalley_kit::ws::accept(tcp).await.unwrap();
+            socket.recv().await.unwrap().unwrap();
             socket
-                .send(Message::text(
-                    r#"{"action":"session_attached","data":{"session_id":"s","memory_scope":"session","delegation":"none"}}"#,
-                ))
+                .send_text(r#"{"action":"session_attached","data":{"session_id":"s","memory_scope":"session","delegation":"none"}}"#)
                 .await
                 .unwrap();
-            socket.next().await.unwrap().unwrap();
-            socket.send(Message::text(r#"{"action":"session.updated","data":{"error":""}}"#)).await.unwrap();
-            socket.next().await.unwrap().unwrap();
+            socket.recv().await.unwrap().unwrap();
+            socket.send_text(r#"{"action":"session.updated","data":{"error":""}}"#).await.unwrap();
+            socket.recv().await.unwrap().unwrap();
             socket
-                .send(Message::text(
-                    r#"{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":48000},"playback":"client"}}"#,
-                ))
+                .send_text(r#"{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":48000},"playback":"client"}}"#)
                 .await
                 .unwrap();
-            socket.next().await.unwrap().unwrap();
-            socket.next().await.unwrap().unwrap();
+            socket.recv().await.unwrap().unwrap();
+            socket.recv().await.unwrap().unwrap();
             // Send 200 ms of 48 kHz mono PCM (19200 bytes) for run r1 while player reports 100 ms (4800 frames) rendered.
             socket
-                .send(Message::text(
-                    r#"{"action":"response.audio.context","data":{"chunk_id":"c1","run_id":"r1","turn_id":"t"}}"#,
-                ))
+                .send_text(r#"{"action":"response.audio.context","data":{"chunk_id":"c1","run_id":"r1","turn_id":"t"}}"#)
                 .await
                 .unwrap();
-            socket.send(Message::Binary(vec![0; 19_200].into())).await.unwrap();
+            socket.send_binary(vec![0; 19_200]).await.unwrap();
             socket
-                .send(Message::text(r#"{"action":"response.interrupted","data":{"run_id":"r1","turn_id":"t"}}"#))
+                .send_text(r#"{"action":"response.interrupted","data":{"run_id":"r1","turn_id":"t"}}"#)
                 .await
                 .unwrap();
-            let stopped = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            let stopped = socket.recv().await.unwrap().unwrap().into_text().unwrap();
             let stopped_json: serde_json::Value = serde_json::from_str(&stopped).unwrap();
             assert_eq!(stopped_json["action"], "playback.stopped");
             assert_eq!(stopped_json["run_id"], "r1");
             assert_eq!(stopped_json["played_audio_ms"], 100);
             // Late audio and done for interrupted r1 are ignored.
             socket
-                .send(Message::text(
-                    r#"{"action":"response.audio.context","data":{"chunk_id":"late","run_id":"r1","turn_id":"t"}}"#,
-                ))
+                .send_text(r#"{"action":"response.audio.context","data":{"chunk_id":"late","run_id":"r1","turn_id":"t"}}"#)
                 .await
                 .unwrap();
-            socket.send(Message::Binary(vec![0; 960].into())).await.unwrap();
+            socket.send_binary(vec![0; 960]).await.unwrap();
             socket
-                .send(Message::text(r#"{"action":"response.audio.done","data":{"run_id":"r1","turn_id":"t"}}"#))
+                .send_text(r#"{"action":"response.audio.done","data":{"run_id":"r1","turn_id":"t"}}"#)
                 .await
                 .unwrap();
             // Subsequent run r2 after audio.cut() resets completed() to 0 must still receipt via played_base!
             socket
-                .send(Message::text(
-                    r#"{"action":"response.audio.context","data":{"chunk_id":"c2","run_id":"r2","turn_id":"t2"}}"#,
-                ))
+                .send_text(r#"{"action":"response.audio.context","data":{"chunk_id":"c2","run_id":"r2","turn_id":"t2"}}"#)
                 .await
                 .unwrap();
-            socket.send(Message::Binary(vec![0; 1920].into())).await.unwrap();
+            socket.send_binary(vec![0; 1920]).await.unwrap();
             socket
-                .send(Message::text(r#"{"action":"response.audio.done","data":{"run_id":"r2","turn_id":"t2"}}"#))
+                .send_text(r#"{"action":"response.audio.done","data":{"run_id":"r2","turn_id":"t2"}}"#)
                 .await
                 .unwrap();
             let mut got_chunk2 = false;
             let mut got_done2 = false;
             while !(got_chunk2 && got_done2) {
-                let text = tokio::time::timeout(Duration::from_secs(5), socket.next())
+                let text = tokio::time::timeout(Duration::from_secs(5), socket.recv())
                     .await
                     .unwrap()
                     .unwrap()
@@ -810,7 +791,7 @@ mod tests {
                     unexpected => panic!("unexpected {unexpected}: {v}"),
                 }
             }
-            socket.send(Message::text(r#"{"action":"session.closing"}"#)).await.unwrap();
+            socket.send_text(r#"{"action":"session.closing"}"#).await.unwrap();
         });
         let cancel = CancellationToken::new();
         let (writer, reader) = connect_async(&format!("ws://{address}"), &vibevalley_kit::core::Secret::new("sk-test"), &cancel)
@@ -895,7 +876,7 @@ mod tests {
         };
         let worker_probe = probe.clone();
         let worker_cancel = cancel.clone();
-        let worker = tokio::spawn(async move {
+        let worker = vibevalley_kit::task::spawn(async move {
             session_loop(
                 writer,
                 reader,

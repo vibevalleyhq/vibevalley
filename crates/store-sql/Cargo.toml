@@ -18,7 +18,6 @@ postgres = [
 ]
 
 [dependencies]
-parking_lot = { workspace = true }
 sea-orm = { workspace = true }
 sea-orm-migration = { workspace = true }
 sea-query = { workspace = true }
@@ -26,7 +25,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
-tokio-util = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
 vibevalley-agent = { workspace = true }

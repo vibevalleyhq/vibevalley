@@ -28,10 +28,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use serde_json::json;
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
-use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::{CancellationToken, DropGuard};
 
 use crate::BoxFuture;
 
@@ -402,7 +402,7 @@ impl Driver for ScriptedDriver {
                             append_system_prompt: opened.1,
                             mcp_servers: opened.2,
                         };
-                        match tokio::task::spawn_blocking(move || turn(&ask)).await {
+                        match vibevalley_kit::task::spawn_blocking(move || turn(&ask)).await {
                             Ok(Ok(steps)) => steps,
                             Ok(Err(message)) => {
                                 core.emit_root(EventKind::Error { message, code: None });

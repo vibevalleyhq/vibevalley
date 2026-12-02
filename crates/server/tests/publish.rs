@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 use vibevalley_protocol::{BranchCheck, Caller, SubmitBranch};
-use vibevalley_server::issue::pull::{Answer, HostRun, Network, Publisher, hosted_origin};
+use vibevalley_server::issue::pull::{Answer, HostRun, NetFuture, Network, Publisher, hosted_origin};
 
 fn git(cwd: &Path, args: &[&str]) -> String {
     let o = std::process::Command::new("git").current_dir(cwd).args(args).output().unwrap();
@@ -22,21 +22,44 @@ fn git(cwd: &Path, args: &[&str]) -> String {
 struct Local(PathBuf);
 
 impl Network for Local {
-    fn tip(&self, cwd: &Path, _: &str, branch: &str) -> Result<String, String> {
-        let out = git(cwd, &["ls-remote", "--refs", self.0.to_str().unwrap(), &format!("refs/heads/{branch}")]);
-        out.split('\t')
-            .next()
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .ok_or_else(|| "no ref".into())
+    fn tip<'a>(&'a self, cwd: &'a Path, _: &'a str, branch: &'a str) -> NetFuture<'a, String> {
+        let bare = self.0.clone();
+        let cwd = cwd.to_path_buf();
+        let ref_name = format!("refs/heads/{branch}");
+        Box::pin(async move {
+            let out = vibevalley_kit::task::spawn_blocking(move || git(&cwd, &["ls-remote", "--refs", bare.to_str().unwrap(), &ref_name]))
+                .await
+                .map_err(|e| e.to_string())?;
+            out.split('\t')
+                .next()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| "no ref".into())
+        })
     }
-    fn fetch(&self, cwd: &Path, _: &str, branch: &str) -> Result<(), String> {
-        git(cwd, &["fetch", "--no-tags", self.0.to_str().unwrap(), &format!("refs/heads/{branch}")]);
-        Ok(())
+    fn fetch<'a>(&'a self, cwd: &'a Path, _: &'a str, branch: &'a str) -> NetFuture<'a, ()> {
+        let bare = self.0.clone();
+        let cwd = cwd.to_path_buf();
+        let ref_name = format!("refs/heads/{branch}");
+        Box::pin(async move {
+            vibevalley_kit::task::spawn_blocking(move || {
+                git(&cwd, &["fetch", "--no-tags", bare.to_str().unwrap(), &ref_name]);
+            })
+            .await
+            .map_err(|e| e.to_string())
+        })
     }
-    fn push(&self, cwd: &Path, _: &str, branch: &str, sha: &str) -> Result<(), String> {
-        git(cwd, &["push", self.0.to_str().unwrap(), &format!("{sha}:refs/heads/{branch}")]);
-        Ok(())
+    fn push<'a>(&'a self, cwd: &'a Path, _: &'a str, branch: &'a str, sha: &'a str) -> NetFuture<'a, ()> {
+        let bare = self.0.clone();
+        let cwd = cwd.to_path_buf();
+        let refspec = format!("{sha}:refs/heads/{branch}");
+        Box::pin(async move {
+            vibevalley_kit::task::spawn_blocking(move || {
+                git(&cwd, &["push", bare.to_str().unwrap(), &refspec]);
+            })
+            .await
+            .map_err(|e| e.to_string())
+        })
     }
 }
 
@@ -429,7 +452,7 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
 async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_credentials() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use tokio_util::sync::CancellationToken;
+    use vibevalley_kit::sync::CancellationToken;
     use vibevalley_kit::web::Json;
     use vibevalley_kit::web::extract::State;
     use vibevalley_kit::web::http::{HeaderMap, StatusCode};
@@ -513,7 +536,7 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
-    tokio::spawn(async move {
+    vibevalley_kit::task::spawn(async move {
         let _ = vibevalley_kit::web::serve(listener, router)
             .with_graceful_shutdown(cancel.cancelled_owned())
             .await;
@@ -546,7 +569,7 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
     f.publisher = Publisher::new(missing_gh, missing_glab, Arc::new(Local(f.bare.clone()))).with_github_api_for_test(base_url, Some("ghp_direct_token".into()));
     let app_home = tempfile::tempdir().unwrap();
     let publisher = Arc::new(f.publisher);
-    let app = tokio::task::spawn_blocking({
+    let app = vibevalley_kit::task::spawn_blocking({
         let home = app_home.path().to_path_buf();
         let pub_clone = publisher.clone();
         move || {

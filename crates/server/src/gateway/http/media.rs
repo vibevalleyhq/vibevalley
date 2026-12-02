@@ -2,9 +2,10 @@
 use super::auth::{Authenticated, AuthenticatedQuery};
 use super::shared::{FileRangeSpec, HttpState, is_media_input_uuid, refuse, reply, serve_file_range};
 use crate::gateway::api::CallerContext;
-use futures_util::{Stream, StreamExt};
 use std::{io, time::Duration};
 use tokio_util::io::{StreamReader, SyncIoBridge};
+use vibevalley_kit::stream::{Stream, StreamExt};
+use vibevalley_kit::web::sse::ReceiverStream;
 use vibevalley_kit::web::{
     body::{Body, Bytes},
     extract::{Path, State},
@@ -22,7 +23,7 @@ fn is_remote_machine(ctx: &CallerContext) -> bool {
 
 pub(super) fn bounded_upload_stream(body: Body, max_bytes: u64, timeout: Duration) -> impl Stream<Item = io::Result<Bytes>> + Send + 'static {
     let deadline = tokio::time::Instant::now() + timeout;
-    futures_util::stream::unfold((body.into_data_stream(), 0u64, false), move |(mut stream, mut seen, done)| async move {
+    vibevalley_kit::stream::unfold((body.into_data_stream(), 0u64, false), move |(mut stream, mut seen, done)| async move {
         if done {
             return None;
         }
@@ -135,7 +136,7 @@ pub(super) async fn speech(State(state): State<HttpState>, AuthenticatedQuery(ct
         Err(e) => return reply(Envelope::failure(&e)),
     };
     let gone = Gone(Some(claim.gone));
-    let lines = tokio_stream::wrappers::ReceiverStream::new(claim.events).map(move |event| {
+    let lines = ReceiverStream::new(claim.events).map(move |event| {
         let _keep = &gone;
         Ok::<_, std::convert::Infallible>(vibevalley_kit::web::body::Bytes::from(format!("{event}\n")))
     });

@@ -3,9 +3,9 @@ use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use sha2::Digest as _;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use vibevalley_kit::sync::Mutex;
 
 use super::releases::{self, Build};
 
@@ -755,7 +755,7 @@ pub(super) async fn staged_app(
             let expected_size = build.size;
             let expected_sha512 = build.sha512.clone();
             let file_name = build.file.clone();
-            let valid = tokio::task::spawn_blocking(move || verify_downloaded_archive(&zip_check, expected_size, &expected_sha512, &file_name))
+            let valid = vibevalley_kit::task::spawn_blocking(move || verify_downloaded_archive(&zip_check, expected_size, &expected_sha512, &file_name))
                 .await
                 .ok()
                 .is_some_and(|r| r.is_ok());
@@ -781,7 +781,7 @@ pub(super) async fn staged_app(
     let expected_size = build.size;
     let expected_sha512 = build.sha512.clone();
     let file_name = build.file.clone();
-    let verified = tokio::task::spawn_blocking(move || verify_downloaded_archive(&zip_for_verify, expected_size, &expected_sha512, &file_name))
+    let verified = vibevalley_kit::task::spawn_blocking(move || verify_downloaded_archive(&zip_for_verify, expected_size, &expected_sha512, &file_name))
         .await
         .map_err(|e| UpdateError::integrity(format!("verify archive task failed: {e}")))?;
     if let Err(err) = verified {
@@ -827,7 +827,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use tokio::net::TcpListener;
-    use tokio_util::sync::{CancellationToken, DropGuard};
+    use vibevalley_kit::sync::{CancellationToken, DropGuard};
     use vibevalley_kit::web::Router;
     use vibevalley_kit::web::body::Body;
     use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
@@ -841,7 +841,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let _ = vibevalley_kit::web::serve(listener, router)
                 .with_graceful_shutdown(cancel.cancelled_owned())
                 .await;
@@ -1009,7 +1009,7 @@ mod tests {
                     if attempt == 0 {
                         // Send the first prefix, pause briefly so TCP flushes it to the client, then reset mid-stream.
                         let chunk = data[..cut_at].to_vec();
-                        let stream = futures_util::stream::unfold(Some(chunk), |state| async move {
+                        let stream = vibevalley_kit::stream::unfold(Some(chunk), |state| async move {
                             match state {
                                 Some(bytes) if !bytes.is_empty() => Some((Ok::<Vec<u8>, std::io::Error>(bytes), Some(Vec::new()))),
                                 Some(_) => {

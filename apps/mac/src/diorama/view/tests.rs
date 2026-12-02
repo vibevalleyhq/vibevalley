@@ -111,8 +111,8 @@ fn regression_dropping_diorama_bridge_and_task_releases_all_slice_watches() {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use parking_lot::Mutex;
     use tokio::sync::Notify;
+    use vibevalley_kit::sync::Mutex;
     use vibevalley_protocol::SliceKind;
     use vibevalley_server::gateway::bridge::fake::{FakeServer, empty_bundle};
 

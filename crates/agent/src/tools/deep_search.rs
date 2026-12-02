@@ -2,11 +2,11 @@ use std::collections::HashSet;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use futures_util::future::join_all;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use url::Url;
+use vibevalley_kit::stream::{self, StreamExt as _};
 
 use super::fetch::{FetchedDocument, WebFetchTool};
 use super::search::{SearchResultItem, WebSearchTool};
@@ -75,17 +75,21 @@ impl DeepSearchTool {
     }
 
     async fn run_search_hop(&self, queries: &[String], ctx: &ToolContext) -> Result<Vec<SearchResultItem>, String> {
-        let futs = queries.iter().map(|q| {
-            let cancel = ctx.cancel.clone();
-            async move {
-                let _permit = self.quota.acquire(format!("search:{q}")).await;
-                if cancel.is_cancelled() {
-                    return Err("aborted by the user".to_string());
+        let futs: Vec<_> = queries
+            .iter()
+            .cloned()
+            .map(|q| {
+                let cancel = ctx.cancel.clone();
+                async move {
+                    let _permit = self.quota.acquire(format!("search:{q}")).await;
+                    if cancel.is_cancelled() {
+                        return Err("aborted by the user".to_string());
+                    }
+                    self.search.search_items(&q, 5, &cancel).await.map(|(items, _, _)| items)
                 }
-                self.search.search_items(q, 5, &cancel).await.map(|(items, _, _)| items)
-            }
-        });
-        let outcomes = join_all(futs).await;
+            })
+            .collect();
+        let outcomes: Vec<_> = stream::iter(futs).buffered(MAX_CONCURRENT_REQUESTS).collect().await;
         let mut combined = Vec::new();
         let mut first_err: Option<String> = None;
         for outcome in outcomes {
@@ -135,7 +139,8 @@ impl DeepSearchTool {
         });
 
         let mut results = Vec::new();
-        for outcome in join_all(futs).await {
+        let outcomes: Vec<_> = stream::iter(futs).buffered(MAX_CONCURRENT_REQUESTS).collect().await;
+        for outcome in outcomes {
             results.push(outcome?);
         }
         Ok(results)

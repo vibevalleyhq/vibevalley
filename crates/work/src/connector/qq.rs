@@ -4,12 +4,11 @@
 
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio_tungstenite::tungstenite::Message as WsMessage;
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::ws::WsFrame;
 use vibevalley_protocol::{ConnectorID, ConnectorLogin};
 
 use super::adapter::{Adapter, AppFailed, FailedKind, Inbound, Linked, LoginIo, Receiving, TokenCache, client, timed};
@@ -225,21 +224,21 @@ impl Qq {
             return Err(AppFailed::failed(t("server.connector.qq.noGateway", &[])));
         }
         let broken = || AppFailed::failed(t("server.connector.qq.gatewayError", &[]));
-        let (mut ws, _) = tokio_tungstenite::connect_async(gateway.url.as_str()).await.map_err(|_| broken())?;
+        let mut ws = vibevalley_kit::ws::connect(gateway.url.as_str()).connect().await.map_err(|_| broken())?;
         let mut seq: Option<i64> = None;
         let mut beat: Option<vibevalley_kit::task::PeriodicTick> = None;
         loop {
             let frame = tokio::select! {
-                frame = ws.next() => frame,
+                frame = ws.recv() => frame,
                 _ = async { match beat.as_mut() { Some(b) => { b.tick().await; } None => std::future::pending().await } } => {
-                    ws.send(WsMessage::text(json!({ "op": 1, "d": seq }).to_string())).await.map_err(|_| broken())?;
+                    ws.send_text(json!({ "op": 1, "d": seq }).to_string()).await.map_err(|_| broken())?;
                     continue;
                 }
             };
             let raw = match frame {
-                Some(Ok(WsMessage::Text(raw))) => raw,
-                Some(Ok(WsMessage::Close(close))) => {
-                    let code = close.map_or(1005, |c| u16::from(c.code));
+                Some(Ok(WsFrame::Text(raw))) => raw,
+                Some(Ok(WsFrame::Close(close))) => {
+                    let code = close.map_or(1005, |c| c.code);
                     return Err(AppFailed::failed(t("server.connector.qq.closed", &[("code", i64::from(code).into())])));
                 }
                 Some(Ok(_)) => continue,
@@ -250,7 +249,7 @@ impl Qq {
             match event {
                 Event::Hello { heartbeat } => {
                     let identify = json!({ "op": 2, "d": { "token": format!("QQBot {token}"), "intents": INTENTS, "shard": [0, 1], "properties": {} } });
-                    ws.send(WsMessage::text(identify.to_string())).await.map_err(|_| broken())?;
+                    ws.send_text(identify.to_string()).await.map_err(|_| broken())?;
                     if beat.is_none() {
                         beat = Some(vibevalley_kit::task::Ticker::periodic_delayed(heartbeat));
                     }

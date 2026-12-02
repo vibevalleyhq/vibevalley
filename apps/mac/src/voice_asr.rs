@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use parking_lot::Mutex;
-use tokio_util::sync::CancellationToken;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 pub use vibevalley_protocol::HostAsrState as State;
 use vibevalley_protocol::{ApiError, BizCode, HostAsrPhase as Phase};
 use vibevalley_realtime::moss::{
@@ -363,7 +363,7 @@ async fn run(voice: SharedLiveVoice, stop_capture: CancellationToken, abort: Can
         Chunked(crate::audio::CaptureAudio),
         Stream(crate::audio::CaptureAudio, Box<dyn LiveVoiceLine>),
     }
-    let setup = tokio::task::spawn_blocking(move || -> Result<Setup, String> {
+    let setup = vibevalley_kit::task::spawn_blocking(move || -> Result<Setup, String> {
         if setup_stop.is_cancelled() || setup_abort.is_cancelled() {
             return Ok(Setup::Cancelled);
         }
@@ -425,7 +425,7 @@ async fn run_stream(
     let connect_abort = abort.clone();
     let connect_watcher = {
         let connect_cancel = connect_cancel.clone();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             connect_abort.cancelled().await;
             connect_cancel.cancel();
         })
@@ -445,7 +445,7 @@ async fn run_stream(
     let abort_watcher = {
         let stream_cancel = stream_cancel.clone();
         let abort = abort.clone();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             abort.cancelled().await;
             stream_cancel.cancel();
         })
@@ -860,9 +860,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    use futures_util::{SinkExt, StreamExt};
-    use parking_lot::Mutex;
-    use tokio_tungstenite::tungstenite::Message;
+    use vibevalley_kit::sync::Mutex;
     use vibevalley_realtime::moss::LiveModel;
 
     use super::*;
@@ -1175,7 +1173,7 @@ mod tests {
         let release_task = {
             let polish_started = polish_started.clone();
             let polish_release = polish_release.clone();
-            tokio::spawn(async move {
+            vibevalley_kit::task::spawn(async move {
                 polish_started.notified().await;
                 polish_release.notify_one();
             })
@@ -1226,7 +1224,7 @@ mod tests {
             polish_release: polish_release.clone(),
         });
 
-        let release_task = tokio::spawn(async move {
+        let release_task = vibevalley_kit::task::spawn(async move {
             polish_started.notified().await;
             polish_release.notify_one();
         });
@@ -1303,46 +1301,44 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let started = Arc::new(AtomicBool::new(false));
         let server_started = started.clone();
-        let server = tokio::spawn(async move {
+        let server = vibevalley_kit::task::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
-            let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
-            let attach = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            let mut socket = vibevalley_kit::ws::accept(tcp).await.unwrap();
+            let attach = socket.recv().await.unwrap().unwrap().into_text().unwrap();
             let attach_json: serde_json::Value = serde_json::from_str(&attach).unwrap();
             assert_eq!(attach_json["action"], "attach_session");
             assert_eq!(attach_json["delegation"]["type"], "none");
             assert!(!server_started.load(Ordering::SeqCst));
             socket
-                .send(Message::text(
-                    r#"{"action":"session_attached","data":{"session_id":"asr-1","memory_scope":"session","delegation":"none"}}"#,
-                ))
+                .send_text(r#"{"action":"session_attached","data":{"session_id":"asr-1","memory_scope":"session","delegation":"none"}}"#)
                 .await
                 .unwrap();
-            let update = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            let update = socket.recv().await.unwrap().unwrap().into_text().unwrap();
             assert_eq!(serde_json::from_str::<serde_json::Value>(&update).unwrap()["action"], "session.update");
-            socket.send(Message::text(r#"{"action":"session.updated","data":{}}"#)).await.unwrap();
-            let media_cfg = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            socket.send_text(r#"{"action":"session.updated","data":{}}"#).await.unwrap();
+            let media_cfg = socket.recv().await.unwrap().unwrap().into_text().unwrap();
             assert_eq!(serde_json::from_str::<serde_json::Value>(&media_cfg).unwrap()["action"], "media.configure");
-            socket.send(Message::text(r#"{"action":"media.configured","data":{}}"#)).await.unwrap();
+            socket.send_text(r#"{"action":"media.configured","data":{}}"#).await.unwrap();
             for action in ["media.mode", "mic_state"] {
-                let msg = socket.next().await.unwrap().unwrap().into_text().unwrap();
+                let msg = socket.recv().await.unwrap().unwrap().into_text().unwrap();
                 assert_eq!(serde_json::from_str::<serde_json::Value>(&msg).unwrap()["action"], action);
             }
-            let audio = socket.next().await.unwrap().unwrap().into_data();
+            let audio = socket.recv().await.unwrap().unwrap().into_bytes().unwrap();
             assert_eq!(audio.len(), 641);
             assert_eq!(audio[0], 0);
             socket
-                .send(Message::text(r#"{"action":"input.transcript.updated","data":{"text":"你好","turn":1}}"#))
+                .send_text(r#"{"action":"input.transcript.updated","data":{"text":"你好","turn":1}}"#)
                 .await
                 .unwrap();
             socket
-                .send(Message::text(r#"{"action":"input.transcript.updated","data":{"text":"你好世","turn":1}}"#))
+                .send_text(r#"{"action":"input.transcript.updated","data":{"text":"你好世","turn":1}}"#)
                 .await
                 .unwrap();
             socket
-                .send(Message::text(r#"{"action":"input.transcript.done","data":{"text":"你好世界","turn":1}}"#))
+                .send_text(r#"{"action":"input.transcript.done","data":{"text":"你好世界","turn":1}}"#)
                 .await
                 .unwrap();
-            socket.send(Message::text(r#"{"action":"session.closing"}"#)).await.unwrap();
+            socket.send_text(r#"{"action":"session.closing"}"#).await.unwrap();
         });
 
         let cancel = CancellationToken::new();

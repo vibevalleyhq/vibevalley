@@ -3,12 +3,12 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use parking_lot::Mutex;
 use std::time::{Duration, Instant};
+use vibevalley_kit::sync::Mutex;
 
 use serde_json::json;
 use tokio::net::TcpListener;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
 use vibevalley_kit::web::response::IntoResponse;
@@ -28,7 +28,7 @@ async fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let guard = cancel.clone().drop_guard();
-    tokio::spawn(async move {
+    vibevalley_kit::task::spawn(async move {
         let _ = vibevalley_kit::web::serve(listener, router)
             .with_graceful_shutdown(cancel.cancelled_owned())
             .await;
@@ -131,7 +131,7 @@ async fn cancel_aborts_retry_backoff_immediately() {
     let app = Router::new().fallback(move || {
         let cancel_after_hit = cancel_after_hit.clone();
         async move {
-            tokio::spawn(async move {
+            vibevalley_kit::task::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(40)).await;
                 cancel_after_hit.cancel();
             });
@@ -299,7 +299,7 @@ async fn deepseek_https_client_initializes_rustls_platform_verifier_without_webp
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
-    tokio::spawn(async move {
+    vibevalley_kit::task::spawn(async move {
         tokio::select! {
             _ = cancel.cancelled() => {}
             _ = listener.accept() => {}
@@ -351,7 +351,7 @@ async fn complete_cancellable_async_honors_long_retry_after_on_virtual_clock() {
     let addr = listener.local_addr().unwrap();
     let server_cancel = CancellationToken::new();
     let _server_guard = server_cancel.clone().drop_guard();
-    tokio::spawn(async move {
+    vibevalley_kit::task::spawn(async move {
         let _ = vibevalley_kit::web::serve(listener, app)
             .with_graceful_shutdown(server_cancel.cancelled_owned())
             .await;

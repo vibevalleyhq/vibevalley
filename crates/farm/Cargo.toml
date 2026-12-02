@@ -10,10 +10,8 @@ vibevalley-core = { workspace = true }
 vibevalley-i18n = { workspace = true }
 vibevalley-kit = { workspace = true }
 vibevalley-protocol = { workspace = true }
-parking_lot = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
-tokio-util = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

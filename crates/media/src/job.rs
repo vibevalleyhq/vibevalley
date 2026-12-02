@@ -8,16 +8,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
-use parking_lot::{Mutex, MutexGuard};
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, OwnedSemaphorePermit, Semaphore, broadcast};
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
 use vibevalley_kit::net::outbound::{Fetch, Request, public_https};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::{Mutex, MutexGuard};
 use vibevalley_kit::task::Ticker;
-use vibevalley_kit::trace::spawn_blocking_traced;
+use vibevalley_kit::task::spawn_blocking;
 use vibevalley_protocol::{
     ATTACHMENT_MAX, ApiError, Attachment, BizCode, Caller, IMAGE_MODELS, JsNumber, MediaAudioFormat, MediaAudioJob, MediaAudioMetadata,
     MediaAudioMetadataSource, MediaAudioResult, MediaCleanup, MediaImageJob, MediaImageRequest, MediaInputKind, MediaInputReference, MediaInputRequest,
@@ -705,7 +705,7 @@ impl Media {
             return Err(format!("{} {kind}", response.status));
         }
         let stop_read = stop.clone();
-        let bytes = spawn_blocking_traced(move || {
+        let bytes = spawn_blocking(move || {
             let bytes = vendor::read_max(&mut response.body, ATTACHMENT_MAX, Some(&stop_read)).map_err(|e| format!("{e:?}"))?;
             if !super::png::valid(&bytes, width, height) {
                 return Err("not the image asked for".to_string());
@@ -752,7 +752,7 @@ impl Media {
         }
         let stop_read = stop.clone();
         let kind_check = kind.clone();
-        let (bytes, facts) = spawn_blocking_traced(move || -> Result<(Vec<u8>, super::validate::AudioFacts), String> {
+        let (bytes, facts) = spawn_blocking(move || -> Result<(Vec<u8>, super::validate::AudioFacts), String> {
             let bytes = vendor::read_max(&mut response.body, RESULT_MAX, Some(&stop_read)).map_err(|e| format!("{e:?}"))?;
             if declared.is_some_and(|n| n != bytes.len()) || bytes.is_empty() {
                 return Err("size".into());
@@ -1293,7 +1293,7 @@ mod tests {
 
         let jobs_async = jobs.clone();
         let host_async = host.clone();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let held_write = host_async.write_gate.lock().await;
             (claim.gone)();
             assert!(!jobs_async.streams.lock().contains_key(job_id));

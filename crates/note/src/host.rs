@@ -66,12 +66,12 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use parking_lot::Mutex;
-    use tokio_util::sync::CancellationToken;
     use vibevalley_core::SliceMask;
     use vibevalley_kit::core::Clock as _;
     use vibevalley_kit::core::time::{ManualClock, SharedClock};
     use vibevalley_kit::net::outbound::{Fetch, FetchError, Request, Response};
+    use vibevalley_kit::sync::CancellationToken;
+    use vibevalley_kit::sync::Mutex;
     use vibevalley_kit::task::TaskGroup;
     use vibevalley_protocol::{
         ApiError, BaseCreateRequest, BizCode, EntityLinkListRequest, EntityLinkListResult, MediaJob, NoteCollabExportRequest, NoteFileWriteItem,

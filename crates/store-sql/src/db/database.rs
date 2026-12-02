@@ -4,13 +4,11 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use sea_orm::{
     ConnectionTrait, DatabaseBackend, DatabaseConnection, DatabaseTransaction, SqliteTransactionMode, SqlxSqliteConnector, Statement, TransactionOptions,
     TransactionTrait,
 };
 use sea_orm_migration::MigratorTrait;
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::SliceMask;
 pub use vibevalley_kit::db::engine::{
     DEFAULT_POSTGRES_ACQUIRE_TIMEOUT, DEFAULT_POSTGRES_IDLE_TIMEOUT, DEFAULT_POSTGRES_MAX_CONNECTIONS, DEFAULT_POSTGRES_MAX_LIFETIME,
@@ -20,6 +18,8 @@ use vibevalley_kit::db::engine::{SqlPool, SqlitePoolConfig, connect_sqlite_pool,
 use vibevalley_kit::db::seq::{DEFAULT_SEQ_TABLE, SeqAllocator, next_seq_sql};
 use vibevalley_kit::db::tx::PostCommitHooks;
 use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_TABLE, OutboxLeaseMode, SqlOutbox};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 
 use super::{DbBackend, DbError, DbResult, QueryMetrics, migration, verify};
 
@@ -243,7 +243,7 @@ impl Database {
         let optimize_task = if matches!(backend_state, DbBackendState::Sqlite { .. }) {
             let conn = write_conn.clone();
             let cancel = optimize_cancel.clone();
-            Some(tokio::spawn(async move {
+            Some(vibevalley_kit::task::spawn(async move {
                 let mut ticker = vibevalley_kit::task::Ticker::periodic_delayed(SQLITE_OPTIMIZE_INTERVAL).with_delay_behavior();
                 loop {
                     tokio::select! {
@@ -674,9 +674,9 @@ mod tests {
         let mut tasks = Vec::new();
         for _ in 0..6 {
             let db = db.clone();
-            tasks.push(tokio::spawn(
-                async move { entity::channel::Entity::find().count(db.read_conn()).await.unwrap() },
-            ));
+            tasks.push(vibevalley_kit::task::spawn(async move {
+                entity::channel::Entity::find().count(db.read_conn()).await.unwrap()
+            }));
         }
         let mut counts = Vec::new();
         for task in tasks {

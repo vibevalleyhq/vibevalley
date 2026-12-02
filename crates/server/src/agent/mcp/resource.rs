@@ -7,9 +7,9 @@ use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ChannelChild, EntityKind, EntityLinkListRequest, Issue, NoteChild, PullSection, ResourceCaller, ResourceUri, Session, SessionChild};
 
 use crate::channel::Chat;

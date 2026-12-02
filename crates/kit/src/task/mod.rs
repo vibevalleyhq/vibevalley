@@ -9,7 +9,7 @@ pub mod quota;
 pub use cron::{CronError, CronExpr, CronScheduler, CronTicker, Zone};
 pub use group::{PeriodicTick, TaskGroup, Ticker, WakeSignal};
 pub use lease::{DirLease, DirLeaseError};
-pub use ops::{map_bounded, sleep, spawn_blocking, timeout, try_map_bounded, yield_now};
+pub use ops::{map_bounded, sleep, spawn, spawn_blocking, timeout, try_map_bounded, yield_now};
 pub use quota::{QuotaPermit, QuotaPool};
 pub use tokio::time::error::Elapsed;
 pub use tokio::{join, select, try_join};

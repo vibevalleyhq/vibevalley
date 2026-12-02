@@ -116,9 +116,9 @@ fn client_identity_maps_hosted_surfaces_to_distinct_kinds() {
 
 #[test]
 fn route_to_bridge_watches_slices_forwards_applied_slice_and_unwatches() {
-    use parking_lot::Mutex;
     use std::time::Duration;
     use tokio::sync::Notify;
+    use vibevalley_kit::sync::Mutex;
     use vibevalley_server::gateway::bridge::fake::{FakeServer, empty_bundle};
     use vibevalley_server::gateway::bridge::{Bridge, Outlet, SliceKind};
 
@@ -418,10 +418,10 @@ fn failed_server_reports_service_unavailable_with_root_cause_and_empty_slices() 
 
 #[test]
 fn bridge_concurrency_does_not_starve_fast_rpcs_behind_four_slow_session_opens() {
-    use parking_lot::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
     use tokio::sync::Notify;
+    use vibevalley_kit::sync::Mutex;
     use vibevalley_server::gateway::api::BoxFuture;
     use vibevalley_server::gateway::bridge::fake::FakeServer;
     use vibevalley_server::gateway::bridge::{Bridge, CallerContext, Envelope, Outlet, Server, SliceKind};

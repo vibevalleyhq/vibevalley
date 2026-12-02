@@ -7,10 +7,10 @@ use std::time::Duration;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
 use vibevalley_kit::core::Secret;
 use vibevalley_kit::net::outbound::{Fetch, FetchError, Http, ReadError, Request, Response, read_max_until};
-use vibevalley_kit::trace::spawn_blocking_traced;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::task::spawn_blocking;
 
 use super::connect::{LiveReader, LiveWriter, connect_async};
 use super::error::{ApiError, Error};
@@ -318,7 +318,7 @@ fn json(body: &impl Serialize) -> (String, Box<dyn Read + Send>) {
 
 async fn read_async(mut body: Box<dyn Read + Send>, max: usize, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
     let cancel = cancel.clone();
-    spawn_blocking_traced(move || read_max_until(&mut *body, max, || cancel.is_cancelled()))
+    spawn_blocking(move || read_max_until(&mut *body, max, || cancel.is_cancelled()))
         .await
         .map_err(|e| Error::Network(e.to_string()))?
         .map_err(|e| match e {
@@ -340,7 +340,7 @@ fn stream<T: Send + 'static>(
     }
     let (tx, rx) = mpsc::channel(STREAM_BACKLOG);
     let mut body = r.body;
-    let _detached = spawn_blocking_traced(move || {
+    let _detached = spawn_blocking(move || {
         let fail = |e: Error| drop(tx.blocking_send(Err(e)));
         let mut decoder = SseDecoder::new(EVENT_MAX);
         let mut buf = [0u8; 16 * 1024];

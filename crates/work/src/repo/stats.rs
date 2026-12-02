@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
 
-use parking_lot::Mutex;
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::task::{map_bounded, spawn_blocking};
 use vibevalley_protocol::{
     ApiError, Author, DayCount, Issue, IssueTemplate, JsNumber, LanguageCount, RepoActivity, RepoLanguages, RepoStack, RepoTemplates, TemplateBlank,
@@ -75,7 +75,7 @@ impl Repo {
     pub async fn languages_async(&self, name: &str) -> Result<Option<RepoLanguages>, ApiError> {
         let Some(p) = self.find_async(name).await else { return Ok(None) };
         let path = p.path;
-        let stats = vibevalley_kit::trace::spawn_blocking_traced(move || vibevalley_files::count_loc(&path))
+        let stats = vibevalley_kit::task::spawn_blocking(move || vibevalley_files::count_loc(&path))
             .await
             .map_err(|e| refused(e.to_string()))?
             .map_err(|e| refused(e.to_string()))?;
@@ -98,34 +98,29 @@ impl Repo {
 
     pub async fn activity_async(&self, name: &str) -> Option<RepoActivity> {
         let p = self.find_async(name).await?;
-        let name = name.to_string();
-        vibevalley_kit::trace::spawn_blocking_traced(move || {
-            let at = now();
-            let mut out = RepoActivity {
-                repo: name,
-                at,
-                ..Default::default()
-            };
-            if !p.git {
-                return out;
-            }
-            let since = jiff::Timestamp::from_millisecond(at - YEAR_DAYS * 86_400_000)
-                .map(|t| t.to_string())
-                .unwrap_or_default();
-            let log = git_quiet(&p.path, &["log", "--all", "--no-merges", &format!("--since={since}"), "--format=%at%x09%aN"]);
-            let total = git_quiet(&p.path, &["rev-list", "--all", "--no-merges", "--count"]);
-            let roots = git_quiet(&p.path, &["log", "--all", "--max-parents=0", "--format=%at"]);
-            let last = seconds_of(&git_quiet(&p.path, &["log", "--all", "-1", "--format=%at"]));
-            let (days, authors) = activity_of(&log, local_day);
-            out.days = days;
-            out.authors = authors;
-            out.total = total.trim().parse().unwrap_or(0);
-            out.first = roots.lines().map(seconds_of).filter(|x| *x > 0).min();
-            out.last = (last > 0).then_some(last);
-            out
-        })
-        .await
-        .ok()
+        let at = now();
+        let mut out = RepoActivity {
+            repo: name.to_string(),
+            at,
+            ..Default::default()
+        };
+        if !p.git {
+            return Some(out);
+        }
+        let since = jiff::Timestamp::from_millisecond(at - YEAR_DAYS * 86_400_000)
+            .map(|t| t.to_string())
+            .unwrap_or_default();
+        let log = git_quiet(&p.path, &["log", "--all", "--no-merges", &format!("--since={since}"), "--format=%at%x09%aN"]).await;
+        let total = git_quiet(&p.path, &["rev-list", "--all", "--no-merges", "--count"]).await;
+        let roots = git_quiet(&p.path, &["log", "--all", "--max-parents=0", "--format=%at"]).await;
+        let last = seconds_of(&git_quiet(&p.path, &["log", "--all", "-1", "--format=%at"]).await);
+        let (days, authors) = activity_of(&log, local_day);
+        out.days = days;
+        out.authors = authors;
+        out.total = total.trim().parse().unwrap_or(0);
+        out.first = roots.lines().map(seconds_of).filter(|x| *x > 0).min();
+        out.last = (last > 0).then_some(last);
+        Some(out)
     }
 
     /// The user's commits per repository under the root and mounted external repositories.
@@ -395,28 +390,24 @@ async fn contributions_for_dirs_async(dirs: Vec<PathBuf>, extra: Vec<String>) ->
             if let Some(repo) = cached {
                 return Some(repo);
             }
-            spawn_blocking(move || {
-                let own = git_quiet(&dir, &["config", "user.email"]).to_lowercase();
-                let mine: HashSet<String> = [global, own].into_iter().chain(extra_lower.iter().cloned()).filter(|e| !e.is_empty()).collect();
-                let emails = git_quiet(&dir, &["log", "--all", "--format=%ae"]);
-                let commits = emails.lines().filter(|e| !e.is_empty() && mine.contains(&e.to_lowercase())).count() as i64;
-                let top = vibevalley_git::read::discover_root(&dir).ok().flatten();
-                let repo = vibevalley_protocol::Repo {
-                    path: top.unwrap_or(dir).display().to_string(),
-                    commits,
-                };
-                commit_count_cache().lock().insert(
-                    common,
-                    CachedCommitCount {
-                        fingerprint,
-                        email_key: (*email_key).clone(),
-                        repo: repo.clone(),
-                    },
-                );
-                repo
-            })
-            .await
-            .ok()
+            let own = git_quiet(&dir, &["config", "user.email"]).await.to_lowercase();
+            let mine: HashSet<String> = [global, own].into_iter().chain(extra_lower.iter().cloned()).filter(|e| !e.is_empty()).collect();
+            let emails = git_quiet(&dir, &["log", "--all", "--format=%ae"]).await;
+            let commits = emails.lines().filter(|e| !e.is_empty() && mine.contains(&e.to_lowercase())).count() as i64;
+            let top = vibevalley_git::Repo::discover_async(&dir).await.ok().flatten().map(|r| r.root().to_path_buf());
+            let repo = vibevalley_protocol::Repo {
+                path: top.unwrap_or(dir).display().to_string(),
+                commits,
+            };
+            commit_count_cache().lock().insert(
+                common,
+                CachedCommitCount {
+                    fingerprint,
+                    email_key: (*email_key).clone(),
+                    repo: repo.clone(),
+                },
+            );
+            Some(repo)
         }
     })
     .await

@@ -181,7 +181,7 @@ impl CronService {
 
     /// Mutates a stored cron under sharded per-cron lock with automatic CAS conflict retry.
     pub async fn mutate_cas(&self, id: &str, f: impl FnMut(&mut Cron)) -> DbResult<Option<Cron>> {
-        let f_slot = parking_lot::Mutex::new(f);
+        let f_slot = vibevalley_kit::sync::Mutex::new(f);
         super::retry_cas(&self.locks, id.to_owned(), crate::db::DbError::is_revision_conflict, |_| {
             let f_ref = &f_slot;
             async move {

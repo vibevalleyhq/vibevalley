@@ -4,8 +4,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use vibevalley_kit::sync::Mutex;
 
 use crate::voyage::{Header, Kind, Reader, Record, Writer, now_ms};
 use crate::{AgentError, Event, EventKind, Result};

@@ -181,10 +181,10 @@ fn deterministic_seed(task_id: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use parking_lot::Mutex;
     use std::collections::{BTreeMap, VecDeque};
     use std::sync::Arc;
     use std::time::Duration;
+    use vibevalley_kit::sync::Mutex;
 
     use serde_json::{Value, json};
 

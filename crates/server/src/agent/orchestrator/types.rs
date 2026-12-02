@@ -2,10 +2,10 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use arc_swap::ArcSwap;
-use parking_lot::Mutex;
 use tokio::sync::Notify;
 use vibevalley_kit::cache::LruCache;
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::Snapshot;
 
 use super::words::Source;
 use crate::agent::tool::Route;
@@ -51,8 +51,8 @@ pub(super) struct Instance {
     pub(super) id: String,
     pub(super) pending: AtomicBool,
     pub(super) more: Arc<Notify>,
-    pub(super) route: Arc<ArcSwap<Route>>,
+    pub(super) route: Arc<Snapshot<Route>>,
     /// The situation it was last shown whole; "" shows it whole again.
-    pub(super) shown: ArcSwap<String>,
+    pub(super) shown: Snapshot<String>,
     pub(super) state: Mutex<InstanceState>,
 }

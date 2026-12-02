@@ -4,10 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use futures_util::{SinkExt as _, StreamExt as _};
-use parking_lot::Mutex;
 use serde_json::{Value, json};
-use tokio_tungstenite::tungstenite::Message as ClientWsMsg;
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::ws::{WsFrame, WsStream};
 use vibevalley_protocol::home::{debug_json_path, read_debug_endpoint};
 use vibevalley_protocol::{
     HostVdpCallPayload, VDP_PROTOCOL_VERSION, VdpCommand, VdpError, VdpLogEntriesResult, VdpLogEntry, VdpLogLevel, VdpNotification, VdpPageFrameEvent,
@@ -259,20 +258,17 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
     assert!(targets.iter().any(|t| t.id == "view:workbench" && t.kind == VdpTargetKind::View));
 
     // 5. WebSocket JSON-RPC round-trip: Target.list, Target.attach, Shell.getState, Shell.navigate, Log.enable + live events.
-    let (mut ws, _) = tokio_tungstenite::connect_async(info.ws_url_with_token()).await.expect("connect WS");
+    let mut ws = vibevalley_kit::ws::connect(info.ws_url_with_token()).connect().await.expect("connect WS");
 
-    async fn rpc(
-        ws: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
-        req: VdpRequest,
-    ) -> vibevalley_protocol::VdpResponse {
-        ws.send(ClientWsMsg::Text(serde_json::to_string(&req).unwrap().into())).await.unwrap();
+    async fn rpc(ws: &mut WsStream, req: VdpRequest) -> vibevalley_protocol::VdpResponse {
+        ws.send_text(serde_json::to_string(&req).unwrap()).await.unwrap();
         loop {
-            let frame = tokio::time::timeout(Duration::from_secs(3), ws.next())
+            let frame = tokio::time::timeout(Duration::from_secs(3), ws.recv())
                 .await
                 .expect("WS response timeout")
                 .expect("WS open")
                 .expect("WS frame ok");
-            if let ClientWsMsg::Text(text) = frame
+            if let WsFrame::Text(text) = frame
                 && let Ok(VdpWireMessage::Response(resp)) = serde_json::from_str::<VdpWireMessage>(&text)
                 && resp.id == req.id
             {
@@ -339,9 +335,9 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
         .unwrap_err();
     assert_eq!(unknown.code, VdpError::METHOD_NOT_FOUND);
 
-    ws.send(ClientWsMsg::Text("{not-json".into())).await.unwrap();
-    let parse_err_frame = tokio::time::timeout(Duration::from_secs(3), ws.next()).await.unwrap().unwrap().unwrap();
-    let ClientWsMsg::Text(parse_err_text) = parse_err_frame else {
+    ws.send_text("{not-json").await.unwrap();
+    let parse_err_frame = tokio::time::timeout(Duration::from_secs(3), ws.recv()).await.unwrap().unwrap().unwrap();
+    let WsFrame::Text(parse_err_text) = parse_err_frame else {
         panic!("expected text frame");
     };
     let VdpWireMessage::Response(parse_err_resp) = serde_json::from_str::<VdpWireMessage>(&parse_err_text).unwrap() else {
@@ -371,8 +367,8 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
         height: Some(820.0),
     }));
 
-    let ev_frame = tokio::time::timeout(Duration::from_secs(3), ws.next()).await.unwrap().unwrap().unwrap();
-    let ClientWsMsg::Text(ev_text) = ev_frame else {
+    let ev_frame = tokio::time::timeout(Duration::from_secs(3), ws.recv()).await.unwrap().unwrap().unwrap();
+    let WsFrame::Text(ev_text) = ev_frame else {
         panic!("expected event text frame");
     };
     let VdpWireMessage::Event(ev) = serde_json::from_str::<VdpWireMessage>(&ev_text).unwrap() else {

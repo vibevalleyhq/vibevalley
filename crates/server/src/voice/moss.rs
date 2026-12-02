@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
-use tokio_util::sync::CancellationToken;
+use vibevalley_kit::sync::CancellationToken;
 pub use vibevalley_realtime::moss::pcm16_to_wav;
 use vibevalley_realtime::moss::{Error, LiveModel, Moss, Setup, ToolCall, TranscribeModel, split_instruction_chunks};
 
@@ -195,7 +195,7 @@ mod tests {
     #[tokio::test]
     async fn the_key_is_asked_over_https_without_opening_a_session() {
         let probe = |answer: Result<(u16, &'static str), FetchError>| async move {
-            let answer = parking_lot::Mutex::new(Some(answer));
+            let answer = vibevalley_kit::sync::Mutex::new(Some(answer));
             HttpProbe(Arc::new(move |r: Request| {
                 assert_eq!(r.url, "https://api.mosi.cn/v1/audio/voices?limit=1");
                 answer.lock().take().unwrap().map(|(status, body)| Response {

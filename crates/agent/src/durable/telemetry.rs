@@ -1,9 +1,9 @@
 //! Metadata-only durable telemetry aligned with `pi-durable`'s `DURABLE_TELEMETRY_SCHEMA`.
 
-use parking_lot::Mutex;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
+use vibevalley_kit::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 

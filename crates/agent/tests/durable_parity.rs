@@ -513,7 +513,7 @@ async fn wal_read_keeps_the_last_committed_snapshot_during_a_paired_write() -> R
     let (held, started) = tokio::sync::oneshot::channel();
     let (allow, await_commit) = tokio::sync::oneshot::channel();
     let writer = store.clone();
-    let writing = tokio::spawn(async move {
+    let writing = vibevalley_kit::task::spawn(async move {
         let mut held = Some(held);
         let mut await_commit = Some(await_commit);
         writer

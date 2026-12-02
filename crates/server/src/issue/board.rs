@@ -11,10 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex as AsyncMutex, broadcast};
 use vibevalley_core::{IssueEvent, Move, status_move};
+use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::sync::{KeyLock, KeyLockGuard};
 use vibevalley_oar::Registry;
 use vibevalley_protocol::{
@@ -257,7 +257,7 @@ pub struct Board {
     pub(super) runtime: Arc<Runtime>,
     pub(super) repos: Option<Arc<Repo>>,
     storage: Option<Arc<Storage>>,
-    thread_port: parking_lot::RwLock<Option<Weak<dyn IssueThreadPort>>>,
+    thread_port: vibevalley_kit::sync::RwLock<Option<Weak<dyn IssueThreadPort>>>,
     pub(super) create_keys: AsyncRequestKeys<AppliedIssue>,
     pub(super) status_keys: AsyncRequestKeys<AppliedIssue>,
     /// Held for short workflow state checks and room reservations so slow
@@ -373,7 +373,7 @@ impl Board {
             runtime,
             repos,
             storage,
-            thread_port: parking_lot::RwLock::new(None),
+            thread_port: vibevalley_kit::sync::RwLock::new(None),
             create_keys: AsyncRequestKeys::new(clock.clone()),
             status_keys: AsyncRequestKeys::new(clock),
             work: AsyncMutex::new(()),

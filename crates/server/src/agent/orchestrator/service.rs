@@ -2,12 +2,12 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 
 use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 use vibevalley_agent::ai::CancelToken;
 use vibevalley_agent::durable::Error as DurableError;
 use vibevalley_agent::{ChatRequest, Delta, Message, ModelClient, RoutedModelClient};
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{
     Actor, AgentRole, ApiError, BizCode, ChannelType, NoticeLevel, Outcome, Phase, ProviderScene, SessionApproval, SessionApprovalListInput,
     SessionApprovalResolveInput, SessionCompactResult, SessionController, SessionEval, SessionEvalRequest, SessionRunCodeInput, SessionRunCodeResult,
@@ -403,7 +403,7 @@ impl Orchestrator {
             let mut state = self.state.lock();
             batch.iter().filter_map(|i| i.port.as_ref().and_then(|p| state.ports.remove(p))).collect()
         };
-        me.route.store(Arc::new(route.clone()));
+        me.route.set(route.clone());
         let cannot_reason = if self.client.is_none() && !self.setting.has_any_chat_key() {
             Some(vibevalley_i18n::t("server.orchestrator.noKey", &[]))
         } else {

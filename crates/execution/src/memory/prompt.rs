@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
+use vibevalley_kit::sync::Snapshot;
 use vibevalley_protocol::MemorySearch;
 
 use super::rules as m;
@@ -19,7 +19,7 @@ impl Memory {
             store: self.clone(),
             agent: agent.into(),
             by,
-            cached_prompt: ArcSwap::from_pointee(cached),
+            cached_prompt: Snapshot::new(cached),
         })
     }
 
@@ -52,7 +52,7 @@ struct AgentMemory {
     store: Arc<Memory>,
     agent: String,
     by: By,
-    cached_prompt: ArcSwap<String>,
+    cached_prompt: Snapshot<String>,
 }
 
 impl vibevalley_agent::extensions::memory::MemoryPort for AgentMemory {
@@ -69,7 +69,7 @@ impl vibevalley_agent::extensions::memory::MemoryPort for AgentMemory {
                 by: self.by.clone(),
             };
             self.store.write_async(&note).await.map(|_| ()).map_err(|e| e.message)?;
-            self.cached_prompt.store(Arc::new(self.store.render_prompt(&self.agent).await));
+            self.cached_prompt.set(self.store.render_prompt(&self.agent).await);
             Ok(())
         })
     }
@@ -92,7 +92,7 @@ impl vibevalley_agent::extensions::memory::MemoryPort for AgentMemory {
                 .filter(|l| !users.contains(l) && !l.strip_prefix(m::FROM_USER).is_some_and(|rest| users.contains(rest.trim())))
                 .collect();
             let lines = self.store.rewrite_async(&self.agent, &notes, self.by.clone()).await.map_err(|e| e.message)?;
-            self.cached_prompt.store(Arc::new(self.store.render_prompt(&self.agent).await));
+            self.cached_prompt.set(self.store.render_prompt(&self.agent).await);
             Ok(lines)
         })
     }

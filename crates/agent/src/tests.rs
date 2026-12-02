@@ -1,8 +1,8 @@
-use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;
+use vibevalley_kit::sync::Mutex;
 
 use serde_json::{Value, json};
 
@@ -404,7 +404,7 @@ async fn abort_stops_before_the_next_step() {
                 if matches!(e, AgentEvent::ToolEnd { .. }) {
                     let h = harness_abort.clone();
                     let c = conv_abort.clone();
-                    tokio::spawn(async move {
+                    vibevalley_kit::task::spawn(async move {
                         let _ = h.abort_conversation(&c).await;
                     });
                 }
@@ -846,8 +846,8 @@ async fn deepseek_live_tool_turn() {
 }
 
 mod kit_tests {
-    use parking_lot::Mutex;
     use std::sync::Arc;
+    use vibevalley_kit::sync::Mutex;
 
     use serde_json::json;
 

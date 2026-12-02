@@ -44,7 +44,7 @@ struct ShellDebugInner {
 /// Lightweight GPUI shell state snapshot exposed to `Server::host_debug()`.
 #[derive(Clone)]
 pub struct ShellDebugHandle {
-    inner: Arc<parking_lot::RwLock<ShellDebugInner>>,
+    inner: Arc<vibevalley_kit::sync::RwLock<ShellDebugInner>>,
 }
 
 impl gpui::Global for ShellDebugHandle {}
@@ -67,7 +67,7 @@ fn parse_loopback_port(url: &str) -> Option<u16> {
 impl ShellDebugHandle {
     pub fn new() -> Self {
         Self {
-            inner: Arc::new(parking_lot::RwLock::new(ShellDebugInner {
+            inner: Arc::new(vibevalley_kit::sync::RwLock::new(ShellDebugInner {
                 routes: vibevalley_protocol::DebugRouteState {
                     current: Some("/issues".into()),
                     native_workspace: Some(false),

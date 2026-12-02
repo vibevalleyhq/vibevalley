@@ -157,7 +157,7 @@ pub trait Runtime: Send + Sync {
             let Some(host) = host else {
                 return Ok(None);
             };
-            tokio::task::spawn_blocking(move || super::mcp_install::list_host_mcp_servers(host))
+            vibevalley_kit::task::spawn_blocking(move || super::mcp_install::list_host_mcp_servers(host))
                 .await
                 .map_err(|e| AgentError::Io(e.to_string()))?
                 .map(Some)

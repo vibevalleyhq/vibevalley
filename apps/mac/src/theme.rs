@@ -285,7 +285,7 @@ impl Ui {
 mod tests {
     use std::ffi::OsString;
 
-    use parking_lot::Mutex;
+    use vibevalley_kit::sync::Mutex;
 
     use super::*;
 

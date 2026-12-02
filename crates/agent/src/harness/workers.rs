@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use parking_lot::Mutex;
+use vibevalley_kit::sync::Mutex;
 
 use crate::core::engine::{ATTACHED_SIGNAL, BrainProvider};
 use crate::core::events::{AgentEvent, Brain};

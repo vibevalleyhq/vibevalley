@@ -2,10 +2,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::body::Bytes;
 use vibevalley_kit::web::http::{HeaderMap, StatusCode, Uri, header};
@@ -26,7 +26,7 @@ async fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let guard = cancel.clone().drop_guard();
-    tokio::spawn(async move {
+    vibevalley_kit::task::spawn(async move {
         let _ = vibevalley_kit::web::serve(listener, router)
             .with_graceful_shutdown(cancel.cancelled_owned())
             .await;

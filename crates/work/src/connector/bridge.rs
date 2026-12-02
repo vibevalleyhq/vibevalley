@@ -7,15 +7,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
 use vibevalley_kit::core::{ExponentialBackoff, RetryPolicy};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 
 use super::adapter::{App, AppFailed, ConnectorHost, ConnectorStore, FailedKind, Inbound, InboundDispatch, LoginIo, Progress, Receiving};
@@ -1083,11 +1083,11 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
 
-    use parking_lot::Mutex;
-    use tokio_util::sync::CancellationToken;
     use vibevalley_core::SliceMask;
     use vibevalley_kit::core::Clock as _;
     use vibevalley_kit::core::time::ManualClock;
+    use vibevalley_kit::sync::CancellationToken;
+    use vibevalley_kit::sync::Mutex;
     use vibevalley_kit::task::TaskGroup;
     use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorStatus};
 

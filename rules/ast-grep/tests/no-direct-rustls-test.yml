@@ -1,0 +1,10 @@
+id: no-direct-rustls
+valid:
+  - |
+    use vibevalley_kit::net::install_default_tls;
+    fn init() { install_default_tls(); }
+invalid:
+  - |
+    use rustls::crypto::ring;
+  - |
+    fn init() { let _ = rustls::crypto::ring::default_provider().install_default(); }

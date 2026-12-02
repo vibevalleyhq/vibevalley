@@ -34,7 +34,7 @@ fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
 }
 
 fn http_agent() -> vibevalley_kit::http::blocking::Client {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    vibevalley_kit::net::install_default_tls();
     vibevalley_kit::http::blocking::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(5))

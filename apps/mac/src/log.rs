@@ -167,8 +167,8 @@ pub fn build_diagnostic_report(failure: Option<&StartupFailure>, extra_note: Opt
 mod tests {
     use std::sync::Arc;
 
-    use parking_lot::Mutex;
     use tracing_subscriber::layer::SubscriberExt as _;
+    use vibevalley_kit::sync::Mutex;
     use vibevalley_kit::trace::{DEFAULT_LOG_FILTER, LogTarget, RotatingFileLayer, RotatingLogConfig, RotatingLogSink};
 
     use super::*;

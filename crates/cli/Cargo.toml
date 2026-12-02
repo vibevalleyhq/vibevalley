@@ -25,20 +25,15 @@ eval = ["dep:vibevalley-agent"]
 [dependencies]
 base64 = { workspace = true }
 clap = { workspace = true }
-futures-util = { workspace = true }
 jiff = { workspace = true }
-parking_lot = { workspace = true }
-rustls = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
-tokio-tungstenite = { workspace = true }
-tokio-util = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 vibevalley-agent = { workspace = true, optional = true }
 vibevalley-core = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net-client", "net-web"] }
+vibevalley-kit = { workspace = true, features = ["net-client", "net-web", "net-ws"] }
 vibevalley-note = { workspace = true }
 vibevalley-oar = { workspace = true }
 vibevalley-protocol = { workspace = true }

@@ -511,7 +511,7 @@ mod tests {
         use std::sync::{Arc, Mutex};
 
         use serde_json::Value;
-        use tokio_util::sync::CancellationToken;
+        use vibevalley_kit::sync::CancellationToken;
         use vibevalley_kit::web::Router;
         use vibevalley_kit::web::body::Bytes;
         use vibevalley_kit::web::http::{HeaderMap, StatusCode};
@@ -547,7 +547,7 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
 

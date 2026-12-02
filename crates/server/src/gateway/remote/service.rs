@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use hmac::{Hmac, KeyInit, Mac};
-use parking_lot::Mutex;
 use sha2::Sha256;
 use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_i18n::t;
@@ -13,6 +12,7 @@ use vibevalley_kit::core::constant_time_eq;
 use vibevalley_kit::net::gateway::remote::{
     PairingConfig, PairingError, PairingStore, build_pair_deep_link, generate_prefixed_token, hash_token, verify_token_format,
 };
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     ApiError, BizCode, Caller, Millis, RemoteDeviceRevokeRequest, RemoteDeviceRotateResult, RemoteDeviceSummary, RemoteEnableRequest, RemoteMediaSignRequest,
     RemoteMediaSignResult, RemotePairCode, RemotePairExchangeRequest, RemotePairExchangeResult, RemotePlatform, RemoteStatus, RemoteWhoami,

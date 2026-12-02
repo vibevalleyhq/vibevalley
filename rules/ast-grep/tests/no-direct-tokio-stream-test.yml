@@ -1,0 +1,10 @@
+id: no-direct-tokio-stream
+valid:
+  - |
+    use vibevalley_kit::web::sse::{BroadcastStream, ReceiverStream};
+    use vibevalley_kit::stream::StreamExt;
+invalid:
+  - |
+    use tokio_stream::wrappers::BroadcastStream;
+  - |
+    fn wrap<T>(rx: T) { let _ = tokio_stream::wrappers::ReceiverStream::new(rx); }

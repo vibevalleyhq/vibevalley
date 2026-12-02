@@ -17,6 +17,7 @@ net-client = ["dep:futures-util", "dep:reqwest", "dep:url"]
 net-client-blocking = ["net-client", "reqwest/blocking"]
 net-gateway = ["dep:futures-util", "dep:percent-encoding", "dep:tokio-stream", "dep:url", "dep:uuid"]
 net-web = ["dep:axum", "dep:futures-util", "dep:tokio-stream"]
+net-ws = ["dep:futures-util", "dep:tokio-tungstenite"]
 
 [dependencies]
 arc-swap = { workspace = true }
@@ -41,6 +42,7 @@ subtle = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = { workspace = true, optional = true }
+tokio-tungstenite = { workspace = true, optional = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use parking_lot::Mutex;
+use vibevalley_kit::sync::Mutex;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

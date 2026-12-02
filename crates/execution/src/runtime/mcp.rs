@@ -210,7 +210,7 @@ impl Runtime {
     }
 
     pub async fn list_host_mcp_servers_endpoint_async(&self, input: McpServerListInput) -> std::result::Result<McpServerListResult, ApiError> {
-        vibevalley_kit::trace::spawn_blocking_traced(move || build_host_server_list(input.host))
+        vibevalley_kit::task::spawn_blocking(move || build_host_server_list(input.host))
             .await
             .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?
     }
@@ -220,7 +220,7 @@ impl Runtime {
         let host = input.host;
         let previous_name = input.previous_name.clone();
         let enabled = input.enabled;
-        vibevalley_kit::trace::spawn_blocking_traced(move || {
+        vibevalley_kit::task::spawn_blocking(move || {
             upsert_host_mcp_entry(to_oar_host(host), previous_name.as_deref(), &config, enabled).map_err(map_error)?;
             build_host_server_list(host)
         })
@@ -232,7 +232,7 @@ impl Runtime {
         let host = input.host;
         let name = input.name;
         let enabled = input.enabled;
-        vibevalley_kit::trace::spawn_blocking_traced(move || {
+        vibevalley_kit::task::spawn_blocking(move || {
             set_host_mcp_server_enabled(to_oar_host(host), &name, enabled).map_err(map_error)?;
             build_host_server_list(host)
         })
@@ -243,7 +243,7 @@ impl Runtime {
     pub async fn remove_host_mcp_server_endpoint_async(&self, input: McpServerRemoveInput) -> std::result::Result<McpServerListResult, ApiError> {
         let host = input.host;
         let name = input.name;
-        vibevalley_kit::trace::spawn_blocking_traced(move || {
+        vibevalley_kit::task::spawn_blocking(move || {
             remove_host_mcp_server(to_oar_host(host), &name).map_err(map_error)?;
             build_host_server_list(host)
         })

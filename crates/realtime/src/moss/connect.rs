@@ -3,23 +3,15 @@
 
 use std::time::Duration;
 
-use futures_util::stream::{SplitSink, SplitStream};
-use futures_util::{SinkExt, StreamExt};
-use tokio::net::TcpStream;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::{self, Message};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-use tokio_util::sync::CancellationToken;
 use vibevalley_kit::core::Secret;
-use vibevalley_kit::net::outbound::install_tls;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::ws::{WsError, WsFrame, WsReceiver, WsSender};
 
 use super::error::{ApiError, Error};
 use super::live::LiveFrame;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
-
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Close codes MOSS documents.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,57 +52,50 @@ pub enum Incoming {
     Closed(Closed),
 }
 
-pub struct LiveWriter(SplitSink<Socket, Message>);
+pub struct LiveWriter(WsSender);
 
-pub struct LiveReader(SplitStream<Socket>);
+pub struct LiveReader(WsReceiver);
 
 /// Opens `url` with the key in the `Authorization` header; MOSS refuses keys in the query.
 pub async fn connect_async(url: &str, key: &Secret, cancel: &CancellationToken) -> Result<(LiveWriter, LiveReader), Error> {
-    install_tls();
-    let mut request = url
-        .into_client_request()
-        .map_err(|e| Error::Network(format!("invalid MOSS Live address: {e}")))?;
-    let bearer = format!("Bearer {}", key.expose())
-        .parse()
-        .map_err(|_| Error::Network("the MOSS key is not a valid header value".into()))?;
-    request.headers_mut().insert("authorization", bearer);
-    let socket = tokio::select! {
-        biased;
-        () = cancel.cancelled() => return Err(Error::Cancelled),
-        result = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(request)) => match result {
-            Err(_) => return Err(Error::Timeout),
-            Ok(Ok((socket, _))) => socket,
-            Ok(Err(tungstenite::Error::Http(response))) => {
-                let body = response.body().as_deref().unwrap_or_default().to_vec();
-                return Err(Error::Api(ApiError::from_response(response.status().as_u16(), &body)));
-            }
-            Ok(Err(e)) => return Err(Error::Network(format!("MOSS Live connection failed: {e}"))),
-        },
-    };
+    let socket = vibevalley_kit::ws::connect(url)
+        .bearer_token(key)
+        .timeout(CONNECT_TIMEOUT)
+        .cancel(cancel)
+        .connect()
+        .await
+        .map_err(|err| match err {
+            WsError::InvalidUrl(e) => Error::Network(format!("invalid MOSS Live address: {e}")),
+            WsError::InvalidHeader(_) => Error::Network("the MOSS key is not a valid header value".into()),
+            WsError::Cancelled => Error::Cancelled,
+            WsError::Timeout => Error::Timeout,
+            WsError::Http { status, body } => Error::Api(ApiError::from_response(status, &body)),
+            WsError::Transport(e) => Error::Network(format!("MOSS Live connection failed: {e}")),
+        })?;
     let (writer, reader) = socket.split();
     Ok((LiveWriter(writer), LiveReader(reader)))
 }
 
 impl LiveWriter {
     pub async fn send_async(&mut self, frame: &LiveFrame) -> Result<(), Error> {
-        self.write(Message::text(frame.to_json())).await
-    }
-
-    /// One tagged uplink frame from [`super::Session::push_mic`].
-    pub async fn send_binary_async(&mut self, frame: Vec<u8>) -> Result<(), Error> {
-        self.write(Message::binary(frame)).await
-    }
-
-    pub async fn close_async(mut self) {
-        let _ = tokio::time::timeout(Duration::from_millis(500), self.0.close()).await;
-    }
-
-    async fn write(&mut self, message: Message) -> Result<(), Error> {
-        match tokio::time::timeout(SEND_TIMEOUT, self.0.send(message)).await {
+        match tokio::time::timeout(SEND_TIMEOUT, self.0.send_text(frame.to_json())).await {
             Err(_) => Err(Error::Timeout),
             Ok(Err(e)) => Err(Error::Network(format!("MOSS Live send failed: {e}"))),
             Ok(Ok(())) => Ok(()),
         }
+    }
+
+    /// One tagged uplink frame from [`super::Session::push_mic`].
+    pub async fn send_binary_async(&mut self, frame: Vec<u8>) -> Result<(), Error> {
+        match tokio::time::timeout(SEND_TIMEOUT, self.0.send_binary(frame)).await {
+            Err(_) => Err(Error::Timeout),
+            Ok(Err(e)) => Err(Error::Network(format!("MOSS Live send failed: {e}"))),
+            Ok(Ok(())) => Ok(()),
+        }
+    }
+
+    pub async fn close_async(mut self) {
+        let _ = tokio::time::timeout(Duration::from_millis(500), self.0.close()).await;
     }
 }
 
@@ -118,21 +103,18 @@ impl LiveReader {
     /// Next text or audio frame; pings are answered by the socket on the next write.
     pub async fn recv_async(&mut self) -> Result<Incoming, Error> {
         loop {
-            match self.0.next().await {
-                Some(Ok(Message::Text(text))) => return Ok(Incoming::Text(text.as_str().to_owned())),
-                Some(Ok(Message::Binary(bytes))) => return Ok(Incoming::Audio(bytes.into())),
-                Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_))) => {}
-                Some(Ok(Message::Close(frame))) => {
+            match self.0.recv().await {
+                Some(Ok(WsFrame::Text(text))) => return Ok(Incoming::Text(text)),
+                Some(Ok(WsFrame::Binary(bytes))) => return Ok(Incoming::Audio(bytes)),
+                Some(Ok(WsFrame::Ping(_) | WsFrame::Pong(_))) => {}
+                Some(Ok(WsFrame::Close(frame))) => {
                     return Ok(Incoming::Closed(match frame {
                         None => Closed::Dropped,
-                        Some(f) => {
-                            let reason = f.reason.as_str().to_owned();
-                            match u16::from(f.code) {
-                                1008 => Closed::Refused { reason },
-                                1013 => Closed::RetryLater { reason },
-                                code => Closed::Other { code, reason },
-                            }
-                        }
+                        Some(f) => match f.code {
+                            1008 => Closed::Refused { reason: f.reason },
+                            1013 => Closed::RetryLater { reason: f.reason },
+                            code => Closed::Other { code, reason: f.reason },
+                        },
                     }));
                 }
                 None => return Ok(Incoming::Closed(Closed::Dropped)),

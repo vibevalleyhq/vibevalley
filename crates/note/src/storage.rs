@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vibevalley_core::error::internal;
@@ -18,6 +17,7 @@ use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
 use vibevalley_kit::core::time::SharedClock;
 use vibevalley_kit::storage::{LocalFsStorage as LocalFsBackend, StorageBackend, StorageKind};
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, NoteCover, NoteCoverSetRequest, NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NotePreview, NoteType,
 };

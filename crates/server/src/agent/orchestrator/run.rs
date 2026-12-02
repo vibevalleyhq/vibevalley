@@ -42,7 +42,7 @@ impl<'a> Run<'a> {
         let id_owned = id.to_string();
         let root = o.repo.root().to_path_buf();
         let model_owned = model.map(str::to_string);
-        crate::log::spawn_blocking_traced(move || {
+        vibevalley_kit::task::spawn_blocking(move || {
             let file = vibevalley_oar::record::open_file(Some(&path)).ok()??;
             vibevalley_oar::record::Recorder::start(Some(file), ORCHESTRATOR_RUNTIME, &id_owned, &root, model_owned.as_deref())
         })

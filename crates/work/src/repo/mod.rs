@@ -12,5 +12,5 @@ mod stats;
 
 pub use github::{DEFAULT_GITHUB_API_BASE, GitHubApiError, GitHubRest, TokenSource, github_origin, probe_github_async};
 pub use local::{Repo, RepoFolder, good_name, repo_problem};
-pub use publish::{Answer, HostRun, HostedRepo, Network, Publisher, check_repository, hosted_origin};
+pub use publish::{Answer, HostRun, HostedRepo, NetFuture, Network, Publisher, check_repository, hosted_origin};
 pub use stats::{activity_of, contributions_of_async, stack_of};

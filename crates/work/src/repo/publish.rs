@@ -4,7 +4,9 @@
 //! push to the same GitHub or GitLab repository; the base must merge
 //! cleanly and `.vibevalley/check` pass before the push.
 
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +15,7 @@ use vibevalley_core::error::refused as refuse;
 use vibevalley_git::{MergeCheck, Repo};
 use vibevalley_i18n::t;
 use vibevalley_kit::sync::KeyLock;
-use vibevalley_kit::trace::spawn_blocking_traced;
+use vibevalley_kit::task::spawn_blocking;
 use vibevalley_protocol::{ApiError, BizCode, BranchCheck, BranchPublication, BranchPublicationState, PublishPlatform, PullRequestState, Secret, SubmitBranch};
 
 use crate::repo::{GitHubApiError, GitHubRest, TokenSource};
@@ -64,7 +66,7 @@ impl HostRunner {
             }
             Self::Custom(f) => {
                 let f = f.clone();
-                spawn_blocking_traced(move || f(&args)).await.unwrap_or(Answer {
+                spawn_blocking(move || f(&args)).await.unwrap_or(Answer {
                     ok: false,
                     out: String::new(),
                     missing: false,
@@ -74,11 +76,13 @@ impl HostRunner {
     }
 }
 
+pub type NetFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
+
 /// git's network, apart so tests can stand in for a hosted remote.
 pub trait Network: Send + Sync {
-    fn tip(&self, cwd: &Path, url: &str, branch: &str) -> Result<String, String>;
-    fn fetch(&self, cwd: &Path, url: &str, branch: &str) -> Result<(), String>;
-    fn push(&self, cwd: &Path, url: &str, branch: &str, sha: &str) -> Result<(), String>;
+    fn tip<'a>(&'a self, cwd: &'a Path, url: &'a str, branch: &'a str) -> NetFuture<'a, String>;
+    fn fetch<'a>(&'a self, cwd: &'a Path, url: &'a str, branch: &'a str) -> NetFuture<'a, ()>;
+    fn push<'a>(&'a self, cwd: &'a Path, url: &'a str, branch: &'a str, sha: &'a str) -> NetFuture<'a, ()>;
 }
 
 struct Git;
@@ -88,40 +92,47 @@ fn sha_like(s: &str) -> bool {
 }
 
 impl Network for Git {
-    fn tip(&self, cwd: &Path, url: &str, branch: &str) -> Result<String, String> {
-        let head = format!("refs/heads/{branch}");
-        let out = git(cwd, &["ls-remote", "--exit-code", "--refs", "--", url, &head])?;
-        let line = out.trim();
-        let (sha, r) = line.split_once('\t').unwrap_or((line, ""));
-        if !sha_like(sha) || r != head {
-            return Err("Invalid remote ref".into());
-        }
-        Ok(sha.to_string())
+    fn tip<'a>(&'a self, cwd: &'a Path, url: &'a str, branch: &'a str) -> NetFuture<'a, String> {
+        Box::pin(async move {
+            let head = format!("refs/heads/{branch}");
+            let out = git(cwd, &["ls-remote", "--exit-code", "--refs", "--", url, &head]).await?;
+            let line = out.trim();
+            let (sha, r) = line.split_once('\t').unwrap_or((line, ""));
+            if !sha_like(sha) || r != head {
+                return Err("Invalid remote ref".into());
+            }
+            Ok(sha.to_string())
+        })
     }
 
-    fn fetch(&self, cwd: &Path, url: &str, branch: &str) -> Result<(), String> {
-        git(
-            cwd,
-            &["fetch", "--no-tags", "--no-write-fetch-head", "--", url, &format!("refs/heads/{branch}")],
-        )
-        .map(|_| ())
+    fn fetch<'a>(&'a self, cwd: &'a Path, url: &'a str, branch: &'a str) -> NetFuture<'a, ()> {
+        Box::pin(async move {
+            let refspec = format!("refs/heads/{branch}");
+            git(cwd, &["fetch", "--no-tags", "--no-write-fetch-head", "--", url, &refspec])
+                .await
+                .map(|_| ())
+        })
     }
 
-    fn push(&self, cwd: &Path, url: &str, branch: &str, sha: &str) -> Result<(), String> {
-        let refspec = format!("{sha}:refs/heads/{branch}");
-        git(
-            cwd,
-            &["push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--", url, &refspec],
-        )
-        .map(|_| ())
+    fn push<'a>(&'a self, cwd: &'a Path, url: &'a str, branch: &'a str, sha: &'a str) -> NetFuture<'a, ()> {
+        Box::pin(async move {
+            let refspec = format!("{sha}:refs/heads/{branch}");
+            git(
+                cwd,
+                &["push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--", url, &refspec],
+            )
+            .await
+            .map(|_| ())
+        })
     }
 }
 
-fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
-    let repo = Repo::discover(cwd)
+async fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
+    let repo = Repo::discover_async(cwd)
+        .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "not a git repository".to_string())?;
-    let out = repo.run(args).map_err(|e| e.to_string())?;
+    let out = repo.run_async(args).await.map_err(|e| e.to_string())?;
     if out.ok() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -740,21 +751,21 @@ impl Publisher {
             return Err(refused("cwd / sha / title"));
         }
         let cwd = tokio::fs::canonicalize(&req.cwd).await.map_err(|_| refused("cwd"))?;
-        let cwd_for_git = cwd.clone();
-        let (repo, key) = spawn_blocking_traced(move || {
-            let Some(repo) = Repo::discover(&cwd_for_git).map_err(|_| refused("git failed; checkout retained"))? else {
-                return Err(refused("git failed; checkout retained"));
-            };
-            if repo.root() != cwd_for_git {
-                return Err(refused("checkout root"));
-            }
-            let common = vibevalley_git::read::git_common_dir(repo.root()).map_err(|_| refused("git failed; checkout retained"))?;
+        let Some(repo) = Repo::discover_async(&cwd).await.map_err(|_| refused("git failed; checkout retained"))? else {
+            return Err(refused("git failed; checkout retained"));
+        };
+        if repo.root() != cwd {
+            return Err(refused("checkout root"));
+        }
+        let repo_root = repo.root().to_path_buf();
+        let key = spawn_blocking(move || {
+            let common = vibevalley_git::read::git_common_dir(&repo_root).map_err(|_| refused("git failed; checkout retained"))?;
             let key = if common.file_name().is_some_and(|n| n == ".git") {
                 common.parent().unwrap_or(&common)
             } else {
                 &common
             };
-            Ok((repo, key.display().to_string()))
+            Ok::<_, ApiError>(key.display().to_string())
         })
         .await
         .map_err(|_| refused("git failed; checkout retained"))??;
@@ -801,20 +812,9 @@ impl Publisher {
         if req.dry_run == Some(true) {
             return Ok(result);
         }
-        let base_sha = {
-            let network = self.network.clone();
-            let cwd = cwd.to_path_buf();
-            let read = remote.read.clone();
-            let base = req.base.clone();
-            spawn_blocking_traced(move || {
-                let net = |_: String| refused("git failed; checkout retained");
-                let base_sha = network.tip(&cwd, &read, &base).map_err(net)?;
-                network.fetch(&cwd, &read, &base).map_err(net)?;
-                Ok::<_, ApiError>(base_sha)
-            })
-            .await
-            .map_err(|_| refused("git failed; checkout retained"))??
-        };
+        let net = |_: String| refused("git failed; checkout retained");
+        let base_sha = self.network.tip(cwd, &remote.read, &req.base).await.map_err(net)?;
+        self.network.fetch(cwd, &remote.read, &req.base).await.map_err(net)?;
         match repo.merge_check_between_async(&base_sha, &req.sha).await {
             Ok(MergeCheck::Clean | MergeCheck::UpToDate) => {}
             Ok(MergeCheck::Conflicts(_)) => {
@@ -828,26 +828,15 @@ impl Publisher {
             return Err(refused("remote changed during check"));
         }
         verify_unchanged_async(repo, &req.branch, &req.sha).await?;
-        {
-            let network = self.network.clone();
-            let cwd = cwd.to_path_buf();
-            let remote_read = remote.read.clone();
-            let remote_write = remote.write.clone();
-            let branch = req.branch.clone();
-            let base = req.base.clone();
-            let sha = req.sha.clone();
-            spawn_blocking_traced(move || {
-                let net = |_: String| refused("git failed; checkout retained");
-                if network.tip(&cwd, &remote_read, &base).map_err(net)? != base_sha {
-                    return Err(refused("remote changed during check"));
-                }
-                network
-                    .push(&cwd, &remote_write, &branch, &sha)
-                    .map_err(|_| refuse(BizCode::RepoRefused, t("server.repo.publish.pushUnconfirmed", &[("sha", sha.into())])))
-            })
-            .await
-            .map_err(|_| refused("git failed; checkout retained"))??;
+        if self.network.tip(cwd, &remote.read, &req.base).await.map_err(net)? != base_sha {
+            return Err(refused("remote changed during check"));
         }
+        self.network.push(cwd, &remote.write, &req.branch, &req.sha).await.map_err(|_| {
+            refuse(
+                BizCode::RepoRefused,
+                t("server.repo.publish.pushUnconfirmed", &[("sha", req.sha.clone().into())]),
+            )
+        })?;
         let linked = match host.find(&req.branch, &req.base).await {
             Ok(Some(r)) => Ok((r, true)),
             Ok(None) => host.create(req).await.map(|r| (r, false)),

@@ -16,7 +16,7 @@ use vibevalley_protocol::{
 
 use super::Stop;
 use vibevalley_kit::net::outbound::{Fetch, FetchError, ReadError, Request, Response, read_max_until};
-use vibevalley_kit::trace::spawn_blocking_traced;
+use vibevalley_kit::task::spawn_blocking;
 use vibevalley_protocol::{IMAGE_MODELS, MOSS, SPEAKERS_MODELS, SPEECH_MODELS, TRANSCRIPTION_MODELS, UNDERSTANDING_MODELS, VOICE_DESIGN_MODELS};
 
 /// What failed on a vendor call, and whether the call may have taken effect.
@@ -105,7 +105,7 @@ pub fn read_max(body: &mut dyn Read, max: usize, stop: Option<&Stop>) -> Result<
 }
 
 async fn read_body_async(mut body: Box<dyn Read + Send>, max: usize, stop: Option<Stop>) -> Result<Vec<u8>, VendorError> {
-    spawn_blocking_traced(move || read_max(&mut *body, max, stop.as_ref()))
+    spawn_blocking(move || read_max(&mut *body, max, stop.as_ref()))
         .await
         .map_err(|_| VendorError::new(Reason::Network, Outcome::Unknown))?
 }
@@ -871,7 +871,7 @@ impl Moss {
         }
         let mut body_reader = r.body;
         let stop_read = stop.clone();
-        spawn_blocking_traced(move || {
+        spawn_blocking(move || {
             let (mut frame, mut audio, mut count, mut task) = (0i64, 0usize, 0, false);
             let mut done = false;
             sse(
@@ -1066,7 +1066,7 @@ impl Moss {
         }
         let mut body_reader = r.body;
         let stop_read = stop.clone();
-        spawn_blocking_traced(move || {
+        spawn_blocking(move || {
             let (mut count, mut deltas, mut seg_len, mut segs, mut done) = (0, 0usize, 0usize, 0, false);
             let too_large = || StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown));
             sse(

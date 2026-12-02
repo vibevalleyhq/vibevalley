@@ -10,14 +10,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::broadcast;
-use tokio_util::sync::{CancellationToken, DropGuard};
 use vibevalley_kit::http as kit_http;
 #[cfg(test)]
 use vibevalley_kit::http::SseDecoder;
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use vibevalley_protocol::{BizCode, Envelope, LiveEvent, SliceKind};
 use vibevalley_server::gateway::api::{BoxFuture, CallerContext, Server, refusal};
 use vibevalley_server::gateway::bridge::fake::empty_bundle;
@@ -658,15 +658,15 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use futures_util::StreamExt as _;
     use tokio_util::codec::{FramedRead, LinesCodec};
     use tokio_util::io::StreamReader;
+    use vibevalley_kit::stream::StreamExt as _;
     use vibevalley_server::gateway::api::ServerExt;
 
-    use parking_lot::Mutex;
     use serde_json::json;
     use tokio::net::TcpListener;
     use tokio::sync::Notify;
+    use vibevalley_kit::sync::Mutex;
     use vibevalley_kit::web::Router;
     use vibevalley_kit::web::body::{Body, Bytes};
     use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode, Uri, header};
@@ -686,7 +686,7 @@ mod tests {
             let addr = listener.local_addr().unwrap();
             let cancel = CancellationToken::new();
             let guard = cancel.clone().drop_guard();
-            tokio::spawn(async move {
+            vibevalley_kit::task::spawn(async move {
                 let _ = vibevalley_kit::web::serve(listener, router)
                     .with_graceful_shutdown(cancel.cancelled_owned())
                     .await;
@@ -832,7 +832,7 @@ mod tests {
                 Ok::<_, io::Error>(b": ping\r\nid: 7\r\ndata: {\"a\":\r".to_vec()),
                 Ok(b"\ndata: 1}\r\n\r\ndata: second\n\n".to_vec()),
             ];
-            let stream = futures_util::stream::iter(chunks.into_iter().map(|r| r.map(io::Cursor::new)));
+            let stream = vibevalley_kit::stream::iter(chunks.into_iter().map(|r| r.map(io::Cursor::new)));
             let mut lines = FramedRead::new(StreamReader::new(stream), LinesCodec::new());
             let mut acc = SseEventAccumulator::default();
             let mut messages = Vec::new();
@@ -873,12 +873,12 @@ mod tests {
                 let part2 = part2.clone();
                 async move {
                     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, Infallible>>(2);
-                    tokio::spawn(async move {
+                    vibevalley_kit::task::spawn(async move {
                         let _ = tx.send(Ok(Bytes::from(part1))).await;
                         tokio::time::sleep(Duration::from_millis(20)).await;
                         let _ = tx.send(Ok(Bytes::from(part2))).await;
                     });
-                    let stream = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|x| (x, rx)) });
+                    let stream = vibevalley_kit::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|x| (x, rx)) });
                     (StatusCode::OK, [(header::CONTENT_TYPE, "text/event-stream")], Body::from_stream(stream))
                 }
             }),

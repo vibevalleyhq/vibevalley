@@ -8,19 +8,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use futures_util::{SinkExt as _, StreamExt as _};
 use gpui::{App, AppContext as _, Entity, WindowHandle};
-use parking_lot::{Mutex, RwLock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc, oneshot};
-use tokio_util::sync::{CancellationToken, DropGuard};
-use vibevalley_kit::web::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
+use vibevalley_kit::sync::{CancellationToken, DropGuard, Mutex, RwLock};
+use vibevalley_kit::web::extract::ws::{WebSocket, WebSocketUpgrade};
 use vibevalley_kit::web::extract::{FromRequestParts, Query, State};
 use vibevalley_kit::web::http::request::Parts;
 use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
 use vibevalley_kit::web::response::{IntoResponse, Response};
 use vibevalley_kit::web::routing::get;
+use vibevalley_kit::web::ws::{ServerWs, WsFrame};
 use vibevalley_kit::web::{Json, Router};
 use vibevalley_protocol::home::{DebugEndpointGuard, write_debug_endpoint};
 use vibevalley_protocol::{
@@ -328,7 +327,7 @@ impl VdpDispatcher for GpuiVdpDispatcher {
                         },
                         #[cfg(feature = "shot")]
                         GpuiExecResult::PendingShellPng { image, width, height } => {
-                            let shot = tokio::task::spawn_blocking(move || executor::encode_shell_png(image, width, height))
+                            let shot = vibevalley_kit::task::spawn_blocking(move || executor::encode_shell_png(image, width, height))
                                 .await
                                 .map_err(|e| VdpError::internal(format!("screenshot encode task failed: {e}")))??;
                             serde_json::to_value(shot).map_err(|e| VdpError::internal(e.to_string()))
@@ -706,23 +705,30 @@ async fn handle_ws(_auth: VdpAuth, ws: WebSocketUpgrade, State(state): State<Ser
 }
 
 async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: CancellationToken) {
-    let (mut ws_tx, mut ws_rx) = socket.split();
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<WsMessage>();
+    let (mut ws_tx, mut ws_rx) = ServerWs::new(socket).split();
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<WsFrame>();
     let mut events_rx = hub.events_tx.subscribe();
     let owned_sessions = Arc::new(Mutex::new(Vec::<String>::new()));
 
     let writer_shutdown = shutdown.clone();
-    let writer = tokio::spawn(async move {
+    let writer = vibevalley_kit::task::spawn(async move {
         loop {
             tokio::select! {
                 biased;
                 () = writer_shutdown.cancelled() => {
-                    let _ = ws_tx.send(WsMessage::Close(None)).await;
+                    let _ = ws_tx.close().await;
                     break;
                 }
                 msg = out_rx.recv() => {
                     let Some(msg) = msg else { break; };
-                    if ws_tx.send(msg).await.is_err() {
+                    let res = match msg {
+                        WsFrame::Text(text) => ws_tx.send_text(text).await,
+                        WsFrame::Binary(bytes) => ws_tx.send_binary(bytes).await,
+                        WsFrame::Pong(payload) => ws_tx.send_pong(payload).await,
+                        WsFrame::Close(_) => ws_tx.close().await,
+                        WsFrame::Ping(_) => Ok(()),
+                    };
+                    if res.is_err() {
                         break;
                     }
                 }
@@ -734,15 +740,15 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
         tokio::select! {
             biased;
             () = shutdown.cancelled() => break,
-            incoming = ws_rx.next() => {
+            incoming = ws_rx.recv() => {
                 match incoming {
-                    Some(Ok(WsMessage::Text(text))) => {
+                    Some(Ok(WsFrame::Text(text))) => {
                         let req = match serde_json::from_str::<VdpRequest>(&text) {
                             Ok(req) => req,
                             Err(err) => {
                                 let resp = VdpResponse::err(0, VdpError::parse_error(format!("invalid VDP JSON-RPC request: {err}")), None);
                                 if let Ok(wire) = serde_json::to_string(&resp) {
-                                    let _ = out_tx.send(WsMessage::Text(wire.into()));
+                                    let _ = out_tx.send(WsFrame::Text(wire));
                                 }
                                 continue;
                             }
@@ -750,18 +756,18 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
                         let hub = hub.clone();
                         let out = out_tx.clone();
                         let owned = owned_sessions.clone();
-                        tokio::spawn(async move {
+                        vibevalley_kit::task::spawn(async move {
                             let resp = hub.handle_request(req, Some(&owned)).await;
                             if let Ok(wire) = serde_json::to_string(&resp) {
-                                let _ = out.send(WsMessage::Text(wire.into()));
+                                let _ = out.send(WsFrame::Text(wire));
                             }
                         });
                     }
-                    Some(Ok(WsMessage::Ping(payload))) => {
-                        let _ = out_tx.send(WsMessage::Pong(payload));
+                    Some(Ok(WsFrame::Ping(payload))) => {
+                        let _ = out_tx.send(WsFrame::Pong(payload));
                     }
-                    Some(Ok(WsMessage::Close(_))) | None => break,
-                    Some(Ok(WsMessage::Binary(_) | WsMessage::Pong(_))) => {}
+                    Some(Ok(WsFrame::Close(_))) | None => break,
+                    Some(Ok(WsFrame::Binary(_) | WsFrame::Pong(_))) => {}
                     Some(Err(_)) => break,
                 }
             }
@@ -772,7 +778,7 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
                         if (always_forward || hub.log_enabled.load(Ordering::Relaxed))
                             && let Ok(wire) = serde_json::to_string(&event)
                         {
-                            let _ = out_tx.send(WsMessage::Text(wire.into()));
+                            let _ = out_tx.send(WsFrame::Text(wire));
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {}

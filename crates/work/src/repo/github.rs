@@ -5,14 +5,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::now_ms as now;
-use arc_swap::ArcSwap;
-use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
 use vibevalley_kit::http::{Method, client as http_client};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::Snapshot;
 use vibevalley_kit::task::map_bounded;
 #[cfg(test)]
 use vibevalley_kit::task::spawn_blocking;
@@ -393,17 +393,17 @@ struct GitHubCacheInner {
     probe: Option<tokio::task::JoinHandle<()>>,
 }
 
-/// Cached GitHub readiness (`ArcSwap` for lock-free reads), per-repo PR capabilities, and background probe task.
+/// Cached GitHub readiness (`Snapshot` for lock-free reads), per-repo PR capabilities, and background probe task.
 #[derive(Debug)]
 pub(super) struct GitHubCache {
-    status: ArcSwap<Option<GitHubStatus>>,
+    status: Snapshot<Option<GitHubStatus>>,
     inner: Mutex<GitHubCacheInner>,
 }
 
 impl Default for GitHubCache {
     fn default() -> Self {
         Self {
-            status: ArcSwap::from_pointee(None),
+            status: Snapshot::new(None),
             inner: Mutex::new(GitHubCacheInner {
                 capabilities: LruCache::new(REPO_CAPABILITY_CACHE_CAPACITY),
                 probe: None,
@@ -414,7 +414,7 @@ impl Default for GitHubCache {
 
 impl GitHubCache {
     pub(super) fn invalidate(&self) {
-        self.status.store(Arc::new(None));
+        self.status.set(None);
         self.inner.lock().capabilities.clear();
     }
 
@@ -439,7 +439,7 @@ impl GitHubCache {
     }
 
     pub(super) fn set_status_and_capabilities(&self, status: GitHubStatus, next: HashMap<String, PullRequestCapability>) {
-        self.status.store(Arc::new(Some(status)));
+        self.status.set(Some(status));
         let mut inner = self.inner.lock();
         inner.capabilities.clear();
         for (name, cap) in next {

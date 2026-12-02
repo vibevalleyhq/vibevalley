@@ -48,7 +48,7 @@ pub(super) async fn export_html_async(mgr: &Manager, req: &NoteExportHtmlRequest
     let print = req.print.unwrap_or(false);
     let title = row.title.clone();
 
-    let html = crate::log::spawn_blocking_traced(move || {
+    let html = vibevalley_kit::task::spawn_blocking(move || {
         render_doc_html(&DocHtmlInput {
             title: &title,
             blocks: &doc.blocks,

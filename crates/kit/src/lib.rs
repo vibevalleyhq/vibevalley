@@ -35,6 +35,8 @@ pub mod rt;
 pub mod schedule;
 #[cfg(any(feature = "storage-fs", feature = "storage-s3"))]
 pub mod storage;
+#[cfg(any(feature = "net-client", feature = "net-gateway", feature = "net-web", feature = "net-ws"))]
+pub mod stream;
 pub mod sync;
 pub mod task;
 pub mod testing;
@@ -42,6 +44,8 @@ pub mod time;
 pub mod trace;
 #[cfg(feature = "net-web")]
 pub mod web;
+#[cfg(feature = "net-ws")]
+pub mod ws;
 
 use std::sync::Arc;
 use std::time::Duration;

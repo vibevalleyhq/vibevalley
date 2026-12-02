@@ -2,10 +2,10 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
 use vibevalley_agent::extensions::memory::{MemoryPort, Remember, RewriteMemory};
 use vibevalley_agent::resources::skills::{LoadSkill, SkillInfo, scan_skills, skill_index};
 use vibevalley_agent::{Brain, Tool, TypedToolAdapter};
+use vibevalley_kit::sync::Snapshot;
 
 use super::state::Orchestrator;
 use super::types::{Input, Instance};
@@ -69,7 +69,7 @@ impl Orchestrator {
     }
 
     /// Everything it can call: the farm's tools for where it is, its skills and its memory.
-    pub(super) async fn tools_for_async(&self, id: &str, route: &Arc<ArcSwap<Route>>, skills_dir: PathBuf, memory: Arc<dyn MemoryPort>) -> Vec<Box<dyn Tool>> {
+    pub(super) async fn tools_for_async(&self, id: &str, route: &Arc<Snapshot<Route>>, skills_dir: PathBuf, memory: Arc<dyn MemoryPort>) -> Vec<Box<dyn Tool>> {
         let profile = self.profile.agent(id);
         let mut tools = held_for(&self.tool, route, profile.as_ref());
         if let Some(profile) = profile {
@@ -87,7 +87,7 @@ impl Orchestrator {
         tools
     }
 
-    pub(super) async fn brain_at_async(&self, id: &str, route: &Arc<ArcSwap<Route>>, model: &str) -> Brain {
+    pub(super) async fn brain_at_async(&self, id: &str, route: &Arc<Snapshot<Route>>, model: &str) -> Brain {
         let home = self.home.join("agent").join(id);
         let skills_dir = home.join("skills");
         let memory = self.memory.port_async(id, By::Orchestrator).await;
@@ -179,7 +179,7 @@ impl Orchestrator {
     pub(super) async fn input_of_async(&self, me: &Instance, batch: &[Input]) -> String {
         let channel = batch.last().map(|i| i.channel.clone()).unwrap_or_default();
         let situation = self.situation_async(&channel).await;
-        let prev = me.shown.swap(Arc::new(situation.clone()));
+        let prev = me.shown.swap(situation.clone());
         let shown = if prev.is_empty() {
             situation
         } else {

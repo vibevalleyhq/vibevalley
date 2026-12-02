@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
-use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::extract::{DefaultBodyLimit, State};
 use vibevalley_kit::web::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
@@ -71,7 +71,7 @@ impl LocalMcpProxy {
             .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
             .with_state(state);
 
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let _ = vibevalley_kit::web::serve(listener, app)
                 .with_graceful_shutdown(loop_cancel.cancelled_owned())
                 .await;
@@ -215,7 +215,7 @@ mod tests {
         let (state, mut rx) = test_state(cancel);
         let pending = state.pending.clone();
 
-        let resp_task = tokio::spawn(handle_mcp(
+        let resp_task = vibevalley_kit::task::spawn(handle_mcp(
             State(state),
             Uri::from_static("/mcp?x=1"),
             HeaderMap::new(),
@@ -250,7 +250,7 @@ mod tests {
         let (state, mut rx) = test_state(cancel.clone());
         let pending = state.pending.clone();
 
-        let resp_task = tokio::spawn(handle_mcp(State(state), Uri::from_static("/mcp"), HeaderMap::new(), "{}".into()));
+        let resp_task = vibevalley_kit::task::spawn(handle_mcp(State(state), Uri::from_static("/mcp"), HeaderMap::new(), "{}".into()));
 
         let req_id = match rx.recv().await.expect("MachineMcpRequest sent") {
             MachineWireFrame::MachineMcpRequest(req) => req.request_id,

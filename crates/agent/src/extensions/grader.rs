@@ -351,7 +351,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use parking_lot::Mutex;
+    use vibevalley_kit::sync::Mutex;
 
     use super::*;
     use crate::ai::types::{Completion, Delta, FinishReason, Usage};

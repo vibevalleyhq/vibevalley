@@ -79,7 +79,7 @@ fn hashed_cover(asset_path: &Value, ext: &str) -> String {
 }
 
 fn rpc(url: &str, token: Option<&str>, id: i64, method: &str, params: Value) -> Value {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
     let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
     let mut req = client.post(url).json(&body);

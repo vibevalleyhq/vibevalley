@@ -29,6 +29,11 @@ pub enum BoundaryRule {
     NoEntityShadowCache,
     NoDirectReqwest,
     NoDirectAxum,
+    NoDirectTokioTungstenite,
+    NoDirectParkingLot,
+    NoDirectArcSwap,
+    NoDirectTokioStream,
+    NoDirectRustls,
 }
 
 impl BoundaryRule {
@@ -50,6 +55,11 @@ impl BoundaryRule {
             Self::NoEntityShadowCache => "no-entity-shadow-cache",
             Self::NoDirectReqwest => "no-direct-reqwest",
             Self::NoDirectAxum => "no-direct-axum",
+            Self::NoDirectTokioTungstenite => "no-direct-tokio-tungstenite",
+            Self::NoDirectParkingLot => "no-direct-parking-lot",
+            Self::NoDirectArcSwap => "no-direct-arc-swap",
+            Self::NoDirectTokioStream => "no-direct-tokio-stream",
+            Self::NoDirectRustls => "no-direct-rustls",
         }
     }
 }
@@ -536,6 +546,43 @@ fn check_no_direct_third_party_cargo_toml(file_path: &str, raw: &str, violations
     if !(file_path.starts_with("crates/") || file_path.starts_with("apps/")) {
         return;
     }
+    const FORBIDDEN_DEPS: &[(BoundaryRule, &str, &str)] = &[
+        (
+            BoundaryRule::NoDirectReqwest,
+            "reqwest",
+            "Use `vibevalley_kit::http` (`features = [\"net-client\"]` or `[\"net-client-blocking\"]`) instead of depending on `reqwest` directly.",
+        ),
+        (
+            BoundaryRule::NoDirectAxum,
+            "axum",
+            "Use `vibevalley_kit::web` (`features = [\"net-web\"]`) instead of depending on `axum` directly.",
+        ),
+        (
+            BoundaryRule::NoDirectTokioTungstenite,
+            "tokio-tungstenite",
+            "Use `vibevalley_kit::ws` (`features = [\"net-ws\"]`) or `vibevalley_kit::web::ws` (`features = [\"net-web\"]`) instead of depending on `tokio-tungstenite` directly.",
+        ),
+        (
+            BoundaryRule::NoDirectParkingLot,
+            "parking_lot",
+            "Use `vibevalley_kit::sync::{Mutex, RwLock}` instead of depending on `parking_lot` directly.",
+        ),
+        (
+            BoundaryRule::NoDirectArcSwap,
+            "arc-swap",
+            "Use `vibevalley_kit::sync::Snapshot` instead of depending on `arc-swap` directly.",
+        ),
+        (
+            BoundaryRule::NoDirectTokioStream,
+            "tokio-stream",
+            "Use `vibevalley_kit::web::sse` (`features = [\"net-web\"]`) or `vibevalley_kit::stream` instead of depending on `tokio-stream` directly.",
+        ),
+        (
+            BoundaryRule::NoDirectRustls,
+            "rustls",
+            "Use `vibevalley_kit::net::install_default_tls()` instead of depending on `rustls` directly.",
+        ),
+    ];
     let index = LineIndex::new(raw);
     for (idx, line) in raw.lines().enumerate() {
         let trimmed = line.trim_start();
@@ -544,38 +591,29 @@ fn check_no_direct_third_party_cargo_toml(file_path: &str, raw: &str, violations
         }
         let code_part = trimmed.split('#').next().unwrap_or("");
         let dep_key = code_part.split_once('=').map(|(k, _)| k.trim());
-        let is_reqwest_dep = dep_key.is_some_and(|k| k == "reqwest" || k.starts_with("reqwest."))
-            || code_part.contains("dep:reqwest")
-            || code_part.contains("\"reqwest\"")
-            || code_part.contains("\"reqwest/")
-            || code_part.contains("package = \"reqwest\"")
-            || code_part.contains("package=\"reqwest\"");
-        if is_reqwest_dep {
-            violations.push(BoundaryViolation {
-                rule: BoundaryRule::NoDirectReqwest,
-                file: file_path.to_owned(),
-                line: idx + 1,
-                message: format!("direct `reqwest` dependency is forbidden in `{file_path}` ({})", index.snippet_at(idx + 1)),
-                fix: "Use `vibevalley_kit::http` (`features = [\"net-client\"]` or `[\"net-client-blocking\"]`) instead of depending on `reqwest` directly."
-                    .to_owned(),
-                details: Vec::new(),
-            });
-        }
-        let is_axum_dep = dep_key.is_some_and(|k| k == "axum" || k.starts_with("axum."))
-            || code_part.contains("dep:axum")
-            || code_part.contains("\"axum\"")
-            || code_part.contains("\"axum/")
-            || code_part.contains("package = \"axum\"")
-            || code_part.contains("package=\"axum\"");
-        if is_axum_dep {
-            violations.push(BoundaryViolation {
-                rule: BoundaryRule::NoDirectAxum,
-                file: file_path.to_owned(),
-                line: idx + 1,
-                message: format!("direct `axum` dependency is forbidden in `{file_path}` ({})", index.snippet_at(idx + 1)),
-                fix: "Use `vibevalley_kit::web` (`features = [\"net-web\"]`) instead of depending on `axum` directly.".to_owned(),
-                details: Vec::new(),
-            });
+        for &(rule, crate_name, fix) in FORBIDDEN_DEPS {
+            let dot_prefix = format!("{crate_name}.");
+            let dep_feat = format!("dep:{crate_name}");
+            let quoted_exact = format!("\"{crate_name}\"");
+            let quoted_slash = format!("\"{crate_name}/");
+            let pkg_spaced = format!("package = \"{crate_name}\"");
+            let pkg_tight = format!("package=\"{crate_name}\"");
+            let is_dep = dep_key.is_some_and(|k| k == crate_name || k.starts_with(&dot_prefix))
+                || code_part.contains(&dep_feat)
+                || code_part.contains(&quoted_exact)
+                || code_part.contains(&quoted_slash)
+                || code_part.contains(&pkg_spaced)
+                || code_part.contains(&pkg_tight);
+            if is_dep {
+                violations.push(BoundaryViolation {
+                    rule,
+                    file: file_path.to_owned(),
+                    line: idx + 1,
+                    message: format!("direct `{crate_name}` dependency is forbidden in `{file_path}` ({})", index.snippet_at(idx + 1)),
+                    fix: fix.to_owned(),
+                    details: Vec::new(),
+                });
+            }
         }
     }
 }
@@ -1977,11 +2015,11 @@ mod tests {
     }
 
     #[test]
-    fn enforces_no_direct_reqwest_and_axum_outside_kit() {
+    fn enforces_no_direct_kit_owned_third_party_deps_outside_kit() {
         let clean = vec![
             sf(
                 "crates/kit/Cargo.toml",
-                "[dependencies]\naxum = { workspace = true, optional = true }\nreqwest = { workspace = true, optional = true }\n",
+                "[dependencies]\naxum = { workspace = true, optional = true }\nreqwest = { workspace = true, optional = true }\ntokio-tungstenite = { workspace = true, optional = true }\nparking_lot = { workspace = true }\narc-swap = { workspace = true }\ntokio-stream = { workspace = true, optional = true }\nrustls = { workspace = true }\n",
             ),
             sf(
                 "crates/agent/Cargo.toml",
@@ -1989,11 +2027,11 @@ mod tests {
             ),
             sf(
                 "crates/server/Cargo.toml",
-                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\", \"net-web\"] }\n",
+                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\", \"net-web\", \"net-ws\"] }\n",
             ),
             sf(
                 "apps/mac/Cargo.toml",
-                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\", \"net-web\"] }\n",
+                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\", \"net-web\", \"net-ws\"] }\n",
             ),
         ];
         assert!(audit_files(&clean).is_empty());
@@ -2001,12 +2039,15 @@ mod tests {
         let dirty = vec![
             sf(
                 "crates/work/Cargo.toml",
-                "[features]\nservice = [\"dep:reqwest\"]\n[dependencies]\nreqwest = { workspace = true, optional = true }\n",
+                "[features]\nservice = [\"dep:reqwest\"]\n[dependencies]\nreqwest = { workspace = true, optional = true }\narc-swap = { workspace = true }\n",
             ),
-            sf("crates/server/Cargo.toml", "[dependencies]\naxum = { workspace = true }\n"),
+            sf(
+                "crates/server/Cargo.toml",
+                "[dependencies]\naxum = { workspace = true }\ntokio-stream = { workspace = true }\nrustls = { workspace = true }\n",
+            ),
             sf(
                 "apps/mac/Cargo.toml",
-                "[dependencies]\nreqwest = { workspace = true }\naxum = { workspace = true }\n",
+                "[dependencies]\nreqwest = { workspace = true }\naxum = { workspace = true }\ntokio-tungstenite = { workspace = true }\nparking_lot = { workspace = true }\n",
             ),
         ];
         let violations = audit_files(&dirty);
@@ -2016,9 +2057,14 @@ mod tests {
             vec![
                 "no-direct-reqwest@apps/mac/Cargo.toml:2",
                 "no-direct-axum@apps/mac/Cargo.toml:3",
+                "no-direct-tokio-tungstenite@apps/mac/Cargo.toml:4",
+                "no-direct-parking-lot@apps/mac/Cargo.toml:5",
                 "no-direct-axum@crates/server/Cargo.toml:2",
+                "no-direct-tokio-stream@crates/server/Cargo.toml:3",
+                "no-direct-rustls@crates/server/Cargo.toml:4",
                 "no-direct-reqwest@crates/work/Cargo.toml:2",
                 "no-direct-reqwest@crates/work/Cargo.toml:4",
+                "no-direct-arc-swap@crates/work/Cargo.toml:5",
             ]
         );
     }

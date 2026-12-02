@@ -7,12 +7,12 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use serde::Serialize;
 use tokio::sync::watch;
-use tokio_stream::Stream;
 use vibevalley_core::SliceMask;
 use vibevalley_kit::net::gateway::feed::{FeedChannel, FeedFrame, FeedHub, FeedKey, FeedPublish, FeedSubscription};
+use vibevalley_kit::stream::Stream;
+use vibevalley_kit::sync::Snapshot;
 use vibevalley_protocol::{ApiError, BoardSlice, CollabSlice, FarmFrame, FarmLevel, FarmView, InboxSlice, OpsSlice, STATE_EVERY_MS, SessionsSlice, SliceKind};
 
 use super::task::TaskGroup;
@@ -106,7 +106,7 @@ impl From<FeedFrame> for SliceFrame {
     }
 }
 
-type CleanFarmPair = Arc<ArcSwap<(Arc<str>, Arc<str>)>>;
+type CleanFarmPair = Arc<Snapshot<(Arc<str>, Arc<str>)>>;
 
 /// Pre-encoded `tokio::sync::watch<Arc<str>>` feed for a single state slice.
 pub struct SliceFeed {
@@ -118,7 +118,7 @@ impl SliceFeed {
     fn from_channel(channel: Arc<FeedChannel>, kind: SliceKind) -> Self {
         let clean_farm = (kind == SliceKind::Farm).then(|| {
             let initial = channel.snapshot();
-            Arc::new(ArcSwap::from_pointee((initial.clone(), initial)))
+            Arc::new(Snapshot::new((initial.clone(), initial)))
         });
         Self { channel, clean_farm }
     }
@@ -153,7 +153,7 @@ impl SliceFeed {
     /// so initial subscribers resolve in O(1) without per-subscriber JSON reparsing.
     pub fn record_clean_farm(&self, burst_json: Arc<str>, clean_json: Arc<str>) {
         if let Some(pair) = &self.clean_farm {
-            pair.store(Arc::new((burst_json, clean_json)));
+            pair.set((burst_json, clean_json));
         }
     }
 
@@ -235,7 +235,7 @@ impl SliceSubscription {
     }
 }
 
-fn initial_farm_json(clean_farm: &ArcSwap<(Arc<str>, Arc<str>)>, json: &Arc<str>) -> Arc<str> {
+fn initial_farm_json(clean_farm: &Snapshot<(Arc<str>, Arc<str>)>, json: &Arc<str>) -> Arc<str> {
     let pair = clean_farm.load();
     if Arc::ptr_eq(&pair.0, json) || pair.0.as_ref() == json.as_ref() {
         return pair.1.clone();
@@ -813,10 +813,10 @@ pub mod loom_models {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use futures_util::StreamExt;
-    use parking_lot::Mutex;
     use serde_json::json;
     use tokio::sync::{Notify, oneshot};
+    use vibevalley_kit::stream::StreamExt;
+    use vibevalley_kit::sync::Mutex;
 
     use super::*;
 

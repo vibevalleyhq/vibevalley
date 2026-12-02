@@ -2,8 +2,8 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use parking_lot::Mutex;
 use std::time::Duration;
+use vibevalley_kit::sync::Mutex;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;

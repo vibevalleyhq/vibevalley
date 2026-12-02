@@ -359,7 +359,7 @@ mod workspace_tests {
     struct StubSession {
         id: String,
         tx: mpsc::Sender<Event>,
-        rx: parking_lot::Mutex<Option<mpsc::Receiver<Event>>>,
+        rx: vibevalley_kit::sync::Mutex<Option<mpsc::Receiver<Event>>>,
         aborts: Arc<AtomicUsize>,
         disposes: Arc<AtomicUsize>,
     }
@@ -485,7 +485,7 @@ mod workspace_tests {
                 Ok(Arc::new(StubSession {
                     id: "stub-1".into(),
                     tx,
-                    rx: parking_lot::Mutex::new(Some(rx)),
+                    rx: vibevalley_kit::sync::Mutex::new(Some(rx)),
                     aborts,
                     disposes,
                 }) as Arc<dyn OarSession>)
@@ -769,9 +769,9 @@ mod engine_tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use parking_lot::Mutex;
     use tokio::sync::mpsc;
     use vibevalley_agent::durable::BoxFuture;
+    use vibevalley_kit::sync::Mutex;
     use vibevalley_oar::{
         Capabilities, ContentBlock, ControlAction, ControlOutcome, ControlStatus, Event, EventKind, Installation, ModelInfo, PermissionDecision, Registry,
         Runtime as OarRuntime, Session as OarSession, SessionOptions, SessionStatus, voyage,

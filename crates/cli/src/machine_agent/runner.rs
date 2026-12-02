@@ -3,12 +3,9 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use futures_util::{SinkExt, StreamExt};
-use parking_lot::Mutex;
 use tokio::sync::mpsc;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
-use tokio_util::sync::CancellationToken;
+use vibevalley_kit::sync::{CancellationToken, Mutex};
+use vibevalley_kit::ws::{WsError, WsFrame, WsStream};
 use vibevalley_oar::{McpServer, PermissionMode, RefusableOption, Registry, SessionOptions};
 use vibevalley_protocol::{
     MachineHello, MachineHelloAck, MachineInventory, MachinePong, MachineRuntimeSummary, MachineSessionAck, MachineSessionAttach, MachineSessionInput,
@@ -122,7 +119,6 @@ impl MachineAgent {
     /// Runs the outbound WebSocket connection loop with bounded exponential backoff (`1s..=16s`),
     /// preserving active local OAR sessions across transient disconnects until cancelled or `--once` completes.
     pub async fn run(&self) -> Result<(), Failure> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
         let ws_url = machine_ws_url(&self.config.server_url)?;
         let mut delay = self.config.reconnect_base_delay;
         let max_delay = self.config.reconnect_max_delay.max(delay);
@@ -132,28 +128,15 @@ impl MachineAgent {
                 break;
             }
 
-            let mut request = ws_url
-                .as_str()
-                .into_client_request()
-                .map_err(|e| Failure::usage("InvalidValue", format!("invalid WebSocket URL {ws_url:?}: {e}")))?;
-            if !self.config.token.is_empty() {
-                let header_value = format!("Bearer {}", self.config.token.expose())
-                    .parse()
-                    .map_err(|_| Failure::usage("InvalidValue", "token contains invalid HTTP header characters"))?;
-                request.headers_mut().insert("Authorization", header_value);
-            }
-            request
-                .headers_mut()
-                .insert("X-VibeValley-Client", "machine".parse().expect("valid static header"));
-
-            let connect_result = tokio::select! {
-                biased;
-                () = self.cancel.cancelled() => break,
-                res = tokio_tungstenite::connect_async(request) => res,
-            };
+            let connect_result = vibevalley_kit::ws::connect(ws_url.as_str())
+                .bearer(self.config.token.expose())
+                .header("X-VibeValley-Client", "machine")
+                .cancel(&self.cancel)
+                .connect()
+                .await;
 
             match connect_result {
-                Ok((ws_stream, _)) => {
+                Ok(ws_stream) => {
                     let received_ack = self.drive_connection(ws_stream).await;
                     if received_ack {
                         delay = self.config.reconnect_base_delay;
@@ -162,8 +145,10 @@ impl MachineAgent {
                         break;
                     }
                 }
-                Err(WsError::Http(resp)) if matches!(resp.status().as_u16(), 401 | 403) => {
-                    let status = resp.status().as_u16();
+                Err(WsError::Cancelled) => break,
+                Err(WsError::InvalidUrl(e)) => return Err(Failure::usage("InvalidValue", format!("invalid WebSocket URL {ws_url:?}: {e}"))),
+                Err(WsError::InvalidHeader(_)) => return Err(Failure::usage("InvalidValue", "token contains invalid HTTP header characters")),
+                Err(WsError::Http { status, .. }) if matches!(status, 401 | 403) => {
                     let tag = if status == 401 { "Unauthorized" } else { "Forbidden" };
                     self.shutdown();
                     return Err(Failure {
@@ -196,10 +181,7 @@ impl MachineAgent {
     }
 
     /// Runs a single connected WebSocket lifecycle; returns `true` if `MachineHelloAck` was received.
-    async fn drive_connection<S>(&self, ws_stream: tokio_tungstenite::WebSocketStream<S>) -> bool
-    where
-        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
-    {
+    async fn drive_connection(&self, ws_stream: WsStream) -> bool {
         let (mut ws_sink, mut ws_source) = ws_stream.split();
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<MachineWireFrame>();
         let conn_id = self.transport.install(out_tx.clone());
@@ -220,19 +202,18 @@ impl MachineAgent {
 
         let writer_cancel = self.cancel.child_token();
         let writer_stop = writer_cancel.clone();
-        let writer_task = tokio::spawn(async move {
+        let writer_task = vibevalley_kit::task::spawn(async move {
             loop {
                 tokio::select! {
                     biased;
                     () = writer_stop.cancelled() => {
-                        let _ = ws_sink.send(WsMessage::Close(None)).await;
-                        let _ = ws_sink.flush().await;
+                        let _ = ws_sink.close().await;
                         break;
                     }
                     maybe_frame = out_rx.recv() => {
                         let Some(frame) = maybe_frame else { break };
                         let Ok(text) = serde_json::to_string(&frame) else { continue };
-                        if ws_sink.send(WsMessage::Text(text.into())).await.is_err() {
+                        if ws_sink.send_text(text).await.is_err() {
                             break;
                         }
                     }
@@ -245,7 +226,7 @@ impl MachineAgent {
             let incoming = tokio::select! {
                 biased;
                 () = self.cancel.cancelled() => break,
-                next = ws_source.next() => next,
+                next = ws_source.recv() => next,
             };
             let Some(msg_res) = incoming else {
                 break;
@@ -254,7 +235,7 @@ impl MachineAgent {
                 break;
             };
             match msg {
-                WsMessage::Text(text) => match serde_json::from_str::<MachineWireFrame>(text.as_str()) {
+                WsFrame::Text(text) => match serde_json::from_str::<MachineWireFrame>(&text) {
                     Ok(frame) => {
                         if matches!(frame, MachineWireFrame::MachineHelloAck(_)) {
                             received_ack = true;
@@ -269,8 +250,8 @@ impl MachineAgent {
                         }));
                     }
                 },
-                WsMessage::Ping(_) | WsMessage::Pong(_) | WsMessage::Binary(_) | WsMessage::Frame(_) => {}
-                WsMessage::Close(_) => break,
+                WsFrame::Ping(_) | WsFrame::Pong(_) | WsFrame::Binary(_) => {}
+                WsFrame::Close(_) => break,
             }
         }
 
@@ -347,11 +328,12 @@ impl MachineAgent {
 
         // Spawn off the WS read loop so `MachineMcpResponse` and `MachinePing` keep flowing
         // even when a runtime performs an MCP `initialize` handshake during `runtime.open(...)`.
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let session_id_for_dir = req.session_id.clone();
             let explicit_workdir = req.workdir.clone();
 
-            let prepared = tokio::task::spawn_blocking(move || resolve_session_workdir(&workdir_root, &session_id_for_dir, explicit_workdir.as_deref())).await;
+            let prepared =
+                vibevalley_kit::task::spawn_blocking(move || resolve_session_workdir(&workdir_root, &session_id_for_dir, explicit_workdir.as_deref())).await;
 
             let (workdir, created_neutral) = match prepared {
                 Ok(Ok(pair)) => pair,
@@ -488,7 +470,7 @@ impl MachineAgent {
                 error: None,
             }));
 
-            tokio::spawn(async move {
+            vibevalley_kit::task::spawn(async move {
                 loop {
                     tokio::select! {
                         biased;
@@ -519,7 +501,7 @@ impl MachineAgent {
         };
 
         let transport = self.transport.clone();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let ack = managed.handle_input(&req).await;
             transport.send(MachineWireFrame::MachineSessionAck(ack));
         });
@@ -538,7 +520,7 @@ impl MachineAgent {
         };
 
         let transport = self.transport.clone();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let ack = managed.handle_respond(&req).await;
             transport.send(MachineWireFrame::MachineSessionAck(ack));
         });

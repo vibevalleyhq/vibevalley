@@ -52,7 +52,7 @@ async fn read_paths_bypass_write_mutex_and_use_wal_read_pool() {
     let started = Instant::now();
     let reader_chat = chat.clone();
     let reader_gid = gid.clone();
-    let reader = tokio::spawn(async move {
+    let reader = vibevalley_kit::task::spawn(async move {
         let channels = reader_chat.list_async().await.unwrap();
         assert!(!channels.is_empty());
         let history = reader_chat.history_async(&reader_gid, None, Some(20)).await.unwrap();
@@ -126,7 +126,7 @@ async fn channel_follow_and_reports_emit_reset_when_history_catch_up_fails() {
     // Close DB so history catch-up fails inside the spawned follow/reports tasks.
     ctx.service.close().await;
 
-    let (follow_sink, mut follow_rx) = crate::context::Sink::with_default_capacity(tokio_util::sync::CancellationToken::new());
+    let (follow_sink, mut follow_rx) = crate::context::Sink::with_default_capacity(vibevalley_kit::sync::CancellationToken::new());
     chat.follow(&cid, 0, follow_sink).unwrap();
     let follow_ev: vibevalley_protocol::ChannelEvent = serde_json::from_value(
         tokio::time::timeout(Duration::from_secs(2), follow_rx.recv())
@@ -137,7 +137,7 @@ async fn channel_follow_and_reports_emit_reset_when_history_catch_up_fails() {
     .expect("valid ChannelEvent");
     assert!(matches!(follow_ev, vibevalley_protocol::ChannelEvent::Reset {}));
 
-    let (reports_sink, mut reports_rx) = crate::context::Sink::with_default_capacity(tokio_util::sync::CancellationToken::new());
+    let (reports_sink, mut reports_rx) = crate::context::Sink::with_default_capacity(vibevalley_kit::sync::CancellationToken::new());
     chat.reports(None, reports_sink).unwrap();
     let reports_ev: vibevalley_protocol::ChannelEvent = serde_json::from_value(
         tokio::time::timeout(Duration::from_secs(2), reports_rx.recv())

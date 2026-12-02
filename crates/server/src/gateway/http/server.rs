@@ -2,15 +2,13 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use futures_util::{Stream, StreamExt};
 use serde_json::Value;
 use tokio::task::JoinHandle;
-use tokio_stream::wrappers::BroadcastStream;
-use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
-use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 use vibevalley_kit::core::Secret;
 use vibevalley_kit::net::gateway::remote::generate_prefixed_token;
+use vibevalley_kit::stream::{Stream, StreamExt};
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::body::Bytes;
 use vibevalley_kit::web::extract::{DefaultBodyLimit, Path, Query, Request, State};
@@ -20,6 +18,7 @@ use vibevalley_kit::web::middleware::{self, Next};
 use vibevalley_kit::web::response::sse::{Event, KeepAlive, Sse};
 use vibevalley_kit::web::response::{IntoResponse, Response};
 use vibevalley_kit::web::routing::{get, post};
+use vibevalley_kit::web::sse::{BroadcastStream, BroadcastStreamRecvError, ReceiverStream};
 use vibevalley_protocol::{BizCode, Envelope, SliceKind};
 
 use super::auth::{Authenticated, AuthenticatedQuery, LOCAL_TOKEN_PREFIX, LocalOnly, bearer_token, matches_local_token};
@@ -448,7 +447,7 @@ async fn live(State(state): State<HttpState>, Authenticated(ctx): Authenticated)
         });
         return sse_with_shutdown(stream, state.shutdown);
     }
-    let stream = tokio_stream::wrappers::ReceiverStream::new(state.server.live()).map(|item| {
+    let stream = ReceiverStream::new(state.server.live()).map(|item| {
         let data = serde_json::to_string(&item).unwrap_or_else(|_| "null".into());
         Event::default().data(data)
     });
@@ -618,7 +617,7 @@ async fn issue_watch(State(state): State<HttpState>, Authenticated(ctx): Authent
 async fn open(server: Shared, shutdown: CancellationToken, ctx: CallerContext, name: String, payload: Value) -> Result<Response, Envelope> {
     let (id, rx) = server.clone().subscribe_with_async(ctx, name, payload).await?;
     let guard = Subscription { server, id };
-    let stream = tokio_stream::wrappers::ReceiverStream::new(rx).map(move |item| {
+    let stream = ReceiverStream::new(rx).map(move |item| {
         let _keep = &guard;
         let data = serde_json::to_string(&item).unwrap_or_else(|_| "null".into());
         Event::default().data(data)

@@ -4,7 +4,7 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 
-use parking_lot::RwLock;
+use vibevalley_kit::sync::RwLock;
 
 use serde_json::{Value, json};
 use tokio::sync::mpsc;

@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::error::{LookIn, missing, refused as core_refused};
 use vibevalley_core::repo::github_repository;
 use vibevalley_i18n::t;
-use vibevalley_kit::task::{TaskGroup, map_bounded, spawn_blocking};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::task::{TaskGroup, map_bounded};
 use vibevalley_protocol::{ApiError, BizCode, GitHubAuthMode, GitHubStatus, MAX_RUNNING, MountRepo, NewRepo, PullRequestCapability, RepoSummary, Validation};
 
 use super::github::{
@@ -41,25 +41,27 @@ pub fn repo_problem(req: &NewRepo) -> String {
     String::new()
 }
 
-fn open_repo(cwd: &Path) -> Option<vibevalley_git::Repo> {
-    vibevalley_git::Repo::discover(cwd).ok().flatten()
+async fn open_repo(cwd: &Path) -> Option<vibevalley_git::Repo> {
+    vibevalley_git::Repo::discover_async(cwd).await.ok().flatten()
 }
 
-fn git_raw(cwd: &Path, args: &[&str]) -> Result<vibevalley_git::RawOutput, ApiError> {
-    let repo = open_repo(cwd).ok_or_else(|| refused(format!("{} is not a git repository", cwd.display())))?;
-    repo.run(args).map_err(|e| refused(e.to_string()))
+async fn git_raw(cwd: &Path, args: &[&str]) -> Result<vibevalley_git::RawOutput, ApiError> {
+    let repo = open_repo(cwd)
+        .await
+        .ok_or_else(|| refused(format!("{} is not a git repository", cwd.display())))?;
+    repo.run_async(args).await.map_err(|e| refused(e.to_string()))
 }
 
 /// Git trimmed output, or `""` on failure.
-pub(super) fn git_quiet(cwd: &Path, args: &[&str]) -> String {
-    match git_raw(cwd, args) {
+pub(super) async fn git_quiet(cwd: &Path, args: &[&str]) -> String {
+    match git_raw(cwd, args).await {
         Ok(r) if r.ok() => String::from_utf8_lossy(&r.stdout).trim().to_string(),
         _ => String::new(),
     }
 }
 
-fn git(cwd: &Path, args: &[&str]) -> Result<String, ApiError> {
-    let r = git_raw(cwd, args)?;
+async fn git(cwd: &Path, args: &[&str]) -> Result<String, ApiError> {
+    let r = git_raw(cwd, args).await?;
     if r.ok() {
         Ok(String::from_utf8_lossy(&r.stdout).into_owned())
     } else {
@@ -329,9 +331,7 @@ impl Repo {
     /// Reads the `origin` remote URL of a local repo hint when available.
     pub async fn origin_url_async(&self, repo_ref: &str) -> Option<String> {
         let dir = self.resolve_dir_async(repo_ref).await?;
-        let url = vibevalley_kit::trace::spawn_blocking_traced(move || git_quiet(&dir, &["remote", "get-url", "origin"]))
-            .await
-            .ok()?;
+        let url = git_quiet(&dir, &["remote", "get-url", "origin"]).await;
         let trimmed = url.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
     }
@@ -562,21 +562,7 @@ impl Repo {
     pub async fn summary_async(&self, p: RepoFolder) -> RepoSummary {
         let max_sessions = self.max_sessions();
         let pull_request = self.capability(&p.name);
-        let summary = vibevalley_kit::trace::spawn_blocking_traced(move || summary_of(p, max_sessions, pull_request))
-            .await
-            .unwrap_or_else(|_| RepoSummary {
-                name: String::new(),
-                path: String::new(),
-                git: false,
-                external: false,
-                last: None,
-                max_sessions,
-                pull_request: PullRequestCapability {
-                    available: false,
-                    reason: t("server.repo.notChecked", &[]),
-                },
-                health: None,
-            });
+        let summary = summary_of(p, max_sessions, pull_request).await;
         if !summary.name.is_empty() {
             self.state.lock().health_inputs.insert(summary.name.clone(), summary.last.map(|s| s * 1000));
         }
@@ -607,12 +593,9 @@ impl Repo {
             })
             .collect();
         let summaries: Vec<RepoSummary> = map_bounded(REPO_CONCURRENCY, items, move |(p, pull_request)| async move {
-            spawn_blocking(move || summary_of(p, max_sessions, pull_request)).await.ok()
+            summary_of(p, max_sessions, pull_request).await
         })
-        .await
-        .into_iter()
-        .flatten()
-        .collect();
+        .await;
         let next: BTreeMap<String, Option<i64>> = summaries
             .iter()
             .filter(|s| !s.name.is_empty())
@@ -657,15 +640,10 @@ impl Repo {
                     Err(refused(t("server.repo.cloneFailedGh", &[])))
                 }
             } else {
-                let path = path.clone();
-                vibevalley_kit::trace::spawn_blocking_traced(move || {
-                    vibevalley_git::clone(&url, &path)
-                        .map(|_| ())
-                        .map_err(|_| refused(t("server.repo.cloneFailed", &[])))
-                })
-                .await
-                .map_err(|e| refused(e.to_string()))
-                .and_then(|r| r)
+                vibevalley_git::clone_async(&url, &path)
+                    .await
+                    .map(|_| ())
+                    .map_err(|_| refused(t("server.repo.cloneFailed", &[])))
             }
         } else {
             ensure_under_async(&self.root, &req.name).await.map(|_| ())
@@ -878,18 +856,15 @@ impl Repo {
 }
 
 async fn init_external_git_async(canon: &Path) -> Result<(), ApiError> {
-    let p_git = canon.to_path_buf();
     let initial_short = t("server.repo.commit.initialShort", &[]);
-    vibevalley_kit::trace::spawn_blocking_traced(move || {
-        vibevalley_git::init(&p_git, Some("main")).map_err(|e| refused(reason(&e.to_string())))?;
-        if vibevalley_git::read::head(&p_git).ok().flatten().is_none() {
-            let _ = git_raw(&p_git, &["add", "-A"]);
-            commit(&p_git, &initial_short)?;
-        }
-        Ok::<_, ApiError>(())
-    })
-    .await
-    .map_err(|e| refused(e.to_string()))?
+    let repo = vibevalley_git::init_async(canon, Some("main"))
+        .await
+        .map_err(|e| refused(reason(&e.to_string())))?;
+    if repo.head_async().await.ok().flatten().is_none() {
+        let _ = git_raw(canon, &["add", "-A"]).await;
+        commit(canon, &initial_short).await?;
+    }
+    Ok(())
 }
 
 pub(super) async fn is_dir_or_dir_symlink_async(entry: &tokio::fs::DirEntry) -> bool {
@@ -924,9 +899,9 @@ async fn list_folders_async(root: &Path, pending: &HashSet<String>) -> Vec<RepoF
     out
 }
 
-fn summary_of(p: RepoFolder, max_sessions: i64, pull_request: PullRequestCapability) -> RepoSummary {
+async fn summary_of(p: RepoFolder, max_sessions: i64, pull_request: PullRequestCapability) -> RepoSummary {
     let last = if p.git {
-        seconds_of(&git_quiet(&p.path, &["log", "--all", "-1", "--format=%at"]))
+        seconds_of(&git_quiet(&p.path, &["log", "--all", "-1", "--format=%at"]).await)
     } else {
         0
     };
@@ -954,10 +929,9 @@ async fn ensure_under_async(repos_root: &Path, name: &str) -> Result<PathBuf, Ap
         return Err(refused(t("server.repo.outside", &[])));
     }
     if !tokio::fs::try_exists(path.join(".git")).await.unwrap_or(false) {
-        let p_git = path.clone();
-        vibevalley_kit::trace::spawn_blocking_traced(move || vibevalley_git::init(&p_git, Some("main")).map_err(|e| refused(reason(&e.to_string()))))
+        vibevalley_git::init_async(&path, Some("main"))
             .await
-            .map_err(|e| refused(e.to_string()))??;
+            .map_err(|e| refused(reason(&e.to_string())))?;
         if !tokio::fs::try_exists(path.join(".gitignore")).await.unwrap_or(false) {
             tokio::fs::write(path.join(".gitignore"), GITIGNORE).await.map_err(|e| refused(e.to_string()))?;
         }
@@ -974,38 +948,31 @@ async fn ensure_under_async(repos_root: &Path, name: &str) -> Result<PathBuf, Ap
                 .await
                 .map_err(|e| refused(e.to_string()))?;
         }
-        let p_commit = path.clone();
         let initial = t("server.repo.commit.initial", &[]);
-        vibevalley_kit::trace::spawn_blocking_traced(move || {
-            git(&p_commit, &["add", "-A"])?;
-            commit(&p_commit, &initial)
-        })
-        .await
-        .map_err(|e| refused(e.to_string()))??;
+        git(&path, &["add", "-A"]).await?;
+        commit(&path, &initial).await?;
     } else {
-        let p_check = path.clone();
         let initial_short = t("server.repo.commit.initialShort", &[]);
-        vibevalley_kit::trace::spawn_blocking_traced(move || {
-            if vibevalley_git::read::head(&p_check).ok().flatten().is_none() {
-                commit(&p_check, &initial_short)?;
-            }
-            Ok::<_, ApiError>(())
-        })
-        .await
-        .map_err(|e| refused(e.to_string()))??;
+        let has_head = match open_repo(&path).await {
+            Some(repo) => repo.head_async().await.ok().flatten().is_some(),
+            None => false,
+        };
+        if !has_head {
+            commit(&path, &initial_short).await?;
+        }
     }
     Ok(path)
 }
 
 /// Commits as the user, falling back to the farm author identity.
-fn commit(path: &Path, message: &str) -> Result<(), ApiError> {
-    if git_raw(path, &["commit", "-q", "--allow-empty", "-m", message]).is_ok_and(|r| r.ok()) {
+async fn commit(path: &Path, message: &str) -> Result<(), ApiError> {
+    if git_raw(path, &["commit", "-q", "--allow-empty", "-m", message]).await.is_ok_and(|r| r.ok()) {
         return Ok(());
     }
     let farm = ["-c", "user.name=vibevalley", "-c", "user.email=vibevalley@localhost"];
     let mut args = farm.to_vec();
     args.extend(["commit", "-q", "--allow-empty", "-m", message]);
-    git(path, &args).map(|_| ())
+    git(path, &args).await.map(|_| ())
 }
 
 pub(super) fn repo_ref(id: &str) -> ApiError {
@@ -1171,12 +1138,12 @@ mod tests {
         assert!(good_name("vibevalley") && good_name("a.b-c_d") && !good_name(".x") && !good_name("a b"));
     }
 
-    async fn spawn_github_mock_async(router: vibevalley_kit::web::Router) -> (String, tokio_util::sync::DropGuard) {
+    async fn spawn_github_mock_async(router: vibevalley_kit::web::Router) -> (String, vibevalley_kit::sync::DropGuard) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let _ = vibevalley_kit::web::serve(listener, router)
                 .with_graceful_shutdown(cancel.cancelled_owned())
                 .await;

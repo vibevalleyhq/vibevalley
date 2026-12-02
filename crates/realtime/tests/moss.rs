@@ -1,14 +1,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
-use tokio_util::sync::CancellationToken;
 use vibevalley_kit::core::Secret;
 use vibevalley_kit::net::outbound::{MemoryFetch, MemoryResponse};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::ws::{WsFrame, WsStream};
 use vibevalley_realtime::moss::http::{AudioFormat, Source, Speech, SpeechChunk, TaskState, TranscriptChunk, Transcription};
 use vibevalley_realtime::moss::{Closed, Effect, Error, ErrorCode, Incoming, LiveModel, Moss, Session, Setup, SpeechModel, TranscribeModel};
 
@@ -118,17 +116,11 @@ async fn tasks_poll_to_a_typed_result_and_gone_files_delete_cleanly() {
     assert_eq!(urls, ["https://api.mosi.cn/v1/audio/tasks/t1", "https://api.mosi.cn/v1/files/file-1"]);
 }
 
-#[allow(clippy::result_large_err, reason = "tungstenite's handshake callback signature")]
-fn key_in_header(req: &Request, res: Response) -> Result<Response, ErrorResponse> {
-    assert_eq!(req.headers()["authorization"], "Bearer sk-test");
-    Ok(res)
-}
-
-async fn next_text(ws: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>) -> Value {
+async fn next_text(ws: &mut WsStream) -> Value {
     loop {
-        match ws.next().await.unwrap().unwrap() {
-            Message::Text(t) => return serde_json::from_str(t.as_str()).unwrap(),
-            Message::Binary(_) => {}
+        match ws.recv().await.unwrap().unwrap() {
+            WsFrame::Text(t) => return serde_json::from_str(&t).unwrap(),
+            WsFrame::Binary(_) => {}
             other => panic!("unexpected {other:?}"),
         }
     }
@@ -139,43 +131,36 @@ async fn next_text(ws: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpSt
 async fn a_call_over_a_real_socket_sets_up_plays_and_reports_receipts() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
+    let server = vibevalley_kit::task::spawn(async move {
         let (tcp, _) = listener.accept().await.unwrap();
-        let mut ws = tokio_tungstenite::accept_hdr_async(tcp, key_in_header).await.unwrap();
+        let mut ws = vibevalley_kit::ws::accept_with_headers(tcp, |headers| {
+            assert!(headers.iter().any(|(k, v)| k == "authorization" && v == "Bearer sk-test"));
+        })
+        .await
+        .unwrap();
         let mut actions = Vec::new();
         actions.push(next_text(&mut ws).await["action"].clone());
-        ws.send(Message::text(
-            json!({ "action": "session_attached", "data": { "session_id": "s1", "memory_scope": "session", "delegation": "none" } }).to_string(),
-        ))
-        .await
-        .unwrap();
+        ws.send_text(json!({ "action": "session_attached", "data": { "session_id": "s1", "memory_scope": "session", "delegation": "none" } }).to_string())
+            .await
+            .unwrap();
         actions.push(next_text(&mut ws).await["action"].clone());
-        ws.send(Message::text(r#"{"action":"session.updated","data":{"error":""}}"#)).await.unwrap();
+        ws.send_text(r#"{"action":"session.updated","data":{"error":""}}"#).await.unwrap();
         actions.push(next_text(&mut ws).await["action"].clone());
-        ws.send(Message::text(
-            r#"{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":16000}}}"#,
-        ))
-        .await
-        .unwrap();
-        actions.push(next_text(&mut ws).await["action"].clone());
-        actions.push(next_text(&mut ws).await["action"].clone());
-        ws.send(Message::text(
-            r#"{"action":"response.audio.context","data":{"run_id":"r","turn_id":"t","chunk_id":"c"}}"#,
-        ))
-        .await
-        .unwrap();
-        ws.send(Message::binary(vec![0u8; 640])).await.unwrap();
-        ws.send(Message::text(r#"{"action":"response.audio.done","data":{"run_id":"r","turn_id":"t"}}"#))
+        ws.send_text(r#"{"action":"media.configured","data":{"output_audio":{"format":"pcm16","sample_rate":16000}}}"#)
             .await
             .unwrap();
         actions.push(next_text(&mut ws).await["action"].clone());
         actions.push(next_text(&mut ws).await["action"].clone());
-        ws.send(Message::Close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
-            code: 1013u16.into(),
-            reason: "Session limit".into(),
-        })))
-        .await
-        .unwrap();
+        ws.send_text(r#"{"action":"response.audio.context","data":{"run_id":"r","turn_id":"t","chunk_id":"c"}}"#)
+            .await
+            .unwrap();
+        ws.send_binary(vec![0u8; 640]).await.unwrap();
+        ws.send_text(r#"{"action":"response.audio.done","data":{"run_id":"r","turn_id":"t"}}"#)
+            .await
+            .unwrap();
+        actions.push(next_text(&mut ws).await["action"].clone());
+        actions.push(next_text(&mut ws).await["action"].clone());
+        ws.close_with(1013, "Session limit").await.unwrap();
         actions
     });
 

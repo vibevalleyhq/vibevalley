@@ -6,18 +6,17 @@
 use crate::support::ServerTestExt as _;
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
-use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::Notify;
-use tokio_tungstenite::tungstenite::{self, Message};
-use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::body::Bytes;
 use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode, Uri, header};
+use vibevalley_kit::ws::{WsFrame, WsStream};
 use vibevalley_server::channel::{ChannelEvent, Posting};
 use vibevalley_server::connector::{Options, Vendors};
 use vibevalley_server::{App, Config};
@@ -136,39 +135,42 @@ where
         let base = format!("http://{}", listener.local_addr().unwrap());
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
         (base, guard)
     })
 }
 
-type Socket = tungstenite::WebSocket<TcpStream>;
-
-/// A local WebSocket server, one thread a connection; its URL.
-fn serve_ws(each: impl Fn(Socket) + Send + Sync + 'static) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("ws://{}", listener.local_addr().unwrap());
+/// A local WebSocket server backed by `vibevalley_kit::ws::accept`; returns its URL.
+fn serve_ws<F, Fut>(each: F) -> String
+where
+    F: Fn(WsStream) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
     let each = Arc::new(each);
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let each = each.clone();
-            std::thread::spawn(move || {
-                let Ok(socket) = tungstenite::accept(stream) else { return };
-                let _ = socket.get_ref().set_read_timeout(Some(Duration::from_millis(10)));
-                each(socket);
-            });
-        }
-    });
-    url
+    vibevalley_kit::rt::block_on(async move {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        vibevalley_kit::task::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let each = each.clone();
+                vibevalley_kit::task::spawn(async move {
+                    let Ok(socket) = vibevalley_kit::ws::accept(stream).await else { return };
+                    each(socket).await;
+                });
+            }
+        });
+        url
+    })
 }
 
-/// The next frame, none when nothing came within the socket's timeout; an error once the socket is gone.
-fn next_frame(socket: &mut Socket) -> Result<Option<Message>, ()> {
-    match socket.read() {
-        Ok(m) => Ok(Some(m)),
-        Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Ok(None),
-        Err(_) => Err(()),
+/// The next frame, `Ok(None)` on 10 ms poll timeout, `Err(())` once the socket is closed.
+async fn next_frame(socket: &mut WsStream) -> Result<Option<WsFrame>, ()> {
+    match tokio::time::timeout(Duration::from_millis(10), socket.recv()).await {
+        Ok(Some(Ok(frame))) => Ok(Some(frame)),
+        Ok(Some(Err(_)) | None) => Err(()),
+        Err(_) => Ok(None),
     }
 }
 
@@ -251,14 +253,20 @@ impl World {
             });
             let qq_world = weak.clone();
             let qq_ws = serve_ws(move |socket| {
-                if let Some(world) = qq_world.upgrade() {
-                    world.qq_gateway(socket);
+                let qq_world = qq_world.clone();
+                async move {
+                    if let Some(world) = qq_world.upgrade() {
+                        world.qq_gateway(socket).await;
+                    }
                 }
             });
             let feishu_world = weak.clone();
             let feishu_ws = serve_ws(move |socket| {
-                if let Some(world) = feishu_world.upgrade() {
-                    world.feishu_connection(socket);
+                let feishu_world = feishu_world.clone();
+                async move {
+                    if let Some(world) = feishu_world.upgrade() {
+                        world.feishu_connection(socket).await;
+                    }
                 }
             });
             World {
@@ -455,16 +463,16 @@ impl World {
     }
 
     /// QQ's gateway: hello, then each dispatch the test pushes.
-    fn qq_gateway(&self, mut socket: Socket) {
+    async fn qq_gateway(&self, mut socket: WsStream) {
         let hello = json!({ "op": 10, "s": null, "t": null, "d": { "heartbeat_interval": 50 } });
-        if socket.send(Message::text(hello.to_string())).is_err() {
+        if socket.send_text(hello.to_string()).await.is_err() {
             return;
         }
         let mut identified = false;
         loop {
-            match next_frame(&mut socket) {
-                Ok(Some(Message::Text(raw))) => {
-                    let frame: Value = serde_json::from_str(raw.as_str()).unwrap();
+            match next_frame(&mut socket).await {
+                Ok(Some(WsFrame::Text(raw))) => {
+                    let frame: Value = serde_json::from_str(&raw).unwrap();
                     if frame["op"] == 2 {
                         assert!(frame["d"]["token"].as_str().unwrap().starts_with("QQBot tok-"));
                         identified = true;
@@ -476,9 +484,10 @@ impl World {
             if !identified {
                 continue;
             }
-            match self.qq_in.1.lock().unwrap().try_recv() {
+            let cmd = self.qq_in.1.lock().unwrap().try_recv();
+            match cmd {
                 Ok(QqCmd::Push(dispatch)) => {
-                    if socket.send(Message::text(dispatch.to_string())).is_err() {
+                    if socket.send_text(dispatch.to_string()).await.is_err() {
                         return;
                     }
                 }
@@ -489,10 +498,10 @@ impl World {
     }
 
     /// Feishu's long connection: each event the test pushes, and the acknowledgements counted.
-    fn feishu_connection(&self, mut socket: Socket) {
+    async fn feishu_connection(&self, mut socket: WsStream) {
         loop {
-            match next_frame(&mut socket) {
-                Ok(Some(Message::Binary(bytes))) => {
+            match next_frame(&mut socket).await {
+                Ok(Some(WsFrame::Binary(bytes))) => {
                     let (method, payload) = read_feishu_frame(&bytes);
                     if method == 1 && serde_json::from_slice::<Value>(&payload).is_ok_and(|p| p["code"] == 200) {
                         self.feishu_acks.fetch_add(1, Ordering::SeqCst);
@@ -502,14 +511,15 @@ impl World {
                 Ok(_) => {}
                 Err(()) => return,
             }
-            if let Ok(event) = self.feishu_in.1.lock().unwrap().try_recv() {
+            let event = self.feishu_in.1.lock().unwrap().try_recv();
+            if let Ok(event) = event {
                 let id = uuid::Uuid::new_v4().to_string();
                 let frame = feishu_frame(
                     1,
                     &[("type", "event"), ("message_id", &id), ("sum", "1"), ("seq", "0"), ("trace_id", "t")],
                     event.as_bytes(),
                 );
-                if socket.send(Message::binary(frame)).is_err() {
+                if socket.send_binary(frame).await.is_err() {
                     return;
                 }
             }

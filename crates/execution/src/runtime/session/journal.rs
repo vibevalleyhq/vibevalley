@@ -6,13 +6,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle as TaskHandle;
 use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::rules::cut;
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     EventTokens, Outcome, SessionEvent, SessionEventKind, SessionEventListInput, SessionEventPage, SessionEventType, SessionInteractionRequest,
     SessionInteractionResolution, SessionPermissionRequest, ToolAction,

@@ -6,15 +6,11 @@ use std::time::Duration;
 
 use base64::Engine;
 use clap::{Args, Subcommand, ValueEnum};
-use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use tokio::net::TcpStream;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use url::Url;
+use vibevalley_kit::ws::{WsError, WsFrame, WsStream};
 use vibevalley_protocol::{
     Next, VdpCaptureScreenshotParams, VdpCommand, VdpDispatchKeyParams, VdpDispatchMouseParams, VdpEndpointInfo, VdpError, VdpEvent, VdpInputResult,
     VdpMouseButton, VdpMouseEventKind, VdpNotification, VdpRequest, VdpScreenshotResult, VdpScreenshotTarget, VdpServerInvokeParams, VdpServerSliceParams,
@@ -469,44 +465,30 @@ fn http_status_failure(status: u16, body: &str) -> Failure {
 }
 
 pub(crate) struct VdpWsClient {
-    ws: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    ws: WsStream,
     next_id: u64,
     buffered_events: Vec<VdpEvent>,
 }
 
 impl VdpWsClient {
     pub(crate) async fn connect(endpoint: &ResolvedEndpoint) -> Result<Self, Failure> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let mut request = endpoint
-            .ws_url
-            .as_str()
-            .into_client_request()
-            .map_err(|e| Failure::usage("InvalidValue", format!("invalid VDP WebSocket URL {:?}: {e}", endpoint.ws_url)))?;
-        if let Some(tok) = endpoint.token.as_ref().filter(|t| !t.is_empty()) {
-            let header_value = format!("Bearer {}", tok.expose())
-                .parse()
-                .map_err(|_| Failure::usage("InvalidValue", "VDP token contains invalid HTTP header characters"))?;
-            request.headers_mut().insert("Authorization", header_value);
-        }
-        request.headers_mut().insert("X-VibeValley-Client", "cli".parse().expect("valid static header"));
-
-        let connect_res = tokio::time::timeout(Duration::from_secs(5), tokio_tungstenite::connect_async(request))
+        let ws = vibevalley_kit::ws::connect(endpoint.ws_url.as_str())
+            .bearer_opt(endpoint.token.as_ref().map(|t| t.expose()))
+            .header("X-VibeValley-Client", "cli")
+            .timeout(Duration::from_secs(5))
+            .connect()
             .await
-            .map_err(|_| Failure::new(exit::UNREACHABLE, "Unreachable", format!("timed out connecting to {}", endpoint.ws_url)))?;
-
-        let (ws, _) = match connect_res {
-            Ok(pair) => pair,
-            Err(WsError::Http(resp)) => {
-                let status = resp.status().as_u16();
-                let body = resp.body().as_deref().map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
-                return Err(http_status_failure(status, &body));
-            }
-            Err(err) => {
-                let mut failure = Failure::new(exit::UNREACHABLE, "Unreachable", format!("cannot connect to VDP at {}: {err}", endpoint.ws_url));
-                failure.next = debug_start_hint();
-                return Err(failure);
-            }
-        };
+            .map_err(|err| match err {
+                WsError::InvalidUrl(e) => Failure::usage("InvalidValue", format!("invalid VDP WebSocket URL {:?}: {e}", endpoint.ws_url)),
+                WsError::InvalidHeader(_) => Failure::usage("InvalidValue", "VDP token contains invalid HTTP header characters"),
+                WsError::Timeout => Failure::new(exit::UNREACHABLE, "Unreachable", format!("timed out connecting to {}", endpoint.ws_url)),
+                WsError::Http { status, body } => http_status_failure(status, &String::from_utf8_lossy(&body)),
+                WsError::Cancelled | WsError::Transport(_) => {
+                    let mut failure = Failure::new(exit::UNREACHABLE, "Unreachable", format!("cannot connect to VDP at {}: {err}", endpoint.ws_url));
+                    failure.next = debug_start_hint();
+                    failure
+                }
+            })?;
 
         Ok(Self {
             ws,
@@ -517,13 +499,13 @@ impl VdpWsClient {
 
     async fn recv_wire(&mut self) -> Result<Option<VdpWireMessage>, Failure> {
         loop {
-            match self.ws.next().await {
-                Some(Ok(WsMessage::Text(text))) => return serde_json::from_str(text.as_str()).map(Some).map_err(decode_failure),
-                Some(Ok(WsMessage::Ping(payload))) => {
-                    let _ = self.ws.send(WsMessage::Pong(payload)).await;
+            match self.ws.recv().await {
+                Some(Ok(WsFrame::Text(text))) => return serde_json::from_str(&text).map(Some).map_err(decode_failure),
+                Some(Ok(WsFrame::Ping(payload))) => {
+                    let _ = self.ws.send_pong(payload).await;
                 }
-                Some(Ok(WsMessage::Pong(_) | WsMessage::Binary(_) | WsMessage::Frame(_))) => continue,
-                Some(Ok(WsMessage::Close(_))) | None => return Ok(None),
+                Some(Ok(WsFrame::Pong(_) | WsFrame::Binary(_))) => continue,
+                Some(Ok(WsFrame::Close(_))) | None => return Ok(None),
                 Some(Err(err)) => return Err(Failure::new(exit::UNREACHABLE, "Disconnected", format!("VDP WebSocket error: {err}"))),
             }
         }
@@ -534,7 +516,7 @@ impl VdpWsClient {
         self.next_id = self.next_id.saturating_add(1);
         let wire = serde_json::to_string(&VdpRequest::new(id, method, params, session_id)).map_err(decode_failure)?;
         self.ws
-            .send(WsMessage::Text(wire.into()))
+            .send_text(wire)
             .await
             .map_err(|e| Failure::new(exit::UNREACHABLE, "Disconnected", format!("failed to send VDP request {method}: {e}")))?;
 
@@ -582,7 +564,7 @@ impl VdpWsClient {
     }
 
     pub(crate) async fn close(mut self) {
-        let _ = self.ws.close(None).await;
+        let _ = self.ws.close().await;
     }
 }
 

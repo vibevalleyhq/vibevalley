@@ -5,13 +5,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use tokio::sync::Mutex as AsyncMutex;
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
 use vibevalley_kit::core::time::SharedClock;
 use vibevalley_kit::net::outbound::{Fetch, FetchError, Request, Response};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{
     ApiError, Attachment, AttachmentFile, BizCode, LibraryItem, LibraryListRequest, LibraryOrigin, MediaInput, MediaInputPhase, MediaInputRequest, MediaJobRow,
