@@ -1,7 +1,9 @@
-//! Declarative application container (`Application`) and phased shutdown [`Lifecycle`].
+//! Declarative application container (`Application`), [`ManagedService`] supervision, and phased shutdown [`Lifecycle`].
 
 mod builder;
 mod lifecycle;
+mod supervisor;
 
 pub use builder::{Application, ApplicationBuilder};
 pub use lifecycle::{BoxFuture, Lifecycle, ServiceProvider, ShutdownPhase};
+pub use supervisor::{ManagedService, ServiceState, ServiceStatus, ServiceSupervisor, ShutdownReport};
