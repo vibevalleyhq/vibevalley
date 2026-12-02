@@ -114,6 +114,49 @@ export interface VvDiagramPreviewResult {
   error?: string | null;
 }
 
+/** Payload emitted when a table cell or header cell is selected. */
+export interface VvDocTableCellEvent {
+  rowIndex: number;
+  colIndex: number;
+  isHeader: boolean;
+  value: string;
+  anchorX: number;
+  anchorY: number;
+  anchorW: number;
+  anchorH: number;
+}
+
+/** One column specification passed to `VvDocTable` without JSON serialization. */
+export interface VvDocTableColumn {
+  header: string;
+  /** Optional explicit width in logical points. */
+  width?: number | null;
+  /** Optional explicit text alignment (`"left"`, `"center"`, `"right"`). */
+  align?: string | null;
+  /** Optional active sort indicator (`"asc"`, `"desc"`). */
+  sortDir?: string | null;
+}
+
+/** Payload emitted when a column header is pressed (sort / alignment menu). */
+export interface VvDocTableColumnEvent {
+  colIndex: number;
+  sortDir?: string | null;
+}
+
+/** Payload emitted when a column width is resized. */
+export interface VvDocTableResizeEvent {
+  colIndex: number;
+  width: number;
+}
+
+/** One table row passed to `VvDocTable` without JSON serialization. */
+export interface VvDocTableRow {
+  cells: string[];
+  /** Optional explicit row height in logical points. */
+  height?: number | null;
+  selected?: boolean | null;
+}
+
 /** Payload emitted when an interactive control inside `VvGenUi` triggers an action or state update. */
 export interface VvGenUiActionEvent {
   /** Logical action identifier (e.g. `"state_change"` or custom renderer action name). */
@@ -564,6 +607,32 @@ export interface VvDiagramProps extends ComponentHostProps {
   onNodePress?: (event: VvDiagramNodePressEvent) => void;
 }
 
+/** Native viewport-culled document table with horizontal scroll, overflow-safe truncation, auto-numeric alignment, and narrow cell/header events. */
+export interface VvDocTableProps extends ComponentHostProps {
+  /** Ordered column headers, widths, alignments, and sort indicators. */
+  columns: VvDocTableColumn[];
+  /** Ordered body rows to render inside the viewport-culled table. */
+  rows: VvDocTableRow[];
+  /** Default body row height in logical points (default `34.0`). */
+  rowHeight?: number;
+  /** Optional currently-selected body row index for active cell highlighting. */
+  selectedRow?: number | null;
+  /** Optional currently-selected column index for active cell highlighting. */
+  selectedCol?: number | null;
+  /** Renders the header row when `true` (default `true`). */
+  showHeader?: boolean;
+  /** Alternates subtle row shading when `true`. */
+  striped?: boolean;
+  /** Disables interactive edit cues when `true`. */
+  readOnly?: boolean;
+  /** Fired when a table body cell is clicked so the TSX shell can anchor an inline editor. */
+  onSelectCell?: (event: VvDocTableCellEvent) => void;
+  /** Fired when a column header is clicked to trigger sorting or open column controls. */
+  onPressHeader?: (event: VvDocTableColumnEvent) => void;
+  /** Fired when a column width is updated. */
+  onResizeColumn?: (event: VvDocTableResizeEvent) => void;
+}
+
 /** Native generative UI surface backed by `vibevalley-genui`. Renders all 19 `ResolvedNodeKind` variants natively using `nsh_core` / `nsh_base` elements with reactive signals and embedded `VvChart` / `VvDiagram` / `VvCanvas` / `VvCodeBlock`, falling back cleanly to a JSON code block + error readout when the spec cannot be decoded. */
 export interface VvGenUiProps extends ComponentHostProps {
   /** Generative UI specification string (JSONL patch stream or standalone `GenUiSpec` JSON). */
@@ -757,6 +826,7 @@ export interface VvRichComponents {
   VvChart: (props: VvChartProps) => JSX.Element;
   VvCodeBlock: (props: VvCodeBlockProps) => JSX.Element;
   VvDiagram: (props: VvDiagramProps) => JSX.Element;
+  VvDocTable: (props: VvDocTableProps) => JSX.Element;
   VvGenUi: (props: VvGenUiProps) => JSX.Element;
   VvIcon: (props: VvIconProps) => JSX.Element;
   VvMarkdown: (props: VvMarkdownProps) => JSX.Element;

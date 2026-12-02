@@ -22,6 +22,7 @@ pub mod code_block;
 pub mod core_bridge;
 pub mod diagram;
 mod diagram_hit;
+pub mod doc_table;
 pub mod engine;
 pub mod genui;
 pub mod grammars;
@@ -74,6 +75,12 @@ pub use core_bridge::VvCore;
 pub use diagram::{
     DiagramError, RenderedDiagram, VvDiagram, VvDiagramElement, VvDiagramEvent, VvDiagramNodePressEvent, VvDiagramPressEvent, VvDiagramProps,
     cached_render_diagram_with_max_width, clear_diagram_cache, diagram_cache_stats, render_diagram, render_diagram_with_max_width, vv_diagram,
+};
+pub use doc_table::{
+    DOC_TABLE_DEFAULT_COL_WIDTH, DOC_TABLE_HEADER_HEIGHT, DOC_TABLE_MAX_COL_WIDTH, DOC_TABLE_MAX_ROW_HEIGHT, DOC_TABLE_MIN_COL_WIDTH, DOC_TABLE_MIN_ROW_HEIGHT,
+    DOC_TABLE_OVERSCAN_ROWS, DOC_TABLE_ROW_HEIGHT, DocTableAlign, DocTableHit, VvDocTable, VvDocTableCellEvent, VvDocTableColumn, VvDocTableColumnEvent,
+    VvDocTableElement, VvDocTableEvent, VvDocTableProps, VvDocTableResizeEvent, VvDocTableRow, clamp_doc_table_col_width, clamp_doc_table_row_height,
+    doc_table_total_width, hit_test_doc_table, is_numeric_column, parse_doc_table_align, resolve_doc_table_col_widths, visible_doc_table_rows, vv_doc_table,
 };
 pub use engine::chart::{ChartColumnHit, ChartDatumHit, ChartHitMap, ChartHoverTarget, ChartPointHit, ChartSeriesMeta, NormRect};
 pub use genui::{VvGenUi, VvGenUiActionEvent, VvGenUiElement, VvGenUiEvent, VvGenUiProps, vv_gen_ui};
@@ -138,6 +145,7 @@ pub fn registry() -> Registry {
     let mut set = Registry::ui_set(SPECIFIER);
     set.setup(register_shiki_editor_highlighters);
     set.register::<VvBaseGrid>()
+        .register::<VvDocTable>()
         .register::<VvTimeline>()
         .register::<VvTrajectory>()
         .register::<VvMarkdown>()
