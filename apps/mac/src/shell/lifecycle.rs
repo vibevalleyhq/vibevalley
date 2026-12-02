@@ -17,9 +17,9 @@ impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let main_window = window.window_handle();
         let dark = Ui::get(cx).colors.dark;
-        // Its engine starts the first time the native workspace shows it (`sync_sidebar`).
+        // Starts its QuickJS engine lazily on first `/workspace` display (`sync_sidebar`) and resets back to deferred after staying hidden.
         let sidebar = cx.new(|cx| HostedView::deferred("sidebar", serde_json::from_value(json!({"contextual":true})).unwrap(), dark, window, cx));
-        let sub = cx.subscribe_in(&sidebar, window, |this, _, event: &HostedEvent, window, cx| match event {
+        let sidebar_sub = cx.subscribe_in(&sidebar, window, |this, _, event: &HostedEvent, window, cx| match event {
             HostedEvent::Action(action) => this.on_action(action.clone(), window, cx),
             HostedEvent::HostCall { op, reply } => this.host_call(op.clone(), reply.clone(), window, cx),
             HostedEvent::Ready => this.push_sidebar(cx),
@@ -68,6 +68,8 @@ impl Shell {
         .detach();
         let quit = cx.on_app_quit(|this: &mut Shell, cx| {
             this.close_devtools(cx);
+            this.overlays.devtools.overlay = None;
+            this.chrome.sidebar_sub = None;
             this.chrome.inspector = None;
             this.overlays.palette = None;
             this.overlays.island = None;
@@ -159,6 +161,8 @@ impl Shell {
             chrome: HostChrome {
                 main_window,
                 sidebar,
+                sidebar_sub: Some(sidebar_sub),
+                sidebar_retention: Default::default(),
                 inspector: None,
                 inspector_retention: Default::default(),
                 workbench,
@@ -194,7 +198,7 @@ impl Shell {
                 probe: None,
             },
             focus: cx.focus_handle(),
-            _subs: vec![sub, workbench_sub, quit, appearance_sub, activation_sub],
+            _subs: vec![workbench_sub, quit, appearance_sub, activation_sub],
         };
         if already_settled.is_none()
             && let Some(mut startup) = startup_rx

@@ -364,7 +364,9 @@ impl Shell {
             if rx.await.unwrap_or(false) {
                 let _ = this.update(cx, |shell, cx| {
                     shell.chrome.workbench.update(cx, |view, cx| view.notify_repos_changed(cx));
-                    shell.chrome.sidebar.update(cx, |view, cx| view.notify_repos_changed(cx));
+                    if shell.chrome.sidebar.read(cx).is_started() {
+                        shell.chrome.sidebar.update(cx, |view, cx| view.notify_repos_changed(cx));
+                    }
                     shell.push_sidebar_topics(SidebarTopics::RAIL, cx);
                 });
             }

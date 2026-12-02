@@ -40,6 +40,7 @@ impl Shell {
         if props.get("cwd").is_none() {
             props["cwd"] = json!(self.workspace.ws.active().map(|p| p.root().to_path_buf()));
         }
+        self.chrome.native_diorama = None;
         let view = cx.new(|cx| crate::diorama::DioramaView::new(scene, props, cx));
         let sub = cx.subscribe_in(&view, window, |this, _, event: &crate::diorama::DioramaEvent, window, cx| {
             this.on_diorama_event(event.clone(), window, cx)

@@ -167,6 +167,7 @@ impl Render for DevtoolsWindow {
 pub struct DevtoolsSlot {
     pub state: DevtoolsState,
     pub overlay: Option<(Entity<HostedView>, Subscription)>,
+    pub(super) retention: super::inspector::SurfaceRetention,
     pub detached_window: Option<WindowHandle<DevtoolsWindow>>,
     pub detached_view: Option<WeakEntity<HostedView>>,
     pub(super) _detached_sub: Option<Subscription>,
@@ -180,6 +181,7 @@ impl DevtoolsSlot {
         Self {
             state: DevtoolsState::new(enabled, channel.as_str(), channel.default_port()),
             overlay: None,
+            retention: Default::default(),
             detached_window: None,
             detached_view: None,
             _detached_sub: None,
@@ -276,7 +278,9 @@ impl Shell {
         if was_detached || !self.overlays.devtools.state.open {
             self.close_detached_devtools_window(cx);
             self.push_devtools_overlay_visibility(cx);
+            self.schedule_devtools_overlay_close(cx);
         } else {
+            self.overlays.devtools.retention.opened();
             self.publish_host_debug(cx);
             self.ensure_devtools_overlay(window, cx);
             self.push_devtools_overlay_visibility(cx);
@@ -291,7 +295,26 @@ impl Shell {
         self.overlays.devtools.state.close();
         self.close_detached_devtools_window(cx);
         self.push_devtools_overlay_visibility(cx);
+        self.schedule_devtools_overlay_close(cx);
         cx.notify();
+    }
+
+    fn schedule_devtools_overlay_close(&mut self, cx: &mut Context<Self>) {
+        if self.overlays.devtools.overlay.is_none() {
+            return;
+        }
+        let Some(ticket) = self.overlays.devtools.retention.closed() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(super::inspector::SURFACE_KEEP_ALIVE).await;
+            let _ = this.update(cx, |s, _| {
+                if s.overlays.devtools.retention.expire(ticket) {
+                    s.overlays.devtools.overlay = None;
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn detach_devtools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -299,6 +322,7 @@ impl Shell {
             return;
         }
         self.overlays.devtools.state.detach();
+        self.overlays.devtools.retention.opened();
         self.overlays.devtools.overlay = None;
         self.publish_host_debug(cx);
         if let Some(handle) = self.overlays.devtools.detached_window {
@@ -489,8 +513,8 @@ impl Shell {
             views.push(("palette".to_string(), ox, palette_top, palette.view.clone()));
         }
         if self.chrome.native_workspace {
-            if self.chrome.sidebar_visible {
-                views.push(("sidebar".to_string(), self.chrome.global_rail_width, 0.0, self.chrome.sidebar.clone()));
+            if let Some(view) = self.shown_sidebar() {
+                views.push(("sidebar".to_string(), self.chrome.global_rail_width, 0.0, view.clone()));
             }
             if let Some(inspector) = self.shown_inspector() {
                 views.push((

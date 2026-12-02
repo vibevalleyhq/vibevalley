@@ -44,7 +44,7 @@ pub struct Palette {
 }
 
 /// Lazily made right-side workspace inspector QuickJS surface. Closing hides it; it is dropped only after
-/// [`super::inspector::INSPECTOR_KEEP_ALIVE`] closed, so reopening shows the last content at once.
+/// [`super::inspector::SURFACE_KEEP_ALIVE`] hidden, so reopening shows the last content at once.
 pub struct InspectorSlot {
     pub view: Entity<HostedView>,
     /// The view is drawn even without content: it did not show any within [`super::inspector::INSPECTOR_REVEAL_TIMEOUT`].
