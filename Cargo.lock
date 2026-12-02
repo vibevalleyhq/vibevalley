@@ -12688,6 +12688,7 @@ dependencies = [
  "symphonia",
  "tempfile",
  "tokio",
+ "tracing",
  "url",
  "uuid",
  "vibevalley-core",

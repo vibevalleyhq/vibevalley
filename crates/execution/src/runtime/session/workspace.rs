@@ -237,7 +237,7 @@ impl SessionEngine {
             Ok(Some(cfg)) => WorkspaceMeta::from(cfg),
             Ok(None) => WorkspaceMeta::default(),
             Err(e) => {
-                eprintln!("vibevalley: reading session config {session_id}: {e}");
+                tracing::warn!(session_id = %session_id, error = %e, "failed to read session config");
                 WorkspaceMeta::default()
             }
         }
@@ -252,7 +252,7 @@ impl SessionEngine {
             permission_mode: Some(meta.permission_mode),
         };
         if let Err(e) = self.0.host.session_put_config(session_id, &cfg).await {
-            eprintln!("vibevalley: saving session config {session_id}: {e}");
+            tracing::warn!(session_id = %session_id, error = %e, "failed to save session config");
         }
     }
 
@@ -280,12 +280,12 @@ impl SessionEngine {
         }
         if let Some(session) = existing.as_ref().filter(|s| s.phase.is_working()) {
             if let Err(e) = self.end_run_async(session_id, Outcome::Interrupted, "", None).await {
-                eprintln!("vibevalley: ending workspace run {session_id}: {e}");
+                tracing::warn!(session_id = %session_id, error = %e, "failed to end workspace run");
             }
             self.finish_workspace_async(session, StopReason::Aborted, None, "", None).await;
         }
         if let Err(e) = self.dismiss_async(session_id).await {
-            eprintln!("vibevalley: closing workspace session {session_id}: {e}");
+            tracing::warn!(session_id = %session_id, error = %e, "failed to dismiss workspace session");
             self.remove_workspace_meta(session_id);
         }
     }

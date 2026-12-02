@@ -98,7 +98,7 @@ impl MediaInputStorage {
                 let Some(inputs) = weak.upgrade() else { return false };
                 // Tombstones survive storage failures and are retried next tick.
                 if let Err(error) = inputs.sweep_async().await {
-                    eprintln!("media input cleanup: {}", error.message);
+                    tracing::warn!(error = %error.message, "media input cleanup failed");
                 }
                 true
             }
@@ -208,7 +208,7 @@ impl MediaInputStorage {
             if r.can_delete
                 && let Err(error) = self.remove_async(&r).await
             {
-                eprintln!("media input cleanup pending for {id}: {}", error.message);
+                tracing::warn!(input_id = %id, error = %error.message, "media input cleanup pending");
             }
         }
         Ok(())
@@ -274,7 +274,7 @@ impl MediaInputStorage {
         }
         result?;
         if let Err(error) = cleanup {
-            eprintln!("media staging cleanup: {}", error.message);
+            tracing::warn!(input_id = %id, error = %error.message, "media staging cleanup failed");
         }
         self.found_write(&inner, id).await
     }

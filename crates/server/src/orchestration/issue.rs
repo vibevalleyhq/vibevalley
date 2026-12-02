@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use tokio::sync::broadcast;
 use vibevalley_i18n::t;
+use vibevalley_kit::broadcast::{Broadcaster, RecvOutcome};
 use vibevalley_kit::core::time::Clock;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{
@@ -256,13 +257,10 @@ async fn next_issue_watch_step_async(
         _ = sink.stop.cancelled() => WatchStep::Stop,
         changed = board_sub.changed() => if changed { WatchStep::State } else { WatchStep::Stop },
         changed = sessions_sub.changed() => if changed { WatchStep::State } else { WatchStep::Stop },
-        ev = live.recv() => match ev {
-            Ok(e) => WatchStep::Live(Box::new(e)),
-            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                tracing::warn!(skipped, "issue.watch live stream lagged; resyncing state");
-                WatchStep::State
-            }
-            Err(broadcast::error::RecvError::Closed) => WatchStep::Stop,
+        ev = Broadcaster::recv_logged(live, "issue.watch.live") => match ev {
+            RecvOutcome::Item(e) => WatchStep::Live(Box::new(e)),
+            RecvOutcome::Lagged(_) => WatchStep::State,
+            RecvOutcome::Closed => WatchStep::Stop,
         },
     }
 }

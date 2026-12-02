@@ -9,6 +9,7 @@ use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc, watch};
 use vibevalley_core::LiveSessionOverlay;
 pub use vibevalley_core::events::LiveSessionSnapshot;
+use vibevalley_kit::broadcast::Broadcaster;
 pub use vibevalley_kit::queue::{DEFAULT_SUBSCRIPTION_CAPACITY, Sink, SubscriptionRx};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
@@ -111,7 +112,7 @@ pub struct LiveState {
     data: Snapshot<LiveData>,
     write_lock: Mutex<()>,
     effects: Mutex<EffectRing>,
-    live_tx: broadcast::Sender<LiveEvent>,
+    live_tx: Broadcaster<LiveEvent>,
     connector_version: watch::Sender<u64>,
 }
 
@@ -123,13 +124,12 @@ impl LiveState {
 
     /// Creates a [`LiveState`] with explicit broadcast and farm-effect ring capacities.
     fn with_capacities(live_capacity: usize, farm_effect_capacity: usize) -> Self {
-        let (live_tx, _) = broadcast::channel(live_capacity.max(1));
         let (connector_version, _) = watch::channel(0u64);
         Self {
             data: Snapshot::new(LiveData::default()),
             write_lock: Mutex::new(()),
             effects: Mutex::new(EffectRing::new(farm_effect_capacity)),
-            live_tx,
+            live_tx: Broadcaster::new(live_capacity.max(1)),
             connector_version,
         }
     }
@@ -340,7 +340,7 @@ impl LiveState {
 
     /// Broadcasts one [`LiveEvent`], silently dropping when there are no active listeners.
     fn publish_live(&self, event: LiveEvent) {
-        let _ = self.live_tx.send(event);
+        self.live_tx.send(event);
     }
 
     /// Broadcasts a live session activity event.

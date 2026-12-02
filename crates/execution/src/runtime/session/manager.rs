@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use tokio::sync::broadcast;
 use vibevalley_i18n::t;
+use vibevalley_kit::broadcast::{Broadcaster, RecvOutcome};
 use vibevalley_kit::queue::Sink;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_oar::{ControlAction, ControlStatus};
@@ -236,13 +237,10 @@ async fn watch_session(
             ws = workspace_updates.recv(), if workspace_open => {
                 if ws.is_some() { Msg::State } else { Msg::WorkspaceDropped }
             }
-            ev = live.recv() => match ev {
-                Ok(e) => Msg::Live(Box::new(e)),
-                Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                    tracing::warn!(skipped, session_id = %id, "session.watch live stream lagged; resyncing state");
-                    Msg::State
-                }
-                Err(broadcast::error::RecvError::Closed) => Msg::Stop,
+            ev = Broadcaster::recv_logged(&mut live, "session.watch.live") => match ev {
+                RecvOutcome::Item(e) => Msg::Live(Box::new(e)),
+                RecvOutcome::Lagged(_) => Msg::State,
+                RecvOutcome::Closed => Msg::Stop,
             },
             // Poll mtime-cached native-swarm snapshots on the 500 ms tick only while a native-swarm agent is live.
             _ = vibevalley_kit::task::sleep(Duration::from_millis(500)), if poll_swarm => Msg::SwarmTick,
