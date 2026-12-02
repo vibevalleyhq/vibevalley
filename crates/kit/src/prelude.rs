@@ -8,6 +8,7 @@ pub use crate::core::{Clock, DirtyMask, ErrorClass, RetryPolicy, Secret, SharedC
 #[cfg(feature = "db-sql")]
 pub use crate::db::{PostCommitHooks, retry_cas_locked, run_cas_with_hooks, run_with_hooks};
 pub use crate::events::{Event, EventBus};
+pub use crate::id;
 pub use crate::queue::{Job, JobContext, KeyedLane, MemoryOutbox, OutboxDispatcher, OutboxStore, QueueWorker};
 pub use crate::schedule::{CronExpr, Schedule, ScheduledHandle, Ticker, Zone};
 #[cfg(any(feature = "storage-fs", feature = "storage-s3"))]

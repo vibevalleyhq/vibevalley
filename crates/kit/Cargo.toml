@@ -9,13 +9,13 @@ description = "Ring 0 domain-agnostic system engineering primitives for VibeVall
 default = []
 # Test-only concurrency model checking (`cargo xtask loom`); never enable in release binaries.
 loom = ["dep:loom"]
-storage-fs = ["dep:url", "dep:uuid"]
+storage-fs = ["dep:url"]
 storage-s3 = ["dep:hmac", "dep:percent-encoding", "dep:reqwest", "dep:roxmltree", "dep:url"]
 db-sql = ["dep:sqlx", "dep:url", "tracing/log"]
 postgres = ["db-sql", "sqlx/postgres"]
 net-client = ["dep:futures-util", "dep:reqwest", "dep:url"]
 net-client-blocking = ["net-client", "reqwest/blocking"]
-net-gateway = ["dep:futures-util", "dep:percent-encoding", "dep:tokio-stream", "dep:url", "dep:uuid"]
+net-gateway = ["dep:futures-util", "dep:percent-encoding", "dep:tokio-stream", "dep:url"]
 net-web = ["dep:axum", "dep:futures-util", "dep:tokio-stream"]
 net-ws = ["dep:futures-util", "dep:tokio-tungstenite"]
 
@@ -47,7 +47,7 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 url = { workspace = true, optional = true }
-uuid = { workspace = true, optional = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
