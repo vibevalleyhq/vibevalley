@@ -1,12 +1,12 @@
 //! `agent list|create|update|delete`.
 
-use clap::{ArgAction, Args, Subcommand, ValueEnum};
+use clap::{ArgAction, Subcommand, ValueEnum};
 use vibevalley_protocol::{
     Agent, AgentDeleteInput, AgentExecutionMode, AgentRole, Build, Head, Look, OrchestratorLook, Outfit, PersonaMode, Species, Toolset, ops,
 };
 
 use crate::client::{Client, Done, Failure, exit};
-use crate::output::line;
+use crate::output::{line, list_op_empty, mutate_msg, mutate_op, subcommand_group};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum RoleArg {
@@ -14,21 +14,8 @@ pub enum RoleArg {
     Orchestrator,
 }
 
-impl From<RoleArg> for AgentRole {
-    fn from(value: RoleArg) -> Self {
-        match value {
-            RoleArg::Worker => AgentRole::Worker,
-            RoleArg::Orchestrator => AgentRole::Orchestrator,
-        }
-    }
-}
-
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct AgentCmd {
-    #[command(subcommand)]
-    pub action: AgentAction,
-}
+vibevalley_kit::mirror_enum!(impl From<RoleArg> for AgentRole { Worker, Orchestrator });
+subcommand_group!(AgentCmd => AgentAction);
 
 #[derive(Debug, Subcommand)]
 pub enum AgentAction {
@@ -117,11 +104,7 @@ fn default_look(role: AgentRole) -> Look {
 
 pub async fn run(client: &Client, cmd: AgentCmd) -> Done {
     match cmd.action {
-        AgentAction::List => {
-            let agents = client.ask::<ops::AgentList>(&()).await?;
-            client.output.show(&agents, |a| a.iter().map(agent_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
-        }
+        AgentAction::List => list_op_empty::<ops::AgentList, _>(client, "", agent_line).await,
         AgentAction::Create {
             name,
             runtime,
@@ -156,7 +139,7 @@ pub async fn run(client: &Client, cmd: AgentCmd) -> Done {
                 voice: None,
                 from: None,
             };
-            client.mutate::<ops::AgentCreate>("agent create", &profile, agent_line).await
+            mutate_op::<ops::AgentCreate>(client, "agent create", &profile, agent_line).await
         }
         AgentAction::Update {
             agent,
@@ -170,35 +153,23 @@ pub async fn run(client: &Client, cmd: AgentCmd) -> Done {
             if name.is_none() && runtime.is_none() && duty.is_none() && model.is_none() && effort.is_none() && enabled.is_none() {
                 return Err(Failure::usage("MissingArgument", "provide at least one field to update"));
             }
-            let agents = client.ask::<ops::AgentList>(&()).await?;
-            let Some(mut profile) = agents.into_iter().find(|a| a.id == agent) else {
-                return Err(Failure::new(exit::MISSING, "Missing", format!("agent {agent:?} not found")));
-            };
-            if let Some(v) = name {
-                profile.name = v;
-            }
-            if let Some(v) = runtime {
-                profile.runtime = v;
-            }
-            if let Some(v) = duty {
-                profile.duty = v;
-            }
-            if let Some(v) = model {
-                profile.model = v;
-            }
-            if let Some(v) = effort {
-                profile.effort = v;
-            }
-            if let Some(v) = enabled {
-                profile.enabled = v;
-            }
-            client.mutate::<ops::AgentUpdate>("agent update", &profile, agent_line).await
+            let mut profile = client
+                .ask::<ops::AgentList>(&())
+                .await?
+                .into_iter()
+                .find(|a| a.id == agent)
+                .ok_or_else(|| Failure::new(exit::MISSING, "Missing", format!("agent {agent:?} not found")))?;
+            profile.name = name.unwrap_or(profile.name);
+            profile.runtime = runtime.unwrap_or(profile.runtime);
+            profile.duty = duty.unwrap_or(profile.duty);
+            profile.model = model.unwrap_or(profile.model);
+            profile.effort = effort.unwrap_or(profile.effort);
+            profile.enabled = enabled.unwrap_or(profile.enabled);
+            mutate_op::<ops::AgentUpdate>(client, "agent update", &profile, agent_line).await
         }
         AgentAction::Delete { agent } => {
-            let id = agent.clone();
-            client
-                .mutate::<ops::AgentDelete>("agent delete", &AgentDeleteInput { id: agent }, |_| format!("deleted {id}"))
-                .await
+            let msg = format!("deleted {agent}");
+            mutate_msg::<ops::AgentDelete>(client, "agent delete", &AgentDeleteInput { id: agent }, msg).await
         }
     }
 }

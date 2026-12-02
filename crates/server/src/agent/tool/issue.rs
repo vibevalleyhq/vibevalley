@@ -3,28 +3,24 @@
 use serde::Deserialize;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
-    AcceptanceCheck, AcceptancePreset, ActorKind, ActorRef, BacklogTriageSuggestInput, Caller, Deliverable, DeliveryReceipt, HumanPauseSource, Issue,
-    IssueAnswer, IssueDigestGetInput, IssueFilter, IssueMandate, IssueRefineInput, IssueRelation, IssueReportMemory, IssueRequest, IssueReviewInput,
-    IssueStatus, IssueStatusUpdateInput, IssueTimeline, IssueUpdateInput, MandateStrength, Priority, RepoHealthStatus, SubmitBranch, TriagePatch,
+    AcceptanceCheck, AcceptancePreset, ActorKind, BacklogTriageSuggestInput, Caller, Deliverable, DeliveryReceipt, HumanPauseSource, Issue, IssueAnswer,
+    IssueDigestGetInput, IssueFilter, IssueMandate, IssueRefineInput, IssueRelation, IssueReportMemory, IssueReviewInput, IssueStatus, IssueStatusUpdateInput,
+    IssueTimeline, IssueUpdate, MandateStrength, SubmitBranch, TriagePatch,
 };
 
-use super::registry::{Route, RouteSource, ToolRegistry, Who, given};
+use super::registry::{Route, RouteSource, ToolRegistry, Who};
+use super::shared::{
+    EmptyArgs, IssueFields, LooseIdArgs, OneOrMany, given, issue_update_input, lenient_id, parse_priority_opt, parse_status, parse_status_opt, repo_health_str,
+};
 use crate::agent::profile::text;
 use crate::issue::ChildDraft;
 use crate::runtime::{Report, ReportQuestion, ReportStatus, RunMode};
 
-const PRIORITIES: &str = "Expected one of: 紧急, 高, 普通, 中, 低, urgent, high, medium, low";
-
-/// The 4 hard authorization tiers enforced on issue mutations in Rust.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AuthTier {
-    /// Tier 1: create and immediately dispatch/draft (`issue_create(start=true|draft=true)`).
     CreateAndStart,
-    /// Tier 2: split into child issues (`issue_split`).
     Split,
-    /// Tier 3: modify issue metadata, review, or non-done status (`issue_update`, `issue_review`, `issue_status_update(!done)`).
     Update,
-    /// Tier 4: complete/deliver/merge an issue (`issue_status_update(done)`).
     Done,
 }
 
@@ -66,24 +62,20 @@ async fn authorize_who(f: &ToolRegistry, who: &Who, tier: AuthTier) -> Result<()
 }
 
 #[derive(Deserialize)]
-pub struct ListArgs {
+#[serde(rename_all = "camelCase")]
+pub(super) struct ListArgs {
     text: Option<String>,
     repo: Option<String>,
     status: Option<String>,
     closed: Option<bool>,
-    #[serde(rename = "wantsUser")]
     wants_user: Option<bool>,
     limit: Option<i64>,
 }
 
-pub async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> Result<String, String> {
-    let status = match given(&a.status) {
-        Some(st) => Some(text::status_named(st).ok_or_else(|| format!("Expected one of: {}", text::STATUS_WORDS))?),
-        None => None,
-    };
+pub(super) async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> Result<String, String> {
     let filter = IssueFilter {
         tag: None,
-        status,
+        status: parse_status_opt(&a.status)?,
         text: given(&a.text).map(String::from),
         repo: given(&a.repo).map(String::from),
         limit: None,
@@ -103,7 +95,7 @@ pub async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> Result<String, S
     let at = f.ctx.now();
     let mut lines = Vec::with_capacity(found.len().min(limit));
     for i in found.iter().take(limit) {
-        lines.push(text::issue_line(i, &f.who_of_async(i).await, at));
+        lines.push(text::issue_line(i, &f.who_of(i).await, at));
     }
     let mut out = lines.join("\n");
     if found.len() > limit {
@@ -112,14 +104,8 @@ pub async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> Result<String, S
     Ok(out)
 }
 
-#[derive(Deserialize)]
-pub struct IdArgs {
-    #[serde(default)]
-    id: String,
-}
-
-pub async fn get(f: &ToolRegistry, _: &Who, a: IdArgs) -> Result<String, String> {
-    let item = match f.issue_async(&a.id).await {
+pub(super) async fn get(f: &ToolRegistry, _: &Who, a: LooseIdArgs) -> Result<String, String> {
+    let item = match f.issue(&a.id).await {
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
@@ -132,7 +118,7 @@ pub async fn get(f: &ToolRegistry, _: &Who, a: IdArgs) -> Result<String, String>
         .ok()
         .map(|runs| vibevalley_core::brief::milestones_of(&item, &runs, |s| session_names.get(s).map(|n| (*n).to_string())));
     let at = f.ctx.now();
-    let mut lines = vec![text::issue_detail(&item, &f.who_of_async(&item).await, timeline.as_ref(), at)];
+    let mut lines = vec![text::issue_detail(&item, &f.who_of(&item).await, timeline.as_ref(), at)];
     if !item.attachments.is_empty() {
         lines.push("附件本地路径：".into());
         for att in &item.attachments {
@@ -145,7 +131,7 @@ pub async fn get(f: &ToolRegistry, _: &Who, a: IdArgs) -> Result<String, String>
             ));
         }
     }
-    if let Some(w) = f.worker_of_async(&item).await {
+    if let Some(w) = f.worker_of(&item).await {
         lines.push(text::session_line(&w, at, Some(item.number)));
         lines.push(format!("目录：{}", w.cwd.clone().unwrap_or_default()));
         let last = w.last_run.as_ref().map(|r| r.summary.clone()).filter(|t| !t.is_empty());
@@ -157,8 +143,8 @@ pub async fn get(f: &ToolRegistry, _: &Who, a: IdArgs) -> Result<String, String>
     Ok(lines.join("\n"))
 }
 
-pub async fn diff(f: &ToolRegistry, _who: &Who, a: IdArgs) -> Result<String, String> {
-    let item = match f.issue_async(&a.id).await {
+pub(super) async fn diff(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) -> Result<String, String> {
+    let item = match f.issue(&a.id).await {
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
@@ -169,15 +155,8 @@ pub async fn diff(f: &ToolRegistry, _who: &Who, a: IdArgs) -> Result<String, Str
 }
 
 #[derive(Deserialize)]
-#[serde(untagged)]
-enum OneOrMany {
-    One(String),
-    Many(Vec<String>),
-}
-
-#[derive(Deserialize)]
-pub struct ReviewArgs {
-    #[serde(default)]
+pub(super) struct ReviewArgs {
+    #[serde(default, deserialize_with = "lenient_id")]
     id: String,
     #[serde(default)]
     pass: bool,
@@ -185,8 +164,8 @@ pub struct ReviewArgs {
     text: Option<String>,
 }
 
-pub async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result<String, String> {
-    let item = match f.issue_async(&a.id).await {
+pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result<String, String> {
+    let item = match f.issue(&a.id).await {
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
@@ -194,22 +173,18 @@ pub async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result<String
         Who::Orchestrator(_) => authorize_who(f, who, AuthTier::Update).await?,
         Who::Helper(h) => {
             let helper_issue = f.ctx.service.issue_for_session(&h.id).await.ok().flatten();
-            if f.session_mode_async(h).await != crate::agent::mcp::HelperRunMode::ReadOnlyReview
+            if f.session_mode(h).await != crate::agent::mcp::HelperRunMode::ReadOnlyReview
                 || helper_issue.as_ref().map(|i| i.id.as_str()) != Some(item.id.as_str())
             {
                 return Err("没成：只有正在审查这个工单的只读审查会话能调用 issue_review。".into());
             }
         }
     }
-    let findings = a.findings.map(|f| match f {
-        OneOrMany::One(one) => vec![one],
-        OneOrMany::Many(many) => many,
-    });
     let input = IssueReviewInput {
         revision: None,
         id: item.id,
         pass: a.pass,
-        findings,
+        findings: a.findings.map(OneOrMany::into_vec),
         text: a.text,
     };
     Ok(match f.issue.review_from_input_async(input).await.map_err(|e| e.message) {
@@ -224,20 +199,20 @@ pub async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result<String
 }
 
 #[derive(Deserialize)]
-pub struct CommentArgs {
-    #[serde(default)]
+pub(super) struct CommentArgs {
+    #[serde(default, deserialize_with = "lenient_id")]
     id: String,
     #[serde(default)]
     text: String,
 }
 
-pub async fn comment(f: &ToolRegistry, _: &Who, a: CommentArgs) -> Result<String, String> {
-    let item = match f.issue_async(&a.id).await {
+pub(super) async fn comment(f: &ToolRegistry, _: &Who, a: CommentArgs) -> Result<String, String> {
+    let item = match f.issue(&a.id).await {
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
     Ok(match f.issue.comment_async(&item.id, &a.text).await {
-        Ok(_) => match f.worker_of_async(&item).await {
+        Ok(_) => match f.worker_of(&item).await {
             Some(w) => format!("已经在 #{} 的工单串里跟 {} 说了", item.number, w.name),
             None => text::nobody_on(item.number),
         },
@@ -245,15 +220,15 @@ pub async fn comment(f: &ToolRegistry, _: &Who, a: CommentArgs) -> Result<String
     })
 }
 
-pub async fn stop(f: &ToolRegistry, who: &Who, a: IdArgs) -> Result<String, String> {
+pub(super) async fn stop(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> Result<String, String> {
     let Who::Orchestrator(route) = who else {
         return Err("没成：执行会话不能叫停工单。".into());
     };
-    let item = match f.issue_async(&a.id).await {
+    let item = match f.issue(&a.id).await {
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
-    let Some(w) = f.worker_of_async(&item).await else {
+    let Some(w) = f.worker_of(&item).await else {
         if route.user {
             return Ok(match f.issue.stop_with_pause_async(&item.id, HumanPauseSource::UserChat).await {
                 Ok(()) => format!("#{} 已记录人工暂停，等待用户明确恢复", item.number),
@@ -276,10 +251,7 @@ pub async fn stop(f: &ToolRegistry, who: &Who, a: IdArgs) -> Result<String, Stri
     })
 }
 
-#[derive(Deserialize)]
-pub struct Nothing {}
-
-pub async fn sessions(f: &ToolRegistry, _: &Who, _: Nothing) -> Result<String, String> {
+pub(super) async fn sessions(f: &ToolRegistry, _: &Who, _: EmptyArgs) -> Result<String, String> {
     let all = f.roster_async().await;
     if all.is_empty() {
         return Ok("现在没有在场的帮工。".into());
@@ -291,8 +263,7 @@ pub async fn sessions(f: &ToolRegistry, _: &Who, _: Nothing) -> Result<String, S
     Ok(lines.join("\n"))
 }
 
-/// Who the orchestrator's issue goes to: the one it names, else for a start or a draft the best fit.
-async fn chosen_async(f: &ToolRegistry, who: &Who, named: Option<&str>, brief: &str, needed: bool) -> Result<Option<String>, String> {
+async fn chosen(f: &ToolRegistry, who: &Who, named: Option<&str>, brief: &str, needed: bool) -> Result<Option<String>, String> {
     let named = named.unwrap_or("");
     if named.is_empty() && !needed {
         return Ok(None);
@@ -309,27 +280,21 @@ async fn chosen_async(f: &ToolRegistry, who: &Who, named: Option<&str>, brief: &
 }
 
 #[derive(Deserialize)]
-pub struct UpdateArgs {
-    #[serde(default)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UpdateArgs {
+    #[serde(default, deserialize_with = "lenient_id")]
     id: String,
     title: Option<String>,
-    description: Option<String>,
-    repo: Option<String>,
-    acceptance: Option<Vec<String>>,
     deliver: Option<Deliverable>,
-    #[serde(rename = "deliveryReceipt")]
     delivery_receipt: Option<DeliveryReceipt>,
     priority: Option<String>,
-    agent: Option<String>,
-    owner: Option<ActorRef>,
-    #[serde(rename = "blockedBy")]
-    blocked_by: Option<Vec<String>>,
     relations: Option<Vec<IssueRelation>>,
-    attachments: Option<Vec<String>>,
+    #[serde(flatten)]
+    fields: IssueFields,
 }
 
-pub async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result<String, String> {
-    let item = match f.issue_async(&a.id).await {
+pub(super) async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result<String, String> {
+    let item = match f.issue(&a.id).await {
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
@@ -340,69 +305,49 @@ pub async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result<String
     let helper_receipt_only = helper_owns_issue
         && a.delivery_receipt.is_some()
         && a.title.is_none()
-        && a.description.is_none()
-        && a.repo.is_none()
-        && a.acceptance.is_none()
         && a.deliver.is_none()
         && a.priority.is_none()
-        && a.agent.is_none()
-        && a.owner.is_none()
-        && a.blocked_by.is_none()
         && a.relations.is_none()
-        && a.attachments.is_none();
+        && a.fields == IssueFields::default();
     if !helper_receipt_only {
         authorize_who(f, who, AuthTier::Update).await?;
     }
-    let mut req = IssueUpdateInput {
-        id: item.id.clone(),
-        title: a.title,
-        description: a.description,
-        repo: a.repo,
-        acceptance: a.acceptance,
-        deliver: a.deliver,
-        delivery_receipt: a.delivery_receipt,
-        attachments: a.attachments,
-        owner: a.owner,
-        blocked_by: a.blocked_by,
-        relations: a.relations,
-        ..Default::default()
-    };
-    if let Some(pr) = given(&a.priority) {
-        let pr = text::priority_named(pr).ok_or(PRIORITIES)?;
-        req.priority = Some(pr);
-    }
-    if let Some(name) = given(&a.agent) {
+    let priority = parse_priority_opt(&a.priority)?;
+    let mut upd = a.fields.into_update(a.title, priority, false);
+    upd.deliver = a.deliver;
+    upd.delivery_receipt = a.delivery_receipt;
+    upd.relations = a.relations;
+    if let Some(name) = given(&upd.agent) {
         let Some(profile) = f.profile.named(name) else {
             return Ok(text::no_profile_named(name));
         };
-        req.agent = Some(profile.id);
+        upd.agent = Some(profile.id);
     }
-    Ok(match f.issue.update_from_input_async(req).await.map_err(|e| e.message) {
-        Ok(done) => format!(
-            "改好了：{}",
-            text::slice_from(&text::issue_line(&done, &f.who_of_async(&done).await, f.ctx.now()), 2)
-        ),
-        Err(why) => format!("没改：{why}"),
-    })
+    Ok(
+        match f.issue.update_from_input_async(issue_update_input(item.id, upd)).await.map_err(|e| e.message) {
+            Ok(done) => format!("改好了：{}", text::slice_from(&text::issue_line(&done, &f.who_of(&done).await, f.ctx.now()), 2)),
+            Err(why) => format!("没改：{why}"),
+        },
+    )
 }
 
 #[derive(Deserialize)]
-pub struct StatusArgs {
-    #[serde(default)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct StatusArgs {
+    #[serde(default, deserialize_with = "lenient_id")]
     id: String,
     #[serde(default)]
     status: String,
     text: Option<String>,
     agent: Option<String>,
-    #[serde(rename = "deliveryReceipt")]
     delivery_receipt: Option<DeliveryReceipt>,
 }
 
-pub async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result<String, String> {
-    let to = text::status_named(&a.status).ok_or_else(|| format!("Expected one of: {}", text::STATUS_WORDS))?;
+pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result<String, String> {
+    let to = parse_status(&a.status)?;
     let tier = if to == IssueStatus::Done { AuthTier::Done } else { AuthTier::Update };
     authorize_who(f, who, tier).await?;
-    let item = match f.issue_async(&a.id).await {
+    let item = match f.issue(&a.id).await {
         Ok(i) => i,
         Err(why) => return Ok(why),
     };
@@ -417,7 +362,7 @@ pub async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result<String
         request_key: None,
     };
     let needed = to == IssueStatus::Todo && item.status == IssueStatus::Backlog && item.assigned_agent().is_none();
-    match chosen_async(f, who, given(&a.agent), &format!("{}\n{}", item.title, item.description), needed).await {
+    match chosen(f, who, given(&a.agent), &format!("{}\n{}", item.title, item.description), needed).await {
         Ok(Some(agent)) => req.agent = Some(agent),
         Ok(None) => {}
         Err(why) => return Ok(format!("没挪：{why}")),
@@ -436,10 +381,7 @@ pub async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result<String
             if to == IssueStatus::Done && done.status == IssueStatus::Done {
                 format!("#{} {}", done.number, text::closed(&done))
             } else {
-                format!(
-                    "挪好了：{}",
-                    text::slice_from(&text::issue_line(&done, &f.who_of_async(&done).await, f.ctx.now()), 2)
-                )
+                format!("挪好了：{}", text::slice_from(&text::issue_line(&done, &f.who_of(&done).await, f.ctx.now()), 2))
             }
         }
         Err(why) => format!("没挪：{why}"),
@@ -447,34 +389,25 @@ pub async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result<String
 }
 
 #[derive(Deserialize)]
-pub struct CreateArgs {
+#[serde(rename_all = "camelCase")]
+pub(super) struct CreateArgs {
     #[serde(default)]
     title: String,
-    description: Option<String>,
     deliver: Option<Deliverable>,
-    parent: Option<String>,
-    #[serde(rename = "blockedBy")]
-    blocked_by: Option<Vec<String>>,
     relations: Option<Vec<IssueRelation>>,
-    repo: Option<String>,
     priority: Option<String>,
-    agent: Option<String>,
     channel: Option<String>,
     #[serde(default)]
     start: bool,
     #[serde(default)]
     draft: bool,
-    #[serde(rename = "autoSubmitPr")]
     auto_submit_pr: Option<bool>,
-    owner: Option<ActorRef>,
-    attachments: Option<Vec<String>>,
-    acceptance: Option<Vec<String>>,
-    #[serde(rename = "acceptancePreset")]
     acceptance_preset: Option<AcceptancePreset>,
+    #[serde(flatten)]
+    fields: IssueFields,
 }
 
-/// `issue_create`: written down, and sent when asked (`start`).
-pub async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result<String, String> {
+pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result<String, String> {
     let Who::Orchestrator(route) = who else {
         return Err("没成：执行会话不能通过 issue_create 建单，请使用 issue_split 拆分子工单。".into());
     };
@@ -494,42 +427,31 @@ pub async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result<String
     } else {
         IssueMandate::inferred(&route.envelope)
     };
-    let here = route.channel.clone();
-    let mut channel = f.chat.top_of(&here);
+    let mut channel = f.chat.top_of(&route.channel);
     if let Some(name) = given(&a.channel) {
         match f.chat.channel_by_name(name) {
             Some(c) => channel = c,
             None => return Ok(format!("没有 {name} 这个频道：先用 channel_list 看看有哪些，或者用 channel_create 开一个。")),
         }
     }
-    let mut req = IssueRequest {
-        title: a.title.clone(),
-        description: a.description.clone(),
-        deliver: a.deliver,
-        parent: a.parent,
-        blocked_by: a.blocked_by,
-        relations: a.relations,
-        auto_submit_pr: a.auto_submit_pr,
-        owner: a.owner,
-        attachments: a.attachments,
-        acceptance: a.acceptance,
-        acceptance_preset: a.acceptance_preset,
-        ..Default::default()
+    let priority = match parse_priority_opt(&a.priority) {
+        Ok(pr) => pr,
+        Err(msg) => return Ok(msg),
     };
-    match given(&a.repo) {
-        Some(r) => req.repo = Some(r.into()),
+    let brief = format!("{}\n{}", a.title, a.fields.description.as_deref().unwrap_or_default());
+    let named_agent = given(&a.fields.agent).map(str::to_owned);
+    let explicit_repo = given(&a.fields.repo).map(str::to_owned);
+    let mut req = a.fields.into_create_request(a.title, None, priority, a.acceptance_preset);
+    req.deliver = a.deliver;
+    req.relations = a.relations;
+    req.auto_submit_pr = a.auto_submit_pr;
+    match explicit_repo {
+        Some(r) => req.repo = Some(r),
         None if !channel.repo.is_empty() => req.repo = Some(channel.repo.clone()),
         None if a.start => return Ok(format!("没记：#{} 没有默认仓库：填上 repo。", channel.name)),
         None => {}
     }
-    if let Some(pr) = given(&a.priority) {
-        match text::priority_named(pr) {
-            Some(pr) => req.priority = Some(pr),
-            None => return Ok(PRIORITIES.into()),
-        }
-    }
-    let brief = format!("{}\n{}", a.title, a.description.clone().unwrap_or_default());
-    match chosen_async(f, who, given(&a.agent), &brief, a.start).await {
+    match chosen(f, who, named_agent.as_deref(), &brief, a.start).await {
         Ok(Some(agent)) => req.agent = Some(agent),
         Ok(None) => {}
         Err(why) => return Ok(format!("没记：{why}")),
@@ -582,10 +504,10 @@ pub async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result<String
             "{noted}，在备选里；没开工：{why}。要再开工用 issue_status_update 挪到待办，不要再建一张"
         ));
     }
-    let Ok(now_item) = f.issue_async(&applied.id).await else {
+    let Ok(now_item) = f.issue(&applied.id).await else {
         return Ok(format!("{noted}，在 #{} 排进待办：有空位就开工", channel.name));
     };
-    Ok(match f.worker_of_async(&now_item).await {
+    Ok(match f.worker_of(&now_item).await {
         Some(h) => {
             let where_at = now_item
                 .repo
@@ -599,8 +521,7 @@ pub async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result<String
     })
 }
 
-/// The helper calling, and the issue it works on.
-async fn helper_issue_async(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_protocol::Session, Issue), String> {
+async fn helper_issue(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_protocol::Session, Issue), String> {
     let Who::Helper(me) = who else {
         return Err("这个工具只给帮工用".into());
     };
@@ -616,7 +537,7 @@ async fn helper_issue_async(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_p
 }
 
 #[derive(Deserialize)]
-pub struct Task {
+pub(super) struct Task {
     #[serde(default)]
     id: String,
     #[serde(default)]
@@ -634,17 +555,17 @@ pub struct Task {
 }
 
 #[derive(Deserialize)]
-pub struct SplitArgs {
+pub(super) struct SplitArgs {
     title: Option<String>,
     #[serde(default)]
     tasks: Vec<Task>,
 }
 
-pub async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<String, String> {
+pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<String, String> {
     if let Who::Orchestrator(route) = who {
         authorize_orchestrator(f, route, AuthTier::Split).await?;
     }
-    let (me, mut issue) = helper_issue_async(f, who).await?;
+    let (me, mut issue) = helper_issue(f, who).await?;
     let mode = RunMode::from_session_issue(&me, Some(&issue));
     if mode != RunMode::Execution {
         return Err(format!("没成：当前{}模式只读，不能调用 issue_split。", mode.label_zh()));
@@ -660,7 +581,7 @@ pub async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<String, 
             .issue
             .edit_async(
                 &issue.id,
-                &vibevalley_protocol::IssueUpdate {
+                &IssueUpdate {
                     title: Some(title.into()),
                     ..Default::default()
                 },
@@ -688,7 +609,8 @@ pub async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<String, 
 }
 
 #[derive(Deserialize)]
-pub struct ReportArgs {
+#[serde(rename_all = "camelCase")]
+pub(super) struct ReportArgs {
     #[serde(default)]
     summary: String,
     #[serde(default)]
@@ -697,15 +619,14 @@ pub struct ReportArgs {
     checks: Vec<AcceptanceCheck>,
     #[serde(default)]
     remember: Vec<IssueReportMemory>,
-    #[serde(default, rename = "prSubmit")]
+    #[serde(default)]
     pr_submit: bool,
     answer: Option<IssueAnswer>,
-    #[serde(rename = "deliveryReceipt")]
     delivery_receipt: Option<DeliveryReceipt>,
 }
 
-pub async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result<String, String> {
-    let Ok((me, issue)) = helper_issue_async(f, who).await else {
+pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result<String, String> {
+    let Ok((me, issue)) = helper_issue(f, who).await else {
         return Ok("当前不是正在处理工单的帮工会话，不能交回。 ".into());
     };
     let mode = RunMode::from_session_issue(&me, Some(&issue));
@@ -752,11 +673,11 @@ pub async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result<String
 }
 
 #[derive(Deserialize)]
-pub struct PrArgs {
+pub(super) struct PrArgs {
     summary: Option<String>,
 }
 
-pub async fn pr_submit(f: &ToolRegistry, who: &Who, a: PrArgs) -> Result<String, String> {
+pub(super) async fn pr_submit(f: &ToolRegistry, who: &Who, a: PrArgs) -> Result<String, String> {
     let receipt = submit(f, who, a.summary.as_deref()).await?;
     let label = match receipt.as_ref() {
         Some(DeliveryReceipt::PullRequest { url, .. }) => url.clone(),
@@ -765,9 +686,8 @@ pub async fn pr_submit(f: &ToolRegistry, who: &Who, a: PrArgs) -> Result<String,
     Ok(format!("PR 已提交：{label}"))
 }
 
-/// `submitPullRequest`: only on the user's explicit word, on an issue that delivers by pull request.
 async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Option<DeliveryReceipt>, String> {
-    let (me, issue) = helper_issue_async(f, who).await.map_err(|_| t("server.issue.prSubmitNotCurrent", &[]))?;
+    let (me, issue) = helper_issue(f, who).await.map_err(|_| t("server.issue.prSubmitNotCurrent", &[]))?;
     if issue.mandate.strength != MandateStrength::Explicit || !issue.mandate.auto_submit_pr {
         return Err(t("server.issue.prSubmitNotAllowed", &[]));
     }
@@ -808,22 +728,24 @@ async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Op
     };
     let _ = f
         .issue
-        .update_from_input_async(IssueUpdateInput {
-            id: issue.id.clone(),
-            delivery_receipt: Some(receipt.clone()),
-            ..Default::default()
-        })
+        .update_from_input_async(issue_update_input(
+            issue.id.clone(),
+            IssueUpdate {
+                delivery_receipt: Some(receipt.clone()),
+                ..Default::default()
+            },
+        ))
         .await;
     Ok(Some(receipt))
 }
 
 #[derive(Deserialize)]
-pub struct DigestArgs {
-    #[serde(rename = "windowHours")]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DigestArgs {
     window_hours: Option<i64>,
 }
 
-pub async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> Result<String, String> {
+pub(super) async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> Result<String, String> {
     let digest = f
         .issue
         .issue_digest_get_endpoint_async(&IssueDigestGetInput { window_hours: a.window_hours }, f.ctx.clock.as_ref())
@@ -844,16 +766,12 @@ pub async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> Result<S
         p.runs_interrupted,
     ));
     for item in p.asking.iter().chain(p.stuck.iter()).chain(p.reviewing.iter()).take(8) {
-        parts.push(format!(
-            "  - #{} {}{}",
-            item.number,
-            item.title,
-            if item.detail.is_empty() {
-                String::new()
-            } else {
-                format!(" — {}", item.detail)
-            }
-        ));
+        let detail = if item.detail.is_empty() {
+            String::new()
+        } else {
+            format!(" — {}", item.detail)
+        };
+        parts.push(format!("  - #{} {}{detail}", item.number, item.title));
     }
 
     let mut health_lines = vec!["## 二、仓库健康度".to_string()];
@@ -861,14 +779,15 @@ pub async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> Result<S
         health_lines.push("- 暂无已挂载仓库".into());
     } else {
         for h in &digest.repo_health {
-            let status = match h.status {
-                RepoHealthStatus::OnTrack => "on_track",
-                RepoHealthStatus::AtRisk => "at_risk",
-                RepoHealthStatus::OffTrack => "off_track",
-            };
             health_lines.push(format!(
                 "- {} [{}]（进行中 {}，待验收 {}，阻塞 {}，卡住 {}，逾期 {}）",
-                h.repo, status, h.in_progress_issues, h.in_review_issues, h.blocked_issues, h.stuck_issues, h.overdue_issues
+                h.repo,
+                repo_health_str(h.status),
+                h.in_progress_issues,
+                h.in_review_issues,
+                h.blocked_issues,
+                h.stuck_issues,
+                h.overdue_issues
             ));
         }
     }
@@ -890,8 +809,9 @@ pub async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> Result<S
 }
 
 #[derive(Deserialize)]
-pub struct TriageSuggestArgs {
-    #[serde(rename = "issueId")]
+#[serde(rename_all = "camelCase")]
+pub(super) struct TriageSuggestArgs {
+    #[serde(deserialize_with = "lenient_id")]
     issue_id: String,
     reason: String,
     summary: Option<String>,
@@ -903,17 +823,9 @@ pub struct TriageSuggestArgs {
     relations: Option<Vec<IssueRelation>>,
 }
 
-pub async fn triage_suggest(f: &ToolRegistry, who: &Who, a: TriageSuggestArgs) -> Result<String, String> {
+pub(super) async fn triage_suggest(f: &ToolRegistry, who: &Who, a: TriageSuggestArgs) -> Result<String, String> {
     let Who::Orchestrator(_) = who else {
         return Err("没成：只有主助手能提交备选池梳理建议。".into());
-    };
-    let priority: Option<Priority> = match given(&a.priority) {
-        Some(p) => Some(text::priority_named(p).ok_or(PRIORITIES)?),
-        None => None,
-    };
-    let status = match given(&a.status) {
-        Some(s) => Some(text::status_named(s).ok_or_else(|| format!("Expected one of: {}", text::STATUS_WORDS))?),
-        None => None,
     };
     let created = f
         .issue
@@ -924,11 +836,11 @@ pub async fn triage_suggest(f: &ToolRegistry, who: &Who, a: TriageSuggestArgs) -
                 reason: a.reason,
                 summary: a.summary,
                 patch: TriagePatch {
-                    priority,
+                    priority: parse_priority_opt(&a.priority)?,
                     repo: a.repo,
                     agent: a.agent,
                     tags: a.tags,
-                    status,
+                    status: parse_status_opt(&a.status)?,
                     relations: a.relations,
                     due_at: None,
                 },
@@ -943,7 +855,6 @@ pub async fn triage_suggest(f: &ToolRegistry, who: &Who, a: TriageSuggestArgs) -
     ))
 }
 
-/// The PR title (first line, a leading `#` dropped) and body a helper wrote.
 fn pull_request_text(text: &str) -> Option<(String, String)> {
     let mut lines = text.lines();
     let title = lines.next()?.trim_start_matches('#').trim().to_string();

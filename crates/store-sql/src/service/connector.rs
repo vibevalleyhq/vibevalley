@@ -6,9 +6,13 @@ use std::sync::Arc;
 
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Update};
-use vibevalley_protocol::ConnectorID;
+use vibevalley_core::SliceMask;
+use vibevalley_kit::task::TaskGroup;
+use vibevalley_protocol::{ApiError, ConnectorID, ConnectorStatus};
+use vibevalley_work::connector::ConnectorStore;
+use vibevalley_work::connector::adapter::BoxFuture;
 
-use super::{batch_chunk_rows, with_write_tx};
+use super::{batch_chunk_rows, internal_db, with_write_tx};
 use crate::db::entity::{connector_account, connector_inbound, connector_outbox};
 use crate::db::enums::DbConnectorOutboxState;
 use crate::db::{Database, DbResult};
@@ -447,5 +451,93 @@ impl ConnectorService {
             .exec(self.db.write_conn())
             .await?;
         Ok(())
+    }
+}
+
+/// Non-persistence host callbacks required by [`SqlConnectorStore`].
+pub trait ConnectorEnv: Send + Sync + 'static {
+    fn now(&self) -> i64;
+    fn task(&self) -> &TaskGroup;
+    fn upsert_live_connector(&self, status: ConnectorStatus) -> bool;
+    fn mark_dirty(&self, mask: SliceMask);
+}
+
+/// Direct [`ConnectorStore`] implementation backed by [`ConnectorService`] and [`ConnectorEnv`].
+pub struct SqlConnectorStore<E> {
+    connector: ConnectorService,
+    env: E,
+}
+
+impl<E> SqlConnectorStore<E> {
+    pub fn new(connector: ConnectorService, env: E) -> Self {
+        Self { connector, env }
+    }
+}
+
+macro_rules! delegate_connector {
+    (
+        owned {
+            $(fn $ofn:ident(&self $(, $oarg:ident : $oty:ty)*) -> $oret:ty => $osvc:ident;)*
+        }
+        borrowed {
+            $(fn $bfn:ident<'a>(&'a self $(, $barg:ident : $bty:ty)*) -> $bret:ty => $bsvc:ident;)*
+        }
+    ) => {
+        $(
+            fn $ofn(&self $(, $oarg : $oty)*) -> BoxFuture<'_, Result<$oret, ApiError>> {
+                Box::pin(async move { self.connector.$osvc($($oarg),*).await.map_err(internal_db) })
+            }
+        )*
+        $(
+            fn $bfn<'a>(&'a self $(, $barg : $bty)*) -> BoxFuture<'a, Result<$bret, ApiError>> {
+                Box::pin(async move { self.connector.$bsvc($($barg),*).await.map_err(internal_db) })
+            }
+        )*
+    };
+}
+
+impl<E: ConnectorEnv> ConnectorStore for SqlConnectorStore<E> {
+    fn now(&self) -> i64 {
+        self.env.now()
+    }
+
+    fn task(&self) -> &TaskGroup {
+        self.env.task()
+    }
+
+    fn upsert_live_connector(&self, status: ConnectorStatus) -> bool {
+        self.env.upsert_live_connector(status)
+    }
+
+    fn mark_dirty(&self, mask: SliceMask) {
+        self.env.mark_dirty(mask);
+    }
+
+    delegate_connector! {
+        owned {
+            fn account_async(&self, id: ConnectorID) -> Option<ConnectorAccountRow> => account;
+            fn pause_async(&self, id: ConnectorID, until: Option<i64>) -> () => pause;
+            fn pending_inbound_async(&self, id: ConnectorID) -> Vec<ConnectorInboundRow> => pending_inbound;
+            fn pending_outgoing_async(&self, id: ConnectorID) -> Vec<ConnectorOutgoingRow> => pending_outgoing;
+            fn count_pending_async(&self, id: ConnectorID) -> i64 => count_pending;
+            fn reclaim_expired_outbox_async(&self, at: i64) -> u64 => reclaim_expired_outbox;
+            fn prune_async(&self, before: i64) -> () => prune;
+        }
+        borrowed {
+            fn connect_async<'a>(&'a self, id: ConnectorID, secrets: &'a str, user: &'a str, pair_code: Option<&'a str>, at: i64, retired: &'a str) -> () => connect;
+            fn disconnect_async<'a>(&'a self, id: ConnectorID, retired: &'a str) -> () => disconnect;
+            fn paired_async<'a>(&'a self, id: ConnectorID, from: &'a str, ext_id: &'a str, reply: &'a str, at: i64) -> () => paired;
+            fn replied_async<'a>(&'a self, id: ConnectorID, reply: &'a str, at: i64) -> () => replied;
+            fn set_channel_async<'a>(&'a self, id: ConnectorID, channel: Option<&'a str>) -> () => set_channel;
+            fn accept_async<'a>(&'a self, id: ConnectorID, messages: &'a [ConnectorInboundRow], cursor: &'a str, at: i64) -> bool => accept;
+            fn delivered_async<'a>(&'a self, id: ConnectorID, ext: &'a str, message: Option<&'a str>) -> () => delivered;
+            fn add_outgoing_async<'a>(&'a self, id: ConnectorID, message: &'a str, pieces: &'a [String], at: i64) -> () => add_outgoing;
+            fn add_outgoing_once_async<'a>(&'a self, id: ConnectorID, message: &'a str, pieces: &'a [String], at: i64) -> bool => add_outgoing_once;
+            fn claim_outgoing_async<'a>(&'a self, rows: &'a [i64], at: i64, lease_ms: i64) -> bool => claim_outgoing;
+            fn withdraw_async<'a>(&'a self, message: &'a str) -> () => withdraw;
+            fn sent_async<'a>(&'a self, rows: &'a [i64], at: i64, ext: &'a str) -> () => sent;
+            fn not_sent_async<'a>(&'a self, rows: &'a [i64], error: &'a str) -> () => not_sent;
+            fn message_of_ext_async<'a>(&'a self, id: ConnectorID, ext: &'a str) -> Option<String> => message_of_ext;
+        }
     }
 }

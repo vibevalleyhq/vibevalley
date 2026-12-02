@@ -1,8 +1,6 @@
-use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -12,14 +10,14 @@ use url::Url;
 use super::fetch::decode_html_entities;
 use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
 use crate::ai::CancelToken;
-use vibevalley_kit::cache::TtlCache;
-use vibevalley_kit::core::time::system_clock;
-use vibevalley_kit::net::outbound::install_tls;
+use vibevalley_kit::cache::{self, Cache};
+use vibevalley_kit::http::{Client, HttpError, RequestBuilder};
 use vibevalley_oar::BoxFuture;
 
 const SEARCH_CACHE_CAPACITY: usize = 256;
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(20);
+const SEARCH_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const DEFAULT_MAX_RESULTS: usize = 8;
 
 static DDG_LINK_RE: LazyLock<Regex> =
@@ -114,21 +112,16 @@ pub struct WebSearchDetails {
 #[derive(Clone)]
 pub struct WebSearchTool {
     resolver: SearchResolver,
-    cache: Arc<Mutex<TtlCache<String, Vec<SearchResultItem>>>>,
-    client: reqwest::Client,
+    cache: Cache<String, Vec<SearchResultItem>>,
+    client: Client,
 }
 
 impl WebSearchTool {
     pub fn new(resolver: SearchResolver) -> Self {
-        install_tls();
-        let client = reqwest::Client::builder().timeout(SEARCH_TIMEOUT).build().expect("reqwest WebSearchTool");
+        let client = Client::builder().timeout(SEARCH_TIMEOUT).build().expect("kit::http WebSearchTool");
         Self {
             resolver,
-            cache: Arc::new(Mutex::new(TtlCache::new(
-                NonZeroUsize::new(SEARCH_CACHE_CAPACITY).expect("non-zero search cache capacity"),
-                SEARCH_CACHE_TTL,
-                system_clock(),
-            ))),
+            cache: cache::store(SEARCH_CACHE_CAPACITY, SEARCH_CACHE_TTL),
             client,
         }
     }
@@ -150,12 +143,12 @@ impl WebSearchTool {
         let settings = (self.resolver)();
         let cache_key = format!("{:?}:{}:{limit}:{trimmed}", settings.engine, settings.base_url.as_deref().unwrap_or(""));
 
-        if let Some(items) = self.cache.lock().get(&cache_key).cloned() {
+        if let Some(items) = self.cache.get(&cache_key) {
             return Ok((items, settings.engine, true));
         }
 
         let (resolved_engine, items) = self.dispatch_search(&settings, trimmed, limit, cancel).await?;
-        self.cache.lock().insert(cache_key, items.clone());
+        self.cache.put(cache_key, items.clone());
         Ok((items, resolved_engine, false))
     }
 
@@ -227,17 +220,17 @@ impl WebSearchTool {
         }
     }
 
-    async fn send_cancellable(&self, req: reqwest::RequestBuilder, cancel: &CancelToken) -> Result<(u16, String), String> {
-        let resp = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err("aborted by the user".into()),
-            res = req.send() => res.map_err(|e| format!("search request failed: {e}"))?,
+    async fn send_cancellable(&self, req: RequestBuilder, cancel: &CancelToken) -> Result<(u16, String), String> {
+        let resp = match req.cancel_opt(cancel.token()).send().await {
+            Ok(resp) => resp,
+            Err(HttpError::Cancelled) => return Err("aborted by the user".into()),
+            Err(err) => return Err(format!("search request failed: {err}")),
         };
-        let status = resp.status().as_u16();
-        let body = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err("aborted by the user".into()),
-            res = resp.text() => res.map_err(|e| format!("search response read failed: {e}"))?,
+        let status = resp.status();
+        let body = match resp.text_bounded(SEARCH_MAX_BODY_BYTES).await {
+            Ok(text) => text,
+            Err(HttpError::Cancelled) => return Err("aborted by the user".into()),
+            Err(err) => return Err(format!("search response read failed: {err}")),
         };
         if status >= 400 {
             return Err(format!("search HTTP {status}: {body}"));
@@ -273,11 +266,14 @@ impl WebSearchTool {
     }
 
     async fn search_brave(&self, base_url: &str, key: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
-        let mut parsed = Url::parse(&format!("{base_url}/res/v1/web/search")).map_err(|e| format!("invalid Brave URL: {e}"))?;
-        parsed.query_pairs_mut().append_pair("q", query).append_pair("count", &limit.to_string());
+        let count_str = limit.to_string();
         let (_, text) = self
             .send_cancellable(
-                self.client.get(parsed).header("X-Subscription-Token", key).header("Accept", "application/json"),
+                self.client
+                    .get(format!("{base_url}/res/v1/web/search"))
+                    .query(&[("q", query), ("count", count_str.as_str())])
+                    .header("X-Subscription-Token", key)
+                    .header("Accept", "application/json"),
                 cancel,
             )
             .await?;
@@ -311,20 +307,28 @@ impl WebSearchTool {
     }
 
     async fn search_searxng(&self, base_url: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
-        let mut parsed = Url::parse(&format!("{base_url}/search")).map_err(|e| format!("invalid SearXNG URL: {e}"))?;
-        parsed.query_pairs_mut().append_pair("q", query).append_pair("format", "json");
         let (_, text) = self
-            .send_cancellable(self.client.get(parsed).header("Accept", "application/json"), cancel)
+            .send_cancellable(
+                self.client
+                    .get(format!("{base_url}/search"))
+                    .query(&[("q", query), ("format", "json")])
+                    .header("Accept", "application/json"),
+                cancel,
+            )
             .await?;
         let val: Value = serde_json::from_str(&text).map_err(|e| format!("invalid SearXNG JSON: {e}"))?;
         Ok(parse_json_results(val.get("results"), &["title"], &["url"], &["content", "snippet"], limit))
     }
 
     async fn search_duckduckgo(&self, base_url: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
-        let mut parsed = Url::parse(&format!("{base_url}/html/")).map_err(|e| format!("invalid DuckDuckGo URL: {e}"))?;
-        parsed.query_pairs_mut().append_pair("q", query);
         let (_, html) = self
-            .send_cancellable(self.client.get(parsed).header("User-Agent", "Mozilla/5.0 (compatible; VibeValley/1.0)"), cancel)
+            .send_cancellable(
+                self.client
+                    .get(format!("{base_url}/html/"))
+                    .query(&[("q", query)])
+                    .header("User-Agent", "Mozilla/5.0 (compatible; VibeValley/1.0)"),
+                cancel,
+            )
             .await?;
         Ok(parse_duckduckgo_html(&html, limit))
     }

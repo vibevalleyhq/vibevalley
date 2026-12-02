@@ -18,6 +18,7 @@ import { CountPill, Dot, type DotTone } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
 import { mix } from "../../design/tone";
 import { createAct, type Act } from "../../infra/act";
+import type { RunnerAction } from "../../infra/action";
 import { api, background } from "../../infra/api";
 import { playAudio, saveFile, useAttachmentFile, useInputFile } from "../../infra/attachmentFile";
 import { audioTimestamp } from "./audio";
@@ -282,7 +283,15 @@ export function ResultAudio(props: {
 }
 
 /** Stop waiting for it, or fetch its result again; `children` are the kind's own buttons in the same row. */
-export function JobActions(props: { job: { id: string; canCancel: boolean; canRetryDownload: boolean }; act: Act; prefix: string; children?: JSX.Element }) {
+export function JobActions(props: {
+  job: { id: string; canCancel: boolean; canRetryDownload: boolean };
+  act: Act | RunnerAction;
+  prefix: string;
+  children?: JSX.Element;
+}) {
+  const busy = () => ("pending" in props.act ? props.act.pending() : props.act.busy());
+  const runJob = <T,>(fn: (abortSignal?: AbortSignal) => Promise<T>) =>
+    "pending" in props.act ? props.act.run((abortSignal) => fn(abortSignal)) : props.act.run(() => fn());
   return (
     <View class="flex-row flex-wrap items-center gap-2">
       <If when={props.job.canCancel}>
@@ -292,10 +301,10 @@ export function JobActions(props: { job: { id: string; canCancel: boolean; canRe
           tone="danger"
           label={t("web.media.cancel")}
           question={t("web.media.cancelAsk")}
-          disabled={props.act.busy()}
+          disabled={busy()}
           onConfirm={() => {
             const id = props.job.id;
-            void props.act.run(() => api.media.job.cancel({ id }));
+            void runJob((abortSignal) => api.media.job.cancel({ id }, abortSignal ? { signal: abortSignal } : undefined));
           }}
         />
       </If>
@@ -303,10 +312,10 @@ export function JobActions(props: { job: { id: string; canCancel: boolean; canRe
         <Button
           testID={`${props.prefix}-retry-download`}
           icon="retry"
-          disabled={props.act.busy()}
+          disabled={busy()}
           onPress={() => {
             const id = props.job.id;
-            void props.act.run(() => api.media.job.download({ id }));
+            void runJob((abortSignal) => api.media.job.download({ id }, abortSignal ? { signal: abortSignal } : undefined));
           }}
         >
           {t("web.media.retry")}

@@ -56,41 +56,36 @@ pub(crate) struct AppCore {
 }
 
 impl AppCore {
+    pub(crate) fn register_lifecycle(&self) {
+        use vibevalley_kit::app::ShutdownPhase::{Modules, Persistence, Runtime};
+        let lc = &self.ctx.kit.lifecycle;
+        let (machine, note, voice) = (self.machine.clone(), self.note.clone(), self.voice.clone());
+        lc.on_shutdown_blocking(Modules, "machine", move || machine.close());
+        lc.on_shutdown_blocking(Modules, "note", move || note.close());
+        lc.on_shutdown_blocking(Modules, "voice", move || voice.close());
+        let (game, storage, repo) = (self.game.clone(), self.storage.clone(), self.repo.clone());
+        lc.on_shutdown_async(Modules, "game", move || async move { game.close_async().await });
+        lc.on_shutdown_async(Modules, "storage", move || async move { storage.close_async().await });
+        lc.on_shutdown_async(Modules, "repo", move || async move { repo.close_async().await });
+        let (board, pull, orch, agent) = (self.board.clone(), self.pull.clone(), self.orchestration.clone(), self.agent.clone());
+        lc.on_shutdown_async(Modules, "board", move || async move { board.close_async().await });
+        lc.on_shutdown_async(Modules, "pull", move || async move { pull.close_async().await });
+        lc.on_shutdown_async(Modules, "orchestration", move || async move { orch.close_async().await });
+        lc.on_shutdown_async(Modules, "agent", move || async move { agent.close_async().await });
+        let (rt, svc) = (self.runtime.clone(), self.ctx.service.clone());
+        lc.on_shutdown_async(Runtime, "runtime", move || async move { rt.close_async().await });
+        lc.on_shutdown_async(Persistence, "service", move || async move { svc.close().await });
+    }
+
     pub(crate) async fn close_all_async(&self) {
         set_observer(None);
         self.ctx.token().cancel();
-        let mut set = tokio::task::JoinSet::new();
-        {
-            let machine = self.machine.clone();
-            set.spawn_blocking(move || machine.close());
-            let game = self.game.clone();
-            set.spawn(async move { game.close_async().await });
-            let note = self.note.clone();
-            set.spawn_blocking(move || note.close());
-            let storage = self.storage.clone();
-            set.spawn(async move { storage.close_async().await });
-            let repo = self.repo.clone();
-            set.spawn(async move { repo.close_async().await });
-            let board = self.board.clone();
-            set.spawn(async move { board.close_async().await });
-            let pull = self.pull.clone();
-            set.spawn(async move { pull.close_async().await });
-            let orchestration = self.orchestration.clone();
-            set.spawn(async move { orchestration.close_async().await });
-            let agent = self.agent.clone();
-            set.spawn(async move { agent.close_async().await });
-            let voice = self.voice.clone();
-            set.spawn_blocking(move || voice.close());
-        }
-        if tokio::time::timeout(SHUTDOWN_DRAIN_GRACE, async { while set.join_next().await.is_some() {} })
-            .await
-            .is_err()
-        {
-            tracing::warn!(timeout_secs = SHUTDOWN_DRAIN_GRACE.as_secs(), "server.close timed out waiting for modules");
-        }
-        let _ = self.ctx.shutdown(RUNTIME_SHUTDOWN_GRACE).await;
-        self.runtime.close_async().await;
-        self.ctx.service.close().await;
+        let _ = self
+            .ctx
+            .kit
+            .lifecycle
+            .shutdown_all(&self.ctx.task, SHUTDOWN_DRAIN_GRACE, RUNTIME_SHUTDOWN_GRACE)
+            .await;
     }
 }
 

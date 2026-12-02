@@ -1111,22 +1111,9 @@ impl crate::context::api::RemoteConfigStore for Setting {
     }
 }
 
-/// Written whole (a temporary file renamed over it), readable by its owner only.
+/// Written whole (an atomic sibling temp file synced and renamed over `file`), readable by its owner only.
 async fn write_private_async(file: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = file.parent() {
-        tokio::fs::create_dir_all(dir).await?;
-    }
-    let tmp = file.with_extension("json.tmp");
-    let mut f = tokio::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)
-        .await?;
-    tokio::io::AsyncWriteExt::write_all(&mut f, text.as_bytes()).await?;
-    f.sync_all().await?;
-    tokio::fs::rename(&tmp, file).await
+    vibevalley_kit::fs::write_atomic_private(file, text.as_bytes()).await
 }
 
 #[cfg(test)]

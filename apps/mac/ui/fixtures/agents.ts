@@ -8,6 +8,7 @@ import {
   type Agent,
   type AgentTemplate,
   type AgentValidation,
+  EffortLevelValues,
   type Look,
   type RepoActivity,
   type RepoLanguages,
@@ -138,8 +139,8 @@ const runtimes: RuntimeInfo[] = [
     installation: ready("/opt/homebrew/bin/claude", "2.1.4"),
     support: { steer: true, refused: {}, capabilities: RuntimeCapabilityValues.filter((c) => c !== "upgrade" && c !== "codeMode"), inProcess: false },
     models: [
-      { id: "opus", name: "Opus", effortLevels: ["low", "medium", "high"], isDefault: true },
-      { id: "sonnet", name: "Sonnet", effortLevels: ["low", "medium", "high"], isDefault: false },
+      { id: "opus", name: "Opus", effortLevels: EffortLevelValues.filter((e) => e === "low" || e === "medium" || e === "high"), isDefault: true },
+      { id: "sonnet", name: "Sonnet", effortLevels: EffortLevelValues.filter((e) => e === "low" || e === "medium" || e === "high"), isDefault: false },
       { id: "haiku", name: "Haiku", effortLevels: [], isDefault: false },
     ],
     usage: {
@@ -170,7 +171,14 @@ const runtimes: RuntimeInfo[] = [
       capabilities: RuntimeCapabilityValues.filter((c) => c === "listModels" || c === "accountUsage" || c === "skills" || c === "compact"),
       inProcess: false,
     },
-    models: [{ id: "gpt-5", name: "GPT-5", effortLevels: ["minimal", "low", "medium", "high"], isDefault: true }],
+    models: [
+      {
+        id: "gpt-5",
+        name: "GPT-5",
+        effortLevels: EffortLevelValues.filter((e) => e === "minimal" || e === "low" || e === "medium" || e === "high"),
+        isDefault: true,
+      },
+    ],
     usage: { status: "ok", subscription: "Pro", windows: [{ label: "5 小时", usedPercent: 94, resetsAt: now + hour / 3 }] },
     quota: { left: 6, text: "5 小时窗口还剩 6%" },
     skills: [{ name: "review", description: "按仓库的规矩审一遍改动", source: "~/.codex/skills", enabled: true }],

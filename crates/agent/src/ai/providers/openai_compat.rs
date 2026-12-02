@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use vibevalley_kit::http::Client;
 
 use crate::ai::models::{Price, register_dynamic_price};
-use crate::ai::providers::{build_http_client, drive_sse_lines, post_sse_with_retry};
+use crate::ai::providers::{build_http_client, drive_sse_events, post_sse_with_retry};
 use crate::ai::retry::RetryPolicy;
 use crate::ai::stream::{CancelToken, SseFold};
 use crate::ai::types::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient};
@@ -32,7 +33,7 @@ pub struct OpenAiCompatClient {
     pub dialect: OpenAiDialect,
     pub key: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     pub retry: RetryPolicy,
-    client: reqwest::Client,
+    client: Client,
 }
 
 impl OpenAiCompatClient {
@@ -46,7 +47,7 @@ impl OpenAiCompatClient {
         }
     }
 
-    pub(crate) fn with_http_client(mut self, client: reqwest::Client) -> Self {
+    pub(crate) fn with_http_client(mut self, client: Client) -> Self {
         self.client = client;
         self
     }
@@ -184,7 +185,7 @@ pub fn compat_request_body(dialect: OpenAiDialect, request: &ChatRequest) -> Val
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn complete_openai_request(
-    client: &reqwest::Client,
+    client: &Client,
     retry: RetryPolicy,
     dialect: OpenAiDialect,
     base_url: &str,
@@ -209,7 +210,7 @@ pub(crate) async fn complete_openai_request(
         let body = compat_request_body(dialect, &working);
         let response = post_sse_with_retry(client, retry, cancel, &url, &headers, &body).await?;
         let mut fold = SseFold::new();
-        drive_sse_lines(response, cancel, |line| fold.push_line(line, on)).await?;
+        drive_sse_events(response, cancel, |ev| fold.push_event(&ev, on)).await?;
         let mut completion = fold.finish();
         total_usage.add(completion.usage);
 

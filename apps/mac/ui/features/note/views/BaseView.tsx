@@ -1,9 +1,8 @@
-import { computed, keymap, List, PanResponder, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, keymap, PanResponder, signal, Text, untracked, View, type ViewRef } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
   BASE_DATE_RANGE_SEPARATORS,
-  BaseSummaryOpValues,
   type BaseCellValue,
   type BaseColumn,
   type BaseColumnMutateRequest,
@@ -29,11 +28,9 @@ import {
 import { Button } from "../../../design/Button";
 import { SearchField } from "../../../design/Field";
 import { Icon } from "../../../design/Icon";
-import { IconButton } from "../../../design/IconButton";
 import { SelectionLayer } from "../../../design/Layer";
 import { Banner, Empty, Pressable, Scroll } from "../../../design/layout";
 import { Menu, MenuItem } from "../../../design/Menu";
-import { Popover } from "../../../design/Popover";
 import { Segmented } from "../../../design/Segmented";
 import { Dot, type DotTone } from "../../../design/Tag";
 import { estimateLabelWidth } from "../../../design/textOverflow";
@@ -48,23 +45,22 @@ import { createEffect } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { NoteMediaProvider } from "../doc/resolveMediaSrc";
 import { VisualReviewLightbox } from "../doc/VisualReviewLightbox";
-import { BASE_CELL_INSET, BaseCellControl, type BaseCellNavDirection } from "./BaseCell";
+import type { BaseCellNavDirection } from "./BaseCell";
 import { BaseDecorationBanner, BaseGalleryCard } from "./BaseGalleryCard";
+import type { ResolvedBaseGridCell } from "./baseGridAdapter";
 import {
   BASE_ROW_HEIGHT,
   baseCardShowsCell,
   baseCellAsText,
-  columnKindIcon,
-  columnWidthPx,
   findSelectOption,
   formatCompactDateCell,
   optionToneLook,
   rowTitleOf,
   timelineViewOf,
-  summaryOpLabel,
 } from "./baseModel";
 import { BaseRowDrawer } from "./BaseRowDrawer";
-import { AddColumnPopover, ColumnSchemaPopover, type ColumnQuickActions } from "./BaseSchemaPopover";
+import type { ColumnQuickActions } from "./BaseSchemaPopover";
+import { BaseTableGrid } from "./BaseTableGrid";
 import { AddViewPopover, BaseFieldsPopover, BaseFilterPopover, BaseGroupPopover, BaseSortPopover } from "./BaseToolbarPopovers";
 import { CompareReviewer, type CompareReviewWrites } from "./CompareReviewer";
 
@@ -151,30 +147,6 @@ function SheetPicker(props: { readonly sheets: readonly BaseSheetMeta[]; readonl
   );
 }
 
-/** Two columns of three dots: no reicon draws a grip, and a ⋯ would read as a menu. Shown in place of the row number while the row is hovered. */
-function RowGrip() {
-  const dot = "size-0.5 rounded-full bg-faint";
-  return (
-    <View
-      testID="base-row-grip"
-      class="pointer-events-none absolute inset-0 items-center justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
-    >
-      <View class="flex-row gap-0.5">
-        <View class="gap-0.5">
-          <View class={dot} />
-          <View class={dot} />
-          <View class={dot} />
-        </View>
-        <View class="gap-0.5">
-          <View class={dot} />
-          <View class={dot} />
-          <View class={dot} />
-        </View>
-      </View>
-    </View>
-  );
-}
-
 export function BaseView(props: BaseViewProps) {
   const allAgents = useAgents();
   const filterText = signal("");
@@ -184,7 +156,6 @@ export function BaseView(props: BaseViewProps) {
   const localViewKind = signal<BaseViewKind | undefined>(undefined);
   const timelineScale = signal<"week" | "month">("week");
   const runningColumnId = signal<string | undefined>(undefined);
-  const tableViewportWidth = signal<number | undefined>(undefined);
   const boardViewportWidth = signal(0);
   const galleryViewportWidth = signal(0);
 
@@ -197,35 +168,17 @@ export function BaseView(props: BaseViewProps) {
   // Row ids present when "add row" was pressed; the first id outside this set is the new row, which gets its title opened for typing.
   const rowIdsBeforeAdd = signal<ReadonlySet<string> | undefined>(undefined);
   const editRequestKey = signal<string | undefined>(undefined);
-  const summaryPickerColId = signal<string | undefined>(undefined);
 
   // Drag state
-  const liveColWidths = signal<ReadonlyMap<string, number>>(new Map());
-  const draggingRowId = signal<string | undefined>(undefined);
-  const dropRowTargetId = signal<string | undefined>(undefined);
-  const draggingColId = signal<string | undefined>(undefined);
-  const dropColTargetId = signal<string | undefined>(undefined);
   const draggingCard = signal<{ readonly rowId: string; readonly fromLane: string } | undefined>(undefined);
   const dropLaneKey = signal<string | undefined>(undefined);
   const timelineTrackWidth = signal(600);
   const timelineDraft = signal<{ readonly rowId: string; readonly leftPct: number; readonly widthPct: number } | undefined>(undefined);
 
   const isRowSelected = createSelector(() => selectedRowId());
-  const isCellFocused = createSelector(() => {
-    const f = focusedCell();
-    return f === undefined ? undefined : `${f.rowId}:${f.colId}`;
-  });
-  const isCellEditRequested = createSelector(() => editRequestKey());
-  const isRowDropTarget = createSelector(() => {
-    const dst = dropRowTargetId();
-    const src = draggingRowId();
-    return dst !== undefined && dst !== src ? dst : undefined;
-  });
 
   // The grid and its header: a press there moves the cell focus itself; a press anywhere else lets it go.
   let gridRegion: ViewRef | undefined;
-  let estimatedRowHeight = 32;
-  const colLayouts = new Map<string, BoxBounds>();
   const laneLayouts = new Map<string, BoxBounds>();
 
   const agents = computed(() => ready(allAgents, []));
@@ -253,8 +206,6 @@ export function BaseView(props: BaseViewProps) {
   const viewKind = computed((): BaseViewKind => localViewKind() ?? props.snapshot?.activeViewKind ?? activeView().kind);
   const rowHeight = computed(() => BASE_ROW_HEIGHT[activeView().rowDensity ?? "default"]);
   const showEmptyFields = computed(() => activeView().showEmptyFields === true);
-  const tableScrolledToEnd = signal(false);
-  const tableScrollY = signal(0);
   const timelineTitleWidth = signal(TIMELINE_TITLE_DEFAULT);
   const timelineTitleStartWidth = signal(TIMELINE_TITLE_DEFAULT);
   const timelineTitleResizePan = PanResponder.create({
@@ -558,97 +509,16 @@ export function BaseView(props: BaseViewProps) {
     }
   };
 
-  const minColWidthForFit = (col: BaseColumn): number => {
-    switch (col.kind) {
-      case "checkbox":
-        return 64;
-      case "number":
-      case "select":
-        return 92;
-      case "rating":
-        return 108;
-      case "progress":
-        return 116;
-      case "date":
-      case "formula":
-        return 112;
-      case "agentRef":
-      case "media":
-      case "multiSelect":
-        return 120;
-      case "compare":
-        return 140;
-      case "url":
-      case "noteRef":
-      case "issueRef":
-      case "agentAction":
-        return 136;
-      case "text":
-        return 144;
+  const resolveGridCell = (row: BaseRow, col: BaseColumn, raw: BaseCellValue | undefined): ResolvedBaseGridCell => {
+    const text = formatPreviewCell(row, col);
+    if (col.kind === "select" && raw?._tag === "text" && raw.value !== "") {
+      const look = optionToneLook(findSelectOption(col, raw.value)?.color);
+      const semanticTone = look.dot === "leaf" ? "ok" : look.dot === "wheat" ? "warn" : look.dot === "berry" ? "bad" : look.dot === "water" ? "info" : "muted";
+      return { text, tone: semanticTone };
     }
+    return { text };
   };
 
-  const resolvedColumnWidths = computed((): ReadonlyMap<string, number> => {
-    const cols = columns();
-    const live = liveColWidths();
-    const rawWidths = cols.map((col) => live.get(col.id) ?? columnWidthPx(col));
-    const chromeWidth = 40 + 64 + 26;
-    const rawColsTotal = rawWidths.reduce((sum, w) => sum + w, 0);
-    const rawTotal = chromeWidth + rawColsTotal;
-    const avail = tableViewportWidth();
-    const out = new Map<string, number>();
-
-    if (live.size === 0 && avail !== undefined && avail > chromeWidth + 160 && rawTotal > avail && rawTotal <= avail * 1.35) {
-      const targetCols = Math.max(0, avail - chromeWidth);
-      const scale = rawColsTotal > 0 ? targetCols / rawColsTotal : 1;
-      for (let i = 0; i < cols.length; i++) {
-        const col = cols[i];
-        const raw = rawWidths[i];
-        if (col === undefined || raw === undefined) continue;
-        out.set(col.id, Math.max(minColWidthForFit(col), Math.floor(raw * scale)));
-      }
-      return out;
-    }
-
-    if (live.size === 0 && avail !== undefined && avail > 200 && rawTotal > avail) {
-      const leadingPx = 40 + 24;
-      let acc = leadingPx;
-      let fitCount = 0;
-      for (let i = 0; i < rawWidths.length; i++) {
-        const w = rawWidths[i] ?? 0;
-        if (acc + w <= avail) {
-          acc += w;
-          fitCount = i + 1;
-        } else {
-          break;
-        }
-      }
-      const sliver = avail - acc;
-      if (fitCount > 0 && fitCount < cols.length && sliver > 0 && sliver < 84) {
-        const perCol = Math.floor(sliver / fitCount);
-        let rem = sliver - perCol * fitCount;
-        for (let i = 0; i < cols.length; i++) {
-          const col = cols[i];
-          const raw = rawWidths[i];
-          if (col === undefined || raw === undefined) continue;
-          const extra = i < fitCount ? perCol + (rem-- > 0 ? 1 : 0) : 0;
-          out.set(col.id, raw + extra);
-        }
-        return out;
-      }
-    }
-
-    for (let i = 0; i < cols.length; i++) {
-      const col = cols[i];
-      const raw = rawWidths[i];
-      if (col === undefined || raw === undefined) continue;
-      out.set(col.id, raw);
-    }
-    return out;
-  });
-
-  const colWidthOf = (col: BaseColumn): number => resolvedColumnWidths().get(col.id) ?? columnWidthPx(col);
-  const totalTableWidth = computed(() => 40 + 64 + 24 + (props.onMutateColumn ? 96 : 0) + columns().reduce((sum, col) => sum + colWidthOf(col), 0));
   const BOARD_LANE_WIDTH = 256;
   const BOARD_GAP = 12;
   const boardOverflows = computed(() => {
@@ -666,11 +536,6 @@ export function BaseView(props: BaseViewProps) {
     const min = gallery?.cardSize === "sm" ? (book ? 176 : 224) : gallery?.cardSize === "lg" ? (book ? 240 : 320) : book ? 208 : 272;
     const cols = Math.max(1, Math.floor((avail + GALLERY_GAP) / (min + GALLERY_GAP)));
     return Math.floor((avail - GALLERY_GAP * (cols - 1)) / cols);
-  });
-
-  const tableOverflows = computed(() => {
-    const avail = tableViewportWidth();
-    return avail !== undefined && avail > 0 && totalTableWidth() > avail + 2;
   });
 
   const switchViewKind = (next: BaseViewKind) => {
@@ -709,28 +574,6 @@ export function BaseView(props: BaseViewProps) {
         sheetId: untracked(sheetId),
         op: "reorder",
         rowIds: nextOrder,
-      }),
-    ).catch((err) => toast(reasonOf(err), "bad"));
-  };
-
-  const reorderColumn = (sourceColId: string, targetColId: string) => {
-    if (!props.onMutateView || sourceColId === targetColId) return;
-    const ids = untracked(columns).map((c) => c.id);
-    const fromIdx = ids.indexOf(sourceColId);
-    const toIdx = ids.indexOf(targetColId);
-    if (fromIdx < 0 || toIdx < 0) return;
-    const nextOrder = [...ids];
-    const [moved] = nextOrder.splice(fromIdx, 1);
-    if (moved === undefined) return;
-    nextOrder.splice(toIdx, 0, moved);
-    const view = untracked(activeView);
-    void Promise.resolve(
-      props.onMutateView({
-        id: props.note.id,
-        sheetId: untracked(sheetId),
-        op: "update",
-        viewId: view.id,
-        view: { ...view, columnOrder: nextOrder },
       }),
     ).catch((err) => toast(reasonOf(err), "bad"));
   };
@@ -946,409 +789,45 @@ export function BaseView(props: BaseViewProps) {
           >
             <If when={props.snapshot !== undefined} else={<Empty icon="log">{t("web.note.base.empty")}</Empty>}>
               <If when={viewKind() === "table"}>
-                <Scroll
-                  testID="base-table-view"
-                  class="min-h-0 flex-1"
-                  contentClass="pb-3"
-                  onScroll={(e) => {
-                    const y = Math.max(0, Math.round(e.offset.y));
-                    if (y !== untracked(tableScrollY)) tableScrollY.set(y);
-                  }}
-                >
-                  <If when={filteredRows().length > 0} else={<Empty icon="log">{t("web.note.base.empty")}</Empty>}>
-                    <View
-                      class="relative w-full"
-                      onLayout={(e) => {
-                        const w = Math.floor(e.bounds.size.width);
-                        if (w > 0 && w !== untracked(tableViewportWidth)) tableViewportWidth.set(w);
-                      }}
-                    >
-                      <Scroll
-                        horizontal
-                        testID="base-table-scroll"
-                        class="w-full"
-                        contentClass={`min-w-full flex-row ${tableOverflows() ? "pr-6" : ""}`}
-                        onScroll={(e) => {
-                          const atEnd = e.offset.x + e.size.width >= e.contentSize.width - 2;
-                          if (atEnd !== untracked(tableScrolledToEnd)) tableScrolledToEnd.set(atEnd);
-                        }}
-                      >
-                        <View class="bg-page" style={{ minWidth: totalTableWidth() }}>
-                          {/* Sticky positioning follows the nearest scroll view, the horizontal one here, so the header follows the vertical offset itself. */}
-                          <View
-                            testID="base-table-header"
-                            class="relative z-30 min-h-7 flex-row items-center border-b border-line bg-page px-3"
-                            style={{ transform: [{ translateY: tableScrollY() }] }}
-                          >
-                            <View class="w-8 shrink-0 items-center justify-center">
-                              <Text class="text-2xs text-faint">#</Text>
-                            </View>
-                            <Each of={columns()} key={(col) => col.id}>
-                              {(col) => {
-                                const isFrozen = () => col().frozen === true || col().isPrimary === true;
-                                const startWidth = signal(0);
-                                const resizePan = PanResponder.create({
-                                  onStartShouldSetPanResponder: () => props.onMutateColumn !== undefined,
-                                  onMoveShouldSetPanResponder: (_, g) => props.onMutateColumn !== undefined && Math.abs(g.dx) > 2,
-                                  onPanResponderGrant: () => {
-                                    startWidth.set(colWidthOf(col()));
-                                  },
-                                  onPanResponderMove: (_, g) => {
-                                    const nextW = Math.max(72, Math.min(480, Math.round(untracked(startWidth) + g.dx)));
-                                    const cur = new Map(untracked(liveColWidths));
-                                    cur.set(col().id, nextW);
-                                    liveColWidths.set(cur);
-                                  },
-                                  onPanResponderRelease: () => {
-                                    const finalW = untracked(liveColWidths).get(col().id);
-                                    if (finalW !== undefined && props.onMutateColumn) {
-                                      void Promise.resolve(
-                                        props.onMutateColumn({
-                                          id: props.note.id,
-                                          sheetId: untracked(sheetId),
-                                          op: "update",
-                                          columnId: col().id,
-                                          column: { ...col(), width: finalW },
-                                        }),
-                                      );
-                                    }
-                                  },
-                                });
-
-                                const colReorderPan = PanResponder.create({
-                                  onStartShouldSetPanResponder: () => false,
-                                  onMoveShouldSetPanResponder: (_, g) =>
-                                    props.onMutateView !== undefined && Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy),
-                                  onPanResponderGrant: () => {
-                                    draggingColId.set(col().id);
-                                    dropColTargetId.set(undefined);
-                                  },
-                                  onPanResponderMove: (_, g) => {
-                                    const own = colLayouts.get(col().id);
-                                    if (!own) return;
-                                    const cx = own.x + own.width / 2 + g.dx;
-                                    let bestId: string | undefined;
-                                    for (const [cid, b] of colLayouts) {
-                                      if (cx >= b.x && cx <= b.x + b.width) {
-                                        bestId = cid;
-                                        break;
-                                      }
-                                    }
-                                    dropColTargetId.set(bestId);
-                                  },
-                                  onPanResponderRelease: () => {
-                                    const src = untracked(draggingColId);
-                                    const dst = untracked(dropColTargetId);
-                                    draggingColId.set(undefined);
-                                    dropColTargetId.set(undefined);
-                                    if (src && dst && src !== dst) reorderColumn(src, dst);
-                                  },
-                                });
-
-                                // The name starts on the cell inset like the values below it (numbers end on it), and the kind icon
-                                // sits at the far end, so it never pushes the name off the column's edge.
-                                const alignsEnd = () => col().kind === "number";
-                                const headerTrigger = (
-                                  <View
-                                    role="button"
-                                    testID={`base-col-header-${col().id}`}
-                                    class={`h-6 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-sm ${BASE_CELL_INSET} hover:bg-hover`}
-                                  >
-                                    <If when={alignsEnd()}>
-                                      <Icon name={columnKindIcon(col().kind)} size={11} tone="faint" />
-                                    </If>
-                                    <Text class={`min-w-0 flex-1 truncate text-xs font-medium text-muted ${alignsEnd() ? "text-right" : ""}`}>
-                                      {`${col().name}${col().constraints?.required === true ? " *" : ""}`}
-                                    </Text>
-                                    <If when={!alignsEnd()}>
-                                      <Icon name={columnKindIcon(col().kind)} size={11} tone="faint" />
-                                    </If>
-                                  </View>
-                                );
-
-                                return (
-                                  <View
-                                    {...colReorderPan.panHandlers}
-                                    onLayout={(e) => {
-                                      colLayouts.set(col().id, {
-                                        x: e.bounds.origin.x,
-                                        y: e.bounds.origin.y,
-                                        width: e.bounds.size.width,
-                                        height: e.bounds.size.height,
-                                      });
-                                    }}
-                                    class={`relative shrink-0 grow-0 flex-row items-center justify-between gap-1 overflow-hidden px-1.5 ${
-                                      isFrozen() ? "sticky left-0 z-10 border-r border-line bg-page" : ""
-                                    } ${dropColTargetId() === col().id && draggingColId() !== col().id ? "bg-selected" : ""}`}
-                                    style={{ width: colWidthOf(col()) }}
-                                  >
-                                    <If when={props.onMutateColumn !== undefined} else={headerTrigger}>
-                                      <ColumnSchemaPopover
-                                        noteId={props.note.id}
-                                        sheetId={sheetId()}
-                                        column={col()}
-                                        canMutate={props.onMutateColumn !== undefined}
-                                        onMutateColumn={(req) => props.onMutateColumn?.(req)}
-                                        trigger={headerTrigger}
-                                        quick={quickActionsFor(col())}
-                                      />
-                                    </If>
-                                    <If when={col().kind === "agentAction"}>
-                                      <Button
-                                        size="compact"
-                                        tone="plain"
-                                        icon="play"
-                                        testID={`base-run-column-${col().id}`}
-                                        disabled={isGlobalBusy() || runningColumnId() === col().id}
-                                        onPress={() => runAgentColumn(col().id)}
-                                      >
-                                        {runningColumnId() === col().id ? t("web.note.base.runningAgentColumn") : t("web.note.base.runAgentColumn")}
-                                      </Button>
-                                    </If>
-                                    <View
-                                      testID={`base-col-resize-${col().id}`}
-                                      {...resizePan.panHandlers}
-                                      class="absolute top-0 right-0 bottom-0 w-1 hover:bg-focus"
-                                    />
-                                  </View>
-                                );
-                              }}
-                            </Each>
-                            <If when={props.onMutateColumn !== undefined}>
-                              <AddColumnPopover
-                                noteId={props.note.id}
-                                sheetId={sheetId()}
-                                disabled={isGlobalBusy()}
-                                onMutateColumn={(req) => props.onMutateColumn?.(req)}
-                              />
-                            </If>
-                          </View>
-
-                          <List testID="base-table-rows" viewport="parent" each={filteredRows()} keyExtractor={(r) => r.id} estimatedItemSize={rowHeight()}>
-                            {(row, idx) => {
-                              const selected = () => isRowSelected(row().id);
-                              const isDropTarget = () => isRowDropTarget(row().id);
-                              // The row number is the handle: a press selects the row, a vertical drag past a few points moves it.
-                              const rowDragPan = PanResponder.create({
-                                onMoveShouldSetPanResponder: (_, g) => props.onMutateRow !== undefined && Math.abs(g.dy) > 3,
-                                onPanResponderGrant: () => {
-                                  draggingRowId.set(row().id);
-                                  dropRowTargetId.set(undefined);
-                                },
-                                onPanResponderMove: (_, g) => {
-                                  const list = untracked(filteredRows);
-                                  if (list.length === 0) return;
-                                  const step = Math.max(24, estimatedRowHeight);
-                                  const targetIdx = Math.max(0, Math.min(list.length - 1, untracked(idx) + Math.round(g.dy / step)));
-                                  dropRowTargetId.set(list[targetIdx]?.id);
-                                },
-                                onPanResponderRelease: () => {
-                                  const src = untracked(draggingRowId);
-                                  const dst = untracked(dropRowTargetId);
-                                  draggingRowId.set(undefined);
-                                  dropRowTargetId.set(undefined);
-                                  if (src && dst && src !== dst) reorderRow(src, dst);
-                                },
-                              });
-
-                              return (
-                                <View
-                                  testID={`base-table-row-${row().id}`}
-                                  onLayout={(e) => {
-                                    if (e.bounds.size.height > 0) estimatedRowHeight = e.bounds.size.height;
-                                  }}
-                                  style={{ minHeight: rowHeight() }}
-                                  class={`group relative flex-row items-center border-t border-line px-3 ${
-                                    selected() ? "bg-selected" : "bg-page hover:bg-hover"
-                                  } ${isDropTarget() ? "border-t-2 border-t-focus" : ""}`}
-                                >
-                                  <View testID={`base-row-drag-${row().id}`} {...rowDragPan.panHandlers} class="w-8 shrink-0 flex-row items-center">
-                                    <Pressable
-                                      role="button"
-                                      testID={`base-row-open-${row().id}`}
-                                      onPress={() => selectedRowId.set(row().id)}
-                                      class="relative h-6 min-w-0 flex-1 items-center justify-center rounded-xs hover:bg-selected"
-                                    >
-                                      <View
-                                        class={`absolute inset-0 items-center justify-center ${props.onMutateRow !== undefined ? "group-hover:opacity-0 group-focus-within:opacity-0" : ""}`}
-                                      >
-                                        <Text class="text-2xs text-faint tabular-nums">{String(idx() + 1)}</Text>
-                                      </View>
-                                      <If when={props.onMutateRow !== undefined}>
-                                        <RowGrip />
-                                      </If>
-                                    </Pressable>
-                                  </View>
-
-                                  <Each of={columns()} key={(col) => col.id}>
-                                    {(col) => {
-                                      const isFrozen = () => col().frozen === true || col().isPrimary === true;
-                                      return (
-                                        <View
-                                          class={`shrink-0 grow-0 overflow-hidden px-1.5 ${
-                                            isFrozen() ? "sticky left-0 z-10 border-r border-line bg-page" : ""
-                                          }`}
-                                          style={{ width: colWidthOf(col()) }}
-                                        >
-                                          <BaseCellControl
-                                            rowId={row().id}
-                                            col={col()}
-                                            cell={row().cells[col().id]}
-                                            baseNoteId={props.note.id}
-                                            notesById={notesById()}
-                                            issuesById={issuesById()}
-                                            agentsById={agentsById()}
-                                            notes={props.notes}
-                                            issues={props.issues}
-                                            agents={agents()}
-                                            busy={isGlobalBusy() || (col().kind === "agentAction" && runningColumnId() === col().id)}
-                                            dense
-                                            focused={isCellFocused(`${row().id}:${col().id}`)}
-                                            errorMessage={cellErrors().get(`${row().id}:${col().id}`)}
-                                            onFocusCell={() => focusedCell.set({ rowId: row().id, colId: col().id })}
-                                            onNavigateCell={(dir) => navigateCell(row().id, col().id, dir)}
-                                            onEditingChange={(v) => cellEditing.set(v)}
-                                            editRequested={isCellEditRequested(`${row().id}:${col().id}`)}
-                                            onEditRequestHandled={() => editRequestKey.set(undefined)}
-                                            onCommitCell={(colId, next) => commitCell(row(), colId, next)}
-                                            onRunAgentRow={(colId, rId) => runAgentColumn(colId, [rId])}
-                                            onOpenNote={props.onOpenNote}
-                                            onOpenIssue={props.onOpenIssue}
-                                            onOpenMedia={openMedia}
-                                          />
-                                        </View>
-                                      );
-                                    }}
-                                  </Each>
-
-                                  <View class="absolute top-0 right-1.5 bottom-0 z-20 justify-center">
-                                    <View class="pointer-events-auto flex-row items-center gap-1 rounded-sm bg-elevated px-1 opacity-0 shadow-float group-hover:opacity-100 focus-within:opacity-100">
-                                      <If when={row().noteId}>
-                                        <Icon name="notes" size={12} tone="accent" />
-                                      </If>
-                                      <IconButton
-                                        icon="open"
-                                        size={12}
-                                        label={t("web.issue.peek.expand")}
-                                        testid={`base-row-peek-${row().id}`}
-                                        onClick={() => selectedRowId.set(row().id)}
-                                      />
-                                    </View>
-                                  </View>
-                                </View>
-                              );
-                            }}
-                          </List>
-
-                          <Pressable
-                            testID="base-add-row-inline"
-                            accessibilityLabel={t("web.note.base.addRow")}
-                            onPress={() => {
-                              if (!untracked(isGlobalBusy)) addRow();
-                            }}
-                            class="h-8 flex-row items-center gap-1.5 border-t border-line px-3 hover:bg-hover"
-                          >
-                            <Icon name="add" size={12} tone="faint" />
-                            <Text class="text-xs text-faint">{t("web.note.base.addRowInline")}</Text>
-                          </Pressable>
-
-                          <If when={summaries().length > 0 || props.onMutateView !== undefined}>
-                            {/* Until a column has a summary the row stays blank; hovering a cell offers one. */}
-                            <View
-                              testID="base-table-summary"
-                              class={`min-h-8 flex-row items-center border-t border-line px-3 ${summaries().length > 0 ? "bg-side" : ""}`}
-                            >
-                              <View class="w-8 shrink-0 items-center justify-center">
-                                <If when={summaries().length > 0}>
-                                  <Text class="text-2xs font-semibold text-muted">Σ</Text>
-                                </If>
-                              </View>
-                              <Each of={columns()} key={(col) => col.id}>
-                                {(col) => {
-                                  const sum = () => summaryByCol().get(col().id);
-                                  const summaryTrigger = (
-                                    <View
-                                      role="button"
-                                      testID={`base-summary-cell-${col().id}`}
-                                      class={`group relative h-6 w-full justify-center rounded-sm ${BASE_CELL_INSET} hover:bg-hover focus-visible:bg-hover`}
-                                    >
-                                      <If
-                                        when={sum()}
-                                        else={
-                                          <Text class="absolute inset-x-1.5 truncate text-2xs text-faint opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100">
-                                            {t("web.note.base.addSummary")}
-                                          </Text>
-                                        }
-                                      >
-                                        {(res) => (
-                                          <Text class={`truncate text-xs font-semibold text-ink tabular-nums ${col().kind === "number" ? "text-right" : ""}`}>
-                                            {`${summaryOpLabel(res().op)}: ${res().value}`}
-                                          </Text>
-                                        )}
-                                      </If>
-                                    </View>
-                                  );
-                                  return (
-                                    <View class="shrink-0 grow-0 overflow-hidden px-1.5" style={{ width: colWidthOf(col()) }}>
-                                      <If when={props.onMutateView !== undefined} else={summaryTrigger}>
-                                        <Popover
-                                          open={summaryPickerColId() === col().id}
-                                          onOpenChange={(e) => summaryPickerColId.set(e.open ? col().id : undefined)}
-                                          placement="top"
-                                          align="start"
-                                          offset={4}
-                                          popupClass="w-44 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float"
-                                          trigger={summaryTrigger}
-                                        >
-                                          <View class="gap-0.5">
-                                            <View
-                                              role="button"
-                                              onPress={() => {
-                                                setColumnSummaryOp(col().id, undefined);
-                                                summaryPickerColId.set(undefined);
-                                              }}
-                                              class="h-6 justify-center rounded-sm px-2 hover:bg-hover"
-                                            >
-                                              <Text class="text-xs text-faint">{t("web.base.form.unset")}</Text>
-                                            </View>
-                                            <Each of={BaseSummaryOpValues} key={(op) => op}>
-                                              {(op) => (
-                                                <View
-                                                  role="button"
-                                                  onPress={() => {
-                                                    setColumnSummaryOp(col().id, op());
-                                                    summaryPickerColId.set(undefined);
-                                                  }}
-                                                  class="h-6 flex-row items-center justify-between rounded-sm px-2 hover:bg-hover"
-                                                >
-                                                  <Text class="text-xs text-ink">{summaryOpLabel(op())}</Text>
-                                                  <If when={sum()?.op === op()}>
-                                                    <Icon name="check" size={11} tone="accent" />
-                                                  </If>
-                                                </View>
-                                              )}
-                                            </Each>
-                                          </View>
-                                        </Popover>
-                                      </If>
-                                    </View>
-                                  );
-                                }}
-                              </Each>
-                            </View>
-                          </If>
-                        </View>
-                      </Scroll>
-                      <If when={tableOverflows() && !tableScrolledToEnd()}>
-                        <View
-                          testID="base-table-overflow-fade"
-                          class="pointer-events-none absolute top-0 right-0 bottom-0 z-40 w-10"
-                          style={{ backgroundImage: `linear-gradient(to right, ${mix("page", 0)}, ${mix("page", 0.92)})` }}
-                        />
-                      </If>
-                    </View>
-                  </If>
-                </Scroll>
+                <BaseTableGrid
+                  noteId={props.note.id}
+                  sheetId={sheetId()}
+                  columns={columns()}
+                  rows={filteredRows()}
+                  summaries={summaries()}
+                  summaryByCol={summaryByCol()}
+                  rowHeight={rowHeight()}
+                  busy={isGlobalBusy()}
+                  runningColumnId={runningColumnId()}
+                  selectedRowId={selectedRowId()}
+                  focusedCell={focusedCell()}
+                  editRequestKey={editRequestKey()}
+                  cellErrors={cellErrors()}
+                  notes={props.notes}
+                  issues={props.issues}
+                  agents={agents()}
+                  notesById={notesById()}
+                  issuesById={issuesById()}
+                  agentsById={agentsById()}
+                  resolveGridCell={resolveGridCell}
+                  quickActionsFor={quickActionsFor}
+                  onSelectRow={(rid) => selectedRowId.set(rid)}
+                  onFocusCell={(cell) => focusedCell.set(cell)}
+                  onNavigateCell={navigateCell}
+                  onCellEditingChange={(v) => cellEditing.set(v)}
+                  onRequestEditCell={(key) => editRequestKey.set(key)}
+                  onCommitCell={commitCell}
+                  onAddRow={() => addRow()}
+                  onReorderRow={reorderRow}
+                  onRunAgentColumn={runAgentColumn}
+                  onSetColumnSummaryOp={setColumnSummaryOp}
+                  onMutateColumn={props.onMutateColumn}
+                  onMutateRow={props.onMutateRow}
+                  onMutateViewDefined={props.onMutateView !== undefined}
+                  onOpenNote={props.onOpenNote}
+                  onOpenIssue={props.onOpenIssue}
+                  onOpenMedia={openMedia}
+                />
               </If>
 
               <If when={viewKind() === "board"}>

@@ -1,23 +1,92 @@
-//! Output formatting, text/JSON input loading, and URL/time helpers.
+//! Contract-driven `Op` execution, table/KV/list formatting, file I/O, and input helpers.
 
 use std::path::Path;
 
+use serde::Serialize;
 use serde::de::DeserializeOwned;
+use vibevalley_protocol::Op;
 
-use vibevalley_cli::{Failure, exit};
+use crate::client::Client;
+use vibevalley_cli::{Done, Failure, exit};
 pub use vibevalley_cli::{Output, out};
 
-/// Collapses all whitespace runs into single spaces.
+macro_rules! subcommand_group {
+    ($($cmd:ident => $action:ident),* $(,)?) => {
+        $(
+            #[derive(Debug, clap::Args)]
+            #[command(arg_required_else_help = true, subcommand_required = true)]
+            pub struct $cmd {
+                #[command(subcommand)]
+                pub action: $action,
+            }
+        )*
+    };
+}
+pub(crate) use subcommand_group;
+
+pub async fn call_op<O: Op>(client: &Client, input: &O::Input, format: impl FnOnce(&O::Result) -> String) -> Done {
+    let result = client.ask::<O>(input).await?;
+    client.output.show(&result, format);
+    Ok(())
+}
+
+pub async fn call_op_empty<O: Op<Input = ()>>(client: &Client, format: impl FnOnce(&O::Result) -> String) -> Done {
+    call_op::<O>(client, &(), format).await
+}
+
+pub async fn list_op<O, T>(client: &Client, input: &O::Input, empty: &str, row: impl Fn(&T) -> String) -> Done
+where
+    O: Op<Result = Vec<T>>,
+    T: Serialize,
+{
+    call_op::<O>(client, input, |items| format_list(items, empty, &row)).await
+}
+
+pub async fn list_op_empty<O, T>(client: &Client, empty: &str, row: impl Fn(&T) -> String) -> Done
+where
+    O: Op<Input = (), Result = Vec<T>>,
+    T: Serialize,
+{
+    list_op::<O, T>(client, &(), empty, row).await
+}
+
+pub async fn mutate_op<O: Op>(client: &Client, command: &str, input: &O::Input, format: impl FnOnce(&O::Result) -> String) -> Done {
+    client.mutate::<O>(command, input, format).await
+}
+
+pub async fn mutate_msg<O: Op>(client: &Client, command: &str, input: &O::Input, message: impl Into<String>) -> Done {
+    let msg = message.into();
+    client.mutate::<O>(command, input, move |_| msg).await
+}
+
 pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Joins non-empty columns with two spaces.
 pub fn line(parts: &[&str]) -> String {
     parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join("  ")
 }
 
-/// Validates an optional CLI flag value by trimming whitespace and rejecting blanks.
+pub fn lines_of<T>(items: &[T], row: impl Fn(&T) -> String) -> String {
+    items.iter().map(row).collect::<Vec<_>>().join("\n")
+}
+
+pub fn format_list<T>(items: &[T], empty: &str, row: impl Fn(&T) -> String) -> String {
+    if items.is_empty() { empty.to_string() } else { lines_of(items, row) }
+}
+
+pub fn kv_lines(rows: &[(&str, &str)]) -> String {
+    rows.iter()
+        .filter(|(_, val)| !val.is_empty())
+        .map(|(key, val)| line(&[key, val]))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub fn pretty_json<T: Serialize>(value: &T) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_else(|_| "null".into())
+}
+
 pub fn non_empty_opt(raw: Option<String>, flag: &str) -> Result<Option<String>, Failure> {
     match raw {
         None => Ok(None),
@@ -31,12 +100,10 @@ pub fn non_empty_opt(raw: Option<String>, flag: &str) -> Result<Option<String>, 
     }
 }
 
-/// Normalizes `#12` or `12` to the server's issue reference string.
 pub fn issue_ref(raw: &str) -> String {
     raw.trim_start_matches('#').to_string()
 }
 
-/// Percent-encodes one URL path segment.
 pub fn url_segment(raw: &str) -> String {
     let mut encoded = String::with_capacity(raw.len());
     for byte in raw.bytes() {
@@ -49,14 +116,12 @@ pub fn url_segment(raw: &str) -> String {
     encoded
 }
 
-/// Reads all of stdin as UTF-8, returning an empty string on error.
 pub fn stdin_text() -> String {
     let mut buf = String::new();
     let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf);
     buf
 }
 
-/// Loads inline text, stdin (`-`), or a UTF-8 file (`@path`).
 pub fn read_text_input(raw: &str) -> Result<String, Failure> {
     if raw == "-" {
         return Ok(stdin_text());
@@ -67,20 +132,65 @@ pub fn read_text_input(raw: &str) -> Result<String, Failure> {
     Ok(raw.to_string())
 }
 
-/// Loads and deserializes JSON from inline text, stdin (`-`), or a file (`@path`).
 pub fn read_json_input<T: DeserializeOwned>(raw: &str) -> Result<T, Failure> {
-    let text = read_text_input(raw)?;
-    serde_json::from_str(&text).map_err(|e| Failure::usage("InvalidValue", format!("invalid JSON: {e}")))
+    serde_json::from_str(&read_text_input(raw)?).map_err(|e| Failure::usage("InvalidValue", format!("invalid JSON: {e}")))
 }
 
-/// Formats epoch milliseconds as `YYYY-MM-DD HH:MM` in UTC.
+pub fn read_file_bytes(path: &Path) -> Result<Vec<u8>, Failure> {
+    std::fs::read(path).map_err(|e| Failure::new(exit::OTHER, "File", format!("failed to read {}: {e}", path.display())))
+}
+
+pub fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| Failure::new(exit::OTHER, "File", format!("failed to create directory {}: {e}", parent.display())))?;
+    }
+    std::fs::write(path, bytes).map_err(|e| Failure::new(exit::OTHER, "File", format!("failed to write {}: {e}", path.display())))
+}
+
+pub async fn wait_for_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                if let Some(ref mut term) = sigterm {
+                    term.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
 pub fn minute_of(at: i64) -> String {
     jiff::Timestamp::from_millisecond(at)
         .map(|ts| ts.strftime("%Y-%m-%d %H:%M").to_string())
         .unwrap_or_default()
 }
 
-/// Infers a MIME type from a file extension for upload convenience.
 pub fn guess_mime(path: &Path) -> &'static str {
     vibevalley_note::infer_mime(&path.to_string_lossy())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_and_kv_helpers_format_rows_and_empty_states() {
+        let empty: Vec<i32> = Vec::new();
+        assert_eq!(format_list(&empty, "No items", |x| x.to_string()), "No items");
+        assert_eq!(format_list(&[1, 2], "No items", |x| format!("#{x}")), "#1\n#2");
+        assert_eq!(
+            kv_lines(&[("server", "http://127.0.0.1:8790"), ("empty", ""), ("mode", "json")]),
+            "server  http://127.0.0.1:8790\nmode  json"
+        );
+    }
 }

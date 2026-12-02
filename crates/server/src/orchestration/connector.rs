@@ -11,6 +11,8 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use vibevalley_core::channel::for_user;
 use vibevalley_i18n::t;
+use vibevalley_kit::broadcast::subscribe_loop;
+use vibevalley_kit::schedule::ScheduledHandle;
 use vibevalley_protocol::{
     ApiError, BizCode, BoardSlice, ConnectorID, ConnectorStatus, Issue, IssueStageKind, Millis, Notify, Op, Outcome, Session, SessionPermissionDecision,
     SessionRespondPermissionInput, SliceKind, StuckReason, ops,
@@ -333,6 +335,7 @@ pub struct ConnectorWorkflow {
     notify: Arc<NotifyRouter>,
     cancel: CancellationToken,
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    perm_sub: Mutex<Option<ScheduledHandle>>,
 }
 
 impl ConnectorWorkflow {
@@ -391,10 +394,7 @@ impl ConnectorWorkflow {
             watch_board_events(ctx.clone(), connector.clone(), chat.clone(), notify.clone(), connector_rx, cancel.clone()),
         );
         let perm_rx = runtime.subscribe_permissions();
-        let perm_handle = ctx.spawn(
-            "connector.permission_events",
-            watch_permission_events(ctx.clone(), connector.clone(), chat.clone(), notify.clone(), perm_rx, cancel.clone()),
-        );
+        let perm_sub = spawn_permission_watcher(ctx.clone(), connector.clone(), chat.clone(), notify.clone(), perm_rx);
 
         Ok(Arc::new(Self {
             ctx,
@@ -402,7 +402,8 @@ impl ConnectorWorkflow {
             chat,
             notify,
             cancel,
-            tasks: Mutex::new(vec![feed_handle, board_handle, perm_handle]),
+            tasks: Mutex::new(vec![feed_handle, board_handle]),
+            perm_sub: Mutex::new(Some(perm_sub)),
         }))
     }
 
@@ -413,6 +414,10 @@ impl ConnectorWorkflow {
     pub async fn close_async(&self) {
         self.connector.close_async().await;
         self.cancel.cancel();
+        let perm_sub = self.perm_sub.lock().take();
+        if let Some(sub) = perm_sub {
+            sub.stop().await;
+        }
         let handles = std::mem::take(&mut *self.tasks.lock());
         for handle in handles {
             let _ = handle.await;
@@ -702,66 +707,64 @@ async fn watch_board_events(
     }
 }
 
-async fn watch_permission_events(
+fn spawn_permission_watcher(
     ctx: Arc<Context>,
     connector: Arc<Connector>,
     chat: Arc<Chat>,
     notify: Arc<NotifyRouter>,
-    mut perm_rx: broadcast::Receiver<PermissionEvent>,
-    cancel: CancellationToken,
-) {
-    loop {
-        let ev = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return,
-            res = perm_rx.recv() => match res {
-                Ok(ev) => ev,
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(broadcast::error::RecvError::Closed) => return,
-            },
-        };
-        if connector.is_closing() {
-            return;
-        }
-        match ev {
-            PermissionEvent::Requested {
-                session_id,
-                session_name,
-                channel_id,
-                request,
-                at,
-            } => {
-                let has_paired = notify.options().push_targets.iter().any(|id| connector.is_paired(*id));
-                if !has_paired {
-                    continue;
-                }
-                let top_channel = channel_id.as_deref().map(|cid| chat.top_of(cid).id);
-                let channel_notify = top_channel.as_deref().map(|cid| chat.notify_of(cid)).unwrap_or(Notify::All);
-                let event = PersonalEvent {
-                    dedupe_key: format!("perm:{session_id}:{}", request.request_id),
-                    issue_id: None,
-                    issue_number: None,
-                    issue_title: None,
-                    session_id: Some(session_id),
-                    channel_id: top_channel,
-                    is_child_review: false,
+    perm_rx: broadcast::Receiver<PermissionEvent>,
+) -> ScheduledHandle {
+    let tasks = ctx.task.clone();
+    subscribe_loop(&tasks, "connector.permission_events", perm_rx, move |ev| {
+        let ctx = ctx.clone();
+        let connector = connector.clone();
+        let chat = chat.clone();
+        let notify = notify.clone();
+        async move {
+            if connector.is_closing() {
+                return false;
+            }
+            match ev {
+                PermissionEvent::Requested {
+                    session_id,
+                    session_name,
+                    channel_id,
+                    request,
                     at,
-                    kind: PersonalEventKind::PermissionRequest {
-                        request_id: request.request_id,
-                        session_name,
-                        tool: request.tool,
-                        summary: request.summary,
-                        input: request.input,
-                    },
-                };
-                let _ = notify.submit_event_async(&ctx, None, &event, channel_notify).await;
+                } => {
+                    let has_paired = notify.options().push_targets.iter().any(|id| connector.is_paired(*id));
+                    if !has_paired {
+                        return true;
+                    }
+                    let top_channel = channel_id.as_deref().map(|cid| chat.top_of(cid).id);
+                    let channel_notify = top_channel.as_deref().map(|cid| chat.notify_of(cid)).unwrap_or(Notify::All);
+                    let event = PersonalEvent {
+                        dedupe_key: format!("perm:{session_id}:{}", request.request_id),
+                        issue_id: None,
+                        issue_number: None,
+                        issue_title: None,
+                        session_id: Some(session_id),
+                        channel_id: top_channel,
+                        is_child_review: false,
+                        at,
+                        kind: PersonalEventKind::PermissionRequest {
+                            request_id: request.request_id,
+                            session_name,
+                            tool: request.tool,
+                            summary: request.summary,
+                            input: request.input,
+                        },
+                    };
+                    let _ = notify.submit_event_async(&ctx, None, &event, channel_notify).await;
+                }
+                PermissionEvent::Resolved { session_id, request_id } => {
+                    connector.withdraw_push_message_all_async(&format!("push:perm:{session_id}:{request_id}")).await;
+                }
+                PermissionEvent::ClearedSession { session_id } => {
+                    connector.withdraw_prefix_all_async(&format!("push:perm:{session_id}:")).await;
+                }
             }
-            PermissionEvent::Resolved { session_id, request_id } => {
-                connector.withdraw_push_message_all_async(&format!("push:perm:{session_id}:{request_id}")).await;
-            }
-            PermissionEvent::ClearedSession { session_id } => {
-                connector.withdraw_prefix_all_async(&format!("push:perm:{session_id}:")).await;
-            }
+            true
         }
-    }
+    })
 }

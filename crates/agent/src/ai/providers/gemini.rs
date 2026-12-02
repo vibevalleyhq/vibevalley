@@ -2,8 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
+use vibevalley_kit::http::{Client, SseEvent};
 
-use crate::ai::providers::{build_http_client, drive_sse_lines, post_sse_with_retry};
+use crate::ai::providers::{build_http_client, drive_sse_events, post_sse_with_retry};
 use crate::ai::retry::RetryPolicy;
 use crate::ai::stream::CancelToken;
 use crate::ai::types::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, ResponseFormat, Role, ToolCall, Usage};
@@ -14,7 +15,7 @@ pub struct GeminiClient {
     pub base_url: String,
     pub key: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     pub retry: RetryPolicy,
-    client: reqwest::Client,
+    client: Client,
 }
 
 impl GeminiClient {
@@ -27,7 +28,7 @@ impl GeminiClient {
         }
     }
 
-    pub(crate) fn with_http_client(mut self, client: reqwest::Client) -> Self {
+    pub(crate) fn with_http_client(mut self, client: Client) -> Self {
         self.client = client;
         self
     }
@@ -53,7 +54,7 @@ impl GeminiClient {
         let headers = [("x-goog-api-key", key.as_str())];
         let response = post_sse_with_retry(&self.client, self.retry, cancel, &url, &headers, &body).await?;
         let mut fold = GeminiSseFold::default();
-        drive_sse_lines(response, cancel, |line| fold.push_line(line, on)).await?;
+        drive_sse_events(response, cancel, |ev| fold.push_event(ev, on)).await?;
         Ok(fold.finish(on))
     }
 }
@@ -204,10 +205,8 @@ struct GeminiSseFold {
 }
 
 impl GeminiSseFold {
-    fn push_line(&mut self, line: &str, on: &mut dyn FnMut(Delta)) -> Result<bool> {
-        let Some(data) = line.strip_prefix("data:").map(str::trim) else {
-            return Ok(false);
-        };
+    fn push_event(&mut self, ev: SseEvent, on: &mut dyn FnMut(Delta)) -> Result<bool> {
+        let data = ev.data.trim();
         if data.is_empty() || data == "[DONE]" {
             return Ok(data == "[DONE]");
         }

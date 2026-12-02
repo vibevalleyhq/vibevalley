@@ -356,12 +356,8 @@ async fn read_user_skills_async(home: &Path) -> Vec<Skill> {
 }
 
 async fn write_user_skill_async(home: &Path, skill: &Skill) -> std::io::Result<()> {
-    let dir = skills_dir(home).join(&skill.id);
-    tokio::fs::create_dir_all(&dir).await?;
-    let path = dir.join("SKILL.md");
-    let tmp = dir.join("SKILL.md.tmp");
-    tokio::fs::write(&tmp, format_skill_markdown(skill)).await?;
-    tokio::fs::rename(&tmp, &path).await
+    let path = skills_dir(home).join(&skill.id).join("SKILL.md");
+    vibevalley_kit::fs::write_atomic(&path, format_skill_markdown(skill).as_bytes()).await
 }
 
 #[derive(Deserialize, Default)]
@@ -750,10 +746,8 @@ impl ProfileStore {
     }
 
     async fn write_async(&self, s: &Stored) -> std::io::Result<()> {
-        tokio::fs::create_dir_all(&self.home).await?;
-        let tmp = self.file.with_extension("json.tmp");
-        tokio::fs::write(&tmp, serde_json::to_string(s).map_err(std::io::Error::other)?).await?;
-        tokio::fs::rename(&tmp, &self.file).await
+        let bytes = serde_json::to_vec(s).map_err(std::io::Error::other)?;
+        vibevalley_kit::fs::write_atomic(&self.file, &bytes).await
     }
 
     /// A change is kept only once it is on disk.

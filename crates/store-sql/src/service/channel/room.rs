@@ -54,7 +54,7 @@ fn unread_row_from_query(r: UnreadQueryRow) -> UnreadRow {
     }
 }
 
-async fn default_id_impl<C: ConnectionTrait>(conn: &C) -> DbResult<Option<String>> {
+pub(super) async fn default_id_impl<C: ConnectionTrait>(conn: &C) -> DbResult<Option<String>> {
     Ok(channel::Entity::find()
         .filter(channel::Column::IsDefault.eq(true))
         .one(conn)
@@ -62,7 +62,7 @@ async fn default_id_impl<C: ConnectionTrait>(conn: &C) -> DbResult<Option<String
         .map(|r| r.id))
 }
 
-async fn create_channel_impl<C: ConnectionTrait>(
+pub(super) async fn create_channel_impl<C: ConnectionTrait>(
     conn: &C,
     id: &str,
     is_default: bool,
@@ -95,7 +95,7 @@ async fn create_channel_impl<C: ConnectionTrait>(
     Ok(())
 }
 
-async fn create_direct_impl<C: ConnectionTrait>(conn: &C, id: &str, at: i64) -> DbResult<()> {
+pub(super) async fn create_direct_impl<C: ConnectionTrait>(conn: &C, id: &str, at: i64) -> DbResult<()> {
     let model = channel::ActiveModel {
         id: Set(id.to_owned()),
         channel_type: Set("direct".to_owned()),
@@ -122,7 +122,7 @@ async fn create_direct_impl<C: ConnectionTrait>(conn: &C, id: &str, at: i64) -> 
     Ok(())
 }
 
-async fn clear_default_impl<C: ConnectionTrait>(conn: &C) -> DbResult<()> {
+pub(super) async fn clear_default_impl<C: ConnectionTrait>(conn: &C) -> DbResult<()> {
     Update::many(channel::Entity)
         .col_expr(channel::Column::IsDefault, Expr::value(false))
         .filter(channel::Column::IsDefault.eq(true))
@@ -131,7 +131,7 @@ async fn clear_default_impl<C: ConnectionTrait>(conn: &C) -> DbResult<()> {
     Ok(())
 }
 
-async fn make_default_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<()> {
+pub(super) async fn make_default_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<()> {
     Update::many(channel::Entity)
         .col_expr(channel::Column::IsDefault, Expr::value(true))
         .filter(channel::Column::Id.eq(id))
@@ -141,7 +141,7 @@ async fn make_default_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<(
     Ok(())
 }
 
-async fn update_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, description: Option<&str>, repo: Option<&str>) -> DbResult<()> {
+pub(super) async fn update_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, description: Option<&str>, repo: Option<&str>) -> DbResult<()> {
     Update::many(channel::Entity)
         .col_expr(channel::Column::Description, Expr::value(description.map(str::to_owned)))
         .col_expr(channel::Column::Repo, Expr::value(repo.map(str::to_owned)))
@@ -152,7 +152,7 @@ async fn update_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, description
     Ok(())
 }
 
-async fn create_thread_impl<C: ConnectionTrait>(conn: &C, thread: &NewThread<'_>) -> DbResult<()> {
+pub(super) async fn create_thread_impl<C: ConnectionTrait>(conn: &C, thread: &NewThread<'_>) -> DbResult<()> {
     channel::ActiveModel {
         id: Set(thread.id.to_owned()),
         channel_type: Set("thread".to_owned()),
@@ -200,7 +200,7 @@ async fn recent_channels_impl<C: ConnectionTrait>(conn: &C, n: i64) -> DbResult<
         .collect())
 }
 
-async fn touch_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, number: i64) -> DbResult<()> {
+pub(super) async fn touch_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, number: i64) -> DbResult<()> {
     let current = Func::coalesce([Expr::col(channel::Column::LastNumber), Expr::val(0i64)]);
     let next_last = Expr::case(Expr::expr(current.clone()).gte(number), current).finally(number);
     let reply_inc = Expr::case(Expr::col(channel::Column::ChannelType).eq("thread"), 1i64).finally(0i64);
@@ -317,7 +317,7 @@ async fn unread_of_impl<C: ConnectionTrait>(conn: &C, participant: &str, channel
     Ok(rows.into_iter().map(unread_row_from_query).collect())
 }
 
-async fn bump_revision_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<i64> {
+pub(super) async fn bump_revision_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<i64> {
     let rows = Update::many(channel::Entity)
         .col_expr(channel::Column::Revision, Expr::col(channel::Column::Revision).add(1))
         .filter(channel::Column::Id.eq(id))
@@ -329,7 +329,7 @@ async fn bump_revision_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<
         .ok_or_else(|| DbError::not_found(format!("channel {id} not found")))
 }
 
-async fn rename_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, name: Option<&str>) -> DbResult<()> {
+pub(super) async fn rename_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, name: Option<&str>) -> DbResult<()> {
     Update::many(channel::Entity)
         .col_expr(channel::Column::Name, Expr::value(name.map(str::to_owned)))
         .filter(channel::Column::Id.eq(id))
@@ -339,7 +339,7 @@ async fn rename_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, name: Optio
     Ok(())
 }
 
-async fn set_category_impl<C: ConnectionTrait>(conn: &C, id: &str, category: Option<&str>) -> DbResult<()> {
+pub(super) async fn set_category_impl<C: ConnectionTrait>(conn: &C, id: &str, category: Option<&str>) -> DbResult<()> {
     Update::many(channel::Entity)
         .col_expr(channel::Column::Category, Expr::value(category.map(str::to_owned)))
         .filter(channel::Column::Id.eq(id))
@@ -349,7 +349,11 @@ async fn set_category_impl<C: ConnectionTrait>(conn: &C, id: &str, category: Opt
     Ok(())
 }
 
-async fn set_archived_impl<C: ConnectionTrait>(conn: &C, id: &str, at: Option<i64>) -> DbResult<()> {
+pub(super) async fn place_channel_impl<C: ConnectionTrait>(conn: &C, id: &str, position: i64) -> DbResult<()> {
+    super::super::update_col_by_id::<channel::Entity, _, _>(conn, channel::Column::Id, id, channel::Column::Position, Some(position)).await
+}
+
+pub(super) async fn set_archived_impl<C: ConnectionTrait>(conn: &C, id: &str, at: Option<i64>) -> DbResult<()> {
     Update::many(channel::Entity)
         .col_expr(channel::Column::ArchivedAt, Expr::value(at))
         .filter(channel::Column::Id.eq(id))
@@ -359,7 +363,11 @@ async fn set_archived_impl<C: ConnectionTrait>(conn: &C, id: &str, at: Option<i6
     Ok(())
 }
 
-async fn delete_channel_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<()> {
+pub(super) async fn set_notify_impl<C: ConnectionTrait>(conn: &C, id: &str, notify: &str) -> DbResult<()> {
+    super::super::update_col_by_id::<channel::Entity, _, _>(conn, channel::Column::Id, id, channel::Column::Notify, notify.to_owned()).await
+}
+
+pub(super) async fn delete_channel_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<()> {
     let thread_ids_subquery = Query::select()
         .column(channel::Column::Id)
         .from(channel::Entity)
@@ -410,46 +418,8 @@ impl ChannelService {
         default_id_impl(self.db.read_conn()).await
     }
 
-    pub async fn default_id_in_tx(&self, tx: &Tx) -> DbResult<Option<String>> {
-        default_id_impl(tx).await
-    }
-
     pub async fn create_channel(&self, id: &str, is_default: bool, name: &str, description: Option<&str>, repo: Option<&str>, at: i64) -> DbResult<()> {
         create_channel_impl(self.db.write_conn(), id, is_default, name, description, repo, at).await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub async fn create_channel_in_tx(
-        &self,
-        tx: &Tx,
-        id: &str,
-        is_default: bool,
-        name: &str,
-        description: Option<&str>,
-        repo: Option<&str>,
-        at: i64,
-    ) -> DbResult<()> {
-        create_channel_impl(tx, id, is_default, name, description, repo, at).await
-    }
-
-    pub async fn create_direct_in_tx(&self, tx: &Tx, id: &str, at: i64) -> DbResult<()> {
-        create_direct_impl(tx, id, at).await
-    }
-
-    pub async fn clear_default_in_tx(&self, tx: &Tx) -> DbResult<()> {
-        clear_default_impl(tx).await
-    }
-
-    pub async fn make_default_in_tx(&self, tx: &Tx, id: &str) -> DbResult<()> {
-        make_default_impl(tx, id).await
-    }
-
-    pub async fn update_channel_in_tx(&self, tx: &Tx, id: &str, description: Option<&str>, repo: Option<&str>) -> DbResult<()> {
-        update_channel_impl(tx, id, description, repo).await
-    }
-
-    pub async fn create_thread_in_tx(&self, tx: &Tx, thread: &NewThread<'_>) -> DbResult<()> {
-        create_thread_impl(tx, thread).await
     }
 
     pub async fn all_channels(&self) -> DbResult<Vec<ChannelRow>> {
@@ -460,36 +430,12 @@ impl ChannelService {
         recent_channels_impl(self.db.read_conn(), n).await
     }
 
-    pub async fn touch_channel_in_tx(&self, tx: &Tx, id: &str, number: i64) -> DbResult<()> {
-        touch_channel_impl(tx, id, number).await
-    }
-
     pub async fn unread_of(&self, participant: &str, channel_id: &str) -> DbResult<Vec<UnreadRow>> {
         unread_of_impl(self.db.read_conn(), participant, channel_id).await
     }
 
     pub async fn bump_revision_in_tx(&self, tx: &Tx, id: &str) -> DbResult<i64> {
         bump_revision_impl(tx, id).await
-    }
-
-    pub async fn rename_channel_in_tx(&self, tx: &Tx, id: &str, name: Option<&str>) -> DbResult<()> {
-        rename_channel_impl(tx, id, name).await
-    }
-
-    pub async fn set_category_in_tx(&self, tx: &Tx, id: &str, category: Option<&str>) -> DbResult<()> {
-        set_category_impl(tx, id, category).await
-    }
-
-    pub async fn place_channel_in_tx(&self, tx: &Tx, id: &str, position: i64) -> DbResult<()> {
-        super::super::update_col_by_id::<channel::Entity, _, _>(tx, channel::Column::Id, id, channel::Column::Position, Some(position)).await
-    }
-
-    pub async fn set_archived_in_tx(&self, tx: &Tx, id: &str, at: Option<i64>) -> DbResult<()> {
-        set_archived_impl(tx, id, at).await
-    }
-
-    pub async fn set_notify_in_tx(&self, tx: &Tx, id: &str, notify: &str) -> DbResult<()> {
-        super::super::update_col_by_id::<channel::Entity, _, _>(tx, channel::Column::Id, id, channel::Column::Notify, notify.to_owned()).await
     }
 
     pub async fn topic_threads_in(&self, id: &str) -> DbResult<i64> {
@@ -506,9 +452,5 @@ impl ChannelService {
             .count(self.db.read_conn())
             .await?;
         Ok(count as i64)
-    }
-
-    pub async fn delete_channel_in_tx(&self, tx: &Tx, id: &str) -> DbResult<()> {
-        delete_channel_impl(tx, id).await
     }
 }

@@ -3,6 +3,7 @@ use std::io::BufRead;
 use parking_lot::Mutex;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
+use vibevalley_kit::http::{SseDecoder, SseEvent};
 
 use crate::ai::types::{Completion, Delta, FinishReason, Message, Role, ToolCall, Usage};
 use crate::{BrainError, Result};
@@ -91,17 +92,34 @@ impl SseFold {
         Self::default()
     }
 
-    /// Consumes one SSE line and returns `Ok(true)` once `[DONE]` is seen.
-    pub(crate) fn push_line(&mut self, line: &str, on: &mut dyn FnMut(Delta)) -> Result<bool> {
-        let Some(data) = line.strip_prefix("data:").map(str::trim) else {
+    /// Consumes one decoded [`SseEvent`] and returns `Ok(true)` once `[DONE]` is seen.
+    pub(crate) fn push_event(&mut self, event: &SseEvent, on: &mut dyn FnMut(Delta)) -> Result<bool> {
+        let data = event.data.trim();
+        if data.is_empty() {
             return Ok(false);
-        };
+        }
         if data == "[DONE]" {
             return Ok(true);
         }
-        let Ok(chunk) = serde_json::from_str::<Value>(data) else {
-            return Ok(false);
-        };
+        if let Ok(chunk) = serde_json::from_str::<Value>(data) {
+            return self.push_chunk_json(&chunk, on);
+        }
+        if data.contains('\n') {
+            for part in data.lines().map(str::trim).filter(|s| !s.is_empty()) {
+                if part == "[DONE]" {
+                    return Ok(true);
+                }
+                if let Ok(chunk) = serde_json::from_str::<Value>(part)
+                    && self.push_chunk_json(&chunk, on)?
+                {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    fn push_chunk_json(&mut self, chunk: &Value, on: &mut dyn FnMut(Delta)) -> Result<bool> {
         if let Some(error) = chunk.get("error") {
             return Err(BrainError::Model(error.get("message").and_then(Value::as_str).unwrap_or("error").to_string()));
         }
@@ -191,22 +209,35 @@ impl SseFold {
 
 /// Folds an SSE stream of chat completion chunks into one completion, checking `cancel` between chunks.
 pub fn fold_stream(mut reader: impl BufRead, cancel: &CancelToken, on: &mut dyn FnMut(Delta)) -> Result<Completion> {
+    let mut decoder = SseDecoder::new();
     let mut fold = SseFold::new();
-    let mut line = String::new();
     loop {
         if cancel.is_cancelled() {
             return Err(BrainError::Cancelled);
         }
-        line.clear();
-        let read = reader.read_line(&mut line).map_err(|e| BrainError::Network(e.to_string()))?;
-        if read == 0 {
+        let buf = reader.fill_buf().map_err(|e| BrainError::Network(e.to_string()))?;
+        if buf.is_empty() {
+            let tail = decoder.finish().map_err(|e| BrainError::Network(e.to_string()))?;
+            for ev in tail {
+                if cancel.is_cancelled() {
+                    return Err(BrainError::Cancelled);
+                }
+                if fold.push_event(&ev, on)? {
+                    return Ok(fold.finish());
+                }
+            }
             break;
         }
-        if cancel.is_cancelled() {
-            return Err(BrainError::Cancelled);
-        }
-        if fold.push_line(&line, on)? {
-            break;
+        let consumed = buf.len();
+        let events = decoder.push_chunk(buf).map_err(|e| BrainError::Network(e.to_string()))?;
+        reader.consume(consumed);
+        for ev in events {
+            if cancel.is_cancelled() {
+                return Err(BrainError::Cancelled);
+            }
+            if fold.push_event(&ev, on)? {
+                return Ok(fold.finish());
+            }
         }
     }
     Ok(fold.finish())

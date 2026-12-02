@@ -227,15 +227,19 @@ impl IssueState {
         let record_episode = matches!(change, IssueChange::Delivered(..));
         let resolved_id = self.ctx.service.issue.get_by_ref(id).await?.ok_or_else(|| BoardError::NoIssue(id.into()))?.id;
 
-        let (saved_issue, enqueued_episode) = {
-            let _issue_guard = self.lock_issue(&resolved_id).await;
-            let mut attempt = 0;
-            loop {
+        let change_ref = &change;
+        let resolved_ref = &resolved_id;
+        let (saved_issue, enqueued_episode) = vibevalley_kit::db::retry_cas_locked(
+            &self.issue_locks,
+            resolved_id.clone(),
+            5,
+            |err| matches!(err, BoardError::Store(e) if e.is_revision_conflict()),
+            |_attempt| async move {
                 let (mut issue, expected_rev) = self
                     .ctx
                     .service
                     .issue
-                    .get_with_revision(&resolved_id)
+                    .get_with_revision(resolved_ref)
                     .await?
                     .ok_or_else(|| BoardError::NoIssue(id.into()))?;
                 let session = if record_episode && let Some(sid) = issue.latest_session_id() {
@@ -247,7 +251,7 @@ impl IssueState {
                     None
                 };
                 let at = self.ctx.now();
-                change.clone().fold(&mut issue, at);
+                change_ref.clone().fold(&mut issue, at);
                 let episode = record_episode.then(|| {
                     let agent = issue
                         .assigned_agent()
@@ -279,7 +283,7 @@ impl IssueState {
                 let issue_svc = self.ctx.service.issue.clone();
                 let outbox = self.ctx.outbox.clone();
                 let has_episode = episode.is_some();
-                match self
+                let (_, written_dirty) = self
                     .ctx
                     .service
                     .write_dirty_with(BoardError::Store, |tx| {
@@ -291,19 +295,12 @@ impl IssueState {
                             Ok(((), dirty))
                         })
                     })
-                    .await
-                {
-                    Ok((_, written_dirty)) => {
-                        self.ctx.mark_dirty(written_dirty);
-                        break (issue, has_episode);
-                    }
-                    Err(BoardError::Store(ref e)) if e.is_revision_conflict() && attempt < 4 => {
-                        attempt += 1;
-                    }
-                    Err(err) => return Err(err),
-                }
-            }
-        };
+                    .await?;
+                self.ctx.mark_dirty(written_dirty);
+                Ok((issue, has_episode))
+            },
+        )
+        .await?;
         if enqueued_episode {
             self.ctx.outbox.wake();
         }

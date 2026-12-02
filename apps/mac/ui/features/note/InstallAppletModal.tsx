@@ -10,7 +10,7 @@ import { Icon } from "../../design/Icon";
 import { Banner, Toggle } from "../../design/layout";
 import { Tag } from "../../design/Tag";
 import { toast } from "../../design/toasts";
-import { createAct } from "../../infra/act";
+import { createAction, createForm } from "../../infra/action";
 import { currentHost } from "../../infra/host";
 import { defineQuery, ready, useQuery, useQueryClient } from "../../infra/query";
 import { kindLabel, noteIcon } from "./NoteCard";
@@ -53,76 +53,74 @@ export function InstallAppletModal(props: InstallAppletModalProps) {
 function InstallAppletModalBody(props: { note: Note }) {
   const queries = useQueryClient();
   const installed = useInstalledNoteApplet(() => props.note.id);
-  const appName = signal(untracked(() => installed()?.appName ?? props.note.title));
-  const alwaysOnTop = signal(untracked(() => installed()?.alwaysOnTop ?? false));
   const editedName = signal(false);
   const editedTop = signal(false);
-  const error = signal<string | undefined>(undefined);
-  const act = createAct((reason) => error.set(reason));
+
+  const form = createForm({
+    initialValues: untracked(() => ({
+      appName: installed()?.appName ?? props.note.title,
+      alwaysOnTop: installed()?.alwaysOnTop ?? false,
+    })),
+    validate: (values) => {
+      if (!currentHost().applet) return t("web.note.applet.unavailable");
+      if (!values.appName.trim()) return t("web.note.applet.nameRequired");
+      return undefined;
+    },
+    submit: async (values) => {
+      const applet = currentHost().applet!;
+      const info = await applet.install({
+        noteId: props.note.id,
+        noteType: props.note.noteType,
+        appName: values.appName.trim(),
+        alwaysOnTop: values.alwaysOnTop,
+      });
+      editedName.set(false);
+      editedTop.set(false);
+      form.accept({ appName: info.appName, alwaysOnTop: info.alwaysOnTop });
+      await queries.invalidate({ prefix: ["host", "applets"] });
+      toast(t("web.note.applet.installedToast", { name: info.appName }));
+    },
+  });
+  const act = createAction({ onError: () => form.clearError() });
+  const busy = () => form.pending() || act.pending();
+  const error = () => form.error() ?? act.error();
 
   effect(() => {
     const info = installed();
     if (!info) return;
-    if (!untracked(editedName)) appName.set(info.appName);
-    if (!untracked(editedTop)) alwaysOnTop.set(info.alwaysOnTop);
+    const cur = untracked(form.data);
+    form.setData({
+      appName: untracked(editedName) ? cur.appName : info.appName,
+      alwaysOnTop: untracked(editedTop) ? cur.alwaysOnTop : info.alwaysOnTop,
+    });
   });
 
   const handleInstall = () => {
-    const applet = currentHost().applet;
-    if (!applet) {
-      error.set(t("web.note.applet.unavailable"));
-      return;
-    }
-    const name = appName().trim();
-    if (!name) {
-      error.set(t("web.note.applet.nameRequired"));
-      return;
-    }
-    error.set(undefined);
-    void act.run(async () => {
-      const info = await applet.install({
-        noteId: props.note.id,
-        noteType: props.note.noteType,
-        appName: name,
-        alwaysOnTop: alwaysOnTop(),
-      });
-      editedName.set(false);
-      editedTop.set(false);
-      appName.set(info.appName);
-      alwaysOnTop.set(info.alwaysOnTop);
-      await queries.invalidate({ prefix: ["host", "applets"] });
-      toast(t("web.note.applet.installedToast", { name: info.appName }));
-    });
+    act.clearError();
+    void form.run();
   };
 
   const handleOpen = () => {
-    const applet = currentHost().applet;
-    if (!applet) {
-      error.set(t("web.note.applet.unavailable"));
-      return;
-    }
-    error.set(undefined);
-    const label = installed()?.appName ?? (appName().trim() || props.note.title);
+    form.clearError();
+    const label = installed()?.appName ?? (form.data().appName.trim() || props.note.title);
     void act.run(async () => {
+      const applet = currentHost().applet;
+      if (!applet) throw new Error(t("web.note.applet.unavailable"));
       await applet.open(props.note.id);
       toast(t("web.note.applet.openedToast", { name: label }));
     });
   };
 
   const handleUninstall = () => {
-    const applet = currentHost().applet;
-    if (!applet) {
-      error.set(t("web.note.applet.unavailable"));
-      return;
-    }
-    error.set(undefined);
-    const label = installed()?.appName ?? (appName().trim() || props.note.title);
+    form.clearError();
+    const label = installed()?.appName ?? (form.data().appName.trim() || props.note.title);
     void act.run(async () => {
+      const applet = currentHost().applet;
+      if (!applet) throw new Error(t("web.note.applet.unavailable"));
       await applet.uninstall(props.note.id);
       editedName.set(false);
       editedTop.set(false);
-      appName.set(props.note.title);
-      alwaysOnTop.set(false);
+      form.accept({ appName: props.note.title, alwaysOnTop: false });
       await queries.invalidate({ prefix: ["host", "applets"] });
       toast(t("web.note.applet.uninstalledToast", { name: label }));
     });
@@ -155,12 +153,13 @@ function InstallAppletModalBody(props: { note: Note }) {
         <TextInput
           testID="install-applet-name"
           accessibilityLabel={t("web.note.applet.appNameLabel")}
-          value={appName()}
+          value={form.data().appName}
           placeholder={t("web.note.applet.appNamePlaceholder")}
-          disabled={act.busy()}
+          disabled={busy()}
           onInput={(v) => {
             editedName.set(true);
-            appName.set(v);
+            act.clearError();
+            form.setField("appName", v);
           }}
         />
       </Field>
@@ -169,11 +168,12 @@ function InstallAppletModalBody(props: { note: Note }) {
         testid="install-applet-always-on-top"
         label={t("web.note.applet.alwaysOnTopLabel")}
         hint={t("web.note.applet.alwaysOnTopHint")}
-        checked={alwaysOnTop()}
-        disabled={act.busy()}
+        checked={form.data().alwaysOnTop}
+        disabled={busy()}
         onChange={(checked) => {
           editedTop.set(true);
-          alwaysOnTop.set(checked);
+          act.clearError();
+          form.setField("alwaysOnTop", checked);
         }}
       />
 
@@ -199,16 +199,16 @@ function InstallAppletModalBody(props: { note: Note }) {
       <View class="flex-row flex-wrap items-center justify-between gap-2 pt-1">
         <View class="flex-row items-center gap-2">
           <If when={installed()}>
-            <Button tone="danger" icon="delete" testID="install-applet-uninstall" disabled={act.busy()} onPress={handleUninstall}>
+            <Button tone="danger" icon="delete" testID="install-applet-uninstall" disabled={busy()} onPress={handleUninstall}>
               {t("web.note.applet.uninstall")}
             </Button>
-            <Button icon="open" testID="install-applet-open" disabled={act.busy()} onPress={handleOpen}>
+            <Button icon="open" testID="install-applet-open" disabled={busy()} onPress={handleOpen}>
               {t("web.note.applet.open")}
             </Button>
           </If>
         </View>
-        <Button tone="primary" icon="devices" testID="install-applet-submit" disabled={act.busy()} onPress={handleInstall}>
-          {act.busy() ? t("web.note.applet.installing") : installed() ? t("web.note.applet.reinstall") : t("web.note.applet.install")}
+        <Button tone="primary" icon="devices" testID="install-applet-submit" disabled={busy()} onPress={handleInstall}>
+          {busy() ? t("web.note.applet.installing") : installed() ? t("web.note.applet.reinstall") : t("web.note.applet.install")}
         </Button>
       </View>
     </View>

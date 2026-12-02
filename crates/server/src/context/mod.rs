@@ -130,6 +130,11 @@ impl Context {
         self.task.every(name, interval, f)
     }
 
+    /// Returns a fluent [`vibevalley_kit::schedule::Schedule`] builder bound to [`Self::kit`].
+    pub fn schedule(&self) -> vibevalley_kit::schedule::Schedule {
+        self.kit.schedule()
+    }
+
     /// Marks the slices in `mask` dirty on [`Self::feed`] and returns the new sequence.
     pub fn mark_dirty(&self, mask: SliceMask) -> i64 {
         self.feed.mark_dirty(mask)

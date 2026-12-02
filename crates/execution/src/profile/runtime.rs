@@ -12,8 +12,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
 use vibevalley_machine::{MachineRegistry, MachineStatus as RtMachineStatus};
@@ -292,29 +290,26 @@ impl RuntimeFleet {
     }
 
     async fn probe_all_async(self: &Arc<Self>, ids: Vec<String>) {
-        let sem = Arc::new(Semaphore::new(PROBE_CONCURRENCY));
-        let mut set = JoinSet::new();
+        let mut targets = Vec::new();
         for id in ids {
-            if self.cancel.is_cancelled() || !self.state.lock().probing.insert(id.clone()) {
-                continue;
+            if !self.cancel.is_cancelled() && self.state.lock().probing.insert(id.clone()) {
+                targets.push(id);
             }
-            let fleet = self.clone();
-            let sem = sem.clone();
-            set.spawn(async move {
-                let permit = tokio::select! {
-                    biased;
-                    _ = fleet.cancel.cancelled() => None,
-                    p = sem.acquire_owned() => p.ok(),
-                };
-                if let Some(_permit) = permit
-                    && !fleet.cancel.is_cancelled()
-                {
+        }
+        if targets.is_empty() {
+            return;
+        }
+        let fleet = self.clone();
+        vibevalley_kit::task::map_bounded(PROBE_CONCURRENCY, targets, move |id| {
+            let fleet = fleet.clone();
+            async move {
+                if !fleet.cancel.is_cancelled() {
                     fleet.lookup_async(&id, ProbeIntent::Background).await;
                 }
                 fleet.state.lock().probing.remove(&id);
-            });
-        }
-        while set.join_next().await.is_some() {}
+            }
+        })
+        .await;
     }
 
     fn record_spend(&self, runtime: &str, cny: f64) {
@@ -389,34 +384,28 @@ impl RuntimeFleet {
 
     /// Refreshes usage across all available runtimes in parallel with bounded concurrency.
     async fn refresh_all_usage_async(self: &Arc<Self>) {
-        let ids = self.ids();
-        let fleet = self.clone();
-        let sem = Arc::new(Semaphore::new(PROBE_CONCURRENCY));
-        let mut set = JoinSet::new();
-        for id in ids {
-            if fleet.cancel.is_cancelled() {
-                break;
-            }
-            // The poll is a background probe: agents that sign in to read usage refresh only after a session ran.
-            if fleet.runtime(&id).is_some_and(|r| r.probes_start_agent()) {
-                continue;
-            }
-            let fleet = fleet.clone();
-            let sem = sem.clone();
-            set.spawn(async move {
-                let permit = tokio::select! {
-                    biased;
-                    _ = fleet.cancel.cancelled() => return,
-                    p = sem.acquire_owned() => match p {
-                        Ok(p) => p,
-                        Err(_) => return,
-                    },
-                };
-                let _permit = permit;
-                fleet.refresh_usage_async(&id).await;
-            });
+        if self.cancel.is_cancelled() {
+            return;
         }
-        while set.join_next().await.is_some() {}
+        let targets: Vec<String> = self
+            .ids()
+            .into_iter()
+            // The poll is a background probe: agents that sign in to read usage refresh only after a session ran.
+            .filter(|id| !self.runtime(id).is_some_and(|r| r.probes_start_agent()))
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let fleet = self.clone();
+        vibevalley_kit::task::map_bounded(PROBE_CONCURRENCY, targets, move |id| {
+            let fleet = fleet.clone();
+            async move {
+                if !fleet.cancel.is_cancelled() {
+                    fleet.refresh_usage_async(&id).await;
+                }
+            }
+        })
+        .await;
     }
 
     /// Stops answering with new probes (`close`).

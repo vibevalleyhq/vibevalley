@@ -1,19 +1,14 @@
 //! `auth login|whoami|status|logout`: manage `$VIBEVALLEY_HOME/auth.json` credentials and inspect remote/local authentication state.
 
-use clap::{Args, Subcommand};
+use clap::Subcommand;
 use serde::Serialize;
-use vibevalley_protocol::{RemoteDeviceRevokeRequest, RemotePairExchangeRequest, RemotePlatform, SCOPE_REMOTE_CLIENT, ops};
+use vibevalley_protocol::{RemoteDeviceRevokeRequest, RemotePairExchangeRequest, RemotePlatform, RemoteWhoami, SCOPE_REMOTE_CLIENT, ops};
 
 use crate::auth::{self, AuthConfig, Secret, default_device_name, normalize_server_url, parse_pair_url, same_server};
 use crate::client::{Client, Done, Failure, TokenSource, no_dry_run};
-use crate::output::{line, non_empty_opt};
+use crate::output::{line, non_empty_opt, subcommand_group};
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct AuthCmd {
-    #[command(subcommand)]
-    pub action: AuthAction,
-}
+subcommand_group!(AuthCmd => AuthAction);
 
 #[derive(Debug, Subcommand)]
 pub enum AuthAction {
@@ -119,9 +114,15 @@ struct AuthLogoutOutput {
     revoke_error: Option<String>,
 }
 
+fn non_empty(value: String) -> Option<String> {
+    (!value.trim().is_empty()).then_some(value)
+}
+
 fn format_login(out: &AuthLoginOutput) -> String {
-    let mut lines = vec![line(&["server", &out.server, out.server_name.as_deref().unwrap_or("")])];
-    lines.push(line(&["device", &out.device_id, &out.device_name]));
+    let mut lines = vec![
+        line(&["server", &out.server, out.server_name.as_deref().unwrap_or("")]),
+        line(&["device", &out.device_id, &out.device_name]),
+    ];
     if let Some(scope) = &out.scope {
         lines.push(line(&["scope", scope]));
     }
@@ -152,20 +153,19 @@ fn format_status(report: &AuthStatusReport) -> String {
     if let Some(server_name) = &report.server_name {
         lines.push(line(&["server-name", server_name]));
     }
-    let version = report.version.as_deref().filter(|v| !v.is_empty()).unwrap_or("");
     if report.connected {
-        lines.push(line(&["connectivity", "ok", version]));
+        lines.push(line(&["connectivity", "ok", report.version.as_deref().unwrap_or("")]));
     } else {
         lines.push(line(&["connectivity", "unreachable", report.error.as_deref().unwrap_or("")]));
     }
-    if let Some(authed) = report.authenticated {
-        if authed {
-            lines.push(line(&["auth", "ok", report.caller.as_deref().unwrap_or("")]));
-        } else {
-            lines.push(line(&["auth", "failed", report.error.as_deref().unwrap_or("")]));
+    match report.authenticated {
+        Some(true) => lines.push(line(&["auth", "ok", report.caller.as_deref().unwrap_or("")])),
+        Some(false) => lines.push(line(&["auth", "failed", report.error.as_deref().unwrap_or("")])),
+        None => {
+            if let Some(caller) = &report.caller {
+                lines.push(line(&["caller", caller]));
+            }
         }
-    } else if let Some(caller) = &report.caller {
-        lines.push(line(&["caller", caller]));
     }
     lines.join("\n")
 }
@@ -181,6 +181,14 @@ fn format_logout(out: &AuthLogoutOutput) -> String {
         return format!("logged out (revoke skipped: {err})");
     }
     "logged out".into()
+}
+
+fn resolve_target_server(client: &Client, server_url: Option<String>, msg: &str) -> Result<String, Failure> {
+    let raw = server_url
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| client.explicit_server().map(ToString::to_string))
+        .ok_or_else(|| Failure::usage("MissingArgument", msg))?;
+    normalize_server_url(&raw)
 }
 
 async fn run_login(
@@ -218,25 +226,13 @@ async fn run_login(
         let device_name = requested_name.unwrap_or_else(default_device_name);
         let scope_value = requested_scope.or(parsed.scope).unwrap_or_else(|| SCOPE_REMOTE_CLIENT.to_string());
         exchange_code(client, parsed.server, parsed.code, device_name, scope_value).await?
-    } else if let Some(raw_code) = code {
-        let code_trimmed = raw_code.trim();
-        if code_trimmed.is_empty() {
-            return Err(Failure::usage("InvalidValue", "--code must not be empty"));
-        }
-        let raw_server = server_url
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| client.explicit_server().map(ToString::to_string))
-            .ok_or_else(|| Failure::usage("MissingArgument", "provide SERVER_URL (or --server / --pair-url) when using --code"))?;
-        let server = normalize_server_url(&raw_server)?;
+    } else if let Some(code) = non_empty_opt(code, "--code")? {
+        let server = resolve_target_server(client, server_url, "provide SERVER_URL (or --server / --pair-url) when using --code")?;
         let device_name = requested_name.unwrap_or_else(default_device_name);
         let scope_value = requested_scope.unwrap_or_else(|| SCOPE_REMOTE_CLIENT.to_string());
-        exchange_code(client, server, code_trimmed.to_string(), device_name, scope_value).await?
+        exchange_code(client, server, code, device_name, scope_value).await?
     } else if let Some(token) = client.flag_token().or_else(|| client.env_token()).cloned() {
-        let raw_server = server_url
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| client.explicit_server().map(ToString::to_string))
-            .ok_or_else(|| Failure::usage("MissingArgument", "provide SERVER_URL (or --server) when logging in with --token"))?;
-        let server = normalize_server_url(&raw_server)?;
+        let server = resolve_target_server(client, server_url, "provide SERVER_URL (or --server) when logging in with --token")?;
         login_with_token(client, server, token, requested_name, requested_scope).await?
     } else {
         return Err(Failure::usage(
@@ -260,8 +256,8 @@ async fn run_login(
 }
 
 async fn exchange_code(client: &Client, server: String, code: String, device_name: String, scope: String) -> Result<AuthConfig, Failure> {
-    let target = client.for_target(server.clone(), None);
-    let result = target
+    let result = client
+        .for_target(server.clone(), None)
         .ask::<ops::RemotePairExchange>(&RemotePairExchangeRequest {
             code,
             device_name,
@@ -274,8 +270,8 @@ async fn exchange_code(client: &Client, server: String, code: String, device_nam
         token: Secret::new(result.token),
         device_id: result.device.id,
         device_name: result.device.name,
-        server_name: (!result.server_name.trim().is_empty()).then_some(result.server_name),
-        scope: (!result.device.scope.trim().is_empty()).then_some(result.device.scope),
+        server_name: non_empty(result.server_name),
+        scope: non_empty(result.device.scope),
     })
 }
 
@@ -286,27 +282,31 @@ async fn login_with_token(
     requested_name: Option<String>,
     requested_scope: Option<String>,
 ) -> Result<AuthConfig, Failure> {
-    let target = client.for_target(server.clone(), Some(token.clone()));
-    let whoami = target.ask::<ops::RemoteWhoami>(&()).await?;
+    let whoami = client.for_target(server.clone(), Some(token.clone())).ask::<ops::RemoteWhoami>(&()).await?;
     let device_id = whoami.device.as_ref().map(|d| d.id.clone()).unwrap_or_default();
     let device_name = requested_name
-        .or_else(|| whoami.device.as_ref().map(|d| d.name.clone()).filter(|s| !s.trim().is_empty()))
+        .or_else(|| whoami.device.as_ref().and_then(|d| non_empty(d.name.clone())))
         .unwrap_or_else(default_device_name);
-    let scope = whoami
-        .device
-        .as_ref()
-        .map(|d| d.scope.clone())
-        .filter(|s| !s.trim().is_empty())
-        .or(requested_scope);
-    let server_name = (!whoami.server_name.trim().is_empty()).then_some(whoami.server_name);
+    let scope = whoami.device.and_then(|d| non_empty(d.scope)).or(requested_scope);
     Ok(AuthConfig {
         server,
         token,
         device_id,
         device_name,
-        server_name,
+        server_name: non_empty(whoami.server_name),
         scope,
     })
+}
+
+fn apply_whoami(report: &mut AuthStatusReport, whoami: RemoteWhoami, include_device: bool) {
+    report.caller = non_empty(whoami.caller).or_else(|| report.caller.take());
+    report.server_name = non_empty(whoami.server_name).or_else(|| report.server_name.take());
+    report.version = non_empty(whoami.version).or_else(|| report.version.take());
+    if include_device && let Some(dev) = whoami.device {
+        report.device_id = non_empty(dev.id).or_else(|| report.device_id.take());
+        report.device_name = non_empty(dev.name).or_else(|| report.device_name.take());
+        report.scope = non_empty(dev.scope).or_else(|| report.scope.take());
+    }
 }
 
 async fn run_status(client: &Client, fail_on_error: bool) -> Done {
@@ -322,10 +322,10 @@ async fn run_status(client: &Client, fail_on_error: bool) -> Done {
         server_source: client.server_source.as_str(),
         auth_mode,
         token_source: client.token_source.as_str(),
-        device_id: stored.map(|c| c.device_id.clone()).filter(|s| !s.is_empty()),
-        device_name: stored.map(|c| c.device_name.clone()).filter(|s| !s.is_empty()),
-        server_name: stored.and_then(|c| c.server_name.clone()).filter(|s| !s.is_empty()),
-        scope: stored.and_then(|c| c.scope.clone()).filter(|s| !s.is_empty()),
+        device_id: stored.and_then(|c| non_empty(c.device_id.clone())),
+        device_name: stored.and_then(|c| non_empty(c.device_name.clone())),
+        server_name: stored.and_then(|c| c.server_name.clone()).and_then(non_empty),
+        scope: stored.and_then(|c| c.scope.clone()).and_then(non_empty),
         caller: None,
         connected: false,
         authenticated: None,
@@ -334,60 +334,32 @@ async fn run_status(client: &Client, fail_on_error: bool) -> Done {
     };
 
     let mut probe_failure: Option<Failure> = None;
+    let mut record_err = |report: &mut AuthStatusReport, err: Failure| {
+        report.error = Some(err.text.clone());
+        probe_failure = Some(err);
+    };
 
     match client.probe_health().await {
         Ok(health) => {
             report.connected = health.ok;
-            if !health.version.is_empty() {
-                report.version = Some(health.version);
-            }
+            report.version = non_empty(health.version);
             if !health.ok {
-                let err = Failure::new(crate::client::exit::OTHER, "Server", "server reported unhealthy");
-                report.error = Some(err.text.clone());
-                probe_failure = Some(err);
+                record_err(&mut report, Failure::new(crate::client::exit::OTHER, "Server", "server reported unhealthy"));
             } else {
                 match auth_mode {
                     AuthMode::RemoteBearer => match client.ask::<ops::RemoteWhoami>(&()).await {
                         Ok(whoami) => {
                             report.authenticated = Some(true);
-                            if !whoami.caller.is_empty() {
-                                report.caller = Some(whoami.caller);
-                            }
-                            if !whoami.server_name.is_empty() {
-                                report.server_name = Some(whoami.server_name);
-                            }
-                            if !whoami.version.is_empty() {
-                                report.version = Some(whoami.version);
-                            }
-                            if let Some(dev) = whoami.device {
-                                if !dev.id.is_empty() {
-                                    report.device_id = Some(dev.id);
-                                }
-                                if !dev.name.is_empty() {
-                                    report.device_name = Some(dev.name);
-                                }
-                                if !dev.scope.is_empty() {
-                                    report.scope = Some(dev.scope);
-                                }
-                            }
+                            apply_whoami(&mut report, whoami, true);
                         }
                         Err(err) => {
                             report.authenticated = Some(false);
-                            report.error = Some(err.text.clone());
-                            probe_failure = Some(err);
+                            record_err(&mut report, err);
                         }
                     },
                     AuthMode::LocalLoopback => {
                         if let Ok(whoami) = client.ask::<ops::RemoteWhoami>(&()).await {
-                            if !whoami.caller.is_empty() {
-                                report.caller = Some(whoami.caller);
-                            }
-                            if !whoami.server_name.is_empty() {
-                                report.server_name = Some(whoami.server_name);
-                            }
-                            if !whoami.version.is_empty() {
-                                report.version = Some(whoami.version);
-                            }
+                            apply_whoami(&mut report, whoami, false);
                         }
                     }
                 }
@@ -396,13 +368,11 @@ async fn run_status(client: &Client, fail_on_error: bool) -> Done {
         Err(err) if matches!(err.status, Some(401 | 403)) => {
             report.connected = true;
             report.authenticated = Some(false);
-            report.error = Some(err.text.clone());
-            probe_failure = Some(err);
+            record_err(&mut report, err);
         }
         Err(err) => {
             report.connected = false;
-            report.error = Some(err.text.clone());
-            probe_failure = Some(err);
+            record_err(&mut report, err);
         }
     }
 
@@ -418,7 +388,7 @@ async fn run_logout(client: &Client, revoke: bool) -> Done {
         return Err(no_dry_run("auth logout"));
     }
     let stored = auth::load(&client.home)?;
-    let device_id = stored.as_ref().map(|c| c.device_id.clone()).filter(|s| !s.trim().is_empty());
+    let device_id = stored.as_ref().and_then(|c| non_empty(c.device_id.clone()));
 
     let mut revoked = false;
     let mut revoke_error: Option<String> = None;

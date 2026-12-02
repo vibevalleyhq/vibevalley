@@ -22,6 +22,7 @@ import { Region } from "../../../design/layout";
 import { Popover } from "../../../design/Popover";
 import { Bubble } from "../../../design/Tip";
 import { verb } from "../../../design/verbs";
+import { createAction } from "../../../infra/action";
 import { columnKindIcon, optionToneLook } from "./baseModel";
 
 const SWATCH_COLORS = ["stone", "water", "leaf", "wheat", "berry"] as const;
@@ -72,6 +73,8 @@ interface ColumnHeaderPopoverProps {
   readonly trigger: JSX.Element;
   /** View-level quick actions; when present the header opens a short menu first and the full editor sits behind "Edit field…". */
   readonly quick?: ColumnQuickActions | undefined;
+  readonly defaultOpen?: boolean | undefined;
+  readonly onDismiss?: (() => void) | undefined;
 }
 
 export interface ColumnQuickActions {
@@ -111,7 +114,7 @@ function ConstraintRow(props: { readonly label: string; readonly hint: string; r
 
 /** Column header configurator popover: rename, safe kind switch, options/swatches, constraints, formula/agent prompt, freeze, delete. */
 export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
-  const open = signal(false);
+  const open = signal(untracked(() => props.defaultOpen === true));
   const name = signal("");
   const kind = signal<BaseColumnKind>("text");
   const description = signal("");
@@ -128,8 +131,8 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
   const options = signal<readonly BaseSelectOption[]>([]);
   const newOptionLabel = signal("");
   const newOptionColor = signal<string>("water");
-  const saving = signal(false);
-  const mode = signal<"menu" | "edit">("menu");
+  const act = createAction();
+  const mode = signal<"menu" | "edit">(untracked(() => (props.quick !== undefined ? "menu" : "edit")));
   const confirmingDelete = signal(false);
   // A kind change rewrites every cell in the column, so saving asks once more before it applies.
   const confirmingKind = signal(false);
@@ -153,11 +156,19 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
     newOptionLabel.set("");
     confirmingKind.set(false);
   };
+  if (untracked(open)) {
+    untracked(() => loadFromColumn());
+  }
 
   const kindChanged = computed(() => kind() !== props.column.kind);
 
-  const closeWith = (action: () => void) => {
+  const closePopover = () => {
     open.set(false);
+    if (!untracked(confirmingDelete)) props.onDismiss?.();
+  };
+
+  const closeWith = (action: () => void) => {
+    closePopover();
     action();
   };
 
@@ -172,7 +183,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
         column: { ...props.column, frozen: props.column.frozen !== true },
       }),
     );
-    open.set(false);
+    closePopover();
   };
 
   const isSelectKind = computed(() => kind() === "select" || kind() === "multiSelect");
@@ -180,7 +191,7 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
   const isTextKind = computed(() => kind() === "text" || kind() === "url");
 
   const saveChanges = () => {
-    if (!props.canMutate || untracked(saving)) return;
+    if (!props.canMutate || act.pending()) return;
     if (untracked(kindChanged) && !untracked(confirmingKind)) {
       confirmingKind.set(true);
       return;
@@ -218,18 +229,16 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
           }
         : {}),
     };
-    saving.set(true);
-    void Promise.resolve(
-      props.onMutateColumn({
+    void act.run(async () => {
+      await props.onMutateColumn({
         id: props.noteId,
         sheetId: props.sheetId,
         op: "update",
         columnId: props.column.id,
         column: nextCol,
-      }),
-    )
-      .then(() => open.set(false))
-      .finally(() => saving.set(false));
+      });
+      closePopover();
+    });
   };
 
   const addOption = () => {
@@ -245,22 +254,22 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
   };
 
   const deleteColumn = () => {
-    if (!props.canMutate || props.column.isPrimary === true || untracked(saving)) return;
+    if (!props.canMutate || props.column.isPrimary === true || act.pending()) return;
     open.set(false);
     confirmingDelete.set(true);
   };
 
   const confirmDeleteColumn = () => {
-    if (untracked(saving)) return;
-    saving.set(true);
-    void Promise.resolve(
-      props.onMutateColumn({
+    void act.run(async () => {
+      await props.onMutateColumn({
         id: props.noteId,
         sheetId: props.sheetId,
         op: "delete",
         columnId: props.column.id,
-      }),
-    ).finally(() => saving.set(false));
+      });
+      confirmingDelete.set(false);
+      props.onDismiss?.();
+    });
   };
 
   return (
@@ -274,6 +283,8 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
           if (e.open) {
             loadFromColumn();
             mode.set(props.quick !== undefined ? "menu" : "edit");
+          } else if (!untracked(confirmingDelete)) {
+            props.onDismiss?.();
           }
         }}
         placement="bottom"
@@ -527,11 +538,18 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
 
               <View class="flex-row items-center justify-between gap-2 pt-1">
                 <If when={props.column.isPrimary !== true && props.quick === undefined} else={<View />}>
-                  <Button size="compact" tone="quiet" icon="delete" disabled={saving()} testID={`base-schema-delete-${props.column.id}`} onPress={deleteColumn}>
+                  <Button
+                    size="compact"
+                    tone="quiet"
+                    icon="delete"
+                    disabled={act.pending()}
+                    testID={`base-schema-delete-${props.column.id}`}
+                    onPress={deleteColumn}
+                  >
                     {t("web.note.base.deleteColumn")}
                   </Button>
                 </If>
-                <Button size="compact" tone="primary" disabled={saving()} testID={`base-schema-save-${props.column.id}`} onPress={saveChanges}>
+                <Button size="compact" tone="primary" disabled={act.pending()} testID={`base-schema-save-${props.column.id}`} onPress={saveChanges}>
                   {confirmingKind() ? t("web.note.base.confirmKindChange") : t("web.base.form.save")}
                 </Button>
               </View>
@@ -541,11 +559,14 @@ export function ColumnSchemaPopover(props: ColumnHeaderPopoverProps) {
       </Popover>
       <ConfirmDialog
         open={confirmingDelete()}
-        onClose={() => confirmingDelete.set(false)}
+        onClose={() => {
+          confirmingDelete.set(false);
+          props.onDismiss?.();
+        }}
         question={t("web.note.base.deleteColumnAsk", { name: props.column.name })}
         consequences={[t("web.note.base.deleteColumnDetail")]}
         confirm={verb("delete")}
-        busy={saving()}
+        busy={act.pending()}
         testid={`base-col-delete-${props.column.id}`}
         onConfirm={confirmDeleteColumn}
       />
@@ -563,11 +584,11 @@ export function AddColumnPopover(props: {
   const open = signal(false);
   const name = signal("");
   const kind = signal<BaseColumnKind>("text");
-  const saving = signal(false);
+  const act = createAction();
 
   const createColumn = () => {
     const trimmed = untracked(name).trim();
-    if (!trimmed || untracked(saving)) return;
+    if (!trimmed || act.pending()) return;
     const id = `c_${
       trimmed
         .toLowerCase()
@@ -589,21 +610,17 @@ export function AddColumnPopover(props: {
           }
         : {}),
     };
-    saving.set(true);
-    void Promise.resolve(
-      props.onMutateColumn({
+    void act.run(async () => {
+      await props.onMutateColumn({
         id: props.noteId,
         sheetId: props.sheetId,
         op: "add",
         column,
-      }),
-    )
-      .then(() => {
-        name.set("");
-        kind.set("text");
-        open.set(false);
-      })
-      .finally(() => saving.set(false));
+      });
+      name.set("");
+      kind.set("text");
+      open.set(false);
+    });
   };
 
   return (
@@ -655,7 +672,7 @@ export function AddColumnPopover(props: {
           </Each>
         </View>
         <View class="flex-row justify-end">
-          <Button size="compact" tone="primary" disabled={props.disabled === true || saving()} testID="base-add-column-submit" onPress={createColumn}>
+          <Button size="compact" tone="primary" disabled={props.disabled === true || act.pending()} testID="base-add-column-submit" onPress={createColumn}>
             {t("web.note.base.addColumn")}
           </Button>
         </View>

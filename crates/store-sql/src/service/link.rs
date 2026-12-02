@@ -103,93 +103,292 @@ async fn resolve_issue_numbers_map<C: ConnectionTrait>(conn: &C, ids: &[String])
     Ok(out)
 }
 
+pub(super) async fn upsert_link<C: ConnectionTrait>(conn: &C, link: &CanonicalLink) -> DbResult<EntityLink> {
+    let sk = link.source.entity_kind().as_str();
+    let sid = link.source.id();
+    let k = link.kind.as_str();
+    let tk = link.target.entity_kind().as_str();
+    let tid = link.target.id();
+
+    if link.kind.is_primary_slot() {
+        entity_link::Entity::delete_many()
+            .filter(entity_link::Column::SourceKind.eq(sk))
+            .filter(entity_link::Column::SourceId.eq(sid))
+            .filter(entity_link::Column::Kind.eq(k))
+            .exec(conn)
+            .await?;
+    }
+    if link.kind == RelationKind::HelperSession {
+        entity_link::Entity::delete_many()
+            .filter(entity_link::Column::TargetKind.eq(tk))
+            .filter(entity_link::Column::TargetId.eq(tid))
+            .filter(entity_link::Column::Kind.eq(k))
+            .exec(conn)
+            .await?;
+    }
+
+    entity_link::Entity::insert(canonical_active_model(link))
+        .on_conflict(entity_link_on_conflict())
+        .exec_without_returning(conn)
+        .await?;
+
+    Ok(EntityLink {
+        id: synthetic_link_id(sk, sid, k, tk, tid),
+        source_kind: link.source.entity_kind(),
+        source_id: sid.to_owned(),
+        kind: link.kind,
+        target_kind: link.target.entity_kind(),
+        target_id: tid.to_owned(),
+        origin: link.origin,
+        reason: link.reason.clone(),
+        created_by: link.created_by.clone(),
+        title: None,
+        note_type: None,
+        created_at: link.created_at,
+    })
+}
+
+async fn delete_link<C: ConnectionTrait>(conn: &C, source: &EntityRef, kind: RelationKind, target: &EntityRef) -> DbResult<()> {
+    let (src, dst) = if kind.is_symmetric() {
+        vibevalley_core::normalize_entity_pair(source.clone(), target.clone())
+    } else {
+        (source.clone(), target.clone())
+    };
+    entity_link::Entity::delete_many()
+        .filter(entity_link::Column::SourceKind.eq(src.entity_kind().as_str()))
+        .filter(entity_link::Column::SourceId.eq(src.id()))
+        .filter(entity_link::Column::Kind.eq(kind.as_str()))
+        .filter(entity_link::Column::TargetKind.eq(dst.entity_kind().as_str()))
+        .filter(entity_link::Column::TargetId.eq(dst.id()))
+        .exec(conn)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn delete_for_entity_conn<C: ConnectionTrait>(conn: &C, kind: EntityKind, id: &str) -> DbResult<()> {
+    let k = kind.as_str();
+    entity_link::Entity::delete_many()
+        .filter(Condition::any().add(kind_cond(k, id, true)).add(kind_cond(k, id, false)))
+        .exec(conn)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn replace_parsed_links_conn<C: ConnectionTrait>(
+    conn: &C,
+    source: &EntityRef,
+    links: &[NoteLinkRef],
+    created_by: &str,
+    created_at: i64,
+) -> DbResult<()> {
+    let sk = source.entity_kind().as_str();
+    let sid = source.id();
+    entity_link::Entity::delete_many()
+        .filter(entity_link::Column::SourceKind.eq(sk))
+        .filter(entity_link::Column::SourceId.eq(sid))
+        .filter(entity_link::Column::Origin.eq(LinkOrigin::Parsed.as_str()))
+        .exec(conn)
+        .await?;
+
+    if links.is_empty() {
+        return Ok(());
+    }
+
+    let issue_candidates: Vec<String> = links.iter().filter(|l| l.kind == EntityKind::Issue).map(|l| l.id.clone()).collect();
+    let issue_num_map = resolve_issue_numbers_map(conn, &issue_candidates).await?;
+
+    let mut deduped: BTreeMap<(String, String, String), entity_link::ActiveModel> = BTreeMap::new();
+    for raw in links {
+        let trimmed = raw.id.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let target_id = if raw.kind == EntityKind::Issue {
+            let num_key = trimmed.trim_start_matches('#');
+            issue_num_map.get(num_key).cloned().unwrap_or_else(|| trimmed.to_owned())
+        } else {
+            trimmed.to_owned()
+        };
+        let target = EntityRef::from_parts(raw.kind, target_id);
+        let rel_kind = if source.entity_kind() == EntityKind::Message && raw.relation == RelationKind::Link {
+            RelationKind::Mentions
+        } else {
+            raw.relation
+        };
+        let Ok(canon) = CanonicalLink::from_wire(source.clone(), rel_kind, target, LinkOrigin::Parsed, None, created_by, created_at) else {
+            continue;
+        };
+        let key = (
+            canon.kind.as_str().to_owned(),
+            canon.target.entity_kind().as_str().to_owned(),
+            canon.target.id().to_owned(),
+        );
+        deduped.entry(key).or_insert_with(|| canonical_active_model(&canon));
+    }
+
+    let rows: Vec<entity_link::ActiveModel> = deduped.into_values().collect();
+    for chunk in rows.chunks(ENTITY_LINK_BATCH_ROWS) {
+        entity_link::Entity::insert_many(chunk.iter().cloned())
+            .on_conflict(
+                OnConflict::columns([
+                    entity_link::Column::SourceKind,
+                    entity_link::Column::SourceId,
+                    entity_link::Column::Kind,
+                    entity_link::Column::TargetKind,
+                    entity_link::Column::TargetId,
+                ])
+                .do_nothing()
+                .to_owned(),
+            )
+            .exec_without_returning(conn)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn set_explicit_note_owner<C: ConnectionTrait>(
+    conn: &C,
+    owner_kind: EntityKind,
+    owner_id: Option<&str>,
+    note_id: &str,
+    created_by: &str,
+    at: i64,
+) -> DbResult<()> {
+    entity_link::Entity::delete_many()
+        .filter(entity_link::Column::SourceKind.eq(owner_kind.as_str()))
+        .filter(entity_link::Column::TargetKind.eq(EntityKind::Note.as_str()))
+        .filter(entity_link::Column::TargetId.eq(note_id))
+        .filter(entity_link::Column::Kind.eq(RelationKind::Link.as_str()))
+        .filter(entity_link::Column::Origin.eq(LinkOrigin::Explicit.as_str()))
+        .exec(conn)
+        .await?;
+    if let Some(oid) = owner_id.map(str::trim).filter(|s| !s.is_empty())
+        && let Ok(canon) = CanonicalLink::from_wire(
+            EntityRef::from_parts(owner_kind, oid.to_owned()),
+            RelationKind::Link,
+            EntityRef::Note { id: note_id.to_owned() },
+            LinkOrigin::Explicit,
+            None,
+            created_by,
+            at,
+        )
+    {
+        let _ = upsert_link(conn, &canon).await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn set_explicit_note_issue<C: ConnectionTrait>(conn: &C, note_id: &str, issue_id: Option<&str>, created_by: &str, at: i64) -> DbResult<()> {
+    set_explicit_note_owner(conn, EntityKind::Issue, issue_id, note_id, created_by, at).await
+}
+
+pub(super) async fn set_explicit_note_channel<C: ConnectionTrait>(conn: &C, note_id: &str, channel_id: &str, created_by: &str, at: i64) -> DbResult<()> {
+    if channel_id.trim().is_empty() {
+        return Ok(());
+    }
+    set_explicit_note_owner(conn, EntityKind::Channel, Some(channel_id), note_id, created_by, at).await
+}
+
+pub(super) async fn set_primary_thread<C: ConnectionTrait>(conn: &C, issue_id: &str, channel_id: &str, at: i64) -> DbResult<()> {
+    let canon = CanonicalLink::primary_thread(issue_id, channel_id, "system", at).map_err(|e| DbError::custom(e.to_string()))?;
+    upsert_link(conn, &canon).await.map(|_| ())
+}
+
+pub(super) async fn set_helper_session<C: ConnectionTrait>(conn: &C, issue_id: &str, session_id: &str, at: i64) -> DbResult<()> {
+    let canon = CanonicalLink::helper_session(issue_id, session_id, "system", at).map_err(|e| DbError::custom(e.to_string()))?;
+    upsert_link(conn, &canon).await.map(|_| ())
+}
+
+pub(super) async fn sync_primary_project_conn<C: ConnectionTrait>(
+    conn: &C,
+    subject: &EntityRef,
+    project: Option<&str>,
+    created_by: &str,
+    at: i64,
+) -> DbResult<()> {
+    match project.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(repo_id) => {
+            if let Ok(primary) = CanonicalLink::primary_project(subject.clone(), repo_id, created_by, at) {
+                let _ = upsert_link(conn, &primary).await?;
+            }
+            if let Ok(member) = CanonicalLink::in_project(subject.clone(), repo_id, LinkOrigin::Explicit, None, created_by, at) {
+                let _ = upsert_link(conn, &member).await?;
+            }
+        }
+        None => {
+            entity_link::Entity::delete_many()
+                .filter(entity_link::Column::SourceKind.eq(subject.entity_kind().as_str()))
+                .filter(entity_link::Column::SourceId.eq(subject.id()))
+                .filter(entity_link::Column::Kind.eq(RelationKind::PrimaryProject.as_str()))
+                .exec(conn)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn replace_issue_relations_conn<C: ConnectionTrait>(
+    conn: &C,
+    issue_id: &str,
+    relations: &[IssueRelation],
+    created_by: &str,
+    at: i64,
+) -> DbResult<()> {
+    entity_link::Entity::delete_many()
+        .filter(entity_link::Column::Origin.eq(LinkOrigin::Explicit.as_str()))
+        .filter(
+            Condition::any()
+                .add(
+                    Condition::all()
+                        .add(entity_link::Column::SourceKind.eq(EntityKind::Issue.as_str()))
+                        .add(entity_link::Column::SourceId.eq(issue_id))
+                        .add(entity_link::Column::TargetKind.eq(EntityKind::Issue.as_str()))
+                        .add(entity_link::Column::Kind.is_in([RelationKind::Related.as_str(), RelationKind::Duplicate.as_str()])),
+                )
+                .add(
+                    Condition::all()
+                        .add(entity_link::Column::TargetKind.eq(EntityKind::Issue.as_str()))
+                        .add(entity_link::Column::TargetId.eq(issue_id))
+                        .add(entity_link::Column::SourceKind.eq(EntityKind::Issue.as_str()))
+                        .add(entity_link::Column::Kind.is_in([RelationKind::Related.as_str(), RelationKind::Duplicate.as_str()])),
+                ),
+        )
+        .exec(conn)
+        .await?;
+
+    for rel in relations {
+        let link = match rel.kind {
+            IssueRelationKind::Related => CanonicalLink::related(
+                EntityRef::Issue { id: issue_id.to_owned() },
+                EntityRef::Issue { id: rel.issue.clone() },
+                LinkOrigin::Explicit,
+                None,
+                created_by,
+                at,
+            ),
+            IssueRelationKind::Duplicate => CanonicalLink::duplicate_of(issue_id, rel.issue.clone(), LinkOrigin::Explicit, None, created_by, at),
+        };
+        let canon = link.map_err(|e| DbError::custom(e.to_string()))?;
+        upsert_link(conn, &canon).await?;
+    }
+    Ok(())
+}
+
 impl EntityLinkService {
     pub fn new(db: Arc<Database>) -> Self {
         Self { db }
     }
 
     pub async fn upsert(&self, link: &CanonicalLink) -> DbResult<EntityLink> {
-        with_write_tx(&self.db, async |tx| self.upsert_in_tx(tx, link).await).await
-    }
-
-    pub async fn upsert_in_tx(&self, tx: &Tx, link: &CanonicalLink) -> DbResult<EntityLink> {
-        let sk = link.source.entity_kind().as_str();
-        let sid = link.source.id();
-        let k = link.kind.as_str();
-        let tk = link.target.entity_kind().as_str();
-        let tid = link.target.id();
-
-        if link.kind.is_primary_slot() {
-            entity_link::Entity::delete_many()
-                .filter(entity_link::Column::SourceKind.eq(sk))
-                .filter(entity_link::Column::SourceId.eq(sid))
-                .filter(entity_link::Column::Kind.eq(k))
-                .exec(tx)
-                .await?;
-        }
-        if link.kind == RelationKind::HelperSession {
-            entity_link::Entity::delete_many()
-                .filter(entity_link::Column::TargetKind.eq(tk))
-                .filter(entity_link::Column::TargetId.eq(tid))
-                .filter(entity_link::Column::Kind.eq(k))
-                .exec(tx)
-                .await?;
-        }
-
-        entity_link::Entity::insert(canonical_active_model(link))
-            .on_conflict(entity_link_on_conflict())
-            .exec_without_returning(tx)
-            .await?;
-
-        Ok(EntityLink {
-            id: synthetic_link_id(sk, sid, k, tk, tid),
-            source_kind: link.source.entity_kind(),
-            source_id: sid.to_owned(),
-            kind: link.kind,
-            target_kind: link.target.entity_kind(),
-            target_id: tid.to_owned(),
-            origin: link.origin,
-            reason: link.reason.clone(),
-            created_by: link.created_by.clone(),
-            title: None,
-            note_type: None,
-            created_at: link.created_at,
-        })
+        with_write_tx(&self.db, async |tx| upsert_link(tx, link).await).await
     }
 
     pub async fn delete(&self, source: &EntityRef, kind: RelationKind, target: &EntityRef) -> DbResult<()> {
-        with_write_tx(&self.db, async |tx| self.delete_in_tx(tx, source, kind, target).await).await
-    }
-
-    pub async fn delete_in_tx(&self, tx: &Tx, source: &EntityRef, kind: RelationKind, target: &EntityRef) -> DbResult<()> {
-        let (src, dst) = if kind.is_symmetric() {
-            vibevalley_core::normalize_entity_pair(source.clone(), target.clone())
-        } else {
-            (source.clone(), target.clone())
-        };
-        entity_link::Entity::delete_many()
-            .filter(entity_link::Column::SourceKind.eq(src.entity_kind().as_str()))
-            .filter(entity_link::Column::SourceId.eq(src.id()))
-            .filter(entity_link::Column::Kind.eq(kind.as_str()))
-            .filter(entity_link::Column::TargetKind.eq(dst.entity_kind().as_str()))
-            .filter(entity_link::Column::TargetId.eq(dst.id()))
-            .exec(tx)
-            .await?;
-        Ok(())
+        delete_link(self.db.write_conn(), source, kind, target).await
     }
 
     pub async fn delete_for_entity(&self, kind: EntityKind, id: &str) -> DbResult<()> {
-        let id = id.to_owned();
-        with_write_tx(&self.db, async |tx| self.delete_for_entity_in_tx(tx, kind, &id).await).await
-    }
-
-    pub async fn delete_for_entity_in_tx(&self, tx: &Tx, kind: EntityKind, id: &str) -> DbResult<()> {
-        let k = kind.as_str();
-        entity_link::Entity::delete_many()
-            .filter(Condition::any().add(kind_cond(k, id, true)).add(kind_cond(k, id, false)))
-            .exec(tx)
-            .await?;
-        Ok(())
+        delete_for_entity_conn(self.db.write_conn(), kind, id).await
     }
 
     /// Atomically replaces all `origin = 'parsed'` outgoing links for `source`, preserving all `explicit` and `agent` edges.
@@ -198,180 +397,17 @@ impl EntityLinkService {
         let links = links.to_vec();
         let created_by = created_by.to_owned();
         with_write_tx(&self.db, async |tx| {
-            self.replace_parsed_links_in_tx(tx, &source, &links, &created_by, created_at).await
+            replace_parsed_links_conn(tx, &source, &links, &created_by, created_at).await
         })
         .await
     }
 
     pub async fn replace_parsed_links_in_tx(&self, tx: &Tx, source: &EntityRef, links: &[NoteLinkRef], created_by: &str, created_at: i64) -> DbResult<()> {
-        let sk = source.entity_kind().as_str();
-        let sid = source.id();
-        entity_link::Entity::delete_many()
-            .filter(entity_link::Column::SourceKind.eq(sk))
-            .filter(entity_link::Column::SourceId.eq(sid))
-            .filter(entity_link::Column::Origin.eq(LinkOrigin::Parsed.as_str()))
-            .exec(tx)
-            .await?;
-
-        if links.is_empty() {
-            return Ok(());
-        }
-
-        let issue_candidates: Vec<String> = links.iter().filter(|l| l.kind == EntityKind::Issue).map(|l| l.id.clone()).collect();
-        let issue_num_map = resolve_issue_numbers_map(tx, &issue_candidates).await?;
-
-        let mut deduped: BTreeMap<(String, String, String), entity_link::ActiveModel> = BTreeMap::new();
-        for raw in links {
-            let trimmed = raw.id.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let target_id = if raw.kind == EntityKind::Issue {
-                let num_key = trimmed.trim_start_matches('#');
-                issue_num_map.get(num_key).cloned().unwrap_or_else(|| trimmed.to_owned())
-            } else {
-                trimmed.to_owned()
-            };
-            let target = EntityRef::from_parts(raw.kind, target_id);
-            let rel_kind = if source.entity_kind() == EntityKind::Message && raw.relation == RelationKind::Link {
-                RelationKind::Mentions
-            } else {
-                raw.relation
-            };
-            let Ok(canon) = CanonicalLink::from_wire(source.clone(), rel_kind, target, LinkOrigin::Parsed, None, created_by, created_at) else {
-                continue;
-            };
-            let key = (
-                canon.kind.as_str().to_owned(),
-                canon.target.entity_kind().as_str().to_owned(),
-                canon.target.id().to_owned(),
-            );
-            deduped.entry(key).or_insert_with(|| canonical_active_model(&canon));
-        }
-
-        let rows: Vec<entity_link::ActiveModel> = deduped.into_values().collect();
-        for chunk in rows.chunks(ENTITY_LINK_BATCH_ROWS) {
-            entity_link::Entity::insert_many(chunk.iter().cloned())
-                .on_conflict(
-                    OnConflict::columns([
-                        entity_link::Column::SourceKind,
-                        entity_link::Column::SourceId,
-                        entity_link::Column::Kind,
-                        entity_link::Column::TargetKind,
-                        entity_link::Column::TargetId,
-                    ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(tx)
-                .await?;
-        }
-        Ok(())
-    }
-
-    pub async fn set_explicit_note_issue_in_tx(&self, tx: &Tx, note_id: &str, issue_id: Option<&str>, created_by: &str, at: i64) -> DbResult<()> {
-        entity_link::Entity::delete_many()
-            .filter(entity_link::Column::SourceKind.eq(EntityKind::Issue.as_str()))
-            .filter(entity_link::Column::TargetKind.eq(EntityKind::Note.as_str()))
-            .filter(entity_link::Column::TargetId.eq(note_id))
-            .filter(entity_link::Column::Kind.eq(RelationKind::Link.as_str()))
-            .filter(entity_link::Column::Origin.eq(LinkOrigin::Explicit.as_str()))
-            .exec(tx)
-            .await?;
-        if let Some(iss) = issue_id.map(str::trim).filter(|s| !s.is_empty())
-            && let Ok(canon) = CanonicalLink::from_wire(
-                EntityRef::Issue { id: iss.to_owned() },
-                RelationKind::Link,
-                EntityRef::Note { id: note_id.to_owned() },
-                LinkOrigin::Explicit,
-                None,
-                created_by,
-                at,
-            )
-        {
-            let _ = self.upsert_in_tx(tx, &canon).await?;
-        }
-        Ok(())
-    }
-
-    pub async fn set_explicit_note_channel_in_tx(&self, tx: &Tx, note_id: &str, channel_id: &str, created_by: &str, at: i64) -> DbResult<()> {
-        let ch = channel_id.trim();
-        if ch.is_empty() {
-            return Ok(());
-        }
-        entity_link::Entity::delete_many()
-            .filter(entity_link::Column::SourceKind.eq(EntityKind::Channel.as_str()))
-            .filter(entity_link::Column::TargetKind.eq(EntityKind::Note.as_str()))
-            .filter(entity_link::Column::TargetId.eq(note_id))
-            .filter(entity_link::Column::Kind.eq(RelationKind::Link.as_str()))
-            .filter(entity_link::Column::Origin.eq(LinkOrigin::Explicit.as_str()))
-            .exec(tx)
-            .await?;
-        if let Ok(canon) = CanonicalLink::from_wire(
-            EntityRef::Channel { id: ch.to_owned() },
-            RelationKind::Link,
-            EntityRef::Note { id: note_id.to_owned() },
-            LinkOrigin::Explicit,
-            None,
-            created_by,
-            at,
-        ) {
-            let _ = self.upsert_in_tx(tx, &canon).await?;
-        }
-        Ok(())
-    }
-
-    pub async fn set_primary_thread_in_tx(tx: &Tx, issue_id: &str, channel_id: &str, at: i64) -> DbResult<()> {
-        let canon = CanonicalLink::primary_thread(issue_id, channel_id, "system", at).map_err(|e| DbError::custom(e.to_string()))?;
-        entity_link::Entity::delete_many()
-            .filter(entity_link::Column::SourceKind.eq(EntityKind::Issue.as_str()))
-            .filter(entity_link::Column::SourceId.eq(canon.source.id()))
-            .filter(entity_link::Column::Kind.eq(RelationKind::PrimaryThread.as_str()))
-            .exec(tx)
-            .await?;
-        entity_link::Entity::insert(canonical_active_model(&canon))
-            .on_conflict(entity_link_on_conflict())
-            .exec_without_returning(tx)
-            .await?;
-        Ok(())
-    }
-
-    pub async fn set_helper_session_in_tx(tx: &Tx, issue_id: &str, session_id: &str, at: i64) -> DbResult<()> {
-        let canon = CanonicalLink::helper_session(issue_id, session_id, "system", at).map_err(|e| DbError::custom(e.to_string()))?;
-        entity_link::Entity::delete_many()
-            .filter(entity_link::Column::TargetKind.eq(EntityKind::Session.as_str()))
-            .filter(entity_link::Column::TargetId.eq(canon.target.id()))
-            .filter(entity_link::Column::Kind.eq(RelationKind::HelperSession.as_str()))
-            .exec(tx)
-            .await?;
-        entity_link::Entity::insert(canonical_active_model(&canon))
-            .on_conflict(entity_link_on_conflict())
-            .exec_without_returning(tx)
-            .await?;
-        Ok(())
+        replace_parsed_links_conn(tx, source, links, created_by, created_at).await
     }
 
     pub async fn sync_primary_project_in_tx(&self, tx: &Tx, subject: &EntityRef, project: Option<&str>, created_by: &str, at: i64) -> DbResult<()> {
-        let clean = project.map(str::trim).filter(|s| !s.is_empty());
-        match clean {
-            Some(repo_id) => {
-                if let Ok(primary) = CanonicalLink::primary_project(subject.clone(), repo_id, created_by, at) {
-                    let _ = self.upsert_in_tx(tx, &primary).await?;
-                }
-                if let Ok(member) = CanonicalLink::in_project(subject.clone(), repo_id, LinkOrigin::Explicit, None, created_by, at) {
-                    let _ = self.upsert_in_tx(tx, &member).await?;
-                }
-            }
-            None => {
-                entity_link::Entity::delete_many()
-                    .filter(entity_link::Column::SourceKind.eq(subject.entity_kind().as_str()))
-                    .filter(entity_link::Column::SourceId.eq(subject.id()))
-                    .filter(entity_link::Column::Kind.eq(RelationKind::PrimaryProject.as_str()))
-                    .exec(tx)
-                    .await?;
-            }
-        }
-        Ok(())
+        sync_primary_project_conn(tx, subject, project, created_by, at).await
     }
 
     pub async fn find_primary_source(&self, target_kind: EntityKind, target_id: &str, kind: RelationKind) -> DbResult<Option<String>> {
@@ -423,7 +459,7 @@ impl EntityLinkService {
         let relations = relations.to_vec();
         let created_by = created_by.to_owned();
         with_write_tx(&self.db, async |tx| {
-            self.replace_issue_relations_in_tx(tx, &issue_id, &relations, &created_by, at).await
+            replace_issue_relations_conn(tx, &issue_id, &relations, &created_by, at).await
         })
         .await
     }
@@ -465,45 +501,7 @@ impl EntityLinkService {
     }
 
     pub async fn replace_issue_relations_in_tx(&self, tx: &Tx, issue_id: &str, relations: &[IssueRelation], created_by: &str, at: i64) -> DbResult<()> {
-        // Delete existing explicit issue-to-issue `related` (either direction) and outgoing `duplicate`.
-        entity_link::Entity::delete_many()
-            .filter(entity_link::Column::Origin.eq(LinkOrigin::Explicit.as_str()))
-            .filter(
-                Condition::any()
-                    .add(
-                        Condition::all()
-                            .add(entity_link::Column::SourceKind.eq(EntityKind::Issue.as_str()))
-                            .add(entity_link::Column::SourceId.eq(issue_id))
-                            .add(entity_link::Column::TargetKind.eq(EntityKind::Issue.as_str()))
-                            .add(entity_link::Column::Kind.is_in([RelationKind::Related.as_str(), RelationKind::Duplicate.as_str()])),
-                    )
-                    .add(
-                        Condition::all()
-                            .add(entity_link::Column::TargetKind.eq(EntityKind::Issue.as_str()))
-                            .add(entity_link::Column::TargetId.eq(issue_id))
-                            .add(entity_link::Column::SourceKind.eq(EntityKind::Issue.as_str()))
-                            .add(entity_link::Column::Kind.is_in([RelationKind::Related.as_str(), RelationKind::Duplicate.as_str()])),
-                    ),
-            )
-            .exec(tx)
-            .await?;
-
-        for rel in relations {
-            let link = match rel.kind {
-                IssueRelationKind::Related => CanonicalLink::related(
-                    EntityRef::Issue { id: issue_id.to_owned() },
-                    EntityRef::Issue { id: rel.issue.clone() },
-                    LinkOrigin::Explicit,
-                    None,
-                    created_by,
-                    at,
-                ),
-                IssueRelationKind::Duplicate => CanonicalLink::duplicate_of(issue_id, rel.issue.clone(), LinkOrigin::Explicit, None, created_by, at),
-            };
-            let canon = link.map_err(|e| DbError::custom(e.to_string()))?;
-            self.upsert_in_tx(tx, &canon).await?;
-        }
-        Ok(())
+        replace_issue_relations_conn(tx, issue_id, relations, created_by, at).await
     }
 
     pub async fn list_for_entity(&self, req: &EntityLinkListRequest) -> DbResult<EntityLinkListResult> {

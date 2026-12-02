@@ -1,9 +1,10 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use vibevalley_kit::http::Client;
 
 use crate::ai::providers::openai_compat::{OpenAiDialect, compat_request_body, complete_openai_request};
-use crate::ai::providers::{build_http_client, error_message};
-use crate::ai::retry::{RetryPolicy, parse_retry_after};
+use crate::ai::providers::{ERROR_BODY_MAX_BYTES, build_http_client, error_message};
+use crate::ai::retry::RetryPolicy;
 use crate::ai::stream::CancelToken;
 use crate::ai::types::{ChatRequest, Completion, Delta, ModelClient};
 use crate::{BrainError, Result};
@@ -49,7 +50,7 @@ pub struct OpenAiClient {
     pub base_url: String,
     pub key: Box<dyn Fn() -> Option<String> + Send + Sync>,
     pub retry: RetryPolicy,
-    client: reqwest::Client,
+    client: Client,
 }
 
 impl OpenAiClient {
@@ -79,11 +80,14 @@ impl OpenAiClient {
         let retry = self.retry;
         let mut backoff = retry.backoff();
         loop {
-            match client.get(&url).header("Authorization", format!("Bearer {key}")).send().await {
+            match client.get(&url).bearer_auth(&key).send().await {
                 Ok(response) => {
-                    let status = response.status().as_u16();
-                    let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(parse_retry_after);
-                    let text = response.text().await.map_err(|e| BrainError::Network(e.to_string()))?;
+                    let status = response.status();
+                    let retry_after = response.retry_after();
+                    let text = response
+                        .text_bounded(ERROR_BODY_MAX_BYTES)
+                        .await
+                        .map_err(|e| BrainError::Network(e.to_string()))?;
                     if status >= 400 {
                         if RetryPolicy::is_retryable_status(status)
                             && let Some(default_delay) = backoff.next()

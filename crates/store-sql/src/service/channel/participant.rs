@@ -5,8 +5,8 @@ use sea_orm::sea_query::{Alias, Expr, Func, OnConflict};
 use sea_orm::{ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder, Update};
 
 use super::{ChannelService, ParticipantRow};
+use crate::db::DbResult;
 use crate::db::entity::{channel_mention, channel_participant};
-use crate::db::{DbResult, Tx};
 
 fn participant_row_from_model(r: channel_participant::Model) -> ParticipantRow {
     ParticipantRow {
@@ -47,7 +47,7 @@ async fn directory_row<C: ConnectionTrait>(conn: &C, participant_id: &str) -> Db
         .map(participant_row_from_model))
 }
 
-async fn upsert_directory_and_optional_room_impl<C: ConnectionTrait>(conn: &C, p: &ParticipantRow) -> DbResult<()> {
+pub(super) async fn upsert_directory_and_optional_room_impl<C: ConnectionTrait>(conn: &C, p: &ParticipantRow) -> DbResult<()> {
     // 1. Always keep global directory row `(channel_id = "", participant_id)` fresh.
     let dir_model = channel_participant::ActiveModel {
         channel_id: Set(String::new()),
@@ -149,7 +149,7 @@ async fn add_participant_impl<C: ConnectionTrait>(conn: &C, id: &str, kind: &str
     Ok(())
 }
 
-async fn participant_left_impl<C: ConnectionTrait>(conn: &C, id: &str, at: i64) -> DbResult<()> {
+pub(super) async fn participant_left_impl<C: ConnectionTrait>(conn: &C, id: &str, at: i64) -> DbResult<()> {
     Update::many(channel_participant::Entity)
         .col_expr(channel_participant::Column::LeftAt, Expr::value(Some(at)))
         .filter(channel_participant::Column::ParticipantId.eq(id))
@@ -171,7 +171,7 @@ async fn participants_impl<C: ConnectionTrait>(conn: &C) -> DbResult<Vec<Partici
         .collect())
 }
 
-async fn add_member_impl<C: ConnectionTrait>(conn: &C, channel_id: &str, participant: &str, from: i64, is_home: bool) -> DbResult<()> {
+pub(super) async fn add_member_impl<C: ConnectionTrait>(conn: &C, channel_id: &str, participant: &str, from: i64, is_home: bool) -> DbResult<()> {
     let dir = directory_row(conn, participant).await?;
     let (kind, name, agent_id, joined_at) = infer_identity(participant, dir, 0);
     let model = channel_participant::ActiveModel {
@@ -203,7 +203,7 @@ async fn add_member_impl<C: ConnectionTrait>(conn: &C, channel_id: &str, partici
     Ok(())
 }
 
-async fn mark_member_left_impl<C: ConnectionTrait>(conn: &C, channel_id: Option<&str>, participant: &str, at: i64) -> DbResult<()> {
+pub(super) async fn mark_member_left_impl<C: ConnectionTrait>(conn: &C, channel_id: Option<&str>, participant: &str, at: i64) -> DbResult<()> {
     let mut query = Update::many(channel_participant::Entity)
         .col_expr(channel_participant::Column::LeftAt, Expr::value(Some(at)))
         .filter(channel_participant::Column::ParticipantId.eq(participant))
@@ -218,7 +218,7 @@ async fn mark_member_left_impl<C: ConnectionTrait>(conn: &C, channel_id: Option<
     Ok(())
 }
 
-async fn insert_mention_impl<C: ConnectionTrait>(conn: &C, message: &str, target: &str) -> DbResult<()> {
+pub(super) async fn insert_mention_impl<C: ConnectionTrait>(conn: &C, message: &str, target: &str) -> DbResult<()> {
     let model = channel_mention::ActiveModel {
         message_id: Set(message.to_owned()),
         target_id: Set(target.to_owned()),
@@ -234,7 +234,7 @@ async fn insert_mention_impl<C: ConnectionTrait>(conn: &C, message: &str, target
     Ok(())
 }
 
-async fn delete_mentions_for_message_impl<C: ConnectionTrait>(conn: &C, message: &str) -> DbResult<()> {
+pub(super) async fn delete_mentions_for_message_impl<C: ConnectionTrait>(conn: &C, message: &str) -> DbResult<()> {
     channel_mention::Entity::delete_many()
         .filter(channel_mention::Column::MessageId.eq(message))
         .exec(conn)
@@ -279,7 +279,7 @@ async fn read_cursor_impl<C: ConnectionTrait>(conn: &C, participant: &str, chann
         .map(|r| r.read_number))
 }
 
-async fn mark_unread_impl<C: ConnectionTrait>(conn: &C, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
+pub(super) async fn mark_unread_impl<C: ConnectionTrait>(conn: &C, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
     let dir = directory_row(conn, participant).await?;
     let (kind, name, agent_id, joined_at) = infer_identity(participant, dir, at);
     let model = channel_participant::ActiveModel {
@@ -310,16 +310,8 @@ impl ChannelService {
         upsert_directory_and_optional_room_impl(self.db.write_conn(), p).await
     }
 
-    pub async fn upsert_participant_in_tx(&self, tx: &Tx, p: &ParticipantRow) -> DbResult<()> {
-        upsert_directory_and_optional_room_impl(tx, p).await
-    }
-
     pub async fn add_participant(&self, id: &str, kind: &str, name: &str, at: i64) -> DbResult<()> {
         add_participant_impl(self.db.write_conn(), id, kind, name, at).await
-    }
-
-    pub async fn participant_left_in_tx(&self, tx: &Tx, id: &str, at: i64) -> DbResult<()> {
-        participant_left_impl(tx, id, at).await
     }
 
     pub async fn participants(&self) -> DbResult<Vec<ParticipantRow>> {
@@ -330,39 +322,11 @@ impl ChannelService {
         add_member_impl(self.db.write_conn(), channel_id, participant, from, false).await
     }
 
-    pub async fn add_member_in_tx(&self, tx: &Tx, channel_id: &str, participant: &str, from: i64, is_home: bool) -> DbResult<()> {
-        add_member_impl(tx, channel_id, participant, from, is_home).await
-    }
-
-    pub async fn remove_member_in_tx(&self, tx: &Tx, channel_id: &str, participant: &str, at: i64) -> DbResult<()> {
-        mark_member_left_impl(tx, Some(channel_id), participant, at).await
-    }
-
-    pub async fn remove_from_all_in_tx(&self, tx: &Tx, participant: &str, at: i64) -> DbResult<()> {
-        mark_member_left_impl(tx, None, participant, at).await
-    }
-
-    pub async fn insert_mention_in_tx(&self, tx: &Tx, message: &str, target: &str) -> DbResult<()> {
-        insert_mention_impl(tx, message, target).await
-    }
-
-    pub async fn delete_mentions_for_message_in_tx(&self, tx: &Tx, message: &str) -> DbResult<()> {
-        delete_mentions_for_message_impl(tx, message).await
-    }
-
     pub async fn set_read_cursor(&self, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
         set_read_cursor_impl(self.db.write_conn(), participant, channel_id, upto, at).await
     }
 
-    pub async fn set_read_cursor_in_tx(&self, tx: &Tx, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
-        set_read_cursor_impl(tx, participant, channel_id, upto, at).await
-    }
-
     pub async fn read_cursor(&self, participant: &str, channel_id: &str) -> DbResult<Option<i64>> {
         read_cursor_impl(self.db.read_conn(), participant, channel_id).await
-    }
-
-    pub async fn mark_unread_in_tx(&self, tx: &Tx, participant: &str, channel_id: &str, upto: i64, at: i64) -> DbResult<()> {
-        mark_unread_impl(tx, participant, channel_id, upto, at).await
     }
 }

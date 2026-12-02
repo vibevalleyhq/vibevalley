@@ -5,9 +5,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tokio::sync::broadcast;
 use vibevalley_core::{CanonicalLink, SliceMask};
 use vibevalley_i18n::t;
+use vibevalley_kit::broadcast::subscribe_loop;
 use vibevalley_note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_protocol::{
     ApiError, AppliedIssue, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, BizCode, Caller, EntityKind, EntityLink, EntityLinkDeleteRequest,
@@ -56,53 +56,32 @@ impl NoteWorkflow {
 
     fn spawn_bridges(ctx: &Context, note: &Arc<NoteManager>, channel: &Arc<Chat>) {
         // 1. Media job completion/failure announcements -> Chat attachments.
-        let mut media_rx = note.subscribe_media_announcements();
+        let media_rx = note.subscribe_media_announcements();
         let ch = Arc::downgrade(channel);
-        let cancel = ctx.task.child_token();
-        ctx.spawn("note.media_announcements", async move {
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => return,
-                    res = media_rx.recv() => match res {
-                        Ok(ann) => {
-                            let Some(chat) = ch.upgrade() else { return };
-                            if let Err(err) = chat
-                                .post_attachments_async(&ann.from, &ann.channel, &ann.text, ann.attachments, ann.send_key)
-                                .await
-                            {
-                                tracing::warn!(channel = %ann.channel, error = %err, "media announcement post failed");
-                            }
-                        }
-                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                            tracing::warn!(skipped, "note.media_announcements broadcast lagged");
-                        }
-                        Err(broadcast::error::RecvError::Closed) => return,
-                    }
+        let _ = subscribe_loop(&ctx.task, "note.media_announcements", media_rx, move |ann| {
+            let ch = ch.clone();
+            async move {
+                let Some(chat) = ch.upgrade() else { return false };
+                if let Err(err) = chat
+                    .post_attachments_async(&ann.from, &ann.channel, &ann.text, ann.attachments, ann.send_key)
+                    .await
+                {
+                    tracing::warn!(channel = %ann.channel, error = %err, "media announcement post failed");
                 }
+                true
             }
         });
 
         // 2. Chat messages with attachments -> Library catalog indexing.
-        let mut msg_rx = channel.subscribe_message_events();
+        let msg_rx = channel.subscribe_message_events();
         let lib = Arc::downgrade(&note.library);
-        let cancel = ctx.task.child_token();
-        ctx.spawn("note.chat_library", async move {
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => return,
-                    res = msg_rx.recv() => match res {
-                        Ok(ChannelMessageEvent::Posted { message, .. } | ChannelMessageEvent::Edited(message)) => {
-                            let Some(library) = lib.upgrade() else { return };
-                            let _ = library.record_said_async(&message).await;
-                        }
-                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                            tracing::warn!(skipped, "note.chat_library message stream lagged");
-                        }
-                        Err(broadcast::error::RecvError::Closed) => return,
-                    }
-                }
+        let _ = subscribe_loop(&ctx.task, "note.chat_library", msg_rx, move |ev| {
+            let lib = lib.clone();
+            async move {
+                let (ChannelMessageEvent::Posted { message, .. } | ChannelMessageEvent::Edited(message)) = ev;
+                let Some(library) = lib.upgrade() else { return false };
+                let _ = library.record_said_async(&message).await;
+                true
             }
         });
     }

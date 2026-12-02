@@ -12,14 +12,9 @@ use vibevalley_protocol::{MachineInfo, RemotePairExchangeRequest, RemotePlatform
 
 use crate::auth::{default_device_name, normalize_server_url, same_server};
 use crate::client::{Client, Done, Failure, no_dry_run};
-use crate::output::{line, non_empty_opt};
+use crate::output::{line, list_op_empty, non_empty_opt, subcommand_group, wait_for_shutdown_signal};
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct MachineCmd {
-    #[command(subcommand)]
-    pub action: MachineAction,
-}
+subcommand_group!(MachineCmd => MachineAction);
 
 #[derive(Debug, Subcommand)]
 pub enum MachineAction {
@@ -63,8 +58,7 @@ pub struct MachineUpArgs {
 
 fn default_machine_id(ephemeral: bool) -> String {
     let prefix = if ephemeral { "sbx" } else { "machine" };
-    let short = &Uuid::new_v4().simple().to_string()[..12];
-    format!("{prefix}-{short}")
+    format!("{prefix}-{}", &Uuid::new_v4().simple().to_string()[..12])
 }
 
 fn machine_line(machine: &MachineInfo) -> String {
@@ -103,20 +97,15 @@ async fn resolve_machine_up(client: &Client, args: &MachineUpArgs) -> Result<Mac
         .or_else(|| saved_auth.as_ref().map(|cfg| cfg.server.clone()))
         .ok_or_else(|| Failure::usage("MissingArgument", "provide --server <URL> (or set VIBEVALLEY_SERVER)"))?;
     let server_url = normalize_server_url(&raw_server)?;
-
     let saved_for_server = saved_auth.as_ref().filter(|cfg| same_server(&server_url, &cfg.server));
 
-    let (token, machine_id, machine_name) = if let Some(raw_code) = &args.code {
-        let code = raw_code.trim();
-        if code.is_empty() {
-            return Err(Failure::usage("InvalidValue", "--code must not be empty"));
-        }
+    let (token, machine_id, machine_name) = if let Some(code) = non_empty_opt(args.code.clone(), "--code")? {
         let device_name = requested_name.unwrap_or_else(default_device_name);
         let platform = if args.ephemeral { RemotePlatform::Sandbox } else { RemotePlatform::Machine };
-        let target = client.for_target(server_url.clone(), None);
-        let exchanged = target
+        let exchanged = client
+            .for_target(server_url.clone(), None)
             .ask::<ops::RemotePairExchange>(&RemotePairExchangeRequest {
-                code: code.to_string(),
+                code,
                 device_name: device_name.clone(),
                 platform,
                 scope: Some(SCOPE_REMOTE_MACHINE.to_string()),
@@ -124,32 +113,29 @@ async fn resolve_machine_up(client: &Client, args: &MachineUpArgs) -> Result<Mac
             .await?;
 
         let token = MachineSecret::new(exchanged.token);
-        let machine_id = requested_machine_id.unwrap_or_else(|| {
-            if exchanged.device.id.trim().is_empty() {
-                default_machine_id(args.ephemeral)
-            } else {
-                exchanged.device.id.clone()
-            }
-        });
+        let machine_id = requested_machine_id
+            .or_else(|| (!exchanged.device.id.trim().is_empty()).then(|| exchanged.device.id.clone()))
+            .unwrap_or_else(|| default_machine_id(args.ephemeral));
         let resolved_name = if exchanged.device.name.trim().is_empty() {
             device_name
         } else {
-            exchanged.device.name.clone()
+            exchanged.device.name
         };
 
         if !args.ephemeral {
-            let stored = MachineAuthConfig {
-                server: server_url.clone(),
-                token: token.clone(),
-                machine_id: machine_id.clone(),
-                machine_name: resolved_name.clone(),
-                device_id: exchanged.device.id,
-                server_name: (!exchanged.server_name.trim().is_empty()).then_some(exchanged.server_name),
-                scope: (!exchanged.device.scope.trim().is_empty()).then_some(exchanged.device.scope),
-            };
-            save_machine_auth(&client.home, &stored)?;
+            save_machine_auth(
+                &client.home,
+                &MachineAuthConfig {
+                    server: server_url.clone(),
+                    token: token.clone(),
+                    machine_id: machine_id.clone(),
+                    machine_name: resolved_name.clone(),
+                    device_id: exchanged.device.id,
+                    server_name: (!exchanged.server_name.trim().is_empty()).then_some(exchanged.server_name),
+                    scope: (!exchanged.device.scope.trim().is_empty()).then_some(exchanged.device.scope),
+                },
+            )?;
         }
-
         (token, machine_id, resolved_name)
     } else {
         let env_machine_token = vibevalley_protocol::env::var_trimmed("VIBEVALLEY_TOKEN").map(MachineSecret::new);
@@ -173,7 +159,6 @@ async fn resolve_machine_up(client: &Client, args: &MachineUpArgs) -> Result<Mac
         let machine_name = requested_name
             .or_else(|| saved_for_server.map(|cfg| cfg.machine_name.clone()))
             .unwrap_or_else(default_device_name);
-
         (token, machine_id, machine_name)
     };
 
@@ -187,28 +172,6 @@ async fn resolve_machine_up(client: &Client, args: &MachineUpArgs) -> Result<Mac
     cfg.ephemeral = args.ephemeral;
     cfg.once = args.once;
     Ok(cfg)
-}
-
-async fn wait_for_shutdown_signal() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        let mut sigterm = signal(SignalKind::terminate()).ok();
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = async {
-                if let Some(ref mut term) = sigterm {
-                    term.recv().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
 }
 
 async fn run_up(client: &Client, args: MachineUpArgs) -> Done {
@@ -230,11 +193,7 @@ async fn run_up(client: &Client, args: MachineUpArgs) -> Done {
 
 pub async fn run(client: &Client, cmd: MachineCmd) -> Done {
     match cmd.action {
-        MachineAction::List => {
-            let machines = client.ask::<ops::MachineList>(&()).await?;
-            client.output.show(&machines, |ms| ms.iter().map(machine_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
-        }
+        MachineAction::List => list_op_empty::<ops::MachineList, _>(client, "", machine_line).await,
         MachineAction::Up(args) => run_up(client, args).await,
     }
 }

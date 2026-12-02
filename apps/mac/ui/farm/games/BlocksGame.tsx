@@ -2,12 +2,11 @@ import { Canvas, View, type CanvasRenderingContext2D } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
-import { createSignal } from "../../infra/solid";
 import { playSound } from "../../infra/sound";
 import { type Blocks, blocksHeight, blocksWidth, cellsOf, fall, fallMs, landingOf, newBlocks, pieceKinds, shift, slam, turn } from "./blocks";
 import { lcd } from "./lcd";
 import { Board, Cover, Help, Words, Stats } from "./LcdView";
-import { kept, usePad, useTicks } from "./pad";
+import { kept, useArcadeSession } from "./pad";
 
 const game = kept<Blocks | undefined>(undefined);
 const best = kept(0);
@@ -20,62 +19,44 @@ const shade = [lcd.dark, lcd.ink, lcd.dark, lcd.mid, lcd.ink, lcd.mid, lcd.dark]
 
 export function BlocksGame(props: { big?: boolean }) {
   const cell = () => (props.big === true ? cellBig : cellSmall);
-  const [g, setG] = game.use();
-  const [top, setTop] = best.use();
-  const [playing, setPlaying] = createSignal(false);
-  let since = 0;
-
-  const start = () => {
-    setG(newBlocks(Math.floor(Math.random() * 2 ** 31)));
-    since = 0;
-    setPlaying(true);
-    playSound("plant");
-  };
-  const apply = (next: Blocks) => {
-    const was = game.get();
-    if (next.lines > (was?.lines ?? 0)) playSound("coin");
-    if (next.over && was?.over !== true) {
-      playSound("nope");
-      setPlaying(false);
-      if (next.score > best.get()) setTop(next.score);
-    }
-    setG(next);
-  };
-
-  useTicks(
-    () => playing() && !!g() && g()?.over !== true,
-    (ms) => {
-      const now = game.get();
-      if (!now) return;
-      since += ms;
-      if (since >= fallMs(now.level)) {
-        since = 0;
-        apply(fall(now));
+  const {
+    state: g,
+    top,
+    playing,
+    apply,
+  } = useArcadeSession({
+    game,
+    best,
+    create: newBlocks,
+    isOver: (s) => s.over,
+    scoreOf: (s) => s.score,
+    overSound: "nope",
+    stepMs: (s) => fallMs(s.level),
+    step: fall,
+    onTransition: (was, next) => {
+      if (next.lines > (was?.lines ?? 0)) playSound("coin");
+    },
+    onActiveInput: (button, now, resetElapsed) => {
+      switch (button) {
+        case "left":
+          apply(shift(now, -1));
+          break;
+        case "right":
+          apply(shift(now, 1));
+          break;
+        case "up":
+          apply(turn(now));
+          break;
+        case "down":
+          resetElapsed();
+          apply(fall(now));
+          break;
+        case "a":
+          playSound("thud");
+          apply(slam(now));
+          break;
       }
     },
-  );
-
-  usePad((button, down) => {
-    if (!down) return;
-    const now = game.get();
-    if (!now || now.over) return void (button === "a" && start());
-    if (!playing()) return void (button === "a" && setPlaying(true));
-    switch (button) {
-      case "left":
-        return apply(shift(now, -1));
-      case "right":
-        return apply(shift(now, 1));
-      case "up":
-        return apply(turn(now));
-      case "down":
-        since = 0;
-        return apply(fall(now));
-      case "a":
-        playSound("thud");
-        return apply(slam(now));
-      case "b":
-        return setPlaying(false);
-    }
   });
 
   const draw = (ctx: CanvasRenderingContext2D) => {

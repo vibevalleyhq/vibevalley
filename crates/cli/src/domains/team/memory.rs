@@ -1,17 +1,12 @@
 //! `memory list|search|create|delete`.
 
-use clap::{Args, Subcommand};
+use clap::Subcommand;
 use vibevalley_protocol::{Memory, MemoryCreateInput, MemoryDeleteInput, MemoryListInput, MemorySearchInput, ops};
 
 use crate::client::{Client, Done};
-use crate::output::{line, one_line};
+use crate::output::{call_op, line, lines_of, mutate_msg, mutate_op, one_line, subcommand_group};
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct MemoryCmd {
-    #[command(subcommand)]
-    pub action: MemoryAction,
-}
+subcommand_group!(MemoryCmd => MemoryAction);
 
 #[derive(Debug, Subcommand)]
 pub enum MemoryAction {
@@ -70,28 +65,19 @@ fn memory_line(memory: &Memory) -> String {
 
 pub async fn run(client: &Client, cmd: MemoryCmd) -> Done {
     match cmd.action {
-        MemoryAction::List { agent } => {
-            let found = client.ask::<ops::MemoryList>(&MemoryListInput { agent }).await?;
-            client
-                .output
-                .show(&found, |list| list.memories.iter().map(memory_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
-        }
+        MemoryAction::List { agent } => call_op::<ops::MemoryList>(client, &MemoryListInput { agent }, |list| lines_of(&list.memories, memory_line)).await,
         MemoryAction::Search { words, agent, repo } => {
-            let request = MemorySearchInput {
+            let input = MemorySearchInput {
                 text: Some(words.join(" ")),
                 agent,
                 repo,
             };
-            let found = client.ask::<ops::MemorySearch>(&request).await?;
-            client.output.show(&found, |hits| {
-                hits.found
-                    .iter()
-                    .map(|m| format_memory_line(&m.id, &m.agent, m.kind.as_str(), m.repo.as_deref(), &m.text))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            });
-            Ok(())
+            call_op::<ops::MemorySearch>(client, &input, |hits| {
+                lines_of(&hits.found, |m| {
+                    format_memory_line(&m.id, &m.agent, m.kind.as_str(), m.repo.as_deref(), &m.text)
+                })
+            })
+            .await
         }
         MemoryAction::Create { agent, words, repo, key } => {
             let request = MemoryCreateInput {
@@ -101,13 +87,11 @@ pub async fn run(client: &Client, cmd: MemoryCmd) -> Done {
                 request_key: key,
                 ..Default::default()
             };
-            client.mutate::<ops::MemoryCreate>("memory create", &request, memory_line).await
+            mutate_op::<ops::MemoryCreate>(client, "memory create", &request, memory_line).await
         }
         MemoryAction::Delete { agent, memory } => {
-            let id = memory.clone();
-            client
-                .mutate::<ops::MemoryDelete>("memory delete", &MemoryDeleteInput { agent, memory }, |_| format!("deleted {id}"))
-                .await
+            let msg = format!("deleted {memory}");
+            mutate_msg::<ops::MemoryDelete>(client, "memory delete", &MemoryDeleteInput { agent, memory }, msg).await
         }
     }
 }

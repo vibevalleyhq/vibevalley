@@ -10,10 +10,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use tokio::sync::{broadcast, oneshot};
-use tokio::task::JoinHandle as TaskHandle;
+use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
+use vibevalley_kit::broadcast::subscribe_loop_resync;
+use vibevalley_kit::schedule::ScheduledHandle;
 use vibevalley_protocol::{ApiError, Applied, BizCode, ChannelType, MessageKind, NoteViewContext, NoticeLevel, Outcome, ParticipantId, Session, SubjectKind};
 
 use crate::channel::{Chat, Committed, Meta, Note, Noticing, QueuedDelivery, Saying, Seat, ThreadSubject, meta_of};
@@ -79,7 +80,7 @@ pub struct IssueChat {
     channel: Arc<Chat>,
     opening: tokio::sync::Mutex<()>,
     cancel: CancellationToken,
-    coordinator: Mutex<Option<TaskHandle<()>>>,
+    coordinator: Mutex<Option<ScheduledHandle>>,
     next_waiter_id: AtomicU64,
     delivery_waiters: Mutex<HashMap<String, Vec<DeliveryWaiter>>>,
 }
@@ -92,7 +93,7 @@ impl IssueChat {
             board: board.clone(),
             channel,
             opening: tokio::sync::Mutex::new(()),
-            cancel: cancel.clone(),
+            cancel,
             coordinator: Mutex::new(None),
             next_waiter_id: AtomicU64::new(1),
             delivery_waiters: Mutex::new(HashMap::new()),
@@ -109,38 +110,38 @@ impl IssueChat {
             }
         });
 
-        let w = Arc::downgrade(&ic);
-        let mut session_events = ic.board.session_engine().subscribe_events();
-        let task_cancel = cancel;
-        let coordinator = ctx.spawn("issue_chat.coordinator", async move {
-            let Some(boot_ic) = w.upgrade() else { return };
-            boot_ic.open_threads_async().await;
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = task_cancel.cancelled() => return,
-                    res = session_events.recv() => match res {
-                        Ok(SessionLifecycleEvent::Changed(session)) => {
-                            let Some(ic) = w.upgrade() else { return };
-                            if ic.cancel.is_cancelled() {
-                                return;
-                            }
-                            ic.ensure_session_thread_async(&session).await;
-                        }
-                        Ok(SessionLifecycleEvent::Left { .. }) => {}
-                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                            tracing::warn!(skipped, "issue.chat session lifecycle stream lagged; re-opening threads");
-                            let Some(ic) = w.upgrade() else { return };
-                            if ic.cancel.is_cancelled() {
-                                return;
-                            }
-                            ic.open_threads_async().await;
-                        }
-                        Err(broadcast::error::RecvError::Closed) => return,
-                    },
+        let w_resync = Arc::downgrade(&ic);
+        let w_item = Arc::downgrade(&ic);
+        let session_events = ic.board.session_engine().subscribe_events();
+        let coordinator = subscribe_loop_resync(
+            &ctx.task,
+            "issue_chat.coordinator",
+            session_events,
+            move || {
+                let w = w_resync.clone();
+                async move {
+                    let Some(ic) = w.upgrade() else { return false };
+                    if ic.cancel.is_cancelled() {
+                        return false;
+                    }
+                    ic.open_threads_async().await;
+                    !ic.cancel.is_cancelled()
                 }
-            }
-        });
+            },
+            move |ev| {
+                let w = w_item.clone();
+                async move {
+                    let Some(ic) = w.upgrade() else { return false };
+                    if ic.cancel.is_cancelled() {
+                        return false;
+                    }
+                    if let SessionLifecycleEvent::Changed(session) = ev {
+                        ic.ensure_session_thread_async(&session).await;
+                    }
+                    !ic.cancel.is_cancelled()
+                }
+            },
+        );
         *ic.coordinator.lock() = Some(coordinator);
 
         ic
@@ -151,7 +152,7 @@ impl IssueChat {
         self.delivery_waiters.lock().clear();
         let coordinator = self.coordinator.lock().take();
         if let Some(handle) = coordinator {
-            let _ = tokio::time::timeout(CHAT_CLOSE_GRACE, handle).await;
+            handle.stop_timeout(CHAT_CLOSE_GRACE).await;
         }
     }
 

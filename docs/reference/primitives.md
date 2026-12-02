@@ -9,6 +9,8 @@
 | 名字 | 文件 | 说的是 |
 |---|---|---|
 | `createActCore` | `act.ts` | Shared busy-counter and refusal/delivery-unknown runner for desktop and mobile. |
+| `sameFormValue` | `action.ts` | Structural equality for form drafts so unchanged edits skip reactive writes and `dirty()` stays exact. |
+| `createActionCore` | `action.ts` | Shared async action state machine with re-entrancy guard, `AbortSignal` propagation, and `VibeValleyApiError` formatting. |
 | `MOTION_DURATIONS` | `index.ts` |  |
 | `MOTION_ENTER_CLASSES` | `index.ts` |  |
 | `TACTILE_PRESS_CLASS` | `index.ts` | Shared tactile press transition class (always gated through `motionClass`). |
@@ -32,7 +34,12 @@
 |---|---|---|
 | `Root` | `Root.tsx` |  |
 | `setDefaultActReporter` | `act.ts` | Installs the default refusal reporter (wired to `design/toasts` by `app/DesignHost`). |
+| `reportActRefusal` | `act.ts` | Reports an action refusal through the installed host reporter. |
 | `createAct` | `act.ts` | `say` tells a refusal; defaults to the installed host reporter unless a caller supplies its own. |
+| `createAction` | `action.ts` | Reactive async action primitive managing `pending()`, `error()`, re-entrancy, and `AbortSignal` cleanup. |
+| `createAction` | `action.ts` |  |
+| `createAction` | `action.ts` |  |
+| `createForm` | `action.ts` | Inertia-inspired reactive form primitive combining `data()`, `dirty()`, `setField()`, `pending()`, `error()`, `run()`, and `reset()`. |
 | `agentProblemView` | `agents.ts` | Projects a typed server `AgentProblem` into display copy and its settings route when actionable. |
 | `useWorkAgents` | `agents.ts` | All worker teammates on the roster (both locally dispatched and externally registered). |
 | `useManagedWorkAgents` | `agents.ts` | Only locally dispatched (`managed`) worker teammates eligible for VibeValley OAR execution sessions. |

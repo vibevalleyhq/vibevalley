@@ -5,10 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
-use tracing::Instrument;
-use tracing::instrument::WithSubscriber;
+use vibevalley_kit::task::map_bounded;
 use vibevalley_protocol::{PublishPlatform, PullRequestState};
 
 use super::publish::{HostRunner, HostedRepo, remote_pull_state};
@@ -23,8 +20,8 @@ const POLL_CONCURRENCY: usize = 4;
 pub async fn refresh(pulls: &Pull) {
     let _guard = pulls.refresh_lock.lock().await;
     let open = pulls.open_pulls_async().await;
-    let mut targets: Vec<(usize, PullRecord, HostedRepo, HostRunner)> = Vec::with_capacity(open.len());
-    for (idx, row) in open.into_iter().enumerate() {
+    let mut targets: Vec<(PullRecord, HostedRepo, HostRunner)> = Vec::with_capacity(open.len());
+    for row in open {
         let Ok(hosted) = pulls.hosted_repo_of_async(&row.repo, Some(row.platform)).await else {
             continue;
         };
@@ -32,38 +29,27 @@ pub async fn refresh(pulls: &Pull) {
             PublishPlatform::Github => pulls.gh.clone(),
             PublishPlatform::Gitlab => pulls.glab.clone(),
         };
-        targets.push((idx, row, hosted, runner));
+        targets.push((row, hosted, runner));
     }
     if targets.is_empty() {
         return;
     }
 
-    let sem = Arc::new(Semaphore::new(POLL_CONCURRENCY));
-    let mut set = JoinSet::new();
     let github_rest = pulls.publisher.github_rest().cloned();
-    for (idx, row, hosted, runner) in targets {
-        let sem = sem.clone();
+    let settled: Vec<(PullRecord, PullRequestState)> = map_bounded(POLL_CONCURRENCY, targets, move |(row, hosted, runner)| {
         let rest = github_rest.clone();
-        set.spawn(
-            async move {
-                let Ok(_permit) = sem.acquire_owned().await else { return None };
-                let number = row.number;
-                let state = remote_pull_state(&hosted, number, &runner, rest.as_ref()).await.ok()?;
-                Some((idx, row, state))
-            }
-            .in_current_span()
-            .with_current_subscriber(),
-        );
-    }
-    let mut settled = Vec::new();
-    while let Some(joined) = set.join_next().await {
-        if let Ok(Some(item)) = joined {
-            settled.push(item);
+        async move {
+            let number = row.number;
+            let state = remote_pull_state(&hosted, number, &runner, rest.as_ref()).await.ok()?;
+            Some((row, state))
         }
-    }
-    settled.sort_by_key(|(idx, _, _)| *idx);
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .collect();
 
-    for (_, row, state) in settled {
+    for (row, state) in settled {
         if state == PullRequestState::Open {
             continue;
         }
@@ -92,44 +78,34 @@ struct PollEvent {
 pub async fn poll(pulls: &Pull) {
     let _guard = pulls.poll_lock.lock().await;
     let open = pulls.open_pulls_async().await;
-    let mut targets: Vec<(usize, PullRecord, String)> = Vec::new();
-    for (idx, row) in open.into_iter().filter(|row| row.platform == PublishPlatform::Github).enumerate() {
+    let mut targets: Vec<(PullRecord, String)> = Vec::new();
+    for row in open.into_iter().filter(|row| row.platform == PublishPlatform::Github) {
         let Ok(remote) = pulls.github_remote_async(&row.repo).await else {
             continue;
         };
-        targets.push((idx, row, remote));
+        targets.push((row, remote));
     }
     if targets.is_empty() {
         return;
     }
 
-    let sem = Arc::new(Semaphore::new(POLL_CONCURRENCY));
-    let mut set = JoinSet::new();
     let github_rest = pulls.publisher.github_rest().cloned();
-    for (idx, row, remote) in targets {
-        let sem = sem.clone();
-        let gh = pulls.gh.clone();
+    let gh = pulls.gh.clone();
+    let snapshots: Vec<(PullRecord, String, GitHubPullSnapshot)> = map_bounded(POLL_CONCURRENCY, targets, move |(row, remote)| {
+        let gh = gh.clone();
         let rest = github_rest.clone();
-        set.spawn(
-            async move {
-                let Ok(_permit) = sem.acquire_owned().await else { return None };
-                let number = row.number;
-                let snapshot = fetch_snapshot(&gh, rest.as_ref(), &remote, number).await.ok()?;
-                Some((idx, row, remote, snapshot))
-            }
-            .in_current_span()
-            .with_current_subscriber(),
-        );
-    }
-    let mut snapshots = Vec::new();
-    while let Some(joined) = set.join_next().await {
-        if let Ok(Some(item)) = joined {
-            snapshots.push(item);
+        async move {
+            let number = row.number;
+            let snapshot = fetch_snapshot(&gh, rest.as_ref(), &remote, number).await.ok()?;
+            Some((row, remote, snapshot))
         }
-    }
-    snapshots.sort_by_key(|(idx, _, _, _)| *idx);
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .collect();
 
-    for (_, row, remote, current) in snapshots {
+    for (row, remote, current) in snapshots {
         poll_one(pulls, &row, &remote, current).await;
     }
 }
@@ -142,35 +118,17 @@ async fn fetch_failed_job_logs(gh: &HostRunner, github_rest: Option<&GitHubRest>
         }
         return out;
     }
-    let items: Vec<(usize, String)> = failed.iter().enumerate().map(|(idx, check)| (idx, check.url.clone())).collect();
-    let sem = Arc::new(Semaphore::new(POLL_CONCURRENCY));
-    let mut set = JoinSet::new();
+    let urls: Vec<String> = failed.iter().map(|check| check.url.clone()).collect();
+    let gh = gh.clone();
     let github_rest = github_rest.cloned();
-    for (idx, url) in items {
-        let sem = sem.clone();
+    let remote = remote.to_string();
+    map_bounded(POLL_CONCURRENCY, urls, move |url| {
         let gh = gh.clone();
         let rest = github_rest.clone();
-        let remote = remote.to_string();
-        set.spawn(
-            async move {
-                let Ok(_permit) = sem.acquire_owned().await else {
-                    return (idx, String::new());
-                };
-                let log = failed_job_log(&gh, rest.as_ref(), &remote, &url).await;
-                (idx, log)
-            }
-            .in_current_span()
-            .with_current_subscriber(),
-        );
-    }
-    let mut logs = Vec::new();
-    while let Some(joined) = set.join_next().await {
-        if let Ok(item) = joined {
-            logs.push(item);
-        }
-    }
-    logs.sort_by_key(|(idx, _)| *idx);
-    logs.into_iter().map(|(_, log)| log).collect()
+        let remote = remote.clone();
+        async move { failed_job_log(&gh, rest.as_ref(), &remote, &url).await }
+    })
+    .await
 }
 
 fn check_status_label(check: &GitHubCheck) -> &str {
@@ -355,43 +313,25 @@ impl Pull {
         poll(self).await;
     }
 
-    /// Starts the background PR refresh/poll loop on `ctx.task`.
+    /// Starts the background PR refresh/poll loop via `ctx.schedule()`.
     pub fn start_poller(self: &Arc<Self>, poll_seconds: Option<u64>) {
         let Some(secs) = poll_seconds else { return };
         let interval = Duration::from_secs(if secs > 0 { secs } else { DEFAULT_POLL_SECONDS });
-        let cancel = self.ctx.task.child_token();
-        let task_cancel = cancel.clone();
         let weak = Arc::downgrade(self);
         let span = tracing::debug_span!("pull.poll", interval_secs = interval.as_secs());
-        let handle = self.ctx.task.spawn(
+        let scheduled = self.ctx.schedule().every("pull.poll", interval).instrument(span).spawn(move || {
+            let weak = weak.clone();
             async move {
-                let mut timer = vibevalley_kit::task::Ticker::periodic_delayed(interval);
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = task_cancel.cancelled() => return,
-                        _ = timer.tick() => {}
-                    }
-                    if task_cancel.is_cancelled() {
-                        return;
-                    }
-                    let Some(p) = weak.upgrade() else { return };
-                    if p.closed.load(std::sync::atomic::Ordering::Relaxed) {
-                        return;
-                    }
-                    tokio::select! {
-                        biased;
-                        _ = task_cancel.cancelled() => return,
-                        _ = async {
-                            p.refresh_async().await;
-                            p.poll_async().await;
-                        } => {}
-                    }
+                let Some(p) = weak.upgrade() else { return false };
+                if p.closed.load(std::sync::atomic::Ordering::Relaxed) {
+                    return false;
                 }
+                p.refresh_async().await;
+                p.poll_async().await;
+                true
             }
-            .instrument(span),
-        );
-        *self.poller.lock() = Some((cancel, handle));
+        });
+        *self.poller.lock() = Some(scheduled.into_parts());
     }
 }
 

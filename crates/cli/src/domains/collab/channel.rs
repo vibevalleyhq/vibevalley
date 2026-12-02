@@ -1,20 +1,19 @@
 //! `channel list|create|delete`, `channel pin list|set`, `channel message list|send|search|delete`.
 
-use clap::{Args, Subcommand};
+use clap::Subcommand;
 use vibevalley_protocol::{
     Channel, ChannelMessageDeleteInput, ChannelMessageListInput, ChannelPinListInput, ChannelPinSetInput, ChannelRequest, ChatMessage, MessageSearch,
     NoteViewContext, SayRequest, ops,
 };
 
 use crate::client::{Client, Done};
-use crate::output::{line, one_line, read_json_input};
+use crate::output::{call_op, line, list_op, list_op_empty, mutate_msg, mutate_op, one_line, read_json_input, subcommand_group};
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct ChannelCmd {
-    #[command(subcommand)]
-    pub action: ChannelAction,
-}
+subcommand_group!(
+    ChannelCmd => ChannelAction,
+    ChannelPinCmd => ChannelPinAction,
+    ChannelMessageCmd => ChannelMessageAction,
+);
 
 #[derive(Debug, Subcommand)]
 pub enum ChannelAction {
@@ -45,13 +44,6 @@ pub enum ChannelAction {
     Message(ChannelMessageCmd),
 }
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct ChannelPinCmd {
-    #[command(subcommand)]
-    pub action: ChannelPinAction,
-}
-
 #[derive(Debug, Subcommand)]
 pub enum ChannelPinAction {
     /// List pinned messages in a channel
@@ -69,13 +61,6 @@ pub enum ChannelPinAction {
         #[arg(long)]
         off: bool,
     },
-}
-
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct ChannelMessageCmd {
-    #[command(subcommand)]
-    pub action: ChannelMessageAction,
 }
 
 #[derive(Debug, Subcommand)]
@@ -135,7 +120,7 @@ pub enum ChannelMessageAction {
 
 fn channel_line(channel: &Channel) -> String {
     let unread = channel.unread.filter(|n| *n > 0).map(|n| format!("unread {n}")).unwrap_or_default();
-    let name = channel.name.clone().unwrap_or_else(|| channel.title.clone());
+    let name = channel.name.as_deref().unwrap_or(&channel.title);
     line(&[
         &format!("#{name}"),
         channel.r#type.as_str(),
@@ -150,50 +135,35 @@ fn message_line(message: &ChatMessage) -> String {
 
 pub async fn run(client: &Client, cmd: ChannelCmd) -> Done {
     match cmd.action {
-        ChannelAction::List => {
-            let channels = client.ask::<ops::ChannelList>(&()).await?;
-            client.output.show(&channels, |cs| cs.iter().map(channel_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
-        }
+        ChannelAction::List => list_op_empty::<ops::ChannelList, _>(client, "", channel_line).await,
         ChannelAction::Create { name, description, repo } => {
-            let request = ChannelRequest { name, description, repo };
-            client.mutate::<ops::ChannelCreate>("channel create", &request, |id| format!("#{id}")).await
+            mutate_op::<ops::ChannelCreate>(client, "channel create", &ChannelRequest { name, description, repo }, |id| format!("#{id}")).await
         }
         ChannelAction::Delete { channel } => {
-            let id = channel.clone();
-            client
-                .mutate::<ops::ChannelDelete>("channel delete", &ChannelPinListInput { id: channel }, |_| format!("deleted #{id}"))
-                .await
+            let msg = format!("deleted #{channel}");
+            mutate_msg::<ops::ChannelDelete>(client, "channel delete", &ChannelPinListInput { id: channel }, msg).await
         }
         ChannelAction::Pin(pin) => match pin.action {
-            ChannelPinAction::List { channel } => {
-                let messages = client.ask::<ops::ChannelPinList>(&ChannelPinListInput { id: channel }).await?;
-                client.output.show(&messages, |ms| ms.iter().map(message_line).collect::<Vec<_>>().join("\n"));
-                Ok(())
-            }
+            ChannelPinAction::List { channel } => list_op::<ops::ChannelPinList, _>(client, &ChannelPinListInput { id: channel }, "", message_line).await,
             ChannelPinAction::Set { message, off } => {
-                client
-                    .mutate::<ops::ChannelPinSet>("channel pin set", &ChannelPinSetInput { id: message, on: !off }, message_line)
-                    .await
+                mutate_op::<ops::ChannelPinSet>(client, "channel pin set", &ChannelPinSetInput { id: message, on: !off }, message_line).await
             }
         },
         ChannelAction::Message(msg) => match msg.action {
             ChannelMessageAction::List { channel, limit, before } => {
-                let messages = client
-                    .ask::<ops::ChannelMessageList>(&ChannelMessageListInput {
-                        id: channel,
-                        limit: Some(limit),
-                        before,
-                    })
-                    .await?;
-                client.output.show(&messages, |ms| {
+                let input = ChannelMessageListInput {
+                    id: channel,
+                    limit: Some(limit),
+                    before,
+                };
+                call_op::<ops::ChannelMessageList>(client, &input, |ms| {
                     let mut lines: Vec<String> = ms.iter().map(message_line).collect();
                     if let Some(first) = ms.first().filter(|f| f.number > 1) {
                         lines.push(format!("more available: pass --before {}", first.number));
                     }
                     lines.join("\n")
-                });
-                Ok(())
+                })
+                .await
             }
             ChannelMessageAction::Send {
                 channel,
@@ -203,42 +173,29 @@ pub async fn run(client: &Client, cmd: ChannelCmd) -> Done {
                 attachment,
                 view_context,
             } => {
-                let parsed_ctx = view_context.as_deref().map(read_json_input::<NoteViewContext>).transpose()?;
+                let view_context = view_context.as_deref().map(read_json_input::<NoteViewContext>).transpose()?;
+                let msg = format!("sent to #{channel}");
                 let request = SayRequest {
-                    id: channel.clone(),
+                    id: channel,
                     text: words.join(" "),
                     reply_to: reply,
                     send_key,
                     attachments: (!attachment.is_empty()).then_some(attachment),
-                    view_context: parsed_ctx,
+                    view_context,
                     ..Default::default()
                 };
-                client
-                    .mutate::<ops::ChannelMessageSend>("channel message send", &request, |_| format!("sent to #{channel}"))
-                    .await
+                mutate_msg::<ops::ChannelMessageSend>(client, "channel message send", &request, msg).await
             }
             ChannelMessageAction::Search { words, channel } => {
-                let hits = client
-                    .ask::<ops::ChannelMessageSearch>(&MessageSearch {
-                        text: words.join(" "),
-                        channel,
-                    })
-                    .await?;
-                client.output.show(&hits, |hs| {
-                    hs.iter()
-                        .map(|h| format!("{}  {}", h.channel, message_line(&h.message)))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                });
-                Ok(())
+                let input = MessageSearch {
+                    text: words.join(" "),
+                    channel,
+                };
+                list_op::<ops::ChannelMessageSearch, _>(client, &input, "", |h| format!("{}  {}", h.channel, message_line(&h.message))).await
             }
             ChannelMessageAction::Delete { message } => {
-                let id = message.clone();
-                client
-                    .mutate::<ops::ChannelMessageDelete>("channel message delete", &ChannelMessageDeleteInput { id: message }, |_| {
-                        format!("deleted {id}")
-                    })
-                    .await
+                let msg = format!("deleted {message}");
+                mutate_msg::<ops::ChannelMessageDelete>(client, "channel message delete", &ChannelMessageDeleteInput { id: message }, msg).await
             }
         },
     }

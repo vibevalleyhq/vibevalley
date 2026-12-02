@@ -3,15 +3,14 @@
 
 use std::sync::Arc;
 
-use sea_orm::sea_query::SimpleExpr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, Select};
+use crate::db::Database;
 
-use crate::db::{Database, DbResult};
-
+mod host;
 mod message;
 mod participant;
 mod room;
 
+pub use host::{ChannelEnv, SqlChannelHost, SqlChannelWriteTx};
 pub use vibevalley_work::store_types::{
     ChannelRow, DeliveryRow, MsgRow, NewDelivery, NewMessage, NewThread, ParticipantRow, PlacedRow, SearchParams, UnreadRow,
 };
@@ -29,19 +28,4 @@ impl ChannelService {
 
 pub(super) fn limit_u64(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
-}
-
-pub(super) async fn count_by_two<E, C, V1, V2>(conn: &C, c1: E::Column, v1: V1, c2: E::Column, v2: V2) -> DbResult<i64>
-where
-    E: EntityTrait,
-    E::Column: ColumnTrait,
-    V1: Into<sea_orm::Value>,
-    V2: Into<sea_orm::Value>,
-    C: ConnectionTrait,
-    for<'a> Select<E>: PaginatorTrait<'a, C>,
-{
-    let f1: SimpleExpr = c1.eq(v1);
-    let f2: SimpleExpr = c2.eq(v2);
-    let count = E::find().filter(f1).filter(f2).count(conn).await?;
-    Ok(count as i64)
 }

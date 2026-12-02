@@ -5,12 +5,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
 
 use parking_lot::Mutex;
-
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
-use tracing::Instrument;
-use tracing::instrument::WithSubscriber;
 use vibevalley_i18n::t;
+use vibevalley_kit::task::{map_bounded, spawn_blocking};
 use vibevalley_protocol::{
     ApiError, Author, DayCount, Issue, IssueTemplate, JsNumber, LanguageCount, RepoActivity, RepoLanguages, RepoStack, RepoTemplates, TemplateBlank,
     TemplateKind,
@@ -362,96 +358,71 @@ async fn contributions_for_dirs_async(dirs: Vec<PathBuf>, extra: Vec<String>) ->
     email_key.dedup();
     let email_key = Arc::new(email_key);
 
-    let sem = Arc::new(Semaphore::new(REPO_CONCURRENCY));
-    let mut set = JoinSet::new();
-    for (idx, dir) in dirs.into_iter().enumerate() {
-        let sem = sem.clone();
-        set.spawn(
-            async move {
-                let Ok(_permit) = sem.acquire_owned().await else { return None };
-                vibevalley_kit::trace::spawn_blocking_traced(move || {
-                    let common = vibevalley_git::read::git_common_dir(&dir).ok()?;
-                    Some((idx, dir, common))
-                })
-                .await
-                .ok()
-                .flatten()
-            }
-            .in_current_span()
-            .with_current_subscriber(),
-        );
-    }
-    let mut commons = Vec::new();
-    while let Some(joined) = set.join_next().await {
-        if let Ok(Some(item)) = joined {
-            commons.push(item);
-        }
-    }
-    commons.sort_by_key(|(idx, _, _)| *idx);
+    let commons: Vec<(PathBuf, PathBuf)> = map_bounded(REPO_CONCURRENCY, dirs, |dir| async move {
+        spawn_blocking(move || {
+            let common = vibevalley_git::read::git_common_dir(&dir).ok()?;
+            Some((dir, common))
+        })
+        .await
+        .ok()
+        .flatten()
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .collect();
 
     // Worktrees share their repository's history: one count per repository.
     let mut seen = HashSet::new();
-    let unique: Vec<(usize, PathBuf, PathBuf)> = commons
+    let unique: Vec<(PathBuf, PathBuf)> = commons
         .into_iter()
-        .filter_map(|(idx, dir, common)| seen.insert(common.clone()).then_some((idx, dir, common)))
+        .filter_map(|(dir, common)| seen.insert(common.clone()).then_some((dir, common)))
         .collect();
 
-    let sem = Arc::new(Semaphore::new(REPO_CONCURRENCY));
-    let mut set = JoinSet::new();
-    for (idx, dir, common) in unique {
-        let sem = sem.clone();
+    map_bounded(REPO_CONCURRENCY, unique, move |(dir, common)| {
         let global = global.clone();
         let extra_lower = extra_lower.clone();
         let email_key = email_key.clone();
-        set.spawn(
-            async move {
-                let Ok(_permit) = sem.acquire_owned().await else { return None };
-                let fingerprint = git_refs_fingerprint_async(&common).await;
-                let cached = {
-                    commit_count_cache()
-                        .lock()
-                        .get(&common)
-                        .filter(|c| c.fingerprint == fingerprint && c.email_key == *email_key)
-                        .map(|c| c.repo.clone())
-                };
-                if let Some(repo) = cached {
-                    return Some((idx, repo));
-                }
-                vibevalley_kit::trace::spawn_blocking_traced(move || {
-                    let own = git_quiet(&dir, &["config", "user.email"]).to_lowercase();
-                    let mine: HashSet<String> = [global, own].into_iter().chain(extra_lower.iter().cloned()).filter(|e| !e.is_empty()).collect();
-                    let emails = git_quiet(&dir, &["log", "--all", "--format=%ae"]);
-                    let commits = emails.lines().filter(|e| !e.is_empty() && mine.contains(&e.to_lowercase())).count() as i64;
-                    let top = vibevalley_git::read::discover_root(&dir).ok().flatten();
-                    let repo = vibevalley_protocol::Repo {
-                        path: top.unwrap_or(dir).display().to_string(),
-                        commits,
-                    };
-                    commit_count_cache().lock().insert(
-                        common,
-                        CachedCommitCount {
-                            fingerprint,
-                            email_key: (*email_key).clone(),
-                            repo: repo.clone(),
-                        },
-                    );
-                    (idx, repo)
-                })
-                .await
-                .ok()
+        async move {
+            let fingerprint = git_refs_fingerprint_async(&common).await;
+            let cached = {
+                commit_count_cache()
+                    .lock()
+                    .get(&common)
+                    .filter(|c| c.fingerprint == fingerprint && c.email_key == *email_key)
+                    .map(|c| c.repo.clone())
+            };
+            if let Some(repo) = cached {
+                return Some(repo);
             }
-            .in_current_span()
-            .with_current_subscriber(),
-        );
-    }
-    let mut out = Vec::new();
-    while let Some(joined) = set.join_next().await {
-        if let Ok(Some(item)) = joined {
-            out.push(item);
+            spawn_blocking(move || {
+                let own = git_quiet(&dir, &["config", "user.email"]).to_lowercase();
+                let mine: HashSet<String> = [global, own].into_iter().chain(extra_lower.iter().cloned()).filter(|e| !e.is_empty()).collect();
+                let emails = git_quiet(&dir, &["log", "--all", "--format=%ae"]);
+                let commits = emails.lines().filter(|e| !e.is_empty() && mine.contains(&e.to_lowercase())).count() as i64;
+                let top = vibevalley_git::read::discover_root(&dir).ok().flatten();
+                let repo = vibevalley_protocol::Repo {
+                    path: top.unwrap_or(dir).display().to_string(),
+                    commits,
+                };
+                commit_count_cache().lock().insert(
+                    common,
+                    CachedCommitCount {
+                        fingerprint,
+                        email_key: (*email_key).clone(),
+                        repo: repo.clone(),
+                    },
+                );
+                repo
+            })
+            .await
+            .ok()
         }
-    }
-    out.sort_by_key(|(idx, _)| *idx);
-    out.into_iter().map(|(_, repo)| repo).collect()
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 fn stack(name: &str, label: String, test: &str, lint: &str, build: &str) -> RepoStack {

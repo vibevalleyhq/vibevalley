@@ -4,15 +4,11 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use tracing::Instrument;
-use tracing::instrument::WithSubscriber;
 use vibevalley_core::error::{LookIn, missing, refused as core_refused};
 use vibevalley_core::repo::github_repository;
 use vibevalley_i18n::t;
-use vibevalley_kit::task::TaskGroup;
+use vibevalley_kit::task::{TaskGroup, map_bounded, spawn_blocking};
 use vibevalley_protocol::{ApiError, BizCode, GitHubAuthMode, GitHubStatus, MAX_RUNNING, MountRepo, NewRepo, PullRequestCapability, RepoSummary, Validation};
 
 use super::github::{
@@ -140,13 +136,10 @@ async fn read_mounts_async(file: &Path) -> Vec<MountedRepo> {
 }
 
 async fn write_mounts_async(file: &Path, mounts: &[MountedRepo]) -> Result<(), ApiError> {
-    if let Some(dir) = file.parent() {
-        tokio::fs::create_dir_all(dir).await.map_err(|e| refused(e.to_string()))?;
-    }
     let text = serde_json::to_string_pretty(mounts).unwrap_or_else(|_| "[]".to_string()) + "\n";
-    let tmp = file.with_extension("json.tmp");
-    tokio::fs::write(&tmp, text.as_bytes()).await.map_err(|e| refused(e.to_string()))?;
-    tokio::fs::rename(&tmp, file).await.map_err(|e| refused(e.to_string()))
+    vibevalley_kit::fs::write_atomic(file, text.as_bytes())
+        .await
+        .map_err(|e| refused(e.to_string()))
 }
 
 fn sanitize_repo_name(raw: &str) -> String {
@@ -606,38 +599,20 @@ impl Repo {
             return out;
         }
         let max_sessions = self.max_sessions();
-        let items: Vec<(usize, RepoFolder, PullRequestCapability)> = folders
+        let items: Vec<(RepoFolder, PullRequestCapability)> = folders
             .into_iter()
-            .enumerate()
-            .map(|(idx, p)| {
+            .map(|p| {
                 let cap = self.capability(&p.name);
-                (idx, p, cap)
+                (p, cap)
             })
             .collect();
-        let sem = Arc::new(Semaphore::new(REPO_CONCURRENCY));
-        let mut set = JoinSet::new();
-        for (idx, p, pull_request) in items {
-            let sem = sem.clone();
-            set.spawn(
-                async move {
-                    let Ok(_permit) = sem.acquire_owned().await else { return None };
-                    let summary = vibevalley_kit::trace::spawn_blocking_traced(move || summary_of(p, max_sessions, pull_request))
-                        .await
-                        .ok()?;
-                    Some((idx, summary))
-                }
-                .in_current_span()
-                .with_current_subscriber(),
-            );
-        }
-        let mut out = Vec::new();
-        while let Some(joined) = set.join_next().await {
-            if let Ok(Some(item)) = joined {
-                out.push(item);
-            }
-        }
-        out.sort_by_key(|(idx, _)| *idx);
-        let summaries: Vec<RepoSummary> = out.into_iter().map(|(_, s)| s).collect();
+        let summaries: Vec<RepoSummary> = map_bounded(REPO_CONCURRENCY, items, move |(p, pull_request)| async move {
+            spawn_blocking(move || summary_of(p, max_sessions, pull_request)).await.ok()
+        })
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
         let next: BTreeMap<String, Option<i64>> = summaries
             .iter()
             .filter(|s| !s.name.is_empty())

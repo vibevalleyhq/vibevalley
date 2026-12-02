@@ -271,9 +271,9 @@ impl<A: Adapter> App for A {
     }
 }
 
-/// Shared `reqwest::Client` reused across connector calls via `vibevalley_kit::net::outbound::pooled_client`.
-pub fn client() -> Result<reqwest::Client, AppFailed> {
-    vibevalley_kit::net::outbound::pooled_client().cloned().map_err(AppFailed::failed)
+/// Shared pooled [`vibevalley_kit::http::Client`] reused across connector calls.
+pub fn client() -> Result<vibevalley_kit::http::Client, AppFailed> {
+    Ok(vibevalley_kit::http::client())
 }
 
 struct CachedToken {

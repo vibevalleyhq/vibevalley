@@ -1,3 +1,5 @@
+import { signal, Text, View } from "nsh";
+
 import {
   type ModelCapability,
   ModelCapabilityValues,
@@ -7,6 +9,11 @@ import {
   type ProviderStatus,
   type ProviderUpdate,
 } from "@vibevalley/protocol";
+
+import { Icon } from "../../design/Icon";
+import { createAction, createForm } from "../../infra/action";
+import { api } from "../../infra/api";
+import { providerQuery, settingsQuery, useQueryClient } from "../../infra/query";
 
 export interface ProviderVendorMeta {
   readonly adapter: ProviderConnectionAdapter;
@@ -220,7 +227,7 @@ export const discoveredModelsForCapability = (status: ProviderStatus, capability
   return out;
 };
 
-export const editableProviderUpdate = (status: ProviderStatus): ProviderUpdate => ({
+const editableProviderUpdate = (status: ProviderStatus): ProviderUpdate => ({
   revision: status.revision,
   connections: status.connections.map(({ key: _key, models: _models, verification: _verification, baseUrl, ...rest }) => ({
     ...rest,
@@ -246,3 +253,59 @@ export const editableProviderUpdate = (status: ProviderStatus): ProviderUpdate =
       }
     : {}),
 });
+
+/** Shared provider draft form controller used across `ModelProvidersPage` and `ModelsPage`. */
+export function createProviderDraft(initial: ProviderStatus) {
+  const client = useQueryClient();
+  const base = signal(initial);
+  const accept = (status: ProviderStatus) => {
+    base.set(status);
+    form.accept(editableProviderUpdate(status));
+    action.clearError();
+    client.setData(providerQuery(), () => ({ value: status }));
+  };
+  const form = createForm<ProviderUpdate, ProviderStatus>({
+    initialValues: editableProviderUpdate(initial),
+    submit: async (values, abortSignal) => {
+      const saved = await api.provider.update(values, { signal: abortSignal });
+      accept(saved);
+      await client.invalidate({ key: settingsQuery().key });
+      return saved;
+    },
+  });
+  const action = createAction({
+    onError: () => form.clearError(),
+  });
+  return {
+    base: () => base(),
+    draft: form.data,
+    dirty: form.dirty,
+    pending: () => form.pending() || action.pending(),
+    error: () => form.error() ?? action.error(),
+    setDraft: (next: ProviderUpdate | ((prev: ProviderUpdate) => ProviderUpdate)) => {
+      action.clearError();
+      form.setData(next);
+    },
+    accept,
+    reset: () => accept(base()),
+    save: form.run,
+    runAction: action.run,
+    invalidateSettings: () => client.invalidate({ key: settingsQuery().key }),
+  };
+}
+
+/** Shared inline refusal pill for provider & model routing forms. */
+export function ProviderErrorPill(props: { readonly error: string | undefined }) {
+  return (
+    <If when={props.error}>
+      {(why) => (
+        <View class="flex-row items-center gap-1.5 self-start rounded-md bg-bad-soft px-2.5 py-1">
+          <Icon name="cross" size={12} />
+          <Text testID="provider-error" role="alert" class="min-w-0 text-xs font-medium text-berry">
+            {why()}
+          </Text>
+        </View>
+      )}
+    </If>
+  );
+}

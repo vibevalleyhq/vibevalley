@@ -10,8 +10,8 @@ import { IconButton } from "../../design/IconButton";
 import { CountPill } from "../../design/Tag";
 import { toast } from "../../design/toasts";
 import { tone } from "../../design/tone";
-import { createAct } from "../../infra/act";
-import { api, reasonOf } from "../../infra/api";
+import { createAction } from "../../infra/action";
+import { api } from "../../infra/api";
 import { useNow } from "../../infra/base/dom";
 import { ago } from "../../infra/base/format";
 import { ready, useAgents, useQueryClient } from "../../infra/query";
@@ -48,11 +48,21 @@ export function HistoryPanel(props: HistoryPanelProps) {
   const noteMeta = signal<Note | undefined>(undefined);
   const entries = signal<readonly NoteHistoryEntry[]>([]);
   const previewResult = signal<NoteHistoryPreviewResult | undefined>(undefined);
-  const loading = signal(false);
-  const loadError = signal<string | undefined>(undefined);
   const selectedIndex = signal<number | undefined>(undefined);
-  const previewAct = createAct();
-  const mutateAct = createAct();
+  const previewAct = createAction({ concurrency: "restart", toastError: true });
+  const mutateAct = createAction({ toastError: true });
+  const loadHistoryAct = createAction(
+    async (abortSignal) => {
+      const [note, list] = await Promise.all([
+        api.note.get({ id: props.noteId }, { signal: abortSignal }),
+        api.note.history.list({ id: props.noteId, limit: 100 }, { signal: abortSignal }),
+      ]);
+      noteMeta.set(note);
+      entries.set(list);
+      selectedIndex.set(list.length > 0 ? 0 : undefined);
+    },
+    { concurrency: "restart" },
+  );
 
   const currentIdx = createMemo(() => {
     const idx = selectedIndex();
@@ -66,25 +76,11 @@ export function HistoryPanel(props: HistoryPanelProps) {
     return idx >= 0 ? entries()[idx] : undefined;
   });
   const isHistorical = createMemo(() => props.selectedVersion === undefined && entries().length > 0 && currentIdx() > 0);
-  const busy = () => previewAct.busy() || mutateAct.busy();
+  const busy = () => previewAct.pending() || mutateAct.pending();
 
-  let loadRun = 0;
-  const loadHistory = async () => {
-    const run = ++loadRun;
-    loading.set(true);
-    loadError.set(undefined);
-    try {
-      const [note, list] = await Promise.all([api.note.get({ id: props.noteId }), api.note.history.list({ id: props.noteId, limit: 100 })]);
-      if (run !== loadRun) return;
-      noteMeta.set(note);
-      entries.set(list);
-      selectedIndex.set(list.length > 0 ? 0 : undefined);
-      loading.set(false);
-    } catch (e) {
-      if (run !== loadRun) return;
-      loadError.set(reasonOf(e));
-      loading.set(false);
-    }
+  const clearPreview = () => {
+    previewResult.set(undefined);
+    props.onPreview?.(undefined);
   };
 
   effect(() => {
@@ -92,7 +88,7 @@ export function HistoryPanel(props: HistoryPanelProps) {
     const _id = props.noteId;
     void _id;
     previewResult.set(undefined);
-    void loadHistory();
+    void loadHistoryAct.run();
   });
 
   const selectCommit = (idx: number) => {
@@ -101,14 +97,13 @@ export function HistoryPanel(props: HistoryPanelProps) {
     selectedIndex.set(idx);
     props.onPickVersion?.(undefined);
     if (idx === 0) {
-      previewResult.set(undefined);
-      props.onPreview?.(undefined);
+      clearPreview();
       return;
     }
     const target = list[idx];
     if (target === undefined) return;
-    void previewAct.run(async () => {
-      const snap = await api.note.history.preview({ id: props.noteId, frontiers: target.frontiers });
+    void previewAct.run(async (abortSignal) => {
+      const snap = await api.note.history.preview({ id: props.noteId, frontiers: target.frontiers }, { signal: abortSignal });
       if (untracked(selectedIndex) === idx) {
         previewResult.set(snap);
         props.onPreview?.(snap);
@@ -118,57 +113,62 @@ export function HistoryPanel(props: HistoryPanelProps) {
 
   const backToLive = () => {
     selectedIndex.set(entries().length > 0 ? 0 : undefined);
-    previewResult.set(undefined);
-    props.onPreview?.(undefined);
+    clearPreview();
     props.onPickVersion?.(undefined);
   };
 
-  const createSnapshot = () => {
-    void mutateAct.run(async () => {
-      const updated = await api.note.version.create({
-        id: props.noteId,
-        note: t("web.note.page.snapshotNote"),
-      });
+  const runHistoryMutation = (fn: (abortSignal: AbortSignal) => Promise<Note>, message: (updated: Note) => string, resetPreview: boolean) => {
+    void mutateAct.run(async (abortSignal) => {
+      const updated = await fn(abortSignal);
       await queries.invalidate({ prefix: ["notes"] });
+      if (resetPreview) clearPreview();
       noteMeta.set(updated);
       props.onChanged?.(updated);
-      toast(t("web.note.edit.saved", { version: updated.version }));
-      await loadHistory();
+      toast(message(updated));
+      await loadHistoryAct.run();
     });
   };
+
+  const createSnapshot = () =>
+    runHistoryMutation(
+      (abortSignal) => api.note.version.create({ id: props.noteId, note: t("web.note.page.snapshotNote") }, { signal: abortSignal }),
+      (updated) => t("web.note.edit.saved", { version: updated.version }),
+      false,
+    );
 
   const restoreSelected = () => {
     const entry = selectedEntry();
     if (!entry) return;
-    void mutateAct.run(async () => {
-      const updated = await api.note.history.restore({
-        id: props.noteId,
-        frontiers: entry.frontiers,
-        ...(entry.summary ? { note: entry.summary } : {}),
-      });
-      await queries.invalidate({ prefix: ["notes"] });
-      previewResult.set(undefined);
-      props.onPreview?.(undefined);
-      noteMeta.set(updated);
-      props.onChanged?.(updated);
-      toast(t("web.note.timeline.restored"));
-      await loadHistory();
-    });
+    runHistoryMutation(
+      (abortSignal) =>
+        api.note.history.restore(
+          {
+            id: props.noteId,
+            frontiers: entry.frontiers,
+            ...(entry.summary ? { note: entry.summary } : {}),
+          },
+          { signal: abortSignal },
+        ),
+      () => t("web.note.timeline.restored"),
+      true,
+    );
   };
 
   const forkSelected = () => {
     const entry = selectedEntry();
     if (!entry) return;
     const baseTitle = noteMeta()?.title ?? props.noteId;
-    void mutateAct.run(async () => {
-      const forked = await api.note.history.fork({
-        id: props.noteId,
-        frontiers: entry.frontiers,
-        title: t("web.note.timeline.forkTitle", { title: baseTitle }),
-      });
+    void mutateAct.run(async (abortSignal) => {
+      const forked = await api.note.history.fork(
+        {
+          id: props.noteId,
+          frontiers: entry.frontiers,
+          title: t("web.note.timeline.forkTitle", { title: baseTitle }),
+        },
+        { signal: abortSignal },
+      );
       await queries.invalidate({ prefix: ["notes"] });
-      previewResult.set(undefined);
-      props.onPreview?.(undefined);
+      clearPreview();
       toast(t("web.note.timeline.forked", { title: forked.title }));
       props.onForked?.(forked);
       props.onChanged?.(forked);
@@ -178,33 +178,19 @@ export function HistoryPanel(props: HistoryPanelProps) {
   const undoSelectedOrigin = () => {
     const entry = selectedEntry();
     if (!entry?.origin) return;
-    void mutateAct.run(async () => {
-      const updated = await api.note.history.undoOrigin({
-        id: props.noteId,
-        origin: entry.origin,
-      });
-      await queries.invalidate({ prefix: ["notes"] });
-      previewResult.set(undefined);
-      props.onPreview?.(undefined);
-      noteMeta.set(updated);
-      props.onChanged?.(updated);
-      toast(t("web.note.timeline.undoneOrigin"));
-      await loadHistory();
-    });
+    runHistoryMutation(
+      (abortSignal) => api.note.history.undoOrigin({ id: props.noteId, origin: entry.origin }, { signal: abortSignal }),
+      () => t("web.note.timeline.undoneOrigin"),
+      true,
+    );
   };
 
-  const compactHistory = () => {
-    void mutateAct.run(async () => {
-      const updated = await api.note.history.compact({ id: props.noteId });
-      await queries.invalidate({ prefix: ["notes"] });
-      previewResult.set(undefined);
-      props.onPreview?.(undefined);
-      noteMeta.set(updated);
-      props.onChanged?.(updated);
-      toast(t("web.note.timeline.compacted"));
-      await loadHistory();
-    });
-  };
+  const compactHistory = () =>
+    runHistoryMutation(
+      (abortSignal) => api.note.history.compact({ id: props.noteId }, { signal: abortSignal }),
+      () => t("web.note.timeline.compacted"),
+      true,
+    );
 
   const authorName = (entry: NoteHistoryEntry): string => {
     if (isHumanParticipant(entry.author)) return t("web.note.blocks.user");
@@ -320,9 +306,11 @@ export function HistoryPanel(props: HistoryPanelProps) {
               <CountPill count={entries().length} />
             </View>
             <If
-              when={!loading() && loadError() === undefined && entries().length > 0}
+              when={!loadHistoryAct.pending() && loadHistoryAct.error() === undefined && entries().length > 0}
               else={
-                <Text class="px-1 py-2 text-xs text-muted">{loadError() ?? (loading() ? t("web.note.timeline.loading") : t("web.note.timeline.empty"))}</Text>
+                <Text class="px-1 py-2 text-xs text-muted">
+                  {loadHistoryAct.error() ?? (loadHistoryAct.pending() ? t("web.note.timeline.loading") : t("web.note.timeline.empty"))}
+                </Text>
               }
             >
               <View class="gap-1">

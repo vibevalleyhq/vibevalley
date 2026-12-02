@@ -360,6 +360,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     let observer = config.invoke_observer.or_else(|| config.debug_enabled.then(|| core.debug.collector() as _));
     let fault_gate = config.debug_enabled.then(|| core.debug.collector() as _);
     let gw = GatewayMeta::new(ports, observer, fault_gate, config.host_debug, active_subscriptions);
+    core.register_lifecycle();
     let router = Router::new(core.clone(), remote.clone(), gw);
 
     finish_boot_and_start_feeds(&core.ctx, &core.board, &core.channel, &core.cron, &core.note, &core.game, &core.repo);

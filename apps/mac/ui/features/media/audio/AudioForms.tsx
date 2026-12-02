@@ -1,4 +1,4 @@
-import { cleanup, computed, signal, Text, View } from "nsh";
+import { computed, signal, Text, View, type JSX } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import {
@@ -25,7 +25,7 @@ import { IconButton } from "../../../design/IconButton";
 import type { IconName } from "../../../design/icons";
 import { Card } from "../../../design/layout";
 import { CountPill, Dot } from "../../../design/Tag";
-import { createAct } from "../../../infra/act";
+import { createAction, createForm } from "../../../infra/action";
 import { api } from "../../../infra/api";
 import { type LocalFile, pickFile, uploadAudio } from "../../../infra/attachmentFile";
 import { dialogueComplete, supportsStreamingTranscription } from "../audio";
@@ -123,6 +123,32 @@ function AudioFormat(props: { value: MediaAudioFormat; disabled: boolean; design
   );
 }
 
+function RemovableSubCard(props: {
+  readonly testID: string;
+  readonly removeTestId: string;
+  readonly removeDisabled: boolean;
+  readonly onRemove: () => void;
+  readonly headerLeft: JSX.Element;
+  readonly children: JSX.Element;
+}) {
+  return (
+    <View testID={props.testID} class="min-w-0 gap-2.5 rounded-md border border-line bg-side p-3">
+      <View class="flex-row items-center justify-between gap-2">
+        {props.headerLeft}
+        <IconButton
+          icon="delete"
+          tone="danger"
+          label={t("web.audio.remove")}
+          testid={props.removeTestId}
+          disabled={props.removeDisabled}
+          onClick={props.onRemove}
+        />
+      </View>
+      {props.children}
+    </View>
+  );
+}
+
 export function SpeakersForm(props: { status: ProviderStatus | undefined }) {
   const binding = () => props.status?.speakers;
   const scope = () => `${binding()?.connection}:${props.status?.revision}`;
@@ -130,8 +156,7 @@ export function SpeakersForm(props: { status: ProviderStatus | undefined }) {
   const segments = signal([{ key: "turn-1", speaker: "speaker-1", text: "" }]);
   const format = signal<MediaAudioFormat>("wav");
   const submitted = signal<MediaSpeakersRequest | undefined>(undefined);
-  const error = signal<string | undefined>(undefined);
-  const act = createAct((e) => error.set(e));
+  const act = createAction();
   const mapped = computed(() => speakers().map((speaker) => ({ id: speaker.id.trim(), voice: speaker.scope === scope() ? speaker.voice : "" })));
   const turns = computed(() => {
     const byKey = new Map(speakers().map((speaker) => [speaker.key, speaker.id.trim()]));
@@ -142,12 +167,12 @@ export function SpeakersForm(props: { status: ProviderStatus | undefined }) {
   });
   const totalChars = computed(() => segments().reduce((sum, segment) => sum + segment.text.length, 0));
   const valid = computed(() => Boolean(binding()) && dialogueComplete(mapped(), turns()));
-  const disabled = computed(() => act.busy() || Boolean(submitted()));
+  const disabled = computed(() => act.pending() || Boolean(submitted()));
 
   const submit = () => {
-    if (act.busy()) return;
+    if (act.pending()) return;
     const previous = submitted();
-    if (previous) return act.run(() => api.media.dialogue.create(previous));
+    if (previous) return act.run((abortSignal) => api.media.dialogue.create(previous, { signal: abortSignal }));
     const account = binding();
     const configuration = props.status;
     if (!account || !configuration || !valid()) return;
@@ -160,7 +185,7 @@ export function SpeakersForm(props: { status: ProviderStatus | undefined }) {
       format: format(),
     };
     submitted.set(request);
-    return act.run(() => api.media.dialogue.create(request));
+    return act.run((abortSignal) => api.media.dialogue.create(request, { signal: abortSignal }));
   };
 
   return (
@@ -170,21 +195,16 @@ export function SpeakersForm(props: { status: ProviderStatus | undefined }) {
       <View class="min-w-0 gap-3">
         <Each of={speakers()} key={(speaker) => speaker.key}>
           {(speaker, idx) => (
-            <View testID="audio-speaker" class="min-w-0 gap-2.5 rounded-md border border-line bg-side p-3">
-              <View class="flex-row items-center justify-between gap-2">
-                <Text class="text-2xs font-semibold text-muted tabular-nums">{`${t("web.audio.speaker")} #${idx() + 1}`}</Text>
-                <IconButton
-                  icon="delete"
-                  tone="danger"
-                  label={t("web.audio.remove")}
-                  testid="audio-remove-speaker"
-                  disabled={disabled() || speakers().length <= 1}
-                  onClick={() => {
-                    const key = speaker().key;
-                    speakers.set(speakers().filter((item) => item.key !== key));
-                  }}
-                />
-              </View>
+            <RemovableSubCard
+              testID="audio-speaker"
+              removeTestId="audio-remove-speaker"
+              removeDisabled={disabled() || speakers().length <= 1}
+              onRemove={() => {
+                const key = speaker().key;
+                speakers.set(speakers().filter((item) => item.key !== key));
+              }}
+              headerLeft={<Text class="text-2xs font-semibold text-muted tabular-nums">{`${t("web.audio.speaker")} #${idx() + 1}`}</Text>}
+            >
               <Field label={t("web.audio.speaker")}>
                 <TextInput
                   testID="audio-speaker-name"
@@ -210,7 +230,7 @@ export function SpeakersForm(props: { status: ProviderStatus | undefined }) {
                   speakers.set(speakers().map((item) => (item.key === key ? { ...item, voice, scope: current } : item)));
                 }}
               />
-            </View>
+            </RemovableSubCard>
           )}
         </Each>
         <View class="flex-row items-center gap-2">
@@ -233,35 +253,34 @@ export function SpeakersForm(props: { status: ProviderStatus | undefined }) {
         </View>
         <Each of={segments()} key={(segment) => segment.key}>
           {(segment, idx) => (
-            <View testID="audio-turn" class="min-w-0 gap-2.5 rounded-md border border-line bg-side p-3">
-              <View class="flex-row items-center gap-2">
-                <Text class="w-6 shrink-0 text-2xs font-semibold text-faint tabular-nums">{`#${idx() + 1}`}</Text>
-                <View class="min-w-0 flex-1">
-                  <Select
-                    testid="audio-turn-speaker"
-                    label={t("web.audio.speaker")}
-                    size="control"
-                    disabled={disabled()}
-                    value={segment().speaker}
-                    options={speakers().map((speaker) => ({ value: speaker.key, label: speaker.id || t("web.audio.speaker") }))}
-                    onChange={(speaker) => {
-                      const key = segment().key;
-                      segments.set(segments().map((item) => (item.key === key ? { ...item, speaker } : item)));
-                    }}
-                  />
+            <RemovableSubCard
+              testID="audio-turn"
+              removeTestId="audio-remove-turn"
+              removeDisabled={disabled() || segments().length <= 1}
+              onRemove={() => {
+                const key = segment().key;
+                segments.set(segments().filter((item) => item.key !== key));
+              }}
+              headerLeft={
+                <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                  <Text class="w-6 shrink-0 text-2xs font-semibold text-faint tabular-nums">{`#${idx() + 1}`}</Text>
+                  <View class="min-w-0 flex-1">
+                    <Select
+                      testid="audio-turn-speaker"
+                      label={t("web.audio.speaker")}
+                      size="control"
+                      disabled={disabled()}
+                      value={segment().speaker}
+                      options={speakers().map((speaker) => ({ value: speaker.key, label: speaker.id || t("web.audio.speaker") }))}
+                      onChange={(speaker) => {
+                        const key = segment().key;
+                        segments.set(segments().map((item) => (item.key === key ? { ...item, speaker } : item)));
+                      }}
+                    />
+                  </View>
                 </View>
-                <IconButton
-                  icon="delete"
-                  tone="danger"
-                  label={t("web.audio.remove")}
-                  testid="audio-remove-turn"
-                  disabled={disabled() || segments().length <= 1}
-                  onClick={() => {
-                    const key = segment().key;
-                    segments.set(segments().filter((item) => item.key !== key));
-                  }}
-                />
-              </View>
+              }
+            >
               <Field label={t("web.audio.text")}>
                 <TextArea
                   testID="audio-turn-text"
@@ -276,7 +295,7 @@ export function SpeakersForm(props: { status: ProviderStatus | undefined }) {
                   }}
                 />
               </Field>
-            </View>
+            </RemovableSubCard>
           )}
         </Each>
         <View class="flex-row">
@@ -296,46 +315,47 @@ export function SpeakersForm(props: { status: ProviderStatus | undefined }) {
       </View>
       <RequestActions
         request={submitted()}
-        busy={act.busy()}
+        busy={act.pending()}
         valid={valid()}
         label={t("web.audio.generate")}
         submit={() => void submit()}
         reset={() => {
           submitted.set(undefined);
-          error.set(undefined);
+          act.reset();
         }}
       />
-      <Refusal error={error()} testid="audio-form-error" />
+      <Refusal error={act.error()} testid="audio-form-error" />
     </Card>
   );
 }
 
 export function DesignForm(props: { status: ProviderStatus | undefined }) {
-  const text = signal("");
-  const instruction = signal("");
-  const format = signal<MediaAudioFormat>("wav");
   const submitted = signal<MediaVoiceDesignRequest | undefined>(undefined);
-  const error = signal<string | undefined>(undefined);
-  const act = createAct((e) => error.set(e));
-  const disabled = () => act.busy() || Boolean(submitted());
-
-  const submit = () => {
-    if (act.busy()) return;
-    const previous = submitted();
-    if (previous) return act.run(() => api.media.voiceDesign.create(previous));
-    const configuration = props.status;
-    if (!configuration?.voiceDesign || !text().trim() || !instruction().trim()) return;
-    const request: MediaVoiceDesignRequest = {
-      id: crypto.randomUUID(),
-      connection: configuration.voiceDesign.connection,
-      revision: configuration.revision,
-      text: text(),
-      instruction: instruction(),
-      format: format(),
-    };
-    submitted.set(request);
-    return act.run(() => api.media.voiceDesign.create(request));
+  const initialDesign: { readonly text: string; readonly instruction: string; readonly format: MediaAudioFormat } = {
+    text: "",
+    instruction: "",
+    format: "wav",
   };
+  const form = createForm({
+    initialValues: initialDesign,
+    submit: async (draft, abortSignal) => {
+      const previous = submitted();
+      if (previous) return api.media.voiceDesign.create(previous, { signal: abortSignal });
+      const configuration = props.status;
+      if (!configuration?.voiceDesign || !draft.text.trim() || !draft.instruction.trim()) return undefined;
+      const request: MediaVoiceDesignRequest = {
+        id: crypto.randomUUID(),
+        connection: configuration.voiceDesign.connection,
+        revision: configuration.revision,
+        text: draft.text,
+        instruction: draft.instruction,
+        format: draft.format,
+      };
+      submitted.set(request);
+      return api.media.voiceDesign.create(request, { signal: abortSignal });
+    },
+  });
+  const disabled = () => form.pending() || Boolean(submitted());
 
   return (
     <Card title={t("web.audio.designTitle")}>
@@ -353,8 +373,8 @@ export function DesignForm(props: { status: ProviderStatus | undefined }) {
             accessibilityLabel={t("web.audio.instructions")}
             rows={3}
             disabled={disabled()}
-            value={instruction()}
-            onInput={(v) => instruction.set(v.slice(0, 10_000))}
+            value={form.data().instruction}
+            onInput={(v) => form.setField("instruction", v.slice(0, 10_000))}
           />
         </Field>
         <Field label={t("web.audio.previewText")}>
@@ -363,24 +383,24 @@ export function DesignForm(props: { status: ProviderStatus | undefined }) {
             accessibilityLabel={t("web.audio.previewText")}
             rows={3}
             disabled={disabled()}
-            value={text()}
-            onInput={(v) => text.set(v.slice(0, 10_000))}
+            value={form.data().text}
+            onInput={(v) => form.setField("text", v.slice(0, 10_000))}
           />
         </Field>
-        <AudioFormat value={format()} design disabled={disabled()} onChange={(v) => format.set(v)} />
+        <AudioFormat value={form.data().format} design disabled={disabled()} onChange={(v) => form.setField("format", v)} />
       </View>
       <RequestActions
         request={submitted()}
-        busy={act.busy()}
-        valid={Boolean(props.status?.voiceDesign && text().trim() && instruction().trim())}
+        busy={form.pending()}
+        valid={Boolean(props.status?.voiceDesign && form.data().text.trim() && form.data().instruction.trim())}
         label={t("web.audio.preview")}
-        submit={() => void submit()}
+        submit={() => void form.run()}
         reset={() => {
           submitted.set(undefined);
-          error.set(undefined);
+          form.clearError();
         }}
       />
-      <Refusal error={error()} testid="audio-form-error" />
+      <Refusal error={form.error()} testid="audio-form-error" />
     </Card>
   );
 }
@@ -400,20 +420,17 @@ export function UploadForm(props: { kind: "clone" | "transcription"; status: Pro
   const streaming = signal(false);
   const supportsStreaming = () => supportsStreamingTranscription(props.status?.transcription?.model);
   const submitted = signal<({ kind: "clone" } & MediaCloneRequest) | ({ kind: "transcription" } & MediaTranscriptionRequest) | undefined>(undefined);
-  const error = signal<string | undefined>(undefined);
-  const act = createAct((e) => error.set(e));
-  let transfer: AbortController | undefined;
-  cleanup(() => transfer?.abort());
-  const disabled = () => act.busy() || Boolean(submitted());
+  const act = createAction();
+  const disabled = () => act.pending() || Boolean(submitted());
 
   const choose = async () => {
-    const picked = await act.run(pickFile);
+    const picked = await act.run(() => pickFile());
     selected.set(picked ? { file: picked } : undefined);
     consent.set(undefined);
   };
 
   const submit = () => {
-    if (act.busy()) return;
+    if (act.pending()) return;
     const previous = submitted();
     const configuration = props.status;
     const chosen = selected();
@@ -423,39 +440,35 @@ export function UploadForm(props: { kind: "clone" | "transcription"; status: Pro
     const voiceName = name().trim();
     const speakers = diarize();
     const stream = streaming() && supportsStreaming();
-    const controller = new AbortController();
-    transfer = controller;
-    error.set(undefined);
-    return act
-      .run(async () => {
-        if (previous)
-          return previous.kind === "clone"
-            ? api.media.clone.create(previous, { signal: controller.signal })
-            : api.media.transcription.create(previous, { signal: controller.signal });
-        if (!configuration || !chosen || !chosenConnection || !allowed) return;
-        let input = chosen.input;
-        if (input === undefined) {
-          input = await uploadAudio(chosen.file);
-          controller.signal.throwIfAborted();
-          selected.set({ file: chosen.file, input });
-        }
-        const base = { id: crypto.randomUUID(), input: input.id, connection: chosenConnection, revision: configuration.revision };
-        if (kind === "clone") {
-          const request = { ...base, kind, consent: true, ...(voiceName ? { name: voiceName } : {}) } as const;
-          submitted.set(request);
-          return api.media.clone.create(request, { signal: controller.signal });
-        }
-        const request = {
-          ...base,
-          kind,
-          allowUpload: true,
-          ...(supportsStreamingTranscription(configuration.transcription?.model) ? { diarize: speakers } : {}),
-          ...(stream ? { streaming: true } : {}),
-        } as const;
+    return act.run(async (abortSignal) => {
+      if (previous) {
+        return previous.kind === "clone"
+          ? api.media.clone.create(previous, { signal: abortSignal })
+          : api.media.transcription.create(previous, { signal: abortSignal });
+      }
+      if (!configuration || !chosen || !chosenConnection || !allowed) return undefined;
+      let input = chosen.input;
+      if (input === undefined) {
+        input = await uploadAudio(chosen.file);
+        abortSignal.throwIfAborted();
+        selected.set({ file: chosen.file, input });
+      }
+      const base = { id: crypto.randomUUID(), input: input.id, connection: chosenConnection, revision: configuration.revision };
+      if (kind === "clone") {
+        const request = { ...base, kind, consent: true, ...(voiceName ? { name: voiceName } : {}) } as const;
         submitted.set(request);
-        return api.media.transcription.create(request, { signal: controller.signal });
-      })
-      .finally(() => controller.abort());
+        return api.media.clone.create(request, { signal: abortSignal });
+      }
+      const request = {
+        ...base,
+        kind,
+        allowUpload: true,
+        ...(supportsStreamingTranscription(configuration.transcription?.model) ? { diarize: speakers } : {}),
+        ...(stream ? { streaming: true } : {}),
+      } as const;
+      submitted.set(request);
+      return api.media.transcription.create(request, { signal: abortSignal });
+    });
   };
 
   return (
@@ -558,7 +571,7 @@ export function UploadForm(props: { kind: "clone" | "transcription"; status: Pro
           <Text class="min-w-0 flex-1 text-xs leading-relaxed text-ink">{t("web.audio.consent")}</Text>
         </View>
       </View>
-      <If when={act.busy() && !submitted()}>
+      <If when={act.pending() && !submitted()}>
         <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-side px-3 py-2">
           <View class="flex-row items-center gap-2">
             <Dot tone="water" size={6} ring={false} />
@@ -566,24 +579,24 @@ export function UploadForm(props: { kind: "clone" | "transcription"; status: Pro
               {t("web.audio.uploading")}
             </Text>
           </View>
-          <Button testID="audio-stop-upload" tone="danger" icon="stop" onPress={() => transfer?.abort()}>
+          <Button testID="audio-stop-upload" tone="danger" icon="stop" onPress={() => act.abort()}>
             {t("web.audio.stopUpload")}
           </Button>
         </View>
       </If>
       <RequestActions
         request={submitted()}
-        busy={act.busy()}
+        busy={act.pending()}
         valid={approved() && Boolean(connection())}
         label={props.kind === "clone" ? t("web.audio.clone") : t("web.audio.transcribe")}
         submit={() => void submit()}
         reset={() => {
           submitted.set(undefined);
           consent.set(undefined);
-          error.set(undefined);
+          act.reset();
         }}
       />
-      <Refusal error={error()} testid="audio-form-error" />
+      <Refusal error={act.error()} testid="audio-form-error" />
       <If when={props.kind === "clone" && connection()}>
         <View class="min-w-0 gap-2 border-t border-line pt-3">
           <Text class="text-sm font-semibold text-ink">{t("web.audio.voices")}</Text>
@@ -591,7 +604,7 @@ export function UploadForm(props: { kind: "clone" | "transcription"; status: Pro
             connection={connection()}
             revision={props.status?.revision ?? 0}
             value={selectedVoice()?.connection === connection() && selectedVoice()?.revision === props.status?.revision ? (selectedVoice()?.id ?? "") : ""}
-            disabled={act.busy()}
+            disabled={act.pending()}
             testid="audio-account-voice"
             onChange={(id) => selectedVoice.set({ connection: connection(), revision: props.status?.revision ?? 0, id })}
           />

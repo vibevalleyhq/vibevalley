@@ -10,14 +10,13 @@ use arc_swap::ArcSwap;
 use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use tracing::Instrument;
-use tracing::instrument::WithSubscriber;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
-use vibevalley_kit::net::outbound::no_redirect_client;
+use vibevalley_kit::http::{Method, client as http_client};
+use vibevalley_kit::task::map_bounded;
+#[cfg(test)]
+use vibevalley_kit::task::spawn_blocking;
 use vibevalley_protocol::{GitHubAuthMode, GitHubStatus, PullRequestCapability, Secret};
 
 pub const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
@@ -131,7 +130,10 @@ impl GitHubApiError {
     }
 }
 
-/// Direct GitHub REST API client backed by the shared no-redirect `reqwest::Client`.
+const GITHUB_MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
+const GITHUB_MAX_LOG_BYTES: usize = 32 * 1024 * 1024;
+
+/// Direct GitHub REST API client backed by [`vibevalley_kit::http::client`].
 #[derive(Clone)]
 pub struct GitHubRest {
     api_base: String,
@@ -169,25 +171,18 @@ impl GitHubRest {
 
     async fn send_bytes<B: Serialize + Sync>(
         &self,
-        method: reqwest::Method,
+        method: Method,
         path: &str,
         query: &[(&str, &str)],
         body: Option<&B>,
     ) -> Result<(u16, Vec<u8>), GitHubApiError> {
         let token = self.token().ok_or(GitHubApiError::MissingToken)?;
-        let base_url = format!("{}{}", self.api_base, path);
-        let url = if query.is_empty() {
-            base_url
-        } else {
-            url::Url::parse_with_params(&base_url, query)
-                .map(|u| u.to_string())
-                .map_err(|e| GitHubApiError::Network(e.to_string()))?
-        };
-        let client = no_redirect_client().map_err(GitHubApiError::Network)?;
-        let mut req = client
+        let url = format!("{}{}", self.api_base, path);
+        let mut req = http_client()
             .request(method, &url)
+            .query(query)
             .timeout(Duration::from_secs(15))
-            .header("authorization", format!("Bearer {}", token.expose().trim()))
+            .bearer_auth(token.expose().trim())
             .header("accept", "application/vnd.github+json")
             .header("user-agent", "vibevalley")
             .header("x-github-api-version", "2022-11-28");
@@ -195,8 +190,11 @@ impl GitHubRest {
             req = req.json(payload);
         }
         let resp = req.send().await.map_err(|e| GitHubApiError::Network(e.to_string()))?;
-        let status = resp.status().as_u16();
-        let bytes = resp.bytes().await.map_err(|e| GitHubApiError::Network(e.to_string()))?.to_vec();
+        let status = resp.status();
+        let bytes = resp
+            .bytes_bounded(GITHUB_MAX_JSON_BYTES)
+            .await
+            .map_err(|e| GitHubApiError::Network(e.to_string()))?;
         match status {
             200..=299 => Ok((status, bytes)),
             401 => Err(GitHubApiError::Unauthorized),
@@ -210,17 +208,17 @@ impl GitHubRest {
     }
 
     pub async fn get_json<T: DeserializeOwned>(&self, path: &str, query: &[(&str, &str)]) -> Result<T, GitHubApiError> {
-        let (_, bytes) = self.send_bytes(reqwest::Method::GET, path, query, Option::<&()>::None).await?;
+        let (_, bytes) = self.send_bytes(Method::Get, path, query, Option::<&()>::None).await?;
         serde_json::from_slice(&bytes).map_err(|_| GitHubApiError::Decode)
     }
 
     pub async fn post_json<B: Serialize + Sync, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, GitHubApiError> {
-        let (_, bytes) = self.send_bytes(reqwest::Method::POST, path, &[], Some(body)).await?;
+        let (_, bytes) = self.send_bytes(Method::Post, path, &[], Some(body)).await?;
         serde_json::from_slice(&bytes).map_err(|_| GitHubApiError::Decode)
     }
 
     pub async fn put_json<B: Serialize + Sync, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, GitHubApiError> {
-        let (_, bytes) = self.send_bytes(reqwest::Method::PUT, path, &[], Some(body)).await?;
+        let (_, bytes) = self.send_bytes(Method::Put, path, &[], Some(body)).await?;
         serde_json::from_slice(&bytes).map_err(|_| GitHubApiError::Decode)
     }
 
@@ -228,24 +226,29 @@ impl GitHubRest {
     pub async fn get_text_following_redirect_without_auth(&self, path: &str) -> Option<String> {
         let token = self.token()?;
         let url = format!("{}{}", self.api_base, path);
-        let client = no_redirect_client().ok()?;
+        let client = http_client();
         let resp = client
             .get(&url)
             .timeout(Duration::from_secs(15))
-            .header("authorization", format!("Bearer {}", token.expose().trim()))
+            .bearer_auth(token.expose().trim())
             .header("accept", "application/vnd.github+json")
             .header("user-agent", "vibevalley")
             .header("x-github-api-version", "2022-11-28")
             .send()
             .await
             .ok()?;
-        let status = resp.status();
-        if status.is_redirection() {
-            let location = resp.headers().get("location")?.to_str().ok()?.to_string();
+        if resp.is_redirection() {
+            let location = resp.header("location")?.to_string();
             let redirected = client.get(&location).timeout(Duration::from_secs(15)).send().await.ok()?;
-            return redirected.status().is_success().then_some(redirected.text().await.ok()?);
+            if !redirected.is_success() {
+                return None;
+            }
+            return redirected.text_bounded(GITHUB_MAX_LOG_BYTES).await.ok();
         }
-        status.is_success().then_some(resp.text().await.ok()?)
+        if !resp.is_success() {
+            return None;
+        }
+        resp.text_bounded(GITHUB_MAX_LOG_BYTES).await.ok()
     }
 }
 
@@ -278,7 +281,7 @@ impl GhProbe {
             Self::Custom(f) => {
                 let f = f.clone();
                 let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
-                vibevalley_kit::trace::spawn_blocking_traced(move || {
+                spawn_blocking(move || {
                     let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
                     f(&refs)
                 })
@@ -487,42 +490,25 @@ pub(super) async fn probe_capabilities_for_folders_async(
         }
         return map;
     }
-    let sem = Arc::new(Semaphore::new(concurrency));
-    let mut set = JoinSet::new();
     let rest_for_caps = (probed.auth_mode == GitHubAuthMode::Token).then_some(rest).flatten();
-    for (name, path, git) in folders {
-        if cancel.is_cancelled() {
-            break;
-        }
-        let sem = sem.clone();
+    let cancel = cancel.clone();
+    let gh = gh.clone();
+    map_bounded(concurrency, folders, move |(name, path, git)| {
         let cancel = cancel.clone();
         let rest = rest_for_caps.clone();
         let gh = gh.clone();
-        set.spawn(
-            async move {
-                let permit = tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => return None,
-                    p = sem.acquire_owned() => p.ok()?,
-                };
-                let _permit = permit;
-                if cancel.is_cancelled() {
-                    return None;
-                }
-                let c = probe_single_capability_async(&path, git, &cancel, rest.as_ref(), &gh).await?;
-                Some((name, c))
+        async move {
+            if cancel.is_cancelled() {
+                return None;
             }
-            .in_current_span()
-            .with_current_subscriber(),
-        );
-    }
-    let mut map = HashMap::new();
-    while let Some(joined) = set.join_next().await {
-        if let Ok(Some((name, c))) = joined {
-            map.insert(name, c);
+            let c = probe_single_capability_async(&path, git, &cancel, rest.as_ref(), &gh).await?;
+            Some((name, c))
         }
-    }
-    map
+    })
+    .await
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 pub(super) async fn probe_single_capability_async(

@@ -68,7 +68,10 @@
     },
     "acceptancePreset": {
      "description": "验收表预设：general（通用验收）或 ui_review（UI 走查，多 before/after 对比、模块、严重度、转工单列）；改界面的活用 ui_review",
-     "enum": ["general", "ui_review"],
+     "enum": [
+      "general",
+      "ui_review"
+     ],
      "type": "string"
     },
     "parent": {
@@ -121,10 +124,22 @@
      "items": {
       "type": "object",
       "properties": {
-       "kind": { "type": "string", "enum": ["duplicate", "related"] },
-       "issue": { "type": "string", "description": "关联工单编号（#41 或 41）" }
+       "kind": {
+        "type": "string",
+        "enum": [
+         "duplicate",
+         "related"
+        ]
+       },
+       "issue": {
+        "type": "string",
+        "description": "关联工单编号（#41 或 41）"
+       }
       },
-      "required": ["kind", "issue"]
+      "required": [
+       "kind",
+       "issue"
+      ]
      },
      "type": "array"
     },
@@ -132,10 +147,21 @@
      "description": "最终负责人（{ kind: 'user' | 'agent', id }）；不填默认当前用户",
      "type": "object",
      "properties": {
-      "kind": { "type": "string", "enum": ["user", "agent"] },
-      "id": { "type": "string" }
+      "kind": {
+       "type": "string",
+       "enum": [
+        "user",
+        "agent"
+       ]
+      },
+      "id": {
+       "type": "string"
+      }
      },
-     "required": ["kind", "id"]
+     "required": [
+      "kind",
+      "id"
+     ]
     },
     "repo": {
      "description": "仓库文件夹名；频道有默认仓库时可以不填；新仓库起一个简短的英文名，开工时会新建",
@@ -204,15 +230,31 @@
        ],
        "type": "string"
       },
-      "url": { "type": "string" },
-      "number": { "type": "integer" },
-      "branch": { "type": "string" },
-      "sha": { "type": "string" },
-      "noteId": { "type": "string" },
-      "title": { "type": "string" },
-      "summary": { "type": "string" }
+      "url": {
+       "type": "string"
+      },
+      "number": {
+       "type": "integer"
+      },
+      "branch": {
+       "type": "string"
+      },
+      "sha": {
+       "type": "string"
+      },
+      "noteId": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      },
+      "summary": {
+       "type": "string"
+      }
      },
-     "required": ["kind"],
+     "required": [
+      "kind"
+     ],
      "type": "object"
     },
     "description": {
@@ -232,10 +274,22 @@
      "items": {
       "type": "object",
       "properties": {
-       "kind": { "type": "string", "enum": ["duplicate", "related"] },
-       "issue": { "type": "string", "description": "关联工单编号（#41 或 41）" }
+       "kind": {
+        "type": "string",
+        "enum": [
+         "duplicate",
+         "related"
+        ]
+       },
+       "issue": {
+        "type": "string",
+        "description": "关联工单编号（#41 或 41）"
+       }
       },
-      "required": ["kind", "issue"]
+      "required": [
+       "kind",
+       "issue"
+      ]
      },
      "type": "array"
     },
@@ -243,10 +297,21 @@
      "description": "最终负责人（{ kind: 'user' | 'agent', id }）；id 传空字符串清除",
      "type": "object",
      "properties": {
-      "kind": { "type": "string", "enum": ["user", "agent"] },
-      "id": { "type": "string" }
+      "kind": {
+       "type": "string",
+       "enum": [
+        "user",
+        "agent"
+       ]
+      },
+      "id": {
+       "type": "string"
+      }
      },
-     "required": ["kind", "id"]
+     "required": [
+      "kind",
+      "id"
+     ]
     },
     "repo": {
      "description": "仓库（派出去以前才能改）",
@@ -287,15 +352,31 @@
        ],
        "type": "string"
       },
-      "url": { "type": "string" },
-      "number": { "type": "integer" },
-      "branch": { "type": "string" },
-      "sha": { "type": "string" },
-      "noteId": { "type": "string" },
-      "title": { "type": "string" },
-      "summary": { "type": "string" }
+      "url": {
+       "type": "string"
+      },
+      "number": {
+       "type": "integer"
+      },
+      "branch": {
+       "type": "string"
+      },
+      "sha": {
+       "type": "string"
+      },
+      "noteId": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      },
+      "summary": {
+       "type": "string"
+      }
      },
-     "required": ["kind"],
+     "required": [
+      "kind"
+     ],
      "type": "object"
     },
     "id": {
@@ -394,40 +475,10 @@
   }
  },
  {
-  "op": "resource.read",
-  "name": "resource_read",
-  "description": "按 URI 分页读取完整资源。输入里只有摘要和 vv:// 指针时用；offset 是 UTF-16 字符偏移，第一页从 0 开始，后续照回答的 nextOffset 继续。同一会话从 offset 0 读到的动态内容会固定成快照。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "uri": {
-     "description": "要读取的 vv:// URI。",
-     "type": "string"
-    },
-    "offset": {
-     "description": "UTF-16 字符偏移；默认 0。",
-     "type": "integer"
-    },
-    "limit": {
-     "description": "这一页最多返回多少字符；默认 4000，上限 16000。",
-     "type": "integer"
-    }
-   },
-   "required": [
-    "uri"
-   ],
-   "type": "object"
-  }
+  "op": "resource.read"
  },
  {
-  "op": "session.list",
-  "name": "session_list",
-  "description": "列出在场的所有执行会话：在做什么、上一轮的结果。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {},
-   "type": "object"
-  }
+  "op": "session.list"
  },
  {
   "op": "session.stop",
@@ -448,28 +499,7 @@
   }
  },
  {
-  "op": "channel.message.list",
-  "name": "channel_message_list",
-  "description": "读一个频道或一个话题里说的话。id 写 #<频道>（比如 #general），或 #<频道>:<消息号>（一个话题），主助手读和用户的私聊写 @user；不填就是你正在回话的地方（执行会话是自己的任务话题）。unread 只读你还没读过的；before 填消息号往前翻。读过的算你看过了。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "before": {
-     "type": "number"
-    },
-    "id": {
-     "description": "#general、#clock-in，或 #general:<消息号>；主助手和用户的私聊是 @user",
-     "type": "string"
-    },
-    "limit": {
-     "type": "number"
-    },
-    "unread": {
-     "type": "boolean"
-    }
-   },
-   "type": "object"
-  }
+  "op": "channel.message.list"
  },
  {
   "op": "channel.list",
@@ -575,7 +605,9 @@
      "type": "string"
     },
     "tags": {
-     "items": { "type": "string" },
+     "items": {
+      "type": "string"
+     },
      "type": "array"
     },
     "status": {
@@ -586,15 +618,29 @@
      "items": {
       "type": "object",
       "properties": {
-       "kind": { "type": "string", "enum": ["duplicate", "related"] },
-       "issue": { "type": "string" }
+       "kind": {
+        "type": "string",
+        "enum": [
+         "duplicate",
+         "related"
+        ]
+       },
+       "issue": {
+        "type": "string"
+       }
       },
-      "required": ["kind", "issue"]
+      "required": [
+       "kind",
+       "issue"
+      ]
      },
      "type": "array"
     }
    },
-   "required": ["issueId", "reason"],
+   "required": [
+    "issueId",
+    "reason"
+   ],
    "type": "object"
   }
  },
@@ -767,66 +813,7 @@
   }
  },
  {
-  "op": "media.image.create",
-  "name": "media_image_create",
-  "description": "替用户提交一次生图任务。只有用户明确要生成图片时使用；提示词会发给 MOSS，可能计费。id 用新的唯一请求编号，网络中断后重试必须保持同一编号和全部参数；不要为了重试换编号。text 为文生图，layout 为布局 JSON，尺寸须为 256–2048 的 16 倍数且总像素不超过 2097152。不支持参考图编辑。返回排队中的任务，不等生图结束；不要密集轮询。用用户的语言回答。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "pattern": "^[a-zA-Z0-9_-]{1,80}$",
-     "type": "string"
-    },
-    "prompt": {
-     "maxLength": 4000,
-     "minLength": 1,
-     "type": "string"
-    },
-    "format": {
-     "enum": [
-      "text",
-      "layout"
-     ],
-     "type": "string"
-    },
-    "width": {
-     "type": "integer"
-    },
-    "height": {
-     "type": "integer"
-    },
-    "seed": {
-     "type": "integer"
-    },
-    "steps": {
-     "type": "integer"
-    },
-    "guidance": {
-     "type": "number"
-    },
-    "negativePrompt": {
-     "maxLength": 4000,
-     "minLength": 0,
-     "type": "string"
-    },
-    "enhance": {
-     "type": "boolean"
-    },
-    "watermark": {
-     "type": "boolean"
-    }
-   },
-   "required": [
-    "id",
-    "prompt",
-    "format",
-    "width",
-    "height",
-    "enhance",
-    "watermark"
-   ],
-   "type": "object"
-  }
+  "op": "media.image.create"
  },
  {
   "op": "media.understanding.start",
@@ -1055,99 +1042,19 @@
   }
  },
  {
-  "op": "media.job.get",
-  "name": "media_job_get",
-  "description": "读取一次媒体任务。图片和语音 ready 才有本机附件；理解结果保留文本和截断信息。unknown 表示厂商可能仍在执行或已计费，不要自动重做。用用户的语言回答。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "type": "string"
-    }
-   },
-   "required": [
-    "id"
-   ],
-   "type": "object"
-  }
+  "op": "media.job.get"
  },
  {
-  "op": "media.job.cancel",
-  "name": "media_job_cancel",
-  "description": "停止媒体任务的本机等待或撤销未执行授权，不保证厂商停止计算或计费。只有用户要取消时使用。用用户的语言回答。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "type": "string"
-    }
-   },
-   "required": [
-    "id"
-   ],
-   "type": "object"
-  }
+  "op": "media.job.cancel"
  },
  {
-  "op": "media.job.download",
-  "name": "media_job_download",
-  "description": "只重试已经生成的图片或语音结果的下载和本机保存，不重新生成；只有 canRetryDownload 为真才使用。用用户的语言回答。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "type": "string"
-    }
-   },
-   "required": [
-    "id"
-   ],
-   "type": "object"
-  }
+  "op": "media.job.download"
  },
  {
-  "op": "media.job.list",
-  "name": "media_job_list",
-  "description": "查看最近 100 次媒体任务，包括授权、来源、结果、状态和可用操作。用用户的语言回答。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {},
-   "type": "object"
-  }
+  "op": "media.job.list"
  },
  {
-  "op": "library.item.list",
-  "name": "library_item_list",
-  "description": "列出媒体库：生成的图和声音、用户上传的文件、执行会话和主助手拿回来的文件，最近的在前。每行是 id、名字、类型、大小、来路。要用户以前给过的图或文件，先在这里找。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "origin": {
-     "description": "只列哪一种来路：generated 生成的、uploaded 用户上传的、fetched 执行会话和主助手拿回来的；不填列全部",
-     "enum": [
-      "generated",
-      "uploaded",
-      "fetched"
-     ],
-     "type": "string"
-    },
-    "type": {
-     "description": "只列哪一类文件：image、audio、video、other；不填列全部",
-     "enum": [
-      "image",
-      "audio",
-      "video",
-      "other"
-     ],
-     "type": "string"
-    },
-    "text": {
-     "description": "只列名字里带这几个字的，不分大小写；不填不筛",
-     "type": "string"
-    }
-   },
-   "type": "object"
-  }
+  "op": "library.item.list"
  },
  {
   "op": "library.item.add",
@@ -1205,44 +1112,10 @@
   }
  },
  {
-  "op": "note.get",
-  "name": "note_get",
-  "description": "看一篇笔记：每一稿是谁做的、改了什么、层级父子信息，以及在对话里哪条消息。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "description": "笔记的 id：卡片上、note_list 的回答里有",
-     "type": "string"
-    }
-   },
-   "required": [
-    "id"
-   ],
-   "type": "object"
-  }
+  "op": "note.get"
  },
  {
-  "op": "note.content.get",
-  "name": "note_content_get",
-  "description": "读取一篇笔记主入口文件（structure/doc.json、structure/base.json、structure/board.json 或 structure/media.json）的当前或指定版本全文；读写具体文件请用 note_file_list / note_file_get / note_file_write。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "description": "笔记的 id：卡片上、note_list 的回答里有",
-     "type": "string"
-    },
-    "version": {
-     "description": "第几稿；不填是最新的",
-     "type": "integer"
-    }
-   },
-   "required": [
-    "id"
-   ],
-   "type": "object"
-  }
+  "op": "note.content.get"
  },
  {
   "op": "note.create",
@@ -1360,386 +1233,43 @@
   }
  },
  {
-  "op": "note.tree.move",
-  "name": "note_tree_move",
-  "description": "移动笔记在页面树中的父节点（parentId 为 null 或空移回顶层）与排序值 sortOrder（自动拦截环形依赖）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "description": "被移动笔记的 id",
-     "type": "string"
-    },
-    "parentId": {
-     "description": "目标父笔记 id（不填或 null 表示顶层）",
-     "type": "string"
-    },
-    "sortOrder": {
-     "description": "排序权重（整数）",
-     "type": "integer"
-    }
-   },
-   "required": [
-    "id",
-    "sortOrder"
-   ],
-   "type": "object"
-  }
+  "op": "note.tree.move"
  },
  {
-  "op": "note.link.list",
-  "name": "note_link_list",
-  "description": "查询任意实体（笔记、工单、频道、消息、项目、会话、PR）的出链与反向引用。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "entityId": {
-     "description": "实体 id（工单也支持编号或 #编号）",
-     "type": "string"
-    },
-    "entityKind": {
-     "description": "实体类型（note、issue、channel、message、project、session、pull）",
-     "enum": [
-      "note",
-      "issue",
-      "channel",
-      "message",
-      "project",
-      "session",
-      "pull"
-     ],
-     "type": "string"
-    },
-    "kind": {
-     "description": "可选按关系类型筛选",
-     "type": "string"
-    },
-    "origin": {
-     "description": "可选按来源筛选（parsed、explicit、agent）",
-     "enum": [
-      "parsed",
-      "explicit",
-      "agent"
-     ],
-     "type": "string"
-    }
-   },
-   "required": [
-    "entityKind",
-    "entityId"
-   ],
-   "type": "object"
-  }
+  "op": "note.link.list"
  },
  {
-  "op": "entity.link.list",
-  "name": "entity_link_list",
-  "description": "查询实体的全局单向关联边（含出链与反向引用），支持按关系类型与发现来源筛选。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "entityId": {
-     "description": "实体 id（工单支持编号）",
-     "type": "string"
-    },
-    "entityKind": {
-     "description": "实体类型",
-     "enum": [
-      "channel",
-      "message",
-      "issue",
-      "project",
-      "note",
-      "session",
-      "pull"
-     ],
-     "type": "string"
-    },
-    "kind": {
-     "description": "可选关系类型（link、embed、mentions、discusses、in_project、related、duplicate 等）",
-     "type": "string"
-    },
-    "origin": {
-     "description": "可选来源筛选（parsed、explicit、agent）",
-     "enum": [
-      "parsed",
-      "explicit",
-      "agent"
-     ],
-     "type": "string"
-    }
-   },
-   "required": [
-    "entityKind",
-    "entityId"
-   ],
-   "type": "object"
-  }
+  "op": "entity.link.list"
  },
  {
-  "op": "entity.link.upsert",
-  "name": "entity_link_create",
-  "description": "记录 agent 发现的跨实体关联（origin 固定为 agent），必须附带简短依据 reason；禁止写入硬阻塞或系统主槽位。",
-  "parameters": {
-   "additionalProperties": false,
-   "properties": {
-    "kind": {
-     "description": "关系类型（如 related、duplicate、discusses、in_project、link、embed、mentions）",
-     "type": "string"
-    },
-    "reason": {
-     "description": "发现该关联的简短客观依据（必填）",
-     "type": "string"
-    },
-    "sourceId": {
-     "description": "源实体 id（工单可传编号）",
-     "type": "string"
-    },
-    "sourceKind": {
-     "description": "源实体类型",
-     "enum": [
-      "channel",
-      "message",
-      "issue",
-      "project",
-      "note",
-      "session",
-      "pull"
-     ],
-     "type": "string"
-    },
-    "targetId": {
-     "description": "目标实体 id（工单可传编号）",
-     "type": "string"
-    },
-    "targetKind": {
-     "description": "目标实体类型",
-     "enum": [
-      "channel",
-      "message",
-      "issue",
-      "project",
-      "note",
-      "session",
-      "pull"
-     ],
-     "type": "string"
-    }
-   },
-   "required": [
-    "sourceKind",
-    "sourceId",
-    "kind",
-    "targetKind",
-    "targetId",
-    "reason"
-   ],
-   "type": "object"
-  }
+  "op": "entity.link.upsert"
  },
  {
-  "op": "entity.link.delete",
-  "name": "entity_link_delete",
-  "description": "删除一条全局关联边（对对称关系 automatically 按规范方向匹配）。",
-  "parameters": {
-   "additionalProperties": false,
-   "properties": {
-    "kind": {
-     "description": "关系类型",
-     "type": "string"
-    },
-    "source": {
-     "description": "源实体引用 { kind, id }",
-     "type": "object"
-    },
-    "target": {
-     "description": "目标实体引用 { kind, id }",
-     "type": "object"
-    }
-   },
-   "required": [
-    "source",
-    "kind",
-    "target"
-   ],
-   "type": "object"
-  }
+  "op": "entity.link.delete"
  },
  {
-  "op": "note.doc.view",
-  "name": "note_doc_view",
-  "description": "读取 doc 笔记投影后的结构化块树（DocView），含块列表、字数、分页数与提取出的双链。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "description": "doc 笔记的 id",
-     "type": "string"
-    }
-   },
-   "required": [
-    "id"
-   ],
-   "type": "object"
-  }
+  "op": "note.doc.view"
  },
  {
-  "op": "note.doc.appendBlock",
-  "name": "note_doc_append_block",
-  "description": "向 doc 笔记的 structure/doc.json 追加或按 afterBlockId 插入一个 DocBlock。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "afterBlockId": {
-     "description": "可选：插入到该 blockId 之后；不填则追加到末尾",
-     "type": "string"
-    },
-    "block": {
-     "description": "要插入的 DocBlock 对象（含 id、type 及对应字段）。层级只有 children 一种：列表一项一块（bulleted / numbered / todo，子项放 children），toggle 只有 title、正文放 children，columns 的 children 是 column 块、每栏内容放 column 的 children",
-     "type": "object"
-    },
-    "id": {
-     "description": "doc 笔记的 id",
-     "type": "string"
-    }
-   },
-   "required": [
-    "id",
-    "block"
-   ],
-   "type": "object"
-  }
+  "op": "note.doc.appendBlock"
  },
  {
-  "op": "note.base.create",
-  "name": "note_base_create",
-  "description": "用内置模板（blank、book_shelf、game_library、acceptance、ui_review、watchlist）或自定义列创建多维数据库 Base，并自动绑定行即 Page 子文档。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "title": { "type": "string", "description": "Base 标题" },
-    "template": {
-     "type": "string",
-     "enum": ["blank", "book_shelf", "game_library", "acceptance", "ui_review", "watchlist"],
-     "description": "模板类型"
-    },
-    "decoration": { "type": "object", "description": "封面/图标/主题色/副标题装修" },
-    "sheets": { "type": "array", "description": "可选自定义 Sheet 列表" },
-    "parentId": { "type": "string", "description": "可选父笔记 id" }
-   },
-   "required": ["title"],
-   "type": "object"
-  }
+  "op": "note.base.create"
  },
  {
-  "op": "note.base.view",
-  "name": "note_base_view",
-  "description": "按指定 sheetId 与 viewId 读取经 Rust 计算投影的 BaseViewSnapshot（筛选/排序/分组/统计汇总与当前行数据）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "description": "base 笔记的 id",
-     "type": "string"
-    },
-    "sheetId": {
-     "description": "可选：Sheet id，默认取首个",
-     "type": "string"
-    },
-    "viewId": {
-     "description": "可选：View id，默认取首个",
-     "type": "string"
-    }
-   },
-   "required": [
-    "id"
-   ],
-   "type": "object"
-  }
+  "op": "note.base.view"
  },
  {
-  "op": "note.base.mutateColumn",
-  "name": "note_base_schema_mutate",
-  "description": "增删改或重排 Base 的列（含 15 种列类型与 BaseColumnConstraints 强约束）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": { "type": "string", "description": "base 笔记的 id" },
-    "sheetId": { "type": "string" },
-    "op": { "type": "string", "enum": ["add", "update", "upsert", "delete", "reorder"] },
-    "column": { "type": "object" },
-    "columnId": { "type": "string" },
-    "columnIds": { "type": "array", "items": { "type": "string" } }
-   },
-   "required": ["id", "op"],
-   "type": "object"
-  }
+  "op": "note.base.mutateColumn"
  },
  {
-  "op": "note.base.mutateView",
-  "name": "note_base_view_mutate",
-  "description": "增删改 Base 视图（table/board/gallery/timeline，含 AND/OR filterGroup、多列排序、分组、画廊设置与装修）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": { "type": "string", "description": "base 笔记的 id" },
-    "sheetId": { "type": "string" },
-    "op": { "type": "string", "enum": ["add", "update", "upsert", "delete", "reorder"] },
-    "view": { "type": "object" },
-    "viewId": { "type": "string" },
-    "sheetDecoration": { "type": "object" }
-   },
-   "required": ["id", "op"],
-   "type": "object"
-  }
+  "op": "note.base.mutateView"
  },
  {
-  "op": "note.base.mutateRow",
-  "name": "note_base_row_mutate",
-  "description": "批量增删改或重排 Base 行（带强 Schema 校验、自动同步 Row=Page 子文档与封面图）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": { "type": "string", "description": "base 笔记的 id" },
-    "sheetId": { "type": "string" },
-    "op": { "type": "string", "enum": ["add", "update", "upsert", "delete", "reorder"] },
-    "rows": { "type": "array", "items": { "type": "object" } },
-    "rowIds": { "type": "array", "items": { "type": "string" } }
-   },
-   "required": ["id", "op"],
-   "type": "object"
-  }
+  "op": "note.base.mutateRow"
  },
  {
-  "op": "note.base.upsertRow",
-  "name": "note_base_upsert_row",
-  "description": "在 base 笔记指定 sheet 中新增或更新一行（cells 映射 columnId -> BaseCellValue）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "cells": {
-     "description": "列 id 到单元格值对象的映射",
-     "type": "object"
-    },
-    "id": {
-     "description": "base 笔记的 id",
-     "type": "string"
-    },
-    "rowId": {
-     "description": "可选：行 id；不填则新增一行",
-     "type": "string"
-    },
-    "sheetId": {
-     "description": "可选：Sheet id，默认取首个",
-     "type": "string"
-    }
-   },
-   "required": [
-    "id",
-    "cells"
-   ],
-   "type": "object"
-  }
+  "op": "note.base.upsertRow"
  },
  {
   "op": "note.base.runAgentColumn",
@@ -1776,366 +1306,33 @@
   }
  },
  {
-  "op": "note.type.list",
-  "name": "note_type_list",
-  "description": "列出工作台支持的 4 种 NoteType 原语（doc、base、canvas、media）、各自简介、主入口路径及可用参考分册。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {},
-   "type": "object"
-  }
+  "op": "note.type.list"
  },
  {
-  "op": "note.type.read",
-  "name": "note_type_read",
-  "description": "按需读取某一种 NoteType 的目录结构规范与创作技能（SKILL）或参考分册（reference）。动笔前先调它。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "reference": {
-     "description": "可选参考分册名（如 format）",
-     "type": "string"
-    },
-    "type": {
-     "description": "要读规范的类型：doc、base、canvas、media",
-     "enum": [
-      "doc",
-      "base",
-      "canvas",
-      "media"
-     ],
-     "type": "string"
-    }
-   },
-   "required": [
-    "type"
-   ],
-   "type": "object"
-  }
+  "op": "note.type.read"
  },
  {
-  "op": "note.file.list",
-  "name": "note_file_list",
-  "description": "列出笔记目录（manifest.json、structure/*、asset/*）里的文件清单（路径、MIME、大小、SHA-256 hash 与协同 seq）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "description": "笔记的 id",
-     "type": "string"
-    },
-    "prefix": {
-     "description": "可选相对前缀筛选（如 structure/ 或 asset/）；不填列全部",
-     "type": "string"
-    }
-   },
-   "required": [
-    "id"
-   ],
-   "type": "object"
-  }
+  "op": "note.file.list"
  },
  {
-  "op": "note.file.get",
-  "name": "note_file_get",
-  "description": "读取笔记目录里某一个文件的当前内容或指定历史版本文件内容，返回文本（utf8）或二进制（base64）及 SHA-256 hash。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "description": "笔记的 id",
-     "type": "string"
-    },
-    "path": {
-     "description": "相对路径，如 manifest.json、structure/doc.json、structure/base.json",
-     "type": "string"
-    },
-    "version": {
-     "description": "可选版本号：读某一次不可变快照里的文件内容；不填读实时协同目录",
-     "type": "integer"
-    }
-   },
-   "required": [
-    "id",
-    "path"
-   ],
-   "type": "object"
-  }
+  "op": "note.file.get"
  },
  {
-  "op": "note.file.write",
-  "name": "note_file_write",
-  "description": "向笔记目录写入或更新一个或多个文件（支持 expectedHash 乐观并发校验；若目标文件由人类亲手改过，会自动转为审阅建议等待用户接受）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "announce": {
-     "description": "是否在频道发卡片提醒",
-     "type": "boolean"
-    },
-    "files": {
-     "description": "要写入的文件列表",
-     "items": {
-      "additionalProperties": true,
-      "properties": {
-       "content": {
-        "description": "文件内容（utf8 文本或 base64）",
-        "type": "string"
-       },
-       "encoding": {
-        "enum": [
-         "utf8",
-         "base64"
-        ],
-        "type": "string"
-       },
-       "expectedHash": {
-        "description": "可选乐观锁：\"\" 要求文件尚不存在；非空要求当前 SHA-256 hash 匹配",
-        "type": "string"
-       },
-       "mime": {
-        "type": "string"
-       },
-       "path": {
-        "description": "目录内相对路径（manifest.json、structure/* 或 asset/*）",
-        "type": "string"
-       }
-      },
-      "required": [
-       "path",
-       "content"
-      ],
-      "type": "object"
-     },
-     "type": "array"
-    },
-    "id": {
-     "description": "笔记的 id",
-     "type": "string"
-    },
-    "summary": {
-     "description": "本次修改的一句话协同历史摘要",
-     "type": "string"
-    }
-   },
-   "required": [
-    "id",
-    "files"
-   ],
-   "type": "object"
-  }
+  "op": "note.file.write"
  },
  {
-  "op": "note.file.delete",
-  "name": "note_file_delete",
-  "description": "删除笔记目录里不再需要的 structure/* 或 asset/* 文件（不能删除 manifest.json 或主入口文件）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "description": "笔记的 id",
-     "type": "string"
-    },
-    "path": {
-     "description": "要删除的相对路径（structure/* 或 asset/*）",
-     "type": "string"
-    },
-    "summary": {
-     "description": "删除原因摘要",
-     "type": "string"
-    }
-   },
-   "required": [
-    "id",
-    "path"
-   ],
-   "type": "object"
-  }
+  "op": "note.file.delete"
  },
  {
-  "op": "note.suggestion.list",
-  "name": "note_suggestion_list",
-  "description": "列出笔记上全部审阅建议（待用户确认 / 已接受 / 已拒绝）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "description": "笔记的 id",
-     "type": "string"
-    }
-   },
-   "required": [
-    "id"
-   ],
-   "type": "object"
-  }
+  "op": "note.suggestion.list"
  },
  {
-  "op": "note.suggestion.create",
-  "name": "note_suggestion_create",
-  "description": "对笔记里的某文件（或指定字符区间 startOffset..endOffset）提出审阅建议，等用户在界面点击接受或拒绝。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "baseHash": {
-     "description": "可选：你读取该文件时的 SHA-256 hash",
-     "type": "string"
-    },
-    "baseRev": {
-     "description": "你读取该文件时笔记的 seq 版本号",
-     "type": "integer"
-    },
-    "change": {
-     "description": "建议修改内容：至少填 content、patch 或 delete 之一",
-     "properties": {
-      "content": {
-       "type": "string"
-      },
-      "delete": {
-       "type": "boolean"
-      },
-      "patch": {
-       "description": "针对 JSON 文件的 RFC 7396 Merge Patch 字符串",
-       "type": "string"
-      },
-      "summary": {
-       "type": "string"
-      },
-      "target": {
-       "type": "string"
-      }
-     },
-     "type": "object"
-    },
-    "endOffset": {
-     "description": "可选：文本文件中被替换区间的结束 Unicode 字符偏移",
-     "type": "integer"
-    },
-    "id": {
-     "description": "笔记的 id",
-     "type": "string"
-    },
-    "path": {
-     "description": "目标文件相对路径，如 structure/doc.json",
-     "type": "string"
-    },
-    "startOffset": {
-     "description": "可选：文本文件中被替换区间的起始 Unicode 字符偏移",
-     "type": "integer"
-    }
-   },
-   "required": [
-    "id",
-    "path",
-    "baseRev",
-    "change"
-   ],
-   "type": "object"
-  }
+  "op": "note.suggestion.create"
  },
  {
-  "op": "note.cover.set",
-  "name": "note_cover_set",
-  "description": "设置、调整纵向裁切焦点（focalY）或清除笔记封面图（支持 note 内的 asset/* 路径、preset:morning/day/evening/night/paper 预设，或 base64 图片数据）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "description": "笔记的 id",
-     "type": "string"
-    },
-    "assetPath": {
-     "description": "note 内 asset/... 相对路径或 preset:morning|day|evening|night|paper",
-     "type": "string"
-    },
-    "focalY": {
-     "description": "纵向裁切焦点（0.0 到 1.0）",
-     "maximum": 1,
-     "minimum": 0,
-     "type": "number"
-    },
-    "source": {
-     "description": "封面来源标识（upload/preset/ai/library/asset）",
-     "type": "string"
-    },
-    "prompt": {
-     "description": "AI 生图提示词",
-     "type": "string"
-    },
-    "mime": {
-     "type": "string"
-    },
-    "data": {
-     "description": "base64 图片内容",
-     "type": "string"
-    },
-    "clear": {
-     "description": "为 true 时移除封面",
-     "type": "boolean"
-    }
-   },
-   "required": [
-    "id"
-   ],
-   "type": "object"
-  }
+  "op": "note.cover.set"
  },
  {
-  "op": "note.asset.import",
-  "name": "note_asset_import",
-  "description": "把本机图片、附件、已完成的生图任务（mediaJobId）或公网 HTTPS 图片导入笔记 asset/ 目录，并可选追加为 Doc 图片块（appendMediaBlock）或设为封面（setAsCover）。",
-  "parameters": {
-   "additionalProperties": true,
-   "properties": {
-    "id": {
-     "description": "笔记的 id",
-     "type": "string"
-    },
-    "sourcePath": {
-     "description": "本机图片路径或 preset:*",
-     "type": "string"
-    },
-    "attachmentId": {
-     "description": "附件 id",
-     "type": "string"
-    },
-    "mediaJobId": {
-     "description": "已完成的 MediaImageJob id",
-     "type": "string"
-    },
-    "url": {
-     "description": "公网 HTTPS 图片地址",
-     "type": "string"
-    },
-    "targetPath": {
-     "description": "可选目标路径（如 asset/hero.png）",
-     "type": "string"
-    },
-    "appendMediaBlock": {
-     "description": "为 true 时向 Doc 笔记追加一个图片 media 块",
-     "type": "boolean"
-    },
-    "afterBlockId": {
-     "description": "可选：追加到哪一个 blockId 之后",
-     "type": "string"
-    },
-    "setAsCover": {
-     "description": "为 true 时同时设为该笔记封面",
-     "type": "boolean"
-    },
-    "focalY": {
-     "description": "封面纵向裁切焦点（0.0..=1.0）",
-     "type": "number"
-    },
-    "caption": {
-     "description": "可选图片说明文字",
-     "type": "string"
-    }
-   },
-   "required": [
-    "id"
-   ],
-   "type": "object"
-  }
+  "op": "note.asset.import"
  }
 ]

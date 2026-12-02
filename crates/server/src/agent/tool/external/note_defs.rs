@@ -1,4 +1,4 @@
-//! Argument schemas and MCP tool definitions for `vv_note_*`, `vv_doc_*`, and `vv_base_*`.
+//! Declarative MCP schemas and registrations for `vv_note_*`, `vv_doc_*`, and `vv_base_*`.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -9,165 +9,113 @@ use vibevalley_protocol::{
     NoteFileWriteItem, NoteGetInput, NoteType, RelationKind,
 };
 
-use super::{ExternalTool, ReadMode, note};
+use super::note::{
+    tool_base_create, tool_base_row_mutate, tool_base_run_agent_column, tool_base_schema_mutate, tool_base_upsert_row, tool_base_view, tool_base_view_mutate,
+    tool_doc_append_block, tool_doc_view, tool_entity_link_create, tool_entity_link_delete, tool_entity_link_list, tool_note_asset_import, tool_note_cover_set,
+    tool_note_create, tool_note_get, tool_note_list, tool_note_patch, tool_note_read, tool_note_suggest, tool_note_tree_move, tool_note_write,
+};
+use super::util::{ExternalTool, ReadMode};
+use crate::agent::tool::shared::{EntityLinkCreateArgs, NoteListArgs, lenient_id, opt_lenient_id};
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct NoteListArgs {
-    /// Optional note type filter (`doc`, `base`, `canvas`, or `media`).
-    #[serde(default, alias = "type")]
-    pub(super) note_type: Option<NoteType>,
-    /// Optional channel id filter.
+pub(super) struct NoteWriteMeta {
     #[serde(default)]
-    pub(super) channel: Option<String>,
-    /// Optional linked issue id filter.
+    pub expected_hash: Option<String>,
     #[serde(default)]
-    pub(super) issue: Option<String>,
-    /// Optional parent note id filter (pass '' for root notes).
+    pub origin: Option<String>,
     #[serde(default)]
-    pub(super) parent_id: Option<String>,
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub announce: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct NoteCreateArgs {
-    /// Human-readable note title.
-    pub(super) title: String,
-    /// Note type (`doc`, `base`, `canvas`, or `media`; alias `type`).
+    pub title: String,
     #[serde(alias = "type")]
-    pub(super) note_type: NoteType,
-    /// Optional parent note id in the workspace tree.
+    pub note_type: NoteType,
     #[serde(default)]
-    pub(super) parent_id: Option<String>,
-    /// Optional sibling sort order.
+    pub parent_id: Option<String>,
     #[serde(default)]
-    pub(super) sort_order: Option<i64>,
-    /// Optional entry file content (Markdown for doc, JSON for base/canvas/media).
+    pub sort_order: Option<i64>,
     #[serde(default)]
-    pub(super) content: Option<String>,
-    /// Optional multi-file bundle (`manifest.json`, `structure/*`, `asset/*`).
+    pub content: Option<String>,
     #[serde(default)]
-    pub(super) files: Option<Vec<NoteFileWriteItem>>,
-    /// Optional channel id to link and announce in.
+    pub files: Option<Vec<NoteFileWriteItem>>,
     #[serde(default)]
-    pub(super) channel: Option<String>,
-    /// Optional issue number or id to link.
+    pub channel: Option<String>,
+    #[serde(default, deserialize_with = "opt_lenient_id")]
+    pub issue: Option<String>,
     #[serde(default)]
-    pub(super) issue: Option<String>,
-    /// Optional summary note shown on the chat card.
+    pub note: Option<String>,
     #[serde(default)]
-    pub(super) note: Option<String>,
-    /// Whether to post a NoteCard announcement to the channel (defaults true when channel is set).
-    #[serde(default)]
-    pub(super) announce: Option<bool>,
+    pub announce: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct NoteReadArgs {
-    /// Note id.
-    pub(super) id: String,
-    /// Optional single relative file path inside `<storage>/note/<id>/` to read.
+    pub id: String,
     #[serde(default)]
-    pub(super) path: Option<String>,
-    /// Optional directory prefix (`structure/`, `asset/`) to filter listed files.
+    pub path: Option<String>,
     #[serde(default)]
-    pub(super) prefix: Option<String>,
-    /// Optional immutable version number to read.
+    pub prefix: Option<String>,
     #[serde(default)]
-    pub(super) version: Option<i64>,
-    /// When true without `path`, include file contents alongside file metadata.
+    pub version: Option<i64>,
     #[serde(default)]
-    pub(super) include_files: Option<bool>,
-    /// Read mode for binary/image files (`auto`, `text`, or `image`).
+    pub include_files: Option<bool>,
     #[serde(default)]
-    pub(super) mode: Option<ReadMode>,
-    /// Optional local path to atomically write raw file bytes without returning inline base64.
+    pub mode: Option<ReadMode>,
     #[serde(default)]
-    pub(super) export_to_path: Option<String>,
+    pub export_to_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct NoteWriteArgs {
-    /// Note id.
-    pub(super) id: String,
-    /// Multi-file batch write payload.
+    pub id: String,
     #[serde(default)]
-    pub(super) files: Option<Vec<NoteFileWriteItem>>,
-    /// Single-file relative path inside `<storage>/note/<id>/`.
+    pub files: Option<Vec<NoteFileWriteItem>>,
     #[serde(default)]
-    pub(super) path: Option<String>,
-    /// Single-file content (`utf8` text or `base64` bytes).
+    pub path: Option<String>,
     #[serde(default)]
-    pub(super) content: Option<String>,
-    /// Single-file payload encoding (`utf8` or `base64`).
+    pub content: Option<String>,
     #[serde(default)]
-    pub(super) encoding: Option<NoteFileEncoding>,
-    /// Optional MIME type override for single-file write.
+    pub encoding: Option<NoteFileEncoding>,
     #[serde(default)]
-    pub(super) mime: Option<String>,
-    /// Optional optimistic SHA-256 hash guard (empty string requires absent).
+    pub mime: Option<String>,
     #[serde(default)]
-    pub(super) expected_hash: Option<String>,
-    /// Relative path inside `<storage>/note/<id>/` to delete.
+    pub delete_path: Option<String>,
     #[serde(default)]
-    pub(super) delete_path: Option<String>,
-    /// Attribution origin (`agent:<id>`, `user:<id>`, etc.; defaults to `agent:mcp`).
+    pub create_version: Option<bool>,
     #[serde(default)]
-    pub(super) origin: Option<String>,
-    /// Optional commit summary recorded in history.
-    #[serde(default)]
-    pub(super) summary: Option<String>,
-    /// Optional flag to announce update in linked channel.
-    #[serde(default)]
-    pub(super) announce: Option<bool>,
-    /// When true, snapshot a new immutable note version after writing.
-    #[serde(default)]
-    pub(super) create_version: Option<bool>,
-    /// Optional note attached to the newly created immutable version.
-    #[serde(default)]
-    pub(super) version_note: Option<String>,
+    pub version_note: Option<String>,
+    #[serde(flatten)]
+    pub meta: NoteWriteMeta,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct NotePatchArgs {
-    /// Note id.
-    pub(super) id: String,
-    /// Relative path inside `<storage>/note/<id>/` (defaults to note type's entry path).
+    pub id: String,
     #[serde(default)]
-    pub(super) path: Option<String>,
-    /// RFC 7396 JSON Merge Patch (object or JSON string) to apply to JSON files.
+    pub path: Option<String>,
     #[serde(default)]
-    pub(super) patch: Option<Value>,
-    /// Exact substring to search for in text/Markdown files.
+    pub patch: Option<Value>,
     #[serde(default)]
-    pub(super) find: Option<String>,
-    /// Replacement text when `find` is provided.
+    pub find: Option<String>,
     #[serde(default)]
-    pub(super) replace: Option<String>,
-    /// Replace all occurrences of `find` (defaults to false; errors if ambiguous).
+    pub replace: Option<String>,
     #[serde(default)]
-    pub(super) replace_all: Option<bool>,
-    /// Text to append after find/replace.
+    pub replace_all: Option<bool>,
     #[serde(default)]
-    pub(super) append: Option<String>,
-    /// Text to prepend after find/replace.
+    pub append: Option<String>,
     #[serde(default)]
-    pub(super) prepend: Option<String>,
-    /// Optional optimistic SHA-256 hash guard.
-    #[serde(default)]
-    pub(super) expected_hash: Option<String>,
-    /// Attribution origin (defaults to `agent:mcp`).
-    #[serde(default)]
-    pub(super) origin: Option<String>,
-    /// Optional commit summary recorded in history.
-    #[serde(default)]
-    pub(super) summary: Option<String>,
-    /// Optional flag to announce update in linked channel.
-    #[serde(default)]
-    pub(super) announce: Option<bool>,
+    pub prepend: Option<String>,
+    #[serde(flatten)]
+    pub meta: NoteWriteMeta,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -182,258 +130,82 @@ pub(super) enum SuggestAction {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct NoteSuggestArgs {
-    /// Suggestion action (`list`, `create`, `accept`, or `reject`).
-    pub(super) action: SuggestAction,
-    /// Note id.
-    pub(super) id: String,
-    /// Suggestion id (required for `accept` and `reject`; alias `suggestion`).
+    pub action: SuggestAction,
+    pub id: String,
     #[serde(default, alias = "suggestion")]
-    pub(super) suggestion_id: Option<String>,
-    /// Target file path inside note directory (for `create`, defaults to entry path).
+    pub suggestion_id: Option<String>,
     #[serde(default)]
-    pub(super) path: Option<String>,
-    /// Optional base collaborative revision (for `create`, defaults to current note seq).
+    pub path: Option<String>,
     #[serde(default)]
-    pub(super) base_rev: Option<i64>,
-    /// Optional base file SHA-256 hash (for `create`).
+    pub base_rev: Option<i64>,
     #[serde(default)]
-    pub(super) base_hash: Option<String>,
-    /// Proposed full replacement content (for `create`).
+    pub base_hash: Option<String>,
     #[serde(default)]
-    pub(super) content: Option<String>,
-    /// Proposed RFC 7396 JSON Merge Patch (for `create`).
+    pub content: Option<String>,
     #[serde(default)]
-    pub(super) patch: Option<Value>,
-    /// Optional structured target selector (e.g. block id or node id).
+    pub patch: Option<Value>,
     #[serde(default)]
-    pub(super) target: Option<String>,
-    /// Propose deleting the target file (for `create`).
+    pub target: Option<String>,
     #[serde(default)]
-    pub(super) delete: Option<bool>,
-    /// Optional human-readable summary of the proposed change.
+    pub delete: Option<bool>,
     #[serde(default)]
-    pub(super) summary: Option<String>,
-    /// Optional character start offset for inline suggestions.
+    pub summary: Option<String>,
     #[serde(default)]
-    pub(super) start_offset: Option<u32>,
-    /// Optional character end offset for inline suggestions.
+    pub start_offset: Option<u32>,
     #[serde(default)]
-    pub(super) end_offset: Option<u32>,
-    /// Optional Loro cursor start token.
+    pub end_offset: Option<u32>,
     #[serde(default)]
-    pub(super) cursor_start: Option<String>,
-    /// Optional Loro cursor end token.
+    pub cursor_start: Option<String>,
     #[serde(default)]
-    pub(super) cursor_end: Option<String>,
+    pub cursor_end: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct NoteTreeMoveArgs {
-    /// Note id to move.
-    pub(super) id: String,
-    /// Target parent note id, or empty string '' to move to root.
+    pub id: String,
     #[serde(default)]
-    pub(super) parent_id: Option<String>,
-    /// Target sibling sort order (defaults to 0).
+    pub parent_id: Option<String>,
     #[serde(default)]
-    pub(super) sort_order: Option<i64>,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct EntityLinkCreateArgs {
-    /// Source entity kind.
-    pub(super) source_kind: EntityKind,
-    /// Source entity id (e.g. `note_...`, `iss_...`, `ch_...`).
-    pub(super) source_id: String,
-    /// Canonical relation kind (`references`, `supports`, `tracks`, `supersedes`, `duplicates`, `derivedFrom`, `contradicts`, `relatesTo`, etc.).
-    pub(super) kind: String,
-    /// Target entity kind.
-    pub(super) target_kind: EntityKind,
-    /// Target entity id.
-    pub(super) target_id: String,
-    /// Required non-empty justification explaining why this link exists.
-    pub(super) reason: String,
+    pub sort_order: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct EntityLinkDeleteArgs {
-    /// Source entity kind.
-    pub(super) source_kind: EntityKind,
-    /// Source entity id.
-    pub(super) source_id: String,
-    /// Relation kind to remove.
-    pub(super) kind: RelationKind,
-    /// Target entity kind.
-    pub(super) target_kind: EntityKind,
-    /// Target entity id.
-    pub(super) target_id: String,
+    pub source_kind: EntityKind,
+    #[serde(deserialize_with = "lenient_id")]
+    pub source_id: String,
+    pub kind: RelationKind,
+    pub target_kind: EntityKind,
+    #[serde(deserialize_with = "lenient_id")]
+    pub target_id: String,
 }
 
 pub(super) fn tool_definitions() -> Vec<ExternalTool> {
-    vec![
-        external_tool!(
-            "vv_note_list",
-            "note.list",
-            "List notes in the VibeValley workspace with optional type, channel, issue, or parentId filters.",
-            NoteListArgs,
-            note::tool_note_list
-        ),
-        external_tool!(
-            "vv_note_get",
-            "note.get",
-            "Fetch metadata, versions, and entry preview for a VibeValley note by id.",
-            NoteGetInput,
-            note::tool_note_get
-        ),
-        external_tool!(
-            "vv_note_create",
-            "note.create",
-            "Create a new directory-backed collaborative note (`doc`, `base`, `canvas`, or `media`), optionally seeding files and linking to a channel or issue.",
-            NoteCreateArgs,
-            note::tool_note_create
-        ),
-        external_tool!(
-            "vv_note_read",
-            "note.file.get",
-            "Read a note's file tree (`manifest.json`, `structure/*`, `asset/*`) or a specific file inside `<storage>/note/<id>/`. Image assets return multimodal `ContentBlock::Image` unless `mode='text'` or `exportToPath` is set.",
-            NoteReadArgs,
-            note::tool_note_read
-        ),
-        external_tool!(
-            "vv_note_write",
-            "note.file.write",
-            "Write or delete one or more files inside a note directory (`manifest.json`, `structure/*`, `asset/*`) with optimistic hash guards and attribution.",
-            NoteWriteArgs,
-            note::tool_note_write
-        ),
-        external_tool!(
-            "vv_note_patch",
-            "note.file.write",
-            "Patch a note file in place via RFC 7396 JSON Merge Patch or exact substring find/replace/prepend/append.",
-            NotePatchArgs,
-            note::tool_note_patch
-        ),
-        external_tool!(
-            "vv_note_suggest",
-            "note.suggestion.create",
-            "List, create, accept, or reject reviewable change suggestions (`note_suggestion`) on a note without overwriting user edits.",
-            NoteSuggestArgs,
-            note::tool_note_suggest
-        ),
-        external_tool!(
-            "vv_note_tree_move",
-            "note.tree.move",
-            "Move a note to a new parent (or root) and update its sortOrder in the workspace tree.",
-            NoteTreeMoveArgs,
-            note::tool_note_tree_move
-        ),
-        external_tool!(
-            "vv_note_link_list",
-            "entity.link.list",
-            "List outgoing and incoming semantic links (`entity_link`) for an entity (alias of `vv_entity_link_list`).",
-            EntityLinkListRequest,
-            note::tool_entity_link_list
-        ),
-        external_tool!(
-            "vv_entity_link_list",
-            "entity.link.list",
-            "List outgoing and incoming semantic links (`entity_link`) for any entity (`note`, `issue`, `channel`, `session`, `agent`, `repo`, `message`).",
-            EntityLinkListRequest,
-            note::tool_entity_link_list
-        ),
-        external_tool!(
-            "vv_entity_link_create",
-            "entity.link.upsert",
-            "Create or update a typed semantic link (`entity_link`) between two entities with a required justification `reason`. Note: `blocked_by` is rejected here; use `vv_issue_create`/`vv_issue_update` for hard issue blockers.",
-            EntityLinkCreateArgs,
-            note::tool_entity_link_create
-        ),
-        external_tool!(
-            "vv_entity_link_delete",
-            "entity.link.delete",
-            "Delete a typed semantic link (`entity_link`) between two entities.",
-            EntityLinkDeleteArgs,
-            note::tool_entity_link_delete
-        ),
-        external_tool!(
-            "vv_note_asset_import",
-            "note.asset.import",
-            "Import a local file, attachment id, media job output, or URL into a note's `asset/` directory, optionally appending a `media` block or setting the note cover.",
-            NoteAssetImportRequest,
-            note::tool_note_asset_import
-        ),
-        external_tool!(
-            "vv_note_cover_set",
-            "note.cover.set",
-            "Set or clear a note's cover image from base64 bytes, a note-relative `asset/...` path, or a Papertrails preset.",
-            NoteCoverSetRequest,
-            note::tool_note_cover_set
-        ),
-        external_tool!(
-            "vv_doc_view",
-            "note.doc.view",
-            "Return the structured 24-block Doc projection (`DocView`: blocks, outline, stats) for a `doc` note.",
-            NoteDocViewRequest,
-            note::tool_doc_view
-        ),
-        external_tool!(
-            "vv_doc_append_block",
-            "note.doc.appendBlock",
-            "Append a typed `DocBlock` (prose, heading, kpi, chart, compare, media, etc.) to a `doc` note, optionally after `afterBlockId`.",
-            NoteDocAppendBlockRequest,
-            note::tool_doc_append_block
-        ),
-        external_tool!(
-            "vv_base_create",
-            "note.base.create",
-            "Create a new `base` structured table/board/gallery/timeline note from a template or custom sheets.",
-            BaseCreateRequest,
-            note::tool_base_create
-        ),
-        external_tool!(
-            "vv_base_view",
-            "note.base.view",
-            "Project a `base` note's sheet, columns, rows, views, and summaries.",
-            BaseViewRequest,
-            note::tool_base_view
-        ),
-        external_tool!(
-            "vv_base_schema_mutate",
-            "note.base.column.mutate",
-            "Insert, update, delete, or reorder columns on a `base` note sheet.",
-            BaseColumnMutateRequest,
-            note::tool_base_schema_mutate
-        ),
-        external_tool!(
-            "vv_base_view_mutate",
-            "note.base.view.mutate",
-            "Insert, update, delete views or update sheet decoration on a `base` note.",
-            BaseViewMutateRequest,
-            note::tool_base_view_mutate
-        ),
-        external_tool!(
-            "vv_base_row_mutate",
-            "note.base.row.mutate",
-            "Batch insert, update, or delete rows on a `base` note sheet.",
-            BaseRowMutateRequest,
-            note::tool_base_row_mutate
-        ),
-        external_tool!(
-            "vv_base_upsert_row",
-            "note.base.row.upsert",
-            "Insert a new row or update an existing row's cells on a `base` note sheet.",
-            BaseUpsertRowRequest,
-            note::tool_base_upsert_row
-        ),
-        external_tool!(
-            "vv_base_run_agent_column",
-            "note.base.agentColumn.run",
-            "Execute an `agentAction` column across specified rows (or all rows) of a `base` note sheet.",
-            BaseRunAgentColumnRequest,
-            note::tool_base_run_agent_column
-        ),
-    ]
+    external_tools! {
+        "vv_note_list", "note.list", NoteListArgs => tool_note_list: "List notes with optional type, channel, issue, or parentId filters.";
+        "vv_note_get", "note.get", NoteGetInput => tool_note_get: "Fetch metadata, versions, and entry preview for a note by id.";
+        "vv_note_create", "note.create", NoteCreateArgs => tool_note_create: "Create a collaborative note (`doc`, `base`, `canvas`, or `media`).";
+        "vv_note_read", "note.file.get", NoteReadArgs => tool_note_read: "Read a note's file tree or file (with multimodal image support).";
+        "vv_note_write", "note.file.write", NoteWriteArgs => tool_note_write: "Write or delete files inside a note directory with hash guards.";
+        "vv_note_patch", "note.file.write", NotePatchArgs => tool_note_patch: "Patch a note file via JSON Merge Patch or substring find/replace.";
+        "vv_note_suggest", "note.suggestion.create", NoteSuggestArgs => tool_note_suggest: "List, create, accept, or reject reviewable `note_suggestion` items.";
+        "vv_note_tree_move", "note.tree.move", NoteTreeMoveArgs => tool_note_tree_move: "Move a note to a new parent (or root) and update sortOrder.";
+        "vv_note_link_list", "entity.link.list", EntityLinkListRequest => tool_entity_link_list: "List outgoing and incoming semantic links (`entity_link`).";
+        "vv_entity_link_list", "entity.link.list", EntityLinkListRequest => tool_entity_link_list: "List outgoing and incoming semantic links for any entity.";
+        "vv_entity_link_create", "entity.link.upsert", EntityLinkCreateArgs => tool_entity_link_create: "Create or update a semantic link (`entity_link`) with a `reason`.";
+        "vv_entity_link_delete", "entity.link.delete", EntityLinkDeleteArgs => tool_entity_link_delete: "Delete a semantic link (`entity_link`) between two entities.";
+        "vv_note_asset_import", "note.asset.import", NoteAssetImportRequest => tool_note_asset_import: "Import a file, attachment, media job, or URL into `asset/`.";
+        "vv_note_cover_set", "note.cover.set", NoteCoverSetRequest => tool_note_cover_set: "Set or clear a note's cover image from bytes, path, or preset.";
+        "vv_doc_view", "note.doc.view", NoteDocViewRequest => tool_doc_view: "Return the structured Doc projection (`DocView`) for a `doc` note.";
+        "vv_doc_append_block", "note.doc.appendBlock", NoteDocAppendBlockRequest => tool_doc_append_block: "Append a typed `DocBlock` to a `doc` note.";
+        "vv_base_create", "note.base.create", BaseCreateRequest => tool_base_create: "Create a `base` structured note from a template or custom sheets.";
+        "vv_base_view", "note.base.view", BaseViewRequest => tool_base_view: "Project a `base` note's sheet, columns, rows, views, and summaries.";
+        "vv_base_schema_mutate", "note.base.column.mutate", BaseColumnMutateRequest => tool_base_schema_mutate: "Insert, update, delete, or reorder columns on a `base` sheet.";
+        "vv_base_view_mutate", "note.base.view.mutate", BaseViewMutateRequest => tool_base_view_mutate: "Insert, update, or delete views or decoration on a `base` note.";
+        "vv_base_row_mutate", "note.base.row.mutate", BaseRowMutateRequest => tool_base_row_mutate: "Batch insert, update, or delete rows on a `base` note sheet.";
+        "vv_base_upsert_row", "note.base.row.upsert", BaseUpsertRowRequest => tool_base_upsert_row: "Insert or update a row's cells on a `base` note sheet.";
+        "vv_base_run_agent_column", "note.base.agentColumn.run", BaseRunAgentColumnRequest => tool_base_run_agent_column: "Execute an `agentAction` column across rows of a `base` sheet.";
+    }
 }

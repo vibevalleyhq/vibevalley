@@ -2,21 +2,19 @@
 
 use serde::Deserialize;
 
-use super::registry::{ToolRegistry, Who, given};
+use super::registry::{ToolRegistry, Who};
+use super::shared::given;
 use crate::agent::memory::{By, Note};
 use crate::agent::profile::text;
 
 #[derive(Deserialize)]
-pub struct Args {
+pub(super) struct Args {
     agent: Option<String>,
     repo: Option<String>,
     #[serde(default)]
     text: String,
 }
 
-/// The profile and repo scope a call reads or writes: a helper's own profile
-/// and, unless it names one, the repo it works in; the orchestrator names
-/// a helper profile, and its own notes are `remember`'s.
 fn scope(f: &ToolRegistry, who: &Who, a: &Args, needed: bool) -> Result<(String, String), String> {
     match who {
         Who::Helper(me) => {
@@ -55,7 +53,7 @@ fn profile(f: &ToolRegistry, key: &str) -> Result<String, String> {
     }
 }
 
-pub async fn search(f: &ToolRegistry, who: &Who, a: Args) -> Result<String, String> {
+pub(super) async fn search(f: &ToolRegistry, who: &Who, a: Args) -> Result<String, String> {
     let (agent, repo) = match scope(f, who, &a, false) {
         Ok(s) => s,
         Err(why) => return Ok(text::failed(&why)),
@@ -64,7 +62,7 @@ pub async fn search(f: &ToolRegistry, who: &Who, a: Args) -> Result<String, Stri
     Ok(text::memory_found_text(&found, &agent, &repo, &a.text))
 }
 
-pub async fn create(f: &ToolRegistry, who: &Who, a: Args) -> Result<String, String> {
+pub(super) async fn create(f: &ToolRegistry, who: &Who, a: Args) -> Result<String, String> {
     let (agent, repo) = match scope(f, who, &a, true) {
         Ok(s) => s,
         Err(why) => return Ok(text::failed(&why)),

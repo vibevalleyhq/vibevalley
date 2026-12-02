@@ -2,11 +2,11 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Subcommand, ValueEnum};
+use clap::{Subcommand, ValueEnum};
 use vibevalley_protocol::{MediaAudioJob, MediaInput, MediaInputKind, MediaInputRequest, MediaJob, MediaJobRequest, ops};
 
-use crate::client::{Client, Done, Failure, exit, no_dry_run};
-use crate::output::{guess_mime, line, one_line, url_segment};
+use crate::client::{Client, Done, Failure, no_dry_run};
+use crate::output::{call_op, guess_mime, line, list_op_empty, mutate_msg, mutate_op, one_line, read_file_bytes, subcommand_group, url_segment};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum MediaInputKindArg {
@@ -14,15 +14,13 @@ pub enum MediaInputKindArg {
     Video,
     Audio,
 }
-
 vibevalley_kit::mirror_enum!(impl From<MediaInputKindArg> for MediaInputKind { Image, Video, Audio });
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct MediaCmd {
-    #[command(subcommand)]
-    pub action: MediaAction,
-}
+subcommand_group!(
+    MediaCmd => MediaAction,
+    MediaJobCmd => MediaJobAction,
+    MediaInputCmd => MediaInputAction,
+);
 
 #[derive(Debug, Subcommand)]
 pub enum MediaAction {
@@ -30,13 +28,6 @@ pub enum MediaAction {
     Job(MediaJobCmd),
     /// Manage binary media inputs
     Input(MediaInputCmd),
-}
-
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct MediaJobCmd {
-    #[command(subcommand)]
-    pub action: MediaJobAction,
 }
 
 #[derive(Debug, Subcommand)]
@@ -56,13 +47,6 @@ pub enum MediaJobAction {
         /// Media job id
         id: String,
     },
-}
-
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct MediaInputCmd {
-    #[command(subcommand)]
-    pub action: MediaInputAction,
 }
 
 #[derive(Debug, Subcommand)]
@@ -120,47 +104,26 @@ fn input_line(input: &MediaInput) -> String {
 }
 
 fn infer_kind(mime: &str) -> Option<MediaInputKind> {
-    if mime.starts_with("image/") {
-        Some(MediaInputKind::Image)
-    } else if mime.starts_with("audio/") {
-        Some(MediaInputKind::Audio)
-    } else if mime.starts_with("video/") {
-        Some(MediaInputKind::Video)
-    } else {
-        None
-    }
+    mime.starts_with("image/")
+        .then_some(MediaInputKind::Image)
+        .or_else(|| mime.starts_with("audio/").then_some(MediaInputKind::Audio))
+        .or_else(|| mime.starts_with("video/").then_some(MediaInputKind::Video))
 }
 
 pub async fn run(client: &Client, cmd: MediaCmd) -> Done {
     match cmd.action {
         MediaAction::Job(job) => match job.action {
-            MediaJobAction::List => {
-                let jobs = client.ask::<ops::MediaJobList>(&()).await?;
-                client.output.show(&jobs, |list| list.iter().map(job_line).collect::<Vec<_>>().join("\n"));
-                Ok(())
-            }
-            MediaJobAction::Show { id } => {
-                let found = client.ask::<ops::MediaJobGet>(&MediaJobRequest { id }).await?;
-                client.output.show(&found, job_line);
-                Ok(())
-            }
-            MediaJobAction::Cancel { id } => {
-                client
-                    .mutate::<ops::MediaJobCancel>("media job cancel", &MediaJobRequest { id }, job_line)
-                    .await
-            }
+            MediaJobAction::List => list_op_empty::<ops::MediaJobList, _>(client, "", job_line).await,
+            MediaJobAction::Show { id } => call_op::<ops::MediaJobGet>(client, &MediaJobRequest { id }, job_line).await,
+            MediaJobAction::Cancel { id } => mutate_op::<ops::MediaJobCancel>(client, "media job cancel", &MediaJobRequest { id }, job_line).await,
         },
         MediaAction::Input(input) => match input.action {
-            MediaInputAction::List => {
-                let inputs = client.ask::<ops::MediaInputList>(&()).await?;
-                client.output.show(&inputs, |list| list.iter().map(input_line).collect::<Vec<_>>().join("\n"));
-                Ok(())
-            }
+            MediaInputAction::List => list_op_empty::<ops::MediaInputList, _>(client, "", input_line).await,
             MediaInputAction::Upload { file, kind, name, mime } => {
                 if client.dry_run {
                     return Err(no_dry_run("media input upload"));
                 }
-                let bytes = std::fs::read(&file).map_err(|e| Failure::new(exit::OTHER, "File", format!("failed to read {}: {e}", file.display())))?;
+                let bytes = read_file_bytes(&file)?;
                 let mime = mime.unwrap_or_else(|| guess_mime(&file).to_string());
                 let kind = match kind {
                     Some(k) => k.into(),
@@ -193,10 +156,8 @@ pub async fn run(client: &Client, cmd: MediaCmd) -> Done {
                 Ok(())
             }
             MediaInputAction::Delete { id } => {
-                let key = id.clone();
-                client
-                    .mutate::<ops::MediaInputDelete>("media input delete", &MediaJobRequest { id }, |_| format!("deleted {key}"))
-                    .await
+                let msg = format!("deleted {id}");
+                mutate_msg::<ops::MediaInputDelete>(client, "media input delete", &MediaJobRequest { id }, msg).await
             }
         },
     }

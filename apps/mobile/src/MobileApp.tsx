@@ -295,6 +295,27 @@ function MobileShell(props: MobileAppProps) {
     </View>
   );
 
+  const renderBannerRow = (cfg: {
+    readonly boxClass: string;
+    readonly iconName: IconName;
+    readonly iconTone: "muted" | "berry" | "warn-ink";
+    readonly textClass: string;
+    readonly label: string;
+    readonly buttonTestId: string;
+    readonly buttonTone: "plain" | "danger";
+    readonly buttonIcon: IconName;
+    readonly buttonLabel: string;
+    readonly onPress: () => void;
+  }) => (
+    <View testID="connection-banner" class={`flex-row items-center justify-between gap-2.5 border-b px-4 py-2 ${cfg.boxClass}`}>
+      <View class="min-w-0 flex-1 flex-row items-center gap-2">
+        <Icon name={cfg.iconName} size={14} tone={cfg.iconTone} />
+        <Text class={`min-w-0 flex-1 text-xs font-medium ${cfg.textClass}`}>{cfg.label}</Text>
+      </View>
+      <PillButton testID={cfg.buttonTestId} size="sm" tone={cfg.buttonTone} icon={cfg.buttonIcon} label={cfg.buttonLabel} onPress={cfg.onPress} />
+    </View>
+  );
+
   const renderConnectionBanner = () => (
     <If
       when={session.connectionState() === "reconnecting"}
@@ -303,55 +324,92 @@ function MobileShell(props: MobileAppProps) {
           when={session.connectionState() === "unauthorized"}
           else={
             <If when={session.connectionState() === "offline"}>
-              <View testID="connection-banner" class="flex-row items-center justify-between gap-2.5 border-b border-line bg-side px-4 py-2">
-                <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                  <Icon name="warn" size={14} tone="muted" />
-                  <Text class="min-w-0 flex-1 text-xs font-medium text-muted">{t("web.remote.state.offline")}</Text>
-                </View>
-                <PillButton
-                  testID="connection-retry-button"
-                  size="sm"
-                  tone="plain"
-                  icon="refresh"
-                  label={t("web.devtools.actions.refresh")}
-                  onPress={() => session.reconnect()}
-                />
-              </View>
+              {renderBannerRow({
+                boxClass: "border-line bg-side",
+                iconName: "warn",
+                iconTone: "muted",
+                textClass: "text-muted",
+                label: t("web.remote.state.offline"),
+                buttonTestId: "connection-retry-button",
+                buttonTone: "plain",
+                buttonIcon: "refresh",
+                buttonLabel: t("web.devtools.actions.refresh"),
+                onPress: () => session.reconnect(),
+              })}
             </If>
           }
         >
-          <View testID="connection-banner" class="flex-row items-center justify-between gap-2.5 border-b border-berry bg-bad-soft px-4 py-2">
-            <View class="min-w-0 flex-1 flex-row items-center gap-2">
-              <Icon name="warn" size={14} tone="berry" />
-              <Text class="min-w-0 flex-1 text-xs font-medium text-berry">{t("web.remote.state.unauthorized")}</Text>
-            </View>
-            <PillButton
-              testID="connection-repair-button"
-              size="sm"
-              tone="danger"
-              icon="link"
-              label={t("web.remote.mobile.pairAction")}
-              onPress={() => handleDisconnect()}
-            />
-          </View>
+          {renderBannerRow({
+            boxClass: "border-berry bg-bad-soft",
+            iconName: "warn",
+            iconTone: "berry",
+            textClass: "text-berry",
+            label: t("web.remote.state.unauthorized"),
+            buttonTestId: "connection-repair-button",
+            buttonTone: "danger",
+            buttonIcon: "link",
+            buttonLabel: t("web.remote.mobile.pairAction"),
+            onPress: () => handleDisconnect(),
+          })}
         </If>
       }
     >
-      <View testID="connection-banner" class="flex-row items-center justify-between gap-2.5 border-b border-line bg-warn-soft px-4 py-2">
-        <View class="min-w-0 flex-1 flex-row items-center gap-2">
-          <Icon name="wait" size={14} tone="warn-ink" />
-          <Text class="min-w-0 flex-1 text-xs font-medium text-warn-ink">{t("web.remote.state.reconnecting")}</Text>
-        </View>
-        <PillButton
-          testID="connection-retry-button"
-          size="sm"
-          tone="plain"
-          icon="refresh"
-          label={t("web.devtools.actions.refresh")}
-          onPress={() => session.reconnect()}
-        />
-      </View>
+      {renderBannerRow({
+        boxClass: "border-line bg-warn-soft",
+        iconName: "wait",
+        iconTone: "warn-ink",
+        textClass: "text-warn-ink",
+        label: t("web.remote.state.reconnecting"),
+        buttonTestId: "connection-retry-button",
+        buttonTone: "plain",
+        buttonIcon: "refresh",
+        buttonLabel: t("web.devtools.actions.refresh"),
+        onPress: () => session.reconnect(),
+      })}
     </If>
+  );
+
+  const renderTabButtons = (rail: boolean) => (
+    <Each of={TAB_ORDER} key={(id) => id}>
+      {(id) => {
+        const active = computed(() => activeTab() === id());
+        const count = computed(() => badgeForTab(id()));
+        const body = () => (
+          <>
+            <View class="flex-row items-center gap-1">
+              <Icon name={TAB_ICONS[id()].reicon} size={18} tone={active() ? "accent" : rail ? "on-rail" : "muted"} />
+              <If when={count() > 0}>
+                <View testID={`tab-badge-${id()}`} class="min-w-4 items-center justify-center rounded-full bg-accent px-1">
+                  <Text class="font-mono text-2xs font-semibold text-page">{String(count())}</Text>
+                </View>
+              </If>
+            </View>
+            <Text class={`${rail ? "max-w-full truncate " : ""}text-2xs font-medium ${active() ? "text-accent" : "text-muted"}`}>{tabTitle(id())}</Text>
+          </>
+        );
+        return (
+          <View
+            role="button"
+            testID={`tab-${id()}`}
+            accessibilityLabel={tabTitle(id())}
+            onPress={() => {
+              hapticSelection();
+              activeTab.set(id());
+            }}
+            class={
+              rail
+                ? `w-full flex-row items-center rounded-lg px-1 py-2 ${motionClass(TACTILE_PRESS)} ${active() ? "bg-selected" : "active:bg-hover"}`
+                : `flex-1 items-center justify-center gap-1 rounded-lg py-1.5 ${motionClass(TACTILE_PRESS)} ${active() ? "bg-selected" : "active:bg-hover"}`
+            }
+          >
+            <If when={rail} else={body()}>
+              <View class={`h-5 w-1 shrink-0 rounded-full ${motionEnter("normal")} ${active() ? "bg-accent" : "bg-transparent"}`} />
+              <View class="min-w-0 flex-1 items-center gap-1">{body()}</View>
+            </If>
+          </View>
+        );
+      }}
+    </Each>
   );
 
   return (
@@ -378,34 +436,7 @@ function MobileShell(props: MobileAppProps) {
                         class="flex-row items-center border-t border-line bg-side px-2 py-1.5"
                         style={{ paddingBottom: Math.max(6, layout().safe.bottom) }}
                       >
-                        <Each of={TAB_ORDER} key={(id) => id}>
-                          {(id) => {
-                            const active = computed(() => activeTab() === id());
-                            const count = computed(() => badgeForTab(id()));
-                            return (
-                              <View
-                                role="button"
-                                testID={`tab-${id()}`}
-                                accessibilityLabel={tabTitle(id())}
-                                onPress={() => {
-                                  hapticSelection();
-                                  activeTab.set(id());
-                                }}
-                                class={`flex-1 items-center justify-center gap-1 rounded-lg py-1.5 ${motionClass(TACTILE_PRESS)} ${active() ? "bg-selected" : "active:bg-hover"}`}
-                              >
-                                <View class="flex-row items-center gap-1">
-                                  <Icon name={TAB_ICONS[id()].reicon} size={18} tone={active() ? "accent" : "muted"} />
-                                  <If when={count() > 0}>
-                                    <View testID={`tab-badge-${id()}`} class="min-w-4 items-center justify-center rounded-full bg-accent px-1">
-                                      <Text class="font-mono text-2xs font-semibold text-page">{String(count())}</Text>
-                                    </View>
-                                  </If>
-                                </View>
-                                <Text class={`text-2xs font-medium ${active() ? "text-accent" : "text-muted"}`}>{tabTitle(id())}</Text>
-                              </View>
-                            );
-                          }}
-                        </Each>
+                        {renderTabButtons(false)}
                       </View>
                     }
                   >
@@ -437,39 +468,7 @@ function MobileShell(props: MobileAppProps) {
                     paddingBottom: Math.max(12, layout().safe.bottom),
                   }}
                 >
-                  <View class="w-full items-center gap-1.5 px-1">
-                    <Each of={TAB_ORDER} key={(id) => id}>
-                      {(id) => {
-                        const active = computed(() => activeTab() === id());
-                        const count = computed(() => badgeForTab(id()));
-                        return (
-                          <View
-                            role="button"
-                            testID={`tab-${id()}`}
-                            accessibilityLabel={tabTitle(id())}
-                            onPress={() => {
-                              hapticSelection();
-                              activeTab.set(id());
-                            }}
-                            class={`w-full flex-row items-center rounded-lg px-1 py-2 ${motionClass(TACTILE_PRESS)} ${active() ? "bg-selected" : "active:bg-hover"}`}
-                          >
-                            <View class={`h-5 w-1 shrink-0 rounded-full ${motionEnter("normal")} ${active() ? "bg-accent" : "bg-transparent"}`} />
-                            <View class="min-w-0 flex-1 items-center gap-1">
-                              <View class="flex-row items-center gap-1">
-                                <Icon name={TAB_ICONS[id()].reicon} size={18} tone={active() ? "accent" : "on-rail"} />
-                                <If when={count() > 0}>
-                                  <View testID={`tab-badge-${id()}`} class="min-w-4 items-center justify-center rounded-full bg-accent px-1">
-                                    <Text class="font-mono text-2xs font-semibold text-page">{String(count())}</Text>
-                                  </View>
-                                </If>
-                              </View>
-                              <Text class={`max-w-full truncate text-2xs font-medium ${active() ? "text-accent" : "text-muted"}`}>{tabTitle(id())}</Text>
-                            </View>
-                          </View>
-                        );
-                      }}
-                    </Each>
-                  </View>
+                  <View class="w-full items-center gap-1.5 px-1">{renderTabButtons(true)}</View>
 
                   <View class="items-center gap-2.5 px-2">
                     <View testID="rail-connection-dot" class={`size-2.5 rounded-full ${status().dotClass}`} />

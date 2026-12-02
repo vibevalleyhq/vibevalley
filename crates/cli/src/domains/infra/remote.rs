@@ -1,18 +1,13 @@
 //! `remote status|enable|disable|code|revoke`: manage the server's remote access listener, pairing codes, and paired devices.
 
-use clap::{Args, Subcommand};
+use clap::Subcommand;
 use serde_json::json;
 use vibevalley_protocol::{RemoteDeviceRevokeRequest, RemoteDeviceSummary, RemoteEnableRequest, RemotePairCode, RemoteStatus, ops};
 
-use crate::client::{Client, Done, Failure, decode_failure, no_dry_run};
-use crate::output::{line, minute_of};
+use crate::client::{Client, Done, decode_failure, no_dry_run};
+use crate::output::{call_op_empty, kv_lines, line, minute_of, mutate_msg, mutate_op, non_empty_opt, subcommand_group};
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct RemoteCmd {
-    #[command(subcommand)]
-    pub action: RemoteAction,
-}
+subcommand_group!(RemoteCmd => RemoteAction);
 
 #[derive(Debug, Subcommand)]
 pub enum RemoteAction {
@@ -75,53 +70,40 @@ fn status_text(status: &RemoteStatus) -> String {
     } else {
         lines.push(line(&["tailscale", "offline"]));
     }
-    for dev in &status.devices {
-        lines.push(format!("  {}", device_line(dev)));
-    }
+    lines.extend(status.devices.iter().map(|dev| format!("  {}", device_line(dev))));
     lines.join("\n")
 }
 
 fn pair_code_text(code: &RemotePairCode) -> String {
     let expires = minute_of(code.expires_at);
-    let mut lines = vec![
-        line(&["code", &code.code]),
-        line(&["expires", if expires.is_empty() { "" } else { &expires }]),
-        line(&["url", &code.url]),
-        line(&["pair-url", &code.pair_url]),
-    ];
-    if let Some(scope) = &code.scope {
-        lines.push(line(&["scope", scope]));
-    }
-    lines.join("\n")
+    kv_lines(&[
+        ("code", &code.code),
+        ("expires", &expires),
+        ("url", &code.url),
+        ("pair-url", &code.pair_url),
+        ("scope", code.scope.as_deref().unwrap_or("")),
+    ])
 }
 
 pub async fn run(client: &Client, cmd: RemoteCmd) -> Done {
     match cmd.action {
-        RemoteAction::Status => {
-            let status = client.ask::<ops::RemoteStatus>(&()).await?;
-            client.output.show(&status, status_text);
-            Ok(())
-        }
+        RemoteAction::Status => call_op_empty::<ops::RemoteStatus>(client, status_text).await,
         RemoteAction::Enable { bind, port } => {
             let req = RemoteEnableRequest {
                 bind_addr: bind,
                 port,
                 allow_lan: None,
             };
-            client.mutate::<ops::RemoteEnable>("remote enable", &req, status_text).await
+            mutate_op::<ops::RemoteEnable>(client, "remote enable", &req, status_text).await
         }
-        RemoteAction::Disable => client.mutate::<ops::RemoteDisable>("remote disable", &(), status_text).await,
+        RemoteAction::Disable => mutate_op::<ops::RemoteDisable>(client, "remote disable", &(), status_text).await,
         RemoteAction::Code { scope } => {
             if client.dry_run {
                 return Err(no_dry_run("remote code"));
             }
-            let code: RemotePairCode = match scope {
-                Some(raw) => {
-                    let trimmed = raw.trim();
-                    if trimmed.is_empty() {
-                        return Err(Failure::usage("InvalidValue", "--scope must not be empty"));
-                    }
-                    let raw_val = client.ask_raw("remote.pair.create", &json!({ "scope": trimmed })).await?;
+            let code: RemotePairCode = match non_empty_opt(scope, "--scope")? {
+                Some(scope) => {
+                    let raw_val = client.ask_raw("remote.pair.create", &json!({ "scope": scope })).await?;
                     serde_json::from_value(raw_val).map_err(decode_failure)?
                 }
                 None => client.ask::<ops::RemotePairCreate>(&()).await?,
@@ -130,14 +112,9 @@ pub async fn run(client: &Client, cmd: RemoteCmd) -> Done {
             Ok(())
         }
         RemoteAction::Revoke { device_id } => {
-            let id = device_id.trim().to_string();
-            if id.is_empty() {
-                return Err(Failure::usage("InvalidValue", "DEVICE_ID must not be empty"));
-            }
-            let label = id.clone();
-            client
-                .mutate::<ops::RemoteDeviceRevoke>("remote revoke", &RemoteDeviceRevokeRequest { id }, |_| format!("revoked {label}"))
-                .await
+            let id = non_empty_opt(Some(device_id), "DEVICE_ID")?.unwrap_or_default();
+            let msg = format!("revoked {id}");
+            mutate_msg::<ops::RemoteDeviceRevoke>(client, "remote revoke", &RemoteDeviceRevokeRequest { id }, msg).await
         }
     }
 }

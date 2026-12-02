@@ -1,17 +1,12 @@
 //! `cron list|create|edit|delete`.
 
-use clap::{ArgAction, ArgGroup, Args, Subcommand};
+use clap::{ArgAction, ArgGroup, Subcommand};
 use vibevalley_protocol::{Cron, CronDeleteInput, CronRequest, CronUpdateInput, CronWhen, CronWhenDaily, CronWhenEvery, CronWhenExpr, CronWhenOnce, ops};
 
 use crate::client::{Client, Done, Failure};
-use crate::output::{line, one_line};
+use crate::output::{line, list_op_empty, mutate_msg, mutate_op, one_line, subcommand_group};
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct CronCmd {
-    #[command(subcommand)]
-    pub action: CronAction,
-}
+subcommand_group!(CronCmd => CronAction);
 
 #[derive(Debug, Subcommand)]
 pub enum CronAction {
@@ -105,11 +100,7 @@ fn parse_at(raw: &str) -> Result<i64, Failure> {
 
 pub async fn run(client: &Client, cmd: CronCmd) -> Done {
     match cmd.action {
-        CronAction::List => {
-            let crons = client.ask::<ops::CronList>(&()).await?;
-            client.output.show(&crons, |cs| cs.iter().map(cron_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
-        }
+        CronAction::List => list_op_empty::<ops::CronList, _>(client, "", cron_line).await,
         CronAction::Create {
             name,
             words,
@@ -132,7 +123,7 @@ pub async fn run(client: &Client, cmd: CronCmd) -> Done {
                     at: parse_at(&at.unwrap_or_default())?,
                 })
             };
-            let request = CronRequest {
+            let req = CronRequest {
                 name,
                 text: words.join(" "),
                 when,
@@ -141,21 +132,19 @@ pub async fn run(client: &Client, cmd: CronCmd) -> Done {
                 repo,
                 tz: None,
             };
-            client.mutate::<ops::CronCreate>("cron create", &request, cron_line).await
+            mutate_op::<ops::CronCreate>(client, "cron create", &req, cron_line).await
         }
         CronAction::Edit { cron, enabled } => {
-            let id = cron.clone();
-            let request = CronUpdateInput {
+            let msg = format!("updated {cron}");
+            let req = CronUpdateInput {
                 id: cron,
                 enabled: Some(enabled),
             };
-            client.mutate::<ops::CronUpdate>("cron edit", &request, |_| format!("updated {id}")).await
+            mutate_msg::<ops::CronUpdate>(client, "cron edit", &req, msg).await
         }
         CronAction::Delete { cron } => {
-            let id = cron.clone();
-            client
-                .mutate::<ops::CronDelete>("cron delete", &CronDeleteInput { id: cron }, |_| format!("deleted {id}"))
-                .await
+            let msg = format!("deleted {cron}");
+            mutate_msg::<ops::CronDelete>(client, "cron delete", &CronDeleteInput { id: cron }, msg).await
         }
     }
 }

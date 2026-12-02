@@ -30,7 +30,6 @@ parking_lot = { workspace = true }
 percent-encoding = { workspace = true }
 quick-xml = { workspace = true }
 regex = { workspace = true }
-reqwest = { workspace = true }
 rmcp = { version = "3.12.0", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest-tls-no-provider"] }
 rquickjs = { workspace = true }
 rustls = { workspace = true }

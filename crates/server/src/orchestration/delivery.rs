@@ -12,11 +12,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use tokio::sync::broadcast;
-use tokio::task::JoinHandle as TaskHandle;
 use tokio_util::sync::CancellationToken;
 use vibevalley_core::SliceMask;
+use vibevalley_kit::broadcast::subscribe_loop_resync;
 use vibevalley_kit::queue::{KeyedLane, LaneConfig};
+use vibevalley_kit::schedule::ScheduledHandle;
 use vibevalley_protocol::{ParticipantId, SubjectKind};
 
 use super::issue_chat::IssueChat;
@@ -171,7 +171,7 @@ pub struct DeliveryRouter {
     core: Arc<RouterCore>,
     cancel: CancellationToken,
     lane: KeyedLane<ParticipantId, DeliveryWork, DeliveryHandler>,
-    coordinator: Mutex<Option<TaskHandle<()>>>,
+    coordinator: Mutex<Option<ScheduledHandle>>,
 }
 
 impl DeliveryRouter {
@@ -183,7 +183,7 @@ impl DeliveryRouter {
         orchestrator: Arc<Orchestrator>,
         orchestrator_listens: bool,
     ) -> Arc<Self> {
-        let mut dispatches = channel.subscribe_dispatches();
+        let dispatches = channel.subscribe_dispatches();
         let cancel = ctx.task.child_token();
         let core = Arc::new(RouterCore {
             ctx: ctx.clone(),
@@ -217,36 +217,40 @@ impl DeliveryRouter {
         let router = Arc::new(Self {
             channel,
             core,
-            cancel: cancel.clone(),
+            cancel,
             lane,
             coordinator: Mutex::new(None),
         });
 
-        let weak = Arc::downgrade(&router);
-        let task_cancel = cancel;
-        let coordinator = ctx.spawn("delivery.router", async move {
-            let Some(boot) = weak.upgrade() else { return };
-            boot.replay_pending_async().await;
-            loop {
-                let next = tokio::select! {
-                    biased;
-                    _ = task_cancel.cancelled() => return,
-                    res = dispatches.recv() => res,
-                };
-                let Some(router) = weak.upgrade() else { return };
-                if router.cancel.is_cancelled() {
-                    return;
-                }
-                match next {
-                    Ok(dispatched) => router.enqueue_batch_async(dispatched).await,
-                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                        tracing::warn!(skipped, "delivery router broadcast lagged; replaying pending deliveries");
-                        router.replay_pending_async().await;
+        let weak_resync = Arc::downgrade(&router);
+        let weak_item = Arc::downgrade(&router);
+        let coordinator = subscribe_loop_resync(
+            &ctx.task,
+            "delivery.router",
+            dispatches,
+            move || {
+                let weak = weak_resync.clone();
+                async move {
+                    let Some(router) = weak.upgrade() else { return false };
+                    if router.cancel.is_cancelled() {
+                        return false;
                     }
-                    Err(broadcast::error::RecvError::Closed) => return,
+                    router.replay_pending_async().await;
+                    !router.cancel.is_cancelled()
                 }
-            }
-        });
+            },
+            move |dispatched| {
+                let weak = weak_item.clone();
+                async move {
+                    let Some(router) = weak.upgrade() else { return false };
+                    if router.cancel.is_cancelled() {
+                        return false;
+                    }
+                    router.enqueue_batch_async(dispatched).await;
+                    !router.cancel.is_cancelled()
+                }
+            },
+        );
         *router.coordinator.lock() = Some(coordinator);
         router
     }
@@ -314,7 +318,7 @@ impl DeliveryRouter {
         self.lane.close();
         let coordinator = self.coordinator.lock().take();
         if let Some(handle) = coordinator {
-            let _ = tokio::time::timeout(CLOSE_GRACE, handle).await;
+            handle.stop_timeout(CLOSE_GRACE).await;
         }
     }
 }

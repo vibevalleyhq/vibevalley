@@ -24,21 +24,17 @@ async fn reap_orphan_runs_on_boot_async(host: &Arc<dyn RuntimeHost>) -> Result<(
     if active.is_empty() {
         return Ok(());
     }
-    let mut set = tokio::task::JoinSet::new();
-    for (run_id, pgid) in active {
-        set.spawn(async move {
-            let reaped = vibevalley_oar::reap_orphan_process_group(pgid, std::time::Duration::from_secs(2)).await;
-            (run_id, pgid, reaped)
-        });
-    }
-    while let Some(res) = set.join_next().await {
-        if let Ok((run_id, pgid, reaped)) = res {
-            if reaped {
-                tracing::warn!(run_id = %run_id, pgid, "reaped orphan oar process group on startup");
-            }
-            if let Err(err) = host.session_run_set_pgid(&run_id, None).await {
-                tracing::warn!(run_id = %run_id, pgid, error = %err, "failed to clear reaped run pgid");
-            }
+    let results = vibevalley_kit::task::map_bounded(8, active, |(run_id, pgid)| async move {
+        let reaped = vibevalley_oar::reap_orphan_process_group(pgid, std::time::Duration::from_secs(2)).await;
+        (run_id, pgid, reaped)
+    })
+    .await;
+    for (run_id, pgid, reaped) in results {
+        if reaped {
+            tracing::warn!(run_id = %run_id, pgid, "reaped orphan oar process group on startup");
+        }
+        if let Err(err) = host.session_run_set_pgid(&run_id, None).await {
+            tracing::warn!(run_id = %run_id, pgid, error = %err, "failed to clear reaped run pgid");
         }
     }
     Ok(())

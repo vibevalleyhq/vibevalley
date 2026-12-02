@@ -24,4 +24,4 @@ pub use schema::{
 };
 pub use seq::{DEFAULT_SEQ_TABLE, SeqAllocator, SeqError, ensure_seq_table_sql, next_seq_sql};
 pub use telemetry::{DEFAULT_SLOW_QUERY_THRESHOLD, QueryMetrics, QueryStatsSnapshot, redact_sql_literals};
-pub use tx::{PostCommitHooks, run_with_hooks};
+pub use tx::{PostCommitHooks, retry_cas_locked, run_cas_with_hooks, run_with_hooks};

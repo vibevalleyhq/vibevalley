@@ -62,6 +62,16 @@ impl OutboxService {
         Ok(id)
     }
 
+    pub(in crate::service) async fn enqueue_event(&self, event: &vibevalley_core::events::OutboxEvent, now_ms: i64) -> Result<i64, ApiError> {
+        let payload_json = event.serialize_payload_json()?;
+        self.enqueue(event.topic(), &payload_json, now_ms).await
+    }
+
+    pub(in crate::service) async fn enqueue_event_in_tx(&self, tx: &Tx, event: &vibevalley_core::events::OutboxEvent, now_ms: i64) -> Result<i64, ApiError> {
+        let payload_json = event.serialize_payload_json()?;
+        self.enqueue_in_tx(tx, event.topic(), &payload_json, now_ms).await
+    }
+
     /// Requeues any rows left in `processing` from an unclean shutdown back to `pending`.
     pub async fn recover_processing(&self, now_ms: i64) -> Result<u64, ApiError> {
         self.db.sql_outbox().recover_processing(now_ms).await.map_err(|e| DbError::from(e).into())
