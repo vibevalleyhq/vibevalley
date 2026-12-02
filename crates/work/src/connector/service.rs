@@ -4,10 +4,11 @@ use std::time::Duration;
 
 use vibevalley_core::error::refused;
 use vibevalley_i18n::t;
+use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxDispatcherConfig, OutboxRetryPolicy};
 use vibevalley_protocol::{ApiError, BizCode, ConnectorID, ConnectorLogin, ConnectorStatus, Op, ops};
 
 use super::adapter::{App, ConnectorHost, ConnectorStore};
-use super::bridge::{Bridge, Env};
+use super::bridge::{Bridge, Env, OUTBOX_IDLE_POLL};
 use super::{feishu, qq, weixin};
 
 /// How long a message in or out is kept after it went through, for a reply to point at.
@@ -95,8 +96,12 @@ impl Connector {
         let env = Arc::new(Env {
             store,
             host,
-            retry_first: options.retry_first,
-            retry_most: options.retry_most,
+            outbox: OutboxDispatcherConfig {
+                retry_policy: OutboxRetryPolicy::new(i64::MAX, options.retry_first, options.retry_most),
+                poll_interval: OUTBOX_IDLE_POLL,
+                lease_ms: Some(DEFAULT_OUTBOX_LEASE_MS),
+                ..Default::default()
+            },
             reconnect: options.reconnect,
             moment: options.moment,
             closing: AtomicBool::new(false),
