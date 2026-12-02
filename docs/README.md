@@ -47,6 +47,7 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | [concept-map.md](docs/reference/concept-map.md) | 概念在各层的名字：农场里、界面、协议、HTTP、服务端、存储、oar |
 | [capabilities.md](docs/reference/capabilities.md) | 每个接口谁能调；`scripts/gen/capabilities.ts` 写出 |
 | [primitives.md](docs/reference/primitives.md) | TS 地基文件夹导出的共用原语和一句话说明；写帮手之前先查；`scripts/gen/primitives.ts` 写出 |
+| [nsh-memory-issues.md](docs/upstream/nsh-memory-issues.md) | 上游 `nsh`（0.7.1）四处内存与分配问题的最小复现、根因与建议修法（#242） |
 
 设计系统与界面架构（`design/`）：
 

@@ -431,8 +431,8 @@ impl DebugKit {
             "channel": vibevalley_protocol::home::current_channel().as_str(),
             "status": self.setting.status(),
         });
-        let logs_payload = collect_diagnostic_logs(&self.home);
-        let crashes_payload = collect_diagnostic_crashes(&self.home);
+        let logs_payload = collect_diagnostic_logs(&self.home).await;
+        let crashes_payload = collect_diagnostic_crashes(&self.home).await;
         let payloads = BundlePayloads {
             overview_json: ser(serde_json::to_string(&overview))?,
             routes_json: ser(serde_json::to_string(&routes))?,
@@ -451,8 +451,8 @@ impl DebugKit {
     }
 }
 
-fn read_tail_lines(path: &std::path::Path, max_lines: usize) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+async fn read_tail_lines(path: &std::path::Path, max_lines: usize) -> Vec<String> {
+    let Ok(text) = tokio::fs::read_to_string(path).await else {
         return Vec::new();
     };
     let all: Vec<&str> = text.lines().collect();
@@ -460,29 +460,29 @@ fn read_tail_lines(path: &std::path::Path, max_lines: usize) -> Vec<String> {
     all[start..].iter().map(|s| (*s).to_owned()).collect()
 }
 
-fn collect_diagnostic_logs(home: &std::path::Path) -> serde_json::Value {
+async fn collect_diagnostic_logs(home: &std::path::Path) -> serde_json::Value {
     let logs_dir = home.join("logs");
+    let server_tail = read_tail_lines(&logs_dir.join("server.log"), 400).await;
+    let desktop_tail = read_tail_lines(&logs_dir.join("desktop.log"), 400).await;
     serde_json::json!({
         "recent": vibevalley_kit::trace::recent_lines(),
-        "serverLogTail": read_tail_lines(&logs_dir.join("server.log"), 400),
-        "desktopLogTail": read_tail_lines(&logs_dir.join("desktop.log"), 400),
+        "serverLogTail": server_tail,
+        "desktopLogTail": desktop_tail,
     })
 }
 
-fn collect_diagnostic_crashes(home: &std::path::Path) -> serde_json::Value {
+async fn collect_diagnostic_crashes(home: &std::path::Path) -> serde_json::Value {
     let mut files = vibevalley_kit::trace::list_crash_reports(home);
     let total = files.len();
     let keep_from = files.len().saturating_sub(3);
-    let recent: Vec<serde_json::Value> = files
-        .drain(keep_from..)
-        .map(|path| {
-            let body = std::fs::read_to_string(&path).unwrap_or_default();
-            serde_json::json!({
-                "file": path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
-                "body": body,
-            })
-        })
-        .collect();
+    let mut recent = Vec::new();
+    for path in files.drain(keep_from..) {
+        let body = tokio::fs::read_to_string(&path).await.unwrap_or_default();
+        recent.push(serde_json::json!({
+            "file": path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+            "body": body,
+        }));
+    }
     serde_json::json!({
         "total": total,
         "recent": recent,
