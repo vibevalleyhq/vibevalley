@@ -106,7 +106,7 @@ async fn relaunch_bundled_app() -> Result<bool, String> {
     let Some(bundle) = bundled_app_root_from(exe.as_deref()) else {
         return Ok(false);
     };
-    let status = tokio::process::Command::new("/usr/bin/open")
+    let status = vibevalley_kit::process::command("/usr/bin/open")
         .arg("-n")
         .arg(&bundle)
         .status()

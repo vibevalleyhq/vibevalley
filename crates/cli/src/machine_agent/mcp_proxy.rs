@@ -5,16 +5,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::Router;
-use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
-use axum::response::{IntoResponse, Response};
-use axum::routing::post;
 use parking_lot::Mutex;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
+use vibevalley_kit::web::Router;
+use vibevalley_kit::web::extract::{DefaultBodyLimit, State};
+use vibevalley_kit::web::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use vibevalley_kit::web::response::{IntoResponse, Response};
+use vibevalley_kit::web::routing::post;
 use vibevalley_protocol::{MachineMcpRequest, MachineMcpResponse, MachineWireFrame};
 
 use super::transport::TransportSlot;
@@ -72,7 +72,9 @@ impl LocalMcpProxy {
             .with_state(state);
 
         tokio::spawn(async move {
-            let _ = axum::serve(listener, app).with_graceful_shutdown(loop_cancel.cancelled_owned()).await;
+            let _ = vibevalley_kit::web::serve(listener, app)
+                .with_graceful_shutdown(loop_cancel.cancelled_owned())
+                .await;
         });
 
         Ok(Self { url, cancel, _cancel_guard })
@@ -187,8 +189,8 @@ async fn handle_mcp(State(state): State<ProxyState>, uri: Uri, headers: HeaderMa
 
 #[cfg(test)]
 mod tests {
-    use axum::body::to_bytes;
     use tokio::sync::mpsc;
+    use vibevalley_kit::web::body::to_bytes;
 
     use super::*;
 

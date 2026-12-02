@@ -1,0 +1,25 @@
+id: no-mac-rt-handle
+language: Rust
+severity: error
+message: "Direct `rt::handle(...)` and `tokio::runtime::Handle::{current,try_current}()` are forbidden in `apps/mac`; use async `Server::call_with_async` or GPUI `cx.spawn`."
+files:
+  - "apps/mac/src/**/*.rs"
+ignores:
+  - "**/tests.rs"
+  - "**/*_tests.rs"
+  - "**/tests/**"
+rule:
+  any:
+    - pattern: "vibevalley_kit::rt::handle($$$)"
+    - pattern: "rt::handle($$$)"
+    - pattern: "tokio::runtime::Handle::current()"
+    - pattern: "tokio::runtime::Handle::try_current()"
+    - pattern: "Handle::current()"
+    - pattern: "Handle::try_current()"
+  not:
+    inside:
+      kind: mod_item
+      stopBy: end
+      follows:
+        kind: attribute_item
+        regex: "cfg\\(test\\)"

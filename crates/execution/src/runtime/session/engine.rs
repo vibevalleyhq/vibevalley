@@ -419,14 +419,8 @@ impl SessionEngine {
     pub async fn report_async(&self, session: &str, report: &Report) -> Result<()> {
         let path = self.report_path(session);
         let failed = |e: &dyn std::fmt::Display| RuntimeError::Other(format!("the report for {session}: {e}"));
-        if let Some(dir) = path.parent() {
-            tokio::fs::create_dir_all(dir).await.map_err(|e| failed(&e))?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        tokio::fs::write(&tmp, serde_json::to_vec(report).map_err(|e| failed(&e))?)
-            .await
-            .map_err(|e| failed(&e))?;
-        tokio::fs::rename(tmp, path).await.map_err(|e| failed(&e))
+        let bytes = serde_json::to_vec(report).map_err(|e| failed(&e))?;
+        vibevalley_kit::fs::write_atomic(&path, &bytes).await.map_err(|e| failed(&e))
     }
 
     /// Where helpers reach the farm's MCP door (`http://<addr>/mcp`); a helper

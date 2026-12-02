@@ -8,13 +8,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use axum::Router;
-use axum::body::Bytes;
-use axum::extract::State;
-use axum::extract::ws::{Message as AxumWsMessage, WebSocket, WebSocketUpgrade};
-use axum::http::{HeaderMap, Method, StatusCode as AxumStatusCode, Uri, header};
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -27,6 +20,13 @@ use vibevalley_cli::machine_agent::session::{EVENT_RING_CAPACITY, EventRingBuffe
 use vibevalley_cli::machine_agent::{
     MACHINE_AUTH_FILE, MachineAgent, MachineAgentConfig, MachineAuthConfig, Secret, load_machine_auth, machine_ws_url, save_machine_auth,
 };
+use vibevalley_kit::web::Router;
+use vibevalley_kit::web::body::Bytes;
+use vibevalley_kit::web::extract::State;
+use vibevalley_kit::web::extract::ws::{Message as AxumWsMessage, WebSocket, WebSocketUpgrade};
+use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode as AxumStatusCode, Uri, header};
+use vibevalley_kit::web::response::{IntoResponse, Response};
+use vibevalley_kit::web::routing::get;
 use vibevalley_oar::scripted::{Script, ScriptedRuntime, Step};
 use vibevalley_oar::{Event, EventKind, McpServer, Registry};
 use vibevalley_protocol::{
@@ -402,17 +402,17 @@ fn machine_agent_local_mcp_proxy_and_permission_respond_round_trip() {
                 .ok_or_else(|| "missing authorization header on local McpServer".to_string())?;
 
             let (status, body) = vibevalley_kit::rt::block_on(async {
-                let http = reqwest::Client::builder().no_proxy().build().unwrap();
+                let http = vibevalley_kit::http::loopback_client();
                 let resp = http
                     .post(url)
                     .header("content-type", "application/json")
                     .header("authorization", auth_header)
-                    .body(r#"{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}"#)
+                    .body_text(r#"{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}"#)
                     .send()
                     .await
                     .map_err(|e| format!("local MCP POST failed: {e}"))?;
-                let status = resp.status().as_u16();
-                let body = resp.text().await.map_err(|e| e.to_string())?;
+                let status = resp.status();
+                let body = resp.text_bounded(1024 * 1024).await.map_err(|e| e.to_string())?;
                 Ok::<_, String>((status, body))
             })?;
             Ok(vec![
@@ -804,7 +804,7 @@ fn cli_machine_list_and_machine_up_pair_exchange_persistence_and_ephemeral() {
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
         tokio::spawn(async move {
-            let _ = axum::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
+            let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
         });
         (format!("http://{addr}"), guard)
     });
@@ -987,31 +987,28 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
             .unwrap();
 
         let base_url = proxy.url().trim_end_matches("/mcp").to_string();
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let client = vibevalley_kit::http::loopback_client();
 
         // 404 on unknown path, 405 on non-POST method, 413 on payload > 16 MiB.
-        let r404 = client.post(format!("{base_url}/other")).body("{}").send().await.unwrap();
-        assert_eq!(r404.status().as_u16(), 404);
+        let r404 = client.post(format!("{base_url}/other")).body_text("{}").send().await.unwrap();
+        assert_eq!(r404.status(), 404);
 
         let r405 = client.get(proxy.url()).send().await.unwrap();
-        assert_eq!(r405.status().as_u16(), 405);
+        assert_eq!(r405.status(), 405);
 
         let oversize = vec![b'a'; 16 * 1024 * 1024 + 1];
-        let r413 = client.post(proxy.url()).body(oversize).send().await.unwrap();
-        assert_eq!(r413.status().as_u16(), 413);
+        let r413 = client.post(proxy.url()).body_bytes(oversize).send().await.unwrap();
+        assert_eq!(r413.status(), 413);
         assert!(pending.lock().is_empty());
 
         // 503 with JSON-RPC error when machine WS transport is disconnected; pending map cleaned up.
-        let r503 = client.post(proxy.url()).body("{}").send().await.unwrap();
-        assert_eq!(r503.status().as_u16(), 503);
+        let r503 = client.post(proxy.url()).body_text("{}").send().await.unwrap();
+        assert_eq!(r503.status(), 503);
         assert!(
-            r503.headers()
-                .get("content-type")
-                .and_then(|v| v.to_str().ok())
-                .is_some_and(|v| v.starts_with("application/json")),
+            r503.header("content-type").is_some_and(|v| v.starts_with("application/json")),
             "expected application/json content-type on 503 disconnect"
         );
-        assert!(r503.text().await.unwrap().contains("machine websocket disconnected"));
+        assert!(r503.text_bounded(1024 * 1024).await.unwrap().contains("machine websocket disconnected"));
         assert!(pending.lock().is_empty());
 
         // Connect mock transport channel to exercise 200, 202, bearer fallback/override, 502, and shutdown 503.
@@ -1019,7 +1016,7 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         transport.install(tx);
 
         // 1. Default session token fallback + query string preservation + 202 empty content-type fallback.
-        let req_fut = client.post(format!("{}?v=1", proxy.url())).body(r#"{"jsonrpc":"2.0"}"#).send();
+        let req_fut = client.post(format!("{}?v=1", proxy.url())).body_text(r#"{"jsonrpc":"2.0"}"#).send();
         let responder = async {
             let MachineWireFrame::MachineMcpRequest(req) = rx.recv().await.unwrap() else {
                 panic!("expected MachineMcpRequest");
@@ -1040,18 +1037,15 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         };
         let (resp202, ()) = tokio::join!(req_fut, responder);
         let resp202 = resp202.unwrap();
-        assert_eq!(resp202.status().as_u16(), 202);
-        assert_eq!(
-            resp202.headers().get("content-type").and_then(|v| v.to_str().ok()),
-            Some("application/json; charset=utf-8")
-        );
+        assert_eq!(resp202.status(), 202);
+        assert_eq!(resp202.header("content-type"), Some("application/json; charset=utf-8"));
         assert!(pending.lock().is_empty());
 
         // 2. Bearer override + 200 OK.
         let req_fut = client
             .post(proxy.url())
             .header("authorization", "Bearer override-tok")
-            .body(r#"{"id":1}"#)
+            .body_text(r#"{"id":1}"#)
             .send();
         let responder = async {
             let MachineWireFrame::MachineMcpRequest(req) = rx.recv().await.unwrap() else {
@@ -1070,12 +1064,12 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         };
         let (resp200, ()) = tokio::join!(req_fut, responder);
         let resp200 = resp200.unwrap();
-        assert_eq!(resp200.status().as_u16(), 200);
-        assert_eq!(resp200.text().await.unwrap(), r#"{"ok":true}"#);
+        assert_eq!(resp200.status(), 200);
+        assert_eq!(resp200.text_bounded(1024 * 1024).await.unwrap(), r#"{"ok":true}"#);
         assert!(pending.lock().is_empty());
 
         // 3. 502 Bad Gateway when upstream drops the response sender without sending.
-        let req_fut = client.post(proxy.url()).body("{}").send();
+        let req_fut = client.post(proxy.url()).body_text("{}").send();
         let dropper = async {
             let MachineWireFrame::MachineMcpRequest(req) = rx.recv().await.unwrap() else {
                 panic!("expected MachineMcpRequest");
@@ -1084,12 +1078,12 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         };
         let (resp502, ()) = tokio::join!(req_fut, dropper);
         let resp502 = resp502.unwrap();
-        assert_eq!(resp502.status().as_u16(), 502);
-        assert_eq!(resp502.text().await.unwrap(), "upstream closed");
+        assert_eq!(resp502.status(), 502);
+        assert_eq!(resp502.text_bounded(1024 * 1024).await.unwrap(), "upstream closed");
         assert!(pending.lock().is_empty());
 
         // 4. 503 when proxy shuts down while a request is in flight; pending map cleaned up.
-        let req_fut = client.post(proxy.url()).body("{}").send();
+        let req_fut = client.post(proxy.url()).body_text("{}").send();
         let canceller = async {
             let MachineWireFrame::MachineMcpRequest(_req) = rx.recv().await.unwrap() else {
                 panic!("expected MachineMcpRequest");
@@ -1098,8 +1092,8 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         };
         let (resp_shutdown, ()) = tokio::join!(req_fut, canceller);
         let resp_shutdown = resp_shutdown.unwrap();
-        assert_eq!(resp_shutdown.status().as_u16(), 503);
-        assert_eq!(resp_shutdown.text().await.unwrap(), "proxy shutting down");
+        assert_eq!(resp_shutdown.status(), 503);
+        assert_eq!(resp_shutdown.text_bounded(1024 * 1024).await.unwrap(), "proxy shutting down");
         assert!(pending.lock().is_empty());
     });
 }

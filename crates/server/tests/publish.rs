@@ -429,11 +429,11 @@ fn pull_request_issue_mandates_records_and_completes_cleanly() {
 async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_credentials() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use axum::Json;
-    use axum::extract::State;
-    use axum::http::{HeaderMap, StatusCode};
-    use axum::routing::{get, post, put};
     use tokio_util::sync::CancellationToken;
+    use vibevalley_kit::web::Json;
+    use vibevalley_kit::web::extract::State;
+    use vibevalley_kit::web::http::{HeaderMap, StatusCode};
+    use vibevalley_kit::web::routing::{get, post, put};
     use vibevalley_protocol::{BizCode, PublishPlatform, PullRequestState};
     use vibevalley_server::Config;
     use vibevalley_server::app::{Overrides, create_app_with_overrides};
@@ -446,7 +446,7 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
 
     vibevalley_i18n::set_locale("en");
     let state = MockPrState::default();
-    let router = axum::Router::new()
+    let router = vibevalley_kit::web::Router::new()
         .route(
             "/repos/acme/farm",
             get(|| async {
@@ -514,7 +514,9 @@ async fn github_token_direct_rest_creates_refreshes_merges_and_errors_without_cr
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
     tokio::spawn(async move {
-        let _ = axum::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
+        let _ = vibevalley_kit::web::serve(listener, router)
+            .with_graceful_shutdown(cancel.cancelled_owned())
+            .await;
     });
     let base_url = format!("http://{addr}");
 

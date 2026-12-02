@@ -1,0 +1,28 @@
+id: no-raw-tokio-command
+language: Rust
+severity: error
+message: "Direct `tokio::process::Command::new(...)` is forbidden here; use `vibevalley_kit::process::command(...)` for `kill_on_drop(true)`, timeout, cancellation, and bounded output capture."
+files:
+  - "crates/server/src/**/*.rs"
+  - "crates/work/src/**/*.rs"
+  - "crates/execution/src/**/*.rs"
+  - "crates/note/src/**/*.rs"
+  - "crates/farm/src/**/*.rs"
+  - "crates/media/src/**/*.rs"
+  - "apps/mac/src/update/**/*.rs"
+  - "apps/mac/src/shell/**/*.rs"
+ignores:
+  - "**/tests.rs"
+  - "**/*_tests.rs"
+  - "**/tests/**"
+  - "crates/server/src/fake/**"
+rule:
+  any:
+    - pattern: "tokio::process::Command::new($$$)"
+  not:
+    inside:
+      kind: mod_item
+      stopBy: end
+      follows:
+        kind: attribute_item
+        regex: "cfg\\(test\\)"

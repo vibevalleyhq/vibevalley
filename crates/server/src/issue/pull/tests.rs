@@ -353,17 +353,17 @@ async fn pull_background_poller_preserves_pull_poll_span_and_stops_on_runtime_sh
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fetch_snapshot_uses_github_rest_api_for_checks_and_errors_without_credentials() {
-    use axum::Json;
-    use axum::routing::get;
     use serde_json::json;
     use tokio_util::sync::CancellationToken;
+    use vibevalley_kit::web::Json;
+    use vibevalley_kit::web::routing::get;
 
     use super::publish::HostRunner;
     use crate::repo::GitHubRest;
     use crate::setting::Secret;
 
     vibevalley_i18n::set_locale("en");
-    let router = axum::Router::new()
+    let router = vibevalley_kit::web::Router::new()
         .route(
             "/repos/acme/demo/pulls/12",
             get(|| async {
@@ -400,7 +400,9 @@ async fn fetch_snapshot_uses_github_rest_api_for_checks_and_errors_without_crede
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
     tokio::spawn(async move {
-        let _ = axum::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
+        let _ = vibevalley_kit::web::serve(listener, router)
+            .with_graceful_shutdown(cancel.cancelled_owned())
+            .await;
     });
 
     let missing_gh = HostRunner::Custom(Arc::new(|_| Answer {

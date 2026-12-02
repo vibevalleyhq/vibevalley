@@ -56,7 +56,7 @@ fn git(cwd: &Path, args: &[&str]) -> String {
 
 fn call(listener: &vibevalley_server::gateway::http::Listener, op: &str, input: Value) -> Value {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
+    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
     let response = client
         .post(format!("{}/api/v1/{}", listener.url(), op.replace('.', "/")))
         .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
@@ -84,7 +84,7 @@ fn config(home: &Path, model: Arc<Model>, clock: SharedClock) -> Config {
             _ => None,
         }).ok_or("missing MCP door")?;
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::blocking::Client::builder().no_proxy().build().map_err(|e| e.to_string())?;
+        let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().map_err(|e| e.to_string())?;
         let mut request = client.post(url);
         for (name, value) in headers { request = request.header(name, value); }
         let response = request.json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {

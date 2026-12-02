@@ -10,7 +10,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use parking_lot::{Mutex, RwLock};
@@ -33,7 +33,7 @@ static VDP_ENABLED: AtomicBool = AtomicBool::new(false);
 static VDP_LOG_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn now_millis() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    vibevalley_kit::time::now_ms()
 }
 
 /// Parses `--remote-debugging-port=<port>` / `--remote-debugging-port <port>` from CLI args,

@@ -11,10 +11,7 @@ pub(crate) struct SseEvent {
 }
 
 pub(crate) struct SseDecoder {
-    pending: Vec<u8>,
-    event: Option<String>,
-    data: Vec<String>,
-    size: usize,
+    inner: vibevalley_kit::http::SseDecoder,
     max: usize,
 }
 
@@ -22,67 +19,35 @@ impl SseDecoder {
     /// `max` caps one event's data and one unfinished line.
     pub fn new(max: usize) -> Self {
         Self {
-            pending: Vec::new(),
-            event: None,
-            data: Vec::new(),
-            size: 0,
+            inner: vibevalley_kit::http::SseDecoder::with_max_line_bytes(max),
             max,
         }
     }
 
     pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<SseEvent>, Error> {
-        self.pending.extend_from_slice(bytes);
-        let mut out = Vec::new();
-        while let Some(at) = self.pending.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = self.pending.drain(..=at).collect();
-            let line = String::from_utf8(line).map_err(|_| Error::decode("an event-stream line is not UTF-8"))?;
-            self.line(line.trim_end_matches(['\n', '\r']), &mut out)?;
-        }
-        if self.pending.len() > self.max {
-            return Err(Error::decode("an event-stream line is too long"));
+        let events = self.inner.push_chunk(bytes).map_err(|_| Error::decode("an event-stream line is too long"))?;
+        let mut out = Vec::with_capacity(events.len());
+        for ev in events {
+            if ev.data.len() > self.max {
+                return Err(Error::decode("an event-stream event is too large"));
+            }
+            if !ev.data.is_empty() {
+                out.push(SseEvent {
+                    event: ev.event,
+                    data: ev.data,
+                });
+            }
         }
         Ok(out)
     }
 
     /// The event left open when the body ends without a blank line.
     pub fn finish(&mut self) -> Option<SseEvent> {
-        let mut out = Vec::new();
-        if !self.pending.is_empty() {
-            let line = String::from_utf8_lossy(&std::mem::take(&mut self.pending)).into_owned();
-            let _ = self.line(line.trim_end_matches('\r'), &mut out);
-        }
-        let _ = self.line("", &mut out);
-        out.pop()
-    }
-
-    fn line(&mut self, line: &str, out: &mut Vec<SseEvent>) -> Result<(), Error> {
-        if line.is_empty() {
-            if !self.data.is_empty() {
-                out.push(SseEvent {
-                    event: self.event.take(),
-                    data: std::mem::take(&mut self.data).join("\n"),
-                });
-            }
-            self.event = None;
-            self.size = 0;
-            return Ok(());
-        }
-        if line.starts_with(':') {
-            return Ok(());
-        }
-        let (field, value) = line.split_once(':').map_or((line, ""), |(f, v)| (f, v.strip_prefix(' ').unwrap_or(v)));
-        match field {
-            "event" => self.event = Some(value.to_owned()),
-            "data" => {
-                self.size += value.len();
-                if self.size > self.max {
-                    return Err(Error::decode("an event-stream event is too large"));
-                }
-                self.data.push(value.to_owned());
-            }
-            _ => {}
-        }
-        Ok(())
+        let mut events = self.inner.finish().ok()?;
+        events.pop().filter(|ev| !ev.data.is_empty() && ev.data.len() <= self.max).map(|ev| SseEvent {
+            event: ev.event,
+            data: ev.data,
+        })
     }
 }
 

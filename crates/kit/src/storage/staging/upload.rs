@@ -2,12 +2,15 @@
 //! computing SHA-256 on the fly, rejects oversized/empty/invalid streams cleanly,
 //! and removes leftover `.tmp` files on startup.
 
+use std::fmt;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+
+use crate::core::time::{SharedClock, system_clock};
 
 const DEFAULT_TEMP_PREFIX: &str = ".tmp-";
 const DEFAULT_CHUNK_BYTES: usize = 64 * 1024;
@@ -104,10 +107,20 @@ pub enum StageError {
 }
 
 /// Directory-scoped bounded staging area creating `.tmp-*` files and sweeping stale leftovers.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct StagingArea {
     root: PathBuf,
     temp_prefix: String,
+    clock: SharedClock,
+}
+
+impl fmt::Debug for StagingArea {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StagingArea")
+            .field("root", &self.root)
+            .field("temp_prefix", &self.temp_prefix)
+            .finish_non_exhaustive()
+    }
 }
 
 impl StagingArea {
@@ -115,6 +128,7 @@ impl StagingArea {
         Self {
             root: root.into(),
             temp_prefix: DEFAULT_TEMP_PREFIX.to_owned(),
+            clock: system_clock(),
         }
     }
 
@@ -122,7 +136,13 @@ impl StagingArea {
         Self {
             root: root.into(),
             temp_prefix: prefix.into(),
+            clock: system_clock(),
         }
+    }
+
+    pub fn with_clock(mut self, clock: SharedClock) -> Self {
+        self.clock = clock;
+        self
     }
 
     pub fn root(&self) -> &Path {
@@ -283,7 +303,7 @@ impl StagingArea {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(0),
             Err(err) => return Err(err),
         };
-        let now = SystemTime::now();
+        let now = UNIX_EPOCH + Duration::from_millis(self.clock.now_ms().max(0) as u64);
         let mut removed = 0u64;
         while let Some(entry) = rd.next_entry().await? {
             let name = entry.file_name();
@@ -385,5 +405,32 @@ mod tests {
             })
             .unwrap_err();
         assert!(matches!(err, StageError::Rejected(_)));
+    }
+
+    #[tokio::test]
+    async fn cleanup_stale_older_than_uses_injected_manual_clock() {
+        use crate::core::time::ManualClock;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = dir.path().join(".tmp-clock");
+        tokio::fs::write(&tmp, b"stale").await.unwrap();
+        let mtime_ms = tokio::fs::metadata(&tmp)
+            .await
+            .unwrap()
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+
+        let clock = Arc::new(ManualClock::new(mtime_ms + 500));
+        let area = StagingArea::new(dir.path()).with_clock(clock.clone());
+        assert_eq!(area.cleanup_stale_older_than_async(Some(Duration::from_secs(60))).await.unwrap(), 0);
+        assert!(tmp.is_file());
+
+        clock.advance(Duration::from_secs(60));
+        assert_eq!(area.cleanup_stale_older_than_async(Some(Duration::from_secs(60))).await.unwrap(), 1);
+        assert!(!tmp.exists());
     }
 }

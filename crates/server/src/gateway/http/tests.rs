@@ -2,11 +2,11 @@ use std::io::{self, BufRead, BufReader, Read};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::{Body, Bytes};
-use axum::http::{HeaderMap, StatusCode};
 use futures_util::StreamExt as _;
 use serde_json::{Value, json};
 use tokio_util::io::{StreamReader, SyncIoBridge};
+use vibevalley_kit::web::body::{Body, Bytes};
+use vibevalley_kit::web::http::HeaderMap;
 use vibevalley_protocol::{ApiError, BizCode, Envelope, Issue, SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE, SliceKind};
 
 use crate::context::SliceSubscription;
@@ -22,20 +22,20 @@ fn start() -> (Arc<FakeServer>, Listener) {
     (fake, listener)
 }
 
-fn agent() -> reqwest::blocking::Client {
+fn agent() -> vibevalley_kit::http::blocking::Client {
     crate::context::install_tls();
-    reqwest::blocking::Client::builder().no_proxy().build().unwrap()
+    vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap()
 }
 
 fn post(url: &str, body: Value) -> (u16, Value) {
     let res = agent().post(url).json(&body).send().unwrap();
-    let status = res.status().as_u16();
+    let status = res.status();
     (status, serde_json::from_str(&res.text().unwrap()).unwrap())
 }
 
 fn post_with_token(url: &str, token: &str, body: Value) -> (u16, Value) {
     let res = agent().post(url).header("authorization", format!("Bearer {token}")).json(&body).send().unwrap();
-    let status = res.status().as_u16();
+    let status = res.status();
     (status, serde_json::from_str(&res.text().unwrap()).unwrap())
 }
 
@@ -69,7 +69,7 @@ fn loopback_requires_local_token_except_anonymous_health_check() {
     }
     for path in ["/api/v1/slice/board?once=1", "/api/v1/live", "/api/v1/attachment/a1"] {
         let res = agent().get(format!("{}{path}", l.url())).send().unwrap();
-        assert_eq!(res.status().as_u16(), 403, "{path} must reject unauthenticated loopback");
+        assert_eq!(res.status(), 403, "{path} must reject unauthenticated loopback");
     }
     assert!(fake.calls().is_empty(), "unauthenticated loopback must never reach server handlers");
 
@@ -95,7 +95,7 @@ fn loopback_requires_local_token_except_anonymous_health_check() {
         .json(&json!({}))
         .send()
         .unwrap();
-    assert_eq!(cross_origin.status().as_u16(), 403);
+    assert_eq!(cross_origin.status(), 403);
 }
 
 #[test]
@@ -108,17 +108,17 @@ fn refusals_carry_their_http_status_and_bad_bodies_are_invalid_input() {
         .body("{not json")
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 400);
+    assert_eq!(res.status(), 400);
     let body: Value = serde_json::from_str(&res.text().unwrap()).unwrap();
     assert_eq!(body["bizCode"], 100001);
     let res = agent().get(format!("{}/api/v1/issue/list", l.url())).send().unwrap();
-    assert_eq!(res.status().as_u16(), 405);
+    assert_eq!(res.status(), 405);
     let res = agent().get(format!("{}/api/v1/state", l.url())).send().unwrap();
-    assert_eq!(res.status().as_u16(), 405, "/api/v1/state GET must be removed");
+    assert_eq!(res.status(), 405, "/api/v1/state GET must be removed");
     let res = agent().get(format!("{}/chord/ws", l.url())).send().unwrap();
-    assert_eq!(res.status().as_u16(), 404, "/chord/ws must be removed");
+    assert_eq!(res.status(), 404, "/chord/ws must be removed");
     let res = agent().get(format!("{}/nowhere", l.url())).send().unwrap();
-    assert_eq!(res.status().as_u16(), 404);
+    assert_eq!(res.status(), 404);
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn another_sites_page_is_refused() {
         .json(&json!({}))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    assert_eq!(res.status(), 403);
     let res = agent()
         .post(format!("{}/api/v1/issue/list", l.url()))
         .header("authorization", bearer(&l))
@@ -139,7 +139,7 @@ fn another_sites_page_is_refused() {
         .json(&json!({}))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    assert_eq!(res.status(), 403);
     let mut headers = HeaderMap::new();
     headers.insert("host", "192.168.1.5:8787".parse().unwrap());
     assert!(!from_the_farm(&headers));
@@ -277,7 +277,7 @@ fn slice_endpoint_serves_json_snapshots_sse_with_ids_and_resume() {
         .header("authorization", bearer(&l))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 404);
+    assert_eq!(res.status(), 404);
 
     // 2. ?once=1 returns JSON snapshot directly
     let res = agent()
@@ -285,7 +285,7 @@ fn slice_endpoint_serves_json_snapshots_sse_with_ids_and_resume() {
         .header("authorization", bearer(&l))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 200);
+    assert_eq!(res.status(), 200);
     assert!(res.headers().get("content-type").unwrap().to_str().unwrap().contains("application/json"));
     let snap: Value = serde_json::from_str(&res.text().unwrap()).unwrap();
     assert_eq!(snap["seq"], 0);
@@ -298,7 +298,7 @@ fn slice_endpoint_serves_json_snapshots_sse_with_ids_and_resume() {
         .header("accept", "application/json")
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 200);
+    assert_eq!(res.status(), 200);
     let inbox_snap: Value = serde_json::from_str(&res.text().unwrap()).unwrap();
     assert_eq!(inbox_snap["seq"], 0);
     assert!(inbox_snap["items"].is_array());
@@ -366,7 +366,7 @@ fn issue_watch_streams_the_subscription_and_refusals_are_an_empty_404() {
         .header("authorization", bearer(&l))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 404);
+    assert_eq!(res.status(), 404);
     assert_eq!(res.text().unwrap(), "");
 }
 
@@ -382,13 +382,13 @@ fn attachments_are_served_from_the_path_the_server_gives() {
         .header("authorization", bearer(&l))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 200);
+    assert_eq!(res.status(), 200);
     assert_eq!(res.headers().get("content-type").unwrap(), "image/png");
     assert_eq!(res.headers().get("x-content-type-options").unwrap(), "nosniff");
     assert_eq!(res.headers().get("content-security-policy").unwrap(), "sandbox");
     assert_eq!(res.headers().get("accept-ranges").unwrap(), "bytes");
     assert_eq!(res.headers().get("content-disposition").unwrap(), "inline; filename*=UTF-8''shot%20%221%22.png");
-    assert_eq!(res.bytes().unwrap().as_ref(), b"\x89PNG fake");
+    assert_eq!(res.bytes().unwrap().as_slice(), b"\x89PNG fake");
     assert_eq!(fake.calls().last().unwrap(), &("attachment.file".to_string(), json!({ "id": "a1" })));
 
     fake.respond("attachment.file", json!({ "path": dir.path().join("gone"), "type": "image/png" }));
@@ -397,7 +397,7 @@ fn attachments_are_served_from_the_path_the_server_gives() {
         .header("authorization", bearer(&l))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 404);
+    assert_eq!(res.status(), 404);
 }
 
 #[test]
@@ -608,7 +608,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .json(&json!({}))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 401);
+    assert_eq!(res.status(), 401);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Unauthorized.code());
 
     let res = agent()
@@ -617,7 +617,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .json(&json!({}))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 200);
+    assert_eq!(res.status(), 200);
     assert_eq!(fake.last_client().map(|c| c.kind), Some(ClientKind::RemoteDevice));
 
     let (st, body) = post(&format!("{}/api/v1/remote/pair/exchange", remote.url()), json!({}));
@@ -627,14 +627,14 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
     // AuthenticatedQuery: /api/v1/attachment/{id} rejects long-lived ?token= in URL query strings,
     // and accepts short-lived resource-scoped signed URLs (?did=&exp=&sig=).
     let res = agent().get(format!("{}/api/v1/attachment/a1", remote.url())).send().unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    assert_eq!(res.status(), 403);
     let res = agent().get(format!("{}/api/v1/attachment/a1?token=vv_dev_good", remote.url())).send().unwrap();
-    assert_eq!(res.status().as_u16(), 401, "long-lived ?token= must be rejected on media/attachment routes");
+    assert_eq!(res.status(), 401, "long-lived ?token= must be rejected on media/attachment routes");
     let res = agent()
         .get(format!("{}/api/v1/attachment/a1?did=dev_1&exp=9999999999999&sig=bad", remote.url()))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 401);
+    assert_eq!(res.status(), 401);
     let res = agent()
         .get(format!(
             "{}/api/v1/attachment/a1?did=dev_1&exp=9999999999999&sig=sig:/api/v1/attachment/a1:9999999999999",
@@ -642,7 +642,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         ))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 200);
+    assert_eq!(res.status(), 200);
     assert_eq!(res.text().unwrap(), "hello attachment");
 
     // LocalOnly: /mcp rejects on remote listener with JSON BizCode::Forbidden envelope.
@@ -653,7 +653,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .json(&json!({}))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    assert_eq!(res.status(), 403);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
 
     // LocalOnly on /mcp still rejects vv_dev_ bearer tokens on loopback.
@@ -663,24 +663,24 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .json(&json!({}))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    assert_eq!(res.status(), 403);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
 
     // Remote media routes reject missing auth (403), long-lived ?token= (401), and cross-origin loopback (403),
     // and proceed past auth with valid remote client Bearer or signed URL (reaching media_input/speech port check).
     let res = agent().get(format!("{}/api/v1/media/input/{media_id}/content", remote.url())).send().unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    assert_eq!(res.status(), 403);
     let res = agent()
         .get(format!("{}/api/v1/media/input/{media_id}/content?token=vv_dev_good", remote.url()))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 401);
+    assert_eq!(res.status(), 401);
     let res = agent()
         .get(format!("{}/api/v1/media/input/{media_id}/content", local.url()))
         .header("origin", "http://evil.example")
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    assert_eq!(res.status(), 403);
     // Valid signed media URL passes auth on content (no media_input port attached -> 404).
     let content_path = format!("/api/v1/media/input/{media_id}/content");
     let res = agent()
@@ -690,7 +690,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         ))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 404);
+    assert_eq!(res.status(), 404);
     // Valid client Bearer passes auth on upload (no media_input port attached -> 503).
     let res = agent()
         .put(format!("{}/api/v1/media/input/{media_id}/content", remote.url()))
@@ -699,7 +699,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .body(vec![1, 2, 3])
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 503);
+    assert_eq!(res.status(), 503);
     // Valid client Bearer or signed URL passes auth on speech stream (no speech port attached -> 503).
     let speech_path = format!("/api/v1/media/speech/{media_id}/stream");
     for url in [
@@ -711,7 +711,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
             req = req.header("authorization", "Bearer vv_dev_good");
         }
         let res = req.send().unwrap();
-        assert_eq!(res.status().as_u16(), 503);
+        assert_eq!(res.status(), 503);
     }
 
     // MachineAuth: wrong scope rejected with 403 envelope even on plain GET before WS upgrade.
@@ -720,7 +720,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .header("authorization", "Bearer vv_dev_good")
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    assert_eq!(res.status(), 403);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
 
     let machine_server: Shared = Arc::new(WithRemoteAuth {
@@ -737,7 +737,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .send()
         .unwrap();
     // MachineAuth succeeded, then machine_bus() is None -> 503 ServiceUnavailable.
-    assert_eq!(res.status().as_u16(), 503);
+    assert_eq!(res.status(), 503);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::ServiceUnavailable.code());
 
     // Machine scope is rejected with 403 on slice and live HTTP routes.
@@ -746,7 +746,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .header("authorization", "Bearer vv_dev_machine")
         .send()
         .unwrap();
-    assert_eq!(slice_res.status().as_u16(), 403);
+    assert_eq!(slice_res.status(), 403);
     assert_eq!(slice_res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
 
     let live_res = agent()
@@ -754,7 +754,7 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .header("authorization", "Bearer vv_dev_machine")
         .send()
         .unwrap();
-    assert_eq!(live_res.status().as_u16(), 403);
+    assert_eq!(live_res.status(), 403);
     assert_eq!(live_res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
 }
 
@@ -842,9 +842,9 @@ fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_tr
         .header("authorization", bearer(&l))
         .send()
         .unwrap();
-    assert_eq!(full.status().as_u16(), 200);
+    assert_eq!(full.status(), 200);
     assert_eq!(full.headers()["content-length"], payload.len().to_string());
-    assert_eq!(full.bytes().unwrap().as_ref(), payload.as_slice());
+    assert_eq!(full.bytes().unwrap().as_slice(), payload.as_slice());
 
     let partial = agent()
         .get(format!("{}/api/v1/attachment/big", l.url()))
@@ -852,10 +852,10 @@ fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_tr
         .header("range", "bytes=65530-131080")
         .send()
         .unwrap();
-    assert_eq!(partial.status().as_u16(), 206);
+    assert_eq!(partial.status(), 206);
     assert_eq!(partial.headers()["content-range"], format!("bytes 65530-131080/{}", payload.len()));
     assert_eq!(partial.headers()["content-length"], (131080 - 65530 + 1).to_string());
-    assert_eq!(partial.bytes().unwrap().as_ref(), &payload[65530..=131080]);
+    assert_eq!(partial.bytes().unwrap().as_slice(), &payload[65530..=131080]);
 }
 
 #[tokio::test]
@@ -864,9 +864,9 @@ async fn listener_shutdown_ends_active_sse_stream_without_blocking() {
     let url = format!("{}/api/v1/live", listener.url());
 
     crate::context::install_tls();
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let client = vibevalley_kit::http::loopback_client();
     let mut res = client.get(&url).header("authorization", bearer(&listener)).send().await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.status(), 200);
 
     // Shutdown completes asynchronously and closes the open SSE response body.
     listener.shutdown().await;
@@ -965,13 +965,13 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
         format!("{}/api/v1/media/input/{media_id}/content", l.url()),
     ] {
         let full = agent().get(&url).header("authorization", bearer(&l)).send().unwrap();
-        assert_eq!(full.status().as_u16(), 200, "{url}");
+        assert_eq!(full.status(), 200, "{url}");
         assert_eq!(full.headers()["x-content-type-options"], "nosniff", "{url}");
         assert_eq!(full.headers()["content-security-policy"], "sandbox", "{url}");
         assert_eq!(full.headers()["accept-ranges"], "bytes", "{url}");
         assert_eq!(full.headers()["content-disposition"], expected_disposition, "{url}");
         assert_eq!(full.headers()["content-length"], "10", "{url}");
-        assert_eq!(full.bytes().unwrap().as_ref(), b"0123456789", "{url}");
+        assert_eq!(full.bytes().unwrap().as_slice(), b"0123456789", "{url}");
 
         let partial = agent()
             .get(&url)
@@ -979,14 +979,14 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
             .header("range", "bytes=2-5")
             .send()
             .unwrap();
-        assert_eq!(partial.status().as_u16(), 206, "{url}");
+        assert_eq!(partial.status(), 206, "{url}");
         assert_eq!(partial.headers()["x-content-type-options"], "nosniff", "{url}");
         assert_eq!(partial.headers()["content-security-policy"], "sandbox", "{url}");
         assert_eq!(partial.headers()["accept-ranges"], "bytes", "{url}");
         assert_eq!(partial.headers()["content-disposition"], expected_disposition, "{url}");
         assert_eq!(partial.headers()["content-range"], "bytes 2-5/10", "{url}");
         assert_eq!(partial.headers()["content-length"], "4", "{url}");
-        assert_eq!(partial.bytes().unwrap().as_ref(), b"2345", "{url}");
+        assert_eq!(partial.bytes().unwrap().as_slice(), b"2345", "{url}");
 
         let oob = agent()
             .get(&url)
@@ -994,7 +994,7 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
             .header("range", "bytes=99-")
             .send()
             .unwrap();
-        assert_eq!(oob.status().as_u16(), 416, "{url}");
+        assert_eq!(oob.status(), 416, "{url}");
         assert_eq!(oob.headers()["content-range"], "bytes */10", "{url}");
     }
 
@@ -1016,13 +1016,13 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
         format!("{}/api/v1/media/input/{media_id}/content", l_empty.url()),
     ] {
         let full = agent().get(&url).header("authorization", bearer(&l_empty)).send().unwrap();
-        assert_eq!(full.status().as_u16(), 200, "{url}");
+        assert_eq!(full.status(), 200, "{url}");
         assert_eq!(full.headers()["x-content-type-options"], "nosniff", "{url}");
         assert_eq!(full.headers()["content-security-policy"], "sandbox", "{url}");
         assert_eq!(full.headers()["accept-ranges"], "bytes", "{url}");
         assert_eq!(full.headers()["content-disposition"], expected_disposition, "{url}");
         assert_eq!(full.headers()["content-length"], "0", "{url}");
-        assert_eq!(full.bytes().unwrap().as_ref(), b"", "{url}");
+        assert_eq!(full.bytes().unwrap().as_slice(), b"", "{url}");
 
         let ranged = agent()
             .get(&url)
@@ -1030,7 +1030,7 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
             .header("range", "bytes=0-0")
             .send()
             .unwrap();
-        assert_eq!(ranged.status().as_u16(), 416, "{url}");
+        assert_eq!(ranged.status(), 416, "{url}");
         assert_eq!(ranged.headers()["content-range"], "bytes */0", "{url}");
     }
 }
@@ -1065,7 +1065,7 @@ fn slice_returns_service_unavailable_when_server_has_no_async_subscription() {
         .header("authorization", bearer(&listener))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 503);
+    assert_eq!(res.status(), 503);
     let body: Value = res.json().unwrap();
     assert_eq!(body["bizCode"], BizCode::ServiceUnavailable.code());
 }
@@ -1182,7 +1182,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
         .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {} }))
         .send()
         .unwrap();
-    assert_eq!(discover.status().as_u16(), 200);
+    assert_eq!(discover.status(), 200);
     assert_eq!(discover.headers()[HEADER_PROTOCOL_VERSION], PROTOCOL_STATELESS);
     let discover_body: Value = discover.json().unwrap();
     assert_eq!(discover_body["result"]["stateless"], true);
@@ -1194,7 +1194,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
         .json(&json!({ "jsonrpc": "2.0", "id": 2, "method": "skills/list", "params": {} }))
         .send()
         .unwrap();
-    assert_eq!(skills.status().as_u16(), 200);
+    assert_eq!(skills.status(), 200);
     let skills_body: Value = skills.json().unwrap();
     assert_eq!(skills_body["result"]["skills"].as_array().unwrap().len(), 5);
 
@@ -1211,7 +1211,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
         }))
         .send()
         .unwrap();
-    assert_eq!(mismatch.status().as_u16(), 400);
+    assert_eq!(mismatch.status(), 400);
     let mismatch_body: Value = mismatch.json().unwrap();
     assert_eq!(mismatch_body["error"]["code"], error_code::HEADER_MISMATCH);
 }
@@ -1258,7 +1258,7 @@ fn live_sse_emits_lagged_event_and_recovers_subsequent_events() {
         .header("authorization", bearer(&listener))
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 200);
+    assert_eq!(res.status(), 200);
     let mut reader = io::BufReader::new(res);
     let mut lines = Vec::new();
     let mut line = String::new();
@@ -1359,7 +1359,7 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
     let remote = serve_remote(client_server, "127.0.0.1:0".parse().unwrap()).unwrap();
     let content_path = format!("/api/v1/media/input/{media_id}/content");
     let rejected_query_tok = agent().get(format!("{}{content_path}?token=vv_dev_good", remote.url())).send().unwrap();
-    assert_eq!(rejected_query_tok.status().as_u16(), 401);
+    assert_eq!(rejected_query_tok.status(), 401);
 
     let full = agent()
         .get(format!(
@@ -1368,8 +1368,8 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
         ))
         .send()
         .unwrap();
-    assert_eq!(full.status().as_u16(), 200);
-    assert_eq!(full.bytes().unwrap().as_ref(), b"0123456789abcdef");
+    assert_eq!(full.status(), 200);
+    assert_eq!(full.bytes().unwrap().as_slice(), b"0123456789abcdef");
 
     let partial = agent()
         .get(format!("{}{content_path}", remote.url()))
@@ -1377,9 +1377,9 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
         .header("range", "bytes=4-9")
         .send()
         .unwrap();
-    assert_eq!(partial.status().as_u16(), 206);
+    assert_eq!(partial.status(), 206);
     assert_eq!(partial.headers()["content-range"], "bytes 4-9/16");
-    assert_eq!(partial.bytes().unwrap().as_ref(), b"456789");
+    assert_eq!(partial.bytes().unwrap().as_slice(), b"456789");
 
     // Machine scope is rejected with 403 across content, upload, and speech routes.
     let machine_server: Shared = Arc::new(RemoteMediaServer {
@@ -1397,7 +1397,7 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
         .header("authorization", "Bearer vv_dev_machine")
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    assert_eq!(res.status(), 403);
     let res = agent()
         .put(format!("{}{content_path}", machine_remote.url()))
         .header("authorization", "Bearer vv_dev_machine")
@@ -1405,14 +1405,14 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
         .body(vec![1, 2, 3])
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    assert_eq!(res.status(), 403);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
     let res = agent()
         .get(format!("{}/api/v1/media/speech/{media_id}/stream", machine_remote.url()))
         .header("authorization", "Bearer vv_dev_machine")
         .send()
         .unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    assert_eq!(res.status(), 403);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
 }
 

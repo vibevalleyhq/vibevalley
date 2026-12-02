@@ -1171,13 +1171,15 @@ mod tests {
         assert!(good_name("vibevalley") && good_name("a.b-c_d") && !good_name(".x") && !good_name("a b"));
     }
 
-    async fn spawn_github_mock_async(router: axum::Router) -> (String, tokio_util::sync::DropGuard) {
+    async fn spawn_github_mock_async(router: vibevalley_kit::web::Router) -> (String, tokio_util::sync::DropGuard) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
         tokio::spawn(async move {
-            let _ = axum::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
+            let _ = vibevalley_kit::web::serve(listener, router)
+                .with_graceful_shutdown(cancel.cancelled_owned())
+                .await;
         });
         (format!("http://{addr}"), guard)
     }
@@ -1194,9 +1196,9 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn github_status_distinguishes_token_gh_and_unconfigured_modes() {
-        use axum::Json;
-        use axum::http::{HeaderMap, StatusCode};
-        use axum::routing::get;
+        use vibevalley_kit::web::Json;
+        use vibevalley_kit::web::http::{HeaderMap, StatusCode};
+        use vibevalley_kit::web::routing::get;
 
         use super::super::github::Run;
         use vibevalley_protocol::Secret;
@@ -1226,7 +1228,7 @@ mod tests {
             },
         }));
 
-        let router = axum::Router::new()
+        let router = vibevalley_kit::web::Router::new()
             .route(
                 "/user",
                 get(|headers: HeaderMap| async move {

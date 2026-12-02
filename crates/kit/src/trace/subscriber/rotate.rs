@@ -7,7 +7,7 @@ use std::fs::{File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use tracing_subscriber::Layer;
@@ -133,7 +133,7 @@ impl RotatingLogSink {
             return;
         }
         let max_age = Duration::from_secs(self.config.max_age_days.saturating_mul(86_400));
-        let now = SystemTime::now();
+        let now = std::time::UNIX_EPOCH + Duration::from_millis(crate::time::now_ms().max(0) as u64);
         for idx in 1..=self.config.max_files.saturating_add(4) {
             let candidate = rotated_path(&self.config.path, idx);
             if let Ok(meta) = std::fs::metadata(&candidate)

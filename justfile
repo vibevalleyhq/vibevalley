@@ -146,6 +146,11 @@ rust-loom package="":
 # ── audit ────────────────────────────────────────────────────────────────────
 
 [group('audit')]
+audit-ast:
+    ast-grep test --skip-snapshot-tests
+    ast-grep scan --error
+
+[group('audit')]
 audit-boundaries:
     {{ xtask }} boundaries
 

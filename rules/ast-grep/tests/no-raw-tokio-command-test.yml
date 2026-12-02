@@ -1,0 +1,12 @@
+id: no-raw-tokio-command
+valid:
+  - |
+    async fn run() { let _ = vibevalley_kit::process::command("git").arg("status").output().await; }
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn ok_in_test() { let _ = tokio::process::Command::new("sh"); }
+    }
+invalid:
+  - |
+    async fn run() { let _ = tokio::process::Command::new("git").output().await; }

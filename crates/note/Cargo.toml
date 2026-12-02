@@ -7,7 +7,7 @@ description = "VibeValley's unified 3+1 note primitives, structured block docs, 
 
 [features]
 default = []
-unfurl = ["dep:parking_lot", "dep:percent-encoding", "dep:tokio-util", "dep:vibevalley-kit"]
+unfurl = ["dep:parking_lot", "dep:percent-encoding", "dep:tokio-util", "vibevalley-kit/net-client"]
 manager = [
     "unfurl",
     "dep:futures-util",
@@ -22,7 +22,7 @@ manager = [
 [dependencies]
 vibevalley-core = { workspace = true }
 vibevalley-i18n = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net-client"], optional = true }
+vibevalley-kit = { workspace = true }
 vibevalley-protocol = { workspace = true }
 base64 = { workspace = true }
 futures-util = { workspace = true, optional = true }

@@ -1,5 +1,5 @@
 //! Async MOSS vendor client routed through [`Fetch`], so tests answer offline
-//! via [`crate::fake::moss::network`] while production uses no-redirect `reqwest`.
+//! via [`crate::fake::moss::network`] while production uses no-redirect `vibevalley_kit::http`.
 
 use std::io::Read;
 use std::sync::Arc;

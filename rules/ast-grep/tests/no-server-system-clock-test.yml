@@ -1,0 +1,16 @@
+id: no-server-system-clock
+valid:
+  - |
+    fn stamp(ctx: &Context) -> i64 { ctx.now() }
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn ok_in_test() -> i64 { vibevalley_kit::time::system_clock().now_ms() }
+    }
+invalid:
+  - |
+    fn stamp() -> i64 { vibevalley_kit::core::time::system_clock().now_ms() }
+  - |
+    fn stamp() -> i64 { vibevalley_kit::time::now_ms() }
+  - |
+    fn stamp() -> i64 { system_clock().now_ms() }

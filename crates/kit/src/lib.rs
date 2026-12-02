@@ -38,7 +38,10 @@ pub mod storage;
 pub mod sync;
 pub mod task;
 pub mod testing;
+pub mod time;
 pub mod trace;
+#[cfg(feature = "net-web")]
+pub mod web;
 
 use std::sync::Arc;
 use std::time::Duration;

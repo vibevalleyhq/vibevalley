@@ -146,7 +146,7 @@ impl Runtime for RecordingRuntime {
 fn mcp_rpc(url: &str, token: &str, id: i64, method: &str, params: Value) -> Value {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
+    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
     client
         .post(url)
         .header("authorization", format!("Bearer {token}"))

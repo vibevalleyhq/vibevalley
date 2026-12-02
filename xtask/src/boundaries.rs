@@ -28,6 +28,7 @@ pub enum BoundaryRule {
     KitNoGlobalState,
     NoEntityShadowCache,
     NoDirectReqwest,
+    NoDirectAxum,
 }
 
 impl BoundaryRule {
@@ -48,6 +49,7 @@ impl BoundaryRule {
             Self::KitNoGlobalState => "kit-no-global-state",
             Self::NoEntityShadowCache => "no-entity-shadow-cache",
             Self::NoDirectReqwest => "no-direct-reqwest",
+            Self::NoDirectAxum => "no-direct-axum",
         }
     }
 }
@@ -527,8 +529,11 @@ fn has_ident_boundaries(bytes: &[u8], start: usize, end: usize) -> bool {
     before && after
 }
 
-fn check_no_direct_reqwest_cargo_toml(file_path: &str, raw: &str, violations: &mut Vec<BoundaryViolation>) {
-    if !matches!(file_path, "crates/work/Cargo.toml" | "crates/agent/Cargo.toml" | "crates/note/Cargo.toml") {
+fn check_no_direct_third_party_cargo_toml(file_path: &str, raw: &str, violations: &mut Vec<BoundaryViolation>) {
+    if !file_path.ends_with("/Cargo.toml") || file_path == "crates/kit/Cargo.toml" {
+        return;
+    }
+    if !(file_path.starts_with("crates/") || file_path.starts_with("apps/")) {
         return;
     }
     let index = LineIndex::new(raw);
@@ -551,39 +556,24 @@ fn check_no_direct_reqwest_cargo_toml(file_path: &str, raw: &str, violations: &m
                 file: file_path.to_owned(),
                 line: idx + 1,
                 message: format!("direct `reqwest` dependency is forbidden in `{file_path}` ({})", index.snippet_at(idx + 1)),
-                fix: "Use `vibevalley_kit::http` (`features = [\"net-client\"]`) instead of depending on `reqwest` directly in `crates/{work,agent,note}`."
+                fix: "Use `vibevalley_kit::http` (`features = [\"net-client\"]` or `[\"net-client-blocking\"]`) instead of depending on `reqwest` directly."
                     .to_owned(),
                 details: Vec::new(),
             });
         }
-    }
-}
-
-fn check_no_direct_reqwest_source(file_path: &str, code: &str, index: &LineIndex, violations: &mut Vec<BoundaryViolation>) {
-    let guarded = file_path.ends_with(".rs")
-        && (file_path.starts_with("crates/work/src/") || file_path.starts_with("crates/agent/src/") || file_path.starts_with("crates/note/src/"));
-    if !guarded {
-        return;
-    }
-    let bytes = code.as_bytes();
-    let mut seen_lines = BTreeSet::new();
-    let needle = "reqwest::";
-    let mut cursor = 0usize;
-    while let Some(rel_idx) = code[cursor..].find(needle) {
-        let start = cursor + rel_idx;
-        let end = start + needle.len();
-        cursor = end;
-        if start > 0 && is_ident_char(bytes[start - 1]) {
-            continue;
-        }
-        let line = index.line_at(start);
-        if seen_lines.insert(line) {
+        let is_axum_dep = dep_key.is_some_and(|k| k == "axum" || k.starts_with("axum."))
+            || code_part.contains("dep:axum")
+            || code_part.contains("\"axum\"")
+            || code_part.contains("\"axum/")
+            || code_part.contains("package = \"axum\"")
+            || code_part.contains("package=\"axum\"");
+        if is_axum_dep {
             violations.push(BoundaryViolation {
-                rule: BoundaryRule::NoDirectReqwest,
+                rule: BoundaryRule::NoDirectAxum,
                 file: file_path.to_owned(),
-                line,
-                message: format!("direct `reqwest::` reference in `{file_path}` ({})", index.snippet_at(line)),
-                fix: "Use `vibevalley_kit::http::{Client, Method, HttpError, SseDecoder}` instead of `reqwest::` in `crates/{work,agent,note}`.".to_owned(),
+                line: idx + 1,
+                message: format!("direct `axum` dependency is forbidden in `{file_path}` ({})", index.snippet_at(idx + 1)),
+                fix: "Use `vibevalley_kit::web` (`features = [\"net-web\"]`) instead of depending on `axum` directly.".to_owned(),
                 details: Vec::new(),
             });
         }
@@ -976,7 +966,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
             check_kit_cargo_toml(&file.path, &file.text, &mut violations);
             continue;
         }
-        check_no_direct_reqwest_cargo_toml(&file.path, &file.text, &mut violations);
+        check_no_direct_third_party_cargo_toml(&file.path, &file.text, &mut violations);
         if file.path == "crates/agent/Cargo.toml" {
             continue;
         }
@@ -1069,7 +1059,6 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
         check_no_sea_orm_outside_service(&file.path, code, &index, &mut violations);
         check_no_db_outside_service(&file.path, &refs, &index, &mut violations);
         check_one_table_one_entity_file(&file.path, raw, &index, &mut violations);
-        check_no_direct_reqwest_source(&file.path, code, &index, &mut violations);
 
         if is_spine_file(&file.path) {
             let mut seen_lines = BTreeSet::new();
@@ -1988,21 +1977,24 @@ mod tests {
     }
 
     #[test]
-    fn enforces_no_direct_reqwest_in_work_agent_and_note() {
+    fn enforces_no_direct_reqwest_and_axum_outside_kit() {
         let clean = vec![
             sf(
+                "crates/kit/Cargo.toml",
+                "[dependencies]\naxum = { workspace = true, optional = true }\nreqwest = { workspace = true, optional = true }\n",
+            ),
+            sf(
                 "crates/agent/Cargo.toml",
-                "[dependencies]\nrmcp = { version = \"3.12.0\", features = [\"transport-streamable-http-client-reqwest\", \"reqwest-tls-no-provider\"] }\nvibevalley-kit = { workspace = true, features = [\"net-client\"] }\n",
+                "[dependencies]\nrmcp = { version = \"3.12.0\", features = [\"transport-streamable-http-client-reqwest\", \"reqwest-tls-no-provider\"] }\nvibevalley-kit = { workspace = true, features = [\"net-client\", \"net-web\"] }\n",
             ),
             sf(
-                "crates/work/Cargo.toml",
-                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\"] }\n",
+                "crates/server/Cargo.toml",
+                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\", \"net-web\"] }\n",
             ),
             sf(
-                "crates/note/Cargo.toml",
-                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\"] }\n",
+                "apps/mac/Cargo.toml",
+                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\", \"net-web\"] }\n",
             ),
-            sf("crates/agent/src/ai/providers/shared.rs", "use vibevalley_kit::http::Client;\n"),
         ];
         assert!(audit_files(&clean).is_empty());
 
@@ -2011,18 +2003,20 @@ mod tests {
                 "crates/work/Cargo.toml",
                 "[features]\nservice = [\"dep:reqwest\"]\n[dependencies]\nreqwest = { workspace = true, optional = true }\n",
             ),
-            sf("crates/agent/Cargo.toml", "[dependencies]\nreqwest = { workspace = true }\n"),
-            sf("crates/agent/src/ai/retry.rs", "pub fn bad(e: &reqwest::Error) -> bool { e.is_timeout() }\n"),
-            sf("crates/note/src/unfurl.rs", "pub fn bad(c: reqwest::Client) {}\n"),
+            sf("crates/server/Cargo.toml", "[dependencies]\naxum = { workspace = true }\n"),
+            sf(
+                "apps/mac/Cargo.toml",
+                "[dependencies]\nreqwest = { workspace = true }\naxum = { workspace = true }\n",
+            ),
         ];
         let violations = audit_files(&dirty);
         let tags: Vec<String> = violations.iter().map(|v| format!("{}@{}:{}", v.rule.as_str(), v.file, v.line)).collect();
         assert_eq!(
             tags,
             vec![
-                "no-direct-reqwest@crates/agent/Cargo.toml:2",
-                "no-direct-reqwest@crates/agent/src/ai/retry.rs:1",
-                "no-direct-reqwest@crates/note/src/unfurl.rs:1",
+                "no-direct-reqwest@apps/mac/Cargo.toml:2",
+                "no-direct-axum@apps/mac/Cargo.toml:3",
+                "no-direct-axum@crates/server/Cargo.toml:2",
                 "no-direct-reqwest@crates/work/Cargo.toml:2",
                 "no-direct-reqwest@crates/work/Cargo.toml:4",
             ]

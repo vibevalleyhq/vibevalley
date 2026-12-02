@@ -281,6 +281,7 @@ impl S3Storage {
         }
         let endpoint = EndpointSpec::from_config(&config)?;
         let _ = rustls::crypto::ring::default_provider().install_default();
+        #[allow(clippy::disallowed_methods, reason = "vibevalley-kit S3 storage backend")]
         let client = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .build()
@@ -301,8 +302,17 @@ impl S3Storage {
         self
     }
 
+    pub fn with_clock(mut self, clock: SharedClock) -> Self {
+        self.clock = clock;
+        self
+    }
+
     pub fn config(&self) -> &S3Config {
         &self.config
+    }
+
+    fn now_timestamp(&self) -> Timestamp {
+        Timestamp::from_millisecond(self.clock.now_ms()).unwrap_or(Timestamp::UNIX_EPOCH)
     }
 
     fn prefixed_key(&self, normalized_key: &str) -> String {
@@ -348,7 +358,7 @@ impl S3Storage {
                 &self.config.access_key_id,
                 &self.config.secret_access_key,
                 &self.config.region,
-                Timestamp::now(),
+                self.now_timestamp(),
             );
             let mut req = self
                 .client
@@ -563,7 +573,7 @@ impl StorageBackend for S3Storage {
             &self.config.access_key_id,
             &self.config.secret_access_key,
             &self.config.region,
-            Timestamp::now(),
+            self.now_timestamp(),
             expires_secs,
         ))
     }
@@ -704,5 +714,30 @@ mod tests {
         assert_eq!(page.objects.len(), 1);
         assert_eq!(page.objects[0].key, "attachments/a&b");
         assert_eq!(page.objects[0].etag.as_deref(), Some("deadbeef"));
+    }
+
+    #[test]
+    fn s3_storage_signed_url_uses_injected_manual_clock() {
+        use crate::core::time::ManualClock;
+        use std::sync::Arc;
+
+        let ts: Timestamp = "2026-01-15T08:30:00Z".parse().unwrap();
+        let clock = Arc::new(ManualClock::new(ts.as_millisecond()));
+        let cfg = S3Config {
+            endpoint: Some("https://examplebucket.s3.amazonaws.com".into()),
+            region: "us-east-1".into(),
+            bucket: "examplebucket".into(),
+            prefix: None,
+            access_key_id: "AKIAIOSFODNN7EXAMPLE".into(),
+            secret_access_key: Secret::new("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
+            path_style: false,
+        };
+        let storage = S3Storage::new(cfg).unwrap().with_clock(clock.clone());
+        let url1 = storage.signed_url("test.txt", 300).unwrap();
+        assert!(url1.contains("X-Amz-Date=20260115T083000Z"), "unexpected url1: {url1}");
+
+        clock.advance(Duration::from_secs(60));
+        let url2 = storage.signed_url("test.txt", 300).unwrap();
+        assert!(url2.contains("X-Amz-Date=20260115T083100Z"), "unexpected url2: {url2}");
     }
 }

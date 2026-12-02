@@ -5,7 +5,7 @@ VibeValley 是 AI 版的 Linear，一个在本机管编码 agent 的工作台，
 ## 目录
 
 ```
-crates/kit/                Ring 0 全栈基础组件包（vibevalley-kit，零工作区依赖、零 ORM 实体、`default = []`，见 docs/subsystems/kit.md）：对照 Laravel 原语分层提供 prelude、app（Application/Lifecycle）、events（EventBus）、broadcast、queue（Job/QueueWorker/outbox）、schedule（Schedule/CronExpr/Ticker）、cache、testing、rt/core/sync/trace 与可选 storage、db（SQLite+PG、CAS 事务钩子）、net
+crates/kit/                Ring 0 全栈基础组件包（vibevalley-kit，零工作区依赖、零 ORM 实体、`default = []`，见 docs/subsystems/kit.md）：对照 Laravel 原语分层提供 prelude、app（Application/Lifecycle）、events（EventBus）、broadcast、queue（Job/QueueWorker/outbox）、schedule（Schedule/CronExpr/Ticker）、cache、fs、process、time（Clock/ManualClock/Instant/now_ms）、testing、rt/core/sync/trace 与可选 storage、db（SQLite+PG、CAS 事务钩子）、http（含 blocking 与 SseDecoder）、web（axum 门面与 TestServer）、net
 crates/protocol/           契约与环境约定（vibevalley-protocol）：src/contract/ 一个概念一个文件（含 EndpointId 与 SUBSCRIPTIONS），native.rs 为 NativeEndpointId，typescript.rs 写出 packages/protocol 的 shapes.gen.ts 和 endpoints.gen.ts；home.rs 为家目录与 server.json 约定
 crates/i18n/               对用户说的话（vibevalley-i18n）：locales/<语言>/<宿主.模块>.json 的词典，Rust 里 t("key")
 crates/note/               笔记与内容协同领域包（vibevalley-note，L1，零 ORM/Context）：目录化 3+1 笔记原语、30 块 Doc、Base 公式与多维投影、验收表规则与 Loro 内容平面协同内核（collab/）；双向链接解析统一收敛于 vibevalley-core::links
@@ -44,6 +44,7 @@ packages/vdp/              VDP（VibeValley DevTools Protocol）测试驱动与�
 design/                    设计令牌（tokens.json）与素材同步脚本（sync-assets.sh、diorama.sh）；所有原始素材与生成脚本在同级仓库 vibevalley-assets
 docs/                      当前的行为和约定；subsystems/ 是各子系统从架构角度沉淀下来的样子（docs/AGENTS.md）
 .agents/skills/            仓库自己的 skill：验收（vv-acceptance）等；.claude/skills 链接到这里
+rules/ast-grep/            结构化 AST 静态门禁规则包（配置在 sgconfig.yml，rules/ 与 tests/ 分离，由 just audit-ast 执行，纳入 check/pr/release 的 audit 道）
 scripts/                   gen/（生成物写出）、audit/（lint 插件、死代码、注释审查）、docs/（链接、术语与旧名检查）、release/（发版、回归与验收沙箱 verify-server.ts）、tsrs/（vp check 用的 TypeScript）
 xtask/                     Rust 工作区校验与重构器：flow（把 justfile 的原子命令编排成视图）、boundaries / ratchets / protocol / loom 与分析工具（diagnose、ssot、changed 等，经 just xtask 调）
 ```
@@ -60,7 +61,7 @@ cargo run -p vibevalley-mac                                     # 原生应用�
 cargo run -p vibevalley-server                                  # 只跑服务端；按发布通道默认端口（dev 8790 / alpha 8789 / beta 8788 / release 8787），VIBEVALLEY_CHANNEL、VIBEVALLEY_HOME、VIBEVALLEY_WORK_ROOT、VIBEVALLEY_PORT、VIBEVALLEY_DATABASE_URL（--database-url）改位置与数据库后端
 cargo run -p vibevalley-cli -- issue list                       # 命令行：issue、session、repo、cron、agent、orchestrator、runtime、memory、channel、chat、note、library、media、attachment、state、setting、doctor（--json 输出原始 JSON）
 just check                                                      # 日常门禁（小门禁）：只跑相对 --base origin/main 的改动够得着的快门禁步骤（含 mobile、rust-fmt 与按 crate 裁剪 clippy，不含 rust-tests），输入没变且上次通过的直接复用；--all 全跑，--fresh 不复用，--only/--skip <lane|atom>
-just check --only rust                                          # 只跑一条道（rust、audit、gen、ts、mac、mobile、docs）；mac 是页面的 nsh 检查、打包、测试与 lint，audit 是模块边界与异步并发棘轮
+just check --only rust                                          # 只跑一条道（rust、audit、gen、ts、mac、mobile、docs）；mac 是页面的 nsh 检查、打包、测试与 lint，audit 是模块边界、ast-grep（just audit-ast）与异步并发棘轮
 just pr                                                         # 提 PR 前（小门禁）：按改动裁剪的 check 加上 deadcode（改动 TS/页面时触发）
 just release-check                                              # 发版/重型终检（大门禁）：不限范围跑满全部门禁步骤、全量 cargo test（rust-tests）、doctest、sandbox 与全套审计/stale-names
 just resume                                                     # 修完后重跑上一次的视图，输入没变的步骤复用；just status、just explain、just log <atom> 看结果

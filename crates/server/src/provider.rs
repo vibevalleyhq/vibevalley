@@ -436,10 +436,6 @@ pub fn connections_over(current: &Providers, update: &ProviderUpdate) -> Result<
     Ok(next)
 }
 
-fn now_ms() -> i64 {
-    vibevalley_kit::core::time::system_clock().now_ms()
-}
-
 fn provider_refuse(key: &str, adapter: ProviderConnectionAdapter) -> ApiError {
     ApiError::new(BizCode::ProviderRefused, t(key, &[("provider", provider_display_name(adapter).into())]))
 }
@@ -637,11 +633,12 @@ pub struct Provider {
     setting: Arc<Setting>,
     /// How provider APIs are reached (offline in unit tests).
     fetch: Arc<dyn Fetch>,
+    clock: vibevalley_kit::time::SharedClock,
 }
 
 impl Provider {
-    pub fn new(setting: Arc<Setting>, fetch: Arc<dyn Fetch>) -> Provider {
-        Provider { setting, fetch }
+    pub fn new(setting: Arc<Setting>, fetch: Arc<dyn Fetch>, clock: vibevalley_kit::time::SharedClock) -> Provider {
+        Provider { setting, fetch, clock }
     }
 
     pub fn status(&self) -> ProviderStatus {
@@ -732,7 +729,7 @@ impl Provider {
     /// Verifies connectivity for `r.connection` and caches discovered capability-tagged models.
     pub async fn verify_async(&self, r: &ProviderVerifyRequest) -> Result<ProviderStatus, ApiError> {
         let (adapter, base_url, key) = self.target_at(&r.connection, r.revision)?;
-        let checked_at = now_ms();
+        let checked_at = self.clock.now_ms();
         match fetch_models_for_adapter_async(&self.fetch, adapter, base_url.as_deref(), &key).await {
             Ok(models) => {
                 let verification = ProviderVerification {

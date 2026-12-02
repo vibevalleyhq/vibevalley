@@ -2,7 +2,7 @@
 //! redacted token handling, environment variable overrides, and pair-code exchange.
 
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -178,44 +178,10 @@ pub fn save(home: &Path, mode: &Mode) -> Result<PathBuf, String> {
             }
         }
     };
-    fs::create_dir_all(home).map_err(|err| format!("failed to create {}: {err}", home.display()))?;
-    let body = serde_json::to_string_pretty(&stored).map_err(|err| format!("failed to encode desktop connection config: {err}"))?;
+    let mut body = serde_json::to_string_pretty(&stored).map_err(|err| format!("failed to encode desktop connection config: {err}"))?;
+    body.push('\n');
     let path = connection_path(home);
-    let tmp_name = format!(
-        ".desktop-connection.json.tmp.{}.{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    let tmp_path = home.join(tmp_name);
-
-    let write_res = (|| -> std::io::Result<()> {
-        let mut opts = fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut file = opts.open(&tmp_path)?;
-        file.write_all(body.as_bytes())?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))?;
-        }
-        fs::rename(&tmp_path, &path)?;
-        Ok(())
-    })();
-
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(format!("failed to write {}: {err}", path.display()));
-    }
+    vibevalley_kit::fs::write_atomic_private_sync(&path, body.as_bytes()).map_err(|err| format!("failed to write {}: {err}", path.display()))?;
     Ok(path)
 }
 
@@ -310,11 +276,10 @@ pub async fn exchange_pair_code(base_url: &str, code: &str, device_name: &str) -
         scope: Some(SCOPE_REMOTE_CLIENT.to_string()),
     };
 
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let mut builder = reqwest::Client::builder()
+    let mut builder = vibevalley_kit::http::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))
-        .redirect(reqwest::redirect::Policy::none());
+        .redirect_none();
     if is_loopback_url(&normalized) {
         builder = builder.no_proxy();
     }
@@ -328,13 +293,16 @@ pub async fn exchange_pair_code(base_url: &str, code: &str, device_name: &str) -
         .await
         .map_err(|e| format!("failed to reach {normalized}: {e}"))?;
     let status = response.status();
-    let text = response.text().await.map_err(|e| format!("failed to read pairing response: {e}"))?;
+    let text = response
+        .text_bounded(1024 * 1024)
+        .await
+        .map_err(|e| format!("failed to read pairing response: {e}"))?;
     let envelope: Envelope = serde_json::from_str(&text).map_err(|_| {
         let trimmed = text.trim();
         if trimmed.is_empty() {
-            format!("pairing failed with HTTP {}", status.as_u16())
+            format!("pairing failed with HTTP {status}")
         } else {
-            format!("pairing failed with HTTP {}: {trimmed}", status.as_u16())
+            format!("pairing failed with HTTP {status}: {trimmed}")
         }
     })?;
     if envelope.biz_code != 0 {

@@ -231,7 +231,7 @@ fn regression_slow_workbench_skips_revisions_and_farm_slice_and_http_receive_ord
     let dir = tempfile::tempdir().unwrap();
     let started = app(dir.path());
     let listener = vibevalley_server::gateway::http::serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
-    let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
+    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
     let mut wire = BufReader::new(
         client
             .get(format!("{}/api/v1/slice/farm", listener.url()))

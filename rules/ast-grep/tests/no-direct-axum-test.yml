@@ -1,0 +1,10 @@
+id: no-direct-axum
+valid:
+  - |
+    use vibevalley_kit::web::Router;
+    fn routes() -> Router { Router::new() }
+invalid:
+  - |
+    use axum::Router;
+  - |
+    fn routes() -> axum::Router { axum::Router::new() }

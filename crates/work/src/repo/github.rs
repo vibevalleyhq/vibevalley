@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -49,24 +48,23 @@ pub(super) struct Run {
 const GH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
 async fn run_async(program: &str, args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Run {
-    let mut c = tokio::process::Command::new(program);
-    c.args(args).stdin(Stdio::null());
+    let mut cmd = vibevalley_kit::process::command(program)
+        .args(args)
+        .envs(env.iter().copied())
+        .timeout(GH_COMMAND_TIMEOUT);
     if let Some(cwd) = cwd {
-        c.current_dir(cwd);
+        cmd = cmd.cwd(cwd);
     }
-    for (k, v) in env {
-        c.env(k, v);
-    }
-    match vibevalley_oar::run_output_with_timeout(c, GH_COMMAND_TIMEOUT, None).await {
-        Ok(o) if o.timed_out => Run {
+    match cmd.output().await {
+        Ok(o) => Run {
+            ok: o.success(),
+            out: o.stdout_lossy(),
+            err: o.stderr_lossy(),
+        },
+        Err(e) if e.is_timeout() => Run {
             ok: false,
             out: String::new(),
             err: format!("{program} timed out after {}s", GH_COMMAND_TIMEOUT.as_secs()),
-        },
-        Ok(o) => Run {
-            ok: o.code() == Some(0),
-            out: String::from_utf8_lossy(&o.stdout).into_owned(),
-            err: String::from_utf8_lossy(&o.stderr).into_owned(),
         },
         Err(e) => Run {
             ok: false,

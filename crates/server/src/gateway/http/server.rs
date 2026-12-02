@@ -2,15 +2,6 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use axum::Router;
-use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
-use axum::handler::Handler as _;
-use axum::http::{HeaderMap, StatusCode};
-use axum::middleware::{self, Next};
-use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
 use futures_util::{Stream, StreamExt};
 use serde_json::Value;
 use tokio::task::JoinHandle;
@@ -20,6 +11,15 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 use vibevalley_kit::core::Secret;
 use vibevalley_kit::net::gateway::remote::generate_prefixed_token;
+use vibevalley_kit::web::Router;
+use vibevalley_kit::web::body::Bytes;
+use vibevalley_kit::web::extract::{DefaultBodyLimit, Path, Query, Request, State};
+use vibevalley_kit::web::handler::Handler as _;
+use vibevalley_kit::web::http::{HeaderMap, StatusCode};
+use vibevalley_kit::web::middleware::{self, Next};
+use vibevalley_kit::web::response::sse::{Event, KeepAlive, Sse};
+use vibevalley_kit::web::response::{IntoResponse, Response};
+use vibevalley_kit::web::routing::{get, post};
 use vibevalley_protocol::{BizCode, Envelope, SliceKind};
 
 use super::auth::{Authenticated, AuthenticatedQuery, LOCAL_TOKEN_PREFIX, LocalOnly, bearer_token, matches_local_token};
@@ -159,7 +159,7 @@ fn bind_and_serve(server: Shared, ports: Option<GatewayPorts>, addr: SocketAddr,
     let app = router_with_shutdown(server, ports, shutdown.clone(), is_remote, local_token.clone());
     let token = shutdown.clone();
     let task = handle.spawn(async move {
-        let _ = axum::serve(listener, app).with_graceful_shutdown(token.cancelled_owned()).await;
+        let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(token.cancelled_owned()).await;
     });
     Ok(Listener {
         addr,
@@ -276,7 +276,7 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
                 ),
                 ("cache-control", "no-store"),
             ],
-            axum::Json(error),
+            vibevalley_kit::web::Json(error),
         )
             .into_response();
     };
@@ -332,7 +332,7 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
                     (vibevalley_mcp::HEADER_PROTOCOL_VERSION, validated.negotiated_protocol),
                     ("cache-control", "no-store".to_string()),
                 ],
-                axum::Json(error),
+                vibevalley_kit::web::Json(error),
             )
                 .into_response()
         }
@@ -341,7 +341,7 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
 
 /// The op is read from the URL, not a route parameter: the GET routes
 /// hand their POSTs here too.
-async fn command(State(state): State<HttpState>, Authenticated(ctx): Authenticated, uri: axum::http::Uri, body: Bytes) -> Response {
+async fn command(State(state): State<HttpState>, Authenticated(ctx): Authenticated, uri: vibevalley_kit::web::http::Uri, body: Bytes) -> Response {
     let path = uri.path().strip_prefix("/api/v1/").unwrap_or_default();
     let op = path.trim_matches('/').replace('/', ".");
     if vibevalley_protocol::NATIVE_ENDPOINTS.iter().any(|endpoint| endpoint.op == op) {

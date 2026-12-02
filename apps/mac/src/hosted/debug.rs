@@ -1,6 +1,5 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -57,7 +56,7 @@ impl Default for ShellDebugHandle {
 }
 
 fn now_millis() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    vibevalley_kit::time::now_ms()
 }
 
 fn parse_loopback_port(url: &str) -> Option<u16> {

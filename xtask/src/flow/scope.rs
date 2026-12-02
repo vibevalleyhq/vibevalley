@@ -149,6 +149,7 @@ const GEN_I18N: &[&str] = &[
 const DOCS_SKILLS: &[&str] = &[".agents/skills/", ".claude/", "scripts/docs/skills.ts"];
 const DOCS_LINKS: &[&str] = &["docs/", "AGENTS.md", "README.md", ".agents/", "scripts/docs/doc-links.ts"];
 const DOCS_GLOSSARY: &[&str] = &["docs/README.md", "crates/i18n/", "scripts/docs/glossary.ts"];
+const AUDIT_AST: &[&str] = &["crates/", "apps/", "packages/", "scripts/", "sgconfig.yml", "rules/ast-grep/"];
 
 impl StepId {
     pub fn inputs(self) -> Inputs {
@@ -158,6 +159,7 @@ impl StepId {
             StepId::BuildXtask => Paths(&[XTASK]),
             StepId::BuildServerFake | StepId::BuildCli | StepId::AuditDepsBudget => Paths(&[RUST]),
             StepId::VerifyServerTest => Paths(&[RUST, RELEASE, NODE]),
+            StepId::AuditAst => Paths(&[AUDIT_AST]),
             StepId::AuditBoundaries | StepId::AuditRatchets | StepId::AuditArch => Paths(&[AUDIT_RUST_CODE]),
             StepId::AuditUml => Paths(&[AUDIT_RUST_CODE, MAC, &["packages/"]]),
             StepId::AuditDepsUi => Paths(&[MAC, &["xtask/"]]),

@@ -9,12 +9,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use axum::Router;
-use axum::body::Bytes;
-use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
 use base64::Engine as _;
 use jiff::Timestamp;
 use parking_lot::RwLock;
@@ -22,6 +16,12 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::web::Router;
+use vibevalley_kit::web::body::Bytes;
+use vibevalley_kit::web::extract::{Path as AxumPath, Query, State};
+use vibevalley_kit::web::http::{HeaderMap, HeaderValue, StatusCode, header};
+use vibevalley_kit::web::response::{IntoResponse, Response};
+use vibevalley_kit::web::routing::get;
 use vibevalley_protocol::{AttachmentUpload, MediaInputPhase, MediaInputRequest, NoteFileEncoding, NoteFileWriteItem, NoteType};
 use vibevalley_server::Config;
 use vibevalley_server::app::create_app_with_storage;
@@ -226,7 +226,7 @@ async fn mock_get_object(
     let Some(obj) = state.objects.read().get(&key).cloned() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let mut resp = Response::new(axum::body::Body::from(obj.bytes));
+    let mut resp = Response::new(vibevalley_kit::web::body::Body::from(obj.bytes));
     resp.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_str(&obj.content_type).unwrap());
     resp.headers_mut()
@@ -330,7 +330,7 @@ impl MockS3Server {
         let cancel = CancellationToken::new();
         let shutdown = cancel.clone();
         tokio::spawn(async move {
-            let _ = axum::serve(listener, router)
+            let _ = vibevalley_kit::web::serve(listener, router)
                 .with_graceful_shutdown(async move { shutdown.cancelled().await })
                 .await;
         });
@@ -449,9 +449,9 @@ async fn s3_backend_presigned_url_download_and_invalid_signature_rejection() {
         .unwrap();
 
     let url = s3.signed_url("attachments/sample.bin", 120).expect("presigned URL");
-    let resp = reqwest::get(&url).await.expect("presigned GET");
-    assert_eq!(resp.status(), StatusCode::OK);
-    assert_eq!(resp.bytes().await.unwrap().as_ref(), payload);
+    let resp = vibevalley_kit::http::loopback_client().get(&url).send().await.expect("presigned GET");
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.bytes_bounded(1024 * 1024).await.unwrap().as_slice(), payload);
 
     // Wrong secret key is rejected by SigV4 verification with HTTP 403.
     let mut bad_cfg = mock.s3_config(Some("farm"));
@@ -503,9 +503,9 @@ async fn s3_storage_attachment_read_through_cache_media_inputs_and_artifact_mirr
 
     // 4. Presigned attachment URL works directly over HTTP.
     let presigned = storage.signed_attachment_url(&att.id, 60).expect("signed attachment url");
-    let dl = reqwest::get(&presigned).await.unwrap();
-    assert_eq!(dl.status(), StatusCode::OK);
-    assert_eq!(dl.bytes().await.unwrap().as_ref(), png_bytes.as_slice());
+    let dl = vibevalley_kit::http::loopback_client().get(&presigned).send().await.unwrap();
+    assert_eq!(dl.status(), 200);
+    assert_eq!(dl.bytes_bounded(1024 * 1024).await.unwrap().as_slice(), png_bytes.as_slice());
 
     // 5. MediaInputStorage works seamlessly over S3Backend (upload -> pin -> content_async).
     let req: MediaInputRequest = serde_json::from_value(json!({

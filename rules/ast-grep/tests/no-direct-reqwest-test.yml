@@ -1,0 +1,10 @@
+id: no-direct-reqwest
+valid:
+  - |
+    use vibevalley_kit::http::loopback_client;
+    async fn fetch() { let _ = loopback_client(); }
+invalid:
+  - |
+    use reqwest::Client;
+  - |
+    fn build() { let _ = reqwest::Client::builder(); }

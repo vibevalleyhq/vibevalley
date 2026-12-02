@@ -29,10 +29,7 @@ pub fn write_crash_report(home: &Path, app: &str, version: &str, thread: &str, l
         use std::os::unix::fs::PermissionsExt as _;
         let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
     }
-    let ts_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+    let ts_ms = u128::try_from(crate::time::now_ms()).unwrap_or(0);
     let path = dir.join(format!("crash-{ts_ms}.txt"));
 
     let raw = format!(

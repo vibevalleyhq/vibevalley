@@ -8,13 +8,15 @@ Architecture, invariants, and design rationale live in [docs/subsystems/kit.md](
 
 | Feature | Enables |
 |---|---|
-| *(default)* | `prelude`, `app`, `events`, `broadcast` (`subscribe_loop`, `subscribe_loop_resync`), `queue` (`Job`, `QueueWorker`, `OutboxDispatcher`, `MemoryOutbox`, `KeyedLane`, `BatchCoalescer`), `schedule`, `cache` (`Cache`, `LruCache`, `TtlCache`), `fs` (`write_atomic`), `process` (`process::command`), `http` (`SseDecoder`, `SseEvent`), `core`, `rt`, `sync`, `task` (`map_bounded`, `try_map_bounded`), `testing`, `trace` |
+| *(default)* | `prelude`, `app`, `events`, `broadcast` (`subscribe_loop`, `subscribe_loop_resync`), `queue` (`Job`, `QueueWorker`, `OutboxDispatcher`, `MemoryOutbox`, `KeyedLane`, `BatchCoalescer`), `schedule`, `cache` (`Cache`, `LruCache`, `TtlCache`), `fs` (`write_atomic`, `write_atomic_private_sync`), `process` (`process::command`), `http` (`SseDecoder`, `SseEvent`), `time` (`Clock`, `ManualClock`, `Instant`, `now_ms`), `core`, `rt`, `sync`, `task` (`map_bounded`, `try_map_bounded`), `testing`, `trace` |
 | `db-sql` | `db` (SQLite WAL split pools, `PostCommitHooks`, `run_with_hooks`, `run_cas_with_hooks`, `retry_cas_locked`, `SeqAllocator`, `SchemaMismatchReport`, `QueryMetrics`, `SqlOutbox`) |
 | `postgres` | PostgreSQL pool builder (`connect_postgres_pool`) on top of `db-sql` |
 | `storage-fs` | Local filesystem `StorageBackend`, `StagingArea`, `CasGuard`, `OrphanSweeper` |
 | `storage-s3` | SigV4 S3 `StorageBackend` and presigned URL support |
-| `net-client` | Pooled outbound `http::Client` / `Response` (`bytes_bounded`, `json_bounded`, `sse_lines`, `sse_events`, `SseStream`) and SSRF-guarded outbound helpers |
+| `net-client` | Pooled outbound `http::Client` / `Response` (`bytes_bounded`, `json_bounded`, `chunk`, `sse_lines`, `sse_events`, `SseStream`) and SSRF-guarded outbound helpers |
+| `net-client-blocking` | Blocking `http::blocking::Client` facade for synchronous integration tests |
 | `net-gateway` | Gateway RPC dispatcher, `FeedHub` / `FeedChannel`, HTTP byte-range, in-process bridge, and remote pairing primitives |
+| `net-web` | Web server facade (`web::{Router, routing, extract, response, middleware, serve_graceful, TestServer}`) encapsulating `axum` |
 | `loom` | Test-only `loom` concurrency model checking (`just rust-loom vibevalley-kit`) |
 
 ## Primitive Layers (Laravel Counterparts)

@@ -345,6 +345,7 @@ pub struct GatewayPorts {
     pub media_input: Option<media::SharedMediaInputs>,
     pub voice: Option<SharedLiveVoice>,
     pub speech: Option<media::SharedSpeechStreams>,
+    pub clock: Option<vibevalley_kit::time::SharedClock>,
 }
 
 /// An envelope refusing with `code`.

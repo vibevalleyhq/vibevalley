@@ -229,12 +229,12 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
     assert_eq!(info.token.len(), 64);
 
     // 2. Unauthenticated HTTP & WS requests are rejected with 401.
-    let client = reqwest::Client::new();
+    let client = vibevalley_kit::http::loopback_client();
     for path in ["/json/version", "/json/list", "/devtools"] {
         let resp = client.get(format!("{}{path}", info.http_url)).send().await.unwrap();
-        assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED, "missing token on {path}");
+        assert_eq!(resp.status(), 401, "missing token on {path}");
         let wrong = client.get(format!("{}{path}?token=wrong-token", info.http_url)).send().await.unwrap();
-        assert_eq!(wrong.status(), reqwest::StatusCode::UNAUTHORIZED, "wrong token on {path}");
+        assert_eq!(wrong.status(), 401, "wrong token on {path}");
     }
 
     // 3. Authenticated GET /json/version (Bearer & ?token=) returns VdpVersionInfo without token.
@@ -244,8 +244,8 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
         .send()
         .await
         .unwrap();
-    assert_eq!(version_resp.status(), reqwest::StatusCode::OK);
-    let version_raw: Value = version_resp.json().await.unwrap();
+    assert_eq!(version_resp.status(), 200);
+    let version_raw: Value = version_resp.json_bounded(1024 * 1024).await.unwrap();
     assert!(version_raw.get("token").is_none(), "/json/version must never expose token");
     let version: VdpVersionInfo = serde_json::from_value(version_raw).unwrap();
     assert_eq!(version.port, info.port);
@@ -253,8 +253,8 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
 
     // 4. Authenticated GET /json/list returns targets.
     let list_resp = client.get(format!("{}/json/list?token={}", info.http_url, info.token)).send().await.unwrap();
-    assert_eq!(list_resp.status(), reqwest::StatusCode::OK);
-    let targets: Vec<VdpTarget> = list_resp.json().await.unwrap();
+    assert_eq!(list_resp.status(), 200);
+    let targets: Vec<VdpTarget> = list_resp.json_bounded(1024 * 1024).await.unwrap();
     assert!(targets.iter().any(|t| t.id == "shell" && t.kind == VdpTargetKind::Shell));
     assert!(targets.iter().any(|t| t.id == "view:workbench" && t.kind == VdpTargetKind::View));
 

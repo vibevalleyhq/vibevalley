@@ -126,7 +126,7 @@ fn finish_graph(raw: Vec<RawGraphSession>, clients: Vec<DebugGraphClient>, redac
 
 impl DebugKit {
     pub fn new(parts: DebugParts) -> Arc<Self> {
-        let collector = DebugCollector::new(parts.setting.clone());
+        let collector = DebugCollector::new(parts.setting.clone(), parts.ctx.clock.clone());
         Arc::new(Self {
             ctx: parts.ctx,
             active_subscriptions: parts.active_subscriptions,
@@ -447,7 +447,7 @@ impl DebugKit {
             logs_json: ser(serde_json::to_string(&logs_payload))?,
             crashes_json: ser(serde_json::to_string(&crashes_payload))?,
         };
-        bundle::export_bundle_async(&self.home, &redactor, payloads, prior_redactions).await
+        bundle::export_bundle_async(&self.home, self.ctx.now(), &redactor, payloads, prior_redactions).await
     }
 }
 

@@ -2,10 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use tokio::io::AsyncWriteExt;
 use vibevalley_export::{DocHtmlInput, render_doc_html};
 use vibevalley_note::doc::parse_doc_document;
-use vibevalley_protocol::{ApiError, BizCode, NoteExportHtmlRequest, NoteExportHtmlResult, NoteType};
+use vibevalley_protocol::{ApiError, NoteExportHtmlRequest, NoteExportHtmlResult, NoteType};
 
 use super::{Manager, q, refused};
 use crate::context::ApiResultExt as _;
@@ -19,21 +18,7 @@ fn sanitize_export_stem(id: &str) -> String {
 }
 
 async fn write_atomic_async(target: &Path, bytes: &[u8]) -> Result<(), ApiError> {
-    let parent = target
-        .parent()
-        .ok_or_else(|| ApiError::new(BizCode::InternalError, "export target missing parent dir"))?;
-    tokio::fs::create_dir_all(parent).await.map_err(q)?;
-    let tmp = parent.join(format!(".tmp-{}", uuid::Uuid::now_v7()));
-    {
-        let mut f = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).await.map_err(q)?;
-        f.write_all(bytes).await.map_err(q)?;
-        f.sync_all().await.map_err(q)?;
-    }
-    if let Err(err) = tokio::fs::rename(&tmp, target).await {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        return Err(q(err));
-    }
-    Ok(())
+    vibevalley_kit::fs::write_atomic(target, bytes).await.map_err(q)
 }
 
 pub(super) async fn export_html_async(mgr: &Manager, req: &NoteExportHtmlRequest) -> Result<NoteExportHtmlResult, ApiError> {

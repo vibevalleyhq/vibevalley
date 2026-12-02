@@ -148,7 +148,7 @@ fn every_contract_endpoint_and_subscription_is_registered_and_hub_drops_cleanly(
 
     assert!(work.join("repos").is_dir(), "repos");
     assert!(!work.join("worktrees").exists(), "server must not create worktrees dir");
-    assert!(reqwest::Client::builder().build().is_ok());
+    assert!(vibevalley_kit::http::Client::builder().build().is_ok());
 
     let health = app.router().call_as(Caller::User, "server.health.get", json!({})).data.unwrap();
     assert_eq!(health["version"], "9.8.7-test");

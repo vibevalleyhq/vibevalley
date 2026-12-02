@@ -14,12 +14,12 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use axum::Router;
-    use axum::body::{Body, Bytes};
-    use axum::http::{HeaderMap, StatusCode, header};
-    use axum::routing::{get, post};
     use tokio::net::TcpListener;
     use tokio_util::sync::{CancellationToken, DropGuard};
+    use vibevalley_kit::web::Router;
+    use vibevalley_kit::web::body::{Body, Bytes};
+    use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
+    use vibevalley_kit::web::routing::{get, post};
 
     use super::*;
 
@@ -29,7 +29,9 @@ mod tests {
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
         tokio::spawn(async move {
-            let _ = axum::serve(listener, router).with_graceful_shutdown(cancel.cancelled_owned()).await;
+            let _ = vibevalley_kit::web::serve(listener, router)
+                .with_graceful_shutdown(cancel.cancelled_owned())
+                .await;
         });
         (addr, guard)
     }

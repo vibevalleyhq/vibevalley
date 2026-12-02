@@ -576,7 +576,7 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
     let request = |path: &str, input: Value| -> Envelope {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let url = format!("{}/api/v1/{path}", http.url());
-        let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
+        let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
         client
             .post(url)
             .header("authorization", format!("Bearer {}", http.local_token().unwrap()))

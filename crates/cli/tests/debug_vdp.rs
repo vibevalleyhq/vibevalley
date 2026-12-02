@@ -7,18 +7,18 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
-use axum::Router;
-use axum::extract::ws::{Message as AxumWsMessage, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::IntoResponse;
-use axum::routing::get;
 use base64::Engine;
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::web::Router;
+use vibevalley_kit::web::extract::ws::{Message as AxumWsMessage, WebSocket, WebSocketUpgrade};
+use vibevalley_kit::web::extract::{Query, State};
+use vibevalley_kit::web::http::{HeaderMap, StatusCode};
+use vibevalley_kit::web::response::IntoResponse;
+use vibevalley_kit::web::routing::get;
 use vibevalley_protocol::{
     VDP_PROTOCOL_VERSION, VdpAckResult, VdpCommand, VdpEndpointInfo, VdpError, VdpEvent, VdpInputResult, VdpLogEntry, VdpLogLevel, VdpNotification,
     VdpPageFrameEvent, VdpPageMetrics, VdpRequest, VdpResponse, VdpScreenshotResult, VdpTarget, VdpTargetKind, VdpTargetListResult, VdpUiBounds,
@@ -54,14 +54,14 @@ async fn handle_version(State(state): State<MockVdpState>, headers: HeaderMap, Q
         return (StatusCode::UNAUTHORIZED, "missing or invalid VDP token").into_response();
     }
     let version: VdpVersionInfo = state.info.version_info();
-    (StatusCode::OK, axum::Json(version)).into_response()
+    (StatusCode::OK, vibevalley_kit::web::Json(version)).into_response()
 }
 
 async fn handle_list(State(state): State<MockVdpState>, headers: HeaderMap, Query(query): Query<TokenQuery>) -> impl IntoResponse {
     if !check_auth(&headers, &query, &state.info.token) {
         return (StatusCode::UNAUTHORIZED, "missing or invalid VDP token").into_response();
     }
-    (StatusCode::OK, axum::Json(mock_targets())).into_response()
+    (StatusCode::OK, vibevalley_kit::web::Json(mock_targets())).into_response()
 }
 
 async fn handle_ws(State(state): State<MockVdpState>, headers: HeaderMap, Query(query): Query<TokenQuery>, ws: WebSocketUpgrade) -> impl IntoResponse {
@@ -402,7 +402,7 @@ impl MockVdpHost {
                 let cancel = CancellationToken::new();
                 let guard = cancel.clone().drop_guard();
                 tokio::spawn(async move {
-                    let _ = axum::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
+                    let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
                 });
                 (addr.port(), guard, info)
             }

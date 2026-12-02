@@ -13,7 +13,6 @@ use base64::Engine as _;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::io::AsyncWriteExt;
 use vibevalley_core::error::internal;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
@@ -211,19 +210,7 @@ fn mtime_ms(modified: std::io::Result<std::time::SystemTime>, fallback: i64) -> 
 }
 
 async fn write_atomic_async(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let parent = target.parent().ok_or_else(|| std::io::Error::other("missing parent"))?;
-    tokio::fs::create_dir_all(parent).await?;
-    let tmp = parent.join(format!(".tmp-{}", uuid::Uuid::now_v7()));
-    {
-        let mut f = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).await?;
-        f.write_all(bytes).await?;
-        f.sync_all().await?;
-    }
-    if let Err(err) = tokio::fs::rename(&tmp, target).await {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        return Err(err);
-    }
-    Ok(())
+    vibevalley_kit::fs::write_atomic(target, bytes).await
 }
 
 async fn collect_relative_files_async(root: &Path) -> std::io::Result<BTreeMap<String, PathBuf>> {

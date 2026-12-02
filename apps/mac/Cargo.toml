@@ -12,7 +12,7 @@ vibevalley-core = { workspace = true }
 vibevalley-files = { workspace = true }
 vibevalley-git = { workspace = true }
 vibevalley-i18n = { workspace = true }
-vibevalley-kit = { workspace = true }
+vibevalley-kit = { workspace = true, features = ["net-client", "net-web"] }
 vibevalley-protocol = { workspace = true, features = ["host"] }
 vibevalley-realtime = { workspace = true }
 vibevalley-rich = { workspace = true }
@@ -73,7 +73,6 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
 hex = { workspace = true }
 libc = { workspace = true }
 quick-xml = { workspace = true }
-reqwest = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -81,12 +80,10 @@ sha2 = { workspace = true }
 smallvec = "1.16.6"
 subtle = { workspace = true }
 unicode-segmentation = { workspace = true }
-rustybuzz = "0.20.1"
 unicode-width = { workspace = true }
 uuid = { workspace = true }
 zip = { workspace = true }
 
-axum = { workspace = true }
 parking_lot = { workspace = true }
 rustls = { workspace = true }
 tokio = { workspace = true }

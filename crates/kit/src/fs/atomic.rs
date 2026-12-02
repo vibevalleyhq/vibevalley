@@ -65,18 +65,30 @@ pub async fn write_atomic_private(path: impl AsRef<Path>, bytes: impl AsRef<[u8]
     write_atomic_with_mode(path.as_ref(), bytes.as_ref(), true).await
 }
 
-/// Synchronous counterpart to [`write_atomic`] for CLI / bootstrap boundaries outside async handlers.
-pub fn write_atomic_sync(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
-    let path = path.as_ref();
-    let bytes = bytes.as_ref();
+fn write_atomic_sync_with_mode(path: &Path, bytes: &[u8], owner_only: bool) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
     let tmp = sibling_tmp_path(path)?;
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    if owner_only {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = owner_only;
+
+    let mut file = opts.open(&tmp)?;
     let write_res = (|| -> io::Result<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
+        #[cfg(unix)]
+        if owner_only {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        }
         Ok(())
     })();
     drop(file);
@@ -90,6 +102,16 @@ pub fn write_atomic_sync(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io:
         return Err(err);
     }
     Ok(())
+}
+
+/// Synchronous counterpart to [`write_atomic`] for CLI / bootstrap boundaries outside async handlers.
+pub fn write_atomic_sync(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    write_atomic_sync_with_mode(path.as_ref(), bytes.as_ref(), false)
+}
+
+/// Synchronous counterpart to [`write_atomic_private`] enforcing `0o600` owner-only permissions on Unix.
+pub fn write_atomic_private_sync(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    write_atomic_sync_with_mode(path.as_ref(), bytes.as_ref(), true)
 }
 
 #[cfg(test)]

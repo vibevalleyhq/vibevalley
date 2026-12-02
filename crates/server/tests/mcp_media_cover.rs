@@ -81,7 +81,7 @@ fn hashed_cover(asset_path: &Value, ext: &str) -> String {
 fn rpc(url: &str, token: Option<&str>, id: i64, method: &str, params: Value) -> Value {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
+    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
     let mut req = client.post(url).json(&body);
     if let Some(tok) = token {
         req = req.header("authorization", format!("Bearer {tok}"));
@@ -167,7 +167,7 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     assert_eq!(manifest["meta"]["cover"]["focalY"], 0.25);
     assert!(manifest["files"].as_array().unwrap().iter().any(|v| v.as_str() == Some(preset_rel.as_str())));
 
-    let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
+    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
     let cover_http = client
         .get(format!("{base_url}/api/v1/note/{note_id}/cover"))
         .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))

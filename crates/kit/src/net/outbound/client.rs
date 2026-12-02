@@ -215,6 +215,7 @@ pub fn read_max(body: &mut dyn Read, max: usize) -> Result<Vec<u8>, ReadError> {
 }
 
 /// Shared pooled `reqwest::Client` reused across connector calls on the shared Tokio runtime.
+#[allow(clippy::disallowed_methods, reason = "vibevalley-kit outbound HTTP client")]
 pub fn pooled_client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     CLIENT
@@ -227,6 +228,7 @@ pub fn pooled_client() -> Result<&'static reqwest::Client, String> {
 }
 
 /// Shared no-redirect `reqwest::Client` so outbound calls never leak credentials across redirects.
+#[allow(clippy::disallowed_methods, reason = "vibevalley-kit outbound HTTP client")]
 pub fn no_redirect_client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     CLIENT
