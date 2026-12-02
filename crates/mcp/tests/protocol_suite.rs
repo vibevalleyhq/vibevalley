@@ -350,7 +350,7 @@ fn config_spec_roundtrips_streamable_http() {
 #[test]
 fn secret_redaction_scrubs_longest_first_across_text_tool_and_resource() {
     let scrubbed = scrub_secrets("tok=abc and full=abcdef123", &["abc", "abcdef123", "  "]);
-    assert_eq!(scrubbed, "tok=[redacted] and full=[redacted]");
+    assert_eq!(scrubbed, "tok=[REDACTED] and full=[REDACTED]");
 
     let mut result = ToolCallResult {
         content: vec![
@@ -371,7 +371,7 @@ fn secret_redaction_scrubs_longest_first_across_text_tool_and_resource() {
     assert_eq!(
         result.content[0],
         ContentBlock::Text {
-            text: "bearer [redacted]".into()
+            text: "bearer [REDACTED]".into()
         }
     );
     // Image payload bytes are untouched.
@@ -385,13 +385,13 @@ fn secret_redaction_scrubs_longest_first_across_text_tool_and_resource() {
     assert_eq!(
         result.content[2],
         ContentBlock::Resource {
-            resource: ResourceContent::text("vv://test", "text/plain", "embedded [redacted]")
+            resource: ResourceContent::text("vv://test", "text/plain", "embedded [REDACTED]")
         }
     );
 
     let mut res = ResourceContent::text("vv://x", "text/plain", "key=secret-xyz");
     scrub_resource_content(&mut res, &["secret-xyz"]);
-    assert_eq!(res.text.as_deref(), Some("key=[redacted]"));
+    assert_eq!(res.text.as_deref(), Some("key=[REDACTED]"));
 }
 
 #[tokio::test]

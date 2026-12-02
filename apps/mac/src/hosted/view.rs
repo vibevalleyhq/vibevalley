@@ -13,7 +13,7 @@ use vibevalley_server::ClientRpc;
 use super::bridge::{self, Action, Outbox};
 use super::bundle::bundle_for;
 use super::connection;
-use super::hub::{ActiveDesktopConnection, BridgeHub, ChannelOutlet, Replier, client_identity_for, handle_desktop_connection_op_async, server_home};
+use super::hub::{ActiveDesktopConnection, BridgeHub, ChannelOutlet, Replier, client_identity_for, handle_desktop_connection_op, server_home};
 
 #[derive(Debug, Clone)]
 pub enum HostedEvent {
@@ -143,16 +143,26 @@ impl HostedView {
             // stateless host ops answer directly here; decoded shell host ops go to the GPUI thread.
             host.handle("action", move |call| {
                 let v = call.data();
-                match v["type"].as_str() {
-                    Some("vdp_ui_res") => {
-                        crate::vdp_bus::resolve_ui_response(v);
-                        return;
+                #[derive(serde::Deserialize)]
+                #[serde(tag = "type")]
+                enum UiActionHeader {
+                    #[serde(rename = "vdp_ui_res")]
+                    VdpUiRes,
+                    #[serde(rename = "vdp_ui_log")]
+                    VdpUiLog(crate::vdp_bus::UiLogMessage),
+                    #[serde(rename = "ui_log")]
+                    UiLog(crate::vdp_bus::UiLogMessage),
+                }
+                if let Ok(header) = serde_json::from_value::<UiActionHeader>(v.clone()) {
+                    match header {
+                        UiActionHeader::VdpUiRes => {
+                            crate::vdp_bus::resolve_ui_response(v);
+                        }
+                        UiActionHeader::VdpUiLog(msg) | UiActionHeader::UiLog(msg) => {
+                            crate::vdp_bus::record_ui_console(&vdp_view_name, msg);
+                        }
                     }
-                    Some("vdp_ui_log") => {
-                        crate::vdp_bus::emit_ui_console(&vdp_view_name, v);
-                        return;
-                    }
-                    _ => {}
+                    return;
                 }
                 if v["type"].as_str() == Some("call")
                     && let Some(op) = v["op"].as_str()
@@ -167,7 +177,7 @@ impl HostedView {
                             let reply_host = reply_host.clone();
                             let active = active_connection.clone();
                             vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-                                let env = handle_desktop_connection_op_async(&op_name, payload, &server_home(), &active).await;
+                                let env = handle_desktop_connection_op(&op_name, payload, &server_home(), &active).await;
                                 let _ = reply_host.send(format!("reply:{reply_id}"), serde_json::to_value(env).unwrap_or(Value::Null));
                             });
                         }
@@ -440,7 +450,7 @@ pub(super) fn route_to_bridge(bridge: &vibevalley_server::gateway::bridge::Clien
 
 fn load(app: &AppView, view: &str, cx: &mut Context<AppView>) {
     #[cfg(feature = "nsh-dev")]
-    if let Ok(url) = std::env::var("VIBEVALLEY_UI_DEV") {
+    if let Some(url) = vibevalley_protocol::env::var("VIBEVALLEY_UI_DEV") {
         app.connect_dev_server(url, cx);
         return;
     }

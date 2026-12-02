@@ -40,7 +40,7 @@ pub async fn repos(f: &ToolRegistry, _who: &Who, _: Nothing) -> Result<String, S
 }
 
 pub async fn cron_list(f: &ToolRegistry, _who: &Who, _: Nothing) -> Result<String, String> {
-    let all = f.cron.list();
+    let all = f.cron.list_async().await.map_err(|e| e.message)?;
     if all.is_empty() {
         return Ok("没有定时。".into());
     }
@@ -60,7 +60,7 @@ pub struct IdArgs {
 
 pub async fn cron_delete(f: &ToolRegistry, _who: &Who, a: IdArgs) -> Result<String, String> {
     let id = a.id.trim().to_string();
-    let name = f.cron.list().into_iter().find(|c| c.id == id).map(|c| c.name);
+    let name = f.cron.find_async(&id).await.ok().map(|c| c.name);
     Ok(match f.cron.remove_async(&id).await {
         Ok(_) => format!("删掉了「{}」。", name.unwrap_or(id)),
         Err(e) => text::failed(&e.message),

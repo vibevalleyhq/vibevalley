@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use clap::{ArgGroup, Args, Subcommand, ValueEnum};
 use tokio_util::sync::CancellationToken;
-use vibevalley_core::note::acceptance::{AcceptanceRow, acceptance_rows};
-use vibevalley_core::note::base::BaseDocument;
+use vibevalley_note::acceptance::{AcceptanceRow, acceptance_rows};
+use vibevalley_note::base::BaseDocument;
 use vibevalley_protocol::{
     AcceptancePreset, ActWords, ActorRef, AppliedIssue, BacklogTriageConfirmInput, BacklogTriageDismissInput, BaseSheet, BaseViewRequest, BoardSlice, Changes,
     DeliveryReceipt, EvidenceSide, Issue, IssueAction, IssueCommentCreateInput, IssueDeleteInput, IssueDiffGetInput, IssueDigestGetInput, IssueEvidenceInput,
@@ -29,18 +29,9 @@ pub enum IssueStatusArg {
     Canceled,
 }
 
-impl From<IssueStatusArg> for IssueStatus {
-    fn from(value: IssueStatusArg) -> Self {
-        match value {
-            IssueStatusArg::Backlog => IssueStatus::Backlog,
-            IssueStatusArg::Todo => IssueStatus::Todo,
-            IssueStatusArg::InProgress => IssueStatus::InProgress,
-            IssueStatusArg::InReview => IssueStatus::InReview,
-            IssueStatusArg::Done => IssueStatus::Done,
-            IssueStatusArg::Canceled => IssueStatus::Canceled,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<IssueStatusArg> for IssueStatus {
+    Backlog, Todo, InProgress, InReview, Done, Canceled
+});
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum PriorityArg {
@@ -50,16 +41,7 @@ pub enum PriorityArg {
     Low,
 }
 
-impl From<PriorityArg> for Priority {
-    fn from(value: PriorityArg) -> Self {
-        match value {
-            PriorityArg::Urgent => Priority::Urgent,
-            PriorityArg::High => Priority::High,
-            PriorityArg::Medium => Priority::Medium,
-            PriorityArg::Low => Priority::Low,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<PriorityArg> for Priority { Urgent, High, Medium, Low });
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum EvidenceSideArg {
@@ -1046,13 +1028,17 @@ async fn observe(client: &Client, id: &str, follow: bool) -> Done {
 fn watch_text(row: &IssueWatch) -> String {
     match row {
         IssueWatch::Event { session, event } => {
-            let mut parts = vec![session.clone(), format!("{}.{}", event.seq, event.revision), event.r#type.as_str().to_string()];
-            for p in [&event.action_text, &Some(event.text.clone()), &event.input, &event.output] {
-                if let Some(p) = p.as_ref().filter(|p| !p.is_empty()) {
-                    parts.push(p.clone());
+            let mut parts = vec![
+                session.clone(),
+                format!("{}.{}", event.seq, event.revision),
+                event.event_type().as_str().to_string(),
+            ];
+            for p in [event.action_text(), Some(event.text()), event.input(), event.output()] {
+                if let Some(p) = p.filter(|p| !p.is_empty()) {
+                    parts.push(p.to_string());
                 }
             }
-            if let Some(ok) = event.ok {
+            if let Some(ok) = event.ok() {
                 parts.push(ok.to_string());
             }
             parts.join(" ")

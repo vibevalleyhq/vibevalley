@@ -223,7 +223,8 @@ impl WorkerDriver {
         let model = self.brain.model.clone();
         let cancel = self.cancel.child_token();
         *active.lock() = Some(task.id.clone());
-        vibevalley_kit::rt::spawn(async move {
+        let tasks = self.core.tasks().clone();
+        tasks.spawn_named("agent.worker.follow", async move {
             let result = shared.scheduler.wait_until_done(&task.id, &cancel).await;
             {
                 let mut guard = active.lock();
@@ -430,7 +431,7 @@ impl Driver for WorkerDriver {
         self.execution.workers().detach(&self.conversation);
         if let Some(id) = self.active.lock().clone() {
             let scheduler = self.execution.scheduler.clone();
-            vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+            self.core.tasks().spawn_named("agent.worker.abort", async move {
                 let _ = scheduler.abort(&id).await;
             });
         }

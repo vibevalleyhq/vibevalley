@@ -36,6 +36,7 @@ export default defineConfig({
         "vpx scripts/gen/capabilities.ts --check",
         "vpx scripts/gen/primitives.ts --check",
         "vpx scripts/gen/icons.ts --check",
+        "vpx scripts/gen/tokens.ts --check",
       ],
       "site:check": { command: "vp run --filter @vibevalley/site check", cache: false },
       "site:build": { command: "vp run --filter @vibevalley/site build", cache: false },
@@ -323,7 +324,12 @@ export default defineConfig({
         // from a press on a view that takes no focus.
         files: ["apps/mac/ui/**"],
         excludeFiles: ["apps/mac/ui/design/**"],
-        rules: { "vibevalley/no-base-popup": "error", "vibevalley/no-blur-dismiss": "error" },
+        rules: {
+          "vibevalley/no-base-popup": "error",
+          "vibevalley/no-blur-dismiss": "error",
+          "vibevalley/no-empty-catch-callback": "error",
+          "vibevalley/no-enum-tone-switch": "error",
+        },
       },
       {
         // Native UI layers flow one way: infra -> design -> features -> (app | farm | workspace) (scripts/audit/oxlint-plugin.ts, ui-layer-boundaries).

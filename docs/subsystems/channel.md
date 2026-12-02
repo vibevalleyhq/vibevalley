@@ -2,7 +2,7 @@
 
 频道（`Channel`）是用户、助手和帮工说话的地方，含公共频道 `channel`（默认 `general` 叫「田头」）、私聊 `direct` 和工单串 `thread` 三类通道。外部聊天软件（微信、飞书、QQ）经连接器（`collab/connector`）各接到一个频道上：用户在那边对机器人说的话记成他在这个频道里说的，农场里该用户听的话（助手的话、汇报、派活、`@` 他的）在他还没在农场里读到时发到那边。
 
-连接器按平台和外部消息标识登记入站消息。一批消息与读取游标在同一个数据库事务中保存。换绑账号时，连接器同时清除旧入站记录并退役旧待发消息。重启后只读取 `pending` 状态的出站分片，按序号投递。平台已接收但本地尚未记录回执的分片仍可能重发。[连接器存储](crates/server/src/connector/mod.rs)
+连接器按平台和外部消息标识登记入站消息。一批消息与读取游标在同一个数据库事务中保存。换绑账号时，连接器同时清除旧入站记录并退役旧待发消息。重启后只读取 `pending` 状态的出站分片，按序号投递。平台已接收但本地尚未记录回执的分片仍可能重发。[连接器存储](crates/work/src/connector/mod.rs)
 
 ## 读取频道消息
 
@@ -36,12 +36,12 @@
 
 | 位置 | 职责 |
 |---|---|
-| `crates/server/src/channel/` | `Chat` 核心、事务保存点（`WriteTx` 挂载 `vibevalley_kit::db::tx::PostCommitHooks`）、原生异步消息写入/编辑/搜索（`message.rs`）、异步房间/投递/订阅流（`room.rs`）、DTO 与 `ChannelEvent` 定义（`types.rs`）及服务层（`service.rs`、`ops.rs`）；每条消息连同 `channel_delivery` 待发记录在同一个事务里落库，仅在事务提交后由 `PostCommitHooks` 非阻塞广播 `ChannelEvent`（`Chat::subscribe_events()`）并推送有界广播 `Chat::subscribe_dispatches()` |
-| `crates/server/src/channel/dispatch.rs` | 基于统一 `ParticipantId`（`user:<id>` · `agent:<profile>` · `session:<id>`）的纯受众规则（`who_hears`）、两道环路刹车（`brakes`：`hopLimit = 4` 仅限 Agent → Agent 唤醒、`cooldown = 60s`）与 `plan_deliveries`，仅读频道模型与参与者表，零依赖 `issue`、`session` 或 `orchestrator` |
+| `crates/work/src/channel/` | `Chat` 核心、事务保存点（`WriteTx` 挂载 `vibevalley_kit::db::tx::PostCommitHooks`）、原生异步消息写入/编辑/搜索（`message.rs`）、异步房间/投递/订阅流（`room.rs`）、DTO 与 `ChannelEvent` 定义（`types.rs`）及服务层（`service.rs`、`ops.rs`）；每条消息连同 `channel_delivery` 待发记录在同一个事务里落库，仅在事务提交后由 `PostCommitHooks` 非阻塞广播 `ChannelEvent`（`Chat::subscribe_events()`）并推送有界广播 `Chat::subscribe_dispatches()` |
+| `crates/work/src/channel/dispatch.rs` | 基于统一 `ParticipantId`（`user:<id>` · `agent:<profile>` · `session:<id>`）的纯受众规则（`who_hears`）、两道环路刹车（`brakes`：`hopLimit = 4` 仅限 Agent → Agent 唤醒、`cooldown = 60s`）与 `plan_deliveries`，仅读频道模型与参与者表，零依赖 `issue`、`session` 或 `orchestrator` |
 | `crates/server/src/orchestration/delivery.rs` | 统一有序投递路由 `DeliveryRouter`：基于 `vibevalley_kit::queue::KeyedLane<ParticipantId, _>` 按参与者保序串行投递并区分 `HumanAdapter`（收件箱 + 外部连接器 Outbox）与 `AgentAdapter`（工单/私聊/常驻助手 `AgentSession`，含 `wakes: false` 被动上下文信箱），启动或广播 lag 时自动补放数据库中的 `pending` `channel_delivery` |
-| [频道实体](crates/server/src/db/entity/channel.rs)、[频道存储](crates/server/src/service/channel/mod.rs) | SeaORM + SeaQuery 双后端查询（按 `room`、`participant`、`message` 拆分子模块）。频道连接在共享数据库上读写消息、串与 `channel_delivery` |
-| `crates/server/src/channel/model.rs` | 写事务在频道锁内更新镜像。回滚恢复原镜像与环路记账，提交后才向订阅者发布 |
-| `crates/server/src/channel/words.rs` | `@` 识别、地址解析、搜索过滤与公网链接预览 |
+| [频道实体](crates/store-sql/src/db/entity/channel.rs)、[频道存储](crates/store-sql/src/service/channel/mod.rs) | SeaORM + SeaQuery 双后端查询（按 `room`、`participant`、`message` 拆分子模块）。频道连接在共享数据库上读写消息、串与 `channel_delivery` |
+| `crates/work/src/channel/model.rs` | 写事务在频道锁内更新镜像。回滚恢复原镜像与环路记账，提交后才向订阅者发布 |
+| `crates/work/src/channel/words.rs` | `@` 识别、地址解析、搜索过滤与公网链接预览 |
 | `crates/server/src/gateway/http/mod.rs` | 订阅流（SSE，`/api/v1/subscribe/<名字>`，[SSE 流](docs/subsystems/core.md#sse-流和其余路由)） |
 | 表 `channel`、`channel_participant`、`channel_message`、`channel_mention`、`channel_member`、`channel_read_cursor`、`channel_seen`、`channel_delivery` | 频道与消息；`channel_seen` 是参与者在聊天之外收下的消息，`channel_delivery` 记录持久 `pending` / `delivered` / `withdrawn` / `failed` 投递 |
 
@@ -78,7 +78,7 @@
 
 用户发言可带 `to`（一个助手的档案 id）：只交给他，不交给成员，`to` 不是助手就拒绝；输入框的 `/imagegen` 用它把生图交给这里的助手（[媒体](docs/subsystems/media.md)）。
 
-「这里的助手」（`Chat::orchestrator_in`，`T.Channel.orchestrator`）由频道一处算（`crates/server/src/channel/mod.rs`，按助手的席位认谁是助手）：私聊是对面（他是助手时），否则是频道成员里的默认助手或第一个助手，都没有就是默认助手；泛称的「@助手」、派活说明的署名、没指定人的工单和定时任务、没人收的机器事件都交给它。
+「这里的助手」（`Chat::orchestrator_in`，`T.Channel.orchestrator`）由频道一处算（`crates/work/src/channel/mod.rs`，按助手的席位认谁是助手）：私聊是对面（他是助手时），否则是频道成员里的默认助手或第一个助手，都没有就是默认助手；泛称的「@助手」、派活说明的署名、没指定人的工单和定时任务、没人收的机器事件都交给它。
 
 | 发言者与位置 | 唤醒目标 | 被动通知（仅知晓） |
 |---|---|---|

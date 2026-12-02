@@ -236,7 +236,10 @@ pub fn resolve_from(home: &Path, env_url: Option<&str>, env_token: Option<&str>,
         let url = normalize_url(&raw_url)?;
         let token = match non_empty_trimmed(env_token) {
             Some(tok) => Secret::new(tok),
-            None if is_loopback_url(&url) => Secret::default(),
+            None if is_loopback_url(&url) => vibevalley_protocol::home::announced_info(home)
+                .filter(|info| normalize_url(&info.url).ok().as_deref() == Some(url.as_str()))
+                .and_then(|info| info.token)
+                .unwrap_or_default(),
             None => {
                 return Err(format!(
                     "{ENV_CONTROL_PLANE_TOKEN} is required when {ENV_CONTROL_PLANE_URL} targets a non-loopback host"
@@ -292,7 +295,7 @@ pub fn default_device_name() -> String {
 
 /// Exchanges a one-time pairing code against `POST <base_url>/api/v1/remote/pair/exchange`
 /// for a persistent Bearer device token.
-pub async fn exchange_pair_code_async(base_url: &str, code: &str, device_name: &str) -> Result<RemotePairExchangeResult, String> {
+pub async fn exchange_pair_code(base_url: &str, code: &str, device_name: &str) -> Result<RemotePairExchangeResult, String> {
     let normalized = normalize_url(base_url)?;
     let trimmed_code = code.trim();
     if trimmed_code.is_empty() {
@@ -342,7 +345,7 @@ pub async fn exchange_pair_code_async(base_url: &str, code: &str, device_name: &
 }
 
 /// Validates and persists a remote Control Plane target, exchanging a pairing code when no direct token is provided.
-pub async fn configure_remote_async(home: &Path, req: ConnectionSaveRequest) -> Result<Mode, String> {
+pub async fn configure_remote(home: &Path, req: ConnectionSaveRequest) -> Result<Mode, String> {
     let url = normalize_url(&req.url)?;
     let custom_label = non_empty_trimmed(req.label.as_deref());
     let mode = if let Some(raw_token) = non_empty_trimmed(req.token.as_deref()) {
@@ -353,7 +356,7 @@ pub async fn configure_remote_async(home: &Path, req: ConnectionSaveRequest) -> 
         }
     } else if let Some(pair_code) = non_empty_trimmed(req.pair_code.as_deref()) {
         let device_name = non_empty_trimmed(req.device_name.as_deref()).unwrap_or_else(default_device_name);
-        let exchanged = exchange_pair_code_async(&url, &pair_code, &device_name).await?;
+        let exchanged = exchange_pair_code(&url, &pair_code, &device_name).await?;
         let label = custom_label.or_else(|| non_empty_trimmed(Some(&exchanged.server_name)));
         Mode::Remote {
             url,
@@ -481,10 +484,21 @@ mod tests {
         // Non-loopback env URL without token fails loudly.
         assert!(resolve_from(dir.path(), Some("http://100.64.1.9:8791"), None, None).is_err());
 
-        // Loopback env URL without token is allowed for local/CI mock testing.
+        // Loopback env URL without token is allowed for local/CI mock testing, and picks up server.json token when present.
         let loopback = resolve_from(dir.path(), Some("http://127.0.0.1:8790"), None, None).unwrap();
         assert_eq!(loopback.source, ConnectionSource::Env);
         assert_eq!(loopback.mode.url(), Some("http://127.0.0.1:8790"));
+
+        let _announced = vibevalley_protocol::home::announce(dir.path(), "http://127.0.0.1:8790", "vv_local_desktop_tok").unwrap();
+        let loopback_with_token = resolve_from(dir.path(), Some("http://127.0.0.1:8790"), None, None).unwrap();
+        assert_eq!(
+            loopback_with_token.mode,
+            Mode::Remote {
+                url: "http://127.0.0.1:8790".into(),
+                token: Secret::new("vv_local_desktop_tok"),
+                label: None,
+            }
+        );
     }
 
     #[test]

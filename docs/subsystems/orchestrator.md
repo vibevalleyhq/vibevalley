@@ -58,7 +58,7 @@
 
 - **频道（`channel/`）**：异步消费频道投递与启动时未结算的 `channel_delivery`；回复经 `channel::Service` 写回。
 - **工单、笔记与定时任务（`issue/`、`note/`、`cron/`）**：经工具调用各扁平域服务；笔记创建与多人/多 Agent 共编统一走 3+1 原语目录化存储与 Loro 实时协同层（动工前按需读取 `note_type_read` / `skill://note/<type>/references/format.md`，多维台账优先用 `base` 与 `note_base_upsert_row`，方案与验收正文优先用 `note_doc_append_block` 增量追加强类型块，修改人类编辑区通过建议分流）；指派给助手的工单跑完后进 `in_review` 等用户点头。
-- **自研 agent 与记性（`vibevalley_agent`、`agent/memory/`）**：对话、模型调用与压缩在 `vibevalley_agent`（[VibeValley 自己的 agent](docs/subsystems/brain.md)）；记性工具读写档案的记忆。
+- **自研 agent 与记性（`vibevalley_agent`、`crates/execution/src/memory/`）**：对话、模型调用与压缩在 `vibevalley_agent`（[VibeValley 自己的 agent](docs/subsystems/brain.md)）；记性工具读写档案的记忆。
 
 ## 为什么这样
 

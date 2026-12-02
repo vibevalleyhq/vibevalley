@@ -1768,7 +1768,6 @@ export const EventTokens = z.object({
   contextWindow: z.exactOptional(z.number()),
   costMicros: z.exactOptional(z.number()),
 }) satisfies Codec<T.EventTokens>;
-export const SessionEventType = z.enum(T.SessionEventTypeValues) satisfies Codec<T.SessionEventType>;
 export const SessionInteractionOption = z.object({
   id: z.string(),
   label: z.string(),
@@ -1795,15 +1794,32 @@ export const SessionPermissionRequest = z.object({
   input: z.exactOptional(z.string()),
   plan: z.exactOptional(z.string()),
 }) satisfies Codec<T.SessionPermissionRequest>;
-export const SessionEvent = z.object({
+export const SessionEvent = z.intersection(z.object({
   seq: z.number(),
   revision: z.number(),
   time: z.number(),
-  type: SessionEventType,
   run: z.exactOptional(z.string()),
-  call: z.exactOptional(z.number()),
   under: z.exactOptional(z.number()),
   threadId: z.exactOptional(z.string()),
+}), z.discriminatedUnion("type", [z.object({
+  type: z.literal("run/start"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("user/message"),
+  text: z.string(),
+  attachments: z.exactOptional(z.array(z.string())),
+  sendKey: z.exactOptional(z.string()),
+}), z.object({
+  type: z.literal("memory/recalled"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("assistant/thinking"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("assistant/message"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("tool/call"),
   text: z.string(),
   action: z.exactOptional(ToolAction),
   actionText: z.exactOptional(z.string()),
@@ -1811,15 +1827,61 @@ export const SessionEvent = z.object({
   input: z.exactOptional(z.string()),
   output: z.exactOptional(z.string()),
   ok: z.exactOptional(z.boolean()),
-  tokens: z.exactOptional(EventTokens),
-  connection: z.exactOptional(ToolConnection),
-  permission: z.exactOptional(SessionPermissionRequest),
-  interaction: z.exactOptional(SessionInteractionRequest),
-  interactionResolution: z.exactOptional(SessionInteractionResolution),
   attachments: z.exactOptional(z.array(z.string())),
+  connection: z.exactOptional(ToolConnection),
+}), z.object({
+  type: z.literal("tool/result"),
+  call: z.exactOptional(z.number()),
+  text: z.string(),
+  output: z.exactOptional(z.string()),
+  ok: z.exactOptional(z.boolean()),
+  attachments: z.exactOptional(z.array(z.string())),
+}), z.object({
+  type: z.literal("permission/request"),
+  text: z.string(),
+  tool: z.exactOptional(z.string()),
+  input: z.exactOptional(z.string()),
+  permission: z.exactOptional(SessionPermissionRequest),
+}), z.object({
+  type: z.literal("permission/resolved"),
+  text: z.string(),
+  ok: z.exactOptional(z.boolean()),
+  permission: z.exactOptional(SessionPermissionRequest),
+}), z.object({
+  type: z.literal("interaction/request"),
+  text: z.string(),
+  interaction: z.exactOptional(SessionInteractionRequest),
+}), z.object({
+  type: z.literal("interaction/resolved"),
+  text: z.string(),
+  ok: z.exactOptional(z.boolean()),
+  interactionResolution: z.exactOptional(SessionInteractionResolution),
+}), z.object({
+  type: z.literal("llm/retry"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("llm/usage"),
+  text: z.string(),
+  tokens: z.exactOptional(EventTokens),
+}), z.object({
+  type: z.literal("run/error"),
+  text: z.string(),
+  connection: z.exactOptional(ToolConnection),
   fix: z.exactOptional(Missing),
-  sendKey: z.exactOptional(z.string()),
-}) satisfies Codec<T.SessionEvent>;
+}), z.object({
+  type: z.literal("run/end"),
+  outcome: z.exactOptional(Outcome),
+  text: z.string(),
+}), z.object({
+  type: z.literal("context/compacted"),
+  text: z.string(),
+  tokens: z.exactOptional(EventTokens),
+}), z.object({
+  type: z.literal("hook/notice"),
+  text: z.string(),
+  tool: z.exactOptional(z.string()),
+  ok: z.exactOptional(z.boolean()),
+})])) satisfies Codec<T.SessionEvent>;
 export const LiveEventSession = z.object({
   type: z.literal("event"),
   at: z.number(),
@@ -2043,7 +2105,7 @@ export const DebugTimelineEvent = z.object({
   time: z.number(),
   lane: DebugTimelineLane,
   kind: z.string(),
-  traceId: z.exactOptional(z.number()),
+  traceId: z.exactOptional(z.string()),
   durationUs: z.exactOptional(z.number()),
   summary: z.string(),
   detail: z.exactOptional(z.unknown()),
@@ -2079,7 +2141,7 @@ export const DebugTrajectoryRawEntry = z.object({
   kind: z.string(),
   frameType: z.exactOptional(z.string()),
   agentPath: z.array(z.string()),
-  traceId: z.exactOptional(z.number()),
+  traceId: z.exactOptional(z.string()),
   summary: z.string(),
   payload: z.exactOptional(z.string()),
   originalBytes: z.number(),
@@ -2095,7 +2157,7 @@ export const DebugTrajectoryTurn = z.object({
   rawEntries: z.array(DebugTrajectoryRawEntry),
   tokens: z.exactOptional(EventTokens),
   silentErrors: z.array(z.string()),
-  traceIds: z.array(z.number()),
+  traceIds: z.array(z.string()),
 }) satisfies Codec<T.DebugTrajectoryTurn>;
 export const DebugTrajectorySubagentNode = z.object({
   id: z.string(),
@@ -2109,7 +2171,7 @@ export const DebugTrajectorySubagentNode = z.object({
   rawCount: z.number(),
   startedAt: z.exactOptional(z.number()),
   endedAt: z.exactOptional(z.number()),
-  traceIds: z.array(z.number()),
+  traceIds: z.array(z.string()),
 }) satisfies Codec<T.DebugTrajectorySubagentNode>;
 export const DebugTrajectoryDetail = z.object({
   summary: DebugTrajectorySummary,
@@ -5593,6 +5655,7 @@ export const RemoteDeviceSummary = z.object({
   scope: z.string(),
   createdAt: z.number(),
   lastSeenAt: z.exactOptional(z.number()),
+  expiresAt: z.exactOptional(z.number()),
   revokedAt: z.exactOptional(z.number()),
 }) satisfies Codec<T.RemoteDeviceSummary>;
 export const RemoteStatus = z.object({
@@ -5610,6 +5673,7 @@ export const RemoteStatus = z.object({
 export const RemoteEnableRequest = z.object({
   bindAddr: z.exactOptional(z.string()),
   port: z.exactOptional(z.number()),
+  allowLan: z.exactOptional(z.boolean()),
 }) satisfies Codec<T.RemoteEnableRequest>;
 export const RemotePairCode = z.object({
   code: z.string(),
@@ -5633,6 +5697,17 @@ export const RemotePairExchangeResult = z.object({
 export const RemoteDeviceRevokeRequest = z.object({
   id: z.string(),
 }) satisfies Codec<T.RemoteDeviceRevokeRequest>;
+export const RemoteDeviceRotateResult = z.object({
+  device: RemoteDeviceSummary,
+  token: z.string(),
+}) satisfies Codec<T.RemoteDeviceRotateResult>;
+export const RemoteMediaSignRequest = z.object({
+  path: z.string(),
+}) satisfies Codec<T.RemoteMediaSignRequest>;
+export const RemoteMediaSignResult = z.object({
+  url: z.string(),
+  expiresAt: z.number(),
+}) satisfies Codec<T.RemoteMediaSignResult>;
 export const RemoteWhoami = z.object({
   device: z.exactOptional(RemoteDeviceSummary),
   caller: z.string(),
@@ -5887,6 +5962,96 @@ export const McpServerRemoveInput = z.object({
   host: McpHostId,
   name: z.string(),
 }) satisfies Codec<T.McpServerRemoveInput>;
+export const PhaseKind = z.enum(T.PhaseKindValues) satisfies Codec<T.PhaseKind>;
+export const PhaseTone = z.enum(T.PhaseToneValues) satisfies Codec<T.PhaseTone>;
+export const PhaseSpec = z.object({
+  kind: PhaseKind,
+  tone: PhaseTone,
+  icon: z.string(),
+  i18nKey: z.string(),
+}) satisfies Codec<T.PhaseSpec>;
+export const SessionEventType = z.enum(T.SessionEventTypeValues) satisfies Codec<T.SessionEventType>;
+export const SessionEventKind = z.discriminatedUnion("type", [z.object({
+  type: z.literal("run/start"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("user/message"),
+  text: z.string(),
+  attachments: z.exactOptional(z.array(z.string())),
+  sendKey: z.exactOptional(z.string()),
+}), z.object({
+  type: z.literal("memory/recalled"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("assistant/thinking"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("assistant/message"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("tool/call"),
+  text: z.string(),
+  action: z.exactOptional(ToolAction),
+  actionText: z.exactOptional(z.string()),
+  tool: z.exactOptional(z.string()),
+  input: z.exactOptional(z.string()),
+  output: z.exactOptional(z.string()),
+  ok: z.exactOptional(z.boolean()),
+  attachments: z.exactOptional(z.array(z.string())),
+  connection: z.exactOptional(ToolConnection),
+}), z.object({
+  type: z.literal("tool/result"),
+  call: z.exactOptional(z.number()),
+  text: z.string(),
+  output: z.exactOptional(z.string()),
+  ok: z.exactOptional(z.boolean()),
+  attachments: z.exactOptional(z.array(z.string())),
+}), z.object({
+  type: z.literal("permission/request"),
+  text: z.string(),
+  tool: z.exactOptional(z.string()),
+  input: z.exactOptional(z.string()),
+  permission: z.exactOptional(SessionPermissionRequest),
+}), z.object({
+  type: z.literal("permission/resolved"),
+  text: z.string(),
+  ok: z.exactOptional(z.boolean()),
+  permission: z.exactOptional(SessionPermissionRequest),
+}), z.object({
+  type: z.literal("interaction/request"),
+  text: z.string(),
+  interaction: z.exactOptional(SessionInteractionRequest),
+}), z.object({
+  type: z.literal("interaction/resolved"),
+  text: z.string(),
+  ok: z.exactOptional(z.boolean()),
+  interactionResolution: z.exactOptional(SessionInteractionResolution),
+}), z.object({
+  type: z.literal("llm/retry"),
+  text: z.string(),
+}), z.object({
+  type: z.literal("llm/usage"),
+  text: z.string(),
+  tokens: z.exactOptional(EventTokens),
+}), z.object({
+  type: z.literal("run/error"),
+  text: z.string(),
+  connection: z.exactOptional(ToolConnection),
+  fix: z.exactOptional(Missing),
+}), z.object({
+  type: z.literal("run/end"),
+  outcome: z.exactOptional(Outcome),
+  text: z.string(),
+}), z.object({
+  type: z.literal("context/compacted"),
+  text: z.string(),
+  tokens: z.exactOptional(EventTokens),
+}), z.object({
+  type: z.literal("hook/notice"),
+  text: z.string(),
+  tool: z.exactOptional(z.string()),
+  ok: z.exactOptional(z.boolean()),
+})]) satisfies Codec<T.SessionEventKind>;
 export const SessionPermissionDecision = z.enum(T.SessionPermissionDecisionValues) satisfies Codec<T.SessionPermissionDecision>;
 export const SessionSlashCommand = z.object({
   name: z.string(),

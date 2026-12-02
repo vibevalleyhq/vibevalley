@@ -105,7 +105,7 @@ impl Shell {
                         }
                         ws.shutdown_all_and_wait().await;
                         if let Some(running) = running {
-                            running.shutdown_async().await;
+                            running.shutdown().await;
                         }
                     })
                     .await;
@@ -181,7 +181,7 @@ impl Shell {
             },
             overlays: NativeOverlays {
                 island: None,
-                launch: (std::env::var_os("VIBEVALLEY_NO_OPENING").is_none()
+                launch: (!vibevalley_protocol::env::is_set("VIBEVALLEY_NO_OPENING")
                     && ui_settings.effective_motion() != MotionChoice::Off
                     && !matches!(already_settled, Some(Err(_))))
                 .then(|| cx.new(crate::diorama::OpeningView::new)),

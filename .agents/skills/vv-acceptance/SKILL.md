@@ -1,6 +1,6 @@
 ---
 name: vv-acceptance
-description: 改完 VibeValley 的代码之后，在真的程序上验收、拿到证据再汇报：起一个和用户的数据隔开的 Rust 服务端，用 Rust 命令行看接口和 /api/v1/slice/{name}（crates/server、crates/core、crates/cli、crates/protocol）、用脚本驱动原生应用并截图（apps/mac、assets）、验媒体任务（crates/server/src/note/media）。用在：用户说「验证一下」「验收」「跑起来看看」「截个图」；改了接口、服务、表结构、开机流程、页面、像素场景之后，说「做完了」之前，即使用户没开口；写 PR 的 Checks 要附证据时。只改了纯函数、测试已经覆盖的，或只改了注释和文档，跑测试就够。
+description: 改完 VibeValley 的代码之后，在真的程序上验收、拿到证据再汇报：起一个和用户的数据隔开的 Rust 服务端，用 Rust 命令行看接口和 /api/v1/slice/{name}（crates/server、crates/core、crates/cli、crates/protocol）、用脚本驱动原生应用并截图（apps/mac、assets）、验媒体任务（crates/media）。用在：用户说「验证一下」「验收」「跑起来看看」「截个图」；改了接口、服务、表结构、开机流程、页面、像素场景之后，说「做完了」之前，即使用户没开口；写 PR 的 Checks 要附证据时。只改了纯函数、测试已经覆盖的，或只改了注释和文档，跑测试就够。
 ---
 
 # 验收
@@ -26,7 +26,7 @@ description: 改完 VibeValley 的代码之后，在真的程序上验收、拿�
 ## 准备
 
 1. **内环窄检查（Inner Loop）**：按改动范围跑最窄检查，把全量的 `just pr` 留到合批或提 PR 前的外环跑一次：内环跑 `just check`（只选改动够得着的步骤，通过过的复用，修完用 `just resume`）：
-   - **Rust（服务端、命令行、`apps/mac/src`）**：先跑受影响 crate 的 `cargo test -p <crate>`（或 `just rust-nextest default 'package(<crate>)'`）与 `just check --only rust`（改到契约加跑 `just gen-protocol-check`）。
+   - **Rust（服务端、命令行、`apps/mac/src`）**：先跑受影响 crate 的 `cargo test -p <crate>`（或 `just rust-tests <crate>`）与 `just check --only rust`（改到契约加跑 `just gen-protocol-check`）。
    - **原生页面（`apps/mac/ui`）**：跑 `just check --only mac`；纯 UI 迭代接 `just vdp <场景> --ui-only`（跳过 Cargo 重编，快速拿截图），改了 Rust 或素材再跑 `just vdp <场景>`。
 2. **构建服务端沙箱二进制**：改了服务端或命令行时跑 `cargo build -p vibevalley-server -p vibevalley-cli`（沙箱脚本直接起编好的二进制，不替你构建）。
 3. 照分册的「准备」做它要的事（构建、钥匙）。

@@ -152,11 +152,7 @@ async fn resolve_machine_up(client: &Client, args: &MachineUpArgs) -> Result<Mac
 
         (token, machine_id, resolved_name)
     } else {
-        let env_machine_token = std::env::var("VIBEVALLEY_TOKEN")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .map(MachineSecret::new);
+        let env_machine_token = vibevalley_protocol::env::var_trimmed("VIBEVALLEY_TOKEN").map(MachineSecret::new);
         let token = client
             .flag_token()
             .map(|s| MachineSecret::new(s.expose()))
@@ -184,7 +180,7 @@ async fn resolve_machine_up(client: &Client, args: &MachineUpArgs) -> Result<Mac
     let workdir = args
         .workdir
         .clone()
-        .or_else(|| std::env::var_os("VIBEVALLEY_WORK_ROOT").filter(|s| !s.is_empty()).map(PathBuf::from))
+        .or_else(|| vibevalley_protocol::env::var_path("VIBEVALLEY_WORK_ROOT"))
         .unwrap_or_else(|| client.home.join("machine-work"));
 
     let mut cfg = MachineAgentConfig::new(server_url, token, machine_id, machine_name, workdir);
@@ -220,7 +216,7 @@ async fn run_up(client: &Client, args: MachineUpArgs) -> Done {
     let registry = build_runtime_registry(&args.runtime, args.scripted);
     let cancel = CancellationToken::new();
 
-    let agent = MachineAgent::new_async(config, registry, cancel.clone()).await;
+    let agent = MachineAgent::new(config, registry, cancel.clone()).await;
     let sig_cancel = cancel.clone();
     let sig_task = tokio::spawn(async move {
         wait_for_shutdown_signal().await;

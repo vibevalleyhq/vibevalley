@@ -1,7 +1,7 @@
 import { effect, Overlay, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import type { OpenChangeReason } from "nsh/base";
 
-import { useActive } from "../infra/base/activity";
+import { useDesignHost } from "./host";
 import { layers, type LayerHandle, type LayerKind, type LayerSpec } from "./layerStack";
 
 /**
@@ -9,7 +9,7 @@ import { layers, type LayerHandle, type LayerKind, type LayerSpec } from "./laye
  * its layers off, so a hidden grid's selection never takes the presses of the page in front.
  */
 function useLayer(spec: LayerSpec): Pick<LayerHandle, "pressOutside" | "escape"> {
-  const shown = useActive();
+  const shown = useDesignHost().useActive();
   let handle: LayerHandle | undefined;
   effect(() => {
     if (!shown()) return;

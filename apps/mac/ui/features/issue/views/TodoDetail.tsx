@@ -39,6 +39,7 @@ import { ready, useQueryClient, useRepos } from "../../../infra/query";
 import { createEffect, createSignal, untrack } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
 import { rememberPick } from "../../../infra/state/prefs";
+import { reportIgnored } from "../../../infra/uiLogger";
 import { IssueBodyEditor, IssueNotes, useNotes } from "../../note";
 import { useIssues } from "../model/history";
 import { isRefined } from "../model/issue";
@@ -304,7 +305,10 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
   });
 
   const mountLocalRepo = async () => {
-    const folder = await api.host.pickFolder().catch(() => null);
+    const folder = await api.host.pickFolder().catch((err) => {
+      reportIgnored("todoDetail.pickFolder", err);
+      return null;
+    });
     if (!folder) return;
     try {
       const mounted = await api.repo.mount({ path: folder.path, ...(folder.git ? {} : { initGit: true }) });

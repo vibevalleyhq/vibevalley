@@ -259,14 +259,8 @@ fn op_url(base_url: &str, op: &str) -> String {
     format!("{base_url}/api/v1/{path}")
 }
 
-fn sse_backoff() -> backon::ExponentialBackoff {
-    use backon::{BackoffBuilder as _, ExponentialBuilder};
-    ExponentialBuilder::new()
-        .with_factor(2.0)
-        .with_min_delay(SSE_MIN_BACKOFF)
-        .with_max_delay(SSE_MAX_BACKOFF)
-        .without_max_times()
-        .build()
+fn sse_backoff() -> vibevalley_kit::core::ExponentialBackoff {
+    vibevalley_kit::core::RetryPolicy::new(0, SSE_MIN_BACKOFF, SSE_MAX_BACKOFF).unbounded_backoff()
 }
 
 struct RemoteSlice {
@@ -699,7 +693,7 @@ mod tests {
     use vibevalley_server::gateway::http;
 
     use super::*;
-    use crate::hosted::connection::{ConnectionSaveRequest, configure_remote_async, exchange_pair_code_async};
+    use crate::hosted::connection::{ConnectionSaveRequest, configure_remote, exchange_pair_code};
 
     fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
         vibevalley_kit::rt::block_on(async move {
@@ -1021,6 +1015,7 @@ mod tests {
                     scope: vibevalley_protocol::SCOPE_REMOTE_CLIENT.into(),
                     created_at: 1000,
                     last_seen_at: None,
+                    expires_at: None,
                     revoked_at: None,
                 },
                 "token": token,
@@ -1037,11 +1032,11 @@ mod tests {
         let listener = http::serve_remote(authed.clone(), ([127, 0, 0, 1], 0).into()).unwrap();
         let base_url = listener.url();
 
-        // 1. Pair code exchange and configure_remote_async persistence.
+        // 1. Pair code exchange and configure_remote persistence.
         let tmp = tempfile::tempdir().unwrap();
         let (exchanged, saved) = vibevalley_kit::rt::block_on(async {
-            let exchanged = exchange_pair_code_async(&base_url, "123456", "Laptop").await.unwrap();
-            let saved = configure_remote_async(
+            let exchanged = exchange_pair_code(&base_url, "123456", "Laptop").await.unwrap();
+            let saved = configure_remote(
                 tmp.path(),
                 ConnectionSaveRequest {
                     url: base_url.clone(),

@@ -102,7 +102,7 @@ async fn issue_attachments_create_update_closed_rejection_and_brief_paths() {
         http,
     ));
     let storage = crate::storage::Storage::open_async(dir.path(), ctx.clone()).await.unwrap();
-    let (runtime, opened) = crate::runtime::Runtime::open_with_registry_async(ctx.clone(), Arc::new(Registry::new()), BoardConfig::under(dir.path()))
+    let (runtime, opened) = crate::runtime::open_runtime_with_registry_async(ctx.clone(), None, Arc::new(Registry::new()), BoardConfig::under(dir.path()))
         .await
         .unwrap();
     let board = Board::with_storage(ctx.clone(), runtime, opened, None, Some(storage.clone())).await.unwrap();

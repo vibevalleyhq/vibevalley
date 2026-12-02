@@ -7,6 +7,45 @@ import type { Missing } from "../setting/shapes.gen";
 export const SessionActionValues = ["run_command", "read_file", "edit_file", "search", "web", "mcp", "wait", "other", "thinking", "speaking_text", "none"] as const;
 export type SessionAction = (typeof SessionActionValues)[number];
 
+/**
+ * Canonical session lifecycle phase tag (`Phase::_tag` / `PhaseView::_tag`).
+ */
+export const PhaseKindValues = ["working", "resting", "done", "failed", "closed"] as const;
+/**
+ * Canonical session lifecycle phase tag (`Phase::_tag` / `PhaseView::_tag`).
+ */
+export type PhaseKind = (typeof PhaseKindValues)[number];
+
+/**
+ * Semantic surface tone token for a [`PhaseKind`], shared across desktop and mobile UI.
+ */
+export const PhaseToneValues = ["water", "wheat", "leaf", "berry", "muted"] as const;
+/**
+ * Semantic surface tone token for a [`PhaseKind`], shared across desktop and mobile UI.
+ */
+export type PhaseTone = (typeof PhaseToneValues)[number];
+
+/**
+ * Canonical display metadata for one [`PhaseKind`]: semantic tone, default icon, and i18n key.
+ */
+export type PhaseSpec = { kind: PhaseKind, tone: PhaseTone, icon: string, i18nKey: string, };
+
+export const PHASE_TONES: Readonly<Record<PhaseKind, PhaseTone>> = {
+  "working": "water",
+  "resting": "wheat",
+  "done": "leaf",
+  "failed": "berry",
+  "closed": "muted",
+};
+
+export const PHASE_SPECS: Readonly<Record<PhaseKind, PhaseSpec>> = {
+  "working": { kind: "working", tone: "water", icon: "bolt", i18nKey: "web.session.hub.status.working" },
+  "resting": { kind: "resting", tone: "wheat", icon: "wait", i18nKey: "web.session.hub.status.resting" },
+  "done": { kind: "done", tone: "leaf", icon: "check", i18nKey: "web.session.hub.status.done" },
+  "failed": { kind: "failed", tone: "berry", icon: "cross", i18nKey: "web.session.hub.status.failed" },
+  "closed": { kind: "closed", tone: "muted", icon: "wait", i18nKey: "web.session.hub.status.closed" },
+};
+
 export const SessionControllerValues = ["user", "issueBoard", "channel", "daemon"] as const;
 export type SessionController = (typeof SessionControllerValues)[number];
 
@@ -109,6 +148,43 @@ freeUser?: boolean, };
 export const SessionEventTypeValues = ["run/start", "user/message", "memory/recalled", "assistant/thinking", "assistant/message", "tool/call", "tool/result", "permission/request", "permission/resolved", "interaction/request", "interaction/resolved", "llm/retry", "llm/usage", "run/error", "run/end", "context/compacted", "hook/notice"] as const;
 export type SessionEventType = (typeof SessionEventTypeValues)[number];
 
+/**
+ * Tagged payload of a [`SessionEvent`], carrying only the fields that belong to each event kind.
+ */
+export type SessionEventKind = { "type": "run/start", text: string, } | { "type": "user/message", text: string,
+/**
+ * Attachment ids of the images pasted into the message.
+ */
+attachments?: Array<string>,
+/**
+ * The key the client sent it with (`SessionSendInput.send_key`), so the client can tell its own echo apart.
+ */
+sendKey?: string, } | { "type": "memory/recalled", text: string, } | { "type": "assistant/thinking", text: string, } | { "type": "assistant/message", text: string, } | { "type": "tool/call", text: string, action?: ToolAction, actionText?: string, tool?: string, input?: string,
+/**
+ * Folded from the matching `tool/result` step by trajectory/watch projection.
+ */
+output?: string,
+/**
+ * Folded from the matching `tool/result` step by trajectory/watch projection.
+ */
+ok?: boolean,
+/**
+ * Folded from the matching `tool/result` step by trajectory/watch projection.
+ */
+attachments?: Array<string>, connection?: ToolConnection, } | { "type": "tool/result", call?: number, text: string, output?: string, ok?: boolean,
+/**
+ * Attachment ids of the images returned by the tool.
+ */
+attachments?: Array<string>, } | { "type": "permission/request", text: string, tool?: string, input?: string, permission?: SessionPermissionRequest, } | { "type": "permission/resolved", text: string, ok?: boolean, permission?: SessionPermissionRequest, } | { "type": "interaction/request", text: string, interaction?: SessionInteractionRequest, } | { "type": "interaction/resolved", text: string, ok?: boolean, interactionResolution?: SessionInteractionResolution, } | { "type": "llm/retry", text: string, } | { "type": "llm/usage", text: string, tokens?: EventTokens, } | { "type": "run/error", text: string, connection?: ToolConnection,
+/**
+ * Settings fix target when this step reports a known configuration gap (such as a missing API key).
+ */
+fix?: Missing, } | { "type": "run/end",
+/**
+ * Structured run outcome (`done`, `failed`, `interrupted`, etc.) instead of encoding failure in `text`.
+ */
+outcome?: Outcome, text: string, } | { "type": "context/compacted", text: string, tokens?: EventTokens, } | { "type": "hook/notice", text: string, tool?: string, ok?: boolean, };
+
 export const ToolActionValues = ["run_command", "read_file", "edit_file", "search", "web", "mcp", "wait", "other"] as const;
 export type ToolAction = (typeof ToolActionValues)[number];
 
@@ -159,19 +235,39 @@ export type SessionEvent = { seq: number,
 /**
  * Increases when this step's streaming text or input changes; independent of transport delivery order.
  */
-revision: number, time: number, type: SessionEventType, run?: string, call?: number, under?: number, threadId?: string, text: string, action?: ToolAction, actionText?: string, tool?: string, input?: string, output?: string, ok?: boolean, tokens?: EventTokens, connection?: ToolConnection, permission?: SessionPermissionRequest, interaction?: SessionInteractionRequest, interactionResolution?: SessionInteractionResolution,
+revision: number, time: number, run?: string, under?: number, threadId?: string, } & ({ "type": "run/start", text: string, } | { "type": "user/message", text: string,
 /**
- * Attachment ids of the images a step carries: pasted into a message, or returned by a tool.
+ * Attachment ids of the images pasted into the message.
  */
 attachments?: Array<string>,
 /**
+ * The key the client sent it with (`SessionSendInput.send_key`), so the client can tell its own echo apart.
+ */
+sendKey?: string, } | { "type": "memory/recalled", text: string, } | { "type": "assistant/thinking", text: string, } | { "type": "assistant/message", text: string, } | { "type": "tool/call", text: string, action?: ToolAction, actionText?: string, tool?: string, input?: string,
+/**
+ * Folded from the matching `tool/result` step by trajectory/watch projection.
+ */
+output?: string,
+/**
+ * Folded from the matching `tool/result` step by trajectory/watch projection.
+ */
+ok?: boolean,
+/**
+ * Folded from the matching `tool/result` step by trajectory/watch projection.
+ */
+attachments?: Array<string>, connection?: ToolConnection, } | { "type": "tool/result", call?: number, text: string, output?: string, ok?: boolean,
+/**
+ * Attachment ids of the images returned by the tool.
+ */
+attachments?: Array<string>, } | { "type": "permission/request", text: string, tool?: string, input?: string, permission?: SessionPermissionRequest, } | { "type": "permission/resolved", text: string, ok?: boolean, permission?: SessionPermissionRequest, } | { "type": "interaction/request", text: string, interaction?: SessionInteractionRequest, } | { "type": "interaction/resolved", text: string, ok?: boolean, interactionResolution?: SessionInteractionResolution, } | { "type": "llm/retry", text: string, } | { "type": "llm/usage", text: string, tokens?: EventTokens, } | { "type": "run/error", text: string, connection?: ToolConnection,
+/**
  * Settings fix target when this step reports a known configuration gap (such as a missing API key).
  */
-fix?: Missing,
+fix?: Missing, } | { "type": "run/end",
 /**
- * On a `user/message`: the key the client sent it with (`SessionSendInput.send_key`), so the client can tell its own echo apart.
+ * Structured run outcome (`done`, `failed`, `interrupted`, etc.) instead of encoding failure in `text`.
  */
-sendKey?: string, };
+outcome?: Outcome, text: string, } | { "type": "context/compacted", text: string, tokens?: EventTokens, } | { "type": "hook/notice", text: string, tool?: string, ok?: boolean, });
 
 export const RunTriggerKindValues = ["issue", "comment", "cron", "refine", "runtime"] as const;
 export type RunTriggerKind = (typeof RunTriggerKindValues)[number];

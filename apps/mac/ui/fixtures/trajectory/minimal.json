@@ -4,32 +4,32 @@
       "seq": 1,
       "revision": 1,
       "time": 1795194263624,
-      "type": "run/start",
       "run": "run-1",
+      "type": "run/start",
       "text": ""
     },
     {
       "seq": 2,
       "revision": 1,
       "time": 1795194264624,
-      "type": "user/message",
       "run": "run-1",
+      "type": "user/message",
       "text": "修好登录过期：过期就回到登录页，说清楚为什么。"
     },
     {
       "seq": 3,
       "revision": 1,
       "time": 1795194265624,
-      "type": "assistant/thinking",
       "run": "run-1",
+      "type": "assistant/thinking",
       "text": "先检查鉴权中间件和登录跳转。"
     },
     {
       "seq": 4,
       "revision": 1,
       "time": 1795194267624,
-      "type": "tool/call",
       "run": "run-1",
+      "type": "tool/call",
       "text": "",
       "action": "read_file",
       "actionText": "session.ts",
@@ -40,8 +40,8 @@
       "seq": 5,
       "revision": 1,
       "time": 1795194268624,
-      "type": "tool/result",
       "run": "run-1",
+      "type": "tool/result",
       "call": 4,
       "text": "",
       "output": "export function isExpired() {}",
@@ -51,16 +51,16 @@
       "seq": 6,
       "revision": 1,
       "time": 1795194275624,
-      "type": "assistant/message",
       "run": "run-1",
+      "type": "assistant/message",
       "text": "已修复过期跳转并补充回归测试。"
     },
     {
       "seq": 7,
       "revision": 1,
       "time": 1795194413624,
-      "type": "run/end",
       "run": "run-1",
+      "type": "run/end",
       "text": ""
     }
   ],
@@ -73,24 +73,24 @@
         "seq": 2,
         "revision": 1,
         "time": 1795194264624,
-        "type": "user/message",
         "run": "run-1",
+        "type": "user/message",
         "text": "修好登录过期：过期就回到登录页，说清楚为什么。"
       },
       {
         "seq": 3,
         "revision": 1,
         "time": 1795194265624,
-        "type": "assistant/thinking",
         "run": "run-1",
+        "type": "assistant/thinking",
         "text": "先检查鉴权中间件和登录跳转。"
       },
       {
         "seq": 4,
         "revision": 1,
         "time": 1795194267624,
-        "type": "tool/call",
         "run": "run-1",
+        "type": "tool/call",
         "text": "",
         "action": "read_file",
         "actionText": "session.ts",
@@ -103,8 +103,8 @@
         "seq": 6,
         "revision": 1,
         "time": 1795194275624,
-        "type": "assistant/message",
         "run": "run-1",
+        "type": "assistant/message",
         "text": "已修复过期跳转并补充回归测试。"
       }
     ],
@@ -115,8 +115,8 @@
           "seq": 2,
           "revision": 1,
           "time": 1795194264624,
-          "type": "user/message",
           "run": "run-1",
+          "type": "user/message",
           "text": "修好登录过期：过期就回到登录页，说清楚为什么。"
         },
         "steps": [
@@ -124,16 +124,16 @@
             "seq": 3,
             "revision": 1,
             "time": 1795194265624,
-            "type": "assistant/thinking",
             "run": "run-1",
+            "type": "assistant/thinking",
             "text": "先检查鉴权中间件和登录跳转。"
           },
           {
             "seq": 4,
             "revision": 1,
             "time": 1795194267624,
-            "type": "tool/call",
             "run": "run-1",
+            "type": "tool/call",
             "text": "",
             "action": "read_file",
             "actionText": "session.ts",
@@ -146,8 +146,8 @@
             "seq": 6,
             "revision": 1,
             "time": 1795194275624,
-            "type": "assistant/message",
             "run": "run-1",
+            "type": "assistant/message",
             "text": "已修复过期跳转并补充回归测试。"
           }
         ],

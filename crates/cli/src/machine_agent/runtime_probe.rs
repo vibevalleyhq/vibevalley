@@ -40,11 +40,11 @@ pub fn build_runtime_registry(filter: &[String], scripted: bool) -> Arc<Registry
 }
 
 /// Probes each runtime in `registry` in parallel with bounded per-runtime timeout and maps to `MachineRuntimeSummary`.
-pub async fn probe_runtime_summaries_async(registry: &Registry) -> Vec<MachineRuntimeSummary> {
+pub async fn probe_runtime_summaries(registry: &Registry) -> Vec<MachineRuntimeSummary> {
     let runtimes = registry.list().to_vec();
     let mut set = tokio::task::JoinSet::new();
     for (idx, runtime) in runtimes.into_iter().enumerate() {
-        set.spawn(async move { (idx, probe_single_runtime_async(&runtime).await) });
+        set.spawn(async move { (idx, probe_single_runtime(&runtime).await) });
     }
     let mut results = Vec::new();
     while let Some(joined) = set.join_next().await {
@@ -56,7 +56,7 @@ pub async fn probe_runtime_summaries_async(registry: &Registry) -> Vec<MachineRu
     results.into_iter().map(|(_, s)| s).collect()
 }
 
-async fn probe_single_runtime_async(runtime: &Arc<dyn Runtime>) -> MachineRuntimeSummary {
+async fn probe_single_runtime(runtime: &Arc<dyn Runtime>) -> MachineRuntimeSummary {
     let bare_id = runtime.id().strip_prefix("acp:").unwrap_or(runtime.id()).to_string();
     let label = runtime.display_name().to_string();
     let caps = runtime.capabilities();

@@ -1,0 +1,41 @@
+[package]
+name = "vibevalley-store-sql"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "VibeValley's L2 dual-backend SQL persistence adapter (SQLite + PostgreSQL): SeaORM entities, migrations, transactions, and typed data services"
+
+[features]
+default = ["sqlite"]
+sqlite = []
+fake = []
+postgres = [
+  "sea-orm/sqlx-postgres",
+  "sea-orm-migration/sqlx-postgres",
+  "sea-query/backend-postgres",
+  "vibevalley-kit/postgres",
+  "vibevalley-agent/postgres",
+]
+
+[dependencies]
+parking_lot = { workspace = true }
+sea-orm = { workspace = true }
+sea-orm-migration = { workspace = true }
+sea-query = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+vibevalley-agent = { workspace = true }
+vibevalley-core = { workspace = true }
+vibevalley-execution = { workspace = true }
+vibevalley-kit = { workspace = true, features = ["db-sql"] }
+vibevalley-note = { workspace = true }
+vibevalley-protocol = { workspace = true }
+vibevalley-work = { workspace = true }
+[dev-dependencies]
+sqlx = { workspace = true }
+tempfile = { workspace = true }

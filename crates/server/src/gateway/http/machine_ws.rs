@@ -83,7 +83,9 @@ async fn handle_socket(socket: WebSocket, server: Arc<dyn Server>, shutdown: Can
                 }
             },
             _ = heartbeat.tick() => {
-                let ping = MachineWireFrame::MachinePing(MachinePing { ts: crate::context::now() });
+                let ping = MachineWireFrame::MachinePing(MachinePing {
+                    ts: vibevalley_kit::core::time::system_clock().now_ms(),
+                });
                 if let Ok(text) = serde_json::to_string(&ping)
                     && ws_tx.send(Message::Text(text.into())).await.is_err()
                 {

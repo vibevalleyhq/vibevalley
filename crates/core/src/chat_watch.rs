@@ -98,15 +98,7 @@ impl ChatWatch {
     }
 
     fn rebuild(&mut self, latest_tokens: Option<&EventTokens>) {
-        self.results = self
-            .events
-            .iter()
-            .filter_map(|e| {
-                (e.r#type == SessionEventType::ToolResult)
-                    .then_some(e.call.map(|call| (call, e.clone())))
-                    .flatten()
-            })
-            .collect();
+        self.results = self.events.iter().filter_map(|e| e.call().map(|call| (call, e.clone()))).collect();
         self.projection = project_chat_session(&self.events, latest_tokens, self.default_window);
         self.item_starts = item_starts_of(&self.projection);
     }
@@ -128,7 +120,7 @@ impl ChatWatch {
             Some(_) => match self.events.binary_search_by_key(&event.seq, |e| e.seq) {
                 Ok(at) if event.revision < self.events[at].revision => Merged::Stale,
                 // A result moved to another call leaves the old call's output behind: regroup it all.
-                Ok(at) if self.events[at].r#type != event.r#type || self.events[at].call != event.call => {
+                Ok(at) if self.events[at].event_type() != event.event_type() || self.events[at].call() != event.call() => {
                     self.events[at] = event.clone();
                     Merged::Reshaped
                 }
@@ -149,8 +141,7 @@ impl ChatWatch {
 
     /// Updates the visible steps for an appended or replaced `event`; returns the first visible index that changed.
     fn restep(&mut self, event: &SessionEvent) -> Option<usize> {
-        if event.r#type == SessionEventType::ToolResult {
-            let call = event.call?;
+        if let Some(call) = event.call() {
             // The log keeps every result; the chat shows the one latest in the log, as `project_chat_session` does.
             if self.results.get(&call).is_some_and(|kept| kept.seq > event.seq) {
                 return None;
@@ -160,7 +151,7 @@ impl ChatWatch {
             self.projection.visible_steps[at] = self.shown(call)?;
             return Some(at);
         }
-        if is_chat_hidden(event.r#type) {
+        if is_chat_hidden(event.event_type()) {
             return None;
         }
         let step = self.shown(event.seq)?;
@@ -180,17 +171,17 @@ impl ChatWatch {
     fn shown(&self, seq: i64) -> Option<SessionEvent> {
         let at = self.events.binary_search_by_key(&seq, |e| e.seq).ok()?;
         let mut step = self.events[at].clone();
-        if step.r#type == SessionEventType::ToolCall
+        if let vibevalley_protocol::SessionEventKind::ToolCall { output, ok, attachments, .. } = &mut step.kind
             && let Some(result) = self.results.get(&seq)
         {
-            if result.output.is_some() {
-                step.output = result.output.clone();
+            if let Some(res_out) = result.output() {
+                *output = Some(res_out.to_string());
             }
-            if result.ok.is_some() {
-                step.ok = result.ok;
+            if let Some(res_ok) = result.ok() {
+                *ok = Some(res_ok);
             }
-            if result.attachments.is_some() {
-                step.attachments = result.attachments.clone();
+            if let Some(res_att) = result.attachments() {
+                *attachments = Some(res_att.to_vec());
             }
         }
         Some(step)
@@ -240,11 +231,11 @@ impl ChatWatch {
         let steps = &self.projection.visible_steps;
         let from = steps[..dirty.min(steps.len())]
             .iter()
-            .filter(|s| s.r#type == SessionEventType::ToolCall)
+            .filter(|s| s.event_type() == SessionEventType::ToolCall)
             .count();
         let entries: Vec<_> = steps[dirty.min(steps.len())..]
             .iter()
-            .filter(|s| s.r#type == SessionEventType::ToolCall)
+            .filter(|s| s.event_type() == SessionEventType::ToolCall)
             .map(chat_tool_entry)
             .collect();
         self.projection.tool_entries.truncate(from);
@@ -277,31 +268,12 @@ mod tests {
     use crate::trajectory::merge_steps;
 
     fn event(seq: i64, revision: i64, r#type: SessionEventType) -> SessionEvent {
-        SessionEvent {
+        SessionEvent::new(
             seq,
             revision,
-            time: 1_700_000_000_000 + seq * 1_000,
-            r#type,
-            run: None,
-            call: None,
-            under: None,
-            thread_id: None,
-            text: format!("{seq}.{revision}"),
-            action: None,
-            action_text: None,
-            tool: None,
-            input: None,
-            output: None,
-            ok: None,
-            tokens: None,
-            connection: None,
-            permission: None,
-            interaction: None,
-            interaction_resolution: None,
-            attachments: None,
-            fix: None,
-            send_key: None,
-        }
+            1_700_000_000_000 + seq * 1_000,
+            vibevalley_protocol::SessionEventKind::from_type_and_text(r#type, format!("{seq}.{revision}")),
+        )
     }
 
     /// A small deterministic generator, so a failing sequence replays.
@@ -332,9 +304,9 @@ mod tests {
             let old = &kept[rng.below(kept.len() as u64) as usize];
             let mut again = old.clone();
             again.revision += 1;
-            again.text = format!("{}.{}", again.seq, again.revision);
-            if again.r#type == SessionEventType::ToolCall {
-                again.input = Some(format!("{{\"command\":\"echo {}\"}}", again.revision));
+            *again.text_mut() = format!("{}.{}", again.seq, again.revision);
+            if let vibevalley_protocol::SessionEventKind::ToolCall { input, .. } = &mut again.kind {
+                *input = Some(format!("{{\"command\":\"echo {}\"}}", again.revision));
             }
             return again;
         }
@@ -348,13 +320,15 @@ mod tests {
         }
         let r#type = TYPES[rng.below(TYPES.len() as u64) as usize];
         let mut e = event(seq, 1, r#type);
-        if r#type == SessionEventType::ToolResult {
-            e.call = kept.iter().rev().find(|k| k.r#type == SessionEventType::ToolCall).map(|k| k.seq);
-            e.output = Some(format!("out {seq}"));
-            e.ok = Some(rng.below(2) == 0);
+        if let vibevalley_protocol::SessionEventKind::ToolResult { call, output, ok, .. } = &mut e.kind {
+            *call = kept.iter().rev().find(|k| k.event_type() == SessionEventType::ToolCall).map(|k| k.seq);
+            *output = Some(format!("out {seq}"));
+            *ok = Some(rng.below(2) == 0);
         }
-        if rng.below(4) == 0 {
-            e.tokens = Some(EventTokens {
+        if rng.below(4) == 0
+            && let vibevalley_protocol::SessionEventKind::LlmUsage { tokens, .. } = &mut e.kind
+        {
+            *tokens = Some(EventTokens {
                 input: 100 + seq,
                 output: 10,
                 cache_read: 50,
@@ -396,14 +370,12 @@ mod tests {
         if e.revision > 1 {
             return e;
         }
-        if e.r#type == SessionEventType::ToolCall && rng.below(3) == 0 {
-            e.tool = Some("Task".into());
+        if let vibevalley_protocol::SessionEventKind::ToolCall { tool, .. } = &mut e.kind
+            && rng.below(3) == 0
+        {
+            *tool = Some("Task".into());
         }
-        let calls: Vec<i64> = kept
-            .iter()
-            .filter(|k| k.tool.as_deref() == Some("Task") && k.seq < e.seq)
-            .map(|k| k.seq)
-            .collect();
+        let calls: Vec<i64> = kept.iter().filter(|k| k.tool() == Some("Task") && k.seq < e.seq).map(|k| k.seq).collect();
         if !calls.is_empty() && rng.below(2) == 0 {
             e.under = Some(calls[rng.below(calls.len() as u64) as usize]);
         }
@@ -437,11 +409,19 @@ mod tests {
     #[test]
     fn regression_a_result_moved_to_another_call_leaves_no_output_on_the_first() {
         let call = |seq| event(seq, 1, SessionEventType::ToolCall);
-        let result = |seq, to| SessionEvent {
-            call: Some(to),
-            output: Some("out".into()),
-            ok: Some(true),
-            ..event(seq, 1, SessionEventType::ToolResult)
+        let result = |seq, to| {
+            SessionEvent::new(
+                seq,
+                1,
+                1_700_000_000_000 + seq * 1_000,
+                vibevalley_protocol::SessionEventKind::ToolResult {
+                    call: Some(to),
+                    text: format!("{seq}.1"),
+                    output: Some("out".into()),
+                    ok: Some(true),
+                    attachments: None,
+                },
+            )
         };
         let mut watch = ChatWatch::new(vec![call(1), call(2), result(3, 1)], None, 240, 200_000);
         let mut client = watch.projection().clone();
@@ -450,7 +430,7 @@ mod tests {
         let truth = project_chat_session(&[call(1), call(2), moved], None, 200_000);
         assert_eq!(watch.projection(), &truth);
         assert_eq!(client, truth);
-        assert_eq!(truth.visible_steps[0].output, None);
+        assert_eq!(truth.visible_steps[0].output(), None);
     }
 
     #[test]

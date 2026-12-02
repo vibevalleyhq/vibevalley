@@ -266,6 +266,7 @@ fn blocked_by(id: StepId, states: &BTreeMap<StepId, State>) -> Option<String> {
 fn spawn(root: &Path, xtask_bin: &Path, id: StepId, args: &[String], log: &Path) -> Result<Child, String> {
     let file = File::create(log).map_err(|e| format!("flow: cannot create {}: {e}", log.display()))?;
     let err = file.try_clone().map_err(|e| e.to_string())?;
+    #[allow(clippy::disallowed_methods, reason = "xtask build scheduler isolates child command groups for cancellation")]
     Command::new("just")
         .arg(id.recipe())
         .args(args)

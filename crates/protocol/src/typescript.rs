@@ -240,6 +240,38 @@ fn issue_status_order_decl() -> Decl {
     }
 }
 
+fn phase_tones_decl() -> Decl {
+    let mut text = String::from("export const PHASE_TONES: Readonly<Record<PhaseKind, PhaseTone>> = {\n");
+    for spec in crate::contract::all_phase_specs() {
+        let key = serde_json::to_string(spec.kind.as_str()).expect("serialize phase kind");
+        let tone = serde_json::to_string(spec.tone.as_str()).expect("serialize phase tone");
+        text.push_str(&format!("  {key}: {tone},\n"));
+    }
+    text.push_str("};");
+    Decl {
+        name: "PHASE_TONES".to_owned(),
+        text,
+        is_unit_enum: false,
+    }
+}
+
+fn phase_specs_decl() -> Decl {
+    let mut text = String::from("export const PHASE_SPECS: Readonly<Record<PhaseKind, PhaseSpec>> = {\n");
+    for spec in crate::contract::all_phase_specs() {
+        let key = serde_json::to_string(spec.kind.as_str()).expect("serialize phase kind");
+        let tone = serde_json::to_string(spec.tone.as_str()).expect("serialize phase tone");
+        let icon = serde_json::to_string(spec.icon).expect("serialize phase icon");
+        let i18n_key = serde_json::to_string(spec.i18n_key).expect("serialize phase i18n key");
+        text.push_str(&format!("  {key}: {{ kind: {key}, tone: {tone}, icon: {icon}, i18nKey: {i18n_key} }},\n"));
+    }
+    text.push_str("};");
+    Decl {
+        name: "PHASE_SPECS".to_owned(),
+        text,
+        is_unit_enum: false,
+    }
+}
+
 fn issue_status_tones_decl() -> Decl {
     let mut text = String::from("export const ISSUE_STATUS_TONES: Readonly<Record<IssueStatus, IssueStatusTone>> = {\n");
     for spec in crate::contract::all_issue_status_specs() {
@@ -355,6 +387,11 @@ fn shape_and_schema_files() -> Vec<(String, String)> {
                     is_unit_enum: false,
                 });
             }
+        }
+        if m.name == "session" {
+            let specs_pos = m.decls.iter().position(|d| d.name == "PhaseSpec").map_or(m.decls.len(), |i| i + 1);
+            m.decls.insert(specs_pos, phase_tones_decl());
+            m.decls.insert(specs_pos + 1, phase_specs_decl());
         }
         if m.name == "issue" {
             let specs_pos = m.decls.iter().position(|d| d.name == "IssueStatusSpec").map_or(m.decls.len(), |i| i + 1);

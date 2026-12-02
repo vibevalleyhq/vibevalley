@@ -44,7 +44,7 @@ export const contractKinds: readonly { readonly kind: string; readonly is: (path
   },
   {
     kind: "schema",
-    is: (p) => p.startsWith("crates/server/src/db/") || (isServerDirFile(p) && p.endsWith("store.rs")),
+    is: (p) => p.startsWith("crates/store-sql/src/db/") || p.startsWith("crates/server/src/db/") || (isServerDirFile(p) && p.endsWith("store.rs")),
   },
 ];
 

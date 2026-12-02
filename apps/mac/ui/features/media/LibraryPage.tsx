@@ -33,6 +33,7 @@ import {
   togglePinned,
 } from "../../infra/state/contentNav";
 import { prefsNow } from "../../infra/state/prefs";
+import { reportIgnored } from "../../infra/uiLogger";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { createTypedNote, InstallAppletModal, noteHref, noteTypeIcon, noteTypeLabel, uploadNoteOrMediaEntries, useInstalledApplets, useNotes } from "../note";
 import { Inspector } from "./Inspector";
@@ -350,7 +351,7 @@ export function LibraryPage() {
             const pathOrUri = localPathFromUri(uri) ?? uri;
             const basename = pathOrUri.split("/").at(-1)?.trim() ?? "";
             if (noteFileNameRe.test(basename)) {
-              const read = await api.host.readFile({ path: uri }).catch(() => undefined);
+              const read = await api.host.readFile({ path: uri }).catch((err) => reportIgnored("library.readFile", err));
               if (!read) continue;
               const filename = read.name.trim() || basename || "file";
               lastNote = await importNoteFile(filename, decodeBase64Utf8(read.data));

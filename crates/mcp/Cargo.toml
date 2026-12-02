@@ -8,7 +8,7 @@ description = "Pure MCP protocol implementation: SEP-2575 stateless core, SEP-22
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
-
+vibevalley-kit = { workspace = true }
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio = { workspace = true }

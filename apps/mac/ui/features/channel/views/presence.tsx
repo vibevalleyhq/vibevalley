@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type ChatMessage, type Phase, type SessionView } from "@vibevalley/protocol";
+import { type ChatMessage, PHASE_TONES, type Phase, type PhaseTone, type SessionView } from "@vibevalley/protocol";
 
 import { AgentFace, OrchestratorFace, UserFace } from "../../../design/domain/Face";
 import { Icon, type IconSize } from "../../../design/Icon";
@@ -39,17 +39,16 @@ export function sessionPhaseText(h: SessionView, now: number) {
 
 export type DotTone = "water" | "leaf" | "berry" | "wheat";
 
+const PHASE_DOT_TONE: Readonly<Record<PhaseTone, DotTone>> = {
+  water: "water",
+  leaf: "leaf",
+  berry: "berry",
+  wheat: "wheat",
+  muted: "wheat",
+};
+
 export function phaseDot(p: Phase): DotTone {
-  switch (p._tag) {
-    case "working":
-      return "water";
-    case "failed":
-      return "berry";
-    case "done":
-    case "resting":
-    case "closed":
-      return "wheat";
-  }
+  return PHASE_DOT_TONE[PHASE_TONES[p._tag]];
 }
 
 /** The sprite for a phase; undefined draws nothing. */

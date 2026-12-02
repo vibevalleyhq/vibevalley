@@ -52,22 +52,22 @@ vp run build:release -- --bump   # 先 bump release，默认先跑 just pr，再
 
 | 视图 | 跑什么 |
 | --- | --- |
-| `just check` | 日常门禁：静态检查、Rust（nextest 的 `fast` profile）、桌面 TS、生成物检查与文档，只跑相对 `--base`（默认 `origin/main`）的改动够得着的步骤 |
-| `just pr` | PR 要的全部：`check` 的全部步骤，加 `mobile`、nextest 的 `default` profile 与 `deadcode`，不按改动裁剪 |
+| `just check` | 日常门禁：静态检查、Rust（`rust-fmt` 与裁剪 `rust-clippy`）、桌面 TS、生成物检查与文档，只跑相对 `--base`（默认 `origin/main`）的改动够得着的步骤 |
+| `just pr` | PR 要的全部：`check` 的全部步骤，加 `deadcode` |
 | `just ci` | CI 在 Linux 上跑的那一份：不编 Rust、不打原生页面 |
 | `just gen` | 全部生成器写文件（契约、golden、场景与工作台样例、capabilities、primitives、图标、rich、令牌、词典） |
 | `just gen-check` | 全部生成器只查文件是不是最新 |
 | `just fix` | `cargo fmt` 与 `vp check --fix` |
 
 - **分阶段与并行**：步骤分静态、分道、慢三段，前一段全部通过才进下一段，所以格式或 lint 错在任何 Rust 测试编译之前就失败；同一段内各道并行（`--jobs N`，默认 6），同一时刻只有一个 Cargo 进程。`--keep-going` 让不依赖失败步骤的步骤接着跑。`just rust-loom` 在慢段，不进任何视图，要单跑。
-- **按改动裁剪**：`check` 按 [scope.rs](xtask/src/flow/scope.rs) 的表判断每一步读哪些路径，只选改动碰到的步骤和它们依赖的步骤；只读少量文件、几秒跑完的步骤对任何改动都跑。`rust-nextest` 只跑改到的 crate 及其反向依赖，改了 Cargo 配置、工具链或测试读的仓库外文件就全跑。`--all` 不裁剪，`--only` / `--skip <lane|atom>` 选道或单步（`just check --only rust`）。
+- **按改动裁剪**：`check` 按 [scope.rs](xtask/src/flow/scope.rs) 的表判断每一步读哪些路径，只选改动碰到的步骤和它们依赖的步骤；只读少量文件、几秒跑完的步骤对任何改动都跑。`rust-tests` 只跑改到的 crate 及其反向依赖，改了 Cargo 配置、工具链或测试读的仓库外文件就全跑。`--all` 不裁剪，`--only` / `--skip <lane|atom>` 选道或单步（`just check --only rust`）。
 - **复用与续跑**：每一步按命令、工具链和所读文件的指纹算出输入键，上次以同一个键通过的步骤直接复用，不再跑；写文件的生成步骤没有键，总是跑。`--fresh` 关掉复用。修完一处跑 `just resume`，它用上一次的视图和参数重跑，输入没变的步骤复用。
 - **看结果**：`just plan [view]` 只列出某个视图会跑什么、在哪一段哪条道、通常多久，不跑；`just status` 按耗时列出上一次运行；`just explain` 逐步说明上一次重跑了什么、为什么跑；`just log <atom>` 打出某一步的日志。
 - **报告在哪**：`target/flow/<视图>-<时间戳>/` 放每一步的日志和 `report.json`（`--json` 同时打到标准输出），`target/flow/last` 指向最近一次，`target/flow/` 下的 `ledger.json` 记每一步上次通过时的输入键，`target/flow/history.jsonl` 记历次耗时，供预估用。
 
 ### 各道查什么
 
-- `rust`：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、nextest 与 doctest（服务端、命令行、核心规则、原生应用、`xtask`）。`vibevalley-core` 的测试同时比对 golden 和页面用的场景样例；有意改了投影后用 `just gen-goldens`、`just gen-scenarios` 重写。单跑一个 crate 用 `just rust-nextest default 'package(<crate>)'`。
+- `rust`：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test` 与 doctest（服务端、命令行、核心规则、原生应用、`xtask`）。`vibevalley-core` 的测试同时比对 golden 和页面用的场景样例；有意改了投影后用 `just gen-goldens`、`just gen-scenarios` 重写。单跑一个 crate 用 `just rust-tests <crate>`。
 - `audit`：`audit-boundaries` 与 `audit-ratchets` 运行 [boundaries.rs](xtask/src/boundaries.rs) 与 [ratchets.rs](xtask/src/ratchets.rs)，静态检查服务端 `L0`–`L3` 分层、零循环依赖、脊柱与 `apps/mac/src/` 不导入具体业务模块，以及 Rust 异步并发棘轮；另有 `audit-arch`、`audit-uml`、`audit-deps-ui`、`audit-rust-ssot`、`audit-contract` 与 `deadcode`。`audit-deps-budget` 用 `cargo tree` 数 macOS 构建编译的第三方 crate 和其中编了多个版本的 crate，两者都对着 [deps_budget.rs](xtask/src/deps_budget.rs) 里的精确上限：多了失败；少了也失败，提示把上限改小，删掉的依赖不会悄悄回来。
 - `gen`：`gen-protocol-check` 校验 Rust 导出的 TypeScript 契约（`just gen-protocol` 重写），其余 `gen-*-check` 校验工作台样例、capabilities、primitives、图标、rich、令牌与词典。
 - 跨层导航与 SSOT 巡检经 `just xtask <工具>`：`trace <op|slice|orphans>`（6 层协议到客户端追踪）、`map [filter] --surface`（模块 `pub`/`pub(crate)` 门面与函数复杂度热点）、`deps [crate|ui] --cycles --ui`（模块依赖环与 UI 跨 feature 深层导入）及 `ssot [--dupes] [--strict]`（跨端枚举镜像、宿主 DTO 旁路、环境变量漂移与结构克隆雷达）。
@@ -97,7 +97,7 @@ CI 只在 Linux 上运行：PR 标题与正文、`vp check`、文档检查、脚
 
 - **形状**：改 `crates/protocol/src/contract/<概念>.rs`（端点改 `contract/endpoints/`），运行 `just gen-protocol` 重写 `packages/protocol` 的 `shapes.gen.ts`、`schema.gen.ts`、`endpoints.gen.ts` 与 `client.gen.ts`；TS 侧不再手改任何形状；改接口后再运行 `just gen-capabilities`。
 - **规则**：服务端的规则是 `crates/core` 或所属模块里的纯函数，页面的在所属包里，在旁边的测试里用手写的例子写出改了的行为。
-- **表和查询。** 服务端模块共用 `ServerDb`（双后端 SQLite + PostgreSQL，实体与迁移在 `crates/server/src/db/{entities,migration}/`），表名沿用「模块_概念」。宿主 `state.db` 在 [宿主存储](apps/mac/crates/workspace/src/store/mod.rs) 使用 `SeaORM` + `SeaQuery` 实体与建表迁移（[schema.rs](apps/mac/crates/workspace/src/store/schema.rs)），修改后跑 `cargo test -p vibevalley-workspace` 验证。
+- **表和查询。** 服务端模块共用 `ServerDb`（双后端 SQLite + PostgreSQL，实体与迁移在 `crates/store-sql/src/db/{entities,migration}/`），表名沿用「模块_概念」。宿主 `state.db` 在 [宿主存储](apps/mac/crates/workspace/src/store/mod.rs) 使用 `SeaORM` + `SeaQuery` 实体与建表迁移（[schema.rs](apps/mac/crates/workspace/src/store/schema.rs)），修改后跑 `cargo test -p vibevalley-workspace` 验证。
 - **旧名字**：`just docs-stale-names` 检查代码与词典中的废弃命名；重命名后将旧名登记到 `scripts/docs/stale-names.ts`。
 
 ## 只用命令行派一个活

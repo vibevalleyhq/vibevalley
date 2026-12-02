@@ -8,7 +8,6 @@ use vibevalley_protocol::{Assignment, Finding, Issue, IssueStatus, IssueUpdate, 
 
 use super::board::Board;
 use super::store::{BoardError, IssueChange, Result};
-use crate::context::now;
 
 const RANK_STEP: i64 = 1024;
 const RANK_BOUND: i64 = 2_000_000_000;
@@ -61,7 +60,7 @@ impl Board {
             if let Some(agent) = upd.agent.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
                 self.runtime.driver().check(agent)?;
             }
-            let at = now();
+            let at = self.ctx.now();
             let mut issue = was.clone();
             issue.title = title;
             issue.description = description;
@@ -181,11 +180,26 @@ impl Board {
                     tracing::warn!(issue_id = %updated_id, error = %err, "issue.edit failed to write body note");
                 }
             }
+            let prev_assignee = super::board::effective_assignee(&was);
+            let next_assignee = super::board::effective_assignee(&edited[0]);
+            let next_status = edited[0].status;
+            let next_number = edited[0].number;
+            self.state.put_issues_async(&edited).await?;
             if let Some(standards) = &upd.acceptance {
                 self.replace_acceptance_standards_async(&was, &vibevalley_core::refine::kept(standards), at)
                     .await?;
             }
-            self.state.put_issues_async(&edited).await?;
+            if next_assignee != prev_assignee
+                && let Some(assignee) = next_assignee
+            {
+                self.emit_event(vibevalley_core::IssueEvent::Assigned {
+                    issue_id: updated_id.clone(),
+                    issue_number: next_number,
+                    status: next_status,
+                    assignee,
+                    at,
+                });
+            }
             if let Some(relations) = resolved_relations {
                 self.ctx.service.link.replace_issue_relations(&updated_id, &relations, "user:self", at).await?;
             }
@@ -209,7 +223,7 @@ impl Board {
                 self.refresh_queue_unlocked_async().await;
             }
             if upd.description.is_some() {
-                let links = vibevalley_core::note::links::extract_markdown_links(&updated_desc);
+                let links = vibevalley_note::links::extract_markdown_links(&updated_desc);
                 if let Err(err) = self
                     .ctx
                     .service
@@ -306,7 +320,7 @@ impl Board {
             if fresh.is_empty() && text.is_empty() {
                 return Err(refused("server.issue.failNeedsFindings", &[]));
             }
-            let at = now();
+            let at = self.ctx.now();
             let mut all = issue.findings.clone();
             for f in fresh {
                 all.push(Finding {
@@ -386,7 +400,7 @@ impl Board {
                 if fresh.is_empty() && text.is_empty() {
                     return Err(refused("server.issue.failNeedsFindings", &[]));
                 }
-                let at = now();
+                let at = self.ctx.now();
                 let mut all = issue.findings.clone();
                 for f in fresh {
                     all.push(Finding {

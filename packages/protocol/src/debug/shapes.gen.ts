@@ -5,7 +5,7 @@ import type { EventTokens, SessionEvent } from "../session/shapes.gen";
 export const DebugTimelineLaneValues = ["core_apply", "bridge_rpc", "oar_wire", "gpui_frame"] as const;
 export type DebugTimelineLane = (typeof DebugTimelineLaneValues)[number];
 
-export type DebugTimelineEvent = { id: number, time: number, lane: DebugTimelineLane, kind: string, traceId?: number, durationUs?: number, summary: string, detail?: unknown, slow?: boolean, };
+export type DebugTimelineEvent = { id: number, time: number, lane: DebugTimelineLane, kind: string, traceId?: string, durationUs?: number, summary: string, detail?: unknown, slow?: boolean, };
 
 export type DebugTimelineQuery = { lane?: DebugTimelineLane, afterId?: number, limit?: number, search?: string, };
 
@@ -16,11 +16,11 @@ export type DebugTrajectoryKind = (typeof DebugTrajectoryKindValues)[number];
 
 export type DebugTrajectorySummary = { id: string, kind: DebugTrajectoryKind, title: string, runtime: string, status: string, updatedAt: number, eventCount: number, hasVoyageRecord: boolean, hasSilentError: boolean, tokens?: EventTokens, };
 
-export type DebugTrajectoryRawEntry = { seq: number, time: number, kind: string, frameType?: string, agentPath: Array<string>, traceId?: number, summary: string, payload?: string, originalBytes: number, truncated: boolean, };
+export type DebugTrajectoryRawEntry = { seq: number, time: number, kind: string, frameType?: string, agentPath: Array<string>, traceId?: string, summary: string, payload?: string, originalBytes: number, truncated: boolean, };
 
-export type DebugTrajectoryTurn = { index: number, prompt?: string, startedAt: number, endedAt?: number, durationMs?: number, events: Array<SessionEvent>, rawEntries: Array<DebugTrajectoryRawEntry>, tokens?: EventTokens, silentErrors: Array<string>, traceIds: Array<number>, };
+export type DebugTrajectoryTurn = { index: number, prompt?: string, startedAt: number, endedAt?: number, durationMs?: number, events: Array<SessionEvent>, rawEntries: Array<DebugTrajectoryRawEntry>, tokens?: EventTokens, silentErrors: Array<string>, traceIds: Array<string>, };
 
-export type DebugTrajectorySubagentNode = { id: string, parentId?: string, path: string, label: string, agentName?: string, status?: string, turnCount: number, eventCount: number, rawCount: number, startedAt?: number, endedAt?: number, traceIds: Array<number>, };
+export type DebugTrajectorySubagentNode = { id: string, parentId?: string, path: string, label: string, agentName?: string, status?: string, turnCount: number, eventCount: number, rawCount: number, startedAt?: number, endedAt?: number, traceIds: Array<string>, };
 
 export type DebugTrajectoryDetail = { summary: DebugTrajectorySummary, systemPrompt?: string, turns: Array<DebugTrajectoryTurn>, subagentPaths: Array<string>, subagentNodes: Array<DebugTrajectorySubagentNode>, voyageRecordCount: number, };
 

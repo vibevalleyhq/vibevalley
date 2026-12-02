@@ -3,31 +3,21 @@ name = "vibevalley-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "VibeValley's domain state reduction, frame projection, schedule rules, and note engine"
+description = "VibeValley's domain state reduction, slice projections, and schedule rules"
 
 [features]
-default = ["collab"]
-collab = ["dep:loro", "dep:base64", "dep:thiserror"]
+default = []
 scenarios = []
 
 [[example]]
 name = "export_scenarios"
 required-features = ["scenarios"]
 
-[[test]]
-name = "collab_loro"
-required-features = ["collab"]
-
 [dependencies]
-vibevalley-i18n = { version = "0.1.0", path = "../i18n" }
-vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
-base64 = { workspace = true, optional = true }
+vibevalley-i18n = { workspace = true }
+vibevalley-protocol = { workspace = true }
 jiff = { workspace = true }
-loro = { workspace = true, optional = true }
 regex = { workspace = true }
-roxmltree = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 similar = "3.2.1"
-thiserror = { workspace = true, optional = true }
-url = { workspace = true }

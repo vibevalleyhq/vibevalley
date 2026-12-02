@@ -1,25 +1,25 @@
 //! VibeValley's projection and domain rules: core state folding (`reduce`),
 //! per-domain slice projections (`board_slice`, `sessions_slice`, `collab_slice`,
-//! `inbox_slice`, `ops_slice`, `farm_frame`), schedules (`cron`),
-//! and notes (`note`).
+//! `inbox_slice`, `ops_slice`, `farm_frame`), and schedules (`cron`).
 
 pub mod audio;
 pub mod brief;
 pub mod channel;
 pub mod chat_blocks;
 pub mod chat_watch;
-#[cfg(feature = "collab")]
-pub mod collab;
 pub mod compare;
 pub mod core;
 pub mod cron;
 pub mod deps;
+pub mod error;
+pub mod events;
 pub mod game;
 pub mod github;
 pub mod health;
 mod inbox;
+pub mod issue_dispatch;
+pub mod links;
 pub mod moves;
-pub mod note;
 pub mod pr;
 pub mod projection;
 pub mod prompts;
@@ -40,7 +40,13 @@ pub use crate::core::{
     inbox_slice, ops_slice, reduce, sessions_slice, slice_bundle,
 };
 pub use crate::deps::{DagNode, DagProblem, blocked_issues, dag_id_valid, dag_problems, dependency_problems};
+pub use crate::error::{ApiResultExt, LookIn, internal, internal_ctx, missing, refused, refused_t};
+pub use crate::events::{
+    LiveSessionSnapshot, OUTBOX_CONNECTOR_NOTIFY, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxConnectorNotify, OutboxEvent,
+    OutboxSessionReported,
+};
 pub use crate::health::{MorningDigestInput, RepoHealthInput, assess_repo_health, assess_repos_health, build_morning_digest, suggest_backlog_triage};
+pub use crate::issue_dispatch::{DispatchAction, DispatchReason, DispatchRule, IssueEvent};
 pub use crate::moves::{Move, Refusal, status_move, status_moves};
 pub use crate::projection::{
     BOARD_KEEP_CLOSED_ISSUES, BoardInput, CollabInput, FarmInput, InboxInput, LiveSessionOverlay, LiveSnapshot, OpsInput, SessionInput,

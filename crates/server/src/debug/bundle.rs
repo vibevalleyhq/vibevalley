@@ -9,7 +9,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 use super::redact::Redactor;
-use crate::context::{ApiResultExt as _, now};
+use crate::context::ApiResultExt as _;
 
 pub struct BundlePayloads {
     pub overview_json: String,
@@ -19,11 +19,16 @@ pub struct BundlePayloads {
     pub state_cache_json: String,
     pub overrides_json: String,
     pub trajectories_json: String,
+    pub oar_wire_json: String,
+    pub metrics_json: String,
+    pub settings_json: String,
+    pub logs_json: String,
+    pub crashes_json: String,
 }
 
 pub async fn export_bundle_async(home: &Path, redactor: &Redactor, payloads: BundlePayloads, prior_redactions: u32) -> Result<DebugBundleResult, ApiError> {
     let mut redacted_count = prior_redactions;
-    let raw_entries: [(&str, String); 7] = [
+    let raw_entries: [(&str, String); 12] = [
         ("overview.json", payloads.overview_json),
         ("routes.json", payloads.routes_json),
         ("timeline.json", payloads.timeline_json),
@@ -31,6 +36,11 @@ pub async fn export_bundle_async(home: &Path, redactor: &Redactor, payloads: Bun
         ("state-cache.json", payloads.state_cache_json),
         ("overrides.json", payloads.overrides_json),
         ("trajectories.json", payloads.trajectories_json),
+        ("oar-wire.json", payloads.oar_wire_json),
+        ("metrics.json", payloads.metrics_json),
+        ("settings.json", payloads.settings_json),
+        ("logs.json", payloads.logs_json),
+        ("crashes.json", payloads.crashes_json),
     ];
 
     let mut prepared: Vec<(&str, Vec<u8>)> = Vec::with_capacity(raw_entries.len());
@@ -45,9 +55,9 @@ pub async fn export_bundle_async(home: &Path, redactor: &Redactor, payloads: Bun
     let zip_entries: Vec<(&str, &[u8])> = prepared.iter().map(|(n, b)| (*n, b.as_slice())).collect();
     let archive = write_zip_deflated(&zip_entries).internal_ctx("build debug bundle zip")?;
 
-    let dir = home.join("debug-bundles");
+    let dir = vibevalley_protocol::home::debug_bundles_dir(home);
     tokio::fs::create_dir_all(&dir).await.internal_ctx("create debug-bundles")?;
-    let stamp = now();
+    let stamp = vibevalley_kit::core::time::system_clock().now_ms();
     let file_name = format!("debug-bundle-{stamp}.zip");
     let final_path = dir.join(&file_name);
     let tmp_path = dir.join(format!(".{file_name}.tmp"));

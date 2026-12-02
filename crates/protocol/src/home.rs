@@ -11,8 +11,120 @@ use serde::{Deserialize, Serialize};
 use crate::vdp::VdpEndpointInfo;
 
 pub const SERVER_FILE: &str = "server.json";
+pub const LOCK_FILE: &str = "server.lock";
 pub const DEBUG_FILE: &str = "debug.json";
 pub const SETTINGS_FILE: &str = "settings.json";
+
+/// Canonical subdirectory names under `<home>` managed by VibeValley.
+///
+/// Every entry is enumerated by [`HomeSubdir`] so retention policy checks stay exhaustive.
+pub const RECORDS_DIR: &str = "records";
+pub const BACKUP_DIR: &str = "backup";
+pub const DEBUG_BUNDLES_DIR: &str = "debug-bundles";
+pub const ATTACHMENTS_DIR: &str = "attachments";
+pub const MEDIA_STAGING_DIR: &str = "attachments/.staging/media";
+pub const ATTACHMENT_CACHE_DIR: &str = ".cache/storage/attachments";
+pub const NOTE_DIR: &str = "note";
+pub const NOTE_SNAPSHOT_DIR: &str = "note_snapshot";
+pub const ISSUES_DIR: &str = "issues";
+pub const ISSUES_TALK_DIR: &str = "issues/talk";
+pub const ISSUES_REPORTS_DIR: &str = "issues/reports";
+pub const AGENT_DIR: &str = "agent";
+pub const AGENT_TEMPLATES_DIR: &str = "agent-templates";
+pub const SKILLS_DIR: &str = "skills";
+pub const CONVERSATIONS_DIR: &str = "conversations";
+pub const EVALS_DIR: &str = "evals";
+pub const LOGS_DIR: &str = "logs";
+
+/// Exhaustive catalog of managed subdirectories under `<home>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HomeSubdir {
+    Records,
+    Backup,
+    DebugBundles,
+    Attachments,
+    MediaStaging,
+    AttachmentCache,
+    Note,
+    NoteSnapshot,
+    Issues,
+    IssuesTalk,
+    IssuesReports,
+    Agent,
+    AgentTemplates,
+    Skills,
+    Conversations,
+    Evals,
+    Logs,
+}
+
+impl HomeSubdir {
+    pub const ALL: &'static [Self] = &[
+        Self::Records,
+        Self::Backup,
+        Self::DebugBundles,
+        Self::Attachments,
+        Self::MediaStaging,
+        Self::AttachmentCache,
+        Self::Note,
+        Self::NoteSnapshot,
+        Self::Issues,
+        Self::IssuesTalk,
+        Self::IssuesReports,
+        Self::Agent,
+        Self::AgentTemplates,
+        Self::Skills,
+        Self::Conversations,
+        Self::Evals,
+        Self::Logs,
+    ];
+
+    pub const fn rel_path(self) -> &'static str {
+        match self {
+            Self::Records => RECORDS_DIR,
+            Self::Backup => BACKUP_DIR,
+            Self::DebugBundles => DEBUG_BUNDLES_DIR,
+            Self::Attachments => ATTACHMENTS_DIR,
+            Self::MediaStaging => MEDIA_STAGING_DIR,
+            Self::AttachmentCache => ATTACHMENT_CACHE_DIR,
+            Self::Note => NOTE_DIR,
+            Self::NoteSnapshot => NOTE_SNAPSHOT_DIR,
+            Self::Issues => ISSUES_DIR,
+            Self::IssuesTalk => ISSUES_TALK_DIR,
+            Self::IssuesReports => ISSUES_REPORTS_DIR,
+            Self::Agent => AGENT_DIR,
+            Self::AgentTemplates => AGENT_TEMPLATES_DIR,
+            Self::Skills => SKILLS_DIR,
+            Self::Conversations => CONVERSATIONS_DIR,
+            Self::Evals => EVALS_DIR,
+            Self::Logs => LOGS_DIR,
+        }
+    }
+
+    pub fn path_under(self, home: &Path) -> PathBuf {
+        home.join(self.rel_path())
+    }
+}
+
+/// Canonical directory for `oar-voyage/3` JSONL trajectory records (`<home>/records`).
+pub fn records_dir(home: &Path) -> PathBuf {
+    HomeSubdir::Records.path_under(home)
+}
+
+/// Canonical directory for pre-migration SQLite backups (`<home>/backup`).
+pub fn backup_dir(home: &Path) -> PathBuf {
+    HomeSubdir::Backup.path_under(home)
+}
+
+/// Canonical directory for diagnostic ZIP bundles (`<home>/debug-bundles`).
+pub fn debug_bundles_dir(home: &Path) -> PathBuf {
+    HomeSubdir::DebugBundles.path_under(home)
+}
+
+/// Canonical directory for direct-talk helper sandboxes (`<home>/issues/talk`).
+pub fn talk_dir(home: &Path) -> PathBuf {
+    HomeSubdir::IssuesTalk.path_under(home)
+}
 
 /// Canonical non-standard environment variables recognized across VibeValley crates and scripts.
 pub const CANONICAL_ENV_VARS: &[&str] = &[
@@ -47,6 +159,7 @@ pub const CANONICAL_ENV_VARS: &[&str] = &[
     "VIBEVALLEY_OAR_DEPTH",
     "VIBEVALLEY_PORT",
     "VIBEVALLEY_REMOTE_ALLOW_ALL",
+    "VIBEVALLEY_REMOTE_ALLOW_LAN",
     "VIBEVALLEY_REMOTE_BIND",
     "VIBEVALLEY_REMOTE_TOKEN",
     "VIBEVALLEY_SANDBOX",
@@ -167,7 +280,7 @@ pub fn channel_from(env_channel: Option<&str>, exe_path: Option<&Path>, plist_xm
 
 /// The active release channel for the current process (`VIBEVALLEY_CHANNEL`, else packaged `.app` `Info.plist`, else `Dev`).
 pub fn current_channel() -> ReleaseChannel {
-    if let Some(channel) = std::env::var("VIBEVALLEY_CHANNEL").ok().as_deref().and_then(ReleaseChannel::parse) {
+    if let Some(channel) = crate::env::var("VIBEVALLEY_CHANNEL").as_deref().and_then(ReleaseChannel::parse) {
         return channel;
     }
     let exe = std::env::current_exe().ok();
@@ -196,10 +309,13 @@ fn home_from(env_home: Option<&OsStr>, user_home: Option<&Path>, channel: Releas
     user_home.unwrap_or_else(|| Path::new("/")).join(channel.home_dir_name())
 }
 
-#[derive(Serialize, Deserialize)]
-struct ServerAnnouncement {
-    url: String,
-    pid: u64,
+/// Live local server announcement stored in `<home>/server.json` (`0600` permissions on Unix).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnouncedServer {
+    pub url: String,
+    pub pid: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<crate::Secret>,
 }
 
 #[derive(Deserialize)]
@@ -233,23 +349,125 @@ struct SavedSettings {
 
 /// `VIBEVALLEY_HOME`, else `$HOME/<current_channel().home_dir_name()>`.
 pub fn home() -> PathBuf {
-    let env_home = std::env::var_os("VIBEVALLEY_HOME");
+    let env_home = crate::env::var_os("VIBEVALLEY_HOME");
     let user_home = std::env::var_os("HOME").map(PathBuf::from);
     home_from(env_home.as_deref(), user_home.as_deref(), current_channel())
 }
 
-/// Says where this server listens until the returned guard is dropped.
-pub fn announce(home: &Path, url: &str) -> std::io::Result<Announced> {
+/// Error returned by [`acquire_lock`].
+#[derive(Debug)]
+pub enum HomeLockError {
+    /// Another VibeValley instance already holds the exclusive `flock` on `path`.
+    AlreadyLocked { path: PathBuf, pid: Option<u32> },
+    /// Filesystem error creating `home` or opening/locking `server.lock`.
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for HomeLockError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::AlreadyLocked { path, pid: Some(pid) } => {
+                write!(f, "another VibeValley instance (pid {pid}) already holds {}", path.display())
+            }
+            Self::AlreadyLocked { path, pid: None } => {
+                write!(f, "another VibeValley instance already holds {}", path.display())
+            }
+            Self::Io(err) => write!(f, "could not lock home directory: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for HomeLockError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::AlreadyLocked { .. } => None,
+            Self::Io(err) => Some(err),
+        }
+    }
+}
+
+/// Exclusive advisory `flock` guard on `$VIBEVALLEY_HOME/server.lock`.
+/// Released automatically on drop or process exit/crash; the lock file itself is
+/// intentionally left on disk to avoid the classic unlink-while-locked inode race.
+#[derive(Debug)]
+pub struct HomeLock {
+    _file: std::fs::File,
+    path: PathBuf,
+}
+
+impl HomeLock {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for HomeLock {
+    fn drop(&mut self) {
+        let _ = self._file.unlock();
+    }
+}
+
+/// Acquires an exclusive non-blocking `flock` on `<home>/server.lock`.
+pub fn acquire_lock(home: &Path) -> Result<HomeLock, HomeLockError> {
+    use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    std::fs::create_dir_all(home).map_err(HomeLockError::Io)?;
+    let path = home.join(LOCK_FILE);
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&path)
+        .map_err(HomeLockError::Io)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            let mut text = String::new();
+            let _ = file.read_to_string(&mut text);
+            let pid = text.trim().parse::<u32>().ok();
+            return Err(HomeLockError::AlreadyLocked { path, pid });
+        }
+        Err(std::fs::TryLockError::Error(err)) => return Err(HomeLockError::Io(err)),
+    }
+    let _ = file.set_len(0);
+    let _ = file.seek(SeekFrom::Start(0));
+    let _ = writeln!(file, "{}", std::process::id());
+    let _ = file.flush();
+    Ok(HomeLock { _file: file, path })
+}
+
+/// Atomically writes `<home>/server.json` with `0600` permissions on Unix until the returned guard is dropped.
+pub fn announce(home: &Path, url: &str, token: &str) -> std::io::Result<Announced> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    std::fs::create_dir_all(home)?;
     let path = home.join(SERVER_FILE);
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?;
-    let body = serde_json::to_string(&ServerAnnouncement {
+    let pid = u64::from(std::process::id());
+    let tmp = home.join(format!(".{SERVER_FILE}.{pid}.tmp"));
+    let trimmed_token = token.trim();
+    let body = serde_json::to_string(&AnnouncedServer {
         url: url.to_string(),
-        pid: u64::from(std::process::id()),
+        pid,
+        token: (!trimmed_token.is_empty()).then(|| crate::Secret::new(trimmed_token)),
     })
     .map_err(std::io::Error::other)?;
-    writeln!(f, "{body}")?;
+    let _ = std::fs::remove_file(&tmp);
+    let write_res = (|| -> std::io::Result<()> {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+        writeln!(f, "{body}")?;
+        f.sync_all()?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        std::fs::rename(&tmp, &path)?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
     Ok(Announced { path })
 }
 
@@ -261,7 +479,7 @@ impl Drop for Announced {
     fn drop(&mut self) {
         let ours = std::fs::read_to_string(&self.path)
             .ok()
-            .and_then(|t| serde_json::from_str::<ServerAnnouncement>(&t).ok())
+            .and_then(|t| serde_json::from_str::<AnnouncedServer>(&t).ok())
             .is_some_and(|v| v.pid == u64::from(std::process::id()));
         if ours {
             let _ = std::fs::remove_file(&self.path);
@@ -281,14 +499,19 @@ pub fn is_pid_alive(pid: u32) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// Where the server using `home` listens, while that server is running.
-pub fn announced(home: &Path) -> Option<String> {
-    let said: ServerAnnouncement = serde_json::from_str(&std::fs::read_to_string(home.join(SERVER_FILE)).ok()?).ok()?;
+/// Reads `<home>/server.json` (URL, PID, and local Bearer token) while that server process is alive.
+pub fn announced_info(home: &Path) -> Option<AnnouncedServer> {
+    let said: AnnouncedServer = serde_json::from_str(&std::fs::read_to_string(home.join(SERVER_FILE)).ok()?).ok()?;
     let pid = u32::try_from(said.pid).ok()?;
     if !is_pid_alive(pid) {
         return None;
     }
-    Some(said.url)
+    Some(said)
+}
+
+/// Where the server using `home` listens, while that server is running.
+pub fn announced(home: &Path) -> Option<String> {
+    announced_info(home).map(|said| said.url)
 }
 
 /// Path to `$VIBEVALLEY_HOME/debug.json` for `home`.
@@ -368,8 +591,8 @@ pub fn discover_debug_endpoints_in(homes: &[PathBuf]) -> Vec<VdpEndpointInfo> {
 pub fn discover_local_debug_endpoints(extra_homes: &[PathBuf]) -> Vec<VdpEndpointInfo> {
     let mut candidates = Vec::with_capacity(extra_homes.len() + 5);
     candidates.extend(extra_homes.iter().cloned());
-    if let Some(env_home) = std::env::var_os("VIBEVALLEY_HOME").filter(|h| !h.is_empty()) {
-        candidates.push(PathBuf::from(env_home));
+    if let Some(env_home) = crate::env::var_path("VIBEVALLEY_HOME") {
+        candidates.push(env_home);
     }
     for channel in [ReleaseChannel::Dev, ReleaseChannel::Alpha, ReleaseChannel::Beta, ReleaseChannel::Release] {
         candidates.push(home_for(channel));
@@ -410,7 +633,7 @@ pub fn computer_name() -> String {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
         let non_empty_env = |key: &str| std::env::var(key).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-        if let Some(name) = non_empty_env("VIBEVALLEY_SERVER_NAME") {
+        if let Some(name) = crate::env::var_trimmed("VIBEVALLEY_SERVER_NAME") {
             return name;
         }
         let read_cmd = |bin: &str, args: &[&str]| -> Option<String> {
@@ -446,20 +669,36 @@ mod tests {
 
     #[test]
     fn the_announcement_is_taken_back_only_while_it_is_ours() {
+        use std::os::unix::fs::PermissionsExt;
+
         let dir = tempfile::tempdir().unwrap();
-        let a = announce(dir.path(), "http://127.0.0.1:1").unwrap();
-        let said: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join("server.json")).unwrap()).unwrap();
+        let path = dir.path().join("server.json");
+
+        // Pre-existing permissive file must be replaced with strict 0600 permissions.
+        std::fs::write(&path, r#"{"url":"stale","pid":1}"#).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let a = announce(dir.path(), "http://127.0.0.1:1", "vv_local_secret123").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "server.json must have 0600 permissions");
+        let said: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(said["url"], "http://127.0.0.1:1");
+        assert_eq!(said["token"], "vv_local_secret123");
         assert_eq!(announced(dir.path()).as_deref(), Some("http://127.0.0.1:1"));
+        let info = announced_info(dir.path()).unwrap();
+        assert_eq!(info.url, "http://127.0.0.1:1");
+        assert_eq!(info.token.as_ref().map(|t| t.expose()), Some("vv_local_secret123"));
         drop(a);
         assert_eq!(announced(dir.path()), None);
-        assert!(!dir.path().join("server.json").exists());
-        let b = announce(dir.path(), "http://127.0.0.1:2").unwrap();
-        std::fs::write(dir.path().join("server.json"), r#"{"url":"x","pid":1}"#).unwrap();
+        assert_eq!(announced_info(dir.path()), None);
+        assert!(!path.exists());
+        let b = announce(dir.path(), "http://127.0.0.1:2", "vv_local_other").unwrap();
+        std::fs::write(&path, r#"{"url":"x","pid":1}"#).unwrap();
         drop(b);
-        assert!(dir.path().join("server.json").exists());
-        std::fs::write(dir.path().join("server.json"), format!(r#"{{"url":"x","pid":{}}}"#, 1u64 << 22)).unwrap();
+        assert!(path.exists());
+        std::fs::write(&path, format!(r#"{{"url":"x","pid":{}}}"#, 1u64 << 22)).unwrap();
         assert_eq!(announced(dir.path()), None);
+        assert_eq!(announced_info(dir.path()), None);
     }
 
     #[test]
@@ -660,5 +899,18 @@ mod tests {
             empty_dir.path().to_path_buf(),
         ]);
         assert_eq!(found, vec![live_info]);
+    }
+
+    #[test]
+    fn acquire_lock_rejects_second_holder_until_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = acquire_lock(dir.path()).expect("first lock succeeds");
+        match acquire_lock(dir.path()) {
+            Err(HomeLockError::AlreadyLocked { pid, .. }) => assert_eq!(pid, Some(std::process::id())),
+            other => panic!("expected AlreadyLocked, got {other:?}"),
+        }
+        drop(first);
+        let second = acquire_lock(dir.path()).expect("second lock succeeds after release");
+        assert_eq!(second.path(), dir.path().join(LOCK_FILE));
     }
 }

@@ -154,8 +154,7 @@ impl StepId {
     pub fn inputs(self) -> Inputs {
         use Inputs::{Everything, Paths};
         match self {
-            StepId::RustFmt | StepId::RustClippy | StepId::RustDoctest | StepId::RustLoom => Paths(&[RUST]),
-            StepId::RustNextest => Paths(&[RUST, &[".config/nextest.toml"]]),
+            StepId::RustFmt | StepId::RustClippy | StepId::RustTests | StepId::RustDoctest | StepId::RustLoom => Paths(&[RUST]),
             StepId::BuildXtask => Paths(&[XTASK]),
             StepId::BuildServerFake | StepId::BuildCli | StepId::AuditDepsBudget => Paths(&[RUST]),
             StepId::VerifyServerTest => Paths(&[RUST, RELEASE, NODE]),
@@ -240,14 +239,6 @@ pub fn changed_rust_packages(root: &Path, changed: &[String]) -> Result<changed:
     Ok(changed::parse_changed_packages(&metadata, changed, &root.to_string_lossy()))
 }
 
-/// The nextest filterset for a resolved `ChangedPackagesResult`.
-pub fn nextest_filter_from(result: &changed::ChangedPackagesResult) -> String {
-    if result.all || result.packages.is_empty() {
-        return "all()".to_owned();
-    }
-    result.packages.iter().map(|p| format!("package({p})")).collect::<Vec<_>>().join(" | ")
-}
-
 /// A fingerprint of what a step reads as it is on disk now: each file's path and git blob id, with the ids of files
 /// that differ from the index or are untracked taken from the working tree (`git hash-object`). A file hashes the
 /// same before and after it is committed, so committing alone does not make a step run again.
@@ -315,7 +306,7 @@ mod tests {
     #[test]
     fn a_rust_change_runs_rust_and_not_the_pages() {
         let change = files(&["crates/core/src/status.rs"]);
-        assert_eq!(reason(StepId::RustNextest, &change).as_deref(), Some("crates/core/src/status.rs changed"));
+        assert_eq!(reason(StepId::RustTests, &change).as_deref(), Some("crates/core/src/status.rs changed"));
         assert!(reason(StepId::RustFmt, &change).is_some());
         assert!(reason(StepId::RustClippy, &change).is_some());
         assert!(reason(StepId::AuditBoundaries, &change).is_some());
@@ -333,7 +324,7 @@ mod tests {
         assert!(reason(StepId::MacTests, &change).is_some());
         assert!(reason(StepId::TsCheck, &change).is_some());
         assert!(reason(StepId::Deadcode, &change).is_some());
-        assert_eq!(reason(StepId::RustNextest, &change), None);
+        assert_eq!(reason(StepId::RustTests, &change), None);
         assert_eq!(reason(StepId::RustClippy, &change), None);
         assert_eq!(reason(StepId::RustFmt, &change), None);
         assert_eq!(reason(StepId::MobileTests, &change), None);
@@ -362,13 +353,13 @@ mod tests {
         assert_eq!(reason(StepId::MacTests, &release_script_change), None);
         assert_eq!(reason(StepId::MobileTests, &release_script_change), None);
         assert_eq!(reason(StepId::RustClippy, &release_script_change), None);
-        assert_eq!(reason(StepId::RustNextest, &release_script_change), None);
+        assert_eq!(reason(StepId::RustTests, &release_script_change), None);
     }
 
     #[test]
     fn a_docs_change_runs_only_docs_and_everything_steps() {
         let change = files(&["docs/subsystems/core.md"]);
-        assert_eq!(reason(StepId::RustNextest, &change), None);
+        assert_eq!(reason(StepId::RustTests, &change), None);
         assert_eq!(reason(StepId::RustClippy, &change), None);
         assert_eq!(reason(StepId::MacTests, &change), None);
         assert_eq!(reason(StepId::MobileTests, &change), None);
@@ -381,7 +372,7 @@ mod tests {
     #[test]
     fn page_fixtures_are_read_by_rust_tests_too() {
         let change = files(&["apps/mac/ui/fixtures/workbench/state.json"]);
-        assert!(reason(StepId::RustNextest, &change).is_some());
+        assert!(reason(StepId::RustTests, &change).is_some());
         assert!(reason(StepId::MacTests, &change).is_some());
     }
 

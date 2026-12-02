@@ -801,6 +801,10 @@ test("ChannelsTab & IssuesTab resolve attachments with remote gateway URL and Be
       [`GET ${BASE}/api/v1/slice/sessions`]: sseResponse([{ id: "3", data: sampleSessionsSlice }]),
       [`GET ${BASE}/api/v1/slice/board`]: sseResponse([{ id: "4", data: boardWithAtt }]),
       [`POST ${BASE}/api/v1/channel/message/list`]: okEnvelope(channelWithAtt),
+      [`POST ${BASE}/api/v1/remote/media/sign`]: okEnvelope({
+        url: `${BASE}/api/v1/attachment/att-iss-1?did=dev-1&exp=${Date.now() + 300_000}&sig=test`,
+        expiresAt: Date.now() + 300_000,
+      }),
     },
   });
 
@@ -814,6 +818,6 @@ test("ChannelsTab & IssuesTab resolve attachments with remote gateway URL and Be
   await app.waitFor("id:issue-row-issue-1");
   await app.press("id:issue-row-issue-1");
   await app.waitFor("id:issue-detail-attachment-att-iss-1");
-  expect(app.count("id:issue-detail-attachment-img-att-iss-1")).toBe(1);
+  await app.waitFor("id:issue-detail-attachment-img-att-iss-1");
   expect(app.texts()).toContain("spec.png");
 });

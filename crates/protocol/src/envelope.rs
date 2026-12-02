@@ -197,7 +197,8 @@ impl std::fmt::Display for ApiError {
 impl std::error::Error for ApiError {}
 
 /// Every reply on the wire. `data` is absent for a void success, `error`
-/// absent unless the failure carries remediation.
+/// absent unless the failure carries remediation, and `trace_id` carries the
+/// gateway ULID trace identifier when present.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Envelope {
@@ -207,6 +208,8 @@ pub struct Envelope {
     pub data: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ApiErrorDetail>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
 }
 
 impl Envelope {
@@ -227,6 +230,7 @@ impl Envelope {
             message: "ok".into(),
             data: Some(data),
             error: None,
+            trace_id: None,
         }
     }
 
@@ -236,6 +240,7 @@ impl Envelope {
             message: "ok".into(),
             data: None,
             error: None,
+            trace_id: None,
         }
     }
 
@@ -246,7 +251,13 @@ impl Envelope {
             message: e.message.clone(),
             data: None,
             error: detail,
+            trace_id: None,
         }
+    }
+
+    pub fn with_trace_id(mut self, trace_id: impl Into<String>) -> Self {
+        self.trace_id = crate::trace::normalize_trace_id(Some(trace_id.into()));
+        self
     }
 
     pub fn of<T: Serialize>(result: Result<T, ApiError>) -> Envelope {

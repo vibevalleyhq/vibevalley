@@ -8,7 +8,7 @@ describe("the contract diff", () => {
       [
         "10\t2\tcrates/protocol/src/contract/issue.rs",
         "20\t5\tpackages/protocol/src/issue/shapes.gen.ts",
-        "3\t0\tcrates/server/src/db/entity/issue.rs",
+        "3\t0\tcrates/store-sql/src/db/entity/issue.rs",
         "40\t15\tcrates/server/src/issue/mod.rs",
         "5\t5\tapps/mac/ui/features/issue/Board.tsx",
       ].join("\n"),
@@ -20,17 +20,17 @@ describe("the contract diff", () => {
       ["schema", 3],
       ["service interfaces", 4],
     ]);
-    expect(s.areas).toEqual(["crates/protocol", "mac/issue", "packages/protocol", "server/db", "server/issue"]);
+    expect(s.areas).toEqual(["crates/protocol", "crates/store-sql", "mac/issue", "packages/protocol", "server/issue"]);
     expect(markdownOf(s)).toContain("105 lines changed; 19 of them in the contract (5.5 lines for each contract line).");
   });
 
   it("knows an area and a service's interface line", () => {
     expect([
-      areaOf("crates/server/src/channel/mod.rs"),
+      areaOf("crates/server/src/issue/mod.rs"),
       areaOf("apps/mac/ui/features/board/X.tsx"),
       areaOf("crates/cli/src/main.rs"),
       areaOf("scripts/a.ts"),
-    ]).toEqual(["server/channel", "mac/board", "crates/cli", "scripts"]);
+    ]).toEqual(["server/issue", "mac/board", "crates/cli", "scripts"]);
     expect([isServiceLine("    pub fn record_pull_request(&self, id: &str) -> Result<(), ApiError> {"), isServiceLine("    let x = 1;")]).toEqual([
       true,
       false,

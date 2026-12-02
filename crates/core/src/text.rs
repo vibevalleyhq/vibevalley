@@ -131,3 +131,64 @@ pub(crate) fn last_json_block<T: DeserializeOwned>(text: &str, refuse: impl Fn(&
     }
     Err(problem)
 }
+
+fn within_utf16(s: &str, max_units: usize) -> usize {
+    let mut used = 0;
+    for (idx, ch) in s.char_indices() {
+        let len = ch.len_utf16();
+        if used + len > max_units {
+            return idx;
+        }
+        used += len;
+    }
+    s.len()
+}
+
+fn collapse_ws(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn md_re(pattern: &str) -> regex::Regex {
+    regex::Regex::new(pattern).expect("a pattern")
+}
+
+static FENCE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| md_re(r"```[^\n]*\n([\s\S]*?)```"));
+static CODE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| md_re(r"`([^`\n]+)`"));
+static IMAGE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| md_re(r"!\[([^\]]*)\]\(([^)]+)\)"));
+static LINK_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| md_re(r"\[([^\]]+)\]\(([^)]+)\)"));
+static HEADING_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| md_re(r"(?m)^#{1,6}\s+"));
+static BOLD_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| md_re(r"\*\*(.+?)\*\*|__(.+?)__"));
+static ITALIC_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| md_re(r"(^|[^*])\*([^*\s][^*\n]*?)\*"));
+static BULLET_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| md_re(r"(?m)^\s*[-*+]\s+"));
+static GAPS_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| md_re(r"\n{3,}"));
+
+/// Strips common Markdown formatting into readable plain text.
+pub fn plain_text(markdown: &str) -> String {
+    let s = FENCE_RE.replace_all(markdown, |c: &regex::Captures| c[1].trim_end().to_string());
+    let s = CODE_RE.replace_all(&s, "$1");
+    let s = IMAGE_RE.replace_all(&s, "[$1] $2");
+    let s = LINK_RE.replace_all(&s, "$1 ($2)");
+    let s = HEADING_RE.replace_all(&s, "");
+    let s = BOLD_RE.replace_all(&s, |c: &regex::Captures| c.get(1).or(c.get(2)).map_or("", |m| m.as_str()).to_string());
+    let s = ITALIC_RE.replace_all(&s, "$1$2");
+    let s = BULLET_RE.replace_all(&s, "· ");
+    GAPS_RE.replace_all(&s, "\n\n").trim().to_string()
+}
+
+/// Flattens Markdown to a single line and clips it to at most `max_units` UTF-16 units.
+pub fn clip_plain(text: &str, max_units: usize) -> String {
+    let cleaned = plain_text(text).replace('\n', " ");
+    let collapsed = collapse_ws(&cleaned);
+    let cut = within_utf16(&collapsed, max_units);
+    if cut < collapsed.len() {
+        format!("{}…", collapsed[..cut].trim_end())
+    } else {
+        collapsed
+    }
+}
+
+/// Formats untrusted client view state inside a fenced XML block so titles or summaries cannot break out.
+pub fn format_note_view_context(vc: &vibevalley_protocol::NoteViewContext) -> String {
+    let safe_json = serde_json::to_string(vc).unwrap_or_default().replace("</", "<\\/");
+    format!("<note-view-context>\n{safe_json}\n</note-view-context>")
+}

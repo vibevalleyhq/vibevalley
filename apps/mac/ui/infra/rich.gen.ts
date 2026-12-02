@@ -4,6 +4,62 @@ import type { ComponentHostProps, JSX, Modifiers } from "nsh";
 import type { TextViewClasses, TextViewLinks, TextViewStyles } from "nsh/base";
 import type { ActivityFoldEntry, ActivityFoldRow, BaseCellValue, BaseColumnConstraints, BaseColumnKind, BaseDateBounds, BaseRatingRange, BaseRow, BoardTextToken, CompareMarkdownSegment, CompareSpec, DocBlock, FeedFoldEntry, FeedFoldRow, Issue, IssueCanceled, IssueRef, IssueStatus, Landing, MediaAnnotation, MediaAnnotationRect, SwitchTarget, ToolPreview, WikiSegment } from "@vibevalley/protocol";
 
+/** One pre-formatted cell display payload passed to `VvBaseGrid`. */
+export interface VvBaseGridCell {
+  colId: string;
+  text: string;
+  /** Optional semantic tone (`"ok"`, `"warn"`, `"bad"`, `"info"`, `"muted"`). */
+  tone?: string | null;
+  checked?: boolean | null;
+  badge?: boolean | null;
+}
+
+/** Payload emitted when a cell is pressed so the TSX shell can open a popover or inline editor. */
+export interface VvBaseGridCellEvent {
+  rowId: string;
+  colId: string;
+  rowIndex: number;
+  colIndex: number;
+  anchorX: number;
+  anchorY: number;
+  anchorW: number;
+  anchorH: number;
+}
+
+/** One column definition passed to `VvBaseGrid` without JSON serialization. */
+export interface VvBaseGridColumn {
+  id: string;
+  name: string;
+  kind: string;
+  width: number;
+  frozen?: boolean | null;
+  summary?: string | null;
+}
+
+/** Payload emitted when a column header is pressed (sort/filter menu). */
+export interface VvBaseGridColumnEvent {
+  colId: string;
+}
+
+/** Payload emitted when a column width is adjusted. */
+export interface VvBaseGridResizeEvent {
+  colId: string;
+  width: number;
+}
+
+/** One table row passed to `VvBaseGrid`. */
+export interface VvBaseGridRow {
+  id: string;
+  index: number;
+  cells: VvBaseGridCell[];
+  selected?: boolean | null;
+}
+
+/** Payload emitted when a row gutter or row opener is pressed. */
+export interface VvBaseGridRowEvent {
+  rowId: string;
+}
+
 /** Tabular labels and series extracted from a chart specification. */
 export interface VvChartTableData {
   /** Category labels along the primary axis. */
@@ -307,6 +363,30 @@ export interface VvWidgetStateEvent {
   patchJson: string;
 }
 
+/** Native viewport-culled 2D data grid for VibeValley Base tables. Renders sticky column headers, row-index selection gutters, viewport-culled rows, and an optional summary footer in Rust, emitting narrow cell/row/column events back to the thin TSX shell. */
+export interface VvBaseGridProps extends ComponentHostProps {
+  /** Ordered column definitions with clamped widths, freeze markers, and optional footer summaries. */
+  columns: VvBaseGridColumn[];
+  /** Pre-formatted rows to display inside the viewport-culled grid. */
+  rows: VvBaseGridRow[];
+  /** Row height in logical points (default `34.0`). */
+  rowHeight?: number;
+  /** Number of leading columns visually pinned with a freeze boundary (default `1`). */
+  frozenCount?: number;
+  /** Disables interactive edits when `true`. */
+  readOnly?: boolean;
+  /** Fired when a cell is pressed so the TSX shell can anchor a popover or inline editor. */
+  onPressCell?: (event: VvBaseGridCellEvent) => void;
+  /** Fired when a row's leading index gutter is pressed to toggle row selection. */
+  onToggleRowSelect?: (event: VvBaseGridRowEvent) => void;
+  /** Fired when a row is opened for detailed inspection in the side drawer. */
+  onOpenRow?: (event: VvBaseGridRowEvent) => void;
+  /** Fired when a column header is pressed to open sort/filter actions. */
+  onPressHeader?: (event: VvBaseGridColumnEvent) => void;
+  /** Fired when a column width is resized. */
+  onResizeColumn?: (event: VvBaseGridResizeEvent) => void;
+}
+
 /** Native static JSON Canvas view rendered via `vibevalley-canvas` and `ImageSrc::svg_markup`. Reacts to `dark()`, caches rendered SVGs in an LRU cache, offloads large uncached payloads off the UI thread, and falls back to `VvCodeBlock` plus an error message when invalid. */
 export interface VvCanvasProps extends ComponentHostProps {
   /** JSON Canvas 1.0 document string. */
@@ -501,6 +581,7 @@ export interface VvWidgetProps extends ComponentHostProps {
 
 /** Native components registered on `vibevalley/rich` by `crates/rich/src/lib.rs` `registry()`. */
 export interface VvRichComponents {
+  VvBaseGrid: (props: VvBaseGridProps) => JSX.Element;
   VvCanvas: (props: VvCanvasProps) => JSX.Element;
   VvChart: (props: VvChartProps) => JSX.Element;
   VvCodeBlock: (props: VvCodeBlockProps) => JSX.Element;
@@ -537,19 +618,19 @@ export interface VvCoreModule {
   permissionPreview: (tool: string, input?: string | null) => ToolPreview | null;
   /** Hands the board's issues to Markdown `#12` chips (status dot, number, short title); returns the revision a `VvMarkdown` takes as `issueRevision` so its chips redraw. */
   setIssueDirectory: (issues: Issue[]) => number;
-  /** `text` cut at its wikilinks by the one Rust parser (`vibevalley_core::note::links::wikilink_segments`). */
+  /** `text` cut at its wikilinks by the one Rust parser (`vibevalley_note::links::wikilink_segments`). */
   wikilinkSegments: (text: string) => WikiSegment[];
-  /** Converts Markdown text into canonical doc blocks via `vibevalley_core::note::doc::markdown_to_blocks`. */
+  /** Converts Markdown text into canonical doc blocks via `vibevalley_note::doc::markdown_to_blocks`. */
   markdownToBlocks: (markdown: string) => DocBlock[];
-  /** Renders doc blocks as Markdown via `vibevalley_core::note::doc::blocks_to_markdown`. */
+  /** Renders doc blocks as Markdown via `vibevalley_note::doc::blocks_to_markdown`. */
   blocksToMarkdown: (blocks: DocBlock[]) => string;
-  /** The number each sibling block shows in a numbered list, given whether each sibling is `numbered`, in order; 0 for a block that is not (`vibevalley_core::note::doc::list_ordinals`). */
+  /** The number each sibling block shows in a numbered list, given whether each sibling is `numbered`, in order; 0 for a block that is not (`vibevalley_note::doc::list_ordinals`). */
   docListOrdinals: (numbered: boolean[]) => number[];
   /** The issues a doc `issueList` block with these fields shows. */
   issueListIssues: (issues: Issue[], repo?: string | null, status?: IssueStatus | null, tag?: string | null, limit?: number | null) => Issue[];
   /** A base cell as display text; no cell is `""`. */
   baseCellText: (cell?: BaseCellValue | null) => string;
-  /** Whether a board or gallery card draws the cell (`vibevalley_core::note::base::card_shows_cell`). */
+  /** Whether a board or gallery card draws the cell (`vibevalley_note::base::card_shows_cell`). */
   baseCardShowsCell: (kind: BaseColumnKind, cell?: BaseCellValue | null) => boolean;
   /** A base cell as a number; a cell that holds none is 0. */
   baseCellNumber: (cell?: BaseCellValue | null) => number;
@@ -571,7 +652,7 @@ export interface VvCoreModule {
   foldChannelFeed: (entries: FeedFoldEntry[]) => FeedFoldRow[];
   /** The quick switcher's rows for `query`, best first, as indices into `targets`, matched by case and pinyin (`vibevalley_core::channel::rank_switch_targets`). */
   rankSwitchTargets: (targets: SwitchTarget[], query: string, max: number) => number[];
-  /** True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_core::note::path::is_text_file`). */
+  /** True when either `mime` or `path` indicates UTF-8 text content (`vibevalley_note::path::is_text_file`). */
   isTextMime: (mime: string, path: string) => boolean;
   /** Formats closed issue status text from status and optional delivery/cancel reason (`vibevalley_core::rules::closed_text_parts`). */
   closedText: (status: IssueStatus, delivered?: Landing | null, canceled?: IssueCanceled | null) => string;

@@ -11,7 +11,7 @@
    "time": 1700000000000,
    "lane": "bridge_rpc",
    "kind": "issue.list",
-   "traceId": 42,
+   "traceId": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
    "durationUs": 1850,
    "summary": "issue.list -> ok",
    "detail": {
@@ -101,7 +101,7 @@
     "root",
     "worker-1"
    ],
-   "traceId": 7,
+   "traceId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
    "summary": "assistant delta",
    "payload": "{\"delta\":\"hi\"}",
    "originalBytes": 14,
@@ -173,7 +173,7 @@
    "eventCount": 2,
    "rawCount": 1,
    "traceIds": [
-    7
+    "01ARZ3NDEKTSV4RRFFQ69G5FAW"
    ]
   }
  ],

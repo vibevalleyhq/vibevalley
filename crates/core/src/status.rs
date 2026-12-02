@@ -547,9 +547,48 @@ pub fn ranked_tags(issues: &[Issue]) -> Vec<String> {
     ranked.into_iter().map(|(tag, _)| tag.to_string()).collect()
 }
 
+/// Issues an `issueList` block shows when it names no limit.
+pub const ISSUE_LIST_DEFAULT_LIMIT: u32 = 10;
+
+/// The issues an `issueList` block shows: its repo, status and tag narrow them, open ones only unless it names a
+/// closed status, at most its limit.
+pub fn issue_list_issues(all: &[Issue], repo: Option<&str>, status: Option<IssueStatus>, tag: Option<&str>, limit: Option<u32>) -> Vec<Issue> {
+    let present = |v: Option<&str>| v.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let filter = IssueFilter {
+        status,
+        repo: present(repo),
+        tag: present(tag),
+        limit: Some(i64::from(limit.filter(|n| *n > 0).unwrap_or(ISSUE_LIST_DEFAULT_LIMIT))),
+        ..IssueFilter::default()
+    };
+    pick_issues(all, &filter, 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn issue_list_block_narrows_by_repo_status_and_tag_and_hides_closed_issues_by_default() {
+        let mk = |id: &str, n: i64, repo: &str, status: IssueStatus, tags: &[&str]| {
+            let mut issue = Issue::new(id, n, id, n);
+            issue.repo = Some(repo.to_owned());
+            issue.status = status;
+            issue.tags = tags.iter().map(|t| (*t).to_owned()).collect();
+            issue
+        };
+        use IssueStatus::{Backlog, Done};
+        let all = vec![
+            mk("i1", 1, "r1", Backlog, &["ui"]),
+            mk("i2", 2, "r1", Done, &["ui"]),
+            mk("i3", 3, "r2", Backlog, &[]),
+        ];
+        let ids = |v: Vec<Issue>| v.into_iter().map(|i| i.id).collect::<Vec<_>>();
+
+        assert_eq!(ids(issue_list_issues(&all, Some("r1"), None, Some("ui"), None)), ["i1"]);
+        assert_eq!(ids(issue_list_issues(&all, None, Some(Done), None, None)), ["i2"]);
+        assert_eq!(ids(issue_list_issues(&all, None, None, None, Some(1))), ["i1"]);
+    }
 
     #[test]
     fn tags_rank_by_use_then_recency_then_name() {

@@ -1,7 +1,15 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type IssueRetroReport, type IssueStatus, type RetroBreakdownBucket, type RetroWindow, RetroWindowValues } from "@vibevalley/protocol";
+import {
+  ISSUE_STATUS_TONES,
+  type IssueRetroReport,
+  type IssueStatus,
+  type IssueStatusTone,
+  type RetroBreakdownBucket,
+  type RetroWindow,
+  RetroWindowValues,
+} from "@vibevalley/protocol";
 
 import { Button } from "../../design/Button";
 import { useCopy } from "../../design/copy";
@@ -23,21 +31,15 @@ const issueRetroQuery = defineQuery({
   ...retryRead,
 });
 
-function statusTagTone(status: IssueStatus): TagTone {
-  switch (status) {
-    case "done":
-      return "ok";
-    case "canceled":
-      return "neutral";
-    case "in_review":
-      return "wait";
-    case "in_progress":
-      return "info";
-    case "todo":
-    case "backlog":
-      return "neutral";
-  }
-}
+const STATUS_TAG_TONE: Readonly<Record<IssueStatusTone, TagTone>> = {
+  leaf: "ok",
+  wheat: "wait",
+  water: "info",
+  muted: "neutral",
+  faint: "neutral",
+};
+
+const statusTagTone = (status: IssueStatus): TagTone => STATUS_TAG_TONE[ISSUE_STATUS_TONES[status]];
 
 const BREAKDOWN_PREVIEW = 8;
 

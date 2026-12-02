@@ -3,9 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use tokio::io::AsyncWriteExt;
-use vibevalley_core::note::doc::parse_doc_document;
 use vibevalley_export::{DocHtmlInput, render_doc_html};
-use vibevalley_i18n::t;
+use vibevalley_note::doc::parse_doc_document;
 use vibevalley_protocol::{ApiError, BizCode, NoteExportHtmlRequest, NoteExportHtmlResult, NoteType};
 
 use super::{Manager, q, refused};
@@ -38,45 +37,24 @@ async fn write_atomic_async(target: &Path, bytes: &[u8]) -> Result<(), ApiError>
 }
 
 pub(super) async fn export_html_async(mgr: &Manager, req: &NoteExportHtmlRequest) -> Result<NoteExportHtmlResult, ApiError> {
-    if req.version.is_none() {
-        mgr.flush_pending_writes_async(&req.id).await;
-    }
-
-    let row = mgr.row_async(&req.id).await?;
+    let (row, storage_id) = mgr.resolve_export_source_async(&req.id, req.version).await?;
     let ty = row.note_type;
     if ty != NoteType::Doc {
         return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
     }
 
-    let storage_id = match req.version {
-        Some(ver) => {
-            let v = mgr.ctx.service.note.version(&row.id, ver).await.map_err(q)?.ok_or_else(|| {
-                ApiError::new(
-                    BizCode::NoteNotFound,
-                    t(
-                        "server.note.noVersion",
-                        &[("title", row.title.as_str().into()), ("version", ver.into()), ("latest", row.version.into())],
-                    ),
-                )
-            })?;
-            Some(v.storage_id)
-        }
-        None => None,
-    };
-
     let doc_file = mgr
         .storage
-        .note
         .read_file_async(&row.id, &row.title, "structure/doc.json", storage_id.as_deref())
         .await?;
     let doc = parse_doc_document(&doc_file.content).map_err(refused)?;
 
-    let live_note_dir = mgr.storage.note.note_dir(&row.id);
+    let live_note_dir = mgr.storage.note_dir(&row.id);
     let note_dir = match storage_id.as_deref() {
-        Some(sid) => mgr.storage.note.snapshot_dir(&row.id, sid),
+        Some(sid) => mgr.storage.snapshot_dir(&row.id, sid),
         None => live_note_dir.clone(),
     };
-    let cover = mgr.storage.note.cover_async(&row.id).await;
+    let cover = mgr.storage.cover_async(&row.id).await;
     let cover_path = cover.as_ref().map(|c| PathBuf::from(&c.path)).filter(|p| p.is_file());
     let cover_focal_y = cover.as_ref().and_then(|c| c.focal_y).map(|n| n.0);
 

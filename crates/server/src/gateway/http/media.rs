@@ -1,7 +1,7 @@
 //! Media binary inputs & speech streams: bounded streaming upload and ranged playback.
 use super::auth::{Authenticated, AuthenticatedQuery};
 use super::shared::{FileRangeSpec, HttpState, is_media_input_uuid, refuse, reply, serve_file_range};
-use crate::gateway::api::{CallerContext, CallerPrincipal};
+use crate::gateway::api::CallerContext;
 use axum::{
     body::{Body, Bytes},
     extract::{Path, State},
@@ -11,13 +11,13 @@ use axum::{
 use futures_util::{Stream, StreamExt};
 use std::{io, time::Duration};
 use tokio_util::io::{StreamReader, SyncIoBridge};
-use vibevalley_protocol::{BizCode, Envelope, SCOPE_REMOTE_MACHINE};
+use vibevalley_protocol::{BizCode, Envelope};
 
 const MAX: u64 = 512_000_000;
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
 fn is_remote_machine(ctx: &CallerContext) -> bool {
-    matches!(&ctx.principal, CallerPrincipal::RemoteDevice { scope, .. } if scope == SCOPE_REMOTE_MACHINE)
+    !ctx.has_remote_client_scope()
 }
 
 pub(super) fn bounded_upload_stream(body: Body, max_bytes: u64, timeout: Duration) -> impl Stream<Item = io::Result<Bytes>> + Send + 'static {

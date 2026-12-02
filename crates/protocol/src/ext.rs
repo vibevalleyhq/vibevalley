@@ -2,6 +2,7 @@
 //! `common/shapes.ts` and the server's core.
 
 use crate::contract::*;
+use crate::secret::Secret;
 
 /// Unix milliseconds.
 pub type Millis = i64;
@@ -85,6 +86,19 @@ impl From<ToolAction> for SessionAction {
             ToolAction::Mcp => Self::Mcp,
             ToolAction::Wait => Self::Wait,
             ToolAction::Other => Self::Other,
+        }
+    }
+}
+
+impl MachinePlatform {
+    /// Returns the platform of the host executing the current binary.
+    pub fn current() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::Macos
+        } else if cfg!(target_os = "linux") {
+            Self::Linux
+        } else {
+            Self::Other
         }
     }
 }
@@ -515,4 +529,156 @@ impl Default for Deliverable {
     fn default() -> Self {
         Deliverable::Change
     }
+}
+
+/// What an acceptance table row is: a standard set before dispatch, a standard added after it, or a review finding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcceptanceRowKind {
+    Standard,
+    Supplement,
+    Finding,
+}
+
+impl AcceptanceRowKind {
+    pub const ALL: [AcceptanceRowKind; 3] = [AcceptanceRowKind::Standard, AcceptanceRowKind::Supplement, AcceptanceRowKind::Finding];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AcceptanceRowKind::Standard => "standard",
+            AcceptanceRowKind::Supplement => "supplement",
+            AcceptanceRowKind::Finding => "finding",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == raw.trim())
+    }
+}
+
+/// How an acceptance row is verified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerifyMethod {
+    Test,
+    Vdp,
+    Manual,
+}
+
+impl VerifyMethod {
+    pub const ALL: [VerifyMethod; 3] = [VerifyMethod::Test, VerifyMethod::Vdp, VerifyMethod::Manual];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            VerifyMethod::Test => "test",
+            VerifyMethod::Vdp => "vdp",
+            VerifyMethod::Manual => "manual",
+        }
+    }
+}
+
+/// One row of an acceptance table, read for briefs, rubrics and tools.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AcceptanceRow {
+    pub id: String,
+    pub standard: String,
+    pub kind: AcceptanceRowKind,
+    pub method: Option<String>,
+    pub result: AcceptanceResult,
+    pub proof: String,
+    pub compare: Vec<ComparePair>,
+}
+
+fn validate_compare_image(img: &CompareImage) -> bool {
+    if img.attachment.as_ref().is_some_and(String::is_empty) {
+        return false;
+    }
+    if img.url.as_ref().is_some_and(String::is_empty) {
+        return false;
+    }
+    img.attachment.as_ref().is_some_and(|s| !s.is_empty()) || img.url.as_ref().is_some_and(|s| !s.is_empty())
+}
+
+fn validate_compare_annotation(ann: &CompareAnnotation) -> bool {
+    ann.n > 0 && ann.rect.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+}
+
+/// Parses and validates raw JSON from a fenced `compare` block; returns `None` on malformed input.
+pub fn parse_compare_spec(raw: &str) -> Option<CompareSpec> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let spec: CompareSpec = serde_json::from_str(trimmed).ok()?;
+    if spec.before.is_none() && spec.after.is_none() && spec.image.is_none() {
+        return None;
+    }
+    if let Some(before) = &spec.before
+        && !validate_compare_image(before)
+    {
+        return None;
+    }
+    if let Some(after) = &spec.after
+        && !validate_compare_image(after)
+    {
+        return None;
+    }
+    if let Some(image) = &spec.image
+        && !validate_compare_image(image)
+    {
+        return None;
+    }
+    if let Some(annotations) = &spec.annotations
+        && !annotations.iter().all(validate_compare_annotation)
+    {
+        return None;
+    }
+    Some(spec)
+}
+
+/// Maximum byte size of an uploaded or fetched attachment (`25 MiB`).
+pub const ATTACHMENT_MAX: usize = 25 * 1024 * 1024;
+
+pub const MOSS: &str = "https://api.mosi.cn/v1";
+pub const IMAGE_MODELS: [&str; 4] = [
+    "moss-image-base-1.0",
+    "moss-image-sft-1.0",
+    "moss-image-base-1.0-2026-10-09",
+    "moss-image-sft-1.0-2026-10-09",
+];
+pub const LIVE_MODELS: [&str; 2] = ["moss-live-1.0", "moss-live-1.0-2026-11-02"];
+pub const SPEAKERS_MODELS: [&str; 2] = ["moss-ttsd-1.0", "moss-ttsd-1.0-2026-03-20"];
+pub const SPEECH_MODELS: [&str; 6] = [
+    "moss-tts-2.0-flash-preview",
+    "moss-tts-2.0-flash-preview-2026-11-04",
+    "moss-tts-1.5-flash",
+    "moss-tts-1.5-flash-2026-06-26",
+    "moss-tts-1.0-pro",
+    "moss-tts-1.0-pro-2026-02-07",
+];
+pub const TRANSCRIPTION_MODELS: [&str; 3] = [
+    "moss-transcribe-diarize-pro",
+    "moss-transcribe-diarize-pro-2026-07-03",
+    "moss-transcribe-diarize-flash-2026-09-02",
+];
+pub const UNDERSTANDING_MODELS: [&str; 2] = ["moss-vl-1.0", "moss-vl-1.0-2026-07-08"];
+pub const VISION_MODELS: [&str; 2] = ["moss-vl-realtime-1.0", "moss-vl-realtime-1.0-2026-09-09"];
+pub const VOICE_DESIGN_MODELS: [&str; 2] = ["moss-voice-generator-1.0", "moss-voice-generator-1.0-2026-07-22"];
+
+/// One scene's resolved account: the connection, its revision, model, and API key.
+#[derive(Debug, Clone)]
+pub struct SceneAccount {
+    pub connection: String,
+    pub revision: i64,
+    pub model: String,
+    pub key: Secret,
+}
+
+/// Persisted row representation of a `media_job` record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MediaJobRow {
+    pub id: String,
+    pub kind: String,
+    pub phase: String,
+    pub data: String,
+    pub created_at: i64,
+    pub updated_at: i64,
 }

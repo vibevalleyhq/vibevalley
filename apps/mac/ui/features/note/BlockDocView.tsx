@@ -35,6 +35,7 @@ import { toast } from "../../design/toasts";
 import { api } from "../../infra/api";
 import { useTimeout } from "../../infra/base/timer";
 import { docListOrdinals } from "../../infra/rich";
+import { reportIgnored } from "../../infra/uiLogger";
 import { isVdpEnabled, useVdpNode } from "../../infra/vdpProbe";
 import { AiImageCard } from "./doc/AiImageCard";
 import type { BlockEditorCaretRect, RegisterCaretResolver } from "./doc/blockEditorShared";
@@ -317,7 +318,7 @@ export function BlockDocView(props: BlockDocViewProps) {
           );
         }
       })
-      .catch(() => {});
+      .catch((err) => reportIgnored("blockDoc.op", err));
   };
 
   let syncedNoteId = untracked(() => props.note.id);

@@ -1299,6 +1299,9 @@ impl ClaudeDriver {
 }
 
 impl Driver for ClaudeDriver {
+    fn process_group_id(&self) -> Option<u32> {
+        self.shared.proc.pid()
+    }
     fn check_content(&self, content: &[ContentBlock]) -> Result<()> {
         user_content(&self.shared.cwd, content).map(|_| ())
     }

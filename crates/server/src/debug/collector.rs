@@ -13,7 +13,9 @@ use vibevalley_protocol::{DebugCacheStat, DebugOverrideConfig, DebugTimelineEven
 
 use super::redact::{Redactor, contains_ascii_ci};
 use crate::context::api::{CallerContext, FaultGate};
-use crate::context::now;
+fn wall_now_ms() -> i64 {
+    vibevalley_kit::core::time::system_clock().now_ms()
+}
 use crate::log::InvokeObserver;
 use crate::setting::Setting;
 
@@ -78,7 +80,7 @@ pub struct DebugCollector {
     setting: Arc<Setting>,
     lanes: Mutex<LaneState>,
     next_id: AtomicI64,
-    in_flight: Mutex<HashMap<(u64, String), Value>>,
+    in_flight: Mutex<HashMap<(String, String), Value>>,
     overrides: RwLock<DebugOverrideConfig>,
 }
 
@@ -153,7 +155,7 @@ impl DebugCollector {
                 continue;
             }
             prev_seq = seq;
-            let time = frame.get("time").and_then(Value::as_i64).unwrap_or_else(now);
+            let time = frame.get("time").and_then(Value::as_i64).unwrap_or_else(wall_now_ms);
             let duration_us = frame.get("durationUs").and_then(Value::as_i64);
             let slow = frame
                 .get("slow")
@@ -332,14 +334,14 @@ impl InvokeObserver for DebugCollector {
         if in_flight.len() >= MAX_IN_FLIGHT {
             in_flight.clear();
         }
-        in_flight.insert((ctx.trace_id, op.to_string()), clean);
+        in_flight.insert((ctx.trace_id.clone(), op.to_string()), clean);
     }
 
     fn on_call_end(&self, ctx: &CallerContext, op: &str, biz_code: u32, duration_us: u64) {
         if op.starts_with("debug.") {
             return;
         }
-        let payload = self.in_flight.lock().remove(&(ctx.trace_id, op.to_string()));
+        let payload = self.in_flight.lock().remove(&(ctx.trace_id.clone(), op.to_string()));
         let client = ctx.client.as_ref().map(|c| {
             let redactor = Redactor::from_setting(&self.setting);
             let mut count = 0u32;
@@ -359,10 +361,10 @@ impl InvokeObserver for DebugCollector {
         let ms = duration_us as f64 / 1000.0;
         self.push(DebugTimelineEvent {
             id: 0,
-            time: now(),
+            time: wall_now_ms(),
             lane: DebugTimelineLane::BridgeRpc,
             kind: op.to_string(),
-            trace_id: (ctx.trace_id != 0).then_some(ctx.trace_id as i64),
+            trace_id: vibevalley_protocol::normalize_trace_id(Some(ctx.trace_id.clone())),
             duration_us: Some(duration_us as i64),
             summary: format!("{op} -> {biz_code} ({ms:.1}ms)"),
             detail: Some(detail),
@@ -382,7 +384,7 @@ impl InvokeObserver for DebugCollector {
         let summary = format!("seq #{seq}: {} transitions [{}]", transitions.len(), dirty_slices.join(","));
         self.push(DebugTimelineEvent {
             id: 0,
-            time: now(),
+            time: wall_now_ms(),
             lane: DebugTimelineLane::CoreApply,
             kind: format!("apply#{seq}"),
             trace_id: None,
@@ -398,7 +400,10 @@ impl OarObserver for DebugCollector {
     fn on_event(&self, session_id: &str, event: &OarEvent) {
         let redactor = Redactor::from_setting(&self.setting);
         let mut count = 0u32;
-        let (kind, raw_note) = oar_event_summary(&event.kind);
+        let raw_event_json = serde_json::to_string(&event.kind).unwrap_or_else(|_| "null".to_string());
+        let clean_event_val: Value = serde_json::from_str(&redactor.redact_json_value(&raw_event_json, &mut count)).unwrap_or(Value::Null);
+        let kind = clean_event_val.get("type").and_then(Value::as_str).unwrap_or("unknown").to_string();
+        let raw_note = oar_event_note(&event.kind);
         let note = redactor.redact_cow(&raw_note, &mut count);
         let summary = if note.is_empty() {
             format!("[{session_id}] {kind}")
@@ -410,8 +415,6 @@ impl OarObserver for DebugCollector {
                 format!("[{session_id}] {kind}: {snippet}")
             }
         };
-        let raw_event_json = serde_json::to_string(&event.kind).unwrap_or_else(|_| "null".to_string());
-        let clean_event_val: Value = serde_json::from_str(&redactor.redact_json_value(&raw_event_json, &mut count)).unwrap_or(Value::Null);
         let detail = json!({
             "sessionId": session_id,
             "seq": event.seq,
@@ -420,9 +423,9 @@ impl OarObserver for DebugCollector {
         });
         self.push(DebugTimelineEvent {
             id: 0,
-            time: i64::try_from(event.at_ms).unwrap_or_else(|_| now()),
+            time: i64::try_from(event.at_ms).unwrap_or_else(|_| wall_now_ms()),
             lane: DebugTimelineLane::OarWire,
-            kind: kind.to_string(),
+            kind,
             trace_id: None,
             duration_us: None,
             summary,
@@ -585,35 +588,33 @@ fn fact_kind(fact: &Fact) -> &'static str {
     }
 }
 
-fn oar_event_summary(kind: &OarEventKind) -> (&'static str, String) {
+fn oar_event_note(kind: &OarEventKind) -> String {
     match kind {
-        OarEventKind::SessionStarted { model, .. } => ("session_started", model.clone().unwrap_or_default()),
-        OarEventKind::TurnStarted { prompt } => ("turn_started", prompt.clone()),
-        OarEventKind::TextDelta { text } => ("text_delta", text.clone()),
-        OarEventKind::ThinkingDelta { text } => ("thinking_delta", text.clone()),
-        OarEventKind::ToolCallStarted { name, .. } => ("tool_call_started", name.clone()),
-        OarEventKind::ToolCallFinished { id, ok, .. } => ("tool_call_finished", format!("{id} ok={ok}")),
+        OarEventKind::SessionStarted { model, .. } => model.clone().unwrap_or_default(),
+        OarEventKind::TurnStarted { prompt } => prompt.clone(),
+        OarEventKind::TextDelta { text } | OarEventKind::ThinkingDelta { text } | OarEventKind::Question { text } => text.clone(),
+        OarEventKind::ToolCallStarted { name, .. } => name.clone(),
+        OarEventKind::ToolCallFinished { id, ok, .. } => format!("{id} ok={ok}"),
         OarEventKind::SubagentSpawned { thread_id, agent_name, .. } => {
-            ("subagent_spawned", format!("{} ({})", thread_id, agent_name.as_deref().unwrap_or("subagent")))
+            format!("{} ({})", thread_id, agent_name.as_deref().unwrap_or("subagent"))
         }
-        OarEventKind::SubagentWait { thread_id, waiting, .. } => ("subagent_wait", format!("{thread_id} waiting={waiting}")),
-        OarEventKind::SubagentMessage { thread_id, text, .. } => ("subagent_message", format!("{thread_id}: {text}")),
-        OarEventKind::SubagentPlanUpdated { thread_id, steps, .. } => ("subagent_plan_updated", format!("{thread_id} steps={}", steps.len())),
-        OarEventKind::SubagentStatusChanged { thread_id, status, .. } => ("subagent_status_changed", format!("{thread_id} {status:?}")),
-        OarEventKind::FileChanged { path, change } => ("file_changed", format!("{change:?} {}", path.display())),
-        OarEventKind::PermissionRequested { tool, summary, .. } => ("permission_requested", format!("{tool}: {summary}")),
-        OarEventKind::PermissionResolved { request_id, .. } => ("permission_resolved", request_id.clone()),
-        OarEventKind::InteractionRequested { question, .. } => ("interaction_requested", question.clone()),
-        OarEventKind::InteractionResolved { request_id, .. } => ("interaction_resolved", request_id.clone()),
-        OarEventKind::Question { text } => ("question", text.clone()),
-        OarEventKind::PlanProposed { request_id, .. } => ("plan_proposed", request_id.clone()),
-        OarEventKind::PermissionModeChanged { mode } => ("permission_mode_changed", format!("{mode:?}")),
-        OarEventKind::CommandsAvailable { commands } => ("commands_available", format!("{} commands", commands.len())),
-        OarEventKind::ContextCompacted { trigger, .. } => ("context_compacted", trigger.clone()),
-        OarEventKind::ToolImages { id, images } => ("tool_images", format!("{id}: {} image(s)", images.len())),
-        OarEventKind::HookNotice { hook, message, .. } => ("hook_notice", format!("{hook}: {message}")),
-        OarEventKind::TurnFinished { reason, .. } => ("turn_finished", format!("{reason:?}")),
-        OarEventKind::Error { message, .. } => ("error", message.clone()),
-        OarEventKind::SessionEnded => ("session_ended", String::new()),
+        OarEventKind::SubagentWait { thread_id, waiting, .. } => format!("{thread_id} waiting={waiting}"),
+        OarEventKind::SubagentMessage { thread_id, text, .. } => format!("{thread_id}: {text}"),
+        OarEventKind::SubagentPlanUpdated { thread_id, steps, .. } => format!("{thread_id} steps={}", steps.len()),
+        OarEventKind::SubagentStatusChanged { thread_id, status, .. } => format!("{thread_id} {status:?}"),
+        OarEventKind::FileChanged { path, change } => format!("{change:?} {}", path.display()),
+        OarEventKind::PermissionRequested { tool, summary, .. } => format!("{tool}: {summary}"),
+        OarEventKind::PermissionResolved { request_id, .. }
+        | OarEventKind::InteractionResolved { request_id, .. }
+        | OarEventKind::PlanProposed { request_id, .. } => request_id.clone(),
+        OarEventKind::InteractionRequested { question, .. } => question.clone(),
+        OarEventKind::PermissionModeChanged { mode } => format!("{mode:?}"),
+        OarEventKind::CommandsAvailable { commands } => format!("{} commands", commands.len()),
+        OarEventKind::ContextCompacted { trigger, .. } => trigger.clone(),
+        OarEventKind::ToolImages { id, images } => format!("{id}: {} image(s)", images.len()),
+        OarEventKind::HookNotice { hook, message, .. } => format!("{hook}: {message}"),
+        OarEventKind::TurnFinished { reason, .. } => format!("{reason:?}"),
+        OarEventKind::Error { message, .. } => message.clone(),
+        OarEventKind::SessionEnded => String::new(),
     }
 }

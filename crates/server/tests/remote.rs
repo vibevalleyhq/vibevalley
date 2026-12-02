@@ -136,7 +136,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert_eq!(code.len(), 6);
     assert_eq!(pair["url"], remote_url);
     assert!(pair["pairUrl"].as_str().unwrap().starts_with("vibevalley://pair?url="));
-    assert!(pair["expiresAt"].as_i64().unwrap() > vibevalley_server::now());
+    assert!(pair["expiresAt"].as_i64().unwrap() > vibevalley_kit::core::time::system_clock().now_ms());
 
     let (exchange_status, exchange_body) = post_json(
         &format!("{remote_url}/api/v1/remote/pair/exchange"),
@@ -179,7 +179,14 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert_eq!(replay_body["bizCode"], BizCode::AuthRefused.code());
     assert_eq!(replay_body["message"], t("server.remote.invalidCode", &[]));
 
-    let (st, local_whoami) = post_json(&format!("{}/api/v1/remote/whoami", local_listener.url()), None, json!({}));
+    let (unauth_st, _) = post_json(&format!("{}/api/v1/remote/whoami", local_listener.url()), None, json!({}));
+    assert_eq!(unauth_st, 403, "unauthenticated loopback must not reach remote.whoami");
+
+    let (st, local_whoami) = post_json(
+        &format!("{}/api/v1/remote/whoami", local_listener.url()),
+        local_listener.local_token(),
+        json!({}),
+    );
     assert_eq!(st, 200, "{local_whoami}");
     assert_eq!(local_whoami["data"]["caller"], "user");
     assert!(local_whoami["data"].get("device").is_none());
@@ -275,23 +282,23 @@ fn remote_security_wall_rejects_privileged_ops_mcp_and_invalid_or_revoked_tokens
     let started = start_server(dir.path());
     let local_listener = serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
 
-    for forbidden_ip in ["0.0.0.0", "8.8.8.8", "1.1.1.1", "::"] {
+    for forbidden_ip in [
+        "0.0.0.0",
+        "8.8.8.8",
+        "1.1.1.1",
+        "::",
+        "10.0.0.5",
+        "172.16.0.9",
+        "192.168.1.42",
+        "fd7a:115c:a1e0::1",
+    ] {
         let ip = forbidden_ip.parse::<IpAddr>().unwrap();
         assert!(!is_allowed_remote_ip(ip), "{forbidden_ip}");
         let err = started.router().call_as(Caller::User, "remote.enable", json!({ "bindAddr": forbidden_ip }));
         assert_eq!(err.biz_code, BizCode::Refused.code(), "{forbidden_ip}: {err:?}");
         assert!(serve_remote(started.server(), SocketAddr::new(ip, 0)).is_err());
     }
-    for allowed_ip in [
-        "127.0.0.1",
-        "::1",
-        "100.64.0.1",
-        "100.127.255.254",
-        "10.0.0.5",
-        "172.16.0.9",
-        "192.168.1.42",
-        "fd7a:115c:a1e0::1",
-    ] {
+    for allowed_ip in ["127.0.0.1", "::1", "100.64.0.1", "100.127.255.254"] {
         assert!(is_allowed_remote_ip(allowed_ip.parse::<IpAddr>().unwrap()), "{allowed_ip}");
     }
 

@@ -17,7 +17,10 @@ use vibevalley_protocol::{
     SettingsStatus, SettingsUpdate, SettingsUpdateVoice, SpacePaths, UserProfile, Validation, VoiceSettings, WebSearchConfig, WebSearchEngine,
 };
 
-pub const MOSS: &str = "https://api.mosi.cn/v1";
+pub use vibevalley_protocol::{
+    IMAGE_MODELS, LIVE_MODELS, MOSS, SPEAKERS_MODELS, SPEECH_MODELS, SceneAccount as Account, TRANSCRIPTION_MODELS, UNDERSTANDING_MODELS, VISION_MODELS,
+    VOICE_DESIGN_MODELS,
+};
 
 pub fn default_base_url(adapter: ProviderConnectionAdapter) -> &'static str {
     match adapter {
@@ -38,107 +41,21 @@ pub fn default_base_url(adapter: ProviderConnectionAdapter) -> &'static str {
     }
 }
 
-pub const IMAGE_MODELS: [&str; 4] = [
-    "moss-image-base-1.0",
-    "moss-image-sft-1.0",
-    "moss-image-base-1.0-2026-10-09",
-    "moss-image-sft-1.0-2026-10-09",
-];
-pub const LIVE_MODELS: [&str; 2] = ["moss-live-1.0", "moss-live-1.0-2026-11-02"];
-pub const SPEAKERS_MODELS: [&str; 2] = ["moss-ttsd-1.0", "moss-ttsd-1.0-2026-03-20"];
-pub const SPEECH_MODELS: [&str; 6] = [
-    "moss-tts-2.0-flash-preview",
-    "moss-tts-2.0-flash-preview-2026-11-04",
-    "moss-tts-1.5-flash",
-    "moss-tts-1.5-flash-2026-06-26",
-    "moss-tts-1.0-pro",
-    "moss-tts-1.0-pro-2026-02-07",
-];
-/// `moss-transcribe-1.0` went offline on 2026-11-30.
-pub const TRANSCRIPTION_MODELS: [&str; 2] = ["moss-transcribe-diarize-pro", "moss-transcribe-diarize-pro-2026-07-03"];
-pub const UNDERSTANDING_MODELS: [&str; 2] = ["moss-vl-1.0", "moss-vl-1.0-2026-07-08"];
-pub const VISION_MODELS: [&str; 2] = ["moss-vl-realtime-1.0", "moss-vl-realtime-1.0-2026-09-09"];
-pub const VOICE_DESIGN_MODELS: [&str; 2] = ["moss-voice-generator-1.0", "moss-voice-generator-1.0-2026-07-22"];
+/// What a provider account is bound to (alias of wire [`ProviderScene`]).
+pub type Use = ProviderScene;
 
-/// What a provider account is bound to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Use {
-    Orchestrator,
-    Polish,
-    Image,
-    Understanding,
-    Speech,
-    Live,
-    Speakers,
-    VoiceDesign,
-    Transcription,
-    Vision,
-}
-
-impl Use {
-    pub const ALL: [Use; 10] = [
-        Use::Orchestrator,
-        Use::Polish,
-        Use::Image,
-        Use::Understanding,
-        Use::Speech,
-        Use::Live,
-        Use::Speakers,
-        Use::VoiceDesign,
-        Use::Transcription,
-        Use::Vision,
-    ];
-
-    pub fn from_scene(scene: ProviderScene) -> Self {
-        match scene {
-            ProviderScene::Orchestrator => Use::Orchestrator,
-            ProviderScene::Polish => Use::Polish,
-            ProviderScene::Image => Use::Image,
-            ProviderScene::Understanding => Use::Understanding,
-            ProviderScene::Speech => Use::Speech,
-            ProviderScene::Live => Use::Live,
-            ProviderScene::Speakers => Use::Speakers,
-            ProviderScene::VoiceDesign => Use::VoiceDesign,
-            ProviderScene::Transcription => Use::Transcription,
-            ProviderScene::Vision => Use::Vision,
-        }
-    }
-
-    pub fn scene(self) -> ProviderScene {
-        match self {
-            Use::Orchestrator => ProviderScene::Orchestrator,
-            Use::Polish => ProviderScene::Polish,
-            Use::Image => ProviderScene::Image,
-            Use::Understanding => ProviderScene::Understanding,
-            Use::Speech => ProviderScene::Speech,
-            Use::Live => ProviderScene::Live,
-            Use::Speakers => ProviderScene::Speakers,
-            Use::VoiceDesign => ProviderScene::VoiceDesign,
-            Use::Transcription => ProviderScene::Transcription,
-            Use::Vision => ProviderScene::Vision,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        self.scene().as_str()
-    }
-
-    pub fn required_capability(self) -> ModelCapability {
-        self.scene().required_capability()
-    }
-
-    pub fn models(self) -> &'static [&'static str] {
-        match self {
-            Use::Orchestrator | Use::Polish => &[],
-            Use::Transcription => &TRANSCRIPTION_MODELS,
-            Use::Image => &IMAGE_MODELS,
-            Use::Understanding => &UNDERSTANDING_MODELS,
-            Use::Speech => &SPEECH_MODELS,
-            Use::Live => &LIVE_MODELS,
-            Use::Speakers => &SPEAKERS_MODELS,
-            Use::VoiceDesign => &VOICE_DESIGN_MODELS,
-            Use::Vision => &VISION_MODELS,
-        }
+/// Known built-in model list for a scene (empty when user-configured).
+pub fn scene_models(scene: ProviderScene) -> &'static [&'static str] {
+    match scene {
+        ProviderScene::Orchestrator | ProviderScene::Polish => &[],
+        ProviderScene::Transcription => &TRANSCRIPTION_MODELS,
+        ProviderScene::Image => &IMAGE_MODELS,
+        ProviderScene::Understanding => &UNDERSTANDING_MODELS,
+        ProviderScene::Speech => &SPEECH_MODELS,
+        ProviderScene::Live => &LIVE_MODELS,
+        ProviderScene::Speakers => &SPEAKERS_MODELS,
+        ProviderScene::VoiceDesign => &VOICE_DESIGN_MODELS,
+        ProviderScene::Vision => &VISION_MODELS,
     }
 }
 
@@ -198,15 +115,6 @@ pub struct Providers {
     pub web_search: Option<StoredWebSearch>,
 }
 
-/// One scene's resolved account: the connection, its model and key.
-#[derive(Debug, Clone)]
-pub struct Account {
-    pub connection: String,
-    pub revision: i64,
-    pub model: String,
-    pub key: Secret,
-}
-
 /// Whether an enabled, keyed connection can serve chat/orchestrator turns.
 pub fn connection_has_chat(c: &Connection) -> bool {
     if !c.enabled || c.key.is_empty() {
@@ -251,9 +159,9 @@ fn resolved_base_url(adapter: ProviderConnectionAdapter, base_url: Option<&str>)
         return url.trim_end_matches('/').to_string();
     }
     if adapter == ProviderConnectionAdapter::DeepSeek
-        && let Ok(env_url) = std::env::var("DEEPSEEK_BASE_URL")
+        && let Some(env_url) = vibevalley_protocol::env::var_trimmed("DEEPSEEK_BASE_URL")
     {
-        let trimmed = env_url.trim().trim_end_matches('/');
+        let trimmed = env_url.trim_end_matches('/');
         if !trimmed.is_empty() {
             return trimmed.to_string();
         }
@@ -261,25 +169,34 @@ fn resolved_base_url(adapter: ProviderConnectionAdapter, base_url: Option<&str>)
     default_base_url(adapter).to_string()
 }
 
+vibevalley_kit::mirror_enum!(
+    fn openai_dialect(ProviderConnectionAdapter) -> Option<OpenAiDialect> {
+        DeepSeek, MiniMax, Kimi, OpenRouter, Qwen, Zhipu, SiliconFlow, Doubao, OpenAi, Grok
+    }
+    extra {
+        ProviderConnectionAdapter::CustomOpenAi => Some(OpenAiDialect::Custom),
+        ProviderConnectionAdapter::Anthropic | ProviderConnectionAdapter::Gemini | ProviderConnectionAdapter::Moss => None,
+    }
+);
+
+vibevalley_kit::mirror_enum!(
+    fn to_search_provider(WebSearchEngine) -> SearchProviderKind {
+        Auto, Tavily, Exa, Brave, Bocha, Searxng
+    }
+);
+
 fn endpoint_for(adapter: ProviderConnectionAdapter, base_url: Option<&str>, key: Option<String>) -> Option<ProviderEndpoint> {
     let base_url = resolved_base_url(adapter, base_url);
-    let dialect = match adapter {
-        ProviderConnectionAdapter::Anthropic => return Some(ProviderEndpoint::Anthropic { base_url, key }),
-        ProviderConnectionAdapter::Gemini => return Some(ProviderEndpoint::Gemini { base_url, key }),
-        ProviderConnectionAdapter::Moss => return None,
-        ProviderConnectionAdapter::DeepSeek => OpenAiDialect::DeepSeek,
-        ProviderConnectionAdapter::MiniMax => OpenAiDialect::MiniMax,
-        ProviderConnectionAdapter::Kimi => OpenAiDialect::Kimi,
-        ProviderConnectionAdapter::OpenRouter => OpenAiDialect::OpenRouter,
-        ProviderConnectionAdapter::Qwen => OpenAiDialect::Qwen,
-        ProviderConnectionAdapter::Zhipu => OpenAiDialect::Zhipu,
-        ProviderConnectionAdapter::SiliconFlow => OpenAiDialect::SiliconFlow,
-        ProviderConnectionAdapter::Doubao => OpenAiDialect::Doubao,
-        ProviderConnectionAdapter::OpenAi => OpenAiDialect::OpenAi,
-        ProviderConnectionAdapter::Grok => OpenAiDialect::Grok,
-        ProviderConnectionAdapter::CustomOpenAi => OpenAiDialect::Custom,
-    };
-    Some(ProviderEndpoint::OpenAiCompat { base_url, dialect, key })
+    match adapter {
+        ProviderConnectionAdapter::Anthropic => Some(ProviderEndpoint::Anthropic { base_url, key }),
+        ProviderConnectionAdapter::Gemini => Some(ProviderEndpoint::Gemini { base_url, key }),
+        ProviderConnectionAdapter::Moss => None,
+        other => Some(ProviderEndpoint::OpenAiCompat {
+            base_url,
+            dialect: openai_dialect(other)?,
+            key,
+        }),
+    }
 }
 
 impl Providers {
@@ -332,7 +249,7 @@ impl Providers {
                 });
             }
         };
-        if let Some(primary) = self.binding(Use::from_scene(scene)) {
+        if let Some(primary) = self.binding(scene) {
             push_binding(primary);
         }
         for fb in self.fallbacks(scene) {
@@ -343,7 +260,7 @@ impl Providers {
 
     /// The account bound to `u` (or its first usable fallback), ready to call.
     pub fn account(&self, u: Use) -> Option<Account> {
-        self.scene_accounts(u.scene()).into_iter().next()
+        self.scene_accounts(u).into_iter().next()
     }
 
     /// A usable connection's account, whatever is bound to it now: a job goes on with the account it was asked with.
@@ -436,7 +353,7 @@ pub struct SettingConfig {
     /// The work root: local repositories live under it.
     pub work_root: PathBuf,
     pub version: String,
-    pub deepseek_api_key: String,
+    pub deepseek_api_key: Secret,
     pub github_token: Option<Secret>,
     pub storage_backend: Option<String>,
 }
@@ -486,31 +403,6 @@ struct Stored {
     profile: Option<UserProfile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     remote: Option<crate::context::api::RemoteAccessConfig>,
-}
-
-fn fold_legacy_deepseek_key(stored: &mut Stored) {
-    let legacy = std::mem::take(&mut stored.deepseek_api_key);
-    if legacy.is_empty() {
-        return;
-    }
-    let providers = stored.providers.get_or_insert_with(Providers::default);
-    if let Some(existing) = providers.connections.iter_mut().find(|c| c.adapter == ProviderConnectionAdapter::DeepSeek) {
-        if existing.key.is_empty() {
-            existing.key = legacy;
-            existing.enabled = true;
-        }
-    } else {
-        providers.connections.push(Connection {
-            id: "deepseek".into(),
-            name: "DeepSeek".into(),
-            adapter: ProviderConnectionAdapter::DeepSeek,
-            enabled: true,
-            key: legacy,
-            base_url: None,
-            models: Vec::new(),
-            verification: None,
-        });
-    }
 }
 
 pub struct Setting {
@@ -673,24 +565,38 @@ impl Setting {
     /// (`settings.json.bad`) and the settings start empty.
     pub async fn open_async(config: SettingConfig) -> Arc<Setting> {
         let file = config.home.join(vibevalley_protocol::home::SETTINGS_FILE);
-        let mut stored = match tokio::fs::read_to_string(&file).await {
+        let stored = match tokio::fs::read_to_string(&file).await {
             Ok(text) => match serde_json::from_str::<Stored>(&text) {
                 Ok(parsed) => parsed,
-                Err(_) => {
-                    let _ = tokio::fs::rename(&file, file.with_extension("json.bad")).await;
+                Err(err) => {
+                    let bad_path = file.with_extension("json.bad");
+                    tracing::error!(
+                        path = %file.display(),
+                        backup = %bad_path.display(),
+                        line = err.line(),
+                        column = err.column(),
+                        error = %err,
+                        "failed to parse settings.json; quarantined to settings.json.bad"
+                    );
+                    let _ = tokio::fs::rename(&file, &bad_path).await;
                     Stored::default()
                 }
             },
-            Err(_) => Stored::default(),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Stored::default(),
+            Err(err) => {
+                tracing::warn!(path = %file.display(), error = %err, "failed to read settings.json; starting with defaults");
+                Stored::default()
+            }
         };
-        fold_legacy_deepseek_key(&mut stored);
         register_cached_prices(stored.providers.as_ref());
         vibevalley_i18n::set_locale(stored.locale.unwrap_or(Locale::Zh).as_str());
-        Arc::new(Setting {
+        let setting = Arc::new(Setting {
             config,
             file,
             stored: Mutex::new(stored),
-        })
+        });
+        vibevalley_kit::core::secret::set_global_secrets(setting.live_secrets());
+        setting
     }
 
     fn stored(&self) -> Stored {
@@ -726,22 +632,22 @@ impl Setting {
     }
 
     /// Optional DeepSeek key supplied via server config / environment variable.
-    pub fn config_deepseek_key(&self) -> Option<&str> {
-        (!self.config.deepseek_api_key.is_empty()).then_some(self.config.deepseek_api_key.as_str())
+    pub fn config_deepseek_key(&self) -> Option<&Secret> {
+        (!self.config.deepseek_api_key.is_empty()).then_some(&self.config.deepseek_api_key)
     }
 
     /// The DeepSeek key the orchestrator calls with (unified provider store, else startup config).
-    pub fn deepseek_api_key(&self) -> Option<String> {
+    pub fn deepseek_api_key(&self) -> Option<Secret> {
         let providers = self.providers();
         if let Some(c) = providers.usable_adapter(ProviderConnectionAdapter::DeepSeek) {
-            return Some(c.key.expose().to_string());
+            return Some(c.key.clone());
         }
         (!self.config.deepseek_api_key.is_empty()).then(|| self.config.deepseek_api_key.clone())
     }
 
     fn env_keys(&self) -> EnvKeys<'_> {
         EnvKeys {
-            deepseek: self.config_deepseek_key(),
+            deepseek: self.config_deepseek_key().map(Secret::expose),
         }
     }
 
@@ -759,14 +665,7 @@ impl Setting {
         let Some(ws) = self.providers().web_search else {
             return SearchSettings::default();
         };
-        let engine = match ws.engine {
-            WebSearchEngine::Auto => SearchProviderKind::Auto,
-            WebSearchEngine::Tavily => SearchProviderKind::Tavily,
-            WebSearchEngine::Exa => SearchProviderKind::Exa,
-            WebSearchEngine::Brave => SearchProviderKind::Brave,
-            WebSearchEngine::Bocha => SearchProviderKind::Bocha,
-            WebSearchEngine::Searxng => SearchProviderKind::Searxng,
-        };
+        let engine = to_search_provider(ws.engine);
         SearchSettings {
             engine,
             api_key: (!ws.key.is_empty()).then(|| ws.key.expose().to_string()),
@@ -777,9 +676,9 @@ impl Setting {
     /// Resolves an ordered multi-provider target plan and web-search flag for `scene` and `requested_model`.
     pub fn resolve_routed_plan(&self, scene: ProviderScene, requested_model: &str) -> RoutedPlan {
         let providers = self.providers();
-        let env_deepseek = (!self.config.deepseek_api_key.trim().is_empty()).then_some(self.config.deepseek_api_key.trim());
+        let env_deepseek = self.config_deepseek_key().map(|s| s.expose().trim()).filter(|s| !s.is_empty());
         let requested = requested_model.trim();
-        let primary_binding = providers.binding(Use::from_scene(scene));
+        let primary_binding = providers.binding(scene);
         let web_search = providers
             .scene_policies
             .iter()
@@ -939,7 +838,7 @@ impl Setting {
     pub fn provider_status(&self) -> ProviderStatus {
         let mut status = self.providers().status();
         if !self.config.deepseek_api_key.is_empty() {
-            let env_key = Secret::new(&self.config.deepseek_api_key).status(KeySource::Config);
+            let env_key = self.config.deepseek_api_key.status(KeySource::Config);
             if let Some(conn) = status.connections.iter_mut().find(|c| c.adapter == ProviderConnectionAdapter::DeepSeek) {
                 if conn.key.source.is_none() {
                     conn.key = env_key;
@@ -972,7 +871,7 @@ impl Setting {
             }
         };
         push(st.deepseek_api_key.expose());
-        push(&self.config.deepseek_api_key);
+        push(self.config.deepseek_api_key.expose());
         push(st.github_token.expose());
         if let Some(token) = &self.config.github_token {
             push(token.expose());
@@ -997,7 +896,7 @@ impl Setting {
         let c = &self.config;
         let providers = st.providers.clone().unwrap_or_default();
         let saved_deepseek = Self::saved_deepseek_secret(&providers);
-        let deepseek = Self::pick(&saved_deepseek, &c.deepseek_api_key);
+        let deepseek = Self::pick(&saved_deepseek, c.deepseek_api_key.expose());
         let github_token = self.github_token_with_source();
         let picked = |k: &Option<(Secret, KeySource)>| match k {
             Some((v, from)) => v.status(*from),
@@ -1161,6 +1060,7 @@ impl Setting {
         self.persist_async(&next).await?;
         vibevalley_i18n::set_locale(next.locale.unwrap_or(Locale::Zh).as_str());
         *self.stored.lock() = next;
+        vibevalley_kit::core::secret::set_global_secrets(self.live_secrets());
         Ok(self.status())
     }
 
@@ -1176,6 +1076,7 @@ impl Setting {
         };
         self.persist_async(&next).await?;
         *self.stored.lock() = next;
+        vibevalley_kit::core::secret::set_global_secrets(self.live_secrets());
         Ok(providers)
     }
 
@@ -1247,5 +1148,38 @@ mod tests {
             TRANSCRIPTION_MODELS.as_slice(),
             TranscribeModel::ALL.iter().map(|m| m.as_str()).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn wire_enum_i18n_keys_exist_in_zh_and_en() {
+        use vibevalley_protocol::wire::WireEnum;
+        use vibevalley_protocol::{IssueStatus, PhaseKind, ProviderScene, ToolAction};
+
+        fn assert_all_keys<E: WireEnum>() {
+            for &variant in E::ALL_SLICE {
+                let key = variant.i18n_key_opt().expect("enum should declare i18n_prefix");
+                for locale in ["zh", "en"] {
+                    let translated = vibevalley_i18n::t_in(locale, key, &[]);
+                    assert_ne!(translated, key, "missing i18n key {key:?} in locale {locale:?}");
+                    assert!(!translated.trim().is_empty(), "empty i18n key {key:?} in locale {locale:?}");
+                }
+            }
+        }
+
+        assert_all_keys::<IssueStatus>();
+        assert_all_keys::<ToolAction>();
+        assert_all_keys::<ProviderScene>();
+
+        let locales_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n/locales");
+        for locale in ["zh", "en"] {
+            let raw = std::fs::read_to_string(locales_dir.join(locale).join("web.session.json")).expect("read web.session.json");
+            let json: serde_json::Value = serde_json::from_str(&raw).expect("parse web.session.json");
+            for kind in PhaseKind::ALL {
+                let key = kind.i18n_key();
+                let suffix = key.strip_prefix("web.session.").expect("web.session prefix");
+                let val = suffix.split('.').try_fold(&json, |node, part| node.get(part)).and_then(|v| v.as_str());
+                assert!(val.is_some_and(|s| !s.trim().is_empty()), "missing web i18n key {key:?} in locale {locale:?}");
+            }
+        }
     }
 }

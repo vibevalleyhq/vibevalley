@@ -5,62 +5,10 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::Serialize;
-use vibevalley_protocol::{
-    BoardCardPreview, CompareAnnotation, CompareAnnotationSide, CompareAnnotationTone, CompareImage, CompareMarkdownSegment, CompareSpec, Issue,
-};
+pub use vibevalley_protocol::parse_compare_spec;
+use vibevalley_protocol::{BoardCardPreview, CompareAnnotationSide, CompareAnnotationTone, CompareImage, CompareMarkdownSegment, CompareSpec, Issue};
 
 static FENCE_OPEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$").expect("valid compare fence regex"));
-
-fn has_non_empty(opt: Option<&String>) -> bool {
-    opt.is_some_and(|s| !s.is_empty())
-}
-
-fn validate_image(img: &CompareImage) -> bool {
-    if img.attachment.as_ref().is_some_and(String::is_empty) {
-        return false;
-    }
-    if img.url.as_ref().is_some_and(String::is_empty) {
-        return false;
-    }
-    has_non_empty(img.attachment.as_ref()) || has_non_empty(img.url.as_ref())
-}
-
-fn validate_annotation(ann: &CompareAnnotation) -> bool {
-    ann.n > 0 && ann.rect.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))
-}
-
-/// Parses and validates raw JSON from a fenced `compare` block; returns `None` on malformed input.
-pub fn parse_compare_spec(raw: &str) -> Option<CompareSpec> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let spec: CompareSpec = serde_json::from_str(trimmed).ok()?;
-    if spec.before.is_none() && spec.after.is_none() && spec.image.is_none() {
-        return None;
-    }
-    if let Some(before) = &spec.before
-        && !validate_image(before)
-    {
-        return None;
-    }
-    if let Some(after) = &spec.after
-        && !validate_image(after)
-    {
-        return None;
-    }
-    if let Some(image) = &spec.image
-        && !validate_image(image)
-    {
-        return None;
-    }
-    if let Some(annotations) = &spec.annotations
-        && !annotations.iter().all(validate_annotation)
-    {
-        return None;
-    }
-    Some(spec)
-}
 
 fn is_closing_fence(line: &str, marker_char: char, min_len: usize) -> bool {
     let mut trimmed = line;
@@ -308,7 +256,7 @@ pub fn card_preview_of(issue: &Issue) -> Option<BoardCardPreview> {
 
 #[cfg(test)]
 mod tests {
-    use vibevalley_protocol::Attachment;
+    use vibevalley_protocol::{Attachment, CompareAnnotation};
 
     use super::*;
 

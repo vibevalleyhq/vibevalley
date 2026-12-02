@@ -268,61 +268,22 @@ pub struct ProviderBinding {
     pub model: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ProviderScene {
-    #[serde(rename = "orchestrator")]
-    Orchestrator,
-    #[serde(rename = "polish")]
-    Polish,
-    #[serde(rename = "transcription")]
-    Transcription,
-    #[serde(rename = "speech")]
-    Speech,
-    #[serde(rename = "speakers")]
-    Speakers,
-    #[serde(rename = "voiceDesign")]
-    VoiceDesign,
-    #[serde(rename = "live")]
-    Live,
-    #[serde(rename = "vision")]
-    Vision,
-    #[serde(rename = "image")]
-    Image,
-    #[serde(rename = "understanding")]
-    Understanding,
+crate::wire_enum! {
+    pub enum ProviderScene (i18n_prefix = "server.provider.use.") {
+        Orchestrator => "orchestrator",
+        Polish => "polish",
+        Transcription => "transcription",
+        Speech => "speech",
+        Speakers => "speakers",
+        VoiceDesign => "voiceDesign",
+        Live => "live",
+        Vision => "vision",
+        Image => "image",
+        Understanding => "understanding",
+    }
 }
 
 impl ProviderScene {
-    pub const ALL: [ProviderScene; 10] = [
-        ProviderScene::Orchestrator,
-        ProviderScene::Polish,
-        ProviderScene::Transcription,
-        ProviderScene::Speech,
-        ProviderScene::Speakers,
-        ProviderScene::VoiceDesign,
-        ProviderScene::Live,
-        ProviderScene::Vision,
-        ProviderScene::Image,
-        ProviderScene::Understanding,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ProviderScene::Orchestrator => "orchestrator",
-            ProviderScene::Polish => "polish",
-            ProviderScene::Transcription => "transcription",
-            ProviderScene::Speech => "speech",
-            ProviderScene::Speakers => "speakers",
-            ProviderScene::VoiceDesign => "voiceDesign",
-            ProviderScene::Live => "live",
-            ProviderScene::Vision => "vision",
-            ProviderScene::Image => "image",
-            ProviderScene::Understanding => "understanding",
-        }
-    }
-
     pub fn required_capability(self) -> ModelCapability {
         match self {
             ProviderScene::Orchestrator | ProviderScene::Polish => ModelCapability::Chat,

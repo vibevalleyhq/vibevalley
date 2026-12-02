@@ -44,21 +44,23 @@ setLink(fixtureTransport(scenarios.typical));
 
 const sampleLongCode = Array.from({ length: 20 }, (_, i) => `export const line${i + 1} = ${i + 1};`).join("\n");
 
+const finishedAndLiveToolCall3: Extract<SessionEvent, { type: "tool/call" }> = {
+  seq: 3,
+  revision: 1,
+  time: SCENARIO_NOW - 115_000,
+  type: "tool/call",
+  run: "r1",
+  action: "read_file",
+  tool: "read",
+  input: "auth.ts",
+  actionText: "auth.ts",
+  text: "",
+};
+
 const finishedAndLiveSteps: SessionEvent[] = [
   { seq: 1, revision: 1, time: SCENARIO_NOW - 120_000, type: "run/start", run: "r1", text: "" },
   { seq: 2, revision: 1, time: SCENARIO_NOW - 119_000, type: "user/message", run: "r1", text: "检查登录过期处理" },
-  {
-    seq: 3,
-    revision: 1,
-    time: SCENARIO_NOW - 115_000,
-    type: "tool/call",
-    run: "r1",
-    action: "read_file",
-    tool: "read",
-    input: "auth.ts",
-    actionText: "auth.ts",
-    text: "",
-  },
+  finishedAndLiveToolCall3,
   { seq: 4, revision: 1, time: SCENARIO_NOW - 114_000, type: "tool/result", run: "r1", call: 3, output: "ok", ok: true, text: "" },
   { seq: 5, revision: 1, time: SCENARIO_NOW - 100_000, type: "assistant/message", run: "r1", text: "完成登录检查。" },
   { seq: 6, revision: 1, time: SCENARIO_NOW - 99_000, type: "run/end", run: "r1", text: "" },
@@ -134,7 +136,7 @@ const failedOnlyTrajectory: SessionTrajectoryProjection = {
   telemetry: { ...emptyStoryTelemetry, runErrors: 1 },
 };
 
-const finishedAndLiveMerged3: SessionEvent = { ...finishedAndLiveSteps[2], output: "ok", ok: true };
+const finishedAndLiveMerged3: SessionEvent = { ...finishedAndLiveToolCall3, output: "ok", ok: true };
 const finishedAndLiveTrajectory: SessionTrajectoryProjection = {
   shown: [finishedAndLiveSteps[1], finishedAndLiveMerged3, finishedAndLiveSteps[4], finishedAndLiveSteps[7]],
   runs: [

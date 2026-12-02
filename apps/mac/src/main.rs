@@ -128,6 +128,11 @@ where
 
 fn main() {
     log::init();
+    let home = env::server_home();
+    vibevalley_kit::trace::install_panic_hook(home.clone(), "vibevalley-mac", env!("CARGO_PKG_VERSION"));
+    if let Some(crash) = vibevalley_kit::trace::latest_crash_report(&home) {
+        tracing::warn!(path = %crash.display(), "previous crash report detected; export a diagnostic bundle to inspect");
+    }
     debug::configure_from_env_and_args();
     host::disable_default_font_smoothing();
     update::enter_bundle();
@@ -146,6 +151,12 @@ fn main() {
         theme::Ui::apply(theme::Settings::default(), cx);
         shell::bind_keys(cx);
         hosted::BridgeHub::install(cx);
+        if cx.has_global::<serving::RunningServer>() {
+            let shutdown_handle = cx.global::<serving::RunningServer>().shutdown_handle();
+            platform::terminate_ffi::install_deferred_termination(vibevalley_server::SHUTDOWN_BUDGET, move || {
+                shutdown_handle.take().map(|running| Box::pin(running.shutdown()) as _)
+            });
+        }
         applet::set_open_note_handler(cx, open_note_in_host);
         applet::AppletHost::install(cx);
         update::install(cx);
@@ -160,7 +171,7 @@ fn main() {
             async move {
                 if let Some(running) = running {
                     // Closing the server drains Tokio tasks and sqlx pools, so it must run on the shared runtime, not a GPUI executor.
-                    vibevalley_kit::rt::on_runtime(running.shutdown_async()).await;
+                    vibevalley_kit::rt::on_runtime(running.shutdown()).await;
                 }
             }
         })

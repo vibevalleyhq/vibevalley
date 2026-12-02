@@ -420,3 +420,187 @@ fn short_type_name(full: &str) -> String {
     }
     out
 }
+
+/// Error returned when parsing a wire string into a [`WireEnum`] fails.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WireEnumParseError {
+    pub ty: &'static str,
+    pub value: String,
+}
+
+impl std::fmt::Display for WireEnumParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid {} value: {:?}", self.ty, self.value)
+    }
+}
+
+impl std::error::Error for WireEnumParseError {}
+
+/// Single-source trait implemented by unit wire enums declared via [`crate::wire_enum!`].
+pub trait WireEnum: Copy + Eq + std::fmt::Debug + Serialize + DeserializeOwned + std::str::FromStr<Err = WireEnumParseError> + 'static {
+    const ALL_SLICE: &'static [Self];
+    const I18N_PREFIX: Option<&'static str> = None;
+
+    fn wire_str(self) -> &'static str;
+    fn from_wire_str(s: &str) -> Option<Self>;
+    fn i18n_key_opt(self) -> Option<&'static str> {
+        None
+    }
+}
+
+/// Declares a single-source unit wire enum with `serde(rename)`, `ALL`, `COUNT`,
+/// `as_str`, `from_wire`, `Display`, `FromStr`, optional compile-time `i18n_key`,
+/// and `WireEnum` implementation all generated from one variant list.
+#[macro_export]
+macro_rules! wire_enum {
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident {
+            $(
+                $(#[$vmeta:meta])*
+                $variant:ident => $wire:literal
+            ),+ $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+        #[cfg_attr(feature = "ts-gen", derive(ts_rs::TS))]
+        $vis enum $name {
+            $(
+                $(#[$vmeta])*
+                #[serde(rename = $wire)]
+                $variant,
+            )+
+        }
+
+        impl $name {
+            pub const COUNT: usize = <[()]>::len(&[$({ let _ = stringify!($variant); }),+]);
+            pub const ALL: [$name; Self::COUNT] = [$($name::$variant),+];
+
+            /// The string on the wire.
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $($name::$variant => $wire,)+
+                }
+            }
+
+            /// Parses a wire string into this enum.
+            pub fn from_wire(s: &str) -> Option<Self> {
+                match s {
+                    $($wire => Some($name::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = $crate::wire::WireEnumParseError;
+
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                Self::from_wire(s).ok_or_else(|| $crate::wire::WireEnumParseError {
+                    ty: stringify!($name),
+                    value: s.to_owned(),
+                })
+            }
+        }
+
+        impl $crate::wire::WireEnum for $name {
+            const ALL_SLICE: &'static [Self] = &Self::ALL;
+
+            fn wire_str(self) -> &'static str {
+                self.as_str()
+            }
+
+            fn from_wire_str(s: &str) -> Option<Self> {
+                Self::from_wire(s)
+            }
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident (i18n_prefix = $prefix:literal) {
+            $(
+                $(#[$vmeta:meta])*
+                $variant:ident => $wire:literal
+            ),+ $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+        #[cfg_attr(feature = "ts-gen", derive(ts_rs::TS))]
+        $vis enum $name {
+            $(
+                $(#[$vmeta])*
+                #[serde(rename = $wire)]
+                $variant,
+            )+
+        }
+
+        impl $name {
+            pub const COUNT: usize = <[()]>::len(&[$({ let _ = stringify!($variant); }),+]);
+            pub const ALL: [$name; Self::COUNT] = [$($name::$variant),+];
+
+            /// The string on the wire.
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $($name::$variant => $wire,)+
+                }
+            }
+
+            /// Compile-time i18n catalog key for this variant.
+            pub const fn i18n_key(self) -> &'static str {
+                match self {
+                    $($name::$variant => concat!($prefix, $wire),)+
+                }
+            }
+
+            /// Parses a wire string into this enum.
+            pub fn from_wire(s: &str) -> Option<Self> {
+                match s {
+                    $($wire => Some($name::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = $crate::wire::WireEnumParseError;
+
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                Self::from_wire(s).ok_or_else(|| $crate::wire::WireEnumParseError {
+                    ty: stringify!($name),
+                    value: s.to_owned(),
+                })
+            }
+        }
+
+        impl $crate::wire::WireEnum for $name {
+            const ALL_SLICE: &'static [Self] = &Self::ALL;
+            const I18N_PREFIX: Option<&'static str> = Some($prefix);
+
+            fn wire_str(self) -> &'static str {
+                self.as_str()
+            }
+
+            fn from_wire_str(s: &str) -> Option<Self> {
+                Self::from_wire(s)
+            }
+
+            fn i18n_key_opt(self) -> Option<&'static str> {
+                Some(self.i18n_key())
+            }
+        }
+    };
+}

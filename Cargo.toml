@@ -5,12 +5,18 @@ members = [
   "crates/protocol",
   "crates/mcp",
   "crates/i18n",
+  "crates/note",
   "crates/core",
+  "crates/farm",
+  "crates/media",
+  "crates/work",
+  "crates/execution",
   "crates/git",
   "crates/files",
   "crates/oar",
   "crates/machine",
   "crates/agent",
+  "crates/store-sql",
   "crates/realtime",
   "crates/server",
   "crates/cli",
@@ -98,11 +104,31 @@ url = "2.5.9"
 usvg = { version = "0.48.1", default-features = false }
 uuid = { version = "1.29.3", features = ["v4", "v7"] }
 vibevalley-agent = { path = "crates/agent" }
+vibevalley-core = { path = "crates/core" }
+vibevalley-diorama = { path = "apps/mac/crates/diorama" }
+vibevalley-execution = { path = "crates/execution" }
+vibevalley-export = { path = "crates/engines/export" }
+vibevalley-farm = { path = "crates/farm" }
+vibevalley-files = { path = "crates/files" }
+vibevalley-git = { path = "crates/git" }
+vibevalley-i18n = { path = "crates/i18n" }
 vibevalley-kit = { path = "crates/kit" }
 vibevalley-machine = { path = "crates/machine" }
 vibevalley-mcp = { path = "crates/mcp" }
+vibevalley-media = { path = "crates/media" }
+vibevalley-note = { path = "crates/note" }
 vibevalley-oar = { path = "crates/oar" }
+vibevalley-onig = { path = "crates/engines/onig" }
+vibevalley-pele = { path = "crates/engines/pele" }
+vibevalley-protocol = { path = "crates/protocol" }
 vibevalley-realtime = { path = "crates/realtime" }
+vibevalley-rich = { path = "crates/rich" }
+vibevalley-server = { path = "crates/server" }
+vibevalley-shiki = { path = "crates/engines/shiki" }
+vibevalley-store-sql = { path = "crates/store-sql" }
+vibevalley-terminal = { path = "apps/mac/crates/terminal" }
+vibevalley-work = { path = "crates/work" }
+vibevalley-workspace = { path = "apps/mac/crates/workspace" }
 wgpu = "29.0.4"
 which = "8.0.6"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
@@ -163,10 +189,46 @@ strip = "none"
 debug = false
 strip = "none"
 
+[profile.dev.package.vibevalley-rich]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-note]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-media]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-work]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-execution]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-store-sql]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-server]
+debug = false
+strip = "none"
+
+[profile.dev.package.vibevalley-mac]
+debug = false
+strip = "none"
+
 [profile.release]
 # Keep default unwinding (`panic = "unwind"`): nsh-core's SVG engine relies on catch_unwind.
+# Preserve line tables in a packed .dSYM bundle so release crash reports remain symbolizable
+# while keeping the shipped binary stripped.
 lto = "thin"
 codegen-units = 1
+debug = "line-tables-only"
+split-debuginfo = "packed"
 strip = "symbols"
 
 [profile.alpha]

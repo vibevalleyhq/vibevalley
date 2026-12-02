@@ -69,8 +69,8 @@ just rust-fmt
 just check --only audit
 just rust-clippy
 
-# 2) 全量单元与集成测试（nextest）
-just rust-nextest
+# 2) 全量单元与集成测试
+just rust-tests
 
 # 3) 并发状态机穷尽检查（涉及 runtime/server 锁、取消、mailbox、通道时必跑）
 just rust-loom

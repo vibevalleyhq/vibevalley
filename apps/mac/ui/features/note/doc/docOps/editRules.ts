@@ -2,7 +2,7 @@ import type { DocBlock } from "@vibevalley/protocol";
 
 import table from "./editRules.gen.json";
 
-// Rules written by `vibevalley_core::note::edit_rules` (`just gen-goldens`); this file only looks them up.
+// Rules written by `vibevalley_note::edit_rules` (`just gen-goldens`); this file only looks them up.
 type ListEnter = "split" | "outdent" | "leaveList";
 type BackspaceAtStart = "becomeParagraph" | "joinPrevious" | "removeEmpty" | "nothing";
 type TextBlock = "prose" | "heading" | "todo" | "quote" | "bulleted" | "numbered" | "other";

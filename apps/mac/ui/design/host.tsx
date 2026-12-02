@@ -275,6 +275,7 @@ export interface DesignHost {
   readonly useSettings?: () => () => SettingsStatus | undefined;
   readonly readinessFix?: (missing: Missing) => { readonly words: string; readonly href: string };
   readonly matchesSearch?: (query: string, fields: readonly (string | undefined)[]) => boolean;
+  readonly useActive?: () => () => boolean;
 }
 
 export interface ResolvedDesignHost extends DesignHost {
@@ -292,6 +293,7 @@ export interface ResolvedDesignHost extends DesignHost {
   readonly useSettings: () => () => SettingsStatus | undefined;
   readonly readinessFix: (missing: Missing) => { readonly words: string; readonly href: string };
   readonly matchesSearch: (query: string, fields: readonly (string | undefined)[]) => boolean;
+  readonly useActive: () => () => boolean;
 }
 
 const emptyAgents: readonly Agent[] = [];
@@ -325,6 +327,7 @@ const defaultDesignHost: ResolvedDesignHost = {
     if (!q) return true;
     return fields.some((f) => (f ?? "").toLowerCase().includes(q));
   },
+  useActive: () => () => true,
 };
 
 const DesignHostContext = context<ResolvedDesignHost>(defaultDesignHost);

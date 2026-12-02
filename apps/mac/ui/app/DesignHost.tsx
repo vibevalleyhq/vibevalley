@@ -8,6 +8,7 @@ import { setDefaultActReporter } from "../infra/act";
 import { api, reasonOf } from "../infra/api";
 import { attachmentData } from "../infra/attachment";
 import { importLocalAttachment, openAttachment, saveFile, useAttachmentFile } from "../infra/attachmentFile";
+import { useActive } from "../infra/base/activity";
 import { matches } from "../infra/base/search";
 import { act } from "../infra/bridge";
 import { currentHost } from "../infra/host";
@@ -17,6 +18,7 @@ import { fixOf } from "../infra/readiness";
 import { coreBridge, richNative } from "../infra/rich";
 import { useRouter } from "../infra/router";
 import { prefsNow, setWidth } from "../infra/state/prefs";
+import { reportIgnored } from "../infra/uiLogger";
 import { isVdpEnabled, useVdpNode } from "../infra/vdpProbe";
 
 // Wire module-level bridges once when the desktop composition root loads.
@@ -53,13 +55,14 @@ export function createAppDesignHost(navigate: DesignHost["navigate"]): DesignHos
     openFile: (path) => api.host.openFile({ path: path }),
     navigate,
     saveFile: (path, name) => saveFile(path, name),
-    renderQr: (text, border): Promise<QrMatrix | undefined> => api.host.qr({ text, border }).catch(() => undefined),
+    renderQr: (text, border): Promise<QrMatrix | undefined> => api.host.qr({ text, border }).catch((err) => reportIgnored("designHost.renderQr", err)),
     toast,
     motion: (choice) => currentHost().motion?.(choice),
     getPrefWidth: (pane) => prefsNow().widths[pane],
     setPrefWidth: (pane, width) => setWidth(pane, width),
     formatError: reasonOf,
     rich: richNative,
+    useActive,
     useAttachmentFile,
     openAttachment,
     uploadAttachmentBlob: async (file, fallbackName) => {

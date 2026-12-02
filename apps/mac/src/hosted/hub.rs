@@ -181,12 +181,12 @@ impl BridgeHub {
             if let Ok(running) = running_rx.await {
                 let close_now = cx.update(|cx| cx.global_mut::<crate::serving::RunningServer>().install(running));
                 if let Some(running) = close_now {
-                    vibevalley_kit::rt::current_or_global_handle().spawn(async move { running.shutdown_async().await });
+                    vibevalley_kit::rt::current_or_global_handle().spawn(async move { running.shutdown().await });
                 }
             }
         })
         .detach();
-        let server: Arc<dyn vibevalley_server::gateway::bridge::Server> = match std::env::var_os("VIBEVALLEY_FAKE_SERVER") {
+        let server: Arc<dyn vibevalley_server::gateway::bridge::Server> = match vibevalley_protocol::env::var_os("VIBEVALLEY_FAKE_SERVER") {
             Some(dir) => {
                 drop(running_tx);
                 cx.set_global(ActiveDesktopConnection(Arc::new(connection::Mode::Embedded)));
@@ -243,8 +243,10 @@ impl BridgeHub {
                         match vibevalley_server::create_app(config).await {
                             Ok(app) => {
                                 let server = app.server();
-                                let preference =
-                                    port_preference_from(std::env::var("VIBEVALLEY_PORT").ok().as_deref(), vibevalley_protocol::home::default_port());
+                                let preference = port_preference_from(
+                                    vibevalley_protocol::env::var("VIBEVALLEY_PORT").as_deref(),
+                                    vibevalley_protocol::home::default_port(),
+                                );
                                 // The loopback API: the CLI finds it through server.json, the helpers' MCP door is on it.
                                 let (listener, announced) = match preference.and_then(|pref| {
                                     bind_preferred_or_ephemeral(pref, |addr| vibevalley_server::gateway::http::serve(server.clone(), addr))
@@ -255,7 +257,7 @@ impl BridgeHub {
                                         tracing::info!(url = %url, boot_ms = boot_started.elapsed().as_millis() as u64, "embedded VibeValley server listening");
                                         host_debug_for_boot.set_boot_info(url.clone(), boot_started.elapsed().as_millis() as u64);
                                         app.set_mcp_url(format!("{url}/mcp"));
-                                        match vibevalley_server::home::announce(&home, &url) {
+                                        match vibevalley_server::home::announce(&home, &url, listener.local_token().unwrap_or("")) {
                                             Ok(announced) => {
                                                 let _ = ready.send_replace(Some(Ok(())));
                                                 (Some(listener), Some(announced))
@@ -281,7 +283,7 @@ impl BridgeHub {
                                 });
                                 let running = crate::serving::Running::new(app, listener, announced, Some(wake_observer));
                                 if let Err(running) = running_tx.send(running) {
-                                    running.shutdown_async().await;
+                                    running.shutdown().await;
                                 }
                                 server
                             }
@@ -326,7 +328,7 @@ impl vibevalley_server::gateway::bridge::Outlet for ChannelOutlet {
 }
 
 /// Handles desktop Control Plane connection inspection and switching without touching `crates/protocol`.
-pub(super) async fn handle_desktop_connection_op_async(
+pub(super) async fn handle_desktop_connection_op(
     op: &str,
     payload: Value,
     home: &std::path::Path,
@@ -347,7 +349,7 @@ pub(super) async fn handle_desktop_connection_op_async(
                 Ok(req) => req,
                 Err(err) => return refusal(BizCode::InvalidInput, format!("invalid connection request: {err}")),
             };
-            match connection::configure_remote_async(home, req).await {
+            match connection::configure_remote(home, req).await {
                 Ok(_) => reply_snapshot(),
                 Err(err) => refusal(BizCode::InvalidInput, err),
             }

@@ -6,7 +6,7 @@ use crate::support::{RouterTestExt as _, ServerTestExt as _};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use vibevalley_core::note::type_spec;
+use vibevalley_note::type_spec;
 use vibevalley_protocol::{BizCode, Caller, Envelope, NoteType};
 use vibevalley_server::Server as _;
 

@@ -21,19 +21,16 @@ import { wallClockText, formatTokens } from "../../infra/base/format";
 import { formatBytes, formatDurationMs, formatTokenBreakdown, totalTokens, trajectoryKindLabel, trajectoryKindTone, type TrajectoryJumpFocus } from "./format";
 import { CopyButton, JsonPreview, SectionHeader } from "./shared";
 
+const SUBAGENT_TONES: Record<string, "ok" | "info" | "bad" | "neutral"> = {
+  completed: "ok",
+  running: "info",
+  pending_init: "info",
+  errored: "bad",
+  interrupted: "bad",
+};
+
 function subagentTone(status?: string): "ok" | "info" | "bad" | "neutral" {
-  switch (status) {
-    case "completed":
-      return "ok";
-    case "running":
-    case "pending_init":
-      return "info";
-    case "errored":
-    case "interrupted":
-      return "bad";
-    default:
-      return "neutral";
-  }
+  return status !== undefined ? (SUBAGENT_TONES[status] ?? "neutral") : "neutral";
 }
 
 function indentClass(depth: number): string {
@@ -104,7 +101,7 @@ function SubagentTreeNode(props: {
 export function TrajectoryTab(props: {
   refreshTick: () => number;
   focus?: () => TrajectoryJumpFocus | undefined;
-  onJumpToTimeline?: (target: { traceId?: number | undefined; timestampMs: number }) => void;
+  onJumpToTimeline?: (target: { traceId?: string | undefined; timestampMs: number }) => void;
 }) {
   const list = signal<readonly DebugTrajectorySummary[]>([]);
   const loadingList = signal(true);
@@ -532,7 +529,7 @@ function TurnCard(props: {
   turn: () => DebugTrajectoryTurn;
   highlighted?: () => boolean;
   highlightedRawSeq?: () => number | undefined;
-  onJumpToTimeline?: ((target: { traceId?: number | undefined; timestampMs: number }) => void) | undefined;
+  onJumpToTimeline?: ((target: { traceId?: string | undefined; timestampMs: number }) => void) | undefined;
 }) {
   const expandedRawSeq = signal<number | undefined>(undefined);
   const turn = () => props.turn();
@@ -604,16 +601,33 @@ function TurnCard(props: {
         <If when={turn().events.length > 0} else={<Text class="text-2xs text-faint">{t("web.devtools.status.empty")}</Text>}>
           <View class="gap-1">
             <Each of={turn().events} key={(ev) => ev.seq}>
-              {(ev) => (
-                <View class="flex-row items-center gap-2 rounded-sm bg-side px-2 py-1">
-                  <Text class="shrink-0 font-mono text-2xs tabular-nums text-faint">#{ev().seq}</Text>
-                  <Tag tone={ev().ok === false || ev().type === "run/error" ? "bad" : "neutral"} label={ev().type} />
-                  <If when={Boolean(ev().tool)}>
-                    <Text class="shrink-0 font-mono text-2xs text-water">{ev().tool}</Text>
-                  </If>
-                  <Text class="min-w-0 flex-1 truncate text-xs text-ink">{ev().text || ev().output || "—"}</Text>
-                </View>
-              )}
+              {(ev) => {
+                const failed = () => {
+                  const e = ev();
+                  if (e.type === "run/error") return true;
+                  if (e.type === "run/end") return e.outcome === "failed";
+                  if ("ok" in e) return e.ok === false;
+                  return false;
+                };
+                const toolName = () => {
+                  const e = ev();
+                  return "tool" in e ? e.tool : undefined;
+                };
+                const summary = () => {
+                  const e = ev();
+                  if (e.text) return e.text;
+                  if ("output" in e && e.output) return e.output;
+                  return "—";
+                };
+                return (
+                  <View class="flex-row items-center gap-2 rounded-sm bg-side px-2 py-1">
+                    <Text class="shrink-0 font-mono text-2xs tabular-nums text-faint">#{ev().seq}</Text>
+                    <Tag tone={failed() ? "bad" : "neutral"} label={ev().type} />
+                    <If when={toolName()}>{(tool) => <Text class="shrink-0 font-mono text-2xs text-water">{tool()}</Text>}</If>
+                    <Text class="min-w-0 flex-1 truncate text-xs text-ink">{summary()}</Text>
+                  </View>
+                );
+              }}
             </Each>
           </View>
         </If>
@@ -647,7 +661,7 @@ function TurnCard(props: {
                       </If>
                       <Text class="min-w-0 flex-1 truncate text-xs text-ink">{entry().summary}</Text>
                       <If when={entry().traceId !== undefined}>
-                        <Tag tone="neutral" label={t("web.devtools.timeline.correlationId", { id: entry().traceId ?? 0 })} />
+                        <Tag tone="neutral" label={t("web.devtools.timeline.correlationId", { id: entry().traceId ?? "" })} />
                       </If>
                       <If when={props.onJumpToTimeline !== undefined && entry().traceId !== undefined}>
                         <View

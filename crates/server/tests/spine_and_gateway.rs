@@ -331,8 +331,19 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
     assert_eq!(full.headers().get("accept-ranges").unwrap().to_str().unwrap(), "bytes");
     assert_eq!(full.bytes().unwrap().as_ref(), payload_bytes);
 
-    // Authenticated via ?token=<token> query parameter (used by <Image src>).
-    let query_full = client.get(format!("{remote_att}?token={token}")).send().unwrap();
+    // Long-lived ?token=<token> in query string is rejected; short-lived signed URL minted via remote.media.sign succeeds.
+    assert_eq!(client.get(format!("{remote_att}?token={token}")).send().unwrap().status().as_u16(), 401);
+    let signed_resp: Value = client
+        .post(format!("{remote_url}/api/v1/remote/media/sign"))
+        .header("authorization", format!("Bearer {token}"))
+        .json(&json!({ "path": format!("/api/v1/attachment/{att_id}") }))
+        .send()
+        .unwrap()
+        .json()
+        .unwrap();
+    let signed_url = signed_resp["data"]["url"].as_str().unwrap();
+    assert!(!signed_url.contains(&token));
+    let query_full = client.get(format!("{remote_url}{signed_url}")).send().unwrap();
     assert_eq!(query_full.status().as_u16(), 200);
     assert_eq!(query_full.bytes().unwrap().as_ref(), payload_bytes);
 
@@ -377,9 +388,10 @@ fn attachment_http_enforces_remote_auth_query_token_and_streams_byte_ranges() {
     assert_eq!(oob.status().as_u16(), 416);
     assert_eq!(oob.headers().get("content-range").unwrap().to_str().unwrap(), "bytes */16");
 
-    // Loopback also supports Range streaming cleanly.
+    // Loopback also supports Range streaming cleanly with its local token.
     let local_range = client
         .get(format!("{}/api/v1/attachment/{att_id}", local_listener.url()))
+        .header("authorization", format!("Bearer {}", local_listener.local_token().unwrap()))
         .header("range", "bytes=4-7")
         .send()
         .unwrap();
@@ -404,7 +416,7 @@ fn runtime_inbox_fact_folds_into_inbox_slice_and_clears() {
     let alert = InboxItem {
         id: "runtime:test-budget-1".into(),
         kind: InboxKind::BudgetReached,
-        at: vibevalley_server::now(),
+        at: vibevalley_kit::core::time::system_clock().now_ms(),
         from: InboxFrom::Runtime(InboxFromRuntime {}),
         who: "runtime".into(),
         text: "Paused at limit".into(),

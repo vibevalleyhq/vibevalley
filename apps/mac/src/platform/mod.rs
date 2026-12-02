@@ -10,4 +10,5 @@ pub mod objc_app;
 pub mod oslog_ffi;
 pub mod remote_layer_ffi;
 pub mod system_observer_ffi;
+pub mod terminate_ffi;
 pub mod tray_ffi;

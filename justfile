@@ -34,7 +34,7 @@ check *args:
 pr *args:
     cargo xtask flow run pr {{ args }}
 
-# Full release gate: every gate step unscoped, full nextest profile, all audits and doc checks.
+# Full release gate: every gate step unscoped, full cargo test, all audits and doc checks.
 [group('flow')]
 release-check *args:
     cargo xtask flow run release-check {{ args }}
@@ -91,23 +91,35 @@ rust-fmt:
     cargo fmt --all --check
 
 [group('rust')]
-rust-clippy packages="":
+rust-clippy packages="" targets="--all-targets":
     #!/usr/bin/env bash
     set -euo pipefail
+    read -r -a target_flags <<< "{{ targets }}"
     if [[ -z "{{ packages }}" ]]; then
-        cargo clippy --workspace --all-targets -- -D warnings
+        cargo clippy --workspace "${target_flags[@]}" -- -D warnings
     else
         pkgs=()
         for p in {{ packages }}; do
             pkgs+=(-p "$p")
         done
-        cargo clippy "${pkgs[@]}" --all-targets -- -D warnings
+        cargo clippy "${pkgs[@]}" "${target_flags[@]}" -- -D warnings
     fi
 
-# `profile` is a .config/nextest.toml profile; `filter` a nextest filterset.
+[group('tool')]
+rust-test pkg *args:
+    cargo test -p {{ pkg }} {{ args }}
+
 [group('rust')]
-rust-nextest profile="default" filter="all()":
-    cargo nextest run --workspace --no-fail-fast --profile {{ profile }} -E '{{ filter }}'
+rust-tests packages="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "{{ packages }}" ]; then
+        cargo test --workspace --no-fail-fast
+    else
+        pkgs=()
+        for p in {{ packages }}; do pkgs+=(-p "$p"); done
+        cargo test "${pkgs[@]}" --no-fail-fast
+    fi
 
 [group('rust')]
 rust-doctest:
@@ -182,11 +194,11 @@ gen-protocol:
 gen-protocol-check:
     cargo xtask protocol
 
-# Their checks run with the core tests in rust-nextest.
-# The vibevalley-core goldens (slice projection, chat watch, channel), rewritten from Rust after a deliberate change.
+# Their checks run with the core tests in rust-tests.
+# The vibevalley-core and vibevalley-note goldens (slice projection, chat watch, channel, note edit rules), rewritten from Rust after a deliberate change.
 [group('gen')]
 gen-goldens:
-    VIBEVALLEY_WRITE_GOLDENS=1 cargo test -q -p vibevalley-core
+    VIBEVALLEY_WRITE_GOLDENS=1 cargo test -q -p vibevalley-core -p vibevalley-note
 
 # The multi-density scenario fixtures and trajectories the pages run on; checked by the core tests.
 [group('gen')]
@@ -386,6 +398,10 @@ dev-server:
 [group('tool')]
 xtask *args:
     cargo xtask {{ args }}
+
+[group('tool')]
+clean-cache *args:
+    cargo xtask clean-cache {{ args }}
 
 [group('tool')]
 vdp *args:

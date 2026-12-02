@@ -5,32 +5,32 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
-use crate::agent::{Agent, AgentAssemblyParts, AgentDriver, Memory, PendingExecution, Profile};
+use crate::agent::{Agent, AgentAssemblyParts, AgentDriver, PendingExecution};
 pub use crate::boot::Overrides;
 use crate::boot::{
     apply_env_overrides, build_runtimes, open_context, register_session_reported_outbox, seat_orchestrators_and_watch, seed_starter_issues_on_boot,
     spawn_skin_event_bridge,
 };
-use crate::channel::Chat;
+use crate::channel::{Chat, open_chat_async};
 use crate::config::failed;
 pub use crate::config::{Config, StartError, StartErrorKind};
 use crate::connector::Connector;
 use crate::context::{Context, install_tls};
-use crate::cron::Scheduler as CronScheduler;
+use crate::cron::{Scheduler as CronScheduler, open_scheduler_async};
 use crate::debug::DebugKit;
 use crate::debug_sources::build_debug_kit;
 use crate::game::Game;
 use crate::gateway::api::{GatewayMeta, GatewayPorts, Server};
 use crate::gateway::remote::Remote;
 use crate::issue::{Board, Pull};
-use crate::machine::Machine;
+use crate::machine::{Machine, machine_bus, open_machine};
 use crate::note::Manager as NoteManager;
 use crate::orchestration::{IssueChat, Orchestration, OrchestrationParts, SessionChat};
 use crate::projection::finish_boot_and_start_feeds;
 use crate::provider::Provider;
-use crate::repo::Repo;
+use crate::repo::{Repo, RepoServerExt as _};
 use crate::router::{AppCore, Router};
-use crate::runtime::{Runtime, RuntimeConfig, SessionDriver};
+use crate::runtime::{Runtime, RuntimeConfig, SessionDriver, open_runtime_with_paused_async, repo_resolver};
 use crate::service::Service;
 use crate::setting::{Setting, SettingConfig};
 use crate::storage::{Storage, StorageConfig};
@@ -67,6 +67,7 @@ pub struct TestInternals<'a> {
 /// Assembled server handle returned by [`create_app`].
 pub struct App {
     router: Arc<Router>,
+    home_lock: std::sync::Mutex<Option<crate::home::HomeLock>>,
 }
 
 impl App {
@@ -122,6 +123,7 @@ impl App {
         self.router.close_subscriptions();
         self.router.remote.close_async().await;
         self.router.core.close_all_async().await;
+        *self.home_lock.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -146,7 +148,9 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     let boot_started = std::time::Instant::now();
     install_tls();
     apply_env_overrides(&mut config);
+    let home_lock = crate::home::acquire_lock(&config.home).map_err(StartError::from_home_lock)?;
     let ctx = open_context(&config).await?;
+    crate::reconcile::run_startup_reconciliation_async(&ctx).await?;
     let active_subscriptions = Arc::new(AtomicUsize::new(0));
 
     let setting = Setting::open_async(SettingConfig {
@@ -170,8 +174,8 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
         .registry
         .clone()
         .unwrap_or_else(|| Arc::new(build_runtimes(&setting, &config.home, shared_execution, config.model_client.clone())));
-    let machine = Machine::open(ctx.clone(), registry.clone(), storage.clone(), config.version.clone());
-    let profile = Box::pin(Profile::open_with_machines_async(
+    let machine = open_machine(ctx.clone(), registry.clone(), storage.clone(), config.version.clone());
+    let profile = Box::pin(crate::agent::profile::open_profile_with_machines_async(
         ctx.clone(),
         &config.home,
         &config.starters,
@@ -185,10 +189,10 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
         .await
         .map_err(|e| failed("remote access")(&e.message))?;
 
-    let memory = Memory::open(ctx.clone(), profile.clone());
-    memory.register_outbox();
+    let memory = crate::agent::memory::open_memory(ctx.clone(), profile.clone());
+    crate::agent::memory::register_memory_outbox(&ctx, &memory);
 
-    let channel = Box::pin(Chat::open_async(ctx.clone(), storage.clone(), config.link_previews))
+    let channel = Box::pin(open_chat_async(ctx.clone(), storage.clone(), config.link_previews))
         .await
         .map_err(|e| failed("the chat")(&e.message))?;
     Box::pin(seat_orchestrators_and_watch(&ctx, &profile, &channel)).await;
@@ -210,16 +214,21 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     let board_config = RuntimeConfig {
         data_dir: config.home.join("issues"),
         repos_dir: Some(config.work_root.join("repos")),
-        repo: Some(repo.clone()),
+        repo: Some(repo_resolver(repo.clone())),
         ..RuntimeConfig::under(&config.home)
     };
 
     let drivers: Arc<dyn SessionDriver> = Arc::new(AgentDriver::new(profile.clone(), Some(memory.clone())));
     let paused_issues = Board::paused_issue_ids_async(&ctx).await.map_err(|e| failed("the board")(&e))?;
-    let (runtime, opened) = Box::pin(Runtime::open_with_paused_async(ctx.clone(), drivers, board_config, &paused_issues))
-        .await
-        .map_err(|e| failed("the runtime")(&e))?;
-    runtime.session_engine().keep_images_in(storage.clone());
+    let (runtime, opened) = Box::pin(open_runtime_with_paused_async(
+        ctx.clone(),
+        Some(storage.clone()),
+        drivers,
+        board_config,
+        &paused_issues,
+    ))
+    .await
+    .map_err(|e| failed("the runtime")(&e))?;
     let board = Box::pin(Board::with_storage(
         ctx.clone(),
         runtime.clone(),
@@ -230,13 +239,13 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     .await
     .map_err(|e| failed("the board")(&e))?;
     seed_starter_issues_on_boot(&config, &setting, &board).await;
-    let publisher = overrides.publisher.unwrap_or_else(|| Arc::new(crate::issue::Publisher::from_setting(&setting)));
+    let publisher = overrides.publisher.unwrap_or_else(|| Arc::new(crate::repo::publisher_from_setting(&setting)));
     let pull = Box::pin(Pull::open_async(ctx.clone(), publisher, Some(repo.clone()), Some(board.clone()), None, None))
         .await
         .map_err(|e| failed("the pulls")(&e.message))?;
     pull.start_poller(config.poll_pulls);
 
-    let cron = CronScheduler::open_async(ctx.clone()).await.map_err(|e| failed("the crons")(&e.message))?;
+    let cron = open_scheduler_async(ctx.clone()).await.map_err(|e| failed("the crons")(&e.message))?;
     let voice = Voice::open(VoiceParts {
         ctx: ctx.clone(),
         setting: setting.clone(),
@@ -286,7 +295,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     .await
     .map_err(|e| failed("the connectors")(&e.message))?;
 
-    let game = Game::open_async(&config.home, ctx.clone(), repo.clone()).await;
+    let game = crate::game::open_game_async(&config.home, ctx.clone(), repo.clone()).await;
     game.count_commits(config.git_emails.clone());
     spawn_skin_event_bridge(&ctx, &game, &runtime, &channel).await;
     register_session_reported_outbox(
@@ -321,7 +330,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     let ports = GatewayPorts {
         mcp: Some(agent.mcp.clone()),
         remote: Some(remote.clone()),
-        machine: Some(machine.bus()),
+        machine: Some(machine_bus(&machine)),
         media_input: Some(storage.clone()),
         voice: Some(orchestration.voice.clone()),
         speech: Some(note.speech_streams()),
@@ -358,5 +367,126 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     core.board.refresh_queue_async().await.map_err(|e| failed("the queue")(&e))?;
     remote.restore_if_enabled_async(router.clone()).await;
 
-    Ok(App { router })
+    Ok(App {
+        router,
+        home_lock: std::sync::Mutex::new(Some(home_lock)),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_config(dir: &std::path::Path) -> Config {
+        let mut registry = vibevalley_oar::Registry::new();
+        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+        Config {
+            registry: Some(Arc::new(registry)),
+            probe_runtimes: false,
+            orchestrator_listens: false,
+            link_previews: false,
+            ..Config::under(dir)
+        }
+    }
+
+    #[test]
+    fn second_instance_on_same_home_fails_with_already_running() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let first = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
+        let err = match vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))) {
+            Ok(_) => panic!("second instance on same home must fail"),
+            Err(err) => err,
+        };
+        assert_eq!(err.kind, StartErrorKind::AlreadyRunning);
+
+        vibevalley_kit::rt::block_on(first.close());
+        let second = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).expect("lock released after close");
+        vibevalley_kit::rt::block_on(second.close());
+    }
+
+    #[test]
+    fn reopen_reaps_surviving_orphan_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let first = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
+        let run_id = vibevalley_kit::rt::block_on(first.test_internals().runtime.session_engine().begin_run_async(
+            "orphan-session",
+            vibevalley_protocol::RunTrigger {
+                kind: vibevalley_protocol::RunTriggerKind::Runtime,
+                message: None,
+                channel: None,
+                cron: None,
+                missed: None,
+            },
+        ))
+        .unwrap();
+
+        // Spawn an isolated process group held outside `first` to simulate a crash where
+        // `LineChild::drop` never ran, and register its pgid in `session_run`.
+        let mut cmd = tokio::process::Command::new("sleep");
+        cmd.arg("60");
+        let mut orphan = {
+            let _enter = vibevalley_kit::rt::handle().enter();
+            vibevalley_oar::spawn_in_process_group(&mut cmd).expect("spawn orphan sleep")
+        };
+        let pgid = orphan.id().expect("orphan pid");
+        vibevalley_kit::rt::block_on(first.test_internals().service.session.set_run_pgid(&run_id, Some(pgid))).unwrap();
+        vibevalley_kit::rt::block_on(first.close());
+
+        // Rebooting the server must reap the surviving process group before session reconciliation.
+        let second = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
+        let status = vibevalley_kit::rt::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(3), orphan.wait()).await })
+            .expect("orphan process group must be terminated on boot")
+            .expect("wait on orphan");
+        assert!(!status.success(), "orphan should exit via signal, got {status}");
+
+        let remaining = vibevalley_kit::rt::block_on(second.test_internals().service.session.active_run_pgids()).unwrap();
+        assert!(remaining.is_empty(), "pgid must be cleared after boot reap: {remaining:?}");
+        vibevalley_kit::rt::block_on(second.close());
+    }
+
+    #[test]
+    fn bundle_export_works_in_normal_mode_and_includes_metrics_logs_crashes_and_oar_wire() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = test_config(dir.path());
+        cfg.debug_enabled = false;
+        let app = vibevalley_kit::rt::block_on(create_app(cfg)).unwrap();
+
+        vibevalley_kit::trace::write_crash_report(
+            dir.path(),
+            "vibevalley-server",
+            "0.1.0",
+            "main",
+            "test:1:1",
+            "boom sk-fake-bundle-secret-1234",
+            "bt",
+        )
+        .unwrap();
+
+        let res = vibevalley_kit::rt::block_on(
+            app.router()
+                .invoke_as_async::<vibevalley_protocol::ops::DebugBundleExport>(vibevalley_protocol::Caller::User, ()),
+        )
+        .expect("diagnostic bundle export must work even when debug_enabled=false");
+
+        for expected in ["metrics.json", "settings.json", "logs.json", "crashes.json", "oar-wire.json"] {
+            assert!(
+                res.files.iter().any(|f| f == expected),
+                "expected {expected} in diagnostic bundle files: {:?}",
+                res.files
+            );
+        }
+        assert!(std::path::Path::new(&res.path).is_file());
+        vibevalley_kit::rt::block_on(app.close());
+    }
+
+    #[test]
+    fn server_and_mac_main_install_panic_hook() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
+        for rel in ["crates/server/src/main.rs", "apps/mac/src/main.rs"] {
+            let src = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+            assert!(src.contains("install_panic_hook"), "{rel} must call vibevalley_kit::trace::install_panic_hook");
+        }
+    }
 }

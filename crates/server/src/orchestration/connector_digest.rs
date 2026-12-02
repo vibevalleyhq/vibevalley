@@ -129,7 +129,7 @@ pub fn parse_digest_entry(message_id: &str, body: &str) -> DigestEntry {
     };
 
     let first_para_lines = first_paragraph_lines(rest);
-    let is_perm = message_id.starts_with("push:perm:") || first_para_lines.first().is_some_and(|l| l.starts_with("工具：") || l.starts_with("Tool: "));
+    let is_perm = message_id.starts_with("push:perm:");
     let raw_summary = if is_perm {
         first_para_lines.into_iter().take(2).collect::<Vec<_>>().join(" · ")
     } else {
@@ -355,12 +355,111 @@ impl PersonalEvent {
     }
 }
 
+/// Typed category of a `push:issue:<issue_id>:<category>:<hash>` notification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushCategory {
+    Asking,
+    Reviewing,
+    Failed,
+    Interrupted,
+    Conflict,
+}
+
+impl PushCategory {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "asking" => Some(Self::Asking),
+            "reviewing" => Some(Self::Reviewing),
+            "failed" => Some(Self::Failed),
+            "interrupted" => Some(Self::Interrupted),
+            "conflict" => Some(Self::Conflict),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Asking => "asking",
+            Self::Reviewing => "reviewing",
+            Self::Failed => "failed",
+            Self::Interrupted => "interrupted",
+            Self::Conflict => "conflict",
+        }
+    }
+}
+
+/// Typed reply intent backed by `crates/server/assets/orchestrator/reply_intents.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplyIntent {
+    Accept,
+    Reject,
+    Retry,
+    PermissionAllowAlways,
+    PermissionAllowOnce,
+    PermissionDeny,
+}
+
+impl ReplyIntent {
+    pub const ALL: [Self; 6] = [
+        Self::Accept,
+        Self::Reject,
+        Self::Retry,
+        Self::PermissionAllowAlways,
+        Self::PermissionAllowOnce,
+        Self::PermissionDeny,
+    ];
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct BilingualSynonyms {
+    en: Vec<String>,
+    zh: Vec<String>,
+}
+
+impl BilingualSynonyms {
+    fn all(&self) -> impl Iterator<Item = &str> {
+        self.en.iter().chain(self.zh.iter()).map(String::as_str)
+    }
+
+    fn matches_exact(&self, bare: &str, lower: &str) -> bool {
+        self.en.iter().any(|kw| kw == lower) || self.zh.iter().any(|kw| kw == bare)
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReplyDictionary {
+    accept: BilingualSynonyms,
+    reject: BilingualSynonyms,
+    retry: BilingualSynonyms,
+    permission_allow_always: BilingualSynonyms,
+    permission_allow_once: BilingualSynonyms,
+    permission_deny: BilingualSynonyms,
+}
+
+impl ReplyDictionary {
+    fn entry(&self, intent: ReplyIntent) -> &BilingualSynonyms {
+        match intent {
+            ReplyIntent::Accept => &self.accept,
+            ReplyIntent::Reject => &self.reject,
+            ReplyIntent::Retry => &self.retry,
+            ReplyIntent::PermissionAllowAlways => &self.permission_allow_always,
+            ReplyIntent::PermissionAllowOnce => &self.permission_allow_once,
+            ReplyIntent::PermissionDeny => &self.permission_deny,
+        }
+    }
+}
+
+static REPLY_DICT: std::sync::LazyLock<ReplyDictionary> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../assets/orchestrator/reply_intents.json")).expect("valid orchestrator/reply_intents.json")
+});
+
 /// Parses a `push:issue:<issue_id>:<category>:<hash>` outbox message id.
-pub fn parse_push_issue_message_id(message_id: &str) -> Option<(&str, &str)> {
+pub fn parse_push_issue_message_id(message_id: &str) -> Option<(&str, PushCategory)> {
     let rest = message_id.strip_prefix("push:issue:")?;
     let mut parts = rest.splitn(3, ':');
     let issue_id = parts.next().filter(|s| !s.is_empty())?;
-    let category = parts.next().filter(|s| !s.is_empty())?;
+    let category = parts.next().and_then(PushCategory::parse)?;
     Some((issue_id, category))
 }
 
@@ -377,7 +476,7 @@ pub fn parse_push_perm_message_id(message_id: &str) -> Option<(&str, &str)> {
 /// Actionable push message reference resolved from an inbound quote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PushTarget<'a> {
-    Issue { issue_id: &'a str, category: &'a str },
+    Issue { issue_id: &'a str, category: PushCategory },
     Permission { session_id: &'a str, request_id: &'a str },
 }
 
@@ -442,26 +541,24 @@ fn strip_trailing_punct(s: &str) -> &str {
     s.trim_end_matches(['.', '。', '!', '！'])
 }
 
-/// Parses a user quote-reply to an issue push notification (`asking` / `reviewing` / `failed` / `interrupted` / `conflict`).
-pub fn parse_issue_reply(category: &str, text: &str) -> Result<IssueReplyAction, ReplyParseError> {
+/// Parses a user quote-reply to an issue push notification (`PushCategory`).
+pub fn parse_issue_reply(category: PushCategory, text: &str) -> Result<IssueReplyAction, ReplyParseError> {
     let trimmed = text.trim();
     match category {
-        "asking" => {
+        PushCategory::Asking => {
             if trimmed.is_empty() {
                 Err(ReplyParseError::EmptyAnswer)
             } else {
                 Ok(IssueReplyAction::Answer { text: trimmed.to_string() })
             }
         }
-        "reviewing" => {
+        PushCategory::Reviewing => {
             let bare = strip_trailing_punct(trimmed).trim();
             let lower = bare.to_ascii_lowercase();
-            if matches!(lower.as_str(), "accept" | "ok" | "approve" | "approved" | "lgtm" | "pass" | "yes")
-                || matches!(bare, "通过" | "同意" | "确认" | "确认通过" | "通过验收" | "验收通过")
-            {
+            if REPLY_DICT.entry(ReplyIntent::Accept).matches_exact(bare, &lower) {
                 return Ok(IssueReplyAction::Accept);
             }
-            for kw in ["reject", "changes", "rework", "打回", "拒绝", "退回"] {
+            for kw in REPLY_DICT.entry(ReplyIntent::Reject).all() {
                 if let Some(rest) = strip_command_prefix(trimmed, kw) {
                     let reason = rest.trim();
                     if reason.is_empty() || strip_trailing_punct(reason).trim().is_empty() {
@@ -472,8 +569,8 @@ pub fn parse_issue_reply(category: &str, text: &str) -> Result<IssueReplyAction,
             }
             Err(ReplyParseError::ReviewUnrecognized)
         }
-        "failed" | "interrupted" => {
-            for kw in ["retry", "resume", "rerun", "重试", "恢复", "继续", "接着做", "接着修"] {
+        PushCategory::Failed | PushCategory::Interrupted => {
+            for kw in REPLY_DICT.entry(ReplyIntent::Retry).all() {
                 if let Some(rest) = strip_command_prefix(trimmed, kw) {
                     let clean = strip_trailing_punct(rest).trim();
                     let words = (!clean.is_empty()).then(|| rest.trim().to_string());
@@ -482,8 +579,7 @@ pub fn parse_issue_reply(category: &str, text: &str) -> Result<IssueReplyAction,
             }
             Err(ReplyParseError::StuckUnrecognized)
         }
-        "conflict" => Err(ReplyParseError::ConflictNeedsWorkbench),
-        _ => Err(ReplyParseError::UnsupportedCategory),
+        PushCategory::Conflict => Err(ReplyParseError::ConflictNeedsWorkbench),
     }
 }
 
@@ -492,13 +588,13 @@ pub fn parse_permission_reply(text: &str) -> Result<PermissionReplyAction, Reply
     let trimmed = text.trim();
     let bare = strip_trailing_punct(trimmed).trim();
     let lower = bare.to_ascii_lowercase();
-    if matches!(lower.as_str(), "allow always" | "always" | "always allow") || matches!(bare, "始终允许" | "总是允许") {
+    if REPLY_DICT.entry(ReplyIntent::PermissionAllowAlways).matches_exact(bare, &lower) {
         return Ok(PermissionReplyAction::AllowAlways);
     }
-    if matches!(lower.as_str(), "allow" | "allow once" | "approve" | "ok" | "yes") || matches!(bare, "允许" | "同意" | "批准" | "一次允许") {
+    if REPLY_DICT.entry(ReplyIntent::PermissionAllowOnce).matches_exact(bare, &lower) {
         return Ok(PermissionReplyAction::AllowOnce);
     }
-    for kw in ["deny", "reject", "no", "拒绝", "禁止", "不允许", "不同意"] {
+    for kw in REPLY_DICT.entry(ReplyIntent::PermissionDeny).all() {
         if let Some(rest) = strip_command_prefix(trimmed, kw) {
             let clean = strip_trailing_punct(rest).trim();
             let reason = (!clean.is_empty()).then(|| rest.trim().to_string());
@@ -534,7 +630,8 @@ pub fn personal_event_for_issue(issue: &Issue, session_summary: Option<&str>, fa
         }
         IssueStageKind::Reviewing => {
             let summary = summary_or(&issue.title);
-            (PersonalEventKind::IssueReviewing { summary }, String::new(), issue.parent.is_some())
+            let fp = summary.clone();
+            (PersonalEventKind::IssueReviewing { summary }, fp, issue.parent.is_some())
         }
         IssueStageKind::Stuck => match issue.stage.stuck {
             Some(StuckReason::Conflict) => {
@@ -880,7 +977,7 @@ mod tests {
         let ask_ev = personal_event_for_issue(&issue, None, 2_000, Some("general".into())).unwrap();
         assert!(ask_ev.is_urgent());
         let msg_id = ask_ev.outbox_message_id();
-        assert_eq!(parse_push_issue_message_id(&msg_id), Some(("i24", "asking")));
+        assert_eq!(parse_push_issue_message_id(&msg_id), Some(("i24", PushCategory::Asking)));
         let zh_text = format_personal_event_in("zh", &ask_ev);
         assert!(zh_text.contains("【需要回复 · #24 微信推送】"));
         assert!(zh_text.contains("确认 是否启用 quiet 模式？"));
@@ -958,45 +1055,51 @@ mod tests {
 
         // Asking reply parsing
         assert_eq!(
-            parse_issue_reply("asking", "  Yes, enable quiet hours  "),
+            parse_issue_reply(PushCategory::Asking, "  Yes, enable quiet hours  "),
             Ok(IssueReplyAction::Answer {
                 text: "Yes, enable quiet hours".into()
             })
         );
-        assert_eq!(parse_issue_reply("asking", "   "), Err(ReplyParseError::EmptyAnswer));
+        assert_eq!(parse_issue_reply(PushCategory::Asking, "   "), Err(ReplyParseError::EmptyAnswer));
 
         // Reviewing reply parsing
-        assert_eq!(parse_issue_reply("reviewing", "accept"), Ok(IssueReplyAction::Accept));
-        assert_eq!(parse_issue_reply("reviewing", " OK! "), Ok(IssueReplyAction::Accept));
-        assert_eq!(parse_issue_reply("reviewing", "通过。"), Ok(IssueReplyAction::Accept));
+        assert_eq!(parse_issue_reply(PushCategory::Reviewing, "accept"), Ok(IssueReplyAction::Accept));
+        assert_eq!(parse_issue_reply(PushCategory::Reviewing, " OK! "), Ok(IssueReplyAction::Accept));
+        assert_eq!(parse_issue_reply(PushCategory::Reviewing, "通过。"), Ok(IssueReplyAction::Accept));
         assert_eq!(
-            parse_issue_reply("reviewing", "reject: missing edge case tests"),
+            parse_issue_reply(PushCategory::Reviewing, "reject: missing edge case tests"),
             Ok(IssueReplyAction::Reject {
                 reason: "missing edge case tests".into()
             })
         );
         assert_eq!(
-            parse_issue_reply("reviewing", "打回 缺少边界测试"),
+            parse_issue_reply(PushCategory::Reviewing, "打回 缺少边界测试"),
             Ok(IssueReplyAction::Reject {
                 reason: "缺少边界测试".into()
             })
         );
-        assert_eq!(parse_issue_reply("reviewing", "reject"), Err(ReplyParseError::RejectNeedsReason));
-        assert_eq!(parse_issue_reply("reviewing", "reject:   "), Err(ReplyParseError::RejectNeedsReason));
-        assert_eq!(parse_issue_reply("reviewing", "maybe later"), Err(ReplyParseError::ReviewUnrecognized));
-        assert_eq!(parse_issue_reply("reviewing", "retry"), Err(ReplyParseError::ReviewUnrecognized));
+        assert_eq!(parse_issue_reply(PushCategory::Reviewing, "reject"), Err(ReplyParseError::RejectNeedsReason));
+        assert_eq!(
+            parse_issue_reply(PushCategory::Reviewing, "reject:   "),
+            Err(ReplyParseError::RejectNeedsReason)
+        );
+        assert_eq!(
+            parse_issue_reply(PushCategory::Reviewing, "maybe later"),
+            Err(ReplyParseError::ReviewUnrecognized)
+        );
+        assert_eq!(parse_issue_reply(PushCategory::Reviewing, "retry"), Err(ReplyParseError::ReviewUnrecognized));
 
         // Failed / Interrupted reply parsing
-        assert_eq!(parse_issue_reply("failed", "retry"), Ok(IssueReplyAction::Retry { words: None }));
+        assert_eq!(parse_issue_reply(PushCategory::Failed, "retry"), Ok(IssueReplyAction::Retry { words: None }));
         assert_eq!(
-            parse_issue_reply("interrupted", "resume check git log first"),
+            parse_issue_reply(PushCategory::Interrupted, "resume check git log first"),
             Ok(IssueReplyAction::Retry {
                 words: Some("check git log first".into())
             })
         );
-        assert_eq!(parse_issue_reply("failed", "重试"), Ok(IssueReplyAction::Retry { words: None }));
-        assert_eq!(parse_issue_reply("interrupted", "accept"), Err(ReplyParseError::StuckUnrecognized));
-        assert_eq!(parse_issue_reply("conflict", "retry"), Err(ReplyParseError::ConflictNeedsWorkbench));
+        assert_eq!(parse_issue_reply(PushCategory::Failed, "重试"), Ok(IssueReplyAction::Retry { words: None }));
+        assert_eq!(parse_issue_reply(PushCategory::Interrupted, "accept"), Err(ReplyParseError::StuckUnrecognized));
+        assert_eq!(parse_issue_reply(PushCategory::Conflict, "retry"), Err(ReplyParseError::ConflictNeedsWorkbench));
 
         // Permission reply parsing
         assert_eq!(parse_permission_reply("allow"), Ok(PermissionReplyAction::AllowOnce));
@@ -1011,5 +1114,14 @@ mod tests {
             })
         );
         assert_eq!(parse_permission_reply("maybe"), Err(ReplyParseError::PermissionUnrecognized));
+    }
+
+    #[test]
+    fn every_reply_intent_has_zh_and_en_synonyms() {
+        for intent in ReplyIntent::ALL {
+            let entry = REPLY_DICT.entry(intent);
+            assert!(!entry.en.is_empty(), "{intent:?} must have at least one English synonym");
+            assert!(!entry.zh.is_empty(), "{intent:?} must have at least one Chinese synonym");
+        }
     }
 }

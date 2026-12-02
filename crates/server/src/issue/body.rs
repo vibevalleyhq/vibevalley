@@ -5,13 +5,13 @@
 use std::collections::BTreeMap;
 
 use vibevalley_core::SliceMask;
-use vibevalley_core::collab::doc::doc_blocks_from_snapshot;
-use vibevalley_core::collab::{CollabDoc, CommitMeta, encode_frontiers};
-use vibevalley_core::note::acceptance::{drop_acceptance_embed, ensure_acceptance_embed};
-use vibevalley_core::note::doc::{
+use vibevalley_note::acceptance::{drop_acceptance_embed, ensure_acceptance_embed};
+use vibevalley_note::collab::doc::doc_blocks_from_snapshot;
+use vibevalley_note::collab::{CollabDoc, CommitMeta, encode_frontiers};
+use vibevalley_note::doc::{
     DOC_SCHEMA_VERSION, DocDocument, blocks_to_markdown, extract_doc_links, markdown_to_blocks, parse_doc_document, serialize_doc_document,
 };
-use vibevalley_core::note::{default_manifest, extract_note_preview, serialize_manifest, summary_from_note_preview};
+use vibevalley_note::{default_manifest, extract_note_preview, serialize_manifest, summary_from_note_preview};
 use vibevalley_protocol::{EntityRef, Issue, NoteFileEncoding, NoteFileWriteItem, NoteLinkRef, NoteType};
 
 use super::board::Board;

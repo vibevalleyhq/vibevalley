@@ -1,6 +1,6 @@
 # 仓库
 
-仓库（`Repo`）是空间 `$VIBEVALLEY_WORK_ROOT/repos/` 下的一个 git 仓库，在农场地图上画成一座岛。服务端的 `crates/server/src/repo/` 管仓库新建与克隆、目录发现、只读改动读取、统计与 `gh` 检测；git 操作统一经 `vibevalley-git` 调系统的 `git`。服务端不再创建、合并或清理工单 worktree 或分支，分支与 `git worktree` 由 Agent 自治管理；已有分支推送、PR/MR 发布与轮询由独立的 `crates/server/src/issue/pull/` 与 `crates/server/src/repo/publish.rs` 承担（[PR 与分支发布](docs/subsystems/pull.md)）。
+仓库（`Repo`）是空间 `$VIBEVALLEY_WORK_ROOT/repos/` 下的一个 git 仓库，在农场地图上画成一座岛。服务端的 `crates/work/src/repo/` 管仓库新建与克隆、目录发现、只读改动读取、统计与 `gh` 检测；git 操作统一经 `vibevalley-git` 调系统的 `git`。服务端不再创建、合并或清理工单 worktree 或分支，分支与 `git worktree` 由 Agent 自治管理；已有分支推送、PR/MR 发布与轮询由独立的 `crates/server/src/issue/pull/` 与 `crates/work/src/repo/publish.rs` 承担（[PR 与分支发布](docs/subsystems/pull.md)）。
 
 ## 管什么，不管什么
 
@@ -16,9 +16,9 @@
 
 | 位置 | 职责 |
 |---|---|
-| `crates/server/src/repo/`（`mod.rs`、`local.rs`、`publish.rs`、`github.rs`、`stats.rs`） | `repo.*`、`github.*`：`<工作目录>/repos` 下按名字新建或克隆、目录解析与只读 diff、活跃度与语言（`vibevalley_files::count_loc`）、`gh` 能不能开 PR、`Publisher` 分支推送预检 |
+| `crates/work/src/repo/`（`mod.rs`、`local.rs`、`publish.rs`、`github.rs`、`stats.rs`） | `repo.*`、`github.*`：`<工作目录>/repos` 下按名字新建或克隆、目录解析与只读 diff、活跃度与语言（`vibevalley_files::count_loc`）、`gh` 能不能开 PR、`Publisher` 分支推送预检 |
 | `crates/files/src/loc.rs` | 纯 Rust 并行代码行与语言统计（跳过二进制、`.gitignore` 与锁文件/构建目录） |
-| `crates/git/src/read.rs`、`crates/git/src/cmd.rs`、`crates/git/src/repo.rs` | git 封装：`read.rs` 纯 Rust 无子进程只读（`discover_root`、`git_dir`、`git_common_dir`、`head`、`branch_exists`、`branches`、`commit_id_fast`、`remote_url`、`global_config_value`、`worktrees`）；`cmd.rs` 基于 `tokio::process::Command`（`.kill_on_drop(true)` + 异步 stdin）并施加 5 项环境安全保护；供 `crates/server/src/repo/` 与桌面端 `apps/mac/crates/workspace` 本地 Git 侧栏共用 |
+| `crates/git/src/read.rs`、`crates/git/src/cmd.rs`、`crates/git/src/repo.rs` | git 封装：`read.rs` 纯 Rust 无子进程只读（`discover_root`、`git_dir`、`git_common_dir`、`head`、`branch_exists`、`branches`、`commit_id_fast`、`remote_url`、`global_config_value`、`worktrees`）；`cmd.rs` 基于 `tokio::process::Command`（`.kill_on_drop(true)` + 异步 stdin）并施加 5 项环境安全保护；供 `crates/work/src/repo/` 与桌面端 `apps/mac/crates/workspace` 本地 Git 侧栏共用 |
 
 接口见 [capabilities.md](docs/reference/capabilities.md)（`repo.*`、`github.*`、`issue.diff.get`）。
 

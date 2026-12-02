@@ -69,6 +69,7 @@ struct OarInner {
     registry: Arc<Registry>,
     policy: OarPolicy,
     active: Arc<Mutex<HashMap<String, ActiveRecord>>>,
+    tasks: vibevalley_kit::task::TaskGroup,
 }
 
 impl OarInner {
@@ -120,6 +121,7 @@ impl OarExtension {
                 registry,
                 policy,
                 active: Arc::new(Mutex::new(HashMap::new())),
+                tasks: vibevalley_kit::task::TaskGroup::new(),
             }),
         }
     }
@@ -446,7 +448,7 @@ impl Extension for OarExtension {
         for entry in &removed {
             entry.session.signal_dispose();
         }
-        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+        self.inner.tasks.spawn_named("agent.oar.abort_cleanup", async move {
             for entry in removed {
                 let _ = entry.session.abort().await;
                 entry.session.dispose().await;

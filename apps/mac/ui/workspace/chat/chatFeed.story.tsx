@@ -91,7 +91,15 @@ const userMsg: SessionEvent = { seq: 6, revision: 1, time: at(6), type: "user/me
 const assistantMsg: SessionEvent = { seq: 7, revision: 1, time: at(7), type: "assistant/message", text: "All done." };
 const retryStep: SessionEvent = { seq: 8, revision: 1, time: Date.now(), type: "llm/retry", text: "Rate limited, retry in 25s" };
 const errorStep: SessionEvent = { seq: 9, revision: 1, time: at(9), type: "run/error", text: "HTTP 429: Too Many Requests" };
-const permResolvedStep: SessionEvent = { seq: 10, revision: 1, time: at(10), type: "permission/resolved", tool: "Bash", text: "unsafe", ok: false };
+const permResolvedStep: SessionEvent = {
+  seq: 10,
+  revision: 1,
+  time: at(10),
+  type: "permission/resolved",
+  permission: { requestId: "req-10", tool: "Bash", summary: "rm -rf /tmp/x" },
+  text: "unsafe",
+  ok: false,
+};
 const deniedBashCall = call(11, "Bash", { command: "rm -rf /tmp/x" }, { action: "run_command", ok: false, output: "permission denied" });
 
 const items: ChatFeedItem[] = [

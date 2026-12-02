@@ -4,11 +4,14 @@
   "use": {
     "orchestrator": "主助手对话",
     "polish": "文本润色",
+    "speech": "语音合成",
     "speakers": "多人语音",
     "voiceDesign": "音色设计",
     "transcription": "音频转写",
     "vision": "实时视觉",
-    "live": "MOSS Live"
+    "live": "MOSS Live",
+    "image": "图像生成",
+    "understanding": "媒体理解"
   },
   "speechModel": "请选择支持的 Flash、Pro 语音模型或快照。",
   "speechUnbound": "请先在模型与模型策略中选择语音合成模型。",

@@ -277,7 +277,7 @@ export function IssuesTab(props: {
                     <If when={props.session.machineLabel(issue().machineId)}>
                       {(label) => <StatusTag testID={`issue-machine-${issue().id}`} label={label()} icon="devices" tone="info" />}
                     </If>
-                    <StatusTag label={issue().status} tone={statusTone(issue().status)} />
+                    <StatusTag label={t(`shared.status.${issue().status}`)} tone={statusTone(issue().status)} />
                   </View>
                 </View>
                 <Text class="text-sm font-semibold text-ink">{issue().title}</Text>
@@ -328,14 +328,14 @@ export function IssuesTab(props: {
                   <If when={props.session.machineLabel(issue().machineId)}>
                     {(label) => <StatusTag testID="issue-detail-machine" label={label()} icon="devices" tone="info" />}
                   </If>
-                  <StatusTag testID="issue-detail-status" label={issue().status} tone={statusTone(issue().status)} />
+                  <StatusTag testID="issue-detail-status" label={t(`shared.status.${issue().status}`)} tone={statusTone(issue().status)} />
                 </View>
               </View>
               <If when={issue().description}>{(desc) => <WidgetMarkdownText testID="issue-detail-description" text={desc()} size="sm" />}</If>
               <RemoteAttachmentStrip
                 attachments={issue().attachments}
                 baseUrl={() => props.session.credentials()?.baseUrl}
-                token={() => props.session.credentials()?.token}
+                signMediaUrl={props.session.signMediaUrl}
                 testIDPrefix="issue-detail"
               />
               <If when={issue().moves.length > 0}>

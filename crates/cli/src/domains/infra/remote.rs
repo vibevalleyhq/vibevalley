@@ -103,7 +103,11 @@ pub async fn run(client: &Client, cmd: RemoteCmd) -> Done {
             Ok(())
         }
         RemoteAction::Enable { bind, port } => {
-            let req = RemoteEnableRequest { bind_addr: bind, port };
+            let req = RemoteEnableRequest {
+                bind_addr: bind,
+                port,
+                allow_lan: None,
+            };
             client.mutate::<ops::RemoteEnable>("remote enable", &req, status_text).await
         }
         RemoteAction::Disable => client.mutate::<ops::RemoteDisable>("remote disable", &(), status_text).await,

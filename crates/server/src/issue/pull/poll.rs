@@ -14,7 +14,6 @@ use vibevalley_protocol::{PublishPlatform, PullRequestState};
 use super::publish::{HostRunner, HostedRepo, remote_pull_state};
 use super::service::{DEFAULT_POLL_SECONDS, Pull};
 use super::snapshot::{GitHubCheck, GitHubComment, GitHubPullSnapshot, GitHubReview, checks_fingerprint, checks_verdict, failed_job_log, fetch_snapshot};
-use crate::context::now;
 use crate::repo::GitHubRest;
 use crate::service::issue::{KnownPullEvent, PullRecord};
 
@@ -68,7 +67,7 @@ pub async fn refresh(pulls: &Pull) {
         if state == PullRequestState::Open {
             continue;
         }
-        if let Err(err) = pulls.set_state_async(&row.id, state, now()).await {
+        if let Err(err) = pulls.set_state_async(&row.id, state, pulls.ctx.now()).await {
             tracing::warn!(pull_id = %row.id, state = ?state, error = %err, "pull.poll failed to persist settled PR state");
             continue;
         }
@@ -328,7 +327,7 @@ impl KnownPollState {
 }
 
 async fn poll_one(pulls: &Pull, row: &PullRecord, remote: &str, current: GitHubPullSnapshot) {
-    let at = now();
+    let at = pulls.ctx.now();
     let linked_open = match (row.issue_id.as_deref(), pulls.board.as_ref()) {
         (Some(id), Some(board)) => board.issue_async(id).await.ok().flatten().filter(|issue| !issue.status.is_closed()),
         _ => None,

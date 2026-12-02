@@ -74,46 +74,71 @@ impl Shell {
                 let lines = repo.line_changes().ok();
                 let mut worktree_activity = HashMap::new();
                 if worktrees.len() > 1 {
+                    const MAX_WORKTREE_GIT_CONCURRENCY: usize = 4;
                     let cur_root = repo.root().to_path_buf();
+                    let mut secondary_paths = Vec::new();
                     for w in &worktrees {
-                        let act = if w.path == cur_root {
+                        if w.path == cur_root {
                             let conflicts = status
                                 .entries
                                 .iter()
                                 .filter(|e| e.index == vibevalley_git::Change::Conflicted || e.worktree == vibevalley_git::Change::Conflicted)
                                 .count();
-                            frames::WorktreeActivity {
-                                changed: status.entries.len(),
-                                conflicts,
-                                ahead: status.ahead,
-                                behind: status.behind,
-                                summary: log.first().map(|c| c.summary.clone()),
-                            }
-                        } else if let Ok(Some(wrepo)) = Repo::discover(&w.path) {
-                            let wstatus = wrepo.status().ok();
-                            let wlog = wrepo.log(None, 0, 1).unwrap_or_default();
-                            let (changed, conflicts, ahead, behind) = match wstatus {
-                                Some(st) => {
-                                    let conflicts = st
-                                        .entries
-                                        .iter()
-                                        .filter(|e| e.index == vibevalley_git::Change::Conflicted || e.worktree == vibevalley_git::Change::Conflicted)
-                                        .count();
-                                    (st.entries.len(), conflicts, st.ahead, st.behind)
-                                }
-                                None => (0, 0, 0, 0),
-                            };
-                            frames::WorktreeActivity {
-                                changed,
-                                conflicts,
-                                ahead,
-                                behind,
-                                summary: wlog.first().map(|c| c.summary.clone()),
-                            }
+                            worktree_activity.insert(
+                                w.path.clone(),
+                                frames::WorktreeActivity {
+                                    changed: status.entries.len(),
+                                    conflicts,
+                                    ahead: status.ahead,
+                                    behind: status.behind,
+                                    summary: log.first().map(|c| c.summary.clone()),
+                                },
+                            );
                         } else {
-                            frames::WorktreeActivity::default()
-                        };
-                        worktree_activity.insert(w.path.clone(), act);
+                            secondary_paths.push(w.path.clone());
+                        }
+                    }
+                    for chunk in secondary_paths.chunks(MAX_WORKTREE_GIT_CONCURRENCY) {
+                        let results: Vec<(std::path::PathBuf, frames::WorktreeActivity)> = std::thread::scope(|scope| {
+                            let handles: Vec<_> = chunk
+                                .iter()
+                                .map(|path| {
+                                    scope.spawn(move || {
+                                        let act = if let Ok(Some(wrepo)) = Repo::discover(path) {
+                                            let wstatus = wrepo.status().ok();
+                                            let wlog = wrepo.log(None, 0, 1).unwrap_or_default();
+                                            let (changed, conflicts, ahead, behind) = match wstatus {
+                                                Some(st) => {
+                                                    let conflicts = st
+                                                        .entries
+                                                        .iter()
+                                                        .filter(|e| {
+                                                            e.index == vibevalley_git::Change::Conflicted || e.worktree == vibevalley_git::Change::Conflicted
+                                                        })
+                                                        .count();
+                                                    (st.entries.len(), conflicts, st.ahead, st.behind)
+                                                }
+                                                None => (0, 0, 0, 0),
+                                            };
+                                            frames::WorktreeActivity {
+                                                changed,
+                                                conflicts,
+                                                ahead,
+                                                behind,
+                                                summary: wlog.first().map(|c| c.summary.clone()),
+                                            }
+                                        } else {
+                                            frames::WorktreeActivity::default()
+                                        };
+                                        (path.clone(), act)
+                                    })
+                                })
+                                .collect();
+                            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+                        });
+                        for (path, act) in results {
+                            worktree_activity.insert(path, act);
+                        }
                     }
                 }
                 Ok(Some((repo, status, branches, worktrees, worktree_activity, log, lines)))

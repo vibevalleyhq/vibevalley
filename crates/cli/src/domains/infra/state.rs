@@ -18,18 +18,9 @@ pub enum SliceArg {
     Farm,
 }
 
-impl From<SliceArg> for SliceKind {
-    fn from(arg: SliceArg) -> Self {
-        match arg {
-            SliceArg::Board => SliceKind::Board,
-            SliceArg::Sessions => SliceKind::Sessions,
-            SliceArg::Collab => SliceKind::Collab,
-            SliceArg::Inbox => SliceKind::Inbox,
-            SliceArg::Ops => SliceKind::Ops,
-            SliceArg::Farm => SliceKind::Farm,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<SliceArg> for SliceKind {
+    Board, Sessions, Collab, Inbox, Ops, Farm
+});
 
 #[derive(Debug, Args)]
 #[command(

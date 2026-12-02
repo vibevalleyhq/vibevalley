@@ -10,7 +10,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use vibevalley_protocol::{Issue, Session};
+use vibevalley_protocol::{ChannelChild, EntityKind, EntityLinkListRequest, Issue, NoteChild, PullSection, ResourceCaller, ResourceUri, Session, SessionChild};
 
 use crate::channel::Chat;
 use crate::context::Context;
@@ -82,69 +82,6 @@ fn missing(uri: &str) -> String {
 const SNAPSHOT_MISSING: &str = "这一页的快照已经不在了；从 offset 0 重新读。";
 const SNAPSHOT_TOO_LARGE: &str = "这个资源超过单个会话快照的上限，不能稳定分页。";
 
-enum Ref {
-    Issues,
-    Issue(String),
-    Channel(String),
-    Session(String),
-    GithubPull { repo: String, number: i64, section: Option<String> },
-    Absent,
-}
-
-fn parse(uri: &str) -> Option<Ref> {
-    let rest = uri.strip_prefix("vv://")?;
-    if rest.contains(['?', '#', '@']) {
-        return None;
-    }
-    let mut parts = rest.split('/').filter(|p| !p.is_empty());
-    let host = parts.next()?;
-    let path: Vec<String> = parts.map(percent_decode).collect::<Option<_>>()?;
-    match (host, path.as_slice()) {
-        ("issues", []) => Some(Ref::Issues),
-        ("issue", [id]) => Some(Ref::Issue(id.clone())),
-        ("channel", [id, m]) if m == "messages" => Some(Ref::Channel(id.clone())),
-        ("session", [id, t]) if t == "trajectory" => Some(Ref::Session(id.clone())),
-        ("trigger" | "envelope", [_]) => Some(Ref::Absent),
-        ("github", [repo, pulls, n]) if pulls == "pulls" => {
-            let number = n.parse::<i64>().ok().filter(|&v| v > 0)?;
-            Some(Ref::GithubPull {
-                repo: repo.clone(),
-                number,
-                section: None,
-            })
-        }
-        ("github", [repo, pulls, n, section]) if pulls == "pulls" => {
-            let number = n.parse::<i64>().ok().filter(|&v| v > 0)?;
-            Some(Ref::GithubPull {
-                repo: repo.clone(),
-                number,
-                section: Some(section.clone()),
-            })
-        }
-        ("github", [owner, repo, pulls, n]) if pulls == "pulls" => {
-            let number = n.parse::<i64>().ok().filter(|&v| v > 0)?;
-            Some(Ref::GithubPull {
-                repo: format!("{owner}/{repo}"),
-                number,
-                section: None,
-            })
-        }
-        ("github", [owner, repo, pulls, n, section]) if pulls == "pulls" => {
-            let number = n.parse::<i64>().ok().filter(|&v| v > 0)?;
-            Some(Ref::GithubPull {
-                repo: format!("{owner}/{repo}"),
-                number,
-                section: Some(section.clone()),
-            })
-        }
-        _ => None,
-    }
-}
-
-fn percent_decode(s: &str) -> Option<String> {
-    percent_encoding::percent_decode_str(s).decode_utf8().ok().map(std::borrow::Cow::into_owned)
-}
-
 /// Snapshots by `<session>:<uri>`, oldest dropped first.
 #[derive(Default)]
 struct Cache {
@@ -209,7 +146,7 @@ impl Resource {
     /// `reader` is a session; `None` reads as the orchestrator.
     pub async fn read_async(&self, reader: Option<&Session>, args: &ResourceReadArgs) -> Result<String, String> {
         let uri = args.uri.trim().to_string();
-        let r = parse(&uri).ok_or_else(|| invalid_uri(&uri))?;
+        let r = ResourceUri::parse(&uri).map_err(|_| invalid_uri(&uri))?;
         let offset = match args.offset {
             None => 0,
             Some(o) if o >= 0 => o as usize,
@@ -287,18 +224,26 @@ impl Resource {
 
     /// Lists standard MCP resource URI templates.
     pub fn list_mcp_resource_templates(&self) -> Vec<McpResourceTemplateWire> {
-        vec![McpResourceTemplateWire {
-            uri_template: "vv://issue/{id}".into(),
-            name: "Issue Detail".into(),
-            description: Some("Read a VibeValley issue by id or number, including attachments with local file paths, runs, and messages".into()),
-            mime_type: "application/json".into(),
-        }]
+        vec![
+            McpResourceTemplateWire {
+                uri_template: "vv://issue/{id}".into(),
+                name: "Issue Detail".into(),
+                description: Some("Read a VibeValley issue by id or number, including attachments with local file paths, runs, and messages".into()),
+                mime_type: "application/json".into(),
+            },
+            McpResourceTemplateWire {
+                uri_template: "vv://note/{id}".into(),
+                name: "Note Detail".into(),
+                description: Some("Read a VibeValley note metadata record by id".into()),
+                mime_type: "application/json".into(),
+            },
+        ]
     }
 
     /// Reads one `vv://` resource for standard MCP `resources/read`.
     pub async fn read_mcp_async(&self, reader: ResourceReader<'_>, uri: &str, storage: Option<&Storage>) -> Result<McpResourceContentWire, String> {
         let uri = uri.trim();
-        let r = parse(uri).ok_or_else(|| invalid_uri(uri))?;
+        let r = ResourceUri::parse(uri).map_err(|_| invalid_uri(uri))?;
         let text = self.load_async(r, reader, uri, storage).await?;
         Ok(McpResourceContentWire {
             uri: uri.to_string(),
@@ -341,14 +286,38 @@ impl Resource {
         Ok(value)
     }
 
-    async fn load_async(&self, r: Ref, reader: ResourceReader<'_>, uri: &str, storage: Option<&Storage>) -> Result<String, String> {
+    fn caller_of(&self, reader: ResourceReader<'_>) -> ResourceCaller {
+        match reader {
+            ResourceReader::Orchestrator => ResourceCaller::Orchestrator { agent_id: None },
+            ResourceReader::Helper(s) => {
+                let mut allowed_channels = Vec::new();
+                if let Some(ch) = s.channel_id() {
+                    allowed_channels.push(ch.to_string());
+                }
+                if let Some(home) = self.chat.home_of(&s.id)
+                    && !allowed_channels.iter().any(|c| c == &home)
+                {
+                    allowed_channels.push(home);
+                }
+                ResourceCaller::Helper {
+                    session_id: s.id.clone(),
+                    agent_id: s.profile.clone(),
+                    allowed_channels,
+                }
+            }
+            ResourceReader::LocalReadOnly => ResourceCaller::LocalReadOnly,
+        }
+    }
+
+    async fn load_async(&self, r: ResourceUri, reader: ResourceReader<'_>, uri: &str, storage: Option<&Storage>) -> Result<String, String> {
+        let caller = self.caller_of(reader);
+        if !r.can_read(&caller) {
+            return Err(forbidden(uri));
+        }
         let pretty = |v: Value| serde_json::to_string_pretty(&v).map_err(|e| e.to_string());
         match r {
-            Ref::Absent => match reader {
-                ResourceReader::LocalReadOnly => Err(forbidden(uri)),
-                ResourceReader::Orchestrator | ResourceReader::Helper(_) => Err(missing(uri)),
-            },
-            Ref::Issues => {
+            ResourceUri::Absent { .. } => Err(missing(uri)),
+            ResourceUri::Issues => {
                 let mut open: Vec<Issue> = self
                     .ctx
                     .service
@@ -366,7 +335,7 @@ impl Resource {
                 }
                 pretty(Value::Array(items))
             }
-            Ref::Issue(id) => {
+            ResourceUri::Issue { id, child: None } => {
                 let all_issues = self.ctx.service.issue.all().await.unwrap_or_default();
                 let issue = find_issue(&all_issues, &id).ok_or_else(|| missing(uri))?;
                 let mut sids: Vec<String> = issue.executions().map(|e| e.session().to_owned()).collect();
@@ -386,52 +355,96 @@ impl Resource {
                     "messages": messages,
                 }))
             }
-            Ref::Channel(id) => {
-                let allowed = match reader {
-                    ResourceReader::Orchestrator => true,
-                    ResourceReader::Helper(s) => self.may_read_channel(s, &id),
-                    ResourceReader::LocalReadOnly => false,
-                };
-                if !allowed {
-                    return Err(forbidden(uri));
-                }
+            ResourceUri::Note { id, child: None } => {
+                let note = self.ctx.service.note.get(&id).await.map_err(|e| e.to_string())?.ok_or_else(|| missing(uri))?;
+                pretty(json!({
+                    "id": note.id,
+                    "title": note.title,
+                    "noteType": note.note_type,
+                    "parentId": note.parent_id,
+                    "inTree": note.in_tree,
+                    "version": note.version,
+                    "seq": note.seq,
+                    "by": note.by_id,
+                    "byName": note.by_name,
+                    "createdAt": note.created_at,
+                    "updatedAt": note.updated_at,
+                    "preview": note.preview,
+                }))
+            }
+            ResourceUri::Note {
+                id,
+                child: Some(NoteChild::Links),
+            } => {
+                let links = self
+                    .ctx
+                    .service
+                    .link
+                    .list_for_entity(&EntityLinkListRequest {
+                        entity_kind: EntityKind::Note,
+                        entity_id: id,
+                        kind: None,
+                        origin: None,
+                    })
+                    .await
+                    .map_err(|e| e.to_string())?;
+                pretty(serde_json::to_value(&links).map_err(|e| e.to_string())?)
+            }
+            ResourceUri::Channel {
+                id,
+                child: Some(ChannelChild::Messages),
+            } => {
                 let messages = self.chat.history_async(&id, None, Some(200)).await.map_err(|e| e.message)?;
                 let latest_page = messages.len() == 200;
                 pretty(json!({ "messages": messages, "latestPage": latest_page }))
             }
-            Ref::Session(id) => {
-                let allowed = match reader {
-                    ResourceReader::Orchestrator => true,
-                    ResourceReader::Helper(s) => s.id == id,
-                    ResourceReader::LocalReadOnly => false,
-                };
-                if !allowed {
-                    return Err(forbidden(uri));
-                }
+            ResourceUri::Session {
+                id,
+                child: Some(SessionChild::Trajectory),
+            } => {
                 let events = self.runtime.trajectory().events_async(&id, None).await.ok_or_else(|| missing(uri))?;
                 pretty(json!({ "events": events }))
             }
-            Ref::GithubPull { repo, number, section } => {
-                if matches!(reader, ResourceReader::LocalReadOnly) {
-                    return Err(forbidden(uri));
-                }
+            ResourceUri::GithubPull { repo, number, section } => {
                 let Some(pull) = &self.pull else {
                     return Err(missing(uri));
                 };
                 let snap = pull.snapshot_async(&repo, number).await.map_err(|e| e.message)?;
-                match section.as_deref() {
+                match section {
                     None => pretty(serde_json::to_value(&snap).map_err(|e| e.to_string())?),
-                    Some("checks") => pretty(json!({ "repo": snap.repo, "number": snap.number, "head": snap.head, "checks": snap.checks })),
-                    Some("reviews") => pretty(json!({ "repo": snap.repo, "number": snap.number, "reviews": snap.reviews })),
-                    Some("comments") => pretty(json!({ "repo": snap.repo, "number": snap.number, "comments": snap.comments })),
-                    Some(_) => Err(missing(uri)),
+                    Some(PullSection::Checks) => pretty(json!({ "repo": snap.repo, "number": snap.number, "head": snap.head, "checks": snap.checks })),
+                    Some(PullSection::Reviews) => pretty(json!({ "repo": snap.repo, "number": snap.number, "reviews": snap.reviews })),
+                    Some(PullSection::Comments) => pretty(json!({ "repo": snap.repo, "number": snap.number, "comments": snap.comments })),
                 }
             }
+            ResourceUri::Cron { id } => {
+                let cron = self
+                    .ctx
+                    .service
+                    .cron
+                    .list()
+                    .await
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|c| c.id == id)
+                    .ok_or_else(|| missing(uri))?;
+                pretty(serde_json::to_value(&cron).map_err(|e| e.to_string())?)
+            }
+            ResourceUri::UserMemory { .. }
+            | ResourceUri::Setting { .. }
+            | ResourceUri::Agent { .. }
+            | ResourceUri::Note { .. }
+            | ResourceUri::Issue { .. }
+            | ResourceUri::Session { .. }
+            | ResourceUri::Channel { .. }
+            | ResourceUri::Machine { .. }
+            | ResourceUri::Runtime { .. }
+            | ResourceUri::Mcp { .. }
+            | ResourceUri::Provider { .. }
+            | ResourceUri::Repo { .. }
+            | ResourceUri::Attachment { .. }
+            | ResourceUri::Connector { .. } => Err(missing(uri)),
         }
-    }
-
-    fn may_read_channel(&self, s: &Session, channel: &str) -> bool {
-        s.channel_id() == Some(channel) || self.chat.home_of(&s.id).as_deref() == Some(channel)
     }
 }
 
@@ -444,24 +457,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uris_parse_as_the_typescript_server_reads_them() {
-        assert!(matches!(parse("vv://issues"), Some(Ref::Issues)));
-        assert!(matches!(parse("vv://issue/abc"), Some(Ref::Issue(id)) if id == "abc"));
-        assert!(matches!(parse("vv://channel/c%201/messages"), Some(Ref::Channel(id)) if id == "c 1"));
-        assert!(matches!(parse("vv://session/w3/trajectory"), Some(Ref::Session(id)) if id == "w3"));
-        assert!(matches!(parse("vv://trigger/t1"), Some(Ref::Absent)));
+    fn uris_parse_via_typed_resource_uri() {
+        assert!(matches!(ResourceUri::parse("vv://issues"), Ok(ResourceUri::Issues)));
+        assert!(matches!(ResourceUri::parse("vv://issue/abc"), Ok(ResourceUri::Issue { id, child: None }) if id == "abc"));
         assert!(matches!(
-            parse("vv://github/demo/pulls/3/checks"),
-            Some(Ref::GithubPull { repo, number: 3, section }) if repo == "demo" && section.as_deref() == Some("checks")
+            ResourceUri::parse("vv://channel/c%201/messages"),
+            Ok(ResourceUri::Channel { id, child: Some(ChannelChild::Messages) }) if id == "c 1"
         ));
         assert!(matches!(
-            parse("vv://github/acme/demo/pulls/7"),
-            Some(Ref::GithubPull { repo, number: 7, section: None }) if repo == "acme/demo"
+            ResourceUri::parse("vv://session/w3/trajectory"),
+            Ok(ResourceUri::Session { id, child: Some(SessionChild::Trajectory) }) if id == "w3"
         ));
-        assert!(parse("vv://issue/a/b").is_none());
-        assert!(parse("vv://issue/a?x=1").is_none());
-        assert!(parse("https://issue/a").is_none());
-        assert!(parse("vv://github/demo/pulls/0/checks").is_none());
+        assert!(matches!(ResourceUri::parse("vv://trigger/t1"), Ok(ResourceUri::Absent { .. })));
+        assert!(matches!(
+            ResourceUri::parse("vv://github/demo/pulls/3/checks"),
+            Ok(ResourceUri::GithubPull { repo, number: 3, section: Some(PullSection::Checks) }) if repo == "demo"
+        ));
+        assert!(matches!(
+            ResourceUri::parse("vv://github/acme/demo/pulls/7"),
+            Ok(ResourceUri::GithubPull { repo, number: 7, section: None }) if repo == "acme/demo"
+        ));
+        assert!(ResourceUri::parse("vv://issue/a/b").is_err());
+        assert!(ResourceUri::parse("vv://issue/a?x=1").is_err());
+        assert!(ResourceUri::parse("https://issue/a").is_err());
+        assert!(ResourceUri::parse("vv://github/demo/pulls/0/checks").is_err());
     }
 
     #[test]

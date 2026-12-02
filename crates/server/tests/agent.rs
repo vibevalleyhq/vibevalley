@@ -11,7 +11,7 @@ use vibevalley_protocol::{
     IssueStatusUpdateInput, Look, NoteFileWriteItem, NoteFileWriteRequest, NoteHistoryListRequest, NoteRequest, NoteType, ORCHESTRATOR_RUNTIME, PersonaMode,
     Skill, Species, Toolset,
 };
-use vibevalley_server::agent::profile::{Profile, ProfileStore, profile};
+use vibevalley_server::agent::profile::{ProfileStore, profile};
 use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use vibevalley_server::service::Service;
 use vibevalley_server::{Config, create_app};
@@ -576,7 +576,7 @@ fn usage_is_read_again_and_told() {
             Arc::new(Http),
             Arc::new(PublicDownload),
         ));
-        let profile = Profile::open_async(ctx.clone(), home.path(), &starters(), Arc::new(registry), false)
+        let profile = vibevalley_server::agent::profile::open_profile_async(ctx.clone(), home.path(), &starters(), Arc::new(registry), false)
             .await
             .unwrap();
         let fleet = profile.fleet.clone();

@@ -11,11 +11,14 @@ use crate::client::{Client, Done, Failure, ServerSource, decode_failure, exit};
 use crate::output::line;
 
 #[derive(Debug, Args)]
-#[command(after_help = "Examples:\n  vibevalley doctor\n  vibevalley doctor --json")]
+#[command(after_help = "Examples:\n  vibevalley doctor\n  vibevalley doctor --metrics\n  vibevalley doctor --json")]
 pub struct DoctorCmd {
     /// Timeout in seconds for the /api/v1/slice/board SSE check
     #[arg(long, default_value_t = 5)]
     pub timeout: i64,
+    /// Include diagnostic metrics/bundle summary
+    #[arg(long, default_value_t = false)]
+    pub metrics: bool,
 }
 
 #[derive(Serialize)]
@@ -28,6 +31,17 @@ enum DoctorCheck {
         home: PathBuf,
         server: String,
         from: &'static str,
+    },
+    Logs {
+        check: &'static str,
+        ok: bool,
+        path: PathBuf,
+    },
+    Crashes {
+        check: &'static str,
+        ok: bool,
+        count: usize,
+        latest: Option<PathBuf>,
     },
     Server {
         check: &'static str,
@@ -48,6 +62,12 @@ enum DoctorCheck {
         check: &'static str,
         ok: bool,
     },
+    Metrics {
+        check: &'static str,
+        ok: bool,
+        bundle_path: String,
+        files: usize,
+    },
     Failed {
         check: &'static str,
         ok: bool,
@@ -60,10 +80,13 @@ impl DoctorCheck {
     fn failed_name(&self) -> Option<&'static str> {
         match self {
             DoctorCheck::Home { ok, check, .. }
+            | DoctorCheck::Logs { ok, check, .. }
+            | DoctorCheck::Crashes { ok, check, .. }
             | DoctorCheck::Server { ok, check, .. }
             | DoctorCheck::State { ok, check, .. }
             | DoctorCheck::Runtimes { ok, check, .. }
             | DoctorCheck::Model { ok, check, .. }
+            | DoctorCheck::Metrics { ok, check, .. }
             | DoctorCheck::Failed { ok, check, .. } => (!*ok).then_some(*check),
         }
     }
@@ -73,10 +96,19 @@ impl DoctorCheck {
             DoctorCheck::Home {
                 channel, home, server, from, ..
             } => line(&["home", "ok", channel, server, from, &home.display().to_string()]),
+            DoctorCheck::Logs { path, .. } => line(&["logs", "ok", &path.display().to_string()]),
+            DoctorCheck::Crashes { count, latest, .. } => {
+                let summary = match latest {
+                    Some(path) => format!("{count} report(s), latest: {}", path.display()),
+                    None => "none".to_string(),
+                };
+                line(&["crashes", "ok", &summary])
+            }
             DoctorCheck::Server { ok, version, .. } => line(&["server", if *ok { "ok" } else { "fail" }, version]),
             DoctorCheck::State { seq, .. } => line(&["state", "ok", &format!("seq {seq}")]),
             DoctorCheck::Runtimes { installed, .. } => line(&["runtimes", "ok", &installed.join(", ")]),
             DoctorCheck::Model { .. } => line(&["model", "ok", "chat ready"]),
+            DoctorCheck::Metrics { bundle_path, files, .. } => line(&["metrics", "ok", &format!("{files} files -> {bundle_path}")]),
             DoctorCheck::Failed { check, why, .. } => line(&[check, "fail", why]),
         }
     }
@@ -99,14 +131,18 @@ pub async fn run(client: &Client, cmd: DoctorCmd) -> Done {
         ServerSource::DefaultPort => "default",
         ServerSource::Flag | ServerSource::Env => "override",
     };
-    let mut checks = vec![DoctorCheck::Home {
-        check: "home",
-        ok: true,
-        channel,
-        home,
-        server: client.server.clone(),
-        from,
-    }];
+    let mut checks = vec![
+        DoctorCheck::Home {
+            check: "home",
+            ok: true,
+            channel,
+            home: home.clone(),
+            server: client.server.clone(),
+            from,
+        },
+        logs_writable_check(&home),
+        crashes_check(&home),
+    ];
 
     match client.ask::<ops::ServerHealthGet>(&()).await {
         Ok(health) => checks.push(DoctorCheck::Server {
@@ -179,12 +215,62 @@ pub async fn run(client: &Client, cmd: DoctorCmd) -> Done {
     let settings = client.ask::<ops::SettingGet>(&()).await?;
     checks.push(model_check(&settings));
 
+    if cmd.metrics {
+        match client.ask::<ops::DebugBundleExport>(&()).await {
+            Ok(bundle) => checks.push(DoctorCheck::Metrics {
+                check: "metrics",
+                ok: true,
+                bundle_path: bundle.path,
+                files: bundle.files.len(),
+            }),
+            Err(failure) => checks.push(failed("metrics", failure.text, Vec::new())),
+        }
+    }
+
     let wrong: Vec<&str> = checks.iter().filter_map(DoctorCheck::failed_name).collect();
     client.output.show(&checks, |cs| render(cs));
     if wrong.is_empty() {
         Ok(())
     } else {
         Err(Failure::new(exit::OTHER, "Doctor", format!("checks failed: {}", wrong.join(", "))))
+    }
+}
+
+fn logs_writable_check(home: &std::path::Path) -> DoctorCheck {
+    let dir = home.join("logs");
+    if let Err(err) = std::fs::create_dir_all(&dir) {
+        return failed("logs", format!("cannot create {}: {err}", dir.display()), Vec::new());
+    }
+    let probe = dir.join(".doctor-write-probe");
+    match std::fs::OpenOptions::new().create(true).write(true).truncate(true).open(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            DoctorCheck::Logs {
+                check: "logs",
+                ok: true,
+                path: dir,
+            }
+        }
+        Err(err) => failed("logs", format!("{} is not writable: {err}", dir.display()), Vec::new()),
+    }
+}
+
+fn crashes_check(home: &std::path::Path) -> DoctorCheck {
+    let dir = home.join("crash");
+    let mut reports: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("txt"))
+        .collect();
+    reports.sort();
+    DoctorCheck::Crashes {
+        check: "crashes",
+        ok: true,
+        count: reports.len(),
+        latest: reports.pop(),
     }
 }
 
@@ -243,5 +329,21 @@ mod tests {
             missing: Missing::Binding,
         });
         assert_eq!(model_check(&status).failed_name(), Some("model"));
+    }
+
+    #[test]
+    fn logs_and_crashes_checks_report_writable_dir_and_crash_files() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(logs_writable_check(dir.path()).failed_name().is_none());
+        let no_crash = crashes_check(dir.path());
+        assert!(no_crash.failed_name().is_none());
+        assert!(no_crash.text_line().contains("none"));
+
+        let crash_dir = dir.path().join("crash");
+        std::fs::create_dir_all(&crash_dir).unwrap();
+        std::fs::write(crash_dir.join("crash-1000.txt"), "panic").unwrap();
+        let with_crash = crashes_check(dir.path());
+        assert!(with_crash.text_line().contains("1 report(s)"));
+        assert!(with_crash.text_line().contains("crash-1000.txt"));
     }
 }

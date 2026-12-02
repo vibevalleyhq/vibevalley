@@ -4,6 +4,7 @@
 //! [`RunningServer`] global instead of a process-wide static mutex.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 pub use crate::env::work_root;
 
@@ -38,7 +39,7 @@ impl Running {
     }
 
     /// Removes `server.json`, stops the loopback HTTP listener, and closes background workers.
-    pub async fn shutdown_async(self) {
+    pub async fn shutdown(self) {
         drop(self.wake_observer);
         drop(self.announced);
         drop(self.listener);
@@ -46,12 +47,31 @@ impl Running {
     }
 }
 
+#[derive(Default)]
+struct RunningServerState {
+    running: Option<Running>,
+    shut_down: bool,
+}
+
+/// Thread-safe handle to take ownership of the active [`Running`] server once
+/// from macOS's `applicationShouldTerminate:` delegate callback without needing
+/// `&mut gpui::App`.
+#[derive(Clone, Default)]
+pub struct ShutdownHandle(Arc<Mutex<RunningServerState>>);
+
+impl ShutdownHandle {
+    pub fn take(&self) -> Option<Running> {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.shut_down = true;
+        state.running.take()
+    }
+}
+
 /// GPUI global owning the started in-process server so shutdown runs cleanly
 /// on app quit without a process-global static mutex.
 #[derive(Default)]
 pub struct RunningServer {
-    running: Option<Running>,
-    shut_down: bool,
+    state: Arc<Mutex<RunningServerState>>,
 }
 
 impl gpui::Global for RunningServer {}
@@ -61,19 +81,25 @@ impl RunningServer {
         Self::default()
     }
 
+    pub fn shutdown_handle(&self) -> ShutdownHandle {
+        ShutdownHandle(self.state.clone())
+    }
+
     /// Stores `running` unless shutdown already started, in which case it
     /// returns `running` so the caller can close it immediately off the UI thread.
     pub fn install(&mut self, running: Running) -> Option<Running> {
-        if self.shut_down {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.shut_down {
             return Some(running);
         }
-        self.running.replace(running)
+        state.running.replace(running)
     }
 
     /// Marks the server as shutting down and takes ownership of the active instance once.
     pub fn take(&mut self) -> Option<Running> {
-        self.shut_down = true;
-        self.running.take()
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.shut_down = true;
+        state.running.take()
     }
 
     pub fn take_for_shutdown(cx: &mut gpui::App) -> Option<Running> {
@@ -116,7 +142,7 @@ mod tests {
     fn running_server_slot_marks_shutdown_idempotently() {
         let mut slot = RunningServer::new();
         assert!(slot.take().is_none());
-        assert!(slot.shut_down);
+        assert!(slot.state.lock().unwrap().shut_down);
         assert!(slot.take().is_none());
     }
 }

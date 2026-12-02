@@ -106,14 +106,13 @@ fn disabled_by_default_refuses_all_nine_endpoints_and_leaves_hub_unobserved() {
     assert!(!started.router().has_fault_gate(), "disabled server must not attach fault gate");
     assert!(!vibevalley_oar::has_observer(), "disabled server must not attach global oar observer");
 
-    let cases: [(&str, Value); 7] = [
+    let cases: [(&str, Value); 6] = [
         ("debug.snapshot", json!({})),
         ("debug.timeline.list", json!({})),
         ("debug.timeline.clear", json!({})),
         ("debug.trajectory.list", json!({})),
         ("debug.trajectory.get", json!({ "id": "orchestrator" })),
         ("debug.override.set", json!({ "rpcDelayMs": 0, "sliceDelayMs": 0 })),
-        ("debug.bundle.export", json!({})),
     ];
     for (op, payload) in cases {
         let user_env = started.router().call_as(Caller::User, op, payload.clone());
@@ -131,6 +130,10 @@ fn disabled_by_default_refuses_all_nine_endpoints_and_leaves_hub_unobserved() {
             "{op} must reject non-User callers with Forbidden"
         );
     }
+    let bundle_user = started.router().call_as(Caller::User, "debug.bundle.export", json!({}));
+    assert_eq!(bundle_user.biz_code, 0, "debug.bundle.export works in normal mode (#299)");
+    let bundle_session = started.router().call_as(Caller::Session, "debug.bundle.export", json!({}));
+    assert_eq!(bundle_session.biz_code, BizCode::Forbidden.code());
 
     let weak = Arc::downgrade(started.router());
     vibevalley_kit::rt::block_on(started.close());
@@ -195,7 +198,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
             kind: ClientKind::Cli,
             label: "CLI".into(),
         }),
-        trace_id: 42,
+        trace_id: "42".into(),
     };
     let created = started.router().call_with(
         &call_ctx,
@@ -293,12 +296,17 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
             "state-cache.json",
             "overrides.json",
             "trajectories.json",
+            "oar-wire.json",
+            "metrics.json",
+            "settings.json",
+            "logs.json",
+            "crashes.json",
         ]
     );
 
     let zip_bytes = std::fs::read(&exported.path).unwrap();
     let entries = parse_zip_archive(&zip_bytes);
-    assert_eq!(entries.len(), 7);
+    assert_eq!(entries.len(), 12);
 
     let forbidden = [live_secret, sk_token, "eyJhbGciOiJIUzI1NiJ9.SuperSecretPayload", ghp_token, plain_api_key];
     for (label, text) in [
@@ -343,7 +351,7 @@ fn ring_buffer_bounds_each_lane_at_512_and_truncates_oversized_payloads() {
                 time: 1_732_000_000_000 + i as i64,
                 lane,
                 kind: format!("{}-ev-{i}", lane.as_str()),
-                trace_id: Some(i as i64),
+                trace_id: Some(i.to_string()),
                 duration_us: Some(500),
                 summary: format!("event {i}"),
                 detail: if i == PER_LANE - 1 {
@@ -587,7 +595,7 @@ fn trajectory_inspector_covers_issue_workspace_and_orchestrator_with_voyage_toke
     r0.frame_type = "step_error".into();
     r0.agent_path = vec!["sub-1".into()];
     r0.raw = big_raw.into_bytes();
-    write_voyage_file(&dir.path().join("issues/records/sess-issue-1.jsonl"), "claude", "sess-issue-1", &[r0]);
+    write_voyage_file(&dir.path().join("records/sess-issue-1.jsonl"), "claude", "sess-issue-1", &[r0]);
 
     vibevalley_kit::rt::block_on(traj.step_async(
         "sess-ws-1",

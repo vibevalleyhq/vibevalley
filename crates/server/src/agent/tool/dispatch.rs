@@ -21,6 +21,12 @@ fn words_of(json: &str) -> Vec<Words> {
 static ORCHESTRATOR: LazyLock<Vec<Words>> = LazyLock::new(|| words_of(include_str!("../../../assets/tools/orchestrator.json")));
 static HELPER: LazyLock<Vec<Words>> = LazyLock::new(|| words_of(include_str!("../../../assets/tools/helper.json")));
 
+vibevalley_kit::mirror_enum!(
+    fn to_helper_run_mode(crate::runtime::RunMode) -> HelperRunMode {
+        Execution, Drafting, ReadOnlyAnswer, ReadOnlyReview, ReadOnlyCollaborator
+    }
+);
+
 impl ToolRegistry {
     pub fn helper_tools_wire(&self) -> Vec<ToolSpecWire> {
         self.helper_tools_for(None)
@@ -66,13 +72,7 @@ impl ToolRegistry {
 
     pub async fn session_mode_async(&self, session: &Session) -> HelperRunMode {
         let item = self.ctx.service.issue_for_session(&session.id).await.ok().flatten();
-        match self.runtime.session_engine().helper_mode_async(session, item.as_ref()).await {
-            crate::runtime::RunMode::Execution => HelperRunMode::Execution,
-            crate::runtime::RunMode::Drafting => HelperRunMode::Drafting,
-            crate::runtime::RunMode::ReadOnlyAnswer => HelperRunMode::ReadOnlyAnswer,
-            crate::runtime::RunMode::ReadOnlyReview => HelperRunMode::ReadOnlyReview,
-            crate::runtime::RunMode::ReadOnlyCollaborator => HelperRunMode::ReadOnlyCollaborator,
-        }
+        to_helper_run_mode(self.runtime.session_engine().helper_mode_async(session, item.as_ref()).await)
     }
 
     pub async fn call_helper_async(&self, session: Session, name: &str, args_json: &str) -> Result<String, String> {

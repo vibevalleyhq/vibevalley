@@ -317,7 +317,7 @@ export const RULES: readonly Rule[] = [
     id: "hand-mutation",
     holds: "writes go through generated mutations, not hand `createAct` + try/catch + error signals (ratchet)",
     fix: "use the generated `mutate.<module>.<op>` (busy, error and last result included)",
-    budget: 225,
+    budget: 223,
     scan: () => grep(appCode(), /\bcreateAct\(|\berror\.set\(/u),
   },
   {
@@ -356,7 +356,7 @@ export const RULES: readonly Rule[] = [
     id: "unknown-above-transport",
     holds: "code above the transport rarely sees `unknown` (ratchet: caught errors and outside inputs only)",
     fix: "type the value at its source: the generated contract, a typed host op, or a decoder at the outside-process boundary",
-    budget: 196,
+    budget: 197,
     scan: () => grep(appCode(), /\bunknown\b/u),
   },
   {

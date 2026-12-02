@@ -42,6 +42,10 @@ pub(super) fn merge_path_entries(existing: Option<&std::ffi::OsStr>, login: &std
 fn read_command_output_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Option<String> {
     use std::os::unix::process::CommandExt as _;
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "pre-Tokio macOS login shell PATH probe; reaped via read_child_stdout_with_timeout"
+    )]
     let mut child = std::process::Command::new(program)
         .args(args)
         .stdin(std::process::Stdio::null())
@@ -67,7 +71,7 @@ pub fn enter_bundle() {
     let exe = std::env::current_exe().ok();
     let bundle = exe.as_deref().and_then(Path::to_str).and_then(releases::bundle_of);
     if (bundle.is_some() || std::env::var_os("SHLVL").is_none())
-        && std::env::var_os("VIBEVALLEY_SKIP_LOGIN_PATH").is_none()
+        && !vibevalley_protocol::env::is_set("VIBEVALLEY_SKIP_LOGIN_PATH")
         && let Some(login_path) = resolve_login_shell_path(Duration::from_secs(2))
     {
         let merged = merge_path_entries(std::env::var_os("PATH").as_deref(), std::ffi::OsStr::new(&login_path));

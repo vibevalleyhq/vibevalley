@@ -14,6 +14,9 @@ disallowed-methods = [
   { path = "std::thread::sleep", reason = "Use `tokio::time::sleep` in async code; blocking OS boundaries must opt in with explicit `#[allow(clippy::disallowed_methods, reason = ...)]`." },
   { path = "flume::unbounded", reason = "Use `tokio::sync` channels (`mpsc`, `broadcast`, `watch`, `oneshot`) or `std::sync::mpsc`; `flume` is banned workspace-wide." },
   { path = "flume::bounded", reason = "Use `tokio::sync` channels (`mpsc`, `broadcast`, `watch`, `oneshot`) or `std::sync::mpsc`; `flume` is banned workspace-wide." },
+  { path = "tokio::process::Command::process_group", reason = "Only `crates/oar/src/process.rs` may call `process_group`; use `vibevalley_oar::spawn_in_process_group`." },
+  { path = "std::os::unix::process::CommandExt::process_group", reason = "Only `crates/oar/src/process.rs` may call `process_group`; macOS startup/updater OS boundaries must opt in with explicit `#[allow(clippy::disallowed_methods, reason = ...)]`." },
+  { path = "backon::ExponentialBuilder::new", reason = "Use `vibevalley_kit::core::RetryPolicy` instead of constructing `backon` builders directly outside `crates/kit`." },
 ]
 
 disallowed-types = [

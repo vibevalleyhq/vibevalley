@@ -89,7 +89,7 @@ impl DioramaView {
 
         let task = cx.background_executor().spawn(async move {
             let dir = crate::assets::diorama_dir();
-            match DioramaScene::load_async(&dir).await {
+            match DioramaScene::load(&dir).await {
                 Ok(scene) => SceneState::Ready(Box::new(scene)),
                 Err(error) => SceneState::Failed(error),
             }

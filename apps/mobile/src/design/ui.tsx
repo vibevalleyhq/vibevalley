@@ -5,6 +5,7 @@ import { t } from "@vibevalley/i18n";
 import { TACTILE_PRESS_CLASS } from "@vibevalley/protocol/ui";
 
 import type { IconName } from "../../design/icons";
+import { reportIgnored } from "../infra/logger";
 import { motionClass } from "../infra/motion";
 import { Icon } from "./Icon";
 import type { MobileLayout } from "./layout";
@@ -373,7 +374,7 @@ const MARKDOWN_CLASSES: TextViewClasses = {
 
 function openExternalLink(url: string): void {
   if (!/^https?:\/\//iu.test(url)) return;
-  void openUrl(url).catch(() => undefined);
+  void openUrl(url).catch((err) => reportIgnored("mobile.openUrl", err));
 }
 
 export function MarkdownText(props: {

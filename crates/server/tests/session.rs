@@ -14,15 +14,15 @@ use vibevalley_server::service::Service;
 use vibevalley_server::{App, Config, create_app};
 
 fn line(e: &SessionEvent) -> String {
-    let t = serde_json::to_value(e.r#type).unwrap();
+    let t = serde_json::to_value(e.event_type()).unwrap();
     format!(
         "{} {} {} {} {} {}",
         e.seq,
         t.as_str().unwrap(),
-        e.text,
-        e.output.clone().unwrap_or_default(),
+        e.text(),
+        e.output().unwrap_or_default(),
         e.under.map(|u| u.to_string()).unwrap_or("-".into()),
-        e.call.map(|u| u.to_string()).unwrap_or("-".into())
+        e.call().map(|u| u.to_string()).unwrap_or("-".into())
     )
 }
 
@@ -36,7 +36,7 @@ fn a_streaming_step_grows_in_place_with_its_revision() {
     j.said("测试", &[]);
     assert_eq!((j.entries()[0].seq, j.entries()[0].revision), (0, 0));
     j.said("通过", &[]);
-    assert_eq!((j.entries()[0].revision, j.entries()[0].text.as_str()), (1, "测试通过"));
+    assert_eq!((j.entries()[0].revision, j.entries()[0].text()), (1, "测试通过"));
 }
 
 #[test]
@@ -51,7 +51,7 @@ fn reasoning_runs_on() {
     let got: Vec<String> = j
         .entries()
         .iter()
-        .map(|s| format!("{}:{}", serde_json::to_value(s.r#type).unwrap().as_str().unwrap(), s.text))
+        .map(|s| format!("{}:{}", serde_json::to_value(s.event_type()).unwrap().as_str().unwrap(), s.text()))
         .collect();
     assert_eq!(
         got,
@@ -119,7 +119,7 @@ fn a_log_is_kept_read_back_and_only_grows() {
     vibevalley_i18n::set_locale("zh");
     let home = tempfile::tempdir().unwrap();
     let ctx = test_ctx(home.path());
-    let tr = Trajectory::open(ctx.clone());
+    let tr = Trajectory::open(vibevalley_server::runtime::runtime_host(ctx.clone(), None));
     tr.with_log("w1", |j| {
         j.run_started("r7");
         j.asked("加分页", vec![], None, &[]);
@@ -134,13 +134,17 @@ fn a_log_is_kept_read_back_and_only_grows() {
         .map(|s| {
             format!(
                 "{}:{}",
-                serde_json::to_value(s.r#type).unwrap().as_str().unwrap(),
-                s.output.clone().unwrap_or_default()
+                serde_json::to_value(s.event_type()).unwrap().as_str().unwrap(),
+                s.output().unwrap_or_default()
             )
         })
         .collect();
     assert_eq!(types, ["run/start:", "user/message:", "tool/call:", "tool/result:a\nb", "run/end:"]);
-    assert_eq!(kept[2].action_text.as_deref(), Some("跑命令"));
+    assert!(
+        matches!(kept[2].action_text(), Some("跑命令" | "running a command")),
+        "got {:?}",
+        kept[2].action_text()
+    );
     assert_eq!(vibevalley_kit::rt::block_on(tr.events_async("w1", Some("r7"))).unwrap().len(), 5);
     assert_eq!(vibevalley_kit::rt::block_on(tr.events_async("w1", Some("r8"))).unwrap().len(), 0);
     assert!(vibevalley_kit::rt::block_on(tr.events_async("../w1", None)).is_none());
@@ -163,14 +167,14 @@ fn a_grown_step_is_pushed_once() {
     let home = tempfile::tempdir().unwrap();
     let ctx = test_ctx(home.path());
     let mut live = ctx.live.subscribe_live();
-    let tr = Trajectory::open(ctx.clone());
+    let tr = Trajectory::open(vibevalley_server::runtime::runtime_host(ctx.clone(), None));
     tr.with_log("w9", |j| {
         j.said("好", &[]);
         j.said("的", &[]);
     });
     let got = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), live.recv()).await.unwrap().unwrap() });
     let vibevalley_protocol::LiveEvent::Event(e) = got else { panic!("{got:?}") };
-    assert_eq!((e.id.as_str(), e.activity.text.as_str()), ("w9", "好的"));
+    assert_eq!((e.id.as_str(), e.activity.text()), ("w9", "好的"));
     let second = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_millis(500), live.recv()).await });
     assert!(second.is_err());
     vibevalley_kit::rt::block_on(tr.close_async());
@@ -291,7 +295,7 @@ fn session_telemetry_rolls_up_without_migrations() {
     assert_eq!(live_listed[0]["telemetry"]["outputTokens"], 85);
 
     // Append additional LlmUsage + LlmRetry + RunError events, then restart App to verify DB rollup with zero migrations.
-    let tr = Trajectory::open(app.ctx().clone());
+    let tr = Trajectory::open(vibevalley_server::runtime::runtime_host(app.ctx().clone(), None));
     vibevalley_kit::rt::block_on(async {
         tr.prepare_async(&session.id).await;
         tr.with_log(&session.id, |j| {

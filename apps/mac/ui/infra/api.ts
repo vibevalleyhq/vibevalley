@@ -16,6 +16,7 @@ export interface UiFault {
   readonly bizCode?: BizErrorCode;
   readonly tag: ApiErrorKind | "Network" | "Client";
   readonly reason: string;
+  readonly traceId?: string;
   readonly next?: readonly Next[];
   readonly settings?: VoiceFix;
   readonly fix?: Missing;
@@ -44,13 +45,14 @@ export function faultOf(e: unknown): UiFault {
         ...(e.bizCode !== undefined ? { bizCode: e.bizCode } : {}),
         tag: e.tag,
         reason: e.reason,
+        ...(e.traceId ? { traceId: e.traceId } : {}),
         ...(e.error?.next ? { next: e.error.next } : {}),
         ...(e.error?.settings ? { settings: e.error.settings } : {}),
         ...(e.error?.fix ? { fix: e.error.fix } : {}),
         retryable,
       };
     }
-    return { tag: "Client", reason: e.reason, retryable };
+    return { tag: "Client", reason: e.reason, ...(e.traceId ? { traceId: e.traceId } : {}), retryable };
   }
   if (e instanceof ApiConnectionError) {
     return { tag: "Network", reason: e.message, retryable: true };

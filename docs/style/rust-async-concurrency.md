@@ -19,7 +19,7 @@
 
 在 `async fn` 处理器、Tokio 工作任务或异步回调内部不应调用 `rt::block_on`。阻塞工作线程会引发线程池饥饿，并在 `CurrentThread` 运行时上触发死锁或 panic。
 
-所有持有后台任务与订阅的服务端组件应提供原生异步关闭入口 `close_async(&self)`（见 [lib.rs](crates/server/src/lib.rs) 的 `Hub::close_async`、[event_bus.rs](crates/server/src/context/outbox.rs) 的 `EventBus::close_async` 与 `Subscription::close_async`、[mod.rs](crates/server/src/gateway/http/mod.rs) 的 `Listener::shutdown`、[repo/local.rs](crates/server/src/repo/local.rs) 的 `Repo::close_async`、[mod.rs](crates/server/src/issue/pull/mod.rs) 的 `Pulls::close_async`、[journal.rs](crates/server/src/runtime/session/journal.rs) 的 `Trajectories::close_async` 与 [mod.rs](crates/server/src/gateway/remote/mod.rs) 的 `Remote::close_async`）。只需在释放时触发取消的结构应直接持有 `CancellationToken::drop_guard()` 返回的 `DropGuard`，不手写仅调用 `cancel()` 的 `impl Drop`（如 `Hub` 与 [mcp_proxy.rs](crates/cli/src/machine_agent/mcp_proxy.rs) 的 `LocalMcpProxy`）。
+所有持有后台任务与订阅的服务端组件应提供原生异步关闭入口 `close_async(&self)`（见 [lib.rs](crates/server/src/lib.rs) 的 `Hub::close_async`、[event_bus.rs](crates/server/src/context/outbox.rs) 的 `EventBus::close_async` 与 `Subscription::close_async`、[mod.rs](crates/server/src/gateway/http/mod.rs) 的 `Listener::shutdown`、[repo/local.rs](crates/work/src/repo/local.rs) 的 `Repo::close_async`、[mod.rs](crates/server/src/issue/pull/mod.rs) 的 `Pulls::close_async`、[journal.rs](crates/execution/src/runtime/session/journal.rs) 的 `Trajectories::close_async` 与 [mod.rs](crates/server/src/gateway/remote/mod.rs) 的 `Remote::close_async`）。只需在释放时触发取消的结构应直接持有 `CancellationToken::drop_guard()` 返回的 `DropGuard`，不手写仅调用 `cancel()` 的 `impl Drop`（如 `Hub` 与 [mcp_proxy.rs](crates/cli/src/machine_agent/mcp_proxy.rs) 的 `LocalMcpProxy`）。
 
 ### `apps/mac/src` 零 `rt::handle`
 
@@ -109,7 +109,7 @@ GPUI 执行器（`cx.spawn`、`cx.background_spawn`、`background_executor().spa
 | `AsyncTeardownGate` | [gate/mod.rs](crates/kit/src/sync/gate/mod.rs) | `ARMED -> TERMINATING -> TERMINATED` 三态门 + `RollbackGuard`：并发调用不重复执行关闭闭包，正在关闭时不提前返回 `Ok`，失败或 unwind 时回滚 `ARMED` 并唤醒等待者 |
 | `AcpTurnMachine` | [turn_state.rs](crates/oar/src/acp/turn_state.rs) | 单字 `AtomicU64` 位压缩状态（`REPLAYING_BIT`、`ABORT_WANTED_BIT`、`DETACHED_BIT` 与低位 `in_flight`）：通过单一 `cas_update` 保证 `prompt` 完成、分离 `usage_update` 与 `abort`/`Cancel` 交错下 `TurnFinished` 精确触发一次且计数永不下溢 |
 | `SliceWakeGate` | [slice_wake.rs](crates/server/src/context/feed.rs) | 无锁全局提交 `seq`、6 域切片单调水位 `dirty_seqs: [AtomicI64; 6]`（`store_max` CAS 推进）与 `pending_mask: AtomicU8`（仅 `0 -> 非零` 触发 `Notify`），确保跨线程零丢失唤醒与切片序号永不倒退 |
-| `SessionGenerationTable` | [gen_table.rs](crates/server/src/runtime/session/gen_table.rs) | 互斥锁内原子递增分配 `generation` 并安装会话句柄，旧泵退出时调用 `remove_if_current(id, generation)` 校验代次，杜绝旧泵误逐新会话与句柄泄漏/双释放 |
+| `SessionGenerationTable` | [gen_table.rs](crates/execution/src/runtime/session/gen_table.rs) | 互斥锁内原子递增分配 `generation` 并安装会话句柄，旧泵退出时调用 `remove_if_current(id, generation)` 校验代次，杜绝旧泵误逐新会话与句柄泄漏/双释放 |
 
 ## 原生富内容离线程卸载
 

@@ -1946,9 +1946,94 @@ const noBlurDismiss = defineRule({
   },
 });
 
+const noEmptyCatchCallback = defineRule({
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Forbid silent `.catch(() => {})` / `.catch(() => undefined)` / `.catch(() => null)` callbacks; log via `reportIgnored(reason, err)`.",
+    },
+    messages: {
+      emptyCatch: says(
+        "silent `.catch(...)` swallows errors without logging",
+        "log via `.catch((err) => reportIgnored(reason, err))`",
+        "apps/mac/ui/infra/uiLogger.ts",
+      ),
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node: ESTree.CallExpression) {
+        const callee = node.callee;
+        if (callee.type !== "MemberExpression" || callee.computed || callee.property.type !== "Identifier" || callee.property.name !== "catch") {
+          return;
+        }
+        const arg = node.arguments[0];
+        if (!arg || arg.type !== "ArrowFunctionExpression" || arg.params.length > 0) {
+          return;
+        }
+        const body = arg.body;
+        const isSilent =
+          (body.type === "BlockStatement" && body.body.length === 0) ||
+          (body.type === "Identifier" && body.name === "undefined") ||
+          (body.type === "Literal" && body.value === null);
+        if (isSilent) {
+          context.report({ node: arg, messageId: "emptyCatch" });
+        }
+      },
+    };
+  },
+});
+
+const TONE_LITERALS = new Set(["water", "wheat", "leaf", "berry", "muted", "faint", "ok", "bad", "wait", "info", "neutral"]);
+
+const noEnumToneSwitch = defineRule({
+  meta: {
+    messages: {
+      toneSwitch: says(
+        "switching on a wire status or phase tag outside design/ to return tone literals duplicates ISSUE_STATUS_TONES / PHASE_TONES and drifts across desktop and mobile (#283)",
+        "read ISSUE_STATUS_TONES / PHASE_TONES / PHASE_SPECS from @vibevalley/protocol and map tones with a typed Record lookup",
+        "packages/protocol/src/session/shapes.gen.ts",
+      ),
+    },
+  },
+  create(context) {
+    const filename = context.filename.replaceAll("\\", "/");
+    if (filename.includes("/design/")) return {};
+    return {
+      SwitchStatement(node) {
+        const disc = node.discriminant;
+        const isTagOrStatus =
+          (disc.type === "MemberExpression" && disc.property.type === "Identifier" && disc.property.name === "_tag") ||
+          (disc.type === "Identifier" && (disc.name === "status" || disc.name === "phase"));
+        if (!isTagOrStatus) return;
+        let returnCount = 0;
+        for (const c of node.cases) {
+          if (c.consequent.length === 0) continue;
+          const first = c.consequent[0];
+          if (
+            first?.type === "ReturnStatement" &&
+            first.argument?.type === "Literal" &&
+            typeof first.argument.value === "string" &&
+            TONE_LITERALS.has(first.argument.value)
+          ) {
+            returnCount += 1;
+          } else {
+            return;
+          }
+        }
+        if (returnCount >= 3) {
+          context.report({ node, messageId: "toneSwitch" });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "vibevalley" },
   rules: {
+    "no-enum-tone-switch": noEnumToneSwitch,
+    "no-empty-catch-callback": noEmptyCatchCallback,
     "no-test-sleep": noTestSleep,
     "no-component-interval": noComponentInterval,
     "no-comment-divider": noCommentDivider,

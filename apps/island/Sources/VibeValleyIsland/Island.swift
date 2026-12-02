@@ -6,6 +6,9 @@ import AppKit
 import CoreText
 import IslandCore
 import SwiftUI
+import os
+
+private let islandLog = Logger(subsystem: "dev.vibevalley.island", category: "island")
 
 @MainActor
 final class IslandModel: ObservableObject {
@@ -165,6 +168,7 @@ final class IslandController {
   }
 
   private func openIssue(_ issue: String) {
+    islandLog.info("opening issue from island")
     print(openLine(issue: issue))
     fflush(stdout)
     setOpen(false)

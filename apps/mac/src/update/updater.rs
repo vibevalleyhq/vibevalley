@@ -327,7 +327,7 @@ impl Updater {
             .map(str::to_string)
             .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
         let plist_feed = plist.as_deref().and_then(releases::plist_update_feed);
-        let asked = std::env::var("VIBEVALLEY_UPDATE_FEED").ok();
+        let asked = vibevalley_protocol::env::var("VIBEVALLEY_UPDATE_FEED");
         let feed = feed_of(asked.as_deref(), plist_feed, bundle.is_some(), &version);
         let dir = crate::env::server_home().join("updates");
         Updater::new(version, bundle, dir, feed)
@@ -557,6 +557,10 @@ impl Updater {
             return fail(staged, FailureKind::Install, format!("{}: {e}", script.display()));
         }
         use std::os::unix::process::CommandExt as _;
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "macOS self-update swap helper must intentionally outlive the terminating app process"
+        )]
         let spawned = std::process::Command::new("/bin/sh")
             .arg(&script)
             .arg(std::process::id().to_string())

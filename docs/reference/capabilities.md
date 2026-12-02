@@ -381,6 +381,8 @@ MOSS Live 语音通话
 | `remote.pair.create` | 生成 5 分钟有效的一次性配对码与配对深链 | `/api/v1/remote/pair/create` | ✓ |   |   |   |
 | `remote.pair.exchange` | 用一次性配对码交换持久设备令牌 | `/api/v1/remote/pair/exchange` | ✓ | ✓ |   |   |
 | `remote.device.revoke` | 撤销一台已配对设备的访问令牌 | `/api/v1/remote/device/revoke` | ✓ |   |   |   |
+| `remote.device.rotate` | cap.op.remote.device.rotate | `/api/v1/remote/device/rotate` |   | ✓ |   |   |
+| `remote.media.sign` | cap.op.remote.media.sign | `/api/v1/remote/media/sign` | ✓ | ✓ |   |   |
 | `remote.whoami` | 查看当前调用者与已配对设备身份 | `/api/v1/remote/whoami` | ✓ | ✓ |   |   |
 
 ## machine

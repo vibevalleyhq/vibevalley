@@ -46,3 +46,80 @@ test("regression: two folders named alike keep their own sessions and issues, ma
   expect(detail(copy)?.openIssues).toBe(0);
   expect(detail(copy)?.activeSessions).toBe(0);
 });
+
+test("regression: workspace session with stale repo basename stays under its cwd root and worktree, never absorbed by same-named repo", () => {
+  const registered = "/Users/me/repos/vibevalley";
+  const mounted = "/Users/me/projects/vibevalley";
+  const mountedWt = "/Users/me/projects/vibevalley-alpha";
+  const vvRepos = [
+    { name: "vibevalley", path: registered },
+    { name: "vibevalley-2", path: mounted },
+  ] as unknown as VvRepo[];
+  const projects = [
+    {
+      id: 1,
+      name: "vibevalley",
+      path: registered,
+      initials: "V",
+      active: false,
+      attention: false,
+      terminals: 0,
+      branch: "main",
+      worktrees: [{ path: registered, branch: "main", main: true }],
+      tabs: [],
+    },
+    {
+      id: 2,
+      name: "vibevalley",
+      path: mounted,
+      initials: "V",
+      active: true,
+      attention: false,
+      terminals: 1,
+      branch: "main",
+      worktrees: [
+        { path: mounted, branch: "main", main: true },
+        { path: mountedWt, branch: "alpha", main: false },
+      ],
+      tabs: [{ id: 10, title: "Claude", active: true, kind: "chat" }],
+    },
+  ];
+  const sessionAtMounted = {
+    ...anySession(),
+    id: "w4",
+    repo: "vibevalley",
+    cwd: mounted,
+    freeUser: false,
+    orchestrator: false,
+    phase: { _tag: "working" },
+  } as unknown as ReturnType<typeof anySession>;
+  const sessionAtWt = {
+    ...anySession(),
+    id: "w5",
+    repo: "vibevalley",
+    cwd: mountedWt,
+    freeUser: false,
+    orchestrator: false,
+    phase: { _tag: "resting" },
+  } as unknown as ReturnType<typeof anySession>;
+
+  const tree = buildRepoTree({
+    projects,
+    vvRepos,
+    sessions: [sessionAtMounted, sessionAtWt],
+    issues: [],
+    gitWorktrees: undefined,
+    activePath: mounted,
+  });
+
+  const regNode = tree.find((r) => r.path === registered);
+  const mountedNode = tree.find((r) => r.path === mounted);
+  expect(regNode?.groups.map((g) => g.path)).toEqual([registered]);
+  expect(regNode?.groups[0]?.sessionRunning).toBe(false);
+  expect(regNode?.active).toBe(false);
+
+  expect(mountedNode?.groups.map((g) => g.path)).toEqual([mounted, mountedWt]);
+  expect(mountedNode?.groups[0]?.tabs.map((t) => t.id)).toEqual([10]);
+  expect(mountedNode?.groups[0]?.sessionRunning).toBe(true);
+  expect(mountedNode?.active).toBe(true);
+});

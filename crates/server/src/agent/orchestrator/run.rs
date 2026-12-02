@@ -36,7 +36,7 @@ impl<'a> Run<'a> {
     }
 
     async fn open_recorder_async(o: &Orchestrator, id: &str, model: Option<&str>) -> Option<vibevalley_oar::record::Recorder> {
-        let dir = o.home.join("records");
+        let dir = vibevalley_protocol::home::records_dir(&o.home);
         tokio::fs::create_dir_all(&dir).await.ok()?;
         let path = dir.join(format!("{id}.jsonl"));
         let id_owned = id.to_string();
@@ -57,7 +57,7 @@ impl<'a> Run<'a> {
             .trajectory()
             .events_async(&me.id, Some(&run))
             .await
-            .is_some_and(|steps| steps.iter().any(|step| step.r#type == SessionEventType::RunStart));
+            .is_some_and(|steps| steps.iter().any(|step| step.event_type() == SessionEventType::RunStart));
         let recorder = Self::open_recorder_async(o, &me.id, model).await;
         let r = Run {
             o,
@@ -116,7 +116,7 @@ impl<'a> Run<'a> {
             .trajectory()
             .events_async(&self.me.id, Some(&self.run))
             .await
-            .is_none_or(|events| !events.iter().any(|e| e.r#type == SessionEventType::UserMessage))
+            .is_none_or(|events| !events.iter().any(|e| e.event_type() == SessionEventType::UserMessage))
         {
             self.step(Step::Asked {
                 text: text.into(),

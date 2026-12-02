@@ -13,6 +13,6 @@ pub use auth::{
     MACHINE_AUTH_FILE, MachineAgentConfig, MachineAuthConfig, detect_platform, load_machine_auth, machine_auth_path, machine_ws_url, save_machine_auth,
 };
 pub use runner::MachineAgent;
-pub use runtime_probe::{build_runtime_registry, probe_runtime_summaries_async};
+pub use runtime_probe::{build_runtime_registry, probe_runtime_summaries};
 pub use transport::TransportSlot;
 pub use vibevalley_protocol::Secret;

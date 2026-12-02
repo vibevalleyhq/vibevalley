@@ -184,9 +184,51 @@ where
     Some(rx)
 }
 
+/// Enforces remote device `scope` for `Caller::Remote` requests (fail-closed).
+///
+/// - `RemotePairing` (unauthenticated pairing handshake) may call only `remote.pair.exchange`.
+/// - `SCOPE_REMOTE_MACHINE` (`"remote:runtime"`) may call only `remote.whoami` and `server.health.get`
+///   (in addition to `/api/v1/machine/ws` which is gated separately by `MachineAuth`).
+/// - `SCOPE_REMOTE_CLIENT` (`"remote:default"`) may call any endpoint whose `can` includes `Caller::Remote`.
+/// - Any empty, unknown, or mismatched principal/scope is rejected with `403 Forbidden`.
+pub(crate) fn check_remote_scope(ctx: &CallerContext, op: &str) -> Option<Envelope> {
+    if ctx.caller != vibevalley_protocol::Caller::Remote {
+        return None;
+    }
+    match &ctx.principal {
+        CallerPrincipal::RemotePairing => {
+            if op == "remote.pair.exchange" {
+                None
+            } else {
+                Some(refusal(BizCode::Forbidden, format!("{op} requires an authenticated remote device")))
+            }
+        }
+        CallerPrincipal::RemoteDevice { scope, .. } if scope == vibevalley_protocol::SCOPE_REMOTE_MACHINE => {
+            if matches!(op, "remote.whoami" | "remote.device.rotate" | "server.health.get") {
+                None
+            } else {
+                Some(refusal(BizCode::Forbidden, format!("remote scope `{scope}` does not permit {op}")))
+            }
+        }
+        CallerPrincipal::RemoteDevice { scope, .. } if scope == vibevalley_protocol::SCOPE_REMOTE_CLIENT => None,
+        CallerPrincipal::RemoteDevice { scope, .. } => Some(refusal(BizCode::Forbidden, format!("unknown remote scope `{scope}` for {op}"))),
+        CallerPrincipal::LocalOwner | CallerPrincipal::LocalAnonymous | CallerPrincipal::Connector { .. } => {
+            Some(refusal(BizCode::Forbidden, format!("invalid remote principal for {op}")))
+        }
+    }
+}
+
 pub(crate) fn check_can(ctx: &CallerContext, op: &str, spec: &vibevalley_protocol::Endpoint) -> Option<Envelope> {
-    (ctx.caller != vibevalley_protocol::Caller::User && !spec.can.contains(&ctx.caller))
-        .then(|| refusal(BizCode::Forbidden, format!("{op} is not for the {:?}", ctx.caller)))
+    if matches!(ctx.principal, CallerPrincipal::LocalAnonymous) {
+        if op == "server.health.get" {
+            return None;
+        }
+        return Some(refusal(BizCode::Forbidden, format!("{op} requires a local authentication token")));
+    }
+    if ctx.caller != vibevalley_protocol::Caller::User && !spec.can.contains(&ctx.caller) {
+        return Some(refusal(BizCode::Forbidden, format!("{op} is not for the {:?}", ctx.caller)));
+    }
+    check_remote_scope(ctx, op)
 }
 
 pub(crate) fn normalize_payload(spec: &vibevalley_protocol::Endpoint, payload: Value) -> Value {
@@ -247,22 +289,26 @@ where
     use tracing::Instrument as _;
     let is_debug = op.starts_with("debug.");
     let observer = (!is_debug).then_some(observer).flatten();
-    let envelope = async {
-        if !is_debug && let Some(gate) = fault_gate {
-            let delay = gate.delay_ms(op);
-            if delay > 0 {
-                tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+    let envelope = vibevalley_kit::trace::with_trace_id(
+        ctx.trace_id.clone(),
+        async {
+            if !is_debug && let Some(gate) = fault_gate {
+                let delay = gate.delay_ms(op);
+                if delay > 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+                }
             }
+            call.await
         }
-        call.await
-    }
-    .instrument(crate::log::request_span(op, ctx.trace_id))
-    .await;
+        .instrument(crate::log::request_span(op, &ctx.trace_id)),
+    )
+    .await
+    .with_trace_id(ctx.trace_id.clone());
     let duration_us = started.map_or(0, |t0| t0.elapsed().as_micros() as u64);
     if let Some(obs) = observer {
         obs.on_call_end(ctx, op, envelope.biz_code, duration_us);
     }
-    crate::log::record_call(op, ctx.trace_id, envelope.biz_code, duration_us);
+    crate::log::record_call(op, &ctx.trace_id, envelope.biz_code, duration_us);
     envelope
 }
 
@@ -303,6 +349,9 @@ where
     };
     if ctx.caller != Caller::User && !spec.can.contains(&ctx.caller) {
         return Err(refusal(BizCode::Forbidden, format!("{name} is not for the {:?}", ctx.caller)));
+    }
+    if !ctx.has_remote_client_scope() {
+        return Err(refusal(BizCode::Forbidden, format!("remote scope does not permit subscription {name}")));
     }
     let p = if payload.is_null() { Value::Object(Default::default()) } else { payload };
     macro_rules! sub {
@@ -386,7 +435,6 @@ pub(crate) struct GatewayMeta {
     pub(crate) fault_gate: Option<SharedFaultGate>,
     pub(crate) host_debug: Option<SharedHostDebug>,
     pub(crate) subs: SubscriptionRegistry,
-    pub(crate) next_trace_id: std::sync::atomic::AtomicU64,
 }
 
 impl GatewayMeta {
@@ -403,7 +451,6 @@ impl GatewayMeta {
             fault_gate,
             host_debug,
             subs: SubscriptionRegistry::with_counter(active_subscriptions),
-            next_trace_id: std::sync::atomic::AtomicU64::new(1),
         }
     }
 }
@@ -421,8 +468,8 @@ where
     F: for<'a> FnOnce(&'a T, &'a CallerContext, vibevalley_protocol::EndpointId, Value) -> BoxFuture<'a, Result<Value, ApiError>>,
     FN: for<'a> FnOnce(&'a T, NativeEndpointInput) -> BoxFuture<'a, Result<NativeEndpointOutput, ApiError>>,
 {
-    if ctx.trace_id == 0 {
-        ctx.trace_id = gw.next_trace_id.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if ctx.trace_id.trim().is_empty() || ctx.trace_id == "0" {
+        ctx.trace_id = vibevalley_protocol::new_trace_id();
     }
     let started = begin_observed(gw.observer.as_ref(), &ctx, op, &payload);
     run_observed_async(gw.observer.as_ref(), gw.fault_gate.as_ref(), &ctx, op, started, async {
@@ -447,4 +494,133 @@ where
         }
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vibevalley_protocol::{Caller, EndpointId, SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE};
+
+    fn remote_ctx(principal: CallerPrincipal) -> CallerContext {
+        CallerContext {
+            caller: Caller::Remote,
+            principal,
+            client: None,
+            trace_id: vibevalley_protocol::new_trace_id(),
+        }
+    }
+
+    #[test]
+    fn remote_scope_enforces_endpoint_allowlists_and_rejects_unknown_or_pairing() {
+        let issue_list = EndpointId::IssueList.spec();
+        let setting_update = EndpointId::SettingUpdate.spec();
+        let whoami = EndpointId::RemoteWhoami.spec();
+        let health = EndpointId::ServerHealthGet.spec();
+        let pair_exchange = EndpointId::RemotePairExchange.spec();
+
+        let client = remote_ctx(CallerPrincipal::RemoteDevice {
+            device_id: "dev-1".into(),
+            scope: SCOPE_REMOTE_CLIENT.into(),
+        });
+        assert!(check_can(&client, issue_list.op, issue_list).is_none());
+        assert!(check_can(&client, whoami.op, whoami).is_none());
+        // `setting.update` is `Caller::User`-only.
+        assert_eq!(
+            check_can(&client, setting_update.op, setting_update).unwrap().biz_code,
+            BizCode::Forbidden.code()
+        );
+
+        let machine = remote_ctx(CallerPrincipal::RemoteDevice {
+            device_id: "mach-1".into(),
+            scope: SCOPE_REMOTE_MACHINE.into(),
+        });
+        assert!(check_can(&machine, whoami.op, whoami).is_none());
+        assert!(check_can(&machine, health.op, health).is_none());
+        assert_eq!(check_can(&machine, issue_list.op, issue_list).unwrap().biz_code, BizCode::Forbidden.code());
+        assert_eq!(
+            check_can(&machine, setting_update.op, setting_update).unwrap().biz_code,
+            BizCode::Forbidden.code()
+        );
+
+        let pairing = remote_ctx(CallerPrincipal::RemotePairing);
+        assert!(check_can(&pairing, pair_exchange.op, pair_exchange).is_none());
+        assert_eq!(check_can(&pairing, issue_list.op, issue_list).unwrap().biz_code, BizCode::Forbidden.code());
+        assert_eq!(check_can(&pairing, whoami.op, whoami).unwrap().biz_code, BizCode::Forbidden.code());
+
+        let empty_scope = remote_ctx(CallerPrincipal::RemoteDevice {
+            device_id: "bad-1".into(),
+            scope: String::new(),
+        });
+        assert_eq!(check_can(&empty_scope, issue_list.op, issue_list).unwrap().biz_code, BizCode::Forbidden.code());
+
+        let unknown_scope = remote_ctx(CallerPrincipal::RemoteDevice {
+            device_id: "bad-2".into(),
+            scope: "remote:admin".into(),
+        });
+        assert_eq!(
+            check_can(&unknown_scope, issue_list.op, issue_list).unwrap().biz_code,
+            BizCode::Forbidden.code()
+        );
+    }
+
+    #[tokio::test]
+    async fn rpc_warn_log_includes_trace_id_under_info_filter_and_envelope_echoes_trace_id() {
+        use std::io::Write;
+        use std::sync::{Arc, Mutex};
+        use tracing::instrument::WithSubscriber as _;
+        use tracing_subscriber::EnvFilter;
+
+        #[derive(Clone, Default)]
+        struct BufWriter(Arc<Mutex<Vec<u8>>>);
+        impl Write for BufWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let buf = BufWriter::default();
+        let writer = buf.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_env_filter(EnvFilter::new("info"))
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+
+        let gw = GatewayMeta::new(GatewayPorts::default(), None, None, None, Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+        let ctx = CallerContext {
+            caller: Caller::User,
+            principal: CallerPrincipal::LocalOwner,
+            client: None,
+            trace_id: String::new(),
+        };
+
+        let env = dispatch_boundary_async(
+            &(),
+            &gw,
+            ctx,
+            "server.health.get",
+            serde_json::json!({}),
+            |_, _, _, _| {
+                Box::pin(async move {
+                    let active = vibevalley_kit::trace::current_trace_id();
+                    assert!(active.as_deref().is_some_and(vibevalley_protocol::is_valid_trace_id));
+                    tracing::warn!("simulated rpc warning for trace_id check");
+                    Ok(serde_json::json!({ "ok": true, "version": "test" }))
+                })
+            },
+            |_, _| Box::pin(async { Err(ApiError::new(BizCode::RouteNotFound, "unused")) }),
+        )
+        .with_subscriber(subscriber)
+        .await;
+
+        let trace_id = env.trace_id.as_deref().expect("envelope must echo traceId");
+        assert!(vibevalley_protocol::is_valid_trace_id(trace_id), "expected valid ULID, got {trace_id}");
+        let logs = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        assert!(logs.contains("simulated rpc warning for trace_id check"), "missing warn log: {logs}");
+        assert!(logs.contains(trace_id), "warn log must include trace_id {trace_id}, got: {logs}");
+    }
 }

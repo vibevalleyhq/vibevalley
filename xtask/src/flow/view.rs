@@ -9,11 +9,11 @@ use super::step::{ALL, Lane, Resource, Stage, StepId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum View {
-    /// The everyday gate: fast scoped checks, `rust-fmt` + scoped `rust-clippy` (no `rust-nextest`), desktop, mobile and docs.
+    /// The everyday gate: fast scoped checks, `rust-fmt` + scoped `rust-clippy` (no `rust-tests`), desktop, mobile and docs.
     Check,
     /// Fast scoped PR gate: `check` plus `deadcode`.
     Pr,
-    /// Full release gate: every gate step unscoped, full nextest profile (`default`), doctests, sandbox and all audits.
+    /// Full release gate: every gate step unscoped, full `cargo test`, doctests, sandbox and all audits.
     #[value(name = "release-check")]
     Release,
     /// What CI runs on Linux: no Rust compile and no native pages.
@@ -64,11 +64,8 @@ impl View {
     }
 
     /// The arguments a view passes to a parameterized atom.
-    pub fn args(self, id: StepId) -> Vec<String> {
-        match (self, id) {
-            (_, StepId::RustNextest) => vec!["default".to_owned()],
-            _ => Vec::new(),
-        }
+    pub fn args(self, _id: StepId) -> Vec<String> {
+        Vec::new()
     }
 
     /// The selected steps plus every step they depend on.
@@ -91,13 +88,13 @@ fn is_writer(id: StepId) -> bool {
     id.writes() && id.spec().lane != Lane::Fix
 }
 
-/// Fast-gate steps: the full gate minus `rust-nextest`, doctests, release binaries, heavy audits, stale-names, and deadcode.
+/// Fast-gate steps: the full gate minus `rust-tests`, doctests, release binaries, heavy audits, stale-names, and deadcode.
 fn is_fast_gate(id: StepId) -> bool {
     let spec = id.spec();
     let gate = !matches!(spec.lane, Lane::Fix | Lane::Site) && spec.stage != Stage::Slow && !is_writer(id);
     gate && !matches!(
         id,
-        StepId::RustNextest
+        StepId::RustTests
             | StepId::RustDoctest
             | StepId::BuildServerFake
             | StepId::BuildCli
@@ -128,7 +125,7 @@ mod tests {
         assert_eq!(pr_extra, [StepId::Deadcode].into_iter().collect());
         let release_extra: BTreeSet<_> = release.difference(&pr).copied().collect();
         let expected_release_extra: BTreeSet<_> = [
-            StepId::RustNextest,
+            StepId::RustTests,
             StepId::RustDoctest,
             StepId::BuildServerFake,
             StepId::BuildCli,
@@ -144,10 +141,9 @@ mod tests {
         .into_iter()
         .collect();
         assert_eq!(release_extra, expected_release_extra);
-        assert!(!check.contains(&StepId::RustNextest));
-        assert!(!pr.contains(&StepId::RustNextest));
-        assert!(release.contains(&StepId::RustNextest));
-        assert_eq!(View::Release.args(StepId::RustNextest), vec!["default"]);
+        assert!(!check.contains(&StepId::RustTests));
+        assert!(!pr.contains(&StepId::RustTests));
+        assert!(release.contains(&StepId::RustTests));
     }
 
     #[test]

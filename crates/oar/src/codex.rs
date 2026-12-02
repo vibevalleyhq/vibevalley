@@ -856,6 +856,9 @@ impl CodexDriver {
 }
 
 impl Driver for CodexDriver {
+    fn process_group_id(&self) -> Option<u32> {
+        self.shared.proc.pid()
+    }
     fn read_subagent<'a>(&'a self, thread_id: &'a str, turn_id: Option<&'a str>) -> BoxFuture<'a, Result<crate::SubagentSnapshot>> {
         Box::pin(async move {
             let reply = self
@@ -1267,6 +1270,7 @@ impl Runtime for CodexRuntime {
             }
             let recorder = crate::record::Recorder::start(record_file, ID, &thread_id, &opts.cwd, model.as_deref());
             let core = SessionCore::new(ID, &thread_id, recorder);
+            core.set_session_trace_id(opts.trace_id.clone());
             if opts.resume.is_some() {
                 core.resume_meter(&reply, "missing_codex_resume_baseline");
             }

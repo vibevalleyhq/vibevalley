@@ -5,9 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-vibevalley-git = { version = "0.1.0", path = "../../../../crates/git" }
+vibevalley-git = { workspace = true }
 vibevalley-kit = { workspace = true, features = ["db-sql"] }
-vibevalley-terminal = { version = "0.1.0", path = "../terminal" }
+vibevalley-terminal = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sea-orm = { workspace = true }

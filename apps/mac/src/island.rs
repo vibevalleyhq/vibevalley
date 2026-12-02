@@ -56,12 +56,12 @@ pub struct Island {
 
 impl Island {
     pub fn start(initial_settings: IslandSettings) -> Result<Option<(Self, tokio::sync::mpsc::Receiver<String>)>, String> {
-        if std::env::var_os("VIBEVALLEY_NO_ISLAND").is_some() {
+        if vibevalley_protocol::env::is_set("VIBEVALLEY_NO_ISLAND") {
             return Ok(None);
         }
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let candidates = [
-            std::env::var_os("VIBEVALLEY_ISLAND").map(PathBuf::from),
+            vibevalley_protocol::env::var_os("VIBEVALLEY_ISLAND").map(PathBuf::from),
             exe.parent().map(|p| p.join("VibeValleyIsland")),
             Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../island/.build/release/VibeValleyIsland")),
         ];

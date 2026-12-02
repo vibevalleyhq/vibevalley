@@ -167,6 +167,9 @@ impl Session for Child {
     fn resume_id(&self) -> Option<String> {
         self.inner.resume_id()
     }
+    fn process_group_id(&self) -> Option<u32> {
+        self.inner.process_group_id()
+    }
     fn status(&self) -> SessionStatus {
         self.inner.status()
     }

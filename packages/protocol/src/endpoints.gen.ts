@@ -336,6 +336,8 @@ export interface Handlers {
   readonly "remote.pair.create": () => Promise<T.RemotePairCode>;
   readonly "remote.pair.exchange": (a: T.RemotePairExchangeRequest) => Promise<T.RemotePairExchangeResult>;
   readonly "remote.device.revoke": (a: T.RemoteDeviceRevokeRequest) => Promise<void>;
+  readonly "remote.device.rotate": () => Promise<T.RemoteDeviceRotateResult>;
+  readonly "remote.media.sign": (a: T.RemoteMediaSignRequest) => Promise<T.RemoteMediaSignResult>;
   readonly "remote.whoami": () => Promise<T.RemoteWhoami>;
   readonly "machine.list": () => Promise<T.MachineInfo[]>;
   readonly "game.shop.list": () => Promise<T.FarmShopView>;
@@ -561,6 +563,8 @@ export interface OpTypes {
   readonly "remote.pair.create": { readonly input: undefined; readonly result: T.RemotePairCode };
   readonly "remote.pair.exchange": { readonly input: T.RemotePairExchangeRequest; readonly result: T.RemotePairExchangeResult };
   readonly "remote.device.revoke": { readonly input: T.RemoteDeviceRevokeRequest; readonly result: undefined };
+  readonly "remote.device.rotate": { readonly input: undefined; readonly result: T.RemoteDeviceRotateResult };
+  readonly "remote.media.sign": { readonly input: T.RemoteMediaSignRequest; readonly result: T.RemoteMediaSignResult };
   readonly "remote.whoami": { readonly input: undefined; readonly result: T.RemoteWhoami };
   readonly "machine.list": { readonly input: undefined; readonly result: T.MachineInfo[] };
   readonly "game.shop.list": { readonly input: undefined; readonly result: T.FarmShopView };
@@ -839,6 +843,8 @@ export const endpoints: readonly Endpoint[] = [
   { op: "remote.pair.create", about: [], input: undefined, result: S.RemotePairCode, can: ["user"] },
   { op: "remote.pair.exchange", about: [], input: S.RemotePairExchangeRequest, result: S.RemotePairExchangeResult, can: ["user", "remote"] },
   { op: "remote.device.revoke", about: ["id"], input: S.RemoteDeviceRevokeRequest, result: undefined, can: ["user"] },
+  { op: "remote.device.rotate", about: [], input: undefined, result: S.RemoteDeviceRotateResult, can: ["remote"] },
+  { op: "remote.media.sign", about: [], input: S.RemoteMediaSignRequest, result: S.RemoteMediaSignResult, can: ["user", "remote"] },
   { op: "remote.whoami", about: [], input: undefined, result: S.RemoteWhoami, can: ["user", "remote"] },
   { op: "machine.list", about: [], input: undefined, result: z.array(S.MachineInfo), can: ["user", "remote"] },
   { op: "game.shop.list", about: [], input: undefined, result: S.FarmShopView, can: ["user", "remote"] },

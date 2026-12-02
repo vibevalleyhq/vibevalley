@@ -281,7 +281,6 @@ struct ChunkAggregator {
     completed: BTreeMap<usize, Option<String>>,
     committed: String,
     last_error: Option<String>,
-    succeeded: usize,
 }
 
 impl ChunkAggregator {
@@ -289,7 +288,6 @@ impl ChunkAggregator {
         match outcome {
             Ok(text) => {
                 let clean = text.trim().to_string();
-                self.succeeded += 1;
                 self.completed.insert(seq, (!clean.is_empty()).then_some(clean));
             }
             Err(err) => {
@@ -311,7 +309,7 @@ impl ChunkAggregator {
     }
 
     fn finish(self) -> Result<String, String> {
-        if self.succeeded == 0
+        if self.committed.trim().is_empty()
             && let Some(err) = self.last_error
         {
             return Err(err);
@@ -383,8 +381,14 @@ async fn run(voice: SharedLiveVoice, stop_capture: CancellationToken, abort: Can
 
     match setup {
         Setup::Cancelled => Ok(()),
-        Setup::Chunked(lease) => run_chunked(lease, voice, stop_capture, abort).await,
-        Setup::Stream(lease, line) => run_stream(lease, line, voice, stop_capture, abort).await,
+        Setup::Chunked(lease) => {
+            tracing::info!("MOSS ASR dictation routed to chunked /audio/transcriptions");
+            run_chunked(lease, voice, stop_capture, abort).await
+        }
+        Setup::Stream(lease, line) => {
+            tracing::info!("MOSS ASR dictation routed to MOSS Live realtime stream");
+            run_stream(lease, line, voice, stop_capture, abort).await
+        }
     }
 }
 
@@ -619,6 +623,9 @@ async fn run_chunked_with<A: CaptureAudio, H: ChunkHooks>(
             () = stop_capture.cancelled() => break,
             Some(joined) = in_flight.join_next(), if !in_flight.is_empty() => {
                 if let Ok((seq, outcome)) = joined {
+                    if let Err(ref err) = outcome {
+                        tracing::warn!(seq, error = %err, "MOSS ASR chunk transcription failed");
+                    }
                     let (committed, partial) = aggregator.record(seq, outcome);
                     hooks.on_transcript(committed, partial);
                 }
@@ -696,6 +703,9 @@ async fn run_chunked_with<A: CaptureAudio, H: ChunkHooks>(
             }
             Some(joined) = in_flight.join_next() => {
                 if let Ok((seq, outcome)) = joined {
+                    if let Err(ref err) = outcome {
+                        tracing::warn!(seq, error = %err, "MOSS ASR chunk transcription failed");
+                    }
                     let (committed, partial) = aggregator.record(seq, outcome);
                     hooks.on_transcript(committed, partial);
                 }
@@ -1042,6 +1052,12 @@ mod tests {
         let mut failed_all = ChunkAggregator::default();
         failed_all.record(0, Err("network down".into()));
         assert_eq!(failed_all.finish().unwrap_err(), "network down");
+
+        // An empty silent chunk followed by a failing speech chunk still surfaces the error.
+        let mut empty_then_fail = ChunkAggregator::default();
+        empty_then_fail.record(0, Ok(String::new()));
+        empty_then_fail.record(1, Err("model rejected".into()));
+        assert_eq!(empty_then_fail.finish().unwrap_err(), "model rejected");
     }
 
     struct ScriptedCapture {

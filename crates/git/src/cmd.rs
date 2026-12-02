@@ -4,12 +4,18 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 pub(crate) use vibevalley_kit::rt::block_on;
 
 use crate::{GitError, Result};
+
+/// Default timeout for local git subprocesses.
+pub const DEFAULT_GIT_TIMEOUT: Duration = Duration::from_secs(120);
+/// Extended timeout for network-bound git subprocesses (`clone`, `fetch`, `pull`, `push`, `ls-remote`).
+pub const NETWORK_GIT_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Variables that would redirect git away from the repository at `cwd`.
 const REPO_OVERRIDES: &[&str] = &[
@@ -46,10 +52,16 @@ pub(crate) struct Cmd<'a> {
     stdin: Option<Vec<u8>>,
     read_only: bool,
     user_facing: bool,
+    timeout: Duration,
 }
 
 impl<'a> Cmd<'a> {
     pub fn new(cwd: &'a Path, subcommand: &str) -> Self {
+        let timeout = if matches!(subcommand, "clone" | "fetch" | "pull" | "push" | "ls-remote") {
+            NETWORK_GIT_TIMEOUT
+        } else {
+            DEFAULT_GIT_TIMEOUT
+        };
         Cmd {
             cwd,
             args: vec![subcommand.into()],
@@ -57,7 +69,14 @@ impl<'a> Cmd<'a> {
             stdin: None,
             read_only: false,
             user_facing: false,
+            timeout,
         }
+    }
+
+    #[cfg(test)]
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     pub fn arg(mut self, arg: impl AsRef<OsStr>) -> Self {
@@ -141,17 +160,30 @@ impl<'a> Cmd<'a> {
             }
         })?;
 
-        // Write stdin concurrently so git cannot deadlock when stdout fills before stdin EOF.
+        let label = self.label();
+        let timeout = self.timeout;
         let stdin_pipe = child.stdin.take();
         let stdin_data = self.stdin;
-        let write_stdin = async move {
-            if let (Some(mut pipe), Some(data)) = (stdin_pipe, stdin_data) {
-                let _ = pipe.write_all(&data).await;
-                let _ = pipe.shutdown().await;
+        let run = async move {
+            // Write stdin concurrently so git cannot deadlock when stdout fills before stdin EOF.
+            let write_stdin = async move {
+                if let (Some(mut pipe), Some(data)) = (stdin_pipe, stdin_data) {
+                    let _ = pipe.write_all(&data).await;
+                    let _ = pipe.shutdown().await;
+                }
+            };
+            let ((), wait_out) = tokio::join!(write_stdin, child.wait_with_output());
+            wait_out
+        };
+        let out = match tokio::time::timeout(timeout, run).await {
+            Ok(res) => res.map_err(|e| GitError::Io(e.to_string()))?,
+            Err(_) => {
+                return Err(GitError::Command {
+                    command: label,
+                    stderr: format!("timed out after {}ms", timeout.as_millis()),
+                });
             }
         };
-        let ((), wait_out) = tokio::join!(write_stdin, child.wait_with_output());
-        let out = wait_out.map_err(|e| GitError::Io(e.to_string()))?;
 
         Ok(Output {
             // Killed by a signal: report as a generic failure.
@@ -202,4 +234,25 @@ pub(crate) fn nul_list<P: AsRef<Path>>(paths: &[P]) -> Vec<u8> {
 
 pub(crate) fn split_nul(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
     bytes.split(|b| *b == 0).filter(|part| !part.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn git_cmd_enforces_timeout() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = Cmd::new(dir.path(), "-c")
+            .args(["alias.slow=!sleep 5", "slow"])
+            .timeout(Duration::from_millis(80))
+            .output_async()
+            .await
+            .err()
+            .expect("slow git command must time out");
+        assert!(
+            matches!(err, GitError::Command { ref stderr, .. } if stderr.contains("timed out")),
+            "unexpected error: {err}"
+        );
+    }
 }

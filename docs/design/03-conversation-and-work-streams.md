@@ -17,7 +17,7 @@
 底部消息输入框实现于 `apps/mac/ui/features/channel/views/Composer.tsx` 及其模型文件 `commands.ts`、`composing.ts`、`mentions.ts`：
 
 - **斜杠命令（`/`）**：输入行首键入 `/` 即刻展开结构化指令浮层（`z-20`），支持上下方向键与 `Enter` 选中插入或执行本地快捷工作流。
-- **精确 `@` 提及引擎**：候选浮窗用 `apps/mac/ui/features/channel/model/mentions.ts` 的前导断言（`(?<![\p{Script=Latin}\p{N}_@])`，与服务端 `crates/server/src/channel/words.rs` 认提及的规则一致）。邮箱写法（如 `a@b.com`）中的 `@` 不会误触发提及浮窗，而中文词尾紧接 `@` 仍可正常激活候选帮工/档案弹窗，使中文输入无需强迫前置空格。
+- **精确 `@` 提及引擎**：候选浮窗用 `apps/mac/ui/features/channel/model/mentions.ts` 的前导断言（`(?<![\p{Script=Latin}\p{N}_@])`，与服务端 `crates/work/src/channel/words.rs` 认提及的规则一致）。邮箱写法（如 `a@b.com`）中的 `@` 不会误触发提及浮窗，而中文词尾紧接 `@` 仍可正常激活候选帮工/档案弹窗，使中文输入无需强迫前置空格。
 - **拖拽与粘贴附件去重**：支持文件/截图直接拖放进输入栏和系统剪贴板图像粘贴，上传后基于 SHA-256 去重并以 `AttachmentTile` 挂接在草稿栏上方。
 - **键盘发送与引用退出**：`Enter` 发送、`Shift+Enter` 换行；处于空输入栏按方向上键（`up`）直接进入「编辑上一条消息」；按 `Esc` 退出引用回复态。
 

@@ -15,7 +15,7 @@ use vibevalley_protocol::{
     MachineWireFrame, Millis, RuntimeCapability,
 };
 
-use super::types::{Machine, MachineDescriptor, MachinePlatform as RtPlatform, MachineStatus as RtStatus};
+use super::types::{Machine, MachineDescriptor};
 use vibevalley_oar::BoxFuture;
 use vibevalley_oar::core::{EVENT_SUBSCRIBER_CAPACITY, HISTORY_LIMIT, RECORD_HISTORY_LIMIT, RECORD_SUBSCRIBER_CAPACITY, StatusFold};
 use vibevalley_oar::{
@@ -63,23 +63,6 @@ fn resolve_dispatch_meta(meta: Option<RemoteDispatchMeta>, mcp_servers: &[McpSer
         }
     }
     resolved
-}
-
-fn to_rt_platform(platform: MachinePlatform) -> RtPlatform {
-    match platform {
-        MachinePlatform::Macos => RtPlatform::Macos,
-        MachinePlatform::Linux => RtPlatform::Linux,
-        MachinePlatform::Container => RtPlatform::Container,
-        MachinePlatform::Other => RtPlatform::Other,
-    }
-}
-
-fn to_rt_status(status: MachineStatus) -> RtStatus {
-    match status {
-        MachineStatus::Online => RtStatus::Online,
-        MachineStatus::Offline => RtStatus::Offline,
-        MachineStatus::Draining => RtStatus::Draining,
-    }
 }
 
 fn capabilities_from_summary(summary: &MachineRuntimeSummary) -> Capabilities {
@@ -296,7 +279,7 @@ impl RemoteMachineInner {
         sender.try_send(frame).map_err(|_| format!("machine `{}` link closed", self.machine_id))
     }
 
-    pub(crate) async fn send_frame_async(&self, frame: MachineWireFrame) -> Result<(), String> {
+    pub(crate) async fn send_frame(&self, frame: MachineWireFrame) -> Result<(), String> {
         let sender = self
             .link
             .lock()
@@ -309,10 +292,10 @@ impl RemoteMachineInner {
             .map_err(|_| format!("machine `{}` link closed", self.machine_id))
     }
 
-    async fn send_rpc_async(&self, request_id: String, frame: MachineWireFrame, timeout: Duration) -> Result<PendingReply, String> {
+    async fn send_rpc(&self, request_id: String, frame: MachineWireFrame, timeout: Duration) -> Result<PendingReply, String> {
         let (tx, rx) = oneshot::channel();
         self.pending.lock().insert(request_id.clone(), tx);
-        if let Err(err) = self.send_frame_async(frame).await {
+        if let Err(err) = self.send_frame(frame).await {
             self.pending.lock().remove(&request_id);
             return Err(err);
         }
@@ -406,8 +389,8 @@ impl RemoteMachineInner {
         MachineDescriptor {
             machine_id: self.machine_id.clone(),
             label: meta.name.clone(),
-            platform: to_rt_platform(meta.platform),
-            status: to_rt_status(meta.status),
+            platform: meta.platform,
+            status: meta.status,
             ephemeral: meta.ephemeral,
             local: false,
         }
@@ -600,7 +583,7 @@ impl Runtime for RemoteRuntime {
             });
 
             let timeout = opts.request_timeout.unwrap_or(DEFAULT_RPC_TIMEOUT);
-            let reply = match self.machine.send_rpc_async(request_id, frame, timeout).await {
+            let reply = match self.machine.send_rpc(request_id, frame, timeout).await {
                 Ok(reply) => reply,
                 Err(err) => {
                     self.machine.sessions.lock().remove(&session_id);
@@ -812,7 +795,7 @@ impl RemoteSessionInner {
         );
     }
 
-    async fn send_input_async(
+    async fn send_input(
         &self,
         kind: MachineInputKind,
         text: Option<String>,
@@ -844,11 +827,7 @@ impl RemoteSessionInner {
             model,
             effort,
         });
-        let reply = self
-            .machine
-            .send_rpc_async(request_id, frame, DEFAULT_RPC_TIMEOUT)
-            .await
-            .map_err(AgentError::Io)?;
+        let reply = self.machine.send_rpc(request_id, frame, DEFAULT_RPC_TIMEOUT).await.map_err(AgentError::Io)?;
         match reply {
             PendingReply::SessionAck(ack) if ack.ok => Ok(input_id),
             PendingReply::SessionAck(ack) => Err(AgentError::Rejected(ack.error.unwrap_or_else(|| "remote rejected input".into()))),
@@ -858,7 +837,7 @@ impl RemoteSessionInner {
         }
     }
 
-    async fn send_respond_async(&self, target_id: &str, allow: bool, answer: Option<String>) -> OarResult<()> {
+    async fn send_respond(&self, target_id: &str, allow: bool, answer: Option<String>) -> OarResult<()> {
         let frame = MachineWireFrame::MachineSessionRespond(MachineSessionRespond {
             request_id: format!("resp_{}", uuid::Uuid::new_v4().simple()),
             session_id: self.session_id.clone(),
@@ -866,7 +845,7 @@ impl RemoteSessionInner {
             allow,
             answer,
         });
-        self.machine.send_frame_async(frame).await.map_err(AgentError::Io)
+        self.machine.send_frame(frame).await.map_err(AgentError::Io)
     }
 }
 
@@ -904,7 +883,7 @@ impl Session for RemoteSession {
                     });
                 }
             };
-            match self.inner.send_input_async(kind, text, None, None, Some(input_id)).await {
+            match self.inner.send_input(kind, text, None, None, Some(input_id)).await {
                 Ok(effective_input_id) => Ok(ControlOutcome {
                     action,
                     status: ControlStatus::Accepted,
@@ -983,7 +962,7 @@ impl Session for RemoteSession {
     fn prompt(&self, content: Vec<ContentBlock>) -> BoxFuture<'_, OarResult<()>> {
         Box::pin(async move {
             self.inner
-                .send_input_async(MachineInputKind::Prompt, Some(render_content(&content)), None, None, None)
+                .send_input(MachineInputKind::Prompt, Some(render_content(&content)), None, None, None)
                 .await?;
             Ok(())
         })
@@ -992,7 +971,7 @@ impl Session for RemoteSession {
     fn steer(&self, content: Vec<ContentBlock>) -> BoxFuture<'_, OarResult<()>> {
         Box::pin(async move {
             self.inner
-                .send_input_async(MachineInputKind::Steer, Some(render_content(&content)), None, None, None)
+                .send_input(MachineInputKind::Steer, Some(render_content(&content)), None, None, None)
                 .await?;
             Ok(())
         })
@@ -1001,7 +980,7 @@ impl Session for RemoteSession {
     fn queue(&self, content: Vec<ContentBlock>) -> BoxFuture<'_, OarResult<()>> {
         Box::pin(async move {
             self.inner
-                .send_input_async(MachineInputKind::Queue, Some(render_content(&content)), None, None, None)
+                .send_input(MachineInputKind::Queue, Some(render_content(&content)), None, None, None)
                 .await?;
             Ok(())
         })
@@ -1009,7 +988,7 @@ impl Session for RemoteSession {
 
     fn abort(&self) -> BoxFuture<'_, OarResult<()>> {
         Box::pin(async move {
-            self.inner.send_input_async(MachineInputKind::Abort, None, None, None, None).await?;
+            self.inner.send_input(MachineInputKind::Abort, None, None, None, None).await?;
             Ok(())
         })
     }
@@ -1021,7 +1000,7 @@ impl Session for RemoteSession {
                 PermissionDecision::AllowAlways => (true, Some("always".into())),
                 PermissionDecision::Deny { message } => (false, message),
             };
-            self.inner.send_respond_async(request_id, allow, answer).await
+            self.inner.send_respond(request_id, allow, answer).await
         })
     }
 
@@ -1033,14 +1012,14 @@ impl Session for RemoteSession {
                 InteractionDecision::Custom { text } => (true, Some(text)),
                 InteractionDecision::Cancel => (false, None),
             };
-            self.inner.send_respond_async(request_id, allow, answer).await
+            self.inner.send_respond(request_id, allow, answer).await
         })
     }
 
     fn set_config<'a>(&'a self, model: Option<&'a str>, effort: Option<&'a str>, _permission_mode: Option<PermissionMode>) -> BoxFuture<'a, OarResult<()>> {
         Box::pin(async move {
             self.inner
-                .send_input_async(MachineInputKind::SetConfig, None, model.map(String::from), effort.map(String::from), None)
+                .send_input(MachineInputKind::SetConfig, None, model.map(String::from), effort.map(String::from), None)
                 .await?;
             Ok(())
         })
@@ -1051,7 +1030,7 @@ impl Session for RemoteSession {
             if !self.mark_disposed() {
                 return;
             }
-            let _ = self.inner.machine.send_frame_async(self.dispose_frame()).await;
+            let _ = self.inner.machine.send_frame(self.dispose_frame()).await;
             self.finish_disposal();
         })
     }

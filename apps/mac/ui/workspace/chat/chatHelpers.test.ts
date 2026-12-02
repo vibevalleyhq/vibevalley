@@ -76,7 +76,15 @@ describe("draft persistence helpers", () => {
 describe("computeDeniedToolSeqs & computeTurnDurations", () => {
   test("marks tool calls denied by permission/resolved", () => {
     const denied = computeDeniedToolSeqs([
-      { seq: 1, revision: 1, time: 1_000, type: "permission/resolved", tool: "Bash", text: "nope", ok: false },
+      {
+        seq: 1,
+        revision: 1,
+        time: 1_000,
+        type: "permission/resolved",
+        permission: { requestId: "req-1", tool: "Bash", summary: "run bash" },
+        text: "nope",
+        ok: false,
+      },
       { seq: 2, revision: 1, time: 2_000, type: "tool/call", tool: "Bash", text: "Bash", ok: false },
       { seq: 3, revision: 1, time: 3_000, type: "tool/call", tool: "Read", text: "Read", ok: false },
     ]);

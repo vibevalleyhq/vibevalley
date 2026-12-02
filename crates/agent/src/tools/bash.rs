@@ -101,19 +101,16 @@ impl TypedTool for Bash {
             let cancel = ctx.cancel.clone();
             let on_update = ctx.on_update.clone();
 
-            let mut child = Command::new("/bin/bash")
-                .arg("-c")
+            let mut cmd = Command::new("/bin/bash");
+            cmd.arg("-c")
                 // Merge stderr into stdout for the entire script, not just the final command.
                 .arg(format!("exec 2>&1\n{command}"))
                 .current_dir(&cwd)
                 .envs(env)
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .kill_on_drop(true)
-                .process_group(0)
-                .spawn()
-                .map_err(|e| e.to_string())?;
+                .stderr(Stdio::null());
+            let mut child = vibevalley_oar::spawn_in_process_group(&mut cmd).map_err(|e| e.to_string())?;
 
             let pid = child.id();
             let mut guard = ProcessGroupGuard::new(pid);

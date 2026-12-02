@@ -1,10 +1,10 @@
 # 爆炸半径支点验证（Blast Radius）
 
-评审跨 `crates/protocol`、`crates/server/src/service/`、数据库迁移或 Rust ↔ TS 桥的小而险改动时，拒收泛泛的影响面长文；只要求定位并证明**「让本次改动安全的唯一核心事实（安全支点）」**。
+评审跨 `crates/protocol`、`crates/store-sql/src/service/`、数据库迁移或 Rust ↔ TS 桥的小而险改动时，拒收泛泛的影响面长文；只要求定位并证明**「让本次改动安全的唯一核心事实（安全支点）」**。
 
 ## 什么时候用
 
-- 改动触及 `crates/protocol/src/contract/`、数据库表结构与迁移（`crates/server/src/db/`）、`crates/server/src/service/`、HTTP `v1` 路由或 Rust ↔ TS 桥（`crates/server/src/gateway/bridge/`、`packages/protocol/`）。
+- 改动触及 `crates/protocol/src/contract/`、数据库表结构与迁移（`crates/store-sql/src/db/`）、`crates/store-sql/src/service/`、HTTP `v1` 路由或 Rust ↔ TS 桥（`crates/server/src/gateway/bridge/`、`packages/protocol/`）。
 - 改动行数不多但牵动多端或多层，凭肉眼读 diff 无法确认是否漏改调用方。
 
 ## 五级确定性阶梯

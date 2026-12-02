@@ -144,20 +144,21 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
       spent: { tokens: 1200, cny: 0.12 },
     },
   ];
+  const readToolCall: Extract<SessionEvent, { type: "tool/call" }> = {
+    seq: 2,
+    revision: 1,
+    time: SCENARIO_NOW - 450_000,
+    type: "tool/call",
+    run: "r1",
+    action: "read_file",
+    tool: "read",
+    input: "IssueDetail.tsx",
+    actionText: "Read IssueDetail.tsx",
+    text: "",
+  };
   const events: SessionEvent[] = [
     { seq: 1, revision: 1, time: SCENARIO_NOW - 490_000, type: "run/start", run: "r1", text: "" },
-    {
-      seq: 2,
-      revision: 1,
-      time: SCENARIO_NOW - 450_000,
-      type: "tool/call",
-      run: "r1",
-      action: "read_file",
-      tool: "read",
-      input: "IssueDetail.tsx",
-      actionText: "Read IssueDetail.tsx",
-      text: "",
-    },
+    readToolCall,
     { seq: 3, revision: 1, time: SCENARIO_NOW - 440_000, type: "tool/result", run: "r1", call: 2, output: "ok", ok: true, text: "" },
     { seq: 4, revision: 1, time: SCENARIO_NOW - 210_000, type: "assistant/message", run: "r1", text: "Implemented unified stream" },
     { seq: 5, revision: 1, time: SCENARIO_NOW - 200_000, type: "run/end", run: "r1", text: "" },
@@ -177,7 +178,7 @@ test("IssueDetail merges milestones, discussion messages, and expandable per-run
   fake.respond("issue.run.list", runs);
   fake.respond("issue.conversation.get", channel.id);
   fake.respond("channel.message.list", messages);
-  const shownEvents1: SessionEvent[] = [{ ...events[1], output: "ok", ok: true }, events[3]];
+  const shownEvents1: SessionEvent[] = [{ ...readToolCall, output: "ok", ok: true }, events[3]];
   fake.respond("session.event.list", {
     events,
     hasMore: false,

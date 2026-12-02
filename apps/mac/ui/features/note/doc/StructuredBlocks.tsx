@@ -67,6 +67,7 @@ type PageBreakBlockData = Extract<DocBlock, { type: "pageBreak" }>;
 
 const menuPopupClass = `min-w-44 gap-0.5 rounded-lg border border-line-strong bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
 import { menuRowClass } from "../../../design/MenuRow";
+import { reportIgnored } from "../../../infra/uiLogger";
 
 export function ToggleBlockView(props: {
   readonly block: ToggleBlockData;
@@ -291,7 +292,7 @@ export function CodeBlockView(props: {
         toast(t("web.base.rich.copied"));
         copyTimer(() => copied.set(false), 1400);
       })
-      .catch(() => {});
+      .catch((err) => reportIgnored("structuredBlock.op", err));
   };
 
   return (

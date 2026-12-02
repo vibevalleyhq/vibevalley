@@ -184,7 +184,7 @@ pub fn merge_session_telemetry_usage(dst: &mut SessionTelemetry, tok: &EventToke
 /// Applies one trajectory [`SessionEvent`] onto a [`SessionTelemetry`] accumulator.
 pub fn apply_session_telemetry(dst: &mut SessionTelemetry, event: &SessionEvent) -> bool {
     let mut touched = false;
-    match event.r#type {
+    match event.event_type() {
         SessionEventType::LlmRetry => {
             dst.llm_retries += 1;
             touched = true;
@@ -195,7 +195,7 @@ pub fn apply_session_telemetry(dst: &mut SessionTelemetry, event: &SessionEvent)
         }
         _ => {}
     }
-    if let Some(tok) = &event.tokens {
+    if let Some(tok) = event.tokens() {
         merge_session_telemetry_usage(dst, tok);
         touched = true;
     }
@@ -864,58 +864,59 @@ mod tests {
 
     #[test]
     fn fold_session_telemetry_aggregates_usage_context_retries_and_errors() {
-        let base_event = |seq: i64, r#type: SessionEventType| SessionEvent {
-            seq,
-            revision: 1,
-            time: seq * 1000,
-            r#type,
-            run: Some("r1".into()),
-            call: None,
-            under: None,
-            thread_id: None,
-            text: String::new(),
-            action: None,
-            action_text: None,
-            tool: None,
-            input: None,
-            output: None,
-            ok: None,
-            tokens: None,
-            connection: None,
-            permission: None,
-            interaction: None,
-            interaction_resolution: None,
-            attachments: None,
-            fix: None,
-            send_key: None,
+        let base_event = |seq: i64, r#type: SessionEventType| {
+            let mut ev = SessionEvent::new(
+                seq,
+                1,
+                seq * 1000,
+                vibevalley_protocol::SessionEventKind::from_type_and_text(r#type, String::new()),
+            );
+            ev.run = Some("r1".into());
+            ev
         };
 
         assert_eq!(fold_session_telemetry(&[base_event(1, SessionEventType::UserMessage)]), None);
 
-        let mut u1 = base_event(2, SessionEventType::LlmUsage);
-        u1.tokens = Some(EventTokens {
-            input: 10_000,
-            cache_read: 4_000,
-            output: 1_200,
-            cache_write: Some(500),
-            reasoning: Some(300),
-            context_used: Some(14_000),
-            context_window: Some(200_000),
-            cost_micros: None,
-        });
+        let mut u1 = SessionEvent::new(
+            2,
+            1,
+            2000,
+            vibevalley_protocol::SessionEventKind::LlmUsage {
+                text: String::new(),
+                tokens: Some(EventTokens {
+                    input: 10_000,
+                    cache_read: 4_000,
+                    output: 1_200,
+                    cache_write: Some(500),
+                    reasoning: Some(300),
+                    context_used: Some(14_000),
+                    context_window: Some(200_000),
+                    cost_micros: None,
+                }),
+            },
+        );
+        u1.run = Some("r1".into());
         let retry = base_event(3, SessionEventType::LlmRetry);
         let err = base_event(4, SessionEventType::RunError);
-        let mut u2 = base_event(5, SessionEventType::LlmUsage);
-        u2.tokens = Some(EventTokens {
-            input: 20_000,
-            cache_read: 12_000,
-            output: 800,
-            cache_write: None,
-            reasoning: Some(200),
-            context_used: Some(32_000),
-            context_window: Some(200_000),
-            cost_micros: None,
-        });
+        let mut u2 = SessionEvent::new(
+            5,
+            1,
+            5000,
+            vibevalley_protocol::SessionEventKind::LlmUsage {
+                text: String::new(),
+                tokens: Some(EventTokens {
+                    input: 20_000,
+                    cache_read: 12_000,
+                    output: 800,
+                    cache_write: None,
+                    reasoning: Some(200),
+                    context_used: Some(32_000),
+                    context_window: Some(200_000),
+                    cost_micros: None,
+                }),
+            },
+        );
+        u2.run = Some("r1".into());
 
         let got = fold_session_telemetry(&[u1, retry, err, u2]).expect("telemetry");
         assert_eq!(got.input_tokens, 30_000);

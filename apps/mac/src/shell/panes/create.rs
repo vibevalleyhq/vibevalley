@@ -14,9 +14,12 @@ use crate::viewer::FileViewer;
 
 use super::super::{PaneSlot, Shell};
 
+/// Maximum number of inactive document panes (`File`/`Markdown`/`Diff`) retained in memory (#250).
+const MAX_CACHED_DOCUMENT_PANES: usize = 12;
+
 impl Shell {
-    /// Creates the entities for every visible tab of the active project.
-    /// Entities of hidden projects stay alive in the maps.
+    /// Creates the entities for every visible tab of the active project and
+    /// evicts excess inactive document panes beyond [`MAX_CACHED_DOCUMENT_PANES`].
     pub fn ensure_panes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pid) = self.workspace.ws.active_id() else { return };
         let Some(project) = self.workspace.ws.active() else { return };
@@ -26,6 +29,7 @@ impl Shell {
             .iter()
             .filter_map(|g| g.active_tab().map(|t| (t.id, t.kind.clone())))
             .collect();
+        let visible_keys: std::collections::HashSet<(ProjectId, TabId)> = visible.iter().map(|(tab, _)| (pid, *tab)).collect();
         let root = project.root().to_path_buf();
         for (tab, kind) in visible {
             match kind {
@@ -62,6 +66,29 @@ impl Shell {
                 }
             }
         }
+        let doc_pane_count = self
+            .workspace
+            .panes
+            .values()
+            .filter(|slot| matches!(slot.entity, PaneEntity::File(_) | PaneEntity::Markdown(_) | PaneEntity::Diff(_)))
+            .count();
+        if doc_pane_count > MAX_CACHED_DOCUMENT_PANES {
+            let mut to_evict = doc_pane_count - MAX_CACHED_DOCUMENT_PANES;
+            let candidates: Vec<(ProjectId, TabId)> = self
+                .workspace
+                .panes
+                .iter()
+                .filter(|(key, slot)| !visible_keys.contains(key) && matches!(slot.entity, PaneEntity::File(_) | PaneEntity::Markdown(_) | PaneEntity::Diff(_)))
+                .map(|(key, _)| *key)
+                .collect();
+            for key in candidates {
+                if to_evict == 0 {
+                    break;
+                }
+                self.workspace.panes.remove(&key);
+                to_evict -= 1;
+            }
+        }
     }
 
     fn make_pane(&mut self, pid: ProjectId, tab: TabId, root: &Path, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) -> PaneSlot {
@@ -78,9 +105,6 @@ impl Shell {
                 params.insert("sessionId".into(), json!(session_id));
                 params.insert("runtime".into(), json!(runtime));
                 params.insert("cwd".into(), json!(cwd));
-                if let Some(repo) = root.file_name().and_then(|n| n.to_str()) {
-                    params.insert("repo".into(), json!(repo));
-                }
                 if let Some(title) = title {
                     params.insert("title".into(), json!(title));
                 }

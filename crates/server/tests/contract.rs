@@ -64,14 +64,16 @@ fn an_endpoint_without_a_result_answers_the_void_envelope_and_null_data_is_kept(
     let created = router.call("issue.create", json!({ "title": "Void envelope check" }));
     assert_eq!(created.biz_code, 0, "{}", created.message);
     let id = created.data.unwrap()["id"].as_str().unwrap().to_string();
-    assert_eq!(
-        serde_json::to_value(router.call("issue.conversation.get", json!({ "id": id }))).unwrap(),
-        json!({ "bizCode": 0, "message": "ok", "data": null })
-    );
-    assert_eq!(
-        serde_json::to_value(router.call("issue.delete", json!({ "id": id }))).unwrap(),
-        json!({ "bizCode": 0, "message": "ok" })
-    );
+    let conv = serde_json::to_value(router.call("issue.conversation.get", json!({ "id": id }))).unwrap();
+    assert_eq!(conv["bizCode"], 0);
+    assert_eq!(conv["message"], "ok");
+    assert_eq!(conv["data"], Value::Null);
+    assert!(conv["traceId"].as_str().is_some_and(|s| !s.is_empty()));
+    let del = serde_json::to_value(router.call("issue.delete", json!({ "id": id }))).unwrap();
+    assert_eq!(del["bizCode"], 0);
+    assert_eq!(del["message"], "ok");
+    assert!(del.get("data").is_none());
+    assert!(del["traceId"].as_str().is_some_and(|s| !s.is_empty()));
     vibevalley_kit::rt::block_on(started.close());
 }
 
@@ -230,7 +232,13 @@ fn regression_slow_workbench_skips_revisions_and_farm_slice_and_http_receive_ord
     let started = app(dir.path());
     let listener = vibevalley_server::gateway::http::serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
-    let mut wire = BufReader::new(client.get(format!("{}/api/v1/slice/farm", listener.url())).send().unwrap());
+    let mut wire = BufReader::new(
+        client
+            .get(format!("{}/api/v1/slice/farm", listener.url()))
+            .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
+            .send()
+            .unwrap(),
+    );
     let mut public_farm = || loop {
         let mut line = String::new();
         assert_ne!(wire.read_line(&mut line).unwrap(), 0);
@@ -322,7 +330,7 @@ fn regression_slow_workbench_skips_revisions_and_farm_slice_and_http_receive_ord
 fn spine_observer_fault_gate_and_host_debug_bridge_work() {
     #[derive(Default)]
     struct TestObserver {
-        starts: Mutex<Vec<(String, Option<ClientKind>, u64)>>,
+        starts: Mutex<Vec<(String, Option<ClientKind>, String)>>,
         ends: Mutex<Vec<(String, u32)>>,
     }
     impl InvokeObserver for TestObserver {
@@ -330,7 +338,7 @@ fn spine_observer_fault_gate_and_host_debug_bridge_work() {
             self.starts
                 .lock()
                 .unwrap()
-                .push((op.to_string(), ctx.client.as_ref().map(|c| c.kind), ctx.trace_id));
+                .push((op.to_string(), ctx.client.as_ref().map(|c| c.kind), ctx.trace_id.clone()));
         }
         fn on_call_end(&self, _ctx: &CallerContext, op: &str, biz_code: u32, _duration_us: u64) {
             self.ends.lock().unwrap().push((op.to_string(), biz_code));
@@ -375,7 +383,7 @@ fn spine_observer_fault_gate_and_host_debug_bridge_work() {
             kind: ClientKind::DevTools,
             label: "DevTools".into(),
         }),
-        trace_id: 99,
+        trace_id: "99".into(),
     };
     let t0 = Instant::now();
     let env = router.call_with(&ctx, "server.health.get", Value::Null);
@@ -384,7 +392,7 @@ fn spine_observer_fault_gate_and_host_debug_bridge_work() {
 
     let starts = obs.starts.lock().unwrap();
     let ends = obs.ends.lock().unwrap();
-    assert!(starts.contains(&("server.health.get".into(), Some(ClientKind::DevTools), 99)));
+    assert!(starts.contains(&("server.health.get".into(), Some(ClientKind::DevTools), "99".into())));
     assert!(ends.contains(&("server.health.get".into(), 0)));
     vibevalley_kit::rt::block_on(started.close());
 }

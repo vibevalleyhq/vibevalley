@@ -10,6 +10,7 @@ struct TestServer {
     url: String,
     dir: tempfile::TempDir,
     app: Option<vibevalley_server::App>,
+    _announced: vibevalley_server::home::Announced,
     _listener: vibevalley_server::gateway::http::Listener,
 }
 
@@ -56,11 +57,13 @@ fn spawn_server() -> TestServer {
     .unwrap();
     let listener = vibevalley_server::gateway::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let url = listener.url();
+    let announced = vibevalley_server::home::announce(&dir.path().join("cli"), &url, listener.local_token().unwrap_or("")).unwrap();
     app.set_mcp_url(format!("{url}/mcp"));
     TestServer {
         url,
         dir,
         app: Some(app),
+        _announced: announced,
         _listener: listener,
     }
 }
@@ -88,6 +91,7 @@ fn cli(home: &std::path::Path, args: &[&str], env: &[(&str, &str)]) -> Ran {
         .env("VIBEVALLEY_HOME", home)
         .env_remove("VIBEVALLEY_SERVER")
         .env_remove("VIBEVALLEY_REMOTE_TOKEN")
+        .env_remove("VIBEVALLEY_TOKEN")
         .env_remove("DEEPSEEK_API_KEY")
         .envs(env.iter().copied())
         .output()
@@ -410,11 +414,11 @@ fn state_snapshot_and_doctor_verify_sse_and_channel() {
 
     let doc_json = srv.run(&["doctor", "--json"]).json();
     let checks = doc_json.as_array().unwrap();
-    assert_eq!(checks.len(), 5, "{doc_json}");
+    assert_eq!(checks.len(), 7, "{doc_json}");
     assert_eq!(checks[0]["check"], "home");
     assert!(checks[0]["channel"].is_string());
-    assert_eq!(checks[2]["check"], "state");
-    assert_eq!(checks[2]["ok"], true);
+    let state = checks.iter().find(|c| c["check"] == "state").expect("state check");
+    assert_eq!(state["ok"], true);
 }
 
 #[test]

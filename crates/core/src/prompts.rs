@@ -2,9 +2,8 @@
 //! and `brief.ts`), word for word: `golden/prompts.json`, written by that code,
 //! holds these to it.
 
-use vibevalley_protocol::{AcceptanceResult, Deliverable, IssueConstraints, Question};
+use vibevalley_protocol::{AcceptanceResult, AcceptanceRow, AcceptanceRowKind, Deliverable, IssueConstraints, Question};
 
-use crate::note::acceptance::{AcceptanceRow, AcceptanceRowKind};
 use crate::rules::{js_len, slice};
 
 /// Heads the acceptance table in a dispatch brief.

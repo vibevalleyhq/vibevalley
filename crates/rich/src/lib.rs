@@ -14,6 +14,7 @@
 //!   [`VvChart`] (backed by `vibevalley-chart`), [`VvGenUi`] (backed by `vibevalley-genui`),
 //!   [`VvIcon`] (static reicon vector registry), and [`VvWhiteboard`].
 
+pub mod base_grid;
 pub mod canvas;
 pub mod chart;
 mod chart_hit;
@@ -46,6 +47,11 @@ pub mod wire;
 
 use nsh_core::element::Registry;
 
+pub use base_grid::{
+    DEFAULT_OVERSCAN_ROWS, DEFAULT_ROW_HEIGHT, FOOTER_HEIGHT, GridNavDirection, HEADER_HEIGHT, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, ROW_INDEX_WIDTH, VvBaseGrid,
+    VvBaseGridCell, VvBaseGridCellEvent, VvBaseGridColumn, VvBaseGridColumnEvent, VvBaseGridElement, VvBaseGridEvent, VvBaseGridProps, VvBaseGridResizeEvent,
+    VvBaseGridRow, VvBaseGridRowEvent, clamp_column_width, frozen_width, move_focus_cell, total_content_width, visible_row_range, vv_base_grid,
+};
 pub use canvas::{
     ASYNC_CANVAS_BYTE_THRESHOLD, CanvasRenderError, RenderedCanvas, VvCanvas, VvCanvasElement, VvCanvasProps, canvas_cache_stats, clear_canvas_cache,
     render_canvas, should_offload_canvas, vv_canvas, vv_canvas_palette,
@@ -82,6 +88,7 @@ pub use markdown::{
     VvMarkdown, VvMarkdownElement, VvMarkdownEvent, VvMarkdownProps, VvMarkdownSize, VvMentionPressEvent, VvTaskPressEvent, is_incremental_streaming_safe,
     native_markdown_root, parse_vv_markdown, vv_markdown, vv_markdown_extensions, vv_markdown_options,
 };
+pub use markdown_base::CHANNEL_MARKDOWN_BLOCK_LANGUAGES;
 pub use markdown_base::PATTERN_NOTE;
 pub use pinyin::VvPinyin;
 pub use svg_stage::{
@@ -114,7 +121,8 @@ pub const SPECIFIER: &str = "vibevalley/rich";
 pub fn registry() -> Registry {
     let mut set = Registry::ui_set(SPECIFIER);
     set.setup(register_shiki_editor_highlighters);
-    set.register::<VvMarkdown>()
+    set.register::<VvBaseGrid>()
+        .register::<VvMarkdown>()
         .register::<VvCodeBlock>()
         .register::<VvDiagram>()
         .register::<VvCanvas>()
@@ -129,4 +137,36 @@ pub fn registry() -> Registry {
         .module::<VvCore>()
         .module::<VvRichExport>();
     set
+}
+
+/// Evicts every bounded rich-content LRU cache (canvas, chart, diagram, code highlight,
+/// SVG stage, whiteboard stickers, math formulas, and image-diff masks) to release memory
+/// when leaving heavy views or under memory pressure.
+pub fn clear_all_rich_caches() {
+    clear_canvas_cache();
+    clear_chart_cache();
+    clear_diagram_cache();
+    clear_code_highlight_cache();
+    clear_svg_stage_cache();
+    engine::whiteboard::stickers::clear_sticker_cache();
+    math::clear_math_cache();
+    image_diff::clear_image_diff_cache();
+}
+
+#[cfg(test)]
+mod rich_cache_tests {
+    use super::*;
+
+    #[test]
+    fn clear_all_rich_caches_resets_live_entries() {
+        let _ = render_diagram_with_max_width("graph TD\nA-->B", false, Some(600.0));
+        assert!(diagram_cache_stats().entries >= 1);
+        clear_all_rich_caches();
+        assert_eq!(diagram_cache_stats().entries, 0);
+        assert_eq!(code_highlight_cache_stats().entries, 0);
+        assert_eq!(canvas_cache_stats().entries, 0);
+        assert_eq!(chart_cache_stats().entries, 0);
+        assert_eq!(svg_stage_cache_stats().entries, 0);
+        assert_eq!(engine::whiteboard::stickers::sticker_cache_stats().entries, 0);
+    }
 }

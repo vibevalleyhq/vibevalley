@@ -23,6 +23,8 @@ pub struct RemoteAccessConfig {
     #[serde(default)]
     pub port: u16,
     #[serde(default)]
+    pub allow_lan: bool,
+    #[serde(default)]
     pub updated_at: vibevalley_protocol::Millis,
 }
 
@@ -45,18 +47,7 @@ pub mod media {
     }
     pub type SharedMediaInputs = Arc<dyn MediaInputs>;
 
-    /// A streamed speech job's events (`GET /api/v1/media/speech/:id/stream`).
-    pub trait SpeechStreams: Send + Sync {
-        fn claim(&self, id: &str) -> Result<SpeechClaim, ApiError>;
-    }
-
-    pub struct SpeechClaim {
-        pub events: tokio::sync::mpsc::Receiver<serde_json::Value>,
-        /// Called once when the reader goes away.
-        pub gone: Box<dyn FnOnce() + Send>,
-    }
-
-    pub type SharedSpeechStreams = Arc<dyn SpeechStreams>;
+    pub use vibevalley_media::{SharedSpeechStreams, SpeechClaim, SpeechStreams};
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -108,6 +99,10 @@ pub struct ClientIdentity {
 pub enum CallerPrincipal {
     #[default]
     LocalOwner,
+    /// Unauthenticated loopback caller (permitted only for health checks).
+    LocalAnonymous,
+    /// Unauthenticated pairing handshake on `/api/v1/remote/pair/exchange`.
+    RemotePairing,
     #[serde(rename_all = "camelCase")]
     RemoteDevice { device_id: String, scope: String },
     #[serde(rename_all = "camelCase")]
@@ -119,7 +114,7 @@ pub struct CallerContext {
     pub caller: Caller,
     pub principal: CallerPrincipal,
     pub client: Option<ClientIdentity>,
-    pub trace_id: u64,
+    pub trace_id: String,
 }
 
 impl CallerContext {
@@ -128,7 +123,7 @@ impl CallerContext {
             caller: Caller::User,
             principal: CallerPrincipal::LocalOwner,
             client: None,
-            trace_id: 0,
+            trace_id: vibevalley_protocol::new_trace_id(),
         }
     }
 
@@ -136,7 +131,7 @@ impl CallerContext {
         let principal = match caller {
             Caller::Remote => CallerPrincipal::RemoteDevice {
                 device_id: String::new(),
-                scope: String::new(),
+                scope: vibevalley_protocol::SCOPE_REMOTE_CLIENT.into(),
             },
             Caller::User | Caller::Orchestrator | Caller::Session => CallerPrincipal::LocalOwner,
         };
@@ -144,8 +139,17 @@ impl CallerContext {
             caller,
             principal,
             client: None,
-            trace_id: 0,
+            trace_id: vibevalley_protocol::new_trace_id(),
         }
+    }
+
+    /// Returns `true` for authenticated local callers or remote devices carrying the full client scope (`remote:default`).
+    pub fn has_remote_client_scope(&self) -> bool {
+        if matches!(self.principal, CallerPrincipal::LocalAnonymous | CallerPrincipal::RemotePairing) {
+            return false;
+        }
+        self.caller != Caller::Remote
+            || matches!(&self.principal, CallerPrincipal::RemoteDevice { scope, .. } if scope == vibevalley_protocol::SCOPE_REMOTE_CLIENT)
     }
 }
 
@@ -226,6 +230,16 @@ pub struct RemoteDeviceIdentity {
 pub trait RemoteAuth: Send + Sync + 'static {
     fn is_enabled(&self) -> bool;
     fn verify_bearer_async(self: Arc<Self>, token: String) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>>;
+    fn verify_signed_media_url_async(
+        self: Arc<Self>,
+        path: String,
+        device_id: String,
+        expires_at: vibevalley_protocol::Millis,
+        signature: String,
+    ) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
+        let _ = (path, device_id, expires_at, signature);
+        Box::pin(async { Err(ApiError::new(vibevalley_protocol::BizCode::Unauthorized, "invalid signed media URL")) })
+    }
 }
 
 pub type SharedRemoteAuth = Arc<dyn RemoteAuth>;

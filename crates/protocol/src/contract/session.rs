@@ -8,64 +8,106 @@ use ts_rs::TS;
 use super::*;
 use crate::wire::JsNumber;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum SessionAction {
-    #[serde(rename = "run_command")]
-    RunCommand,
-    #[serde(rename = "read_file")]
-    ReadFile,
-    #[serde(rename = "edit_file")]
-    EditFile,
-    #[serde(rename = "search")]
-    Search,
-    #[serde(rename = "web")]
-    Web,
-    #[serde(rename = "mcp")]
-    Mcp,
-    #[serde(rename = "wait")]
-    Wait,
-    #[serde(rename = "other")]
-    Other,
-    #[serde(rename = "thinking")]
-    Thinking,
-    #[serde(rename = "speaking_text")]
-    SpeakingText,
-    #[serde(rename = "none")]
-    None,
+crate::wire_enum! {
+    pub enum SessionAction {
+        RunCommand => "run_command",
+        ReadFile => "read_file",
+        EditFile => "edit_file",
+        Search => "search",
+        Web => "web",
+        Mcp => "mcp",
+        Wait => "wait",
+        Other => "other",
+        Thinking => "thinking",
+        SpeakingText => "speaking_text",
+        None => "none",
+    }
 }
 
-impl SessionAction {
-    pub const ALL: [SessionAction; 11] = [
-        SessionAction::RunCommand,
-        SessionAction::ReadFile,
-        SessionAction::EditFile,
-        SessionAction::Search,
-        SessionAction::Web,
-        SessionAction::Mcp,
-        SessionAction::Wait,
-        SessionAction::Other,
-        SessionAction::Thinking,
-        SessionAction::SpeakingText,
-        SessionAction::None,
-    ];
+crate::wire_enum! {
+    /// Canonical session lifecycle phase tag (`Phase::_tag` / `PhaseView::_tag`).
+    pub enum PhaseKind (i18n_prefix = "web.session.hub.status.") {
+        Working => "working",
+        Resting => "resting",
+        Done => "done",
+        Failed => "failed",
+        Closed => "closed",
+    }
+}
 
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
+crate::wire_enum! {
+    /// Semantic surface tone token for a [`PhaseKind`], shared across desktop and mobile UI.
+    pub enum PhaseTone {
+        Water => "water",
+        Wheat => "wheat",
+        Leaf => "leaf",
+        Berry => "berry",
+        Muted => "muted",
+    }
+}
+
+/// Canonical display metadata for one [`PhaseKind`]: semantic tone, default icon, and i18n key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PhaseSpec {
+    pub kind: PhaseKind,
+    pub tone: PhaseTone,
+    #[cfg_attr(feature = "ts-gen", ts(type = "string"))]
+    pub icon: &'static str,
+    #[cfg_attr(feature = "ts-gen", ts(type = "string"))]
+    pub i18n_key: &'static str,
+}
+
+const PHASE_SPECS: [PhaseSpec; 5] = [
+    PhaseSpec {
+        kind: PhaseKind::Working,
+        tone: PhaseTone::Water,
+        icon: "bolt",
+        i18n_key: PhaseKind::Working.i18n_key(),
+    },
+    PhaseSpec {
+        kind: PhaseKind::Resting,
+        tone: PhaseTone::Wheat,
+        icon: "wait",
+        i18n_key: PhaseKind::Resting.i18n_key(),
+    },
+    PhaseSpec {
+        kind: PhaseKind::Done,
+        tone: PhaseTone::Leaf,
+        icon: "check",
+        i18n_key: PhaseKind::Done.i18n_key(),
+    },
+    PhaseSpec {
+        kind: PhaseKind::Failed,
+        tone: PhaseTone::Berry,
+        icon: "cross",
+        i18n_key: PhaseKind::Failed.i18n_key(),
+    },
+    PhaseSpec {
+        kind: PhaseKind::Closed,
+        tone: PhaseTone::Muted,
+        icon: "wait",
+        i18n_key: PhaseKind::Closed.i18n_key(),
+    },
+];
+
+impl PhaseKind {
+    /// Canonical display metadata for this phase.
+    pub const fn spec(self) -> &'static PhaseSpec {
         match self {
-            SessionAction::RunCommand => "run_command",
-            SessionAction::ReadFile => "read_file",
-            SessionAction::EditFile => "edit_file",
-            SessionAction::Search => "search",
-            SessionAction::Web => "web",
-            SessionAction::Mcp => "mcp",
-            SessionAction::Wait => "wait",
-            SessionAction::Other => "other",
-            SessionAction::Thinking => "thinking",
-            SessionAction::SpeakingText => "speaking_text",
-            SessionAction::None => "none",
+            PhaseKind::Working => &PHASE_SPECS[0],
+            PhaseKind::Resting => &PHASE_SPECS[1],
+            PhaseKind::Done => &PHASE_SPECS[2],
+            PhaseKind::Failed => &PHASE_SPECS[3],
+            PhaseKind::Closed => &PHASE_SPECS[4],
         }
     }
+}
+
+/// Canonical metadata table for all [`PhaseKind`] values (exported to TypeScript).
+pub const fn all_phase_specs() -> &'static [PhaseSpec] {
+    &PHASE_SPECS
 }
 
 #[skip_serializing_none]
@@ -491,137 +533,40 @@ pub struct SessionView {
     pub free_user: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum SessionEventType {
-    #[serde(rename = "run/start")]
-    RunStart,
-    #[serde(rename = "user/message")]
-    UserMessage,
-    #[serde(rename = "memory/recalled")]
-    MemoryRecalled,
-    #[serde(rename = "assistant/thinking")]
-    AssistantThinking,
-    #[serde(rename = "assistant/message")]
-    AssistantMessage,
-    #[serde(rename = "tool/call")]
-    ToolCall,
-    #[serde(rename = "tool/result")]
-    ToolResult,
-    #[serde(rename = "permission/request")]
-    PermissionRequest,
-    #[serde(rename = "permission/resolved")]
-    PermissionResolved,
-    #[serde(rename = "interaction/request")]
-    InteractionRequest,
-    #[serde(rename = "interaction/resolved")]
-    InteractionResolved,
-    #[serde(rename = "llm/retry")]
-    LlmRetry,
-    #[serde(rename = "llm/usage")]
-    LlmUsage,
-    #[serde(rename = "run/error")]
-    RunError,
-    #[serde(rename = "run/end")]
-    RunEnd,
-    /// The runtime summarized the conversation to free context; `text` says how much.
-    #[serde(rename = "context/compacted")]
-    ContextCompacted,
-    /// A hook the runtime ran blocked the agent (`ok: false`) or failed without blocking; `tool` names the hook, `text` what it said.
-    #[serde(rename = "hook/notice")]
-    HookNotice,
-}
-
-impl SessionEventType {
-    pub const ALL: [SessionEventType; 17] = [
-        SessionEventType::RunStart,
-        SessionEventType::UserMessage,
-        SessionEventType::MemoryRecalled,
-        SessionEventType::AssistantThinking,
-        SessionEventType::AssistantMessage,
-        SessionEventType::ToolCall,
-        SessionEventType::ToolResult,
-        SessionEventType::PermissionRequest,
-        SessionEventType::PermissionResolved,
-        SessionEventType::InteractionRequest,
-        SessionEventType::InteractionResolved,
-        SessionEventType::LlmRetry,
-        SessionEventType::LlmUsage,
-        SessionEventType::RunError,
-        SessionEventType::RunEnd,
-        SessionEventType::ContextCompacted,
-        SessionEventType::HookNotice,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SessionEventType::RunStart => "run/start",
-            SessionEventType::UserMessage => "user/message",
-            SessionEventType::MemoryRecalled => "memory/recalled",
-            SessionEventType::AssistantThinking => "assistant/thinking",
-            SessionEventType::AssistantMessage => "assistant/message",
-            SessionEventType::ToolCall => "tool/call",
-            SessionEventType::ToolResult => "tool/result",
-            SessionEventType::PermissionRequest => "permission/request",
-            SessionEventType::PermissionResolved => "permission/resolved",
-            SessionEventType::InteractionRequest => "interaction/request",
-            SessionEventType::InteractionResolved => "interaction/resolved",
-            SessionEventType::LlmRetry => "llm/retry",
-            SessionEventType::LlmUsage => "llm/usage",
-            SessionEventType::RunError => "run/error",
-            SessionEventType::RunEnd => "run/end",
-            SessionEventType::ContextCompacted => "context/compacted",
-            SessionEventType::HookNotice => "hook/notice",
-        }
+crate::wire_enum! {
+    pub enum SessionEventType {
+        RunStart => "run/start",
+        UserMessage => "user/message",
+        MemoryRecalled => "memory/recalled",
+        AssistantThinking => "assistant/thinking",
+        AssistantMessage => "assistant/message",
+        ToolCall => "tool/call",
+        ToolResult => "tool/result",
+        PermissionRequest => "permission/request",
+        PermissionResolved => "permission/resolved",
+        InteractionRequest => "interaction/request",
+        InteractionResolved => "interaction/resolved",
+        LlmRetry => "llm/retry",
+        LlmUsage => "llm/usage",
+        RunError => "run/error",
+        RunEnd => "run/end",
+        /// The runtime summarized the conversation to free context; `text` says how much.
+        ContextCompacted => "context/compacted",
+        /// A hook the runtime ran blocked the agent (`ok: false`) or failed without blocking; `tool` names the hook, `text` what it said.
+        HookNotice => "hook/notice",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-pub enum ToolAction {
-    #[serde(rename = "run_command")]
-    RunCommand,
-    #[serde(rename = "read_file")]
-    ReadFile,
-    #[serde(rename = "edit_file")]
-    EditFile,
-    #[serde(rename = "search")]
-    Search,
-    #[serde(rename = "web")]
-    Web,
-    #[serde(rename = "mcp")]
-    Mcp,
-    #[serde(rename = "wait")]
-    Wait,
-    #[serde(rename = "other")]
-    Other,
-}
-
-impl ToolAction {
-    pub const ALL: [ToolAction; 8] = [
-        ToolAction::RunCommand,
-        ToolAction::ReadFile,
-        ToolAction::EditFile,
-        ToolAction::Search,
-        ToolAction::Web,
-        ToolAction::Mcp,
-        ToolAction::Wait,
-        ToolAction::Other,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ToolAction::RunCommand => "run_command",
-            ToolAction::ReadFile => "read_file",
-            ToolAction::EditFile => "edit_file",
-            ToolAction::Search => "search",
-            ToolAction::Web => "web",
-            ToolAction::Mcp => "mcp",
-            ToolAction::Wait => "wait",
-            ToolAction::Other => "other",
-        }
+crate::wire_enum! {
+    pub enum ToolAction (i18n_prefix = "shared.action.") {
+        RunCommand => "run_command",
+        ReadFile => "read_file",
+        EditFile => "edit_file",
+        Search => "search",
+        Web => "web",
+        Mcp => "mcp",
+        Wait => "wait",
+        Other => "other",
     }
 }
 
@@ -787,6 +732,366 @@ pub struct SessionInteractionResolution {
     pub choice: Option<String>,
 }
 
+/// Tagged payload of a [`SessionEvent`], carrying only the fields that belong to each event kind.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(tag = "type", rename_all_fields = "camelCase")]
+pub enum SessionEventKind {
+    #[serde(rename = "run/start")]
+    RunStart {
+        #[serde(default)]
+        text: String,
+    },
+    #[serde(rename = "user/message")]
+    UserMessage {
+        #[serde(default)]
+        text: String,
+        /// Attachment ids of the images pasted into the message.
+        attachments: Option<Vec<String>>,
+        /// The key the client sent it with (`SessionSendInput.send_key`), so the client can tell its own echo apart.
+        send_key: Option<String>,
+    },
+    #[serde(rename = "memory/recalled")]
+    MemoryRecalled {
+        #[serde(default)]
+        text: String,
+    },
+    #[serde(rename = "assistant/thinking")]
+    AssistantThinking {
+        #[serde(default)]
+        text: String,
+    },
+    #[serde(rename = "assistant/message")]
+    AssistantMessage {
+        #[serde(default)]
+        text: String,
+    },
+    #[serde(rename = "tool/call")]
+    ToolCall {
+        #[serde(default)]
+        text: String,
+        action: Option<ToolAction>,
+        action_text: Option<String>,
+        tool: Option<String>,
+        input: Option<String>,
+        /// Folded from the matching `tool/result` step by trajectory/watch projection.
+        output: Option<String>,
+        /// Folded from the matching `tool/result` step by trajectory/watch projection.
+        ok: Option<bool>,
+        /// Folded from the matching `tool/result` step by trajectory/watch projection.
+        attachments: Option<Vec<String>>,
+        connection: Option<ToolConnection>,
+    },
+    #[serde(rename = "tool/result")]
+    ToolResult {
+        call: Option<i64>,
+        #[serde(default)]
+        text: String,
+        output: Option<String>,
+        ok: Option<bool>,
+        /// Attachment ids of the images returned by the tool.
+        attachments: Option<Vec<String>>,
+    },
+    #[serde(rename = "permission/request")]
+    PermissionRequest {
+        #[serde(default)]
+        text: String,
+        tool: Option<String>,
+        input: Option<String>,
+        permission: Option<SessionPermissionRequest>,
+    },
+    #[serde(rename = "permission/resolved")]
+    PermissionResolved {
+        #[serde(default)]
+        text: String,
+        ok: Option<bool>,
+        permission: Option<SessionPermissionRequest>,
+    },
+    #[serde(rename = "interaction/request")]
+    InteractionRequest {
+        #[serde(default)]
+        text: String,
+        interaction: Option<SessionInteractionRequest>,
+    },
+    #[serde(rename = "interaction/resolved")]
+    InteractionResolved {
+        #[serde(default)]
+        text: String,
+        ok: Option<bool>,
+        interaction_resolution: Option<SessionInteractionResolution>,
+    },
+    #[serde(rename = "llm/retry")]
+    LlmRetry {
+        #[serde(default)]
+        text: String,
+    },
+    #[serde(rename = "llm/usage")]
+    LlmUsage {
+        #[serde(default)]
+        text: String,
+        tokens: Option<EventTokens>,
+    },
+    #[serde(rename = "run/error")]
+    RunError {
+        #[serde(default)]
+        text: String,
+        connection: Option<ToolConnection>,
+        /// Settings fix target when this step reports a known configuration gap (such as a missing API key).
+        #[serde(default)]
+        fix: Option<Missing>,
+    },
+    #[serde(rename = "run/end")]
+    RunEnd {
+        /// Structured run outcome (`done`, `failed`, `interrupted`, etc.) instead of encoding failure in `text`.
+        outcome: Option<Outcome>,
+        #[serde(default)]
+        text: String,
+    },
+    #[serde(rename = "context/compacted")]
+    ContextCompacted {
+        #[serde(default)]
+        text: String,
+        tokens: Option<EventTokens>,
+    },
+    #[serde(rename = "hook/notice")]
+    HookNotice {
+        #[serde(default)]
+        text: String,
+        tool: Option<String>,
+        ok: Option<bool>,
+    },
+}
+
+impl SessionEventKind {
+    pub fn from_type_and_text(r#type: SessionEventType, text: String) -> Self {
+        match r#type {
+            SessionEventType::RunStart => Self::RunStart { text },
+            SessionEventType::UserMessage => Self::UserMessage {
+                text,
+                attachments: None,
+                send_key: None,
+            },
+            SessionEventType::MemoryRecalled => Self::MemoryRecalled { text },
+            SessionEventType::AssistantThinking => Self::AssistantThinking { text },
+            SessionEventType::AssistantMessage => Self::AssistantMessage { text },
+            SessionEventType::ToolCall => Self::ToolCall {
+                text,
+                action: None,
+                action_text: None,
+                tool: None,
+                input: None,
+                output: None,
+                ok: None,
+                attachments: None,
+                connection: None,
+            },
+            SessionEventType::ToolResult => Self::ToolResult {
+                call: None,
+                text,
+                output: None,
+                ok: None,
+                attachments: None,
+            },
+            SessionEventType::PermissionRequest => Self::PermissionRequest {
+                text,
+                tool: None,
+                input: None,
+                permission: None,
+            },
+            SessionEventType::PermissionResolved => Self::PermissionResolved {
+                text,
+                ok: None,
+                permission: None,
+            },
+            SessionEventType::InteractionRequest => Self::InteractionRequest { text, interaction: None },
+            SessionEventType::InteractionResolved => Self::InteractionResolved {
+                text,
+                ok: None,
+                interaction_resolution: None,
+            },
+            SessionEventType::LlmRetry => Self::LlmRetry { text },
+            SessionEventType::LlmUsage => Self::LlmUsage { text, tokens: None },
+            SessionEventType::RunError => Self::RunError {
+                text,
+                connection: None,
+                fix: None,
+            },
+            SessionEventType::RunEnd => {
+                let outcome = match text.as_str() {
+                    "completed" => Some(Outcome::Completed),
+                    "failed" => Some(Outcome::Failed),
+                    "interrupted" => Some(Outcome::Interrupted),
+                    _ => None,
+                };
+                Self::RunEnd { outcome, text }
+            }
+            SessionEventType::ContextCompacted => Self::ContextCompacted { text, tokens: None },
+            SessionEventType::HookNotice => Self::HookNotice { text, tool: None, ok: None },
+        }
+    }
+
+    pub fn event_type(&self) -> SessionEventType {
+        match self {
+            Self::RunStart { .. } => SessionEventType::RunStart,
+            Self::UserMessage { .. } => SessionEventType::UserMessage,
+            Self::MemoryRecalled { .. } => SessionEventType::MemoryRecalled,
+            Self::AssistantThinking { .. } => SessionEventType::AssistantThinking,
+            Self::AssistantMessage { .. } => SessionEventType::AssistantMessage,
+            Self::ToolCall { .. } => SessionEventType::ToolCall,
+            Self::ToolResult { .. } => SessionEventType::ToolResult,
+            Self::PermissionRequest { .. } => SessionEventType::PermissionRequest,
+            Self::PermissionResolved { .. } => SessionEventType::PermissionResolved,
+            Self::InteractionRequest { .. } => SessionEventType::InteractionRequest,
+            Self::InteractionResolved { .. } => SessionEventType::InteractionResolved,
+            Self::LlmRetry { .. } => SessionEventType::LlmRetry,
+            Self::LlmUsage { .. } => SessionEventType::LlmUsage,
+            Self::RunError { .. } => SessionEventType::RunError,
+            Self::RunEnd { .. } => SessionEventType::RunEnd,
+            Self::ContextCompacted { .. } => SessionEventType::ContextCompacted,
+            Self::HookNotice { .. } => SessionEventType::HookNotice,
+        }
+    }
+
+    /// Returns `true` when this event reports a run error or failed run end.
+    pub fn is_failure(&self) -> bool {
+        matches!(
+            self,
+            Self::RunError { .. }
+                | Self::RunEnd {
+                    outcome: Some(Outcome::Failed),
+                    ..
+                }
+        )
+    }
+
+    pub fn text(&self) -> &str {
+        match self {
+            Self::RunStart { text }
+            | Self::UserMessage { text, .. }
+            | Self::MemoryRecalled { text }
+            | Self::AssistantThinking { text }
+            | Self::AssistantMessage { text }
+            | Self::ToolCall { text, .. }
+            | Self::ToolResult { text, .. }
+            | Self::PermissionRequest { text, .. }
+            | Self::PermissionResolved { text, .. }
+            | Self::InteractionRequest { text, .. }
+            | Self::InteractionResolved { text, .. }
+            | Self::LlmRetry { text }
+            | Self::LlmUsage { text, .. }
+            | Self::RunError { text, .. }
+            | Self::RunEnd { text, .. }
+            | Self::ContextCompacted { text, .. }
+            | Self::HookNotice { text, .. } => text,
+        }
+    }
+
+    pub fn text_mut(&mut self) -> &mut String {
+        match self {
+            Self::RunStart { text }
+            | Self::UserMessage { text, .. }
+            | Self::MemoryRecalled { text }
+            | Self::AssistantThinking { text }
+            | Self::AssistantMessage { text }
+            | Self::ToolCall { text, .. }
+            | Self::ToolResult { text, .. }
+            | Self::PermissionRequest { text, .. }
+            | Self::PermissionResolved { text, .. }
+            | Self::InteractionRequest { text, .. }
+            | Self::InteractionResolved { text, .. }
+            | Self::LlmRetry { text }
+            | Self::LlmUsage { text, .. }
+            | Self::RunError { text, .. }
+            | Self::RunEnd { text, .. }
+            | Self::ContextCompacted { text, .. }
+            | Self::HookNotice { text, .. } => text,
+        }
+    }
+
+    /// Concise failure or event summary without inspecting raw text tags.
+    pub fn summary(&self) -> &str {
+        match self {
+            Self::RunError { text, .. } if text.trim().is_empty() => "run/error",
+            Self::RunEnd {
+                outcome: Some(Outcome::Failed),
+                ..
+            } => "run/end: failed",
+            _ => self.text(),
+        }
+    }
+
+    /// Applies `f` to every user/tool-originated text field carried by this variant.
+    pub fn redact_strings(&mut self, mut f: impl FnMut(String) -> String) {
+        let t = self.text_mut();
+        *t = f(std::mem::take(t));
+        match self {
+            Self::ToolCall { input, output, .. } => {
+                if let Some(v) = input.take() {
+                    *input = Some(f(v));
+                }
+                if let Some(v) = output.take() {
+                    *output = Some(f(v));
+                }
+            }
+            Self::ToolResult { output, .. } => {
+                if let Some(v) = output.take() {
+                    *output = Some(f(v));
+                }
+            }
+            Self::PermissionRequest { input, permission, .. } => {
+                if let Some(v) = input.take() {
+                    *input = Some(f(v));
+                }
+                if let Some(perm) = permission {
+                    perm.summary = f(std::mem::take(&mut perm.summary));
+                    if let Some(v) = perm.input.take() {
+                        perm.input = Some(f(v));
+                    }
+                }
+            }
+            Self::PermissionResolved { permission, .. } => {
+                if let Some(perm) = permission {
+                    perm.summary = f(std::mem::take(&mut perm.summary));
+                    if let Some(v) = perm.input.take() {
+                        perm.input = Some(f(v));
+                    }
+                }
+            }
+            Self::InteractionRequest { interaction, .. } => {
+                if let Some(inter) = interaction {
+                    inter.question = f(std::mem::take(&mut inter.question));
+                    for opt in &mut inter.options {
+                        opt.label = f(std::mem::take(&mut opt.label));
+                        if let Some(desc) = opt.description.take() {
+                            opt.description = Some(f(desc));
+                        }
+                    }
+                }
+            }
+            Self::InteractionResolved { interaction_resolution, .. } => {
+                if let Some(res) = interaction_resolution
+                    && let Some(choice) = res.choice.take()
+                {
+                    res.choice = Some(f(choice));
+                }
+            }
+            Self::RunStart { .. }
+            | Self::UserMessage { .. }
+            | Self::MemoryRecalled { .. }
+            | Self::AssistantThinking { .. }
+            | Self::AssistantMessage { .. }
+            | Self::LlmRetry { .. }
+            | Self::LlmUsage { .. }
+            | Self::RunError { .. }
+            | Self::RunEnd { .. }
+            | Self::ContextCompacted { .. }
+            | Self::HookNotice { .. } => {}
+        }
+    }
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -797,30 +1102,162 @@ pub struct SessionEvent {
     /// Increases when this step's streaming text or input changes; independent of transport delivery order.
     pub revision: i64,
     pub time: i64,
-    pub r#type: SessionEventType,
     pub run: Option<String>,
-    pub call: Option<i64>,
     pub under: Option<i64>,
     pub thread_id: Option<String>,
-    pub text: String,
-    pub action: Option<ToolAction>,
-    pub action_text: Option<String>,
-    pub tool: Option<String>,
-    pub input: Option<String>,
-    pub output: Option<String>,
-    pub ok: Option<bool>,
-    pub tokens: Option<EventTokens>,
-    pub connection: Option<ToolConnection>,
-    pub permission: Option<SessionPermissionRequest>,
-    pub interaction: Option<SessionInteractionRequest>,
-    pub interaction_resolution: Option<SessionInteractionResolution>,
-    /// Attachment ids of the images a step carries: pasted into a message, or returned by a tool.
-    pub attachments: Option<Vec<String>>,
-    /// Settings fix target when this step reports a known configuration gap (such as a missing API key).
-    #[serde(default)]
-    pub fix: Option<Missing>,
-    /// On a `user/message`: the key the client sent it with (`SessionSendInput.send_key`), so the client can tell its own echo apart.
-    pub send_key: Option<String>,
+    #[serde(flatten)]
+    pub kind: SessionEventKind,
+}
+
+impl SessionEvent {
+    pub fn new(seq: i64, revision: i64, time: i64, kind: SessionEventKind) -> Self {
+        Self {
+            seq,
+            revision,
+            time,
+            run: None,
+            under: None,
+            thread_id: None,
+            kind,
+        }
+    }
+
+    pub fn of(kind: SessionEventKind) -> Self {
+        Self::new(0, 0, 0, kind)
+    }
+
+    pub fn event_type(&self) -> SessionEventType {
+        self.kind.event_type()
+    }
+
+    pub fn is_failure(&self) -> bool {
+        self.kind.is_failure()
+    }
+
+    pub fn text(&self) -> &str {
+        self.kind.text()
+    }
+
+    pub fn text_mut(&mut self) -> &mut String {
+        self.kind.text_mut()
+    }
+
+    pub fn summary(&self) -> &str {
+        self.kind.summary()
+    }
+
+    pub fn call(&self) -> Option<i64> {
+        match &self.kind {
+            SessionEventKind::ToolResult { call, .. } => *call,
+            _ => None,
+        }
+    }
+
+    pub fn action(&self) -> Option<ToolAction> {
+        match &self.kind {
+            SessionEventKind::ToolCall { action, .. } => *action,
+            _ => None,
+        }
+    }
+
+    pub fn action_text(&self) -> Option<&str> {
+        match &self.kind {
+            SessionEventKind::ToolCall { action_text, .. } => action_text.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn tool(&self) -> Option<&str> {
+        match &self.kind {
+            SessionEventKind::ToolCall { tool, .. } | SessionEventKind::PermissionRequest { tool, .. } | SessionEventKind::HookNotice { tool, .. } => {
+                tool.as_deref()
+            }
+            _ => None,
+        }
+    }
+
+    pub fn input(&self) -> Option<&str> {
+        match &self.kind {
+            SessionEventKind::ToolCall { input, .. } | SessionEventKind::PermissionRequest { input, .. } => input.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn output(&self) -> Option<&str> {
+        match &self.kind {
+            SessionEventKind::ToolCall { output, .. } | SessionEventKind::ToolResult { output, .. } => output.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn ok(&self) -> Option<bool> {
+        match &self.kind {
+            SessionEventKind::ToolCall { ok, .. }
+            | SessionEventKind::ToolResult { ok, .. }
+            | SessionEventKind::PermissionResolved { ok, .. }
+            | SessionEventKind::InteractionResolved { ok, .. }
+            | SessionEventKind::HookNotice { ok, .. } => *ok,
+            _ => None,
+        }
+    }
+
+    pub fn tokens(&self) -> Option<&EventTokens> {
+        match &self.kind {
+            SessionEventKind::LlmUsage { tokens, .. } | SessionEventKind::ContextCompacted { tokens, .. } => tokens.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub fn connection(&self) -> Option<&ToolConnection> {
+        match &self.kind {
+            SessionEventKind::ToolCall { connection, .. } | SessionEventKind::RunError { connection, .. } => connection.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub fn permission(&self) -> Option<&SessionPermissionRequest> {
+        match &self.kind {
+            SessionEventKind::PermissionRequest { permission, .. } | SessionEventKind::PermissionResolved { permission, .. } => permission.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub fn interaction(&self) -> Option<&SessionInteractionRequest> {
+        match &self.kind {
+            SessionEventKind::InteractionRequest { interaction, .. } => interaction.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub fn interaction_resolution(&self) -> Option<&SessionInteractionResolution> {
+        match &self.kind {
+            SessionEventKind::InteractionResolved { interaction_resolution, .. } => interaction_resolution.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub fn attachments(&self) -> Option<&[String]> {
+        match &self.kind {
+            SessionEventKind::UserMessage { attachments, .. }
+            | SessionEventKind::ToolCall { attachments, .. }
+            | SessionEventKind::ToolResult { attachments, .. } => attachments.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn fix(&self) -> Option<Missing> {
+        match &self.kind {
+            SessionEventKind::RunError { fix, .. } => *fix,
+            _ => None,
+        }
+    }
+
+    pub fn send_key(&self) -> Option<&str> {
+        match &self.kind {
+            SessionEventKind::UserMessage { send_key, .. } => send_key.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -2095,7 +2532,7 @@ pub enum SessionWatchEvent {
 #[cfg(feature = "ts-gen")]
 crate::typescript::module! {
     "session";
-    types: [SessionAction,
+    types: [SessionAction, PhaseKind, PhaseTone, PhaseSpec,
     SessionController,
     ExecutionPolicy,
     ContextRef,
@@ -2124,6 +2561,7 @@ crate::typescript::module! {
     Session,
     SessionView,
     SessionEventType,
+    SessionEventKind,
     ToolAction,
     EventTokens,
     SessionTelemetry,
@@ -2218,4 +2656,91 @@ crate::typescript::module! {
     SessionWatchPayload,
     SessionWatchEvent];
     aliases: [];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_event_tagged_union_round_trips_and_uses_typed_outcome_for_failure() {
+        let failed = SessionEvent::new(
+            1,
+            1,
+            1000,
+            SessionEventKind::RunEnd {
+                outcome: Some(Outcome::Failed),
+                text: String::new(),
+            },
+        );
+        assert!(failed.is_failure());
+        assert_eq!(failed.summary(), "run/end: failed");
+        let json = serde_json::to_value(&failed).unwrap();
+        assert_eq!(json["type"], "run/end");
+        assert_eq!(json["outcome"], "failed");
+        assert_eq!(serde_json::from_value::<SessionEvent>(json).unwrap(), failed);
+
+        // Text containing "failed" on a Completed RunEnd must NOT be treated as a failure.
+        let completed_with_text = SessionEvent::new(
+            2,
+            1,
+            2000,
+            SessionEventKind::RunEnd {
+                outcome: Some(Outcome::Completed),
+                text: "failed".into(),
+            },
+        );
+        assert!(!completed_with_text.is_failure());
+
+        let err = SessionEvent::new(
+            3,
+            1,
+            3000,
+            SessionEventKind::RunError {
+                text: "boom".into(),
+                connection: None,
+                fix: None,
+            },
+        );
+        assert!(err.is_failure());
+        assert_eq!(err.summary(), "boom");
+    }
+
+    #[test]
+    fn adding_session_event_variant_fans_out_to_at_most_two_rust_files() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
+        let mut exhaustive_files = Vec::new();
+        let mut stack = vec![root.join("crates"), root.join("apps")];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                    if !matches!(name, "target" | "node_modules" | "tests" | "ui") {
+                        stack.push(path);
+                    }
+                    continue;
+                }
+                if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                    continue;
+                }
+                if path.ends_with("crates/protocol/src/contract/session.rs") {
+                    continue;
+                }
+                let Ok(content) = std::fs::read_to_string(&path) else { continue };
+                let variant_mentions = ["ContextCompacted", "HookNotice", "PermissionResolved", "InteractionResolved", "MemoryRecalled"]
+                    .iter()
+                    .filter(|v| content.contains(**v))
+                    .count();
+                if variant_mentions >= 5 {
+                    exhaustive_files.push(path.strip_prefix(root).unwrap_or(&path).display().to_string());
+                }
+            }
+        }
+        assert!(
+            exhaustive_files.len() <= 1,
+            "expected <= 1 Rust consumer outside session.rs to list all SessionEvent variants (total <= 2 files to add a variant), found: {exhaustive_files:?}"
+        );
+    }
 }

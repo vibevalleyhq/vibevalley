@@ -199,34 +199,36 @@ export function MessageList(props: {
 
   const header = () => (
     <View class="mx-auto w-full max-w-3xl px-4 pt-3">
-      <View class="items-center pb-2">
-        <If
-          when={hasOlder() && !searching()}
-          else={
-            <Text class="text-xs text-muted">
-              {searching()
-                ? search()?.state !== "done" && searchFailed() === undefined
-                  ? t("web.channel.messages.searching")
-                  : t("web.channel.messages.containingCount", { text: (props.filter ?? "").trim(), n: items().length })
-                : t("web.channel.messages.start")}
-            </Text>
-          }
-        >
-          <View
-            role="button"
-            testID="messages-older"
-            onPress={() => {
-              const ch = id();
-              if (ch) void followed.loadOlder(ch);
-            }}
-            class="rounded-sm px-2 py-1"
+      <If when={items().length > 0 || searching()}>
+        <View class="items-center pb-2">
+          <If
+            when={hasOlder() && !searching()}
+            else={
+              <Text class="text-xs text-muted">
+                {searching()
+                  ? search()?.state !== "done" && searchFailed() === undefined
+                    ? t("web.channel.messages.searching")
+                    : t("web.channel.messages.containingCount", { text: (props.filter ?? "").trim(), n: items().length })
+                  : t("web.channel.messages.start")}
+              </Text>
+            }
           >
-            <Text class="text-xs text-faint hover:text-ink">
-              {said().loadingOlder ? t("web.channel.messages.loadingOlder") : t("web.channel.messages.older")}
-            </Text>
-          </View>
-        </If>
-      </View>
+            <View
+              role="button"
+              testID="messages-older"
+              onPress={() => {
+                const ch = id();
+                if (ch) void followed.loadOlder(ch);
+              }}
+              class="rounded-sm px-2 py-1"
+            >
+              <Text class="text-xs text-faint hover:text-ink">
+                {said().loadingOlder ? t("web.channel.messages.loadingOlder") : t("web.channel.messages.older")}
+              </Text>
+            </View>
+          </If>
+        </View>
+      </If>
       <If when={parent()}>
         {(m) => (
           <View class="mb-2 border-b border-line pb-2">
@@ -374,8 +376,17 @@ function PendingLines(props: { channel: string | undefined; messages: readonly C
             face={<UserFace size={36} />}
             name={t("web.channel.messages.user")}
             meta={l().state === "sending" ? t("web.channel.messages.sending") : t("web.channel.messages.notSent")}
+            quote={(() => {
+              const replyTo = l().replyTo;
+              return replyTo !== undefined && props.channel ? { channel: props.channel, number: replyTo } : undefined;
+            })()}
           >
-            <Markdown text={l().text} mentions />
+            <If when={l().text}>
+              <Markdown text={l().text} mentions />
+            </If>
+            <If when={l().attachments.length > 0}>
+              <Attachments files={l().attachments} />
+            </If>
             <If when={l().state === "failed"}>
               <View class="mt-1 flex-row items-center gap-2">
                 <Text class="min-w-0 shrink truncate text-xs text-berry">{l().reason ?? t("web.channel.messages.notSent")}</Text>
@@ -492,15 +503,20 @@ function Frame(props: {
   );
 }
 
+/** Expanded dispatches, by message id: survives `<List>` cell recycling and scrolling back. */
+const expandedDispatches = signal<ReadonlySet<string>>(new Set());
+
+function setDispatchExpanded(id: string, open: boolean) {
+  const next = new Set(untracked(expandedDispatches));
+  if (open) next.add(id);
+  else next.delete(id);
+  expandedDispatches.set(next);
+}
+
 /** A dispatch said as what it is for the user: who went to which issue; one line until it is opened, then the whole task. */
 function Dispatch(props: { m: ChatMessage }) {
   const says = useIntentRunner(chatSay);
-  const open = signal(false);
-  createEffect(
-    () => props.m.id,
-    () => open.set(false),
-    { defer: true },
-  );
+  const open = computed(() => expandedDispatches().has(props.m.id));
   const sent = useSession(() => props.m.session);
   const issue = useIssue(() => {
     const s = sent();
@@ -515,7 +531,7 @@ function Dispatch(props: { m: ChatMessage }) {
             <If
               when={issue()}
               else={
-                <View role="button" onPress={() => open.set(true)} class="w-full">
+                <View role="button" onPress={() => setDispatchExpanded(props.m.id, true)} class="w-full">
                   <Text class="truncate text-base text-ink">{plainText(props.m.text)}</Text>
                 </View>
               }
@@ -537,7 +553,7 @@ function Dispatch(props: { m: ChatMessage }) {
       </View>
       <View
         role="button"
-        onPress={() => open.set(!open())}
+        onPress={() => setDispatchExpanded(props.m.id, !open())}
         accessibilityLabel={open() ? t("web.channel.messages.foldDispatch") : t("web.channel.messages.unfoldDispatch")}
         accessibilityState={{ expanded: open() }}
         tooltip={<Bubble text={open() ? t("web.channel.messages.foldDispatch") : t("web.channel.messages.unfoldDispatch")} />}
@@ -607,16 +623,14 @@ function MessageRow(props: {
           }
         >
           {(jump) => (
-            <If when={hovered()}>
-              <View
-                role="button"
-                testID="message-jump"
-                onPress={() => jump()()}
-                class="absolute -top-3 right-2 z-10 rounded-md border border-line bg-elevated px-2 py-0.5 shadow-float"
-              >
-                <Text class="text-xs text-ink">{t("web.channel.more.jump")}</Text>
-              </View>
-            </If>
+            <View
+              role="button"
+              testID="message-jump"
+              onPress={() => jump()()}
+              class="absolute -top-3 right-2 z-10 rounded-md border border-line bg-elevated px-2 py-0.5 shadow-float hover:bg-hover"
+            >
+              <Text class="text-xs text-ink">{t("web.channel.more.jump")}</Text>
+            </View>
           )}
         </If>
       )}

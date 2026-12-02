@@ -6,19 +6,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 48,
-        "cachedRead": 50,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 104,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 10,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 0,
-        "totalInput": 104,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 54
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -61,19 +61,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 48,
-        "cachedRead": 50,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 104,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 10,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 0,
-        "totalInput": 104,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 54
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -116,11 +116,6 @@
                   "seq": 6,
                   "text": "6.1",
                   "time": 1700000006000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 106,
-                    "output": 10
-                  },
                   "type": "tool/call"
                 }
               }
@@ -145,19 +140,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 48,
-        "cachedRead": 100,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 106,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 20,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 1,
-        "totalInput": 210,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 110
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [
@@ -180,11 +175,6 @@
             "seq": 6,
             "text": "6.1",
             "time": 1700000006000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 106,
-              "output": 10
-            },
             "type": "tool/call"
           }
         ]
@@ -196,19 +186,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 47,
-        "cachedRead": 150,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 107,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 30,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 1,
-        "totalInput": 317,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 167
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -259,11 +249,6 @@
                   "seq": 6,
                   "text": "6.1",
                   "time": 1700000006000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 106,
-                    "output": 10
-                  },
                   "type": "tool/call"
                 }
               }
@@ -288,19 +273,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 47,
-        "cachedRead": 150,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 107,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 30,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 1,
-        "totalInput": 317,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 167
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [
@@ -337,11 +322,6 @@
             "seq": 6,
             "text": "6.1",
             "time": 1700000006000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 106,
-              "output": 10
-            },
             "type": "tool/call"
           }
         ]
@@ -353,19 +333,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 47,
-        "cachedRead": 150,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 107,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 30,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 1,
-        "totalInput": 317,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 167
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -391,11 +371,6 @@
                   "seq": 6,
                   "text": "6.1",
                   "time": 1700000006000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 106,
-                    "output": 10
-                  },
                   "type": "tool/call"
                 }
               }
@@ -425,11 +400,6 @@
               "seq": 9,
               "text": "9.1",
               "time": 1700000009000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 109,
-                "output": 10
-              },
               "type": "assistant/message"
             },
             "trailing": true
@@ -437,19 +407,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 47,
-        "cachedRead": 200,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 109,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 40,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 1,
-        "totalInput": 426,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 226
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -463,11 +433,6 @@
             "seq": 9,
             "text": "9.1",
             "time": 1700000009000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 109,
-              "output": 10
-            },
             "type": "assistant/message"
           }
         ]
@@ -479,19 +444,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 47,
-        "cachedRead": 250,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 110,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 50,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 1,
-        "totalInput": 536,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 286
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -508,19 +473,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 47,
-        "cachedRead": 250,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 110,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 50,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 1,
-        "totalInput": 536,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 286
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -537,19 +502,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 46,
-        "cachedRead": 300,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 111,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 60,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 1,
-        "totalInput": 647,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 347
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -566,19 +531,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 46,
-        "cachedRead": 350,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 112,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 70,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 1,
-        "totalInput": 759,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 409
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -595,19 +560,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 46,
-        "cachedRead": 400,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 113,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 80,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 1,
-        "totalInput": 872,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 472
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -631,11 +596,6 @@
               "seq": 9,
               "text": "9.1",
               "time": 1700000009000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 109,
-                "output": 10
-              },
               "type": "assistant/message"
             },
             "trailing": false
@@ -648,11 +608,6 @@
               "seq": 14,
               "text": "14.1",
               "time": 1700000014000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 114,
-                "output": 10
-              },
               "type": "memory/recalled"
             },
             "trailing": true
@@ -660,19 +615,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 46,
-        "cachedRead": 450,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 114,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 90,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 1,
-        "totalInput": 986,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 536
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -686,11 +641,6 @@
             "seq": 14,
             "text": "14.1",
             "time": 1700000014000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 114,
-              "output": 10
-            },
             "type": "memory/recalled"
           }
         ]
@@ -711,11 +661,6 @@
                   "seq": 14,
                   "text": "14.1",
                   "time": 1700000014000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 114,
-                    "output": 10
-                  },
                   "type": "memory/recalled"
                 }
               },
@@ -749,19 +694,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 46,
-        "cachedRead": 450,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 114,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 90,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 2,
-        "totalInput": 986,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 536
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [
@@ -804,11 +749,6 @@
                   "seq": 14,
                   "text": "14.1",
                   "time": 1700000014000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 114,
-                    "output": 10
-                  },
                   "type": "memory/recalled"
                 }
               },
@@ -844,19 +784,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 500,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 116,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 100,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 2,
-        "totalInput": 1102,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 602
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [
@@ -892,19 +832,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 550,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 117,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 110,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 2,
-        "totalInput": 1219,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 669
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -921,19 +861,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 550,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 117,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 110,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 2,
-        "totalInput": 1219,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 669
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -985,11 +925,6 @@
                   "seq": 6,
                   "text": "6.1",
                   "time": 1700000006000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 106,
-                    "output": 10
-                  },
                   "type": "tool/call"
                 }
               }
@@ -1020,11 +955,6 @@
               "seq": 9,
               "text": "9.1",
               "time": 1700000009000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 109,
-                "output": 10
-              },
               "type": "assistant/message"
             },
             "trailing": false
@@ -1040,11 +970,6 @@
                   "seq": 14,
                   "text": "14.1",
                   "time": 1700000014000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 114,
-                    "output": 10
-                  },
                   "type": "memory/recalled"
                 }
               },
@@ -1080,19 +1005,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 550,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 117,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 110,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 2,
-        "totalInput": 1219,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 669
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [
@@ -1130,11 +1055,6 @@
             "seq": 6,
             "text": "6.1",
             "time": 1700000006000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 106,
-              "output": 10
-            },
             "type": "tool/call"
           },
           {
@@ -1142,11 +1062,6 @@
             "seq": 9,
             "text": "9.1",
             "time": 1700000009000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 109,
-              "output": 10
-            },
             "type": "assistant/message"
           },
           {
@@ -1154,11 +1069,6 @@
             "seq": 14,
             "text": "14.1",
             "time": 1700000014000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 114,
-              "output": 10
-            },
             "type": "memory/recalled"
           },
           {
@@ -1214,11 +1124,6 @@
                   "seq": 6,
                   "text": "6.1",
                   "time": 1700000006000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 106,
-                    "output": 10
-                  },
                   "type": "tool/call"
                 }
               }
@@ -1249,11 +1154,6 @@
               "seq": 9,
               "text": "9.1",
               "time": 1700000009000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 109,
-                "output": 10
-              },
               "type": "assistant/message"
             },
             "trailing": false
@@ -1269,11 +1169,6 @@
                   "seq": 14,
                   "text": "14.1",
                   "time": 1700000014000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 114,
-                    "output": 10
-                  },
                   "type": "memory/recalled"
                 }
               },
@@ -1309,19 +1204,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 550,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 117,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 110,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 2,
-        "totalInput": 1219,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 669
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [
@@ -1366,11 +1261,6 @@
             "seq": 6,
             "text": "6.1",
             "time": 1700000006000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 106,
-              "output": 10
-            },
             "type": "tool/call"
           },
           {
@@ -1378,11 +1268,6 @@
             "seq": 9,
             "text": "9.1",
             "time": 1700000009000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 109,
-              "output": 10
-            },
             "type": "assistant/message"
           },
           {
@@ -1390,11 +1275,6 @@
             "seq": 14,
             "text": "14.1",
             "time": 1700000014000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 114,
-              "output": 10
-            },
             "type": "memory/recalled"
           },
           {
@@ -1415,19 +1295,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 550,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 117,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 110,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 2,
-        "totalInput": 1219,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 669
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -1479,11 +1359,6 @@
                   "seq": 6,
                   "text": "6.1",
                   "time": 1700000006000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 106,
-                    "output": 10
-                  },
                   "type": "tool/call"
                 }
               }
@@ -1514,11 +1389,6 @@
               "seq": 9,
               "text": "9.1",
               "time": 1700000009000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 109,
-                "output": 10
-              },
               "type": "assistant/message"
             },
             "trailing": false
@@ -1534,11 +1404,6 @@
                   "seq": 14,
                   "text": "14.1",
                   "time": 1700000014000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 114,
-                    "output": 10
-                  },
                   "type": "memory/recalled"
                 }
               },
@@ -1574,19 +1439,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 550,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 117,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 110,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 2,
-        "totalInput": 1219,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 669
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [
@@ -1624,11 +1489,6 @@
             "seq": 6,
             "text": "6.1",
             "time": 1700000006000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 106,
-              "output": 10
-            },
             "type": "tool/call"
           },
           {
@@ -1636,11 +1496,6 @@
             "seq": 9,
             "text": "9.1",
             "time": 1700000009000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 109,
-              "output": 10
-            },
             "type": "assistant/message"
           },
           {
@@ -1648,11 +1503,6 @@
             "seq": 14,
             "text": "14.1",
             "time": 1700000014000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 114,
-              "output": 10
-            },
             "type": "memory/recalled"
           },
           {
@@ -1682,11 +1532,6 @@
                   "seq": 14,
                   "text": "14.1",
                   "time": 1700000014000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 114,
-                    "output": 10
-                  },
                   "type": "memory/recalled"
                 }
               },
@@ -1732,19 +1577,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 550,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 117,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 110,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 3,
-        "totalInput": 1219,
+        "totalInput": 0,
         "turns": 1,
-        "uncachedInput": 669
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [
@@ -1787,11 +1632,6 @@
                   "seq": 14,
                   "text": "14.1",
                   "time": 1700000014000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 114,
-                    "output": 10
-                  },
                   "type": "memory/recalled"
                 }
               },
@@ -1850,19 +1690,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 550,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 117,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 110,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 3,
-        "totalInput": 1219,
+        "totalInput": 0,
         "turns": 2,
-        "uncachedInput": 669
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -1913,19 +1753,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 550,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 117,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 110,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 3,
-        "totalInput": 1219,
+        "totalInput": 0,
         "turns": 2,
-        "uncachedInput": 669
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -1959,11 +1799,6 @@
                   "seq": 14,
                   "text": "14.1",
                   "time": 1700000014000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 114,
-                    "output": 10
-                  },
                   "type": "memory/recalled"
                 }
               },
@@ -2037,19 +1872,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 550,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 117,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 110,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 3,
-        "totalInput": 1219,
+        "totalInput": 0,
         "turns": 2,
-        "uncachedInput": 669
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [
@@ -2118,11 +1953,6 @@
               "seq": 24,
               "text": "24.1",
               "time": 1700000024000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 124,
-                "output": 10
-              },
               "type": "assistant/message"
             },
             "trailing": true
@@ -2130,19 +1960,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 45,
-        "cachedRead": 600,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 124,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 120,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 3,
-        "totalInput": 1343,
+        "totalInput": 0,
         "turns": 2,
-        "uncachedInput": 743
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2156,11 +1986,6 @@
             "seq": 24,
             "text": "24.1",
             "time": 1700000024000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 124,
-              "output": 10
-            },
             "type": "assistant/message"
           }
         ]
@@ -2172,19 +1997,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 44,
-        "cachedRead": 650,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 125,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 130,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 3,
-        "totalInput": 1468,
+        "totalInput": 0,
         "turns": 2,
-        "uncachedInput": 818
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2201,19 +2026,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 44,
-        "cachedRead": 700,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 126,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 140,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 3,
-        "totalInput": 1594,
+        "totalInput": 0,
         "turns": 2,
-        "uncachedInput": 894
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2230,19 +2055,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 44,
-        "cachedRead": 750,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 127,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 150,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 3,
-        "totalInput": 1721,
+        "totalInput": 0,
         "turns": 2,
-        "uncachedInput": 971
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2259,19 +2084,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 44,
-        "cachedRead": 750,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 127,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 150,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 3,
-        "totalInput": 1721,
+        "totalInput": 0,
         "turns": 2,
-        "uncachedInput": 971
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2288,19 +2113,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 44,
-        "cachedRead": 750,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 127,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 150,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 3,
-        "totalInput": 1721,
+        "totalInput": 0,
         "turns": 2,
-        "uncachedInput": 971
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2317,19 +2142,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 44,
-        "cachedRead": 750,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 127,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 150,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 3,
-        "totalInput": 1721,
+        "totalInput": 0,
         "turns": 2,
-        "uncachedInput": 971
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2353,11 +2178,6 @@
               "seq": 24,
               "text": "24.1",
               "time": 1700000024000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 124,
-                "output": 10
-              },
               "type": "assistant/message"
             },
             "trailing": false
@@ -2372,11 +2192,6 @@
                   "seq": 29,
                   "text": "29.1",
                   "time": 1700000029000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 129,
-                    "output": 10
-                  },
                   "type": "tool/call"
                 }
               }
@@ -2401,19 +2216,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 43,
-        "cachedRead": 800,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 129,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 160,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 4,
-        "totalInput": 1850,
+        "totalInput": 0,
         "turns": 2,
-        "uncachedInput": 1050
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [
@@ -2436,11 +2251,6 @@
             "seq": 29,
             "text": "29.1",
             "time": 1700000029000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 129,
-              "output": 10
-            },
             "type": "tool/call"
           }
         ]
@@ -2461,11 +2271,6 @@
                   "seq": 29,
                   "text": "29.1",
                   "time": 1700000029000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 129,
-                    "output": 10
-                  },
                   "type": "tool/call"
                 }
               }
@@ -2502,19 +2307,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 43,
-        "cachedRead": 800,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 129,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 160,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 4,
-        "totalInput": 1850,
+        "totalInput": 0,
         "turns": 3,
-        "uncachedInput": 1050
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2548,11 +2353,6 @@
                   "seq": 14,
                   "text": "14.1",
                   "time": 1700000014000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 114,
-                    "output": 10
-                  },
                   "type": "memory/recalled"
                 }
               },
@@ -2633,11 +2433,6 @@
               "seq": 24,
               "text": "24.1",
               "time": 1700000024000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 124,
-                "output": 10
-              },
               "type": "assistant/message"
             },
             "trailing": false
@@ -2653,11 +2448,6 @@
                   "seq": 29,
                   "text": "29.1",
                   "time": 1700000029000,
-                  "tokens": {
-                    "cacheRead": 50,
-                    "input": 129,
-                    "output": 10
-                  },
                   "type": "tool/call"
                 }
               }
@@ -2694,19 +2484,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 43,
-        "cachedRead": 800,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 129,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 160,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 4,
-        "totalInput": 1850,
+        "totalInput": 0,
         "turns": 3,
-        "uncachedInput": 1050
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [
@@ -2743,11 +2533,6 @@
             "seq": 24,
             "text": "24.1",
             "time": 1700000024000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 124,
-              "output": 10
-            },
             "type": "assistant/message"
           },
           {
@@ -2755,11 +2540,6 @@
             "seq": 29,
             "text": "29.1",
             "time": 1700000029000,
-            "tokens": {
-              "cacheRead": 50,
-              "input": 129,
-              "output": 10
-            },
             "type": "tool/call"
           },
           {
@@ -2778,19 +2558,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 43,
-        "cachedRead": 800,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 129,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 160,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 4,
-        "totalInput": 1850,
+        "totalInput": 0,
         "turns": 3,
-        "uncachedInput": 1050
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2807,19 +2587,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 43,
-        "cachedRead": 800,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 129,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 160,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 4,
-        "totalInput": 1850,
+        "totalInput": 0,
         "turns": 3,
-        "uncachedInput": 1050
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2836,19 +2616,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 43,
-        "cachedRead": 800,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 129,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 160,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 4,
-        "totalInput": 1850,
+        "totalInput": 0,
         "turns": 3,
-        "uncachedInput": 1050
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2865,19 +2645,19 @@
         "items": []
       },
       "telemetry": {
-        "cacheHitPct": 43,
-        "cachedRead": 800,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 129,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 160,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 4,
-        "totalInput": 1850,
+        "totalInput": 0,
         "turns": 3,
-        "uncachedInput": 1050
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2920,19 +2700,19 @@
         ]
       },
       "telemetry": {
-        "cacheHitPct": 43,
-        "cachedRead": 800,
+        "cacheHitPct": 0,
+        "cachedRead": 0,
         "contextPct": 0,
-        "contextUsed": 129,
+        "contextUsed": 0,
         "contextWindow": 200000,
         "costMicros": 0,
-        "hasData": true,
-        "output": 160,
+        "hasData": false,
+        "output": 0,
         "reasoning": 0,
         "toolCount": 4,
-        "totalInput": 1850,
+        "totalInput": 0,
         "turns": 3,
-        "uncachedInput": 1050
+        "uncachedInput": 0
       },
       "tools": {
         "entries": [],
@@ -2991,11 +2771,6 @@
               "seq": 6,
               "text": "6.1",
               "time": 1700000006000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 106,
-                "output": 10
-              },
               "type": "tool/call"
             }
           }
@@ -3026,11 +2801,6 @@
           "seq": 9,
           "text": "9.1",
           "time": 1700000009000,
-          "tokens": {
-            "cacheRead": 50,
-            "input": 109,
-            "output": 10
-          },
           "type": "assistant/message"
         },
         "trailing": false
@@ -3046,11 +2816,6 @@
               "seq": 14,
               "text": "14.1",
               "time": 1700000014000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 114,
-                "output": 10
-              },
               "type": "memory/recalled"
             }
           },
@@ -3131,11 +2896,6 @@
           "seq": 24,
           "text": "24.1",
           "time": 1700000024000,
-          "tokens": {
-            "cacheRead": 50,
-            "input": 124,
-            "output": 10
-          },
           "type": "assistant/message"
         },
         "trailing": false
@@ -3151,11 +2911,6 @@
               "seq": 29,
               "text": "29.1",
               "time": 1700000029000,
-              "tokens": {
-                "cacheRead": 50,
-                "input": 129,
-                "output": 10
-              },
               "type": "tool/call"
             }
           }
@@ -3204,19 +2959,19 @@
       }
     ],
     "telemetry": {
-      "cacheHitPct": 43,
-      "cachedRead": 800,
+      "cacheHitPct": 0,
+      "cachedRead": 0,
       "contextPct": 0,
-      "contextUsed": 129,
+      "contextUsed": 0,
       "contextWindow": 200000,
       "costMicros": 0,
-      "hasData": true,
-      "output": 160,
+      "hasData": false,
+      "output": 0,
       "reasoning": 0,
       "toolCount": 4,
-      "totalInput": 1850,
+      "totalInput": 0,
       "turns": 3,
-      "uncachedInput": 1050
+      "uncachedInput": 0
     },
     "toolEntries": [
       {
@@ -3272,11 +3027,6 @@
         "seq": 6,
         "text": "6.1",
         "time": 1700000006000,
-        "tokens": {
-          "cacheRead": 50,
-          "input": 106,
-          "output": 10
-        },
         "type": "tool/call"
       },
       {
@@ -3284,11 +3034,6 @@
         "seq": 9,
         "text": "9.1",
         "time": 1700000009000,
-        "tokens": {
-          "cacheRead": 50,
-          "input": 109,
-          "output": 10
-        },
         "type": "assistant/message"
       },
       {
@@ -3296,11 +3041,6 @@
         "seq": 14,
         "text": "14.1",
         "time": 1700000014000,
-        "tokens": {
-          "cacheRead": 50,
-          "input": 114,
-          "output": 10
-        },
         "type": "memory/recalled"
       },
       {
@@ -3340,11 +3080,6 @@
         "seq": 24,
         "text": "24.1",
         "time": 1700000024000,
-        "tokens": {
-          "cacheRead": 50,
-          "input": 124,
-          "output": 10
-        },
         "type": "assistant/message"
       },
       {
@@ -3352,11 +3087,6 @@
         "seq": 29,
         "text": "29.1",
         "time": 1700000029000,
-        "tokens": {
-          "cacheRead": 50,
-          "input": 129,
-          "output": 10
-        },
         "type": "tool/call"
       },
       {
@@ -3404,19 +3134,19 @@
       }
     ],
     "telemetry": {
-      "cacheHitPct": 48,
-      "cachedRead": 50,
+      "cacheHitPct": 0,
+      "cachedRead": 0,
       "contextPct": 0,
-      "contextUsed": 104,
+      "contextUsed": 0,
       "contextWindow": 200000,
       "costMicros": 0,
-      "hasData": true,
-      "output": 10,
+      "hasData": false,
+      "output": 0,
       "reasoning": 0,
       "toolCount": 0,
-      "totalInput": 104,
+      "totalInput": 0,
       "turns": 1,
-      "uncachedInput": 54
+      "uncachedInput": 0
     },
     "toolEntries": [],
     "visibleSteps": [

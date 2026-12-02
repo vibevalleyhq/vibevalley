@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex as AsyncMutex;
-use vibevalley_core::{Move, status_move};
+use tokio::sync::{Mutex as AsyncMutex, broadcast};
+use vibevalley_core::{IssueEvent, Move, status_move};
 use vibevalley_kit::sync::{KeyLock, KeyLockGuard};
 use vibevalley_oar::Registry;
 use vibevalley_protocol::{
@@ -23,11 +23,11 @@ use vibevalley_protocol::{
     Outcome, Phase, Priority, PullRequestState, ResumeCondition, Run, RunTriggerKind, Session, SessionClose, SliceBundle, StuckReason,
 };
 
-use vibevalley_core::note::acceptance::AcceptanceRow;
+use vibevalley_note::acceptance::AcceptanceRow;
 
 use super::store::{BoardConfig, BoardError, IssueChange, IssueState, Opened, Result, find_issue};
 use super::types::{board_io, read_round};
-use crate::context::{AsyncRequestKeys, Context, now};
+use crate::context::{AsyncRequestKeys, Context};
 use crate::repo::Repo;
 use crate::runtime::{
     DraftEnd, Hire, MailboxSource, MailboxStatus, Report, RoundEnd, Rounds, RunMode, Runtime, SessionEngine, combine_report_and_failure, trigger_of,
@@ -88,6 +88,13 @@ pub struct NewIssue {
     /// Optional existing NoteId to bind zero-copy as this issue's body note.
     #[serde(default)]
     pub body_note_id: Option<String>,
+}
+
+pub(super) fn effective_assignee(issue: &Issue) -> Option<ActorRef> {
+    if let Some(active) = issue.assignments.iter().rev().find(|a| a.ended_at.is_none()) {
+        return Some(ActorRef::Agent { id: active.agent.clone() });
+    }
+    issue.owner.clone()
 }
 
 pub(super) fn resolve_blocked_by(all_issues: &[Issue], self_id: Option<&str>, refs: &[String]) -> Result<Vec<String>> {
@@ -260,6 +267,7 @@ pub struct Board {
     pub(super) triage: AsyncMutex<TriageStore>,
     issue_locks: KeyLock<String>,
     in_flight: Mutex<HashMap<String, Option<String>>>,
+    events: broadcast::Sender<IssueEvent>,
     lock: Mutex<Option<tokio::fs::File>>,
 }
 
@@ -337,7 +345,7 @@ impl Board {
     ) -> Result<Arc<Board>> {
         let config = runtime.config();
         tokio::fs::create_dir_all(config.data_dir.join("reports")).await.map_err(board_io)?;
-        tokio::fs::create_dir_all(config.data_dir.join("records")).await.map_err(board_io)?;
+        tokio::fs::create_dir_all(&config.records_dir).await.map_err(board_io)?;
         let lock_path = config.data_dir.join("board.lock");
         let file = tokio::fs::File::create(&lock_path).await.map_err(board_io)?.into_std().await;
         // A child process forked while the last holder had it open may hold
@@ -372,6 +380,7 @@ impl Board {
             triage: AsyncMutex::new(triage_store),
             issue_locks: KeyLock::new(),
             in_flight: Mutex::new(HashMap::new()),
+            events: broadcast::channel(256).0,
             lock: Mutex::new(Some(tokio::fs::File::from_std(file))),
         });
         board.runtime.session_engine().on_rounds(Box::new(Heard(Arc::downgrade(&board))));
@@ -402,7 +411,7 @@ impl Board {
             registry,
             model: config.model.clone(),
         });
-        let (runtime, opened) = Runtime::open_with_paused_async(ctx.clone(), drivers, config, &paused).await?;
+        let (runtime, opened) = crate::runtime::open_runtime_with_paused_async(ctx.clone(), None, drivers, config, &paused).await?;
         Board::open_async(ctx, runtime, opened, None).await
     }
 
@@ -560,7 +569,7 @@ impl Board {
         self.ctx
             .service
             .channel
-            .append_standalone_issue_thread_word(&issue.id, &issue.title, trimmed, send_key, now())
+            .append_standalone_issue_thread_word(&issue.id, &issue.title, trimmed, send_key, self.ctx.now())
             .await?;
         Ok(())
     }
@@ -695,12 +704,37 @@ impl Board {
         self.issue_async(reference).await?.ok_or_else(|| BoardError::NoIssue(reference.to_string()))
     }
 
+    /// Subscribes to typed [`IssueEvent`]s emitted when issues are assigned or move status.
+    pub fn subscribe_events(&self) -> broadcast::Receiver<IssueEvent> {
+        self.events.subscribe()
+    }
+
+    pub(super) fn emit_event(&self, event: IssueEvent) {
+        let _ = self.events.send(event);
+    }
+
     pub(super) fn change_async<'a>(
         &'a self,
         id: &'a str,
         change: IssueChange,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Issue>> + Send + 'a>> {
-        Box::pin(async move { self.state.change_async(id, change).await })
+        Box::pin(async move {
+            let prev_status = self.state.issue_async(id).await.ok().flatten().map(|i| i.status);
+            let updated = self.state.change_async(id, change).await?;
+            if let Some(from) = prev_status
+                && from != updated.status
+            {
+                self.emit_event(IssueEvent::StatusChanged {
+                    issue_id: updated.id.clone(),
+                    issue_number: updated.number,
+                    from,
+                    to: updated.status,
+                    assignee: effective_assignee(&updated),
+                    at: self.ctx.now(),
+                });
+            }
+            Ok(updated)
+        })
     }
 
     pub async fn create_async(&self, new: NewIssue) -> Result<Issue> {
@@ -752,7 +786,7 @@ impl Board {
             if !problems.is_empty() {
                 return Err(BoardError::Other(format!("the dependencies do not form a DAG: {problems:?}")));
             }
-            let at = now();
+            let at = self.ctx.now();
             let mut issue = Issue::new(&id, number, title.clone(), at);
             if let Some(existing_id) = new.body_note_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 let Some(existing_note) = self.ctx.service.note.get(existing_id).await? else {
@@ -772,7 +806,7 @@ impl Board {
                 issue.description = existing_note
                     .preview
                     .as_ref()
-                    .map(vibevalley_core::note::summary_from_note_preview)
+                    .map(vibevalley_note::summary_from_note_preview)
                     .unwrap_or_default();
                 issue.body_note_id = existing_note.id;
                 issue.acceptance_note_id = Some(ids.acceptance);
@@ -850,12 +884,17 @@ impl Board {
         };
         let created = self.stored_async(&id).await?;
         let prompt_markdown = self.read_body_note_markdown_async(&created).await;
-        let links = vibevalley_core::note::links::extract_markdown_links(&prompt_markdown);
+        let links = vibevalley_note::links::extract_markdown_links(&prompt_markdown);
         if let Err(err) = self
             .ctx
             .service
             .link
-            .replace_parsed_links(&vibevalley_protocol::EntityRef::Issue { id: created.id.clone() }, &links, "user:self", now())
+            .replace_parsed_links(
+                &vibevalley_protocol::EntityRef::Issue { id: created.id.clone() },
+                &links,
+                "user:self",
+                self.ctx.now(),
+            )
             .await
         {
             tracing::warn!(issue_id = %created.id, error = %err, "issue.create failed to sync markdown entity links");
@@ -988,7 +1027,7 @@ impl Board {
                     tracked.closed_at = None;
                     tracked.delivered = None;
                     tracked.canceled = None;
-                    tracked.reviewed_at = (to == IssueStatus::InReview).then(now);
+                    tracked.reviewed_at = (to == IssueStatus::InReview).then(|| self.ctx.now());
                     self.state.put_issues_async(&[tracked]).await?;
                 }
                 Move::Complete => {
@@ -1177,7 +1216,7 @@ impl Board {
         let pause = HumanPause {
             source,
             clear_condition: ResumeCondition::ExplicitUserResume,
-            paused_at: now(),
+            paused_at: self.ctx.now(),
             session_id,
             note: None,
         };
@@ -1204,7 +1243,7 @@ impl Board {
         let pause = HumanPause {
             source,
             clear_condition: ResumeCondition::ExplicitUserResume,
-            paused_at: now(),
+            paused_at: self.ctx.now(),
             session_id: session.clone(),
             note: None,
         };
@@ -1616,7 +1655,7 @@ impl Board {
             let port = self.thread_port.read().as_ref().and_then(Weak::upgrade);
             if let Some(port) = port {
                 port.seat_worker_caught_up(&issue.id, &sid, latest).await;
-            } else if let Err(err) = self.ctx.service.channel.set_read_cursor(&sid, &thread_id, latest, now()).await {
+            } else if let Err(err) = self.ctx.service.channel.set_read_cursor(&sid, &thread_id, latest, self.ctx.now()).await {
                 tracing::warn!(issue_id = %issue.id, session_id = %sid, error = %err, "issue.hire failed to seat worker cursor");
             }
         }

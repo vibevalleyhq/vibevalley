@@ -21,7 +21,7 @@ use crate::context::{Context, internal};
 use crate::log::spawn_blocking_traced;
 
 /// Maximum uploaded attachment size (25 MB).
-pub const ATTACHMENT_MAX: usize = 25 * 1024 * 1024;
+pub use vibevalley_protocol::ATTACHMENT_MAX;
 
 /// Content-addressed attachment file store backed by a pluggable [`StorageBackend`]
 /// and [`crate::service::StorageService`].
@@ -335,7 +335,7 @@ async fn stream_import_to_staging_async(root: &Path, input: &AttachmentImportPat
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| vibevalley_core::note::infer_mime(&path.to_string_lossy()))
+        .unwrap_or_else(|| vibevalley_note::infer_mime(&path.to_string_lossy()))
         .to_owned();
     Ok((id, name, mime, size, staging))
 }

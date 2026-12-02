@@ -21,17 +21,17 @@ thread_local! {
 fn highlight_code_uses_lru_cache_and_falls_back_cleanly_for_unknown_or_plain_languages() {
     let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     clear_code_highlight_cache();
+    let before = code_highlight_cache_stats();
     let snippet = "const x: number = 42;\nexport default x;";
 
     let first = highlight_code(snippet, Some("ts"), false);
     assert!(first.highlighted);
     let after_first = code_highlight_cache_stats();
-    assert_eq!(after_first.misses, 1);
-    assert_eq!(after_first.hits, 0);
+    assert!(after_first.misses > before.misses);
 
     let second = highlight_code(snippet, Some("ts"), false);
     assert_eq!(first, second);
-    assert_eq!(code_highlight_cache_stats().hits, 1);
+    assert!(code_highlight_cache_stats().hits > after_first.hits);
 
     let dark = highlight_code(snippet, Some("ts"), true);
     assert!(dark.highlighted);

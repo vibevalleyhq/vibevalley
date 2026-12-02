@@ -15,91 +15,34 @@ use crate::Millis;
 /// Machine id for the execution host co-located in the control plane process.
 pub const LOCAL_MACHINE_ID: &str = "local";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum MachinePlatform {
-    Macos,
-    Linux,
-    Container,
-    Other,
+crate::wire_enum! {
+    pub enum MachinePlatform {
+        Macos => "macos",
+        Linux => "linux",
+        Container => "container",
+        Other => "other",
+    }
 }
 
 impl MachinePlatform {
-    pub const ALL: [MachinePlatform; 4] = [
-        MachinePlatform::Macos,
-        MachinePlatform::Linux,
-        MachinePlatform::Container,
-        MachinePlatform::Other,
-    ];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MachinePlatform::Macos => "macos",
-            MachinePlatform::Linux => "linux",
-            MachinePlatform::Container => "container",
-            MachinePlatform::Other => "other",
-        }
-    }
-
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<MachinePlatform> {
-        match s {
-            "macos" => Some(MachinePlatform::Macos),
-            "linux" => Some(MachinePlatform::Linux),
-            "container" => Some(MachinePlatform::Container),
-            "other" => Some(MachinePlatform::Other),
-            _ => None,
-        }
+        Self::from_wire(s)
     }
 }
 
-impl FromStr for MachinePlatform {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        MachinePlatform::from_str(s).ok_or(())
+crate::wire_enum! {
+    pub enum MachineStatus {
+        Online => "online",
+        Offline => "offline",
+        Draining => "draining",
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-gen", derive(TS))]
-#[serde(rename_all = "snake_case")]
-pub enum MachineStatus {
-    Online,
-    Offline,
-    Draining,
 }
 
 impl MachineStatus {
-    pub const ALL: [MachineStatus; 3] = [MachineStatus::Online, MachineStatus::Offline, MachineStatus::Draining];
-
-    /// The string on the wire.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MachineStatus::Online => "online",
-            MachineStatus::Offline => "offline",
-            MachineStatus::Draining => "draining",
-        }
-    }
-
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<MachineStatus> {
-        match s {
-            "online" => Some(MachineStatus::Online),
-            "offline" => Some(MachineStatus::Offline),
-            "draining" => Some(MachineStatus::Draining),
-            _ => None,
-        }
-    }
-}
-
-impl FromStr for MachineStatus {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        MachineStatus::from_str(s).ok_or(())
+        Self::from_wire(s)
     }
 }
 

@@ -14,7 +14,8 @@ export type ResourceHostMode =
   | {
       readonly kind: "remote";
       readonly baseUrl: string;
-      readonly token?: string | undefined;
+      /** Pre-signed, short-lived relative or absolute resource URL (`remote.media.sign`); never a long-lived device token. */
+      readonly signedUrl?: string | undefined;
       readonly noteFile?: NoteMediaFileLike | undefined;
     };
 
@@ -115,10 +116,13 @@ export function resolveResourceUri(rawSrc: string, mode: ResourceHostMode): stri
     case "remote": {
       const baseUrl = mode.baseUrl.trim().replace(/\/+$/u, "");
       if (attachmentId !== undefined) {
+        const signed = mode.signedUrl?.trim();
+        if (signed) {
+          if (/^https?:\/\//iu.test(signed)) return signed;
+          return baseUrl !== "" ? `${baseUrl}${signed.startsWith("/") ? signed : `/${signed}`}` : signed;
+        }
         if (baseUrl !== "") {
-          const path = `${baseUrl}/api/v1/attachment/${encodeURIComponent(attachmentId)}`;
-          const token = mode.token?.trim();
-          return token ? `${path}?token=${encodeURIComponent(token)}` : path;
+          return `${baseUrl}/api/v1/attachment/${encodeURIComponent(attachmentId)}`;
         }
         if (/^https?:\/\//iu.test(trimmed)) return trimmed;
         return undefined;

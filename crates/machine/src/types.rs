@@ -8,34 +8,7 @@ use vibevalley_oar::{Runtime, find_runtime};
 
 pub const LOCAL_MACHINE_ID: &str = "local";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MachinePlatform {
-    Macos,
-    Linux,
-    Container,
-    Other,
-}
-
-impl MachinePlatform {
-    pub fn current() -> Self {
-        if cfg!(target_os = "macos") {
-            Self::Macos
-        } else if cfg!(target_os = "linux") {
-            Self::Linux
-        } else {
-            Self::Other
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MachineStatus {
-    Online,
-    Offline,
-    Draining,
-}
+pub use vibevalley_protocol::{MachinePlatform, MachineStatus};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

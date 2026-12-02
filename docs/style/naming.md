@@ -18,7 +18,7 @@
 | `state.ts`、`data.ts`、`hooks.ts` | 只说在框架里的角色 | 它管的东西：`groups.ts`、`calendar.ts`、`lanes.ts` |
 | `utils`、`helpers`、`common`、`misc`、`lib` | 没有归属 | 用它的概念；两个模块都用的，放进下层拥有它的模块 |
 | `text.ts`（前端泛用） | 只说形式是文字 | 说给谁、说什么：`digest.ts`、`mentions.ts` |
-| `XManager`、`XHandler`、`XUtil` | 重复领域前缀或空泛角色后缀 | 服务端顶层持久化查询层统一放在 `crates/server/src/service/`（聚合 `Service` 挂于 `ctx.service`，子服务如 `ArtifactService`、`IssueService`）；深业务域对外用 `<domain>::Service`（调用处读作 `issue::Service`），单概念或基础模块用朴素单数名（`Storage`、`Setting`、`Provider`、`Repo`、`Game`），函数按它做的事叫 |
+| `XManager`、`XHandler`、`XUtil` | 重复领域前缀或空泛角色后缀 | 服务端顶层持久化查询层统一放在 `crates/store-sql/src/service/`（聚合 `Service` 挂于 `ctx.service`，子服务如 `ArtifactService`、`IssueService`）；深业务域对外用 `<domain>::Service`（调用处读作 `issue::Service`），单概念或基础模块用朴素单数名（`Storage`、`Setting`、`Provider`、`Repo`、`Game`），函数按它做的事叫 |
 | 隐喻式自造架构黑话 | 读的人要靠上下文猜它是什么 | 通用工程名：组合根叫 `App`，路由门叫 `Router`，共享上下文叫 `Context`，瞬态叫 `LiveState`，切片推送叫 `StateFeed`，错误模块叫 `error.rs`，任务工作树叫 `worktree` |
 
 代码的技术性质不进名字，交给检查：
@@ -40,7 +40,7 @@
 |---|---|
 | `issues: Issue[]`、`issues: Vec<Issue>` | 单个领域服务与基础模块：`issue::Service`、`agent::Service`、`channel::Service`、`Storage`、`Setting`、`Provider`、`Repo`、`Game`（不用 `Issues`、`Agents`、`Repos`、`Crons`） |
 | `issue.list`、`repo.list`（返回好几个） | 组合根、上下文与依赖字段：`app.issue`、`app.runtime`、`app.agent`、`ctx.service`、`ctx.task`、`ctx.live`、`ctx.outbox`、`ctx.feed`（不用 `app.issues`、`app.agents`） |
-| `runsOf(session)`、`questionsOf(issue)`（返回好几个） | 服务端模块与实体目录：`crates/server/src/issue/`、`crates/server/src/service/`、`crates/server/src/db/entity/`（严格一表一文件 `<table_name>.rs`，如 `artifact.rs`、`artifact_version.rs`）、`crates/server/src/fake/`（不用 `entities/`、`services/`、`fakes/`、`memories.ts`） |
+| `runsOf(session)`、`questionsOf(issue)`（返回好几个） | 服务端模块与实体目录：`crates/server/src/issue/`、`crates/store-sql/src/service/`、`crates/store-sql/src/db/entity/`（严格一表一文件 `<table_name>.rs`，如 `artifact.rs`、`artifact_version.rs`）、`crates/server/src/fake/`（不用 `entities/`、`services/`、`fakes/`、`memories.ts`） |
 | 一个数：`maxTasks`、`keepClosedIssues`、`autoRetries` | 返回一样东西的函数用复数名 |
 | 在内存里装着一组的：`Assignments`、`Deliveries`、`Trajectories` | |
 
@@ -76,8 +76,8 @@
 
 | 什么 | 形状 | 例子 |
 |---|---|---|
-| 服务端的模块 | 单数，平铺于 `crates/server/src/` 顶层，概念的词 | `crates/server/src/runtime/`、`crates/server/src/issue/`、`crates/server/src/channel/`、`crates/server/src/service/` |
-| 数据库表实体 | 严格一表一文件，单数蛇形小写，位于 `crates/server/src/db/entity/` | `crates/server/src/db/entity/<table_name>.rs`（如 `artifact.rs`、`artifact_version.rs`） |
+| 服务端的模块 | 单数，平铺于 `crates/server/src/` 顶层，概念的词 | `crates/execution/src/runtime/`、`crates/server/src/issue/`、`crates/work/src/channel/`、`crates/store-sql/src/service/` |
+| 数据库表实体 | 严格一表一文件，单数蛇形小写，位于 `crates/store-sql/src/db/entity/` | `crates/store-sql/src/db/entity/<table_name>.rs`（如 `artifact.rs`、`artifact_version.rs`） |
 | 页面的 feature | 和服务端的模块同名 | `apps/mac/ui/features/issue` |
 | 包 | `@vibevalley/<文件夹>`（`scripts/audit/catalog.test.ts` 查） | `packages/protocol` 是 `@vibevalley/protocol` |
 | 组件 | 大驼峰，一个组件一个文件 | `Board.tsx`、`IssueDetail.tsx` |
@@ -95,7 +95,7 @@
 |---|---|---|
 | 接口 | `<模块>[.<名词>].<动词>`，单数；路径是 `POST /api/v1/<模块>[/<名词>]/<动词>` | `channel.message.send`、`issue.list` |
 | 接口的动词 | 先用这几个：`list`、`get`、`create`、`update`、`delete`、`previewDelete`、`set`、`toggle`、`start`、`stop`；别的动作用它在领域里的词 | `channel.markRead`、`issue.refine` |
-| 表 | `<模块>` 或 `<模块>_<概念>`，单数；索引以表名开头；每张表在 `crates/server/src/db/entity/` 下对应唯一文件 `<table_name>.rs` | `channel_message`、`media_job`、`artifact_version` |
+| 表 | `<模块>` 或 `<模块>_<概念>`，单数；索引以表名开头；每张表在 `crates/store-sql/src/db/entity/` 下对应唯一文件 `<table_name>.rs` | `channel_message`、`media_job`、`artifact_version` |
 | 词典的键 | `<宿主>.<模块>.…`，两边都说的在 `shared` | `web.issue.boardLabels.lane.todo`、`server.connector.qqKeys` |
 | 页面测试的标记 | `testID` 说它是什么，小写加连字符 | `route-missing`、`native-workspace` |
 | 分支 | `<类>/<主题>`，主题是英文小写加连字符 | `chore/repo-health` |

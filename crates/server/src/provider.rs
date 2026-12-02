@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::Value;
 use vibevalley_i18n::t;
@@ -268,7 +268,7 @@ fn wrong_model(u: Use) -> ApiError {
         Use::Understanding => refuse("server.provider.understandingModel"),
         Use::Speech => refuse("server.provider.speechModel"),
         Use::Orchestrator | Use::Polish | Use::Live | Use::Speakers | Use::VoiceDesign | Use::Transcription | Use::Vision => {
-            let capability = t(&format!("server.provider.use.{}", u.name()), &[]);
+            let capability = t(&format!("server.provider.use.{}", u.as_str()), &[]);
             ApiError::new(
                 BizCode::ProviderRefused,
                 t("server.provider.capabilityModel", &[("capability", capability.into())]),
@@ -295,7 +295,7 @@ fn validate_binding(next: &Providers, u: Use, b: &ProviderBinding) -> Result<(),
         return Err(wrong_model(u));
     }
     if conn.adapter == ProviderConnectionAdapter::Moss {
-        if !u.models().contains(&model) {
+        if !crate::setting::scene_models(u).contains(&model) {
             return Err(wrong_model(u));
         }
         return Ok(());
@@ -429,16 +429,15 @@ pub fn connections_over(current: &Providers, update: &ProviderUpdate) -> Result<
         }
     }
     for policy in &next.scene_policies {
-        let u = Use::from_scene(policy.scene);
         for fb in &policy.fallbacks {
-            validate_binding(&next, u, fb)?;
+            validate_binding(&next, policy.scene, fb)?;
         }
     }
     Ok(next)
 }
 
 fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
+    vibevalley_kit::core::time::system_clock().now_ms()
 }
 
 fn provider_refuse(key: &str, adapter: ProviderConnectionAdapter) -> ApiError {
@@ -604,7 +603,7 @@ async fn fetch_models_for_adapter_async(
         });
     }
     if adapter == ProviderConnectionAdapter::Moss {
-        const CANONICAL_MOSS_MODELS: [&str; 11] = [
+        const CANONICAL_MOSS_MODELS: [&str; 12] = [
             "moss-live-1.0",
             "moss-image-base-1.0",
             "moss-image-sft-1.0",
@@ -614,6 +613,7 @@ async fn fetch_models_for_adapter_async(
             "moss-ttsd-1.0",
             "moss-voice-generator-1.0",
             "moss-transcribe-diarize-pro",
+            "moss-transcribe-diarize-flash-2026-09-02",
             "moss-vl-1.0",
             "moss-vl-realtime-1.0",
         ];
@@ -668,7 +668,7 @@ impl Provider {
             } else if c.adapter == ProviderConnectionAdapter::DeepSeek
                 && let Some(env_key) = self.setting.config_deepseek_key()
             {
-                Secret::new(env_key)
+                env_key.clone()
             } else {
                 return Err(provider_refuse("server.provider.noKey", c.adapter));
             };
@@ -677,7 +677,7 @@ impl Provider {
         if connection == "deepseek"
             && let Some(env_key) = self.setting.config_deepseek_key()
         {
-            return Ok((ProviderConnectionAdapter::DeepSeek, None, Secret::new(env_key)));
+            return Ok((ProviderConnectionAdapter::DeepSeek, None, env_key.clone()));
         }
         Err(provider_refuse("server.provider.noKey", ProviderConnectionAdapter::Moss))
     }

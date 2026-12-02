@@ -63,8 +63,13 @@ fn diagram_cache() -> &'static Mutex<LruCache<DiagramCacheKey, DiagramCacheEntry
     CACHE.get_or_init(|| Mutex::new(LruCache::new(NonZeroUsize::new(DIAGRAM_CACHE_CAPACITY).expect("non-zero capacity"))))
 }
 
+/// Quantizes `max_width` into 16px buckets so dragging a pane splitter does not thrash the LRU cache.
+const WIDTH_BUCKET_PX: f32 = 16.0;
+
 fn sanitize_max_width(max_width: Option<f32>) -> Option<u32> {
-    max_width.filter(|w| w.is_finite() && *w > 0.0).map(f32::to_bits)
+    max_width
+        .filter(|w| w.is_finite() && *w > 0.0)
+        .map(|w| ((w / WIDTH_BUCKET_PX).round() * WIDTH_BUCKET_PX).max(WIDTH_BUCKET_PX).to_bits())
 }
 
 fn diagram_cache_hash(source: &str, dark: bool, max_width_bits: Option<u32>) -> u64 {
@@ -442,4 +447,18 @@ pub fn VvDiagram(props: VvDiagramProps, cx: Scope<VvDiagramEvent>) -> impl IntoE
                     .into_element(),
             }
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_max_width_quantizes_into_16px_buckets() {
+        assert_eq!(sanitize_max_width(Some(601.0)), sanitize_max_width(Some(606.0)));
+        assert_eq!(sanitize_max_width(Some(608.0)), Some(608.0_f32.to_bits()));
+        assert_eq!(sanitize_max_width(Some(3.0)), Some(16.0_f32.to_bits()));
+        assert_eq!(sanitize_max_width(Some(0.0)), None);
+        assert_eq!(sanitize_max_width(Some(f32::NAN)), None);
+    }
 }

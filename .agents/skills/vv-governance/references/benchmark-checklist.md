@@ -4,7 +4,7 @@
 
 ## 1. 必答 `Why not double?`（指认真实瓶颈资源）
 
-动代码前，先用真实 profiler、耗时计数或指令采样（`cargo nextest` 计时、`tracing` span、SQLite `EXPLAIN QUERY PLAN`、`sccache --show-stats`、`dtrace`/Instruments）回答：**如果把当前实现再提速一倍，第一道卡住它的物理瓶颈资源是什么？**
+动代码前，先用真实 profiler、耗时计数或指令采样（`cargo test` 计时、`tracing` span、SQLite `EXPLAIN QUERY PLAN`、`sccache --show-stats`、`dtrace`/Instruments）回答：**如果把当前实现再提速一倍，第一道卡住它的物理瓶颈资源是什么？**
 
 - 瓶颈必须落到可观测资源（CPU 热点函数、SQLite 锁/全表扫描、JSON 序列化分配、磁盘 fsync、跨桥复制、Cargo 重建单元）。
 - 仅凭看源码猜测「这里分配太多」而不量出占比，不算定位瓶颈。

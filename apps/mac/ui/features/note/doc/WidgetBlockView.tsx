@@ -9,6 +9,7 @@ import { TextInput } from "../../../design/Field";
 import { followDesignHref, useDesignHost, type DesignJsonObject, type DesignWidgetActionEvent, type DesignWidgetStateEvent } from "../../../design/host";
 import { api } from "../../../infra/api";
 import { parseJsonValueObject } from "../../../infra/base/json";
+import { reportIgnored } from "../../../infra/uiLogger";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { activeNoteViewContext } from "../store";
 import { BlockFrame } from "./BlockFrame";
@@ -113,7 +114,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
         ],
         summary: `Update widget:${key} state`,
       })
-      .catch(() => {});
+      .catch((err) => reportIgnored("widgetBlock.op", err));
   };
 
   const resetState = () => {
@@ -162,7 +163,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
               ...(payload.summary != null ? { summary: payload.summary } : {}),
             },
           })
-          .catch(() => {});
+          .catch((err) => reportIgnored("widgetBlock.op", err));
       }
       return;
     }
@@ -180,7 +181,7 @@ function WidgetBlockBody(props: WidgetBlockViewProps) {
             baseRev: 0,
             change: { summary, target: props.block.id },
           })
-          .catch(() => {});
+          .catch((err) => reportIgnored("widgetBlock.op", err));
       }
       host.toast(summary, "bad");
     }

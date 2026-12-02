@@ -7,6 +7,7 @@ import { Button } from "../../../design/Button";
 import { Icon } from "../../../design/Icon";
 import { Pressable } from "../../../design/layout";
 import { api } from "../../../infra/api";
+import { reportIgnored } from "../../../infra/uiLogger";
 import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
 import { detectWikilinkTrigger, formatWikilinkToken, makeBlockId, matchMarkdownInputRule, stripSlashTrigger } from "./docOps";
 import { useInlineSlash } from "./inlineSlash";
@@ -74,7 +75,7 @@ export function ProseBlockView(props: {
       .then((meta) => {
         props.onUpdate({ id: props.block.id, type: "embed", url, mode, meta });
       })
-      .catch(() => {});
+      .catch((err) => reportIgnored("proseBlock.op", err));
   };
 
   const wikiTrigger = computed(() => {

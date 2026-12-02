@@ -19,6 +19,7 @@ import { useBoardSlice } from "../../infra/frame";
 import { currentHost } from "../../infra/host";
 import { ready, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter } from "../../infra/router";
+import { reportIgnored } from "../../infra/uiLogger";
 import { BlockDocView } from "./BlockDocView";
 import { InstallAppletModal, useInstalledNoteApplet } from "./InstallAppletModal";
 import { kindLabel, noteHref, noteIcon, useNote, useNotes } from "./NoteCard";
@@ -250,7 +251,7 @@ function CanvasBody(props: {
                       onSelect={() => {
                         void currentHost()
                           .applet?.open(props.note.id)
-                          .catch(() => undefined);
+                          .catch((err) => reportIgnored("noteCanvas.op", err));
                       }}
                       class={menuRowClass}
                     >

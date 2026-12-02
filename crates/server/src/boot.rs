@@ -34,11 +34,11 @@ pub struct Overrides {
 }
 
 pub(crate) fn apply_env_overrides(config: &mut Config) {
-    if config.registry.is_some() || config.model_client.is_some() || std::env::var("VIBEVALLEY_TEST_RUNTIMES").ok().as_deref() != Some("1") {
+    if config.registry.is_some() || config.model_client.is_some() || !vibevalley_protocol::env::var_flag("VIBEVALLEY_TEST_RUNTIMES") {
         return;
     }
     #[cfg(any(test, feature = "fake"))]
-    crate::fake::runtime::configure(config, std::env::var("VIBEVALLEY_TEST_MODEL_PORT").ok().filter(|v| !v.is_empty()).as_deref());
+    crate::fake::runtime::configure(config, vibevalley_protocol::env::var_trimmed("VIBEVALLEY_TEST_MODEL_PORT").as_deref());
     #[cfg(not(any(test, feature = "fake")))]
     eprintln!("vibevalley-server: VIBEVALLEY_TEST_RUNTIMES=1 ignored (built without `fake` feature)");
 }
@@ -107,9 +107,12 @@ pub(crate) fn build_runtimes(setting: &Arc<Setting>, home: &std::path::Path, exe
     }
     let s_key = setting.clone();
     let s_search = setting.clone();
-    let builtin = VibeValleyRuntime::new(Arc::new(move || s_key.deepseek_api_key()), home.join("conversations"))
-        .with_execution(Arc::new(OnceLock::from(execution)))
-        .with_search(Arc::new(move || s_search.search_settings()));
+    let builtin = VibeValleyRuntime::new(
+        Arc::new(move || s_key.deepseek_api_key().map(|s| s.expose().to_string())),
+        home.join("conversations"),
+    )
+    .with_execution(Arc::new(OnceLock::from(execution)))
+    .with_search(Arc::new(move || s_search.search_settings()));
     let builtin = match model {
         Some(model) => builtin.with_client(model),
         None => {
@@ -319,15 +322,17 @@ mod tests {
             Arc::new(PublicDownload),
         ));
         let storage = Storage::open_async(&home, ctx.clone()).await.unwrap();
-        let channel = Chat::open_async(ctx.clone(), storage, false).await.unwrap();
+        let channel = crate::channel::open_chat_async(ctx.clone(), storage, false).await.unwrap();
         let repo = Repo::open_async(&work_root, 2).await.unwrap();
         let cfg = RuntimeConfig {
             data_dir: home.join("issues"),
             repos_dir: Some(repos_dir.clone()),
             ..RuntimeConfig::under(&home)
         };
-        let (runtime, _) = Runtime::open_with_registry_async(ctx.clone(), Arc::new(Registry::new()), cfg).await.unwrap();
-        let game = Game::open_async(&home, ctx.clone(), repo).await;
+        let (runtime, _) = crate::runtime::open_runtime_with_registry_async(ctx.clone(), None, Arc::new(Registry::new()), cfg)
+            .await
+            .unwrap();
+        let game = crate::game::open_game_async(&home, ctx.clone(), repo).await;
 
         let mut issue = Issue::new("i1", 1, "Ship harvest", 10);
         issue.repo = Some("demo".into());

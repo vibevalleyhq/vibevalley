@@ -2,11 +2,11 @@
 //! transitions through `ctx.service.issue` and `ctx.service.session`, overlays
 //! live session state, and marks dirty slices on `ctx.feed`.
 
+use std::any::Any;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use vibevalley_agent::durable::BoxFuture;
 use vibevalley_core::{
     BOARD_KEEP_CLOSED_ISSUES, BoardInput, LiveSnapshot, SessionInput, SliceMask, derive_issues, derive_single_issue, overlay_sessions, project_board,
     project_sessions,
@@ -16,10 +16,10 @@ use vibevalley_protocol::{Issue, Millis, Session, SliceBundle};
 
 pub use super::types::{BoardConfig, BoardError, IssueChange, Result};
 pub(crate) use super::types::{best_pull_for_issue, best_pulls_by_issue, derive_all_issues, find_issue};
-use crate::context::{Context, now};
+use crate::context::Context;
 use crate::runtime::AtomicTxHook;
-pub use crate::runtime::{Opened, Step};
-use crate::service::{DatabaseConfig, DbError, Service, Tx};
+pub use crate::runtime::{Opened, RuntimeBoxFuture, Step};
+use crate::service::{DatabaseConfig, Service, Tx};
 
 /// Atomic transaction hook folding an [`IssueChange`] inside a [`crate::runtime::SessionEngine`] transaction.
 struct FoldIssueChangeHook {
@@ -29,12 +29,13 @@ struct FoldIssueChangeHook {
 }
 
 impl AtomicTxHook for FoldIssueChangeHook {
-    fn apply<'a>(self: Box<Self>, tx: &'a Tx, at: Millis) -> BoxFuture<'a, std::result::Result<SliceMask, DbError>> {
+    fn apply<'a>(self: Box<Self>, tx: &'a (dyn Any + Send + Sync), at: Millis) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>> {
+        let tx = tx.downcast_ref::<Tx>().expect("ServerRuntimeHost passes store_sql::Tx");
         Box::pin(async move {
             let dirty = self.change.dirty_mask();
-            if let Some(mut item) = self.service.issue.get_in_tx(tx, &self.issue_id).await? {
+            if let Some(mut item) = self.service.issue.get_in_tx(tx, &self.issue_id).await.map_err(|e| e.to_string())? {
                 self.change.fold(&mut item, at);
-                self.service.issue.put_in_tx(tx, &item).await?;
+                self.service.issue.put_in_tx(tx, &item).await.map_err(|e| e.to_string())?;
             }
             Ok(dirty)
         })
@@ -228,63 +229,80 @@ impl IssueState {
 
         let (saved_issue, enqueued_episode) = {
             let _issue_guard = self.lock_issue(&resolved_id).await;
-            let mut issue = self.ctx.service.issue.get(&resolved_id).await?.ok_or_else(|| BoardError::NoIssue(id.into()))?;
-            let session = if record_episode && let Some(sid) = issue.latest_session_id() {
-                match self.ctx.service.session.get(sid).await.ok().flatten() {
-                    Some(s) => Some(s),
-                    None => self.past_session_async(sid).await,
-                }
-            } else {
-                None
-            };
-            let at = now();
-            change.fold(&mut issue, at);
-            let episode = record_episode.then(|| {
-                let agent = issue
-                    .assigned_agent()
-                    .map(str::to_string)
-                    .or_else(|| session.as_ref().and_then(|s| s.profile.clone()))
-                    .unwrap_or_else(|| vibevalley_protocol::DEFAULT_ORCHESTRATOR.to_string());
-                let title_text = vibevalley_core::text::clip(&issue.title, 120);
-                let title = format!("#{} {title_text}", issue.number);
-                let summary = session
-                    .as_ref()
-                    .and_then(|s| s.last_run.as_ref())
-                    .map(|r| r.summary.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .or_else(|| issue.answer.as_ref().map(|a| a.conclusion.as_str()).filter(|s| !s.trim().is_empty()))
-                    .or_else(|| (!issue.description.trim().is_empty()).then_some(issue.description.as_str()));
-                let text = match summary {
-                    Some(s) => format!("{title}：{}", vibevalley_core::text::clip(s, 600)),
-                    None => title.clone(),
+            let mut attempt = 0;
+            loop {
+                let (mut issue, expected_rev) = self
+                    .ctx
+                    .service
+                    .issue
+                    .get_with_revision(&resolved_id)
+                    .await?
+                    .ok_or_else(|| BoardError::NoIssue(id.into()))?;
+                let session = if record_episode && let Some(sid) = issue.latest_session_id() {
+                    match self.ctx.service.session.get(sid).await.ok().flatten() {
+                        Some(s) => Some(s),
+                        None => self.past_session_async(sid).await,
+                    }
+                } else {
+                    None
                 };
-                crate::context::OutboxEvent::IssueEpisode {
-                    agent,
-                    title: Some(title),
-                    text,
-                    repo: issue.repo.clone(),
-                    session: issue.latest_session_id().cloned(),
-                }
-            });
-            let to_save = issue.clone();
-            let issue_svc = self.ctx.service.issue.clone();
-            let outbox = self.ctx.outbox.clone();
-            let has_episode = episode.is_some();
-            let (_, written_dirty) = self
-                .ctx
-                .service
-                .write_dirty_with(BoardError::Store, |tx| {
-                    Box::pin(async move {
-                        issue_svc.put_in_tx(tx, &to_save).await?;
-                        if let Some(ev) = episode {
-                            outbox.enqueue_event_in_tx(tx, &ev).await.map_err(BoardError::Api)?;
-                        }
-                        Ok(((), dirty))
+                let at = self.ctx.now();
+                change.clone().fold(&mut issue, at);
+                let episode = record_episode.then(|| {
+                    let agent = issue
+                        .assigned_agent()
+                        .map(str::to_string)
+                        .or_else(|| session.as_ref().and_then(|s| s.profile.clone()))
+                        .unwrap_or_else(|| vibevalley_protocol::DEFAULT_ORCHESTRATOR.to_string());
+                    let title_text = vibevalley_core::text::clip(&issue.title, 120);
+                    let title = format!("#{} {title_text}", issue.number);
+                    let summary = session
+                        .as_ref()
+                        .and_then(|s| s.last_run.as_ref())
+                        .map(|r| r.summary.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .or_else(|| issue.answer.as_ref().map(|a| a.conclusion.as_str()).filter(|s| !s.trim().is_empty()))
+                        .or_else(|| (!issue.description.trim().is_empty()).then_some(issue.description.as_str()));
+                    let text = match summary {
+                        Some(s) => format!("{title}：{}", vibevalley_core::text::clip(s, 600)),
+                        None => title.clone(),
+                    };
+                    crate::context::OutboxEvent::IssueEpisode {
+                        agent,
+                        title: Some(title),
+                        text,
+                        repo: issue.repo.clone(),
+                        session: issue.latest_session_id().cloned(),
+                    }
+                });
+                let to_save = issue.clone();
+                let issue_svc = self.ctx.service.issue.clone();
+                let outbox = self.ctx.outbox.clone();
+                let has_episode = episode.is_some();
+                match self
+                    .ctx
+                    .service
+                    .write_dirty_with(BoardError::Store, |tx| {
+                        Box::pin(async move {
+                            issue_svc.put_checked_in_tx(tx, &to_save, expected_rev).await?;
+                            if let Some(ev) = episode {
+                                outbox.enqueue_event_in_tx(tx, &ev).await.map_err(BoardError::Api)?;
+                            }
+                            Ok(((), dirty))
+                        })
                     })
-                })
-                .await?;
-            self.ctx.mark_dirty(written_dirty);
-            (issue, has_episode)
+                    .await
+                {
+                    Ok((_, written_dirty)) => {
+                        self.ctx.mark_dirty(written_dirty);
+                        break (issue, has_episode);
+                    }
+                    Err(BoardError::Store(ref e)) if e.is_revision_conflict() && attempt < 4 => {
+                        attempt += 1;
+                    }
+                    Err(err) => return Err(err),
+                }
+            }
         };
         if enqueued_episode {
             self.ctx.outbox.wake();

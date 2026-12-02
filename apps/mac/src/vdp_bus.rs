@@ -59,7 +59,7 @@ where
 /// Captures `--remote-debugging-port` / `VIBEVALLEY_DEBUG_PORT` once at startup so
 /// hosted views created before the main window opens know whether VDP is enabled.
 pub fn configure_from_env_and_args() {
-    let env_port = std::env::var("VIBEVALLEY_DEBUG_PORT").ok();
+    let env_port = vibevalley_protocol::env::var("VIBEVALLEY_DEBUG_PORT");
     let port = parse_debug_port_from(std::env::args().skip(1), env_port.as_deref());
     *VDP_CONFIGURED_PORT.lock() = port;
     VDP_ENABLED.store(port.is_some(), Ordering::Release);
@@ -215,33 +215,102 @@ pub fn resolve_ui_response(value: &Value) -> bool {
     ui_requests().resolve(value)
 }
 
-/// Forwards a `vdp_ui_log` console message emitted by `vdpProbe.ts` to active VDP subscribers.
-pub fn emit_ui_console(view: &str, value: &Value) {
+/// Typed UI log payload decoded once at the `HostedView` action boundary.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiLogMessage {
+    #[serde(default)]
+    pub level: String,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub route: Option<String>,
+    #[serde(default)]
+    pub trace_id: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub time: Option<i64>,
+}
+
+const UI_LOG_MAX_PER_SECOND: u32 = 30;
+
+struct LevelRateLimit {
+    sec: i64,
+    count: u32,
+}
+
+fn ui_log_allow(level: VdpLogLevel, now_ms: i64) -> bool {
+    static LIMITS: OnceLock<Mutex<[LevelRateLimit; 5]>> = OnceLock::new();
+    let idx = match level {
+        VdpLogLevel::Trace => 0,
+        VdpLogLevel::Debug => 1,
+        VdpLogLevel::Info => 2,
+        VdpLogLevel::Warn => 3,
+        VdpLogLevel::Error => 4,
+    };
+    let sec = now_ms / 1000;
+    let mut guard = LIMITS
+        .get_or_init(|| Mutex::new(std::array::from_fn(|_| LevelRateLimit { sec: 0, count: 0 })))
+        .lock();
+    let bucket = &mut guard[idx];
+    if bucket.sec != sec {
+        bucket.sec = sec;
+        bucket.count = 0;
+    }
+    if bucket.count >= UI_LOG_MAX_PER_SECOND {
+        return false;
+    }
+    bucket.count += 1;
+    true
+}
+
+/// Records a typed UI log / unhandled-error event into the desktop tracing pipeline
+/// (so it lands in `<home>/logs/desktop.log` with redaction even when VDP is off),
+/// rate-limited per level, and forwards to VDP when active.
+pub fn record_ui_console(view: &str, msg: UiLogMessage) {
+    let level = if msg.level.is_empty() {
+        VdpLogLevel::Info
+    } else {
+        VdpLogLevel::from_console_level(&msg.level)
+    };
+    let timestamp = msg.time.unwrap_or_else(now_millis);
+    if ui_log_allow(level, timestamp) {
+        let route = msg.route.as_deref().unwrap_or("");
+        let trace_id = msg.trace_id.as_deref().unwrap_or("");
+        let source = msg.source.as_deref().unwrap_or("console");
+        match level {
+            VdpLogLevel::Error => tracing::error!(target: "vibevalley_mac::ui", view, route, trace_id, source, "{}", msg.message),
+            VdpLogLevel::Warn => tracing::warn!(target: "vibevalley_mac::ui", view, route, trace_id, source, "{}", msg.message),
+            VdpLogLevel::Info => tracing::info!(target: "vibevalley_mac::ui", view, route, trace_id, source, "{}", msg.message),
+            VdpLogLevel::Debug => tracing::debug!(target: "vibevalley_mac::ui", view, route, trace_id, source, "{}", msg.message),
+            VdpLogLevel::Trace => tracing::trace!(target: "vibevalley_mac::ui", view, route, trace_id, source, "{}", msg.message),
+        }
+    }
     if !vdp_enabled() {
         return;
     }
-    let level = value["level"].as_str().map(VdpLogLevel::from_console_level).unwrap_or(VdpLogLevel::Info);
-    let message = value["message"].as_str().unwrap_or_default().to_string();
-    let timestamp = value["time"].as_i64().unwrap_or_else(now_millis);
     emit_notification(VdpNotification::UiConsole(VdpUiConsoleEvent {
         view: view.to_string(),
         level,
-        message,
+        message: msg.message,
         timestamp,
     }));
 }
 
-/// Forwards an engine error reported by a `HostedView` when VDP is active.
+/// Forwards an engine error reported by a `HostedView` to `desktop.log` and VDP (when active).
 pub fn emit_ui_error(view: &str, message: &str) {
-    if !vdp_enabled() {
-        return;
-    }
-    emit_notification(VdpNotification::UiConsole(VdpUiConsoleEvent {
-        view: view.to_string(),
-        level: VdpLogLevel::Error,
-        message: message.to_string(),
-        timestamp: now_millis(),
-    }));
+    record_ui_console(
+        view,
+        UiLogMessage {
+            level: "error".into(),
+            message: message.to_string(),
+            route: None,
+            trace_id: None,
+            source: Some("engine".into()),
+            time: None,
+        },
+    );
 }
 
 /// Forwards a host tracing event to VDP `Log.entry` subscribers when `Log.enable` is active.
@@ -529,5 +598,38 @@ mod tests {
         guard_bad.disarm();
         let bad_val = rx_bad.try_recv().expect("bad perf reply ready").expect("bad perf reply ok");
         assert!(bad_val.get("perf").is_none());
+    }
+
+    #[test]
+    fn unhandled_ui_error_lands_in_desktop_log_even_without_vdp() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        use vibevalley_kit::trace::{RotatingFileLayer, RotatingLogConfig, RotatingLogSink};
+
+        let dir = tempfile::tempdir().unwrap();
+        let log_path = dir.path().join("logs/desktop.log");
+        let sink = Arc::new(Mutex::new(RotatingLogSink::open(RotatingLogConfig::new(log_path.clone()))));
+        let subscriber = tracing_subscriber::registry().with(RotatingFileLayer::new(sink));
+
+        tracing::subscriber::with_default(subscriber, || {
+            record_ui_console(
+                "vv",
+                UiLogMessage {
+                    level: "error".into(),
+                    message: "Uncaught TypeError: boom with sk-ui-secret-9999".into(),
+                    route: Some("/issues/i298".into()),
+                    trace_id: Some("tr_abc123".into()),
+                    source: Some("unhandled".into()),
+                    time: Some(1_796_000_000_000),
+                },
+            );
+        });
+
+        let body = std::fs::read_to_string(&log_path).unwrap();
+        assert!(body.contains("vibevalley_mac::ui"), "expected ui target in desktop.log: {body}");
+        assert!(body.contains("Uncaught TypeError: boom"), "expected error message in desktop.log: {body}");
+        assert!(body.contains("route=/issues/i298"), "expected route in desktop.log: {body}");
+        assert!(body.contains("trace_id=tr_abc123"), "expected trace_id in desktop.log: {body}");
+        assert!(body.contains("[REDACTED]"), "expected secret redaction in desktop.log: {body}");
+        assert!(!body.contains("sk-ui-secret-9999"), "secret leaked into desktop.log: {body}");
     }
 }

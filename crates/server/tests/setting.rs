@@ -5,6 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use serde_json::{Value, json};
+use vibevalley_protocol::Secret;
 use vibevalley_server::setting::{Setting, SettingConfig};
 use vibevalley_server::{App, Config, create_app};
 
@@ -77,7 +78,7 @@ fn a_key_saved_here_wins_over_the_configurations_and_only_its_end_is_shown() {
 }
 
 #[test]
-fn legacy_top_level_deepseek_key_folds_into_unified_providers_on_open() {
+fn legacy_top_level_deepseek_key_is_ignored_without_compat_fold() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("settings.json"), r#"{"deepseekApiKey":"sk-legacy-5678"}"#).unwrap();
     let setting = vibevalley_kit::rt::block_on(Setting::open_async(SettingConfig {
@@ -86,11 +87,9 @@ fn legacy_top_level_deepseek_key_folds_into_unified_providers_on_open() {
         version: "test".into(),
         ..Default::default()
     }));
-    assert_eq!(setting.deepseek_api_key().as_deref(), Some("sk-legacy-5678"));
+    assert_eq!(setting.deepseek_api_key().as_ref().map(Secret::expose), None);
     let p_status = setting.provider_status();
-    assert_eq!(p_status.connections.len(), 1);
-    assert_eq!(p_status.connections[0].adapter, vibevalley_protocol::ProviderConnectionAdapter::DeepSeek);
-    assert_eq!(p_status.connections[0].key.hint.as_deref(), Some("…5678"));
+    assert!(p_status.connections.is_empty());
 }
 
 #[test]
@@ -116,7 +115,14 @@ fn the_voice_keeps_only_what_differs_from_its_defaults() {
     let saved = call(&app, "setting.update", json!({ "voice": { "greeting": "在呢。" } }));
     assert_eq!(saved["data"]["voice"]["greeting"], "在呢。");
     assert_eq!(file(dir.path())["voice"], json!({ "greeting": "在呢。" }));
-    let reset = call(&app, "setting.update", json!({ "voice": before["voiceDefaults"] }))["data"].clone();
+    let mut target = before["voiceDefaults"].clone();
+    let reset = loop {
+        let res = call(&app, "setting.update", json!({ "voice": target }))["data"].clone();
+        if res["voiceDefaults"] == target {
+            break res;
+        }
+        target = res["voiceDefaults"].clone();
+    };
     assert_eq!(reset["voice"], reset["voiceDefaults"]);
     assert!(file(dir.path()).get("voice").is_none());
     vibevalley_kit::rt::block_on(app.close());

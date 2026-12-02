@@ -5,7 +5,7 @@ use std::sync::Arc;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
     Agent, AgentRole, BoardSlice, HostIslandAgentPolicy, HostIslandAgentVisibility, HostIslandCompactStyle, HostIslandTriggerMode, Issue, IssueStageKind,
-    LiveEvent, OpsSlice, OrchestratorLook, PhaseView, SessionAction, SessionEventType, SessionView, SessionsSlice, Species, StuckReason, ToolAction,
+    LiveEvent, OpsSlice, OrchestratorLook, PhaseView, SessionAction, SessionView, SessionsSlice, Species, StuckReason, ToolAction,
 };
 pub use vibevalley_protocol::{HostIslandActivityKind as ActivityKind, HostIslandGlance as Glance, HostIslandGlanceRow as Row, HostIslandGlanceStrip as Strip};
 
@@ -86,21 +86,22 @@ impl IslandState {
     }
 
     pub fn apply_live(&mut self, event: &LiveEvent) {
+        use vibevalley_protocol::SessionEventKind as K;
         let LiveEvent::Event(ev) = event else { return };
         let act = &ev.activity;
-        let next = match act.r#type {
-            SessionEventType::RunEnd | SessionEventType::RunStart | SessionEventType::UserMessage => {
+        let next = match &act.kind {
+            K::RunEnd { .. } | K::RunStart { .. } | K::UserMessage { .. } => {
                 self.live_sessions.remove(&ev.id);
                 return;
             }
-            SessionEventType::ToolCall => {
-                let kind = match act.action {
+            K::ToolCall { action, input, tool, text, .. } => {
+                let kind = match action {
                     Some(ToolAction::EditFile) => ActivityKind::Editing,
                     Some(ToolAction::RunCommand) => ActivityKind::RunningCmd,
                     Some(ToolAction::Search | ToolAction::Web | ToolAction::ReadFile) => ActivityKind::Searching,
                     Some(ToolAction::Mcp | ToolAction::Wait | ToolAction::Other) | None => ActivityKind::Working,
                 };
-                let target = extract_tool_target(act.action, act.input.as_deref(), act.tool.as_deref(), &act.text);
+                let target = extract_tool_target(*action, input.as_deref(), tool.as_deref(), text);
                 LiveActivity {
                     at: ev.at,
                     kind,
@@ -108,43 +109,37 @@ impl IslandState {
                     error: None,
                 }
             }
-            SessionEventType::AssistantThinking => LiveActivity {
+            K::AssistantThinking { .. } => LiveActivity {
                 at: ev.at,
                 kind: ActivityKind::Thinking,
                 target: None,
                 error: None,
             },
-            SessionEventType::AssistantMessage | SessionEventType::LlmRetry | SessionEventType::PermissionResolved | SessionEventType::InteractionResolved => {
-                LiveActivity {
-                    at: ev.at,
-                    kind: ActivityKind::Working,
-                    target: None,
-                    error: None,
-                }
-            }
-            SessionEventType::PermissionRequest => LiveActivity {
+            K::AssistantMessage { .. } | K::LlmRetry { .. } | K::PermissionResolved { .. } | K::InteractionResolved { .. } => LiveActivity {
                 at: ev.at,
-                kind: ActivityKind::Asking,
-                target: act.permission.as_ref().map(|p| p.summary.clone()).filter(|s| !s.is_empty()),
+                kind: ActivityKind::Working,
+                target: None,
                 error: None,
             },
-            SessionEventType::InteractionRequest => LiveActivity {
+            K::PermissionRequest { permission, .. } => LiveActivity {
                 at: ev.at,
                 kind: ActivityKind::Asking,
-                target: act.interaction.as_ref().map(|i| i.question.clone()).filter(|s| !s.is_empty()),
+                target: permission.as_ref().map(|p| p.summary.clone()).filter(|s| !s.is_empty()),
                 error: None,
             },
-            SessionEventType::RunError => LiveActivity {
+            K::InteractionRequest { interaction, .. } => LiveActivity {
+                at: ev.at,
+                kind: ActivityKind::Asking,
+                target: interaction.as_ref().map(|i| i.question.clone()).filter(|s| !s.is_empty()),
+                error: None,
+            },
+            K::RunError { text, .. } => LiveActivity {
                 at: ev.at,
                 kind: ActivityKind::Error,
                 target: None,
-                error: (!act.text.trim().is_empty()).then(|| act.text.trim().to_string()),
+                error: (!text.trim().is_empty()).then(|| text.trim().to_string()),
             },
-            SessionEventType::MemoryRecalled
-            | SessionEventType::ToolResult
-            | SessionEventType::LlmUsage
-            | SessionEventType::ContextCompacted
-            | SessionEventType::HookNotice => return,
+            _ => return,
         };
         self.live_sessions.insert(ev.id.clone(), next);
     }
@@ -809,31 +804,22 @@ mod tests {
         state.apply_live(&LiveEvent::Event(LiveEventSession {
             at: 20_000,
             id: "s-1".into(),
-            activity: SessionEvent {
-                seq: 1,
-                revision: 1,
-                time: 20_000,
-                r#type: SessionEventType::ToolCall,
-                run: None,
-                call: None,
-                under: None,
-                thread_id: None,
-                text: String::new(),
-                action: Some(ToolAction::EditFile),
-                action_text: None,
-                tool: Some("edit_file".into()),
-                input: Some(r#"{"path":"apps/mac/src/island.rs"}"#.into()),
-                output: None,
-                ok: None,
-                tokens: None,
-                connection: None,
-                permission: None,
-                interaction: None,
-                interaction_resolution: None,
-                attachments: None,
-                fix: None,
-                send_key: None,
-            },
+            activity: SessionEvent::new(
+                1,
+                1,
+                20_000,
+                vibevalley_protocol::SessionEventKind::ToolCall {
+                    text: String::new(),
+                    action: Some(ToolAction::EditFile),
+                    action_text: None,
+                    tool: Some("edit_file".into()),
+                    input: Some(r#"{"path":"apps/mac/src/island.rs"}"#.into()),
+                    output: None,
+                    ok: None,
+                    attachments: None,
+                    connection: None,
+                },
+            ),
         }));
 
         let unredacted = state.build_glance(&IslandSettings::default());
@@ -858,37 +844,23 @@ mod tests {
         state.apply_live(&LiveEvent::Event(LiveEventSession {
             at: 26_000,
             id: "s-1".into(),
-            activity: SessionEvent {
-                seq: 2,
-                revision: 1,
-                time: 26_000,
-                r#type: SessionEventType::PermissionRequest,
-                run: None,
-                call: None,
-                under: None,
-                thread_id: None,
-                text: String::new(),
-                action: None,
-                action_text: None,
-                tool: Some("bash".into()),
-                input: None,
-                output: None,
-                ok: None,
-                tokens: None,
-                connection: None,
-                permission: Some(SessionPermissionRequest {
-                    request_id: "p1".into(),
-                    tool: "bash".into(),
-                    summary: "rm -rf /tmp/old".into(),
+            activity: SessionEvent::new(
+                2,
+                1,
+                26_000,
+                vibevalley_protocol::SessionEventKind::PermissionRequest {
+                    text: String::new(),
+                    tool: Some("bash".into()),
                     input: None,
-                    plan: None,
-                }),
-                interaction: None,
-                interaction_resolution: None,
-                attachments: None,
-                fix: None,
-                send_key: None,
-            },
+                    permission: Some(SessionPermissionRequest {
+                        request_id: "p1".into(),
+                        tool: "bash".into(),
+                        summary: "rm -rf /tmp/old".into(),
+                        input: None,
+                        plan: None,
+                    }),
+                },
+            ),
         }));
         let asking = state.build_glance(&IslandSettings::default());
         assert_eq!(asking.rows[0].tone, "waiting");

@@ -10,11 +10,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use parking_lot::RwLock;
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
+pub use vibevalley_core::events::{
+    OUTBOX_CONNECTOR_NOTIFY, OUTBOX_CRON_DUE, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxConnectorNotify, OutboxCronDue,
+    OutboxEvent, OutboxSessionReported,
+};
 use vibevalley_kit::core::time::{SharedClock, system_clock};
-use vibevalley_protocol::{ApiError, ConnectorID, Millis, Outcome, Spent};
+use vibevalley_protocol::ApiError;
 
 use super::api::BoxFuture;
 use super::task::TaskGroup;
@@ -28,105 +32,6 @@ const DEFAULT_MAX_ATTEMPTS: i64 = 8;
 const DEFAULT_BASE_BACKOFF: Duration = Duration::from_millis(500);
 const DEFAULT_MAX_BACKOFF: Duration = Duration::from_secs(60);
 const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(5);
-
-pub const OUTBOX_SESSION_REPORTED: &str = "work.session.reported";
-pub const OUTBOX_SESSION_REMEMBER: &str = "memory.session_remember";
-pub const OUTBOX_ISSUE_EPISODE: &str = "memory.issue_episode";
-pub const OUTBOX_CONNECTOR_NOTIFY: &str = "connector.notify";
-
-/// Durable report payload persisted via `Outbox` when a session round finishes.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct OutboxSessionReported {
-    pub id: String,
-    pub at: Millis,
-    pub outcome: Outcome,
-    pub summary: String,
-    pub spent: Option<Spent>,
-    pub run: Option<String>,
-}
-
-/// Durable connector push/digest notification persisted via `Outbox`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OutboxConnectorNotify {
-    pub connector: Option<ConnectorID>,
-    pub dedupe_key: String,
-    pub message_id: String,
-    pub issue_id: Option<String>,
-    pub channel_id: Option<String>,
-    pub body: String,
-    pub created_at: Millis,
-    pub urgent: bool,
-}
-
-/// Closed typed event catalog carried by the durable [`Outbox`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "topic", content = "payload")]
-pub enum OutboxEvent {
-    #[serde(rename = "work.session.reported")]
-    SessionReported(OutboxSessionReported),
-    #[serde(rename = "memory.session_remember")]
-    SessionRemember { agent: String, text: String, repo: Option<String> },
-    #[serde(rename = "memory.issue_episode")]
-    IssueEpisode {
-        agent: String,
-        title: Option<String>,
-        text: String,
-        repo: Option<String>,
-        session: Option<String>,
-    },
-    #[serde(rename = "connector.notify")]
-    ConnectorNotify(OutboxConnectorNotify),
-}
-
-impl OutboxEvent {
-    const fn topic(&self) -> &'static str {
-        match self {
-            Self::SessionReported(_) => OUTBOX_SESSION_REPORTED,
-            Self::SessionRemember { .. } => OUTBOX_SESSION_REMEMBER,
-            Self::IssueEpisode { .. } => OUTBOX_ISSUE_EPISODE,
-            Self::ConnectorNotify(_) => OUTBOX_CONNECTOR_NOTIFY,
-        }
-    }
-
-    fn serialize_payload_json(&self) -> Result<String, ApiError> {
-        let res = match self {
-            Self::SessionReported(report) => serde_json::to_string(report),
-            Self::SessionRemember { agent, text, repo } => serde_json::to_string(&RememberPayload { agent, text, repo }),
-            Self::IssueEpisode {
-                agent,
-                title,
-                text,
-                repo,
-                session,
-            } => serde_json::to_string(&IssueEpisodePayload {
-                agent,
-                title,
-                text,
-                repo,
-                session,
-            }),
-            Self::ConnectorNotify(notify) => serde_json::to_string(notify),
-        };
-        use crate::context::ApiResultExt as _;
-        res.internal_ctx("outbox payload serialize failed")
-    }
-}
-
-#[derive(Serialize)]
-struct RememberPayload<'a> {
-    agent: &'a str,
-    text: &'a str,
-    repo: &'a Option<String>,
-}
-
-#[derive(Serialize)]
-struct IssueEpisodePayload<'a> {
-    agent: &'a str,
-    title: &'a Option<String>,
-    text: &'a str,
-    repo: &'a Option<String>,
-    session: &'a Option<String>,
-}
 
 /// Configuration governing outbox batch size, retry budget, and backoff timings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,6 +108,7 @@ impl OutboxDelivery {
                 })
             }
             OUTBOX_CONNECTOR_NOTIFY => Ok(OutboxEvent::ConnectorNotify(serde_json::from_str(&self.payload_json)?)),
+            OUTBOX_CRON_DUE => Ok(OutboxEvent::CronDue(serde_json::from_str(&self.payload_json)?)),
             _ => Err(serde::de::Error::custom(format!("unknown outbox topic `{}`", self.topic))),
         }
     }
@@ -444,14 +350,21 @@ impl Outbox {
         });
     }
 
-    /// Claims and dispatches up to `config.batch_size` due rows at `current_ms`.
+    /// Claims and dispatches up to `config.batch_size` due rows at `current_ms`,
+    /// reclaiming any expired leases first.
     async fn drain_once_inner(&self, current_ms: i64) -> Result<usize, ApiError> {
+        self.service.outbox.reclaim_expired_leases(current_ms).await?;
         let rows = self.service.outbox.claim_pending(current_ms, self.config.batch_size).await?;
         let count = rows.len();
         for row in rows {
             self.dispatch_row(row, current_ms).await?;
         }
         Ok(count)
+    }
+
+    /// Drains due outbox rows at the current clock timestamp.
+    pub(crate) async fn drain_once_now(&self) -> Result<usize, ApiError> {
+        self.drain_once_inner(self.clock.now_ms()).await
     }
 
     #[cfg(test)]

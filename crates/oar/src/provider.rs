@@ -62,7 +62,9 @@ pub(crate) fn ratio_from_percent(percent: f64) -> f64 {
 pub(crate) fn open_session_core(runtime_id: &str, session_id: &str, opts: &SessionOptions, model: Option<&str>) -> Result<Arc<SessionCore>> {
     let file = record::open_file(opts.record_to.as_deref())?;
     let recorder = Recorder::start(file, runtime_id, session_id, &opts.cwd, model);
-    Ok(SessionCore::new(runtime_id, session_id, recorder))
+    let core = SessionCore::new(runtime_id, session_id, recorder);
+    core.set_session_trace_id(opts.trace_id.clone());
+    Ok(core)
 }
 
 /// Shared subprocess handle + abort watchdog + exit message latch for line-oriented providers.
@@ -83,6 +85,10 @@ impl ChildProcess {
 
     pub(crate) fn attach(&self, child: Arc<LineChild>) {
         let _ = self.child.set(child);
+    }
+
+    pub(crate) fn pid(&self) -> Option<u32> {
+        self.child.get().map(|c| c.pid())
     }
 
     pub(crate) fn require(&self, label: &str) -> Result<&Arc<LineChild>> {

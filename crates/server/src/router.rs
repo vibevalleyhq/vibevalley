@@ -11,6 +11,7 @@ use serde_json::Value;
 use vibevalley_protocol::{ApiError, BizCode, Caller, EndpointId, EndpointId as E, Envelope, LiveEvent, NativeEndpointId, Op, SUBSCRIPTIONS, SliceKind, ops};
 
 pub(crate) use self::glue::AppCore;
+pub use self::glue::SHUTDOWN_BUDGET;
 use crate::context::{SliceSubscription, bridge_live_receiver};
 use crate::gateway::api::{
     BoxFuture, CallerContext, GatewayMeta, GatewayPorts, Server, SharedFaultGate, SharedHostDebug, decode, dispatch_boundary_async, flush_and_snapshot_json,
@@ -87,7 +88,13 @@ impl Router {
         open_subscription_channel(&self.gw, ctx, name, payload, |sub, sink| glue::open_sub_domain_async(&self.core, sub, sink)).await
     }
     router_methods! {
-        async fn dispatch_op_async(&self, ctx: CallerContext, op: &str, payload: Value) -> Envelope { dispatch_boundary_async(self, &self.gw, ctx, op, payload, |r, c, id, p| r.dispatch_endpoint_async(c, id, p), |r, n| Box::pin(glue::dispatch_native_domain_async(&r.core.storage, n))).await }
+        async fn dispatch_op_async(&self, ctx: CallerContext, op: &str, payload: Value) -> Envelope {
+            let started = std::time::Instant::now();
+            let env = dispatch_boundary_async(self, &self.gw, ctx, op, payload, |r, c, id, p| r.dispatch_endpoint_async(c, id, p), |r, n| Box::pin(glue::dispatch_native_domain_async(&r.core.storage, n))).await;
+            let elapsed_us = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
+            vibevalley_kit::trace::global_metrics().record_rpc(elapsed_us, env.biz_code != 0);
+            env
+        }
     }
 
     fn dispatch_endpoint_async<'a>(&'a self, ctx: &'a CallerContext, id: EndpointId, p: Value) -> BoxFuture<'a, Result<Value, ApiError>> {
@@ -325,6 +332,8 @@ impl Router {
             E::RemotePairCreate => ret!(ok_json(self.remote.pair_create()?)),
             E::RemotePairExchange => on!(p, RemotePairExchange, |r| self.remote.pair_exchange_async(r).await?),
             E::RemoteDeviceRevoke => void!(p, RemoteDeviceRevoke, |r| self.remote.revoke_device_async(r).await?),
+            E::RemoteDeviceRotate => ret!(ok_json(self.remote.rotate_device_token_async(&ctx.principal).await?)),
+            E::RemoteMediaSign => on!(p, RemoteMediaSign, |r| self.remote.sign_media_url_async(&ctx.principal, r).await?),
             E::RemoteWhoami => ret!(ok_json(self.remote.whoami_async(&ctx.principal, ctx.caller).await?)),
             E::MachineList => ret!(ok_json(c.machine.list())),
             E::GameShopList => ret!(ok_json(c.game.shop_list_async().await?)),

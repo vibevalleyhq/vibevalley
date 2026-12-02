@@ -19,7 +19,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `crates/server/src/game.rs` | `Game`：账本落盘（`ledger.jsonl`）、订阅事实、每日任务自动结算、田头小摊（`shop_list_async`、`shop_buy_async`）、commit 统计调度（`count_commits`）、称号（`choose_title`）与空地预约（`want`） |
+| `crates/farm/src/lib.rs`、`crates/server/src/game.rs` | `Game`（经窄端口 `FarmHost` 解耦）：账本落盘（`ledger.jsonl`）、订阅事实、每日任务自动结算、田头小摊（`shop_list_async`、`shop_buy_async`）、commit 统计调度（`count_commits`）、称号（`choose_title`）与空地预约（`want`）；`crates/server/src/game.rs` 为薄宿主桥接 |
 | `crates/core/src/game/progress.rs` | 账本条目提取（`entries_for`）、进度折叠纯函数（`progress_fold`、`progress_step`）、金币（`harvest_coins`） |
 | `crates/core/src/game/shop.rs` | 田头小摊目录（仅限庭院摆件与工单模板）、已购装饰映射与已购模板生成 |
 | `crates/core/src/game/daily.rs` | 按本地日历日生成的轻量每日任务（基于过审测试、评审、干净交付与完成工单，按日去重并自动结算） |

@@ -17,7 +17,7 @@ use vibevalley_protocol::{
 
 use super::auth::{MachineAgentConfig, detect_platform, machine_ws_url};
 use super::mcp_proxy::{LocalMcpProxy, PendingMcpMap, resolve_mcp_response};
-use super::runtime_probe::probe_runtime_summaries_async;
+use super::runtime_probe::probe_runtime_summaries;
 use super::session::ManagedSession;
 use super::transport::TransportSlot;
 use crate::{Failure, exit};
@@ -98,8 +98,8 @@ pub struct MachineAgent {
 }
 
 impl MachineAgent {
-    pub async fn new_async(config: MachineAgentConfig, registry: Arc<Registry>, cancel: CancellationToken) -> Self {
-        let runtimes = probe_runtime_summaries_async(&registry).await;
+    pub async fn new(config: MachineAgentConfig, registry: Arc<Registry>, cancel: CancellationToken) -> Self {
+        let runtimes = probe_runtime_summaries(&registry).await;
         Self {
             config,
             registry,
@@ -561,7 +561,7 @@ impl MachineAgent {
         self.cancel.cancel();
         let active: Vec<Arc<ManagedSession>> = self.sessions.lock().values().cloned().collect();
         for session in active {
-            session.dispose();
+            session.signal_dispose();
         }
         self.pending_mcp.lock().clear();
     }

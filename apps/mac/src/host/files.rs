@@ -13,7 +13,10 @@ pub struct Storage {
 
 impl Storage {
     pub fn configured() -> Self {
-        Self::for_channel(std::env::var_os("VIBEVALLEY_STORE").as_deref(), vibevalley_protocol::home::current_channel())
+        Self::for_channel(
+            vibevalley_protocol::env::var_os("VIBEVALLEY_STORE").as_deref(),
+            vibevalley_protocol::home::current_channel(),
+        )
     }
 
     pub(super) fn for_channel(override_path: Option<&std::ffi::OsStr>, channel: vibevalley_protocol::home::ReleaseChannel) -> Self {

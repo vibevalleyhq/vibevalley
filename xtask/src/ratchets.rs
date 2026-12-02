@@ -29,6 +29,13 @@ pub const SERVER_UNBOUNDED_CACHE_CEILING: usize = 0;
 /// calls under `crates/server/src/`.
 pub const SERVER_RAW_INTERVAL_OR_UNBOUNDED_SINK_CEILING: usize = 0;
 
+/// Shrink-only ceiling for non-test lines containing CJK string literals across
+/// `crates/{server,core,agent}/src/` (issue #300: prompts belong in `crates/server/assets`,
+/// user-facing copy belongs in `crates/i18n/locales`).
+pub const CJK_LITERAL_CEILING: usize = 499;
+pub const MIRROR_ENUM_BRANCH_CEILING: usize = 111;
+pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 1269;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[allow(clippy::enum_variant_names)]
 pub enum RustRatchetRule {
@@ -46,6 +53,14 @@ pub enum RustRatchetRule {
     NoUnboundedResidentCache,
     NoRawIntervalOrUnboundedSink,
     NoTokioIoInGpuiTask,
+    NoPlaintextSecretField,
+    CjkLiteralCeiling,
+    MirrorEnumBranchCeiling,
+    QueueLeaseAndReconcile,
+    NoRawSystemTimeNow,
+    NoUnboundedCommandOutput,
+    NoScatteredVibeValleyEnv,
+    RedundantAsyncSuffixCeiling,
 }
 
 impl RustRatchetRule {
@@ -65,6 +80,14 @@ impl RustRatchetRule {
             Self::NoUnboundedResidentCache => "no-unbounded-resident-cache",
             Self::NoRawIntervalOrUnboundedSink => "no-raw-interval-or-unbounded-sink",
             Self::NoTokioIoInGpuiTask => "no-tokio-io-in-gpui-task",
+            Self::NoPlaintextSecretField => "no-plaintext-secret-field",
+            Self::CjkLiteralCeiling => "cjk-literal-ceiling",
+            Self::MirrorEnumBranchCeiling => "mirror-enum-branch-ceiling",
+            Self::QueueLeaseAndReconcile => "queue-lease-and-reconcile",
+            Self::NoRawSystemTimeNow => "no-raw-system-time-now",
+            Self::NoUnboundedCommandOutput => "no-unbounded-command-output",
+            Self::NoScatteredVibeValleyEnv => "no-scattered-vibevalley-env",
+            Self::RedundantAsyncSuffixCeiling => "redundant-async-suffix-ceiling",
         }
     }
 }
@@ -249,6 +272,10 @@ fn is_thread_sleep_zeroed_zone(path: &str) -> bool {
         || path.starts_with("crates/kit/")
         || path.starts_with("crates/cli/src/")
         || path.starts_with("crates/core/")
+        || path.starts_with("crates/note/")
+        || path.starts_with("crates/farm/")
+        || path.starts_with("crates/media/")
+        || path.starts_with("crates/store-sql/")
         || path.starts_with("crates/git/")
         || path.starts_with("crates/protocol/")
         || path.starts_with("crates/i18n/")
@@ -970,10 +997,25 @@ fn is_unbounded_cache_field_line(line: &str) -> bool {
     compact_rhs.contains("Mutex<HashMap<") || compact_rhs.contains("RwLock<HashMap<")
 }
 
+fn is_domain_or_server_src_rs(path: &str) -> bool {
+    path.ends_with(".rs")
+        && [
+            "crates/server/src/",
+            "crates/store-sql/src/",
+            "crates/note/src/",
+            "crates/media/src/",
+            "crates/farm/src/",
+            "crates/work/src/",
+            "crates/execution/src/",
+        ]
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
+}
+
 fn collect_unbounded_cache_sites(files: &[SourceFile], excluded_targets: &BTreeSet<String>) -> Vec<BlockOnSite> {
     let mut sites = Vec::new();
     for file in files {
-        if !(file.path.starts_with("crates/server/src/") && file.path.ends_with(".rs")) {
+        if !is_domain_or_server_src_rs(&file.path) {
             continue;
         }
         if is_excluded_by_cfg_test(&file.path, excluded_targets) {
@@ -998,7 +1040,7 @@ fn collect_unbounded_cache_sites(files: &[SourceFile], excluded_targets: &BTreeS
 fn collect_raw_interval_or_unbounded_sink_sites(files: &[SourceFile], excluded_targets: &BTreeSet<String>) -> Vec<BlockOnSite> {
     let mut sites = Vec::new();
     for file in files {
-        if !(file.path.starts_with("crates/server/src/") && file.path.ends_with(".rs")) {
+        if !is_domain_or_server_src_rs(&file.path) {
             continue;
         }
         if is_excluded_by_cfg_test(&file.path, excluded_targets) {
@@ -1057,7 +1099,16 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
             violations.extend(check_no_attach_slots(file, &stripped_rust, non_test_code.as_deref()));
             if let Some(code) = non_test_code.as_deref() {
                 violations.extend(check_singular_server_store_names(file, code));
+                violations.extend(check_no_raw_system_time_now(file, code));
+                if !file.path.starts_with("crates/server/src/fake/") {
+                    violations.extend(check_no_unbounded_command_output(file, code));
+                }
             }
+        }
+        if file.path.starts_with("crates/work/src/") && !is_excluded_by_cfg_test(&file.path, &excluded_server_tests) {
+            let code = strip_rust_non_code(&file.text, &file.path);
+            violations.extend(check_no_raw_system_time_now(file, &code));
+            violations.extend(check_no_unbounded_command_output(file, &code));
         }
 
         if is_thread_sleep_zeroed_zone(&file.path) {
@@ -1140,12 +1191,583 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
         }
     }
 
+    for file in &sorted {
+        if !is_secret_field_audited_path(&file.path) {
+            continue;
+        }
+        if is_excluded_by_cfg_test(&file.path, &excluded_server_tests) {
+            continue;
+        }
+        let code = strip_rust_comments_and_literals(&file.text);
+        let cfg_test_start = first_cfg_test_line(&file.text);
+        for (idx, line) in code.lines().enumerate() {
+            let line_no = idx + 1;
+            if cfg_test_start.is_some_and(|start| line_no >= start) {
+                break;
+            }
+            if let Some(field) = find_plaintext_secret_field(line) {
+                let raw_line = file.text.lines().nth(idx).unwrap_or("").trim();
+                violations.push(RatchetViolation {
+                    rule: RustRatchetRule::NoPlaintextSecretField,
+                    file: file.path.clone(),
+                    line: line_no,
+                    message: format!("plaintext credential field `{field}` must use `Secret` instead of `String` ({raw_line})"),
+                    fix: "Wrap the credential field in `Secret` (or `Option<Secret>`) and call `.expose()` only at the outbound request boundary.".to_owned(),
+                    see: "AGENTS.md",
+                    details: Vec::new(),
+                });
+            }
+        }
+    }
+
+    let cjk_sites = collect_cjk_literal_sites(&sorted, &excluded_server_tests);
+    if cjk_sites.len() > CJK_LITERAL_CEILING {
+        let first = &cjk_sites[0];
+        violations.push(RatchetViolation {
+            rule: RustRatchetRule::CjkLiteralCeiling,
+            file: first.file.clone(),
+            line: first.line,
+            message: format!(
+                "`crates/{{server,core,agent}}/src/` has {} non-test line(s) with CJK string literals, exceeding shrink-only ceiling {CJK_LITERAL_CEILING}",
+                cjk_sites.len()
+            ),
+            fix: "Move user-facing text into `crates/i18n/locales/` and model prompts into `crates/server/assets/`.".to_owned(),
+            see: "AGENTS.md",
+            details: cjk_sites.iter().take(15).map(|s| format!("{}:{}: {}", s.file, s.line, s.snippet)).collect(),
+        });
+    }
+
+    let mirror_sites = collect_mirror_enum_branch_sites(&sorted, &excluded_server_tests);
+    if mirror_sites.len() > MIRROR_ENUM_BRANCH_CEILING {
+        violations.push(RatchetViolation {
+            rule: RustRatchetRule::MirrorEnumBranchCeiling,
+            file: "crates/".to_owned(),
+            line: 1,
+            message: format!(
+                "mirror enum branches (`A::X => B::X`) in `crates/` reached {}, exceeding ceiling {}",
+                mirror_sites.len(),
+                MIRROR_ENUM_BRANCH_CEILING
+            ),
+            fix: "Unify duplicate enums onto a shared leaf type (e.g. `vibevalley-protocol`), or generate exhaustive conversions with `vibevalley_kit::mirror_enum!`.".to_owned(),
+            see: "crates/kit/src/core/mirror.rs",
+            details: mirror_sites.iter().take(15).map(|s| format!("{}:{}: {}", s.file, s.line, s.snippet)).collect(),
+        });
+    }
+
+    violations.extend(check_queue_lease_and_reconcile(&sorted));
+
+    for file in &sorted {
+        if !is_crate_or_mac_rust(&file.path) || is_test_only_env_file(&file.path) || is_allowed_raw_env_file(&file.path) {
+            continue;
+        }
+        violations.extend(check_no_scattered_vibevalley_env(file));
+    }
+
+    let async_suffix_sites = collect_redundant_async_suffix_sites(&sorted, &excluded_server_tests);
+    if async_suffix_sites.len() > REDUNDANT_ASYNC_SUFFIX_CEILING {
+        violations.push(RatchetViolation {
+            rule: RustRatchetRule::RedundantAsyncSuffixCeiling,
+            file: "crates/".to_owned(),
+            line: 1,
+            message: format!(
+                "`async fn <name>_async` definitions across `crates/` and `apps/mac/src/` reached {}, exceeding shrink-only ceiling {}",
+                async_suffix_sites.len(),
+                REDUNDANT_ASYNC_SUFFIX_CEILING
+            ),
+            fix: "Drop the redundant `_async` suffix on `async fn` declarations (`async fn foo` already communicates async in the signature; #236).".to_owned(),
+            see: "docs/style/naming.md",
+            details: async_suffix_sites
+                .iter()
+                .take(15)
+                .map(|s| format!("{}:{}: {}", s.file, s.line, s.snippet))
+                .collect(),
+        });
+    }
+
     (block_on_sites.len(), violations)
+}
+
+fn is_redundant_async_suffix_audited_path(rel_path: &str) -> bool {
+    (rel_path.starts_with("crates/") || rel_path.starts_with("apps/mac/src/"))
+        && rel_path.ends_with(".rs")
+        && !rel_path.ends_with("_tests.rs")
+        && !rel_path.ends_with("/tests.rs")
+        && !rel_path.contains("/tests/")
+}
+
+fn line_has_async_fn_async_suffix(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or("");
+    let Some(pos) = code.find("async fn ") else {
+        return false;
+    };
+    let rest = code[pos + "async fn ".len()..].trim_start();
+    let ident: &str = rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).next().unwrap_or("");
+    ident.len() > "_async".len() && ident.ends_with("_async")
+}
+
+struct RedundantAsyncSuffixSite {
+    file: String,
+    line: usize,
+    snippet: String,
+}
+
+fn collect_redundant_async_suffix_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<RedundantAsyncSuffixSite> {
+    let mut sites = Vec::new();
+    for file in files {
+        if !is_redundant_async_suffix_audited_path(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
+            continue;
+        }
+        let cfg_test_start = first_cfg_test_line(&file.text);
+        for (idx, line) in file.text.lines().enumerate() {
+            let line_no = idx + 1;
+            if cfg_test_start.is_some_and(|start| line_no >= start) {
+                break;
+            }
+            if line_has_async_fn_async_suffix(line) {
+                sites.push(RedundantAsyncSuffixSite {
+                    file: file.path.clone(),
+                    line: line_no,
+                    snippet: line.trim().chars().take(100).collect(),
+                });
+            }
+        }
+    }
+    sites
+}
+
+fn is_mirror_enum_audited_path(rel_path: &str) -> bool {
+    rel_path.starts_with("crates/")
+        && rel_path.ends_with(".rs")
+        && !rel_path.ends_with("_tests.rs")
+        && !rel_path.ends_with("/tests.rs")
+        && !rel_path.contains("/tests/")
+        && !rel_path.ends_with("crates/kit/src/core/mirror.rs")
+}
+
+fn extract_unit_variant(segment: &str) -> Option<(&str, &str)> {
+    let trimmed = segment.trim().trim_end_matches([',', ';']).trim();
+    if trimmed.is_empty() || !trimmed.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':') {
+        return None;
+    }
+    let (ty, variant) = trimmed.rsplit_once("::")?;
+    if ty.is_empty() || !variant.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+        return None;
+    }
+    Some((ty, variant))
+}
+
+fn line_has_mirror_enum_branch(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or("");
+    let Some((lhs, rhs)) = code.split_once("=>") else {
+        return false;
+    };
+    let Some((lhs_ty, lhs_var)) = extract_unit_variant(lhs) else {
+        return false;
+    };
+    let Some((rhs_ty, rhs_var)) = extract_unit_variant(rhs) else {
+        return false;
+    };
+    lhs_var == rhs_var && lhs_ty != rhs_ty
+}
+
+struct MirrorEnumBranchSite {
+    file: String,
+    line: usize,
+    snippet: String,
+}
+
+fn collect_mirror_enum_branch_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<MirrorEnumBranchSite> {
+    let mut sites = Vec::new();
+    for file in files {
+        if !is_mirror_enum_audited_path(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
+            continue;
+        }
+        let cfg_test_start = first_cfg_test_line(&file.text);
+        for (idx, line) in file.text.lines().enumerate() {
+            let line_no = idx + 1;
+            if cfg_test_start.is_some_and(|start| line_no >= start) {
+                break;
+            }
+            if line_has_mirror_enum_branch(line) {
+                sites.push(MirrorEnumBranchSite {
+                    file: file.path.clone(),
+                    line: line_no,
+                    snippet: line.trim().chars().take(100).collect(),
+                });
+            }
+        }
+    }
+    sites
+}
+
+fn is_cjk_literal_audited_path(rel_path: &str) -> bool {
+    if !rel_path.ends_with(".rs") || rel_path.ends_with("_tests.rs") || rel_path.ends_with("/tests.rs") || rel_path.contains("/tests/") {
+        return false;
+    }
+    const PREFIXES: &[&str] = &["crates/server/src/", "crates/core/src/", "crates/agent/src/"];
+    PREFIXES.iter().any(|p| rel_path.starts_with(p))
+}
+
+fn line_has_cjk_in_string_literal(line: &str) -> bool {
+    let mut in_str = false;
+    let mut escaped = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if !in_str {
+            if c == '/' && chars.peek() == Some(&'/') {
+                break;
+            }
+            if c == '"' {
+                in_str = true;
+            }
+        } else if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            in_str = false;
+        } else if ('\u{4E00}'..='\u{9FFF}').contains(&c) {
+            return true;
+        }
+    }
+    false
+}
+
+struct CjkLiteralSite {
+    file: String,
+    line: usize,
+    snippet: String,
+}
+
+fn collect_cjk_literal_sites(files: &[SourceFile], excluded_tests: &BTreeSet<String>) -> Vec<CjkLiteralSite> {
+    let mut sites = Vec::new();
+    for file in files {
+        if !is_cjk_literal_audited_path(&file.path) || is_excluded_by_cfg_test(&file.path, excluded_tests) {
+            continue;
+        }
+        let cfg_test_start = first_cfg_test_line(&file.text);
+        for (idx, line) in file.text.lines().enumerate() {
+            let line_no = idx + 1;
+            if cfg_test_start.is_some_and(|start| line_no >= start) {
+                break;
+            }
+            if line_has_cjk_in_string_literal(line) {
+                sites.push(CjkLiteralSite {
+                    file: file.path.clone(),
+                    line: line_no,
+                    snippet: line.trim().chars().take(100).collect(),
+                });
+            }
+        }
+    }
+    sites
+}
+
+fn is_secret_field_audited_path(rel_path: &str) -> bool {
+    if !rel_path.ends_with(".rs") || rel_path.ends_with("_tests.rs") || rel_path.ends_with("/tests.rs") || rel_path.contains("/tests/") {
+        return false;
+    }
+    const PREFIXES: &[&str] = &[
+        "crates/server/src/",
+        "crates/execution/src/",
+        "crates/oar/src/",
+        "crates/machine/src/",
+        "crates/store-sql/src/",
+        "apps/mac/src/",
+    ];
+    PREFIXES.iter().any(|p| rel_path.starts_with(p))
+}
+
+fn first_cfg_test_line(contents: &str) -> Option<usize> {
+    contents.lines().enumerate().find_map(|(i, l)| {
+        let t = l.trim();
+        (t == "#[cfg(test)]" || t.starts_with("#[cfg(test)] ")).then_some(i + 1)
+    })
+}
+
+fn find_plaintext_secret_field(line: &str) -> Option<&str> {
+    const SUFFIXES: &[&str] = &[
+        "api_key",
+        "secret_key",
+        "private_key",
+        "access_token",
+        "refresh_token",
+        "auth_token",
+        "github_token",
+        "api_token",
+        "bearer_token",
+        "bot_token",
+    ];
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with("fn ") || trimmed.starts_with("pub fn ") || trimmed.starts_with("let ") {
+        return None;
+    }
+    let without_vis = trimmed
+        .strip_prefix("pub(crate) ")
+        .or_else(|| trimmed.strip_prefix("pub(super) "))
+        .or_else(|| trimmed.strip_prefix("pub "))
+        .unwrap_or(trimmed);
+    let (name, rest) = without_vis.split_once(':')?;
+    let name = name.trim();
+    if name.is_empty() || !name.bytes().all(is_ident_char) || !is_ident_start(name.as_bytes()[0]) {
+        return None;
+    }
+    if !SUFFIXES.iter().any(|s| name == *s || name.ends_with(&format!("_{s}"))) {
+        return None;
+    }
+    let ty = rest.trim().trim_end_matches(',').trim();
+    let is_plain_string = ty == "String" || ty == "Option<String>";
+    is_plain_string.then_some(name)
+}
+
+fn extract_in_flight_db_enums(enums_src: &str) -> BTreeSet<String> {
+    let mut enums = BTreeSet::new();
+    let mut current_enum: Option<String> = None;
+    let mut brace_depth = 0usize;
+    for line in enums_src.lines() {
+        let trimmed = line.trim();
+        if let Some(pos) = trimmed.find("enum ") {
+            let after = &trimmed[pos + 5..];
+            let name: String = after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            if !name.is_empty() {
+                current_enum = Some(name);
+                brace_depth = 0;
+            }
+        }
+        if current_enum.is_some() {
+            brace_depth += trimmed.bytes().filter(|&b| b == b'{').count();
+            if (trimmed.contains("= \"claimed\"") || trimmed.contains("= \"processing\""))
+                && let Some(name) = &current_enum
+            {
+                enums.insert(name.clone());
+            }
+            let closes = trimmed.bytes().filter(|&b| b == b'}').count();
+            if closes >= brace_depth && brace_depth > 0 {
+                current_enum = None;
+                brace_depth = 0;
+            } else {
+                brace_depth = brace_depth.saturating_sub(closes);
+            }
+        }
+    }
+    enums
+}
+
+fn extract_sea_orm_table_name(entity_src: &str) -> Option<String> {
+    let marker = "table_name = \"";
+    let start = entity_src.find(marker)? + marker.len();
+    let end = entity_src[start..].find('"')? + start;
+    Some(entity_src[start..end].to_owned())
+}
+
+fn extract_registered_reconcile_tables(reconcile_src: &str) -> BTreeSet<String> {
+    let mut tables = BTreeSet::new();
+    let mut rest = reconcile_src;
+    while let Some(pos) = rest.find("table:") {
+        rest = &rest[pos + "table:".len()..];
+        let trimmed = rest.trim_start();
+        if let Some(inner) = trimmed.strip_prefix('"')
+            && let Some(end) = inner.find('"')
+        {
+            tables.insert(inner[..end].to_owned());
+            rest = &inner[end + 1..];
+        }
+    }
+    tables
+}
+
+fn check_queue_lease_and_reconcile(files: &[SourceFile]) -> Vec<RatchetViolation> {
+    let enums_file = files.iter().find(|f| f.path == "crates/store-sql/src/db/enums.rs");
+    let reconcile_file = files.iter().find(|f| f.path == "crates/server/src/reconcile.rs");
+    if enums_file.is_none() && reconcile_file.is_none() {
+        return Vec::new();
+    }
+
+    let mut violations = Vec::new();
+    let mut in_flight_tables: BTreeMap<String, String> = BTreeMap::new();
+
+    let in_flight_enums = enums_file.map(|f| extract_in_flight_db_enums(&f.text)).unwrap_or_default();
+
+    for file in files {
+        if !file.path.starts_with("crates/store-sql/src/db/entity/") || !file.path.ends_with(".rs") || file.path.ends_with("/mod.rs") {
+            continue;
+        }
+        let uses_in_flight_enum = in_flight_enums.iter().any(|en| !find_word_matches(&file.text, en).is_empty());
+        if !uses_in_flight_enum {
+            continue;
+        }
+        let Some(table_name) = extract_sea_orm_table_name(&file.text) else {
+            continue;
+        };
+        in_flight_tables.insert(table_name.clone(), file.path.clone());
+        if !file.text.contains("pub locked_until:") {
+            violations.push(RatchetViolation {
+                rule: RustRatchetRule::QueueLeaseAndReconcile,
+                file: file.path.clone(),
+                line: 1,
+                message: format!("table `{table_name}` writes a `claimed`/`processing` in-flight status without a `locked_until` lease column"),
+                fix: format!("Add a nullable `locked_until: Option<i64>` lease column to `{table_name}` and update migrations/claims."),
+                see: CONCURRENCY_DOC,
+                details: Vec::new(),
+            });
+        }
+    }
+
+    if let Some(verify_file) = files.iter().find(|f| f.path == "crates/store-sql/src/db/verify.rs") {
+        in_flight_tables.insert("outbox_item".to_owned(), verify_file.path.clone());
+        let search_start = verify_file.text.find("fn expected_kit_schema").unwrap_or(0);
+        if let Some(rel) = verify_file.text[search_start..].find("\"outbox_item\"") {
+            let pos = search_start + rel;
+            let slice_end = (pos + 400).min(verify_file.text.len());
+            if !verify_file.text[pos..slice_end].contains("\"locked_until\"") {
+                violations.push(RatchetViolation {
+                    rule: RustRatchetRule::QueueLeaseAndReconcile,
+                    file: verify_file.path.clone(),
+                    line: LineIndex::new(&verify_file.text).line_at(pos),
+                    message: "kit table `outbox_item` must declare `locked_until` lease column in expected_kit_schema".to_owned(),
+                    fix: "Add `\"locked_until\"` to `outbox_item` in expected_kit_schema and enable OutboxLeaseMode::LockedUntilColumn.".to_owned(),
+                    see: CONCURRENCY_DOC,
+                    details: Vec::new(),
+                });
+            }
+        }
+    }
+
+    let registered = reconcile_file.map(|f| extract_registered_reconcile_tables(&f.text)).unwrap_or_default();
+    let reconcile_path = reconcile_file
+        .map(|f| f.path.clone())
+        .unwrap_or_else(|| "crates/server/src/reconcile.rs".to_owned());
+
+    for (table_name, entity_path) in &in_flight_tables {
+        if !registered.contains(table_name) {
+            violations.push(RatchetViolation {
+                rule: RustRatchetRule::QueueLeaseAndReconcile,
+                file: reconcile_path.clone(),
+                line: 1,
+                message: format!("table `{table_name}` (from `{entity_path}`) writes `claimed`/`processing` but is missing from STARTUP_RECONCILERS"),
+                fix: format!("Register a startup reconciler for `{table_name}` in `crates/server/src/reconcile.rs::STARTUP_RECONCILERS`."),
+                see: CONCURRENCY_DOC,
+                details: Vec::new(),
+            });
+        }
+    }
+
+    if let Some(app_file) = files.iter().find(|f| f.path == "crates/server/src/app.rs")
+        && !app_file.text.contains("run_startup_reconciliation_async")
+    {
+        violations.push(RatchetViolation {
+            rule: RustRatchetRule::QueueLeaseAndReconcile,
+            file: app_file.path.clone(),
+            line: 1,
+            message: "`create_app` must invoke `run_startup_reconciliation_async` on boot".to_owned(),
+            fix: "Call `crate::reconcile::run_startup_reconciliation_async(&ctx).await?;` right after `open_context(&config).await?`.".to_owned(),
+            see: CONCURRENCY_DOC,
+            details: Vec::new(),
+        });
+    }
+
+    violations
+}
+
+fn is_test_only_env_file(path: &str) -> bool {
+    path.contains("/tests/") || path.ends_with("/tests.rs") || path.ends_with("_tests.rs")
+}
+
+fn is_allowed_raw_env_file(path: &str) -> bool {
+    matches!(
+        path,
+        "crates/protocol/src/env.rs" | "crates/kit/src/rt/runtime.rs" | "crates/oar/src/process.rs" | "apps/mac/build.rs"
+    )
+}
+
+fn check_no_scattered_vibevalley_env(file: &SourceFile) -> Vec<RatchetViolation> {
+    const NEEDLES: &[&str] = &[
+        "std::env::var(\"VIBEVALLEY_",
+        "std::env::var_os(\"VIBEVALLEY_",
+        "std::env::var(\"DEEPSEEK_",
+        "std::env::var_os(\"DEEPSEEK_",
+    ];
+    let index = LineIndex::new(&file.text);
+    let mut violations = Vec::new();
+    let mut seen_line = BTreeSet::new();
+    let test_boundary = file.text.find("#[cfg(test)]").unwrap_or(file.text.len());
+    let scan_slice = &file.text[..test_boundary];
+
+    for needle in NEEDLES {
+        let mut cursor = 0usize;
+        while let Some(rel) = scan_slice[cursor..].find(needle) {
+            let offset = cursor + rel;
+            cursor = offset + needle.len();
+            let line = index.line_at(offset);
+            if !seen_line.insert(line) {
+                continue;
+            }
+            violations.push(RatchetViolation {
+                rule: RustRatchetRule::NoScatteredVibeValleyEnv,
+                file: file.path.clone(),
+                line,
+                message: format!(
+                    "direct `std::env::var` for VIBEVALLEY_/DEEPSEEK_ is forbidden outside `crates/protocol/src/env.rs` ({})",
+                    index.snippet_at(line)
+                ),
+                fix:
+                    "Decode through `vibevalley_protocol::env::Env` or `vibevalley_protocol::env::{var, var_trimmed, var_os, var_path, var_flag, var_secret}`."
+                        .to_owned(),
+                see: SPINE_DOC,
+                details: Vec::new(),
+            });
+        }
+    }
+    violations.sort_by_key(|v| v.line);
+    violations
 }
 
 #[cfg(test)]
 pub fn audit_rust_ratchets(files: &[SourceFile], ceiling: Option<usize>) -> Vec<RatchetViolation> {
     run_ratchets(files, ceiling.unwrap_or(SERVER_BLOCK_ON_CEILING)).1
+}
+
+fn check_no_raw_system_time_now(file: &SourceFile, code: &str) -> Vec<RatchetViolation> {
+    let index = LineIndex::new(&file.text);
+    let mut violations = Vec::new();
+    for (idx, line) in code.lines().enumerate() {
+        if line.contains("SystemTime::now()") {
+            let line_no = idx + 1;
+            violations.push(RatchetViolation {
+                rule: RustRatchetRule::NoRawSystemTimeNow,
+                file: file.path.clone(),
+                line: line_no,
+                message: format!("direct `SystemTime::now()` bypasses injectable `Clock` ({})", index.snippet_at(line_no)),
+                fix: "Read timestamps through `ctx.now()` or `vibevalley_kit::core::time::Clock` instead of calling `SystemTime::now()` directly.".to_owned(),
+                see: CONCURRENCY_DOC,
+                details: Vec::new(),
+            });
+        }
+    }
+    violations
+}
+
+fn check_no_unbounded_command_output(file: &SourceFile, code: &str) -> Vec<RatchetViolation> {
+    let index = LineIndex::new(&file.text);
+    let mut violations = Vec::new();
+    if !code.contains("Command::new") {
+        return violations;
+    }
+    for (idx, line) in code.lines().enumerate() {
+        if line.contains(".output()") {
+            let line_no = idx + 1;
+            violations.push(RatchetViolation {
+                rule: RustRatchetRule::NoUnboundedCommandOutput,
+                file: file.path.clone(),
+                line: line_no,
+                message: format!("unbounded subprocess `.output()` without a timeout ({})", index.snippet_at(line_no)),
+                fix: "Run subprocesses through `vibevalley_oar::run_output_with_timeout` or `vibevalley_git` with an explicit timeout.".to_owned(),
+                see: CONCURRENCY_DOC,
+                details: Vec::new(),
+            });
+        }
+    }
+    violations
 }
 
 pub fn audit_workspace_ratchets(root: &Path, ceiling: Option<usize>) -> Result<AuditRatchetsResult, String> {
@@ -1605,7 +2227,7 @@ mod tests {
                 "struct Runner { locks: Mutex<HashMap<String, Weak<Mutex<()>>>> }\n",
             ),
             sf(
-                "crates/server/src/storage/note.rs",
+                "crates/note/src/storage.rs",
                 "struct Storage { preview_cache: RwLock<HashMap<String, usize>> }\n",
             ),
             sf(
@@ -1630,7 +2252,7 @@ mod tests {
                 "no-bespoke-key-lock@crates/machine/src/local.rs:1",
                 "no-bespoke-key-lock@crates/oar/src/session.rs:1",
                 "no-bespoke-key-lock@crates/server/src/issue/board.rs:1",
-                "no-unbounded-resident-cache@crates/server/src/storage/note.rs:1",
+                "no-unbounded-resident-cache@crates/note/src/storage.rs:1",
                 "no-raw-interval-or-unbounded-sink@crates/server/src/connector/feishu.rs:2",
                 "no-raw-interval-or-unbounded-sink@crates/server/src/connector/feishu.rs:3",
                 "no-raw-interval-or-unbounded-sink@crates/server/src/issue/pull/poll.rs:1",
@@ -1655,5 +2277,129 @@ mod tests {
         assert_eq!(dirty_res.violations.len(), 1);
         assert_eq!(dirty_res.violations[0].rule, RustRatchetRule::NoBlockOnInAsyncServer);
         assert_eq!(run(&dirty.0), Ok(1));
+    }
+
+    #[test]
+    fn flags_plaintext_secret_fields_and_allows_secret_wrapper() {
+        let files = vec![SourceFile {
+            path: "crates/server/src/sample_cfg.rs".into(),
+            text: "\
+pub struct Sample {
+    pub deepseek_api_key: String,
+    pub github_token: Option<String>,
+    pub safe_api_key: Secret,
+    pub safe_token: Option<Secret>,
+    pub cache_key: String,
+}
+"
+            .into(),
+        }];
+        let violations = audit_rust_ratchets(&files, None);
+        let hits: Vec<String> = violations.iter().map(|v| format!("{}@{}:{}", v.rule.as_str(), v.file, v.line)).collect();
+        assert_eq!(
+            hits,
+            vec![
+                "no-plaintext-secret-field@crates/server/src/sample_cfg.rs:2",
+                "no-plaintext-secret-field@crates/server/src/sample_cfg.rs:3",
+            ]
+        );
+    }
+
+    #[test]
+    fn cjk_literal_scanner_ignores_comments_and_tests_and_counts_literals() {
+        assert!(!line_has_cjk_in_string_literal("// 中文注释不算"));
+        assert!(!line_has_cjk_in_string_literal("let x = \"english only\"; // 中文尾注释"));
+        assert!(line_has_cjk_in_string_literal("let x = \"中文提示\";"));
+    }
+
+    #[test]
+    fn mirror_enum_branch_scanner_matches_same_variant_cross_type_arms() {
+        assert!(line_has_mirror_enum_branch("    ProviderScene::Orchestrator => Use::Orchestrator,"));
+        assert!(line_has_mirror_enum_branch("    Oar::RunCommand => ToolAction::RunCommand,"));
+        assert!(!line_has_mirror_enum_branch("    Foo::A => Foo::A,"));
+        assert!(!line_has_mirror_enum_branch("    Foo::A => Bar::B,"));
+        assert!(!line_has_mirror_enum_branch("    // Foo::A => Bar::A,"));
+    }
+
+    #[test]
+    fn queue_lease_and_reconcile_ratchet_enforces_locked_until_and_registry() {
+        let enums = sf(
+            "crates/store-sql/src/db/enums.rs",
+            "db_active_enum! { pub(crate) enum DbJobState { Pending = \"pending\", Claimed = \"claimed\", Done = \"done\", } }\n",
+        );
+        let bad_entity = sf(
+            "crates/store-sql/src/db/entity/job_queue.rs",
+            "#[sea_orm(table_name = \"job_queue\")]\npub struct Model { pub id: i64, pub state: DbJobState }\n",
+        );
+        let empty_reconcile = sf("crates/server/src/reconcile.rs", "pub const STARTUP_RECONCILERS: &[ReconcileEntry] = &[];\n");
+        let violations = audit_rust_ratchets(&[enums.clone(), bad_entity, empty_reconcile], None);
+        assert_eq!(violations.len(), 2);
+        assert!(violations.iter().all(|v| v.rule == RustRatchetRule::QueueLeaseAndReconcile));
+
+        let good_entity = sf(
+            "crates/store-sql/src/db/entity/job_queue.rs",
+            "#[sea_orm(table_name = \"job_queue\")]\npub struct Model { pub id: i64, pub state: DbJobState, pub locked_until: Option<i64> }\n",
+        );
+        let good_reconcile = sf(
+            "crates/server/src/reconcile.rs",
+            "pub const STARTUP_RECONCILERS: &[ReconcileEntry] = &[ReconcileEntry { table: \"job_queue\", run: |_| todo!() }];\n",
+        );
+        let ok = audit_rust_ratchets(&[enums, good_entity, good_reconcile], None);
+        assert!(ok.is_empty(), "unexpected violations: {ok:?}");
+    }
+
+    #[test]
+    fn enforces_no_raw_system_time_now_and_no_unbounded_command_output() {
+        let dirty = vec![
+            sf(
+                "crates/server/src/issue/bad.rs",
+                "pub fn f() { let _ = SystemTime::now(); let _ = tokio::process::Command::new(\"gh\").output(); }\n",
+            ),
+            sf(
+                "crates/work/src/repo/bad.rs",
+                "pub fn g() { let _ = SystemTime::now(); let _ = std::process::Command::new(\"git\").output(); }\n",
+            ),
+        ];
+        let (_, violations) = run_ratchets(&dirty, 0);
+        let rules: Vec<RustRatchetRule> = violations.iter().map(|v| v.rule).collect();
+        assert_eq!(
+            rules,
+            vec![
+                RustRatchetRule::NoRawSystemTimeNow,
+                RustRatchetRule::NoUnboundedCommandOutput,
+                RustRatchetRule::NoRawSystemTimeNow,
+                RustRatchetRule::NoUnboundedCommandOutput,
+            ]
+        );
+    }
+
+    #[test]
+    fn no_scattered_vibevalley_env_forbids_direct_std_env_var_outside_env_rs() {
+        let files = vec![
+            SourceFile {
+                path: "crates/protocol/src/env.rs".into(),
+                text: "pub fn ok() { let _ = std::env::var(\"VIBEVALLEY_PORT\"); }\n".into(),
+            },
+            SourceFile {
+                path: "crates/server/src/good.rs".into(),
+                text: "pub fn ok() { let _ = vibevalley_protocol::env::var(\"VIBEVALLEY_PORT\"); }\n".into(),
+            },
+            SourceFile {
+                path: "crates/server/src/bad.rs".into(),
+                text: "pub fn leak() { let _ = std::env::var(\"VIBEVALLEY_PORT\"); let _ = std::env::var(\"DEEPSEEK_API_KEY\"); }\n".into(),
+            },
+        ];
+        let violations = audit_rust_ratchets(&files, None);
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].rule, RustRatchetRule::NoScatteredVibeValleyEnv);
+        assert_eq!(violations[0].file, "crates/server/src/bad.rs");
+    }
+
+    #[test]
+    fn redundant_async_suffix_scanner_matches_async_fn_ending_in_async() {
+        assert!(line_has_async_fn_async_suffix("    pub async fn send_frame_async(&self) {}"));
+        assert!(line_has_async_fn_async_suffix("async fn run_async() {}"));
+        assert!(!line_has_async_fn_async_suffix("    pub async fn send_frame(&self) {}"));
+        assert!(!line_has_async_fn_async_suffix("    // pub async fn foo_async() {}"));
     }
 }

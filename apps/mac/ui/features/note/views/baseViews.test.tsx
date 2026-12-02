@@ -123,8 +123,9 @@ test("BaseView switches all 4 views, renders all 15 columns, runs agentAction, a
   await app.waitFor("id:base-timeline-view");
   expect(app.texts()).toContain("selectView:sheet1:timeline");
   expect(app.count("id:base-timeline-row-r1")).toBe(1);
-  // The story's timeline spans the days around today, so its line is drawn.
+  // The story's timeline spans the days around today, so its line is drawn, and the title column has a resize handle.
   expect(app.count("id:base-timeline-today")).toBe(1);
+  expect(app.count("id:base-timeline-title-resize")).toBe(1);
 
   await app.press("id:base-view-switcher-table");
   await app.waitFor("id:base-table-view");

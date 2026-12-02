@@ -251,10 +251,12 @@ fn real_http_upload_preview_ranges_and_origin_checks() {
     let inputs = &app.test_internals().storage.media_input;
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
+    let bearer = format!("Bearer {}", listener.local_token().unwrap());
     let r = block_on(inputs.create_async(&request())).unwrap();
     let url = format!("{}/api/v1/media/input/{}/content", listener.url(), r.id);
     let ready: Value = client
         .put(&url)
+        .header("authorization", &bearer)
         .header("content-type", "application/octet-stream")
         .body(png())
         .send()
@@ -262,19 +264,40 @@ fn real_http_upload_preview_ranges_and_origin_checks() {
         .json()
         .unwrap();
     assert_eq!(ready["data"]["phase"], "ready");
-    let response = client.get(&url).send().unwrap();
+    let response = client.get(&url).header("authorization", &bearer).send().unwrap();
     assert_eq!(response.status().as_u16(), 200);
     assert_eq!(response.headers()["content-security-policy"], "sandbox");
     assert_eq!(response.bytes().unwrap().as_ref(), png().as_slice());
-    let range = client.get(&url).header("range", "bytes=2-7").send().unwrap();
+    let range = client.get(&url).header("authorization", &bearer).header("range", "bytes=2-7").send().unwrap();
     assert_eq!(range.status().as_u16(), 206);
     assert_eq!(range.headers()["content-range"], "bytes 2-7/24");
     assert_eq!(range.bytes().unwrap().as_ref(), &png()[2..8]);
-    assert_eq!(client.get(&url).header("range", "bytes=30-").send().unwrap().status().as_u16(), 416);
-    assert_eq!(client.get(&url).header("origin", "https://evil.example").send().unwrap().status().as_u16(), 403);
+    assert_eq!(
+        client
+            .get(&url)
+            .header("authorization", &bearer)
+            .header("range", "bytes=30-")
+            .send()
+            .unwrap()
+            .status()
+            .as_u16(),
+        416
+    );
+    assert_eq!(
+        client
+            .get(&url)
+            .header("authorization", &bearer)
+            .header("origin", "https://evil.example")
+            .send()
+            .unwrap()
+            .status()
+            .as_u16(),
+        403
+    );
     assert_eq!(
         client
             .put(&url)
+            .header("authorization", &bearer)
             .header("content-type", "text/plain")
             .body(png())
             .send()
@@ -290,6 +313,7 @@ fn real_http_upload_preview_ranges_and_origin_checks() {
     assert!(
         !client
             .put(&retry)
+            .header("authorization", &bearer)
             .header("content-type", "application/octet-stream")
             .body(png()[..20].to_vec())
             .send()
@@ -301,6 +325,7 @@ fn real_http_upload_preview_ranges_and_origin_checks() {
     assert!(
         client
             .put(&retry)
+            .header("authorization", &bearer)
             .header("content-type", "application/octet-stream")
             .body(png())
             .send()

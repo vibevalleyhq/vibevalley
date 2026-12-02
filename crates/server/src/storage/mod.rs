@@ -5,9 +5,9 @@
 pub mod attachment;
 pub mod backend;
 pub mod media_input;
-pub mod note;
 pub mod retention;
-pub mod validate;
+pub use vibevalley_media::validate;
+pub use vibevalley_note::storage as note;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -19,7 +19,10 @@ pub use attachment::{ATTACHMENT_MAX, AttachmentStorage};
 pub use backend::{LocalFsBackend, MemoryBackend, ObjectMeta, S3Backend, S3Config, StorageBackend, StorageConfig, StorageError, StorageKind, build_backend};
 pub use media_input::MediaInputStorage;
 pub use note::NoteStorage;
-pub use retention::{Housekeeper, OrphanAttachmentCandidate, OrphanAttachmentReport, RetentionPolicy, RetentionReport};
+pub use retention::{
+    Housekeeper, OrphanAttachmentCandidate, OrphanAttachmentReport, OrphanNoteDirCandidate, OrphanNoteDirReport, RetentionPolicy, RetentionReport,
+    RetentionStrategy, RetentionTarget, retention_strategy,
+};
 pub use validate::{AudioFacts, audio_facts};
 
 use crate::context::{Context, internal};
@@ -64,7 +67,7 @@ impl Storage {
     ) -> Result<Arc<Self>, ApiError> {
         let attachment = AttachmentStorage::open_with_backend(home, backend.clone(), ctx.clone());
         let media_input = MediaInputStorage::open_async(home, ctx.clone(), attachment.clone()).await?;
-        let note = NoteStorage::open_with_backend(home, backend.clone(), ctx.clone());
+        let note = NoteStorage::open_with_backend(home, backend.clone(), ctx.clock.clone());
         let housekeeper = Housekeeper::open_and_start(home, backend.clone(), attachment.clone(), ctx, policy);
         Ok(Arc::new(Self {
             backend,
@@ -98,6 +101,11 @@ impl Storage {
     /// Scans (or reclaims when `dry_run == false`) unreferenced attachments older than the grace window.
     pub async fn gc_orphan_attachments_async(&self, dry_run: bool) -> Result<OrphanAttachmentReport, ApiError> {
         self.housekeeper.gc_orphan_attachments_async(dry_run).await
+    }
+
+    /// Scans (or reclaims when `dry_run == false`) unreferenced note directories older than the grace window.
+    pub async fn gc_orphan_note_dirs_async(&self, dry_run: bool) -> Result<OrphanNoteDirReport, ApiError> {
+        self.housekeeper.gc_orphan_note_dirs_async(dry_run).await
     }
 
     pub fn path_of(&self, id: &str) -> PathBuf {

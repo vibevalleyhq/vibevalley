@@ -201,7 +201,7 @@ export function Attachments(props: { files: readonly Attachment[] }) {
 /** The sound playing (host.playAudio plays one at a time), by attachment id. */
 const playing = signal<string | undefined>(undefined);
 
-/** A picture as itself (pressed, the Lightbox), a video in a player, a sound with play and stop, anything else (and
+/** A picture as itself (pressed, the Lightbox), a video card that opens externally, a sound with play and stop, anything else (and
  * each until its file is known) as a tile that opens in the system's app (VibeValley's browser tab). */
 function AttachmentPart(props: { file: Attachment; onKnown: (path: string) => void; onZoom: () => void }) {
   const file = useAttachmentFile(() => props.file.id);

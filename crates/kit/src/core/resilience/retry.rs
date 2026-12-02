@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use backon::{BackoffBuilder as _, ExponentialBackoff, ExponentialBuilder};
+pub use backon::ExponentialBackoff;
+use backon::{BackoffBuilder as _, ExponentialBuilder};
 use tokio_util::sync::CancellationToken;
 
 /// Upper cap honored for server-supplied `Retry-After` hints.
@@ -54,6 +55,7 @@ impl RetryPolicy {
         matches!(status, 408 | 429 | 500 | 502 | 503 | 504)
     }
 
+    #[allow(clippy::disallowed_methods, reason = "kit RetryPolicy is the single approved wrapper around backon")]
     fn builder(&self) -> ExponentialBuilder {
         let mut builder = ExponentialBuilder::new()
             .with_factor(2.0)
@@ -65,9 +67,14 @@ impl RetryPolicy {
         builder
     }
 
-    /// Builds a bounded `backon::ExponentialBackoff` iterator yielding up to `max_retries` delays.
+    /// Builds a bounded `ExponentialBackoff` iterator yielding up to `max_retries` delays.
     pub fn backoff(&self) -> ExponentialBackoff {
         self.builder().with_max_times(self.max_retries).build()
+    }
+
+    /// Builds an unbounded `ExponentialBackoff` iterator (for reconnect/retry loops that stop on cancel).
+    pub fn unbounded_backoff(&self) -> ExponentialBackoff {
+        self.builder().without_max_times().build()
     }
 
     /// Computes the backoff delay for zero-based `attempt`, honoring capped `retry_after` when present.

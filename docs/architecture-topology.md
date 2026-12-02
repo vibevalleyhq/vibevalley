@@ -21,7 +21,7 @@
 | 工作区 | `Workplace` | 仓库与 Git 工作树的磁盘隔离环境 |
 | 改动 | `Changes` | 任务分支或工作树产生的提交、Diff 与冲突摘要 |
 | 轨迹 | `Trajectory` | `SessionEvent` 组成的结构化执行记录 |
-| 数据服务 | `Service` | 独立顶层 `crates/server/src/service/` 聚合的业务视角持久化查询层（挂于 `Context::service`） |
+| 数据服务 | `Service` | 独立顶层 `crates/store-sql/src/service/` 聚合的业务视角持久化查询层（挂于 `Context::service`） |
 | 切片 | `Slice` | 按业务域切分的 6 路状态投影（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`） |
 | 主体 | `Principal` | 通过网关鉴权后的调用身份（`Client`、`Machine`、`Session`） |
 
@@ -176,7 +176,7 @@ flowchart TD
 
 | 边界 | 唯一机制 | 硬规矩 |
 |---|---|---|
-| **持久化读写** | 独立顶层 `crates/server/src/service/`（`Service`，挂载于 `ctx.service`） | `crates/server/src/db/entity/` 严格一表一文件（`<table_name>.rs`，共 31 张业务表，`outbox_item` 与 `seq_counter` 归 `vibevalley-kit` 参数化 SQL）；**`crates/server/src/{db,service}/` 之外零 `sea_orm::` 与 `db::entity` 导入，`service/` 零 `durable::entities` 导入** |
+| **持久化读写** | 独立顶层 `crates/store-sql/src/service/`（`Service`，挂载于 `ctx.service`） | `crates/store-sql/src/db/entity/` 严格一表一文件（`<table_name>.rs`，共 31 张业务表，`outbox_item` 与 `seq_counter` 归 `vibevalley-kit` 参数化 SQL）；**`crates/store-sql/src/{db,service}/` 之外零 `sea_orm::` 与 `db::entity` 导入，`service/` 零 `durable::entities` 导入** |
 | **入口分发** | `router.rs`（`Router` 编译期穷尽 `match`）+ `GatewayPorts` | 零运行时 handler `HashMap` 与 `attach_*` 晚绑定槽位；`gateway/` 不导入任何业务域 |
 | **状态广播与异步因果** | 同事务写 `Outbox` + `ctx.mark_dirty(SliceMask)` → `StateFeed` 单航班纯投影；瞬态流与农场特效进 `LiveState` | 零内存影子库、零启动重放水合、零 `EventBus` |
 | **笔记目录与统一实时协同** | `storage/` 托管 `<storage>/note/<note_id>/{manifest.json,structure/,asset/}`，5 张笔记表（`note`、`note_version`、`note_collab`、`note_change`、`note_suggestion`）与全局单向关联表 `entity_link` 覆盖 3+1 `NoteType` 原语 | 全类型支持多人 + 多 Agent Loro 实时协同、在场、按 `origin` 历史、评审建议与双向链接图谱（详见 [Note](docs/subsystems/note.md)） |

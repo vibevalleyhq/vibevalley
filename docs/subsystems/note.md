@@ -9,7 +9,7 @@ Note（`Note`）是 VibeValley 统一的知识、块级文档与多维数据工�
 | 3+1 原语目录生命周期（`<storage>/note/<id>/{manifest.json,structure/,asset/}`）、不可变快照（`<storage>/note_snapshot/<id>/<storage_id>/`）、派生预览 `.preview.json` 与外部封面 `.cover-<seq>-<ts>.<ext>` | 底层 `StorageBackend` 对象镜像与通用附件表实现（[附件](docs/subsystems/attachment.md)） |
 | 5 张笔记表契约（`note`、`note_version`、`note_collab`、`note_change`、`note_suggestion`）、独立单向关联层 `entity_link` 与 `PageTree` 父子排序树 | 核心控制平面 6 路切片与 `Outbox`（[核心状态](docs/subsystems/core.md)） |
 | 统一 Loro 1.18.0 CRDT 协同同步（`note.collab.*`）、纯内存实时在场（`PresenceHub`）、按 `origin` 归因审计/选择性撤销（`note.history.*`）与人机评审建议分流（`note_suggestion`） | 会话轨迹与工作区 Git worktree（[执行会话](docs/subsystems/session.md)、[仓库](docs/subsystems/repo.md)） |
-| 30 块 `BlockKind` 结构化文档内核（`crates/core/src/note/doc.rs`，含原生交互式 SVG 架构画布 `SvgArtifact`/`VvSvgStage` + `VvGenUi` 双向联动、B站/YouTube/Twitter(X)/网页 `Embed` 隐私门面与 `note.embed.unfurl`、Dolly 纯 2D+SVG WebView `MotionScene`）、`note.asset.import` 资产导入、交互式封面（`asset/cover.<hash>.<ext>`，文件名带内容哈希，换图即换地址 / Papertrails 横幅 / `focalY`）、Markdown 往返、`note.export.html`（`doc` / `slides` 自包含可打印 HTML，由 `crates/engines/export` 纯 Rust 画出图表、Mermaid、公式与代码高亮；PDF 由浏览器打印生成，不内置排版引擎）、Presenter 演示切分与交互规范 | 原生 GPUI/WKWebView 窗口宿主外壳（[客户端](docs/subsystems/app.md)） |
+| 30 块 `BlockKind` 结构化文档内核（`crates/note/src/doc.rs`，含原生交互式 SVG 架构画布 `SvgArtifact`/`VvSvgStage` + `VvGenUi` 双向联动、B站/YouTube/Twitter(X)/网页 `Embed` 隐私门面与 `note.embed.unfurl`、Dolly 纯 2D+SVG WebView `MotionScene`）、`note.asset.import` 资产导入、交互式封面（`asset/cover.<hash>.<ext>`，文件名带内容哈希，换图即换地址 / Papertrails 横幅 / `focalY`）、Markdown 往返、`note.export.html`（`doc` / `slides` 自包含可打印 HTML，由 `crates/engines/export` 纯 Rust 画出图表、Mermaid、公式与代码高亮；PDF 由浏览器打印生成，不内置排版引擎）、Presenter 演示切分与交互规范 | 原生 GPUI/WKWebView 窗口宿主外壳（[客户端](docs/subsystems/app.md)） |
 | 多维数据库 Base 内核（16 种 `BaseColumnKind`、4 种 `BaseViewKind`、Row=Page 关联 `page_note_id`、安全公式求值与 `agentAction` 批量派工） | 工单状态机与自动派活调度细节（[工单](docs/subsystems/issue.md)） |
 | `entity_link` N:M 单向图谱提取与三通道发现查询（`parsed` / `explicit` / `agent`）、`NoteType` SEP-2640 渐进披露技能（`skill://note/*`）及 `vv_note_*` / `vv_entity_link_*` / `vv_doc_*` / `vv_base_*` 工具端口 | 频道消息投递与路由（[频道](docs/subsystems/channel.md)）、主助手提示词装配（[助手](docs/subsystems/orchestrator.md)） |
 | 顶层 `crates/server/src/note/` 下并列维护 `library` 与 `media/` 入口 | 媒体生成任务机与素材库细则（[媒体和素材库](docs/subsystems/media.md)） |
@@ -20,11 +20,11 @@ Note（`Note`）是 VibeValley 统一的知识、块级文档与多维数据工�
 |---|---|
 | `crates/protocol/src/contract/note.rs`、`crates/protocol/src/contract/endpoints/note.rs` | 跨端强类型契约与 TS 生成源：`NoteType`、30 种 `BlockKind`（含 `SvgArtifact`、`Embed`、`MotionScene`、`Media`/`Compare` 非破坏性 `MediaAnnotation` 标注层与 `Table.columnWidths`）、`NoteCover` / `NoteAssetImport` / `NoteExportHtml` / `EmbedMeta`、`DocView`（含 `annotationSummary`）、16 种 `BaseColumnKind`（含 before/after 成组的 `Compare`）/ 4 种 `BaseViewKind` / `BaseAnnotationRef`、全局单向关联 `EntityRef` / `EntityLink` / `RelationKind` / `LinkOrigin`、协同/在场/建议/历史消息与 `note.*` / `entity.link.*` RPC（含 `note.cover.set`、`note.asset.import`、`note.export.html`、`note.embed.unfurl`、`note.annotation.{upsert,delete}`、`note.base.syncReview`、`entity.link.{list,upsert,delete}`）+ 3 条 SSE 订阅（`note.follow`、`note.suggestion.follow`、`note.presence.follow`） |
 | `packages/protocol/src/schema.gen.ts`、`packages/protocol/src/endpoints.gen.ts` | 由 Rust 生成的前端 Zod Codec（`satisfies Codec<T.*>`）与端点表 |
-| `crates/core/src/rules/link.rs`、`crates/core/src/note/{mod,acceptance,annotation,review,doc,base,links,manifest,path,preview,starter}.rs` | 纯领域内核：规范单向关联构造成员 `CanonicalLink`（主语-宾语锁、对称序归一化、`Agent` 原因必填与系统槽位/硬阻塞拒绝）、路径与大小护栏、Manifest 编解码、4 原语骨架初始化、30 块 `Doc` 解析/投影/Markdown 往返、非破坏性 `MediaAnnotation` 坐标归一化/汇总/外链提取、验收表（`acceptance.rs`：固定列、两种预设、派发后标准锁定、按行写结果与对比、进度汇总）与 `BaseEmbed × MediaAnnotation` 双向对账（`review.rs`，每个标注是验收表里的一行走查发现）、Base 过滤/排序/分组/汇总/公式/提示词投影、`[[note:...]]`/`[[issue:...]]`/`[[channel:...]]`/`[[project:...]]`/`#N` 链接解析与轻量 `NotePreview` 提取 |
-| `crates/core/src/collab/doc.rs`、`crates/core/src/collab/presence.rs` | Loro 内容平面协同内核：`CollabDoc`（`texts`/`tree`/`entries`/`lists`）、`CommitMeta`、`TextRangeAnchor` 持久游标、浅快照压缩、按 `origin` 选择性撤销与 `PresenceHub`（`EphemeralStore`） |
-| `crates/server/src/note/mod.rs`、`crates/server/src/note/manager.rs`、`crates/server/src/note/collab.rs`、`crates/server/src/note/doc.rs`、`crates/server/src/note/base.rs`、`crates/server/src/note/annotation.rs`、`crates/server/src/note/types.rs` | 服务端领域协调器 `Manager`：`OriginWriteBatcher` 微批合并、目录与 Loro 快照双同步、人类触碰路径检测与 `Suggestion` 自动分流、Doc/Base 视图投影、非破坏性标注与走查清单双向同步（`note.annotation.{upsert,delete}`、`note.base.syncReview`）、Agent 列任务准备与嵌入式技能读取 |
-| `crates/server/src/router.rs`、`crates/server/src/orchestration/note.rs`、`crates/server/src/storage/note.rs` | 编译期穷尽路由分发、`NoteWorkflow`（`note.base.runAgentColumn` 跨 `issue` 派工协调、`entity.link.*` 校验与主讨论串同步、频道 `NoteCard` 公告与媒体库/素材库桥接）、`NoteStorage` 原子落盘/快照/预览缓存/封面存储 |
-| `crates/server/src/db/entity/{note,note_version,note_collab,note_change,note_suggestion,entity_link}.rs`、`crates/server/src/service/{note,link}.rs` | 一表一文件实体定义、迁移 `m20261128_100001_replace_artifact_with_note.rs` / `m20261129_100003_batch4_entity_link_and_drop_issue_relations.rs` 与统一数据服务 `NoteService`（`ctx.service.note`）、`EntityLinkService`（`ctx.service.link`） |
+| `crates/core/src/rules/link.rs`、`crates/note/src/{lib,acceptance,annotation,review,doc,base,links,manifest,path,preview,starter}.rs` | 纯领域内核：规范单向关联构造成员 `CanonicalLink`（主语-宾语锁、对称序归一化、`Agent` 原因必填与系统槽位/硬阻塞拒绝）、路径与大小护栏、Manifest 编解码、4 原语骨架初始化、30 块 `Doc` 解析/投影/Markdown 往返、非破坏性 `MediaAnnotation` 坐标归一化/汇总/外链提取、验收表（`acceptance.rs`：固定列、两种预设、派发后标准锁定、按行写结果与对比、进度汇总）与 `BaseEmbed × MediaAnnotation` 双向对账（`review.rs`，每个标注是验收表里的一行走查发现）、Base 过滤/排序/分组/汇总/公式/提示词投影、`[[note:...]]`/`[[issue:...]]`/`[[channel:...]]`/`[[project:...]]`/`#N` 链接解析与轻量 `NotePreview` 提取 |
+| `crates/note/src/collab/doc.rs`、`crates/note/src/collab/presence.rs` | Loro 内容平面协同内核：`CollabDoc`（`texts`/`tree`/`entries`/`lists`）、`CommitMeta`、`TextRangeAnchor` 持久游标、浅快照压缩、按 `origin` 选择性撤销与 `PresenceHub`（`EphemeralStore`） |
+| `crates/note/src/{host,storage}.rs`、`crates/note/src/service/{mod,collab_ops,doc_ops,base_ops,acceptance_ops,annotation_ops,asset_import}.rs`、`crates/server/src/note/{mod,export,types}.rs` | 领域协调器 `NoteManager`（经窄端口 `NoteHost` 解耦，零 `SeaORM`/`&Tx`/`Context`）与目录存储 `NoteStorage`：`OriginWriteBatcher` 微批合并、目录与 Loro 快照双同步、人类触碰路径检测与 `Suggestion` 自动分流、Doc/Base 视图投影、非破坏性标注与走查清单双向同步（`note.annotation.{upsert,delete}`、`note.base.syncReview`）、Agent 列任务准备；`server/src/note/` 仅留薄宿主适配 `ServerNoteHost`、HTML 导出与嵌入式技能读取 |
+| `crates/server/src/router.rs`、`crates/server/src/orchestration/note.rs` | 编译期穷尽路由分发与 `NoteWorkflow`（`note.base.runAgentColumn` 跨 `issue` 派工协调、`entity.link.*` 校验与主讨论串同步、频道 `NoteCard` 公告与媒体库/素材库桥接） |
+| `crates/store-sql/src/db/entity/{note,note_version,note_collab,note_change,note_suggestion,entity_link}.rs`、`crates/store-sql/src/service/{note,link}.rs` | 一表一文件实体定义、迁移 `m20261128_100001_replace_artifact_with_note.rs` / `m20261129_100003_batch4_entity_link_and_drop_issue_relations.rs` 与统一数据服务 `NoteService`（`ctx.service.note`）、`EntityLinkService`（`ctx.service.link`） |
 | `crates/server/src/agent/tool/content.rs`、`crates/server/src/agent/mcp/mode.rs`、`crates/cli/src/domains/content/note.rs`、`crates/server/src/agent/tool/external/note.rs`、`crates/server/src/agent/tool/external/note_defs.rs`、`crates/mcp/src/skills.rs` | 进程内 Agent 工具、按运行模式收窄的只读/写权限过滤、CLI `vibevalley note ...` 子命令、MCP `vv_note_*` / `vv_doc_*` / `vv_base_*` 工具与 SEP-2640 `skill://note/*` 目录 |
 | `crates/server/assets/note/types/`、`crates/rich/src/whiteboard/` | 4 种 `NoteType` 中英双语 `SKILL.md` / `SKILL.en.md` 与 `references/`；原生 `VvWhiteboard` 嵌入 `CollabDoc` |
 | `apps/mac/ui/features/note/`（含 `hub/` 与 `hub/seeds/`） | 工作台 `/notes`、`/library`、`ContentShell`、`PageTree` 侧栏、30 块编辑器、Base 四视图、Row=Page 侧边抽屉、Presenter Mode、Backlinks 与 Channel 晋升弹窗 |
@@ -50,11 +50,11 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 | Notion 工程原语 | VibeValley Note 落地实现 | 核心不变量 |
 |---|---|---|
-| **Block 数据模型** | `DocDocument { version: 1, blocks: Vec<DocBlock> }` 与封闭 30 元 `BlockKind` 联合（`#[serde(tag = "type")]`） | 每个块持有稳定 `id`、可选 `collapsed` 与嵌套 `children`，`children` 是文档里唯一的嵌套（列表子项、折叠块正文、分栏与栏内内容都在这里）；取值固定的字段（`callout.tone`、`kpi.items[].tone`、`chart.kind`、`table.alignments[]`、`media.mediaKind`、`issueList.status`）是契约枚举，写入非法值在解码时报错，`widget.props` 是对象而不是 JSON 字符串；模型格式说明 `format.md` 里的词表由同一组枚举生成（`just gen-protocol`）；文本解析、word/slide 计数与链接提取全部在 Rust `crates/core/src/note/doc.rs` 完成，TS 不自解析 Markdown：粘贴拆块与批量复制为 Markdown 走 `vibevalley/rich` 的同步原生绑定 `markdownToBlocks` / `blocksToMarkdown`（`crates/rich/src/core_bridge.rs`），粘贴得到的块由编辑器换上新 `id`；表格单元格里 `\|` 是字面竖线、反引号代码段内的竖线不切列、`<br>` 是换行，往返不丢 |
+| **Block 数据模型** | `DocDocument { version: 1, blocks: Vec<DocBlock> }` 与封闭 30 元 `BlockKind` 联合（`#[serde(tag = "type")]`） | 每个块持有稳定 `id`、可选 `collapsed` 与嵌套 `children`，`children` 是文档里唯一的嵌套（列表子项、折叠块正文、分栏与栏内内容都在这里）；取值固定的字段（`callout.tone`、`kpi.items[].tone`、`chart.kind`、`table.alignments[]`、`media.mediaKind`、`issueList.status`）是契约枚举，写入非法值在解码时报错，`widget.props` 是对象而不是 JSON 字符串；模型格式说明 `format.md` 里的词表由同一组枚举生成（`just gen-protocol`）；文本解析、word/slide 计数与链接提取全部在 Rust `crates/note/src/doc.rs` 完成，TS 不自解析 Markdown：粘贴拆块与批量复制为 Markdown 走 `vibevalley/rich` 的同步原生绑定 `markdownToBlocks` / `blocksToMarkdown`（`crates/rich/src/core_bridge.rs`），粘贴得到的块由编辑器换上新 `id`；表格单元格里 `\|` 是字面竖线、反引号代码段内的竖线不切列、`<br>` 是换行，往返不丢 |
 | **Collection / DataSource vs View 解耦** | `BaseSheet`（`id`、`name`、`columns`、`rows`）与 `BaseViewConfig`（`id`、`name`、`kind`、`group_by`、`hidden_columns`、`filters`、`sorts`、`summaries`）正交分离 | 同一份 `BaseSheet` 数据源可同时投影为 `table`、`board`、`gallery`、`timeline` 四个视图；切换或新增视图不复制行数据 |
 | **Row = Page** | `BaseRow` 携带 `page_note_id: Option<NoteId>`，指向同空间的 `NoteType::Doc` 子笔记 | 每行既是一条结构化属性记录，也可关联一份完整 30 块 `doc` 页面；侧边 Peek 抽屉同时读写行属性与子页面正文 |
 | **禁止动态 SQL DDL** | 不为用户的每张表执行 `CREATE TABLE` / `ALTER TABLE`；模式与数据统一编码为类型化 `BaseSheet` JSON 存于 `"structure/base.json"` | 新增/重命名/删改列永远是一次文件协同写入与版本号推进，无 Schema 迁移锁表与 SQL 注入面 |
-| **本地 Rust 查询与公式引擎（替代 WASM SQLite）** | `project_base_view`（`crates/core/src/note/base.rs`）直接在 Rust 内存完成过滤、排序、分组、聚合与公式求值 | 不在客户端引入 WASM SQLite 缓存层与双写同步；桌面端、移动端与 MCP/CLI 共享完全一致的 `BaseViewSnapshot` |
+| **本地 Rust 查询与公式引擎（替代 WASM SQLite）** | `project_base_view`（`crates/note/src/base.rs`）直接在 Rust 内存完成过滤、排序、分组、聚合与公式求值 | 不在客户端引入 WASM SQLite 缓存层与双写同步；桌面端、移动端与 MCP/CLI 共享完全一致的 `BaseViewSnapshot` |
 | **细粒度 CRDT + 人机防护** | `CollabDoc`（Loro 1.18.0）+ `OriginWriteBatcher` + `note_change` + `note_suggestion` + `PresenceHub` | 多人多 Agent 并发写自动无冲突合并；所有写入附带 `origin` 支持选择性撤销；Agent 触碰人类编辑区域时自动分流为审阅建议 |
 
 ---
@@ -63,7 +63,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 #### 2.1 目录化存储（`<home>/note/<id>/`）
 
-每个 `Note` 在 `NoteStorage`（`crates/server/src/storage/note.rs`）下独占一个目录，镜像可插拔 `StorageBackend`：
+每个 `Note` 在 `NoteStorage`（`crates/note/src/storage.rs`）下独占一个目录，镜像可插拔 `StorageBackend`：
 
 ```text
 <home>/
@@ -90,7 +90,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 #### 2.2 6 张数据库表契约
 
-数据库由 `crates/server/src/db/entity/note*.rs`（严格一表一文件）定义，仅经 `crates/server/src/service/note.rs`（`ctx.service.note`）访问：
+数据库由 `crates/store-sql/src/db/entity/note*.rs`（严格一表一文件）定义，仅经 `crates/store-sql/src/service/note.rs`（`ctx.service.note`）访问：
 
 | 表名 | 主键 | 关键列与约束 | 索引 / 外键 | 用途 |
 |---|---|---|---|---|
@@ -105,7 +105,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 ### 3. 统一 Loro CRDT 协同、在场与审阅防覆盖
 
-1. **五容器 `CollabDoc` 结构（`crates/core/src/collab/doc.rs`）**：
+1. **五容器 `CollabDoc` 结构（`crates/note/src/collab/doc.rs`）**：
    - `"texts"`（`LoroMap<LoroText>`）：按文件相对路径（或文本块键）维护字符级 Fugue CRDT，`text_update_diff` 以最小字符 diff 更新，保留并发位置上的其他协作者编辑。
    - `"tree"`（`LoroTree`，启用 `enable_fractional_index(0)`）：无环可移动树，供块树/白板嵌套分组使用。
    - `"entries"`（`LoroMap<LoroMap>`）：属性级并发合并容器；资产文件存入 `"__vvAssetSha256:<sha256>"` 哨兵标记而不把大二进制塞入 CRDT。
@@ -183,7 +183,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
    - 在块首或空格后键入 `/` 弹出锚定浮层（`z-20 bg-elevated border-line shadow-float`），按 `Basic`、`Structure & Media`、`VibeValley` 3 类分组展示除 `column` 外的 29 种块（含 `Icon`、中文标题、简短提示与输入快捷键如 `#`、`>`、`$$`）。
    - 支持拼音/英文/别名实时过滤，`ArrowUp`/`ArrowDown` 移动高亮，`Enter` 插入或就地转换当前空块并剥离 `/query` 文本，`Esc` 关闭浮层并保留原字符。
    - 段落、标题、列表项、待办、引用与标注正文共用同一个 `/` 触发与菜单（`doc/inlineSlash.tsx` 的 `useInlineSlash`）：块里只剩 `/query` 时就地换成所选块（标注除外，它的色调与标题不能丢），否则保留文字、在下方插入所选块。
-   - 列表项上回车、块首退格的规则在 Rust（`crates/core/src/note/edit_rules.rs`）：空列表项回车先移出一层、顶层再变成段落，块首退格先去掉标题/列表/待办/引用样式再与上一块合并；页面只查 `just gen-goldens` 写出的 `docOps/editRules.gen.json` 表并搬动块。
+   - 列表项上回车、块首退格的规则在 Rust（`crates/note/src/edit_rules.rs`）：空列表项回车先移出一层、顶层再变成段落，块首退格先去掉标题/列表/待办/引用样式再与上一块合并；页面只查 `just gen-goldens` 写出的 `docOps/editRules.gen.json` 表并搬动块。
    - 有菜单打开时，协作者光标的名牌让开（只留光标竖线），不压在菜单上。
    - 开头的 H1 与笔记标题几乎同文时（`DocView.titleEchoBlockId`，Rust 按去标点后的公共字符占比 ≥ 0.8 判定），页面把它画成一行小字，不改内容。
 2. **`[[` Wikilink 与 `#` 工单自动补全**：
@@ -227,11 +227,11 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 | `Url` | `url` | `Text { value }` | 链接，校验 http(s) |
 | `Compare` | `compare` | `Compare { shots: [ComparePair { label, before?, after, annotations? }] }` | 一行多组 before/after（浅色、深色、窄屏……），资产写法与 `compare` 文档块相同（`asset/...` 或附件 URL）；按 `label` 合并，`cell_items` 取全部截图 |
 
-单元格怎么读成文字、数字、多值，日期单元格的起止日，评分列的星数，行的名字，都只在 `crates/core/src/note/base.rs`（`cell_as_text`、`cell_as_number`、`cell_items`、`date_bounds`、`rating_range`、`row_title`）；页面经 `vibevalley/rich` 的同步原生绑定（`baseCellText`、`baseCellNumber`、`baseCellItems`、`baseDateBounds`、`baseRatingRange`、`baseRowTitle`）逐格调用，只管排版与紧凑日期等措辞。图片标注同理：存下的标注框经 `normalizeAnnotationRect`（`normalize_rect`）收进图内，新标注编号经 `nextAnnotationNumber`（`next_annotation_number`）取；拖拽中的框保持尺寸、不小于可读大小，属于手势几何，留在页面。
+单元格怎么读成文字、数字、多值，日期单元格的起止日，评分列的星数，行的名字，都只在 `crates/note/src/base.rs`（`cell_as_text`、`cell_as_number`、`cell_items`、`date_bounds`、`rating_range`、`row_title`）；页面经 `vibevalley/rich` 的同步原生绑定（`baseCellText`、`baseCellNumber`、`baseCellItems`、`baseDateBounds`、`baseRatingRange`、`baseRowTitle`）逐格调用，只管排版与紧凑日期等措辞。图片标注同理：存下的标注框经 `normalizeAnnotationRect`（`normalize_rect`）收进图内，新标注编号经 `nextAnnotationNumber`（`next_annotation_number`）取；拖拽中的框保持尺寸、不小于可读大小，属于手势几何，留在页面。
 
 #### 5.1.1 验收表（工单验收的唯一真源）
 
-每张工单建单时带一张隐藏的 `base` 子笔记「验收表」（父笔记是工单正文，`inTree: false`），工单记下它的 `acceptanceNoteId`，正文「验收标准」一节放一个指向它的 `baseEmbed`。固定列的 id 与选项值是 `crates/core/src/note/acceptance.rs` 的常量，列名与选项名经 `server.acceptance.*` 词典按语言写入：
+每张工单建单时带一张隐藏的 `base` 子笔记「验收表」（父笔记是工单正文，`inTree: false`），工单记下它的 `acceptanceNoteId`，正文「验收标准」一节放一个指向它的 `baseEmbed`。固定列的 id 与选项值是 `crates/note/src/acceptance.rs` 的常量，列名与选项名经 `server.acceptance.*` 词典按语言写入：
 
 | 列（id） | 类型 | 通用验收 | UI 走查 | 说明 |
 |---|---|---|---|---|
@@ -253,7 +253,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 #### 5.2 安全 Rust 公式引擎与 `project_base_view` 投影管线
 
-1. **确定性无异常公式求值（`crates/core/src/note/base.rs`）**：
+1. **确定性无异常公式求值（`crates/note/src/base.rs`）**：
    - 语法支持 `{column_id}` 或 `{Column Name}` 单元格引用、数值四则运算（`+`、`-`、`*`、`/`，除零返回安全降级字符串而非 panic）、字符串拼接 `concat(a, b, ...)`、非空/集合计数 `count(...)` 与条件分支 `if(cond, a, b)`；解析或类型不匹配时返回干净的降级提示文本。
    - **禁止循环依赖**：若公式列间接引用自身或另一条成环公式列，检测环路并中断求值，输出确定性错误占位符。
 2. **四步只读视图投影（`project_base_view`）**：
@@ -304,7 +304,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
    - 文档内 `[[issue:<id>]]` 与 `#<number>` 渲染为带工单编号与状态灯的可点击内联胶囊；`issueCard` 与 `issueList` 块将工单实时进度嵌入方案文档。
    - 工单详情页消费 `entity.link.list({ entityKind: "issue", entityId })` 的 `outgoing` 与 `backlinks`，展示关联笔记、反向引用、`discusses` 关联频道与带发现理由的 `origin = 'agent'` 关联胶囊（支持一键移除）。
 4. **频道消息晋升为笔记（Channel promote-to-Note）**：
-   - 频道消息菜单（参考 `apps/mac/ui/features/channel/model/promote.ts` 的草稿构造约定）提供「保存为笔记」操作：默认将消息首行（去除 Markdown 标题前缀）或首附件名作为标题，保留正文与附件引用，并在文末附加引述回链 `> [来自 #<channel> #<seq>](/chat/<channel>?m=<seq>)`；保存时页面只把正文作为 `NoteRequest.markdown` 交给 `note.create`，由 Rust `markdown_entry_content`（`crates/core/src/note/starter.rs`）按所选类型写入口文件：`doc` 转为结构化 `DocBlock` 序列，`base` 写一行标题 + 正文，`canvas` 写标题与一张便签，`media` 把正文作为说明。
+   - 频道消息菜单（参考 `apps/mac/ui/features/channel/model/promote.ts` 的草稿构造约定）提供「保存为笔记」操作：默认将消息首行（去除 Markdown 标题前缀）或首附件名作为标题，保留正文与附件引用，并在文末附加引述回链 `> [来自 #<channel> #<seq>](/chat/<channel>?m=<seq>)`；保存时页面只把正文作为 `NoteRequest.markdown` 交给 `note.create`，由 Rust `markdown_entry_content`（`crates/note/src/starter.rs`）按所选类型写入口文件：`doc` 转为结构化 `DocBlock` 序列，`base` 写一行标题 + 正文，`canvas` 写标题与一张便签，`media` 把正文作为说明。
    - `note.create` 指定 `channel` 且 `announce = true` 时，由 L4 编排层 `NoteWorkflow`（`crates/server/src/orchestration/note.rs`）向源频道投递带版本号的 `NoteCard`，完成「讨论 → 沉淀为结构化笔记 → 派发工单执行 → 写回验收」的完整工作流闭环。
 
 ## 怎么走
@@ -326,7 +326,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 - **统一存储（`storage/`）**：`NoteStorage` 管理 `<home>/note/<id>/` 与 `<home>/note_snapshot/<id>/`，并通过 `StorageBackend` 支持远端镜像与恢复。
 - **顶层数据服务（`service/`）**：`Manager` 经 `ctx.service.note` 访问 5 张笔记表、经 `ctx.service.link` 访问 `entity_link`，业务层零 `sea_orm::` 与 `db::entity` 导入。
-- **核心协作内核（`crates/core/src/collab/`、`crates/core/src/note/`、`crates/core/src/rules/link.rs`）**：复用 `CollabDoc`、`PresenceHub`、30 块 `doc` 内核、`base` 投影内核与 `CanonicalLink` 不变量。
+- **核心协作内核（`crates/note/src/collab/`、`crates/note/src/`、`crates/core/src/rules/link.rs`）**：复用 `CollabDoc`、`PresenceHub`、30 块 `doc` 内核、`base` 投影内核与 `CanonicalLink` 不变量。
 - **工单（`issue/`）**：通过独立单向关联层 `entity_link`（`RelationKind::Link`、`Embed`、`Related`、`PrimaryThread`）以及 `orchestration/note.rs` 的 `Board::create_async` 派生工单闭环。
 - **频道（`channel/`）**：通过 L4 `NoteWorkflow`（`orchestration/note.rs`）在创建或新版本发布时投递 `NoteCard`，并支持消息晋升为笔记（带 `/chat/<channel>?m=<seq>` 回链）。
 - **工具与 MCP（`agent/tool/`、`agent/mcp/`、`crates/server/src/agent/tool/external/`）**：提供进程内与 `/mcp` 标准化 14 枚 `vv_note_*`/`vv_doc_*`/`vv_base_*` 工具及 SEP-2640 技能目录。
@@ -335,7 +335,7 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 ## 为什么这样
 
 - **3+1 原语替代 12 类碎片化产物**：原 12 类 `ArtifactType`（`docs`/`outline`/`slides`/`dashboard`/`sheet`/`diagram`/`prototype` 等）造成大量重复渲染容器与 AI 技能维护成本；把写作/演示/图表收敛为 24 块 `doc`、把结构化数据集收敛为 `base`、保留 `canvas` 与 `media`，既覆盖全部场景又让 AI 只学 4 份核心规范即可稳定产出。
-- **JSON 结构化目录 + Rust 内存投影替代动态 SQL DDL 与客户端 WASM SQLite**：为每张用户自定义 Base 表动态建 SQL 表会导致双后端（SQLite/PostgreSQL）DDL 爆炸、Loro CRDT 难以合并以及迁移失控；采用 `"structure/base.json"` + Rust `crates/core/src/note/base.rs` 纯投影后，多视图过滤排序、公式与 CRDT 版本向量天然统一且零前后端计算漂移。
+- **JSON 结构化目录 + Rust 内存投影替代动态 SQL DDL 与客户端 WASM SQLite**：为每张用户自定义 Base 表动态建 SQL 表会导致双后端（SQLite/PostgreSQL）DDL 爆炸、Loro CRDT 难以合并以及迁移失控；采用 `"structure/base.json"` + Rust `crates/note/src/base.rs` 纯投影后，多视图过滤排序、公式与 CRDT 版本向量天然统一且零前后端计算漂移。
 - **按 `origin` 分桶微批 + `note_suggestion` 防覆盖替代锁表或直接覆盖**：流式 AI 生成若每次字符写入都写 SQLite 并混入人类提交，既会写放大又无法单独撤回 Agent 轮次；`OriginWriteBatcher` + `CommitMeta` + `human_touched_paths` 建议分流同时保障了高吞吐、可追溯撤销与人类内容主权。
 - **外部衍生 `.cover-*` 与 `.preview.json` 隔离于 CRDT**：卡片封面截图与列表摘要属于可重算视图衍生缓存，若写入 `manifest.json` 或 `CollabDoc` 会污染 `seq`、触发无谓的协作同步风暴；隔离存盘确保封面刷新零协同噪声。
 - **不可信网页预览沙箱隔离**：`BlockKind::Preview` 与可执行原型视图一律运行在无 `allow-same-origin`、`connect-src 'none'` 的沙箱容器内，彻底隔离宿主接口与本地文件权限。
@@ -350,9 +350,9 @@ VibeValley 借鉴 Notion 工程体系的核心设计，并按本机 Rust 优先�
 
 ### 自动化测试
 
-- `crates/core/tests/collab_loro.rs`：Loro 1.18.0 并发收敛、30 s TTL 在场驱逐、同毫秒单调更新、`TextRangeAnchor` 游标、时间旅行、浅快照压缩与按 `origin` 选择性撤销。
-- `crates/core/tests/note_golden.rs`：4 原语目录布局、路径白名单与防逃逸校验、Manifest 编解码与 RFC 7396 Merge Patch golden 校验。
-- `crates/core/src/note/doc.rs`、`crates/core/src/note/base.rs`、`crates/core/src/note/links.rs`、`crates/core/src/note/preview.rs` 单元测试：30 块 Markdown 往返、Base 过滤/排序/分组/汇总/公式、`[[note:...]]`/`[[issue:...]]`/`#N` 提取与 `NotePreview` 提取。
+- `crates/note/tests/collab_loro.rs`：Loro 1.18.0 并发收敛、30 s TTL 在场驱逐、同毫秒单调更新、`TextRangeAnchor` 游标、时间旅行、浅快照压缩与按 `origin` 选择性撤销。
+- `crates/note/tests/note_golden.rs`：4 原语目录布局、路径白名单与防逃逸校验、Manifest 编解码与 RFC 7396 Merge Patch golden 校验。
+- `crates/note/src/doc.rs`、`crates/note/src/base.rs`、`crates/core/src/links.rs`、`crates/note/src/preview.rs` 单元测试：30 块 Markdown 往返、Base 过滤/排序/分组/汇总/公式、`[[note:...]]`/`[[issue:...]]`/`#N` 提取与 `NotePreview` 提取。
 - `crates/server/tests/note.rs`：4 原语 CRUD、不可变快照、Tree 防环移动、`entity_link` 跨实体查询、`note.doc.*`、`note.base.*`（含派生工单）、协同同步、建议流与实时在场。
 - `crates/server/tests/mcp.rs`：14 枚 `vv_note_*` / `vv_doc_*` / `vv_base_*` 工具与 SEP-2640 `skill://note/*` 渐进披露集成测试。
 

@@ -29,6 +29,7 @@ import { durationText } from "../../../infra/base/format";
 import { asJsonObject, jsonArr, jsonNum, jsonStr, parseJsonObject, type JsonObject } from "../../../infra/base/json";
 import { isOneOf } from "../../../infra/base/oneOf";
 import { useInterval } from "../../../infra/base/timer";
+import { reportIgnored } from "../../../infra/uiLogger";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { storedAnnotationRect } from "../doc/mediaAnnotationModel";
 import { MediaAnnotationOverlay, MediaAnnotationStage } from "../doc/MediaAnnotationOverlay";
@@ -783,7 +784,7 @@ export function MediaView(props: MediaViewProps) {
                               testID={`media-preview-${item().id}`}
                               onPress={() => {
                                 previewVideoId.set(previewVideoId() === item().id ? undefined : item().id);
-                                void Promise.resolve(host.openExternal(item().src)).catch(() => {});
+                                void Promise.resolve(host.openExternal(item().src)).catch((err) => reportIgnored("mediaView.openExternal", err));
                               }}
                             >
                               {t("web.note.media.videoPreview")}

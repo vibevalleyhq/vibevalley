@@ -222,7 +222,7 @@ export function WorkspaceChatPane(props: { readonly dictate?: DictateSlot | unde
   /** A placeholder's echo is the `user/message` that brings back its send key; a steer mark moves to the echo. */
   const settleEcho = (step: SessionEvent) => {
     if (step.type !== "user/message" || step.sendKey === undefined) return;
-    const echo = untracked(localSteps).find((s) => s.sendKey === step.sendKey);
+    const echo = untracked(localSteps).find((s) => s.type === "user/message" && s.sendKey === step.sendKey);
     if (echo === undefined) return;
     inFlightOptimistic.delete(echo.seq);
     localSteps.set(untracked(localSteps).filter((s) => s !== echo));

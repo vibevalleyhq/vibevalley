@@ -33,11 +33,21 @@ fn post(url: &str, body: Value) -> (u16, Value) {
     (status, serde_json::from_str(&res.text().unwrap()).unwrap())
 }
 
+fn post_with_token(url: &str, token: &str, body: Value) -> (u16, Value) {
+    let res = agent().post(url).header("authorization", format!("Bearer {token}")).json(&body).send().unwrap();
+    let status = res.status().as_u16();
+    (status, serde_json::from_str(&res.text().unwrap()).unwrap())
+}
+
+fn bearer(l: &Listener) -> String {
+    format!("Bearer {}", l.local_token().expect("loopback listener must have local token"))
+}
+
 #[test]
 fn commands_reach_the_server_by_op_name_with_vibevalleys_envelope() {
     let (fake, l) = start();
     fake.respond("issue.list", json!([{ "id": "i1" }]));
-    let (status, body) = post(&format!("{}/api/v1/issue/list", l.url()), json!({ "closed": true }));
+    let (status, body) = post_with_token(&format!("{}/api/v1/issue/list", l.url()), l.local_token().unwrap(), json!({ "closed": true }));
     assert_eq!(status, 200);
     assert_eq!(body, json!({ "bizCode": 0, "message": "ok", "data": [{ "id": "i1" }] }));
     assert_eq!(fake.calls().last().unwrap(), &("issue.list".to_string(), json!({ "closed": true })));
@@ -45,10 +55,55 @@ fn commands_reach_the_server_by_op_name_with_vibevalleys_envelope() {
 }
 
 #[test]
+fn loopback_requires_local_token_except_anonymous_health_check() {
+    let (fake, l) = start();
+    fake.respond("issue.create", json!({ "id": "i1" }));
+    fake.respond("issue.list", json!([]));
+    fake.respond("server.health.get", json!({ "ok": true, "version": "test" }));
+
+    // Unauthenticated loopback requests to write/read endpoints and streams must be rejected.
+    for path in ["/api/v1/issue/create", "/api/v1/setting/update", "/api/v1/issue/list"] {
+        let (status, body) = post(&format!("{}{path}", l.url()), json!({}));
+        assert_eq!(status, 403, "{path} must reject unauthenticated loopback");
+        assert_eq!(body["bizCode"], BizCode::Forbidden.code(), "{path}");
+    }
+    for path in ["/api/v1/slice/board?once=1", "/api/v1/live", "/api/v1/attachment/a1"] {
+        let res = agent().get(format!("{}{path}", l.url())).send().unwrap();
+        assert_eq!(res.status().as_u16(), 403, "{path} must reject unauthenticated loopback");
+    }
+    assert!(fake.calls().is_empty(), "unauthenticated loopback must never reach server handlers");
+
+    // Wrong local token returns 401 Unauthorized.
+    let (status, body) = post_with_token(&format!("{}/api/v1/issue/create", l.url()), "vv_local_wrong_token", json!({}));
+    assert_eq!(status, 401);
+    assert_eq!(body["bizCode"], BizCode::Unauthorized.code());
+
+    // Anonymous loopback is allowed ONLY for server.health.get.
+    let (status, body) = post(&format!("{}/api/v1/server/health/get", l.url()), json!({}));
+    assert_eq!(status, 200);
+    assert_eq!(body["data"]["ok"], true);
+
+    // Valid local token unlocks endpoints, while still enforcing same-origin checks.
+    let (status, body) = post_with_token(&format!("{}/api/v1/issue/create", l.url()), l.local_token().unwrap(), json!({ "title": "ok" }));
+    assert_eq!(status, 200);
+    assert_eq!(body["data"]["id"], "i1");
+
+    let cross_origin = agent()
+        .post(format!("{}/api/v1/issue/create", l.url()))
+        .header("authorization", bearer(&l))
+        .header("origin", "http://evil.example")
+        .json(&json!({}))
+        .send()
+        .unwrap();
+    assert_eq!(cross_origin.status().as_u16(), 403);
+}
+
+#[test]
 fn refusals_carry_their_http_status_and_bad_bodies_are_invalid_input() {
     let (_fake, l) = start();
     let res = agent()
         .post(format!("{}/api/v1/issue/list", l.url()))
+        .header("authorization", bearer(&l))
         .header("content-type", "application/json")
         .body("{not json")
         .send()
@@ -71,6 +126,7 @@ fn another_sites_page_is_refused() {
     let (_fake, l) = start();
     let res = agent()
         .post(format!("{}/api/v1/issue/list", l.url()))
+        .header("authorization", bearer(&l))
         .header("origin", "http://evil.example")
         .json(&json!({}))
         .send()
@@ -78,6 +134,7 @@ fn another_sites_page_is_refused() {
     assert_eq!(res.status().as_u16(), 403);
     let res = agent()
         .post(format!("{}/api/v1/issue/list", l.url()))
+        .header("authorization", bearer(&l))
         .header("sec-fetch-site", "cross-site")
         .json(&json!({}))
         .send()
@@ -92,8 +149,8 @@ fn another_sites_page_is_refused() {
 }
 
 /// The first SSE event `(id, data)`.
-fn first_event_with_id(url: &str, extra_header: Option<(&str, &str)>) -> (Option<String>, Value) {
-    let mut req = agent().get(url);
+fn first_event_with_id(url: &str, token: &str, extra_header: Option<(&str, &str)>) -> (Option<String>, Value) {
+    let mut req = agent().get(url).header("authorization", format!("Bearer {token}"));
     if let Some((k, v)) = extra_header {
         req = req.header(k, v);
     }
@@ -113,8 +170,8 @@ fn first_event_with_id(url: &str, extra_header: Option<(&str, &str)>) -> (Option
     }
 }
 
-fn first_event(url: &str) -> Value {
-    first_event_with_id(url, None).1
+fn first_event(url: &str, token: &str) -> Value {
+    first_event_with_id(url, token, None).1
 }
 
 struct SignaledFake {
@@ -213,12 +270,21 @@ fn start_signaled() -> (Arc<SignaledFake>, Listener) {
 #[test]
 fn slice_endpoint_serves_json_snapshots_sse_with_ids_and_resume() {
     let (fake, l) = start_signaled();
+    let tok = l.local_token().unwrap().to_string();
     // 1. Unknown slice -> 404
-    let res = agent().get(format!("{}/api/v1/slice/unknown?once=1", l.url())).send().unwrap();
+    let res = agent()
+        .get(format!("{}/api/v1/slice/unknown?once=1", l.url()))
+        .header("authorization", bearer(&l))
+        .send()
+        .unwrap();
     assert_eq!(res.status().as_u16(), 404);
 
     // 2. ?once=1 returns JSON snapshot directly
-    let res = agent().get(format!("{}/api/v1/slice/board?once=1", l.url())).send().unwrap();
+    let res = agent()
+        .get(format!("{}/api/v1/slice/board?once=1", l.url()))
+        .header("authorization", bearer(&l))
+        .send()
+        .unwrap();
     assert_eq!(res.status().as_u16(), 200);
     assert!(res.headers().get("content-type").unwrap().to_str().unwrap().contains("application/json"));
     let snap: Value = serde_json::from_str(&res.text().unwrap()).unwrap();
@@ -228,6 +294,7 @@ fn slice_endpoint_serves_json_snapshots_sse_with_ids_and_resume() {
     // 3. Accept: application/json returns JSON snapshot directly
     let res = agent()
         .get(format!("{}/api/v1/slice/inbox", l.url()))
+        .header("authorization", bearer(&l))
         .header("accept", "application/json")
         .send()
         .unwrap();
@@ -237,13 +304,14 @@ fn slice_endpoint_serves_json_snapshots_sse_with_ids_and_resume() {
     assert!(inbox_snap["items"].is_array());
 
     // 4. Default GET streams SSE with `id: <seq>` and `data: <json>`
-    let (id, frame) = first_event_with_id(&format!("{}/api/v1/slice/board", l.url()), None);
+    let (id, frame) = first_event_with_id(&format!("{}/api/v1/slice/board", l.url()), &tok, None);
     assert_eq!(id.as_deref(), Some("0"));
     assert_eq!(frame["seq"], 0);
 
     // 5. Last-Event-ID / ?after= skips matching initial seq and delivers the next update
     let url = format!("{}/api/v1/slice/board", l.url());
-    let reader = std::thread::spawn(move || first_event_with_id(&url, Some(("Last-Event-ID", "0"))));
+    let tok_resume = tok.clone();
+    let reader = std::thread::spawn(move || first_event_with_id(&url, &tok_resume, Some(("Last-Event-ID", "0"))));
     fake.wait_slice_watcher(SliceKind::Board);
     let mut next = empty_bundle(3);
     next.board.issues.push(Issue::new("i3", 3, "Resumed", 3));
@@ -255,7 +323,7 @@ fn slice_endpoint_serves_json_snapshots_sse_with_ids_and_resume() {
 
     // 6. Subscriptions still stream events
     let sub_url = format!("{}/api/v1/subscribe/channel.follow?payload=%7B%22id%22%3A%22c1%22%7D", l.url());
-    let sub_reader = std::thread::spawn(move || first_event(&sub_url));
+    let sub_reader = std::thread::spawn(move || first_event(&sub_url, &tok));
     fake.wait_subscriber();
     fake.inner.emit("channel.follow", json!({ "kind": "message", "text": "你好" }));
     assert_eq!(sub_reader.join().unwrap(), json!({ "kind": "message", "text": "你好" }));
@@ -265,7 +333,8 @@ fn slice_endpoint_serves_json_snapshots_sse_with_ids_and_resume() {
 fn issue_watch_streams_the_subscription_and_refusals_are_an_empty_404() {
     let (fake, l) = start_signaled();
     let url = format!("{}/api/v1/issue/watch/i7", l.url());
-    let reader = std::thread::spawn(move || first_event(&url));
+    let tok = l.local_token().unwrap().to_string();
+    let reader = std::thread::spawn(move || first_event(&url, &tok));
     fake.wait_subscriber();
     fake.inner.emit("issue.watch", json!({ "_tag": "state" }));
     assert_eq!(reader.join().unwrap(), json!({ "_tag": "state" }));
@@ -292,7 +361,11 @@ fn issue_watch_streams_the_subscription_and_refusals_are_an_empty_404() {
         fn unsubscribe(&self, _: u64) {}
     }
     let l = serve(Arc::new(Refuses), "127.0.0.1:0".parse().unwrap()).unwrap();
-    let res = agent().get(format!("{}/api/v1/issue/watch/nope", l.url())).send().unwrap();
+    let res = agent()
+        .get(format!("{}/api/v1/issue/watch/nope", l.url()))
+        .header("authorization", bearer(&l))
+        .send()
+        .unwrap();
     assert_eq!(res.status().as_u16(), 404);
     assert_eq!(res.text().unwrap(), "");
 }
@@ -304,7 +377,11 @@ fn attachments_are_served_from_the_path_the_server_gives() {
     let file = dir.path().join("abc");
     std::fs::write(&file, b"\x89PNG fake").unwrap();
     fake.respond("attachment.file", json!({ "path": file, "type": "image/png", "name": "shot \"1\".png" }));
-    let res = agent().get(format!("{}/api/v1/attachment/a1", l.url())).send().unwrap();
+    let res = agent()
+        .get(format!("{}/api/v1/attachment/a1", l.url()))
+        .header("authorization", bearer(&l))
+        .send()
+        .unwrap();
     assert_eq!(res.status().as_u16(), 200);
     assert_eq!(res.headers().get("content-type").unwrap(), "image/png");
     assert_eq!(res.headers().get("x-content-type-options").unwrap(), "nosniff");
@@ -315,7 +392,11 @@ fn attachments_are_served_from_the_path_the_server_gives() {
     assert_eq!(fake.calls().last().unwrap(), &("attachment.file".to_string(), json!({ "id": "a1" })));
 
     fake.respond("attachment.file", json!({ "path": dir.path().join("gone"), "type": "image/png" }));
-    let res = agent().get(format!("{}/api/v1/attachment/a2", l.url())).send().unwrap();
+    let res = agent()
+        .get(format!("{}/api/v1/attachment/a2", l.url()))
+        .header("authorization", bearer(&l))
+        .send()
+        .unwrap();
     assert_eq!(res.status().as_u16(), 404);
 }
 
@@ -332,7 +413,7 @@ fn ops_shaped_like_get_routes_still_reach_the_server() {
         ("events", "events"),
     ] {
         fake.respond(op, json!({ "ok": op }));
-        let (status, body) = post(&format!("{}/api/v1/{path}", l.url()), json!({ "a": 1 }));
+        let (status, body) = post_with_token(&format!("{}/api/v1/{path}", l.url()), l.local_token().unwrap(), json!({ "a": 1 }));
         assert_eq!(status, 200, "{path}");
         assert_eq!(body["data"], json!({ "ok": op }), "{path}");
         assert_eq!(fake.calls().last().unwrap(), &(op.to_string(), json!({ "a": 1 })), "{path}");
@@ -344,7 +425,11 @@ fn regression_native_file_operations_never_reach_the_server_over_http() {
     let (fake, listener) = start();
     for endpoint in vibevalley_protocol::NATIVE_ENDPOINTS {
         let path = endpoint.op.replace('.', "/");
-        let (status, _) = post(&format!("{}/api/v1/{path}", listener.url()), json!({"id":"input","path":"/tmp/private"}));
+        let (status, _) = post_with_token(
+            &format!("{}/api/v1/{path}", listener.url()),
+            listener.local_token().unwrap(),
+            json!({"id":"input","path":"/tmp/private"}),
+        );
         assert_eq!(status, 404, "{}", endpoint.op);
     }
     assert!(fake.calls().is_empty());
@@ -381,7 +466,7 @@ fn events_aliases_live_sse_stream() {
         at: 1,
     }))
     .unwrap();
-    let event = first_event(&format!("{}/api/v1/events", listener.url()));
+    let event = first_event(&format!("{}/api/v1/events", listener.url()), listener.local_token().unwrap());
     assert_eq!(event["text"], "ready");
 }
 
@@ -429,6 +514,26 @@ impl RemoteAuth for StaticRemoteAuth {
                 })
             } else {
                 Err(ApiError::new(BizCode::Unauthorized, "invalid bearer"))
+            }
+        })
+    }
+
+    fn verify_signed_media_url_async(
+        self: Arc<Self>,
+        path: String,
+        device_id: String,
+        expires_at: vibevalley_protocol::Millis,
+        signature: String,
+    ) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {
+        Box::pin(async move {
+            if device_id == "dev_1" && expires_at > 0 && signature == format!("sig:{path}:{expires_at}") {
+                Ok(RemoteDeviceIdentity {
+                    device_id,
+                    name: "Test Phone".into(),
+                    scope: self.scope.into(),
+                })
+            } else {
+                Err(ApiError::new(BizCode::Unauthorized, "invalid signed media url"))
             }
         })
     }
@@ -519,12 +624,24 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
     assert_eq!(st, 200);
     assert_eq!(body["data"]["paired"], true);
 
-    // AuthenticatedQuery: /api/v1/attachment/{id} accepts ?token= on remote listener and rejects missing/bad tokens.
+    // AuthenticatedQuery: /api/v1/attachment/{id} rejects long-lived ?token= in URL query strings,
+    // and accepts short-lived resource-scoped signed URLs (?did=&exp=&sig=).
     let res = agent().get(format!("{}/api/v1/attachment/a1", remote.url())).send().unwrap();
     assert_eq!(res.status().as_u16(), 403);
-    let res = agent().get(format!("{}/api/v1/attachment/a1?token=vv_dev_bad", remote.url())).send().unwrap();
-    assert_eq!(res.status().as_u16(), 401);
     let res = agent().get(format!("{}/api/v1/attachment/a1?token=vv_dev_good", remote.url())).send().unwrap();
+    assert_eq!(res.status().as_u16(), 401, "long-lived ?token= must be rejected on media/attachment routes");
+    let res = agent()
+        .get(format!("{}/api/v1/attachment/a1?did=dev_1&exp=9999999999999&sig=bad", remote.url()))
+        .send()
+        .unwrap();
+    assert_eq!(res.status().as_u16(), 401);
+    let res = agent()
+        .get(format!(
+            "{}/api/v1/attachment/a1?did=dev_1&exp=9999999999999&sig=sig:/api/v1/attachment/a1:9999999999999",
+            remote.url()
+        ))
+        .send()
+        .unwrap();
     assert_eq!(res.status().as_u16(), 200);
     assert_eq!(res.text().unwrap(), "hello attachment");
 
@@ -549,12 +666,12 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
     assert_eq!(res.status().as_u16(), 403);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
 
-    // Remote media routes require valid non-machine auth (403 missing, 401 bad token, cross-origin loopback 403)
-    // and proceed past auth with valid remote client Bearer or ?token= (reaching media_input/speech port check).
+    // Remote media routes reject missing auth (403), long-lived ?token= (401), and cross-origin loopback (403),
+    // and proceed past auth with valid remote client Bearer or signed URL (reaching media_input/speech port check).
     let res = agent().get(format!("{}/api/v1/media/input/{media_id}/content", remote.url())).send().unwrap();
     assert_eq!(res.status().as_u16(), 403);
     let res = agent()
-        .get(format!("{}/api/v1/media/input/{media_id}/content?token=vv_dev_bad", remote.url()))
+        .get(format!("{}/api/v1/media/input/{media_id}/content?token=vv_dev_good", remote.url()))
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 401);
@@ -564,9 +681,13 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 403);
-    // Valid client token passes auth on content (no media_input port attached -> 404).
+    // Valid signed media URL passes auth on content (no media_input port attached -> 404).
+    let content_path = format!("/api/v1/media/input/{media_id}/content");
     let res = agent()
-        .get(format!("{}/api/v1/media/input/{media_id}/content?token=vv_dev_good", remote.url()))
+        .get(format!(
+            "{}{content_path}?did=dev_1&exp=9999999999999&sig=sig:{content_path}:9999999999999",
+            remote.url()
+        ))
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 404);
@@ -579,13 +700,14 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 503);
-    // Valid client Bearer or ?token= passes auth on speech stream (no speech port attached -> 503).
+    // Valid client Bearer or signed URL passes auth on speech stream (no speech port attached -> 503).
+    let speech_path = format!("/api/v1/media/speech/{media_id}/stream");
     for url in [
-        format!("{}/api/v1/media/speech/{media_id}/stream?token=vv_dev_good", remote.url()),
-        format!("{}/api/v1/media/speech/{media_id}/stream", remote.url()),
+        format!("{}{speech_path}?did=dev_1&exp=9999999999999&sig=sig:{speech_path}:9999999999999", remote.url()),
+        format!("{}{speech_path}", remote.url()),
     ] {
         let mut req = agent().get(&url);
-        if !url.contains("token=") {
+        if !url.contains("sig=") {
             req = req.header("authorization", "Bearer vv_dev_good");
         }
         let res = req.send().unwrap();
@@ -617,6 +739,23 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
     // MachineAuth succeeded, then machine_bus() is None -> 503 ServiceUnavailable.
     assert_eq!(res.status().as_u16(), 503);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::ServiceUnavailable.code());
+
+    // Machine scope is rejected with 403 on slice and live HTTP routes.
+    let slice_res = agent()
+        .get(format!("{}/api/v1/slice/board?once=1", machine_local.url()))
+        .header("authorization", "Bearer vv_dev_machine")
+        .send()
+        .unwrap();
+    assert_eq!(slice_res.status().as_u16(), 403);
+    assert_eq!(slice_res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
+
+    let live_res = agent()
+        .get(format!("{}/api/v1/live", machine_local.url()))
+        .header("authorization", "Bearer vv_dev_machine")
+        .send()
+        .unwrap();
+    assert_eq!(live_res.status().as_u16(), 403);
+    assert_eq!(live_res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
 }
 
 #[test]
@@ -698,13 +837,18 @@ fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_tr
         json!({ "path": path, "type": "application/octet-stream", "name": "big.bin" }),
     );
 
-    let full = agent().get(format!("{}/api/v1/attachment/big", l.url())).send().unwrap();
+    let full = agent()
+        .get(format!("{}/api/v1/attachment/big", l.url()))
+        .header("authorization", bearer(&l))
+        .send()
+        .unwrap();
     assert_eq!(full.status().as_u16(), 200);
     assert_eq!(full.headers()["content-length"], payload.len().to_string());
     assert_eq!(full.bytes().unwrap().as_ref(), payload.as_slice());
 
     let partial = agent()
         .get(format!("{}/api/v1/attachment/big", l.url()))
+        .header("authorization", bearer(&l))
         .header("range", "bytes=65530-131080")
         .send()
         .unwrap();
@@ -721,7 +865,7 @@ async fn listener_shutdown_ends_active_sse_stream_without_blocking() {
 
     crate::context::install_tls();
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let mut res = client.get(&url).send().await.unwrap();
+    let mut res = client.get(&url).header("authorization", bearer(&listener)).send().await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
 
     // Shutdown completes asynchronously and closes the open SSE response body.
@@ -820,7 +964,7 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
         format!("{}/api/v1/attachment/a-nonempty", l.url()),
         format!("{}/api/v1/media/input/{media_id}/content", l.url()),
     ] {
-        let full = agent().get(&url).send().unwrap();
+        let full = agent().get(&url).header("authorization", bearer(&l)).send().unwrap();
         assert_eq!(full.status().as_u16(), 200, "{url}");
         assert_eq!(full.headers()["x-content-type-options"], "nosniff", "{url}");
         assert_eq!(full.headers()["content-security-policy"], "sandbox", "{url}");
@@ -829,7 +973,12 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
         assert_eq!(full.headers()["content-length"], "10", "{url}");
         assert_eq!(full.bytes().unwrap().as_ref(), b"0123456789", "{url}");
 
-        let partial = agent().get(&url).header("range", "bytes=2-5").send().unwrap();
+        let partial = agent()
+            .get(&url)
+            .header("authorization", bearer(&l))
+            .header("range", "bytes=2-5")
+            .send()
+            .unwrap();
         assert_eq!(partial.status().as_u16(), 206, "{url}");
         assert_eq!(partial.headers()["x-content-type-options"], "nosniff", "{url}");
         assert_eq!(partial.headers()["content-security-policy"], "sandbox", "{url}");
@@ -839,7 +988,12 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
         assert_eq!(partial.headers()["content-length"], "4", "{url}");
         assert_eq!(partial.bytes().unwrap().as_ref(), b"2345", "{url}");
 
-        let oob = agent().get(&url).header("range", "bytes=99-").send().unwrap();
+        let oob = agent()
+            .get(&url)
+            .header("authorization", bearer(&l))
+            .header("range", "bytes=99-")
+            .send()
+            .unwrap();
         assert_eq!(oob.status().as_u16(), 416, "{url}");
         assert_eq!(oob.headers()["content-range"], "bytes */10", "{url}");
     }
@@ -861,7 +1015,7 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
         format!("{}/api/v1/attachment/a-empty", l_empty.url()),
         format!("{}/api/v1/media/input/{media_id}/content", l_empty.url()),
     ] {
-        let full = agent().get(&url).send().unwrap();
+        let full = agent().get(&url).header("authorization", bearer(&l_empty)).send().unwrap();
         assert_eq!(full.status().as_u16(), 200, "{url}");
         assert_eq!(full.headers()["x-content-type-options"], "nosniff", "{url}");
         assert_eq!(full.headers()["content-security-policy"], "sandbox", "{url}");
@@ -870,7 +1024,12 @@ fn attachment_and_media_content_share_security_headers_rfc5987_ranges_and_zero_b
         assert_eq!(full.headers()["content-length"], "0", "{url}");
         assert_eq!(full.bytes().unwrap().as_ref(), b"", "{url}");
 
-        let ranged = agent().get(&url).header("range", "bytes=0-0").send().unwrap();
+        let ranged = agent()
+            .get(&url)
+            .header("authorization", bearer(&l_empty))
+            .header("range", "bytes=0-0")
+            .send()
+            .unwrap();
         assert_eq!(ranged.status().as_u16(), 416, "{url}");
         assert_eq!(ranged.headers()["content-range"], "bytes */0", "{url}");
     }
@@ -901,7 +1060,11 @@ fn slice_returns_service_unavailable_when_server_has_no_async_subscription() {
     }
 
     let listener = serve(Arc::new(NoSliceFeed), "127.0.0.1:0".parse().unwrap()).unwrap();
-    let res = agent().get(format!("{}/api/v1/slice/board", listener.url())).send().unwrap();
+    let res = agent()
+        .get(format!("{}/api/v1/slice/board", listener.url()))
+        .header("authorization", bearer(&listener))
+        .send()
+        .unwrap();
     assert_eq!(res.status().as_u16(), 503);
     let body: Value = res.json().unwrap();
     assert_eq!(body["bizCode"], BizCode::ServiceUnavailable.code());
@@ -1090,7 +1253,11 @@ fn live_sse_emits_lagged_event_and_recovers_subsequent_events() {
     }
 
     let listener = serve(Arc::new(LaggedLiveServer(parking_lot::Mutex::new(Some(rx)))), "127.0.0.1:0".parse().unwrap()).unwrap();
-    let res = agent().get(format!("{}/api/v1/live", listener.url())).send().unwrap();
+    let res = agent()
+        .get(format!("{}/api/v1/live", listener.url()))
+        .header("authorization", bearer(&listener))
+        .send()
+        .unwrap();
     assert_eq!(res.status().as_u16(), 200);
     let mut reader = io::BufReader::new(res);
     let mut lines = Vec::new();
@@ -1179,7 +1346,7 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
     let media_id = "0196f8e2-7c0a-7f10-8b2d-9e5a4c1d2e3f";
     let port: crate::gateway::api::media::SharedMediaInputs = Arc::new(StubMediaPort { file: media_file });
 
-    // Client scope gets 200 full body and 206 Range via both Bearer and ?token=.
+    // Client scope gets 200 full body and 206 Range via signed URL and Bearer (and rejects ?token=).
     let client_server: Shared = Arc::new(RemoteMediaServer {
         inner: Arc::new(FakeServer::new()),
         auth: Arc::new(StaticRemoteAuth {
@@ -1190,15 +1357,22 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
         media: port.clone(),
     });
     let remote = serve_remote(client_server, "127.0.0.1:0".parse().unwrap()).unwrap();
+    let content_path = format!("/api/v1/media/input/{media_id}/content");
+    let rejected_query_tok = agent().get(format!("{}{content_path}?token=vv_dev_good", remote.url())).send().unwrap();
+    assert_eq!(rejected_query_tok.status().as_u16(), 401);
+
     let full = agent()
-        .get(format!("{}/api/v1/media/input/{media_id}/content?token=vv_dev_good", remote.url()))
+        .get(format!(
+            "{}{content_path}?did=dev_1&exp=9999999999999&sig=sig:{content_path}:9999999999999",
+            remote.url()
+        ))
         .send()
         .unwrap();
     assert_eq!(full.status().as_u16(), 200);
     assert_eq!(full.bytes().unwrap().as_ref(), b"0123456789abcdef");
 
     let partial = agent()
-        .get(format!("{}/api/v1/media/input/{media_id}/content", remote.url()))
+        .get(format!("{}{content_path}", remote.url()))
         .header("authorization", "Bearer vv_dev_good")
         .header("range", "bytes=4-9")
         .send()
@@ -1219,12 +1393,13 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
     });
     let machine_remote = serve_remote(machine_server, "127.0.0.1:0".parse().unwrap()).unwrap();
     let res = agent()
-        .get(format!("{}/api/v1/media/input/{media_id}/content?token=vv_dev_machine", machine_remote.url()))
+        .get(format!("{}{content_path}", machine_remote.url()))
+        .header("authorization", "Bearer vv_dev_machine")
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 403);
     let res = agent()
-        .put(format!("{}/api/v1/media/input/{media_id}/content", machine_remote.url()))
+        .put(format!("{}{content_path}", machine_remote.url()))
         .header("authorization", "Bearer vv_dev_machine")
         .header("content-type", "application/octet-stream")
         .body(vec![1, 2, 3])
@@ -1233,9 +1408,99 @@ fn remote_media_routes_reject_machine_scope_and_support_range_playback_with_clie
     assert_eq!(res.status().as_u16(), 403);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
     let res = agent()
-        .get(format!("{}/api/v1/media/speech/{media_id}/stream?token=vv_dev_machine", machine_remote.url()))
+        .get(format!("{}/api/v1/media/speech/{media_id}/stream", machine_remote.url()))
+        .header("authorization", "Bearer vv_dev_machine")
         .send()
         .unwrap();
     assert_eq!(res.status().as_u16(), 403);
     assert_eq!(res.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
+}
+
+#[test]
+fn is_allowed_remote_ip_rejects_plaintext_lan_by_default_and_allows_when_opted_in() {
+    use std::net::IpAddr;
+
+    for default_allowed in ["127.0.0.1", "::1", "100.64.0.1", "100.127.255.254"] {
+        let ip: IpAddr = default_allowed.parse().unwrap();
+        assert!(is_allowed_remote_ip(ip), "{default_allowed} must be allowed by default");
+        assert!(is_allowed_remote_ip_with_lan(ip, true), "{default_allowed}");
+    }
+    for lan_ip in ["10.0.0.5", "172.16.0.9", "192.168.1.42", "fd7a:115c:a1e0::1"] {
+        let ip: IpAddr = lan_ip.parse().unwrap();
+        assert!(!is_allowed_remote_ip(ip), "{lan_ip} must be rejected by default");
+        assert!(is_allowed_remote_ip_with_lan(ip, true), "{lan_ip} must be allowed with explicit opt-in");
+    }
+    for always_forbidden in ["0.0.0.0", "::", "8.8.8.8", "1.1.1.1"] {
+        let ip: IpAddr = always_forbidden.parse().unwrap();
+        assert!(!is_allowed_remote_ip(ip), "{always_forbidden}");
+        assert!(!is_allowed_remote_ip_with_lan(ip, true), "{always_forbidden}");
+    }
+}
+
+#[test]
+fn http_gateway_assigns_unique_non_empty_ulid_trace_id_on_each_request() {
+    use parking_lot::Mutex;
+
+    struct RecordingServer {
+        inner: Arc<FakeServer>,
+        traces: Mutex<Vec<String>>,
+    }
+    impl Server for RecordingServer {
+        fn call_with_raw(self: Arc<Self>, ctx: CallerContext, op: String, payload: Value) -> BoxFuture<'static, Envelope> {
+            self.traces.lock().push(ctx.trace_id.clone());
+            Box::pin(async move {
+                let env = self.inner.clone().call_with_raw(ctx.clone(), op, payload).await;
+                env.with_trace_id(ctx.trace_id)
+            })
+        }
+        fn slice_snapshot_json(&self, kind: SliceKind) -> Arc<str> {
+            self.inner.slice_snapshot_json(kind)
+        }
+        fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent> {
+            self.inner.live()
+        }
+        fn subscribe_with_raw(
+            self: Arc<Self>,
+            ctx: CallerContext,
+            name: String,
+            payload: Value,
+        ) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> {
+            self.inner.clone().subscribe_with_raw(ctx, name, payload)
+        }
+        fn unsubscribe(&self, id: u64) {
+            self.inner.unsubscribe(id)
+        }
+    }
+
+    let recorder = Arc::new(RecordingServer {
+        inner: Arc::new(FakeServer::new()),
+        traces: Mutex::new(Vec::new()),
+    });
+    let srv = serve(recorder.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let token = srv.local_token().expect("local token");
+
+    let r1: Value = agent()
+        .post(format!("{}/api/v1/server/health/get", srv.url()))
+        .header("authorization", format!("Bearer {token}"))
+        .json(&json!({}))
+        .send()
+        .unwrap()
+        .json()
+        .unwrap();
+    let r2: Value = agent()
+        .post(format!("{}/api/v1/server/health/get", srv.url()))
+        .header("authorization", format!("Bearer {token}"))
+        .json(&json!({}))
+        .send()
+        .unwrap()
+        .json()
+        .unwrap();
+
+    let traces = recorder.traces.lock().clone();
+    assert_eq!(traces.len(), 2);
+    assert!(vibevalley_protocol::is_valid_trace_id(&traces[0]), "got {}", traces[0]);
+    assert!(vibevalley_protocol::is_valid_trace_id(&traces[1]), "got {}", traces[1]);
+    assert_ne!(traces[0], traces[1]);
+    assert_eq!(r1["traceId"].as_str(), Some(traces[0].as_str()));
+    assert_eq!(r2["traceId"].as_str(), Some(traces[1].as_str()));
 }

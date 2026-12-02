@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use vibevalley_media::AddedBy;
 use vibevalley_protocol::{BizCode, Caller, Envelope, LibraryAddRequest, MediaJob};
-use vibevalley_server::note::library::AddedBy;
 use vibevalley_server::{App, Config, context::Context, create_app};
 
 fn start(dir: &std::path::Path) -> App {
