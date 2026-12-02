@@ -8,7 +8,7 @@ use super::registry::{ToolRegistry, Who};
 use super::shared::{EmptyArgs, ToolApiExt, given};
 use crate::agent::profile::text;
 use crate::channel::{AddressedMessage, ReadOptions, Speaking, Spoken};
-use crate::context::text::format_note_view_context;
+use crate::context::text::{Untrusted, format_note_view_context};
 
 /// `messageLine`: line breaks are marked, so no message can pass for a header.
 pub fn message_line(m: &AddressedMessage) -> String {
@@ -25,11 +25,23 @@ pub fn message_line(m: &AddressedMessage) -> String {
     if m.deleted == Some(true) {
         return format!("{head} （这条已删除）");
     }
-    let files: String = m.attachments.iter().flatten().map(|a| format!("\n  │ [附件 {}：{}]", a.name, a.path)).collect();
+    let files: String = m
+        .attachments
+        .iter()
+        .flatten()
+        .map(|a| format!("\n  │ [附件 {}：{}]", Untrusted::new("attachment-name", &a.name).fence_inline(), a.path))
+        .collect();
     let made = m
         .note
         .as_ref()
-        .map(|a| format!("\n  │ [笔记「{}」第 {} 稿：id={}，原文用 note_content_get 读]", a.title, a.version, a.id))
+        .map(|a| {
+            format!(
+                "\n  │ [笔记「{}」第 {} 稿：id={}，原文用 note_content_get 读]",
+                Untrusted::new("note-title", &a.title).fence_inline(),
+                a.version,
+                a.id
+            )
+        })
         .unwrap_or_default();
     let view = m
         .view_context
