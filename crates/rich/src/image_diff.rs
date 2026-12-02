@@ -126,19 +126,26 @@ fn failed(error: String) -> VvImageDiffMask {
     }
 }
 
+/// Encodes a raster RGBA pixel-difference mask as a PNG data URL for `VvRichExport::image_diff_mask`.
+fn export_mask_png_data_url(mask: &RgbaImage) -> Result<SharedString, String> {
+    let mut png = Vec::new();
+    mask.write_to(&mut Cursor::new(&mut png), ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(SharedString::from(format!("data:image/png;base64,{}", BASE64.encode(&png))))
+}
+
 fn compute(before: &Source<'_>, after: &Source<'_>, max_width: u32) -> VvImageDiffMask {
     let (before, after) = match (before.decode(), after.decode()) {
         (Ok(b), Ok(a)) => (b, a),
         (Err(e), _) | (_, Err(e)) => return failed(e),
     };
     let (mask, changed) = diff_mask(&before, &after, max_width);
-    let mut png = Vec::new();
-    if let Err(e) = mask.write_to(&mut Cursor::new(&mut png), ImageFormat::Png) {
-        return failed(e.to_string());
-    }
+    let mask_data_url = match export_mask_png_data_url(&mask) {
+        Ok(url) => Some(url),
+        Err(e) => return failed(e),
+    };
     VvImageDiffMask {
         ok: true,
-        mask_data_url: Some(SharedString::from(format!("data:image/png;base64,{}", BASE64.encode(&png)))),
+        mask_data_url,
         width: mask.width(),
         height: mask.height(),
         before_width: before.width(),

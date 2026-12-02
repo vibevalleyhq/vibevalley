@@ -8,12 +8,12 @@ use std::time::Duration;
 
 use vibevalley_kit::app::ServiceStatus;
 
-use crate::agent::{Agent, AgentAssemblyParts, AgentDriver, PendingExecution};
-pub use crate::boot::{Overrides, TestOverrides};
+use crate::agent::{Agent, AgentAssemblyParts, PendingExecution};
 use crate::boot::{
-    apply_env_overrides, build_runtimes, open_context, register_session_reported_outbox, seat_orchestrators_and_watch, seed_starter_issues_on_boot,
-    spawn_skin_event_bridge,
+    BoardStack, Foundation, apply_env_overrides, build_runtimes, open_board_stack, open_context, open_foundation, register_session_reported_outbox,
+    seat_orchestrators_and_watch, spawn_skin_event_bridge,
 };
+pub use crate::boot::{Overrides, TestOverrides};
 use crate::channel::{Chat, open_chat_async};
 use crate::config::failed;
 pub use crate::config::{Config, StartError, StartErrorKind};
@@ -31,11 +31,11 @@ use crate::note::Manager as NoteManager;
 use crate::orchestration::{IssueChat, Orchestration, OrchestrationParts, SessionChat};
 use crate::projection::finish_boot_and_start_feeds;
 use crate::provider::Provider;
-use crate::repo::{Repo, RepoServerExt as _};
+use crate::repo::Repo;
 use crate::router::{AppCore, Router};
-use crate::runtime::{Runtime, RuntimeConfig, SessionDriver, open_runtime_with_paused_async, repo_resolver};
+use crate::runtime::Runtime;
 use crate::service::Service;
-use crate::setting::{Setting, SettingConfig};
+use crate::setting::Setting;
 use crate::storage::{Storage, StorageConfig};
 use crate::voice::{Parts as VoiceParts, Voice};
 
@@ -174,19 +174,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
     crate::reconcile::run_startup_reconciliation_async(&ctx).await?;
     let active_subscriptions = Arc::new(AtomicUsize::new(0));
 
-    let setting = Setting::open_async(SettingConfig {
-        home: config.home.clone(),
-        work_root: config.work_root.clone(),
-        version: config.version.clone(),
-        deepseek_api_key: config.deepseek_api_key.clone(),
-        github_token: config.github_token.clone(),
-        storage_backend: Some(storage_config.kind().to_string()),
-    })
-    .await;
-    let provider = Arc::new(Provider::new(setting.clone(), ctx.http.clone(), ctx.clock.clone()));
-    let storage = Storage::open_with_config_async(&config.home, &storage_config, ctx.clone())
-        .await
-        .map_err(|e| failed("the storage")(&e.message))?;
+    let Foundation { setting, provider, storage } = open_foundation(&ctx, &config, &storage_config).await?;
 
     let durable_store = ctx.service.durable().await.map_err(|e| failed("durable execution")(&e))?;
     let pending_execution = PendingExecution::prepare(durable_store, config.tool_permissions.clone());
@@ -222,49 +210,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, mut
         .await
         .map_err(|e| failed("notes")(&e.message))?;
 
-    let repo = Box::pin(Repo::open_with_setting_async(
-        &config.work_root,
-        RuntimeConfig::under(&config.home).per_repo,
-        Some(setting.clone()),
-    ))
-    .await
-    .map_err(|e| failed("the repos")(&e))?;
-    if config.probe_runtimes {
-        repo.probe_in_context(&ctx);
-    }
-    let board_config = RuntimeConfig {
-        data_dir: config.home.join("issues"),
-        repos_dir: Some(config.work_root.join("repos")),
-        repo: Some(repo_resolver(repo.clone())),
-        ..RuntimeConfig::under(&config.home)
-    };
-
-    let drivers: Arc<dyn SessionDriver> = Arc::new(AgentDriver::new(profile.clone(), Some(memory.clone())));
-    let paused_issues = Board::paused_issue_ids_async(&ctx).await.map_err(|e| failed("the board")(&e))?;
-    let (runtime, opened) = Box::pin(open_runtime_with_paused_async(
-        ctx.clone(),
-        Some(storage.clone()),
-        drivers,
-        board_config,
-        &paused_issues,
-    ))
-    .await
-    .map_err(|e| failed("the runtime")(&e))?;
-    let board = Box::pin(Board::with_storage(
-        ctx.clone(),
-        runtime.clone(),
-        opened,
-        Some(repo.clone()),
-        Some(storage.clone()),
-    ))
-    .await
-    .map_err(|e| failed("the board")(&e))?;
-    seed_starter_issues_on_boot(&config, &overrides, &setting, &board).await;
-    let publisher = overrides.publisher.unwrap_or_else(|| Arc::new(crate::repo::publisher_from_setting(&setting)));
-    let pull = Box::pin(Pull::open_async(ctx.clone(), publisher, Some(repo.clone()), Some(board.clone()), None, None))
-        .await
-        .map_err(|e| failed("the pulls")(&e.message))?;
-    pull.start_poller(config.poll_pulls);
+    let BoardStack { repo, runtime, board, pull } = Box::pin(open_board_stack(&ctx, &config, &mut overrides, &setting, &storage, &profile, &memory)).await?;
 
     let cron = open_scheduler_async(ctx.clone()).await.map_err(|e| failed("the crons")(&e.message))?;
     let voice = Voice::open(VoiceParts {

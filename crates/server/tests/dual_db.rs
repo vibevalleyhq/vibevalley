@@ -440,31 +440,38 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let pair = ok(&started, "remote.pair.create", json!({}));
     let pair_code = pair["code"].as_str().unwrap().to_string();
 
-    vibevalley_kit::net::install_default_tls();
-    let client = vibevalley_kit::http::blocking::Client::builder()
+    let client = vibevalley_kit::http::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()
         .unwrap();
-    let exchanged: Value = client
-        .post(format!("{remote_url}/api/v1/remote/pair/exchange"))
-        .json(&json!({ "code": pair_code, "deviceName": "DualDB CLI", "platform": "cli" }))
-        .send()
-        .unwrap()
-        .json()
-        .unwrap();
+    let exchanged: Value = vibevalley_kit::rt::block_on(async {
+        client
+            .post(format!("{remote_url}/api/v1/remote/pair/exchange"))
+            .json(&json!({ "code": pair_code, "deviceName": "DualDB CLI", "platform": "cli" }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    });
     assert_eq!(exchanged["bizCode"], 0, "{exchanged}");
     let remote_token = exchanged["data"]["token"].as_str().unwrap().to_string();
     let device_id = exchanged["data"]["device"]["id"].as_str().unwrap().to_string();
 
-    let whoami: Value = client
-        .post(format!("{remote_url}/api/v1/remote/whoami"))
-        .header("authorization", format!("Bearer {remote_token}"))
-        .json(&json!({}))
-        .send()
-        .unwrap()
-        .json()
-        .unwrap();
+    let whoami: Value = vibevalley_kit::rt::block_on(async {
+        client
+            .post(format!("{remote_url}/api/v1/remote/whoami"))
+            .header("authorization", format!("Bearer {remote_token}"))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    });
     assert_eq!(whoami["bizCode"], 0, "{whoami}");
     assert_eq!(whoami["data"]["device"]["id"], device_id);
 

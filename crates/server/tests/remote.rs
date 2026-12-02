@@ -2,7 +2,6 @@
 //! controlled Bearer authentication, SSE slice resume, revocation, and security walls.
 
 use crate::support::RouterTestExt as _;
-use std::io::{BufRead, BufReader};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,9 +30,8 @@ fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
     .unwrap()
 }
 
-fn http_agent() -> vibevalley_kit::http::blocking::Client {
-    vibevalley_kit::net::install_default_tls();
-    vibevalley_kit::http::blocking::Client::builder()
+fn http_agent() -> vibevalley_kit::http::Client {
+    vibevalley_kit::http::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()
@@ -41,56 +39,54 @@ fn http_agent() -> vibevalley_kit::http::blocking::Client {
 }
 
 fn post_json(url: &str, token: Option<&str>, body: Value) -> (u16, Value) {
-    let mut req = http_agent().post(url);
-    if let Some(tok) = token {
-        req = req.header("authorization", format!("Bearer {tok}"));
-    }
-    let res = req.json(&body).send().unwrap();
-    let status = res.status();
-    let text = res.text().unwrap();
-    let parsed = serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text }));
-    (status, parsed)
+    vibevalley_kit::rt::block_on(async {
+        let mut req = http_agent().post(url);
+        if let Some(tok) = token {
+            req = req.header("authorization", format!("Bearer {tok}"));
+        }
+        let res = req.json(&body).send().await.unwrap();
+        let status = res.status();
+        let text = res.text().await.unwrap();
+        let parsed = serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text }));
+        (status, parsed)
+    })
 }
 
 fn get_json(url: &str, token: Option<&str>) -> (u16, Value) {
-    let mut req = http_agent().get(url);
-    if let Some(tok) = token {
-        req = req.header("authorization", format!("Bearer {tok}"));
-    }
-    let res = req.send().unwrap();
-    let status = res.status();
-    let text = res.text().unwrap();
-    let parsed = serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text }));
-    (status, parsed)
-}
-
-fn open_sse(url: &str, token: &str, last_event_id: Option<&str>) -> BufReader<Box<dyn std::io::Read + Send>> {
-    let mut req = http_agent()
-        .get(url)
-        .header("authorization", format!("Bearer {token}"))
-        .header("accept", "text/event-stream");
-    if let Some(id) = last_event_id {
-        req = req.header("last-event-id", id);
-    }
-    let res = req.send().unwrap();
-    assert_eq!(res.status(), 200);
-    assert_eq!(res.headers().get("content-type").unwrap().to_str().unwrap(), "text/event-stream");
-    BufReader::new(Box::new(res))
-}
-
-fn next_sse_event(reader: &mut BufReader<Box<dyn std::io::Read + Send>>) -> (Option<String>, Value) {
-    let mut line = String::new();
-    let mut event_id = None;
-    loop {
-        line.clear();
-        let read = reader.read_line(&mut line).unwrap();
-        assert_ne!(read, 0, "SSE stream closed before yielding an event");
-        if let Some(id) = line.strip_prefix("id:") {
-            event_id = Some(id.trim().to_string());
-        } else if let Some(data) = line.strip_prefix("data:") {
-            return (event_id, serde_json::from_str(data.trim()).unwrap());
+    vibevalley_kit::rt::block_on(async {
+        let mut req = http_agent().get(url);
+        if let Some(tok) = token {
+            req = req.header("authorization", format!("Bearer {tok}"));
         }
-    }
+        let res = req.send().await.unwrap();
+        let status = res.status();
+        let text = res.text().await.unwrap();
+        let parsed = serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text }));
+        (status, parsed)
+    })
+}
+
+fn open_sse(url: &str, token: &str, last_event_id: Option<&str>) -> vibevalley_kit::http::SseStream {
+    vibevalley_kit::rt::block_on(async {
+        let mut req = http_agent()
+            .get(url)
+            .header("authorization", format!("Bearer {token}"))
+            .header("accept", "text/event-stream");
+        if let Some(id) = last_event_id {
+            req = req.header("last-event-id", id);
+        }
+        let res = req.send().await.unwrap();
+        assert_eq!(res.status(), 200);
+        assert_eq!(res.header("content-type"), Some("text/event-stream"));
+        res.into_sse_stream()
+    })
+}
+
+fn next_sse_event(reader: &mut vibevalley_kit::http::SseStream) -> (Option<String>, Value) {
+    vibevalley_kit::rt::block_on(async {
+        let ev = reader.next_event().await.unwrap().expect("SSE stream closed before yielding an event");
+        (ev.id, serde_json::from_str(ev.data.trim()).unwrap())
+    })
 }
 
 fn first_sse_event(url: &str, token: &str, last_event_id: Option<&str>) -> (Option<String>, Value) {
@@ -250,7 +246,7 @@ fn remote_full_lifecycle_pairing_bearer_ops_slices_sse_resume_and_disable() {
     assert!(disabled.get("url").is_none());
 
     assert!(
-        http_agent().post(format!("{remote_url}/api/v1/remote/whoami")).json(&json!({})).send().is_err(),
+        vibevalley_kit::rt::block_on(http_agent().post(format!("{remote_url}/api/v1/remote/whoami")).json(&json!({})).send()).is_err(),
         "disabled remote listener must stop accepting TCP connections"
     );
     let (st, disabled_err) = post_json(&format!("{}/api/v1/issue/list", local_listener.url()), Some(&token), json!({}));

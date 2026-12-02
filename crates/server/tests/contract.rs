@@ -211,8 +211,6 @@ fn subscriptions_send_until_stopped_and_refuse_before_the_first_event() {
 
 #[test]
 fn regression_slow_workbench_skips_revisions_and_farm_slice_and_http_receive_ordered_effects() {
-    use std::io::{BufRead, BufReader};
-
     struct Window(std::sync::mpsc::Sender<Value>);
     impl Outlet for Window {
         fn send(&self, name: &str, frame: Value) {
@@ -221,24 +219,23 @@ fn regression_slow_workbench_skips_revisions_and_farm_slice_and_http_receive_ord
         }
     }
 
-    vibevalley_kit::net::install_default_tls();
     let dir = tempfile::tempdir().unwrap();
     let started = app(dir.path());
     let listener = vibevalley_server::gateway::http::serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let mut wire = BufReader::new(
-        client
+    let mut wire = vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
             .get(format!("{}/api/v1/slice/farm", listener.url()))
             .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
             .send()
-            .unwrap(),
-    );
-    let mut public_farm = || loop {
-        let mut line = String::new();
-        assert_ne!(wire.read_line(&mut line).unwrap(), 0);
-        if let Some(data) = line.strip_prefix("data:") {
-            break serde_json::from_str::<Value>(data.trim()).unwrap();
-        }
+            .await
+            .unwrap()
+            .into_sse_stream()
+    });
+    let mut public_farm = || {
+        vibevalley_kit::rt::block_on(async {
+            let ev = wire.next_event().await.unwrap().expect("farm SSE event");
+            serde_json::from_str::<Value>(ev.data.trim()).unwrap()
+        })
     };
 
     let farm_stop = vibevalley_kit::sync::CancellationToken::new();

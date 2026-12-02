@@ -14,7 +14,6 @@ storage-s3 = ["dep:hmac", "dep:percent-encoding", "dep:reqwest", "dep:roxmltree"
 db-sql = ["dep:sqlx", "dep:url", "tracing/log"]
 postgres = ["db-sql", "sqlx/postgres"]
 net-client = ["dep:futures-util", "dep:reqwest", "dep:url"]
-net-client-blocking = ["net-client", "reqwest/blocking"]
 net-gateway = ["dep:futures-util", "dep:percent-encoding", "dep:tokio-stream", "dep:url"]
 net-web = ["dep:axum", "dep:futures-util", "dep:tokio-stream"]
 net-ws = ["dep:futures-util", "dep:tokio-tungstenite"]

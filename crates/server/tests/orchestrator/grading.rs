@@ -1,16 +1,19 @@
 use super::*;
 
 fn via_http(gate: &vibevalley_server::gateway::http::Listener, op: &str, req: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let url = format!("{}/api/v1/{}", gate.url(), op.replace('.', "/"));
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let response = client
-        .post(&url)
-        .header("authorization", format!("Bearer {}", gate.local_token().unwrap()))
-        .json(&req)
-        .send()
-        .unwrap_or_else(|e| panic!("{op}: {e}"));
-    let envelope: Value = response.json().unwrap();
+    let envelope: Value = vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(&url)
+            .header("authorization", format!("Bearer {}", gate.local_token().unwrap()))
+            .json(&req)
+            .send()
+            .await
+            .unwrap_or_else(|e| panic!("{op}: {e}"))
+            .json()
+            .await
+            .unwrap()
+    });
     assert_eq!(envelope["bizCode"], 0, "{op}: {envelope}");
     envelope["data"].clone()
 }

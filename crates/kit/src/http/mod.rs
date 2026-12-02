@@ -1,8 +1,5 @@
-//! Outbound HTTP client facade (`net-client`), blocking test client (`net-client-blocking`),
-//! and always-available UTF-8-safe SSE decoder.
+//! Outbound async HTTP client facade (`net-client`) and always-available UTF-8-safe SSE decoder.
 
-#[cfg(feature = "net-client-blocking")]
-pub mod blocking;
 #[cfg(feature = "net-client")]
 mod client;
 mod sse;

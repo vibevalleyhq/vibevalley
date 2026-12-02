@@ -570,17 +570,19 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
     let http = vibevalley_server::gateway::http::serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let channel = ask_to_create_issue(&started);
     let request = |path: &str, input: Value| -> Envelope {
-        vibevalley_kit::net::install_default_tls();
         let url = format!("{}/api/v1/{path}", http.url());
-        let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-        client
-            .post(url)
-            .header("authorization", format!("Bearer {}", http.local_token().unwrap()))
-            .json(&input)
-            .send()
-            .unwrap()
-            .json()
-            .unwrap()
+        vibevalley_kit::rt::block_on(async {
+            vibevalley_kit::http::loopback_client()
+                .post(url)
+                .header("authorization", format!("Bearer {}", http.local_token().unwrap()))
+                .json(&input)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap()
+        })
     };
     let list = |filter| -> Vec<SessionApproval> {
         let reply = request("session/approval/list", filter);

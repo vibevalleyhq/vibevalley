@@ -36,9 +36,8 @@ fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
     .unwrap()
 }
 
-fn http_client() -> vibevalley_kit::http::blocking::Client {
-    vibevalley_kit::net::install_default_tls();
-    vibevalley_kit::http::blocking::Client::builder()
+fn http_client() -> vibevalley_kit::http::Client {
+    vibevalley_kit::http::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()
@@ -55,13 +54,16 @@ fn enable_remote(started: &vibevalley_server::App) -> String {
 
 fn pair_device(started: &vibevalley_server::App, remote_url: &str, platform: &str, name: &str, scope: Option<&str>) -> String {
     let code = started.test_internals().remote.pair_create_with_scope(scope).unwrap().code;
-    let res = http_client()
-        .post(format!("{remote_url}/api/v1/remote/pair/exchange"))
-        .json(&json!({ "code": code, "deviceName": name, "platform": platform }))
-        .send()
-        .unwrap();
-    assert_eq!(res.status(), 200);
-    let body: Value = res.json().unwrap();
+    let body: Value = vibevalley_kit::rt::block_on(async {
+        let res = http_client()
+            .post(format!("{remote_url}/api/v1/remote/pair/exchange"))
+            .json(&json!({ "code": code, "deviceName": name, "platform": platform }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 200);
+        res.json().await.unwrap()
+    });
     assert_eq!(body["bizCode"], 0, "{body}");
     body["data"]["token"].as_str().unwrap().to_string()
 }
@@ -171,18 +173,21 @@ fn machine_ws_enforces_bearer_auth_and_machine_scope_on_loopback_and_remote() {
     });
 
     // Plain HTTP probe without WS upgrade header still returns 401 / 403 with protocol BizCode before upgrade rejection.
-    let client = http_client();
-    let unauth_resp = client.get(format!("{remote_url}/api/v1/machine/ws")).send().unwrap();
-    assert_eq!(unauth_resp.status(), 401);
-    assert_eq!(unauth_resp.json::<Value>().unwrap()["bizCode"], BizCode::Unauthorized.code());
+    vibevalley_kit::rt::block_on(async {
+        let client = http_client();
+        let unauth_resp = client.get(format!("{remote_url}/api/v1/machine/ws")).send().await.unwrap();
+        assert_eq!(unauth_resp.status(), 401);
+        assert_eq!(unauth_resp.json::<Value>().await.unwrap()["bizCode"], BizCode::Unauthorized.code());
 
-    let wrong_scope_resp = client
-        .get(format!("{remote_url}/api/v1/machine/ws"))
-        .header("authorization", format!("Bearer {client_token}"))
-        .send()
-        .unwrap();
-    assert_eq!(wrong_scope_resp.status(), 403);
-    assert_eq!(wrong_scope_resp.json::<Value>().unwrap()["bizCode"], BizCode::Forbidden.code());
+        let wrong_scope_resp = client
+            .get(format!("{remote_url}/api/v1/machine/ws"))
+            .header("authorization", format!("Bearer {client_token}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong_scope_resp.status(), 403);
+        assert_eq!(wrong_scope_resp.json::<Value>().await.unwrap()["bizCode"], BizCode::Forbidden.code());
+    });
 
     drop(local_listener);
     vibevalley_kit::rt::block_on(started.close());

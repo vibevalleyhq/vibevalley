@@ -62,17 +62,19 @@ fn worker_profile(id: &str, name: &str, runtime: &str) -> Agent {
 }
 
 fn rpc(url: &str, token: &str, id: i64, method: &str, params: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    client
-        .post(url)
-        .header("authorization", format!("Bearer {token}"))
-        .json(&body)
-        .send()
-        .expect("POST /mcp")
-        .json()
-        .expect("JSON-RPC response")
+    vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(url)
+            .header("authorization", format!("Bearer {token}"))
+            .json(&body)
+            .send()
+            .await
+            .expect("POST /mcp")
+            .json()
+            .await
+            .expect("JSON-RPC response")
+    })
 }
 
 fn mcp_token_from(opts: &SessionOptions) -> (String, String) {

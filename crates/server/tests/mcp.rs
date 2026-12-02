@@ -41,24 +41,34 @@ impl Runtime for Recording {
 }
 
 fn rpc(url: &str, token: &str, id: i64, method: &str, params: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let res = client
-        .post(url)
-        .header("authorization", format!("Bearer {token}"))
-        .json(&body)
-        .send()
-        .expect("POST /mcp");
-    res.json().expect("a JSON-RPC answer")
+    vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(url)
+            .header("authorization", format!("Bearer {token}"))
+            .json(&body)
+            .send()
+            .await
+            .expect("POST /mcp")
+            .json()
+            .await
+            .expect("a JSON-RPC answer")
+    })
 }
 
 fn rpc_no_auth(url: &str, id: i64, method: &str, params: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let res = client.post(url).json(&body).send().expect("POST /mcp");
-    res.json().expect("a JSON-RPC answer")
+    vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(url)
+            .json(&body)
+            .send()
+            .await
+            .expect("POST /mcp")
+            .json()
+            .await
+            .expect("a JSON-RPC answer")
+    })
 }
 
 fn text_of(answer: &Value) -> String {

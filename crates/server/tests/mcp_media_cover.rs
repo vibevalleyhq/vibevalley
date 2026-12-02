@@ -79,14 +79,14 @@ fn hashed_cover(asset_path: &Value, ext: &str) -> String {
 }
 
 fn rpc(url: &str, token: Option<&str>, id: i64, method: &str, params: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let mut req = client.post(url).json(&body);
-    if let Some(tok) = token {
-        req = req.header("authorization", format!("Bearer {tok}"));
-    }
-    req.send().expect("POST /mcp").json().expect("JSON-RPC response")
+    vibevalley_kit::rt::block_on(async {
+        let mut req = vibevalley_kit::http::loopback_client().post(url).json(&body);
+        if let Some(tok) = token {
+            req = req.header("authorization", format!("Bearer {tok}"));
+        }
+        req.send().await.expect("POST /mcp").json().await.expect("JSON-RPC response")
+    })
 }
 
 fn vibevalley_token_from(opts: &SessionOptions) -> String {
@@ -163,15 +163,21 @@ fn directory_cover_lifecycle_and_asset_import_roundtrip() {
     assert_eq!(manifest["meta"]["cover"]["focalY"], 0.25);
     assert!(manifest["files"].as_array().unwrap().iter().any(|v| v.as_str() == Some(preset_rel.as_str())));
 
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let cover_http = client
-        .get(format!("{base_url}/api/v1/note/{note_id}/cover"))
-        .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
-        .send()
-        .unwrap();
-    assert_eq!(cover_http.status(), 200);
-    assert_eq!(cover_http.headers()["content-type"], "image/webp");
-    assert!(!cover_http.bytes().unwrap().is_empty());
+    let (status, content_type, body) = vibevalley_kit::rt::block_on(async {
+        let cover_http = vibevalley_kit::http::loopback_client()
+            .get(format!("{base_url}/api/v1/note/{note_id}/cover"))
+            .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
+            .send()
+            .await
+            .unwrap();
+        let status = cover_http.status();
+        let content_type = cover_http.header("content-type").unwrap().to_owned();
+        let body = cover_http.bytes().await.unwrap();
+        (status, content_type, body)
+    });
+    assert_eq!(status, 200);
+    assert_eq!(content_type, "image/webp");
+    assert!(!body.is_empty());
 
     // 3. Reposition focalY only (clamped out-of-bounds value -> 1.0)
     let repos = call("note.cover.set", json!({ "id": note_id, "focalY": 1.8 }));

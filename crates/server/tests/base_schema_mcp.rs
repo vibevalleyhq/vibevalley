@@ -22,11 +22,18 @@ fn ok(e: Envelope) -> Value {
 }
 
 fn rpc_no_auth(url: &str, id: i64, method: &str, params: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let res = client.post(url).json(&body).send().expect("POST /mcp");
-    res.json().expect("JSON-RPC response")
+    vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(url)
+            .json(&body)
+            .send()
+            .await
+            .expect("POST /mcp")
+            .json()
+            .await
+            .expect("JSON-RPC response")
+    })
 }
 
 fn text_of(answer: &Value) -> String {

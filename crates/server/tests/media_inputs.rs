@@ -239,89 +239,103 @@ fn audio_requires_more_than_a_container_header() {
 
 #[test]
 fn real_http_upload_preview_ranges_and_origin_checks() {
-    vibevalley_kit::net::install_default_tls();
     let (_dir, app) = setup();
     let inputs = &app.test_internals().storage.media_input;
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
+    let client = vibevalley_kit::http::loopback_client();
     let bearer = format!("Bearer {}", listener.local_token().unwrap());
-    let r = block_on(inputs.create_async(&request())).unwrap();
-    let url = format!("{}/api/v1/media/input/{}/content", listener.url(), r.id);
-    let ready: Value = client
-        .put(&url)
-        .header("authorization", &bearer)
-        .header("content-type", "application/octet-stream")
-        .body(png())
-        .send()
-        .unwrap()
-        .json()
-        .unwrap();
-    assert_eq!(ready["data"]["phase"], "ready");
-    let response = client.get(&url).header("authorization", &bearer).send().unwrap();
-    assert_eq!(response.status(), 200);
-    assert_eq!(response.headers()["content-security-policy"], "sandbox");
-    assert_eq!(response.bytes().unwrap().as_slice(), png().as_slice());
-    let range = client.get(&url).header("authorization", &bearer).header("range", "bytes=2-7").send().unwrap();
-    assert_eq!(range.status(), 206);
-    assert_eq!(range.headers()["content-range"], "bytes 2-7/24");
-    assert_eq!(range.bytes().unwrap().as_slice(), &png()[2..8]);
-    assert_eq!(
-        client
-            .get(&url)
-            .header("authorization", &bearer)
-            .header("range", "bytes=30-")
-            .send()
-            .unwrap()
-            .status(),
-        416
-    );
-    assert_eq!(
-        client
-            .get(&url)
-            .header("authorization", &bearer)
-            .header("origin", "https://evil.example")
-            .send()
-            .unwrap()
-            .status(),
-        403
-    );
-    assert_eq!(
-        client
+    block_on(async {
+        let r = inputs.create_async(&request()).await.unwrap();
+        let url = format!("{}/api/v1/media/input/{}/content", listener.url(), r.id);
+        let ready: Value = client
             .put(&url)
             .header("authorization", &bearer)
-            .header("content-type", "text/plain")
-            .body(png())
-            .send()
-            .unwrap()
-            .status(),
-        415
-    );
-    // A reserved upload interrupted before its declared size is failed, then
-    // the same reservation can be retried over the real transport.
-    let interrupted = block_on(inputs.create_async(&request())).unwrap();
-    let retry = format!("{}/api/v1/media/input/{}/content", listener.url(), interrupted.id);
-    assert!(
-        !client
-            .put(&retry)
-            .header("authorization", &bearer)
             .header("content-type", "application/octet-stream")
-            .body(png()[..20].to_vec())
+            .body_bytes(png())
             .send()
+            .await
             .unwrap()
-            .is_success()
-    );
-    assert_eq!(block_on(inputs.get_async(&interrupted.id)).unwrap().phase, MediaInputPhase::Failed);
-    assert!(
-        client
-            .put(&retry)
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(ready["data"]["phase"], "ready");
+        let response = client.get(&url).header("authorization", &bearer).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.header("content-security-policy"), Some("sandbox"));
+        assert_eq!(response.bytes().await.unwrap().as_slice(), png().as_slice());
+        let range = client
+            .get(&url)
             .header("authorization", &bearer)
-            .header("content-type", "application/octet-stream")
-            .body(png())
+            .header("range", "bytes=2-7")
             .send()
-            .unwrap()
-            .is_success()
-    );
-    assert_eq!(block_on(inputs.get_async(&interrupted.id)).unwrap().phase, MediaInputPhase::Ready);
+            .await
+            .unwrap();
+        assert_eq!(range.status(), 206);
+        assert_eq!(range.header("content-range"), Some("bytes 2-7/24"));
+        assert_eq!(range.bytes().await.unwrap().as_slice(), &png()[2..8]);
+        assert_eq!(
+            client
+                .get(&url)
+                .header("authorization", &bearer)
+                .header("range", "bytes=30-")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            416
+        );
+        assert_eq!(
+            client
+                .get(&url)
+                .header("authorization", &bearer)
+                .header("origin", "https://evil.example")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        assert_eq!(
+            client
+                .put(&url)
+                .header("authorization", &bearer)
+                .header("content-type", "text/plain")
+                .body_bytes(png())
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            415
+        );
+        // A reserved upload interrupted before its declared size is failed, then
+        // the same reservation can be retried over the real transport.
+        let interrupted = inputs.create_async(&request()).await.unwrap();
+        let retry = format!("{}/api/v1/media/input/{}/content", listener.url(), interrupted.id);
+        assert!(
+            !client
+                .put(&retry)
+                .header("authorization", &bearer)
+                .header("content-type", "application/octet-stream")
+                .body_bytes(png()[..20].to_vec())
+                .send()
+                .await
+                .unwrap()
+                .is_success()
+        );
+        assert_eq!(inputs.get_async(&interrupted.id).await.unwrap().phase, MediaInputPhase::Failed);
+        assert!(
+            client
+                .put(&retry)
+                .header("authorization", &bearer)
+                .header("content-type", "application/octet-stream")
+                .body_bytes(png())
+                .send()
+                .await
+                .unwrap()
+                .is_success()
+        );
+        assert_eq!(inputs.get_async(&interrupted.id).await.unwrap().phase, MediaInputPhase::Ready);
+    });
 }
 
 #[test]

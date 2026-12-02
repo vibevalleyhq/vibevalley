@@ -55,15 +55,18 @@ fn git(cwd: &Path, args: &[&str]) -> String {
 }
 
 fn call(listener: &vibevalley_server::gateway::http::Listener, op: &str, input: Value) -> Value {
-    vibevalley_kit::net::install_default_tls();
-    let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
-    let response = client
-        .post(format!("{}/api/v1/{}", listener.url(), op.replace('.', "/")))
-        .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
-        .json(&input)
-        .send()
-        .unwrap();
-    let envelope: Value = response.json().unwrap();
+    let envelope: Value = vibevalley_kit::rt::block_on(async {
+        vibevalley_kit::http::loopback_client()
+            .post(format!("{}/api/v1/{}", listener.url(), op.replace('.', "/")))
+            .header("authorization", format!("Bearer {}", listener.local_token().unwrap()))
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    });
     assert_eq!(envelope["bizCode"], 0, "{op}: {envelope}");
     envelope["data"].clone()
 }
@@ -83,14 +86,13 @@ fn app_inputs(home: &Path, model: Arc<Model>, clock: SharedClock) -> (Config, vi
             McpServer::Http { name, url, headers } if name == "vibevalley" => Some((url, headers)),
             _ => None,
         }).ok_or("missing MCP door")?;
-        vibevalley_kit::net::install_default_tls();
-        let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().map_err(|e| e.to_string())?;
-        let mut request = client.post(url);
-        for (name, value) in headers { request = request.header(name, value); }
-        let response = request.json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-            "name": "issue_report", "arguments": { "summary": format!("committed {file}"), "remember": [{ "text": "The mainline uses real git", "scope": "all" }] }
-        }})).send().map_err(|e| e.to_string())?;
-        let reply: Value = response.json().map_err(|e| e.to_string())?;
+        let reply: Value = vibevalley_kit::rt::block_on(async {
+            let mut request = vibevalley_kit::http::loopback_client().post(url);
+            for (name, value) in headers { request = request.header(name, value); }
+            request.json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": "issue_report", "arguments": { "summary": format!("committed {file}"), "remember": [{ "text": "The mainline uses real git", "scope": "all" }] }
+            }})).send().await.map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())
+        })?;
         if reply.get("error").is_some() || !reply["result"].is_object() || reply["result"]["isError"] == true { return Err(reply.to_string()); }
         Ok(vec![
             Step::text(format!("committed {file}")),

@@ -83,5 +83,4 @@ zip = { workspace = true }
 sea-orm = { workspace = true }
 sqlx = { workspace = true }
 tempfile = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net-client-blocking"] }
 vibevalley-server = { workspace = true, features = ["fake"] }
