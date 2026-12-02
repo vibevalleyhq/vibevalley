@@ -22,4 +22,4 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 vibevalley-kit = { workspace = true }
 vibevalley-oar = { workspace = true }
-vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
+vibevalley-protocol = { workspace = true }

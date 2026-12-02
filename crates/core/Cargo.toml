@@ -14,8 +14,8 @@ name = "export_scenarios"
 required-features = ["scenarios"]
 
 [dependencies]
-vibevalley-i18n = { version = "0.1.0", path = "../i18n" }
-vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
+vibevalley-i18n = { workspace = true }
+vibevalley-protocol = { workspace = true }
 jiff = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }

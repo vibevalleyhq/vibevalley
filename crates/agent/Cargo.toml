@@ -48,11 +48,10 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
-vibevalley-git = { version = "0.1.0", path = "../git" }
+vibevalley-git = { workspace = true }
 vibevalley-kit = { workspace = true, features = ["db-sql", "net-client"] }
 vibevalley-oar = { workspace = true }
-vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
-
+vibevalley-protocol = { workspace = true }
 [dev-dependencies]
 axum = { workspace = true }
 proptest = { workspace = true }

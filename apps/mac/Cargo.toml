@@ -1,6 +1,6 @@
 [package]
 name = "vibevalley-mac"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 
 [dependencies]
@@ -8,18 +8,18 @@ percent-encoding = { workspace = true }
 raw-window-handle = "0.6.2"
 base64 = { workspace = true }
 block2 = "0.6.2"
-vibevalley-core = { version = "0.1.0", path = "../../crates/core", default-features = false }
-vibevalley-files = { version = "0.1.0", path = "../../crates/files" }
-vibevalley-git = { version = "0.1.0", path = "../../crates/git" }
-vibevalley-i18n = { version = "0.1.0", path = "../../crates/i18n" }
+vibevalley-core = { workspace = true }
+vibevalley-files = { workspace = true }
+vibevalley-git = { workspace = true }
+vibevalley-i18n = { workspace = true }
 vibevalley-kit = { workspace = true }
-vibevalley-protocol = { version = "0.1.0", path = "../../crates/protocol", features = ["host"] }
+vibevalley-protocol = { workspace = true, features = ["host"] }
 vibevalley-realtime = { workspace = true }
-vibevalley-rich = { version = "0.1.0", path = "../../crates/rich" }
-vibevalley-server = { version = "0.1.0", path = "../../crates/server" }
-vibevalley-diorama = { version = "0.1.0", path = "crates/diorama" }
-vibevalley-terminal = { version = "0.1.0", path = "crates/terminal" }
-vibevalley-workspace = { version = "0.1.0", path = "crates/workspace" }
+vibevalley-rich = { workspace = true }
+vibevalley-server = { workspace = true }
+vibevalley-diorama = { workspace = true }
+vibevalley-terminal = { workspace = true }
+vibevalley-workspace = { workspace = true }
 gpui = { package = "gpui-fast", version = "0.1.20", default-features = false, features = ["font-kit"] }
 gpui-platform = { package = "gpui-fast-platform", version = "0.1.20", default-features = false, features = ["font-kit"] }
 image = { workspace = true }

@@ -19,11 +19,10 @@ tokio = { workspace = true }
 tokio-util = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
-vibevalley-core = { version = "0.1.0", path = "../core" }
-vibevalley-i18n = { version = "0.1.0", path = "../i18n" }
+vibevalley-core = { workspace = true }
+vibevalley-i18n = { workspace = true }
 vibevalley-kit = { workspace = true, features = ["net-client"] }
-vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
+vibevalley-protocol = { workspace = true }
 vibevalley-realtime = { workspace = true }
-
 [dev-dependencies]
 tempfile = { workspace = true }

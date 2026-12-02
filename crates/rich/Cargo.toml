@@ -46,13 +46,13 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 ttf-parser = { workspace = true }
 usvg = { workspace = true, features = ["default"] }
-vibevalley-core = { path = "../core" }
-vibevalley-i18n = { path = "../i18n" }
-vibevalley-note = { path = "../note" }
+vibevalley-core = { workspace = true }
+vibevalley-i18n = { workspace = true }
+vibevalley-note = { workspace = true }
 vibevalley-kit = { workspace = true }
-vibevalley-pele = { path = "../engines/pele" }
-vibevalley-protocol = { path = "../protocol" }
-vibevalley-shiki = { path = "../engines/shiki" }
+vibevalley-pele = { workspace = true }
+vibevalley-protocol = { workspace = true }
+vibevalley-shiki = { workspace = true }
 zstd = { version = "0.14", default-features = false }
 
 [dev-dependencies]

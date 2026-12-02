@@ -39,14 +39,14 @@ tokio-util = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 vibevalley-agent = { workspace = true, optional = true }
-vibevalley-core = { path = "../core" }
-vibevalley-git = { path = "../git" }
+vibevalley-core = { workspace = true }
+vibevalley-git = { workspace = true }
 vibevalley-kit = { workspace = true }
-vibevalley-note = { path = "../note" }
+vibevalley-note = { workspace = true }
 vibevalley-oar = { workspace = true }
-vibevalley-protocol = { path = "../protocol" }
+vibevalley-protocol = { workspace = true }
 which = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-vibevalley-server = { path = "../server", features = ["fake"] }
+vibevalley-server = { workspace = true, features = ["fake"] }

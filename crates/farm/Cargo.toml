@@ -6,10 +6,10 @@ license.workspace = true
 description = "VibeValley's Papertrails farm domain: ledger folding, daily tasks, shop, plots, and host-decoupled Game service"
 
 [dependencies]
-vibevalley-core = { version = "0.1.0", path = "../core" }
-vibevalley-i18n = { version = "0.1.0", path = "../i18n" }
-vibevalley-kit = { version = "0.1.0", path = "../kit" }
-vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
+vibevalley-core = { workspace = true }
+vibevalley-i18n = { workspace = true }
+vibevalley-kit = { workspace = true }
+vibevalley-protocol = { workspace = true }
 parking_lot = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

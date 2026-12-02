@@ -51,15 +51,14 @@ tokio-util = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vibevalley-agent = { workspace = true, optional = true }
-vibevalley-core = { version = "0.1.0", path = "../core", optional = true }
-vibevalley-git = { version = "0.1.0", path = "../git", optional = true }
-vibevalley-i18n = { version = "0.1.0", path = "../i18n", optional = true }
+vibevalley-core = { workspace = true, optional = true }
+vibevalley-git = { workspace = true, optional = true }
+vibevalley-i18n = { workspace = true, optional = true }
 vibevalley-kit = { workspace = true, features = ["net-client"], optional = true }
 vibevalley-machine = { workspace = true, optional = true }
 vibevalley-mcp = { workspace = true, optional = true }
 vibevalley-oar = { workspace = true, optional = true }
-vibevalley-protocol = { version = "0.1.0", path = "../protocol" }
-
+vibevalley-protocol = { workspace = true }
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

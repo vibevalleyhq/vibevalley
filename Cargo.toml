@@ -104,11 +104,31 @@ url = "2.5.9"
 usvg = { version = "0.48.1", default-features = false }
 uuid = { version = "1.29.3", features = ["v4", "v7"] }
 vibevalley-agent = { path = "crates/agent" }
+vibevalley-core = { path = "crates/core" }
+vibevalley-diorama = { path = "apps/mac/crates/diorama" }
+vibevalley-execution = { path = "crates/execution" }
+vibevalley-export = { path = "crates/engines/export" }
+vibevalley-farm = { path = "crates/farm" }
+vibevalley-files = { path = "crates/files" }
+vibevalley-git = { path = "crates/git" }
+vibevalley-i18n = { path = "crates/i18n" }
 vibevalley-kit = { path = "crates/kit" }
 vibevalley-machine = { path = "crates/machine" }
 vibevalley-mcp = { path = "crates/mcp" }
+vibevalley-media = { path = "crates/media" }
+vibevalley-note = { path = "crates/note" }
 vibevalley-oar = { path = "crates/oar" }
+vibevalley-onig = { path = "crates/engines/onig" }
+vibevalley-pele = { path = "crates/engines/pele" }
+vibevalley-protocol = { path = "crates/protocol" }
 vibevalley-realtime = { path = "crates/realtime" }
+vibevalley-rich = { path = "crates/rich" }
+vibevalley-server = { path = "crates/server" }
+vibevalley-shiki = { path = "crates/engines/shiki" }
+vibevalley-store-sql = { path = "crates/store-sql" }
+vibevalley-terminal = { path = "apps/mac/crates/terminal" }
+vibevalley-work = { path = "crates/work" }
+vibevalley-workspace = { path = "apps/mac/crates/workspace" }
 wgpu = "29.0.4"
 which = "8.0.6"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
