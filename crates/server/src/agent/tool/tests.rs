@@ -10,9 +10,19 @@ use vibevalley_protocol::{
 };
 
 use super::dispatch::parse_args;
+use super::shared::{IssueFields, RequiredIdArgs};
 use super::toolset::{Role, allows, can_role, toolset_of};
 use super::{Route, RouteSource, Who, helper, orchestrator, unrun};
 use crate::{Config, create_app};
+
+#[test]
+fn lenient_ids_accept_strings_and_integers_across_shared_args() {
+    let single: RequiredIdArgs = serde_json::from_value(json!({ "id": 343 })).unwrap();
+    assert_eq!(single.id, "343");
+    let fields: IssueFields = serde_json::from_value(json!({ "parent": 42, "blockedBy": [7, "#8", "iss_9"] })).unwrap();
+    assert_eq!(fields.parent.as_deref(), Some("42"));
+    assert_eq!(fields.blocked_by.unwrap(), vec!["7", "#8", "iss_9"]);
+}
 
 #[test]
 fn every_listed_tool_runs() {
@@ -167,7 +177,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
     let run_orch = |name: &str, route: Route, args: serde_json::Value| {
         let tools = tools.clone();
         let tool = orchestrator().into_iter().find(|t| t.words.name == name).unwrap();
-        async move { tool.run_async(&tools, &Who::Orchestrator(route), &args.to_string()).await }
+        async move { tool.run(&tools, &Who::Orchestrator(route), &args.to_string()).await }
     };
 
     let patrol_route = Route {
@@ -259,7 +269,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
         .unwrap();
     let split_tool = helper().into_iter().find(|t| t.words.name == "issue_split").unwrap();
     let split_err = split_tool
-        .run_async(
+        .run(
             &tools,
             &Who::Helper(Box::new(inferred_helper)),
             &json!({ "tasks": [{ "id": "a", "title": "A", "brief": "do a" }] }).to_string(),
@@ -394,7 +404,7 @@ async fn four_tier_issue_authorization_hard_gates_enforce_user_patrol_and_cron_r
         .unwrap();
     assert!(
         tools
-            .call_helper_async(
+            .call_helper(
                 ro_helper,
                 "issue_split",
                 &json!({ "tasks": [{ "id": "x", "title": "X", "brief": "x" }] }).to_string(),
@@ -459,7 +469,7 @@ async fn entity_link_governance_and_parsed_preservation() {
 
     // Rejects empty reason
     let empty_err = create_tool
-        .run_async(
+        .run(
             &tools,
             &orch,
             &json!({
@@ -478,7 +488,7 @@ async fn entity_link_governance_and_parsed_preservation() {
 
     // Rejects hard blocker names
     let blocker_err = create_tool
-        .run_async(
+        .run(
             &tools,
             &orch,
             &json!({
@@ -497,7 +507,7 @@ async fn entity_link_governance_and_parsed_preservation() {
 
     // Rejects system primary slot
     let slot_err = create_tool
-        .run_async(
+        .run(
             &tools,
             &orch,
             &json!({
@@ -516,7 +526,7 @@ async fn entity_link_governance_and_parsed_preservation() {
 
     // Accepts valid agent discovery with non-empty reason (trimmed & origin = agent)
     let created = create_tool
-        .run_async(
+        .run(
             &tools,
             &orch,
             &json!({
@@ -561,7 +571,7 @@ async fn entity_link_governance_and_parsed_preservation() {
         .await
         .unwrap();
     create_tool
-        .run_async(
+        .run(
             &tools,
             &orch,
             &json!({
@@ -595,7 +605,7 @@ async fn entity_link_governance_and_parsed_preservation() {
 
     let listed: vibevalley_protocol::EntityLinkListResult = serde_json::from_str(
         &list_tool
-            .run_async(&tools, &orch, &json!({ "entityKind": "note", "entityId": note.id }).to_string())
+            .run(&tools, &orch, &json!({ "entityKind": "note", "entityId": note.id }).to_string())
             .await
             .unwrap(),
     )
@@ -613,7 +623,7 @@ async fn entity_link_governance_and_parsed_preservation() {
     );
 
     delete_tool
-        .run_async(
+        .run(
             &tools,
             &orch,
             &json!({

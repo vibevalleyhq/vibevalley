@@ -87,7 +87,7 @@ pub struct ToolRegistry {
 
 impl ToolRegistry {
     /// An issue by id, `#n`, number, or the id or name of a helper on it.
-    pub(super) async fn issue_async(&self, key: &str) -> Result<Issue, String> {
+    pub(super) async fn issue(&self, key: &str) -> Result<Issue, String> {
         let key = key.trim();
         let k = key.trim_start_matches('#');
         let issues = self.ctx.service.issue.all().await.map_err(|e| e.to_string())?;
@@ -106,13 +106,13 @@ impl ToolRegistry {
         Err(text::no_issue(key))
     }
 
-    pub(super) async fn worker_of_async(&self, issue: &Issue) -> Option<Session> {
+    pub(super) async fn worker_of(&self, issue: &Issue) -> Option<Session> {
         let last = issue.latest_session_id()?;
         self.ctx.service.session.get(last).await.ok().flatten()
     }
 
-    pub(super) async fn who_of_async(&self, issue: &Issue) -> String {
-        if let Some(w) = self.worker_of_async(issue).await {
+    pub(super) async fn who_of(&self, issue: &Issue) -> String {
+        if let Some(w) = self.worker_of(issue).await {
             return w.name;
         }
         match issue.assigned_agent() {
@@ -122,7 +122,7 @@ impl ToolRegistry {
         }
     }
 
-    async fn number_of_async(&self, session: &Session) -> Option<i64> {
+    async fn number_of(&self, session: &Session) -> Option<i64> {
         self.ctx.service.issue_for_session(&session.id).await.ok().flatten().map(|i| i.number)
     }
 
@@ -140,19 +140,14 @@ impl ToolRegistry {
     }
 
     pub async fn session_line_async(&self, h: &Session) -> String {
-        text::session_line(h, self.ctx.now(), self.number_of_async(h).await)
+        text::session_line(h, self.ctx.now(), self.number_of(h).await)
     }
 
-    pub async fn session_for_token_async(&self, token: &str) -> Option<Session> {
+    pub(super) async fn session_for_token(&self, token: &str) -> Option<Session> {
         let id = self.runtime.who(token)?;
         if let Some(saved) = self.ctx.service.session.get(&id).await.ok().flatten() {
             return Some(saved);
         }
         self.runtime.opening_session(&id)
     }
-}
-
-/// A string argument given and not blank.
-pub(super) fn given(s: &Option<String>) -> Option<&str> {
-    s.as_deref().map(str::trim).filter(|s| !s.is_empty())
 }

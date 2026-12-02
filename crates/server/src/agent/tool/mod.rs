@@ -12,6 +12,7 @@ mod issue;
 mod memory;
 mod plan;
 mod registry;
+mod shared;
 #[cfg(test)]
 mod tests;
 pub mod toolset;

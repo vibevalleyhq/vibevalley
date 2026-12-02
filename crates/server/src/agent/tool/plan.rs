@@ -1,15 +1,13 @@
 //! Repos and timers (direct calls into [`crate::repo::Repo`] and [`crate::cron::Scheduler`]).
 
 use serde::Deserialize;
-use vibevalley_protocol::{ActorKind, CronRequest, CronWhen, CronWhenDaily, CronWhenEvery, CronWhenExpr, CronWhenOnce, CronWhenWeekly, RepoHealthStatus};
+use vibevalley_protocol::{ActorKind, CronRequest, CronWhen, CronWhenDaily, CronWhenEvery, CronWhenExpr, CronWhenOnce, CronWhenWeekly};
 
-use super::registry::{ToolRegistry, Who, given};
+use super::registry::{ToolRegistry, Who};
+use super::shared::{EmptyArgs, LooseIdArgs, given, repo_health_str};
 use crate::agent::profile::text;
 
-#[derive(Deserialize)]
-pub struct Nothing {}
-
-pub async fn repos(f: &ToolRegistry, _who: &Who, _: Nothing) -> Result<String, String> {
+pub(super) async fn repos(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
     let all = f.repo.list_async().await;
     if all.is_empty() {
         return Ok(format!("工作目录（{}）下还没有仓库。", f.repos_root.display()));
@@ -20,17 +18,13 @@ pub async fn repos(f: &ToolRegistry, _who: &Who, _: Nothing) -> Result<String, S
         .map(|r| {
             let git_note = if r.git { "" } else { "（还不是 git 仓库，第一次派活时会建）" };
             let health_note = match healths.iter().find(|h| h.repo == r.name) {
-                Some(h) => {
-                    let status = match h.status {
-                        RepoHealthStatus::OnTrack => "on_track",
-                        RepoHealthStatus::AtRisk => "at_risk",
-                        RepoHealthStatus::OffTrack => "off_track",
-                    };
-                    format!(
-                        " [health={status}, open={}, blocked={}, stuck={}]",
-                        h.open_issues, h.blocked_issues, h.stuck_issues
-                    )
-                }
+                Some(h) => format!(
+                    " [health={}, open={}, blocked={}, stuck={}]",
+                    repo_health_str(h.status),
+                    h.open_issues,
+                    h.blocked_issues,
+                    h.stuck_issues
+                ),
                 None => String::new(),
             };
             format!("- {}{git_note}{health_note}", r.name)
@@ -39,7 +33,7 @@ pub async fn repos(f: &ToolRegistry, _who: &Who, _: Nothing) -> Result<String, S
         .join("\n"))
 }
 
-pub async fn cron_list(f: &ToolRegistry, _who: &Who, _: Nothing) -> Result<String, String> {
+pub(super) async fn cron_list(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
     let all = f.cron.list_async().await.map_err(|e| e.message)?;
     if all.is_empty() {
         return Ok("没有定时。".into());
@@ -52,13 +46,7 @@ pub async fn cron_list(f: &ToolRegistry, _who: &Who, _: Nothing) -> Result<Strin
         .join("\n"))
 }
 
-#[derive(Deserialize)]
-pub struct IdArgs {
-    #[serde(default)]
-    id: String,
-}
-
-pub async fn cron_delete(f: &ToolRegistry, _who: &Who, a: IdArgs) -> Result<String, String> {
+pub(super) async fn cron_delete(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) -> Result<String, String> {
     let id = a.id.trim().to_string();
     let name = f.cron.find_async(&id).await.ok().map(|c| c.name);
     Ok(match f.cron.remove_async(&id).await {
@@ -67,10 +55,9 @@ pub async fn cron_delete(f: &ToolRegistry, _who: &Who, a: IdArgs) -> Result<Stri
     })
 }
 
-/// When a timer fires, as a model writes it: `once` takes a time in the forms a model writes.
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
-pub enum When {
+pub(super) enum When {
     Once {
         #[serde(default)]
         at: String,
@@ -96,7 +83,7 @@ pub enum When {
 }
 
 #[derive(Deserialize)]
-pub struct CronArgs {
+pub(super) struct CronArgs {
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -108,7 +95,7 @@ pub struct CronArgs {
     tz: Option<String>,
 }
 
-pub async fn cron_create(f: &ToolRegistry, who: &Who, a: CronArgs) -> Result<String, String> {
+pub(super) async fn cron_create(f: &ToolRegistry, who: &Who, a: CronArgs) -> Result<String, String> {
     create(f, who, a).await.or_else(|why| Ok(text::failed(&why)))
 }
 
@@ -164,7 +151,6 @@ async fn create(f: &ToolRegistry, who: &Who, a: CronArgs) -> Result<String, Stri
     })
 }
 
-/// `parseTime`: the forms a model writes, as an ISO time with its offset.
 fn parse_time(s: &str) -> Option<i64> {
     let text = s.trim();
     if text.is_empty() {

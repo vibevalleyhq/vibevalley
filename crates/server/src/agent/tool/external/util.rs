@@ -1,48 +1,154 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
-use vibevalley_mcp::ToolCallResult;
+use vibevalley_mcp::{ContentBlock, ToolCallResult, ToolDef};
+use vibevalley_protocol::ApiError;
+
+use super::{agent, issue, media, note_defs, vdp};
+use crate::BoxFuture;
+use crate::agent::tool::ToolRegistry;
+use crate::agent::tool::shared::{format_api_error, non_empty_trimmed};
+
+pub(super) type ToolResult = Result<ToolCallResult, String>;
+
+macro_rules! external_tool {
+    ($name:expr, $op:expr, $desc:expr, $args:ty, $handler:path) => {{
+        fn call<'a>(
+            tools: &'a crate::agent::tool::ToolRegistry,
+            server_home: Option<&'a std::path::Path>,
+            name: &'static str,
+            raw_args: serde_json::Value,
+        ) -> crate::BoxFuture<'a, vibevalley_mcp::ToolCallResult> {
+            Box::pin(async move {
+                let res: $crate::agent::tool::external::util::ToolResult = async {
+                    let args: $args = $crate::agent::tool::external::util::decode_args(name, raw_args)?;
+                    $handler(tools, server_home, name, args).await
+                }
+                .await;
+                match res {
+                    Ok(ok) => ok,
+                    Err(msg) => vibevalley_mcp::ToolCallResult::error(msg),
+                }
+            })
+        }
+        $crate::agent::tool::external::util::ExternalTool {
+            name: $name,
+            op: $op,
+            description: $desc,
+            schema: vibevalley_protocol::mcp_input_schema::<$args>,
+            call,
+        }
+    }};
+}
+
+macro_rules! external_tools {
+    ($($name:literal, $op:literal, $args:ty => $handler:path : $desc:literal;)*) => {
+        vec![$(external_tool!($name, $op, $desc, $args, $handler)),*]
+    };
+}
+
+pub(super) struct ExternalTool {
+    pub name: &'static str,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub op: &'static str,
+    pub description: &'static str,
+    pub schema: fn() -> Value,
+    pub call: for<'a> fn(&'a ToolRegistry, Option<&'a Path>, &'static str, Value) -> BoxFuture<'a, ToolCallResult>,
+}
+
+pub(super) static EXTERNAL_TOOLS: LazyLock<Vec<ExternalTool>> = LazyLock::new(|| {
+    let mut defs = agent::tool_definitions();
+    defs.extend(issue::tool_definitions());
+    defs.extend(media::tool_definitions());
+    defs.extend(note_defs::tool_definitions());
+    defs.extend(vdp::tool_definitions());
+    defs
+});
+
+pub(super) fn decode_args<T: DeserializeOwned>(tool_name: &str, args: Value) -> Result<T, String> {
+    serde_json::from_value(args).map_err(|err| format!("invalid arguments for {tool_name}: {err}"))
+}
+
+pub(super) fn ok_json<T: Serialize>(val: &T) -> ToolResult {
+    Ok(ToolCallResult::json(val))
+}
+
+pub(super) fn api_err(err: ApiError) -> String {
+    format_api_error(&err)
+}
+
+pub(super) fn api_json<T: Serialize>(res: Result<T, ApiError>) -> ToolResult {
+    res.map(|v| ToolCallResult::json(&v)).map_err(api_err)
+}
+
+pub(in crate::agent::tool) fn external_tool_definitions() -> Vec<ToolDef> {
+    EXTERNAL_TOOLS
+        .iter()
+        .map(|t| ToolDef {
+            name: t.name.to_owned(),
+            description: t.description.to_owned(),
+            input_schema: (t.schema)(),
+        })
+        .collect()
+}
+
+pub(in crate::agent::tool) fn is_external_tool(name: &str) -> bool {
+    EXTERNAL_TOOLS.iter().any(|t| t.name == name)
+}
+
+pub(in crate::agent::tool) async fn call_external_tool(tools: &ToolRegistry, server_home: Option<&Path>, name: &str, args_json: &str) -> ToolCallResult {
+    let args: Value = match serde_json::from_str(args_json) {
+        Ok(Value::Null) => json!({}),
+        Ok(v) => v,
+        Err(err) => return ToolCallResult::error(format!("invalid JSON arguments for {name}: {err}")),
+    };
+    match EXTERNAL_TOOLS.iter().find(|t| t.name == name) {
+        Some(tool) => (tool.call)(tools, server_home, tool.name, args).await,
+        None => ToolCallResult::error(format!("unknown tool: {name}")),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
-pub enum ReadMode {
+pub(super) enum ReadMode {
     Auto,
     Text,
     Image,
 }
 
-pub fn is_multimodal_image_mime(mime: &str) -> bool {
+pub(super) fn is_multimodal_image_mime(mime: &str) -> bool {
     matches!(
         mime.trim().to_ascii_lowercase().as_str(),
         "image/png" | "image/jpeg" | "image/jpg" | "image/webp" | "image/gif"
     )
 }
 
-pub fn image_dimensions(bytes: &[u8]) -> (Option<u32>, Option<u32>) {
+pub(super) fn image_dimensions(bytes: &[u8]) -> (Option<u32>, Option<u32>) {
     imagesize::blob_size(bytes).map_or((None, None), |s| {
         (u32::try_from(s.width).ok().filter(|&v| v > 0), u32::try_from(s.height).ok().filter(|&v| v > 0))
     })
 }
 
-pub async fn write_exported_file_async(dest: &str, bytes: &[u8]) -> Result<PathBuf, ToolCallResult> {
+pub(super) async fn write_exported_file(dest: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let trimmed = dest.trim();
     if trimmed.is_empty() || trimmed.contains('\0') {
-        return Err(ToolCallResult::error("exportToPath must be a non-empty valid file path"));
+        return Err("exportToPath must be a non-empty valid file path".into());
     }
     let target = PathBuf::from(trimmed);
     if target.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
-        return Err(ToolCallResult::error(format!(
-            "invalid exportToPath '{trimmed}': '..' path traversal is not allowed"
-        )));
+        return Err(format!("invalid exportToPath '{trimmed}': '..' path traversal is not allowed"));
     }
     let parent = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| ToolCallResult::error(format!("invalid exportToPath '{trimmed}': missing parent directory")))?;
+        .ok_or_else(|| format!("invalid exportToPath '{trimmed}': missing parent directory"))?;
     tokio::fs::create_dir_all(parent)
         .await
-        .map_err(|e| ToolCallResult::error(format!("failed to create export directory {}: {e}", parent.display())))?;
+        .map_err(|e| format!("failed to create export directory {}: {e}", parent.display()))?;
     let tmp = parent.join(format!(".tmp-export-{}", uuid::Uuid::now_v7()));
     let write_res: std::io::Result<()> = async {
         let mut f = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).await?;
@@ -54,7 +160,71 @@ pub async fn write_exported_file_async(dest: &str, bytes: &[u8]) -> Result<PathB
     .await;
     if let Err(err) = write_res {
         let _ = tokio::fs::remove_file(&tmp).await;
-        return Err(ToolCallResult::error(format!("failed to write exportToPath '{}': {err}", target.display())));
+        return Err(format!("failed to write exportToPath '{}': {err}", target.display()));
     }
     Ok(target)
+}
+
+pub(super) struct BinaryReadSpec<'a> {
+    pub tool_name: &'static str,
+    pub label: &'a str,
+    pub mime: &'a str,
+    pub is_image: bool,
+    pub raw_bytes: Option<&'a [u8]>,
+    pub image_b64: Option<String>,
+    pub mode: Option<ReadMode>,
+    pub export_to_path: Option<String>,
+    pub base_meta: Value,
+    pub image_extra_meta: Option<Value>,
+}
+
+pub(super) async fn export_or_image_result(spec: BinaryReadSpec<'_>) -> Result<Option<ToolCallResult>, String> {
+    let bytes = spec.raw_bytes.unwrap_or_default();
+    if let Some(export_dest) = non_empty_trimmed(spec.export_to_path) {
+        let written = write_exported_file(&export_dest, bytes).await?;
+        let mut out = spec.base_meta;
+        out["exportedPath"] = json!(written.to_string_lossy());
+        if spec.is_image {
+            let (width, height) = image_dimensions(bytes);
+            if let Some(w) = width {
+                out["width"] = json!(w);
+            }
+            if let Some(h) = height {
+                out["height"] = json!(h);
+            }
+        }
+        return Ok(Some(ToolCallResult::json(&out)));
+    }
+
+    if spec.is_image && spec.mode != Some(ReadMode::Text) {
+        let (width, height) = image_dimensions(bytes);
+        let mut meta = spec.base_meta;
+        if let Some(w) = width {
+            meta["width"] = json!(w);
+        }
+        if let Some(h) = height {
+            meta["height"] = json!(h);
+        }
+        if let Some(Value::Object(extra)) = spec.image_extra_meta
+            && let Some(obj) = meta.as_object_mut()
+        {
+            obj.extend(extra);
+        }
+        return Ok(Some(ToolCallResult {
+            content: vec![
+                ContentBlock::Image {
+                    data: spec.image_b64.unwrap_or_default(),
+                    mime_type: spec.mime.to_owned(),
+                },
+                ContentBlock::Text { text: meta.to_string() },
+            ],
+            is_error: false,
+        }));
+    }
+
+    if spec.mode == Some(ReadMode::Image) {
+        return Err(format!("{}: '{}' has mime '{}' which is not an image", spec.tool_name, spec.label, spec.mime));
+    }
+
+    Ok(None)
 }

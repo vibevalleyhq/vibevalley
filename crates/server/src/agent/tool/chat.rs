@@ -3,7 +3,8 @@
 use serde::Deserialize;
 use vibevalley_protocol::{Actor, AgentRole, ChannelUpdate};
 
-use super::registry::{ToolRegistry, Who, given};
+use super::registry::{ToolRegistry, Who};
+use super::shared::{EmptyArgs, given};
 use crate::agent::profile::text;
 use crate::channel::{AddressedMessage, ReadOptions, Speaking, Spoken};
 use crate::context::text::format_note_view_context;
@@ -39,7 +40,7 @@ pub fn message_line(m: &AddressedMessage) -> String {
 }
 
 #[derive(Deserialize)]
-pub struct ReadArgs {
+pub(super) struct ReadArgs {
     id: Option<String>,
     #[serde(default)]
     unread: bool,
@@ -47,7 +48,7 @@ pub struct ReadArgs {
     limit: Option<i64>,
 }
 
-pub async fn read(f: &ToolRegistry, who: &Who, a: ReadArgs) -> Result<String, String> {
+pub(super) async fn read(f: &ToolRegistry, who: &Who, a: ReadArgs) -> Result<String, String> {
     let (me, target) = match who {
         Who::Orchestrator(r) => {
             let target = given(&a.id).map(String::from).unwrap_or_else(|| f.chat.address_of(&r.channel).1);
@@ -80,7 +81,7 @@ pub async fn read(f: &ToolRegistry, who: &Who, a: ReadArgs) -> Result<String, St
 }
 
 #[derive(Deserialize)]
-pub struct SendArgs {
+pub(super) struct SendArgs {
     #[serde(default)]
     text: String,
     id: Option<String>,
@@ -92,7 +93,7 @@ pub struct SendArgs {
     reply_to: Option<i64>,
 }
 
-pub async fn send(f: &ToolRegistry, who: &Who, a: SendArgs) -> Result<String, String> {
+pub(super) async fn send(f: &ToolRegistry, who: &Who, a: SendArgs) -> Result<String, String> {
     let Who::Helper(me) = who else {
         return Err("助手的话就是它的回答，不用这个工具发".into());
     };
@@ -112,10 +113,7 @@ pub async fn send(f: &ToolRegistry, who: &Who, a: SendArgs) -> Result<String, St
     Ok(spoken_text(&spoken))
 }
 
-#[derive(Deserialize)]
-pub struct Nothing {}
-
-pub async fn unread(f: &ToolRegistry, who: &Who, _: Nothing) -> Result<String, String> {
+pub(super) async fn unread(f: &ToolRegistry, who: &Who, _: EmptyArgs) -> Result<String, String> {
     let me = match who {
         Who::Orchestrator(r) => f.chat.orchestrator_in(&r.channel),
         Who::Helper(h) => h.id.clone(),
@@ -141,14 +139,14 @@ pub async fn unread(f: &ToolRegistry, who: &Who, _: Nothing) -> Result<String, S
     Ok(lines.join("\n"))
 }
 
-pub async fn channels(f: &ToolRegistry, _who: &Who, _: Nothing) -> Result<String, String> {
+pub(super) async fn channels(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
     let list = f.chat.list_async().await.map_err(|e| e.message)?;
     Ok(list
         .iter()
         .map(|c| {
             format!(
                 "- {}",
-                text::channel_line(c.name.as_deref().unwrap_or(""), c.default, &c.description, c.repo.as_deref().unwrap_or(""),)
+                text::channel_line(c.name.as_deref().unwrap_or(""), c.default, &c.description, c.repo.as_deref().unwrap_or(""))
             )
         })
         .collect::<Vec<_>>()
@@ -156,7 +154,7 @@ pub async fn channels(f: &ToolRegistry, _who: &Who, _: Nothing) -> Result<String
 }
 
 #[derive(Deserialize)]
-pub struct OpenArgs {
+pub(super) struct OpenArgs {
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -165,7 +163,7 @@ pub struct OpenArgs {
     repo: String,
 }
 
-pub async fn open(f: &ToolRegistry, _who: &Who, a: OpenArgs) -> Result<String, String> {
+pub(super) async fn open(f: &ToolRegistry, _who: &Who, a: OpenArgs) -> Result<String, String> {
     let info = f
         .chat
         .open_channel_async(a.name.trim(), a.description.trim(), a.repo.trim())
@@ -180,14 +178,14 @@ pub async fn open(f: &ToolRegistry, _who: &Who, a: OpenArgs) -> Result<String, S
 }
 
 #[derive(Deserialize)]
-pub struct UpdateArgs {
+pub(super) struct UpdateArgs {
     #[serde(default)]
     id: String,
     description: Option<String>,
     repo: Option<String>,
 }
 
-pub async fn update(f: &ToolRegistry, _who: &Who, a: UpdateArgs) -> Result<String, String> {
+pub(super) async fn update(f: &ToolRegistry, _who: &Who, a: UpdateArgs) -> Result<String, String> {
     let id = a.id.trim();
     let c = f
         .chat
