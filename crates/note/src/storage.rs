@@ -415,11 +415,28 @@ impl NoteStorage {
     }
 
     pub fn note_dir(&self, id: &str) -> PathBuf {
-        self.live_root.join(id)
+        self.rooted_note_dir(id).map(vibevalley_kit::fs::RootedPath::into_path_buf).unwrap_or_else(|_| self.live_root.join(id))
+    }
+
+    pub fn rooted_note_dir(&self, id: &str) -> Result<vibevalley_kit::fs::RootedPath, ApiError> {
+        let note_id = vibevalley_kit::fs::NoteId::parse(id).map_err(|e| refused(format!("invalid note id '{id}': {e}")))?;
+        let root = vibevalley_kit::fs::RootedPath::new(&self.live_root).map_err(internal)?;
+        root.join(&note_id.as_rel_path()).map_err(|e| refused(format!("invalid note path '{id}': {e}")))
     }
 
     pub fn snapshot_dir(&self, note_id: &str, storage_id: &str) -> PathBuf {
-        self.snapshot_root.join(note_id).join(storage_id)
+        self.rooted_snapshot_dir(note_id, storage_id)
+            .map(vibevalley_kit::fs::RootedPath::into_path_buf)
+            .unwrap_or_else(|_| self.snapshot_root.join(note_id).join(storage_id))
+    }
+
+    pub fn rooted_snapshot_dir(&self, note_id: &str, storage_id: &str) -> Result<vibevalley_kit::fs::RootedPath, ApiError> {
+        let nid = vibevalley_kit::fs::NoteId::parse(note_id).map_err(|e| refused(format!("invalid note id '{note_id}': {e}")))?;
+        let sid = vibevalley_kit::fs::RelPath::segment(storage_id).map_err(|e| refused(format!("invalid snapshot id '{storage_id}': {e}")))?;
+        let root = vibevalley_kit::fs::RootedPath::new(&self.snapshot_root).map_err(internal)?;
+        root.join(&nid.as_rel_path())
+            .and_then(|dir| dir.join(&sid))
+            .map_err(|e| refused(format!("invalid snapshot path '{note_id}/{storage_id}': {e}")))
     }
 
     /// Initializes `<home>/note/<id>/` with starter files for `note_type` plus any caller overrides.
@@ -431,7 +448,7 @@ impl NoteStorage {
         entry_override: Option<&str>,
         initial_files: &[NoteFileWriteItem],
     ) -> Result<InitDirectoryResult, ApiError> {
-        let root = self.note_dir(id);
+        let root = self.rooted_note_dir(id)?.into_path_buf();
         let now_at = self.clock.now_ms();
         let starter = starter_directory(id, note_type, title);
         for rel_dir in &starter.dirs {
@@ -801,8 +818,12 @@ impl NoteStorage {
     pub async fn delete_directory_async(&self, note_id: &str) -> Result<(), ApiError> {
         self.preview_cache.forget(note_id);
         self.cover_cache.forget(note_id);
-        let live = self.note_dir(note_id);
-        let snap = self.snapshot_root.join(note_id);
+        let live = self.rooted_note_dir(note_id)?.into_path_buf();
+        let nid = vibevalley_kit::fs::NoteId::parse(note_id).map_err(|e| refused(format!("invalid note id '{note_id}': {e}")))?;
+        let snap = vibevalley_kit::fs::RootedPath::new(&self.snapshot_root)
+            .and_then(|r| r.join(&nid.as_rel_path()))
+            .map_err(|e| refused(format!("invalid snapshot path '{note_id}': {e}")))?
+            .into_path_buf();
         if tokio::fs::try_exists(&live).await.map_err(internal)? {
             tokio::fs::remove_dir_all(&live).await.map_err(internal)?;
         }
@@ -824,12 +845,11 @@ impl NoteStorage {
     async fn resolve_frame_path_async(&self, root: &Path, preview: &mut NotePreview) {
         let resolved = match preview_frame_asset(preview) {
             Some(rel) if validate_note_path(rel).ok() == Some(NotePathZone::Asset) => {
-                let abs = root.join(rel);
-                if tokio::fs::metadata(&abs).await.is_ok_and(|m| m.is_file()) {
-                    let canonical = tokio::fs::canonicalize(&abs).await.unwrap_or(abs);
-                    Some(canonical.to_string_lossy().into_owned())
-                } else {
-                    None
+                match vibevalley_kit::fs::RootedPath::new(root).and_then(|r| r.join_str(rel)) {
+                    Ok(confined) if tokio::fs::metadata(confined.as_path()).await.is_ok_and(|m| m.is_file()) => {
+                        Some(confined.as_path().to_string_lossy().into_owned())
+                    }
+                    _ => None,
                 }
             }
             _ => None,

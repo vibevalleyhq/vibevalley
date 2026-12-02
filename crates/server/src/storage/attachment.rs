@@ -82,7 +82,8 @@ impl AttachmentStorage {
     /// Ensures attachment blob `id` is available as a regular file on the local filesystem,
     /// transparently hydrating the read-through cache on remote/memory backends.
     pub async fn materialize_local_async(&self, id: &str) -> Result<PathBuf, ApiError> {
-        let key = attachment_key(id);
+        let att_id = vibevalley_kit::fs::AttachmentId::parse(id).map_err(|_| no_attachment(id))?;
+        let key = attachment_key(att_id.as_str());
         if let Some(local) = self.backend.local_path(&key) {
             if !tokio::fs::metadata(&local).await.is_ok_and(|m| m.is_file()) {
                 return Err(no_attachment(id));
@@ -90,7 +91,10 @@ impl AttachmentStorage {
             return Ok(local);
         }
 
-        let cached = self.cache_root.join(id);
+        let cached = vibevalley_kit::fs::RootedPath::new(&self.cache_root)
+            .and_then(|root| root.join(&att_id.as_rel_path()))
+            .map_err(|e| refused(e.to_string()))?
+            .into_path_buf();
         if tokio::fs::metadata(&cached).await.is_ok_and(|m| m.is_file()) {
             return Ok(cached);
         }
@@ -98,7 +102,9 @@ impl AttachmentStorage {
         let Some(bytes) = self.backend.get(&key).await.map_err(|e| refused(e.to_string()))? else {
             return Err(no_attachment(id));
         };
-        write_once_at_async(&self.cache_root, id, &bytes).await.map_err(|e| refused(e.to_string()))?;
+        write_once_at_async(&self.cache_root, att_id.as_str(), &bytes)
+            .await
+            .map_err(|e| refused(e.to_string()))?;
         Ok(cached)
     }
 
