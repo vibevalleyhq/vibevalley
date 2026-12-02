@@ -3,8 +3,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use tokio::sync::mpsc;
 use vibevalley_kit::sync::{CancellationToken, Mutex};
+use vibevalley_kit::time::DurationExt;
 use vibevalley_kit::ws::{WsError, WsFrame, WsStream};
 use vibevalley_oar::{McpServer, PermissionMode, RefusableOption, Registry, SessionOptions};
 use vibevalley_protocol::{
@@ -179,15 +179,15 @@ impl MachineAgent {
         }
 
         self.shutdown();
-        let _ = self.tasks.shutdown(std::time::Duration::from_secs(5)).await;
+        let _ = self.tasks.shutdown(5.seconds()).await;
         Ok(())
     }
 
     /// Runs a single connected WebSocket lifecycle; returns `true` if `MachineHelloAck` was received.
     async fn drive_connection(&self, ws_stream: WsStream) -> bool {
-        let (mut ws_sink, mut ws_source) = ws_stream.split();
-        let (out_tx, mut out_rx) = mpsc::unbounded_channel::<MachineWireFrame>();
-        let conn_id = self.transport.install(out_tx.clone());
+        let conn_cancel = self.cancel.child_token();
+        let (writer, mut reader) = ws_stream.into_actor(conn_cancel.clone(), 512);
+        let conn_id = self.transport.install_writer(writer.clone());
 
         let hello = MachineWireFrame::MachineHello(MachineHello {
             machine_id: self.config.machine_id.clone(),
@@ -200,43 +200,11 @@ impl MachineAgent {
             machine_id: self.config.machine_id.clone(),
             runtimes: self.runtimes.clone(),
         });
-        let _ = out_tx.send(hello);
-        let _ = out_tx.send(inventory);
-
-        let writer_cancel = self.cancel.child_token();
-        let writer_stop = writer_cancel.clone();
-        let writer_task = vibevalley_kit::task::spawn(async move {
-            loop {
-                tokio::select! {
-                    biased;
-                    () = writer_stop.cancelled() => {
-                        let _ = ws_sink.close().await;
-                        break;
-                    }
-                    maybe_frame = out_rx.recv() => {
-                        let Some(frame) = maybe_frame else { break };
-                        let Ok(text) = serde_json::to_string(&frame) else { continue };
-                        if ws_sink.send_text(text).await.is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-        });
+        let _ = writer.send_json(&hello).await;
+        let _ = writer.send_json(&inventory).await;
 
         let mut received_ack = false;
-        loop {
-            let incoming = tokio::select! {
-                biased;
-                () = self.cancel.cancelled() => break,
-                next = ws_source.recv() => next,
-            };
-            let Some(msg_res) = incoming else {
-                break;
-            };
-            let Ok(msg) = msg_res else {
-                break;
-            };
+        while let Some(Ok(msg)) = reader.recv().await {
             match msg {
                 WsFrame::Text(text) => match serde_json::from_str::<MachineWireFrame>(&text) {
                     Ok(frame) => {
@@ -246,7 +214,7 @@ impl MachineAgent {
                         self.handle_frame(frame);
                     }
                     Err(err) => {
-                        let _ = out_tx.send(MachineWireFrame::MachineWireError(MachineWireError {
+                        let _ = self.transport.send(MachineWireFrame::MachineWireError(MachineWireError {
                             request_id: None,
                             code: "invalid_frame".into(),
                             message: format!("failed to decode MachineWireFrame: {err}"),
@@ -259,8 +227,8 @@ impl MachineAgent {
         }
 
         self.transport.clear_if(conn_id);
-        writer_cancel.cancel();
-        let _ = writer_task.await;
+        let _ = writer.close().await;
+        conn_cancel.cancel();
         received_ack
     }
 

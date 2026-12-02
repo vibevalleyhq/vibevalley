@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use vibevalley_kit::http::HttpError;
 
 use crate::ai::providers::openai_compat::{OpenAiCompatClient, OpenAiDialect, compat_request_body};
 use crate::ai::providers::{ERROR_BODY_MAX_BYTES, error_message, impl_model_client};
@@ -66,38 +67,17 @@ impl OpenAiClient {
         let base = &self.0.base;
         let key = base.resolve_key(&CancelToken::never())?;
         let url = format!("{}/user/balance", base.base_url);
-        let mut backoff = base.retry.backoff();
-        loop {
-            match base.client.get(&url).bearer_auth(&key).send().await {
-                Ok(response) => {
-                    let status = response.status();
-                    let retry_after = response.retry_after();
-                    let text = response
-                        .text_bounded(ERROR_BODY_MAX_BYTES)
-                        .await
-                        .map_err(|e| BrainError::Network(e.to_string()))?;
-                    if status >= 400 {
-                        if RetryPolicy::is_retryable_status(status)
-                            && let Some(default_delay) = backoff.next()
-                        {
-                            vibevalley_kit::task::sleep(RetryPolicy::resolve_delay(default_delay, retry_after)).await;
-                            continue;
-                        }
-                        return Err(BrainError::Model(format!("HTTP {status}: {}", error_message(&text))));
-                    }
-                    return serde_json::from_str(&text).map_err(|e| BrainError::Model(format!("invalid balance response: {e}")));
-                }
-                Err(err) => {
-                    if err.is_retryable()
-                        && let Some(delay) = backoff.next()
-                    {
-                        vibevalley_kit::task::sleep(delay).await;
-                        continue;
-                    }
-                    return Err(BrainError::Network(err.to_string()));
-                }
-            }
-        }
+        base.client
+            .get(&url)
+            .bearer_auth(&key)
+            .retry(base.retry)
+            .send_json(ERROR_BODY_MAX_BYTES)
+            .await
+            .map_err(|err| match err {
+                HttpError::Status { status, body, .. } => BrainError::Model(format!("HTTP {status}: {}", error_message(&body))),
+                HttpError::Decode(msg) => BrainError::Model(format!("invalid balance response: {msg}")),
+                other => BrainError::Network(other.to_string()),
+            })
     }
 
     pub(crate) async fn complete_cancellable_async(

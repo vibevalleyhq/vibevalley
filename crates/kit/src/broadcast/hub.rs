@@ -1,9 +1,11 @@
 use std::future::Future;
-use std::num::NonZeroUsize;
+use std::pin::Pin;
 
 use tokio::sync::{broadcast, mpsc};
 use tracing::Instrument as _;
 
+use crate::cache::IntoCapacity;
+use crate::process::IntoCancelToken;
 use crate::schedule::ScheduledHandle;
 use crate::sync::CancellationToken;
 use crate::task::TaskGroup;
@@ -139,6 +141,178 @@ where
     ScheduledHandle::from_parts(cancel, handle)
 }
 
+type LagFuture<'a> = Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+type LagHandler<'a> = Box<dyn FnMut(u64) -> LagFuture<'a> + Send + 'a>;
+
+fn any_cancelled(tokens: &[CancellationToken]) -> bool {
+    tokens.iter().any(CancellationToken::is_cancelled)
+}
+
+fn wait_any_cancelled_boxed(tokens: &[CancellationToken]) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+    Box::pin(async move {
+        match tokens {
+            [] => std::future::pending::<()>().await,
+            [a] => a.cancelled().await,
+            [a, b] => tokio::select! {
+                biased;
+                () = a.cancelled() => {}
+                () = b.cancelled() => {}
+            },
+            [a, b, c] => tokio::select! {
+                biased;
+                () = a.cancelled() => {}
+                () = b.cancelled() => {}
+                () = c.cancelled() => {}
+            },
+            many => {
+                let (left, right) = many.split_at(many.len() / 2);
+                tokio::select! {
+                    biased;
+                    () = wait_any_cancelled_boxed(left) => {}
+                    () = wait_any_cancelled_boxed(right) => {}
+                }
+            }
+        }
+    })
+}
+
+async fn wait_any_cancelled(tokens: &[CancellationToken]) {
+    match tokens {
+        [] => std::future::pending::<()>().await,
+        [a] => a.cancelled().await,
+        [a, b] => tokio::select! {
+            biased;
+            () = a.cancelled() => {}
+            () = b.cancelled() => {}
+        },
+        [a, b, c] => tokio::select! {
+            biased;
+            () = a.cancelled() => {}
+            () = b.cancelled() => {}
+            () = c.cancelled() => {}
+        },
+        many => wait_any_cancelled_boxed(many).await,
+    }
+}
+
+/// Fluent subscriber builder returned by [`subscribe`].
+///
+/// Supports zero, one, or multiple cancellation tokens (`.cancel(...)` / `.cancel_any(...)`),
+/// optional lag callbacks (`.on_lag(...)` / `.on_lag_sync(...)`, defaulting to warn-and-continue),
+/// and both sync (`.run_sync`) and async (`.run` / `.spawn_on`) item handlers.
+pub struct SubscribeLoop<'a, T: Clone + Send + 'static> {
+    channel: &'static str,
+    rx: broadcast::Receiver<T>,
+    cancels: Vec<CancellationToken>,
+    on_lag: Option<LagHandler<'a>>,
+}
+
+/// Starts configuring a fluent broadcast subscriber loop for `rx`.
+pub fn subscribe<T: Clone + Send + 'static>(channel: &'static str, rx: broadcast::Receiver<T>) -> SubscribeLoop<'static, T> {
+    SubscribeLoop {
+        channel,
+        rx,
+        cancels: Vec::new(),
+        on_lag: None,
+    }
+}
+
+impl<'a, T: Clone + Send + 'static> SubscribeLoop<'a, T> {
+    /// Attaches a cancellation token (chainable to wait on multiple tokens).
+    pub fn cancel(mut self, token: impl IntoCancelToken) -> Self {
+        self.cancels.push(token.into_cancel_token());
+        self
+    }
+
+    /// Attaches multiple cancellation tokens; cancelling any of them stops the loop.
+    pub fn cancel_any(mut self, tokens: impl IntoIterator<Item = CancellationToken>) -> Self {
+        self.cancels.extend(tokens);
+        self
+    }
+
+    /// Registers a synchronous lag callback returning `true` to continue or `false` to stop.
+    pub fn on_lag_sync<'b>(self, mut f: impl FnMut(u64) -> bool + Send + 'b) -> SubscribeLoop<'b, T> {
+        SubscribeLoop {
+            channel: self.channel,
+            rx: self.rx,
+            cancels: self.cancels,
+            on_lag: Some(Box::new(move |skipped| Box::pin(std::future::ready(f(skipped))))),
+        }
+    }
+
+    /// Registers an async lag callback returning `true` to continue or `false` to stop.
+    pub fn on_lag<'b, F, Fut>(self, mut f: F) -> SubscribeLoop<'b, T>
+    where
+        F: FnMut(u64) -> Fut + Send + 'b,
+        Fut: Future<Output = bool> + Send + 'b,
+    {
+        SubscribeLoop {
+            channel: self.channel,
+            rx: self.rx,
+            cancels: self.cancels,
+            on_lag: Some(Box::new(move |skipped| Box::pin(f(skipped)))),
+        }
+    }
+
+    /// Runs the subscriber loop in-place with an async handler returning `true` to continue.
+    pub async fn run<F, Fut>(mut self, mut on_item: F)
+    where
+        F: FnMut(T) -> Fut,
+        Fut: Future<Output = bool>,
+    {
+        loop {
+            if any_cancelled(&self.cancels) {
+                return;
+            }
+            let recv_res = tokio::select! {
+                biased;
+                () = wait_any_cancelled(&self.cancels) => return,
+                res = self.rx.recv() => res,
+            };
+            if any_cancelled(&self.cancels) {
+                return;
+            }
+            match recv_res {
+                Ok(item) => {
+                    if !on_item(item).await {
+                        return;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::warn!(channel = self.channel, skipped, "kit.broadcast subscriber lagged");
+                    if let Some(handler) = self.on_lag.as_mut()
+                        && !handler(skipped).await
+                    {
+                        return;
+                    }
+                }
+                Err(broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    }
+
+    /// Runs the subscriber loop in-place with a synchronous handler returning `true` to continue.
+    pub async fn run_sync(self, mut on_item: impl FnMut(T) -> bool) {
+        self.run(move |item| std::future::ready(on_item(item))).await;
+    }
+}
+
+impl<T: Clone + Send + 'static> SubscribeLoop<'static, T> {
+    /// Spawns the configured subscriber loop onto `task_group`, returning a stoppable [`ScheduledHandle`].
+    pub fn spawn_on<F, Fut>(mut self, task_group: &TaskGroup, on_item: F) -> ScheduledHandle
+    where
+        F: FnMut(T) -> Fut + Send + 'static,
+        Fut: Future<Output = bool> + Send + 'static,
+    {
+        let cancel = task_group.child_token();
+        self.cancels.push(cancel.clone());
+        let channel = self.channel;
+        let span = tracing::debug_span!("kit.broadcast.subscribe", channel);
+        let handle = task_group.spawn_named(channel, self.run(on_item).instrument(span));
+        ScheduledHandle::from_parts(cancel, handle)
+    }
+}
+
 /// Explicit-capacity real-time fan-out channel (`laravel::broadcast` counterpart).
 ///
 /// Sending when zero subscribers are attached is a no-op returning `0` rather than an error.
@@ -148,8 +322,8 @@ pub struct Broadcaster<T: Clone + Send + 'static> {
 }
 
 impl<T: Clone + Send + 'static> Broadcaster<T> {
-    pub fn new(capacity: NonZeroUsize) -> Self {
-        let (tx, _) = broadcast::channel(capacity.get());
+    pub fn new(capacity: impl IntoCapacity) -> Self {
+        let (tx, _) = broadcast::channel(capacity.into_capacity().get());
         Self { tx }
     }
 
@@ -190,6 +364,7 @@ impl<T: Clone + Send + 'static> Broadcaster<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -264,5 +439,39 @@ mod tests {
         // 1 boot resync + 1 lag resync; items 2 + 3 = 5.
         assert_eq!(resyncs.load(Ordering::SeqCst), 2);
         assert_eq!(seen.load(Ordering::SeqCst), 5);
+    }
+
+    #[tokio::test]
+    async fn fluent_subscribe_supports_into_capacity_multi_cancel_lag_and_sync_handler() {
+        let hub = Broadcaster::<u32>::new(2usize);
+        let rx = hub.subscribe();
+        hub.send(1);
+        hub.send(2);
+        hub.send(3); // causes lag of 1
+
+        let c1 = CancellationToken::new();
+        let c2 = CancellationToken::new();
+        let mut lagged = 0u64;
+        let mut items = Vec::new();
+
+        let c2_trigger = c2.clone();
+        subscribe("demo.fluent", rx)
+            .cancel(&c1)
+            .cancel(&c2)
+            .on_lag_sync(|skipped| {
+                lagged += skipped;
+                true
+            })
+            .run_sync(|item| {
+                items.push(item);
+                if item == 3 {
+                    c2_trigger.cancel();
+                }
+                true
+            })
+            .await;
+
+        assert_eq!(lagged, 1);
+        assert_eq!(items, vec![2, 3]);
     }
 }

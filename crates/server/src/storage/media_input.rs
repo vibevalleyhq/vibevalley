@@ -17,7 +17,7 @@ use super::attachment::AttachmentStorage;
 use super::validate;
 use crate::context::{Context, Ticker};
 use crate::service::Tx;
-use vibevalley_kit::task::spawn_blocking;
+use vibevalley_kit::task::try_blocking;
 
 const LIFETIME: i64 = 86_400_000;
 const QUOTA_BYTES: i64 = 2 * 1024 * 1024 * 1024;
@@ -282,9 +282,11 @@ impl MediaInputStorage {
     async fn upload_inner_async(&self, r: &MediaInput, source: Box<dyn Read + Send>) -> Result<(), ApiError> {
         let directory = self.staging.join(&r.id);
         let record = r.clone();
-        let (path, hash) = spawn_blocking(move || stage_upload_blocking(&directory, &record, source))
-            .await
-            .map_err(storage)??;
+        let (path, hash) = try_blocking(
+            move || stage_upload_blocking(&directory, &record, source),
+            || storage("media upload staging worker cancelled"),
+        )
+        .await?;
         if r.kind == MediaInputKind::Audio {
             validate::audio_async(&path, &r.mime).await?;
         }

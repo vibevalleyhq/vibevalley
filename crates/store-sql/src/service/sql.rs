@@ -4,9 +4,7 @@ use std::future::Future;
 
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, PrimaryKeyTrait, QueryFilter, QueryOrder, QuerySelect, Select, Update};
-use vibevalley_kit::db::retry_cas_locked;
 pub(super) use vibevalley_kit::db::schema::{MAX_SQL_BIND_PARAMS, batch_chunk_rows};
-use vibevalley_kit::sync::KeyLock;
 
 use crate::db::{Database, DbError, DbResult, Tx, begin_write_tx, commit_tx, rollback_tx};
 
@@ -96,13 +94,25 @@ where
     Ok(expected_revision.saturating_add(1))
 }
 
-/// Runs `attempt_fn` under per-entity `locks` with bounded CAS conflict retries via [`retry_cas_locked`].
-pub(super) async fn retry_cas<T, E, F, Fut>(locks: &KeyLock<String>, key: String, is_conflict: impl Fn(&E) -> bool, attempt_fn: F) -> Result<T, E>
-where
-    F: FnMut(usize) -> Fut,
-    Fut: Future<Output = Result<T, E>>,
-{
-    retry_cas_locked(locks, key, DEFAULT_CAS_ATTEMPTS, is_conflict, attempt_fn).await
+impl vibevalley_kit::db::TxBackend for super::Service {
+    type Tx = Tx;
+    type Error = DbError;
+
+    async fn begin(&self) -> Result<Self::Tx, Self::Error> {
+        self.begin_tx().await
+    }
+
+    async fn commit(&self, tx: Self::Tx) -> Result<(), Self::Error> {
+        commit_tx(tx).await
+    }
+
+    async fn rollback(&self, tx: Self::Tx) -> Result<(), Self::Error> {
+        rollback_tx(tx).await
+    }
+
+    fn is_conflict(&self, err: &Self::Error) -> bool {
+        err.is_revision_conflict()
+    }
 }
 
 /// Runs a write transaction, committing on `Ok` and rolling back on `Err`.

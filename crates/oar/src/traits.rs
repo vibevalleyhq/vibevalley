@@ -157,11 +157,15 @@ pub trait Runtime: Send + Sync {
             let Some(host) = host else {
                 return Ok(None);
             };
-            vibevalley_kit::task::spawn_blocking(move || super::mcp_install::list_host_mcp_servers(host))
-                .await
-                .map_err(|e| AgentError::Io(e.to_string()))?
-                .map(Some)
-                .map_err(|e| AgentError::Io(e.to_string()))
+            vibevalley_kit::task::try_blocking(
+                move || {
+                    super::mcp_install::list_host_mcp_servers(host)
+                        .map(Some)
+                        .map_err(|e| AgentError::Io(e.to_string()))
+                },
+                || AgentError::Io("list_host_mcp_servers cancelled".into()),
+            )
+            .await
         })
     }
 }

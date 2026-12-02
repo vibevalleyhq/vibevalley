@@ -475,7 +475,7 @@ impl VdpWsClient {
         let ws = vibevalley_kit::ws::connect(endpoint.ws_url.as_str())
             .bearer_opt(endpoint.token.as_ref().map(|t| t.expose()))
             .header("X-VibeValley-Client", "cli")
-            .timeout(Duration::from_secs(5))
+            .timeout(vibevalley_kit::time::DurationExt::seconds(5))
             .connect()
             .await
             .map_err(|err| match err {
@@ -723,22 +723,17 @@ async fn fetch_version(endpoint: &ResolvedEndpoint) -> Result<VdpVersionInfo, Fa
     let url = format!("{}/json/version", endpoint.http_url.trim_end_matches('/'));
     let mut req = http.get(&url).header("accept", "application/json").header("x-vibevalley-client", "cli");
     if let Some(tok) = endpoint.token.as_ref().filter(|t| !t.is_empty()) {
-        req = req.header("authorization", format!("Bearer {}", tok.expose()));
+        req = req.bearer_auth(tok.expose());
     }
-    let response = req.send().await.map_err(|err| {
-        let mut failure = Failure::new(exit::UNREACHABLE, "Unreachable", format!("cannot reach VDP at {url}: {err}"));
-        failure.next = debug_start_hint();
-        failure
-    })?;
-    let status = response.status();
-    let text = response
-        .text_bounded(1024 * 1024)
-        .await
-        .map_err(|err| Failure::new(exit::UNREACHABLE, "Unreachable", format!("failed reading VDP response from {url}: {err}")))?;
-    if status >= 300 {
-        return Err(http_status_failure(status, &text));
-    }
-    serde_json::from_str(&text).map_err(decode_failure)
+    req.send_json(1024 * 1024).await.map_err(|err| match err {
+        vibevalley_kit::http::HttpError::Status { status, body, .. } => http_status_failure(status, &body),
+        vibevalley_kit::http::HttpError::Decode(msg) => decode_failure(msg),
+        other => {
+            let mut failure = Failure::new(exit::UNREACHABLE, "Unreachable", format!("cannot reach VDP at {url}: {other}"));
+            failure.next = debug_start_hint();
+            failure
+        }
+    })
 }
 
 fn parse_optional_json(raw: Option<String>) -> Result<Option<Value>, Failure> {

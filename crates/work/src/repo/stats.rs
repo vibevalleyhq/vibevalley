@@ -5,8 +5,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
 
 use vibevalley_i18n::t;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::task::{map_bounded, spawn_blocking};
+use vibevalley_kit::cache::Cache;
+use vibevalley_kit::task::{blocking, map_bounded, try_blocking};
 use vibevalley_protocol::{
     ApiError, Author, DayCount, Issue, IssueTemplate, JsNumber, LanguageCount, RepoActivity, RepoLanguages, RepoStack, RepoTemplates, TemplateBlank,
     TemplateKind,
@@ -75,10 +75,11 @@ impl Repo {
     pub async fn languages_async(&self, name: &str) -> Result<Option<RepoLanguages>, ApiError> {
         let Some(p) = self.find_async(name).await else { return Ok(None) };
         let path = p.path;
-        let stats = vibevalley_kit::task::spawn_blocking(move || vibevalley_files::count_loc(&path))
-            .await
-            .map_err(|e| refused(e.to_string()))?
-            .map_err(|e| refused(e.to_string()))?;
+        let stats = try_blocking(
+            move || vibevalley_files::count_loc(&path).map_err(|e| refused(e.to_string())),
+            || refused("blocking task cancelled".into()),
+        )
+        .await?;
         let languages = stats
             .into_iter()
             .map(|s| LanguageCount {
@@ -334,9 +335,9 @@ struct CachedCommitCount {
     repo: vibevalley_protocol::Repo,
 }
 
-fn commit_count_cache() -> &'static Mutex<vibevalley_kit::cache::LruCache<PathBuf, CachedCommitCount>> {
-    static CACHE: OnceLock<Mutex<vibevalley_kit::cache::LruCache<PathBuf, CachedCommitCount>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(vibevalley_kit::cache::LruCache::new(COMMIT_COUNT_CACHE_CAPACITY)))
+fn commit_count_cache() -> &'static Cache<PathBuf, CachedCommitCount> {
+    static CACHE: OnceLock<Cache<PathBuf, CachedCommitCount>> = OnceLock::new();
+    CACHE.get_or_init(|| Cache::new(COMMIT_COUNT_CACHE_CAPACITY))
 }
 
 async fn contributions_for_dirs_async(dirs: Vec<PathBuf>, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
@@ -354,13 +355,11 @@ async fn contributions_for_dirs_async(dirs: Vec<PathBuf>, extra: Vec<String>) ->
     let email_key = Arc::new(email_key);
 
     let commons: Vec<(PathBuf, PathBuf)> = map_bounded(REPO_CONCURRENCY, dirs, |dir| async move {
-        spawn_blocking(move || {
+        blocking(move || {
             let common = vibevalley_git::read::git_common_dir(&dir).ok()?;
             Some((dir, common))
         })
         .await
-        .ok()
-        .flatten()
     })
     .await
     .into_iter()
@@ -380,13 +379,10 @@ async fn contributions_for_dirs_async(dirs: Vec<PathBuf>, extra: Vec<String>) ->
         let email_key = email_key.clone();
         async move {
             let fingerprint = git_refs_fingerprint_async(&common).await;
-            let cached = {
-                commit_count_cache()
-                    .lock()
-                    .get(&common)
-                    .filter(|c| c.fingerprint == fingerprint && c.email_key == *email_key)
-                    .map(|c| c.repo.clone())
-            };
+            let cached = commit_count_cache()
+                .get(&common)
+                .filter(|c| c.fingerprint == fingerprint && c.email_key == *email_key)
+                .map(|c| c.repo);
             if let Some(repo) = cached {
                 return Some(repo);
             }
@@ -399,7 +395,7 @@ async fn contributions_for_dirs_async(dirs: Vec<PathBuf>, extra: Vec<String>) ->
                 path: top.unwrap_or(dir).display().to_string(),
                 commits,
             };
-            commit_count_cache().lock().insert(
+            commit_count_cache().put(
                 common,
                 CachedCommitCount {
                     fingerprint,

@@ -18,7 +18,7 @@ use vibevalley_protocol::{ApiError, Attachment, AttachmentFile, AttachmentImport
 
 use super::backend::{LocalFsBackend, StorageBackend, StorageKind};
 use crate::context::{Context, internal};
-use vibevalley_kit::task::spawn_blocking;
+use vibevalley_kit::task::{blocking, try_blocking};
 
 /// Maximum uploaded attachment size (25 MB).
 pub use vibevalley_protocol::ATTACHMENT_MAX;
@@ -114,21 +114,23 @@ impl AttachmentStorage {
     /// Decodes a base64 upload, writes it to CAS, and records metadata.
     pub async fn attach_async(&self, upload: AttachmentUpload) -> Result<Attachment, ApiError> {
         let data = upload.data;
-        let (id, bytes) = spawn_blocking(move || -> Result<(String, Vec<u8>), ApiError> {
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(data.trim())
-                .map_err(|e| ApiError::new(BizCode::InvalidInput, format!("data: {e}")))?;
-            if bytes.len() > ATTACHMENT_MAX {
-                return Err(file_too_big());
-            }
-            if bytes.is_empty() {
-                return Err(refused(t("server.attachment.emptyFile", &[])));
-            }
-            let id = sha256_hex(&bytes);
-            Ok((id, bytes))
-        })
-        .await
-        .map_err(internal)??;
+        let (id, bytes) = try_blocking(
+            move || -> Result<(String, Vec<u8>), ApiError> {
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(data.trim())
+                    .map_err(|e| ApiError::new(BizCode::InvalidInput, format!("data: {e}")))?;
+                if bytes.len() > ATTACHMENT_MAX {
+                    return Err(file_too_big());
+                }
+                if bytes.is_empty() {
+                    return Err(refused(t("server.attachment.emptyFile", &[])));
+                }
+                let id = sha256_hex(&bytes);
+                Ok((id, bytes))
+            },
+            || internal("attachment decode worker cancelled"),
+        )
+        .await?;
         let size = bytes.len() as i64;
         let kind = if upload.r#type.trim().is_empty() {
             "application/octet-stream"
@@ -160,12 +162,11 @@ impl AttachmentStorage {
             return Err(refused(t("server.attachment.emptyFile", &[])));
         }
         let bytes_for_hash = bytes.clone();
-        let (id, size) = spawn_blocking(move || -> (String, i64) {
+        let (id, size) = blocking(move || {
             let id = sha256_hex(&bytes_for_hash);
             (id, bytes_for_hash.len() as i64)
         })
-        .await
-        .map_err(internal)?;
+        .await;
         let content_type = if kind.trim().is_empty() { "application/octet-stream" } else { kind.trim() };
         self.put_blob_once_async(&id, bytes, content_type).await?;
         self.record_async(&id, &name, content_type, size).await

@@ -17,7 +17,7 @@ use vibevalley_protocol::{
 use super::Stop;
 use vibevalley_kit::http::{SseDecoder, SseError};
 use vibevalley_kit::net::outbound::{Fetch, FetchError, ReadError, Request, Response, read_max_until};
-use vibevalley_kit::task::spawn_blocking;
+use vibevalley_kit::task::try_blocking;
 use vibevalley_protocol::{IMAGE_MODELS, MOSS, SPEAKERS_MODELS, SPEECH_MODELS, TRANSCRIPTION_MODELS, UNDERSTANDING_MODELS, VOICE_DESIGN_MODELS};
 
 /// What failed on a vendor call, and whether the call may have taken effect.
@@ -125,9 +125,11 @@ pub fn read_max(body: &mut dyn Read, max: usize, stop: Option<&Stop>) -> Result<
 }
 
 async fn read_body_async(mut body: Box<dyn Read + Send>, max: usize, stop: Option<Stop>) -> Result<Vec<u8>, VendorError> {
-    spawn_blocking(move || read_max(&mut *body, max, stop.as_ref()))
-        .await
-        .map_err(|_| VendorError::new(Reason::Network, Outcome::Unknown))?
+    try_blocking(
+        move || read_max(&mut *body, max, stop.as_ref()),
+        || VendorError::new(Reason::Network, Outcome::Unknown),
+    )
+    .await
 }
 
 fn code_points(s: &str, min: usize, max: usize) -> bool {
@@ -677,68 +679,70 @@ impl Moss {
         let timeout = spec.timeout;
         let max_event_bytes = spec.max_event_bytes;
         let max_wire_bytes = spec.max_wire_bytes;
-        spawn_blocking(move || {
-            let mut decoder = SseDecoder::with_max_line_bytes(max_event_bytes);
-            let mut buf = [0u8; 16384];
-            let mut total = 0usize;
-            let mut count = 0usize;
-            let mut done = false;
-            let too_large = || StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown));
-            let bad = || StreamError::Vendor(invalid_response());
-            loop {
-                if stop_read.aborted() {
-                    return Err(StreamError::Stopped);
-                }
-                if started.elapsed() > timeout {
-                    return Err(StreamError::Vendor(VendorError::new(Reason::Timeout, Outcome::Unknown)));
-                }
-                let n = body_reader
-                    .read(&mut buf)
-                    .map_err(|_| StreamError::Vendor(VendorError::new(Reason::Network, Outcome::Unknown)))?;
-                if n == 0 {
-                    break;
-                }
-                total += n;
-                if total > max_wire_bytes {
-                    return Err(too_large());
-                }
-                let events = decoder.push_chunk(&buf[..n]).map_err(|e| match e {
-                    SseError::LineTooLarge { .. } => too_large(),
-                })?;
-                for ev in events {
-                    if ev.retry.is_some() {
-                        return Err(bad());
+        try_blocking(
+            move || {
+                let mut decoder = SseDecoder::with_max_line_bytes(max_event_bytes);
+                let mut buf = [0u8; 16384];
+                let mut total = 0usize;
+                let mut count = 0usize;
+                let mut done = false;
+                let too_large = || StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown));
+                let bad = || StreamError::Vendor(invalid_response());
+                loop {
+                    if stop_read.aborted() {
+                        return Err(StreamError::Stopped);
                     }
-                    if ev.data.is_empty() && ev.event.is_none() {
-                        continue;
+                    if started.elapsed() > timeout {
+                        return Err(StreamError::Vendor(VendorError::new(Reason::Timeout, Outcome::Unknown)));
                     }
-                    if ev.data.len() > max_event_bytes {
+                    let n = body_reader
+                        .read(&mut buf)
+                        .map_err(|_| StreamError::Vendor(VendorError::new(Reason::Network, Outcome::Unknown)))?;
+                    if n == 0 {
+                        break;
+                    }
+                    total += n;
+                    if total > max_wire_bytes {
                         return Err(too_large());
                     }
-                    count += 1;
-                    if count > 100_000 {
-                        return Err(too_large());
+                    let events = decoder.push_chunk(&buf[..n]).map_err(|e| match e {
+                        SseError::LineTooLarge { .. } => too_large(),
+                    })?;
+                    for ev in events {
+                        if ev.retry.is_some() {
+                            return Err(bad());
+                        }
+                        if ev.data.is_empty() && ev.event.is_none() {
+                            continue;
+                        }
+                        if ev.data.len() > max_event_bytes {
+                            return Err(too_large());
+                        }
+                        count += 1;
+                        if count > 100_000 {
+                            return Err(too_large());
+                        }
+                        let parsed: W = serde_json::from_str(&ev.data).map_err(|_| bad())?;
+                        let name = ev.event.as_deref().unwrap_or("message");
+                        if name != "message" && name != parsed.event_type() {
+                            return Err(bad());
+                        }
+                        let (next, is_done) = map_event(parsed)?;
+                        tx.blocking_send(next).map_err(|_| StreamError::Mine("stopped".into()))?;
+                        if is_done {
+                            done = true;
+                            break;
+                        }
                     }
-                    let parsed: W = serde_json::from_str(&ev.data).map_err(|_| bad())?;
-                    let name = ev.event.as_deref().unwrap_or("message");
-                    if name != "message" && name != parsed.event_type() {
-                        return Err(bad());
-                    }
-                    let (next, is_done) = map_event(parsed)?;
-                    tx.blocking_send(next).map_err(|_| StreamError::Mine("stopped".into()))?;
-                    if is_done {
-                        done = true;
+                    if done {
                         break;
                     }
                 }
-                if done {
-                    break;
-                }
-            }
-            if done { Ok(()) } else { Err(bad()) }
-        })
+                if done { Ok(()) } else { Err(bad()) }
+            },
+            || StreamError::Mine("join error".into()),
+        )
         .await
-        .map_err(|_| StreamError::Mine("join error".into()))?
     }
 
     /// Validates all image request refinements omitted by protocol generation.

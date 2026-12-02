@@ -180,11 +180,7 @@ pub trait Mcp: Send + Sync + 'static {
     fn message_json(&self, token: &str, message_json: &str) -> Option<String>;
 
     fn message_json_async(self: Arc<Self>, token: String, message_json: String) -> BoxFuture<'static, Option<String>> {
-        Box::pin(async move {
-            vibevalley_kit::task::spawn_blocking(move || self.message_json(&token, &message_json))
-                .await
-                .unwrap_or(None)
-        })
+        Box::pin(async move { vibevalley_kit::task::blocking(move || self.message_json(&token, &message_json)).await })
     }
 }
 

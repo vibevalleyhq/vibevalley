@@ -489,6 +489,27 @@ impl Database {
     }
 }
 
+impl vibevalley_kit::db::TxBackend for Database {
+    type Tx = Tx;
+    type Error = DbError;
+
+    async fn begin(&self) -> Result<Self::Tx, Self::Error> {
+        self.begin_tx().await
+    }
+
+    async fn commit(&self, tx: Self::Tx) -> Result<(), Self::Error> {
+        commit_tx(tx).await
+    }
+
+    async fn rollback(&self, tx: Self::Tx) -> Result<(), Self::Error> {
+        rollback_tx(tx).await
+    }
+
+    fn is_conflict(&self, err: &Self::Error) -> bool {
+        err.is_revision_conflict()
+    }
+}
+
 /// Commits an explicit [`Tx`] opened via [`Database::begin_tx`].
 pub async fn commit_tx(tx: Tx) -> DbResult<()> {
     tx.commit().await.map_err(DbError::from)

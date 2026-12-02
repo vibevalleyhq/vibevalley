@@ -653,14 +653,14 @@ fn known_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-const CLOSED_NEXT_CACHE_CAPACITY: std::num::NonZeroUsize = std::num::NonZeroUsize::new(2048).expect("non-zero capacity");
+const CLOSED_NEXT_CACHE_CAPACITY: usize = 2048;
 
 /// Every session's log (`Trajectory`): hot drafts in memory, full durable
 /// history in `session_event` via `ctx.service.session` with cursor pagination.
 pub struct Trajectory {
     host: Arc<dyn RuntimeHost>,
     open: Mutex<HashMap<String, Journal>>,
-    closed_next: Mutex<vibevalley_kit::cache::LruCache<String, i64>>,
+    closed_next: vibevalley_kit::cache::Cache<String, i64>,
     wake: Arc<Notify>,
     worker: Mutex<Option<(CancellationToken, TaskHandle<()>)>>,
 }
@@ -672,7 +672,7 @@ impl Trajectory {
         let t = Arc::new(Trajectory {
             host: host.clone(),
             open: Mutex::default(),
-            closed_next: Mutex::new(vibevalley_kit::cache::LruCache::new(CLOSED_NEXT_CACHE_CAPACITY)),
+            closed_next: vibevalley_kit::cache::Cache::new(CLOSED_NEXT_CACHE_CAPACITY),
             wake: wake.clone(),
             worker: Mutex::new(None),
         });
@@ -731,7 +731,7 @@ impl Trajectory {
             return;
         }
         let existing_tail = self.host.session_list_events_tail(id, "", KEEP_EVENTS as i64).await.unwrap_or_default();
-        let min_next = self.closed_next.lock().get(id).copied().unwrap_or(0);
+        let min_next = self.closed_next.get(id).unwrap_or(0);
         let mut open = self.open.lock();
         open.entry(id.to_string()).or_insert_with(|| Journal::new_with_next(existing_tail, min_next));
     }
@@ -786,7 +786,7 @@ impl Trajectory {
             return None;
         }
         let (out, dirty) = {
-            let min_next = self.closed_next.lock().get(id).copied().unwrap_or(0);
+            let min_next = self.closed_next.get(id).unwrap_or(0);
             let mut open = self.open.lock();
             let j = open.entry(id.to_string()).or_insert_with(|| Journal::new_with_next(Vec::new(), min_next));
             let out = f(j);
@@ -893,7 +893,7 @@ impl Trajectory {
         j.close();
         let pushes = j.due(true);
         let dirty = j.take_dirty_for_save(false);
-        self.closed_next.lock().insert(id.to_string(), j.next);
+        self.closed_next.put(id.to_string(), j.next);
         let at = self.host.now();
         for e in pushes {
             self.host.live_publish_session_event(at, id.to_string(), e);
@@ -936,7 +936,7 @@ impl Trajectory {
             return;
         }
         self.open.lock().remove(id);
-        self.closed_next.lock().remove(id);
+        self.closed_next.forget(id);
         let _ = self.host.session_delete_events(id).await;
     }
 

@@ -86,25 +86,19 @@ impl Library {
         if let Some(rx) = media_jobs {
             let weak = Arc::downgrade(&store);
             let task_cancel = cancel;
-            host.task_group().spawn_named("library.media_jobs", async move {
-                vibevalley_kit::broadcast::run_subscribe_loop(
-                    "library.media_jobs",
-                    rx,
-                    task_cancel,
-                    |_| async { true },
-                    move |jobs| {
-                        let weak = weak.clone();
-                        async move {
-                            let Some(l) = weak.upgrade() else { return false };
-                            if let Err(e) = l.record_made_async(&jobs).await {
-                                eprintln!("vibevalley-media: library: recording: {}", e.message);
-                            }
-                            true
+            vibevalley_kit::broadcast::subscribe("library.media_jobs", rx)
+                .cancel(task_cancel)
+                .on_lag_sync(|_| true)
+                .spawn_on(host.task_group(), move |jobs| {
+                    let weak = weak.clone();
+                    async move {
+                        let Some(l) = weak.upgrade() else { return false };
+                        if let Err(e) = l.record_made_async(&jobs).await {
+                            eprintln!("vibevalley-media: library: recording: {}", e.message);
                         }
-                    },
-                )
-                .await;
-            });
+                        true
+                    }
+                });
         }
 
         store

@@ -709,35 +709,29 @@ mod tests {
         outbox.start(&task);
 
         // Rolled-back transaction must NOT commit row or deliver event.
-        let outbox_rb = outbox.clone();
-        let rb: Result<((), vibevalley_kit::core::DirtyMask), ApiError> = service
-            .write_with_hooks(move |tx, hooks| {
-                Box::pin(async move {
-                    let ev = OutboxEvent::SessionRemember {
-                        agent: "a1".into(),
-                        text: "rolled back".into(),
-                        repo: None,
-                    };
-                    outbox_rb.enqueue_event_in_tx_with_hooks(tx, hooks, &ev).await?;
-                    Err(ApiError::new(vibevalley_protocol::BizCode::InternalError, "rollback"))
-                })
+        let rb: Result<((), vibevalley_kit::core::DirtyMask), ApiError> = vibevalley_kit::db::tx(service.as_ref())
+            .run(async |tx, hooks| {
+                let ev = OutboxEvent::SessionRemember {
+                    agent: "a1".into(),
+                    text: "rolled back".into(),
+                    repo: None,
+                };
+                outbox.enqueue_event_in_tx_with_hooks(tx, hooks, &ev).await?;
+                Err(ApiError::new(vibevalley_protocol::BizCode::InternalError, "rollback"))
             })
             .await;
         assert!(rb.is_err());
         assert!(service.outbox.list().await.unwrap().is_empty());
 
         // Committed transaction enqueues row AND fires post-commit `outbox.wake()` immediately.
-        let outbox_ok = outbox.clone();
-        let (id, _) = service
-            .write_with_hooks(move |tx, hooks| {
-                Box::pin(async move {
-                    let ev = OutboxEvent::SessionRemember {
-                        agent: "a1".into(),
-                        text: "committed".into(),
-                        repo: None,
-                    };
-                    outbox_ok.enqueue_event_in_tx_with_hooks(tx, hooks, &ev).await
-                })
+        let (id, _) = vibevalley_kit::db::tx(service.as_ref())
+            .run(async |tx, hooks| {
+                let ev = OutboxEvent::SessionRemember {
+                    agent: "a1".into(),
+                    text: "committed".into(),
+                    repo: None,
+                };
+                outbox.enqueue_event_in_tx_with_hooks(tx, hooks, &ev).await
             })
             .await
             .unwrap();

@@ -4,10 +4,13 @@ pub mod jsonl;
 pub mod live;
 mod memory;
 mod ops;
+mod query;
 pub mod sea_orm;
 
 pub use jsonl::{JsonlOptions, JsonlStorage};
+pub use memory::MemoryStorage;
 pub use sea_orm::{DbTx, SeaOrmStorage};
+pub use vibevalley_kit::db::query::{CursorPage, FilterExpr, FilterOp, FilterValue, OrderSpec, QuerySpec, SortDir};
 
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -70,6 +73,13 @@ pub trait StorageRead: Sync {
 
     fn signals_async<'a>(&'a self, task_id: &'a str, include_consumed: bool) -> BoxFuture<'a, Result<Vec<Signal>>>;
     fn signal_by_key_async<'a>(&'a self, task_id: &'a str, name: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Signal>>>;
+
+    fn query_documents<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Document>>>;
+    fn query_conversations<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Conversation>>>;
+    fn query_entries<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Entry>>>;
+    fn query_submissions<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Submission>>>;
+    fn query_tasks<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Task>>>;
+    fn query_signals<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Signal>>>;
 }
 
 /// Write operations executed atomically inside an async durable transaction.

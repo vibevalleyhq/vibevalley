@@ -16,7 +16,7 @@ use vibevalley_kit::sync::Mutex;
 
 use super::live::LiveHub;
 use super::ops;
-use super::{BoxFuture, PruneReport, ReadAsyncOp, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp};
+use super::{BoxFuture, CursorPage, PruneReport, QuerySpec, ReadAsyncOp, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp};
 use crate::durable::migration::Migrator;
 use crate::durable::{
     CommitStats, Conversation, Document, DocumentEvent, Entry, Error, Result, Signal, Submission, SubmissionStatus, Task, TaskStatus, now_ms,
@@ -470,6 +470,30 @@ impl StorageRead for SeaOrmTx<'_> {
 
     fn signal_by_key_async<'a>(&'a self, task_id: &'a str, name: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Signal>>> {
         Box::pin(ops::signal_by_key(self.0, task_id, name, key))
+    }
+
+    fn query_documents<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Document>>> {
+        Box::pin(ops::query_documents(self.0, spec))
+    }
+
+    fn query_conversations<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Conversation>>> {
+        Box::pin(ops::query_conversations(self.0, spec))
+    }
+
+    fn query_entries<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Entry>>> {
+        Box::pin(ops::query_entries(self.0, spec))
+    }
+
+    fn query_submissions<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Submission>>> {
+        Box::pin(ops::query_submissions(self.0, spec))
+    }
+
+    fn query_tasks<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Task>>> {
+        Box::pin(ops::query_tasks(self.0, spec))
+    }
+
+    fn query_signals<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Signal>>> {
+        Box::pin(ops::query_signals(self.0, spec))
     }
 }
 

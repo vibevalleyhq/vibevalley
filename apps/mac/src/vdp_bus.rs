@@ -505,11 +505,7 @@ pub async fn call_remote_vdp(req: HostVdpCallPayload) -> Envelope {
         };
 
         let request = VdpRequest::new(1, method, params, session_id);
-        let wire = match serde_json::to_string(&request) {
-            Ok(s) => s,
-            Err(err) => return refusal(BizCode::InvalidInput, format!("serialize VDP request: {err}")),
-        };
-        if let Err(err) = ws.send_text(wire).await {
+        if let Err(err) = ws.send_json(&request).await {
             return refusal(BizCode::ServiceUnavailable, format!("VDP send failed: {err}"));
         }
 

@@ -42,13 +42,11 @@ impl<'a> Run<'a> {
         let id_owned = id.to_string();
         let root = o.repo.root().to_path_buf();
         let model_owned = model.map(str::to_string);
-        vibevalley_kit::task::spawn_blocking(move || {
+        vibevalley_kit::task::blocking(move || {
             let file = vibevalley_oar::record::open_file(Some(&path)).ok()??;
             vibevalley_oar::record::Recorder::start(Some(file), ORCHESTRATOR_RUNTIME, &id_owned, &root, model_owned.as_deref())
         })
         .await
-        .ok()
-        .flatten()
     }
 
     pub(super) async fn start_async(o: &'a Orchestrator, me: &'a Instance, route: &'a Route, run: String, model: Option<&str>) -> Self {

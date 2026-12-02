@@ -106,6 +106,16 @@ impl<K, V> Clone for Cache<K, V> {
 }
 
 impl<K: Eq + Hash, V> Cache<K, V> {
+    /// Constructs a bounded thread-safe LRU [`Cache`] with no default TTL.
+    pub fn new(capacity: impl IntoCapacity) -> Self {
+        builder(capacity).build()
+    }
+
+    /// Constructs a bounded thread-safe LRU [`Cache`] with a default `ttl` backed by the system clock.
+    pub fn with_ttl(capacity: impl IntoCapacity, ttl: Duration) -> Self {
+        store(capacity, ttl)
+    }
+
     fn deadline(&self, ttl: Option<Duration>) -> Option<i64> {
         ttl.map(|dur| {
             let ttl_ms = i64::try_from(dur.as_millis()).unwrap_or(i64::MAX);
@@ -226,6 +236,70 @@ impl<K: Eq + Hash, V> Cache<K, V> {
             Err(never) => match never {},
         }
     }
+
+    /// Synchronous counterpart to [`Self::remember`]: returns the cached value for `key` if present
+    /// and unexpired, or invokes `f` and caches the `Ok` value under the configured default TTL.
+    pub fn remember_sync<E>(&self, key: K, f: impl FnOnce() -> Result<V, E>) -> Result<V, E>
+    where
+        V: Clone,
+    {
+        if let Some(hit) = self.get(&key) {
+            return Ok(hit);
+        }
+        let start_gen = self.inner.generation.load(Ordering::Acquire);
+        let loaded = f()?;
+        let expires_at_ms = self.deadline(self.inner.default_ttl);
+        let mut entries = self.inner.entries.lock();
+        if self.inner.generation.load(Ordering::Acquire) == start_gen {
+            let _ = entries.insert(
+                key,
+                StoredEntry {
+                    value: loaded.clone(),
+                    expires_at_ms,
+                },
+            );
+        }
+        Ok(loaded)
+    }
+
+    /// Infallible synchronous counterpart to [`Self::remember_sync`].
+    pub fn remember_sync_infallible(&self, key: K, f: impl FnOnce() -> V) -> V
+    where
+        V: Clone,
+    {
+        match self.remember_sync(key, || Ok::<V, Infallible>(f())) {
+            Ok(val) => val,
+            Err(never) => match never {},
+        }
+    }
+
+    /// Atomically reads, inserts, updates, or removes the entry for `key` under the internal lock.
+    ///
+    /// Passes `&mut Option<V>` (`None` if absent or expired, `Some(val)` if present and live) to `f`.
+    /// When `f` leaves `Some(val)`, it is stored with the cache's configured default TTL; when `None`,
+    /// the key remains absent.
+    pub fn upsert_with<R>(&self, key: K, f: impl FnOnce(&mut Option<V>) -> R) -> R {
+        let now = self.inner.clock.now_ms();
+        let expires_at_ms = self.deadline(self.inner.default_ttl);
+        let mut entries = self.inner.entries.lock();
+        let existed = entries.peek(&key).is_some();
+        let existing = entries.remove(&key).and_then(|entry| {
+            if entry.expires_at_ms.is_some_and(|exp| exp <= now) {
+                None
+            } else {
+                Some(entry.value)
+            }
+        });
+        let mut slot = existing;
+        let out = f(&mut slot);
+        if let Some(value) = slot {
+            self.inner.generation.fetch_add(1, Ordering::AcqRel);
+            let _ = entries.insert(key, StoredEntry { value, expires_at_ms });
+        } else if existed {
+            self.inner.generation.fetch_add(1, Ordering::AcqRel);
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -303,5 +377,47 @@ mod tests {
 
         cache.put("fresh".to_owned(), "ok");
         assert_eq!(cache.get("fresh"), Some("ok"));
+    }
+
+    #[test]
+    fn cache_new_remember_sync_and_upsert_with_work_without_caller_mutex() {
+        let cache: Cache<String, u32> = Cache::new(4usize);
+        let mut calls = 0usize;
+        let v1 = cache
+            .remember_sync("a".to_owned(), || {
+                calls += 1;
+                Ok::<u32, &'static str>(10)
+            })
+            .unwrap();
+        let v2 = cache
+            .remember_sync("a".to_owned(), || {
+                calls += 1;
+                Ok::<u32, &'static str>(99)
+            })
+            .unwrap();
+        assert_eq!((v1, v2, calls), (10, 10, 1));
+
+        let err = cache.remember_sync("bad".to_owned(), || Err::<u32, _>("nope"));
+        assert_eq!(err, Err("nope"));
+        assert_eq!(cache.get("bad"), None);
+
+        let seq1 = cache.upsert_with("seq".to_owned(), |slot| {
+            let next = slot.unwrap_or(0) + 1;
+            *slot = Some(next);
+            next
+        });
+        let seq2 = cache.upsert_with("seq".to_owned(), |slot| {
+            let next = slot.unwrap_or(0) + 1;
+            *slot = Some(next);
+            next
+        });
+        assert_eq!((seq1, seq2), (1, 2));
+        assert_eq!(cache.get("seq"), Some(2));
+
+        // Clearing slot removes entry.
+        cache.upsert_with("seq".to_owned(), |slot| {
+            *slot = None;
+        });
+        assert_eq!(cache.get("seq"), None);
     }
 }

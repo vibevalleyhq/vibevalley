@@ -14,8 +14,10 @@ use serde::{Deserialize, Serialize};
 use vibevalley_core::error::refused as refuse;
 use vibevalley_git::{MergeCheck, Repo};
 use vibevalley_i18n::t;
+use vibevalley_kit::process::ProcessError;
 use vibevalley_kit::sync::KeyLock;
-use vibevalley_kit::task::spawn_blocking;
+use vibevalley_kit::task::{blocking, try_blocking};
+use vibevalley_kit::time::DurationExt;
 use vibevalley_protocol::{ApiError, BizCode, BranchCheck, BranchPublication, BranchPublicationState, PublishPlatform, PullRequestState, Secret, SubmitBranch};
 
 use crate::repo::{GitHubApiError, GitHubRest, TokenSource};
@@ -40,7 +42,7 @@ impl HostRunner {
     pub async fn run_async(&self, args: Vec<String>) -> Answer {
         match self {
             Self::Cli(tool) => {
-                let mut cmd = vibevalley_kit::process::command(tool).args(&args).timeout(Duration::from_secs(15));
+                let mut cmd = vibevalley_kit::process::command(tool).args(&args).timeout(15.seconds());
                 if *tool == "glab" {
                     cmd = cmd.env("GITLAB_HOST", "gitlab.com").env("GLAB_PROMPT_DISABLED", "1");
                 } else {
@@ -66,11 +68,7 @@ impl HostRunner {
             }
             Self::Custom(f) => {
                 let f = f.clone();
-                spawn_blocking(move || f(&args)).await.unwrap_or(Answer {
-                    ok: false,
-                    out: String::new(),
-                    missing: false,
-                })
+                blocking(move || f(&args)).await
             }
         }
     }
@@ -586,11 +584,11 @@ async fn run_project_check_script(cwd: &Path, limit: Duration) -> ScriptOutcome 
     } else {
         vibevalley_kit::process::command("sh").arg(&script)
     };
-    match cmd.cwd(cwd).env("PATH", path_with_local_bins(cwd)).timeout(limit).output().await {
-        Ok(o) if o.success() => ScriptOutcome::Passed,
-        Ok(o) => ScriptOutcome::Exited {
-            code: o.code().unwrap_or(-1),
-            output: format!("{}{}", o.stdout_lossy(), o.stderr_lossy()),
+    match cmd.cwd(cwd).env("PATH", path_with_local_bins(cwd)).timeout(limit).run_ok().await {
+        Ok(_) => ScriptOutcome::Passed,
+        Err(ProcessError::Failed { code, stdout, stderr, .. }) => ScriptOutcome::Exited {
+            code: code.unwrap_or(-1),
+            output: format!("{stdout}{stderr}"),
         },
         Err(e) if e.is_timeout() => ScriptOutcome::TimedOut(limit),
         Err(e) => ScriptOutcome::Failed(e.to_string()),
@@ -758,17 +756,19 @@ impl Publisher {
             return Err(refused("checkout root"));
         }
         let repo_root = repo.root().to_path_buf();
-        let key = spawn_blocking(move || {
-            let common = vibevalley_git::read::git_common_dir(&repo_root).map_err(|_| refused("git failed; checkout retained"))?;
-            let key = if common.file_name().is_some_and(|n| n == ".git") {
-                common.parent().unwrap_or(&common)
-            } else {
-                &common
-            };
-            Ok::<_, ApiError>(key.display().to_string())
-        })
-        .await
-        .map_err(|_| refused("git failed; checkout retained"))??;
+        let key = try_blocking(
+            move || {
+                let common = vibevalley_git::read::git_common_dir(&repo_root).map_err(|_| refused("git failed; checkout retained"))?;
+                let key = if common.file_name().is_some_and(|n| n == ".git") {
+                    common.parent().unwrap_or(&common)
+                } else {
+                    &common
+                };
+                Ok::<_, ApiError>(key.display().to_string())
+            },
+            || refused("git failed; checkout retained"),
+        )
+        .await?;
         let _held = self.serial.lock(key).await;
         self.publish_async(&repo, req).await
     }

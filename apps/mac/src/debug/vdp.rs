@@ -327,9 +327,11 @@ impl VdpDispatcher for GpuiVdpDispatcher {
                         },
                         #[cfg(feature = "shot")]
                         GpuiExecResult::PendingShellPng { image, width, height } => {
-                            let shot = vibevalley_kit::task::spawn_blocking(move || executor::encode_shell_png(image, width, height))
-                                .await
-                                .map_err(|e| VdpError::internal(format!("screenshot encode task failed: {e}")))??;
+                            let shot = vibevalley_kit::task::try_blocking(
+                                move || executor::encode_shell_png(image, width, height),
+                                || VdpError::internal("screenshot encode task cancelled"),
+                            )
+                            .await?;
                             serde_json::to_value(shot).map_err(|e| VdpError::internal(e.to_string()))
                         }
                     }

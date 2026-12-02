@@ -5,6 +5,7 @@ use std::time::Duration;
 use vibevalley_kit::core::{RetryPolicy, sleep_cancelable};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::task::Ticker;
+use vibevalley_kit::time::DurationExt;
 pub use vibevalley_protocol::HostAsrState as State;
 use vibevalley_protocol::{ApiError, BizCode, HostAsrPhase as Phase};
 #[cfg(test)]
@@ -288,8 +289,8 @@ fn is_retryable_asr_error(err: &ApiError) -> bool {
 async fn transcribe_chunk_with_retry(backend: &dyn AsrBackend, wav: Vec<u8>, abort: &CancellationToken, retry_base_ms: u64) -> Result<String, String> {
     let mut backoff = RetryPolicy::new(
         MAX_CHUNK_RETRIES,
-        Duration::from_millis(retry_base_ms),
-        Duration::from_millis(retry_base_ms.saturating_mul(1u64 << MAX_CHUNK_RETRIES)),
+        retry_base_ms.millis(),
+        retry_base_ms.saturating_mul(1u64 << MAX_CHUNK_RETRIES).millis(),
     )
     .backoff();
     loop {
@@ -328,21 +329,23 @@ async fn run(voice: SharedLiveVoice, stop_capture: CancellationToken, abort: Can
         Chunked(crate::audio::CaptureAudio),
         Stream(crate::audio::CaptureAudio, Box<dyn LiveVoiceLine>),
     }
-    let setup = vibevalley_kit::task::spawn_blocking(move || -> Result<Setup, String> {
-        if setup_stop.is_cancelled() || setup_abort.is_cancelled() {
-            return Ok(Setup::Cancelled);
-        }
-        let capture = crate::audio::reserve_capture()?;
-        if setup_stop.is_cancelled() || setup_abort.is_cancelled() {
-            return Ok(Setup::Cancelled);
-        }
-        match choose_route(setup_voice.as_ref())? {
-            RoutePlan::Chunked => Ok(Setup::Chunked(capture)),
-            RoutePlan::Stream(line) => Ok(Setup::Stream(capture, line)),
-        }
-    })
-    .await
-    .map_err(|e| format!("ASR setup task panicked: {e}"))??;
+    let setup = vibevalley_kit::task::try_blocking(
+        move || -> Result<Setup, String> {
+            if setup_stop.is_cancelled() || setup_abort.is_cancelled() {
+                return Ok(Setup::Cancelled);
+            }
+            let capture = crate::audio::reserve_capture()?;
+            if setup_stop.is_cancelled() || setup_abort.is_cancelled() {
+                return Ok(Setup::Cancelled);
+            }
+            match choose_route(setup_voice.as_ref())? {
+                RoutePlan::Chunked => Ok(Setup::Chunked(capture)),
+                RoutePlan::Stream(line) => Ok(Setup::Stream(capture, line)),
+            }
+        },
+        || "ASR setup task cancelled".into(),
+    )
+    .await?;
 
     match setup {
         Setup::Cancelled => Ok(()),

@@ -152,18 +152,14 @@ pub fn open_with_app(app_path: &Path, path: &Path) -> Result<(), String> {
     if !path.exists() {
         return Err(format!("path does not exist: {}", path.display()));
     }
-    let out = vibevalley_kit::rt::block_on(
+    vibevalley_kit::rt::block_on(
         vibevalley_kit::process::command("/usr/bin/open")
             .arg("-a")
             .arg(app_path)
             .arg(path)
             .timeout(OPEN_TIMEOUT)
-            .output(),
+            .run_ok(),
     )
     .map_err(|e| format!("failed to launch {}: {e}", app_path.display()))?;
-    if out.success() {
-        Ok(())
-    } else {
-        Err(format!("/usr/bin/open exited with {} for {}", out.status, app_path.display()))
-    }
+    Ok(())
 }

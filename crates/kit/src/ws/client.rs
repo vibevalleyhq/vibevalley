@@ -145,6 +145,11 @@ impl WsConnectBuilder {
         self.bearer(token.expose())
     }
 
+    /// Attaches an `Authorization: Bearer <token>` header from a trimmed [`Secret`] when non-empty.
+    pub fn bearer_secret(self, secret: &Secret) -> Self {
+        self.bearer(secret.expose().trim())
+    }
+
     /// Attaches an `Authorization: Bearer <token>` header when `token` is `Some` and non-empty.
     pub fn bearer_token_opt(self, token: Option<&Secret>) -> Self {
         match token {
@@ -267,6 +272,22 @@ impl WsStream {
             .map_err(|e| WsError::Transport(e.to_string()))
     }
 
+    pub async fn send_json<T: serde::Serialize + ?Sized>(&mut self, value: &T) -> Result<(), WsError> {
+        let text = serde_json::to_string(value).map_err(|e| WsError::Transport(e.to_string()))?;
+        self.send_text(text).await
+    }
+
+    pub async fn send_frame(&mut self, frame: WsFrame) -> Result<(), WsError> {
+        match frame {
+            WsFrame::Text(text) => self.send_text(text).await,
+            WsFrame::Binary(bytes) => self.send_binary(bytes).await,
+            WsFrame::Ping(payload) => self.send_ping(payload).await,
+            WsFrame::Pong(payload) => self.send_pong(payload).await,
+            WsFrame::Close(Some(cf)) => self.close_with(cf.code, cf.reason).await,
+            WsFrame::Close(None) => self.close().await,
+        }
+    }
+
     pub async fn close(&mut self) -> Result<(), WsError> {
         self.0.close(None).await.map_err(|e| WsError::Transport(e.to_string()))
     }
@@ -329,6 +350,22 @@ impl WsSender {
             .send(Message::Pong(payload.into().into()))
             .await
             .map_err(|e| WsError::Transport(e.to_string()))
+    }
+
+    pub async fn send_json<T: serde::Serialize + ?Sized>(&mut self, value: &T) -> Result<(), WsError> {
+        let text = serde_json::to_string(value).map_err(|e| WsError::Transport(e.to_string()))?;
+        self.send_text(text).await
+    }
+
+    pub async fn send_frame(&mut self, frame: WsFrame) -> Result<(), WsError> {
+        match frame {
+            WsFrame::Text(text) => self.send_text(text).await,
+            WsFrame::Binary(bytes) => self.send_binary(bytes).await,
+            WsFrame::Ping(payload) => self.send_ping(payload).await,
+            WsFrame::Pong(payload) => self.send_pong(payload).await,
+            WsFrame::Close(Some(cf)) => self.close_with(cf.code, cf.reason).await,
+            WsFrame::Close(None) => self.close().await,
+        }
     }
 
     pub async fn close(&mut self) -> Result<(), WsError> {

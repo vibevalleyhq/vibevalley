@@ -9,13 +9,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
-use vibevalley_kit::http::{Method, client as http_client};
+use vibevalley_kit::http::{HttpError, Method, client as http_client};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::sync::Snapshot;
 use vibevalley_kit::task::map_bounded;
-#[cfg(test)]
-use vibevalley_kit::task::spawn_blocking;
+use vibevalley_kit::time::DurationExt;
 use vibevalley_protocol::{GitHubAuthMode, GitHubStatus, PullRequestCapability, Secret};
 
 pub const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
@@ -130,6 +129,25 @@ impl GitHubApiError {
 
 const GITHUB_MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
 const GITHUB_MAX_LOG_BYTES: usize = 32 * 1024 * 1024;
+const GITHUB_HEADERS: [(&str, &str); 3] = [
+    ("accept", "application/vnd.github+json"),
+    ("user-agent", "vibevalley"),
+    ("x-github-api-version", "2022-11-28"),
+];
+
+fn map_github_http_error(err: HttpError) -> GitHubApiError {
+    match err {
+        HttpError::Status { status: 401, .. } => GitHubApiError::Unauthorized,
+        HttpError::Status { status: 403, .. } => GitHubApiError::Forbidden,
+        HttpError::Status { status: 404, .. } => GitHubApiError::NotFound,
+        HttpError::Status { status, body, .. } => {
+            let message = serde_json::from_str::<WireGithubError>(&body).map(|e| e.message).unwrap_or_default();
+            GitHubApiError::Http(status, message)
+        }
+        HttpError::Decode(_) => GitHubApiError::Decode,
+        other => GitHubApiError::Network(other.to_string()),
+    }
+}
 
 /// Direct GitHub REST API client backed by [`vibevalley_kit::http::client`].
 #[derive(Clone)]
@@ -167,57 +185,37 @@ impl GitHubRest {
         self.token().is_some()
     }
 
-    async fn send_bytes<B: Serialize + Sync>(
+    async fn send_json<B: Serialize + Sync, T: DeserializeOwned>(
         &self,
         method: Method,
         path: &str,
         query: &[(&str, &str)],
         body: Option<&B>,
-    ) -> Result<(u16, Vec<u8>), GitHubApiError> {
+    ) -> Result<T, GitHubApiError> {
         let token = self.token().ok_or(GitHubApiError::MissingToken)?;
         let url = format!("{}{}", self.api_base, path);
         let mut req = http_client()
             .request(method, &url)
             .query(query)
-            .timeout(Duration::from_secs(15))
+            .timeout(15.seconds())
             .bearer_auth(token.expose().trim())
-            .header("accept", "application/vnd.github+json")
-            .header("user-agent", "vibevalley")
-            .header("x-github-api-version", "2022-11-28");
+            .headers(GITHUB_HEADERS);
         if let Some(payload) = body {
             req = req.json(payload);
         }
-        let resp = req.send().await.map_err(|e| GitHubApiError::Network(e.to_string()))?;
-        let status = resp.status();
-        let bytes = resp
-            .bytes_bounded(GITHUB_MAX_JSON_BYTES)
-            .await
-            .map_err(|e| GitHubApiError::Network(e.to_string()))?;
-        match status {
-            200..=299 => Ok((status, bytes)),
-            401 => Err(GitHubApiError::Unauthorized),
-            403 => Err(GitHubApiError::Forbidden),
-            404 => Err(GitHubApiError::NotFound),
-            s => {
-                let message = serde_json::from_slice::<WireGithubError>(&bytes).map(|e| e.message).unwrap_or_default();
-                Err(GitHubApiError::Http(s, message))
-            }
-        }
+        req.send_json(GITHUB_MAX_JSON_BYTES).await.map_err(map_github_http_error)
     }
 
     pub async fn get_json<T: DeserializeOwned>(&self, path: &str, query: &[(&str, &str)]) -> Result<T, GitHubApiError> {
-        let (_, bytes) = self.send_bytes(Method::Get, path, query, Option::<&()>::None).await?;
-        serde_json::from_slice(&bytes).map_err(|_| GitHubApiError::Decode)
+        self.send_json(Method::Get, path, query, Option::<&()>::None).await
     }
 
     pub async fn post_json<B: Serialize + Sync, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, GitHubApiError> {
-        let (_, bytes) = self.send_bytes(Method::Post, path, &[], Some(body)).await?;
-        serde_json::from_slice(&bytes).map_err(|_| GitHubApiError::Decode)
+        self.send_json(Method::Post, path, &[], Some(body)).await
     }
 
     pub async fn put_json<B: Serialize + Sync, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, GitHubApiError> {
-        let (_, bytes) = self.send_bytes(Method::Put, path, &[], Some(body)).await?;
-        serde_json::from_slice(&bytes).map_err(|_| GitHubApiError::Decode)
+        self.send_json(Method::Put, path, &[], Some(body)).await
     }
 
     /// Fetches plain-text content (such as failed Actions job logs), following at most one redirect without leaking auth headers.
@@ -227,26 +225,17 @@ impl GitHubRest {
         let client = http_client();
         let resp = client
             .get(&url)
-            .timeout(Duration::from_secs(15))
+            .timeout(15.seconds())
             .bearer_auth(token.expose().trim())
-            .header("accept", "application/vnd.github+json")
-            .header("user-agent", "vibevalley")
-            .header("x-github-api-version", "2022-11-28")
+            .headers(GITHUB_HEADERS)
             .send()
             .await
             .ok()?;
         if resp.is_redirection() {
             let location = resp.header("location")?.to_string();
-            let redirected = client.get(&location).timeout(Duration::from_secs(15)).send().await.ok()?;
-            if !redirected.is_success() {
-                return None;
-            }
-            return redirected.text_bounded(GITHUB_MAX_LOG_BYTES).await.ok();
+            return client.get(&location).timeout(15.seconds()).send_text(GITHUB_MAX_LOG_BYTES).await.ok();
         }
-        if !resp.is_success() {
-            return None;
-        }
-        resp.text_bounded(GITHUB_MAX_LOG_BYTES).await.ok()
+        resp.ok_text_bounded(GITHUB_MAX_LOG_BYTES).await.ok()
     }
 }
 
@@ -279,16 +268,11 @@ impl GhProbe {
             Self::Custom(f) => {
                 let f = f.clone();
                 let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
-                spawn_blocking(move || {
+                vibevalley_kit::task::blocking(move || {
                     let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
                     f(&refs)
                 })
                 .await
-                .unwrap_or(Run {
-                    ok: false,
-                    out: String::new(),
-                    err: String::new(),
-                })
             }
         }
     }

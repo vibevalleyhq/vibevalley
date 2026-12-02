@@ -3,7 +3,6 @@
 //! own typed keys; the bridge holds them sealed, as one `Secret`.
 
 use std::future::Future;
-use std::num::NonZeroUsize;
 use std::pin::Pin;
 use std::time::Duration;
 
@@ -11,11 +10,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::TtlCache;
+use vibevalley_kit::cache::Cache;
 use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::task::{TaskGroup, Ticker};
-use vibevalley_kit::ws::{WsFrame, WsStream};
+use vibevalley_kit::time::DurationExt;
+use vibevalley_kit::ws::WsFrame;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 
 use crate::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
@@ -303,9 +302,7 @@ impl ConnectorHttp {
         headers: &[(&str, &str)],
         err: impl Fn(String) -> AppFailed,
     ) -> Result<T, AppFailed> {
-        let req = headers
-            .iter()
-            .fold(vibevalley_kit::http::client().post(url.as_ref()).json(body), |r, &(k, v)| r.header(k, v));
+        let req = vibevalley_kit::http::client().post(url.as_ref()).json(body).headers(headers.iter().copied());
         Self::send_json(req, err).await
     }
 
@@ -314,33 +311,27 @@ impl ConnectorHttp {
         headers: &[(&str, &str)],
         err: impl Fn(String) -> AppFailed,
     ) -> Result<T, AppFailed> {
-        let req = headers
-            .iter()
-            .fold(vibevalley_kit::http::client().get(url.as_ref()), |r, &(k, v)| r.header(k, v));
+        let req = vibevalley_kit::http::client().get(url.as_ref()).headers(headers.iter().copied());
         Self::send_json(req, err).await
     }
 }
 
-/// Caches one active credential-scoped token until 60 s before expiry via [`TtlCache`].
-pub(super) struct TokenCache(Mutex<TtlCache<String, String>>);
+/// Caches one active credential-scoped token until 60 s before expiry via [`Cache`].
+pub(super) struct TokenCache(Cache<String, String>);
 
 impl Default for TokenCache {
     fn default() -> Self {
-        Self(Mutex::new(TtlCache::new(
-            NonZeroUsize::new(1).expect("non-zero"),
-            Duration::from_secs(7140),
-            vibevalley_kit::time::system_clock(),
-        )))
+        Self(Cache::with_ttl(1, 7140.seconds()))
     }
 }
 
 impl TokenCache {
     pub(super) fn get(&self, of: &str) -> Option<String> {
-        self.0.lock().get(of).cloned()
+        self.0.get(of)
     }
 
     pub(super) fn put(&self, of: String, token: String, ttl_seconds: i64) {
-        self.0.lock().insert_with_ttl(of, token, Duration::from_secs((ttl_seconds - 60).max(0) as u64));
+        self.0.put_with_ttl(of, token, ((ttl_seconds - 60).max(0) as u64).seconds());
     }
 }
 
@@ -349,15 +340,6 @@ pub(super) struct WsStep {
     pub(super) inbound: Option<Inbound>,
     pub(super) reply: Option<WsFrame>,
     pub(super) start_heartbeat: Option<Duration>,
-}
-
-async fn send_ws_frame(ws: &mut WsStream, frame: WsFrame, on_err: &impl Fn(String) -> AppFailed) -> Result<(), AppFailed> {
-    let res = match frame {
-        WsFrame::Binary(b) => ws.send_binary(b).await,
-        WsFrame::Text(t) => ws.send_text(t).await,
-        _ => Ok(()),
-    };
-    res.map_err(|e| on_err(e.to_string()))
 }
 
 /// Shared WebSocket receive + periodic heartbeat loop for IM gateway adapters.
@@ -370,17 +352,18 @@ pub(super) async fn ws_heartbeat_loop<S>(
     mut heartbeat_frame: impl FnMut(&S) -> WsFrame,
     mut on_frame: impl FnMut(WsFrame, &mut S) -> Result<WsStep, AppFailed>,
 ) -> AppFailed {
-    let mut ws = match vibevalley_kit::ws::connect(url).connect().await {
+    let ws = match vibevalley_kit::ws::connect(url).connect().await {
         Ok(ws) => ws,
         Err(e) => return on_err(e.to_string()),
     };
+    let (writer, mut reader) = ws.into_actor(CancellationToken::new(), 16);
     let mut beat = initial_heartbeat.map(Ticker::periodic);
     loop {
         let frame = tokio::select! {
-            frame = ws.recv() => frame,
+            frame = reader.recv() => frame,
             _ = async { match beat.as_mut() { Some(b) => { b.tick().await; } None => std::future::pending().await } } => {
-                if let Err(e) = send_ws_frame(&mut ws, heartbeat_frame(&state), &on_err).await {
-                    return e;
+                if let Err(e) = writer.send_frame(heartbeat_frame(&state)).await {
+                    return on_err(e.to_string());
                 }
                 continue;
             }
@@ -400,9 +383,9 @@ pub(super) async fn ws_heartbeat_loop<S>(
             return e;
         }
         if let Some(reply) = step.reply
-            && let Err(e) = send_ws_frame(&mut ws, reply, &on_err).await
+            && let Err(e) = writer.send_frame(reply).await
         {
-            return e;
+            return on_err(e.to_string());
         }
         if let Some(dur) = step.start_heartbeat
             && beat.is_none()

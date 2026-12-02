@@ -11,7 +11,7 @@ use vibevalley_kit::core::Secret;
 use vibevalley_kit::http::{self as kit_http, HttpError, Method, SseDecoder as KitSseDecoder};
 use vibevalley_kit::net::outbound::{self, Fetch, FetchError, ReadError, read_max_until};
 use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::task::{spawn, spawn_blocking};
+use vibevalley_kit::task::{spawn, spawn_blocking, try_blocking};
 
 use super::connect::{LiveReader, LiveWriter, connect_async};
 use super::error::{ApiError, Error};
@@ -353,14 +353,15 @@ impl Moss {
                     .timeout(timeout)
                     .cancel(cancel.clone());
                 if let Some((content_type, mut reader)) = body {
-                    let bytes = spawn_blocking(move || {
-                        let mut buf = Vec::new();
-                        reader.read_to_end(&mut buf)?;
-                        Ok::<_, std::io::Error>(buf)
-                    })
-                    .await
-                    .map_err(|e| Error::Network(e.to_string()))?
-                    .map_err(|e| Error::Network(e.to_string()))?;
+                    let bytes = try_blocking(
+                        move || {
+                            let mut buf = Vec::new();
+                            reader.read_to_end(&mut buf).map_err(|e| Error::Network(e.to_string()))?;
+                            Ok(buf)
+                        },
+                        || Error::Network("reading request body was cancelled".into()),
+                    )
+                    .await?;
                     req = req.header("content-type", content_type).body_bytes(bytes);
                 }
                 req.send().await.map(RawResponse::Http).map_err(|e| map_http_err(e, 0, cancel))
@@ -429,14 +430,17 @@ fn json(body: &impl Serialize) -> (String, Box<dyn Read + Send>) {
 
 async fn read_fetch_body(mut body: Box<dyn Read + Send>, max: usize, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
     let cancel = cancel.clone();
-    spawn_blocking(move || read_max_until(&mut *body, max, || cancel.is_cancelled()))
-        .await
-        .map_err(|e| Error::Network(e.to_string()))?
-        .map_err(|e| match e {
-            ReadError::Aborted => Error::Cancelled,
-            ReadError::Io => Error::Network("reading the MOSS response failed".into()),
-            ReadError::TooLarge => Error::decode(format!("the MOSS response is over {max} bytes")),
-        })
+    try_blocking(
+        move || {
+            read_max_until(&mut *body, max, || cancel.is_cancelled()).map_err(|e| match e {
+                ReadError::Aborted => Error::Cancelled,
+                ReadError::Io => Error::Network("reading the MOSS response failed".into()),
+                ReadError::TooLarge => Error::decode(format!("the MOSS response is over {max} bytes")),
+            })
+        },
+        || Error::Network("reading the MOSS response was cancelled".into()),
+    )
+    .await
 }
 
 /// Streams decoded SSE items until `last` or the first error.

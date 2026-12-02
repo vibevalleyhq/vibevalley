@@ -6,11 +6,18 @@ use std::collections::{HashMap, HashSet};
 
 use sea_orm::sea_query::{Condition, Expr, Func, OnConflict, Order, Query, SubQueryStatement};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect, Update,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, ExprTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect,
+    Statement, Update,
 };
 use serde_json::{Value, json};
+use vibevalley_kit::db::engine::DbBackendKind;
+use vibevalley_kit::db::query::{CursorPage, FilterValue, QuerySpec, SqlParam};
 
 use super::PruneReport;
+use super::query::{
+    self, CONVERSATION_SCHEMA, DOCUMENT_SCHEMA, ENTRY_SCHEMA, EntityQuerySchema, SIGNAL_SCHEMA, SUBMISSION_SCHEMA, TASK_SCHEMA, conversation_field,
+    document_field, entry_field, signal_field, submission_field, task_field,
+};
 use crate::durable::entities::{durable_conversation, durable_document, durable_entry, durable_signal, durable_submission, durable_task};
 use crate::durable::{Conversation, Document, Entry, Error, Result, Signal, Submission, SubmissionStatus, Task, TaskStatus, WaitMode};
 
@@ -128,6 +135,84 @@ impl TryFrom<durable_signal::Model> for Signal {
     }
 }
 
+fn backend_kind(db_backend: DbBackend) -> Result<DbBackendKind> {
+    match db_backend {
+        DbBackend::Sqlite => Ok(DbBackendKind::Sqlite),
+        DbBackend::Postgres => Ok(DbBackendKind::Postgres),
+        other => Err(Error::Invalid(format!("unsupported SQL backend for durable query: {other:?}"))),
+    }
+}
+
+fn sql_param_to_value(param: SqlParam) -> sea_orm::Value {
+    match param {
+        SqlParam::Text(s) => sea_orm::Value::from(s),
+        SqlParam::Int(i) => sea_orm::Value::from(i),
+        SqlParam::Bool(b) => sea_orm::Value::from(b),
+        SqlParam::Null => sea_orm::Value::String(None),
+    }
+}
+
+async fn exec_sql_query<C, M, T, Conv, Lookup>(db: &C, schema: &EntityQuerySchema, spec: &QuerySpec, convert: Conv, lookup: Lookup) -> Result<CursorPage<T>>
+where
+    C: ConnectionTrait,
+    M: FromQueryResult,
+    Conv: Fn(M) -> Result<T>,
+    Lookup: Fn(&T, &'static str) -> FilterValue,
+{
+    let prepared = query::prepare_query(schema, spec)?;
+    let db_backend = db.get_database_backend();
+    let (built, needs_post_cursor_filter) = query::build_sql_query(schema, &prepared, backend_kind(db_backend)?)?;
+    let values: Vec<sea_orm::Value> = built.params.into_iter().map(sql_param_to_value).collect();
+    let stmt = Statement::from_sql_and_values(db_backend, built.sql, values);
+    let raw_rows = db.query_all_raw(stmt).await?;
+    let mut items = Vec::with_capacity(raw_rows.len());
+    for row in raw_rows {
+        let model = M::from_query_result(&row, "")?;
+        items.push(convert(model)?);
+    }
+    query::paginate_sql_rows(items, &prepared, lookup, needs_post_cursor_filter)
+}
+
+pub(crate) async fn query_documents<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Document>> {
+    exec_sql_query::<_, durable_document::Model, _, _, _>(db, &DOCUMENT_SCHEMA, spec, TryInto::try_into, document_field).await
+}
+
+pub(crate) async fn query_conversations<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Conversation>> {
+    exec_sql_query::<_, durable_conversation::Model, _, _, _>(db, &CONVERSATION_SCHEMA, spec, TryInto::try_into, conversation_field).await
+}
+
+pub(crate) async fn query_entries<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Entry>> {
+    exec_sql_query::<_, durable_entry::Model, _, _, _>(db, &ENTRY_SCHEMA, spec, TryInto::try_into, entry_field).await
+}
+
+pub(crate) async fn query_submissions<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Submission>> {
+    exec_sql_query::<_, durable_submission::Model, _, _, _>(db, &SUBMISSION_SCHEMA, spec, TryInto::try_into, submission_field).await
+}
+
+pub(crate) async fn query_tasks<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Task>> {
+    exec_sql_query::<_, durable_task::Model, _, _, _>(db, &TASK_SCHEMA, spec, TryInto::try_into, task_field).await
+}
+
+pub(crate) async fn query_signals<C: ConnectionTrait>(db: &C, spec: &QuerySpec) -> Result<CursorPage<Signal>> {
+    let page = exec_sql_query::<_, durable_signal::Model, _, _, _>(
+        db,
+        &SIGNAL_SCHEMA,
+        spec,
+        |model| {
+            let insert_seq = u64::try_from(model.insert_seq).unwrap_or(0);
+            let sig: Signal = model.try_into()?;
+            Ok((insert_seq, sig))
+        },
+        signal_field,
+    )
+    .await?;
+    Ok(CursorPage {
+        items: page.items.into_iter().map(|(_, s)| s).collect(),
+        next_cursor: page.next_cursor,
+        has_more: page.has_more,
+    })
+}
+
 pub(crate) async fn document<C: ConnectionTrait>(db: &C, scope: &str, id: &str, kind: &str) -> Result<Option<Document>> {
     durable_document::Entity::find_by_id((scope.to_owned(), id.to_owned(), kind.to_owned()))
         .one(db)
@@ -137,27 +222,11 @@ pub(crate) async fn document<C: ConnectionTrait>(db: &C, scope: &str, id: &str, 
 }
 
 pub(crate) async fn documents_by_kind<C: ConnectionTrait>(db: &C, scope: &str, kind: &str) -> Result<Vec<Document>> {
-    durable_document::Entity::find()
-        .filter(durable_document::Column::ScopeKind.eq(scope))
-        .filter(durable_document::Column::DocKind.eq(kind))
-        .order_by_asc(durable_document::Column::ScopeId)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    Ok(query_documents(db, &query::spec_documents_by_kind(scope, kind)).await?.items)
 }
 
 pub(crate) async fn documents_by_scope<C: ConnectionTrait>(db: &C, scope: &str, id: &str) -> Result<Vec<Document>> {
-    durable_document::Entity::find()
-        .filter(durable_document::Column::ScopeKind.eq(scope))
-        .filter(durable_document::Column::ScopeId.eq(id))
-        .order_by_asc(durable_document::Column::DocKind)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    Ok(query_documents(db, &query::spec_documents_by_scope(scope, id)).await?.items)
 }
 
 pub(crate) async fn put_document<C: ConnectionTrait>(db: &C, scope: &str, id: &str, kind: &str, state: &Value, now_ms: i64) -> Result<i64> {
@@ -200,51 +269,22 @@ pub(crate) async fn conversation<C: ConnectionTrait>(db: &C, id: &str) -> Result
 }
 
 pub(crate) async fn conversations<C: ConnectionTrait>(db: &C) -> Result<Vec<Conversation>> {
-    durable_conversation::Entity::find()
-        .order_by_asc(durable_conversation::Column::CreatedAtMs)
-        .order_by_asc(durable_conversation::Column::Id)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    Ok(query_conversations(db, &query::spec_conversations()).await?.items)
 }
 
 pub(crate) async fn conversations_by_owner_task<C: ConnectionTrait>(db: &C, owner_task_id: &str) -> Result<Vec<Conversation>> {
-    durable_conversation::Entity::find()
-        .filter(durable_conversation::Column::OwnerTaskId.eq(owner_task_id))
-        .order_by_asc(durable_conversation::Column::CreatedAtMs)
-        .order_by_asc(durable_conversation::Column::Id)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    Ok(query_conversations(db, &query::spec_conversations_by_owner_task(owner_task_id)).await?.items)
 }
 
 pub(crate) async fn entries_from<C: ConnectionTrait>(db: &C, conv: &str, from_seq: i64) -> Result<Vec<Entry>> {
-    durable_entry::Entity::find()
-        .filter(durable_entry::Column::ConversationId.eq(conv))
-        .filter(durable_entry::Column::Seq.gte(from_seq))
-        .order_by_asc(durable_entry::Column::Seq)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    Ok(query_entries(db, &query::spec_entries_from(conv, from_seq)).await?.items)
 }
 
 pub(crate) async fn entries_within<C: ConnectionTrait>(db: &C, conv: &str, first_seq: i64, last_seq: i64) -> Result<Vec<Entry>> {
-    durable_entry::Entity::find()
-        .filter(durable_entry::Column::ConversationId.eq(conv))
-        .filter(durable_entry::Column::Seq.gte(first_seq))
-        .filter(durable_entry::Column::Seq.lte(last_seq))
-        .order_by_asc(durable_entry::Column::Seq)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    if last_seq < first_seq {
+        return Ok(Vec::new());
+    }
+    Ok(query_entries(db, &query::spec_entries_within(conv, first_seq, last_seq)).await?.items)
 }
 
 pub(crate) async fn insert_conversation<C: ConnectionTrait>(db: &C, conv: &Conversation) -> Result<()> {
@@ -325,15 +365,7 @@ pub(crate) async fn submission_by_request<C: ConnectionTrait>(db: &C, conv: &str
 }
 
 pub(crate) async fn submissions<C: ConnectionTrait>(db: &C, conv: &str) -> Result<Vec<Submission>> {
-    durable_submission::Entity::find()
-        .filter(durable_submission::Column::ConversationId.eq(conv))
-        .order_by_asc(durable_submission::Column::CreatedAtMs)
-        .order_by_asc(durable_submission::Column::Id)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    Ok(query_submissions(db, &query::spec_submissions(conv)).await?.items)
 }
 
 pub(crate) async fn insert_submission<C: ConnectionTrait>(db: &C, sub: &Submission) -> Result<()> {
@@ -398,51 +430,19 @@ pub(crate) async fn task_by_dedup<C: ConnectionTrait>(db: &C, owner: &str, key: 
 }
 
 pub(crate) async fn tasks_by_conversation<C: ConnectionTrait>(db: &C, conv: &str) -> Result<Vec<Task>> {
-    durable_task::Entity::find()
-        .filter(durable_task::Column::ConversationId.eq(conv))
-        .order_by_asc(durable_task::Column::CreatedAtMs)
-        .order_by_asc(durable_task::Column::Id)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    Ok(query_tasks(db, &query::spec_tasks_by_conversation(conv)).await?.items)
 }
 
 pub(crate) async fn children<C: ConnectionTrait>(db: &C, owner: &str) -> Result<Vec<Task>> {
-    durable_task::Entity::find()
-        .filter(durable_task::Column::OwnerTaskId.eq(owner))
-        .order_by_asc(durable_task::Column::CreatedAtMs)
-        .order_by_asc(durable_task::Column::Id)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    Ok(query_tasks(db, &query::spec_children(owner)).await?.items)
 }
 
 pub(crate) async fn tasks_by_status<C: ConnectionTrait>(db: &C, status: TaskStatus) -> Result<Vec<Task>> {
-    durable_task::Entity::find()
-        .filter(durable_task::Column::Status.eq(status.as_str()))
-        .order_by_asc(durable_task::Column::CreatedAtMs)
-        .order_by_asc(durable_task::Column::Id)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    Ok(query_tasks(db, &query::spec_tasks_by_status(status)).await?.items)
 }
 
 pub(crate) async fn active_tasks<C: ConnectionTrait>(db: &C) -> Result<Vec<Task>> {
-    durable_task::Entity::find()
-        .filter(durable_task::Column::Status.ne(TaskStatus::Terminal.as_str()))
-        .order_by_asc(durable_task::Column::CreatedAtMs)
-        .order_by_asc(durable_task::Column::Id)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    Ok(query_tasks(db, &query::spec_active_tasks()).await?.items)
 }
 
 pub(crate) async fn insert_task<C: ConnectionTrait>(db: &C, t: &Task) -> Result<()> {
@@ -501,17 +501,7 @@ pub(crate) async fn update_task<C: ConnectionTrait>(db: &C, t: &Task, now_ms: i6
 }
 
 pub(crate) async fn signals<C: ConnectionTrait>(db: &C, task_id: &str, include_consumed: bool) -> Result<Vec<Signal>> {
-    let mut query = durable_signal::Entity::find().filter(durable_signal::Column::TaskId.eq(task_id));
-    if !include_consumed {
-        query = query.filter(durable_signal::Column::Consumed.eq(false));
-    }
-    query
-        .order_by_asc(durable_signal::Column::InsertSeq)
-        .all(db)
-        .await?
-        .into_iter()
-        .map(TryInto::try_into)
-        .collect()
+    Ok(query_signals(db, &query::spec_signals(task_id, include_consumed)).await?.items)
 }
 
 pub(crate) async fn signal_by_key<C: ConnectionTrait>(db: &C, task_id: &str, name: &str, key: &str) -> Result<Option<Signal>> {

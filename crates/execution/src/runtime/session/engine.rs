@@ -427,9 +427,9 @@ impl SessionEngine {
     /// read when the round ends.
     pub async fn report_async(&self, session: &str, report: &Report) -> Result<()> {
         let path = self.report_path(session);
-        let failed = |e: &dyn std::fmt::Display| RuntimeError::Other(format!("the report for {session}: {e}"));
-        let bytes = serde_json::to_vec(report).map_err(|e| failed(&e))?;
-        vibevalley_kit::fs::write_atomic(&path, &bytes).await.map_err(|e| failed(&e))
+        vibevalley_kit::fs::write_json_atomic(&path, report)
+            .await
+            .map_err(|e| RuntimeError::Other(format!("the report for {session}: {e}")))
     }
 
     /// Where helpers reach the farm's MCP door (`http://<addr>/mcp`); a helper

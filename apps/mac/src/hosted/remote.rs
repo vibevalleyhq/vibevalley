@@ -427,17 +427,13 @@ impl RemoteServer {
 
     async fn slice_snapshot_json_http(&self, slice: SliceKind) -> Arc<str> {
         let url = format!("{}/api/v1/slice/{}?once=1", self.base_url, slice.as_str());
-        let req = attach_headers(
+        let Ok(text) = attach_headers(
             self.client.get(&url).header("accept", "application/json").timeout(SNAPSHOT_TIMEOUT),
             &self.token,
-        );
-        let Ok(response) = req.send().await else {
-            return Arc::<str>::from("null");
-        };
-        if !response.is_success() {
-            return Arc::<str>::from("null");
-        }
-        let Ok(text) = response.text_bounded(MAX_REMOTE_BODY_BYTES).await else {
+        )
+        .send_text(MAX_REMOTE_BODY_BYTES)
+        .await
+        else {
             return Arc::<str>::from("null");
         };
         match serde_json::from_str::<Value>(&text) {

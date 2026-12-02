@@ -45,7 +45,7 @@ pub(super) async fn catalog_for_home(home: Option<&Path>) -> Cow<'static, SkillC
     let mut catalog = BUILTIN_SKILLS.clone();
     let user_dir = home.join("skills");
     if tokio::fs::try_exists(&user_dir).await.unwrap_or(false)
-        && let Ok(Ok(local)) = vibevalley_kit::task::spawn_blocking(move || SkillCatalog::from_directory("local", &user_dir)).await
+        && let Ok(local) = vibevalley_kit::task::blocking(move || SkillCatalog::from_directory("local", &user_dir)).await
     {
         catalog.merge(local);
     }

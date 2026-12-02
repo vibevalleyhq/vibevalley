@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use vibevalley_kit::http::{self as kit_http};
+use vibevalley_kit::http::{self as kit_http, HttpError};
+use vibevalley_kit::time::DurationExt;
 use vibevalley_protocol::home::AnnouncedServer;
 use vibevalley_protocol::{ApiErrorKind, BizCode, Envelope, Health, Next, Op, Preview, SliceKind, ops};
 
@@ -88,7 +89,7 @@ const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_JSON_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 
 pub(crate) fn build_http_client(server: &str) -> kit_http::Client {
-    let mut builder = kit_http::Client::builder().connect_timeout(Duration::from_secs(5));
+    let mut builder = kit_http::Client::builder().connect_timeout(5.seconds());
     if vibevalley_kit::net::is_loopback_url(server) {
         builder = builder.no_proxy();
     }
@@ -397,16 +398,13 @@ impl Client {
     /// Fetches raw response text from a `GET` endpoint.
     pub async fn get_text(&self, path: &str) -> Result<String, Failure> {
         let url = self.url(path);
-        let response = attach_headers(self.http.get(&url).header("accept", "application/json"), self.token.as_ref())
-            .send()
+        attach_headers(self.http.get(&url).header("accept", "application/json"), self.token.as_ref())
+            .send_text(MAX_JSON_RESPONSE_BYTES)
             .await
-            .map_err(|e| unreachable(&self.server, e))?;
-        let status = response.status();
-        let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.map_err(|e| unreachable(&self.server, e))?;
-        if status >= 300 {
-            return Err(failure_of(status, &text));
-        }
-        Ok(text)
+            .map_err(|err| match err {
+                HttpError::Status { status, body, .. } => failure_of(status, &body),
+                other => unreachable(&self.server, other),
+            })
     }
 
     /// Fetches raw JSON from a `GET` endpoint (e.g. `/api/v1/slice/<name>?once=1`).
@@ -442,13 +440,14 @@ impl Client {
         let mut response = attach_headers(self.http.get(&url), self.token.as_ref())
             .send()
             .await
-            .map_err(|e| unreachable(&self.server, e))?;
-        let status = response.status();
+            .map_err(|e| unreachable(&self.server, e))?
+            .ensure_success(MAX_JSON_RESPONSE_BYTES)
+            .await
+            .map_err(|err| match err {
+                HttpError::Status { status, body, .. } => failure_of(status, &body),
+                other => unreachable(&self.server, other),
+            })?;
         let content_type = response.header("content-type").map(ToString::to_string);
-        if status >= 300 {
-            let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.unwrap_or_default();
-            return Err(failure_of(status, &text));
-        }
         if let Some(len) = response.content_length()
             && len > MAX_DOWNLOAD_BYTES
         {
@@ -485,12 +484,13 @@ impl Client {
             let response = attach_headers(self.http.get(&url).header("accept", "text/event-stream"), self.token.as_ref())
                 .send()
                 .await
-                .map_err(|e| unreachable(&self.server, e))?;
-            let status = response.status();
-            if status != 200 {
-                let text = response.text_bounded(MAX_JSON_RESPONSE_BYTES).await.unwrap_or_default();
-                return Err(failure_of(status, &text));
-            }
+                .map_err(|e| unreachable(&self.server, e))?
+                .ensure_success(MAX_JSON_RESPONSE_BYTES)
+                .await
+                .map_err(|err| match err {
+                    HttpError::Status { status, body, .. } => failure_of(status, &body),
+                    other => unreachable(&self.server, other),
+                })?;
             let mut events = response.into_sse_stream();
             while let Some(ev) = events.next_event().await.map_err(|_| unreachable(&self.server, "stream ended"))? {
                 if !ev.data.is_empty() && !on(&ev.data).await? {

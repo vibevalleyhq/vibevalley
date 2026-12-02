@@ -1,14 +1,23 @@
-//! Deterministic `MemoryState` / `MemoryTx` model shared with `JsonlStorage`.
+//! Deterministic `MemoryState` / `MemoryTx` model and `MemoryStorage` backend shared with `JsonlStorage`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
+use futures_util::FutureExt as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
 use vibevalley_kit::sync::Mutex as SyncMutex;
 
-use super::live::DocKey;
-use super::{BoxFuture, StorageRead, StorageWrite};
-use crate::durable::{Conversation, Document, Entry, Error, Result, Signal, Submission, SubmissionStatus, Task, TaskStatus};
+use super::live::{DocKey, LiveHub};
+use super::query::{
+    self, CONVERSATION_SCHEMA, DOCUMENT_SCHEMA, ENTRY_SCHEMA, SIGNAL_SCHEMA, SUBMISSION_SCHEMA, TASK_SCHEMA, conversation_field, document_field, entry_field,
+    signal_field, submission_field, task_field,
+};
+use super::{BoxFuture, CursorPage, QuerySpec, ReadAsyncOp, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp};
+use crate::durable::{
+    CommitStats, Conversation, Document, DocumentEvent, Entry, Error, Result, Signal, Submission, SubmissionStatus, Task, TaskStatus, now_ms,
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
@@ -545,27 +554,11 @@ impl MemoryRead<'_> {
     }
 
     fn documents_by_kind(&self, scope: &str, kind: &str) -> Result<Vec<Document>> {
-        let mut docs: Vec<_> = self
-            .0
-            .documents
-            .iter()
-            .filter(|((sk, _, dk), _)| sk == scope && dk == kind)
-            .map(|(_, d)| d.clone())
-            .collect();
-        docs.sort_by(|a, b| a.scope_id.cmp(&b.scope_id));
-        Ok(docs)
+        Ok(self.query_documents(&query::spec_documents_by_kind(scope, kind))?.items)
     }
 
     fn documents_by_scope(&self, scope: &str, id: &str) -> Result<Vec<Document>> {
-        let mut docs: Vec<_> = self
-            .0
-            .documents
-            .iter()
-            .filter(|((sk, si, _), _)| sk == scope && si == id)
-            .map(|(_, d)| d.clone())
-            .collect();
-        docs.sort_by(|a, b| a.doc_kind.cmp(&b.doc_kind));
-        Ok(docs)
+        Ok(self.query_documents(&query::spec_documents_by_scope(scope, id))?.items)
     }
 
     fn conversation(&self, id: &str) -> Result<Option<Conversation>> {
@@ -573,32 +566,22 @@ impl MemoryRead<'_> {
     }
 
     fn conversations(&self) -> Result<Vec<Conversation>> {
-        let mut out: Vec<_> = self.0.conversations.values().cloned().collect();
-        out.sort_by(|a, b| a.created_at_ms.cmp(&b.created_at_ms).then_with(|| a.id.cmp(&b.id)));
-        Ok(out)
+        Ok(self.query_conversations(&query::spec_conversations())?.items)
     }
 
     fn conversations_by_owner_task(&self, owner_task_id: &str) -> Result<Vec<Conversation>> {
-        let mut out: Vec<_> = self.0.conversations.values().filter(|c| c.owner_task_id == owner_task_id).cloned().collect();
-        out.sort_by(|a, b| a.created_at_ms.cmp(&b.created_at_ms).then_with(|| a.id.cmp(&b.id)));
-        Ok(out)
+        Ok(self.query_conversations(&query::spec_conversations_by_owner_task(owner_task_id))?.items)
     }
 
     fn entries_from(&self, conv: &str, from_seq: i64) -> Result<Vec<Entry>> {
-        let Some(map) = self.0.entries.get(conv) else {
-            return Ok(Vec::new());
-        };
-        Ok(map.range(from_seq..).map(|(_, e)| e.clone()).collect())
+        Ok(self.query_entries(&query::spec_entries_from(conv, from_seq))?.items)
     }
 
     fn entries_within(&self, conv: &str, first_seq: i64, last_seq: i64) -> Result<Vec<Entry>> {
         if last_seq < first_seq {
             return Ok(Vec::new());
         }
-        let Some(map) = self.0.entries.get(conv) else {
-            return Ok(Vec::new());
-        };
-        Ok(map.range(first_seq..=last_seq).map(|(_, e)| e.clone()).collect())
+        Ok(self.query_entries(&query::spec_entries_within(conv, first_seq, last_seq))?.items)
     }
 
     fn submission(&self, id: &str) -> Result<Option<Submission>> {
@@ -613,9 +596,7 @@ impl MemoryRead<'_> {
     }
 
     fn submissions(&self, conv: &str) -> Result<Vec<Submission>> {
-        let mut out: Vec<_> = self.0.submissions.values().filter(|s| s.conversation_id == conv).cloned().collect();
-        out.sort_by(|a, b| a.created_at_ms.cmp(&b.created_at_ms).then_with(|| a.id.cmp(&b.id)));
-        Ok(out)
+        Ok(self.query_submissions(&query::spec_submissions(conv))?.items)
     }
 
     fn task(&self, id: &str) -> Result<Option<Task>> {
@@ -633,38 +614,23 @@ impl MemoryRead<'_> {
     }
 
     fn tasks_by_conversation(&self, conv: &str) -> Result<Vec<Task>> {
-        let mut out: Vec<_> = self.0.tasks.values().filter(|t| t.conversation_id == conv).cloned().collect();
-        out.sort_by(|a, b| a.created_at_ms.cmp(&b.created_at_ms).then_with(|| a.id.cmp(&b.id)));
-        Ok(out)
+        Ok(self.query_tasks(&query::spec_tasks_by_conversation(conv))?.items)
     }
 
     fn children(&self, owner: &str) -> Result<Vec<Task>> {
-        let mut out: Vec<_> = self.0.tasks.values().filter(|t| t.owner_task_id == owner).cloned().collect();
-        out.sort_by(|a, b| a.created_at_ms.cmp(&b.created_at_ms).then_with(|| a.id.cmp(&b.id)));
-        Ok(out)
+        Ok(self.query_tasks(&query::spec_children(owner))?.items)
     }
 
     fn tasks_by_status(&self, status: TaskStatus) -> Result<Vec<Task>> {
-        let mut out: Vec<_> = self.0.tasks.values().filter(|t| t.status == status).cloned().collect();
-        out.sort_by(|a, b| a.created_at_ms.cmp(&b.created_at_ms).then_with(|| a.id.cmp(&b.id)));
-        Ok(out)
+        Ok(self.query_tasks(&query::spec_tasks_by_status(status))?.items)
     }
 
     fn active_tasks(&self) -> Result<Vec<Task>> {
-        let mut out: Vec<_> = self.0.tasks.values().filter(|t| t.status != TaskStatus::Terminal).cloned().collect();
-        out.sort_by(|a, b| a.created_at_ms.cmp(&b.created_at_ms).then_with(|| a.id.cmp(&b.id)));
-        Ok(out)
+        Ok(self.query_tasks(&query::spec_active_tasks())?.items)
     }
 
     fn signals(&self, task_id: &str, include_consumed: bool) -> Result<Vec<Signal>> {
-        let mut out: Vec<_> = self
-            .0
-            .signals
-            .iter()
-            .filter(|(_, s)| s.task_id == task_id && (!s.consumed || include_consumed))
-            .collect();
-        out.sort_by_key(|(seq, _)| *seq);
-        Ok(out.into_iter().map(|(_, s)| s.clone()).collect())
+        Ok(self.query_signals(&query::spec_signals(task_id, include_consumed))?.items)
     }
 
     fn signal_by_key(&self, task_id: &str, name: &str, key: &str) -> Result<Option<Signal>> {
@@ -677,6 +643,36 @@ impl MemoryRead<'_> {
             .get(&(task_id.into(), name.into(), key.into()))
             .and_then(|&idx| self.0.signals.get(idx))
             .map(|(_, s)| s.clone()))
+    }
+
+    fn query_documents(&self, spec: &QuerySpec) -> Result<CursorPage<Document>> {
+        query::eval_memory_query(self.0.documents.values().cloned(), &DOCUMENT_SCHEMA, spec, document_field)
+    }
+
+    fn query_conversations(&self, spec: &QuerySpec) -> Result<CursorPage<Conversation>> {
+        query::eval_memory_query(self.0.conversations.values().cloned(), &CONVERSATION_SCHEMA, spec, conversation_field)
+    }
+
+    fn query_entries(&self, spec: &QuerySpec) -> Result<CursorPage<Entry>> {
+        let rows = self.0.entries.values().flat_map(|map| map.values().cloned());
+        query::eval_memory_query(rows, &ENTRY_SCHEMA, spec, entry_field)
+    }
+
+    fn query_submissions(&self, spec: &QuerySpec) -> Result<CursorPage<Submission>> {
+        query::eval_memory_query(self.0.submissions.values().cloned(), &SUBMISSION_SCHEMA, spec, submission_field)
+    }
+
+    fn query_tasks(&self, spec: &QuerySpec) -> Result<CursorPage<Task>> {
+        query::eval_memory_query(self.0.tasks.values().cloned(), &TASK_SCHEMA, spec, task_field)
+    }
+
+    fn query_signals(&self, spec: &QuerySpec) -> Result<CursorPage<Signal>> {
+        let page = query::eval_memory_query(self.0.signals.iter().cloned(), &SIGNAL_SCHEMA, spec, signal_field)?;
+        Ok(CursorPage {
+            items: page.items.into_iter().map(|(_, s)| s).collect(),
+            next_cursor: page.next_cursor,
+            has_more: page.has_more,
+        })
     }
 }
 
@@ -737,6 +733,24 @@ impl StorageRead for MemoryRead<'_> {
     }
     fn signal_by_key_async<'a>(&'a self, task_id: &'a str, name: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Signal>>> {
         Box::pin(std::future::ready(self.signal_by_key(task_id, name, key)))
+    }
+    fn query_documents<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Document>>> {
+        Box::pin(std::future::ready(self.query_documents(spec)))
+    }
+    fn query_conversations<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Conversation>>> {
+        Box::pin(std::future::ready(self.query_conversations(spec)))
+    }
+    fn query_entries<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Entry>>> {
+        Box::pin(std::future::ready(self.query_entries(spec)))
+    }
+    fn query_submissions<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Submission>>> {
+        Box::pin(std::future::ready(self.query_submissions(spec)))
+    }
+    fn query_tasks<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Task>>> {
+        Box::pin(std::future::ready(self.query_tasks(spec)))
+    }
+    fn query_signals<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Signal>>> {
+        Box::pin(std::future::ready(self.query_signals(spec)))
     }
 }
 
@@ -834,6 +848,24 @@ impl StorageRead for MemoryTx<'_> {
     }
     fn signal_by_key_async<'a>(&'a self, task_id: &'a str, name: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Signal>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).signal_by_key(task_id, name, key)))
+    }
+    fn query_documents<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Document>>> {
+        Box::pin(std::future::ready(MemoryRead(&self.state.lock()).query_documents(spec)))
+    }
+    fn query_conversations<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Conversation>>> {
+        Box::pin(std::future::ready(MemoryRead(&self.state.lock()).query_conversations(spec)))
+    }
+    fn query_entries<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Entry>>> {
+        Box::pin(std::future::ready(MemoryRead(&self.state.lock()).query_entries(spec)))
+    }
+    fn query_submissions<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Submission>>> {
+        Box::pin(std::future::ready(MemoryRead(&self.state.lock()).query_submissions(spec)))
+    }
+    fn query_tasks<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Task>>> {
+        Box::pin(std::future::ready(MemoryRead(&self.state.lock()).query_tasks(spec)))
+    }
+    fn query_signals<'a>(&'a self, spec: &'a QuerySpec) -> BoxFuture<'a, Result<CursorPage<Signal>>> {
+        Box::pin(std::future::ready(MemoryRead(&self.state.lock()).query_signals(spec)))
     }
 }
 
@@ -1021,5 +1053,104 @@ impl StorageWrite for MemoryTx<'_> {
     }
     fn consume_first_signal_async<'a>(&'a self, task_id: &'a str, name: &'a str, now_ms: i64) -> BoxFuture<'a, Result<Option<Signal>>> {
         Box::pin(std::future::ready(self.consume_first_signal(task_id, name, now_ms)))
+    }
+}
+
+struct MemoryInner {
+    state: AsyncMutex<MemoryState>,
+    hub: LiveHub,
+}
+
+/// Pure in-memory `StorageBackend` backed by `MemoryState` with ACID rollback and pub/sub.
+#[derive(Clone)]
+pub struct MemoryStorage(Arc<MemoryInner>);
+
+impl Default for MemoryStorage {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MemoryStorage {
+    pub fn new() -> Self {
+        Self::with_clock(now_ms)
+    }
+
+    pub fn with_clock(clock: impl Fn() -> i64 + Send + Sync + 'static) -> Self {
+        Self(Arc::new(MemoryInner {
+            state: AsyncMutex::new(MemoryState::default()),
+            hub: LiveHub::new(Arc::new(clock)),
+        }))
+    }
+}
+
+impl StorageBackend for MemoryStorage {
+    fn kind(&self) -> &'static str {
+        "memory"
+    }
+
+    fn now_ms(&self) -> i64 {
+        self.0.hub.now_ms()
+    }
+
+    fn read_dyn_async<'a>(&'a self, op: &'a mut dyn ReadAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let state = self.0.state.lock().await;
+            if self.0.hub.is_closed() {
+                return Err(Error::Closed);
+            }
+            let reader = MemoryRead(&state);
+            op.call(&reader).await
+        })
+    }
+
+    fn write_dyn_async<'a>(&'a self, op: &'a mut dyn WriteAsyncOp<'a>) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let mut state = self.0.state.lock().await;
+            if self.0.hub.is_closed() {
+                return Err(Error::Closed);
+            }
+            self.0.hub.record_request();
+            let now = self.0.hub.now_ms();
+            let staging = MemoryTx::new(&mut state, false);
+            let outcome = std::panic::AssertUnwindSafe(op.call(&staging, &staging, None, now)).catch_unwind().await;
+            match outcome {
+                Ok(Ok(write_outcome)) => {
+                    drop(staging);
+                    self.0.hub.record_commit_and_publish(write_outcome.events, write_outcome.tasks_changed);
+                    Ok(())
+                }
+                Ok(Err(err)) => {
+                    staging.rollback();
+                    self.0.hub.record_failure();
+                    Err(err)
+                }
+                Err(panic) => {
+                    staging.rollback();
+                    self.0.hub.record_failure();
+                    drop(state);
+                    std::panic::resume_unwind(panic)
+                }
+            }
+        })
+    }
+
+    fn stats(&self) -> CommitStats {
+        self.0.hub.stats()
+    }
+
+    fn subscribe_documents(&self) -> Result<mpsc::UnboundedReceiver<DocumentEvent>> {
+        self.0.hub.subscribe_documents()
+    }
+
+    fn subscribe_tasks(&self) -> Result<mpsc::Receiver<()>> {
+        self.0.hub.subscribe_tasks()
+    }
+
+    fn close(&self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move {
+            self.0.hub.mark_closed();
+            Ok(())
+        })
     }
 }

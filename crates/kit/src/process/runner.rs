@@ -54,6 +54,18 @@ impl ProcessOutput {
     }
 }
 
+fn format_exit_code(code: Option<i32>) -> String {
+    match code {
+        Some(c) => c.to_string(),
+        None => "signal".to_owned(),
+    }
+}
+
+fn format_stderr(stderr: &str) -> String {
+    let trimmed = stderr.trim();
+    if trimmed.is_empty() { String::new() } else { format!(": {trimmed}") }
+}
+
 /// Errors produced when spawning or awaiting a [`CommandBuilder`] subprocess.
 #[derive(Debug, thiserror::Error)]
 pub enum ProcessError {
@@ -73,6 +85,13 @@ pub enum ProcessError {
     Timeout { program: String, duration: Duration },
     #[error("subprocess `{program}` cancelled")]
     Cancelled { program: String },
+    #[error("subprocess `{program}` failed (exit {}){}", format_exit_code(*code), format_stderr(stderr))]
+    Failed {
+        program: String,
+        code: Option<i32>,
+        stderr: String,
+        stdout: String,
+    },
 }
 
 impl ProcessError {
@@ -84,6 +103,10 @@ impl ProcessError {
         matches!(self, Self::Cancelled { .. })
     }
 
+    pub fn is_failed(&self) -> bool {
+        matches!(self, Self::Failed { .. })
+    }
+
     pub fn is_not_found(&self) -> bool {
         self.io_kind() == Some(std::io::ErrorKind::NotFound)
     }
@@ -91,7 +114,7 @@ impl ProcessError {
     pub fn io_kind(&self) -> Option<std::io::ErrorKind> {
         match self {
             Self::Spawn { source, .. } | Self::Io { source, .. } => Some(source.kind()),
-            Self::Timeout { .. } | Self::Cancelled { .. } => None,
+            Self::Timeout { .. } | Self::Cancelled { .. } | Self::Failed { .. } => None,
         }
     }
 }
@@ -325,6 +348,27 @@ impl CommandBuilder {
         }
         outcome
     }
+
+    /// Runs the subprocess and returns `Err(ProcessError::Failed)` if the exit status is non-zero.
+    pub async fn run_ok(self) -> Result<ProcessOutput, ProcessError> {
+        let program = self.program.to_string_lossy().into_owned();
+        let out = self.output().await?;
+        if out.success() {
+            Ok(out)
+        } else {
+            Err(ProcessError::Failed {
+                program,
+                code: out.code(),
+                stderr: out.stderr_lossy(),
+                stdout: out.stdout_lossy(),
+            })
+        }
+    }
+
+    /// Runs the subprocess, checks exit status, and returns lossy UTF-8 stdout.
+    pub async fn stdout_ok(self) -> Result<String, ProcessError> {
+        Ok(self.run_ok().await?.stdout_lossy())
+    }
 }
 
 async fn read_bounded_optional<R: AsyncRead + Unpin>(pipe: Option<R>, max_bytes: usize) -> (Vec<u8>, bool) {
@@ -405,5 +449,27 @@ mod tests {
 
         let missing = command("/definitely/missing/vibevalley-kit-bin").status().await.unwrap_err();
         assert!(missing.is_not_found());
+
+        // run_ok / stdout_ok succeed on exit 0 and return ProcessError::Failed on non-zero exit.
+        let ok_stdout = command("sh").args(["-c", "printf 'hello ok'"]).stdout_ok().await.unwrap();
+        assert_eq!(ok_stdout, "hello ok");
+
+        let failed = command("sh")
+            .args(["-c", "printf 'out'; printf 'bad stuff\\n' >&2; exit 7"])
+            .run_ok()
+            .await
+            .unwrap_err();
+        assert!(failed.is_failed());
+        let msg = failed.to_string();
+        assert!(msg.contains("exit 7"), "unexpected message: {msg}");
+        assert!(msg.contains("bad stuff"), "unexpected message: {msg}");
+        match failed {
+            ProcessError::Failed { code, stdout, stderr, .. } => {
+                assert_eq!(code, Some(7));
+                assert_eq!(stdout, "out");
+                assert_eq!(stderr, "bad stuff\n");
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
     }
 }

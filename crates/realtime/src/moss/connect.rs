@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use vibevalley_kit::core::Secret;
 use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::time::DurationExt;
 use vibevalley_kit::ws::{WsError, WsFrame, WsReceiver, WsSender};
 
 use super::error::{ApiError, Error};
@@ -59,7 +60,7 @@ pub struct LiveReader(WsReceiver);
 /// Opens `url` with the key in the `Authorization` header; MOSS refuses keys in the query.
 pub async fn connect_async(url: &str, key: &Secret, cancel: &CancellationToken) -> Result<(LiveWriter, LiveReader), Error> {
     let socket = vibevalley_kit::ws::connect(url)
-        .bearer_token(key)
+        .bearer_secret(key)
         .timeout(CONNECT_TIMEOUT)
         .cancel(cancel)
         .connect()
@@ -95,7 +96,7 @@ impl LiveWriter {
     }
 
     pub async fn close_async(mut self) {
-        let _ = vibevalley_kit::task::timeout(Duration::from_millis(500), self.0.close()).await;
+        let _ = vibevalley_kit::task::timeout(500.millis(), self.0.close()).await;
     }
 }
 

@@ -342,7 +342,7 @@ async fn fetch_public_bytes(fetcher: &Arc<dyn Fetch>, start_url: &str, accept: &
         }
         let media_type = resp.media_type();
         let mut body = resp.body;
-        let Ok(Ok(bytes)) = vibevalley_kit::task::spawn_blocking(move || read_max(&mut *body, MAX_BODY_BYTES)).await else {
+        let Ok(bytes) = vibevalley_kit::task::blocking(move || read_max(&mut *body, MAX_BODY_BYTES)).await else {
             return Ok(None);
         };
         return Ok(Some(FetchPayload {

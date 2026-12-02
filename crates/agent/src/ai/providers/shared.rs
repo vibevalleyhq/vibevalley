@@ -1,9 +1,9 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::Value;
-use vibevalley_kit::core::resilience::{RetryPolicy, sleep_cancelable};
+use vibevalley_kit::core::resilience::RetryPolicy;
 use vibevalley_kit::http::{Client, HttpError, Response, SseDriveError, SseEvent};
+use vibevalley_kit::time::DurationExt;
 
 use crate::ai::stream::CancelToken;
 use crate::{BrainError, Result};
@@ -11,7 +11,7 @@ use crate::{BrainError, Result};
 pub(crate) const ERROR_BODY_MAX_BYTES: usize = 512 * 1024;
 
 pub(crate) fn build_http_client() -> Client {
-    Client::builder().timeout(Duration::from_secs(600)).build().expect("kit::http model client")
+    Client::builder().timeout(600.seconds()).build().expect("kit::http model client")
 }
 
 pub(crate) struct ProviderBase {
@@ -39,53 +39,25 @@ impl ProviderBase {
     }
 
     pub(crate) async fn post_sse(&self, cancel: &CancelToken, url: &str, headers: &[(&str, &str)], body: &Value) -> Result<Response> {
-        let mut backoff = self.retry.backoff();
-        loop {
-            if cancel.is_cancelled() {
-                return Err(BrainError::Cancelled);
-            }
-            let mut req = self.client.post(url).header("Accept", "text/event-stream").cancel(cancel.token());
-            for (name, val) in headers {
-                req = req.header(*name, *val);
-            }
-            let response = match req.json(body).send().await {
-                Ok(r) => r,
-                Err(HttpError::Cancelled) => return Err(BrainError::Cancelled),
-                Err(err) => {
-                    let network = BrainError::Network(err.to_string());
-                    if err.is_retryable()
-                        && let Some(delay) = backoff.next()
-                    {
-                        if !sleep_cancelable(delay, cancel.token()).await {
-                            return Err(BrainError::Cancelled);
-                        }
-                        continue;
-                    }
-                    return Err(network);
-                }
-            };
-            let status = response.status();
-            let retry_after = response.retry_after();
-            if status >= 400 {
-                let text = match response.text_bounded(ERROR_BODY_MAX_BYTES).await {
-                    Ok(t) => t,
-                    Err(HttpError::Cancelled) => return Err(BrainError::Cancelled),
-                    Err(_) if cancel.is_cancelled() => return Err(BrainError::Cancelled),
-                    Err(_) => String::new(),
-                };
-                let err = classify_http_error(status, &text);
-                if RetryPolicy::is_retryable_status(status)
-                    && let Some(default_delay) = backoff.next()
-                {
-                    let delay = RetryPolicy::resolve_delay(default_delay, retry_after);
-                    if !sleep_cancelable(delay, cancel.token()).await {
-                        return Err(BrainError::Cancelled);
-                    }
-                    continue;
-                }
-                return Err(err);
-            }
-            return Ok(response);
+        let resp = match self
+            .client
+            .post(url)
+            .header("Accept", "text/event-stream")
+            .headers(headers.iter().copied())
+            .cancel(cancel.token())
+            .json(body)
+            .retry(self.retry)
+            .send()
+            .await
+        {
+            Ok(resp) => resp.ensure_success(ERROR_BODY_MAX_BYTES).await,
+            Err(err) => Err(err),
+        };
+        match resp {
+            Ok(r) => Ok(r),
+            Err(HttpError::Cancelled) => Err(BrainError::Cancelled),
+            Err(HttpError::Status { status, body, .. }) => Err(classify_http_error(status, &body)),
+            Err(err) => Err(BrainError::Network(err.to_string())),
         }
     }
 }

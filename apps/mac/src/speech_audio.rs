@@ -40,10 +40,7 @@ pub fn start(streams: SharedSpeechStreams, id: &str) -> Result<State, String> {
             problem: None,
         },
         |claim, cancel| async move {
-            let reserved = vibevalley_kit::task::spawn_blocking(crate::audio::reserve_output)
-                .await
-                .map_err(|e| e.to_string())
-                .and_then(|r| r);
+            let reserved = vibevalley_kit::task::try_blocking(crate::audio::reserve_output, || "audio reserve task cancelled".into()).await;
             match reserved {
                 Ok(lease) => {
                     let outcome = play(claim, cancel.abort, &mut Native, || {

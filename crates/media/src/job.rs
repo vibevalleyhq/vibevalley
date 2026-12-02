@@ -12,12 +12,12 @@ use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, OwnedSemaphorePermit, Semaphore, broadcast};
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::LruCache;
+use vibevalley_kit::cache::Cache;
 use vibevalley_kit::net::outbound::{Fetch, Request, public_https};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::{Mutex, MutexGuard};
 use vibevalley_kit::task::Ticker;
-use vibevalley_kit::task::spawn_blocking;
+use vibevalley_kit::task::try_blocking;
 use vibevalley_protocol::{
     ATTACHMENT_MAX, ApiError, Attachment, BizCode, Caller, IMAGE_MODELS, JsNumber, MediaAudioFormat, MediaAudioJob, MediaAudioMetadata,
     MediaAudioMetadataSource, MediaAudioResult, MediaCleanup, MediaImageJob, MediaImageRequest, MediaInputKind, MediaInputReference, MediaInputRequest,
@@ -115,7 +115,7 @@ struct Running {
 /// Manages media generation, transcription, and understanding jobs.
 pub struct Media {
     pub(super) host: Arc<dyn MediaHost>,
-    held: Mutex<LruCache<String, Held>>,
+    held: Cache<String, Held>,
     runs: Mutex<HashMap<String, Running>>,
     semaphores: KindSemaphores,
     scheduling: AsyncMutex<()>,
@@ -140,7 +140,7 @@ impl Media {
             moss: Moss { fetch: host.http() },
             download: host.download(),
             host,
-            held: Mutex::new(LruCache::new(HELD_CACHE_CAP)),
+            held: Cache::new(HELD_CACHE_CAP),
             runs: Mutex::default(),
             semaphores: KindSemaphores::new(),
             scheduling: AsyncMutex::new(()),
@@ -329,7 +329,7 @@ impl Media {
     }
 
     pub(super) fn hold(&self, id: &str, held: Held) {
-        self.held.lock().insert(id.to_string(), held);
+        self.held.put(id.to_string(), held);
     }
 
     pub async fn image_async(&self, request: MediaImageRequest, source: MediaSource) -> Result<MediaImageJob, ApiError> {
@@ -496,7 +496,7 @@ impl Media {
 
     async fn generate_async(self: &Arc<Self>, r: Record, stop: &Stop) {
         let id = r.id().to_string();
-        let held = self.held.lock().remove(&id);
+        let held = self.held.forget(&id);
         let first = r.initial_work_phase();
         if !matches!(self.change_async(&id, &[Phase::Queued], |r| r.phase = first).await, Ok(true)) {
             return;
@@ -746,15 +746,17 @@ impl Media {
         let kind_check = kind.clone();
         let max_bytes = spec.max_bytes;
         let require_exact_size = spec.require_exact_size;
-        let validated = spawn_blocking(move || -> Result<T, String> {
-            let bytes = vendor::read_max(&mut response.body, max_bytes, Some(&stop_read)).map_err(|e| format!("{e:?}"))?;
-            if require_exact_size && (declared.is_some_and(|n| n != bytes.len()) || bytes.is_empty()) {
-                return Err("size".into());
-            }
-            validate(bytes, &kind_check)
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        let validated = try_blocking(
+            move || -> Result<T, String> {
+                let bytes = vendor::read_max(&mut response.body, max_bytes, Some(&stop_read)).map_err(|e| format!("{e:?}"))?;
+                if require_exact_size && (declared.is_some_and(|n| n != bytes.len()) || bytes.is_empty()) {
+                    return Err("size".into());
+                }
+                validate(bytes, &kind_check)
+            },
+            || "blocking task cancelled".into(),
+        )
+        .await?;
         Ok((kind, validated))
     }
 
@@ -1111,7 +1113,7 @@ impl Media {
             if moved && unsent {
                 self.host.release_input_pins(id.to_string()).await?;
             }
-            self.held.lock().remove(id);
+            self.held.forget(id);
             self.stop_run(id);
             self.schedule_async().await;
             self.settle_async(id).await;

@@ -10,7 +10,7 @@ use url::Url;
 use super::fetch::decode_html_entities;
 use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
 use crate::ai::CancelToken;
-use vibevalley_kit::cache::{self, Cache};
+use vibevalley_kit::cache::Cache;
 use vibevalley_kit::http::{Client, HttpError, RequestBuilder};
 use vibevalley_oar::BoxFuture;
 
@@ -121,7 +121,7 @@ impl WebSearchTool {
         let client = Client::builder().timeout(SEARCH_TIMEOUT).build().expect("kit::http WebSearchTool");
         Self {
             resolver,
-            cache: cache::store(SEARCH_CACHE_CAPACITY, SEARCH_CACHE_TTL),
+            cache: Cache::with_ttl(SEARCH_CACHE_CAPACITY, SEARCH_CACHE_TTL),
             client,
         }
     }
@@ -220,22 +220,12 @@ impl WebSearchTool {
         }
     }
 
-    async fn send_cancellable(&self, req: RequestBuilder, cancel: &CancelToken) -> Result<(u16, String), String> {
-        let resp = match req.cancel(cancel.token()).send().await {
-            Ok(resp) => resp,
-            Err(HttpError::Cancelled) => return Err("aborted by the user".into()),
-            Err(err) => return Err(format!("search request failed: {err}")),
-        };
-        let status = resp.status();
-        let body = match resp.text_bounded(SEARCH_MAX_BODY_BYTES).await {
-            Ok(text) => text,
-            Err(HttpError::Cancelled) => return Err("aborted by the user".into()),
-            Err(err) => return Err(format!("search response read failed: {err}")),
-        };
-        if status >= 400 {
-            return Err(format!("search HTTP {status}: {body}"));
-        }
-        Ok((status, body))
+    async fn send_cancellable(&self, req: RequestBuilder, cancel: &CancelToken) -> Result<String, String> {
+        req.cancel(cancel.token()).send_text(SEARCH_MAX_BODY_BYTES).await.map_err(|err| match err {
+            HttpError::Cancelled => "aborted by the user".into(),
+            HttpError::Status { status, body, .. } => format!("search HTTP {status}: {body}"),
+            other => format!("search request failed: {other}"),
+        })
     }
 
     async fn search_tavily(&self, base_url: &str, key: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
@@ -246,7 +236,7 @@ impl WebSearchTool {
             "max_results": limit,
             "search_depth": "basic"
         });
-        let (_, text) = self.send_cancellable(self.client.post(&url).json(&body), cancel).await?;
+        let text = self.send_cancellable(self.client.post(&url).json(&body), cancel).await?;
         let val: Value = serde_json::from_str(&text).map_err(|e| format!("invalid Tavily JSON: {e}"))?;
         Ok(parse_json_results(val.get("results"), &["title"], &["url"], &["content", "snippet"], limit))
     }
@@ -258,7 +248,7 @@ impl WebSearchTool {
             "numResults": limit,
             "contents": { "text": true }
         });
-        let (_, text) = self
+        let text = self
             .send_cancellable(self.client.post(&url).header("x-api-key", key).json(&body), cancel)
             .await?;
         let val: Value = serde_json::from_str(&text).map_err(|e| format!("invalid Exa JSON: {e}"))?;
@@ -267,7 +257,7 @@ impl WebSearchTool {
 
     async fn search_brave(&self, base_url: &str, key: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
         let count_str = limit.to_string();
-        let (_, text) = self
+        let text = self
             .send_cancellable(
                 self.client
                     .get(format!("{base_url}/res/v1/web/search"))
@@ -294,7 +284,7 @@ impl WebSearchTool {
             "count": limit,
             "summary": true
         });
-        let (_, text) = self.send_cancellable(self.client.post(&url).bearer_auth(key).json(&body), cancel).await?;
+        let text = self.send_cancellable(self.client.post(&url).bearer_auth(key).json(&body), cancel).await?;
         let val: Value = serde_json::from_str(&text).map_err(|e| format!("invalid Bocha JSON: {e}"))?;
         let array = val.pointer("/data/webPages/value").or_else(|| val.get("results"));
         Ok(parse_json_results(
@@ -307,7 +297,7 @@ impl WebSearchTool {
     }
 
     async fn search_searxng(&self, base_url: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
-        let (_, text) = self
+        let text = self
             .send_cancellable(
                 self.client
                     .get(format!("{base_url}/search"))
@@ -321,7 +311,7 @@ impl WebSearchTool {
     }
 
     async fn search_duckduckgo(&self, base_url: &str, query: &str, limit: usize, cancel: &CancelToken) -> Result<Vec<SearchResultItem>, String> {
-        let (_, html) = self
+        let html = self
             .send_cancellable(
                 self.client
                     .get(format!("{base_url}/html/"))

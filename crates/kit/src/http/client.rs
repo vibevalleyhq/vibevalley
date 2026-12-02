@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::sse::{SseDriveError, SseEvent, SseStream, drive_sse_events, drive_sse_lines};
 use crate::core::Secret;
-use crate::core::resilience::parse_retry_after;
+use crate::core::resilience::{RetryPolicy, parse_retry_after, sleep_cancelable};
 use crate::core::secret::global_redactor;
 pub use crate::net::outbound::install_tls;
 use crate::process::IntoCancelToken;
@@ -18,6 +18,10 @@ use crate::process::IntoCancelToken;
 fn scrub(raw: String) -> String {
     let mut count = 0;
     global_redactor().redact_owned(raw, &mut count)
+}
+
+fn format_status_body(body: &str) -> String {
+    if body.is_empty() { String::new() } else { format!(": {body}") }
 }
 
 /// HTTP verb used by [`Client::request`].
@@ -57,6 +61,8 @@ pub enum HttpError {
     BodyTooLarge { max_bytes: usize },
     #[error("failed to decode HTTP payload: {0}")]
     Decode(String),
+    #[error("HTTP {status}{}", format_status_body(body))]
+    Status { status: u16, body: String, retry_after: Option<Duration> },
     #[error("{message}")]
     Transport { message: String, retryable: bool },
 }
@@ -88,9 +94,24 @@ impl HttpError {
         matches!(self, Self::Redirect(_))
     }
 
+    pub fn status_code(&self) -> Option<u16> {
+        match self {
+            Self::Status { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
+
+    pub fn retry_after(&self) -> Option<Duration> {
+        match self {
+            Self::Status { retry_after, .. } => *retry_after,
+            _ => None,
+        }
+    }
+
     pub fn is_retryable(&self) -> bool {
         match self {
             Self::Timeout => true,
+            Self::Status { status, .. } => RetryPolicy::is_retryable_status(*status),
             Self::Transport { retryable, .. } => *retryable,
             Self::Cancelled | Self::Redirect(_) | Self::BodyTooLarge { .. } | Self::Decode(_) => false,
         }
@@ -215,6 +236,7 @@ impl Client {
             body: None,
             timeout: None,
             cancel: None,
+            retry: None,
         }
     }
 
@@ -248,7 +270,13 @@ enum RequestPayload {
     Json(Result<Vec<u8>, String>),
 }
 
-/// Fluent outbound HTTP request builder supporting cancellation, secrets, query pairs, and JSON bodies.
+#[derive(Clone, Copy)]
+struct RetryConfig {
+    policy: RetryPolicy,
+    retry_status: fn(u16) -> bool,
+}
+
+/// Fluent outbound HTTP request builder supporting cancellation, retries, secrets, query pairs, and JSON bodies.
 pub struct RequestBuilder {
     client: reqwest::Client,
     method: reqwest::Method,
@@ -258,11 +286,19 @@ pub struct RequestBuilder {
     body: Option<RequestPayload>,
     timeout: Option<Duration>,
     cancel: Option<CancellationToken>,
+    retry: Option<RetryConfig>,
 }
 
 impl RequestBuilder {
     pub fn header(mut self, name: impl AsRef<str>, value: impl AsRef<str>) -> Self {
         self.headers.push((name.as_ref().to_owned(), value.as_ref().to_owned()));
+        self
+    }
+
+    pub fn headers<K: AsRef<str>, V: AsRef<str>>(mut self, pairs: impl IntoIterator<Item = (K, V)>) -> Self {
+        for (k, v) in pairs {
+            self.headers.push((k.as_ref().to_owned(), v.as_ref().to_owned()));
+        }
         self
     }
 
@@ -310,57 +346,145 @@ impl RequestBuilder {
         self
     }
 
+    /// Retries retryable transport errors and 408/429/500/502/503/504 responses, honoring `Retry-After` and cancellation.
+    pub fn retry(mut self, policy: RetryPolicy) -> Self {
+        self.retry = Some(RetryConfig {
+            policy,
+            retry_status: RetryPolicy::is_retryable_status,
+        });
+        self
+    }
+
+    /// Retries retryable transport errors and statuses matching `retry_status`, honoring `Retry-After` and cancellation.
+    pub fn retry_on(mut self, policy: RetryPolicy, retry_status: fn(u16) -> bool) -> Self {
+        self.retry = Some(RetryConfig { policy, retry_status });
+        self
+    }
+
+    fn resolve_url(&self) -> Result<String, HttpError> {
+        if self.query_pairs.is_empty() {
+            return Ok(self.url.clone());
+        }
+        let mut parsed = url::Url::parse(&self.url).map_err(|e| HttpError::Transport {
+            message: scrub(format!("invalid request URL: {e}")),
+            retryable: false,
+        })?;
+        parsed.query_pairs_mut().extend_pairs(&self.query_pairs);
+        Ok(parsed.into())
+    }
+
+    fn build_reqwest(&self, final_url: &str, body_bytes: Option<Vec<u8>>, is_json: bool) -> reqwest::RequestBuilder {
+        let mut req = self.client.request(self.method.clone(), final_url);
+        if let Some(timeout) = self.timeout {
+            req = req.timeout(timeout);
+        }
+        let has_content_type = self.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
+        for (k, v) in &self.headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        if is_json && !has_content_type {
+            req = req.header("content-type", "application/json");
+        }
+        if let Some(bytes) = body_bytes {
+            req = req.body(bytes);
+        }
+        req
+    }
+
+    async fn send_once(req: reqwest::RequestBuilder, cancel: Option<&CancellationToken>) -> Result<reqwest::Response, HttpError> {
+        match cancel {
+            Some(token) => tokio::select! {
+                biased;
+                () = token.cancelled() => Err(HttpError::Cancelled),
+                res = req.send() => res.map_err(HttpError::from_reqwest),
+            },
+            None => req.send().await.map_err(HttpError::from_reqwest),
+        }
+    }
+
+    async fn sleep_backoff(delay: Duration, cancel: Option<&CancellationToken>) -> bool {
+        match cancel {
+            Some(token) => sleep_cancelable(delay, token).await,
+            None => {
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+                true
+            }
+        }
+    }
+
     pub async fn send(self) -> Result<Response, HttpError> {
         if self.cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
             return Err(HttpError::Cancelled);
         }
 
-        let final_url = if self.query_pairs.is_empty() {
-            self.url
-        } else {
-            let mut parsed = url::Url::parse(&self.url).map_err(|e| HttpError::Transport {
-                message: scrub(format!("invalid request URL: {e}")),
-                retryable: false,
-            })?;
-            parsed.query_pairs_mut().extend_pairs(&self.query_pairs);
-            parsed.into()
+        let final_url = self.resolve_url()?;
+        let (body_bytes, is_json) = match &self.body {
+            Some(RequestPayload::Json(Ok(bytes))) => (Some(bytes.as_slice()), true),
+            Some(RequestPayload::Json(Err(msg))) => return Err(HttpError::Decode(msg.clone())),
+            Some(RequestPayload::Bytes(bytes)) => (Some(bytes.as_slice()), false),
+            None => (None, false),
         };
 
-        let mut req = self.client.request(self.method, &final_url);
-        if let Some(timeout) = self.timeout {
-            req = req.timeout(timeout);
-        }
-        let has_content_type = self.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
-        for (k, v) in self.headers {
-            req = req.header(k, v);
-        }
-        match self.body {
-            Some(RequestPayload::Json(Ok(bytes))) => {
-                if !has_content_type {
-                    req = req.header("content-type", "application/json");
+        let Some(cfg) = self.retry else {
+            let owned_body = body_bytes.map(<[u8]>::to_vec);
+            let req = self.build_reqwest(&final_url, owned_body, is_json);
+            let resp = Self::send_once(req, self.cancel.as_ref()).await?;
+            return Ok(Response {
+                inner: resp,
+                cancel: self.cancel,
+            });
+        };
+
+        let mut backoff = cfg.policy.backoff();
+        loop {
+            if self.cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
+                return Err(HttpError::Cancelled);
+            }
+            let req = self.build_reqwest(&final_url, body_bytes.map(<[u8]>::to_vec), is_json);
+            match Self::send_once(req, self.cancel.as_ref()).await {
+                Ok(resp) => {
+                    let status = resp.status().as_u16();
+                    if (cfg.retry_status)(status)
+                        && let Some(base_delay) = backoff.next()
+                    {
+                        let retry_after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(parse_retry_after);
+                        drop(resp);
+                        let delay = RetryPolicy::resolve_delay(base_delay, retry_after);
+                        if !Self::sleep_backoff(delay, self.cancel.as_ref()).await {
+                            return Err(HttpError::Cancelled);
+                        }
+                        continue;
+                    }
+                    return Ok(Response {
+                        inner: resp,
+                        cancel: self.cancel,
+                    });
                 }
-                req = req.body(bytes);
+                Err(err) => {
+                    if err.is_retryable()
+                        && let Some(delay) = backoff.next()
+                    {
+                        if !Self::sleep_backoff(delay, self.cancel.as_ref()).await {
+                            return Err(HttpError::Cancelled);
+                        }
+                        continue;
+                    }
+                    return Err(err);
+                }
             }
-            Some(RequestPayload::Json(Err(msg))) => return Err(HttpError::Decode(msg)),
-            Some(RequestPayload::Bytes(bytes)) => {
-                req = req.body(bytes);
-            }
-            None => {}
         }
+    }
 
-        let resp = match &self.cancel {
-            Some(token) => tokio::select! {
-                biased;
-                () = token.cancelled() => return Err(HttpError::Cancelled),
-                res = req.send() => res.map_err(HttpError::from_reqwest)?,
-            },
-            None => req.send().await.map_err(HttpError::from_reqwest)?,
-        };
+    /// Sends the request, enforces a 2xx response, and decodes a bounded JSON body.
+    pub async fn send_json<T: DeserializeOwned>(self, max_bytes: usize) -> Result<T, HttpError> {
+        self.send().await?.ok_json_bounded(max_bytes).await
+    }
 
-        Ok(Response {
-            inner: resp,
-            cancel: self.cancel,
-        })
+    /// Sends the request, enforces a 2xx response, and reads a bounded UTF-8 text body.
+    pub async fn send_text(self, max_bytes: usize) -> Result<String, HttpError> {
+        self.send().await?.ok_text_bounded(max_bytes).await
     }
 }
 
@@ -481,6 +605,28 @@ impl Response {
     pub async fn json_bounded<T: DeserializeOwned>(self, max_bytes: usize) -> Result<T, HttpError> {
         let bytes = self.bytes_bounded(max_bytes).await?;
         serde_json::from_slice::<T>(&bytes).map_err(|e| HttpError::Decode(scrub(e.to_string())))
+    }
+
+    /// Returns `Ok(self)` if status is 2xx, otherwise reads up to `max_err_bytes` and returns [`HttpError::Status`].
+    pub async fn ensure_success(self, max_err_bytes: usize) -> Result<Self, HttpError> {
+        if self.is_success() {
+            return Ok(self);
+        }
+        let status = self.status();
+        let retry_after = self.retry_after();
+        let bytes = self.bytes_prefix(max_err_bytes).await.unwrap_or_default();
+        let body = scrub(String::from_utf8_lossy(&bytes).trim().to_owned());
+        Err(HttpError::Status { status, body, retry_after })
+    }
+
+    /// Enforces a 2xx status, then reads and deserializes a JSON response body bounded to `max_bytes`.
+    pub async fn ok_json_bounded<T: DeserializeOwned>(self, max_bytes: usize) -> Result<T, HttpError> {
+        self.ensure_success(max_bytes).await?.json_bounded(max_bytes).await
+    }
+
+    /// Enforces a 2xx status, then reads a UTF-8 text response body bounded to `max_bytes`.
+    pub async fn ok_text_bounded(self, max_bytes: usize) -> Result<String, HttpError> {
+        self.ensure_success(max_bytes).await?.text_bounded(max_bytes).await
     }
 
     /// Streams UTF-8-safe SSE lines until EOF, cancellation, or `on_line` returning `Ok(true)`.
@@ -606,6 +752,64 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(lines, vec!["data: 你好世界", "data: [DONE]"]);
+
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn retry_headers_ensure_success_and_send_json_work_end_to_end() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            // Attempt 1: 503 retryable
+            let (mut s1, _) = listener.accept().await.unwrap();
+            let n = s1.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]);
+            assert!(req.to_ascii_lowercase().contains("x-one: 1"));
+            assert!(req.to_ascii_lowercase().contains("x-two: 2"));
+            s1.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbusy")
+                .await
+                .unwrap();
+            let _ = s1.shutdown().await;
+
+            // Attempt 2: 200 OK JSON
+            let (mut s2, _) = listener.accept().await.unwrap();
+            let _ = s2.read(&mut buf).await.unwrap();
+            let body = br#"{"ok":true}"#;
+            let hdr = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            s2.write_all(hdr.as_bytes()).await.unwrap();
+            s2.write_all(body).await.unwrap();
+            let _ = s2.shutdown().await;
+
+            // Non-retryable 404 -> HttpError::Status
+            let (mut s3, _) = listener.accept().await.unwrap();
+            let _ = s3.read(&mut buf).await.unwrap();
+            s3.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 7\r\nConnection: close\r\n\r\nmissing")
+                .await
+                .unwrap();
+            let _ = s3.shutdown().await;
+        });
+
+        let http = loopback_client();
+        let policy = RetryPolicy::new(2, Duration::from_millis(5), Duration::from_millis(10));
+        let echoed: EchoResp = http
+            .get(format!("http://{addr}/retry"))
+            .headers([("X-One", "1"), ("X-Two", "2")])
+            .retry(policy)
+            .send_json(1024)
+            .await
+            .unwrap();
+        assert_eq!(echoed, EchoResp { ok: true });
+
+        let err = http.get(format!("http://{addr}/missing")).retry(policy).send_text(1024).await.unwrap_err();
+        assert_eq!(err.status_code(), Some(404));
+        assert!(!err.is_retryable());
+        assert_eq!(err.to_string(), "HTTP 404: missing");
 
         server.await.unwrap();
     }
