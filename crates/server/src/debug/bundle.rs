@@ -26,7 +26,7 @@ pub struct BundlePayloads {
     pub crashes_json: String,
 }
 
-pub async fn export_bundle_async(
+pub async fn export_bundle(
     home: &Path,
     now_ms: i64,
     redactor: &Redactor,

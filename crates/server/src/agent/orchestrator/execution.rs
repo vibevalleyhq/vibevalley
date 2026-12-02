@@ -66,7 +66,7 @@ impl BrainProvider for Bound {
                 channel: o.chat.default_channel(),
                 ..Default::default()
             });
-            Ok(Some(Arc::new(o.brain_at_async(conv, &Arc::new(Snapshot::new(route)), provider).await)))
+            Ok(Some(Arc::new(o.brain_at(conv, &Arc::new(Snapshot::new(route)), provider).await)))
         })
     }
 
@@ -256,7 +256,7 @@ impl Execution {
         self.harness.store()
     }
 
-    pub(super) async fn approvals_async(&self, conversation: Option<&str>) -> std::result::Result<Vec<SessionApproval>, ApiError> {
+    pub(super) async fn approvals(&self, conversation: Option<&str>) -> std::result::Result<Vec<SessionApproval>, ApiError> {
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct PendingApproval {
@@ -312,7 +312,7 @@ impl Execution {
             .map_err(approval_error)
     }
 
-    pub(super) async fn resolve_approval_async(&self, input: SessionApprovalResolveInput) -> std::result::Result<(), ApiError> {
+    pub(super) async fn resolve_approval(&self, input: SessionApprovalResolveInput) -> std::result::Result<(), ApiError> {
         if [&input.id, &input.task_id, &input.tool_call_id].iter().any(|id| id.trim().is_empty()) {
             return Err(ApiError::new(BizCode::InvalidInput, "id, taskId and toolCallId must be nonempty"));
         }
@@ -331,7 +331,7 @@ impl Execution {
         .map_err(approval_error)
     }
 
-    pub(super) async fn enqueue_async(&self, profile: &str, input: &Input) -> Result<()> {
+    pub(super) async fn enqueue(&self, profile: &str, input: &Input) -> Result<()> {
         let request = input
             .messages
             .last()
@@ -356,7 +356,7 @@ impl Execution {
             .await
     }
 
-    pub(super) async fn has_inputs_async(&self, id: &str) -> Result<bool> {
+    pub(super) async fn has_inputs(&self, id: &str) -> Result<bool> {
         let inbox = format!("inbox:{id}");
         self.store()
             .read_with_async(inbox, |tx, inbox| {
@@ -371,7 +371,7 @@ impl Execution {
             .await
     }
 
-    pub(super) async fn batch_async(&self, profile: &str) -> Result<Vec<(String, Input)>> {
+    pub(super) async fn batch(&self, profile: &str) -> Result<Vec<(String, Input)>> {
         let inbox = format!("inbox:{profile}");
         self.store()
             .read_with_async(inbox, |tx, inbox| {
@@ -417,10 +417,10 @@ impl Execution {
             })
             .await?;
         let stopped = serde_json::to_value(StoppedPayload { error: "stopped" })?;
-        self.finish_inputs_async(&ids, false, &stopped).await
+        self.finish_inputs(&ids, false, &stopped).await
     }
 
-    pub(super) async fn finish_inputs_async(&self, ids: &[String], ok: bool, result: &Value) -> Result<()> {
+    pub(super) async fn finish_inputs(&self, ids: &[String], ok: bool, result: &Value) -> Result<()> {
         let ids = ids.to_vec();
         let result = result.clone();
         self.store()
@@ -436,16 +436,16 @@ impl Execution {
             .await
     }
 
-    pub(super) async fn run_async(&self, run: &mut dyn RunSink, input: TurnInput<'_>) -> vibevalley_agent::Result<TurnOutcome> {
+    pub(super) async fn run(&self, run: &mut dyn RunSink, input: TurnInput<'_>) -> vibevalley_agent::Result<TurnOutcome> {
         let id = run.me_id().to_owned();
         let (send, mut events) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
         self.bound.listeners.lock().insert(id.clone(), send);
-        let result = self.dispatch_async(run, &input, &mut events).await;
+        let result = self.dispatch(run, &input, &mut events).await;
         self.bound.listeners.lock().remove(&id);
         result.map_err(|e| BrainError::Store(e.to_string()))
     }
 
-    async fn dispatch_async(&self, run: &mut dyn RunSink, input: &TurnInput<'_>, events: &mut mpsc::Receiver<AgentEvent>) -> Result<TurnOutcome> {
+    async fn dispatch(&self, run: &mut dyn RunSink, input: &TurnInput<'_>, events: &mut mpsc::Receiver<AgentEvent>) -> Result<TurnOutcome> {
         let conv = run.me_id().to_owned();
         let turn = format!("turn:{}", input.requests[0]);
         let brain = self
@@ -526,8 +526,8 @@ impl Execution {
                 })
                 .await?;
         }
-        self.publish_async(run, &task).await?;
-        self.finish_inputs_async(input.requests, ok, &payload).await?;
+        self.publish(run, &task).await?;
+        self.finish_inputs(input.requests, ok, &payload).await?;
         if ok {
             Ok(TurnOutcome::Completed)
         } else if task.terminal_reason == "aborted" {
@@ -537,7 +537,7 @@ impl Execution {
         }
     }
 
-    async fn publish_async(&self, run: &dyn RunSink, task: &Task) -> Result<()> {
+    async fn publish(&self, run: &dyn RunSink, task: &Task) -> Result<()> {
         let conv = task.conversation_id.clone();
         let task_id = task.id.clone();
         let replies = self
@@ -577,7 +577,7 @@ impl Execution {
         Ok(())
     }
 
-    pub(super) async fn entries_async(&self, profile: &str) -> Result<Vec<EvalEntry>> {
+    pub(super) async fn entries(&self, profile: &str) -> Result<Vec<EvalEntry>> {
         let conv = profile.to_owned();
         self.store()
             .read_with_async(conv, |tx, conv| {
@@ -617,7 +617,7 @@ impl Execution {
             .await
     }
 
-    pub(super) async fn latest_compaction_async(&self, conv: &str) -> Result<Option<(i64, String)>> {
+    pub(super) async fn latest_compaction(&self, conv: &str) -> Result<Option<(i64, String)>> {
         let conv = conv.to_owned();
         self.store()
             .read_with_async(conv, |tx, conv| {

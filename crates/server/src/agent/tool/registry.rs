@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use vibevalley_protocol::{Issue, Session};
 
+use super::replies::replies;
 use crate::agent::mcp::Resource;
 use crate::agent::memory::Memory;
 use crate::agent::profile::{Profile, text};
@@ -116,7 +117,7 @@ impl ToolRegistry {
             return w.name;
         }
         match issue.assigned_agent() {
-            Some(vibevalley_protocol::DEFAULT_ORCHESTRATOR) => "助手".into(),
+            Some(vibevalley_protocol::DEFAULT_ORCHESTRATOR) => replies().registry.orchestrator_name.clone(),
             Some(a) => self.profile.agent(a).map(|p| p.name).unwrap_or_default(),
             None => String::new(),
         }
@@ -127,7 +128,7 @@ impl ToolRegistry {
     }
 
     /// Every helper on the farm.
-    pub async fn roster_async(&self) -> Vec<Session> {
+    pub async fn roster(&self) -> Vec<Session> {
         self.ctx
             .service
             .session
@@ -139,7 +140,7 @@ impl ToolRegistry {
             .collect()
     }
 
-    pub async fn session_line_async(&self, h: &Session) -> String {
+    pub async fn session_line(&self, h: &Session) -> String {
         text::session_line(h, self.ctx.now(), self.number_of(h).await)
     }
 

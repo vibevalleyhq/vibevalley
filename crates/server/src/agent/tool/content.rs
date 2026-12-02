@@ -16,6 +16,7 @@ use vibevalley_protocol::{
 };
 
 use super::registry::{ToolRegistry, Who};
+use super::replies::{render, replies};
 use super::shared::{
     EmptyArgs, EntityLinkCreateArgs, LooseIdArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate,
     base_run_agent_column, base_upsert_row, base_view, base_view_mutate, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block,
@@ -110,12 +111,13 @@ json_op!(job_download(f, _who, a: LooseIdArgs) => f.note.media.retry_download_as
 pub(super) async fn library_list(f: &ToolRegistry, _who: &Who, req: LibraryListRequest) -> Result<String, String> {
     let items = f.note.library.list_async(&req).await.tool_msg()?;
     if items.is_empty() {
-        return Ok("素材库里没有这样的文件。".into());
+        return Ok(replies().content.library_empty.clone());
     }
     json_string(&items)
 }
 
 pub(super) async fn library_add(f: &ToolRegistry, who: &Who, req: LibraryAddRequest) -> Result<String, String> {
+    let c = &replies().content;
     let by = match who {
         Who::Orchestrator(here) => AddedBy::Agent {
             agent: here.agent.clone(),
@@ -128,8 +130,13 @@ pub(super) async fn library_add(f: &ToolRegistry, who: &Who, req: LibraryAddRequ
             dir: me.cwd.as_deref().map(PathBuf::from),
         },
     };
-    let item = f.note.library.add_async(&req, &by).await.map_err(|e| format!("没成：{}", e.message))?;
-    Ok(format!("放进素材库了：「{}」，id={}。", item.attachment.name, item.attachment.id))
+    let item = f
+        .note
+        .library
+        .add_async(&req, &by)
+        .await
+        .map_err(|e| render(&c.failed, &[("msg", &e.message)]))?;
+    Ok(render(&c.library_added, &[("name", &item.attachment.name), ("id", &item.attachment.id)]))
 }
 
 pub(super) async fn note_list(f: &ToolRegistry, who: &Who, a: NoteListArgs) -> Result<String, String> {
@@ -160,14 +167,15 @@ pub(super) struct NoteCreateArgs {
 }
 
 pub(super) async fn note_create(f: &ToolRegistry, who: &Who, mut a: NoteCreateArgs) -> Result<String, String> {
+    let c = &replies().content;
     let file = given(&a.file).map(str::to_string);
     if a.req.content.is_some() && file.is_some() {
-        return Err("content 和 file 只能填一个".into());
+        return Err(c.content_and_file_conflict.clone());
     }
     match who {
         Who::Orchestrator(here) => {
             if file.is_some() {
-                return Err("主助手不能用 file，请直接传 content 或 files".into());
+                return Err(c.orchestrator_no_file.clone());
             }
             if given(&a.req.channel).is_none() && !here.channel.is_empty() {
                 a.req.channel = Some(here.channel.clone());
@@ -300,30 +308,35 @@ pub(super) async fn note_cover_set(f: &ToolRegistry, who: &Who, req: NoteCoverSe
 caller_json_op!(note_asset_import(f, caller, req: NoteAssetImportRequest) => import_note_asset(f, &caller, "note_asset_import", req));
 
 async fn read_helper_file(f: &ToolRegistry, me: &Session, file: &Option<String>) -> Result<Option<String>, String> {
+    let c = &replies().content;
     let Some(file) = given(file).map(str::to_string) else {
         return Ok(None);
     };
-    let dir = me.cwd.as_deref().ok_or("你没有工作目录，不能用 file")?.to_string();
+    let dir = me.cwd.as_deref().ok_or_else(|| c.no_cwd_for_file.clone())?.to_string();
     let file_for_err = file.clone();
     let path = f
         .ctx
         .task
         .spawn_blocking(move || inside(Path::new(&dir), &file))
         .await
-        .map_err(|e| format!("读不了 {file_for_err}：{e}"))??;
+        .map_err(|e| render(&c.cannot_read_file, &[("file", &file_for_err), ("err", &e.to_string())]))??;
     tokio::fs::read_to_string(&path)
         .await
         .map(Some)
-        .map_err(|e| format!("读不了 {file_for_err}：{e}"))
+        .map_err(|e| render(&c.cannot_read_file, &[("file", &file_for_err), ("err", &e.to_string())]))
 }
 
 fn inside(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let c = &replies().content;
     let root = dir.canonicalize().str_err()?;
-    let path = root.join(name).canonicalize().map_err(|e| format!("读不了 {name}：{e}"))?;
+    let path = root
+        .join(name)
+        .canonicalize()
+        .map_err(|e| render(&c.cannot_read_file, &[("file", name), ("err", &e.to_string())]))?;
     if path.starts_with(&root) {
         Ok(path)
     } else {
-        Err(format!("{name} 不在你的工作目录里"))
+        Err(render(&c.outside_cwd, &[("name", name)]))
     }
 }
 

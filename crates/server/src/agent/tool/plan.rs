@@ -5,19 +5,21 @@ use serde::Deserialize;
 use vibevalley_protocol::{ActorKind, CronRequest, CronWhen, CronWhenDaily, CronWhenEvery, CronWhenExpr, CronWhenOnce, CronWhenWeekly};
 
 use super::registry::{ToolRegistry, Who};
+use super::replies::{render, replies};
 use super::shared::{EmptyArgs, LooseIdArgs, given, repo_health_str};
 use crate::agent::profile::text;
 
 pub(super) async fn repos(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
+    let p = &replies().plan;
     let all = f.repo.list_async().await;
     if all.is_empty() {
-        return Ok(format!("工作目录（{}）下还没有仓库。", f.repos_root.display()));
+        return Ok(render(&p.no_repos, &[("root", &f.repos_root.display().to_string())]));
     }
     let healths = f.issue.repo_health_list_async(f.ctx.now()).await.unwrap_or_default();
     Ok(all
         .iter()
         .map(|r| {
-            let git_note = if r.git { "" } else { "（还不是 git 仓库，第一次派活时会建）" };
+            let git_note = if r.git { "" } else { p.not_git_note.as_str() };
             let health_note = match healths.iter().find(|h| h.repo == r.name) {
                 Some(h) => format!(
                     " [health={}, open={}, blocked={}, stuck={}]",
@@ -37,7 +39,7 @@ pub(super) async fn repos(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<
 pub(super) async fn cron_list(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
     let all = f.cron.list_async().await.map_err(|e| e.message)?;
     if all.is_empty() {
-        return Ok("没有定时。".into());
+        return Ok(replies().plan.no_crons.clone());
     }
     let names: std::collections::HashMap<String, String> = f.chat.channels().into_iter().map(|c| (c.id, c.name)).collect();
     Ok(all
@@ -51,7 +53,7 @@ pub(super) async fn cron_delete(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) ->
     let id = a.id.trim().to_string();
     let name = f.cron.find_async(&id).await.ok().map(|c| c.name);
     Ok(match f.cron.remove_async(&id).await {
-        Ok(_) => format!("删掉了「{}」。", name.unwrap_or(id)),
+        Ok(_) => render(&replies().plan.cron_deleted, &[("name", &name.unwrap_or(id))]),
         Err(e) => text::failed(&e.message),
     })
 }
@@ -104,19 +106,20 @@ pub(super) async fn cron_create(f: &ToolRegistry, who: &Who, a: CronArgs) -> Res
 }
 
 async fn create(f: &ToolRegistry, who: &Who, a: CronArgs) -> Result<String, String> {
+    let p = &replies().plan;
     let Who::Orchestrator(here) = who else {
-        return Err("定时只有助手能定".into());
+        return Err(p.cron_orchestrator_only.clone());
     };
     let mut channel = f.chat.top_of(&here.channel);
     if let Some(name) = given(&a.channel) {
-        channel = f
-            .chat
-            .channel_by_name(name)
-            .ok_or_else(|| format!("没有 {name} 这个频道：先用 channel_list 看看"))?;
+        channel = f.chat.channel_by_name(name).ok_or_else(|| render(&p.channel_not_found, &[("name", name)]))?;
     }
     let when = match a.when {
         When::Once { at } => {
-            let ms = parse_time(&at).ok_or_else(|| format!("at 不是一个时间：{}", if at.is_empty() { "（没填）" } else { &at }))?;
+            let ms = parse_time(&at).ok_or_else(|| {
+                let shown = if at.is_empty() { p.empty_placeholder.as_str() } else { &at };
+                render(&p.invalid_at, &[("at", shown)])
+            })?;
             CronWhen::Once(CronWhenOnce { at: ms })
         }
         When::Every { minutes } => CronWhen::Every(CronWhenEvery {
@@ -147,11 +150,9 @@ async fn create(f: &ToolRegistry, who: &Who, a: CronArgs) -> Result<String, Stri
         .map_err(|e| e.message)?;
     let line = text::cron_line(&made, &channel.name);
     Ok(if made.pending {
-        format!(
-            "定好了，等用户同意才生效：\n{line}\n这一轮不是用户叫你定的，而它会反复来或直接派帮工：用户在定时任务列表里点「同意」才开始。跟用户说一声它是做什么的。"
-        )
+        render(&p.cron_created_pending, &[("line", &line)])
     } else {
-        format!("定好了：\n{line}")
+        render(&p.cron_created, &[("line", &line)])
     })
 }
 

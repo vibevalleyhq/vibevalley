@@ -14,6 +14,16 @@ use crate::agent::tool::Route;
 use crate::channel::{Chat, Posting};
 use crate::runtime::Step;
 
+vibevalley_kit::mirror_enum!(
+    fn outcome_to_stop_reason(Outcome) -> vibevalley_oar::StopReason {
+        Completed,
+    }
+    extra {
+        Outcome::Interrupted => vibevalley_oar::StopReason::Aborted,
+        Outcome::Failed => vibevalley_oar::StopReason::Error,
+    }
+);
+
 /// One turn as the state, the log and the chat see it.
 pub(super) struct Run<'a> {
     pub(super) o: &'a Orchestrator,
@@ -31,11 +41,11 @@ pub(super) struct Run<'a> {
 }
 
 impl<'a> Run<'a> {
-    pub(super) async fn new_async(o: &'a Orchestrator, me: &'a Instance, route: &'a Route) -> Run<'a> {
+    pub(super) async fn new(o: &'a Orchestrator, me: &'a Instance, route: &'a Route) -> Run<'a> {
         Self::start_async(o, me, route, format!("run-{}", uuid::Uuid::now_v7()), None).await
     }
 
-    async fn open_recorder_async(o: &Orchestrator, id: &str, model: Option<&str>) -> Option<vibevalley_oar::record::Recorder> {
+    async fn open_recorder(o: &Orchestrator, id: &str, model: Option<&str>) -> Option<vibevalley_oar::record::Recorder> {
         let dir = vibevalley_protocol::home::records_dir(&o.home);
         tokio::fs::create_dir_all(&dir).await.ok()?;
         let path = dir.join(format!("{id}.jsonl"));
@@ -56,7 +66,7 @@ impl<'a> Run<'a> {
             .events_async(&me.id, Some(&run))
             .await
             .is_some_and(|steps| steps.iter().any(|step| step.event_type() == SessionEventType::RunStart));
-        let recorder = Self::open_recorder_async(o, &me.id, model).await;
+        let recorder = Self::open_recorder(o, &me.id, model).await;
         let r = Run {
             o,
             me,
@@ -100,7 +110,7 @@ impl<'a> Run<'a> {
         self.step(Step::Agent(event));
     }
 
-    pub(super) async fn asked_async(&mut self, text: &str) {
+    pub(super) async fn asked(&mut self, text: &str) {
         let turn_started = vibevalley_oar::Event {
             seq: 0,
             agent_path: vec![],
@@ -153,7 +163,7 @@ impl<'a> Run<'a> {
     }
 
     /// Says what it has written so far, as one message.
-    async fn say_async(&mut self) {
+    async fn say(&mut self) {
         let text = std::mem::take(&mut self.said);
         if text.trim().is_empty() {
             return;
@@ -195,7 +205,7 @@ impl<'a> Run<'a> {
             }
             AgentEvent::ReasoningDelta { delta } => self.agent(K::ThinkingDelta { text: delta }),
             AgentEvent::ToolStart { id, name, arguments } => {
-                self.say_async().await;
+                self.say().await;
                 self.calls += 1;
                 self.phase(Some(SessionAction::Other));
                 let input = serde_json::from_str(&arguments).unwrap_or(serde_json::Value::String(arguments));
@@ -234,8 +244,8 @@ impl<'a> Run<'a> {
         }
     }
 
-    pub(super) async fn finish_async(mut self, outcome: vibevalley_agent::Result<TurnOutcome>) {
-        self.say_async().await;
+    pub(super) async fn finish(mut self, outcome: vibevalley_agent::Result<TurnOutcome>) {
+        self.say().await;
         let outcome = match outcome {
             Ok(TurnOutcome::Completed) => Outcome::Completed,
             Ok(TurnOutcome::Aborted) => Outcome::Interrupted,
@@ -250,11 +260,7 @@ impl<'a> Run<'a> {
                 Outcome::Failed
             }
         };
-        let stop_reason = match outcome {
-            Outcome::Completed => vibevalley_oar::StopReason::Completed,
-            Outcome::Interrupted => vibevalley_oar::StopReason::Aborted,
-            Outcome::Failed => vibevalley_oar::StopReason::Error,
-        };
+        let stop_reason = outcome_to_stop_reason(outcome);
         self.record_event(&vibevalley_oar::Event {
             seq: 0,
             agent_path: vec![],

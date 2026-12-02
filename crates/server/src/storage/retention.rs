@@ -30,11 +30,11 @@ const MIB: u64 = 1024 * 1024;
 /// Retention policy classification assigned to every database table and `<home>` subdirectory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetentionStrategy {
-    /// Pruned by TTL (and optional size cap) during [`Housekeeper::run_once_async`].
+    /// Pruned by TTL (and optional size cap) during [`Housekeeper::run_once`].
     Ttl,
-    /// Bounded by per-parent row count or max file/size cap during [`Housekeeper::run_once_async`].
+    /// Bounded by per-parent row count or max file/size cap during [`Housekeeper::run_once`].
     BoundedCap,
-    /// Reclaimed by orphan/grace GC against DB references during [`Housekeeper::run_once_async`].
+    /// Reclaimed by orphan/grace GC against DB references during [`Housekeeper::run_once`].
     OrphanGc,
     /// Lifecycle bound to a parent entity (deleted on parent delete or cascade/state transition).
     FollowParent,
@@ -238,7 +238,7 @@ fn env_u64(name: &str) -> Option<u64> {
     std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok())
 }
 
-/// Summary produced by a single [`Housekeeper::run_once_async`] pass.
+/// Summary produced by a single [`Housekeeper::run_once`] pass.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetentionReport {
     pub outbox_done: u64,
@@ -303,7 +303,7 @@ pub struct OrphanNoteDirCandidate {
     pub bytes: u64,
 }
 
-/// Result of [`Housekeeper::gc_orphan_note_dirs_async`] (supports `dry_run = true` preview).
+/// Result of [`Housekeeper::gc_orphan_note_dirs`] (supports `dry_run = true` preview).
 pub type OrphanNoteDirReport = OrphanGcReport<OrphanNoteDirCandidate>;
 
 /// One unreferenced attachment eligible for orphan GC.
@@ -315,7 +315,7 @@ pub struct OrphanAttachmentCandidate {
     pub unindexed_blob: bool,
 }
 
-/// Result of [`Housekeeper::gc_orphan_attachments_async`] (supports `dry_run = true` preview).
+/// Result of [`Housekeeper::gc_orphan_attachments`] (supports `dry_run = true` preview).
 pub type OrphanAttachmentReport = OrphanGcReport<OrphanAttachmentCandidate>;
 
 /// Periodic maintenance worker owned by [`super::Storage`].
@@ -369,7 +369,7 @@ impl Housekeeper {
                     () = stop.cancelled() => break,
                     () = vibevalley_kit::task::sleep(interval) => {
                         let Some(hk) = housekeeper.upgrade() else { break };
-                        if let Err(err) = hk.run_once_async().await {
+                        if let Err(err) = hk.run_once().await {
                             tracing::warn!(error = %err.message, "storage.retention pass failed");
                         }
                     }
@@ -384,7 +384,7 @@ impl Housekeeper {
     }
 
     /// Executes one bounded, batched retention sweep across append-only DB tables and host disk artifacts.
-    pub async fn run_once_async(&self) -> Result<RetentionReport, ApiError> {
+    pub async fn run_once(&self) -> Result<RetentionReport, ApiError> {
         let now_ms = self.ctx.now();
         let batch = self.policy.batch_size.max(1);
         let max_batches = self.policy.max_batches_per_tick.max(1);
@@ -476,8 +476,8 @@ impl Housekeeper {
         )
         .await?;
 
-        let orphan_attachments = self.gc_orphan_attachments_async(false).await?;
-        let orphan_note_dirs = self.gc_orphan_note_dirs_async(false).await?;
+        let orphan_attachments = self.gc_orphan_attachments(false).await?;
+        let orphan_note_dirs = self.gc_orphan_note_dirs(false).await?;
 
         let report = RetentionReport {
             outbox_done,
@@ -529,7 +529,7 @@ impl Housekeeper {
     /// Scans for unreferenced note directories under `<home>/note/` and `<home>/note_snapshot/`
     /// (and matching object-storage prefixes) whose note ID no longer exists in the `note` table
     /// and whose modification time is older than `policy.orphan_note_dir_grace`.
-    pub async fn gc_orphan_note_dirs_async(&self, dry_run: bool) -> Result<OrphanNoteDirReport, ApiError> {
+    pub async fn gc_orphan_note_dirs(&self, dry_run: bool) -> Result<OrphanNoteDirReport, ApiError> {
         let cutoff = cutoff_ms(self.ctx.now(), self.policy.orphan_note_dir_grace);
         let live_note_ids = self.ctx.service.note.list_all_note_ids().await.map_internal()?;
 
@@ -632,7 +632,7 @@ impl Housekeeper {
     ///
     /// When `dry_run` is `true`, no blobs or database rows are deleted and the returned
     /// report lists every candidate that would be reclaimed.
-    pub async fn gc_orphan_attachments_async(&self, dry_run: bool) -> Result<OrphanAttachmentReport, ApiError> {
+    pub async fn gc_orphan_attachments(&self, dry_run: bool) -> Result<OrphanAttachmentReport, ApiError> {
         let cutoff = cutoff_ms(self.ctx.now(), self.policy.orphan_attachment_grace);
 
         let db_candidates = self.ctx.service.storage.list_attachments_older_than(cutoff).await.map_internal()?;
@@ -1115,7 +1115,7 @@ mod tests {
 
         // Before TTL expires, nothing is pruned.
         clock.set(base_ms + 3 * (DAY_SECS as i64) * 1000);
-        let early = housekeeper.run_once_async().await.unwrap();
+        let early = housekeeper.run_once().await.unwrap();
         assert_eq!(early.outbox_done, 0);
 
         // Advance ManualClock past 7-day outbox TTL and wait for the periodic ticker to drain all 5 done rows in batches of 2.
@@ -1132,7 +1132,7 @@ mod tests {
         .expect("periodic housekeeper should prune expired done rows");
 
         // Verify a follow-up manual pass sees 0 remaining expired done rows and pending/failed survive intact.
-        let after = housekeeper.run_once_async().await.unwrap();
+        let after = housekeeper.run_once().await.unwrap();
         assert_eq!(after.outbox_done, 0);
         assert_eq!(ctx.service.outbox.count_failed().await.unwrap(), 1);
         let remaining = ctx.service.outbox.list().await.unwrap();
@@ -1156,7 +1156,7 @@ mod tests {
             orphan_attachment_grace: Duration::from_secs(24 * HOUR_SECS),
             ..Default::default()
         };
-        let storage = Storage::open_with_backend_and_policy_async(dir.path(), Arc::new(crate::storage::LocalFsBackend::new(dir.path())), ctx.clone(), policy)
+        let storage = Storage::open_with_backend_and_policy(dir.path(), Arc::new(crate::storage::LocalFsBackend::new(dir.path())), ctx.clone(), policy)
             .await
             .unwrap();
 
@@ -1239,23 +1239,23 @@ mod tests {
             .unwrap();
 
         // Dry-run preview: identifies ONLY `old_orphan` and deletes nothing.
-        let preview = storage.gc_orphan_attachments_async(true).await.unwrap();
+        let preview = storage.gc_orphan_attachments(true).await.unwrap();
         assert!(preview.dry_run);
         assert_eq!(preview.removed_count, 0);
         assert_eq!(preview.candidates.len(), 1);
         assert_eq!(preview.candidates[0].id, old_orphan.id);
-        assert!(storage.attachment.exists_blob_async(&old_orphan.id).await);
+        assert!(storage.attachment.exists_blob(&old_orphan.id).await);
 
         // Actual GC run: removes `old_orphan`, preserves `fresh_orphan`, `issue_ref`, `note_ref`, and `media_ref`.
-        let report = storage.gc_orphan_attachments_async(false).await.unwrap();
+        let report = storage.gc_orphan_attachments(false).await.unwrap();
         assert!(!report.dry_run);
         assert_eq!(report.removed_count, 1);
         assert_eq!(report.removed_bytes, old_orphan.size as u64);
-        assert!(!storage.attachment.exists_blob_async(&old_orphan.id).await);
+        assert!(!storage.attachment.exists_blob(&old_orphan.id).await);
         assert!(storage.by_id_async(&old_orphan.id).await.unwrap().is_none());
 
         for protected in [&fresh_orphan.id, &issue_ref.id, &note_ref.id, &media_ref.id] {
-            assert!(storage.attachment.exists_blob_async(protected).await, "expected {protected} to survive GC");
+            assert!(storage.attachment.exists_blob(protected).await, "expected {protected} to survive GC");
             assert!(storage.by_id_async(protected).await.unwrap().is_some());
         }
 
@@ -1268,11 +1268,11 @@ mod tests {
             .unwrap();
         // Set clock far past file mtime + 24h grace.
         clock.set(system_time_ms(Ok(SystemTime::now())) + 48 * (HOUR_SECS as i64) * 1000);
-        let preview_dangling = storage.gc_orphan_attachments_async(true).await.unwrap();
+        let preview_dangling = storage.gc_orphan_attachments(true).await.unwrap();
         assert!(preview_dangling.candidates.iter().any(|c| c.id == dangling_id && c.unindexed_blob));
-        let cleaned_dangling = storage.gc_orphan_attachments_async(false).await.unwrap();
+        let cleaned_dangling = storage.gc_orphan_attachments(false).await.unwrap();
         assert!(cleaned_dangling.removed_count >= 1);
-        assert!(!storage.attachment.exists_blob_async(&dangling_id).await);
+        assert!(!storage.attachment.exists_blob(&dangling_id).await);
 
         storage.close_async().await;
         let _ = ctx.shutdown(Duration::from_secs(2)).await;
@@ -1303,7 +1303,7 @@ mod tests {
             departed_session_events_ttl: Duration::from_secs(14 * DAY_SECS),
             ..Default::default()
         };
-        let storage = Storage::open_with_backend_and_policy_async(dir.path(), Arc::new(crate::storage::LocalFsBackend::new(dir.path())), ctx.clone(), policy)
+        let storage = Storage::open_with_backend_and_policy(dir.path(), Arc::new(crate::storage::LocalFsBackend::new(dir.path())), ctx.clone(), policy)
             .await
             .unwrap();
 
@@ -1473,7 +1473,7 @@ mod tests {
 
         // Advance ManualClock by 31 days -> expired deliveries, mailboxes, excess note_changes, and departed session events prune cleanly.
         clock.set(t0 + 31 * (DAY_SECS as i64) * 1000);
-        let report = storage.run_housekeeping_async().await.unwrap();
+        let report = storage.run_housekeeping().await.unwrap();
         assert_eq!(report.channel_deliveries, 3);
         assert_eq!(report.session_mailbox, 3);
         assert_eq!(report.note_changes, 3);
@@ -1525,13 +1525,13 @@ mod tests {
             .expect("debug.snapshot must include outbox.failed metric");
         assert_eq!(dlq_stat.entries, 1);
 
-        let failed = internals.debug.outbox_failed_list_async(10).await.unwrap();
+        let failed = internals.debug.outbox_failed_list(10).await.unwrap();
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].id, dead_id);
         assert_eq!(failed[0].last_error.as_deref(), Some("forced dlq error"));
 
         internals.ctx.outbox.register("debug.test.dlq", |_| async move { Ok::<(), String>(()) });
-        let replayed = internals.debug.outbox_replay_async(Some(dead_id)).await.unwrap();
+        let replayed = internals.debug.outbox_replay(Some(dead_id)).await.unwrap();
         assert_eq!(replayed, 1);
         assert_eq!(internals.ctx.outbox.failed_count_async().await.unwrap(), 0);
 
@@ -1633,7 +1633,7 @@ mod tests {
             orphan_note_dir_grace: Duration::from_secs(24 * HOUR_SECS),
             ..Default::default()
         };
-        let storage = Storage::open_with_backend_and_policy_async(dir.path(), Arc::new(crate::storage::LocalFsBackend::new(dir.path())), ctx.clone(), policy)
+        let storage = Storage::open_with_backend_and_policy(dir.path(), Arc::new(crate::storage::LocalFsBackend::new(dir.path())), ctx.clone(), policy)
             .await
             .unwrap();
 
@@ -1662,7 +1662,7 @@ mod tests {
         tokio::fs::write(live_talk.join("keep.txt"), b"live").await.unwrap();
         tokio::fs::write(stale_talk.join("old.txt"), b"stale-talk-bytes").await.unwrap();
 
-        // 3. Orphan attachment uploaded at t0 (reclaimed automatically by run_housekeeping_async after grace).
+        // 3. Orphan attachment uploaded at t0 (reclaimed automatically by run_housekeeping after grace).
         let orphan_att = storage
             .keep_async(b"orphan-periodic-bytes".to_vec(), "orphan.bin".into(), "application/octet-stream".into())
             .await
@@ -1782,7 +1782,7 @@ mod tests {
 
         // Advance clock by 15 days so all TTLs & grace windows have expired.
         clock.set(t0 + 15 * (DAY_SECS as i64) * 1000);
-        let report = storage.run_housekeeping_async().await.unwrap();
+        let report = storage.run_housekeeping().await.unwrap();
 
         assert_eq!(report.active_session_events, 3);
         let remaining_evs = ctx.service.session.list_events_after("orch-live", "", 0, 10).await.unwrap();
@@ -1794,7 +1794,7 @@ mod tests {
         assert!(!stale_talk.exists());
 
         assert_eq!(report.orphan_attachments_removed, 1);
-        assert!(!storage.attachment.exists_blob_async(&orphan_att.id).await);
+        assert!(!storage.attachment.exists_blob(&orphan_att.id).await);
 
         assert_eq!(report.orphan_note_dirs_removed, 2);
         assert!(live_note_dir.exists());

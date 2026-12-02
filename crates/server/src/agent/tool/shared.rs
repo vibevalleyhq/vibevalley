@@ -23,7 +23,7 @@ use crate::issue::NewIssue;
 use crate::note::{ExecutedAgentCellOutcome, Maker, Manager as NoteManager};
 
 pub(super) const DEFAULT_MCP_ORIGIN: &str = "agent:mcp";
-pub(super) const PRIORITIES: &str = "Expected one of: 紧急, 高, 普通, 中, 低, urgent, high, medium, low";
+pub(super) const PRIORITIES: &str = include_str!("../../../assets/tools/priorities.txt");
 
 /// Unified caller identity across internal orchestrator, helper session, and external MCP tools.
 #[derive(Clone, Copy)]

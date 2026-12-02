@@ -69,7 +69,7 @@ impl Orchestrator {
     }
 
     /// Everything it can call: the farm's tools for where it is, its skills and its memory.
-    pub(super) async fn tools_for_async(&self, id: &str, route: &Arc<Snapshot<Route>>, skills_dir: PathBuf, memory: Arc<dyn MemoryPort>) -> Vec<Box<dyn Tool>> {
+    pub(super) async fn tools_for(&self, id: &str, route: &Arc<Snapshot<Route>>, skills_dir: PathBuf, memory: Arc<dyn MemoryPort>) -> Vec<Box<dyn Tool>> {
         let profile = self.profile.agent(id);
         let mut tools = held_for(&self.tool, route, profile.as_ref());
         if let Some(profile) = profile {
@@ -87,27 +87,28 @@ impl Orchestrator {
         tools
     }
 
-    pub(super) async fn brain_at_async(&self, id: &str, route: &Arc<Snapshot<Route>>, model: &str) -> Brain {
+    pub(super) async fn brain_at(&self, id: &str, route: &Arc<Snapshot<Route>>, model: &str) -> Brain {
         let home = self.home.join("agent").join(id);
         let skills_dir = home.join("skills");
         let memory = self.memory.port_async(id, By::Orchestrator).await;
         let mut brain = Brain::new(self.client(), model, self.system_prompt(id, &home, memory.as_ref()));
-        brain.tools = self.tools_for_async(id, route, skills_dir, memory).await;
+        brain.tools = self.tools_for(id, route, skills_dir, memory).await;
         brain
     }
 
     /// The farm as it is shown before an input (`situation`).
-    async fn situation_async(&self, channel: &str) -> String {
+    async fn situation(&self, channel: &str) -> String {
         let mut agents = vec![];
         for a in self.profile.managed_workers() {
             let assessed = self.profile.fleet.assess_async(&a).await;
             let p = &assessed.agent;
             let mut traits = vec![];
+            let w = words::words_asset();
             if !p.duty.is_empty() {
-                traits.push(format!("职责：{}", p.duty));
+                traits.push(w.duty_trait.replace("{duty}", &p.duty));
             }
             if !p.tags.is_empty() {
-                traits.push(format!("适合的活：{}", p.tags.join("、")));
+                traits.push(w.tags_trait.replace("{tags}", &p.tags.join(&w.tags_sep)));
             }
             let mut line = words::agent_line(&p.name, &p.id, &p.runtime, &traits.join("；"));
             if p.enabled && assessed.blocking.is_empty() {
@@ -124,14 +125,14 @@ impl Orchestrator {
             }
             agents.push(line);
         }
-        let roster = self.tool.roster_async().await;
+        let roster = self.tool.roster().await;
         let default = self.chat.default_channel();
         let channels = self.chat.channels();
         let mut by_channel = Vec::with_capacity(channels.len());
         for c in &channels {
             let mut theirs = Vec::new();
             for h in roster.iter().filter(|h| h.channel_id().unwrap_or(default.as_str()) == c.id) {
-                theirs.push(self.tool.session_line_async(h).await);
+                theirs.push(self.tool.session_line(h).await);
             }
             let head = text::channel_line(&c.name, c.default, &c.description, &c.repo);
             by_channel.push(format!(
@@ -176,9 +177,9 @@ impl Orchestrator {
     }
 
     /// The whole input of a turn on `batch`.
-    pub(super) async fn input_of_async(&self, me: &Instance, batch: &[Input]) -> String {
+    pub(super) async fn input_of(&self, me: &Instance, batch: &[Input]) -> String {
         let channel = batch.last().map(|i| i.channel.clone()).unwrap_or_default();
-        let situation = self.situation_async(&channel).await;
+        let situation = self.situation(&channel).await;
         let prev = me.shown.swap(situation.clone());
         let shown = if prev.is_empty() {
             situation

@@ -44,22 +44,22 @@ impl Storage {
     /// starting the periodic sweepers on `ctx.task`.
     pub async fn open_async(home: &Path, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
         let backend: Arc<dyn StorageBackend> = Arc::new(LocalFsBackend::new(home));
-        Self::open_with_backend_async(home, backend, ctx).await
+        Self::open_with_backend(home, backend, ctx).await
     }
 
     /// Opens [`Storage`] using a validated [`StorageConfig`] (`LocalFs`, `S3`, or `Memory`).
     pub async fn open_with_config_async(home: &Path, config: &StorageConfig, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
         let backend = build_backend(config).map_err(internal)?;
-        Self::open_with_backend_async(home, backend, ctx).await
+        Self::open_with_backend(home, backend, ctx).await
     }
 
     /// Opens [`Storage`] with an explicit pluggable [`StorageBackend`] instance.
-    pub async fn open_with_backend_async(home: &Path, backend: Arc<dyn StorageBackend>, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
-        Self::open_with_backend_and_policy_async(home, backend, ctx, RetentionPolicy::from_env()).await
+    pub async fn open_with_backend(home: &Path, backend: Arc<dyn StorageBackend>, ctx: Arc<Context>) -> Result<Arc<Self>, ApiError> {
+        Self::open_with_backend_and_policy(home, backend, ctx, RetentionPolicy::from_env()).await
     }
 
     /// Opens [`Storage`] with an explicit pluggable [`StorageBackend`] and [`RetentionPolicy`].
-    pub async fn open_with_backend_and_policy_async(
+    pub async fn open_with_backend_and_policy(
         home: &Path,
         backend: Arc<dyn StorageBackend>,
         ctx: Arc<Context>,
@@ -94,18 +94,18 @@ impl Storage {
     }
 
     /// Executes one bounded retention cleanup pass across append-only tables and disk artifacts.
-    pub async fn run_housekeeping_async(&self) -> Result<RetentionReport, ApiError> {
-        self.housekeeper.run_once_async().await
+    pub async fn run_housekeeping(&self) -> Result<RetentionReport, ApiError> {
+        self.housekeeper.run_once().await
     }
 
     /// Scans (or reclaims when `dry_run == false`) unreferenced attachments older than the grace window.
-    pub async fn gc_orphan_attachments_async(&self, dry_run: bool) -> Result<OrphanAttachmentReport, ApiError> {
-        self.housekeeper.gc_orphan_attachments_async(dry_run).await
+    pub async fn gc_orphan_attachments(&self, dry_run: bool) -> Result<OrphanAttachmentReport, ApiError> {
+        self.housekeeper.gc_orphan_attachments(dry_run).await
     }
 
     /// Scans (or reclaims when `dry_run == false`) unreferenced note directories older than the grace window.
-    pub async fn gc_orphan_note_dirs_async(&self, dry_run: bool) -> Result<OrphanNoteDirReport, ApiError> {
-        self.housekeeper.gc_orphan_note_dirs_async(dry_run).await
+    pub async fn gc_orphan_note_dirs(&self, dry_run: bool) -> Result<OrphanNoteDirReport, ApiError> {
+        self.housekeeper.gc_orphan_note_dirs(dry_run).await
     }
 
     pub fn path_of(&self, id: &str) -> PathBuf {
@@ -157,7 +157,7 @@ impl Storage {
     }
 
     pub async fn adopt_input_async(&self, attachment_id: &str) -> Result<MediaInput, ApiError> {
-        self.media_input.adopt_async(attachment_id).await
+        self.media_input.adopt(attachment_id).await
     }
 
     pub async fn delete_input_async(&self, id: &str) -> Result<(), ApiError> {
@@ -165,7 +165,7 @@ impl Storage {
     }
 
     pub async fn preview_delete_input_async(&self, id: &str) -> Result<Preview, ApiError> {
-        self.media_input.preview_delete_async(id).await
+        self.media_input.preview_delete(id).await
     }
 
     pub async fn upload_input_async(&self, id: &str, source: Box<dyn Read + Send>) -> Result<MediaInput, ApiError> {
@@ -180,7 +180,7 @@ impl Storage {
         self.media_input.content_async(id).await
     }
 
-    pub async fn sweep_inputs_async(&self) -> Result<(), ApiError> {
+    pub async fn sweep_inputs(&self) -> Result<(), ApiError> {
         self.media_input.sweep_async().await
     }
 

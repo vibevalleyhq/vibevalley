@@ -174,7 +174,7 @@ pub(super) struct NetworkProbe {
 }
 
 async fn probe_network_async() -> NetworkProbe {
-    let tailscale = tailscale::probe_async().await;
+    let tailscale = tailscale::probe().await;
     let lan_ip = lan::detect_lan_ipv4();
     NetworkProbe { tailscale, lan_ip }
 }

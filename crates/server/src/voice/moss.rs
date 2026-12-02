@@ -35,7 +35,7 @@ pub fn call_setup(model: LiveModel, persona: &str, greeting: &str) -> Setup {
         "required": ["question"]
     });
     Setup::call(model)
-        .with_persona("小谷", persona)
+        .with_persona(&prompt::prompts().call_name, persona)
         .with_instructions(prompt::moss_instructions(greeting))
         .with_async_tool(TOOL, prompt::ASK_ORCHESTRATOR, &schema)
         .expect("ask_orchestrator tool schema serializes")
@@ -44,7 +44,7 @@ pub fn call_setup(model: LiveModel, persona: &str, greeting: &str) -> Setup {
 /// Builds the typed [`Setup`] for dictation-only ASR over MOSS Live (no tools).
 pub fn asr_setup(model: LiveModel) -> Setup {
     Setup::dictation(model)
-        .with_persona("听写助手", prompt::ASR_PERSONA)
+        .with_persona(&prompt::prompts().asr_name, prompt::ASR_PERSONA)
         .with_instructions(prompt::ASR_INSTRUCTIONS)
 }
 

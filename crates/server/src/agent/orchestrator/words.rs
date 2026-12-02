@@ -49,8 +49,42 @@ impl Source {
     }
 }
 
+#[derive(serde::Deserialize)]
+pub(super) struct WordsAsset {
+    identity: String,
+    today_spent: String,
+    daily_budget: String,
+    quota_unknown: String,
+    quota_low: String,
+    quota_line: String,
+    agent_line: String,
+    blocked: String,
+    direct: String,
+    whole: String,
+    now_line: String,
+    news: String,
+    situation_delta_head: String,
+    events_line: String,
+    picked_agent: String,
+    picked_repo: String,
+    command_note_no_args: String,
+    command_note_with_args: String,
+    user_line: String,
+    chat_line: String,
+    pub(super) duty_trait: String,
+    pub(super) tags_trait: String,
+    pub(super) tags_sep: String,
+}
+
+static WORDS: LazyLock<WordsAsset> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../../../assets/orchestrator/words.json")).expect("valid orchestrator/words.json"));
+
+pub(super) fn words_asset() -> &'static WordsAsset {
+    &WORDS
+}
+
 pub fn identity_note(name: &str, persona: &str) -> String {
-    let mut s = format!("\n\n你是助手「{name}」：农场里还有别的助手，用户把一些频道交给你照看，或者在私聊里直接找你。");
+    let mut s = WORDS.identity.replace("{name}", name);
     if !persona.trim().is_empty() {
         s.push_str("\n\n");
         s.push_str(persona.trim());
@@ -61,43 +95,57 @@ pub fn identity_note(name: &str, persona: &str) -> String {
 pub fn quota_line(quota: Option<&str>, low: bool, spent_today: Option<f64>, budget: f64) -> String {
     let mut today = String::new();
     if spent_today.is_some() || budget > 0.0 {
-        today = "，今天花了 ".to_string() + &yuan(spent_today.unwrap_or(0.0));
+        today = WORDS.today_spent.clone() + &yuan(spent_today.unwrap_or(0.0));
         if budget > 0.0 {
-            today += &format!("（每日预算 {}）", yuan(budget));
+            today += &WORDS.daily_budget.replace("{amount}", &yuan(budget));
         }
     }
-    format!("额度：{}{}{today}", quota.unwrap_or("不报额度"), if low { "（快用完了）" } else { "" })
+    WORDS
+        .quota_line
+        .replace("{quota}", quota.unwrap_or(&WORDS.quota_unknown))
+        .replace("{low}", if low { &WORDS.quota_low } else { "" })
+        .replace("{today}", &today)
 }
 
 pub fn agent_line(name: &str, id: &str, runtime: &str, traits: &str) -> String {
-    format!("- {name}（id {id}，{}）{traits}", runtime_label(runtime))
+    WORDS
+        .agent_line
+        .replace("{name}", name)
+        .replace("{id}", id)
+        .replace("{runtime}", &runtime_label(runtime))
+        .replace("{traits}", traits)
 }
 
-pub const NO_HELPERS: &str = "  （没有帮工）";
-pub const NO_REPOS: &str = "（还没有）";
-pub const DISABLED: &str = "；现在派不了：停用了";
+pub const NO_HELPERS: &str = include_str!("../../../assets/orchestrator/no_helpers.txt");
+pub const NO_REPOS: &str = include_str!("../../../assets/orchestrator/no_repos.txt");
+pub const DISABLED: &str = include_str!("../../../assets/orchestrator/disabled.txt");
 
 pub fn blocked(why: &str) -> String {
-    format!("；现在派不了：{why}")
+    WORDS.blocked.replace("{why}", why)
 }
 
 pub fn direct(target: &str) -> String {
-    format!("和用户的私聊 {target}（只有你们两个；派的活和定时照旧落在默认频道）")
+    WORDS.direct.replace("{target}", target)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn whole(root: &str, folders: &str, agents: &str, channels: &str, here: &str, language: &str) -> String {
-    format!(
-        "【现状】\n用户的语言：{language}（你说的话、写给用户和帮工的都用它）\n仓库（工作目录 {root} 下的文件夹）：{folders}\n可以派的帮工：\n{agents}\n各频道里在场的帮工：\n{channels}\n你正在回话的地方：{here}"
-    )
+    WORDS
+        .whole
+        .replace("{language}", language)
+        .replace("{root}", root)
+        .replace("{folders}", folders)
+        .replace("{agents}", agents)
+        .replace("{channels}", channels)
+        .replace("{here}", here)
 }
 
 pub fn now_line(time: &str) -> String {
-    format!("【现在】{time}")
+    WORDS.now_line.replace("{time}", time)
 }
 
 pub fn news(lines: &str) -> String {
-    format!("这期间群聊里的汇报（不用逐条转述，用户问到再说）：\n{lines}")
+    WORDS.news.replace("{lines}", lines)
 }
 
 struct Line {
@@ -142,7 +190,7 @@ pub fn situation_delta(before: &str, now: &str) -> String {
     if changes.len() * 2 > is.len() {
         return now.to_string();
     }
-    let mut out = vec!["【现状变了】".to_string()];
+    let mut out = vec![WORDS.situation_delta_head.clone()];
     let mut at = String::new();
     for (c, mark) in changes {
         if c.head.is_empty() {
@@ -157,29 +205,28 @@ pub fn situation_delta(before: &str, now: &str) -> String {
 }
 
 pub fn events_line(lines: &str) -> String {
-    format!("【输入事件】\n{lines}\n\n原始载荷用 resource_read 读；资源 URI 不是聊天地址。用用户的语言回答。")
+    WORDS.events_line.replace("{lines}", lines)
 }
 pub fn picked_agent(name: &str) -> String {
-    format!("（用户在对话框里选定了帮工：{name}）\n")
+    WORDS.picked_agent.replace("{name}", name)
 }
 pub fn picked_repo(repo: &str) -> String {
-    format!("（用户选定了仓库：{repo}，派活就派在这个仓库里）\n")
+    WORDS.picked_repo.replace("{repo}", repo)
 }
 pub fn command_note(name: &str, args: &str) -> String {
     if args.trim().is_empty() {
-        format!("（用户调用了技能 /{name}，先用 load_skill 读取该技能再照着执行）\n")
+        WORDS.command_note_no_args.replace("{name}", name)
     } else {
-        format!("（用户调用了技能 /{name}，参数：{args}；先用 load_skill 读取该技能再照着执行）\n")
+        WORDS.command_note_with_args.replace("{name}", name).replace("{args}", args)
     }
 }
 pub fn user_line(text: &str) -> String {
-    format!("用户说：{text}")
+    WORDS.user_line.replace("{text}", text)
 }
 pub fn chat_line(target: &str, lines: &str) -> String {
-    format!("【群聊】{target} 里有给你的话：\n{lines}\n\n你的回答会发在 {target}。")
+    WORDS.chat_line.replace("{target}", target).replace("{lines}", lines)
 }
-pub const DICTATED: &str =
-    "（这句话是用户用语音说的，语音那边已经回答了，问答都在默认频道。你只要按需派活：派了就用一句话说派给了谁；没派活就什么都不说，免得同一句话回两遍。）\n";
+pub const DICTATED: &str = include_str!("../../../assets/orchestrator/dictated.txt");
 
 pub use crate::agent::tool::message_line;
 

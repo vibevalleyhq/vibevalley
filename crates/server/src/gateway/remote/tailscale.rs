@@ -74,7 +74,7 @@ pub fn parse_status_json(raw: &str) -> Result<TailscaleInfo, serde_json::Error> 
     Ok(TailscaleInfo { online, ipv4, host })
 }
 
-async fn run_tailscale_status_async(bin: &str) -> Option<String> {
+async fn run_tailscale_status(bin: &str) -> Option<String> {
     vibevalley_kit::process::command(bin)
         .args(["status", "--json"])
         .timeout(PROBE_TIMEOUT)
@@ -85,16 +85,16 @@ async fn run_tailscale_status_async(bin: &str) -> Option<String> {
 }
 
 /// Probes the local Tailscale CLI asynchronously without panicking when Tailscale is missing or stopped.
-pub async fn probe_async() -> TailscaleInfo {
+pub async fn probe() -> TailscaleInfo {
     for candidate in CANDIDATE_PATHS {
         if tokio::fs::metadata(candidate).await.is_ok_and(|m| m.is_file()) {
-            return run_tailscale_status_async(candidate)
+            return run_tailscale_status(candidate)
                 .await
                 .and_then(|raw| parse_status_json(&raw).ok())
                 .unwrap_or_default();
         }
     }
-    run_tailscale_status_async("tailscale")
+    run_tailscale_status("tailscale")
         .await
         .and_then(|raw| parse_status_json(&raw).ok())
         .unwrap_or_default()

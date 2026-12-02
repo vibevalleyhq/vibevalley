@@ -11,6 +11,7 @@ mod issue;
 mod memory;
 mod plan;
 mod registry;
+mod replies;
 mod schema;
 mod shared;
 #[cfg(test)]

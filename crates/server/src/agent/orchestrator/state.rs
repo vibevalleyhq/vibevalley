@@ -47,7 +47,7 @@ impl Reply {
     }
 
     /// Everything said until the turn ends, or what came within `wait` of each other.
-    pub async fn whole_async(&mut self, wait: std::time::Duration) -> String {
+    pub async fn whole(&mut self, wait: std::time::Duration) -> String {
         let mut said = vec![];
         while let Some(words) = self.next_async(wait).await {
             said.push(words);
@@ -117,13 +117,13 @@ impl Orchestrator {
         RuntimeInboxObserver::start_async(self.execution.store(), &self.ctx).await
     }
 
-    pub async fn ensure_open_async(&self) {
+    pub async fn ensure_open(&self) {
         for a in self.profile.orchestrators() {
-            self.keep_on_duty_async(&a).await;
+            self.keep_on_duty(&a).await;
         }
     }
 
-    async fn ensure_skills_dir_async(&self, id: &str) {
+    async fn ensure_skills_dir(&self, id: &str) {
         let skills_dir = self.home.join("agent").join(id).join("skills");
         if tokio::fs::try_exists(&skills_dir).await.unwrap_or(false) {
             return;
@@ -133,8 +133,8 @@ impl Orchestrator {
     }
 
     /// `keepOnDuty`: ensures an orchestrator's standing session is persisted.
-    pub(super) async fn keep_on_duty_async(&self, a: &vibevalley_protocol::Agent) {
-        self.ensure_skills_dir_async(&a.id).await;
+    pub(super) async fn keep_on_duty(&self, a: &vibevalley_protocol::Agent) {
+        self.ensure_skills_dir(&a.id).await;
         let name = if a.name.trim().is_empty() {
             t("server.channel.name.orchestrator", &[])
         } else {

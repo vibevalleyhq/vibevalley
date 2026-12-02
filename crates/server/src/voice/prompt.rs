@@ -1,15 +1,39 @@
 //! What a call says to a model (`voice/prompt`).
 
-const SPOKEN: &str = "口语，先说结论；不念代码、路径、命令和长列表。";
+use std::sync::LazyLock;
+
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub(crate) struct VoicePrompts {
+    pub(crate) spoken: String,
+    pub(crate) moss_tail: String,
+    pub(crate) moss_greeting: String,
+    pub(crate) call_name: String,
+    pub(crate) asr_name: String,
+    pub(crate) ring_more: String,
+    pub(crate) how_brief: String,
+    pub(crate) how_merged: String,
+    pub(crate) how_many: String,
+    pub(crate) ring_line: String,
+    pub(crate) on_call_line: String,
+}
+
+static PROMPTS: LazyLock<VoicePrompts> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../../assets/voice/prompt.json")).expect("valid voice/prompt.json"));
+
+pub(crate) fn prompts() -> &'static VoicePrompts {
+    &PROMPTS
+}
 
 /// What a MOSS call's own model is told: how to open, and that farm work
 /// goes through the orchestrator.
 pub fn moss_instructions(greeting: &str) -> String {
-    let tail = "涉及农场现状、工单、帮工或派活时调用 ask_orchestrator。";
+    let p = prompts();
     if greeting.is_empty() {
-        tail.to_string()
+        p.moss_tail.clone()
     } else {
-        format!("开场先简短问候：「{greeting}」。{tail}")
+        p.moss_greeting.replace("{greeting}", greeting).replace("{tail}", &p.moss_tail)
     }
 }
 
@@ -19,31 +43,37 @@ pub const ASK_ORCHESTRATOR: &str =
 pub const ASK_ORCHESTRATOR_QUESTION: &str = "The user's exact request or question for the orchestrator.";
 
 /// Dictation-only persona/instructions so MOSS Live streams input transcripts without replying aloud.
-pub const ASR_PERSONA: &str = "语音听写助手。";
-pub const ASR_INSTRUCTIONS: &str = "仅把用户的语音输入转写为文字，不要说话、不要回复、不要编造内容。";
+pub const ASR_PERSONA: &str = include_str!("../../assets/voice/asr_persona.txt");
+pub const ASR_INSTRUCTIONS: &str = include_str!("../../assets/voice/asr_instructions.txt");
 
 /// Lightweight post-stop transcript polish prompt: punctuation restoration + filler/repetition cleanup.
-pub const ASR_POLISH_SYSTEM: &str = "你是语音听写校对助手。只做轻量文本润色：补充或修正标点符号，去掉口头禅和无实义填充词（如“呃”“啊”“嗯”“那个”“就是说”“um”“uh”等）以及口吃重复，保持原意、人称、术语、代码标识符和语种不变。不要回答问题，不要扩写、总结或改变语气，只输出润色后的纯文本。";
+pub const ASR_POLISH_SYSTEM: &str = include_str!("../../assets/voice/asr_polish_system.txt");
 
 /// What the orchestrator is given to tell the user on the call: everything
 /// that waited, as one; a call that answers a ring opens with what rang.
 pub fn on_call_line(texts: &[String], ring: Option<&str>) -> String {
+    let p = prompts();
     let list = texts.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n");
     if let Some(ring) = ring {
         let more = if list.is_empty() {
             String::new()
         } else {
-            format!("\n这期间又有：\n{list}")
+            p.ring_more.replace("{list}", &list)
         };
-        let how = if texts.is_empty() { "一两句，" } else { "合成一段说，" };
-        return format!("用户接起了你打的电话。你打电话是为了这件事：{ring}{more}\n先开口说这些：{how}{SPOKEN}");
+        let how = if texts.is_empty() { &p.how_brief } else { &p.how_merged };
+        return p
+            .ring_line
+            .replace("{ring}", ring)
+            .replace("{more}", &more)
+            .replace("{how}", how)
+            .replace("{spoken}", &p.spoken);
     }
     let how = if texts.len() > 1 {
-        format!("这 {} 件合成一段说，一件一句，", texts.len())
+        p.how_many.replace("{count}", &texts.len().to_string())
     } else {
-        "一两句，".to_string()
+        p.how_brief.clone()
     };
-    format!("【要告诉用户】\n{list}\n\n用户正在和你通电话，你的回答会念给用户听：{how}{SPOKEN}")
+    p.on_call_line.replace("{list}", &list).replace("{how}", &how).replace("{spoken}", &p.spoken)
 }
 
 #[cfg(test)]

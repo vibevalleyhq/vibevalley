@@ -4,6 +4,7 @@
 use vibevalley_protocol::{Agent, Caller, Toolset, endpoint};
 
 use super::registry::Who;
+use super::replies::{render, replies};
 
 /// Which agent execution role invokes a farm tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,13 +148,14 @@ pub fn allows(agent: Option<&Agent>, op: &str, tool_name: &str, role: Role) -> b
 
 /// Formats a refusal message in the model's language when a tool call is blocked.
 pub fn denied_message(agent: Option<&Agent>, op: &str, tool_name: &str, role: Role) -> String {
+    let r = &replies().toolset;
     if !can_role(op, role) {
-        return format!("没成：当前身份不能调用 {tool_name}");
+        return render(&r.denied_role, &[("tool_name", tool_name)]);
     }
     if let (Some(profile), Some(ts)) = (agent, toolset_of(op))
         && !profile.toolsets.contains(&ts)
     {
-        return format!("没成：当前角色没有开启 {} 工具集，不能调用 {tool_name}", ts.as_str());
+        return render(&r.denied_toolset, &[("toolset", ts.as_str()), ("tool_name", tool_name)]);
     }
-    format!("没成：{tool_name} 已被当前角色禁用")
+    render(&r.denied_disabled, &[("tool_name", tool_name)])
 }

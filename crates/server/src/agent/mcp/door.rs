@@ -14,7 +14,9 @@ use super::{ToolDispatchPort, mode, skills};
 use crate::BoxFuture;
 use crate::context::api::Mcp as McpGateway;
 
-const UNKNOWN_CALLER: &str = "没认出你是谁：这些工具只给执行会话用";
+fn unknown_caller() -> &'static str {
+    &crate::agent::profile::prompts::runtime_prompts().mcp.unknown_caller
+}
 
 /// JSON-RPC MCP endpoint serving helper tools, `vv://` resources, and SEP-2640 skills over `POST /mcp`.
 pub struct Mcp {
@@ -67,7 +69,7 @@ impl McpHandler for Mcp {
         Box::pin(async move {
             let token = ctx.bearer_token.as_deref().unwrap_or("");
             if !token.is_empty() && self.dispatch.session_for_token(token).await.is_none() {
-                return Err(RpcError::unauthorized(UNKNOWN_CALLER));
+                return Err(RpcError::unauthorized(unknown_caller()));
             }
             Ok(())
         })
@@ -75,9 +77,9 @@ impl McpHandler for Mcp {
 
     fn list_tools<'a>(&'a self, ctx: &'a RequestContext) -> vibevalley_mcp::BoxFuture<'a, Result<Vec<ToolDef>, RpcError>> {
         Box::pin(async move {
-            mode::tools_for_token_async(self.dispatch.as_ref(), &self.tools, ctx.bearer_token.as_deref())
+            mode::tools_for_token(self.dispatch.as_ref(), &self.tools, ctx.bearer_token.as_deref())
                 .await
-                .ok_or_else(|| RpcError::unauthorized(UNKNOWN_CALLER))
+                .ok_or_else(|| RpcError::unauthorized(unknown_caller()))
         })
     }
 
@@ -88,11 +90,12 @@ impl McpHandler for Mcp {
             let mut result = if token.is_empty() && self.dispatch.is_external_tool(name) {
                 self.dispatch.call_external_async(self.home.as_deref(), name, &args_json).await
             } else {
-                let called = mode::dispatch_tool_for_token_async(self.dispatch.as_ref(), ctx.bearer_token.as_deref(), name, &args_json, UNKNOWN_CALLER).await;
+                let called = mode::dispatch_tool_for_token(self.dispatch.as_ref(), ctx.bearer_token.as_deref(), name, &args_json, unknown_caller()).await;
+                let mcp_p = &crate::agent::profile::prompts::runtime_prompts().mcp;
                 match called {
                     Ok(text) => ToolCallResult::text(text),
-                    Err(why) if why == UNKNOWN_CALLER || why.starts_with("没成：") => ToolCallResult::error(why),
-                    Err(why) => ToolCallResult::error(format!("没成：{why}")),
+                    Err(why) if why == unknown_caller() || why.starts_with(mcp_p.failed_prefix.as_str()) => ToolCallResult::error(why),
+                    Err(why) => ToolCallResult::error(mcp_p.failed_wrap.replace("{why}", &why)),
                 }
             };
             if !token.is_empty() {
@@ -146,7 +149,7 @@ impl McpHandler for Mcp {
                 None
             } else {
                 let Some(me) = self.dispatch.session_for_token(token).await else {
-                    return Err(RpcError::unauthorized(UNKNOWN_CALLER));
+                    return Err(RpcError::unauthorized(unknown_caller()));
                 };
                 Some(me)
             };

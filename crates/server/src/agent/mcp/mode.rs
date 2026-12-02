@@ -45,12 +45,13 @@ pub enum HelperRunMode {
 
 impl HelperRunMode {
     pub fn label_zh(self) -> &'static str {
+        let p = &crate::agent::profile::prompts::runtime_prompts().mcp;
         match self {
-            Self::Execution => "执行",
-            Self::Drafting => "起草",
-            Self::ReadOnlyAnswer => "只读问答",
-            Self::ReadOnlyReview => "只读审查",
-            Self::ReadOnlyCollaborator => "只读协同",
+            Self::Execution => &p.mode_execution,
+            Self::Drafting => &p.mode_drafting,
+            Self::ReadOnlyAnswer => &p.mode_read_only_answer,
+            Self::ReadOnlyReview => &p.mode_read_only_review,
+            Self::ReadOnlyCollaborator => &p.mode_read_only_collaborator,
         }
     }
 }
@@ -122,7 +123,7 @@ pub trait ToolDispatchPort: Send + Sync {
 /// Filters `tools` for `bearer_token`'s agent toolsets and session mode, or returns `None` if the token is unknown.
 ///
 /// Loopback callers without a session bearer token receive the external `vv_*` toolset.
-pub async fn tools_for_token_async(dispatch: &dyn ToolDispatchPort, tools: &[ToolDef], bearer_token: Option<&str>) -> Option<Vec<ToolDef>> {
+pub async fn tools_for_token(dispatch: &dyn ToolDispatchPort, tools: &[ToolDef], bearer_token: Option<&str>) -> Option<Vec<ToolDef>> {
     let token = bearer_token.unwrap_or("");
     if token.is_empty() {
         let external = dispatch.external_tools();
@@ -142,7 +143,7 @@ pub async fn tools_for_token_async(dispatch: &dyn ToolDispatchPort, tools: &[Too
 }
 
 /// Executes a tool call for `bearer_token`, enforcing mode-scoped write-tool narrowing.
-pub async fn dispatch_tool_for_token_async(
+pub async fn dispatch_tool_for_token(
     dispatch: &dyn ToolDispatchPort,
     bearer_token: Option<&str>,
     name: &str,
@@ -161,7 +162,10 @@ pub async fn dispatch_tool_for_token_async(
     };
     let mode = dispatch.session_mode_async(&me).await;
     if !tool_allowed_in_mode(name, mode) {
-        return Err(format!("没成：当前{}模式只读，不能调用 {name}", mode.label_zh()));
+        return Err(crate::agent::profile::prompts::render(
+            &crate::agent::profile::prompts::runtime_prompts().mcp.mode_read_only_err,
+            &[("mode", mode.label_zh()), ("name", name)],
+        ));
     }
     dispatch.call_helper_async(me, name, args_json).await
 }

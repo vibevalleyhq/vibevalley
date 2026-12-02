@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use super::registry::{ToolRegistry, Who};
+use super::replies::{render, replies};
 use super::shared::given;
 use crate::agent::memory::{By, Note};
 use crate::agent::profile::text;
@@ -38,10 +39,11 @@ fn scope(f: &ToolRegistry, who: &Who, a: &Args, needed: bool) -> Result<(String,
 }
 
 fn profile(f: &ToolRegistry, key: &str) -> Result<String, String> {
-    const OWN: &str = "你自己的记性在系统提示里：要记用 remember";
+    let all = replies();
+    let own = &all.memory.own_memory;
     let k = key.trim();
-    if k == "助手" {
-        return Err(OWN.into());
+    if k == all.registry.orchestrator_name {
+        return Err(own.clone());
     }
     let store = &f.profile.store;
     let a = store
@@ -49,7 +51,7 @@ fn profile(f: &ToolRegistry, key: &str) -> Result<String, String> {
         .or_else(|| store.agent(k))
         .or_else(|| store.orchestrators().into_iter().find(|o| o.name == k));
     match a {
-        Some(a) if store.is_orchestrator(&a.id) => Err(OWN.into()),
+        Some(a) if store.is_orchestrator(&a.id) => Err(own.clone()),
         Some(a) => Ok(a.id),
         None => Err(text::no_profile_named(k)),
     }
@@ -87,9 +89,14 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: Args) -> Result<Strin
         Err(e) if matches!(who, Who::Helper(_)) => return Err(e.message),
         Err(e) => return Ok(text::failed(&e.message)),
     };
-    let place = m.repo.as_deref().map(|r| format!("仓库 {r}")).unwrap_or_else(|| "所有仓库".into());
+    let r = &replies().memory;
+    let place = m
+        .repo
+        .as_deref()
+        .map(|repo| render(&r.repo_scope, &[("repo", repo)]))
+        .unwrap_or_else(|| r.all_repos.clone());
     Ok(match who {
-        Who::Helper(_) => format!("记下了（{place}）〔{}〕", m.id),
-        Who::Orchestrator(_) => format!("替 {agent} 记下了（{place}）〔{}〕", m.id),
+        Who::Helper(_) => render(&r.saved_helper, &[("place", &place), ("id", &m.id)]),
+        Who::Orchestrator(_) => render(&r.saved_orchestrator, &[("agent", &agent), ("place", &place), ("id", &m.id)]),
     })
 }

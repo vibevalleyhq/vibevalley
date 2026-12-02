@@ -83,7 +83,7 @@ fn stage_upload_blocking(directory: &Path, r: &MediaInput, source: Box<dyn Read 
     Ok((staged.path, staged.sha256))
 }
 
-async fn verify_content_async(path: &Path, expected_size: u64, expected_hash: &str) -> Result<(), ApiError> {
+async fn verify_content(path: &Path, expected_size: u64, expected_hash: &str) -> Result<(), ApiError> {
     verify_file_cas_async(path, expected_size, expected_hash).await.map_err(|err| match err {
         CasError::HashMismatch { .. } | CasError::SizeMismatch { .. } => refused("inputChanged"),
         CasError::Io(e) => storage(e),
@@ -99,7 +99,7 @@ impl MediaInputStorage {
             staging: home.join("attachments/.staging/media"),
             sweeper: SyncMutex::new(None),
         });
-        inputs.restore_async().await?;
+        inputs.restore().await?;
         inputs.sweep_async().await?;
         inputs.start_sweeper();
         Ok(inputs)
@@ -181,7 +181,7 @@ impl MediaInputStorage {
             .ok_or_else(|| refused("inputQuota"))
     }
 
-    async fn remove_async(&self, r: &MediaInput) -> Result<(), ApiError> {
+    async fn remove(&self, r: &MediaInput) -> Result<(), ApiError> {
         if !r.can_delete {
             return Err(refused("inputBusy"));
         }
@@ -189,7 +189,7 @@ impl MediaInputStorage {
         if !marked {
             return Err(refused("inputBusy"));
         }
-        remove_dir_async(self.staging.join(&r.id)).await?;
+        remove_dir(self.staging.join(&r.id)).await?;
         self.ctx.service.storage.delete_media_input(&r.id).await.or_storage()?;
         Ok(())
     }
@@ -197,12 +197,12 @@ impl MediaInputStorage {
     pub async fn delete_async(&self, id: &str) -> Result<(), ApiError> {
         let inner = self.inner.lock().await;
         if let Some(r) = self.find_write(&inner, id).await? {
-            self.remove_async(&r).await?;
+            self.remove(&r).await?;
         }
         Ok(())
     }
 
-    pub async fn preview_delete_async(&self, id: &str) -> Result<Preview, ApiError> {
+    pub async fn preview_delete(&self, id: &str) -> Result<Preview, ApiError> {
         let inner = self.inner.lock().await;
         let Some(r) = self.find_read(&inner, id).await? else {
             return Ok(Preview { does: vec![] });
@@ -221,7 +221,7 @@ impl MediaInputStorage {
         for id in ids {
             let r = self.found_write(&inner, &id).await?;
             if r.can_delete
-                && let Err(error) = self.remove_async(&r).await
+                && let Err(error) = self.remove(&r).await
             {
                 tracing::warn!(input_id = %id, error = %error.message, "media input cleanup pending");
             }
@@ -229,15 +229,15 @@ impl MediaInputStorage {
         Ok(())
     }
 
-    async fn restore_async(&self) -> Result<(), ApiError> {
+    async fn restore(&self) -> Result<(), ApiError> {
         let _inner = self.inner.lock().await;
-        remove_dir_async(self.staging.clone()).await?;
+        remove_dir(self.staging.clone()).await?;
         self.ctx.service.storage.fail_uploading_media_inputs().await.or_storage()?;
         let rows = self.ctx.service.storage.list_media_inputs_write().await.or_storage()?;
         for r in rows {
             if r.phase == MediaInputPhase::Ready {
                 let exists = match r.hash.as_ref() {
-                    Some(h) => self.attachment.exists_blob_async(h).await,
+                    Some(h) => self.attachment.exists_blob(h).await,
                     None => false,
                 };
                 if !exists {
@@ -264,7 +264,7 @@ impl MediaInputStorage {
             if r.phase == MediaInputPhase::Deleting || inner.uploading.contains(id) || r.expires_at <= self.ctx.now() || inner.uploading.len() >= 8 {
                 return Err(refused("inputBusy"));
             }
-            remove_dir_async(self.staging.join(id)).await?;
+            remove_dir(self.staging.join(id)).await?;
             self.ctx
                 .service
                 .storage
@@ -274,9 +274,9 @@ impl MediaInputStorage {
             inner.uploading.insert(id.to_owned());
             r
         };
-        let result = self.upload_inner_async(&r, source).await;
+        let result = self.upload_inner(&r, source).await;
         // Always release the upload slot even when staging or promotion fails.
-        let cleanup = remove_dir_async(self.staging.join(id)).await;
+        let cleanup = remove_dir(self.staging.join(id)).await;
         let mut inner = self.inner.lock().await;
         inner.uploading.remove(id);
         if result.is_err() {
@@ -289,7 +289,7 @@ impl MediaInputStorage {
         self.found_write(&inner, id).await
     }
 
-    async fn upload_inner_async(&self, r: &MediaInput, source: Box<dyn Read + Send>) -> Result<(), ApiError> {
+    async fn upload_inner(&self, r: &MediaInput, source: Box<dyn Read + Send>) -> Result<(), ApiError> {
         let directory = self.staging.join(&r.id);
         let record = r.clone();
         let (path, hash) = try_blocking(
@@ -304,7 +304,7 @@ impl MediaInputStorage {
             let _inner = self.inner.lock().await;
             self.ctx.service.storage.set_media_input_hash(&r.id, &hash).await.or_storage()?;
         }
-        self.attachment.keep_staged_async(path, hash, r.size, r.name.clone(), r.mime.clone()).await?;
+        self.attachment.keep_staged(path, hash, r.size, r.name.clone(), r.mime.clone()).await?;
         {
             let _inner = self.inner.lock().await;
             self.ctx
@@ -317,7 +317,7 @@ impl MediaInputStorage {
         Ok(())
     }
 
-    pub async fn adopt_async(&self, id: &str) -> Result<MediaInput, ApiError> {
+    pub async fn adopt(&self, id: &str) -> Result<MediaInput, ApiError> {
         let files = self.attachment.of_async(&[id.to_owned()]).await.or_media_refused("inputInvalid")?;
         let file = &files[0];
         let kind = match file.r#type.split('/').next() {
@@ -334,7 +334,7 @@ impl MediaInputStorage {
                 size: file.size,
             })
             .await?;
-        let source_path = self.attachment.materialize_local_async(id).await.or_media_refused("inputInvalid")?;
+        let source_path = self.attachment.materialize_local(id).await.or_media_refused("inputInvalid")?;
         let opened = tokio::fs::File::open(&source_path).await.or_storage()?.into_std().await;
         self.upload_async(&r.id, Box::new(opened)).await
     }
@@ -364,8 +364,8 @@ impl MediaInputStorage {
             return Err(refused("inputMissing"));
         }
         let hash = r.hash.clone().ok_or_else(|| refused("inputMissing"))?;
-        let path = self.attachment.materialize_local_async(&hash).await.or_media_refused("inputMissing")?;
-        verify_content_async(&path, r.size as u64, &hash).await?;
+        let path = self.attachment.materialize_local(&hash).await.or_media_refused("inputMissing")?;
+        verify_content(&path, r.size as u64, &hash).await?;
         Ok(AttachmentFile {
             path: path.to_string_lossy().into_owned(),
             r#type: r.mime,
@@ -388,7 +388,7 @@ impl MediaInputStorage {
                 .or_storage()?
                 .ok_or_else(|| refused("inputMissing"))?;
             let has_file = match r.hash.as_ref() {
-                Some(h) => self.attachment.exists_blob_async(h).await,
+                Some(h) => self.attachment.exists_blob(h).await,
                 None => false,
             };
             if r.phase != MediaInputPhase::Ready || (r.can_delete && r.expires_at <= self.ctx.now()) || !has_file {
@@ -421,7 +421,7 @@ impl MediaInputStorage {
     }
 }
 
-async fn remove_dir_async(path: PathBuf) -> Result<(), ApiError> {
+async fn remove_dir(path: PathBuf) -> Result<(), ApiError> {
     match tokio::fs::remove_dir_all(&path).await {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

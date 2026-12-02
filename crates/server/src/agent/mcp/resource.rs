@@ -71,16 +71,14 @@ const MAX_LIMIT: usize = 16000;
 const CACHE_UNITS: usize = 8 * 1024 * 1024;
 
 fn invalid_uri(uri: &str) -> String {
-    format!("不认识资源 URI：{uri}")
+    crate::agent::profile::prompts::runtime_prompts().mcp.unknown_uri.replace("{uri}", uri)
 }
 fn forbidden(uri: &str) -> String {
-    format!("这次会话没有权限读 {uri}")
+    crate::agent::profile::prompts::runtime_prompts().mcp.forbidden_uri.replace("{uri}", uri)
 }
 fn missing(uri: &str) -> String {
-    format!("没有找到资源：{uri}")
+    crate::agent::profile::prompts::runtime_prompts().mcp.missing_uri.replace("{uri}", uri)
 }
-const SNAPSHOT_MISSING: &str = "这一页的快照已经不在了；从 offset 0 重新读。";
-const SNAPSHOT_TOO_LARGE: &str = "这个资源超过单个会话快照的上限，不能稳定分页。";
 
 /// Snapshots by `<session>:<uri>`, oldest dropped first.
 #[derive(Default)]
@@ -150,7 +148,7 @@ impl Resource {
         let offset = match args.offset {
             None => 0,
             Some(o) if o >= 0 => o as usize,
-            Some(_) => return Err("offset 不能小于 0。".into()),
+            Some(_) => return Err(crate::agent::profile::prompts::runtime_prompts().mcp.negative_offset.clone()),
         };
         let caller = match reader {
             Some(s) if s.is_orchestrator() => ResourceReader::Orchestrator,
@@ -159,15 +157,19 @@ impl Resource {
         };
         let key = format!("{}:{uri}", reader.map(|s| s.id.as_str()).unwrap_or("orchestrator"));
         let text: Vec<u16> = if offset == 0 {
-            let loaded = self.load_async(r, caller, &uri, None).await?;
+            let loaded = self.load(r, caller, &uri, None).await?;
             let units: Vec<u16> = loaded.encode_utf16().collect();
             if !self.cache.lock().put(key, units.clone()) {
-                return Err(SNAPSHOT_TOO_LARGE.into());
+                return Err(crate::agent::profile::prompts::runtime_prompts().mcp.snapshot_too_large.clone());
             }
             units
         } else {
             let cache = self.cache.lock();
-            cache.texts.get(&key).cloned().ok_or(SNAPSHOT_MISSING)?
+            cache
+                .texts
+                .get(&key)
+                .cloned()
+                .ok_or_else(|| crate::agent::profile::prompts::runtime_prompts().mcp.snapshot_missing.clone())?
         };
         let limit = args.limit.unwrap_or(DEFAULT_LIMIT as i64).clamp(1, MAX_LIMIT as i64) as usize;
         let start = offset.min(text.len());
@@ -185,7 +187,7 @@ impl Resource {
     }
 
     /// Lists standard MCP resources (`vv://issues` plus each open `vv://issue/{id}`).
-    pub async fn list_mcp_resources_async(&self) -> Vec<McpResourceWire> {
+    pub async fn list_mcp_resources(&self) -> Vec<McpResourceWire> {
         let mut out = vec![McpResourceWire {
             uri: "vv://issues".into(),
             name: "Open Issues".into(),
@@ -241,10 +243,10 @@ impl Resource {
     }
 
     /// Reads one `vv://` resource for standard MCP `resources/read`.
-    pub async fn read_mcp_async(&self, reader: ResourceReader<'_>, uri: &str, storage: Option<&Storage>) -> Result<McpResourceContentWire, String> {
+    pub async fn read_mcp(&self, reader: ResourceReader<'_>, uri: &str, storage: Option<&Storage>) -> Result<McpResourceContentWire, String> {
         let uri = uri.trim();
         let r = ResourceUri::parse(uri).map_err(|_| invalid_uri(uri))?;
-        let text = self.load_async(r, reader, uri, storage).await?;
+        let text = self.load(r, reader, uri, storage).await?;
         Ok(McpResourceContentWire {
             uri: uri.to_string(),
             mime_type: "application/json".into(),
@@ -309,7 +311,7 @@ impl Resource {
         }
     }
 
-    async fn load_async(&self, r: ResourceUri, reader: ResourceReader<'_>, uri: &str, storage: Option<&Storage>) -> Result<String, String> {
+    async fn load(&self, r: ResourceUri, reader: ResourceReader<'_>, uri: &str, storage: Option<&Storage>) -> Result<String, String> {
         let caller = self.caller_of(reader);
         if !r.can_read(&caller) {
             return Err(forbidden(uri));

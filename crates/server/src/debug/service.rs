@@ -292,12 +292,12 @@ impl DebugKit {
         })
     }
 
-    pub async fn outbox_failed_list_async(&self, limit: u64) -> Result<Vec<crate::context::OutboxDeadLetter>, ApiError> {
+    pub async fn outbox_failed_list(&self, limit: u64) -> Result<Vec<crate::context::OutboxDeadLetter>, ApiError> {
         self.ensure_enabled()?;
         self.ctx.outbox.list_failed_async(limit).await
     }
 
-    pub async fn outbox_replay_async(&self, id: Option<i64>) -> Result<u64, ApiError> {
+    pub async fn outbox_replay(&self, id: Option<i64>) -> Result<u64, ApiError> {
         self.ensure_enabled()?;
         match id {
             Some(item_id) => Ok(u64::from(self.ctx.outbox.replay_failed_async(item_id).await?)),
@@ -326,7 +326,7 @@ impl DebugKit {
         let probe = self.sources.runtime_probe();
         let redactor = Redactor::from_setting(&self.setting);
         let mut count = 0u32;
-        Ok(trajectory::list_summaries_async(&self.home, &index, self.sources.as_ref(), &redactor, &probe.orchestrator_ids, &mut count).await)
+        Ok(trajectory::list_summaries(&self.home, &index, self.sources.as_ref(), &redactor, &probe.orchestrator_ids, &mut count).await)
     }
 
     pub async fn trajectory_get_async(&self, req: &DebugTrajectoryGetRequest) -> Result<DebugTrajectoryDetail, ApiError> {
@@ -340,7 +340,7 @@ impl DebugKit {
         let probe = self.sources.runtime_probe();
         let redactor = Redactor::from_setting(&self.setting);
         let mut count = 0u32;
-        trajectory::build_detail_async(
+        trajectory::build_detail(
             &self.home,
             meta.as_ref(),
             self.sources.as_ref(),
@@ -362,10 +362,10 @@ impl DebugKit {
         let meta = trajectory::extract_session_meta(&snap.issues, &snap.sessions, id);
         let probe = self.sources.runtime_probe();
         let redactor = Redactor::from_setting(&self.setting);
-        trajectory::export_bundle_async(&self.home, meta.as_ref(), self.sources.as_ref(), &redactor, req, &probe.orchestrator_ids).await
+        trajectory::export_bundle(&self.home, meta.as_ref(), self.sources.as_ref(), &redactor, req, &probe.orchestrator_ids).await
     }
 
-    pub async fn graph_async(&self) -> Result<DebugGraph, ApiError> {
+    pub async fn graph(&self) -> Result<DebugGraph, ApiError> {
         self.ensure_enabled()?;
         let redactor = Redactor::from_setting(&self.setting);
         let mut count = 0u32;
@@ -411,7 +411,7 @@ impl DebugKit {
         let routes = host.routes.unwrap_or_else(Self::default_routes);
         let overrides = self.collector.overrides();
         let timeline = self.collector.all_events();
-        let trajectories = trajectory::export_snapshot_async(
+        let trajectories = trajectory::export_snapshot(
             &self.home,
             &index,
             self.sources.as_ref(),
@@ -447,7 +447,7 @@ impl DebugKit {
             logs_json: ser(serde_json::to_string(&logs_payload))?,
             crashes_json: ser(serde_json::to_string(&crashes_payload))?,
         };
-        bundle::export_bundle_async(&self.home, self.ctx.now(), &redactor, payloads, prior_redactions).await
+        bundle::export_bundle(&self.home, self.ctx.now(), &redactor, payloads, prior_redactions).await
     }
 }
 

@@ -158,7 +158,7 @@ pub(crate) fn extract_trajectory_index(issues: &[Issue], sessions: &[Session]) -
     index
 }
 
-async fn voyage_record_path_async(home: &Path, id: &str) -> Option<PathBuf> {
+async fn voyage_record_path(home: &Path, id: &str) -> Option<PathBuf> {
     if !is_safe_id(id) {
         return None;
     }
@@ -166,7 +166,7 @@ async fn voyage_record_path_async(home: &Path, id: &str) -> Option<PathBuf> {
     tokio::fs::metadata(&candidate).await.is_ok_and(|m| m.is_file()).then_some(candidate)
 }
 
-async fn scan_record_ids_async(home: &Path) -> Vec<String> {
+async fn scan_record_ids(home: &Path) -> Vec<String> {
     let mut ids = Vec::new();
     let dir = vibevalley_protocol::home::records_dir(home);
     let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
@@ -189,8 +189,8 @@ struct LoadedVoyage {
     records: Vec<VoyageRecord>,
 }
 
-async fn load_voyage_async(home: &Path, id: &str) -> Option<LoadedVoyage> {
-    let path = voyage_record_path_async(home, id).await?;
+async fn load_voyage(home: &Path, id: &str) -> Option<LoadedVoyage> {
+    let path = voyage_record_path(home, id).await?;
     let file = tokio::fs::File::open(&path).await.ok()?.into_std().await;
     vibevalley_kit::task::blocking(move || {
         let mut reader = VoyageReader::new(BufReader::new(file)).ok()?;
@@ -1147,7 +1147,7 @@ async fn load_trajectory_inputs(
     orchestrator_ids: &[String],
 ) -> Option<LoadedTrajectoryInputs> {
     let events = sources.trajectory_events(id);
-    let voyage = load_voyage_async(home, id).await;
+    let voyage = load_voyage(home, id).await;
     let exists_in_state = meta.is_some_and(|m| m.exists || m.in_issue_history);
     let is_orchestrator_profile = orchestrator_ids.iter().any(|o| o == id);
     if !exists_in_state && events.is_empty() && voyage.is_none() && !is_orchestrator_profile {
@@ -1186,7 +1186,7 @@ fn assemble_summary(
     }
 }
 
-pub(crate) async fn build_detail_async(
+pub(crate) async fn build_detail(
     home: &Path,
     meta: Option<&SessionStateMeta>,
     sources: &dyn DebugDataSource,
@@ -1248,7 +1248,7 @@ pub(crate) async fn build_detail_async(
     })
 }
 
-async fn build_summary_async(
+async fn build_summary(
     home: &Path,
     id: &str,
     meta: Option<&SessionStateMeta>,
@@ -1278,7 +1278,7 @@ async fn build_summary_async(
     ))
 }
 
-pub(crate) async fn list_summaries_async(
+pub(crate) async fn list_summaries(
     home: &Path,
     index: &StateTrajectoryIndex,
     sources: &dyn DebugDataSource,
@@ -1293,14 +1293,14 @@ pub(crate) async fn list_summaries_async(
     for id in sources.open_trajectory_ids() {
         ids.insert(id);
     }
-    for id in scan_record_ids_async(home).await {
+    for id in scan_record_ids(home).await {
         ids.insert(id);
     }
 
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
         let meta = index.sessions.get(&id);
-        if let Some(summary) = build_summary_async(home, &id, meta, sources, redactor, orchestrator_ids, redacted_count).await {
+        if let Some(summary) = build_summary(home, &id, meta, sources, redactor, orchestrator_ids, redacted_count).await {
             out.push(summary);
         }
     }
@@ -1314,7 +1314,7 @@ pub(crate) struct TrajectoryExport {
     details: BTreeMap<String, DebugTrajectoryDetail>,
 }
 
-pub(crate) async fn export_snapshot_async(
+pub(crate) async fn export_snapshot(
     home: &Path,
     index: &StateTrajectoryIndex,
     sources: &dyn DebugDataSource,
@@ -1322,7 +1322,7 @@ pub(crate) async fn export_snapshot_async(
     orchestrator_ids: &[String],
     redacted_count: &mut u32,
 ) -> TrajectoryExport {
-    let summaries = list_summaries_async(home, index, sources, redactor, orchestrator_ids, redacted_count).await;
+    let summaries = list_summaries(home, index, sources, redactor, orchestrator_ids, redacted_count).await;
     let mut details = BTreeMap::new();
     for summary in summaries.iter().take(20) {
         let req = DebugTrajectoryGetRequest {
@@ -1330,14 +1330,14 @@ pub(crate) async fn export_snapshot_async(
             kind: Some(summary.kind),
         };
         let meta = index.sessions.get(&summary.id);
-        if let Ok(detail) = build_detail_async(home, meta, sources, redactor, &req, orchestrator_ids, redacted_count).await {
+        if let Ok(detail) = build_detail(home, meta, sources, redactor, &req, orchestrator_ids, redacted_count).await {
             details.insert(summary.id.clone(), detail);
         }
     }
     TrajectoryExport { summaries, details }
 }
 
-async fn redact_jsonl_tree_async(root: &Path, redactor: &Redactor) -> Result<(), ApiError> {
+async fn redact_jsonl_tree(root: &Path, redactor: &Redactor) -> Result<(), ApiError> {
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
@@ -1375,7 +1375,7 @@ fn turn_prompt_for_replay(detail: &DebugTrajectoryDetail) -> String {
         .to_string()
 }
 
-pub(crate) async fn export_bundle_async(
+pub(crate) async fn export_bundle(
     home: &Path,
     meta: Option<&SessionStateMeta>,
     sources: &dyn DebugDataSource,
@@ -1388,7 +1388,7 @@ pub(crate) async fn export_bundle_async(
         kind: req.kind,
     };
     let mut redacted_count = 0u32;
-    let detail = build_detail_async(home, meta, sources, redactor, &get_req, orchestrator_ids, &mut redacted_count).await?;
+    let detail = build_detail(home, meta, sources, redactor, &get_req, orchestrator_ids, &mut redacted_count).await?;
     let safe_id = detail.summary.id.clone();
     let dest_dir = match req.out_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(custom) => PathBuf::from(custom),
@@ -1400,7 +1400,7 @@ pub(crate) async fn export_bundle_async(
 
     let (conv_id, source_kind, entries_exported, tasks_exported, conversations_exported, at_seq) =
         if let Some(durable) = sources.export_durable_conversation_async(&safe_id, &dest_dir).await? {
-            redact_jsonl_tree_async(&dest_dir, redactor).await?;
+            redact_jsonl_tree(&dest_dir, redactor).await?;
             let ro = Store::open_any_read_only(&dest_dir).await.internal_ctx("verify exported store")?;
             let target_conv = durable.conversation_id.clone();
             let seq = ro

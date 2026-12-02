@@ -75,7 +75,7 @@ impl Orchestrator {
             .iter()
             .filter(|e| e.seq < on && e.event_type() == SessionEventType::UserMessage && e.text() == asked.text())
             .count();
-        let entries = self.execution.entries_async(&id).await.map_err(|e| refused(BizCode::Refused, e.to_string()))?;
+        let entries = self.execution.entries(&id).await.map_err(|e| refused(BizCode::Refused, e.to_string()))?;
         let turns = entries
             .iter()
             .enumerate()
@@ -96,7 +96,7 @@ impl Orchestrator {
             want,
             memory: memory.prompt(),
             tools: self
-                .tools_for_async(&id, &route, self.home.join("agent").join(&id).join("skills"), memory)
+                .tools_for(&id, &route, self.home.join("agent").join(&id).join("skills"), memory)
                 .await
                 .iter()
                 .map(|tool| tool.spec().name)

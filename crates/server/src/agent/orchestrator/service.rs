@@ -83,7 +83,7 @@ impl Orchestrator {
             }
         });
         for a in o.profile.orchestrators() {
-            o.keep_on_duty_async(&a).await;
+            o.keep_on_duty(&a).await;
         }
         let weak = Arc::downgrade(&o);
         o.profile.store.when_kept(Arc::new(move |a: &vibevalley_protocol::Agent| {
@@ -94,7 +94,7 @@ impl Orchestrator {
                 let agent = a.clone();
                 let o_spawn = o.clone();
                 o.ctx.spawn("orchestrator.keep_on_duty", async move {
-                    o_spawn.keep_on_duty_async(&agent).await;
+                    o_spawn.keep_on_duty(&agent).await;
                 });
             }
             Ok(())
@@ -102,7 +102,7 @@ impl Orchestrator {
         // A turn the last process left unfinished is finished now.
         o.execution.scheduler.recover().await?;
         for a in o.profile.orchestrators() {
-            if o.execution.has_inputs_async(&a.id).await? {
+            if o.execution.has_inputs(&a.id).await? {
                 o.instance(&a.id);
             }
         }
@@ -206,7 +206,7 @@ impl Orchestrator {
             port: meta.response_port.clone(),
             cron_id: None,
         };
-        let heard = self.hear_async(input).await;
+        let heard = self.hear(input).await;
         if heard {
             if let Some(id) = settle_id
                 && let Err(err) = sessions.settle_mailbox(id, true, Some(profile), self.ctx.now()).await
@@ -234,19 +234,19 @@ impl Orchestrator {
             let o = Arc::downgrade(self);
             let i = me.clone();
             let cancel = self.ctx.task.child_token();
-            self.ctx.spawn("orchestrator.work", async move { Self::work_async(o, i, cancel).await });
+            self.ctx.spawn("orchestrator.work", async move { Self::work(o, i, cancel).await });
         }
         me
     }
 
     /// Hands an input to its orchestrator; false when it cannot take it.
-    pub async fn hear_async(self: &Arc<Self>, input: Input) -> bool {
+    pub async fn hear(self: &Arc<Self>, input: Input) -> bool {
         if self.closed.load(Ordering::Relaxed) {
             return false;
         }
         let id = self.target(input.agent.as_deref());
         let me = self.instance(&id);
-        if let Err(error) = self.execution.enqueue_async(&id, &input).await {
+        if let Err(error) = self.execution.enqueue(&id, &input).await {
             self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Error, error.to_string());
             return false;
         }
@@ -258,7 +258,7 @@ impl Orchestrator {
     /// Hands a patrol alert without user words to the channel's orchestrator.
     pub async fn hear_patrol_async(self: &Arc<Self>, channel: &str, line: &str) -> bool {
         let agent = self.chat.orchestrator_in(channel);
-        self.hear_async(Input {
+        self.hear(Input {
             agent: Some(agent),
             channel: channel.to_string(),
             source: Source::Patrol,
@@ -292,9 +292,9 @@ impl Orchestrator {
     /// `brief`: a line from a call (what to tell the user, a question its
     /// model passes on) put to the default orchestrator; none when it
     /// cannot take it.
-    pub async fn brief_async(self: &Arc<Self>, line: String) -> Option<Reply> {
+    pub async fn brief(self: &Arc<Self>, line: String) -> Option<Reply> {
         let reply = self.open_port();
-        self.hear_async(Input {
+        self.hear(Input {
             agent: None,
             channel: self.chat.default_channel(),
             source: Source::Call,
@@ -320,7 +320,7 @@ impl Orchestrator {
         }
     }
 
-    async fn work_async(o: Weak<Orchestrator>, me: Arc<Instance>, cancel: CancellationToken) {
+    async fn work(o: Weak<Orchestrator>, me: Arc<Instance>, cancel: CancellationToken) {
         let span = tracing::debug_span!("orchestrator.work", agent_id = %me.id);
         async move {
             loop {
@@ -338,7 +338,7 @@ impl Orchestrator {
                     if me.pending.swap(false, Ordering::SeqCst) {
                         break true;
                     }
-                    let saved = orch.execution.has_inputs_async(&me.id).await.unwrap_or(false);
+                    let saved = orch.execution.has_inputs(&me.id).await.unwrap_or(false);
                     drop(orch);
                     if saved {
                         break true;
@@ -359,7 +359,7 @@ impl Orchestrator {
                 let batch = if orch.closed.load(Ordering::Acquire) {
                     None
                 } else {
-                    match orch.execution.batch_async(&me.id).await {
+                    match orch.execution.batch(&me.id).await {
                         Ok(b) => Some(b),
                         Err(e) => {
                             orch.ctx.live.publish_notice(orch.ctx.now(), NoticeLevel::Error, e.to_string());
@@ -371,7 +371,7 @@ impl Orchestrator {
                     return;
                 };
                 if !batch.is_empty() {
-                    let _ = orch.turn_async(&me, batch).await;
+                    let _ = orch.turn(&me, batch).await;
                 }
             }
         }
@@ -379,7 +379,7 @@ impl Orchestrator {
         .await
     }
 
-    async fn turn_async(&self, me: &Instance, pending: Vec<(String, Input)>) -> Vec<String> {
+    async fn turn(&self, me: &Instance, pending: Vec<(String, Input)>) -> Vec<String> {
         let (requests, batch): (Vec<_>, Vec<_>) = pending.into_iter().unzip();
         let Some(last) = batch.last().cloned() else { return Vec::new() };
         let has_user = batch.iter().any(|i| i.user);
@@ -413,11 +413,11 @@ impl Orchestrator {
             }
         };
         if let Some(why) = cannot_reason {
-            let _ = self.execution.finish_inputs_async(&requests, false, &serde_json::json!({"error": why})).await;
+            let _ = self.execution.finish_inputs(&requests, false, &serde_json::json!({"error": why})).await;
             // The round is still in its log, failed: what it was told can be read and judged there.
-            let mut run = Run::new_async(self, me, &route).await;
-            let prompt = self.input_of_async(me, &batch).await;
-            run.asked_async(&prompt).await;
+            let mut run = Run::new(self, me, &route).await;
+            let prompt = self.input_of(me, &batch).await;
+            run.asked(&prompt).await;
             run.step(Step::RunEnded {
                 run: run.run.clone(),
                 outcome: Outcome::Failed,
@@ -453,30 +453,30 @@ impl Orchestrator {
             Err(_) => return Vec::new(),
         };
         me.state.lock().cannot.clear();
-        let text = self.input_of_async(me, &batch).await;
+        let text = self.input_of(me, &batch).await;
         let mut run = Run::start_async(self, me, &route, format!("run-{}", requests[0]), Some(&model)).await;
         run.ports = ports;
-        run.asked_async(&text).await;
+        run.asked(&text).await;
         let input = TurnInput {
             requests: &requests,
             batch: &batch,
             text: &text,
             model: &model,
         };
-        let outcome = self.execution.run_async(&mut run, input).await;
+        let outcome = self.execution.run(&mut run, input).await;
         if self.closed.load(Ordering::Acquire) {
             return Vec::new();
         }
-        run.finish_async(outcome).await;
+        run.finish(outcome).await;
         batch.into_iter().flat_map(|i| i.messages).collect()
     }
 
     pub(crate) async fn approvals(&self, conversation: Option<&str>) -> Result<Vec<SessionApproval>, ApiError> {
-        self.execution.approvals_async(conversation).await
+        self.execution.approvals(conversation).await
     }
 
     pub(crate) async fn resolve_approval(&self, input: SessionApprovalResolveInput) -> Result<(), ApiError> {
-        self.execution.resolve_approval_async(input).await
+        self.execution.resolve_approval(input).await
     }
 
     pub(crate) async fn compact_session(self: &Arc<Self>, id: &str) -> Result<SessionCompactResult, ApiError> {
@@ -536,13 +536,13 @@ impl Orchestrator {
         }
         let conv = self.runtime.session_engine().worker_conversation(id);
         let prev = match conv.as_deref() {
-            Some(c) => self.execution.latest_compaction_async(c).await.ok().flatten().map(|(seq, _)| seq),
+            Some(c) => self.execution.latest_compaction(c).await.ok().flatten().map(|(seq, _)| seq),
             None => None,
         };
         if self.runtime.session_engine().is_live(id) {
             self.runtime.session_engine().compact_live(id).await?;
             let after = match conv.as_deref() {
-                Some(c) => self.execution.latest_compaction_async(c).await.ok().flatten(),
+                Some(c) => self.execution.latest_compaction(c).await.ok().flatten(),
                 None => None,
             };
             if let Some((seq, summary)) = after
@@ -652,12 +652,8 @@ impl Orchestrator {
     /// Submits a voice call briefing line and waits up to `wait` for the orchestrator's answer.
     pub async fn brief_wait_async(&self, line: String, wait: std::time::Duration) -> Option<String> {
         let me = self.me.upgrade()?;
-        let mut reply = me.brief_async(line).await?;
-        if wait.is_zero() {
-            Some(String::new())
-        } else {
-            Some(reply.whole_async(wait).await)
-        }
+        let mut reply = me.brief(line).await?;
+        if wait.is_zero() { Some(String::new()) } else { Some(reply.whole(wait).await) }
     }
 
     /// Polishes a raw ASR transcript using `ProviderScene::Polish` (or `ProviderScene::Orchestrator` fallback).
@@ -717,7 +713,7 @@ impl Orchestrator {
     /// Delivers a scheduled cron trigger into the target orchestrator instance.
     pub async fn hear_cron_async(&self, agent: &str, channel: &str, cron_id: &str, line: &str) -> bool {
         let Some(me) = self.me.upgrade() else { return false };
-        me.hear_async(Input {
+        me.hear(Input {
             agent: Some(agent.to_string()),
             channel: channel.to_string(),
             source: Source::Cron,
