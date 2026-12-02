@@ -1,4 +1,4 @@
-//! Server RPC endpoints, typed [`Op`] markers, [`SUBSCRIPTIONS`], and exhaustive [`EndpointId`],
+//! Server RPC endpoints, typed [`Op`] markers, [`SUBSCRIPTIONS`], and exhaustive [`EndpointId`] / [`SubscriptionId`],
 //! organized by domain submodule while preserving VibeValley's canonical table order.
 
 mod agent;
@@ -24,7 +24,7 @@ use crate::wire::Endpoint;
 
 pub use self::id::EndpointId;
 pub use self::resources::{EndpointKind, EndpointResources};
-pub use self::subscription::{SUBSCRIPTIONS, subscriptions};
+pub use self::subscription::{SUBSCRIPTIONS, SubscriptionId, subscriptions};
 
 const ENDPOINT_GROUPS: &[&[Endpoint]] = &[
     agent::ENDPOINTS,
