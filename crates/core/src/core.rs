@@ -553,7 +553,7 @@ pub(crate) fn session_view(h: &Session, issue: Option<&Issue>) -> SessionView {
         spent: h.spent.clone(),
         subagents: h.subagents.clone(),
         tool_connections: h.tool_connections.clone(),
-        telemetry: crate::projection::settled_session_telemetry(h),
+        telemetry: crate::telemetry::settled_session_telemetry(h),
         machine: h.machine.clone(),
         phase_text: phase_words(h, conflict),
         issue: issue.map(|i| i.id.clone()),

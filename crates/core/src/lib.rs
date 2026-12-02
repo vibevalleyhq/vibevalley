@@ -31,6 +31,7 @@ pub mod rules;
 pub mod scenario;
 pub mod schedule;
 pub mod status;
+pub mod telemetry;
 pub mod text;
 pub mod tool_preview;
 pub mod trajectory;
@@ -50,14 +51,14 @@ pub use crate::issue_dispatch::{DispatchAction, DispatchReason, DispatchRule, Is
 pub use crate::moves::{Move, Refusal, status_move, status_moves};
 pub use crate::projection::{
     BOARD_KEEP_CLOSED_ISSUES, BoardInput, CollabInput, FarmInput, InboxInput, LiveSessionOverlay, LiveSnapshot, OpsInput, SessionInput,
-    SharedProjectionContext, apply_session_telemetry, derive_issues, derive_single_issue, fold_session_telemetry, merge_session_telemetry_usage,
-    overlay_sessions, prepare_shared_context, project_board, project_board_shared, project_collab, project_farm, project_farm_shared, project_inbox,
-    project_inbox_shared, project_ops, project_sessions, project_sessions_shared, settled_session_telemetry,
+    SharedProjectionContext, derive_issues, derive_single_issue, overlay_sessions, prepare_shared_context, project_board, project_board_shared, project_collab,
+    project_farm, project_farm_shared, project_inbox, project_inbox_shared, project_ops, project_sessions, project_sessions_shared,
 };
 pub use crate::prompts::work_constraints;
 pub use crate::retro::issue_retro;
 pub use crate::rules::{CanonicalLink, LinkInvariantError, normalize_entity_pair, reject_hard_blocker_relation_name};
 pub use crate::status::{issue_order, pick_issues};
+pub use crate::telemetry::{apply_session_telemetry, fold_session_telemetry, merge_session_telemetry_usage, settled_session_telemetry};
 
 #[cfg(test)]
 mod tests_round2;

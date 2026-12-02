@@ -93,15 +93,6 @@ impl Harness {
         self.registry.lock().extensions().iter().map(|e| e.name().to_owned()).collect()
     }
 
-    pub fn with_experiments(
-        &self,
-        flags: &crate::experiments::ExperimentFlags,
-        oar: Option<(Arc<vibevalley_oar::Registry>, crate::extensions::oar::OarPolicy)>,
-    ) -> &Self {
-        crate::experiments::mount_experiments(self, flags, oar);
-        self
-    }
-
     pub async fn attach_worker(&self, conv: &str, brain: Arc<Brain>, on: Observer) -> Result<()> {
         self.workers.attach(conv, brain, on)?;
         let conv_read = conv.to_owned();
