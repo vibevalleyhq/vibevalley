@@ -81,6 +81,8 @@ pub(super) struct NoteReadArgs {
     pub mode: Option<ReadMode>,
     #[serde(default)]
     pub export_to_path: Option<String>,
+    #[serde(flatten)]
+    pub page: PageArgs,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -185,6 +187,15 @@ pub(super) struct NoteTreeMoveArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub(super) struct EntityLinkListArgs {
+    #[serde(flatten)]
+    pub req: EntityLinkListRequest,
+    #[serde(flatten)]
+    pub page: PageArgs,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct EntityLinkDeleteArgs {
     pub source_kind: EntityKind,
     #[serde(deserialize_with = "lenient_id")]
@@ -205,8 +216,8 @@ pub(super) fn tool_definitions() -> Vec<ExternalTool> {
         "vv_note_patch", "note.file.write", NotePatchArgs => tool_note_patch: "Patch a note file via JSON Merge Patch or substring find/replace.";
         "vv_note_suggest", "note.suggestion.create", NoteSuggestArgs => tool_note_suggest: "List, create, accept, or reject reviewable `note_suggestion` items.";
         "vv_note_tree_move", "note.tree.move", NoteTreeMoveArgs => tool_note_tree_move: "Move a note to a new parent (or root) and update sortOrder.";
-        "vv_note_link_list", "entity.link.list", EntityLinkListRequest => tool_entity_link_list: "List outgoing and incoming semantic links (`entity_link`).";
-        "vv_entity_link_list", "entity.link.list", EntityLinkListRequest => tool_entity_link_list: "List outgoing and incoming semantic links for any entity.";
+        "vv_note_link_list", "entity.link.list", EntityLinkListArgs => tool_entity_link_list: "List outgoing and incoming semantic links (`entity_link`).";
+        "vv_entity_link_list", "entity.link.list", EntityLinkListArgs => tool_entity_link_list: "List outgoing and incoming semantic links for any entity.";
         "vv_entity_link_create", "entity.link.upsert", EntityLinkCreateArgs => tool_entity_link_create: "Create or update a semantic link (`entity_link`) with a `reason`.";
         "vv_entity_link_delete", "entity.link.delete", EntityLinkDeleteArgs => tool_entity_link_delete: "Delete a semantic link (`entity_link`) between two entities.";
         "vv_note_asset_import", "note.asset.import", NoteAssetImportRequest => tool_note_asset_import: "Import a file, attachment, media job, or URL into `asset/`.";

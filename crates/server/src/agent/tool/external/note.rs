@@ -7,12 +7,14 @@ use serde_json::{Value, json};
 use vibevalley_note::{apply_json_merge_patch, type_spec, validate_deletable_path, validate_note_path, validate_prefix};
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
-    EntityLinkListRequest, NoteAssetImportRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileDeleteRequest, NoteFileEncoding,
+    NoteAssetImportRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileDeleteRequest, NoteFileEncoding,
     NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteGetInput, NoteRequest, NoteSuggestionAcceptInput,
     NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteVersionRequest, SuggestionChange, SuggestionStatus,
 };
 
-use super::note_defs::{EntityLinkDeleteArgs, NoteCreateArgs, NotePatchArgs, NoteReadArgs, NoteSuggestArgs, NoteTreeMoveArgs, NoteWriteArgs, SuggestAction};
+use super::note_defs::{
+    EntityLinkDeleteArgs, EntityLinkListArgs, NoteCreateArgs, NotePatchArgs, NoteReadArgs, NoteSuggestArgs, NoteTreeMoveArgs, NoteWriteArgs, SuggestAction,
+};
 use super::util::{BinaryReadSpec, ReadMode, ToolResult, api_json, export_or_image_result, is_multimodal_image_mime, ok_json};
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
@@ -163,7 +165,19 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, home: Option<&Path>, to
         validate_prefix(pfx).tool_ctx(format_args!("vv_note_read invalid prefix '{pfx}'"))?;
     }
     if let Some(pfx) = prefix {
-        return api_json(tools.note.list_files_async(&NoteFileListRequest { id, prefix: Some(pfx) }).await);
+        let listed = tools.note.list_files_async(&NoteFileListRequest { id, prefix: Some(pfx) }).await.tool_api()?;
+        let (files, meta) = paginate_vec(listed.files, args.page, 100, 500);
+        return ok_json(&json!({
+            "noteId": listed.note_id,
+            "seq": listed.seq,
+            "total": meta.total,
+            "count": meta.count,
+            "offset": meta.offset,
+            "limit": meta.limit,
+            "hasMore": meta.has_more,
+            "nextOffset": meta.next_offset,
+            "files": files,
+        }));
     }
 
     let (target_path, note_meta) = match path {
@@ -466,8 +480,16 @@ pub(super) async fn tool_note_tree_move(tools: &ToolRegistry, _home: Option<&Pat
     api_json(tools.note.move_tree_async(&req).await)
 }
 
-pub(super) async fn tool_entity_link_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, req: EntityLinkListRequest) -> ToolResult {
-    ok_json(&list_entity_links(tools, req).await?)
+pub(super) async fn tool_entity_link_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: EntityLinkListArgs) -> ToolResult {
+    let res = list_entity_links(tools, args.req).await?;
+    let (outgoing, out_meta) = paginate_vec(res.outgoing, args.page, 50, 200);
+    let (backlinks, back_meta) = paginate_vec(res.backlinks, args.page, 50, 200);
+    ok_json(&json!({
+        "outgoing": outgoing,
+        "backlinks": backlinks,
+        "outgoingPage": out_meta,
+        "backlinksPage": back_meta,
+    }))
 }
 
 pub(super) async fn tool_entity_link_create(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: EntityLinkCreateArgs) -> ToolResult {

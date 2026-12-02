@@ -132,7 +132,15 @@ mod tests {
     #[test]
     fn list_tools_expose_pagination_and_patch_rejects_stringified_json() {
         let defs = external_tool_definitions();
-        for name in ["vv_issue_list", "vv_note_list", "vv_agent_list", "vv_note_suggest"] {
+        for name in [
+            "vv_issue_list",
+            "vv_note_list",
+            "vv_agent_list",
+            "vv_note_suggest",
+            "vv_note_read",
+            "vv_entity_link_list",
+            "vv_note_link_list",
+        ] {
             let props = defs
                 .iter()
                 .find(|d| d.name == name)
