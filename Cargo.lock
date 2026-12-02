@@ -12573,6 +12573,7 @@ dependencies = [
  "hmac 0.13.0",
  "jiff 1.0.3",
  "loom",
+ "nix 0.32.0",
  "parking_lot",
  "percent-encoding",
  "regex",

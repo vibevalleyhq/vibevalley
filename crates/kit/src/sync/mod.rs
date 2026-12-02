@@ -4,6 +4,7 @@
 pub mod gate;
 pub mod key_lock;
 pub mod loom;
+pub mod rpc;
 pub mod singleflight;
 pub mod snapshot;
 
@@ -12,6 +13,7 @@ pub use gate::TeardownGate;
 pub use gate::{AsyncTeardownGate, WakeGate};
 pub use key_lock::{KeyLock, KeyLockGuard};
 pub use parking_lot::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
+pub use rpc::{PendingRpcGuard, PendingRpcTable, RpcWaitError};
 pub use singleflight::FlightGroup;
 pub use snapshot::{Snapshot, SnapshotGuard};
 pub use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedSemaphorePermit, RwLock as AsyncRwLock, Semaphore, broadcast, mpsc, oneshot, watch};

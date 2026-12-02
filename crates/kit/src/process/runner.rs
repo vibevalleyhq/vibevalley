@@ -110,10 +110,13 @@ pub fn command(program: impl AsRef<OsStr>) -> CommandBuilder {
         args: Vec::new(),
         cwd: None,
         envs: Vec::new(),
+        env_removes: Vec::new(),
         stdin_bytes: None,
         timeout: None,
         cancel: None,
         max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
+        kill_on_drop: true,
+        process_group: false,
     }
 }
 
@@ -123,10 +126,13 @@ pub struct CommandBuilder {
     args: Vec<OsString>,
     cwd: Option<PathBuf>,
     envs: Vec<(OsString, OsString)>,
+    env_removes: Vec<OsString>,
     stdin_bytes: Option<Vec<u8>>,
     timeout: Option<Duration>,
     cancel: Option<CancellationToken>,
     max_output_bytes: usize,
+    kill_on_drop: bool,
+    process_group: bool,
 }
 
 impl CommandBuilder {
@@ -165,6 +171,25 @@ impl CommandBuilder {
         self
     }
 
+    pub fn env_remove(mut self, key: impl AsRef<OsStr>) -> Self {
+        self.env_removes.push(key.as_ref().to_os_string());
+        self
+    }
+
+    pub fn env_removes<I, K>(mut self, keys: I) -> Self
+    where
+        I: IntoIterator<Item = K>,
+        K: AsRef<OsStr>,
+    {
+        self.env_removes.extend(keys.into_iter().map(|k| k.as_ref().to_os_string()));
+        self
+    }
+
+    pub fn stdin_null(mut self) -> Self {
+        self.stdin_bytes = None;
+        self
+    }
+
     pub fn stdin_bytes(mut self, bytes: impl Into<Vec<u8>>) -> Self {
         self.stdin_bytes = Some(bytes.into());
         self
@@ -185,6 +210,40 @@ impl CommandBuilder {
         self
     }
 
+    /// Configures whether the spawned child (and its process group when `.process_group(true)`)
+    /// is killed if the awaiting future is dropped before completion. Defaults to `true`.
+    pub fn kill_on_drop(mut self, enabled: bool) -> Self {
+        self.kill_on_drop = enabled;
+        self
+    }
+
+    /// Runs the child in its own Unix process group (`process_group(0)`) so timeout, cancellation,
+    /// or drop cleanly terminates the entire descendant tree. No-op on non-Unix platforms.
+    pub fn process_group(mut self, enabled: bool) -> Self {
+        self.process_group = enabled;
+        self
+    }
+
+    fn build_command(&self, stdin: Stdio, stdout: Stdio, stderr: Stdio) -> Command {
+        let mut cmd = Command::new(&self.program);
+        cmd.args(&self.args).stdin(stdin).stdout(stdout).stderr(stderr).kill_on_drop(self.kill_on_drop);
+        #[cfg(unix)]
+        if self.process_group {
+            #[allow(clippy::disallowed_methods, reason = "vibevalley-kit::process owns Ring-0 process-group isolation")]
+            cmd.process_group(0);
+        }
+        if let Some(cwd) = &self.cwd {
+            cmd.current_dir(cwd);
+        }
+        for key in &self.env_removes {
+            cmd.env_remove(key);
+        }
+        for (k, v) in &self.envs {
+            cmd.env(k, v);
+        }
+        cmd
+    }
+
     /// Spawns the child with `.kill_on_drop(true)` and captures bounded stdout/stderr.
     pub async fn output(self) -> Result<ProcessOutput, ProcessError> {
         let program_label = self.program.to_string_lossy().into_owned();
@@ -192,23 +251,16 @@ impl CommandBuilder {
             return Err(ProcessError::Cancelled { program: program_label });
         }
 
-        let mut cmd = Command::new(&self.program);
-        cmd.args(&self.args)
-            .stdin(if self.stdin_bytes.is_some() { Stdio::piped() } else { Stdio::null() })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        if let Some(cwd) = &self.cwd {
-            cmd.current_dir(cwd);
-        }
-        for (k, v) in &self.envs {
-            cmd.env(k, v);
-        }
+        let stdin_stdio = if self.stdin_bytes.is_some() { Stdio::piped() } else { Stdio::null() };
+        let mut cmd = self.build_command(stdin_stdio, Stdio::piped(), Stdio::piped());
 
         let mut child = cmd.spawn().map_err(|source| ProcessError::Spawn {
             program: program_label.clone(),
             source,
         })?;
+
+        let pgid = self.process_group.then(|| child.id()).flatten();
+        let mut pg_guard = ProcessGroupGuard::new(pgid.filter(|_| self.kill_on_drop));
 
         let stdin_payload = self.stdin_bytes;
         let child_stdin = child.stdin.take();
@@ -264,9 +316,9 @@ impl CommandBuilder {
         };
 
         if outcome.is_err() {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
+            terminate_child(&mut child, pgid).await;
         }
+        pg_guard.disarm();
         outcome
     }
 
@@ -277,23 +329,15 @@ impl CommandBuilder {
             return Err(ProcessError::Cancelled { program: program_label });
         }
 
-        let mut cmd = Command::new(&self.program);
-        cmd.args(&self.args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
-        if let Some(cwd) = &self.cwd {
-            cmd.current_dir(cwd);
-        }
-        for (k, v) in &self.envs {
-            cmd.env(k, v);
-        }
+        let mut cmd = self.build_command(Stdio::null(), Stdio::null(), Stdio::null());
 
         let mut child = cmd.spawn().map_err(|source| ProcessError::Spawn {
             program: program_label.clone(),
             source,
         })?;
+
+        let pgid = self.process_group.then(|| child.id()).flatten();
+        let mut pg_guard = ProcessGroupGuard::new(pgid.filter(|_| self.kill_on_drop));
 
         let drive = async {
             child.wait().await.map_err(|source| ProcessError::Io {
@@ -327,9 +371,9 @@ impl CommandBuilder {
         };
 
         if outcome.is_err() {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
+            terminate_child(&mut child, pgid).await;
         }
+        pg_guard.disarm();
         outcome
     }
 
@@ -353,6 +397,54 @@ impl CommandBuilder {
     pub async fn stdout(self) -> Result<String, ProcessError> {
         Ok(self.run().await?.stdout_lossy())
     }
+}
+
+struct ProcessGroupGuard {
+    pgid: Option<u32>,
+}
+
+impl ProcessGroupGuard {
+    fn new(pgid: Option<u32>) -> Self {
+        Self { pgid }
+    }
+
+    fn disarm(&mut self) {
+        self.pgid = None;
+    }
+}
+
+impl Drop for ProcessGroupGuard {
+    fn drop(&mut self) {
+        if let Some(pgid) = self.pgid.take() {
+            kill_process_group(pgid);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn kill_process_group(pid: u32) {
+    use nix::sys::signal::{Signal, killpg};
+    use nix::unistd::Pid;
+
+    if pid == std::process::id() {
+        return;
+    }
+    if let Ok(raw) = i32::try_from(pid)
+        && raw > 0
+    {
+        let _ = killpg(Pid::from_raw(raw), Signal::SIGKILL);
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_process_group(_pid: u32) {}
+
+async fn terminate_child(child: &mut tokio::process::Child, pgid: Option<u32>) {
+    if let Some(pgid) = pgid {
+        kill_process_group(pgid);
+    }
+    let _ = child.kill().await;
+    let _ = child.wait().await;
 }
 
 async fn read_bounded_optional<R: AsyncRead + Unpin>(pipe: Option<R>, max_bytes: usize) -> (Vec<u8>, bool) {
@@ -455,5 +547,90 @@ mod tests {
             }
             other => panic!("expected Failed, got {other:?}"),
         }
+    }
+
+    #[cfg(unix)]
+    async fn wait_for_pid_file(path: &Path) -> i32 {
+        for _ in 0..100 {
+            if let Ok(text) = std::fs::read_to_string(path)
+                && let Ok(pid) = text.trim().parse::<i32>()
+                && pid > 0
+            {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("timed out waiting for grandchild pid file at {}", path.display());
+    }
+
+    #[cfg(unix)]
+    async fn assert_pid_dead(pid: i32) {
+        use nix::errno::Errno;
+        use nix::sys::signal::kill;
+        use nix::unistd::Pid;
+
+        for _ in 0..50 {
+            if kill(Pid::from_raw(pid), None) == Err(Errno::ESRCH) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("grandchild pid {pid} is still alive after process group kill");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn process_group_kills_grandchild_on_timeout_and_cancel() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("timeout.pid");
+        let script = format!("sleep 30 & echo $! > {}; wait", pid_file.display());
+
+        let err = command("sh")
+            .args(["-c", &script])
+            .process_group(true)
+            .timeout(Duration::from_millis(150))
+            .output()
+            .await
+            .unwrap_err();
+        assert!(err.is_timeout());
+        let grandchild_pid = wait_for_pid_file(&pid_file).await;
+        assert_pid_dead(grandchild_pid).await;
+
+        let cancel_pid_file = dir.path().join("cancel.pid");
+        let cancel_script = format!("sleep 30 & echo $! > {}; wait", cancel_pid_file.display());
+        let cancel = CancellationToken::new();
+        let cancel_bg = cancel.clone();
+        let wait_file = cancel_pid_file.clone();
+        let driver = tokio::spawn(async move {
+            let pid = wait_for_pid_file(&wait_file).await;
+            cancel_bg.cancel();
+            pid
+        });
+
+        let err = command("sh")
+            .args(["-c", &cancel_script])
+            .process_group(true)
+            .cancel(&cancel)
+            .status()
+            .await
+            .unwrap_err();
+        assert!(err.is_cancelled());
+        let cancel_grandchild_pid = driver.await.unwrap();
+        assert_pid_dead(cancel_grandchild_pid).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn env_remove_and_stdin_null_work() {
+        let out = command("sh")
+            .args(["-c", "printf '%s|' \"${HOME:-unset}\"; cat"])
+            .env_remove("HOME")
+            .stdin_bytes("ignored")
+            .stdin_null()
+            .output()
+            .await
+            .unwrap();
+        assert!(out.success());
+        assert_eq!(out.stdout_lossy(), "unset|");
     }
 }
