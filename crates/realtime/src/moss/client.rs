@@ -1,4 +1,4 @@
-//! The MOSS HTTP API through `vibevalley_kit`'s [`Fetch`], one method per operation, plus the MOSS Live connect.
+//! The MOSS HTTP API through `vibevalley_kit::http::Client` (with [`Fetch`] test-seam support), plus MOSS Live connect.
 
 use std::io::{Cursor, Read};
 use std::sync::Arc;
@@ -8,16 +8,17 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use vibevalley_kit::core::Secret;
-use vibevalley_kit::net::outbound::{Fetch, FetchError, Http, ReadError, Request, Response, read_max_until};
+use vibevalley_kit::http::{self as kit_http, HttpError, Method, SseDecoder as KitSseDecoder};
+use vibevalley_kit::net::outbound::{self, Fetch, FetchError, ReadError, read_max_until};
 use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::task::spawn_blocking;
+use vibevalley_kit::task::{spawn, spawn_blocking};
 
 use super::connect::{LiveReader, LiveWriter, connect_async};
 use super::error::{ApiError, Error};
 use super::file::{Deleted, File, Upload, file_id_ok};
 use super::model::{API_BASE, TranscribeModel};
 use super::speech::{AudioBytes, AudioUrl, Deliver, Dialogue, Speech, SpeechChunk, SpeechMode, VoiceDesign, speech_chunk};
-use super::sse::{SseDecoder, SseEvent};
+use super::sse::SseEvent;
 use super::task::{Submitted, SubmittedWire, Task, TaskWire, task_id_ok};
 use super::transcribe::{Source, TranscribeMode, Transcript, TranscriptChunk, Transcription, transcript_chunk};
 use super::voice::{PageWire, Voice, VoicePage, VoiceQuery, VoiceSample};
@@ -31,21 +32,73 @@ const AUDIO_MAX: usize = 256 << 20;
 const EVENT_MAX: usize = 1 << 20;
 const STREAM_BACKLOG: usize = 64;
 
+enum Transport {
+    Http(kit_http::Client),
+    Fetch(Arc<dyn Fetch>),
+}
+
+enum RawResponse {
+    Http(kit_http::Response),
+    Fetch(outbound::Response),
+}
+
+impl RawResponse {
+    fn status(&self) -> u16 {
+        match self {
+            Self::Http(r) => r.status(),
+            Self::Fetch(r) => r.status,
+        }
+    }
+
+    fn header(&self, name: &str) -> Option<&str> {
+        match self {
+            Self::Http(r) => r.header(name),
+            Self::Fetch(r) => r.header(name),
+        }
+    }
+
+    fn media_type(&self) -> String {
+        match self {
+            Self::Http(r) => r
+                .header("content-type")
+                .unwrap_or("")
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase(),
+            Self::Fetch(r) => r.media_type(),
+        }
+    }
+
+    async fn read_bytes(self, max: usize, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
+        match self {
+            Self::Http(r) => r.bytes_bounded(max).await.map_err(|e| map_http_err(e, max, cancel)),
+            Self::Fetch(r) => read_fetch_body(r.body, max, cancel).await,
+        }
+    }
+}
+
 pub struct Moss {
-    fetch: Arc<dyn Fetch>,
+    transport: Transport,
     key: Secret,
     base: String,
 }
 
 impl Moss {
     pub fn new(key: Secret) -> Self {
-        Self::with_fetch(Arc::new(Http), key)
+        let client = kit_http::Client::builder().redirect_none().build().expect("MOSS kit::http::Client");
+        Self {
+            transport: Transport::Http(client),
+            key,
+            base: API_BASE.to_owned(),
+        }
     }
 
     /// Any [`Fetch`], such as `MemoryFetch` in tests.
     pub fn with_fetch(fetch: Arc<dyn Fetch>, key: Secret) -> Self {
         Self {
-            fetch,
+            transport: Transport::Fetch(fetch),
             key,
             base: API_BASE.to_owned(),
         }
@@ -82,10 +135,10 @@ impl Moss {
         let mode = SpeechMode::Bytes;
         speech.check(&mode)?;
         let r = self
-            .send_async("POST", "/audio/speech", Some(json(&speech.body(&mode))), "audio/*", LONG, cancel)
+            .send(Method::Post, "/audio/speech", Some(json(&speech.body(&mode))), "audio/*", LONG, cancel)
             .await?;
         let content_type = r.header("content-type").unwrap_or("application/octet-stream").to_owned();
-        let bytes = read_async(r.body, AUDIO_MAX, cancel).await?;
+        let bytes = r.read_bytes(AUDIO_MAX, cancel).await?;
         if bytes.is_empty() {
             return Err(Error::decode("MOSS returned empty audio"));
         }
@@ -95,7 +148,7 @@ impl Moss {
     pub async fn speech_url_async(&self, speech: &Speech, cancel: &CancellationToken) -> Result<AudioUrl, Error> {
         let mode = SpeechMode::Url;
         speech.check(&mode)?;
-        self.call_async::<AudioUrl>("POST", "/audio/speech", Some(json(&speech.body(&mode))), LONG, cancel)
+        self.call::<AudioUrl>(Method::Post, "/audio/speech", Some(json(&speech.body(&mode))), LONG, cancel)
             .await?
             .checked()
     }
@@ -103,7 +156,7 @@ impl Moss {
     pub async fn speech_task_async(&self, speech: &Speech, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
         let mode = SpeechMode::Task { webhook };
         speech.check(&mode)?;
-        self.call_async::<SubmittedWire>("POST", "/audio/speech", Some(json(&speech.body(&mode))), LONG, cancel)
+        self.call::<SubmittedWire>(Method::Post, "/audio/speech", Some(json(&speech.body(&mode))), LONG, cancel)
             .await?
             .checked()
     }
@@ -113,15 +166,21 @@ impl Moss {
         let mode = SpeechMode::Stream;
         speech.check(&mode)?;
         let r = self
-            .send_async("POST", "/audio/speech", Some(json(&speech.body(&mode))), "text/event-stream", LONG, cancel)
+            .send(
+                Method::Post,
+                "/audio/speech",
+                Some(json(&speech.body(&mode))),
+                "text/event-stream",
+                LONG,
+                cancel,
+            )
             .await?;
         stream(r, cancel.clone(), speech_chunk, SpeechChunk::is_last)
     }
 
     pub async fn dialogue_url_async(&self, dialogue: &Dialogue, cancel: &CancellationToken) -> Result<AudioUrl, Error> {
         dialogue.check()?;
-        let body = json(&dialogue.body(&Deliver::Url));
-        self.call_async::<AudioUrl>("POST", "/audio/speech/speakers", Some(body), LONG, cancel)
+        self.call::<AudioUrl>(Method::Post, "/audio/speech/speakers", Some(json(&dialogue.body(&Deliver::Url))), LONG, cancel)
             .await?
             .checked()
     }
@@ -129,15 +188,14 @@ impl Moss {
     pub async fn dialogue_task_async(&self, dialogue: &Dialogue, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
         dialogue.check()?;
         let body = json(&dialogue.body(&Deliver::Task { webhook }));
-        self.call_async::<SubmittedWire>("POST", "/audio/speech/speakers", Some(body), LONG, cancel)
+        self.call::<SubmittedWire>(Method::Post, "/audio/speech/speakers", Some(body), LONG, cancel)
             .await?
             .checked()
     }
 
     pub async fn design_voice_async(&self, design: &VoiceDesign, cancel: &CancellationToken) -> Result<AudioUrl, Error> {
         design.check()?;
-        let body = json(&design.body(&Deliver::Url));
-        self.call_async::<AudioUrl>("POST", "/audio/voice/generations", Some(body), LONG, cancel)
+        self.call::<AudioUrl>(Method::Post, "/audio/voice/generations", Some(json(&design.body(&Deliver::Url))), LONG, cancel)
             .await?
             .checked()
     }
@@ -145,14 +203,14 @@ impl Moss {
     pub async fn design_voice_task_async(&self, design: &VoiceDesign, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
         design.check()?;
         let body = json(&design.body(&Deliver::Task { webhook }));
-        self.call_async::<SubmittedWire>("POST", "/audio/voice/generations", Some(body), LONG, cancel)
+        self.call::<SubmittedWire>(Method::Post, "/audio/voice/generations", Some(body), LONG, cancel)
             .await?
             .checked()
     }
 
     pub async fn voices_async(&self, query: &VoiceQuery, cancel: &CancellationToken) -> Result<VoicePage, Error> {
         let path = query.path()?;
-        Ok(self.call_async::<PageWire>("GET", &path, None, SHORT, cancel).await?.into())
+        Ok(self.call::<PageWire>(Method::Get, &path, None, SHORT, cancel).await?.into())
     }
 
     pub async fn create_voice_async(&self, sample: VoiceSample, cancel: &CancellationToken) -> Result<Voice, Error> {
@@ -161,7 +219,7 @@ impl Moss {
         if let Some(name) = sample.name {
             parts.push(Part::text("name", name));
         }
-        let voice = self.call_async::<Voice>("POST", "/audio/voices", Some(multipart(parts)), LONG, cancel).await?;
+        let voice = self.call::<Voice>(Method::Post, "/audio/voices", Some(multipart(parts)), LONG, cancel).await?;
         if voice.id.is_empty() {
             Err(Error::decode("the new voice has no id"))
         } else {
@@ -172,7 +230,7 @@ impl Moss {
     pub async fn transcribe_async(&self, request: Transcription, cancel: &CancellationToken) -> Result<Transcript, Error> {
         request.check()?;
         let body = request.body(&TranscribeMode::Whole);
-        self.call_async::<Transcript>("POST", "/audio/transcriptions", Some(body), TRANSCRIBE, cancel)
+        self.call::<Transcript>(Method::Post, "/audio/transcriptions", Some(body), TRANSCRIBE, cancel)
             .await?
             .checked()
     }
@@ -180,7 +238,7 @@ impl Moss {
     pub async fn transcribe_task_async(&self, request: Transcription, webhook: Option<&str>, cancel: &CancellationToken) -> Result<Submitted, Error> {
         request.check()?;
         let body = request.body(&TranscribeMode::Task { webhook });
-        self.call_async::<SubmittedWire>("POST", "/audio/transcriptions", Some(body), LONG, cancel)
+        self.call::<SubmittedWire>(Method::Post, "/audio/transcriptions", Some(body), LONG, cancel)
             .await?
             .checked()
     }
@@ -194,7 +252,7 @@ impl Moss {
         request.check()?;
         let body = request.body(&TranscribeMode::Stream);
         let r = self
-            .send_async("POST", "/audio/transcriptions", Some(body), "text/event-stream", TRANSCRIBE, cancel)
+            .send(Method::Post, "/audio/transcriptions", Some(body), "text/event-stream", TRANSCRIBE, cancel)
             .await?;
         stream(r, cancel.clone(), transcript_chunk, TranscriptChunk::is_last)
     }
@@ -203,7 +261,7 @@ impl Moss {
         if !task_id_ok(task_id) {
             return Err(Error::Limit(super::Limit::new("task id", task_id, "letters, digits, - _ .")));
         }
-        self.call_async::<TaskWire>("GET", &format!("/audio/tasks/{task_id}"), None, SHORT, cancel)
+        self.call::<TaskWire>(Method::Get, &format!("/audio/tasks/{task_id}"), None, SHORT, cancel)
             .await?
             .checked(task_id)
     }
@@ -212,7 +270,7 @@ impl Moss {
         upload.check()?;
         let size = upload.size;
         let parts = vec![Part::text("purpose", upload.purpose.as_str()), Part::file("file", upload.filename, upload.body)];
-        let file = self.call_async::<File>("POST", "/files", Some(multipart(parts)), LONG, cancel).await?;
+        let file = self.call::<File>(Method::Post, "/files", Some(multipart(parts)), LONG, cancel).await?;
         if !file_id_ok(&file.id) || file.bytes != size {
             return Err(Error::decode("the uploaded file's id or size does not match"));
         }
@@ -222,7 +280,7 @@ impl Moss {
     /// Deleting a file that is already gone succeeds.
     pub async fn delete_file_async(&self, file_id: &str, cancel: &CancellationToken) -> Result<(), Error> {
         let path = file_path(file_id)?;
-        match self.call_async::<Deleted>("DELETE", &path, None, SHORT, cancel).await {
+        match self.call::<Deleted>(Method::Delete, &path, None, SHORT, cancel).await {
             Ok(d) if d.id == file_id && d.deleted => Ok(()),
             Ok(_) => Err(Error::decode("MOSS did not confirm the delete")),
             Err(Error::Api(e)) if e.status == 404 => Ok(()),
@@ -233,73 +291,126 @@ impl Moss {
     /// The short-lived download address of a file; fetch it without the API key.
     pub async fn file_content_url_async(&self, file_id: &str, cancel: &CancellationToken) -> Result<String, Error> {
         let path = format!("{}/content", file_path(file_id)?);
-        let r = self.fetch_async("GET", &path, None, "*/*", SHORT, cancel).await?;
-        match (r.status, r.header("location")) {
+        let r = self.fetch(Method::Get, &path, None, "*/*", SHORT, cancel).await?;
+        match (r.status(), r.header("location")) {
             (301..=303 | 307 | 308, Some(location)) if location.starts_with("https://") => Ok(location.to_owned()),
             (200..=399, _) => Err(Error::decode("MOSS did not redirect to the file content")),
             (status, _) => Err(Error::Api(ApiError::from_response(
                 status,
-                &read_async(r.body, ERROR_MAX, cancel).await.unwrap_or_default(),
+                &r.read_bytes(ERROR_MAX, cancel).await.unwrap_or_default(),
             ))),
         }
     }
 
-    async fn call_async<T: DeserializeOwned>(
+    async fn call<T: DeserializeOwned>(
         &self,
-        method: &'static str,
+        method: Method,
         path: &str,
         body: Option<(String, Box<dyn Read + Send>)>,
         timeout: Duration,
         cancel: &CancellationToken,
     ) -> Result<T, Error> {
-        let r = self.send_async(method, path, body, "application/json", timeout, cancel).await?;
-        let raw = read_async(r.body, JSON_MAX, cancel).await?;
-        serde_json::from_slice(&raw).map_err(|e| Error::decode(format!("{method} {path}: {e}")))
+        let r = self.send(method, path, body, "application/json", timeout, cancel).await?;
+        let raw = r.read_bytes(JSON_MAX, cancel).await?;
+        serde_json::from_slice(&raw).map_err(|e| Error::decode(format!("{} {path}: {e}", method_str(method))))
     }
 
     /// Sends and turns a non-2xx answer into [`Error::Api`].
-    async fn send_async(
+    async fn send(
         &self,
-        method: &'static str,
+        method: Method,
         path: &str,
         body: Option<(String, Box<dyn Read + Send>)>,
         accept: &str,
         timeout: Duration,
         cancel: &CancellationToken,
-    ) -> Result<Response, Error> {
-        let r = self.fetch_async(method, path, body, accept, timeout, cancel).await?;
-        if (200..300).contains(&r.status) {
+    ) -> Result<RawResponse, Error> {
+        let r = self.fetch(method, path, body, accept, timeout, cancel).await?;
+        let status = r.status();
+        if (200..300).contains(&status) {
             return Ok(r);
         }
-        let status = r.status;
-        let raw = read_async(r.body, ERROR_MAX, cancel).await.unwrap_or_default();
+        let raw = r.read_bytes(ERROR_MAX, cancel).await.unwrap_or_default();
         Err(Error::Api(ApiError::from_response(status, &raw)))
     }
 
-    async fn fetch_async(
+    async fn fetch(
         &self,
-        method: &'static str,
+        method: Method,
         path: &str,
         body: Option<(String, Box<dyn Read + Send>)>,
         accept: &str,
         timeout: Duration,
         cancel: &CancellationToken,
-    ) -> Result<Response, Error> {
-        let request = Request {
-            method,
-            url: format!("{}{path}", self.base),
-            headers: vec![
-                ("authorization".into(), format!("Bearer {}", self.key.expose())),
-                ("accept".into(), accept.into()),
-            ],
-            body,
-            timeout,
-        };
-        self.fetch.clone().fetch_async(request, cancel.clone()).await.map_err(|e| match e {
-            _ if cancel.is_cancelled() => Error::Cancelled,
-            FetchError::Timeout => Error::Timeout,
-            FetchError::Network(msg) => Error::Network(msg),
-        })
+    ) -> Result<RawResponse, Error> {
+        let url = format!("{}{path}", self.base);
+        match &self.transport {
+            Transport::Http(client) => {
+                let mut req = client
+                    .request(method, &url)
+                    .bearer_secret(&self.key)
+                    .header("accept", accept)
+                    .timeout(timeout)
+                    .cancel(cancel.clone());
+                if let Some((content_type, mut reader)) = body {
+                    let bytes = spawn_blocking(move || {
+                        let mut buf = Vec::new();
+                        reader.read_to_end(&mut buf)?;
+                        Ok::<_, std::io::Error>(buf)
+                    })
+                    .await
+                    .map_err(|e| Error::Network(e.to_string()))?
+                    .map_err(|e| Error::Network(e.to_string()))?;
+                    req = req.header("content-type", content_type).body_bytes(bytes);
+                }
+                req.send().await.map(RawResponse::Http).map_err(|e| map_http_err(e, 0, cancel))
+            }
+            Transport::Fetch(fetch) => {
+                let request = outbound::Request {
+                    method: method_str(method),
+                    url,
+                    headers: vec![
+                        ("authorization".into(), format!("Bearer {}", self.key.expose())),
+                        ("accept".into(), accept.into()),
+                    ],
+                    body,
+                    timeout,
+                };
+                fetch
+                    .clone()
+                    .fetch_async(request, cancel.clone())
+                    .await
+                    .map(RawResponse::Fetch)
+                    .map_err(|e| match e {
+                        _ if cancel.is_cancelled() => Error::Cancelled,
+                        FetchError::Timeout => Error::Timeout,
+                        FetchError::Network(msg) => Error::Network(msg),
+                    })
+            }
+        }
+    }
+}
+
+fn method_str(method: Method) -> &'static str {
+    match method {
+        Method::Get => "GET",
+        Method::Post => "POST",
+        Method::Delete => "DELETE",
+        Method::Put => "PUT",
+        Method::Patch => "PATCH",
+        Method::Head => "HEAD",
+    }
+}
+
+fn map_http_err(err: HttpError, max: usize, cancel: &CancellationToken) -> Error {
+    if cancel.is_cancelled() || err.is_cancelled() {
+        Error::Cancelled
+    } else if err.is_timeout() {
+        Error::Timeout
+    } else if matches!(err, HttpError::BodyTooLarge { .. }) {
+        Error::decode(format!("the MOSS response is over {max} bytes"))
+    } else {
+        Error::Network(err.to_string())
     }
 }
 
@@ -316,7 +427,7 @@ fn json(body: &impl Serialize) -> (String, Box<dyn Read + Send>) {
     ("application/json".into(), Box::new(Cursor::new(bytes)))
 }
 
-async fn read_async(mut body: Box<dyn Read + Send>, max: usize, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
+async fn read_fetch_body(mut body: Box<dyn Read + Send>, max: usize, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
     let cancel = cancel.clone();
     spawn_blocking(move || read_max_until(&mut *body, max, || cancel.is_cancelled()))
         .await
@@ -328,56 +439,114 @@ async fn read_async(mut body: Box<dyn Read + Send>, max: usize, cancel: &Cancell
         })
 }
 
-/// Reads an event stream on a blocking thread and hands out decoded items until `last` or the first error.
+/// Streams decoded SSE items until `last` or the first error.
 fn stream<T: Send + 'static>(
-    r: Response,
+    r: RawResponse,
     cancel: CancellationToken,
     decode: fn(&SseEvent) -> Result<Option<T>, Error>,
     last: fn(&T) -> bool,
 ) -> Result<mpsc::Receiver<Result<T, Error>>, Error> {
-    if r.media_type() != "text/event-stream" {
-        return Err(Error::decode(format!("expected an event stream, got `{}`", r.media_type())));
+    let media = r.media_type();
+    if media != "text/event-stream" {
+        return Err(Error::decode(format!("expected an event stream, got `{media}`")));
     }
     let (tx, rx) = mpsc::channel(STREAM_BACKLOG);
-    let mut body = r.body;
-    let _detached = spawn_blocking(move || {
-        let fail = |e: Error| drop(tx.blocking_send(Err(e)));
-        let mut decoder = SseDecoder::new(EVENT_MAX);
-        let mut buf = [0u8; 16 * 1024];
-        loop {
-            if cancel.is_cancelled() {
-                return fail(Error::Cancelled);
-            }
-            let n = match body.read(&mut buf) {
-                Ok(n) => n,
-                Err(_) if cancel.is_cancelled() => return fail(Error::Cancelled),
-                Err(e) => return fail(Error::Network(format!("the MOSS stream broke: {e}"))),
-            };
-            let events = if n == 0 {
-                decoder.finish().into_iter().collect()
-            } else {
-                match decoder.push(&buf[..n]) {
-                    Ok(events) => events,
-                    Err(e) => return fail(e),
-                }
-            };
-            for event in events {
-                match decode(&event) {
-                    Ok(Some(item)) => {
-                        let done = last(&item);
-                        if tx.blocking_send(Ok(item)).is_err() || done {
+    match r {
+        RawResponse::Http(resp) => {
+            let _task = spawn(async move {
+                let mut sse = resp.into_sse_stream();
+                loop {
+                    let next = tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => {
+                            let _ = tx.send(Err(Error::Cancelled)).await;
+                            return;
+                        }
+                        item = sse.next_event() => item,
+                    };
+                    match next {
+                        Ok(Some(raw)) => {
+                            if raw.data.is_empty() {
+                                continue;
+                            }
+                            if raw.data.len() > EVENT_MAX {
+                                let _ = tx.send(Err(Error::decode("an event-stream event is too large"))).await;
+                                return;
+                            }
+                            match decode(&SseEvent::from(raw)) {
+                                Ok(Some(item)) => {
+                                    let done = last(&item);
+                                    if tx.send(Ok(item)).await.is_err() || done {
+                                        return;
+                                    }
+                                }
+                                Ok(None) => {}
+                                Err(e) => {
+                                    let _ = tx.send(Err(e)).await;
+                                    return;
+                                }
+                            }
+                        }
+                        Ok(None) => {
+                            let _ = tx.send(Err(Error::decode("the MOSS stream ended before its final event"))).await;
+                            return;
+                        }
+                        Err(e) => {
+                            let _ = tx.send(Err(map_http_err(e, EVENT_MAX, &cancel))).await;
                             return;
                         }
                     }
-                    Ok(None) => {}
-                    Err(e) => return fail(e),
                 }
-            }
-            if n == 0 {
-                return fail(Error::decode("the MOSS stream ended before its final event"));
-            }
+            });
         }
-    });
+        RawResponse::Fetch(resp) => {
+            let mut body = resp.body;
+            let _detached = spawn_blocking(move || {
+                let fail = |e: Error| drop(tx.blocking_send(Err(e)));
+                let mut decoder = KitSseDecoder::with_max_line_bytes(EVENT_MAX);
+                let mut buf = [0u8; 16 * 1024];
+                loop {
+                    if cancel.is_cancelled() {
+                        return fail(Error::Cancelled);
+                    }
+                    let n = match body.read(&mut buf) {
+                        Ok(n) => n,
+                        Err(_) if cancel.is_cancelled() => return fail(Error::Cancelled),
+                        Err(e) => return fail(Error::Network(format!("the MOSS stream broke: {e}"))),
+                    };
+                    let events = if n == 0 {
+                        decoder.finish().unwrap_or_default()
+                    } else {
+                        match decoder.push_chunk(&buf[..n]) {
+                            Ok(events) => events,
+                            Err(_) => return fail(Error::decode("an event-stream line is too long")),
+                        }
+                    };
+                    for ev in events {
+                        if ev.data.len() > EVENT_MAX {
+                            return fail(Error::decode("an event-stream event is too large"));
+                        }
+                        if ev.data.is_empty() {
+                            continue;
+                        }
+                        match decode(&SseEvent::from(ev)) {
+                            Ok(Some(item)) => {
+                                let done = last(&item);
+                                if tx.blocking_send(Ok(item)).is_err() || done {
+                                    return;
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(e) => return fail(e),
+                        }
+                    }
+                    if n == 0 {
+                        return fail(Error::decode("the MOSS stream ended before its final event"));
+                    }
+                }
+            });
+        }
+    }
     Ok(rx)
 }
 
