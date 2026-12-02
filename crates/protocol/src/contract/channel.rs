@@ -252,6 +252,8 @@ pub struct Chat {
 pub enum ChannelEvent {
     #[serde(rename = "Message", rename_all = "camelCase")]
     Message { message: ChatMessage },
+    #[serde(rename = "Delta", rename_all = "camelCase")]
+    Delta { message_id: String, chunk: String },
     #[serde(rename = "Reset")]
     Reset {},
 }

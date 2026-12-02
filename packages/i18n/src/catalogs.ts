@@ -768,6 +768,7 @@ export const catalogs = {
         inThread: "在 {address}",
         file: "文件 · {size}",
         reactedBy: "{names} 回应了 {emoji}",
+        handedTo: "{names} 已收到",
         linked: "跳到 {where} 的第 {number} 条",
         newBelow: "有 {n} 条新消息",
         toLatest: "回到最新",
@@ -5466,6 +5467,7 @@ export const catalogs = {
         inThread: "in {address}",
         file: "File · {size}",
         reactedBy: "{names} reacted with {emoji}",
+        handedTo: "Seen by {names}",
         linked: "Go to message {number} in {where}",
         newBelow: "{n} new below",
         toLatest: "Back to the newest",
@@ -10402,6 +10404,7 @@ export interface Messages {
   "web.channel.messages.edited": undefined;
   "web.channel.messages.file": { readonly size: string | number };
   "web.channel.messages.foldDispatch": undefined;
+  "web.channel.messages.handedTo": { readonly names: string | number };
   "web.channel.messages.inThread": { readonly address: string | number };
   "web.channel.messages.label": undefined;
   "web.channel.messages.linked": { readonly number: string | number; readonly where: string | number };

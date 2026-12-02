@@ -111,6 +111,7 @@
     "inThread": "在 {address}",
     "file": "文件 · {size}",
     "reactedBy": "{names} 回应了 {emoji}",
+    "handedTo": "{names} 已收到",
     "linked": "跳到 {where} 的第 {number} 条",
     "newBelow": "有 {n} 条新消息",
     "toLatest": "回到最新",

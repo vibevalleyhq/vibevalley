@@ -1217,6 +1217,8 @@ mod tests {
             name: issue_ref.name.clone(),
             r#type: issue_ref.r#type.clone(),
             size: issue_ref.size,
+            width: None,
+            height: None,
         }];
         let ctx_issue = ctx.clone();
         ctx.service

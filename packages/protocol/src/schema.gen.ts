@@ -150,6 +150,8 @@ export const Attachment = z.object({
   name: z.string(),
   type: z.string(),
   size: z.number(),
+  width: z.exactOptional(z.number()),
+  height: z.exactOptional(z.number()),
 }) satisfies Codec<T.Attachment>;
 export const AttachmentUpload = z.object({
   name: z.string(),
@@ -330,6 +332,10 @@ export const Chat = z.object({
 export const ChannelEvent = z.discriminatedUnion("_tag", [z.object({
   _tag: z.literal("Message"),
   message: ChatMessage,
+}), z.object({
+  _tag: z.literal("Delta"),
+  messageId: z.string(),
+  chunk: z.string(),
 }), z.object({
   _tag: z.literal("Reset"),
 })]) satisfies Codec<T.ChannelEvent>;

@@ -95,6 +95,8 @@ fn library_item_from_row(row: LibraryQueryRow) -> LibraryItem {
             name: row.name,
             r#type: row.content_type,
             size: row.size,
+            width: None,
+            height: None,
         },
         origin: row.origin.into_inner(),
         added_at: row.added_at,

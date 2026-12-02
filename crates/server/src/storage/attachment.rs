@@ -217,6 +217,8 @@ impl AttachmentStorage {
             name: name.into(),
             r#type: kind.into(),
             size,
+            width: None,
+            height: None,
         })
     }
 

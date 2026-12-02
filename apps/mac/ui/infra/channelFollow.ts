@@ -120,6 +120,15 @@ function onEvent(id: string, e: Entry, ev: ChannelEvent) {
       if (!e.followed.complete && first !== undefined && ev.message.number < first) return;
       return set(e, { ...e.followed, messages: mergeChannelMessages(e.followed.messages, [ev.message]) });
     }
+    case "Delta": {
+      const idx = e.followed.messages.findIndex((m) => m.id === ev.messageId);
+      if (idx < 0) return;
+      const cur = e.followed.messages[idx];
+      if (cur === undefined) return;
+      const next = [...e.followed.messages];
+      next[idx] = { ...cur, text: cur.text + ev.chunk };
+      return set(e, { ...e.followed, messages: next });
+    }
     case "Reset":
       // Too far behind to catch up: the newest page again, and on from there; what is shown stays until it is in.
       halt(e);

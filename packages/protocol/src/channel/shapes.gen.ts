@@ -107,7 +107,7 @@ export type Chat = { channels: Array<Channel>, userMentions: Array<UserMention>,
 /**
  * `Reset` is emitted when the subscriber falls too far behind to catch up incrementally.
  */
-export type ChannelEvent = { "_tag": "Message", message: ChatMessage, } | { "_tag": "Reset", };
+export type ChannelEvent = { "_tag": "Message", message: ChatMessage, } | { "_tag": "Delta", messageId: string, chunk: string, } | { "_tag": "Reset", };
 
 /**
  * Structured slash-command invocation sent with a channel message.

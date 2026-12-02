@@ -335,6 +335,8 @@ fn apply_preview_edit(item: &mut Issue, edit: &IssueUpdate) {
                         name: id.clone(),
                         r#type: String::new(),
                         size: 0,
+                        width: None,
+                        height: None,
                     })
             })
             .collect();
