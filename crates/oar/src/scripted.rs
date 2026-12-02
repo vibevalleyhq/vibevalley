@@ -36,7 +36,7 @@ use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use crate::BoxFuture;
 
 use crate::core::{CoreSession, Driver, SessionCore, check_cwd, render_text};
-use crate::record::{self, Recorder};
+use crate::provider::open_session_core;
 use crate::{
     AgentError, Capabilities, ContentBlock, EventKind, FileChangeKind, Installation, McpServer, ModelInfo, PermissionDecision, Result, Runtime, Session,
     SessionOptions, StopReason, Usage,
@@ -514,14 +514,11 @@ impl Runtime for ScriptedRuntime {
                 });
             }
             check_cwd(&opts.cwd)?;
-            let file = record::open_file(opts.record_to.as_deref())?;
             let session_id = opts
                 .resume
                 .clone()
                 .unwrap_or_else(|| format!("scripted-{}", self.opened.fetch_add(1, Ordering::SeqCst) + 1));
-            let recorder = Recorder::start(file, &self.id, &session_id, &opts.cwd, opts.model.as_deref());
-            let core = SessionCore::new(&self.id, &session_id, recorder);
-            core.set_session_trace_id(opts.trace_id.clone());
+            let core = open_session_core(&self.id, &session_id, &opts, opts.model.as_deref())?;
             core.emit_root(EventKind::SessionStarted {
                 session_id,
                 model: opts.model.clone(),

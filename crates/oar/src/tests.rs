@@ -55,7 +55,7 @@ fn texts(events: &[Event]) -> String {
 
 // ---- scripted runtime: session behavior ----------------------------------
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn every_subscriber_gets_every_event_in_order() {
     let runtime = ScriptedRuntime::new("s", Script::echo());
     let session = runtime.open(opts()).await.unwrap();
@@ -70,7 +70,7 @@ async fn every_subscriber_gets_every_event_in_order() {
     assert!(ea.iter().all(|e| e.agent_path.is_empty()));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn status_follows_the_turn() {
     let runtime = ScriptedRuntime::new("s", Script::new().turn(vec![Step::sleep_ms(200), Step::text("ok")]));
     let session = runtime.open(opts()).await.unwrap();
@@ -84,7 +84,7 @@ async fn status_follows_the_turn() {
     assert_eq!(derive_status(&events), SessionStatus::Idle);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_second_prompt_while_running_is_rejected_busy() {
     let runtime = ScriptedRuntime::new("s", Script::new().turn(vec![Step::sleep_ms(500), Step::text("ok")]));
     let session = runtime.open(opts()).await.unwrap();
@@ -96,7 +96,7 @@ async fn a_second_prompt_while_running_is_rejected_busy() {
     until(&mut rx, turn_finished).await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn queued_input_runs_after_the_current_turn() {
     let runtime = ScriptedRuntime::new("s", Script::new().turn(vec![Step::sleep_ms(200), Step::text("{prompt}")]));
     let session = runtime.open(opts()).await.unwrap();
@@ -109,7 +109,7 @@ async fn queued_input_runs_after_the_current_turn() {
     assert_eq!(texts(&second), "second");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn abort_ends_the_turn_as_aborted() {
     let runtime = ScriptedRuntime::new("s", Script::new().turn(vec![Step::sleep_ms(5_000), Step::text("late")]));
     let session = runtime.open(opts()).await.unwrap();
@@ -127,7 +127,7 @@ async fn abort_ends_the_turn_as_aborted() {
     assert_eq!(err.rejection_code(), Some(rejection::NO_ACTIVE_TURN), "{err}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn permission_waits_for_an_answer_and_denial_takes_the_denied_branch() {
     let runtime = ScriptedRuntime::demo();
     for (decision, expect_file) in [
@@ -153,7 +153,7 @@ async fn permission_waits_for_an_answer_and_denial_takes_the_denied_branch() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn subagent_events_carry_their_path() {
     let runtime = ScriptedRuntime::demo();
     let session = runtime.open(opts()).await.unwrap();
@@ -170,7 +170,7 @@ async fn subagent_events_carry_their_path() {
     assert_eq!(sub[0].agent_path, vec!["task-1".to_string()]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn unsupported_options_are_refused_before_opening() {
     let runtime = ScriptedRuntime::new("s", Script::echo());
     let err = runtime
@@ -202,7 +202,7 @@ async fn unsupported_options_are_refused_before_opening() {
     assert!(matches!(&err, AgentError::Unsupported { option, .. } if option == "cwd"), "{err}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn record_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("run.jsonl");
@@ -468,15 +468,17 @@ fn claude_launch_allows_switching_into_bypass_later() {
 }
 
 /// A stand-in `claude` that answers `initialize`, replays a fixture's frames up to and including the
-/// `can_use_tool` request numbered `requests`, then logs whatever the driver writes.
+/// `can_use_tool` request numbered `requests`, then forwards whatever the driver writes over loopback.
 struct FakeClaude {
     _dir: tempfile::TempDir,
-    log: PathBuf,
+    lines: tokio::sync::Mutex<tokio::io::Lines<tokio::io::BufReader<tokio::net::TcpStream>>>,
     session: std::sync::Arc<dyn Session>,
 }
 
 async fn fake_claude(fixture_name: &str, requests: usize, mode: PermissionMode) -> FakeClaude {
     use std::os::unix::fs::PermissionsExt;
+    use tokio::io::AsyncBufReadExt;
+
     let dir = tempfile::tempdir().unwrap();
     let mut seen = 0;
     let mut frames = Vec::new();
@@ -492,11 +494,22 @@ async fn fake_claude(fixture_name: &str, requests: usize, mode: PermissionMode) 
     }
     let out = dir.path().join("out.jsonl");
     std::fs::write(&out, frames.join("\n") + "\n").unwrap();
-    let log = dir.path().join("in.jsonl");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
     let script = dir.path().join("claude");
     std::fs::write(
         &script,
-        "#!/bin/sh\nIFS= read -r first\ncat \"$FAKE_OUT\"\nwhile IFS= read -r line; do printf '%s\\n' \"$line\" >> \"$FAKE_LOG\"; done\n",
+        concat!(
+            "#!/usr/bin/env python3\n",
+            "import os, socket, sys\n",
+            "sys.stdin.readline()\n",
+            "with open(os.environ['FAKE_OUT'], 'r', encoding='utf-8') as fh:\n",
+            "    sys.stdout.write(fh.read())\n",
+            "    sys.stdout.flush()\n",
+            "sock = socket.create_connection(('127.0.0.1', int(os.environ['FAKE_PORT'])))\n",
+            "for line in sys.stdin:\n",
+            "    sock.sendall(line.encode('utf-8'))\n",
+        ),
     )
     .unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -504,34 +517,37 @@ async fn fake_claude(fixture_name: &str, requests: usize, mode: PermissionMode) 
         .open(SessionOptions {
             bin_path: Some(script),
             permission_mode: mode,
-            env: vec![
-                ("FAKE_OUT".into(), out.to_string_lossy().into_owned()),
-                ("FAKE_LOG".into(), log.to_string_lossy().into_owned()),
-            ],
+            env: vec![("FAKE_OUT".into(), out.to_string_lossy().into_owned()), ("FAKE_PORT".into(), port.to_string())],
             ..opts()
         })
         .await
         .unwrap();
-    FakeClaude { _dir: dir, log, session }
+    let (stream, _) = vibevalley_kit::task::timeout(WAIT, listener.accept())
+        .await
+        .expect("fake claude connected before timeout")
+        .expect("accept fake claude stream");
+    let lines = tokio::sync::Mutex::new(tokio::io::BufReader::new(stream).lines());
+    FakeClaude { _dir: dir, lines, session }
 }
 
 impl FakeClaude {
     /// The control responses the driver wrote, once there are `n`.
     async fn answers(&self, n: usize) -> Vec<Value> {
-        let deadline = tokio::time::Instant::now() + WAIT;
-        loop {
-            let answers: Vec<Value> = std::fs::read_to_string(&self.log)
-                .unwrap_or_default()
-                .lines()
-                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-                .filter(|l| l["type"] == "control_response")
-                .collect();
-            if answers.len() >= n {
-                return answers;
+        let mut lines = self.lines.lock().await;
+        let mut answers = Vec::new();
+        while answers.len() < n {
+            let line = vibevalley_kit::task::timeout(WAIT, lines.next_line())
+                .await
+                .expect("driver answer before timeout")
+                .expect("read driver answer line")
+                .expect("fake claude stream closed before expected answers");
+            if let Ok(value) = serde_json::from_str::<Value>(&line)
+                && value["type"] == "control_response"
+            {
+                answers.push(value);
             }
-            assert!(tokio::time::Instant::now() < deadline, "driver wrote {} answers, expected {n}", answers.len());
-            vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
         }
+        answers
     }
 }
 
@@ -1212,7 +1228,7 @@ impl Drop for ClearObserverOnDrop {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn observer_receives_events_outside_session_lock_and_stops_when_cleared() {
     let _serial = OBSERVER_TEST_LOCK.lock().await;
     let _cleanup = ClearObserverOnDrop;
@@ -1303,7 +1319,7 @@ async fn observer_receives_events_outside_session_lock_and_stops_when_cleared() 
     assert!(!has_observer());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn trace_id_propagates_to_voyage_jsonl_and_omits_none_or_zero() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("traced.jsonl");
@@ -1393,7 +1409,7 @@ async fn trace_id_propagates_to_voyage_jsonl_and_omits_none_or_zero() {
     assert_eq!(decoded_nonzero.trace_id.as_deref(), Some("01ARZ3NDEKTSV4RRFFQ69G5FAV"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn session_level_trace_id_propagates_to_events_and_allows_turn_override() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("session-traced.jsonl");
@@ -1467,7 +1483,7 @@ fn builtin_runtime_specs_match_default_runtimes_and_exclude_dsh() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn core_session_records_read_back_from_disk_and_cap_in_memory_history() {
     // When `record_to` is set, records are streamed to disk and read back on demand.
     let dir = tempfile::tempdir().unwrap();
@@ -1665,7 +1681,7 @@ for raw in sys.stdin:
     assert_eq!(servers[0]["_meta"][EXT_SKILLS]["scheme"], SKILL_URI_SCHEME);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn oar_core_evicts_slow_event_subscriber_without_blocking_fast_subscribers() {
     let core = crate::core::SessionCore::new("scripted", "sess-backpressure", None);
     let mut slow_rx = core.subscribe_with_capacity(4);

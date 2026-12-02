@@ -219,37 +219,6 @@ impl<V> PendingTable<V> {
     }
 }
 
-/// Monotonically numbered outbound RPC / control-request waiter table.
-pub(crate) struct PendingCalls<K, V> {
-    next_id: AtomicU64,
-    pending: Mutex<HashMap<K, V>>,
-}
-
-impl<K: Eq + Hash, V> PendingCalls<K, V> {
-    pub(crate) fn new() -> Self {
-        Self {
-            next_id: AtomicU64::new(1),
-            pending: Mutex::new(HashMap::new()),
-        }
-    }
-
-    pub(crate) fn next_seq(&self) -> u64 {
-        self.next_id.fetch_add(1, Ordering::SeqCst)
-    }
-
-    pub(crate) fn insert(&self, key: K, waiter: V) {
-        self.pending.lock().insert(key, waiter);
-    }
-
-    pub(crate) fn remove(&self, key: &K) -> Option<V> {
-        self.pending.lock().remove(key)
-    }
-
-    pub(crate) fn drain_all(&self) -> Vec<(K, V)> {
-        self.pending.lock().drain().collect()
-    }
-}
-
 /// Monotonically numbered outbound RPC waiter table backed by [`PendingRpcTable`] with RAII cleanup.
 pub(crate) struct PendingRpcCalls<K: Eq + Hash + Clone, V: Send> {
     next_id: AtomicU64,
