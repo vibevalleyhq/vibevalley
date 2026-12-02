@@ -1,0 +1,284 @@
+use std::path::PathBuf;
+
+use gpui::{Context, Focusable as _, Window};
+use serde_json::json;
+use vibevalley_workspace::{DiffSpec, PaneKind, ProjectId};
+
+use crate::hosted::Action;
+
+use super::super::Shell;
+use super::super::projects::SidebarTopics;
+
+impl Shell {
+    pub fn on_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let active = self.workspace.ws.active_id();
+        match action {
+            Action::GlobalRail { rail_width } => self.on_global_rail(rail_width, cx),
+            Action::GlobalModal { active } => self.on_global_modal(active, window, cx),
+            Action::GlobalRoute { path } => self.on_global_route(path, window, cx),
+            Action::OpenRoute { path } => self.navigate_workbench(&path, cx),
+            Action::Applied { .. }
+            | Action::Ready
+            | Action::DismissFarmForm
+            | Action::FarmHandset { .. }
+            | Action::FarmCall { .. }
+            | Action::SilenceFarmPhone
+            | Action::OpenTerminal { .. }
+            | Action::ActivateProject { .. }
+            | Action::RevealInTerminal { .. }
+            | Action::OpenHit { .. }
+            | Action::ToggleDevtools => {}
+            Action::Probe { results } => {
+                eprintln!("bridge probe: {results}");
+                self.overlays.probe = Some(results);
+            }
+            Action::Call { op, .. } => eprintln!("host call {op} reached the shell without a reply handle"),
+            Action::ActivatePath { path } => self.activate_path(PathBuf::from(path), window, cx, |_, _, _| {}),
+            Action::ActivateTab { path, tab_id } => self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| {
+                if let Some(p) = s.workspace.ws.active_mut() {
+                    p.layout.activate(tab_id);
+                }
+                s.layout_changed(window, cx);
+            }),
+            Action::CloseTabAt { path, tab_id } => {
+                self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| s.close_tab(tab_id, window, cx));
+            }
+            Action::NewTerminalAt { path } => self.open_terminal_at(PathBuf::from(path), None, None, window, cx, |_| {}),
+            Action::NewChatAt { path, runtime } => self.open_chat_at(PathBuf::from(path), runtime, window, cx),
+            Action::OpenFileAdjacent { path, line } => self.open_file_adjacent(PathBuf::from(path), line, window, cx),
+            Action::OpenDiffAdjacent { path, staged } => self.open_diff_adjacent(path.map(PathBuf::from), staged, window, cx),
+            Action::BindChatSession { tab_id, session_id, runtime } => self.bind_chat_session(tab_id, session_id, runtime, cx),
+            Action::AddProject => self.add_project(window, cx),
+            Action::CloseProject { id } => self.close_project(id, cx),
+            Action::ShowPanel { panel } => self.on_show_panel(panel, window, cx),
+            Action::ExpandDir { path } => self.on_expand_dir(active, path, cx),
+            Action::CollapseDir { path } => self.on_collapse_dir(active, path, cx),
+            Action::OpenFile { path } => self.open_file(PathBuf::from(path), None, window, cx),
+            Action::OpenFarm { repo } => {
+                let props = if repo.is_empty() { json!({}) } else { json!({ "repo": repo }) };
+                self.show_diorama("farm", props, window, cx);
+            }
+            Action::OpenRepoMap => self.navigate_workbench("/repos", cx),
+            Action::OpenTree => self.navigate_workbench("/settings/memory", cx),
+            Action::OpenDiff { path, staged } => self.on_open_diff(path, staged, window, cx),
+            Action::OpenCommit { id } => self.open_pane(
+                PaneKind::Diff {
+                    spec: DiffSpec::Commit { id },
+                    path: None,
+                    repo: None,
+                },
+                window,
+                cx,
+            ),
+            Action::Stage { paths } => {
+                let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+                self.git_op(move |r| r.stage(&paths), cx);
+            }
+            Action::Unstage { paths } => {
+                let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+                self.git_op(move |r| r.unstage(&paths), cx);
+            }
+            Action::Discard { paths } => {
+                let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+                self.git_op(move |r| r.discard(&paths), cx);
+            }
+            Action::Commit { message } => self.git_op(move |r| r.commit(&message).map(|_| ()), cx),
+            Action::Checkout { branch } => self.git_op(move |r| r.checkout(&branch), cx),
+            Action::AddWorktree { branch } => self.add_worktree(branch, window, cx),
+            Action::RemoveWorktree { path, force } => self.remove_worktree(PathBuf::from(path), force, window, cx),
+            Action::RefreshGit => {
+                if let Some(id) = active {
+                    self.refresh_git(id, cx);
+                }
+            }
+            Action::PaletteQuery { query } => self.on_palette_query(query, cx),
+            Action::PaletteSelect { id } => self.palette_select(&id, window, cx),
+            Action::PaletteClose => self.close_palette(window, cx),
+            Action::Search { query, regex, case_sensitive } => {
+                if let Some(p) = &mut self.overlays.palette {
+                    p.query = query;
+                }
+                self.run_search(regex, case_sensitive, cx);
+            }
+            Action::DetachDevtools => self.detach_devtools(window, cx),
+            Action::CloseDevtools => self.close_devtools(cx),
+            Action::DevtoolsInspectorMode { enabled } => self.set_devtools_inspecting(enabled, cx),
+            Action::DevtoolsHighlight {
+                test_id,
+                x,
+                y,
+                width,
+                height,
+                label,
+                source,
+                surface,
+            } => self.on_devtools_highlight(test_id, x, y, width, height, label, source, surface, cx),
+            Action::DevtoolsJumpSource { path, line } => self.jump_to_devtools_source(&path, line, window, cx),
+        }
+    }
+
+    /// Handles events emitted by a [`crate::diorama::DioramaView`] (sound cues,
+    /// bridge host calls, workbench routes, and worktree terminals).
+    pub fn on_diorama_event(&mut self, event: crate::diorama::DioramaEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            crate::diorama::DioramaEvent::Sound(name) => self.chrome.workbench.read(cx).play_farm_sound(name, cx),
+            crate::diorama::DioramaEvent::HostCall { op, reply } => self.host_call(op, reply, window, cx),
+            crate::diorama::DioramaEvent::Route(route) => self.open_pane(
+                PaneKind::Hosted {
+                    module: "vv".into(),
+                    props: json!({ "route": route }),
+                },
+                window,
+                cx,
+            ),
+            crate::diorama::DioramaEvent::Terminal { cwd, title } => {
+                self.open_terminal_at(PathBuf::from(cwd), Some(title), None, window, cx, |_| {});
+            }
+        }
+    }
+
+    fn on_global_rail(&mut self, rail_width: f32, cx: &mut Context<Self>) {
+        let next = rail_width.clamp(56.0, 80.0);
+        if (self.chrome.global_rail_width - next).abs() > 0.01 {
+            self.chrome.global_rail_width = next;
+            cx.notify();
+        }
+    }
+
+    fn on_global_modal(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chrome.modal_overlay == active {
+            return;
+        }
+        self.chrome.modal_overlay = active;
+        if active {
+            crate::host::restore_window_first_responder();
+            window.focus(&self.chrome.workbench.read(cx).focus_handle(cx), cx);
+        } else {
+            self.restore_surface_focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn on_global_route(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let next_native = path == "/workspace";
+        let had_diorama = self.chrome.native_diorama.is_some();
+        let route_changed = self.chrome.last_route.as_deref() != Some(path.as_str());
+        let native_changed = self.chrome.native_workspace != next_native;
+        self.chrome.native_workspace = next_native;
+        if self.chrome.native_workspace {
+            self.with_workspace_project(window, cx, move |s, _, w, cx| {
+                if native_changed && s.chrome.native_workspace && !s.chrome.modal_overlay {
+                    s.focus_active_pane(w, cx);
+                }
+            });
+        }
+        if !path.starts_with("/farm") {
+            self.chrome.native_diorama = None;
+        }
+        let diorama_changed = had_diorama != self.chrome.native_diorama.is_some();
+        if (native_changed && !self.chrome.native_workspace && self.chrome.native_diorama.is_none()) || (diorama_changed && !self.chrome.native_workspace) {
+            self.restore_surface_focus(window, cx);
+        }
+        self.sync_devtools_route(&path);
+        if route_changed {
+            self.chrome.last_route = Some(path);
+            self.save_settings(cx);
+        }
+        if route_changed || native_changed || diorama_changed {
+            self.publish_host_debug(cx);
+            cx.notify();
+        }
+    }
+
+    fn on_show_panel(&mut self, panel: crate::hosted::Panel, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chrome.panel == panel && self.chrome.inspector_open {
+            return;
+        }
+        self.chrome.panel = panel;
+        self.chrome.inspector_open = true;
+        self.sync_inspector(window, cx);
+        self.push_sidebar(cx);
+        cx.notify();
+    }
+
+    fn on_expand_dir(&mut self, active: Option<ProjectId>, path: String, cx: &mut Context<Self>) {
+        let dir = PathBuf::from(path);
+        if let Some(id) = active
+            && let Some(pv) = self.workspace.projects.get_mut(&id)
+            && (pv.tree.expanded.insert(dir.clone()) || !pv.tree.children.contains_key(&dir))
+        {
+            self.load_dirs(id, cx);
+        }
+    }
+
+    fn on_collapse_dir(&mut self, active: Option<ProjectId>, path: String, cx: &mut Context<Self>) {
+        let path = PathBuf::from(path);
+        if let Some(pv) = active.and_then(|id| self.workspace.projects.get_mut(&id))
+            && pv.tree.expanded.remove(&path)
+        {
+            self.push_sidebar_topics(SidebarTopics::FILES, cx);
+        }
+    }
+
+    fn on_open_diff(&mut self, path: Option<String>, staged: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let spec = if staged { DiffSpec::Staged } else { DiffSpec::Unstaged };
+        self.open_pane(
+            PaneKind::Diff {
+                spec,
+                path: path.map(PathBuf::from),
+                repo: None,
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn on_palette_query(&mut self, query: String, cx: &mut Context<Self>) {
+        let changed = self.overlays.palette.as_mut().is_some_and(|p| {
+            if p.query == query {
+                return false;
+            }
+            p.query = query;
+            true
+        });
+        if changed {
+            self.refresh_palette(cx);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn on_devtools_highlight(
+        &mut self,
+        test_id: Option<String>,
+        x: Option<f32>,
+        y: Option<f32>,
+        width: Option<f32>,
+        height: Option<f32>,
+        label: Option<String>,
+        source: Option<String>,
+        surface: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let bounds = match (x, y, width, height) {
+            (Some(x), Some(y), Some(width), Some(height)) => Some(vibevalley_protocol::VdpUiBounds { x, y, width, height }),
+            _ => None,
+        };
+        if test_id.is_none() && bounds.is_none() {
+            self.set_devtools_highlight(None, cx);
+            return;
+        }
+        self.set_devtools_highlight(
+            Some(vibevalley_protocol::VdpUiInspectAtResult {
+                hit: true,
+                surface,
+                test_id,
+                role: None,
+                text: label,
+                route: None,
+                source,
+                bounds,
+            }),
+            cx,
+        );
+    }
+}
