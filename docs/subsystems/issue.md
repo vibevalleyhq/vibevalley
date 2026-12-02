@@ -35,7 +35,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `crates/server/src/issue/board.rs` | `Board`：建单、挪状态（`move_to` / `move_with_receipt_async`）、对帮工说话（`tell`）、叫停、排队（`refresh_queue`）、交付收单（`complete_for_issue_async`）与取消；不含任何 `vibevalley_git` 或 worktree 逻辑 |
+| `crates/server/src/issue/board/mod.rs` | `Board`：建单、挪状态（`move_to` / `move_with_receipt_async`）、对帮工说话（`tell`）、叫停、排队（`refresh_queue`）、交付收单（`complete_for_issue_async`）与取消；不含任何 `vibevalley_git` 或 worktree 逻辑 |
 | `crates/server/src/issue/acceptance.rs`、`crates/note/src/acceptance.rs` | 建单时建验收表并嵌进正文、派发前替换标准行、读表给派活说明与审查；表的列、锁定、按行写与进度是纯函数 |
 | `crates/server/src/issue/edit.rs`、`family.rs`、`refine.rs` | 改字段、删单、验收（`edit`、`remove`、`review`）；纯 DAG 父子拆单（`split`）；起草（`refine`）和读回草稿 |
 | `crates/store-sql/src/service/issue.rs` | 工单持久化与多态 `DeliveryReceipt` 编解码（与 `delivery_evidence` 同列兼容存储，同时支持 SQLite 与 PostgreSQL） |
