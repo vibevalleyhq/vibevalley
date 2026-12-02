@@ -1,0 +1,23 @@
+id: no-legacy-kit-db-tx
+valid:
+  - |
+    async fn save(db: &Database) {
+        let _ = vibevalley_kit::db::tx(db).run(|mut tx| async move { Ok(()) }).await;
+    }
+  - |
+    async fn save_cas(db: &Database) {
+        let _ = vibevalley_kit::db::tx(db).cas_retries(3).execute(|mut tx| async move { Ok(()) }).await;
+    }
+invalid:
+  - |
+    async fn save() { let _ = run_cas_with_hooks(db, f).await; }
+  - |
+    async fn save() { let _ = vibevalley_kit::db::run_with_hooks(db, f).await; }
+  - |
+    async fn save() { let _ = retry_cas_locked(db, f).await; }
+  - |
+    async fn save() { let _ = tx.run_boxed(f).await; }
+  - |
+    async fn save() { let _ = tx.execute_boxed(f).await; }
+  - |
+    fn run_cas_with_hooks() {}

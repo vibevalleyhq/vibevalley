@@ -30,7 +30,7 @@ pub const SERVER_UNBOUNDED_CACHE_CEILING: usize = 0;
 /// user-facing copy belongs in `crates/i18n/locales`).
 pub const CJK_LITERAL_CEILING: usize = 497;
 pub const MIRROR_ENUM_BRANCH_CEILING: usize = 102;
-pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 1236;
+pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 1235;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[allow(clippy::enum_variant_names)]

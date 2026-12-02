@@ -1,0 +1,35 @@
+id: no-eprintln-in-lib
+language: Rust
+severity: error
+message: "Direct `eprintln!` in library crates is forbidden; emit structured `tracing::{warn,error,info,debug}!` events instead."
+note: "Library crates must not write unstructured text directly to stderr. (`crates/{work,execution,media}/src/**` will be added here once their remaining `eprintln!` sites are migrated to `tracing`.)"
+files:
+  - "crates/core/src/**/*.rs"
+  - "crates/farm/src/**/*.rs"
+  - "crates/note/src/**/*.rs"
+  - "crates/store-sql/src/**/*.rs"
+  - "crates/git/src/**/*.rs"
+  - "crates/files/src/**/*.rs"
+  - "crates/oar/src/**/*.rs"
+  - "crates/machine/src/**/*.rs"
+  - "crates/mcp/src/**/*.rs"
+  - "crates/realtime/src/**/*.rs"
+  - "crates/protocol/src/**/*.rs"
+  - "crates/i18n/src/**/*.rs"
+  - "crates/kit/src/**/*.rs"
+ignores:
+  - "crates/oar/src/bin/**"
+  - "**/tests.rs"
+  - "**/*_tests.rs"
+  - "**/tests/**"
+rule:
+  any:
+    - pattern: "eprintln!($$$)"
+    - pattern: "std::eprintln!($$$)"
+  not:
+    inside:
+      kind: mod_item
+      stopBy: end
+      follows:
+        kind: attribute_item
+        regex: "cfg\\(test\\)"
