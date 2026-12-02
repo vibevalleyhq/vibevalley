@@ -1,8 +1,5 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-
-const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Destination for opening a workspace file from the native viewer / Markdown toolbar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,14 +149,14 @@ pub fn open_with_app(app_path: &Path, path: &Path) -> Result<(), String> {
     if !path.exists() {
         return Err(format!("path does not exist: {}", path.display()));
     }
-    vibevalley_kit::rt::block_on(
-        vibevalley_kit::process::command("/usr/bin/open")
-            .arg("-a")
-            .arg(app_path)
-            .arg(path)
-            .timeout(OPEN_TIMEOUT)
-            .run(),
-    )
-    .map_err(|e| format!("failed to launch {}: {e}", app_path.display()))?;
+    let status = std::process::Command::new("/usr/bin/open")
+        .arg("-a")
+        .arg(app_path)
+        .arg(path)
+        .status()
+        .map_err(|e| format!("failed to launch {}: {e}", app_path.display()))?;
+    if !status.success() {
+        return Err(format!("failed to launch {}: exit status {status}", app_path.display()));
+    }
     Ok(())
 }

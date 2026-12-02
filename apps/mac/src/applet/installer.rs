@@ -3,7 +3,6 @@
 use std::ffi::OsStr;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use image::{ImageEncoder as _, Rgba, RgbaImage};
 use vibevalley_protocol::NoteType;
@@ -16,7 +15,6 @@ const SHIM_EXECUTABLE_NAME: &str = "VibeValleyShim";
 const ICON_FILE_NAME: &str = "AppIcon.icns";
 const LSREGISTER_PATH: &str = "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister";
 const ICON_SIZE: u32 = 512;
-const SUBPROCESS_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub fn bundle_id_for(note_id: &str) -> String {
     let mut sanitized = String::with_capacity(note_id.len());
@@ -453,23 +451,17 @@ pub(crate) fn install_in(
     });
     std::fs::write(bundle_path.join("Contents/Info.plist"), plist).map_err(|e| format!("write Info.plist: {e}"))?;
 
-    vibevalley_kit::rt::block_on(
-        vibevalley_kit::process::command("codesign")
-            .args(["--force", "--sign", "-"])
-            .arg(&bundle_path)
-            .timeout(SUBPROCESS_TIMEOUT)
-            .run(),
-    )
-    .map_err(|e| format!("codesign {}: {e}", bundle_path.display()))?;
+    let status = std::process::Command::new("codesign")
+        .args(["--force", "--sign", "-"])
+        .arg(&bundle_path)
+        .status()
+        .map_err(|e| format!("codesign {}: {e}", bundle_path.display()))?;
+    if !status.success() {
+        return Err(format!("codesign {} failed with {status}", bundle_path.display()));
+    }
 
     if register_launch_services && Path::new(LSREGISTER_PATH).is_file() {
-        let _ = vibevalley_kit::rt::block_on(
-            vibevalley_kit::process::command(LSREGISTER_PATH)
-                .arg("-f")
-                .arg(&bundle_path)
-                .timeout(SUBPROCESS_TIMEOUT)
-                .output(),
-        );
+        let _ = std::process::Command::new(LSREGISTER_PATH).arg("-f").arg(&bundle_path).output();
     }
 
     Ok(AppletInfo {
