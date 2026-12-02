@@ -349,12 +349,9 @@ async fn pump_slice_subscription(pump: SlicePump, mut sub: SliceSubscription, ta
 
 async fn pump_live_broadcast(rx: broadcast::Receiver<LiveEvent>, outlet: Arc<dyn Outlet>, task_cancel: CancellationToken) {
     let mut rev = 0u64;
-    vibevalley_kit::broadcast::run_subscribe_loop(
-        "bridge.live",
-        rx,
-        task_cancel,
-        |_| std::future::ready(true),
-        move |event| {
+    vibevalley_kit::broadcast::subscribe("bridge.live", rx)
+        .cancel(task_cancel)
+        .run_sync(move |event| {
             match serde_json::to_value(&event) {
                 Ok(data) => {
                     rev += 1;
@@ -364,10 +361,9 @@ async fn pump_live_broadcast(rx: broadcast::Receiver<LiveEvent>, outlet: Arc<dyn
                     tracing::error!(error = %err, "bridge.live serialize failed; skipping malformed event");
                 }
             }
-            std::future::ready(true)
-        },
-    )
-    .await;
+            true
+        })
+        .await;
 }
 
 impl Client {

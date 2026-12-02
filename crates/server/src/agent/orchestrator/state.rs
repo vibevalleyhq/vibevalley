@@ -129,7 +129,7 @@ impl Orchestrator {
             return;
         }
         let _ = tokio::fs::create_dir_all(&skills_dir).await;
-        let _ = vibevalley_kit::task::spawn_blocking(move || SKILLS.extract(&skills_dir)).await;
+        let _ = vibevalley_kit::task::blocking(move || SKILLS.extract(&skills_dir)).await;
     }
 
     /// `keepOnDuty`: ensures an orchestrator's standing session is persisted.

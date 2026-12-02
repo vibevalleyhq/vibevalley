@@ -192,7 +192,7 @@ struct LoadedVoyage {
 async fn load_voyage_async(home: &Path, id: &str) -> Option<LoadedVoyage> {
     let path = voyage_record_path_async(home, id).await?;
     let file = tokio::fs::File::open(&path).await.ok()?.into_std().await;
-    vibevalley_kit::task::spawn_blocking(move || {
+    vibevalley_kit::task::blocking(move || {
         let mut reader = VoyageReader::new(BufReader::new(file)).ok()?;
         let header = reader.header.clone();
         let mut records = Vec::new();
@@ -202,8 +202,6 @@ async fn load_voyage_async(home: &Path, id: &str) -> Option<LoadedVoyage> {
         Some(LoadedVoyage { header, records })
     })
     .await
-    .ok()
-    .flatten()
 }
 
 fn merge_tokens(dst: &mut Option<EventTokens>, src: &EventTokens) {

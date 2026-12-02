@@ -1070,36 +1070,33 @@ impl super::Service {
             }
         }
 
-        let key = update.note_id.clone();
-        super::retry_cas(
+        vibevalley_kit::db::retry_cas_locked(
             &self.note.locks,
-            key,
+            update.note_id.clone(),
+            super::DEFAULT_CAS_ATTEMPTS,
             |err: &MetaUpdateErr| matches!(err, MetaUpdateErr::Db(e) if e.is_revision_conflict()),
             |_| {
-                let svc = self.clone();
-                let update = update.clone();
+                let update = &update;
                 async move {
-                    svc.transaction::<_, MetaUpdateErr>(move |tx| {
-                        Box::pin(async move {
-                            if let Some(ref t) = update.new_title {
-                                update_note_field_impl(tx, &update.note_id, note::Column::Title, t.as_str(), update.at).await?;
-                            }
-                            if let Some(in_tree) = update.in_tree {
-                                update_note_field_impl(tx, &update.note_id, note::Column::InTree, in_tree, update.at).await?;
-                            }
-                            if let Some((ref next_parent, next_sort)) = update.tree_order
-                                && let Err(msg) = set_parent_order_conn(tx, &update.note_id, next_parent.as_deref(), next_sort, update.at).await?
-                            {
-                                return Err(MetaUpdateErr::Refused(vibevalley_core::error::refused(
-                                    vibevalley_protocol::BizCode::NoteRefused,
-                                    msg,
-                                )));
-                            }
-                            if let Some(ref issue_opt) = update.explicit_issue {
-                                super::link::set_explicit_note_issue(tx, &update.note_id, issue_opt.as_deref(), "user:self", update.at).await?;
-                            }
-                            Ok(())
-                        })
+                    super::with_write_tx(&self.database, async |tx| {
+                        if let Some(ref t) = update.new_title {
+                            update_note_field_impl(tx, &update.note_id, note::Column::Title, t.as_str(), update.at).await?;
+                        }
+                        if let Some(in_tree) = update.in_tree {
+                            update_note_field_impl(tx, &update.note_id, note::Column::InTree, in_tree, update.at).await?;
+                        }
+                        if let Some((ref next_parent, next_sort)) = update.tree_order
+                            && let Err(msg) = set_parent_order_conn(tx, &update.note_id, next_parent.as_deref(), next_sort, update.at).await?
+                        {
+                            return Err(MetaUpdateErr::Refused(vibevalley_core::error::refused(
+                                vibevalley_protocol::BizCode::NoteRefused,
+                                msg,
+                            )));
+                        }
+                        if let Some(ref issue_opt) = update.explicit_issue {
+                            super::link::set_explicit_note_issue(tx, &update.note_id, issue_opt.as_deref(), "user:self", update.at).await?;
+                        }
+                        Ok::<_, MetaUpdateErr>(())
                     })
                     .await
                 }

@@ -180,21 +180,23 @@ impl CronService {
     }
 
     /// Mutates a stored cron under sharded per-cron lock with automatic CAS conflict retry.
-    pub async fn mutate_cas(&self, id: &str, f: impl FnMut(&mut Cron)) -> DbResult<Option<Cron>> {
-        let f_slot = vibevalley_kit::sync::Mutex::new(f);
-        super::retry_cas(&self.locks, id.to_owned(), crate::db::DbError::is_revision_conflict, |_| {
-            let f_ref = &f_slot;
-            async move {
-                let Some((mut cron, rev)) = self.get_with_revision(id).await? else {
+    pub async fn mutate_cas(&self, id: &str, mut f: impl FnMut(&mut Cron)) -> DbResult<Option<Cron>> {
+        vibevalley_kit::db::tx(self.db.as_ref())
+            .locked(&self.locks, id.to_owned())
+            .attempts(super::DEFAULT_CAS_ATTEMPTS)
+            .retry_if(crate::db::DbError::is_revision_conflict)
+            .execute(async |tx| {
+                let Some(row) = cron::Entity::find_by_id(id.to_owned()).one(tx).await? else {
                     return Ok(None);
                 };
-                let issue_id = self.issue_of_cron(id).await?;
-                (f_ref.lock())(&mut cron);
-                self.upsert_checked(&cron, issue_id.as_deref(), Some(rev)).await?;
+                let rev = row.revision;
+                let issue_id = row.issue_id.clone();
+                let mut cron = read(row);
+                f(&mut cron);
+                upsert_checked_impl(tx, &cron, issue_id.as_deref(), Some(rev)).await?;
                 Ok(Some(cron))
-            }
-        })
-        .await
+            })
+            .await
     }
 
     pub async fn set_issue(&self, id: &str, issue_id: Option<&str>) -> DbResult<()> {

@@ -1034,10 +1034,9 @@ impl super::Service {
     pub async fn seed_for_test(&self, issues: &[Issue], sessions: &[(&vibevalley_protocol::Session, bool)]) -> DbResult<()> {
         if !issues.is_empty() {
             self.issue.put_batch(issues).await?;
-            let list = issues.to_vec();
-            self.transaction::<_, DbError>(move |tx| {
-                Box::pin(async move {
-                    for iss in &list {
+            vibevalley_kit::db::tx(self)
+                .execute(async |tx| {
+                    for iss in issues {
                         if !iss.relations.is_empty() {
                             super::link::replace_issue_relations_conn(tx, &iss.id, &iss.relations, "user:self", iss.created_at).await?;
                         }
@@ -1052,10 +1051,9 @@ impl super::Service {
                             .await?;
                         }
                     }
-                    Ok(())
+                    Ok::<_, DbError>(())
                 })
-            })
-            .await?;
+                .await?;
         }
         for (session, departed) in sessions {
             self.session.put(session, *departed).await?;

@@ -114,13 +114,12 @@ mod tests {
         .unwrap();
         assert_eq!(res.status, 201);
         assert_eq!(res.media_type(), "application/json");
-        let body = vibevalley_kit::task::spawn_blocking(move || {
+        let body = vibevalley_kit::task::blocking(move || {
             let mut body = String::new();
             res.body.read_to_string(&mut body).unwrap();
             body
         })
-        .await
-        .unwrap();
+        .await;
         assert_eq!(body, "{\"ok\":true}");
         assert_eq!(seen.lock().as_ref(), Some(&(Some("ok".to_string()), b"payload".to_vec())));
 
@@ -162,13 +161,12 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(res.status, 200);
-        let body = vibevalley_kit::task::spawn_blocking(move || {
+        let body = vibevalley_kit::task::blocking(move || {
             let mut text = String::new();
             res.body.read_to_string(&mut text).unwrap();
             text
         })
-        .await
-        .unwrap();
+        .await;
         assert_eq!(body, "hello");
     }
 
@@ -214,7 +212,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let read_res = vibevalley_kit::task::spawn_blocking(move || read_max(&mut res.body, 8)).await.unwrap();
+        let read_res = vibevalley_kit::task::blocking(move || read_max(&mut res.body, 8)).await;
         assert_eq!(read_res, Err(ReadError::TooLarge));
 
         let cancel = CancellationToken::new();
@@ -230,14 +228,13 @@ mod tests {
         )
         .await
         .unwrap();
-        let res = vibevalley_kit::task::spawn_blocking(move || {
+        let res = vibevalley_kit::task::blocking(move || {
             let mut first = [0u8; 5];
             res.body.read_exact(&mut first).unwrap();
             assert_eq!(&first, b"first");
             res
         })
-        .await
-        .unwrap();
+        .await;
 
         let cancel_trigger = cancel.clone();
         let canceller = vibevalley_kit::task::spawn(async move {
@@ -245,7 +242,7 @@ mod tests {
             cancel_trigger.cancel();
         });
         let started = std::time::Instant::now();
-        vibevalley_kit::task::spawn_blocking(move || {
+        vibevalley_kit::task::blocking(move || {
             let mut res = res;
             let mut rest = [0u8; 16];
             let err = res.body.read(&mut rest).expect_err("cancelled read must fail");
@@ -253,8 +250,7 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(2), "cancel must abort promptly");
             assert_eq!(res.body.read(&mut rest).unwrap_err().kind(), std::io::ErrorKind::Interrupted);
         })
-        .await
-        .unwrap();
+        .await;
 
         canceller.await.unwrap();
     }

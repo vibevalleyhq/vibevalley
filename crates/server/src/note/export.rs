@@ -7,7 +7,6 @@ use vibevalley_note::doc::parse_doc_document;
 use vibevalley_protocol::{ApiError, NoteExportHtmlRequest, NoteExportHtmlResult, NoteType};
 
 use super::{Manager, q, refused};
-use crate::context::ApiResultExt as _;
 
 fn sanitize_export_stem(id: &str) -> String {
     let cleaned: String = id
@@ -48,7 +47,7 @@ pub(super) async fn export_html_async(mgr: &Manager, req: &NoteExportHtmlRequest
     let print = req.print.unwrap_or(false);
     let title = row.title.clone();
 
-    let html = vibevalley_kit::task::spawn_blocking(move || {
+    let html = vibevalley_kit::task::blocking(move || {
         render_doc_html(&DocHtmlInput {
             title: &title,
             blocks: &doc.blocks,
@@ -60,8 +59,7 @@ pub(super) async fn export_html_async(mgr: &Manager, req: &NoteExportHtmlRequest
             print,
         })
     })
-    .await
-    .internal_ctx("html export worker failed")?;
+    .await;
 
     let home_dir = live_note_dir
         .parent()

@@ -518,9 +518,8 @@ async fn provider_get_async(
         }
     }
     let mut body = response.body;
-    let bytes = vibevalley_kit::task::spawn_blocking(move || read_max(&mut body, 1 << 20))
+    let bytes = vibevalley_kit::task::blocking(move || read_max(&mut body, 1 << 20))
         .await
-        .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?
         .map_err(|_| provider_refuse("server.provider.tooLarge", adapter))?;
     serde_json::from_slice(&bytes).map_err(|_| provider_refuse("server.provider.invalidResponse", adapter))
 }

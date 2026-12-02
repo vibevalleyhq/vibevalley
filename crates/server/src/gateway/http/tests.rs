@@ -769,12 +769,11 @@ fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_tr
         ]);
         let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(chunks), 64, Duration::from_secs(5)));
         let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let collected = vibevalley_kit::task::spawn_blocking(move || {
+        let collected = vibevalley_kit::task::blocking(move || {
             let mut out = Vec::new();
             reader.read_to_end(&mut out).map(|_| out)
         })
         .await
-        .unwrap()
         .unwrap();
         assert_eq!(collected, b"hello tokio-util!");
 
@@ -782,12 +781,11 @@ fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_tr
         let oversized = vibevalley_kit::stream::iter([Ok::<_, io::Error>(Bytes::from(vec![b'a'; 10])), Ok(Bytes::from(vec![b'b'; 10]))]);
         let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(oversized), 15, Duration::from_secs(5)));
         let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let err = vibevalley_kit::task::spawn_blocking(move || {
+        let err = vibevalley_kit::task::blocking(move || {
             let mut out = Vec::new();
             reader.read_to_end(&mut out)
         })
         .await
-        .unwrap()
         .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
 
@@ -795,12 +793,11 @@ fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_tr
         let stalled = vibevalley_kit::stream::pending::<Result<Bytes, io::Error>>();
         let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(stalled), 64, Duration::from_millis(25)));
         let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let err = vibevalley_kit::task::spawn_blocking(move || {
+        let err = vibevalley_kit::task::blocking(move || {
             let mut buf = [0u8; 16];
             reader.read(&mut buf)
         })
         .await
-        .unwrap()
         .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
 

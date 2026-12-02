@@ -214,10 +214,12 @@ struct VdpWsClient {
 
 impl VdpWsClient {
     async fn connect(endpoint: &ResolvedVdpEndpoint) -> Result<Self, String> {
+        use vibevalley_kit::time::DurationExt as _;
+
         let ws = vibevalley_kit::ws::connect(endpoint.ws_url.as_str())
             .bearer_opt(endpoint.token.as_ref().map(|t| t.expose()))
             .header("X-VibeValley-Client", "mcp")
-            .timeout(Duration::from_secs(5))
+            .timeout(5.seconds())
             .connect()
             .await
             .map_err(|err| match err {
@@ -233,9 +235,8 @@ impl VdpWsClient {
     async fn call_raw(&mut self, method: &str, params: Value, session_id: Option<String>, timeout: Duration) -> Result<Value, String> {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
-        let wire = serde_json::to_string(&VdpRequest::new(id, method, params, session_id)).map_err(|e| format!("Encode: {e}"))?;
         self.ws
-            .send_text(wire)
+            .send_json(&VdpRequest::new(id, method, params, session_id))
             .await
             .map_err(|e| format!("Disconnected: failed to send VDP request {method}: {e}"))?;
 

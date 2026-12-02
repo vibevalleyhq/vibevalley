@@ -4,7 +4,7 @@
 //! feature's readiness.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -1081,8 +1081,7 @@ impl Setting {
     }
 
     async fn persist_async(&self, next: &Stored) -> Result<(), ApiError> {
-        let text = serde_json::to_string_pretty(next).unwrap_or_default() + "\n";
-        write_private_async(&self.file, &text).await.map_err(|e| {
+        vibevalley_kit::fs::write_json_atomic_private(&self.file, next).await.map_err(|e| {
             ApiError::new(
                 BizCode::SettingRefused,
                 t(
@@ -1111,13 +1110,10 @@ impl crate::context::api::RemoteConfigStore for Setting {
     }
 }
 
-/// Written whole (an atomic sibling temp file synced and renamed over `file`), readable by its owner only.
-async fn write_private_async(file: &Path, text: &str) -> std::io::Result<()> {
-    vibevalley_kit::fs::write_atomic_private(file, text.as_bytes()).await
-}
-
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use vibevalley_realtime::moss::{DialogueModel, LiveModel, SpeechModel, TranscribeModel, VoiceDesignModel};
 
     use super::*;

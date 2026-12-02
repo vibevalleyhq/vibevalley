@@ -1,5 +1,4 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -7,7 +6,7 @@ use std::time::Duration;
 use hmac::{Hmac, KeyInit, Mac};
 use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::TtlCache;
+use vibevalley_kit::cache::Cache;
 use vibevalley_kit::core::constant_time_eq;
 use vibevalley_kit::crypt::Sha256;
 use vibevalley_kit::net::gateway::remote::{
@@ -40,7 +39,7 @@ const MAX_RETAINED_EXPIRED_CODES: usize = 16;
 pub(super) const RATE_LIMIT_WINDOW_MS: Millis = 60 * 1000;
 const MAX_FAILED_ATTEMPTS: usize = 10;
 pub(super) const LAST_SEEN_THROTTLE_MS: Millis = 60 * 1000;
-const LAST_SEEN_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(512).unwrap();
+const LAST_SEEN_CACHE_CAP: usize = 512;
 const MAX_DEVICE_NAME_CHARS: usize = 128;
 
 const PAIRING_CONFIG: PairingConfig = PairingConfig {
@@ -89,7 +88,7 @@ pub struct Remote {
     lifecycle: AsyncMutex<()>,
     listener: Mutex<Option<Listener>>,
     pairing: Mutex<PairingStore<Option<String>>>,
-    last_seen_cache: Mutex<TtlCache<String, ()>>,
+    last_seen_cache: Cache<String, ()>,
     media_signing_key: Vec<u8>,
 }
 
@@ -204,11 +203,10 @@ impl Remote {
     pub async fn open(ctx: Arc<Context>, config_store: Arc<dyn RemoteConfigStore>, version: String) -> Result<Arc<Self>, ApiError> {
         let persisted_enabled = config_store.get_remote_config().is_some_and(|cfg| cfg.enabled);
         let media_signing_key = generate_prefixed_token("vv_sig_").expose().as_bytes().to_vec();
-        let last_seen_cache = Mutex::new(TtlCache::new(
-            LAST_SEEN_CACHE_CAP,
-            Duration::from_millis(LAST_SEEN_THROTTLE_MS as u64),
-            ctx.clock.clone(),
-        ));
+        let last_seen_cache = vibevalley_kit::cache::builder(LAST_SEEN_CACHE_CAP)
+            .ttl(Duration::from_millis(LAST_SEEN_THROTTLE_MS as u64))
+            .clock(ctx.clock.clone())
+            .build();
         Ok(Arc::new(Self {
             ctx,
             config_store,
@@ -514,7 +512,7 @@ impl Remote {
         if id.is_empty() || !self.ctx.service.remote.revoke_device(id, self.ctx.now()).await? {
             return Err(ApiError::new(BizCode::NotFound, t("server.remote.deviceNotFound", &[])));
         }
-        self.last_seen_cache.lock().remove(id);
+        self.last_seen_cache.forget(id);
         Ok(())
     }
 
@@ -621,15 +619,10 @@ impl Remote {
         let now = self.ctx.now();
         let identity = self.verify_active_device(device, now, None, true)?;
 
-        let should_touch = {
-            let mut cache = self.last_seen_cache.lock();
-            if cache.get(&identity.device_id).is_some() {
-                false
-            } else {
-                cache.insert(identity.device_id.clone(), ());
-                true
-            }
-        };
+        let mut should_touch = false;
+        self.last_seen_cache.remember_sync_infallible(identity.device_id.clone(), || {
+            should_touch = true;
+        });
         if should_touch && let Err(err) = self.ctx.service.remote.touch_device_last_seen(&identity.device_id, now).await {
             tracing::warn!(device_id = %identity.device_id, error = %err, "failed to persist remote device last_seen_at");
         }

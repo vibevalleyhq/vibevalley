@@ -296,29 +296,23 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
         let service = self.service.clone();
         Box::pin(async move {
             let sid = session.id.clone();
-            let (_, dirty) = service
-                .write_dirty_with(
-                    |e: DbError| e.to_string(),
-                    move |tx| {
-                        Box::pin(async move {
-                            query::put_impl(tx, &session, false).await.map_err(|e| e.to_string())?;
-                            query::put_extra_impl(tx, &sid, &extra).await.map_err(|e| e.to_string())?;
-                            if let Some(tag) = helper_tag {
-                                query::put_helper_mode_impl(tx, &sid, Some(&tag)).await.map_err(|e| e.to_string())?;
-                            }
-                            if let Some(iid) = link_readonly_issue_id {
-                                link::set_helper_session(tx, &iid, &sid, at).await.map_err(|e| e.to_string())?;
-                            }
-                            let mut dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
-                            if let Some(hook) = tx_hook {
-                                dirty |= hook.apply(tx, at).await?;
-                            }
-                            Ok::<_, String>(((), dirty))
-                        })
-                    },
-                )
-                .await?;
-            Ok(dirty)
+            super::super::with_write_tx(&service.database, async |tx| {
+                query::put_impl(tx, &session, false).await?;
+                query::put_extra_impl(tx, &sid, &extra).await?;
+                if let Some(tag) = &helper_tag {
+                    query::put_helper_mode_impl(tx, &sid, Some(tag)).await?;
+                }
+                if let Some(iid) = &link_readonly_issue_id {
+                    link::set_helper_session(tx, iid, &sid, at).await?;
+                }
+                let mut dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
+                if let Some(hook) = tx_hook {
+                    dirty |= hook.apply(tx, at).await.map_err(DbError::custom)?;
+                }
+                Ok::<_, DbError>(dirty)
+            })
+            .await
+            .map_err(|e| e.to_string())
         })
     }
 
@@ -330,59 +324,41 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
     ) -> RuntimeBoxFuture<'a, Result<SliceMask, String>> {
         let service = self.service.clone();
         Box::pin(async move {
-            let (_, dirty) = service
-                .write_dirty_with(
-                    |e: DbError| e.to_string(),
-                    move |tx| {
-                        Box::pin(async move {
-                            query::put_impl(tx, &session, false).await.map_err(|e| e.to_string())?;
-                            let mut dirty = SliceMask::SESSIONS;
-                            if let Some(hook) = on_live_turn {
-                                dirty |= hook.apply(tx, at).await?;
-                            }
-                            Ok::<_, String>(((), dirty))
-                        })
-                    },
-                )
-                .await?;
-            Ok(dirty)
+            super::super::with_write_tx(&service.database, async |tx| {
+                query::put_impl(tx, &session, false).await?;
+                let mut dirty = SliceMask::SESSIONS;
+                if let Some(hook) = on_live_turn {
+                    dirty |= hook.apply(tx, at).await.map_err(DbError::custom)?;
+                }
+                Ok::<_, DbError>(dirty)
+            })
+            .await
+            .map_err(|e| e.to_string())
         })
     }
 
     fn tx_put_session<'a>(&'a self, session: Session, dirty: SliceMask) -> RuntimeBoxFuture<'a, Result<SliceMask, String>> {
         let service = self.service.clone();
         Box::pin(async move {
-            let (_, written) = service
-                .write_dirty_with(
-                    |e: DbError| e.to_string(),
-                    move |tx| {
-                        Box::pin(async move {
-                            query::put_impl(tx, &session, false).await.map_err(|e| e.to_string())?;
-                            Ok::<_, String>(((), dirty))
-                        })
-                    },
-                )
-                .await?;
-            Ok(written)
+            super::super::with_write_tx(&service.database, async |tx| {
+                query::put_impl(tx, &session, false).await?;
+                Ok::<_, DbError>(dirty)
+            })
+            .await
+            .map_err(|e| e.to_string())
         })
     }
 
     fn tx_dismiss_session<'a>(&'a self, session: Session, dirty: SliceMask) -> RuntimeBoxFuture<'a, Result<SliceMask, String>> {
         let service = self.service.clone();
         Box::pin(async move {
-            let (_, written) = service
-                .write_dirty_with(
-                    |e: DbError| e.to_string(),
-                    move |tx| {
-                        Box::pin(async move {
-                            query::put_impl(tx, &session, true).await.map_err(|e| e.to_string())?;
-                            query::remove_extra_impl(tx, &session.id).await.map_err(|e| e.to_string())?;
-                            Ok::<_, String>(((), dirty))
-                        })
-                    },
-                )
-                .await?;
-            Ok(written)
+            super::super::with_write_tx(&service.database, async |tx| {
+                query::put_impl(tx, &session, true).await?;
+                query::remove_extra_impl(tx, &session.id).await?;
+                Ok::<_, DbError>(dirty)
+            })
+            .await
+            .map_err(|e| e.to_string())
         })
     }
 
@@ -396,27 +372,22 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
     ) -> RuntimeBoxFuture<'a, Result<(Option<Session>, SliceMask), String>> {
         let service = self.service.clone();
         Box::pin(async move {
-            service
-                .write_dirty_with(
-                    |e: DbError| e.to_string(),
-                    move |tx| {
-                        Box::pin(async move {
-                            let Some(mut session) = query::find_by_departed_impl(tx, &id, false).await.map_err(|e| e.to_string())? else {
-                                return Ok::<_, String>((None, SliceMask::NONE));
-                            };
-                            session.phase = phase;
-                            if let Some(b) = brief {
-                                session.brief = b;
-                            }
-                            if let Some(s) = spent {
-                                session.spent = Some(s);
-                            }
-                            query::put_impl(tx, &session, false).await.map_err(|e| e.to_string())?;
-                            Ok::<_, String>((Some(session), dirty))
-                        })
-                    },
-                )
-                .await
+            super::super::with_write_tx(&service.database, async |tx| {
+                let Some(mut session) = query::find_by_departed_impl(tx, &id, false).await? else {
+                    return Ok::<_, DbError>((None, SliceMask::NONE));
+                };
+                session.phase = phase;
+                if let Some(b) = brief {
+                    session.brief = b;
+                }
+                if let Some(s) = spent {
+                    session.spent = Some(s);
+                }
+                query::put_impl(tx, &session, false).await?;
+                Ok((Some(session), dirty))
+            })
+            .await
+            .map_err(|e| e.to_string())
         })
     }
 
