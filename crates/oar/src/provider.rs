@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde_json::Value;
-use vibevalley_kit::sync::{Mutex, MutexGuard};
+use vibevalley_kit::sync::{Mutex, MutexGuard, PendingRpcGuard, PendingRpcTable};
 
 use crate::core::{SessionCore, rejected, rejection};
 use crate::process::{AbortWatchdog, LineChild};
@@ -247,5 +247,36 @@ impl<K: Eq + Hash, V> PendingCalls<K, V> {
 
     pub(crate) fn drain_all(&self) -> Vec<(K, V)> {
         self.pending.lock().drain().collect()
+    }
+}
+
+/// Monotonically numbered outbound RPC waiter table backed by [`PendingRpcTable`] with RAII cleanup.
+pub(crate) struct PendingRpcCalls<K: Eq + Hash + Clone, V: Send> {
+    next_id: AtomicU64,
+    pending: PendingRpcTable<K, V>,
+}
+
+impl<K: Eq + Hash + Clone, V: Send> PendingRpcCalls<K, V> {
+    pub(crate) fn new() -> Self {
+        Self {
+            next_id: AtomicU64::new(1),
+            pending: PendingRpcTable::new(),
+        }
+    }
+
+    pub(crate) fn next_seq(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::SeqCst)
+    }
+
+    pub(crate) fn register(&self, key: K) -> PendingRpcGuard<K, V> {
+        self.pending.register(key)
+    }
+
+    pub(crate) fn resolve(&self, key: &K, value: V) -> bool {
+        self.pending.resolve(key, value)
+    }
+
+    pub(crate) fn resolve_all_with(&self, make_value: impl FnMut(&K) -> V) -> usize {
+        self.pending.resolve_all_with(make_value)
     }
 }

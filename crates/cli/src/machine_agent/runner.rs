@@ -145,7 +145,7 @@ impl MachineAgent {
             runtimes,
             sessions: Arc::new(Mutex::new(HashMap::new())),
             transport: Arc::new(TransportSlot::new()),
-            pending_mcp: Arc::new(Mutex::new(HashMap::new())),
+            pending_mcp: Arc::new(PendingMcpMap::new()),
             cancel,
             tasks: vibevalley_kit::task::TaskGroup::new(),
         }
@@ -508,6 +508,6 @@ impl MachineAgent {
         for session in active {
             session.signal_dispose();
         }
-        self.pending_mcp.lock().clear();
+        self.pending_mcp.fail_all();
     }
 }

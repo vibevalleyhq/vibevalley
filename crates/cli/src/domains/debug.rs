@@ -9,8 +9,10 @@ use clap::{Args, Subcommand, ValueEnum};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 use url::Url;
-use vibevalley_kit::ws::{WsError, WsFrame, WsStream};
+use vibevalley_kit::sync::{CancellationToken, DropGuard, PendingRpcTable, RpcWaitError};
+use vibevalley_kit::ws::{WsError, WsFrame, WsWriter};
 use vibevalley_protocol::{
     Next, VdpCaptureScreenshotParams, VdpCommand, VdpDispatchKeyParams, VdpDispatchMouseParams, VdpEndpointInfo, VdpError, VdpEvent, VdpInputResult,
     VdpMouseButton, VdpMouseEventKind, VdpNotification, VdpRequest, VdpScreenshotResult, VdpScreenshotTarget, VdpServerInvokeParams, VdpServerSliceParams,
@@ -465,9 +467,12 @@ fn http_status_failure(status: u16, body: &str) -> Failure {
 }
 
 pub(crate) struct VdpWsClient {
-    ws: WsStream,
+    writer: WsWriter,
     next_id: u64,
-    buffered_events: Vec<VdpEvent>,
+    pending: PendingRpcTable<u64, Result<Value, Failure>>,
+    events: mpsc::UnboundedReceiver<Result<VdpEvent, Failure>>,
+    cancel: CancellationToken,
+    _cancel_guard: DropGuard,
 }
 
 impl VdpWsClient {
@@ -490,54 +495,81 @@ impl VdpWsClient {
                 }
             })?;
 
-        Ok(Self {
-            ws,
-            next_id: 1,
-            buffered_events: Vec::new(),
-        })
-    }
+        let cancel = CancellationToken::new();
+        let _cancel_guard = cancel.clone().drop_guard();
+        let (writer, mut reader) = ws.into_actor(cancel.clone(), 64);
+        let pending = PendingRpcTable::new();
+        let (events_tx, events) = mpsc::unbounded_channel();
 
-    async fn recv_wire(&mut self) -> Result<Option<VdpWireMessage>, Failure> {
-        loop {
-            match self.ws.recv().await {
-                Some(Ok(WsFrame::Text(text))) => return serde_json::from_str(&text).map(Some).map_err(decode_failure),
-                Some(Ok(WsFrame::Ping(payload))) => {
-                    let _ = self.ws.send_pong(payload).await;
+        let reader_writer = writer.clone();
+        let reader_pending = pending.clone();
+        vibevalley_kit::task::spawn(async move {
+            while let Some(frame) = reader.recv().await {
+                match frame {
+                    Ok(WsFrame::Text(text)) => match serde_json::from_str::<VdpWireMessage>(&text) {
+                        Ok(VdpWireMessage::Response(res)) => {
+                            let id = res.id;
+                            let _ = reader_pending.resolve(&id, res.into_result().map_err(vdp_error_failure));
+                        }
+                        Ok(VdpWireMessage::Event(ev)) => {
+                            let _ = events_tx.send(Ok(ev));
+                        }
+                        Err(err) => {
+                            let msg = decode_failure(err).text;
+                            reader_pending.resolve_all_with(|_| Err(Failure::new(exit::OTHER, "Decode", msg.clone())));
+                            let _ = events_tx.send(Err(Failure::new(exit::OTHER, "Decode", msg)));
+                            break;
+                        }
+                    },
+                    Ok(WsFrame::Ping(payload)) => {
+                        let _ = reader_writer.send_pong(payload).await;
+                    }
+                    Ok(WsFrame::Pong(_) | WsFrame::Binary(_)) => {}
+                    Ok(WsFrame::Close(_)) => break,
+                    Err(err) => {
+                        let msg = format!("VDP WebSocket error: {err}");
+                        reader_pending.resolve_all_with(|_| Err(Failure::new(exit::UNREACHABLE, "Disconnected", msg.clone())));
+                        let _ = events_tx.send(Err(Failure::new(exit::UNREACHABLE, "Disconnected", msg)));
+                        break;
+                    }
                 }
-                Some(Ok(WsFrame::Pong(_) | WsFrame::Binary(_))) => continue,
-                Some(Ok(WsFrame::Close(_))) | None => return Ok(None),
-                Some(Err(err)) => return Err(Failure::new(exit::UNREACHABLE, "Disconnected", format!("VDP WebSocket error: {err}"))),
             }
-        }
+            reader_pending.fail_all();
+        });
+
+        Ok(Self {
+            writer,
+            next_id: 1,
+            pending,
+            events,
+            cancel,
+            _cancel_guard,
+        })
     }
 
     pub(crate) async fn call_raw(&mut self, method: &str, params: Value, session_id: Option<String>, timeout: Duration) -> Result<Value, Failure> {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
         let wire = serde_json::to_string(&VdpRequest::new(id, method, params, session_id)).map_err(decode_failure)?;
-        self.ws
+        let guard = self.pending.register(id);
+        self.writer
             .send_text(wire)
             .await
             .map_err(|e| Failure::new(exit::UNREACHABLE, "Disconnected", format!("failed to send VDP request {method}: {e}")))?;
 
-        vibevalley_kit::task::timeout(timeout, async {
-            loop {
-                match self.recv_wire().await? {
-                    Some(VdpWireMessage::Response(res)) if res.id == id => return res.into_result().map_err(vdp_error_failure),
-                    Some(VdpWireMessage::Response(_)) => continue,
-                    Some(VdpWireMessage::Event(ev)) => self.buffered_events.push(ev),
-                    None => {
-                        return Err(Failure::new(
-                            exit::UNREACHABLE,
-                            "Disconnected",
-                            format!("VDP connection closed while waiting for {method}"),
-                        ));
-                    }
-                }
-            }
-        })
-        .await
-        .map_err(|_| Failure::new(exit::OTHER, "Timeout", format!("VDP call {method} timed out after {}ms", timeout.as_millis())))?
+        match guard.wait(&self.cancel, Some(timeout)).await {
+            Ok(res) => res,
+            Err(RpcWaitError::Timeout(_)) => Err(Failure::new(
+                exit::OTHER,
+                "Timeout",
+                format!("VDP call {method} timed out after {}ms", timeout.as_millis()),
+            )),
+            Err(RpcWaitError::Closed | RpcWaitError::Cancelled) => Err(Failure::new(
+                exit::UNREACHABLE,
+                "Disconnected",
+                format!("VDP connection closed while waiting for {method}"),
+            )),
+        }
     }
 
     pub(crate) async fn call_command(&mut self, cmd: &VdpCommand, timeout: Duration) -> Result<Value, Failure> {
@@ -549,22 +581,17 @@ impl VdpWsClient {
         serde_json::from_value(value).map_err(decode_failure)
     }
 
-    fn drain_buffered_events(&mut self) -> Vec<VdpEvent> {
-        std::mem::take(&mut self.buffered_events)
-    }
-
     async fn next_event(&mut self) -> Result<Option<VdpEvent>, Failure> {
-        loop {
-            match self.recv_wire().await? {
-                Some(VdpWireMessage::Event(ev)) => return Ok(Some(ev)),
-                Some(VdpWireMessage::Response(_)) => continue,
-                None => return Ok(None),
-            }
+        match self.events.recv().await {
+            Some(Ok(ev)) => Ok(Some(ev)),
+            Some(Err(err)) => Err(err),
+            None => Ok(None),
         }
     }
 
-    pub(crate) async fn close(mut self) {
-        let _ = self.ws.close().await;
+    pub(crate) async fn close(self) {
+        self.cancel.cancel();
+        let _ = self.writer.close().await;
     }
 }
 
@@ -951,13 +978,6 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
             let mut ws = VdpWsClient::connect(&resolve_endpoint(client, t)?).await?;
             let _ = ws.call_command(&VdpCommand::LogEnable, rpc).await?;
             let mut count = 0usize;
-            for ev in ws.drain_buffered_events() {
-                if limit.is_some_and(|max| count >= max) {
-                    break;
-                }
-                emit_event(client.output.json, &ev);
-                count += 1;
-            }
             while limit.is_none_or(|max| count < max) {
                 tokio::select! {
                     biased;

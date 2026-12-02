@@ -990,7 +990,7 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         let oversize = vec![b'a'; 16 * 1024 * 1024 + 1];
         let r413 = client.post(proxy.url()).body_bytes(oversize).send().await.unwrap();
         assert_eq!(r413.status(), 413);
-        assert!(pending.lock().is_empty());
+        assert!(pending.is_empty());
 
         // 503 with JSON-RPC error when machine WS transport is disconnected; pending map cleaned up.
         let r503 = client.post(proxy.url()).body_text("{}").send().await.unwrap();
@@ -1000,7 +1000,7 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
             "expected application/json content-type on 503 disconnect"
         );
         assert!(r503.text().await.unwrap().contains("machine websocket disconnected"));
-        assert!(pending.lock().is_empty());
+        assert!(pending.is_empty());
 
         // Connect mock transport channel to exercise 200, 202, bearer fallback/override, 502, and shutdown 503.
         let (tx, mut rx) = mpsc::unbounded_channel::<MachineWireFrame>();
@@ -1030,7 +1030,7 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         let resp202 = resp202.unwrap();
         assert_eq!(resp202.status(), 202);
         assert_eq!(resp202.header("content-type"), Some("application/json; charset=utf-8"));
-        assert!(pending.lock().is_empty());
+        assert!(pending.is_empty());
 
         // 2. Bearer override + 200 OK.
         let req_fut = client
@@ -1057,7 +1057,7 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         let resp200 = resp200.unwrap();
         assert_eq!(resp200.status(), 200);
         assert_eq!(resp200.text().await.unwrap(), r#"{"ok":true}"#);
-        assert!(pending.lock().is_empty());
+        assert!(pending.is_empty());
 
         // 3. 502 Bad Gateway when upstream drops the response sender without sending.
         let req_fut = client.post(proxy.url()).body_text("{}").send();
@@ -1065,13 +1065,13 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
             let MachineWireFrame::MachineMcpRequest(req) = rx.recv().await.unwrap() else {
                 panic!("expected MachineMcpRequest");
             };
-            let _dropped = pending.lock().remove(&req.request_id);
+            let _dropped = pending.remove(&req.request_id);
         };
         let (resp502, ()) = tokio::join!(req_fut, dropper);
         let resp502 = resp502.unwrap();
         assert_eq!(resp502.status(), 502);
         assert_eq!(resp502.text().await.unwrap(), "upstream closed");
-        assert!(pending.lock().is_empty());
+        assert!(pending.is_empty());
 
         // 4. 503 when proxy shuts down while a request is in flight; pending map cleaned up.
         let req_fut = client.post(proxy.url()).body_text("{}").send();
@@ -1085,6 +1085,6 @@ fn local_mcp_proxy_status_codes_limits_and_cleanup() {
         let resp_shutdown = resp_shutdown.unwrap();
         assert_eq!(resp_shutdown.status(), 503);
         assert_eq!(resp_shutdown.text().await.unwrap(), "proxy shutting down");
-        assert!(pending.lock().is_empty());
+        assert!(pending.is_empty());
     });
 }

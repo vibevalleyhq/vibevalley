@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 use tokio::sync::mpsc;
+use vibevalley_kit::broadcast::ReplayHub;
 use vibevalley_kit::sync::{Mutex, MutexGuard};
 use vibevalley_kit::trace::ObserverSlot;
 
@@ -180,12 +181,27 @@ pub fn derive_status<'a>(events: impl IntoIterator<Item = &'a Event>) -> Session
     fold.status()
 }
 
+fn fanout_mpsc<T: Clone>(subscribers: &mut Vec<mpsc::Sender<T>>, item: &T, session_id: &str, seq: u64, kind: &'static str) {
+    subscribers.retain(|subscriber| match subscriber.try_send(item.clone()) {
+        Ok(()) => true,
+        Err(mpsc::error::TrySendError::Full(_)) => {
+            tracing::warn!(
+                session_id = %session_id,
+                seq,
+                kind,
+                "oar subscriber buffer full; evicting slow subscriber"
+            );
+            false
+        }
+        Err(mpsc::error::TrySendError::Closed(_)) => false,
+    });
+}
+
 struct CoreState {
-    next_seq: u64,
     subscribers: Vec<mpsc::Sender<Event>>,
     /// The newest `HISTORY_LIMIT` events, for late subscribers. The record
     /// file, when one is set, keeps everything.
-    history: std::collections::VecDeque<Event>,
+    event_hub: ReplayHub<Event>,
     fold: StatusFold,
     recorder: Option<Recorder>,
     /// Disk backing file and sequence offset when `record_to` is set; avoids
@@ -193,7 +209,7 @@ struct CoreState {
     record_path: Option<PathBuf>,
     record_base: u64,
     next_record_seq: u64,
-    records: VecDeque<crate::voyage::Record>,
+    record_hub: ReplayHub<crate::voyage::Record>,
     last_usage: Option<crate::TokenTotals>,
     frames: std::collections::HashMap<std::thread::ThreadId, crate::voyage::Record>,
     record_subscribers: Vec<mpsc::Sender<crate::voyage::Record>>,
@@ -252,15 +268,14 @@ impl SessionCore {
             runtime_id: runtime_id.to_string(),
             session_id: Mutex::new(session_id.to_string()),
             state: Mutex::new(CoreState {
-                next_seq: 0,
                 subscribers: Vec::new(),
-                history: std::collections::VecDeque::new(),
+                event_hub: ReplayHub::new(HISTORY_LIMIT, EVENT_SUBSCRIBER_CAPACITY),
                 fold: StatusFold::new(),
                 recorder,
                 record_path,
                 record_base,
                 next_record_seq: 0,
-                records: VecDeque::new(),
+                record_hub: ReplayHub::new(RECORD_HISTORY_LIMIT, RECORD_SUBSCRIBER_CAPACITY),
                 last_usage: None,
                 frames: Default::default(),
                 record_subscribers: vec![],
@@ -377,12 +392,11 @@ impl SessionCore {
             return None;
         }
         let event = Event {
-            seq: state.next_seq,
+            seq: state.event_hub.latest_seq(),
             agent_path,
             at_ms: now_ms(),
             kind,
         };
-        state.next_seq += 1;
         state.fold.apply(&event);
         if event.agent_path.is_empty() && matches!(event.kind, EventKind::TurnStarted { .. }) && state.span_id.is_empty() {
             state.span_id = format!("turn-{}", event.seq);
@@ -448,18 +462,7 @@ impl SessionCore {
             state.span_id.clear();
             state.trace_id = None;
         }
-        state.subscribers.retain(|subscriber| match subscriber.try_send(event.clone()) {
-            Ok(()) => true,
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                tracing::warn!(
-                    session_id = %self.session_id(),
-                    seq = event.seq,
-                    "oar event subscriber buffer full; evicting slow subscriber"
-                );
-                false
-            }
-            Err(mpsc::error::TrySendError::Closed(_)) => false,
-        });
+        fanout_mpsc(&mut state.subscribers, &event, &self.session_id(), event.seq, "event");
         if matches!(event.kind, EventKind::SessionEnded) {
             state.ended = true;
             state.recorder.take();
@@ -467,10 +470,7 @@ impl SessionCore {
             // Receivers then see the channel close after the last event.
             state.subscribers.clear();
         }
-        if state.history.len() == HISTORY_LIMIT {
-            state.history.pop_front();
-        }
-        state.history.push_back(event);
+        state.event_hub.push(event);
         observed
     }
 
@@ -502,24 +502,10 @@ impl SessionCore {
             state.recorder = None;
         }
         if !state.record_subscribers.is_empty() {
-            state.record_subscribers.retain(|s| match s.try_send(record.clone()) {
-                Ok(()) => true,
-                Err(mpsc::error::TrySendError::Full(_)) => {
-                    tracing::warn!(
-                        session_id = %self.session_id(),
-                        seq = record.seq,
-                        "oar record subscriber buffer full; evicting slow subscriber"
-                    );
-                    false
-                }
-                Err(mpsc::error::TrySendError::Closed(_)) => false,
-            });
+            fanout_mpsc(&mut state.record_subscribers, &record, &self.session_id(), record.seq, "record");
         }
         if state.record_path.is_none() {
-            if state.records.len() == RECORD_HISTORY_LIMIT {
-                state.records.pop_front();
-            }
-            state.records.push_back(record);
+            state.record_hub.push(record);
         }
     }
 
@@ -667,16 +653,15 @@ impl SessionCore {
 
     pub(crate) fn subscribe(&self, with_history: bool) -> mpsc::Receiver<Event> {
         let mut state = self.lock();
+        let history = if with_history { state.event_hub.snapshot() } else { Vec::new() };
         let cap = if with_history {
-            EVENT_SUBSCRIBER_CAPACITY.max(state.history.len().saturating_add(256))
+            EVENT_SUBSCRIBER_CAPACITY.max(history.len().saturating_add(256))
         } else {
             EVENT_SUBSCRIBER_CAPACITY
         };
         let (tx, rx) = mpsc::channel(cap);
-        if with_history {
-            for event in &state.history {
-                let _ = tx.try_send(event.clone());
-            }
+        for (_, event) in history {
+            let _ = tx.try_send(event);
         }
         if !state.ended {
             state.subscribers.push(tx);
@@ -1180,7 +1165,7 @@ impl<D: Driver> Session for CoreSession<D> {
             drop(state);
             return crate::record::read_session_records(&path, base, count);
         }
-        state.records.iter().cloned().collect()
+        state.record_hub.snapshot().into_iter().map(|(_, rec)| rec).collect()
     }
 
     fn subscribe_records(&self, after: Option<u64>) -> mpsc::Receiver<crate::voyage::Record> {
@@ -1193,7 +1178,13 @@ impl<D: Driver> Session for CoreSession<D> {
                     .filter(|rec| after.is_none_or(|seq| rec.seq > seq))
                     .collect()
             } else {
-                state.records.iter().filter(|r| after.is_none_or(|seq| r.seq > seq)).cloned().collect()
+                state
+                    .record_hub
+                    .snapshot()
+                    .into_iter()
+                    .map(|(_, r)| r)
+                    .filter(|r| after.is_none_or(|seq| r.seq > seq))
+                    .collect()
             }
         } else {
             Vec::new()

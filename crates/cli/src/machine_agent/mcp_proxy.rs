@@ -1,15 +1,12 @@
 //! Ephemeral loopback HTTP proxy (`127.0.0.1:0/mcp`) that tunnels child coding-agent
 //! `POST /mcp` JSON-RPC calls over the active machine WebSocket (`MachineMcpRequest` / `MachineMcpResponse`).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::TcpListener;
-use tokio::sync::oneshot;
 use uuid::Uuid;
-use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::sync::{CancellationToken, DropGuard, PendingRpcTable, RpcWaitError};
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::extract::{DefaultBodyLimit, State};
 use vibevalley_kit::web::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
@@ -24,15 +21,12 @@ const DEFAULT_MCP_TIMEOUT: Duration = Duration::from_secs(60);
 const JSON_CONTENT_TYPE: &str = "application/json; charset=utf-8";
 const DISCONNECTED_JSONRPC_ERROR: &str = r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"machine websocket disconnected"}}"#;
 
-pub type PendingMcpMap = Mutex<HashMap<String, oneshot::Sender<MachineMcpResponse>>>;
+pub type PendingMcpMap = PendingRpcTable<String, MachineMcpResponse>;
 
 /// Resolves an in-flight proxied MCP request when `MachineWireFrame::MachineMcpResponse` arrives.
 pub fn resolve_mcp_response(pending: &PendingMcpMap, response: MachineMcpResponse) -> bool {
-    if let Some(tx) = pending.lock().remove(&response.request_id) {
-        tx.send(response).is_ok()
-    } else {
-        false
-    }
+    let request_id = response.request_id.clone();
+    pending.resolve(&request_id, response)
 }
 
 /// Loopback HTTP server bound on `127.0.0.1:0` dedicated to one remote OAR session's `/mcp` traffic.
@@ -98,27 +92,6 @@ struct ProxyState {
     cancel: CancellationToken,
 }
 
-/// Removes an unresolved `request_id` from `PendingMcpMap` on error, timeout, cancel, or client disconnect.
-struct PendingGuard {
-    pending: Arc<PendingMcpMap>,
-    request_id: String,
-    armed: bool,
-}
-
-impl PendingGuard {
-    fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for PendingGuard {
-    fn drop(&mut self) {
-        if self.armed {
-            self.pending.lock().remove(&self.request_id);
-        }
-    }
-}
-
 fn bearer_from_headers(headers: &HeaderMap) -> Option<String> {
     let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
     if raw.get(..7)?.eq_ignore_ascii_case("bearer ") {
@@ -134,14 +107,7 @@ async fn handle_mcp(State(state): State<ProxyState>, uri: Uri, headers: HeaderMa
     let session_token = bearer_from_headers(&headers).unwrap_or_else(|| state.default_token.clone());
     let path = uri.path_and_query().map_or_else(|| uri.path().to_string(), |pq| pq.as_str().to_string());
     let request_id = Uuid::new_v4().to_string();
-    let (resp_tx, resp_rx) = oneshot::channel();
-
-    state.pending.lock().insert(request_id.clone(), resp_tx);
-    let mut guard = PendingGuard {
-        pending: state.pending.clone(),
-        request_id: request_id.clone(),
-        armed: true,
-    };
+    let guard = state.pending.register(request_id.clone());
 
     let frame = MachineWireFrame::MachineMcpRequest(MachineMcpRequest {
         request_id,
@@ -161,19 +127,11 @@ async fn handle_mcp(State(state): State<ProxyState>, uri: Uri, headers: HeaderMa
             .into_response();
     }
 
-    let response = tokio::select! {
-        biased;
-        () = state.cancel.cancelled() => {
-            return (StatusCode::SERVICE_UNAVAILABLE, "proxy shutting down").into_response();
-        }
-        res = vibevalley_kit::task::timeout(DEFAULT_MCP_TIMEOUT, resp_rx) => match res {
-            Ok(Ok(resp)) => {
-                guard.disarm();
-                resp
-            }
-            Ok(Err(_)) => return (StatusCode::BAD_GATEWAY, "upstream closed").into_response(),
-            Err(_) => return (StatusCode::GATEWAY_TIMEOUT, "mcp tunnel timeout").into_response(),
-        }
+    let response = match guard.wait(&state.cancel, Some(DEFAULT_MCP_TIMEOUT)).await {
+        Ok(resp) => resp,
+        Err(RpcWaitError::Cancelled) => return (StatusCode::SERVICE_UNAVAILABLE, "proxy shutting down").into_response(),
+        Err(RpcWaitError::Closed) => return (StatusCode::BAD_GATEWAY, "upstream closed").into_response(),
+        Err(RpcWaitError::Timeout(_)) => return (StatusCode::GATEWAY_TIMEOUT, "mcp tunnel timeout").into_response(),
     };
 
     let status = StatusCode::from_u16(response.status).unwrap_or(StatusCode::BAD_GATEWAY);
@@ -202,7 +160,7 @@ mod tests {
             session_id: "sess-1".into(),
             default_token: "tok-default".into(),
             transport,
-            pending: Arc::new(Mutex::new(HashMap::new())),
+            pending: Arc::new(PendingMcpMap::new()),
             cancel,
         };
         (state, rx)
@@ -223,15 +181,14 @@ mod tests {
         ));
 
         let frame = rx.recv().await.expect("MachineMcpRequest sent");
-        let req_id = match frame {
+        match frame {
             MachineWireFrame::MachineMcpRequest(req) => {
                 assert_eq!(req.session_token, "tok-default");
                 assert_eq!(req.path, "/mcp?x=1");
-                req.request_id
             }
             other => panic!("unexpected frame: {other:?}"),
         };
-        assert!(pending.lock().contains_key(&req_id));
+        assert_eq!(pending.len(), 1);
 
         tokio::time::advance(DEFAULT_MCP_TIMEOUT - Duration::from_secs(1)).await;
         tokio::task::yield_now().await;
@@ -240,7 +197,7 @@ mod tests {
         tokio::time::advance(Duration::from_secs(1)).await;
         let resp = resp_task.await.unwrap();
         assert_eq!(resp.status(), StatusCode::GATEWAY_TIMEOUT);
-        assert!(!pending.lock().contains_key(&req_id), "PendingGuard must clean up timed-out request");
+        assert!(pending.is_empty(), "PendingRpcGuard must clean up timed-out request");
         assert!(wall.elapsed() < Duration::from_secs(1), "virtual timeout took {:?}", wall.elapsed());
     }
 
@@ -252,17 +209,17 @@ mod tests {
 
         let resp_task = vibevalley_kit::task::spawn(handle_mcp(State(state), Uri::from_static("/mcp"), HeaderMap::new(), "{}".into()));
 
-        let req_id = match rx.recv().await.expect("MachineMcpRequest sent") {
-            MachineWireFrame::MachineMcpRequest(req) => req.request_id,
+        match rx.recv().await.expect("MachineMcpRequest sent") {
+            MachineWireFrame::MachineMcpRequest(_) => {}
             other => panic!("unexpected frame: {other:?}"),
         };
-        assert!(pending.lock().contains_key(&req_id));
+        assert_eq!(pending.len(), 1);
 
         cancel.cancel();
         let resp = resp_task.await.unwrap();
         assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
         let body = to_bytes(resp.into_body(), 1024).await.unwrap();
         assert_eq!(&body[..], b"proxy shutting down");
-        assert!(!pending.lock().contains_key(&req_id));
+        assert!(pending.is_empty());
     }
 }
