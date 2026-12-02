@@ -604,7 +604,7 @@ pub fn project_trajectory(events: &[SessionEvent], end_ms: i64) -> SessionTrajec
             }
         })
         .collect();
-    let telemetry: SessionTelemetry = crate::projection::fold_session_telemetry(events).unwrap_or_default();
+    let telemetry: SessionTelemetry = crate::telemetry::fold_session_telemetry(events).unwrap_or_default();
     SessionTrajectoryProjection {
         shown,
         runs,

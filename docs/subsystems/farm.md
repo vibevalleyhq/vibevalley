@@ -56,7 +56,7 @@
 ## 和谁打交道
 
 - **核心状态与游戏（`core`、`game`）**：订阅独立 `FarmFrame`（`view`、`progress`、`effects`）以及 `board`、`sessions`、`inbox`、`collab` 切片，按需调 `game.achievement.list` 读成就与进度。
-- **外壳（`apps/mac/src/shell/host_bridge.rs`）**：`DioramaEvent` 交给 `Shell::on_diorama_event`，由它开工作台的页或开终端。
+- **外壳（`apps/mac/src/shell/host_bridge/mod.rs`）**：`DioramaEvent` 交给 `Shell::on_diorama_event`，由它开工作台的页或开终端。
 - **素材流水线**：全部 3D 纸雕源资产与渲染器位于同级 `vibevalley-assets` 仓，经 `design/diorama.sh --build`（或 `design/sync-assets.sh --all`）编译并同步最小运行包至 `assets/diorama/`。同步源由 `VIBEVALLEY_ASSETS_REPO` 指定，应用查找成品的根目录由 `VIBEVALLEY_ASSETS` 指定。
 
 ## 为什么这样

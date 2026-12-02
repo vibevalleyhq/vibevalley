@@ -2,7 +2,6 @@
 //! transitions through `ctx.service.issue` and `ctx.service.session`, overlays
 //! live session state, and marks dirty slices on `ctx.feed`.
 
-use std::any::Any;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -17,25 +16,23 @@ use vibevalley_protocol::{Issue, Millis, Session, SliceBundle};
 pub use super::types::{BoardConfig, BoardError, IssueChange, Result};
 pub(crate) use super::types::{best_pull_for_issue, best_pulls_by_issue, derive_all_issues, find_issue};
 use crate::context::Context;
-use crate::runtime::AtomicTxHook;
+use crate::runtime::{AtomicTxHook, SessionTx};
 pub use crate::runtime::{Opened, RuntimeBoxFuture, Step};
-use crate::service::{DatabaseConfig, Service, Tx};
+use crate::service::{DatabaseConfig, Service};
 
 /// Atomic transaction hook folding an [`IssueChange`] inside a [`crate::runtime::SessionEngine`] transaction.
 struct FoldIssueChangeHook {
-    service: Arc<Service>,
     issue_id: String,
     change: IssueChange,
 }
 
 impl AtomicTxHook for FoldIssueChangeHook {
-    fn apply<'a>(self: Box<Self>, tx: &'a (dyn Any + Send + Sync), at: Millis) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>> {
-        let tx = tx.downcast_ref::<Tx>().expect("ServerRuntimeHost passes store_sql::Tx");
+    fn apply<'a>(self: Box<Self>, tx: &'a dyn SessionTx, at: Millis) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>> {
         Box::pin(async move {
             let dirty = self.change.dirty_mask();
-            if let Some(mut item) = self.service.issue.get_in_tx(tx, &self.issue_id).await.map_err(|e| e.to_string())? {
+            if let Some(mut item) = tx.get_issue(&self.issue_id).await? {
                 self.change.fold(&mut item, at);
-                self.service.issue.put_in_tx(tx, &item).await.map_err(|e| e.to_string())?;
+                tx.put_issue(&item).await?;
             }
             Ok(dirty)
         })
@@ -60,11 +57,7 @@ impl IssueState {
     }
 
     pub(crate) fn issue_change_hook(&self, issue_id: String, change: IssueChange) -> Box<dyn AtomicTxHook> {
-        Box::new(FoldIssueChangeHook {
-            service: self.ctx.service.clone(),
-            issue_id,
-            change,
-        })
+        Box::new(FoldIssueChangeHook { issue_id, change })
     }
 
     async fn lock_issue(&self, id: &str) -> KeyLockGuard<'_, String> {

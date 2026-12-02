@@ -6,17 +6,32 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 use vibevalley_core::events::OutboxEvent;
 use vibevalley_core::{LiveSessionOverlay, LiveSessionSnapshot, SliceMask};
-use vibevalley_execution::runtime::{AtomicTxHook, FinishTurnCommit, RuntimeBoxFuture, RuntimeHost, SessionsSliceSubscription};
+use vibevalley_execution::runtime::{AtomicTxHook, FinishTurnCommit, RuntimeBoxFuture, RuntimeHost, SessionTx, SessionsSliceSubscription};
 use vibevalley_kit::sync::Mutex;
 
 type SessionIssueBootstrap = (HashMap<String, String>, HashSet<String>);
 use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{
-    ApiError, LastRun, LiveEvent, Millis, Outcome, Phase, Run, Session, SessionController, SessionEvent, SessionSubagents, SessionTelemetry, Spent,
+    ApiError, Issue, LastRun, LiveEvent, Millis, Outcome, Phase, Run, Session, SessionController, SessionEvent, SessionSubagents, SessionTelemetry, Spent,
 };
 
-use super::super::{DbError, Service, link};
+use super::super::{DbError, Service, Tx, link};
 use super::{MailboxEntry, MailboxSource, SessionConfig, SessionExtra, query};
+
+struct SqlSessionTx<'a> {
+    service: &'a Service,
+    tx: &'a Tx,
+}
+
+impl SessionTx for SqlSessionTx<'_> {
+    fn get_issue<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Result<Option<Issue>, String>> {
+        Box::pin(async move { self.service.issue.get_in_tx(self.tx, id).await.map_err(|e| e.to_string()) })
+    }
+
+    fn put_issue<'a>(&'a self, issue: &'a Issue) -> RuntimeBoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.service.issue.put_in_tx(self.tx, issue).await.map_err(|e| e.to_string()) })
+    }
+}
 
 /// Non-persistence host callbacks (clock, task group, live state, storage) required by [`SqlRuntimeHost`].
 pub trait RuntimeEnv: Send + Sync + 'static {
@@ -307,7 +322,8 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                 }
                 let mut dirty = SliceMask::BOARD | SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM;
                 if let Some(hook) = tx_hook {
-                    dirty |= hook.apply(tx, at).await.map_err(DbError::custom)?;
+                    let session_tx = SqlSessionTx { service: &service, tx };
+                    dirty |= hook.apply(&session_tx, at).await.map_err(DbError::custom)?;
                 }
                 Ok::<_, DbError>(dirty)
             })
@@ -328,7 +344,8 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                 query::put_impl(tx, &session, false).await?;
                 let mut dirty = SliceMask::SESSIONS;
                 if let Some(hook) = on_live_turn {
-                    dirty |= hook.apply(tx, at).await.map_err(DbError::custom)?;
+                    let session_tx = SqlSessionTx { service: &service, tx };
+                    dirty |= hook.apply(&session_tx, at).await.map_err(DbError::custom)?;
                 }
                 Ok::<_, DbError>(dirty)
             })
@@ -595,7 +612,8 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
                                 query::clear_run_impl(db_tx, &session_id, id).await.map_err(DbError::into_durable_error)?;
                             }
                             if let Some(hook) = hook {
-                                let _ = hook.apply(db_tx, at).await.map_err(vibevalley_agent::durable::Error::Invalid)?;
+                                let session_tx = SqlSessionTx { service: &service, tx: db_tx };
+                                let _ = hook.apply(&session_tx, at).await.map_err(vibevalley_agent::durable::Error::Invalid)?;
                             }
                             let Some(mut stored) = query::find_by_departed_impl(db_tx, &session_id, false)
                                 .await

@@ -29,7 +29,7 @@
 ## 4. 原生壳帧去重（Rust `Outbox` 与 `Shell` action 门控）
 
 - [ ] **Rust → TSX 帧内容去重**：`Outbox::envelope`（`apps/mac/src/hosted/bridge.rs`）按 topic 比对上一次发送的 `Value`（`entry.0 > 0 && entry.1 == data`），完全一致时返回 `None` 跳过序列化与桥接推送；仅在视图重载 `Outbox::reset()` 后从 `rev: 1` 重放。
-- [ ] **TSX → Rust action 变化门控**：`apps/mac/src/shell/host_bridge.rs` 处理 `GlobalRail`、`GlobalRoute`、`ShowPanel`、`ExpandDir`、`CollapseDir`、`PaletteQuery` 等高频或重复 action 时，必须先对比当前状态，确实发生变化才触发 `cx.notify()`、`save_settings()`、`push_sidebar()` 或 `refresh_palette()`。
+- [ ] **TSX → Rust action 变化门控**：`apps/mac/src/shell/host_bridge/mod.rs` 处理 `GlobalRail`、`GlobalRoute`、`ShowPanel`、`ExpandDir`、`CollapseDir`、`PaletteQuery` 等高频或重复 action 时，必须先对比当前状态，确实发生变化才触发 `cx.notify()`、`save_settings()`、`push_sidebar()` 或 `refresh_palette()`。
 - [ ] **拖拽缩放防抖去重**：`Splitter`（`apps/mac/ui/design/Splitter.tsx`）在 `to(w)` 里取整限幅后必须比对 `untracked(() => props.width)` 与 `lastSent`，相同宽度不重复调用 `designHost.setPrefWidth`。
 
 ## 验证命令

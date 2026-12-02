@@ -26,6 +26,13 @@ pub fn mount_experiments(harness: &Harness, flags: &ExperimentFlags, oar: Option
     }
 }
 
+impl Harness {
+    pub fn with_experiments(&self, flags: &ExperimentFlags, oar: Option<(Arc<Registry>, OarPolicy)>) -> &Self {
+        mount_experiments(self, flags, oar);
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
