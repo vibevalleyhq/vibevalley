@@ -1,9 +1,9 @@
-import { computed, effect, Image, Picker, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, Image, Picker, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Attachment } from "@vibevalley/protocol";
+import { createActionCore } from "@vibevalley/protocol/ui";
 
-import { createAction, createForm } from "../../infra/action";
 import { Button } from "../Button";
 import { formatCompareBlock, type CompareAnnotation, type CompareAnnotationSide, type CompareAnnotationTone, type CompareSpec } from "../compareModel";
 import { Dialog } from "../Dialog";
@@ -122,27 +122,54 @@ function UploadSlot(props: {
   );
 }
 
+interface CompareDraft {
+  readonly title: string;
+  readonly before: Attachment | undefined;
+  readonly after: Attachment | undefined;
+  readonly rows: readonly DraftAnnotationRow[];
+}
+
+const initialCompareDraft: CompareDraft = {
+  title: "",
+  before: undefined,
+  after: undefined,
+  rows: [],
+};
+
+function useDialogAction(formatError: (error: unknown) => string, onError: (reason: string) => void) {
+  const pendingSig = signal(false);
+  const errorSig = signal<string | undefined>(undefined);
+  const core = createActionCore({
+    pending: () => pendingSig(),
+    setPending: (next) => pendingSig.set(next),
+    error: () => errorSig(),
+    setError: (next) => errorSig.set(next),
+    offlineMessage: t("web.base.intent.offline"),
+    formatError,
+    onError,
+  });
+  cleanup(() => core.dispose());
+  return core;
+}
+
 /** Modal dialog for uploading Before/After images and optional annotations into a ` ```compare ` block. */
 export function CompareUploadDialog(props: CompareUploadDialogProps) {
   const designHost = useDesignHost();
   let nextRowId = 1;
 
-  const initialCompareDraft: {
-    readonly title: string;
-    readonly before: Attachment | undefined;
-    readonly after: Attachment | undefined;
-    readonly rows: readonly DraftAnnotationRow[];
-  } = {
-    title: "",
-    before: undefined,
-    after: undefined,
-    rows: [],
+  const draftSig = signal<CompareDraft>(initialCompareDraft);
+  const submitAction = useDialogAction(
+    (e) => designHost.formatError(e),
+    (reason) => toast(reason, "bad"),
+  );
+  const setDraftField = <K extends keyof CompareDraft>(key: K, value: CompareDraft[K]) => {
+    draftSig.set({ ...untracked(draftSig), [key]: value });
+    submitAction.clearError();
   };
-  const form = createForm({
-    initialValues: initialCompareDraft,
-    formatError: (e) => designHost.formatError(e),
-    onError: (reason) => toast(reason, "bad"),
-    submit: async (draft) => {
+
+  const runSubmit = () =>
+    submitAction.execute(async () => {
+      const draft = untracked(draftSig);
       const b = draft.before;
       const a = draft.after;
       if (!b && !a) return;
@@ -180,23 +207,23 @@ export function CompareUploadDialog(props: CompareUploadDialogProps) {
       if (a && a.id !== b?.id) attachments.push(a);
 
       await props.onSubmit({ spec, block: formatCompareBlock(spec), attachments });
-    },
-  });
+    });
 
   const makeSlotUpload = () =>
-    createAction({
-      formatError: (e) => designHost.formatError(e),
-      onError: (reason) => {
-        form.clearError();
+    useDialogAction(
+      (e) => designHost.formatError(e),
+      (reason) => {
+        submitAction.clearError();
         toast(t("web.base.compare.uploadFailed", { why: reason }), "bad");
       },
-    });
+    );
   const uploadBefore = makeSlotUpload();
   const uploadAfter = makeSlotUpload();
 
   effect(() => {
     if (!props.open) return;
-    form.reset({ title: "", before: undefined, after: undefined, rows: [] });
+    draftSig.set(initialCompareDraft);
+    submitAction.reset();
     uploadBefore.reset();
     uploadAfter.reset();
   });
@@ -212,39 +239,39 @@ export function CompareUploadDialog(props: CompareUploadDialogProps) {
     const file = readFiles(picked).at(0);
     if (file === undefined) return;
     clearUploadErrors();
-    form.clearError();
-    const made = await slotAction(side).run(() => designHost.uploadAttachmentBlob(file, `${side}.png`));
-    if (made) form.setField(side, made);
+    submitAction.clearError();
+    const made = await slotAction(side).execute(() => designHost.uploadAttachmentBlob(file, `${side}.png`));
+    if (made) setDraftField(side, made);
   };
 
   const uploadDroppedUri = async (side: "before" | "after", uri: string) => {
     clearUploadErrors();
-    form.clearError();
-    const made = await slotAction(side).run(() => designHost.importLocalAttachment(uri));
-    if (made) form.setField(side, made);
+    submitAction.clearError();
+    const made = await slotAction(side).execute(() => designHost.importLocalAttachment(uri));
+    if (made) setDraftField(side, made);
   };
 
   const addAnnotationRow = () => {
-    form.setField("rows", [...untracked(form.data).rows, { id: nextRowId++, side: "both", tone: "note", note: "" }]);
+    setDraftField("rows", [...untracked(draftSig).rows, { id: nextRowId++, side: "both", tone: "note", note: "" }]);
   };
 
   const updateRow = (id: number, patch: Partial<Omit<DraftAnnotationRow, "id">>) => {
-    form.setField(
+    setDraftField(
       "rows",
-      untracked(form.data).rows.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+      untracked(draftSig).rows.map((r) => (r.id === id ? { ...r, ...patch } : r)),
     );
   };
 
   const removeRow = (id: number) => {
-    form.setField(
+    setDraftField(
       "rows",
-      untracked(form.data).rows.filter((r) => r.id !== id),
+      untracked(draftSig).rows.filter((r) => r.id !== id),
     );
   };
 
-  const busy = computed(() => uploadBefore.pending() || uploadAfter.pending() || form.pending());
-  const canSubmit = computed(() => !busy() && (form.data().before !== undefined || form.data().after !== undefined));
-  const error = () => form.error() ?? uploadBefore.error() ?? uploadAfter.error();
+  const busy = computed(() => uploadBefore.pending() || uploadAfter.pending() || submitAction.pending());
+  const canSubmit = computed(() => !busy() && (draftSig().before !== undefined || draftSig().after !== undefined));
+  const error = () => submitAction.error() ?? uploadBefore.error() ?? uploadAfter.error();
 
   const toneOptions = computed(() => [
     { value: "issue" as const, label: t("web.base.compare.toneIssue") },
@@ -269,7 +296,7 @@ export function CompareUploadDialog(props: CompareUploadDialogProps) {
       testid={props.testid ?? "compare-upload-dialog"}
       footer={
         <View class="flex-row items-center justify-end gap-2">
-          <Button testID="compare-upload-cancel" tone="plain" disabled={form.pending()} onPress={() => props.onClose()}>
+          <Button testID="compare-upload-cancel" tone="plain" disabled={submitAction.pending()} onPress={() => props.onClose()}>
             {t("web.base.compare.cancel")}
           </Button>
           <Button
@@ -279,7 +306,7 @@ export function CompareUploadDialog(props: CompareUploadDialogProps) {
             disabled={!canSubmit()}
             onPress={() => {
               clearUploadErrors();
-              void form.run();
+              void runSubmit();
             }}
           >
             {t("web.base.compare.submit")}
@@ -291,10 +318,10 @@ export function CompareUploadDialog(props: CompareUploadDialogProps) {
         <Field label={t("web.base.compare.titleLabel")}>
           <TextInput
             testID="compare-upload-title"
-            value={form.data().title}
+            value={draftSig().title}
             placeholder={t("web.base.compare.titlePlaceholder")}
             accessibilityLabel={t("web.base.compare.titleLabel")}
-            onInput={(v) => form.setField("title", v)}
+            onInput={(v) => setDraftField("title", v)}
           />
         </Field>
 
@@ -304,11 +331,11 @@ export function CompareUploadDialog(props: CompareUploadDialogProps) {
               <UploadSlot
                 side={side()}
                 title={side() === "before" ? t("web.base.compare.before") : t("web.base.compare.after")}
-                attachment={form.data()[side()]}
+                attachment={draftSig()[side()]}
                 uploading={slotAction(side()).pending()}
                 onPick={() => void uploadPickedFile(side())}
                 onDropUri={(uri) => void uploadDroppedUri(side(), uri)}
-                onClear={() => form.setField(side(), undefined)}
+                onClear={() => setDraftField(side(), undefined)}
               />
             )}
           </Each>
@@ -329,9 +356,9 @@ export function CompareUploadDialog(props: CompareUploadDialogProps) {
               {t("web.base.compare.addAnnotation")}
             </Button>
           </View>
-          <If when={form.data().rows.length > 0}>
+          <If when={draftSig().rows.length > 0}>
             <View class="gap-2">
-              <Each of={form.data().rows} key={(r) => r.id}>
+              <Each of={draftSig().rows} key={(r) => r.id}>
                 {(row, i) => (
                   <View testID={`compare-draft-annotation-${i() + 1}`} class="flex-row items-center gap-1.5">
                     <Text class="w-6 shrink-0 text-xs text-muted tabular-nums">{`#${i() + 1}`}</Text>
