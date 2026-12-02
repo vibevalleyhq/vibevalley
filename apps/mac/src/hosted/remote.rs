@@ -10,27 +10,27 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::broadcast;
 use vibevalley_kit::http as kit_http;
 #[cfg(test)]
 use vibevalley_kit::http::SseDecoder;
+use vibevalley_kit::sync::CancellationToken;
+#[cfg(test)]
+use vibevalley_kit::sync::DropGuard;
 use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{BizCode, Envelope, LiveEvent, SliceKind};
 use vibevalley_server::gateway::api::{BoxFuture, CallerContext, Server, refusal};
-use vibevalley_server::gateway::bridge::fake::empty_bundle;
 use vibevalley_server::{SliceFeed, SliceSubscription};
 
-use crate::hosted::connection::{Secret, is_loopback_url, normalize_url};
+use crate::hosted::connection::{REMOTE_CLIENT_HEADER, Secret, build_http_client, normalize_url};
+use crate::hosted::hub::{SliceMap, empty_slice_feeds};
 
-const REMOTE_CLIENT_HEADER: &str = "remote";
 const SSE_MIN_BACKOFF: Duration = Duration::from_millis(500);
 const SSE_MAX_BACKOFF: Duration = Duration::from_millis(8_000);
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(15);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const LIVE_BROADCAST_CAP: usize = 256;
 const MAX_REMOTE_BODY_BYTES: usize = 64 * 1024 * 1024;
 
@@ -223,14 +223,6 @@ fn parse_envelope_or_fallback(status: u16, text: &str) -> Envelope {
     refusal(fallback_biz_code(status), detail)
 }
 
-fn build_client(base_url: &str) -> Result<kit_http::Client, String> {
-    let mut builder = kit_http::Client::builder().connect_timeout(CONNECT_TIMEOUT).redirect_none();
-    if is_loopback_url(base_url) {
-        builder = builder.no_proxy();
-    }
-    builder.build().map_err(|e| format!("failed to build remote HTTP client: {e}"))
-}
-
 fn attach_headers(req: kit_http::RequestBuilder, token: &Secret) -> kit_http::RequestBuilder {
     let req = req.header("x-vibevalley-client", REMOTE_CLIENT_HEADER);
     match token.trimmed() {
@@ -248,116 +240,122 @@ fn sse_backoff() -> vibevalley_kit::core::ExponentialBackoff {
     vibevalley_kit::core::RetryPolicy::new(0, SSE_MIN_BACKOFF, SSE_MAX_BACKOFF).unbounded_backoff()
 }
 
+/// Ref-counted on-demand SSE pump: spawns on the first subscriber and tears down when zero
+/// watchers remain, re-checking under the lock to close the race with late-arriving watchers.
+#[derive(Clone, Default)]
+struct OnDemandSsePump {
+    active: Arc<Mutex<Option<CancellationToken>>>,
+}
+
+impl OnDemandSsePump {
+    #[allow(clippy::too_many_arguments)]
+    fn ensure_running<F, Fut>(
+        &self,
+        tasks: &TaskGroup,
+        client: kit_http::Client,
+        token: Secret,
+        url: String,
+        has_watchers: impl Fn() -> bool + Send + Sync + 'static,
+        mut on_auth_refused: impl FnMut(u16) + Send + 'static,
+        mut on_message: F,
+    ) where
+        F: FnMut(SseMessage) -> Fut + Send + 'static,
+        Fut: Future<Output = SseStep> + Send,
+    {
+        let mut guard = self.active.lock();
+        if guard.as_ref().is_some_and(|c| !c.is_cancelled()) {
+            return;
+        }
+        let cancel = tasks.child_token();
+        *guard = Some(cancel.clone());
+        drop(guard);
+
+        let active = self.active.clone();
+        tasks.spawn(async move {
+            let mut last_seq: Option<i64> = None;
+            loop {
+                let exit = run_sse_loop(
+                    client.clone(),
+                    token.clone(),
+                    url.clone(),
+                    cancel.clone(),
+                    &mut last_seq,
+                    || !has_watchers(),
+                    &mut on_auth_refused,
+                    &mut on_message,
+                )
+                .await;
+
+                let mut guard = active.lock();
+                if exit == LoopExit::Closed && has_watchers() && !cancel.is_cancelled() {
+                    // A new subscriber attached right as the loop observed zero watchers.
+                    continue;
+                }
+                cancel.cancel();
+                if guard.as_ref().is_some_and(CancellationToken::is_cancelled) {
+                    *guard = None;
+                }
+                break;
+            }
+        });
+    }
+}
+
 struct RemoteSlice {
     kind: SliceKind,
     feed: Arc<SliceFeed>,
-    pump: Arc<Mutex<Option<CancellationToken>>>,
+    pump: OnDemandSsePump,
 }
 
 impl RemoteSlice {
-    fn new<T: Serialize>(kind: SliceKind, initial_seq: i64, initial: &T) -> Self {
+    fn new(kind: SliceKind, feed: SliceFeed) -> Self {
         Self {
             kind,
-            feed: Arc::new(SliceFeed::from_value(kind, initial_seq, initial)),
-            pump: Arc::new(Mutex::new(None)),
+            feed: Arc::new(feed),
+            pump: OnDemandSsePump::default(),
         }
     }
 
     fn subscribe(&self, server: &RemoteServer) -> SliceSubscription {
         let sub = self.feed.subscribe();
-        let mut guard = self.pump.lock();
-        if guard.as_ref().is_none_or(CancellationToken::is_cancelled) {
-            let cancel = server.shutdown.child_token();
-            *guard = Some(cancel.clone());
-            let feed = self.feed.clone();
-            let pump = self.pump.clone();
-            let client = server.client.clone();
-            let token = server.token.clone();
-            let kind = self.kind;
-            let url = format!("{}/api/v1/slice/{}", server.base_url, kind.as_str());
-
-            vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-                let mut last_seq: Option<i64> = None;
-                loop {
-                    let exit = run_sse_loop(
-                        client.clone(),
-                        token.clone(),
-                        url.clone(),
-                        cancel.clone(),
-                        &mut last_seq,
-                        || !feed.has_watchers(),
-                        |status| {
-                            tracing::warn!("remote slice stream {} refused with HTTP {status}", kind.as_str());
-                        },
-                        |msg| {
-                            let feed = &feed;
-                            async move {
-                                if !feed.has_watchers() {
-                                    return SseStep::Stop;
-                                }
-                                // The pages trust the bridge, so another Mac's frame is decoded by its slice type before it is published.
-                                match serde_json::from_str::<Value>(&msg.data)
-                                    .map_err(|e| e.to_string())
-                                    .and_then(|val| vibevalley_protocol::relay::check_slice(kind, &val).map(|()| val))
-                                {
-                                    Ok(val) => {
-                                        let seq = parse_sse_seq(&msg, val.get("seq").and_then(Value::as_i64).unwrap_or(0));
-                                        feed.publish(seq, msg.data);
-                                        if feed.has_watchers() { SseStep::ContinueWithSeq(seq) } else { SseStep::Stop }
-                                    }
-                                    Err(err) => {
-                                        tracing::warn!("remote slice {} decode failed: {err}", kind.as_str());
-                                        if feed.has_watchers() { SseStep::Continue } else { SseStep::Stop }
-                                    }
-                                }
-                            }
-                        },
-                    )
-                    .await;
-
-                    let mut guard = pump.lock();
-                    if exit == LoopExit::Closed && feed.has_watchers() && !cancel.is_cancelled() {
-                        // A new subscriber attached right as the loop observed zero watchers.
-                        continue;
+        let feed = self.feed.clone();
+        let has_watchers_feed = self.feed.clone();
+        let kind = self.kind;
+        self.pump.ensure_running(
+            &server.tasks,
+            server.client.clone(),
+            server.token.clone(),
+            format!("{}/api/v1/slice/{}", server.base_url, kind.as_str()),
+            move || has_watchers_feed.has_watchers(),
+            move |status| {
+                tracing::warn!("remote slice stream {} refused with HTTP {status}", kind.as_str());
+            },
+            move |msg| {
+                let feed = feed.clone();
+                async move {
+                    if !feed.has_watchers() {
+                        return SseStep::Stop;
                     }
-                    cancel.cancel();
-                    if guard.as_ref().is_some_and(CancellationToken::is_cancelled) {
-                        *guard = None;
+                    // The pages trust the bridge, so another Mac's frame is decoded by its slice type before it is published.
+                    match serde_json::from_str::<Value>(&msg.data)
+                        .map_err(|e| e.to_string())
+                        .and_then(|val| vibevalley_protocol::relay::check_slice(kind, &val).map(|()| val))
+                    {
+                        Ok(val) => {
+                            let seq = parse_sse_seq(&msg, val.get("seq").and_then(Value::as_i64).unwrap_or(0));
+                            feed.publish(seq, msg.data);
+                            if feed.has_watchers() { SseStep::ContinueWithSeq(seq) } else { SseStep::Stop }
+                        }
+                        Err(err) => {
+                            tracing::warn!("remote slice {} decode failed: {err}", kind.as_str());
+                            if feed.has_watchers() { SseStep::Continue } else { SseStep::Stop }
+                        }
                     }
-                    break;
                 }
-            });
-        }
+            },
+        );
         sub
     }
-}
-
-struct RemoteSlices {
-    board: RemoteSlice,
-    sessions: RemoteSlice,
-    collab: RemoteSlice,
-    inbox: RemoteSlice,
-    ops: RemoteSlice,
-    farm: RemoteSlice,
-}
-
-impl RemoteSlices {
-    fn new() -> Self {
-        let bundle = empty_bundle(0);
-        Self {
-            board: RemoteSlice::new(SliceKind::Board, bundle.board.seq, &bundle.board),
-            sessions: RemoteSlice::new(SliceKind::Sessions, bundle.sessions.seq, &bundle.sessions),
-            collab: RemoteSlice::new(SliceKind::Collab, bundle.collab.seq, &bundle.collab),
-            inbox: RemoteSlice::new(SliceKind::Inbox, bundle.inbox.seq, &bundle.inbox),
-            ops: RemoteSlice::new(SliceKind::Ops, bundle.ops.seq, &bundle.ops),
-            farm: RemoteSlice::new(SliceKind::Farm, bundle.farm.seq, &bundle.farm),
-        }
-    }
-}
-
-struct LivePump {
-    tx: broadcast::Sender<LiveEvent>,
-    cancel: CancellationToken,
 }
 
 /// Remote Control Plane `Server` talking HTTP + SSE to a remote `vibevalley-server`.
@@ -368,10 +366,10 @@ pub struct RemoteServer {
     client: kit_http::Client,
     subs: Arc<Mutex<HashMap<u64, CancellationToken>>>,
     next_sub_id: AtomicU64,
-    shutdown: CancellationToken,
-    _shutdown_guard: DropGuard,
-    slices: RemoteSlices,
-    live_bus: Arc<Mutex<Option<LivePump>>>,
+    tasks: TaskGroup,
+    slices: SliceMap<RemoteSlice>,
+    live_tx: broadcast::Sender<LiveEvent>,
+    live_pump: OnDemandSsePump,
 }
 
 impl fmt::Debug for RemoteServer {
@@ -387,9 +385,8 @@ impl fmt::Debug for RemoteServer {
 impl RemoteServer {
     pub fn new(base_url: String, token: Secret, label: Option<String>) -> Result<Self, String> {
         let base_url = normalize_url(&base_url)?;
-        let client = build_client(&base_url)?;
-        let shutdown = CancellationToken::new();
-        let _shutdown_guard = shutdown.clone().drop_guard();
+        let client = build_http_client(&base_url, None)?;
+        let (live_tx, _) = broadcast::channel(LIVE_BROADCAST_CAP);
         Ok(Self {
             base_url,
             token,
@@ -397,10 +394,10 @@ impl RemoteServer {
             client,
             subs: Arc::new(Mutex::new(HashMap::new())),
             next_sub_id: AtomicU64::new(1),
-            shutdown,
-            _shutdown_guard,
-            slices: RemoteSlices::new(),
-            live_bus: Arc::new(Mutex::new(None)),
+            tasks: TaskGroup::new(),
+            slices: empty_slice_feeds().map(RemoteSlice::new),
+            live_tx,
+            live_pump: OnDemandSsePump::default(),
         })
     }
 
@@ -470,13 +467,13 @@ impl RemoteServer {
             return Err(parse_envelope_or_fallback(status, &text));
         }
 
-        let cancel = self.shutdown.child_token();
+        let cancel = self.tasks.child_token();
         let (tx, rx) = tokio::sync::mpsc::channel::<Value>(256);
         self.subs.lock().insert(sub_id, cancel.clone());
         let subs_for_task = self.subs.clone();
 
         let name = name.to_owned();
-        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
+        self.tasks.spawn(async move {
             let name = &name;
             let mut last_seq = None;
             let mut is_closed = || tx.is_closed();
@@ -508,14 +505,7 @@ impl Server for RemoteServer {
     }
 
     fn slice_snapshot_json(&self, slice: SliceKind) -> Arc<str> {
-        match slice {
-            SliceKind::Board => self.slices.board.feed.snapshot_json(),
-            SliceKind::Sessions => self.slices.sessions.feed.snapshot_json(),
-            SliceKind::Collab => self.slices.collab.feed.snapshot_json(),
-            SliceKind::Inbox => self.slices.inbox.feed.snapshot_json(),
-            SliceKind::Ops => self.slices.ops.feed.snapshot_json(),
-            SliceKind::Farm => self.slices.farm.feed.snapshot_json(),
-        }
+        self.slices.get(slice).feed.snapshot_json()
     }
 
     fn slice_snapshot_json_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Arc<str>> {
@@ -523,14 +513,7 @@ impl Server for RemoteServer {
     }
 
     fn subscribe_slice(&self, slice: SliceKind) -> Option<SliceSubscription> {
-        Some(match slice {
-            SliceKind::Board => self.slices.board.subscribe(self),
-            SliceKind::Sessions => self.slices.sessions.subscribe(self),
-            SliceKind::Collab => self.slices.collab.subscribe(self),
-            SliceKind::Inbox => self.slices.inbox.subscribe(self),
-            SliceKind::Ops => self.slices.ops.subscribe(self),
-            SliceKind::Farm => self.slices.farm.subscribe(self),
-        })
+        Some(self.slices.get(slice).subscribe(self))
     }
 
     fn subscribe_slice_raw(self: Arc<Self>, slice: SliceKind) -> BoxFuture<'static, Option<SliceSubscription>> {
@@ -539,73 +522,36 @@ impl Server for RemoteServer {
 
     fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> {
         if let Some(live_rx) = self.subscribe_live() {
-            return vibevalley_kit::broadcast::bridge_to_mpsc("remote_server.live", live_rx, self.shutdown.child_token(), LIVE_BROADCAST_CAP);
+            return vibevalley_kit::broadcast::bridge_to_mpsc("remote_server.live", live_rx, self.tasks.child_token(), LIVE_BROADCAST_CAP);
         }
         let (_tx, rx) = tokio::sync::mpsc::channel::<LiveEvent>(1);
         rx
     }
 
     fn subscribe_live(&self) -> Option<broadcast::Receiver<LiveEvent>> {
-        let mut guard = self.live_bus.lock();
-        if let Some(pump) = guard.as_ref()
-            && !pump.cancel.is_cancelled()
-        {
-            return Some(pump.tx.subscribe());
-        }
-        if let Some(old) = guard.take() {
-            old.cancel.cancel();
-        }
-        let (tx, rx) = broadcast::channel(LIVE_BROADCAST_CAP);
-        let cancel = self.shutdown.child_token();
-        *guard = Some(LivePump {
-            tx: tx.clone(),
-            cancel: cancel.clone(),
-        });
-        drop(guard);
-
-        let live_bus = self.live_bus.clone();
-        let client = self.client.clone();
-        let token = self.token.clone();
-        let url = format!("{}/api/v1/live", self.base_url);
-
-        vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-            let mut last_seq = None;
-            loop {
-                let exit = run_sse_loop(
-                    client.clone(),
-                    token.clone(),
-                    url.clone(),
-                    cancel.clone(),
-                    &mut last_seq,
-                    || tx.receiver_count() == 0,
-                    |_| {},
-                    |msg| {
-                        let tx = &tx;
-                        async move {
-                            if tx.receiver_count() == 0 {
-                                return SseStep::Stop;
-                            }
-                            if let Ok(event) = serde_json::from_str::<LiveEvent>(&msg.data) {
-                                return if tx.send(event).is_ok() { SseStep::Continue } else { SseStep::Stop };
-                            }
-                            if tx.receiver_count() > 0 { SseStep::Continue } else { SseStep::Stop }
-                        }
-                    },
-                )
-                .await;
-
-                let mut guard = live_bus.lock();
-                if exit == LoopExit::Closed && tx.receiver_count() > 0 && !cancel.is_cancelled() {
-                    continue;
+        let rx = self.live_tx.subscribe();
+        let has_watchers_tx = self.live_tx.clone();
+        let send_tx = self.live_tx.clone();
+        self.live_pump.ensure_running(
+            &self.tasks,
+            self.client.clone(),
+            self.token.clone(),
+            format!("{}/api/v1/live", self.base_url),
+            move || has_watchers_tx.receiver_count() > 0,
+            |_| {},
+            move |msg| {
+                let tx = send_tx.clone();
+                async move {
+                    if tx.receiver_count() == 0 {
+                        return SseStep::Stop;
+                    }
+                    if let Ok(event) = serde_json::from_str::<LiveEvent>(&msg.data) {
+                        return if tx.send(event).is_ok() { SseStep::Continue } else { SseStep::Stop };
+                    }
+                    if tx.receiver_count() > 0 { SseStep::Continue } else { SseStep::Stop }
                 }
-                cancel.cancel();
-                if guard.as_ref().is_some_and(|p| p.cancel.is_cancelled()) {
-                    *guard = None;
-                }
-                break;
-            }
-        });
-
+            },
+        );
         Some(rx)
     }
 

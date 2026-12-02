@@ -684,40 +684,31 @@ impl Trajectory {
             Box::pin(async move {
                 loop {
                     if task_cancel.is_cancelled() {
-                        if let Some(t) = weak.upgrade() {
-                            t.finish_all_async().await;
-                        }
-                        return;
+                        break;
                     }
-                    let deadline = {
-                        let Some(t) = weak.upgrade() else { return };
-                        t.next_deadline()
-                    };
-                    let stop = match deadline {
+                    let Some(deadline) = weak.upgrade().map(|t| t.next_deadline()) else { return };
+                    let stopped = match deadline {
                         None => tokio::select! {
                             biased;
                             _ = task_cancel.cancelled() => true,
                             _ = wake.notified() => false,
                         },
-                        Some(at) => {
-                            if at <= Instant::now() {
-                                false
-                            } else {
-                                tokio::select! {
-                                    biased;
-                                    _ = task_cancel.cancelled() => true,
-                                    _ = wake.notified() => false,
-                                    _ = tokio::time::sleep_until(at) => false,
-                                }
-                            }
-                        }
+                        Some(at) if at <= Instant::now() => false,
+                        Some(at) => tokio::select! {
+                            biased;
+                            _ = task_cancel.cancelled() => true,
+                            _ = wake.notified() => false,
+                            _ = tokio::time::sleep_until(at) => false,
+                        },
                     };
-                    let Some(t) = weak.upgrade() else { return };
-                    if stop {
-                        t.finish_all_async().await;
-                        return;
+                    if stopped {
+                        break;
                     }
+                    let Some(t) = weak.upgrade() else { return };
                     t.flush_async(false).await;
+                }
+                if let Some(t) = weak.upgrade() {
+                    t.finish_all_async().await;
                 }
             }),
         );

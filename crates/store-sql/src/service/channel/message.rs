@@ -393,12 +393,8 @@ struct ChannelUnreadCountRow {
 }
 
 async fn user_unread_batch_impl<C: ConnectionTrait>(conn: &C, channel_ids: &[String], viewer: &str) -> DbResult<HashMap<String, i64>> {
-    if channel_ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let mut out = HashMap::with_capacity(channel_ids.len());
     let chunk_size = super::super::MAX_SQL_BIND_PARAMS.saturating_sub(2).max(1);
-    for chunk in channel_ids.chunks(chunk_size) {
+    let rows = super::super::query_chunked_with(channel_ids, chunk_size, |chunk| async move {
         let stmt = Query::select()
             .expr_as(Expr::col((channel_message::Entity, channel_message::Column::ChannelId)), "channel_id")
             .expr_as(Expr::col((channel_message::Entity, channel_message::Column::Id)).count(), "unread")
@@ -412,7 +408,7 @@ async fn user_unread_batch_impl<C: ConnectionTrait>(conn: &C, channel_ids: &[Str
                     )
                     .add(Expr::col((channel_participant::Entity, channel_participant::Column::ParticipantId)).eq(viewer)),
             )
-            .and_where(Expr::col((channel_message::Entity, channel_message::Column::ChannelId)).is_in(chunk.iter().cloned()))
+            .and_where(Expr::col((channel_message::Entity, channel_message::Column::ChannelId)).is_in(chunk))
             .and_where(Expr::col((channel_message::Entity, channel_message::Column::Number)).gt(Func::coalesce([
                 Expr::col((channel_participant::Entity, channel_participant::Column::ReadNumber)),
                 Expr::val(0i64),
@@ -422,35 +418,27 @@ async fn user_unread_batch_impl<C: ConnectionTrait>(conn: &C, channel_ids: &[Str
             .and_where(Expr::col((channel_message::Entity, channel_message::Column::DeletedAt)).is_null())
             .group_by_columns([(channel_message::Entity, channel_message::Column::ChannelId)])
             .to_owned();
-        let rows = ChannelUnreadCountRow::find_by_statement(conn.get_database_backend().build(&stmt))
+        Ok(ChannelUnreadCountRow::find_by_statement(conn.get_database_backend().build(&stmt))
             .all(conn)
-            .await?;
-        for r in rows {
-            out.insert(r.channel_id, r.unread);
-        }
-    }
-    Ok(out)
+            .await?)
+    })
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.channel_id, r.unread)).collect())
 }
 
 async fn message_bodies_by_ids_impl<C: ConnectionTrait>(conn: &C, ids: &[String]) -> DbResult<HashMap<String, String>> {
-    if ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let mut out = HashMap::with_capacity(ids.len());
-    for chunk in ids.chunks(super::super::MAX_SQL_BIND_PARAMS) {
-        let rows: Vec<(String, String)> = channel_message::Entity::find()
+    let rows: Vec<(String, String)> = super::super::query_chunked(ids, |chunk| async move {
+        Ok(channel_message::Entity::find()
             .select_only()
             .column(channel_message::Column::Id)
             .column(channel_message::Column::Body)
-            .filter(channel_message::Column::Id.is_in(chunk.iter().cloned()))
+            .filter(channel_message::Column::Id.is_in(chunk))
             .into_tuple()
             .all(conn)
-            .await?;
-        for (id, body) in rows {
-            out.insert(id, body);
-        }
-    }
-    Ok(out)
+            .await?)
+    })
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 async fn messages_by_channel_numbers_impl<C: ConnectionTrait>(conn: &C, pairs: &[(&str, i64)]) -> DbResult<HashMap<String, MsgRow>> {
@@ -1115,33 +1103,10 @@ impl ChannelService {
 
     /// Deletes up to `limit` settled (`status != 'pending'`) delivery rows with `settled_at < before_ms`.
     pub async fn prune_settled_deliveries_batch(&self, before_ms: i64, limit: u64) -> DbResult<u64> {
-        if limit == 0 {
-            return Ok(0);
-        }
-        super::super::with_write_tx(&self.db, async |tx| {
-            let ids: Vec<i64> = channel_delivery::Entity::find()
-                .select_only()
-                .column(channel_delivery::Column::Id)
-                .filter(channel_delivery::Column::Status.ne("pending"))
+        super::super::prune_by_cutoff_batch::<channel_delivery::Entity, _>(&self.db, channel_delivery::Column::Id, limit, |q| {
+            q.filter(channel_delivery::Column::Status.ne("pending"))
                 .filter(channel_delivery::Column::SettledAt.is_not_null())
                 .filter(channel_delivery::Column::SettledAt.lt(before_ms))
-                .order_by_asc(channel_delivery::Column::Id)
-                .limit(limit)
-                .into_tuple()
-                .all(tx)
-                .await?;
-            if ids.is_empty() {
-                return Ok(0);
-            }
-            let mut deleted = 0u64;
-            for chunk in ids.chunks(super::super::MAX_SQL_BIND_PARAMS) {
-                let res = channel_delivery::Entity::delete_many()
-                    .filter(channel_delivery::Column::Id.is_in(chunk.iter().copied()))
-                    .exec(tx)
-                    .await?;
-                deleted += res.rows_affected;
-            }
-            Ok(deleted)
         })
         .await
     }

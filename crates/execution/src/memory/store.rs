@@ -2,13 +2,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::num::NonZeroUsize;
 use std::pin::Pin;
 use std::sync::Arc;
-use vibevalley_kit::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::Notify;
 use vibevalley_i18n::t;
+use vibevalley_kit::cache::LruCache;
+use vibevalley_kit::sync::{FlightGroup, Mutex};
 use vibevalley_protocol::{
     ActorKind, ApiError, BizCode, Caller, Memory as MemoryItem, MemoryCreateInput, MemoryDeleteInput, MemoryFound, MemoryKind, MemoryList, MemoryListInput,
     MemoryRecallInput, MemoryScope, MemorySearch, MemorySearchInput, MemorySourceInfo, Outcome, Preview, RecallPreview, Session,
@@ -45,58 +46,58 @@ pub trait MemoryHost: Send + Sync + 'static {
     fn issue_id_for_session<'a>(&'a self, session_id: &'a str) -> MemoryBoxFuture<'a, Result<Option<String>, String>>;
 }
 
-enum KeyState<T> {
-    Running(Arc<Notify>),
-    Done(T),
+const REQUEST_KEY_CACHE_CAPACITY: NonZeroUsize = NonZeroUsize::new(1024).expect("non-zero capacity");
+
+struct RequestKeyCache<T, E> {
+    flights: FlightGroup<String, T, E>,
+    done: Mutex<LruCache<String, T>>,
 }
 
-struct AsyncRequestKeys<T> {
-    inner: Mutex<HashMap<String, KeyState<T>>>,
-}
-
-impl<T> Default for AsyncRequestKeys<T> {
+impl<T, E> Default for RequestKeyCache<T, E> {
     fn default() -> Self {
+        Self::with_capacity(REQUEST_KEY_CACHE_CAPACITY)
+    }
+}
+
+impl<T, E> RequestKeyCache<T, E> {
+    fn with_capacity(capacity: NonZeroUsize) -> Self {
         Self {
-            inner: Mutex::new(HashMap::new()),
+            flights: FlightGroup::new(),
+            done: Mutex::new(LruCache::new(capacity)),
         }
     }
 }
 
-impl<T: Clone> AsyncRequestKeys<T> {
-    async fn once<F, E>(&self, key: Option<&str>, f: F) -> Result<T, E>
+impl<T: Clone, E: Clone> RequestKeyCache<T, E> {
+    async fn once<F, Fut>(&self, key: Option<&str>, mut f: F) -> Result<T, E>
     where
-        F: Future<Output = Result<T, E>>,
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<T, E>>,
     {
         let Some(k) = key.map(str::trim).filter(|k| !k.is_empty()).map(str::to_string) else {
-            return f.await;
+            return f().await;
         };
-        loop {
-            let notify = {
-                let mut map = self.inner.lock();
-                match map.get(&k) {
-                    Some(KeyState::Done(val)) => return Ok(val.clone()),
-                    Some(KeyState::Running(n)) => Some(n.clone()),
-                    None => {
-                        map.insert(k.clone(), KeyState::Running(Arc::new(Notify::new())));
-                        None
-                    }
-                }
-            };
-            if let Some(n) = notify {
-                n.notified().await;
-                continue;
-            }
-            let res = f.await;
-            let mut map = self.inner.lock();
-            let prev = match &res {
-                Ok(v) => map.insert(k.clone(), KeyState::Done(v.clone())),
-                Err(_) => map.remove(&k),
-            };
-            if let Some(KeyState::Running(n)) = prev {
-                n.notify_waiters();
-            }
-            return res;
+        if let Some(val) = self.done.lock().get(&k).cloned() {
+            return Ok(val);
         }
+        self.flights
+            .run(k.clone(), || {
+                let done = &self.done;
+                let k = k.clone();
+                let cached = done.lock().get(&k).cloned();
+                let fut = cached.is_none().then(&mut f);
+                async move {
+                    if let Some(val) = cached {
+                        return Ok(val);
+                    }
+                    let res = fut.expect("future built when cache misses").await;
+                    if let Ok(ref v) = res {
+                        done.lock().insert(k, v.clone());
+                    }
+                    res
+                }
+            })
+            .await
     }
 }
 
@@ -161,7 +162,7 @@ pub struct FinishedRun {
 pub struct Memory {
     host: Arc<dyn MemoryHost>,
     profile: Arc<Profile>,
-    create_keys: AsyncRequestKeys<MemoryItem>,
+    create_keys: RequestKeyCache<MemoryItem, ApiError>,
 }
 
 pub(super) fn to_rules(x: MemoryItem) -> m::Memory {
@@ -286,7 +287,7 @@ impl Memory {
         Arc::new(Memory {
             host,
             profile,
-            create_keys: AsyncRequestKeys::default(),
+            create_keys: RequestKeyCache::default(),
         })
     }
 
@@ -711,21 +712,17 @@ impl Memory {
             Caller::Orchestrator => By::Orchestrator,
             Caller::User | Caller::Remote => By::User,
         };
-        self.create_keys
-            .once(input.request_key.as_deref(), async move {
-                self.write_entry_async(&WriteMemory {
-                    agent: input.agent.clone(),
-                    kind: input.kind.unwrap_or(MemoryKind::Note),
-                    scope: input.scope.clone(),
-                    title: input.title.clone(),
-                    text: input.text.clone(),
-                    repo: input.repo.clone().unwrap_or_default(),
-                    by,
-                    importance: input.importance.unwrap_or(0),
-                })
-                .await
-            })
-            .await
+        let entry = WriteMemory {
+            agent: input.agent.clone(),
+            kind: input.kind.unwrap_or(MemoryKind::Note),
+            scope: input.scope.clone(),
+            title: input.title.clone(),
+            text: input.text.clone(),
+            repo: input.repo.clone().unwrap_or_default(),
+            by,
+            importance: input.importance.unwrap_or(0),
+        };
+        self.create_keys.once(input.request_key.as_deref(), || self.write_entry_async(&entry)).await
     }
 
     pub async fn search_endpoint_async(&self, input: MemorySearchInput) -> Result<MemorySearch, ApiError> {
@@ -749,5 +746,68 @@ impl Memory {
 
     pub async fn preview_delete_endpoint_async(&self, input: MemoryDeleteInput) -> Result<Preview, ApiError> {
         self.preview_forget_async(&input.agent, &input.memory).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn request_key_cache_coalesces_concurrent_calls_and_bounds_lru_memory() {
+        let cache = Arc::new(RequestKeyCache::<usize, &'static str>::with_capacity(NonZeroUsize::new(2).unwrap()));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+
+        let c1 = cache.clone();
+        let n1 = calls.clone();
+        let e1 = entered.clone();
+        let r1 = release.clone();
+        let t1 = vibevalley_kit::task::spawn(async move {
+            c1.once(Some("k1"), || {
+                let n = n1.clone();
+                let e = e1.clone();
+                let r = r1.clone();
+                async move {
+                    n.fetch_add(1, Ordering::SeqCst);
+                    e.notify_one();
+                    r.notified().await;
+                    Ok(10)
+                }
+            })
+            .await
+        });
+
+        entered.notified().await;
+        let c2 = cache.clone();
+        let n2 = calls.clone();
+        let t2 = vibevalley_kit::task::spawn(async move {
+            c2.once(Some("k1"), || {
+                let n = n2.clone();
+                async move {
+                    n.fetch_add(1, Ordering::SeqCst);
+                    Ok(99)
+                }
+            })
+            .await
+        });
+        tokio::task::yield_now().await;
+        release.notify_waiters();
+
+        assert_eq!(t1.await.unwrap(), Ok(10));
+        assert_eq!(t2.await.unwrap(), Ok(10));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // Errors are not cached.
+        assert_eq!(cache.once(Some("err"), || async { Err("boom") }).await, Err("boom"));
+        assert_eq!(cache.once(Some("err"), || async { Ok(7) }).await, Ok(7));
+
+        // Capacity is 2 (`k1`, `err` currently cached); inserting `k3` evicts `k1`.
+        assert_eq!(cache.once(Some("k3"), || async { Ok(30) }).await, Ok(30));
+        assert_eq!(cache.done.lock().len(), 2);
+        assert_eq!(cache.once(Some("k1"), || async { Ok(11) }).await, Ok(11));
     }
 }

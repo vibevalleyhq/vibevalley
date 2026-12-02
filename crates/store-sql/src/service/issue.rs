@@ -16,7 +16,7 @@ use vibevalley_protocol::{
     RelationKind,
 };
 
-use super::{MAX_SQL_BIND_PARAMS, batch_chunk_rows, with_write_tx};
+use super::{batch_chunk_rows, with_write_tx};
 use crate::db::column::DbJson;
 use crate::db::entity::issue::{StoredAutoReview, StoredDeliveryEvidence};
 pub use crate::db::entity::pull::KnownPullEvent;
@@ -178,17 +178,17 @@ async fn ensure_issue_body_notes_impl<C: ConnectionTrait>(db: &C, issues: &[&Iss
         unique_refs.entry(item.body_note_id.as_str()).or_insert(item);
     }
     let note_ids: Vec<String> = unique_refs.keys().map(|s| (*s).to_owned()).collect();
-    let mut existing_seq: HashMap<String, i64> = HashMap::with_capacity(note_ids.len());
-    for chunk in note_ids.chunks(MAX_SQL_BIND_PARAMS) {
-        let rows: Vec<(String, i64)> = note::Entity::find()
+    let existing_rows: Vec<(String, i64)> = super::query_chunked(&note_ids, |chunk| async move {
+        Ok(note::Entity::find()
             .select_only()
             .columns([note::Column::Id, note::Column::Seq])
-            .filter(note::Column::Id.is_in(chunk.iter().cloned()))
+            .filter(note::Column::Id.is_in(chunk))
             .into_tuple()
             .all(db)
-            .await?;
-        existing_seq.extend(rows);
-    }
+            .await?)
+    })
+    .await?;
+    let existing_seq: HashMap<String, i64> = existing_rows.into_iter().collect();
 
     for (note_id, iss) in unique_refs {
         match existing_seq.get(note_id).copied() {
@@ -563,19 +563,20 @@ impl IssueService {
         let mut frontier: Vec<String> = vec![root_id.to_owned()];
         while !frontier.is_empty() {
             let mut next = Vec::new();
-            for chunk in frontier.chunks(MAX_SQL_BIND_PARAMS) {
-                let rows = issue::Entity::find()
-                    .filter(issue::Column::Parent.is_in(chunk.iter().cloned()))
+            let rows = super::query_chunked(&frontier, |chunk| async move {
+                Ok(issue::Entity::find()
+                    .filter(issue::Column::Parent.is_in(chunk))
                     .find_also_related(note::Entity)
                     .order_by_asc(issue::Column::Number)
                     .all(self.db.read_conn())
-                    .await?;
-                for (row, note_opt) in rows {
-                    let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
-                    if visited.insert(item.id.clone()) {
-                        next.push(item.id.clone());
-                        out.push(item);
-                    }
+                    .await?)
+            })
+            .await?;
+            for (row, note_opt) in rows {
+                let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
+                if visited.insert(item.id.clone()) {
+                    next.push(item.id.clone());
+                    out.push(item);
                 }
             }
             frontier = next;
@@ -792,25 +793,20 @@ impl IssueService {
     }
 
     pub async fn pulls_by_issue_map(&self, issue_ids: &[String]) -> DbResult<HashMap<String, PullRequest>> {
-        if issue_ids.is_empty() {
-            return Ok(HashMap::new());
-        }
         let mut best: HashMap<String, PullRecord> = HashMap::new();
-        for chunk in issue_ids.chunks(MAX_SQL_BIND_PARAMS) {
-            let rows = pull::Entity::find()
-                .filter(pull::Column::IssueId.is_in(chunk.iter().cloned()))
-                .all(self.db.read_conn())
-                .await?;
-            for model in rows {
-                let row = read_pull(model);
-                let Some(issue_id) = row.issue_id.as_deref() else {
-                    continue;
-                };
-                match best.get(issue_id) {
-                    Some(curr) if !prefers_pull_for_issue(&row, curr) => {}
-                    _ => {
-                        best.insert(issue_id.to_owned(), row);
-                    }
+        let rows = super::query_chunked(issue_ids, |chunk| async move {
+            Ok(pull::Entity::find().filter(pull::Column::IssueId.is_in(chunk)).all(self.db.read_conn()).await?)
+        })
+        .await?;
+        for model in rows {
+            let row = read_pull(model);
+            let Some(issue_id) = row.issue_id.as_deref() else {
+                continue;
+            };
+            match best.get(issue_id) {
+                Some(curr) if !prefers_pull_for_issue(&row, curr) => {}
+                _ => {
+                    best.insert(issue_id.to_owned(), row);
                 }
             }
         }
@@ -921,36 +917,38 @@ async fn list_board_window_impl(conn: &impl ConnectionTrait, keep_closed: usize,
     let mut expanded: HashSet<String> = frontier.iter().cloned().collect();
     while !frontier.is_empty() {
         let mut next = Vec::new();
-        for chunk in frontier.chunks(MAX_SQL_BIND_PARAMS) {
-            let rows = issue::Entity::find()
-                .filter(issue::Column::Parent.is_in(chunk.iter().cloned()))
+        let rows = super::query_chunked(&frontier, |chunk| async move {
+            Ok(issue::Entity::find()
+                .filter(issue::Column::Parent.is_in(chunk))
                 .filter(issue::Column::ClosedAt.is_not_null())
                 .find_also_related(note::Entity)
                 .all(conn)
-                .await?;
-            for (row, note_opt) in rows {
-                let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
-                if expanded.insert(item.id.clone()) {
-                    next.push(item.id.clone());
-                }
-                by_id.entry(item.id.clone()).or_insert(item);
+                .await?)
+        })
+        .await?;
+        for (row, note_opt) in rows {
+            let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
+            if expanded.insert(item.id.clone()) {
+                next.push(item.id.clone());
             }
+            by_id.entry(item.id.clone()).or_insert(item);
         }
         frontier = next;
     }
 
     // 4. Any explicitly requested IDs (e.g. issues bound to active sessions).
     let missing_ids: Vec<String> = include_ids.iter().filter(|id| !by_id.contains_key(id.as_str())).cloned().collect();
-    for chunk in missing_ids.chunks(MAX_SQL_BIND_PARAMS) {
-        let rows = issue::Entity::find()
-            .filter(issue::Column::Id.is_in(chunk.iter().cloned()))
+    let missing_rows = super::query_chunked(&missing_ids, |chunk| async move {
+        Ok(issue::Entity::find()
+            .filter(issue::Column::Id.is_in(chunk))
             .find_also_related(note::Entity)
             .all(conn)
-            .await?;
-        for (row, note_opt) in rows {
-            let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
-            by_id.insert(item.id.clone(), item);
-        }
+            .await?)
+    })
+    .await?;
+    for (row, note_opt) in missing_rows {
+        let item = read_issue(row, note_opt.as_ref().and_then(|n| n.preview_json.as_deref()));
+        by_id.insert(item.id.clone(), item);
     }
 
     let mut out: Vec<Issue> = by_id.into_values().collect();
@@ -983,19 +981,20 @@ impl super::Service {
     pub async fn sessions_for_issues(&self, session_ids: &[String], issue_ids: &[String]) -> DbResult<Vec<vibevalley_protocol::Session>> {
         let mut needed: HashSet<String> = session_ids.iter().cloned().collect();
         if !issue_ids.is_empty() {
-            for chunk in issue_ids.chunks(MAX_SQL_BIND_PARAMS) {
-                let rows: Vec<Option<DbJson<StoredAutoReview>>> = issue::Entity::find()
+            let rows: Vec<Option<DbJson<StoredAutoReview>>> = super::query_chunked(issue_ids, |chunk| async move {
+                Ok(issue::Entity::find()
                     .select_only()
                     .column(issue::Column::AutoReview)
-                    .filter(issue::Column::Id.is_in(chunk.iter().cloned()))
+                    .filter(issue::Column::Id.is_in(chunk))
                     .filter(issue::Column::AutoReview.is_not_null())
                     .into_tuple()
                     .all(self.database.read_conn())
-                    .await?;
-                for stored in rows.into_iter().flatten() {
-                    if let Some(refining) = stored.into_inner().refining {
-                        needed.insert(refining.session);
-                    }
+                    .await?)
+            })
+            .await?;
+            for stored in rows.into_iter().flatten() {
+                if let Some(refining) = stored.into_inner().refining {
+                    needed.insert(refining.session);
                 }
             }
             needed.extend(self.link.helper_session_ids_for_issues(issue_ids).await?);

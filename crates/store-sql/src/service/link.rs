@@ -84,23 +84,17 @@ async fn resolve_issue_numbers_map<C: ConnectionTrait>(conn: &C, ids: &[String])
                 .flatten()
         })
         .collect();
-    if nums.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let mut out = HashMap::with_capacity(nums.len());
-    for chunk in nums.chunks(MAX_SQL_BIND_PARAMS) {
-        let rows: Vec<(i64, String)> = issue::Entity::find()
+    let rows: Vec<(i64, String)> = super::query_chunked(&nums, |chunk| async move {
+        Ok(issue::Entity::find()
             .select_only()
             .columns([issue::Column::Number, issue::Column::Id])
-            .filter(issue::Column::Number.is_in(chunk.iter().copied()))
+            .filter(issue::Column::Number.is_in(chunk))
             .into_tuple()
             .all(conn)
-            .await?;
-        for (num, id) in rows {
-            out.insert(num.to_string(), id);
-        }
-    }
-    Ok(out)
+            .await?)
+    })
+    .await?;
+    Ok(rows.into_iter().map(|(num, id)| (num.to_string(), id)).collect())
 }
 
 pub(super) async fn upsert_link<C: ConnectionTrait>(conn: &C, link: &CanonicalLink) -> DbResult<EntityLink> {
@@ -437,21 +431,19 @@ impl EntityLinkService {
     }
 
     pub async fn helper_session_ids_for_issues(&self, issue_ids: &[String]) -> DbResult<Vec<String>> {
-        let mut out = Vec::new();
-        for chunk in issue_ids.chunks(MAX_SQL_BIND_PARAMS) {
-            let ids: Vec<String> = entity_link::Entity::find()
+        super::query_chunked(issue_ids, |chunk| async move {
+            Ok(entity_link::Entity::find()
                 .select_only()
                 .column(entity_link::Column::TargetId)
                 .filter(entity_link::Column::SourceKind.eq(EntityKind::Issue.as_str()))
-                .filter(entity_link::Column::SourceId.is_in(chunk.iter().cloned()))
+                .filter(entity_link::Column::SourceId.is_in(chunk))
                 .filter(entity_link::Column::TargetKind.eq(EntityKind::Session.as_str()))
                 .filter(entity_link::Column::Kind.eq(RelationKind::HelperSession.as_str()))
                 .into_tuple()
                 .all(self.db.read_conn())
-                .await?;
-            out.extend(ids);
-        }
-        Ok(out)
+                .await?)
+        })
+        .await
     }
 
     pub async fn replace_issue_relations(&self, issue_id: &str, relations: &[IssueRelation], created_by: &str, at: i64) -> DbResult<()> {
@@ -486,17 +478,18 @@ impl EntityLinkService {
             .await?;
 
         let mut seen: BTreeSet<String> = direct.into_iter().collect();
-        for chunk in msg_ids.chunks(MAX_SQL_BIND_PARAMS) {
-            let channels: Vec<String> = channel_message::Entity::find()
+        let channels: Vec<String> = super::query_chunked(&msg_ids, |chunk| async move {
+            Ok(channel_message::Entity::find()
                 .select_only()
                 .column(channel_message::Column::ChannelId)
-                .filter(channel_message::Column::Id.is_in(chunk.iter().cloned()))
+                .filter(channel_message::Column::Id.is_in(chunk))
                 .filter(channel_message::Column::DeletedAt.is_null())
                 .into_tuple()
                 .all(self.db.read_conn())
-                .await?;
-            seen.extend(channels);
-        }
+                .await?)
+        })
+        .await?;
+        seen.extend(channels);
         Ok(seen.into_iter().collect())
     }
 
@@ -576,70 +569,71 @@ impl EntityLinkService {
             );
         }
 
-        let mut resolved_notes: HashMap<String, (String, Option<NoteType>)> = HashMap::with_capacity(needed_notes.len());
         let note_ids: Vec<String> = needed_notes.into_iter().collect();
-        for chunk in note_ids.chunks(MAX_SQL_BIND_PARAMS) {
-            let rows: Vec<(String, String, DbNoteType)> = note::Entity::find()
+        let note_rows: Vec<(String, String, DbNoteType)> = super::query_chunked(&note_ids, |chunk| async move {
+            Ok(note::Entity::find()
                 .select_only()
                 .columns([note::Column::Id, note::Column::Title, note::Column::NoteType])
-                .filter(note::Column::Id.is_in(chunk.iter().cloned()))
+                .filter(note::Column::Id.is_in(chunk))
                 .into_tuple()
                 .all(self.db.read_conn())
-                .await?;
-            for (id, title, note_type) in rows {
-                resolved_notes.insert(id, (title, Some(note_type.into())));
-            }
-        }
+                .await?)
+        })
+        .await?;
+        let resolved_notes: HashMap<String, (String, Option<NoteType>)> = note_rows.into_iter().map(|(id, title, nt)| (id, (title, Some(nt.into())))).collect();
 
         let mut resolved_issues: HashMap<String, (String, i64)> = HashMap::with_capacity(needed_issues.len());
         let mut issue_by_num: HashMap<String, String> = HashMap::with_capacity(needed_issue_nums.len());
         let issue_ids: Vec<String> = needed_issues.into_iter().collect();
-        for chunk in issue_ids.chunks(MAX_SQL_BIND_PARAMS) {
-            let rows: Vec<(String, String, i64)> = issue::Entity::find()
+        let issue_rows: Vec<(String, String, i64)> = super::query_chunked(&issue_ids, |chunk| async move {
+            Ok(issue::Entity::find()
                 .select_only()
                 .columns([issue::Column::Id, issue::Column::Title, issue::Column::Number])
-                .filter(issue::Column::Id.is_in(chunk.iter().cloned()))
+                .filter(issue::Column::Id.is_in(chunk))
                 .into_tuple()
                 .all(self.db.read_conn())
-                .await?;
-            for (id, title, number) in rows {
-                issue_by_num.insert(number.to_string(), format!("#{number} {title}"));
-                resolved_issues.insert(id, (title, number));
-            }
+                .await?)
+        })
+        .await?;
+        for (id, title, number) in issue_rows {
+            issue_by_num.insert(number.to_string(), format!("#{number} {title}"));
+            resolved_issues.insert(id, (title, number));
         }
         let missing_nums: Vec<i64> = needed_issue_nums.into_iter().filter(|n| !issue_by_num.contains_key(&n.to_string())).collect();
-        for chunk in missing_nums.chunks(MAX_SQL_BIND_PARAMS) {
-            let rows: Vec<(String, String, i64)> = issue::Entity::find()
+        let missing_rows: Vec<(String, String, i64)> = super::query_chunked(&missing_nums, |chunk| async move {
+            Ok(issue::Entity::find()
                 .select_only()
                 .columns([issue::Column::Id, issue::Column::Title, issue::Column::Number])
-                .filter(issue::Column::Number.is_in(chunk.iter().copied()))
+                .filter(issue::Column::Number.is_in(chunk))
                 .into_tuple()
                 .all(self.db.read_conn())
-                .await?;
-            for (id, title, number) in rows {
-                issue_by_num.insert(number.to_string(), format!("#{number} {title}"));
-                resolved_issues.insert(id, (title, number));
-            }
+                .await?)
+        })
+        .await?;
+        for (id, title, number) in missing_rows {
+            issue_by_num.insert(number.to_string(), format!("#{number} {title}"));
+            resolved_issues.insert(id, (title, number));
         }
 
-        let mut resolved_channels: HashMap<String, String> = HashMap::with_capacity(needed_channels.len());
         let channel_ids: Vec<String> = needed_channels.into_iter().collect();
-        for chunk in channel_ids.chunks(MAX_SQL_BIND_PARAMS) {
-            let rows: Vec<(String, Option<String>, String)> = channel::Entity::find()
+        let channel_rows: Vec<(String, Option<String>, String)> = super::query_chunked(&channel_ids, |chunk| async move {
+            Ok(channel::Entity::find()
                 .select_only()
                 .columns([channel::Column::Id, channel::Column::Name, channel::Column::ChannelType])
-                .filter(channel::Column::Id.is_in(chunk.iter().cloned()))
+                .filter(channel::Column::Id.is_in(chunk))
                 .into_tuple()
                 .all(self.db.read_conn())
-                .await?;
-            for (id, name, ty) in rows {
-                let display = match name.filter(|n| !n.trim().is_empty()) {
-                    Some(n) => format!("#{n}"),
-                    None if ty == "thread" => format!("Thread {id}"),
-                    None => id.clone(),
-                };
-                resolved_channels.insert(id, display);
-            }
+                .await?)
+        })
+        .await?;
+        let mut resolved_channels: HashMap<String, String> = HashMap::with_capacity(channel_rows.len());
+        for (id, name, ty) in channel_rows {
+            let display = match name.filter(|n| !n.trim().is_empty()) {
+                Some(n) => format!("#{n}"),
+                None if ty == "thread" => format!("Thread {id}"),
+                None => id.clone(),
+            };
+            resolved_channels.insert(id, display);
         }
 
         let resolve_meta = |kind: EntityKind, id: &str| -> (Option<String>, Option<NoteType>) {

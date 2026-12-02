@@ -2,14 +2,17 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use vibevalley_kit::core::{RetryPolicy, sleep_cancelable};
 use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::task::Ticker;
 pub use vibevalley_protocol::HostAsrState as State;
 use vibevalley_protocol::{ApiError, BizCode, HostAsrPhase as Phase};
-use vibevalley_realtime::moss::{
-    Effect, Error as RealtimeError, Incoming, LiveFrame, LiveReader, LiveWriter, SETUP_TIMEOUT, Session, Setup, connect_async, pcm16_to_wav,
-};
+#[cfg(test)]
+use vibevalley_realtime::moss::connect_async;
+use vibevalley_realtime::moss::{Effect, LiveReader, LiveWriter, Session, Setup, pcm16_to_wav};
 use vibevalley_server::gateway::api::{BoxFuture, LiveVoiceLine, LiveVoicePort, SharedLiveVoice};
+
+use crate::audio_session::{MossHandler, MossTick, OwnerSlot, StopGuard, Stoppable, WireError, connect_moss, run_moss_session};
 
 const PCM_SAMPLE_RATE: u32 = 16_000;
 const PCM_BYTES_PER_MS: usize = 32;
@@ -25,105 +28,68 @@ const MAX_CHUNK_RETRIES: usize = 2;
 const CHUNK_RETRY_BASE_MS: u64 = 150;
 const MAX_CONCURRENT_CHUNKS: usize = 2;
 
-#[derive(Default)]
-struct Dictation {
-    state: State,
-    stop_capture: Option<CancellationToken>,
-    abort: Option<CancellationToken>,
-    owner: String,
-}
-
-fn dictation() -> &'static Mutex<Dictation> {
-    static DICTATION: OnceLock<Mutex<Dictation>> = OnceLock::new();
-    DICTATION.get_or_init(Default::default)
+fn dictation() -> &'static OwnerSlot<State> {
+    static DICTATION: OnceLock<OwnerSlot<State>> = OnceLock::new();
+    DICTATION.get_or_init(OwnerSlot::new)
 }
 
 pub fn state(owner: &str) -> State {
-    let current = dictation().lock();
-    if current.owner == owner { current.state.clone() } else { State::default() }
+    dictation().state(owner)
 }
 
 pub fn start(voice: SharedLiveVoice, owner: String) -> Result<State, String> {
     if owner.is_empty() || owner.len() > 128 {
         return Err("dictation requires an owner ID".into());
     }
-    let mut current = dictation().lock();
-    if current.state.phase != Phase::Idle {
-        if current.owner == owner {
-            return Ok(current.state.clone());
-        }
-        return Err("speech dictation is already active".into());
-    }
-    let stop_capture = CancellationToken::new();
-    let abort = CancellationToken::new();
-    current.state = State {
-        phase: Phase::Connecting,
-        ..State::default()
-    };
-    current.stop_capture = Some(stop_capture.clone());
-    current.abort = Some(abort.clone());
-    current.owner = owner;
-    let initial = current.state.clone();
-    drop(current);
-    vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-        let result = run(voice, stop_capture, abort).await;
-        let mut current = dictation().lock();
-        if !current.state.partial.is_empty() {
-            let partial = current.state.partial.clone();
-            append_segment(&mut current.state.text, &partial);
-            current.state.partial.clear();
-        }
-        current.state.phase = Phase::Idle;
-        current.state.mic_level = 0.0;
-        current.state.problem = result.err();
-        current.stop_capture = None;
-        current.abort = None;
-    });
-    Ok(initial)
+    dictation().try_start(
+        owner,
+        "speech dictation is already active",
+        |s| s.phase == Phase::Idle,
+        || Ok(voice),
+        || State {
+            phase: Phase::Connecting,
+            ..State::default()
+        },
+        |voice, cancel| run(voice, cancel.stop, cancel.abort),
+        |s, result| {
+            if !s.partial.is_empty() {
+                let partial = std::mem::take(&mut s.partial);
+                append_segment(&mut s.text, &partial);
+            }
+            s.phase = Phase::Idle;
+            s.mic_level = 0.0;
+            s.problem = result.err();
+        },
+    )
 }
 
 pub fn stop(owner: Option<&str>) -> State {
-    let mut current = dictation().lock();
-    if owner.is_some_and(|id| id != current.owner) {
-        return State::default();
-    }
-    if owner.is_none() {
-        if let Some(stop_capture) = current.stop_capture.take() {
-            stop_capture.cancel();
-        }
-        if let Some(abort) = current.abort.take() {
-            abort.cancel();
-        }
-        if current.state.phase != Phase::Idle {
-            current.state.phase = Phase::Finishing;
-        }
-        return current.state.clone();
-    }
-    if let Some(stop_capture) = current.stop_capture.take() {
-        current.state.phase = Phase::Finishing;
-        current.state.mic_level = 0.0;
-        stop_capture.cancel();
-    } else if let Some(abort) = current.abort.take() {
-        abort.cancel();
-    }
-    current.state.clone()
+    dictation().stop_staged(
+        owner,
+        |s| s.phase == Phase::Idle,
+        |s| {
+            s.phase = Phase::Finishing;
+            s.mic_level = 0.0;
+        },
+        |s| {
+            s.phase = Phase::Finishing;
+        },
+    )
 }
 
-trait CaptureAudio {
+trait CaptureAudio: Stoppable + Send {
     fn start(&mut self) -> Result<(), String>;
     fn microphone(&mut self) -> Result<Vec<u8>, String>;
-    fn stop(&mut self);
-}
-
-struct HeldCapture<A: CaptureAudio>(A);
-impl<A: CaptureAudio> Drop for HeldCapture<A> {
-    fn drop(&mut self) {
-        self.0.stop();
-    }
 }
 
 struct NativeCapture {
     _lease: crate::audio::CaptureAudio,
+}
+
+impl Stoppable for NativeCapture {
+    fn stop(&mut self) {
+        crate::audio::capture_stop();
+    }
 }
 
 impl CaptureAudio for NativeCapture {
@@ -133,10 +99,6 @@ impl CaptureAudio for NativeCapture {
 
     fn microphone(&mut self) -> Result<Vec<u8>, String> {
         crate::audio::capture_read()
-    }
-
-    fn stop(&mut self) {
-        crate::audio::capture_stop();
     }
 }
 
@@ -200,12 +162,13 @@ fn smooth_mic_level(prev: f64, raw_level: f64) -> f64 {
 }
 
 fn update_mic_level(raw_level: f64) {
-    let mut current = dictation().lock();
-    if current.state.phase != Phase::Listening && current.state.phase != Phase::Connecting {
-        current.state.mic_level = 0.0;
-        return;
-    }
-    current.state.mic_level = smooth_mic_level(current.state.mic_level, raw_level);
+    dictation().with_state(|s| {
+        if s.phase != Phase::Listening && s.phase != Phase::Connecting {
+            s.mic_level = 0.0;
+            return;
+        }
+        s.mic_level = smooth_mic_level(s.mic_level, raw_level);
+    });
 }
 
 /// Segments continuous 16 kHz mono PCM16 capture on VAD pauses and bounded max windows.
@@ -323,7 +286,12 @@ fn is_retryable_asr_error(err: &ApiError) -> bool {
 }
 
 async fn transcribe_chunk_with_retry(backend: &dyn AsrBackend, wav: Vec<u8>, abort: &CancellationToken, retry_base_ms: u64) -> Result<String, String> {
-    let mut attempt = 0usize;
+    let mut backoff = RetryPolicy::new(
+        MAX_CHUNK_RETRIES,
+        Duration::from_millis(retry_base_ms),
+        Duration::from_millis(retry_base_ms.saturating_mul(1u64 << MAX_CHUNK_RETRIES)),
+    )
+    .backoff();
     loop {
         if abort.is_cancelled() {
             return Err("dictation aborted".into());
@@ -335,15 +303,12 @@ async fn transcribe_chunk_with_retry(backend: &dyn AsrBackend, wav: Vec<u8>, abo
         };
         match result {
             Ok(text) => return Ok(text),
-            Err(err) if attempt < MAX_CHUNK_RETRIES && is_retryable_asr_error(&err) => {
-                attempt += 1;
-                let delay = Duration::from_millis(retry_base_ms.saturating_mul(1u64 << (attempt - 1)));
-                if !delay.is_zero() {
-                    tokio::select! {
-                        biased;
-                        () = abort.cancelled() => return Err("dictation aborted".into()),
-                        () = vibevalley_kit::task::sleep(delay) => {}
-                    }
+            Err(err) if is_retryable_asr_error(&err) => {
+                let Some(delay) = backoff.next() else {
+                    return Err(err.message);
+                };
+                if !sleep_cancelable(delay, abort).await {
+                    return Err("dictation aborted".into());
                 }
             }
             Err(err) => return Err(err.message),
@@ -415,86 +380,58 @@ async fn run_stream(
     stop_capture: CancellationToken,
     abort: CancellationToken,
 ) -> Result<(), String> {
-    if stop_capture.is_cancelled() || abort.is_cancelled() {
+    // `stop_capture` is a child of `abort`, so cancelling either wakes connect & stream directly.
+    if stop_capture.is_cancelled() {
         return Ok(());
     }
     let setup = line.setup();
     let url = setup.url();
-    let key = vibevalley_kit::core::Secret::new(line.bearer_token());
-    let connect_cancel = stop_capture.child_token();
-    let connect_abort = abort.clone();
-    let connect_watcher = {
-        let connect_cancel = connect_cancel.clone();
-        vibevalley_kit::task::spawn(async move {
-            connect_abort.cancelled().await;
-            connect_cancel.cancel();
-        })
-    };
-    let connected = connect_async(&url, &key, &connect_cancel).await;
-    connect_watcher.abort();
-    let (writer, reader) = match connected {
-        Ok(pair) => pair,
-        Err(RealtimeError::Cancelled) => return Ok(()),
-        Err(err) => {
-            tracing::warn!(url = %url, error = %err, "MOSS ASR stream connection failed");
-            return Err(err.to_string());
-        }
+    let (writer, reader) = match connect_moss(&url, line.bearer_token(), &stop_capture, "MOSS ASR stream").await {
+        Ok(Some(pair)) => pair,
+        Ok(None) | Err(WireError::Cancelled) => return Ok(()),
+        Err(WireError::Failed(err)) => return Err(err),
     };
 
-    let stream_cancel = stop_capture.child_token();
-    let abort_watcher = {
-        let stream_cancel = stream_cancel.clone();
-        let abort = abort.clone();
-        vibevalley_kit::task::spawn(async move {
-            abort.cancelled().await;
-            stream_cancel.cancel();
-        })
-    };
     let res = stream_session(
         writer,
         reader,
         setup,
         NativeCapture { _lease: lease },
-        stream_cancel,
+        stop_capture,
         StreamHooks {
-            ready: || {
-                dictation().lock().state.phase = Phase::Listening;
-            },
+            ready: || dictation().with_state(|s| s.phase = Phase::Listening),
             on_mic_level: update_mic_level,
             on_transcript: |event| {
-                let mut current = dictation().lock();
-                match event {
-                    TranscriptUpdate::Partial(snapshot) => current.state.partial = snapshot,
+                dictation().with_state(|s| match event {
+                    TranscriptUpdate::Partial(snapshot) => s.partial = snapshot,
                     TranscriptUpdate::Done(done) => {
-                        append_segment(&mut current.state.text, &done);
-                        current.state.partial.clear();
+                        append_segment(&mut s.text, &done);
+                        s.partial.clear();
                     }
-                }
+                });
             },
         },
     )
     .await;
-    abort_watcher.abort();
     if let Err(err) = res {
         tracing::warn!(error = %err, "MOSS ASR stream failed");
         return Err(err);
     }
-    let raw = {
-        let mut current = dictation().lock();
-        if !current.state.partial.is_empty() {
-            let partial = current.state.partial.clone();
-            append_segment(&mut current.state.text, &partial);
-            current.state.partial.clear();
+    let raw = dictation().with_state(|s| {
+        if !s.partial.is_empty() {
+            let partial = std::mem::take(&mut s.partial);
+            append_segment(&mut s.text, &partial);
         }
-        current.state.text.clone()
-    };
+        s.text.clone()
+    });
     if !raw.trim().is_empty() && !abort.is_cancelled() {
-        dictation().lock().state.phase = Phase::Polishing;
+        dictation().with_state(|s| s.phase = Phase::Polishing);
         let backend: Arc<dyn AsrBackend> = Arc::new(voice);
         if let Some((raw_text, polished)) = polish_with_fallback(backend.as_ref(), &raw, &abort).await {
-            let mut current = dictation().lock();
-            current.state.raw_text = Some(raw_text);
-            current.state.text = polished;
+            dictation().with_state(|s| {
+                s.raw_text = Some(raw_text);
+                s.text = polished;
+            });
         }
     }
     Ok(())
@@ -524,11 +461,12 @@ trait ChunkHooks {
 struct SharedStateHooks;
 impl ChunkHooks for SharedStateHooks {
     fn on_phase(&mut self, phase: Phase) {
-        let mut current = dictation().lock();
-        current.state.phase = phase;
-        if phase != Phase::Listening {
-            current.state.mic_level = 0.0;
-        }
+        dictation().with_state(|s| {
+            s.phase = phase;
+            if phase != Phase::Listening {
+                s.mic_level = 0.0;
+            }
+        });
     }
 
     fn on_mic_level(&mut self, level: f64) {
@@ -536,16 +474,18 @@ impl ChunkHooks for SharedStateHooks {
     }
 
     fn on_transcript(&mut self, committed: String, partial: String) {
-        let mut current = dictation().lock();
-        current.state.text = committed;
-        current.state.partial = partial;
+        dictation().with_state(|s| {
+            s.text = committed;
+            s.partial = partial;
+        });
     }
 
     fn on_polished(&mut self, raw: String, polished: String) {
-        let mut current = dictation().lock();
-        current.state.raw_text = Some(raw);
-        current.state.text = polished;
-        current.state.partial.clear();
+        dictation().with_state(|s| {
+            s.raw_text = Some(raw);
+            s.text = polished;
+            s.partial.clear();
+        });
     }
 }
 
@@ -599,8 +539,8 @@ async fn run_chunked_with<A: CaptureAudio, H: ChunkHooks>(
     options: ChunkRunOptions,
     hooks: &mut H,
 ) -> Result<(), String> {
-    let mut audio = HeldCapture(audio);
-    audio.0.start()?;
+    let mut audio = StopGuard(audio);
+    audio.start()?;
     hooks.on_phase(Phase::Listening);
 
     let semaphore = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_CHUNKS));
@@ -610,8 +550,7 @@ async fn run_chunked_with<A: CaptureAudio, H: ChunkHooks>(
     let mut next_seq = 0usize;
     let mut total_pcm_bytes = 0usize;
     let tick_ms = u64::try_from(options.tick_interval.as_millis()).unwrap_or(20).max(1);
-    let mut tick = tokio::time::interval(options.tick_interval);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut tick = Ticker::periodic(options.tick_interval);
 
     loop {
         tokio::select! {
@@ -729,128 +668,97 @@ enum TranscriptUpdate {
     Done(String),
 }
 
-async fn send_event_or_cancel(writer: &mut LiveWriter, cancel: &CancellationToken, event: &LiveFrame) -> Result<bool, String> {
-    tokio::select! {
-        biased;
-        () = cancel.cancelled() => Ok(false),
-        res = writer.send_async(event) => res.map(|()| true).map_err(|e| e.to_string()),
-    }
-}
-
-async fn send_binary_or_cancel(writer: &mut LiveWriter, cancel: &CancellationToken, frame: Vec<u8>) -> Result<bool, String> {
-    tokio::select! {
-        biased;
-        () = cancel.cancelled() => Ok(false),
-        res = writer.send_binary_async(frame) => res.map(|()| true).map_err(|e| e.to_string()),
-    }
-}
-
 struct StreamHooks<R, M, T> {
     ready: R,
     on_mic_level: M,
     on_transcript: T,
 }
 
+struct AsrMossHandler<A: CaptureAudio, R, M, T> {
+    audio: StopGuard<A>,
+    hooks: StreamHooks<R, M, T>,
+}
+
+impl<A, R, M, T> MossHandler for AsrMossHandler<A, R, M, T>
+where
+    A: CaptureAudio,
+    R: Fn() + Send,
+    M: FnMut(f64) + Send,
+    T: FnMut(TranscriptUpdate) + Send,
+{
+    const LABEL: &'static str = "MOSS ASR";
+
+    fn stop_audio(&mut self) {
+        self.audio.stop();
+    }
+
+    fn on_ready(&mut self, _session_id: &str, _output_pcm_rate: Option<u32>) -> Result<(), WireError> {
+        self.audio.start().map_err(WireError::Failed)
+    }
+
+    fn after_ready(&mut self) {
+        (self.hooks.ready)();
+    }
+
+    fn on_effect(&mut self, effect: Effect) -> Result<(), WireError> {
+        match effect {
+            Effect::InputTranscript { text, is_final: false, .. } => {
+                if !text.is_empty() && text.len() <= 16_000 {
+                    (self.hooks.on_transcript)(TranscriptUpdate::Partial(text));
+                }
+            }
+            Effect::InputTranscript { text, is_final: true, .. } => {
+                if text.len() > 16_000 {
+                    return Err("MOSS transcript is too large".into());
+                }
+                (self.hooks.on_transcript)(TranscriptUpdate::Done(text));
+            }
+            Effect::Send(_)
+            | Effect::Ready { .. }
+            | Effect::Warning { .. }
+            | Effect::Closing { .. }
+            | Effect::Play { .. }
+            | Effect::Flush
+            | Effect::ToolCall(_)
+            | Effect::ToolCancelled { .. }
+            | Effect::OutputTranscript { .. } => {}
+        }
+        Ok(())
+    }
+
+    fn on_tick(&mut self, _session: &mut Session) -> Result<MossTick, WireError> {
+        let mic_bytes = self.audio.microphone().map_err(WireError::Failed)?;
+        if !mic_bytes.is_empty() {
+            (self.hooks.on_mic_level)(crate::audio::pcm16_rms_level(&mic_bytes));
+        }
+        Ok(MossTick {
+            mic_bytes,
+            ..MossTick::default()
+        })
+    }
+}
+
 async fn stream_session<A, R, M, T>(
-    mut writer: LiveWriter,
-    mut reader: LiveReader,
+    writer: LiveWriter,
+    reader: LiveReader,
     setup: Setup,
     audio: A,
     cancel: CancellationToken,
-    mut hooks: StreamHooks<R, M, T>,
+    hooks: StreamHooks<R, M, T>,
 ) -> Result<(), String>
 where
     A: CaptureAudio,
-    R: Fn(),
-    M: FnMut(f64),
-    T: FnMut(TranscriptUpdate),
+    R: Fn() + Send,
+    M: FnMut(f64) + Send,
+    T: FnMut(TranscriptUpdate) + Send,
 {
-    let mut audio = HeldCapture(audio);
-    let (mut session, first) = Session::new(setup).map_err(|e| e.to_string())?;
-    if !send_event_or_cancel(&mut writer, &cancel, &first).await? {
-        writer.close_async().await;
-        return Ok(());
-    }
-
-    let deadline = vibevalley_kit::task::sleep(SETUP_TIMEOUT);
-    tokio::pin!(deadline);
-    let mut tick = tokio::time::interval(Duration::from_millis(20));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
-    loop {
-        tokio::select! {
-            biased;
-            () = cancel.cancelled() => {
-                audio.0.stop();
-                writer.close_async().await;
-                return Ok(());
-            }
-            _ = &mut deadline, if !session.is_live() => {
-                return Err("MOSS session setup timed out".into());
-            }
-            next = reader.recv_async() => match next {
-                Ok(Incoming::Text(raw)) => {
-                    let effects = session.on_text(&raw).map_err(|e| e.to_string())?;
-                    for effect in effects {
-                        match effect {
-                            Effect::Send(ev) => {
-                                if !send_event_or_cancel(&mut writer, &cancel, &ev).await? {
-                                    audio.0.stop();
-                                    writer.close_async().await;
-                                    return Ok(());
-                                }
-                            }
-                            Effect::Ready { .. } => {
-                                audio.0.start()?;
-                                if cancel.is_cancelled() {
-                                    audio.0.stop();
-                                    writer.close_async().await;
-                                    return Ok(());
-                                }
-                                (hooks.ready)();
-                            }
-                            Effect::InputTranscript { text, is_final: false, .. } => {
-                                if !text.is_empty() && text.len() <= 16_000 {
-                                    (hooks.on_transcript)(TranscriptUpdate::Partial(text));
-                                }
-                            }
-                            Effect::InputTranscript { text, is_final: true, .. } => {
-                                if text.len() > 16_000 {
-                                    return Err("MOSS transcript is too large".into());
-                                }
-                                (hooks.on_transcript)(TranscriptUpdate::Done(text));
-                            }
-                            Effect::Warning { code, message } => {
-                                tracing::warn!(code = %code, message = %message, "MOSS ASR error event");
-                            }
-                            Effect::Closing { .. } => return Ok(()),
-                            Effect::Play { .. } | Effect::Flush | Effect::ToolCall(_) | Effect::ToolCancelled { .. } | Effect::OutputTranscript { .. } => {}
-                        }
-                    }
-                }
-                Ok(Incoming::Audio(_)) => {}
-                Ok(Incoming::Closed(closed)) => {
-                    if let Some(err) = closed.into_error(session.is_live()) {
-                        return Err(err);
-                    }
-                    return Ok(());
-                }
-                Err(err) => return Err(err.to_string()),
-            },
-            _ = tick.tick(), if session.is_live() => {
-                let mic_bytes = audio.0.microphone()?;
-                if !mic_bytes.is_empty() {
-                    (hooks.on_mic_level)(crate::audio::pcm16_rms_level(&mic_bytes));
-                }
-                for tagged in session.push_mic(&mic_bytes) {
-                    if !send_binary_or_cancel(&mut writer, &cancel, tagged).await? {
-                        audio.0.stop();
-                        writer.close_async().await;
-                        return Ok(());
-                    }
-                }
-            }
-        }
+    let handler = AsrMossHandler {
+        audio: StopGuard(audio),
+        hooks,
+    };
+    match run_moss_session(writer, reader, setup, cancel, None, handler).await {
+        Ok(()) | Err(WireError::Cancelled) => Ok(()),
+        Err(WireError::Failed(err)) => Err(err),
     }
 }
 
@@ -1065,6 +973,12 @@ mod tests {
         stopped: Arc<AtomicBool>,
     }
 
+    impl Stoppable for ScriptedCapture {
+        fn stop(&mut self) {
+            self.stopped.store(true, Ordering::SeqCst);
+        }
+    }
+
     impl CaptureAudio for ScriptedCapture {
         fn start(&mut self) -> Result<(), String> {
             Ok(())
@@ -1080,10 +994,6 @@ mod tests {
                 stop.cancel();
             }
             Ok(vec![])
-        }
-
-        fn stop(&mut self) {
-            self.stopped.store(true, Ordering::SeqCst);
         }
     }
 
@@ -1270,6 +1180,12 @@ mod tests {
         sent: bool,
     }
 
+    impl Stoppable for SyntheticCapture {
+        fn stop(&mut self) {
+            self.started.store(false, Ordering::SeqCst);
+        }
+    }
+
     impl CaptureAudio for SyntheticCapture {
         fn start(&mut self) -> Result<(), String> {
             self.started.store(true, Ordering::SeqCst);
@@ -1288,10 +1204,6 @@ mod tests {
                 }
                 Ok(pcm)
             }
-        }
-
-        fn stop(&mut self) {
-            self.started.store(false, Ordering::SeqCst);
         }
     }
 

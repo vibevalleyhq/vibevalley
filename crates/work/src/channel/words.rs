@@ -336,25 +336,7 @@ pub fn links_in(text: &str) -> Vec<String> {
 /// `privateAddress`: one only this computer, its network or its cloud
 /// reaches.
 pub fn private_address(ip: &std::net::IpAddr) -> bool {
-    use std::net::IpAddr;
-    let v4 = match ip {
-        IpAddr::V4(v4) => Some(*v4),
-        IpAddr::V6(v6) => v6.to_ipv4_mapped(),
-    };
-    if let Some(v4) = v4 {
-        let [a, b, ..] = v4.octets();
-        return a == 0
-            || a == 10
-            || a == 127
-            || (a == 169 && b == 254)
-            || (a == 172 && (16..=31).contains(&b))
-            || (a == 192 && b == 168)
-            || (a == 100 && (64..=127).contains(&b))
-            || a >= 224;
-    }
-    let IpAddr::V6(v6) = ip else { return true };
-    let s = v6.segments();
-    v6.is_unspecified() || v6.is_loopback() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+    vibevalley_kit::net::outbound::is_forbidden_ip(*ip)
 }
 
 /// `reachable`: http(s), no credentials, not a local name, and every
@@ -372,32 +354,6 @@ pub fn reachable(url: &url::Url, resolve: &dyn Fn(&str, u16) -> Vec<std::net::Ip
         return false;
     }
     let addresses = resolve(host, url.port_or_known_default().unwrap_or(80));
-    !addresses.is_empty() && addresses.iter().all(|a| !private_address(a))
-}
-
-async fn resolve_all_async(host: &str, port: u16) -> Vec<std::net::IpAddr> {
-    if let Ok(ip) = host.parse() {
-        return vec![ip];
-    }
-    tokio::net::lookup_host((host, port))
-        .await
-        .map(|addrs| addrs.map(|s| s.ip()).collect())
-        .unwrap_or_default()
-}
-
-async fn reachable_async(url: &url::Url) -> bool {
-    if url.scheme() != "http" && url.scheme() != "https" {
-        return false;
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return false;
-    }
-    let Some(host) = url.host_str() else { return false };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal") {
-        return false;
-    }
-    let addresses = resolve_all_async(host, url.port_or_known_default().unwrap_or(80)).await;
     !addresses.is_empty() && addresses.iter().all(|a| !private_address(a))
 }
 
@@ -459,37 +415,16 @@ pub fn embed_of(url: &str, html: &str) -> Option<Embed> {
     })
 }
 
-/// `readEmbed`: asynchronously reads a link's preview without blocking an OS thread,
-/// or returns none when it cannot be read (not public, not a page, too slow, too big).
+/// `readEmbed`: asynchronously reads a link's preview via DNS-pinned per-hop SSRF
+/// validation, or returns none when it cannot be read (not public, not a page, too slow, too big).
 pub async fn read_embed_async(link: &str) -> Option<Embed> {
-    let mut url = url::Url::parse(link).ok()?;
-    let client = vibevalley_kit::http::client();
-    for _ in 0..=REDIRECTS_MAX {
-        if !reachable_async(&url).await {
-            return None;
-        }
-        let res = client
-            .get(url.as_str())
-            .timeout(EMBED_TIMEOUT)
-            .header("accept", "text/html")
-            .header("user-agent", "VibeValley link preview")
-            .send()
-            .await
-            .ok()?;
-        let status = res.status();
-        if (300..400).contains(&status) {
-            let next = res.header("location")?;
-            url = url.join(next).ok()?;
-            continue;
-        }
-        let html = res.header("content-type").unwrap_or("").contains("text/html");
-        if !(200..300).contains(&status) || !html {
-            return None;
-        }
-        let bytes = res.bytes_prefix(BODY_MAX).await.ok()?;
-        return embed_of(link, &String::from_utf8_lossy(&bytes));
+    let fetched = vibevalley_kit::net::outbound::PublicDownload::get_bytes_with_redirects_async(link, EMBED_TIMEOUT, BODY_MAX, REDIRECTS_MAX)
+        .await
+        .ok()?;
+    if !fetched.media_type.contains("text/html") {
+        return None;
     }
-    None
+    embed_of(link, &String::from_utf8_lossy(&fetched.bytes))
 }
 
 #[cfg(test)]
@@ -628,5 +563,33 @@ mod tests {
             ("T & t", "D", "https://a.example/i.png")
         );
         assert!(embed_of("https://a.example", "<p>nothing</p>").is_none());
+    }
+
+    #[tokio::test]
+    async fn read_embed_and_redirects_reject_private_and_loopback_targets() {
+        for bad in [
+            "http://127.0.0.1/secret",
+            "https://127.0.0.1/secret",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://10.0.0.5/internal",
+            "https://[::1]/secret",
+            "http://example.com/downgrade",
+        ] {
+            assert!(read_embed_async(bad).await.is_none(), "{bad} must be rejected");
+        }
+        let base = url::Url::parse("https://example.com/page").unwrap();
+        for bad_redirect in [
+            "http://127.0.0.1:8080/internal",
+            "https://127.0.0.1/internal",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://10.0.0.1/admin",
+            "https://[::ffff:127.0.0.1]/loopback",
+            "http://example.com/downgrade",
+        ] {
+            assert!(
+                vibevalley_kit::net::outbound::validate_public_redirect(&base, bad_redirect).is_err(),
+                "redirect to {bad_redirect} must be rejected"
+            );
+        }
     }
 }

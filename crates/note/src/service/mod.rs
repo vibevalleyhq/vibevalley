@@ -5,6 +5,7 @@ pub mod annotation_ops;
 pub mod asset_import;
 pub mod base_ops;
 pub mod collab_ops;
+mod commit_tx;
 pub mod doc_ops;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -29,7 +30,6 @@ pub use acceptance_ops::EvidenceSource;
 pub use base_ops::{ExecutedAgentCellOutcome, PreparedAgentCellTask, PreparedAgentColumnRun};
 pub use collab_ops::commit_meta_for_maker;
 
-use crate::acceptance::acceptance_progress_of_files;
 use crate::annotation::{extract_annotation_links, extract_media_doc_annotations};
 use crate::base::extract_base_links;
 use crate::collab::{CollabDoc, CommitMeta, encode_frontiers};
@@ -37,13 +37,14 @@ use crate::doc::project_doc_view;
 use crate::host::NoteHost;
 use crate::links::{dedup_links, extract_markdown_links};
 use crate::storage::NoteStorage;
-use crate::store_types::{NewNote, NewVersion, NoteCommitInput, NoteCreateCommit, NoteListFilter, NoteMetaUpdate, NoteRow, StoredSuggestion, VersionRow};
+use crate::store_types::{NewNote, NewVersion, NoteCreateCommit, NoteListFilter, NoteMetaUpdate, NoteRow, StoredSuggestion, VersionRow};
 use crate::unfurl::Unfurler;
 use crate::{extract_note_preview, parse_manifest, starter, type_spec, validate_deletable_path, validate_note_path};
 use collab_ops::{
     BatchKey, OriginWriteBatcher, PresenceRoom, export_doc_snapshot, guess_mime, ingest_files_into_doc, sha256_hex_bytes, sync_manifest_title_raw,
     upsert_file_for_write,
 };
+use commit_tx::{NoteTxAction, NoteTxCommit, NoteTxOutcome, apply_origin_override};
 
 pub const NOTE_USER_ORIGIN: &str = "user";
 
@@ -272,78 +273,46 @@ impl NoteManager {
 
     /// Saves, repositions, or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture).
     pub async fn set_cover_async(&self, req: &NoteCoverSetRequest) -> Result<Option<NoteCover>, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
-        let _guard = self.note_lock(&req.id).await;
-        let row = self.row_async(&req.id).await?;
-        let ty = row.note_type;
-        let mutation = self.storage.mutate_cover_async(&row.id, ty, &row.title, row.seq, req).await?;
-
-        if mutation.touched_directory {
-            let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
-            let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
-            for m in &mutation.written_files {
-                if let Some(bytes) = disk_files.get(&m.path) {
-                    upsert_file_for_write(&doc, &m.path, &m.mime, bytes)?;
+        let cover = self
+            .commit_note_tx(&req.id, |ctx| async move {
+                let ty = ctx.row.note_type;
+                let mutation = self.storage.mutate_cover_async(&ctx.row.id, ty, &ctx.row.title, ctx.row.seq, req).await?;
+                if !mutation.touched_directory {
+                    return Ok(NoteTxAction::Skip(mutation.cover));
                 }
-            }
-            for del in &mutation.deleted_files {
-                let _ = doc.entry_delete(del);
-            }
-            let at = self.host.now();
-            let meta = CommitMeta {
-                author: NOTE_USER_ORIGIN.to_owned(),
-                agent: None,
-                session_id: None,
-                turn: None,
-                origin: NOTE_USER_ORIGIN.to_owned(),
-                summary: Some(if req.clear == Some(true) {
-                    "Clear note cover".to_owned()
-                } else {
-                    "Set note cover".to_owned()
-                }),
-                at,
-            };
-            let frontiers = doc.commit(&meta).internal_ctx("collab commit")?;
-            let frontiers_b64 = encode_frontiers(&frontiers);
-            let doc_bytes = export_doc_snapshot(&doc)?;
-            let new_seq = row.seq + 1;
-            let written_paths: Vec<String> = mutation.written_files.iter().map(|m| m.path.clone()).collect();
-            let deleted_paths = mutation.deleted_files.clone();
-            let updated_preview = extract_note_preview(ty, &disk_files);
-
-            self.host
-                .commit_note_edit_async(NoteCommitInput {
-                    note_id: row.id.clone(),
-                    note_type: ty,
-                    new_seq,
-                    new_title: None,
-                    doc_snapshot: doc_bytes,
-                    actor: NOTE_USER_ORIGIN.to_owned(),
-                    record_human_touched: false,
-                    frontiers: Some(frontiers_b64.clone()),
-                    written_paths,
-                    deleted_paths,
-                    parsed_links: None,
-                    preview: Some(updated_preview),
-                    acceptance: None,
-                    accepted_suggestion: None,
-                    at,
-                })
-                .await?;
-
-            self.emit_change(
-                &row.id,
-                NoteEvent::Files {
-                    seq: new_seq,
-                    files: mutation.written_files,
-                    deleted: mutation.deleted_files,
-                    origin: Some(NOTE_USER_ORIGIN.into()),
-                    frontiers: Some(frontiers_b64),
-                },
-            );
-        }
+                let fresh_disk = self.storage.read_all_raw_async(&ctx.row.id, None).await?;
+                for m in &mutation.written_files {
+                    if let Some(bytes) = fresh_disk.get(&m.path) {
+                        upsert_file_for_write(&ctx.doc, &m.path, &m.mime, bytes)?;
+                    }
+                }
+                for del in &mutation.deleted_files {
+                    let _ = ctx.doc.entry_delete(del);
+                }
+                let meta = CommitMeta {
+                    author: NOTE_USER_ORIGIN.to_owned(),
+                    agent: None,
+                    session_id: None,
+                    turn: None,
+                    origin: NOTE_USER_ORIGIN.to_owned(),
+                    summary: Some(if req.clear == Some(true) {
+                        "Clear note cover".to_owned()
+                    } else {
+                        "Set note cover".to_owned()
+                    }),
+                    at: ctx.at,
+                };
+                Ok(NoteTxAction::commit(
+                    NoteTxCommit::with_commit(ctx.doc, fresh_disk, meta)
+                        .written(mutation.written_files)
+                        .deleted(mutation.deleted_files),
+                    mutation.cover,
+                ))
+            })
+            .await?
+            .into_value();
         self.host.mark_dirty(SliceMask::COLLAB);
-        Ok(mutation.cover)
+        Ok(cover)
     }
 
     pub async fn import_asset_async(&self, req: &NoteAssetImportRequest) -> Result<NoteAssetImportResult, ApiError> {
@@ -793,10 +762,6 @@ impl NoteManager {
         req: &NoteFileWriteRequest,
         meta: &CommitMeta,
     ) -> Result<NoteFileWriteResult, ApiError> {
-        let _guard = self.note_lock(&req.id).await;
-
-        let row = self.row_async(&req.id).await?;
-        let ty = row.note_type;
         if req.files.is_empty() {
             return Err(refused("No files supplied"));
         }
@@ -809,240 +774,168 @@ impl NoteManager {
             normalized_items.push(normalized);
         }
 
-        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
-        let human_touched = self.human_touched_paths_async(&row.id).await?;
-        let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
-        let at = self.host.now();
+        let outcome = self
+            .commit_note_tx_inner(&req.id, |ctx| async move {
+                let ty = ctx.row.note_type;
+                let human_touched = self.human_touched_paths_async(&ctx.row.id).await?;
+                let is_agent = !is_user_actor(&maker.by) && !req.origin.as_deref().is_some_and(is_user_actor);
+                let mut direct_items = Vec::new();
+                let mut diverted_suggestions = Vec::new();
 
-        let is_agent = !is_user_actor(&maker.by) && !req.origin.as_deref().is_some_and(is_user_actor);
-        let mut direct_items = Vec::new();
-        let mut diverted_suggestions = Vec::new();
-
-        for item in normalized_items {
-            if is_agent && human_touched.contains(&item.path) && item.encoding != Some(NoteFileEncoding::Base64) {
-                let current_hash = disk_files.get(&item.path).map(|b| sha256_hex_bytes(b));
-                let sug = Suggestion {
-                    id: new_id("sug"),
-                    note_id: row.id.clone(),
-                    path: item.path.clone(),
-                    author: maker.by.clone(),
-                    base_rev: row.seq,
-                    base_hash: current_hash,
-                    change: SuggestionChange {
-                        content: Some(item.content.clone()),
-                        patch: None,
-                        target: None,
-                        delete: None,
-                        summary: req.summary.clone().or_else(|| meta.summary.clone()),
-                    },
-                    status: vibevalley_protocol::SuggestionStatus::Open,
-                    created_at: at,
-                    resolved_at: None,
-                    resolved_by: None,
-                    cursor_start: None,
-                    cursor_end: None,
-                    start_offset: None,
-                    end_offset: None,
-                };
-                self.host
-                    .add_suggestion_async(&StoredSuggestion {
-                        wire: sug.clone(),
-                        origin: Some(meta.origin.clone()),
-                    })
-                    .await?;
-                diverted_suggestions.push(sug);
-            } else {
-                direct_items.push(item);
-            }
-        }
-
-        if !diverted_suggestions.is_empty() {
-            let all = self.host.stored_suggestions_async(&row.id, 1000).await?.into_iter().map(|s| s.wire).collect();
-            self.emit_suggestions(&row.id, all);
-        }
-
-        if direct_items.is_empty() {
-            return Ok(NoteFileWriteResult {
-                note_id: row.id,
-                seq: row.seq,
-                files: vec![],
-                frontiers: None,
-                suggestions: if diverted_suggestions.is_empty() { None } else { Some(diverted_suggestions) },
-            });
-        }
-
-        for item in &mut direct_items {
-            if item.path == "structure/base.json" && item.encoding != Some(NoteFileEncoding::Base64) {
-                let settled = self
-                    .settle_acceptance_file_async(maker, &row.id, ty, &disk_files, Some(item.content.as_bytes()))
-                    .await?;
-                if let Some(settled) = settled {
-                    item.content = settled;
+                for item in normalized_items {
+                    if is_agent && human_touched.contains(&item.path) && item.encoding != Some(NoteFileEncoding::Base64) {
+                        let current_hash = ctx.disk_files.get(&item.path).map(|b| sha256_hex_bytes(b));
+                        let sug = Suggestion {
+                            id: new_id("sug"),
+                            note_id: ctx.row.id.clone(),
+                            path: item.path.clone(),
+                            author: maker.by.clone(),
+                            base_rev: ctx.row.seq,
+                            base_hash: current_hash,
+                            change: SuggestionChange {
+                                content: Some(item.content.clone()),
+                                patch: None,
+                                target: None,
+                                delete: None,
+                                summary: req.summary.clone().or_else(|| meta.summary.clone()),
+                            },
+                            status: vibevalley_protocol::SuggestionStatus::Open,
+                            created_at: ctx.at,
+                            resolved_at: None,
+                            resolved_by: None,
+                            cursor_start: None,
+                            cursor_end: None,
+                            start_offset: None,
+                            end_offset: None,
+                        };
+                        self.host
+                            .add_suggestion_async(&StoredSuggestion {
+                                wire: sug.clone(),
+                                origin: Some(meta.origin.clone()),
+                            })
+                            .await?;
+                        diverted_suggestions.push(sug);
+                    } else {
+                        direct_items.push(item);
+                    }
                 }
-            }
-        }
-        let written_metas = self.storage.write_files_async(&row.id, ty, &row.title, &direct_items).await?;
 
-        let fresh_disk = self.storage.read_all_raw_async(&row.id, None).await?;
-        for m in &written_metas {
-            if let Some(bytes) = fresh_disk.get(&m.path) {
-                upsert_file_for_write(&doc, &m.path, &m.mime, bytes)?;
-            }
-        }
+                if !diverted_suggestions.is_empty() {
+                    let all = self
+                        .host
+                        .stored_suggestions_async(&ctx.row.id, 1000)
+                        .await?
+                        .into_iter()
+                        .map(|s| s.wire)
+                        .collect();
+                    self.emit_suggestions(&ctx.row.id, all);
+                }
 
-        let mut effective_meta = meta.clone();
-        apply_origin_override(&mut effective_meta, req.origin.as_deref());
-        if req.summary.is_some() {
-            effective_meta.summary = req.summary.clone();
-        }
-        let frontiers = doc.commit(&effective_meta).internal_ctx("collab commit")?;
-        let frontiers_b64 = encode_frontiers(&frontiers);
-        let doc_bytes = export_doc_snapshot(&doc)?;
-        let new_seq = row.seq + 1;
-        let written_paths: Vec<String> = written_metas.iter().map(|m| m.path.clone()).collect();
+                if direct_items.is_empty() {
+                    return Ok(NoteTxAction::Skip(NoteFileWriteResult {
+                        note_id: ctx.row.id,
+                        seq: ctx.row.seq,
+                        files: vec![],
+                        frontiers: None,
+                        suggestions: (!diverted_suggestions.is_empty()).then_some(diverted_suggestions),
+                    }));
+                }
 
-        let mut updated_title = row.title.clone();
-        if written_paths.iter().any(|p| p == "manifest.json")
-            && let Some(m_bytes) = fresh_disk.get("manifest.json")
-            && let Ok(m_str) = std::str::from_utf8(m_bytes)
-            && let Ok(manifest) = parse_manifest(m_str)
-            && !manifest.title.trim().is_empty()
-        {
-            updated_title = manifest.title.trim().to_string();
-        }
+                for item in &mut direct_items {
+                    if item.path == "structure/base.json" && item.encoding != Some(NoteFileEncoding::Base64) {
+                        let settled = self
+                            .settle_acceptance_file_async(maker, &ctx.row.id, ty, &ctx.disk_files, Some(item.content.as_bytes()))
+                            .await?;
+                        if let Some(settled) = settled {
+                            item.content = settled;
+                        }
+                    }
+                }
+                let written_metas = self.storage.write_files_async(&ctx.row.id, ty, &ctx.row.title, &direct_items).await?;
 
-        let parsed_links = Self::extract_note_parsed_links(&row.id, &updated_title, ty, &fresh_disk);
-        let preview = extract_note_preview(ty, &fresh_disk);
-        let acceptance = acceptance_progress_of_files(ty, &fresh_disk);
-        let dirty_issue = self
-            .host
-            .commit_note_edit_async(NoteCommitInput {
-                note_id: row.id.clone(),
-                note_type: ty,
-                new_seq,
-                new_title: (updated_title != row.title).then_some(updated_title),
-                doc_snapshot: doc_bytes,
-                actor: effective_meta.author.clone(),
-                record_human_touched: is_user_actor(&effective_meta.author),
-                frontiers: Some(frontiers_b64.clone()),
-                written_paths,
-                deleted_paths: Vec::new(),
-                parsed_links: Some(parsed_links),
-                preview: Some(preview),
-                acceptance,
-                accepted_suggestion: None,
-                at,
+                let fresh_disk = self.storage.read_all_raw_async(&ctx.row.id, None).await?;
+                for m in &written_metas {
+                    if let Some(bytes) = fresh_disk.get(&m.path) {
+                        upsert_file_for_write(&ctx.doc, &m.path, &m.mime, bytes)?;
+                    }
+                }
+
+                let mut effective_meta = meta.clone();
+                apply_origin_override(&mut effective_meta, req.origin.as_deref());
+                if req.summary.is_some() {
+                    effective_meta.summary = req.summary.clone();
+                }
+                let record_human_touched = is_user_actor(&effective_meta.author);
+
+                let new_title = if written_metas.iter().any(|m| m.path == "manifest.json")
+                    && let Some(m_bytes) = fresh_disk.get("manifest.json")
+                    && let Ok(m_str) = std::str::from_utf8(m_bytes)
+                    && let Ok(manifest) = parse_manifest(m_str)
+                    && !manifest.title.trim().is_empty()
+                {
+                    let trimmed = manifest.title.trim().to_string();
+                    (trimmed != ctx.row.title).then_some(trimmed)
+                } else {
+                    None
+                };
+
+                Ok(NoteTxAction::commit(
+                    NoteTxCommit::with_commit(ctx.doc, fresh_disk, effective_meta)
+                        .title(new_title)
+                        .human_touched(record_human_touched)
+                        .written(written_metas),
+                    (ctx.row.id, diverted_suggestions),
+                ))
             })
             .await?;
-        if dirty_issue {
-            self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
+
+        match outcome {
+            NoteTxOutcome::Committed(edit, (note_id, diverted_suggestions)) => Ok(NoteFileWriteResult {
+                note_id,
+                seq: edit.seq,
+                files: edit.files,
+                frontiers: Some(edit.frontiers),
+                suggestions: (!diverted_suggestions.is_empty()).then_some(diverted_suggestions),
+            }),
+            NoteTxOutcome::Skipped(result) => Ok(result),
         }
-
-        self.emit_change(
-            &row.id,
-            NoteEvent::Files {
-                seq: new_seq,
-                files: written_metas.clone(),
-                deleted: vec![],
-                origin: Some(effective_meta.origin),
-                frontiers: Some(frontiers_b64.clone()),
-            },
-        );
-
-        Ok(NoteFileWriteResult {
-            note_id: row.id,
-            seq: new_seq,
-            files: written_metas,
-            frontiers: Some(frontiers_b64),
-            suggestions: if diverted_suggestions.is_empty() { None } else { Some(diverted_suggestions) },
-        })
     }
 
     pub async fn delete_file_with_meta_async(&self, maker: &Maker, req: &NoteFileDeleteRequest, meta: &CommitMeta) -> Result<NoteFileDeleteResult, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
-        let _guard = self.note_lock(&req.id).await;
-
-        let row = self.row_async(&req.id).await?;
-        let ty = row.note_type;
         validate_deletable_path(&req.path).map_err(refused)?;
         let path = req.path.trim().to_string();
-        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
-        let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
-        if path == "structure/base.json" {
-            self.settle_acceptance_file_async(maker, &row.id, ty, &disk_files, None).await?;
-        }
 
-        self.storage.delete_file_async(&row.id, ty, &row.title, &path).await?;
-        let _ = doc.entry_delete(&path);
-        let mut effective_meta = meta.clone();
-        apply_origin_override(&mut effective_meta, req.origin.as_deref());
-        if req.summary.is_some() {
-            effective_meta.summary = req.summary.clone();
-        }
-        let frontiers = doc.commit(&effective_meta).internal_ctx("collab commit")?;
-        let frontiers_b64 = encode_frontiers(&frontiers);
-        let doc_bytes = export_doc_snapshot(&doc)?;
-        let new_seq = row.seq + 1;
-        let at = self.host.now();
+        let outcome = self
+            .commit_note_tx(&req.id, |ctx| async move {
+                let ty = ctx.row.note_type;
+                if path == "structure/base.json" {
+                    self.settle_acceptance_file_async(maker, &ctx.row.id, ty, &ctx.disk_files, None).await?;
+                }
+                self.storage.delete_file_async(&ctx.row.id, ty, &ctx.row.title, &path).await?;
+                let _ = ctx.doc.entry_delete(&path);
 
-        let fresh_disk = self.storage.read_all_raw_async(&row.id, None).await?;
-        let parsed_links = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_disk);
-        let preview = extract_note_preview(ty, &fresh_disk);
-        let acceptance = acceptance_progress_of_files(ty, &fresh_disk);
-        let dirty_issue = self
-            .host
-            .commit_note_edit_async(NoteCommitInput {
-                note_id: row.id.clone(),
-                note_type: ty,
-                new_seq,
-                new_title: None,
-                doc_snapshot: doc_bytes,
-                actor: effective_meta.author.clone(),
-                record_human_touched: false,
-                frontiers: Some(frontiers_b64.clone()),
-                written_paths: Vec::new(),
-                deleted_paths: vec![path.clone()],
-                parsed_links: Some(parsed_links),
-                preview: Some(preview),
-                acceptance,
-                accepted_suggestion: None,
-                at,
+                let mut effective_meta = meta.clone();
+                apply_origin_override(&mut effective_meta, req.origin.as_deref());
+                if req.summary.is_some() {
+                    effective_meta.summary = req.summary.clone();
+                }
+                let fresh_disk = self.storage.read_all_raw_async(&ctx.row.id, None).await?;
+
+                Ok(NoteTxAction::<_, std::convert::Infallible>::commit(
+                    NoteTxCommit::with_commit(ctx.doc, fresh_disk, effective_meta).deleted(vec![path.clone()]),
+                    (ctx.row.id, path),
+                ))
             })
             .await?;
-        if dirty_issue {
-            self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
+
+        match outcome {
+            NoteTxOutcome::Committed(edit, (note_id, path)) => Ok(NoteFileDeleteResult {
+                note_id,
+                seq: edit.seq,
+                path,
+                frontiers: Some(edit.frontiers),
+            }),
+            NoteTxOutcome::Skipped(never) => match never {},
         }
-
-        self.emit_change(
-            &row.id,
-            NoteEvent::Files {
-                seq: new_seq,
-                files: vec![],
-                deleted: vec![path.clone()],
-                origin: Some(effective_meta.origin),
-                frontiers: Some(frontiers_b64.clone()),
-            },
-        );
-
-        Ok(NoteFileDeleteResult {
-            note_id: row.id,
-            seq: new_seq,
-            path,
-            frontiers: Some(frontiers_b64),
-        })
-    }
-}
-
-fn apply_origin_override(meta: &mut CommitMeta, raw_origin: Option<&str>) {
-    let Some(origin) = raw_origin.map(str::trim).filter(|s| !s.is_empty()) else {
-        return;
-    };
-    meta.origin = origin.to_string();
-    if let Some(actor) = origin.strip_prefix("agent:").map(str::trim).filter(|s| !s.is_empty()) {
-        meta.author = actor.to_string();
-        meta.agent = Some(actor.to_string());
-    } else if is_user_actor(origin) {
-        meta.author = NOTE_USER_ORIGIN.to_string();
-        meta.agent = None;
     }
 }

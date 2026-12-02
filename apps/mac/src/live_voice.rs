@@ -1,141 +1,83 @@
+#[cfg(test)]
 use std::future::Future;
+#[cfg(test)]
 use std::pin::Pin;
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::HostLiveVoicePhase as Phase;
 pub use vibevalley_protocol::HostLiveVoiceState as State;
-use vibevalley_realtime::moss::{
-    Effect, Error as RealtimeError, Incoming, LiveFrame, LiveReader, LiveWriter, SETUP_TIMEOUT, Session, Setup, ToolCall, connect_async, pcm16_frames_duration,
-};
+use vibevalley_realtime::moss::{Effect, LiveFrame, Session, Setup, ToolCall, pcm16_frames_duration};
+#[cfg(test)]
+use vibevalley_realtime::moss::{Incoming, connect_async};
 use vibevalley_server::gateway::api::{LiveVoiceOutbound, SharedLiveVoice};
 
-#[derive(Default)]
-struct Call {
-    state: State,
-    stop: Option<CancellationToken>,
-    owner: String,
-}
+use crate::audio_session::{LiveSink, LiveSource, MossHandler, MossTick, OwnerSlot, StopGuard, Stoppable, WireError, connect_moss, run_moss_session};
 
-fn call() -> &'static Mutex<Call> {
-    static CALL: OnceLock<Mutex<Call>> = OnceLock::new();
-    CALL.get_or_init(Default::default)
+fn call() -> &'static OwnerSlot<State> {
+    static CALL: OnceLock<OwnerSlot<State>> = OnceLock::new();
+    CALL.get_or_init(OwnerSlot::new)
 }
 
 pub fn state(owner: &str) -> State {
-    let current = call().lock();
-    if current.owner == owner { current.state.clone() } else { State::default() }
+    call().state(owner)
 }
 
 pub fn start(voice: SharedLiveVoice, owner: String) -> Result<State, String> {
     if owner.is_empty() || owner.len() > 128 {
         return Err("voice call requires an owner ID".into());
     }
-    let mut current = call().lock();
-    if current.state.phase != Phase::Idle {
-        if current.owner == owner {
-            return Ok(current.state.clone());
-        }
-        return Err("a voice call is already open".into());
-    }
-    let cancel = CancellationToken::new();
-    current.state = State {
-        phase: Phase::Connecting,
-        ..State::default()
-    };
-    current.stop = Some(cancel.clone());
-    current.owner = owner;
-    let state = current.state.clone();
-    drop(current);
-    vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-        let result = run(voice, cancel).await;
-        let mut current = call().lock();
-        current.state.phase = Phase::Idle;
-        current.state.muted = false;
-        current.state.mic_level = 0.0;
-        current.state.problem = result.err();
-        current.stop = None;
-    });
-    Ok(state)
+    call().try_start(
+        owner,
+        "a voice call is already open",
+        |s| s.phase == Phase::Idle,
+        || Ok(voice),
+        || State {
+            phase: Phase::Connecting,
+            ..State::default()
+        },
+        |voice, cancel| run(voice, cancel.abort),
+        |s, result| {
+            s.phase = Phase::Idle;
+            s.muted = false;
+            s.mic_level = 0.0;
+            s.problem = result.err();
+        },
+    )
 }
 
 pub fn stop(owner: Option<&str>) -> State {
-    let mut current = call().lock();
-    if owner.is_some_and(|id| id != current.owner) {
-        return State::default();
-    }
-    if let Some(stop) = current.stop.take() {
-        current.state.phase = Phase::Stopping;
-        stop.cancel();
-    }
-    current.state.clone()
+    call().stop(owner, |s| s.phase = Phase::Stopping)
 }
 
 pub fn mute(owner: &str, muted: bool) -> State {
-    let mut current = call().lock();
-    if current.owner != owner {
-        return State::default();
-    }
-    current.state.muted = muted;
-    if muted {
-        current.state.mic_level = 0.0;
-    }
-    current.state.clone()
+    call().update_owned(owner, |s| {
+        s.muted = muted;
+        if muted {
+            s.mic_level = 0.0;
+        }
+    })
 }
 
-trait Audio {
+trait Audio: Stoppable + Send {
     fn start(&mut self, output_sample_rate: u32) -> Result<(), String>;
     fn microphone(&mut self) -> Result<Vec<u8>, String>;
     fn append(&mut self, bytes: &[u8]) -> Result<(), String>;
     fn completed(&self) -> u64;
     fn cut(&mut self, output_sample_rate: u32) -> Result<(), String>;
-    fn stop(&mut self);
-}
-
-struct HeldAudio<A: Audio>(A);
-impl<A: Audio> std::ops::Deref for HeldAudio<A> {
-    type Target = A;
-    fn deref(&self) -> &A {
-        &self.0
-    }
-}
-impl<A: Audio> std::ops::DerefMut for HeldAudio<A> {
-    fn deref_mut(&mut self) -> &mut A {
-        &mut self.0
-    }
-}
-impl<A: Audio> Drop for HeldAudio<A> {
-    fn drop(&mut self) {
-        self.0.stop();
-    }
-}
-
-#[derive(Debug)]
-enum WireError {
-    Cancelled,
-    Failed(String),
-}
-impl From<String> for WireError {
-    fn from(error: String) -> Self {
-        Self::Failed(error)
-    }
-}
-impl From<&str> for WireError {
-    fn from(error: &str) -> Self {
-        Self::Failed(error.into())
-    }
 }
 
 struct NativeAudio {
     _lease: crate::audio::CallAudio,
 }
-impl Audio for NativeAudio {
+impl Stoppable for NativeAudio {
     fn stop(&mut self) {
         crate::audio::capture_stop();
         crate::audio::stop();
     }
+}
+impl Audio for NativeAudio {
     fn start(&mut self, output_sample_rate: u32) -> Result<(), String> {
         crate::audio::capture_start()?;
         self.cut(output_sample_rate)
@@ -154,36 +96,6 @@ impl Audio for NativeAudio {
             sample_rate: output_sample_rate,
             channels: 1,
         })
-    }
-}
-
-trait LiveSink: Send {
-    fn send_event<'a>(&'a mut self, event: &'a LiveFrame) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>>;
-    fn send_binary<'a>(&'a mut self, frame: Vec<u8>) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>>;
-    fn close(self) -> Pin<Box<dyn Future<Output = ()> + Send>>;
-}
-
-trait LiveSource: Send {
-    fn recv<'a>(&'a mut self) -> Pin<Box<dyn Future<Output = Result<Incoming, WireError>> + Send + 'a>>;
-}
-
-impl LiveSink for LiveWriter {
-    fn send_event<'a>(&'a mut self, event: &'a LiveFrame) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>> {
-        Box::pin(async move { self.send_async(event).await.map_err(|e| WireError::Failed(e.to_string())) })
-    }
-
-    fn send_binary<'a>(&'a mut self, frame: Vec<u8>) -> Pin<Box<dyn Future<Output = Result<(), WireError>> + Send + 'a>> {
-        Box::pin(async move { self.send_binary_async(frame).await.map_err(|e| WireError::Failed(e.to_string())) })
-    }
-
-    fn close(self) -> Pin<Box<dyn Future<Output = ()> + Send>> {
-        Box::pin(self.close_async())
-    }
-}
-
-impl LiveSource for LiveReader {
-    fn recv<'a>(&'a mut self) -> Pin<Box<dyn Future<Output = Result<Incoming, WireError>> + Send + 'a>> {
-        Box::pin(async move { self.recv_async().await.map_err(|e| WireError::Failed(e.to_string())) })
     }
 }
 
@@ -222,15 +134,9 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
         }
         let setup = line.setup();
         let url = setup.url();
-        let key = vibevalley_kit::core::Secret::new(line.bearer_token());
         let outgoing = line.take_outgoing().ok_or("MOSS outgoing channel already taken")?;
-        let (writer, reader) = match connect_async(&url, &key, &cancel).await {
-            Ok(pair) => pair,
-            Err(RealtimeError::Cancelled) => return Ok(()),
-            Err(err) => {
-                tracing::warn!(url = %url, error = %err, "MOSS Live connection failed");
-                return Err(WireError::Failed(err.to_string()));
-            }
+        let Some((writer, reader)) = connect_moss(&url, line.bearer_token(), &cancel, "MOSS Live").await? else {
+            return Ok(());
         };
         let voice_events = voice.clone();
         let agent_id = voice_call.agent_id.clone();
@@ -297,19 +203,19 @@ impl CallHooks for LiveCallHooks<'_> {
         match heard {
             Heard::Input { text, turn, is_final: false } => {
                 let _ = turn;
-                call().lock().state.heard = text;
+                call().with_state(|s| s.heard = text);
             }
             Heard::Input { text, turn, is_final: true } => {
                 let turn_ref = turn.as_deref().filter(|t| !t.is_empty());
                 self.voice.heard(self.agent_id, &text, turn_ref).map_err(|e| e.message)?;
-                call().lock().state.heard = text;
+                call().with_state(|s| s.heard = text);
             }
             Heard::Output { text, is_final: false } => {
-                call().lock().state.said = text;
+                call().with_state(|s| s.said = text);
             }
             Heard::Output { text, is_final: true } => {
                 self.voice.said(self.agent_id, &text).map_err(|e| e.message)?;
-                call().lock().state.said = text;
+                call().with_state(|s| s.said = text);
             }
         }
         Ok(())
@@ -320,193 +226,162 @@ impl CallHooks for LiveCallHooks<'_> {
     }
 
     fn muted(&self) -> bool {
-        call().lock().state.muted
+        call().with_state(|s| s.muted)
     }
 
     fn ready(&self) {
         self.line.on_ready();
-        call().lock().state.phase = Phase::Live;
+        call().with_state(|s| s.phase = Phase::Live);
     }
 
     fn on_mic_level(&mut self, raw_level: f64) {
-        let mut current = call().lock();
-        if current.state.muted {
-            current.state.mic_level = 0.0;
+        call().with_state(|s| {
+            if s.muted {
+                s.mic_level = 0.0;
+            } else {
+                let prev = s.mic_level;
+                let next = if raw_level <= 0.001 { prev * 0.45 } else { prev * 0.5 + raw_level * 0.5 };
+                s.mic_level = if next < 0.005 { 0.0 } else { next };
+            }
+        });
+    }
+}
+
+struct CallMossHandler<A: Audio, C: CallHooks> {
+    audio: StopGuard<A>,
+    hooks: C,
+    output_rate: u32,
+    played_base: Duration,
+    cur_played: Duration,
+}
+
+impl<A: Audio, C: CallHooks> MossHandler for CallMossHandler<A, C> {
+    const LABEL: &'static str = "MOSS Live";
+
+    fn stop_audio(&mut self) {
+        self.audio.stop();
+    }
+
+    fn before_text(&mut self, session: &mut Session) -> Vec<LiveFrame> {
+        self.cur_played = if session.is_live() {
+            pcm16_frames_duration(self.audio.completed(), self.output_rate)
         } else {
-            let prev = current.state.mic_level;
-            let next = if raw_level <= 0.001 { prev * 0.45 } else { prev * 0.5 + raw_level * 0.5 };
-            current.state.mic_level = if next < 0.005 { 0.0 } else { next };
+            Duration::ZERO
+        };
+        if session.is_live() {
+            session.on_played(self.played_base + self.cur_played)
+        } else {
+            Vec::new()
         }
     }
-}
 
-async fn send_event_or_cancel<W: LiveSink>(writer: &mut W, cancel: &CancellationToken, event: &LiveFrame) -> Result<(), WireError> {
-    tokio::select! {
-        biased;
-        () = cancel.cancelled() => Err(WireError::Cancelled),
-        res = writer.send_event(event) => res,
+    fn on_ready(&mut self, session_id: &str, output_pcm_rate: Option<u32>) -> Result<(), WireError> {
+        let rate = output_pcm_rate.ok_or_else(|| WireError::Failed("MOSS negotiated unsupported non-PCM output audio".into()))?;
+        self.output_rate = rate;
+        self.audio.start(rate)?;
+        tracing::info!(session_id = %session_id, output_rate = rate, "MOSS Live call live");
+        Ok(())
     }
-}
 
-async fn send_binary_or_cancel<W: LiveSink>(writer: &mut W, cancel: &CancellationToken, frame: Vec<u8>) -> Result<(), WireError> {
-    tokio::select! {
-        biased;
-        () = cancel.cancelled() => Err(WireError::Cancelled),
-        res = writer.send_binary(frame) => res,
+    fn after_ready(&mut self) {
+        self.hooks.ready();
+    }
+
+    fn on_effect(&mut self, effect: Effect) -> Result<(), WireError> {
+        match effect {
+            Effect::Play { audio: bytes, .. } => self.audio.append(&bytes)?,
+            Effect::Flush => {
+                self.played_base += self.cur_played;
+                self.audio.cut(self.output_rate)?;
+            }
+            Effect::ToolCall(tc) => self.hooks.on_tool_call(tc),
+            Effect::ToolCancelled { call_id, reason } => {
+                tracing::debug!(call_id = %call_id, reason = ?reason, "MOSS cancelled tool call");
+            }
+            Effect::InputTranscript { text, turn, is_final } => {
+                self.hooks.on_heard(Heard::Input { text, turn, is_final })?;
+            }
+            Effect::OutputTranscript { text, is_final } => {
+                self.hooks.on_heard(Heard::Output { text, is_final })?;
+            }
+            Effect::Send(_) | Effect::Ready { .. } | Effect::Warning { .. } | Effect::Closing { .. } => {}
+        }
+        Ok(())
+    }
+
+    fn on_audio(&mut self, session: &mut Session, bytes: &[u8]) -> Result<Vec<LiveFrame>, WireError> {
+        let mut to_send = Vec::new();
+        for effect in session.on_binary(bytes).map_err(|e| WireError::Failed(e.to_string()))? {
+            match effect {
+                Effect::Play { audio: pcm, .. } => self.audio.append(&pcm)?,
+                Effect::Send(ev) => to_send.push(ev),
+                Effect::Flush => {
+                    self.played_base += pcm16_frames_duration(self.audio.completed(), self.output_rate);
+                    self.audio.cut(self.output_rate)?;
+                }
+                Effect::Ready { .. }
+                | Effect::ToolCall(_)
+                | Effect::ToolCancelled { .. }
+                | Effect::InputTranscript { .. }
+                | Effect::OutputTranscript { .. }
+                | Effect::Warning { .. }
+                | Effect::Closing { .. } => {}
+            }
+        }
+        Ok(to_send)
+    }
+
+    fn on_outbound(&mut self, session: &mut Session, msg: LiveVoiceOutbound) -> Option<LiveFrame> {
+        match msg {
+            LiveVoiceOutbound::Commentary { event_id, content } => match session.append_commentary(event_id, content) {
+                Ok(checked) => Some(checked),
+                Err(err) => {
+                    tracing::warn!(error = %err, "dropped MOSS commentary frame");
+                    None
+                }
+            },
+            LiveVoiceOutbound::ToolAnswer { call_id, output } => match session.tool_output(&call_id, output) {
+                Ok(ev) => ev,
+                Err(err) => {
+                    tracing::warn!(call_id = %call_id, error = %err, "dropped MOSS tool answer");
+                    None
+                }
+            },
+        }
+    }
+
+    fn on_tick(&mut self, session: &mut Session) -> Result<MossTick, WireError> {
+        let is_muted = self.hooks.muted();
+        let pre_event = session.set_mic(!is_muted);
+        let mic_bytes = self.audio.microphone()?;
+        if !mic_bytes.is_empty() {
+            self.hooks.on_mic_level(if is_muted { 0.0 } else { crate::audio::pcm16_rms_level(&mic_bytes) });
+        }
+        let pos = self.played_base + pcm16_frames_duration(self.audio.completed(), self.output_rate);
+        let post_events = session.on_played(pos);
+        Ok(MossTick {
+            pre_event,
+            mic_bytes,
+            post_events,
+        })
     }
 }
 
 async fn session_loop<W: LiveSink, R: LiveSource, A: Audio, C: CallHooks>(
-    mut writer: W,
-    mut reader: R,
+    writer: W,
+    reader: R,
     driver: SessionDriver,
     audio: A,
-    mut hooks: C,
+    hooks: C,
 ) -> Result<(), WireError> {
-    let mut audio = HeldAudio(audio);
-    let SessionDriver { setup, mut outgoing, cancel } = driver;
-    let (mut session, first) = Session::new(setup).map_err(|e| WireError::Failed(e.to_string()))?;
-    send_event_or_cancel(&mut writer, &cancel, &first).await?;
-
-    let deadline = vibevalley_kit::task::sleep(SETUP_TIMEOUT);
-    tokio::pin!(deadline);
-    let mut tick = tokio::time::interval(Duration::from_millis(20));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
-    let mut output_rate: u32 = 48_000;
-    let mut played_base = Duration::ZERO;
-
-    loop {
-        tokio::select! {
-            biased;
-            () = cancel.cancelled() => {
-                audio.stop();
-                writer.close().await;
-                return Ok(());
-            }
-            _ = &mut deadline, if !session.is_live() => {
-                return Err("MOSS session setup timed out".into());
-            }
-            next = reader.recv() => match next {
-                Ok(Incoming::Text(raw)) => {
-                    let cur_played = if session.is_live() {
-                        pcm16_frames_duration(audio.completed(), output_rate)
-                    } else {
-                        Duration::ZERO
-                    };
-                    if session.is_live() {
-                        for receipt in session.on_played(played_base + cur_played) {
-                            send_event_or_cancel(&mut writer, &cancel, &receipt).await?;
-                        }
-                    }
-                    let effects = session.on_text(&raw).map_err(|e| WireError::Failed(e.to_string()))?;
-                    for effect in effects {
-                        match effect {
-                            Effect::Send(ev) => send_event_or_cancel(&mut writer, &cancel, &ev).await?,
-                            Effect::Ready { session_id, output_pcm_rate } => {
-                                let rate = output_pcm_rate
-                                    .ok_or_else(|| WireError::Failed("MOSS negotiated unsupported non-PCM output audio".into()))?;
-                                output_rate = rate;
-                                audio.start(rate)?;
-                                if cancel.is_cancelled() {
-                                    audio.stop();
-                                    writer.close().await;
-                                    return Ok(());
-                                }
-                                hooks.ready();
-                                tracing::info!(session_id = %session_id, output_rate = rate, "MOSS Live call live");
-                            }
-                            Effect::Play { audio: bytes, .. } => audio.append(&bytes)?,
-                            Effect::Flush => {
-                                played_base += cur_played;
-                                audio.cut(output_rate)?;
-                            }
-                            Effect::ToolCall(tc) => hooks.on_tool_call(tc),
-                            Effect::ToolCancelled { call_id, reason } => {
-                                tracing::debug!(call_id = %call_id, reason = ?reason, "MOSS cancelled tool call");
-                            }
-                            Effect::InputTranscript { text, turn, is_final } => {
-                                hooks.on_heard(Heard::Input { text, turn, is_final })?;
-                            }
-                            Effect::OutputTranscript { text, is_final } => {
-                                hooks.on_heard(Heard::Output { text, is_final })?;
-                            }
-                            Effect::Warning { code, message } => {
-                                tracing::warn!(code = %code, message = %message, "MOSS Live error event");
-                            }
-                            Effect::Closing { code, reason, reconnect } => {
-                                tracing::info!(code = ?code, reason = ?reason, reconnect = ?reconnect, "MOSS Live closing");
-                                return Ok(());
-                            }
-                        }
-                    }
-                }
-                Ok(Incoming::Audio(bytes)) => {
-                    let effects = session.on_binary(&bytes).map_err(|e| WireError::Failed(e.to_string()))?;
-                    for effect in effects {
-                        match effect {
-                            Effect::Play { audio: pcm, .. } => audio.append(&pcm)?,
-                            Effect::Send(ev) => send_event_or_cancel(&mut writer, &cancel, &ev).await?,
-                            Effect::Flush => {
-                                played_base += pcm16_frames_duration(audio.completed(), output_rate);
-                                audio.cut(output_rate)?;
-                            }
-                            Effect::Ready { .. }
-                            | Effect::ToolCall(_)
-                            | Effect::ToolCancelled { .. }
-                            | Effect::InputTranscript { .. }
-                            | Effect::OutputTranscript { .. }
-                            | Effect::Warning { .. }
-                            | Effect::Closing { .. } => {}
-                        }
-                    }
-                }
-                Ok(Incoming::Closed(closed)) => {
-                    if let Some(err) = closed.into_error(session.is_live()) {
-                        return Err(WireError::Failed(err));
-                    }
-                    return Ok(());
-                }
-                Err(err) => return Err(err),
-            },
-            outbound = outgoing.recv(), if session.is_live() => {
-                if let Some(msg) = outbound {
-                    match msg {
-                        LiveVoiceOutbound::Commentary { event_id, content } => {
-                            match session.append_commentary(event_id, content) {
-                                Ok(checked) => send_event_or_cancel(&mut writer, &cancel, &checked).await?,
-                                Err(err) => tracing::warn!(error = %err, "dropped MOSS commentary frame"),
-                            }
-                        }
-                        LiveVoiceOutbound::ToolAnswer { call_id, output } => {
-                            match session.tool_output(&call_id, output) {
-                                Ok(Some(ev)) => send_event_or_cancel(&mut writer, &cancel, &ev).await?,
-                                Ok(None) => {}
-                                Err(err) => tracing::warn!(call_id = %call_id, error = %err, "dropped MOSS tool answer"),
-                            }
-                        }
-                    }
-                }
-            }
-            _ = tick.tick(), if session.is_live() => {
-                let is_muted = hooks.muted();
-                if let Some(ev) = session.set_mic(!is_muted) {
-                    send_event_or_cancel(&mut writer, &cancel, &ev).await?;
-                }
-                let mic_bytes = audio.microphone()?;
-                if !mic_bytes.is_empty() {
-                    hooks.on_mic_level(if is_muted { 0.0 } else { crate::audio::pcm16_rms_level(&mic_bytes) });
-                }
-                for tagged in session.push_mic(&mic_bytes) {
-                    send_binary_or_cancel(&mut writer, &cancel, tagged).await?;
-                }
-                let pos = played_base + pcm16_frames_duration(audio.completed(), output_rate);
-                for receipt in session.on_played(pos) {
-                    send_event_or_cancel(&mut writer, &cancel, &receipt).await?;
-                }
-            }
-        }
-    }
+    let handler = CallMossHandler {
+        audio: StopGuard(audio),
+        hooks,
+        output_rate: 48_000,
+        played_base: Duration::ZERO,
+        cur_played: Duration::ZERO,
+    };
+    run_moss_session(writer, reader, driver.setup, driver.cancel, Some(driver.outgoing), handler).await
 }
 
 #[cfg(test)]
@@ -533,10 +408,12 @@ mod tests {
         sent: bool,
         cap_frames: Option<u64>,
     }
-    impl Audio for SyntheticAudio {
+    impl Stoppable for SyntheticAudio {
         fn stop(&mut self) {
             self.probe.started.store(false, Ordering::SeqCst);
         }
+    }
+    impl Audio for SyntheticAudio {
         fn start(&mut self, output_sample_rate: u32) -> Result<(), String> {
             self.probe.sample_rate.store(u64::from(output_sample_rate), Ordering::SeqCst);
             self.probe.started.store(true, Ordering::SeqCst);

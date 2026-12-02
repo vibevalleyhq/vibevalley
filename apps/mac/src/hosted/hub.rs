@@ -55,40 +55,43 @@ pub(super) fn client_identity_for(view: &str, params: &Map<String, Value>) -> vi
     next_client_identity(kind, label)
 }
 
-struct FailedFeeds {
-    board: vibevalley_server::SliceFeed,
-    sessions: vibevalley_server::SliceFeed,
-    collab: vibevalley_server::SliceFeed,
-    inbox: vibevalley_server::SliceFeed,
-    ops: vibevalley_server::SliceFeed,
-    farm: vibevalley_server::SliceFeed,
+pub(super) struct SliceMap<T>([T; 6]);
+
+impl<T> SliceMap<T> {
+    const fn index(kind: vibevalley_protocol::SliceKind) -> usize {
+        use vibevalley_protocol::SliceKind;
+        match kind {
+            SliceKind::Board => 0,
+            SliceKind::Sessions => 1,
+            SliceKind::Collab => 2,
+            SliceKind::Inbox => 3,
+            SliceKind::Ops => 4,
+            SliceKind::Farm => 5,
+        }
+    }
+
+    pub(super) fn get(&self, kind: vibevalley_protocol::SliceKind) -> &T {
+        &self.0[Self::index(kind)]
+    }
+
+    pub(super) fn map<U>(self, mut f: impl FnMut(vibevalley_protocol::SliceKind, T) -> U) -> SliceMap<U> {
+        let mut iter = self.0.into_iter();
+        SliceMap(vibevalley_protocol::SliceKind::ALL.map(|kind| f(kind, iter.next().expect("SliceMap has 6 entries"))))
+    }
 }
 
-impl FailedFeeds {
-    fn new() -> Self {
-        use vibevalley_server::{SliceFeed, gateway::bridge::SliceKind};
-        let bundle = vibevalley_server::gateway::bridge::fake::empty_bundle(0);
-        Self {
-            board: SliceFeed::from_value(SliceKind::Board, bundle.board.seq, &bundle.board),
-            sessions: SliceFeed::from_value(SliceKind::Sessions, bundle.sessions.seq, &bundle.sessions),
-            collab: SliceFeed::from_value(SliceKind::Collab, bundle.collab.seq, &bundle.collab),
-            inbox: SliceFeed::from_value(SliceKind::Inbox, bundle.inbox.seq, &bundle.inbox),
-            ops: SliceFeed::from_value(SliceKind::Ops, bundle.ops.seq, &bundle.ops),
-            farm: SliceFeed::from_value(SliceKind::Farm, bundle.farm.seq, &bundle.farm),
-        }
-    }
-
-    fn feed(&self, slice: vibevalley_server::gateway::bridge::SliceKind) -> &vibevalley_server::SliceFeed {
-        use vibevalley_server::gateway::bridge::SliceKind;
-        match slice {
-            SliceKind::Board => &self.board,
-            SliceKind::Sessions => &self.sessions,
-            SliceKind::Collab => &self.collab,
-            SliceKind::Inbox => &self.inbox,
-            SliceKind::Ops => &self.ops,
-            SliceKind::Farm => &self.farm,
-        }
-    }
+pub(super) fn empty_slice_feeds() -> SliceMap<vibevalley_server::SliceFeed> {
+    use vibevalley_protocol::SliceKind;
+    use vibevalley_server::SliceFeed;
+    let bundle = vibevalley_server::gateway::bridge::fake::empty_bundle(0);
+    SliceMap([
+        SliceFeed::from_value(SliceKind::Board, bundle.board.seq, &bundle.board),
+        SliceFeed::from_value(SliceKind::Sessions, bundle.sessions.seq, &bundle.sessions),
+        SliceFeed::from_value(SliceKind::Collab, bundle.collab.seq, &bundle.collab),
+        SliceFeed::from_value(SliceKind::Inbox, bundle.inbox.seq, &bundle.inbox),
+        SliceFeed::from_value(SliceKind::Ops, bundle.ops.seq, &bundle.ops),
+        SliceFeed::from_value(SliceKind::Farm, bundle.farm.seq, &bundle.farm),
+    ])
 }
 
 /// Fallback server installed when embedded or remote server startup fails.
@@ -96,14 +99,14 @@ impl FailedFeeds {
 /// empty static slices so the desktop shell can render startup diagnostics.
 pub(super) struct FailedServer {
     reason: String,
-    feeds: FailedFeeds,
+    feeds: SliceMap<vibevalley_server::SliceFeed>,
 }
 
 impl FailedServer {
     pub(super) fn new(reason: impl Into<String>) -> Self {
         Self {
             reason: reason.into(),
-            feeds: FailedFeeds::new(),
+            feeds: empty_slice_feeds(),
         }
     }
 
@@ -128,11 +131,11 @@ impl vibevalley_server::gateway::bridge::Server for FailedServer {
     }
 
     fn slice_snapshot_json(&self, slice: vibevalley_server::gateway::bridge::SliceKind) -> Arc<str> {
-        self.feeds.feed(slice).snapshot_json()
+        self.feeds.get(slice).snapshot_json()
     }
 
     fn subscribe_slice(&self, slice: vibevalley_server::gateway::bridge::SliceKind) -> Option<vibevalley_server::SliceSubscription> {
-        Some(self.feeds.feed(slice).subscribe())
+        Some(self.feeds.get(slice).subscribe())
     }
 
     fn live(&self) -> tokio::sync::mpsc::Receiver<vibevalley_server::gateway::bridge::LiveEvent> {

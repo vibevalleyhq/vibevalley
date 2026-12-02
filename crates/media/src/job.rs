@@ -46,6 +46,31 @@ struct Stream {
     rx: Option<tokio::sync::mpsc::Receiver<Value>>,
 }
 
+struct AssetFetchSpec<'a> {
+    url: &'a str,
+    allowed_mimes: &'a [&'a str],
+    timeout: Duration,
+    max_bytes: usize,
+    require_exact_size: bool,
+    stop: &'a Stop,
+}
+
+pub(super) struct VendorStream<E> {
+    pub(super) rx: tokio::sync::mpsc::Receiver<E>,
+    task: tokio::task::JoinHandle<Result<(), vendor::StreamError>>,
+}
+
+impl<E> VendorStream<E> {
+    pub(super) async fn finish(self, mine_error: bool) -> Result<(), vendor::StreamError> {
+        drop(self.rx);
+        match self.task.await {
+            Ok(res) if !mine_error => res,
+            Ok(_) => Err(vendor::StreamError::Mine("stream error".into())),
+            Err(_) => Err(vendor::StreamError::Mine("join error".into())),
+        }
+    }
+}
+
 struct KindSemaphores {
     image: Arc<Semaphore>,
     speech: Arc<Semaphore>,
@@ -680,8 +705,12 @@ impl Media {
         }
     }
 
-    async fn fetch_image_async(&self, url: &str, width: i64, height: i64, id: &str, stop: &Stop) -> Result<Kept, String> {
-        let parsed = url::Url::parse(url).map_err(|e| e.to_string())?;
+    async fn fetch_public_asset<T, F>(&self, spec: AssetFetchSpec<'_>, validate: F) -> Result<(String, T), String>
+    where
+        T: Send + 'static,
+        F: FnOnce(Vec<u8>, &str) -> Result<T, String> + Send + 'static,
+    {
+        let parsed = url::Url::parse(spec.url).map_err(|e| e.to_string())?;
         if !public_https(&parsed) {
             return Err("not a public https address".into());
         }
@@ -691,29 +720,63 @@ impl Media {
             .fetch_async(
                 Request {
                     method: "GET",
-                    url: url.into(),
-                    headers: vec![("accept".into(), "image/png".into())],
+                    url: spec.url.into(),
+                    headers: vec![("accept".into(), spec.allowed_mimes.join(", "))],
                     body: None,
-                    timeout: Duration::from_secs(60),
+                    timeout: spec.timeout,
                 },
-                stop.token(),
+                spec.stop.token(),
             )
             .await
             .map_err(|e| format!("{e:?}"))?;
         let kind = response.media_type();
-        if response.status != 200 || kind != "image/png" {
+        if response.status != 200 || !spec.allowed_mimes.contains(&kind.as_str()) {
             return Err(format!("{} {kind}", response.status));
         }
-        let stop_read = stop.clone();
-        let bytes = spawn_blocking(move || {
-            let bytes = vendor::read_max(&mut response.body, ATTACHMENT_MAX, Some(&stop_read)).map_err(|e| format!("{e:?}"))?;
-            if !super::png::valid(&bytes, width, height) {
-                return Err("not the image asked for".to_string());
+        let declared: Option<usize> = if spec.require_exact_size {
+            let d = response.header("content-length").and_then(|l| l.parse().ok());
+            if d.is_some_and(|n| n == 0 || n > spec.max_bytes) {
+                return Err("declared size".into());
             }
-            Ok(bytes)
+            d
+        } else {
+            None
+        };
+        let stop_read = spec.stop.clone();
+        let kind_check = kind.clone();
+        let max_bytes = spec.max_bytes;
+        let require_exact_size = spec.require_exact_size;
+        let validated = spawn_blocking(move || -> Result<T, String> {
+            let bytes = vendor::read_max(&mut response.body, max_bytes, Some(&stop_read)).map_err(|e| format!("{e:?}"))?;
+            if require_exact_size && (declared.is_some_and(|n| n != bytes.len()) || bytes.is_empty()) {
+                return Err("size".into());
+            }
+            validate(bytes, &kind_check)
         })
         .await
         .map_err(|e| e.to_string())??;
+        Ok((kind, validated))
+    }
+
+    async fn fetch_image_async(&self, url: &str, width: i64, height: i64, id: &str, stop: &Stop) -> Result<Kept, String> {
+        let (_, bytes) = self
+            .fetch_public_asset(
+                AssetFetchSpec {
+                    url,
+                    allowed_mimes: &["image/png"],
+                    timeout: Duration::from_secs(60),
+                    max_bytes: ATTACHMENT_MAX,
+                    require_exact_size: false,
+                    stop,
+                },
+                move |bytes, _| {
+                    if !super::png::valid(&bytes, width, height) {
+                        return Err("not the image asked for".to_string());
+                    }
+                    Ok(bytes)
+                },
+            )
+            .await?;
         self.host
             .keep_attachment(bytes, format!("moss-{id}.png"), "image/png".to_string())
             .await
@@ -722,46 +785,23 @@ impl Media {
     }
 
     async fn fetch_audio_async(&self, url: &str, format: MediaAudioFormat, id: &str, stop: &Stop) -> Result<Kept, String> {
-        let parsed = url::Url::parse(url).map_err(|e| e.to_string())?;
-        if !public_https(&parsed) {
-            return Err("not a public https address".into());
-        }
         let types = vendor::audio_mimes(format.as_str());
-        let mut response = self
-            .download
-            .clone()
-            .fetch_async(
-                Request {
-                    method: "GET",
-                    url: url.into(),
-                    headers: vec![("accept".into(), types.join(", "))],
-                    body: None,
+        let (kind, (bytes, facts)) = self
+            .fetch_public_asset(
+                AssetFetchSpec {
+                    url,
+                    allowed_mimes: types,
                     timeout: DOWNLOAD_TIME,
+                    max_bytes: RESULT_MAX,
+                    require_exact_size: true,
+                    stop,
                 },
-                stop.token(),
+                |bytes, kind_check| {
+                    let facts = super::validate::audio_facts(bytes.clone(), kind_check).map_err(|e| e.message)?;
+                    Ok((bytes, facts))
+                },
             )
-            .await
-            .map_err(|e| format!("{e:?}"))?;
-        let kind = response.media_type();
-        if response.status != 200 || !types.contains(&kind.as_str()) {
-            return Err(format!("{} {kind}", response.status));
-        }
-        let declared: Option<usize> = response.header("content-length").and_then(|l| l.parse().ok());
-        if declared.is_some_and(|n| n == 0 || n > RESULT_MAX) {
-            return Err("declared size".into());
-        }
-        let stop_read = stop.clone();
-        let kind_check = kind.clone();
-        let (bytes, facts) = spawn_blocking(move || -> Result<(Vec<u8>, super::validate::AudioFacts), String> {
-            let bytes = vendor::read_max(&mut response.body, RESULT_MAX, Some(&stop_read)).map_err(|e| format!("{e:?}"))?;
-            if declared.is_some_and(|n| n != bytes.len()) || bytes.is_empty() {
-                return Err("size".into());
-            }
-            let facts = super::validate::audio_facts(bytes.clone(), &kind_check).map_err(|e| e.message)?;
-            Ok((bytes, facts))
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+            .await?;
         let name = format!("moss-{id}.{}", format.as_str());
         let metadata = MediaAudioMetadata {
             source: MediaAudioMetadataSource::File,
@@ -834,6 +874,23 @@ impl Media {
         }
     }
 
+    pub(super) async fn record_remote_task(&self, id: &str, task: String) {
+        let _ = self
+            .change_async(id, &[Phase::Generating, Phase::Canceled], |r| r.remote_task = Some(task))
+            .await;
+    }
+
+    pub(super) fn spawn_vendor_stream<E, P, PFut>(&self, task_name: &'static str, produce: P) -> VendorStream<E>
+    where
+        E: Send + 'static,
+        P: FnOnce(tokio::sync::mpsc::Sender<E>) -> PFut + Send + 'static,
+        PFut: std::future::Future<Output = Result<(), vendor::StreamError>> + Send + 'static,
+    {
+        let (tx, rx) = tokio::sync::mpsc::channel::<E>(32);
+        let task = self.host.task_group().spawn_named(task_name, produce(tx));
+        VendorStream { rx, task }
+    }
+
     async fn receive_async(self: &Arc<Self>, id: &str, account: &Account, body: &MossBody, stop: &Stop) {
         let mut pcm: Vec<u8> = Vec::new();
         let mut pending: Vec<u8> = Vec::new();
@@ -842,23 +899,17 @@ impl Media {
         let mut usage: Option<vibevalley_protocol::MediaAudioUsage> = None;
         let mut duration: Option<f64> = None;
         let mut complete = false;
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<vendor::SpeechEvent>(32);
         let moss = self.moss.clone();
         let key = account.key.clone();
         let body = body.clone();
         let stop_stream = stop.clone();
-        let stream_task = self
-            .host
-            .task_group()
-            .spawn_named("media.speech.stream", async move { moss.speech_stream(&key, &body, &stop_stream, tx).await });
+        let mut stream = self.spawn_vendor_stream("media.speech.stream", move |tx| async move {
+            moss.speech_stream(&key, &body, &stop_stream, tx).await
+        });
         let mut mine_error = false;
-        while let Some(event) = rx.recv().await {
+        while let Some(event) = stream.rx.recv().await {
             match event {
-                vendor::SpeechEvent::TaskCreated(task) => {
-                    let _ = self
-                        .change_async(id, &[Phase::Generating, Phase::Canceled], |r| r.remote_task = Some(task))
-                        .await;
-                }
+                vendor::SpeechEvent::TaskCreated(task) => self.record_remote_task(id, task).await,
                 vendor::SpeechEvent::Created {
                     sample_rate,
                     channels,
@@ -902,12 +953,7 @@ impl Media {
                 }
             }
         }
-        drop(rx);
-        let streamed = match stream_task.await {
-            Ok(res) if !mine_error => res,
-            Ok(_) => Err(vendor::StreamError::Mine("stream error".into())),
-            Err(_) => Err(vendor::StreamError::Mine("join error".into())),
-        };
+        let streamed = stream.finish(mine_error).await;
         let saved = match format {
             Some((rate, channels)) => Some(self.keep_stream_async(id, &pcm, rate, channels, complete, duration).await),
             None => None,

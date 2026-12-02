@@ -139,6 +139,23 @@ pub(super) fn text(s: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text(s.to_string())]
 }
 
+/// Per-session runtime state consolidated into a single slot table so lifecycle
+/// insertion and dismissal cannot drift across separate locks.
+#[derive(Default)]
+pub(super) struct SessionRuntimeSlot {
+    pub extra: SessionExtra,
+    pub workspace: Option<super::workspace::WorkspaceState>,
+    pub issue_id: Option<String>,
+    pub helper_mode: Option<RunMode>,
+    pub cwd: Option<String>,
+}
+
+/// Execution policy mode distinguishing primary mutable issue turns from isolated readonly helpers.
+enum TurnMode {
+    Standard,
+    ReadOnly(RunMode),
+}
+
 #[derive(Clone)]
 pub struct SessionEngine(pub(super) Arc<Inner>);
 
@@ -154,19 +171,13 @@ pub(super) struct Inner {
     doing_events: broadcast::Sender<(String, Millis, Doing)>,
     permission_events: broadcast::Sender<PermissionEvent>,
     pub(super) live: SessionGenerationTable<Arc<dyn vibevalley_oar::Session>>,
-    pub(super) extras: Mutex<HashMap<String, SessionExtra>>,
+    pub(super) slots: Mutex<HashMap<String, SessionRuntimeSlot>>,
     door: DoorRegistry,
     rounds: OnceLock<Box<dyn Rounds>>,
     pub(super) recovering: Mutex<Vec<String>>,
     pub(super) listeners: Mutex<Vec<super::news::Listener>>,
     /// Held while a direct talk finds or hires its session.
     pub talking: AsyncMutex<()>,
-    pub(super) workspaces: Mutex<HashMap<String, super::workspace::WorkspaceState>>,
-    /// Per-session issue attribution seeded on boot and updated on dispatch.
-    pub(super) issue_ids: Mutex<HashMap<String, String>>,
-    pub(super) helper_modes: Mutex<HashMap<String, RunMode>>,
-    /// Cached `cwd` for live sessions so high-frequency step recording avoids SQLite reads.
-    pub(super) cwds: Mutex<HashMap<String, String>>,
 }
 
 impl SessionEngine {
@@ -185,21 +196,23 @@ impl SessionEngine {
             host.session_issue_bootstrap(),
         )
         .map_err(RuntimeError::Store)?;
-        let mut workspaces = HashMap::new();
-        for (id, cfg) in configs {
-            workspaces.insert(
-                id,
-                super::workspace::WorkspaceState {
-                    meta: cfg.into(),
-                    ..Default::default()
-                },
-            );
+        let mut slots: HashMap<String, SessionRuntimeSlot> = HashMap::new();
+        for (id, extra) in extras {
+            slots.entry(id).or_default().extra = extra;
         }
-        let mut helper_modes = HashMap::new();
+        for (id, cfg) in configs {
+            slots.entry(id).or_default().workspace = Some(super::workspace::WorkspaceState {
+                meta: cfg.into(),
+                ..Default::default()
+            });
+        }
         for (id, tag) in mode_tags {
             if let Some(mode) = RunMode::from_doc_tag(&tag) {
-                helper_modes.insert(id, mode);
+                slots.entry(id).or_default().helper_mode = Some(mode);
             }
+        }
+        for (id, issue_id) in issue_ids {
+            slots.entry(id).or_default().issue_id = Some(issue_id);
         }
         let (events, _) = broadcast::channel(256);
         let (doing_events, _) = broadcast::channel(512);
@@ -216,16 +229,12 @@ impl SessionEngine {
             doing_events,
             permission_events,
             live: SessionGenerationTable::new(),
-            extras: Mutex::new(extras),
+            slots: Mutex::new(slots),
             door: DoorRegistry::default(),
             rounds: OnceLock::new(),
             listeners: Mutex::new(Vec::new()),
             recovering: Default::default(),
             talking: AsyncMutex::new(()),
-            workspaces: Mutex::new(workspaces),
-            issue_ids: Mutex::new(issue_ids),
-            helper_modes: Mutex::new(helper_modes),
-            cwds: Mutex::new(HashMap::new()),
         })))
     }
 
@@ -356,12 +365,12 @@ impl SessionEngine {
     }
 
     pub(super) async fn session_cwd_async(&self, id: &str) -> String {
-        if let Some(cwd) = self.0.cwds.lock().get(id).cloned() {
+        if let Some(cwd) = self.0.slots.lock().get(id).and_then(|s| s.cwd.clone()) {
             return cwd;
         }
         let cwd = self.session_async(id).await.and_then(|s| s.cwd).unwrap_or_default();
         if self.is_live(id) {
-            self.0.cwds.lock().insert(id.to_owned(), cwd.clone());
+            self.0.slots.lock().entry(id.to_owned()).or_default().cwd = Some(cwd.clone());
         }
         cwd
     }
@@ -484,14 +493,14 @@ impl SessionEngine {
     }
 
     pub(super) fn extra(&self, session: &str) -> SessionExtra {
-        self.0.extras.lock().get(session).cloned().unwrap_or_default()
+        self.0.slots.lock().get(session).map(|s| s.extra.clone()).unwrap_or_default()
     }
 
     pub(super) async fn set_extra_async(&self, session: &str, change: impl FnOnce(&mut SessionExtra)) -> Result<()> {
         let _guard = self.0.extra_lock.lock().await;
         let extra = {
-            let mut extras = self.0.extras.lock();
-            let extra = extras.entry(session.to_string()).or_default();
+            let mut slots = self.0.slots.lock();
+            let extra = &mut slots.entry(session.to_string()).or_default().extra;
             change(extra);
             extra.clone()
         };
@@ -519,25 +528,25 @@ impl SessionEngine {
 
     /// Resolves the issue ID attached to `session_id` (worker, drafting, or readonly helper).
     pub async fn session_issue_id_async(&self, session_id: &str) -> Option<String> {
-        if let Some(id) = self.0.issue_ids.lock().get(session_id).cloned() {
+        if let Some(id) = self.0.slots.lock().get(session_id).and_then(|s| s.issue_id.clone()) {
             return Some(id);
         }
         let found = self.0.host.issue_id_for_session(session_id).await.ok().flatten();
         if let Some(ref id) = found {
-            self.0.issue_ids.lock().insert(session_id.to_owned(), id.clone());
+            self.0.slots.lock().entry(session_id.to_owned()).or_default().issue_id = Some(id.clone());
         }
         found
     }
 
     /// Resolves the execution mode of `session`, consulting persisted helper-mode metadata before issue fallback.
     pub async fn helper_mode_async(&self, session: &Session, issue: Option<&Issue>) -> RunMode {
-        if let Some(mode) = self.0.helper_modes.lock().get(&session.id).copied() {
+        if let Some(mode) = self.0.slots.lock().get(&session.id).and_then(|s| s.helper_mode) {
             return mode;
         }
         if let Ok(Some(tag)) = self.0.host.session_helper_mode(&session.id).await
             && let Some(mode) = RunMode::from_doc_tag(&tag)
         {
-            self.0.helper_modes.lock().insert(session.id.clone(), mode);
+            self.0.slots.lock().entry(session.id.clone()).or_default().helper_mode = Some(mode);
             return mode;
         }
         RunMode::from_session_issue(session, issue)
@@ -545,53 +554,20 @@ impl SessionEngine {
 
     /// A new session on an issue, its agent opened and its first prompt sent.
     pub async fn hire_async(&self, h: Hire<'_>) -> Result<String> {
-        let number = {
-            let _write = self.0.write_lock.lock().await;
-            self.0.host.next_seq("session", 0).await.map_err(RuntimeError::Store)?
-        };
-        let id = format!("w{number}");
-        let cwd_clean = h.cwd.filter(|p| !p.as_os_str().is_empty());
-        let policy = if h.issue.repo.is_some() || cwd_clean.is_some() {
-            ExecutionPolicy::DirectCwd {
-                repo: h.issue.repo.clone(),
-                permission_mode: SessionPermissionMode::Bypass,
-            }
-        } else {
-            ExecutionPolicy::SandboxDir
-        };
-        let mut session = Session::new(
-            &id,
-            vibevalley_protocol::SessionController::IssueBoard,
-            h.name,
-            h.drive.runtime_id.clone(),
-            policy,
-            self.0.host.now(),
-        );
-        session.profile = (!h.drive.agent.is_empty()).then(|| h.drive.agent.clone());
-        session.machine = (!h.drive.is_local).then(|| h.drive.machine_id.clone());
-        session.brief = h.brief;
-        session.cwd = cwd_clean.map(|p| p.to_string_lossy().into_owned());
-        self.0.issue_ids.lock().insert(id.clone(), h.issue.id.clone());
-        if h.drafting {
-            self.0.helper_modes.lock().insert(id.clone(), RunMode::Drafting);
-        }
-        let tx_hook = h.on_start.map(|f| f(&id));
-        let started = self.start_with_hook_async(h.drive, session, h.issue, h.prompt, false, h.trigger, tx_hook).await;
-        if started.is_err() {
-            self.0.issue_ids.lock().remove(&id);
-            if h.drafting {
-                self.0.helper_modes.lock().remove(&id);
-            }
-            self.0.extras.lock().remove(&id);
-        }
-        started
+        self.hire_with_mode(h, TurnMode::Standard).await
     }
 
     /// Dispatches an isolated readonly helper session (`ReadOnlyReview` or `ReadOnlyCollaborator`)
     /// bound to an issue without mutating primary assignments.
     pub async fn hire_readonly_async(&self, h: Hire<'_>, mode: RunMode) -> Result<String> {
-        if !matches!(mode, RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator) {
-            return Err(RuntimeError::Other(format!("expected readonly helper mode, got {}", mode.label_zh())));
+        self.hire_with_mode(h, TurnMode::ReadOnly(mode)).await
+    }
+
+    async fn hire_with_mode(&self, h: Hire<'_>, mode: TurnMode) -> Result<String> {
+        if let TurnMode::ReadOnly(m) = mode
+            && !matches!(m, RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator)
+        {
+            return Err(RuntimeError::Other(format!("expected readonly helper mode, got {}", m.label_zh())));
         }
         let number = {
             let _write = self.0.write_lock.lock().await;
@@ -599,9 +575,26 @@ impl SessionEngine {
         };
         let id = format!("w{number}");
         let cwd_clean = h.cwd.filter(|p| !p.as_os_str().is_empty());
-        let policy = ExecutionPolicy::DirectCwd {
-            repo: h.issue.repo.clone(),
-            permission_mode: SessionPermissionMode::ReadOnly,
+        let (policy, helper_mode, tx_hook) = match mode {
+            TurnMode::Standard => {
+                let policy = if h.issue.repo.is_some() || cwd_clean.is_some() {
+                    ExecutionPolicy::DirectCwd {
+                        repo: h.issue.repo.clone(),
+                        permission_mode: SessionPermissionMode::Bypass,
+                    }
+                } else {
+                    ExecutionPolicy::SandboxDir
+                };
+                (policy, h.drafting.then_some(RunMode::Drafting), h.on_start.map(|f| f(&id)))
+            }
+            TurnMode::ReadOnly(m) => (
+                ExecutionPolicy::DirectCwd {
+                    repo: h.issue.repo.clone(),
+                    permission_mode: SessionPermissionMode::ReadOnly,
+                },
+                Some(m),
+                None,
+            ),
         };
         let mut session = Session::new(
             &id,
@@ -615,13 +608,15 @@ impl SessionEngine {
         session.machine = (!h.drive.is_local).then(|| h.drive.machine_id.clone());
         session.brief = h.brief;
         session.cwd = cwd_clean.map(|p| p.to_string_lossy().into_owned());
-        self.0.issue_ids.lock().insert(id.clone(), h.issue.id.clone());
-        self.0.helper_modes.lock().insert(id.clone(), mode);
-        let started = self.start_with_hook_async(h.drive, session, h.issue, h.prompt, false, h.trigger, None).await;
+        {
+            let mut slots = self.0.slots.lock();
+            let slot = slots.entry(id.clone()).or_default();
+            slot.issue_id = Some(h.issue.id.clone());
+            slot.helper_mode = helper_mode;
+        }
+        let started = self.start_with_hook_async(h.drive, session, h.issue, h.prompt, false, h.trigger, tx_hook).await;
         if started.is_err() {
-            self.0.issue_ids.lock().remove(&id);
-            self.0.helper_modes.lock().remove(&id);
-            self.0.extras.lock().remove(&id);
+            self.0.slots.lock().remove(&id);
         }
         started
     }
@@ -655,7 +650,7 @@ impl SessionEngine {
         tx_hook: Option<Box<dyn AtomicTxHook>>,
     ) -> Result<(String, String)> {
         let _ = tokio::fs::remove_file(self.report_path(&session.id)).await;
-        self.0.issue_ids.lock().insert(session.id.clone(), issue.id.clone());
+        self.0.slots.lock().entry(session.id.clone()).or_default().issue_id = Some(issue.id.clone());
         let is_remote = !drive.is_local;
         let (agent, prompt) = self.open_for_async(drive, &session, issue, prompt, resume).await?;
         session.phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
@@ -852,8 +847,8 @@ impl SessionEngine {
     pub async fn go_live_async(&self, agent: Arc<dyn vibevalley_oar::Session>, session: Session, tx_hook: Option<Box<dyn AtomicTxHook>>) -> Result<()> {
         let events = agent.events_with_history();
         let extra = {
-            let mut extras = self.0.extras.lock();
-            let entry = extras.entry(session.id.clone()).or_default();
+            let mut slots = self.0.slots.lock();
+            let entry = &mut slots.entry(session.id.clone()).or_default().extra;
             entry.agent_session = agent.resume_id();
             entry.clone()
         };
@@ -881,9 +876,11 @@ impl SessionEngine {
             let at = self.0.host.now();
             let s = session.clone();
             let e = extra.clone();
-            let helper_mode = self.0.helper_modes.lock().get(&id).copied();
+            let (helper_mode, helper_issue_id) = {
+                let slots = self.0.slots.lock();
+                slots.get(&id).map(|s| (s.helper_mode, s.issue_id.clone())).unwrap_or((None, None))
+            };
             let helper_tag = helper_mode.and_then(|m| m.as_doc_tag()).map(str::to_owned);
-            let helper_issue_id = self.0.issue_ids.lock().get(&id).cloned();
             let link_readonly_helper = matches!(helper_mode, Some(RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator))
                 .then_some(helper_issue_id)
                 .flatten();
@@ -911,7 +908,7 @@ impl SessionEngine {
             };
             self.0.host.mark_dirty(written_dirty);
         }
-        self.0.cwds.lock().insert(id.clone(), session.cwd.clone().unwrap_or_default());
+        self.0.slots.lock().entry(id.clone()).or_default().cwd = Some(session.cwd.clone().unwrap_or_default());
         self.0.door.finish_opening(&id);
         self.emit_lifecycle(SessionLifecycleEvent::Changed(Box::new(session)));
         if let Some(before) = previous {
@@ -986,8 +983,36 @@ impl SessionEngine {
         on_live_turn: Option<Box<dyn AtomicTxHook>>,
         on_reopen: Option<Box<dyn AtomicTxHook>>,
     ) -> Result<(String, String)> {
-        let agent = self.0.live.get(&session.id);
-        match agent {
+        self.run_round(issue, session, words, again, trigger, heard, on_live_turn, on_reopen).await
+    }
+
+    /// Runs another turn on an existing readonly collaborator/reviewer session without mutating the bound issue.
+    pub async fn next_readonly_round_async(
+        &self,
+        issue: &Issue,
+        session: &Session,
+        words: String,
+        again: impl FnOnce(&str) -> String,
+        trigger: RunTrigger,
+    ) -> Result<String> {
+        self.run_round(issue, session, words, again, trigger, Vec::new(), None, None)
+            .await
+            .map(|(sid, _)| sid)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn run_round(
+        &self,
+        issue: &Issue,
+        session: &Session,
+        words: String,
+        again: impl FnOnce(&str) -> String,
+        trigger: RunTrigger,
+        heard: Vec<String>,
+        on_live_turn: Option<Box<dyn AtomicTxHook>>,
+        on_reopen: Option<Box<dyn AtomicTxHook>>,
+    ) -> Result<(String, String)> {
+        match self.0.live.get(&session.id) {
             Some(agent) => {
                 let _ = tokio::fs::remove_file(self.report_path(&session.id)).await;
                 // Working from now, not from when the pump reads the turn's
@@ -1050,42 +1075,6 @@ impl SessionEngine {
                 self.start_with_hook_with_heard_async(drive, session.clone(), issue, prompt, resume, trigger, heard, on_reopen)
                     .await
             }
-        }
-    }
-
-    /// Runs another turn on an existing readonly collaborator/reviewer session without mutating the bound issue.
-    pub async fn next_readonly_round_async(
-        &self,
-        issue: &Issue,
-        session: &Session,
-        words: String,
-        again: impl FnOnce(&str) -> String,
-        trigger: RunTrigger,
-    ) -> Result<String> {
-        if let Some(agent) = self.0.live.get(&session.id) {
-            let _ = tokio::fs::remove_file(self.report_path(&session.id)).await;
-            let phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
-            let mut updated_session = session.clone();
-            updated_session.phase = phase.clone();
-            self.persist_session_update_async(&updated_session).await?;
-            let run = self.begin_run_async(&session.id, trigger).await?;
-            let words = self.with_recall_async(session, words).await;
-            self.record_async(
-                &session.id,
-                Step::Asked {
-                    text: words.clone(),
-                    attachments: vec![],
-                    send_key: None,
-                },
-            )
-            .await;
-            Self::prompt_run_async(&agent, session.machine.is_some(), &run, &words).await?;
-            Ok(session.id.clone())
-        } else {
-            let drive = self.0.drivers.drive(session.profile_id().filter(|a| !a.is_empty()), issue).await?;
-            let resume = drive.runtime.capabilities().resume && self.extra(&session.id).agent_session.is_some();
-            let prompt = if resume { words } else { again(&words) };
-            self.start_with_hook_async(drive, session.clone(), issue, prompt, resume, trigger, None).await
         }
     }
 
@@ -1168,7 +1157,7 @@ impl SessionEngine {
             }),
         );
         if self.is_live(&session.id) {
-            self.0.cwds.lock().insert(session.id.clone(), session.cwd.clone().unwrap_or_default());
+            self.0.slots.lock().entry(session.id.clone()).or_default().cwd = Some(session.cwd.clone().unwrap_or_default());
         }
         self.0.host.mark_dirty(written_dirty);
         self.emit_lifecycle(SessionLifecycleEvent::Changed(Box::new(session.clone())));
@@ -1217,11 +1206,7 @@ impl SessionEngine {
         } else {
             self.0.host.session_remove_extra(session_id).await.map_err(RuntimeError::Store)?;
         }
-        self.0.extras.lock().remove(session_id);
-        self.0.issue_ids.lock().remove(session_id);
-        self.0.helper_modes.lock().remove(session_id);
-        self.0.cwds.lock().remove(session_id);
-        self.remove_workspace_meta(session_id);
+        self.0.slots.lock().remove(session_id);
         if let Some(tr) = &self.0.trajectory {
             tr.finish_async(session_id).await;
         }
@@ -1299,8 +1284,10 @@ impl SessionEngine {
                 } else {
                     self.on_workspace_pump_exited_async(&session_id).await;
                 }
-                if !self.is_live(&session_id) {
-                    self.0.cwds.lock().remove(&session_id);
+                if !self.is_live(&session_id)
+                    && let Some(slot) = self.0.slots.lock().get_mut(&session_id)
+                {
+                    slot.cwd = None;
                 }
             }
         }
@@ -1661,10 +1648,10 @@ impl SessionEngine {
 
     pub async fn finish_run_record_async(&self, session_id: &str, run_id: Option<&str>, outcome: Outcome) {
         if let Some(id) = run_id {
-            if let Some(extra) = self.0.extras.lock().get_mut(session_id)
-                && extra.run.as_deref() == Some(id)
+            if let Some(slot) = self.0.slots.lock().get_mut(session_id)
+                && slot.extra.run.as_deref() == Some(id)
             {
-                extra.run = None;
+                slot.extra.run = None;
             }
             self.record_async(session_id, Step::RunEnded { run: id.to_owned(), outcome }).await;
         }
