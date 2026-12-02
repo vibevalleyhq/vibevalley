@@ -6,18 +6,23 @@ import { issueId, noteId } from "@vibevalley/protocol/schema";
 import { Icon } from "../../../design/Icon";
 import { Pressable } from "../../../design/layout";
 import { Dot } from "../../../design/Tag";
-import {
-  estimateInlineRichTextOffset,
-  type InlineSegment,
-  type InlineStyleKind,
-  parseInlineLinkSegments,
-  parseInlineMarkdownRuns,
-  resolveIssueRef,
-} from "./docOps";
+import type { VvInlineMark } from "../../../infra/rich";
+import { estimateInlineRichTextOffset, type InlineSegment, resolveIssueRef } from "./docOps";
+import { parseDocInlineSpans } from "./richInlineCodec";
+import { RICH_INLINE_MARK_CLASSES } from "./RichInlineRead";
 
 type InlineDisplayItem =
   | { readonly kind: "text"; readonly value: string }
   | { readonly kind: "pill"; readonly segment: Exclude<InlineSegment, { readonly kind: "text" }>; readonly trailingPunct: string };
+
+type InlineRenderedItem =
+  | { readonly kind: "text"; readonly value: string; readonly marks: readonly VvInlineMark[] }
+  | {
+      readonly kind: "pill";
+      readonly segment: Exclude<InlineSegment, { readonly kind: "text" }>;
+      readonly marks: readonly VvInlineMark[];
+      readonly trailingPunct: string;
+    };
 
 const ENTITY_REF_PILL_CLASS =
   "min-w-0 max-w-full flex-row items-center gap-1 overflow-hidden rounded-sm border border-line bg-side px-1.5 py-px hover:border-faint hover:bg-hover";
@@ -53,6 +58,57 @@ export function groupInlineDisplayRuns(segments: readonly InlineSegment[]): read
   return out;
 }
 
+/** Parses inline text through Rust `VvCore.parseInlineSpans` (with headless fallback) and attaches trailing punctuation to pills. */
+export function buildInlineRenderedItems(text: string): readonly InlineRenderedItem[] {
+  if (!text) return [];
+  const raw: InlineRenderedItem[] = [];
+  for (const span of parseDocInlineSpans(text)) {
+    if (span.kind === "hardBreak") {
+      raw.push({ kind: "text", value: "\n", marks: [] });
+      continue;
+    }
+    if (span.kind === "ref" && span.target != null) {
+      const t = span.target;
+      if (t.kind === "note") {
+        raw.push({ kind: "pill", segment: { kind: "note", id: t.id, label: t.label || t.id, embed: t.embed }, marks: span.marks, trailingPunct: "" });
+      } else if (t.kind === "issue") {
+        raw.push({ kind: "pill", segment: { kind: "issue", id: t.id, label: t.label || `#${t.id}`, embed: t.embed }, marks: span.marks, trailingPunct: "" });
+      } else if (t.kind === "issueNumber") {
+        raw.push({ kind: "pill", segment: { kind: "issueNumber", number: Number.parseInt(t.id, 10) }, marks: span.marks, trailingPunct: "" });
+      } else {
+        raw.push({ kind: "text", value: t.raw, marks: span.marks });
+      }
+      continue;
+    }
+    if (span.kind === "text" && typeof span.text === "string" && span.text.length > 0) {
+      raw.push({ kind: "text", value: span.text, marks: span.marks });
+    }
+  }
+
+  const out: InlineRenderedItem[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (item === undefined) continue;
+    if (item.kind === "text") {
+      out.push(item);
+      continue;
+    }
+    const next = raw[i + 1];
+    if (next !== undefined && next.kind === "text" && next.marks.length === 0) {
+      const m = TRAILING_PUNCT_RE.exec(next.value);
+      if (m?.[1] !== undefined && m[1].length > 0) {
+        const rest = next.value.slice(m[1].length);
+        out.push({ ...item, trailingPunct: m[1] });
+        if (rest.length > 0) out.push({ kind: "text", value: rest, marks: [] });
+        i += 1;
+        continue;
+      }
+    }
+    out.push(item);
+  }
+  return out;
+}
+
 interface InlineRichTextProps {
   readonly text: string;
   readonly placeholder?: string | undefined;
@@ -67,23 +123,36 @@ interface InlineRichTextProps {
   readonly testID?: string | undefined;
 }
 
-function styleRunClass(kind: InlineStyleKind, baseSizeClass: string, toneClass: string): string {
-  switch (kind) {
-    case "bold":
-      return `leading-6 font-semibold ${toneClass} ${baseSizeClass}`;
-    case "italic":
-      return `leading-6 italic ${toneClass} ${baseSizeClass}`;
-    case "strike":
-      return `leading-6 text-muted line-through ${baseSizeClass}`;
-    case "code":
-      return "mx-0.5 rounded-xs bg-side px-1 py-px font-mono text-xs leading-5 text-ink";
-    case "plain":
-      return `leading-6 ${toneClass} ${baseSizeClass}`;
+function spanMarksClass(marks: readonly VvInlineMark[], baseSizeClass: string, toneClass: string): string {
+  const classes: string[] = [];
+  let hasCode = false;
+  let hasLink = false;
+  let hasStrike = false;
+  for (const m of marks) {
+    if (m.kind === "code") {
+      hasCode = true;
+      classes.push(RICH_INLINE_MARK_CLASSES.code);
+    } else if (m.kind === "link") {
+      hasLink = true;
+      classes.push(RICH_INLINE_MARK_CLASSES.link);
+    } else if (m.kind === "bold") {
+      classes.push(RICH_INLINE_MARK_CLASSES.bold);
+    } else if (m.kind === "italic") {
+      classes.push(RICH_INLINE_MARK_CLASSES.italic);
+    } else if (m.kind === "strike") {
+      hasStrike = true;
+      classes.push(RICH_INLINE_MARK_CLASSES.strike);
+    }
   }
+  if (hasCode) {
+    return ["mx-0.5 leading-5", ...classes].join(" ");
+  }
+  const resolvedTone = hasLink ? "" : hasStrike ? "text-muted" : toneClass;
+  return ["leading-6", resolvedTone, baseSizeClass, ...classes].filter(Boolean).join(" ");
 }
 
 export function InlineRichText(props: InlineRichTextProps) {
-  const runs = computed(() => groupInlineDisplayRuns(parseInlineLinkSegments(props.text)));
+  const items = computed(() => buildInlineRenderedItems(props.text));
   const notesById = computed(() => new Map(props.notes.map((n) => [n.id, n])));
   const noteTitlesByRawId = computed(() => new Map<string, string>(props.notes.map((n) => [String(n.id), n.title])));
   let lastWidth = 620;
@@ -128,19 +197,19 @@ export function InlineRichText(props: InlineRichTextProps) {
         onPress={props.onPressText ? (e) => handlePressContainer(e) : undefined}
         class={`min-h-6 w-full flex-row flex-wrap items-center gap-y-0.5 ${props.containerClass ?? "px-1"}`}
       >
-        <Each of={runs()} key={(_, idx) => String(idx)}>
-          {(run) => (
+        <Each of={items()} key={(_, idx) => String(idx)}>
+          {(item) => (
             <If
-              when={run().kind === "text"}
+              when={item().kind === "text"}
               else={
-                <If when={run().kind === "pill" ? run() : undefined}>
-                  {(pillRun) => {
+                <If when={item().kind === "pill" ? item() : undefined}>
+                  {(pillItem) => {
                     const seg = () => {
-                      const r = pillRun();
+                      const r = pillItem();
                       return r.kind === "pill" ? r.segment : undefined;
                     };
                     const punct = () => {
-                      const r = pillRun();
+                      const r = pillItem();
                       return r.kind === "pill" ? r.trailingPunct : "";
                     };
                     return (
@@ -185,11 +254,11 @@ export function InlineRichText(props: InlineRichTextProps) {
                                     if (!s) return "";
                                     if (s.kind === "issueNumber") {
                                       const found = resolveIssueRef(props.issues, String(s.number));
-                                      return found ? `#${found.number} ${found.title}` : `#${s.number}`;
+                                      return found ? `#${found.number}` : `#${s.number}`;
                                     }
                                     if (s.kind === "issue") {
                                       const found = resolveIssueRef(props.issues, s.id);
-                                      return found ? `#${found.number} ${found.title}` : s.label;
+                                      return found ? `#${found.number}` : s.label;
                                     }
                                     return "";
                                   })()}
@@ -229,15 +298,12 @@ export function InlineRichText(props: InlineRichTextProps) {
                 </If>
               }
             >
-              <Each
-                of={(() => {
-                  const r = run();
-                  return r.kind === "text" ? parseInlineMarkdownRuns(r.value) : [];
+              <Text class={spanMarksClass(item().marks, props.textClass ?? "text-sm", props.toneClass ?? "text-ink")}>
+                {(() => {
+                  const r = item();
+                  return r.kind === "text" ? r.value : "";
                 })()}
-                key={(_, sIdx) => String(sIdx)}
-              >
-                {(span) => <Text class={styleRunClass(span().kind, props.textClass ?? "text-sm", props.toneClass ?? "text-ink")}>{span().value}</Text>}
-              </Each>
+              </Text>
             </If>
           )}
         </Each>

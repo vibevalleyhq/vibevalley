@@ -6,7 +6,7 @@ import { nativeModule } from "nsh";
 import { setTranslator } from "@vibevalley/i18n";
 import type { DocBlock, WikiSegment } from "@vibevalley/protocol";
 
-import type { VvCoreModule, VvI18nModule, VvImageDiffMask, VvPinyinModule, VvRichComponents, VvRichExportModule } from "./rich.gen";
+import type { VvCoreModule, VvI18nModule, VvImageDiffMask, VvInlineSpan, VvPinyinModule, VvRichComponents, VvRichExportModule } from "./rich.gen";
 
 export type * from "./rich.gen";
 
@@ -48,6 +48,12 @@ export function wikilinkSegments(text: string): readonly WikiSegment[] {
   if (!text) return [];
   if (!text.includes("[[")) return [{ kind: "text", text }];
   return coreBridge()?.wikilinkSegments?.(text) ?? [{ kind: "text", text }];
+}
+
+/** Parses inline Markdown into structured spans via Rust (`VvCore.parseInlineSpans`); undefined when `VvCore` is absent (headless tests). */
+export function parseInlineSpans(text: string): readonly VvInlineSpan[] | undefined {
+  if (!text) return [];
+  return coreBridge()?.parseInlineSpans?.(text);
 }
 
 /** Each sibling's number in a numbered list, counted by Rust (`VvCore.docListOrdinals`); 0 for a block that is not numbered. */

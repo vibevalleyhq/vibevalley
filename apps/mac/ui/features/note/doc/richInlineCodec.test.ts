@@ -1,8 +1,20 @@
 import "../../../infra/polyfill";
 import { Bold, Code, createRichEditor, Document, HardBreak, Italic, Paragraph, richExtension, RichLink, Strike, type RichNodeJSON } from "nsh/base";
-import { describe, expect, test } from "nsh/test";
+import { afterEach, describe, expect, test } from "nsh/test";
 
-import { createVvRefNode, labelVvRefs, markdownToRichDoc, markdownToRichNodes, richDocToMarkdown, splitRichDocToParagraphMarkdowns } from "./richInlineCodec";
+import { setCoreBridgeForTest, type VvInlineSpan } from "../../../infra/rich";
+import { parseInlineLinkSegments, parseInlineMarkdownRuns } from "./docOps/inlineMarkdown";
+import { buildInlineRenderedItems } from "./InlineRichText";
+import {
+  createVvRefNode,
+  labelVvRefs,
+  markdownToRichDoc,
+  markdownToRichNodes,
+  parseDocInlineSpans,
+  richDocToMarkdown,
+  splitRichDocToParagraphMarkdowns,
+} from "./richInlineCodec";
+import { RICH_INLINE_MARK_CLASSES, richInlineReadSegments } from "./RichInlineRead";
 
 describe("richInlineCodec", () => {
   test("round-trips plain text, empty text, and hardBreaks losslessly", () => {
@@ -114,5 +126,106 @@ describe("richInlineCodec", () => {
       expect(richDocToMarkdown(ed.doc)).toBe(sample);
       ed.dispose();
     }
+  });
+
+  describe("#333 Rust inline span bridge & edge cases", () => {
+    let restore: (() => void) | undefined;
+    afterEach(() => {
+      restore?.();
+      restore = undefined;
+    });
+
+    test("handles #333 unclosed bold + nested italic/bold and triple emphasis without mis-splitting", () => {
+      const src = "**未闭合的粗体、*斜体里有 **粗体** 嵌套*";
+      const spans = parseDocInlineSpans(src);
+      expect(spans).toEqual([
+        { kind: "text", text: "**未闭合的粗体、", marks: [] },
+        { kind: "text", text: "斜体里有 ", marks: [{ kind: "italic" }] },
+        { kind: "text", text: "粗体", marks: [{ kind: "bold" }, { kind: "italic" }] },
+        { kind: "text", text: " 嵌套", marks: [{ kind: "italic" }] },
+      ]);
+
+      const readSegs = richInlineReadSegments(src, () => "");
+      expect(readSegs).toEqual([
+        { text: "**未闭合的粗体、", class: "" },
+        { text: "斜体里有 ", class: RICH_INLINE_MARK_CLASSES.italic },
+        { text: "粗体", class: `${RICH_INLINE_MARK_CLASSES.bold} ${RICH_INLINE_MARK_CLASSES.italic}` },
+        { text: " 嵌套", class: RICH_INLINE_MARK_CLASSES.italic },
+      ]);
+
+      expect(parseDocInlineSpans("***粗斜体***")).toEqual([{ kind: "text", text: "粗斜体", marks: [{ kind: "bold" }, { kind: "italic" }] }]);
+      expect(parseDocInlineSpans("***bold** and italic*")).toEqual([
+        { kind: "text", text: "bold", marks: [{ kind: "bold" }, { kind: "italic" }] },
+        { kind: "text", text: " and italic", marks: [{ kind: "italic" }] },
+      ]);
+    });
+
+    test("keeps 中文后紧跟#1 plain while recognizing (#1), #166/#169, and bold-wrapped refs", () => {
+      const spans = parseDocInlineSpans("中文后紧跟#1、(#1)、#166/#169、**#42** 与 [Rust](https://en.wikipedia.org/wiki/Rust_(programming_language))");
+      const refs = spans.filter((s) => s.kind === "ref").map((s) => s.target?.id);
+      expect(refs).toEqual(["1", "166", "169", "42"]);
+      expect(spans.find((s) => s.kind === "ref" && s.target?.id === "42")?.marks).toEqual([{ kind: "bold" }]);
+      expect(spans.find((s) => s.kind === "text" && s.text === "Rust")?.marks).toEqual([
+        { kind: "link", href: "https://en.wikipedia.org/wiki/Rust_(programming_language)" },
+      ]);
+    });
+
+    test("delegates markdownToRichNodes, parseInlineLinkSegments, parseInlineMarkdownRuns, and buildInlineRenderedItems to VvCore.parseInlineSpans", () => {
+      const calls: string[] = [];
+      const stubSpans: VvInlineSpan[] = [
+        { kind: "text", text: "FromRust ", marks: [{ kind: "bold" }] },
+        { kind: "text", text: "docs", marks: [{ kind: "link", href: "https://vibevalley.dev" }] },
+        {
+          kind: "ref",
+          target: { kind: "note", id: "n9", label: "Spec", embed: false, raw: "[[note:n9|Spec]]" },
+          marks: [{ kind: "bold" }],
+        },
+        { kind: "text", text: "。", marks: [] },
+      ];
+      restore = setCoreBridgeForTest({
+        parseInlineSpans: (raw) => {
+          calls.push(raw);
+          return stubSpans;
+        },
+      });
+
+      const nodes = markdownToRichNodes("ignored-by-stub");
+      expect(nodes).toEqual([
+        { type: "text", text: "FromRust ", marks: [{ type: "bold" }] },
+        { type: "text", text: "docs", marks: [{ type: "link", attrs: { href: "https://vibevalley.dev" } }] },
+        {
+          type: "vvRef",
+          attrs: { kind: "note", id: "n9", label: "Spec", embed: false, raw: "[[note:n9|Spec]]" },
+          marks: [{ type: "bold" }],
+        },
+        { type: "text", text: "。" },
+      ]);
+
+      expect(parseInlineLinkSegments("ignored-by-stub")).toEqual([
+        { kind: "text", value: "FromRust docs" },
+        { kind: "note", id: "n9", label: "Spec", embed: false },
+        { kind: "text", value: "。" },
+      ]);
+
+      expect(parseInlineMarkdownRuns("ignored-by-stub")).toEqual([
+        { kind: "bold", value: "FromRust " },
+        { kind: "plain", value: "docs" },
+        { kind: "bold", value: "[[note:n9|Spec]]" },
+        { kind: "plain", value: "。" },
+      ]);
+
+      expect(buildInlineRenderedItems("ignored-by-stub")).toEqual([
+        { kind: "text", value: "FromRust ", marks: [{ kind: "bold" }] },
+        { kind: "text", value: "docs", marks: [{ kind: "link", href: "https://vibevalley.dev" }] },
+        {
+          kind: "pill",
+          segment: { kind: "note", id: "n9", label: "Spec", embed: false },
+          marks: [{ kind: "bold" }],
+          trailingPunct: "。",
+        },
+      ]);
+
+      expect(calls).toHaveLength(4);
+    });
   });
 });

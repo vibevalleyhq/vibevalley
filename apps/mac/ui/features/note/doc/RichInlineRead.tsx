@@ -60,7 +60,7 @@ export interface RichInlineReadSegment {
   readonly ref?: Partial<VvRefAttrs> | undefined;
 }
 
-const MARKUP_CHAR_RE = /[*`~[#]/u;
+const MARKUP_CHAR_RE = /[*`~[#\\]/u;
 
 function markClass(type: string): string {
   switch (type) {

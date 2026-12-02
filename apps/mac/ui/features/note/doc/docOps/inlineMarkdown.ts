@@ -1,7 +1,7 @@
 import type { DocBlock } from "@vibevalley/protocol";
 
 import { coreBridge, wikilinkSegments } from "../../../../infra/rich";
-import { isValidHashIssueBoundary } from "../richInlineCodec";
+import { isValidHashIssueBoundary, parseDocInlineSpans } from "../richInlineCodec";
 import { cloneBlockWithFreshIds } from "./blockTree";
 import { createDefaultBlock } from "./slashCommands";
 
@@ -113,32 +113,39 @@ interface InlineStyleRun {
 }
 
 const INLINE_HASH_ISSUE_RE = /(?:^|[\s([,:;/，。、；：！？（【「『《])#(\d+)(?![a-zA-Z0-9_])/gu;
-const INLINE_MARKDOWN_RE = /(\*\*([^*\n]+?)\*\*)|(`([^`\n]+?)`)|(~~([^~\n]+?)~~)|(\*([^*\n]+?)\*)/gu;
 
+/** Parses inline Markdown text into flat style runs via Rust `VvCore.parseInlineSpans` (with headless fallback). */
 export function parseInlineMarkdownRuns(text: string): readonly InlineStyleRun[] {
   if (!text) return [];
   const out: InlineStyleRun[] = [];
-  let cursor = 0;
-  INLINE_MARKDOWN_RE.lastIndex = 0;
-  for (;;) {
-    const m = INLINE_MARKDOWN_RE.exec(text);
-    if (!m) break;
-    if (m.index > cursor) {
-      out.push({ kind: "plain", value: text.slice(cursor, m.index) });
+  const push = (kind: InlineStyleKind, value: string) => {
+    if (!value) return;
+    const prev = out.at(-1);
+    if (prev?.kind === kind) {
+      out[out.length - 1] = { kind, value: `${prev.value}${value}` };
+      return;
     }
-    if (m[2] !== undefined) {
-      out.push({ kind: "bold", value: m[2] });
-    } else if (m[4] !== undefined) {
-      out.push({ kind: "code", value: m[4] });
-    } else if (m[6] !== undefined) {
-      out.push({ kind: "strike", value: m[6] });
-    } else if (m[8] !== undefined) {
-      out.push({ kind: "italic", value: m[8] });
+    out.push({ kind, value });
+  };
+
+  for (const span of parseDocInlineSpans(text)) {
+    if (span.kind === "hardBreak") {
+      push("plain", "\n");
+      continue;
     }
-    cursor = m.index + m[0].length;
-  }
-  if (cursor < text.length) {
-    out.push({ kind: "plain", value: text.slice(cursor) });
+    const value = span.kind === "ref" ? (span.target?.raw ?? "") : (span.text ?? "");
+    if (!value) continue;
+    const kinds = new Set(span.marks.map((m) => m.kind));
+    const kind: InlineStyleKind = kinds.has("code")
+      ? "code"
+      : kinds.has("bold")
+        ? "bold"
+        : kinds.has("strike")
+          ? "strike"
+          : kinds.has("italic")
+            ? "italic"
+            : "plain";
+    push(kind, value);
   }
   return out;
 }
@@ -153,49 +160,30 @@ function appendInlineTextSegment(out: InlineSegment[], value: string): void {
   out.push({ kind: "text", value });
 }
 
-function appendHashIssueSegments(out: InlineSegment[], fullText: string, chunk: string, baseOffset: number): void {
-  let cursor = 0;
-  INLINE_HASH_ISSUE_RE.lastIndex = 0;
-  for (;;) {
-    const m = INLINE_HASH_ISSUE_RE.exec(chunk);
-    if (!m) break;
-    const digits = m[1];
-    if (digits === undefined) continue;
-    const hashPos = m[0].lastIndexOf("#");
-    const tokenStart = m.index + hashPos;
-    if (!isValidHashIssueBoundary(fullText.slice(0, baseOffset + tokenStart), true)) {
-      continue;
-    }
-    if (tokenStart > cursor) {
-      appendInlineTextSegment(out, chunk.slice(cursor, tokenStart));
-    }
-    out.push({ kind: "issueNumber", number: Number.parseInt(digits, 10) });
-    cursor = tokenStart + 1 + digits.length;
-  }
-  if (cursor < chunk.length) {
-    appendInlineTextSegment(out, chunk.slice(cursor));
-  }
-}
-
+/** Splits inline text into plain-text segments and entity reference tokens via Rust `VvCore.parseInlineSpans`. */
 export function parseInlineLinkSegments(text: string): readonly InlineSegment[] {
   if (!text) return [];
   const out: InlineSegment[] = [];
-  let offset = 0;
-  for (const seg of wikilinkSegments(text)) {
-    if (seg.kind === "text") {
-      appendHashIssueSegments(out, text, seg.text, offset);
-      offset += seg.text.length;
+  for (const span of parseDocInlineSpans(text)) {
+    if (span.kind === "hardBreak") {
+      appendInlineTextSegment(out, "\n");
       continue;
     }
-    offset += seg.raw.length;
-    if (seg.link?.kind === "note") {
-      out.push({ kind: "note", id: seg.link.id, label: seg.alias || seg.link.id, embed: seg.embed });
-    } else if (seg.link?.kind === "issue") {
-      out.push({ kind: "issue", id: seg.link.id, label: seg.alias || `#${seg.link.id}`, embed: seg.embed });
-    } else if (/^#\d+$/u.test(seg.target)) {
-      out.push({ kind: "issueNumber", number: Number.parseInt(seg.target.slice(1), 10) });
-    } else {
-      appendInlineTextSegment(out, seg.raw);
+    if (span.kind === "ref" && span.target != null) {
+      const t = span.target;
+      if (t.kind === "note") {
+        out.push({ kind: "note", id: t.id, label: t.label || t.id, embed: t.embed });
+      } else if (t.kind === "issue") {
+        out.push({ kind: "issue", id: t.id, label: t.label || `#${t.id}`, embed: t.embed });
+      } else if (t.kind === "issueNumber") {
+        out.push({ kind: "issueNumber", number: Number.parseInt(t.id, 10) });
+      } else {
+        appendInlineTextSegment(out, t.raw);
+      }
+      continue;
+    }
+    if (span.kind === "text" && typeof span.text === "string" && span.text.length > 0) {
+      appendInlineTextSegment(out, span.text);
     }
   }
   return out;

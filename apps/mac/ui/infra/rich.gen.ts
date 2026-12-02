@@ -140,6 +140,40 @@ export interface VvImageDiffMask {
   error?: string | null;
 }
 
+/** One formatting or link mark on a `VvInlineSpan` returned across `"vibevalley/rich"`. */
+export interface VvInlineMark {
+  /** Mark kind (`"bold"`, `"italic"`, `"strike"`, `"code"`, or `"link"`). */
+  kind: string;
+  /** Link destination URL when `kind == "link"`. */
+  href?: string | null;
+}
+
+/** Entity reference payload carried by a `VvInlineSpan` when `kind == "ref"`. */
+export interface VvInlineRef {
+  /** Entity reference kind (`"note"`, `"issue"`, `"issueNumber"`, `"channel"`, or `"project"`). */
+  kind: string;
+  /** Target identifier or numeric issue string. */
+  id: string;
+  /** Display label or explicit alias. */
+  label: string;
+  /** Whether the reference was written as an embed (`![[...]]`). */
+  embed: boolean;
+  /** Original Markdown source token (`[[note:...]]`, `#42`, etc.). */
+  raw: string;
+}
+
+/** One structured inline Markdown span exported by `VvCore::parse_inline_spans`. */
+export interface VvInlineSpan {
+  /** Span kind (`"text"`, `"ref"`, or `"hardBreak"`). */
+  kind: string;
+  /** Literal text content when `kind == "text"`. */
+  text?: string | null;
+  /** Entity reference payload when `kind == "ref"`. */
+  target?: VvInlineRef | null;
+  /** Canonical sorted marks applied to this span (`link`, `bold`, `strike`, `italic`, `code`). */
+  marks: VvInlineMark[];
+}
+
 /** Payload for `VvMarkdownEvent::IssuePress`. */
 export interface VvIssuePressEvent {
   /** Issue number parsed from `#12`. */
@@ -620,6 +654,8 @@ export interface VvCoreModule {
   setIssueDirectory: (issues: Issue[]) => number;
   /** `text` cut at its wikilinks by the one Rust parser (`vibevalley_note::links::wikilink_segments`). */
   wikilinkSegments: (text: string) => WikiSegment[];
+  /** Parses inline Markdown into structured spans (nested bold/italic/strike, inline code, links, wikilinks, `#123` refs, and hard breaks). */
+  parseInlineSpans: (text: string) => VvInlineSpan[];
   /** Converts Markdown text into canonical doc blocks via `vibevalley_note::doc::markdown_to_blocks`. */
   markdownToBlocks: (markdown: string) => DocBlock[];
   /** Renders doc blocks as Markdown via `vibevalley_note::doc::blocks_to_markdown`. */
