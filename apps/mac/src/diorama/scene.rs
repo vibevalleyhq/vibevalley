@@ -26,7 +26,7 @@ use super::phone::Phone;
 const IDLE_PACE_MS: u64 = 66;
 const ACTIVE_PACE_MS: u64 = 16;
 const CAMERA_SETTLE: Duration = Duration::from_millis(300);
-const ACTIVE_WINDOW: Duration = Duration::from_secs(2);
+pub(super) const HIBERNATE_AFTER: Duration = Duration::from_secs(5);
 const ANCHOR_SYNC_INTERVAL: Duration = Duration::from_millis(250);
 pub const MAX_FARM_BEDS: usize = 24;
 
@@ -153,6 +153,14 @@ impl RenderWorker {
             if !alive.load(Ordering::Acquire) {
                 return;
             }
+            let mut guard = renderer.lock();
+            if !alive.load(Ordering::Acquire) {
+                return;
+            }
+            if guard.should_skip_frame(&req.scene_input, req.width, req.height, req.quality) {
+                let _ = guard.render_bgra_if_changed(&req.scene_input, req.width, req.height, req.quality, Vec::new());
+                return;
+            }
             let needed_bytes = (req.width as usize) * (req.height as usize) * 4;
             expected_bytes.store(needed_bytes, Ordering::Relaxed);
             let reuse_buf = {
@@ -166,11 +174,7 @@ impl RenderWorker {
                 }
                 found.unwrap_or_default()
             };
-            let mut guard = renderer.lock();
-            if !alive.load(Ordering::Acquire) {
-                return;
-            }
-            if let Ok((stats, bgra)) = guard.render_bgra_with_buf(&req.scene_input, req.width, req.height, req.quality, reuse_buf) {
+            if let Ok(Some((stats, bgra))) = guard.render_bgra_if_changed(&req.scene_input, req.width, req.height, req.quality, reuse_buf) {
                 let mut out = completed.lock();
                 *out = Some(RenderedFrame {
                     width: req.width,
@@ -192,6 +196,21 @@ impl RenderWorker {
             }
         });
         true
+    }
+
+    fn release_transient_targets(&self) -> usize {
+        self.completed.lock().take();
+        self.buf_pool.lock().clear();
+        self.expected_bytes.store(0, Ordering::Relaxed);
+        self.renderer.lock().release_transient_targets()
+    }
+
+    fn estimated_target_bytes(&self) -> usize {
+        self.renderer.lock().estimated_target_bytes()
+    }
+
+    fn skipped_redundant_frames(&self) -> u64 {
+        self.renderer.lock().skipped_redundant_frames()
     }
 }
 
@@ -226,12 +245,18 @@ pub struct DioramaScene {
     pub toast: Option<(String, Instant)>,
     pub view_size: (f32, f32),
     pub last_telemetry: TelemetrySnapshot,
+    last_scale_factor: f32,
     frame_gen: u64,
     latest_frame: Option<RenderedFrame>,
     last_tick: Instant,
     last_activity: Instant,
     last_camera_motion: Instant,
     last_submit: Instant,
+    last_submitted_fingerprint: Option<u64>,
+    last_submitted_dims: Option<(u32, u32)>,
+    skipped_idle_submits: u64,
+    hibernated: bool,
+    inactive_since: Option<Instant>,
     last_anchors_at: Instant,
     heard_farm: Option<u64>,
     heard_board: Option<u64>,
@@ -266,12 +291,18 @@ impl DioramaScene {
             toast: None,
             view_size: (960.0, 640.0),
             last_telemetry: TelemetrySnapshot::default(),
+            last_scale_factor: 1.0,
             frame_gen: 0,
             latest_frame: None,
             last_tick: now,
             last_activity: now,
             last_camera_motion: now,
             last_submit: now.checked_sub(Duration::from_millis(100)).unwrap_or(now),
+            last_submitted_fingerprint: None,
+            last_submitted_dims: None,
+            skipped_idle_submits: 0,
+            hibernated: false,
+            inactive_since: None,
             last_anchors_at: now.checked_sub(ANCHOR_SYNC_INTERVAL).unwrap_or(now),
             heard_farm: None,
             heard_board: None,
@@ -308,12 +339,18 @@ impl DioramaScene {
             toast: None,
             view_size: (960.0, 640.0),
             last_telemetry: TelemetrySnapshot::default(),
+            last_scale_factor: 1.0,
             frame_gen: 0,
             latest_frame: None,
             last_tick: now,
             last_activity: now,
             last_camera_motion: now,
             last_submit: now,
+            last_submitted_fingerprint: None,
+            last_submitted_dims: None,
+            skipped_idle_submits: 0,
+            hibernated: false,
+            inactive_since: None,
             last_anchors_at: now,
             heard_farm: None,
             heard_board: None,
@@ -326,6 +363,40 @@ impl DioramaScene {
 
     pub fn touch(&mut self) {
         self.last_activity = Instant::now();
+    }
+
+    /// Reclaims GPU render targets, shadow maps, and CPU readback buffers when the diorama
+    /// is hidden or backgrounded. Next active render recreates targets automatically.
+    pub fn hibernate(&mut self) -> usize {
+        self.hibernated = true;
+        self.latest_frame = None;
+        self.last_submitted_fingerprint = None;
+        self.last_submitted_dims = None;
+        self.worker.as_ref().map_or(0, RenderWorker::release_transient_targets)
+    }
+
+    /// Wakes a hibernated scene so the next tick renders a fresh frame.
+    pub fn wake(&mut self) -> bool {
+        self.inactive_since = None;
+        if self.hibernated {
+            self.hibernated = false;
+            self.touch();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn is_hibernated(&self) -> bool {
+        self.hibernated
+    }
+
+    pub fn estimated_target_bytes(&self) -> usize {
+        self.worker.as_ref().map_or(0, RenderWorker::estimated_target_bytes)
+    }
+
+    pub fn skipped_redundant_frames(&self) -> u64 {
+        self.worker.as_ref().map_or(0, RenderWorker::skipped_redundant_frames)
     }
 
     pub fn drain_sounds(&mut self) -> impl Iterator<Item = HostSoundName> + '_ {
@@ -752,20 +823,39 @@ impl DioramaScene {
 
     pub fn tick_and_submit(&mut self, view_w: f32, view_h: f32, scale_factor: f32, active: bool, animate: bool) {
         let now = Instant::now();
+        if active {
+            self.wake();
+        } else {
+            let since = *self.inactive_since.get_or_insert(now);
+            if !self.hibernated && self.latest_frame.is_some() && now.duration_since(since) >= HIBERNATE_AFTER {
+                self.hibernate();
+            }
+            if self.hibernated {
+                self.last_tick = now;
+                return;
+            }
+        }
+
         let size = (view_w.max(1.0), view_h.max(1.0));
-        if self.view_size != size || self.world.camera.is_moving() {
+        let scale = scale_factor.clamp(1.0, 2.0);
+        if self.view_size != size || (self.last_scale_factor - scale).abs() > 0.01 || self.world.camera.is_moving() {
             self.last_camera_motion = now;
         }
         self.view_size = size;
+        self.last_scale_factor = scale;
         let dt = now.duration_since(self.last_tick).as_secs_f32();
         self.last_tick = now;
 
         self.phone.tick(now);
-        self.world.step(dt);
-        if !animate {
-            self.world.settle_view();
+        let stepped = if animate {
+            self.world.step_if_active(dt)
+        } else {
+            self.world.settle_all();
+            false
+        };
+        if stepped || self.changed_since_submit() {
+            self.refresh_anchors(false);
         }
-        self.refresh_anchors(false);
 
         let Some(worker) = &self.worker else { return };
 
@@ -781,21 +871,30 @@ impl DioramaScene {
 
         let is_active_motion = self.is_active_motion();
         let pace = Duration::from_millis(if is_active_motion { ACTIVE_PACE_MS } else { IDLE_PACE_MS });
-        if now.duration_since(self.last_submit) < pace {
+        if self.latest_frame.is_some() && now.duration_since(self.last_submit) < pace {
             return;
         }
         if worker.busy.load(Ordering::Acquire) {
             return;
         }
 
-        let settled = !animate || (self.latest_frame.is_some() && now.duration_since(self.last_camera_motion) >= CAMERA_SETTLE);
-        let (rw, rh) = align_render_dims(view_w, view_h, scale_factor, settled);
-        if !animate && !self.changed_since_submit() && (self.last_telemetry.width, self.last_telemetry.height) == (rw, rh) {
+        let settled =
+            !animate || (self.latest_frame.is_some() && !self.world.camera.is_moving() && now.duration_since(self.last_camera_motion) >= CAMERA_SETTLE);
+        let (rw, rh) = align_render_dims(view_w, view_h, scale, settled);
+        if self.latest_frame.is_some() && !self.changed_since_submit() && self.world.is_static_settled() && self.last_submitted_dims == Some((rw, rh)) {
+            self.skipped_idle_submits = self.skipped_idle_submits.saturating_add(1);
             return;
         }
+
         let aspect = self.view_size.0 / self.view_size.1.max(1.0);
         let mut scene_input = prepare_scene_input(&self.world, &self.bundle, aspect);
         scene_input.dof_mode = DofMode::Crisp;
+        let fp = scene_input.frame_fingerprint(rw, rh, RenderQuality::Interactive);
+        if self.latest_frame.is_some() && self.last_submitted_fingerprint == Some(fp) {
+            self.skipped_idle_submits = self.skipped_idle_submits.saturating_add(1);
+            return;
+        }
+
         if worker.submit(RenderRequest {
             scene_input,
             width: rw,
@@ -803,24 +902,43 @@ impl DioramaScene {
             quality: RenderQuality::Interactive,
         }) {
             self.last_submit = now;
+            self.last_submitted_fingerprint = Some(fp);
+            self.last_submitted_dims = Some((rw, rh));
         }
     }
 
     pub fn is_active_motion(&self) -> bool {
-        self.latest_frame.is_none() || Instant::now().duration_since(self.last_activity) < ACTIVE_WINDOW || self.world.camera.is_moving()
+        !self.hibernated && (self.latest_frame.is_none() || self.world.has_active_motion() || self.changed_since_submit())
     }
 
     fn changed_since_submit(&self) -> bool {
         self.last_activity > self.last_submit || self.last_camera_motion > self.last_submit
     }
 
-    pub fn needs_frame(&self) -> bool {
+    fn needs_settled_res_upgrade(&self, animate: bool) -> bool {
+        if !animate || self.latest_frame.is_none() {
+            return false;
+        }
+        let settled_dims = align_render_dims(self.view_size.0, self.view_size.1, self.last_scale_factor, true);
+        self.last_submitted_dims != Some(settled_dims)
+    }
+
+    /// Returns `true` only when the view must schedule another 66ms pump tick.
+    ///
+    /// Returns `false` on settled static scenes and hibernated views so idle power/GPU
+    /// usage drops to zero.
+    pub fn needs_pump(&self, animate: bool) -> bool {
+        if self.hibernated {
+            return false;
+        }
         self.latest_frame.is_none()
             || self.changed_since_submit()
             || self
                 .worker
                 .as_ref()
                 .is_some_and(|w| w.busy.load(Ordering::Acquire) || w.completed.lock().is_some())
+            || (animate && (self.world.has_active_motion() || self.phone.ringing.is_some()))
+            || self.needs_settled_res_upgrade(animate)
     }
 
     pub fn latest_bgra(&self) -> Option<(u32, u32, u64, &[u8])> {
@@ -841,6 +959,9 @@ impl DioramaScene {
         ) && (matches!(self.hovered, Some(DioramaHit::Building { .. })) || matches!(next, Some(DioramaHit::Building { .. })));
         self.world.hovered = next.clone();
         self.hovered = next;
+        if changed {
+            self.touch();
+        }
         if building_changed {
             self.refresh_anchors(true);
         }
@@ -1031,6 +1152,11 @@ impl DioramaScene {
             "roofCutaway": self.world.roof_cutaway_open(),
             "plots": self.world.plots.len(),
             "helpers": self.world.helpers.len(),
+            "hibernated": self.hibernated,
+            "staticSettled": self.world.is_static_settled(),
+            "skippedIdleSubmits": self.skipped_idle_submits,
+            "skippedRedundantFrames": self.skipped_redundant_frames(),
+            "targetBytes": self.estimated_target_bytes(),
             "telemetry": {
                 "gpuMs": self.last_telemetry.gpu_ms,
                 "readbackMs": self.last_telemetry.readback_ms,
@@ -1268,5 +1394,153 @@ mod tests {
         assert_eq!(scene.world.camera.preset, CameraPreset::Town);
         scene.reset_camera();
         assert_eq!(scene.world.camera.preset, CameraPreset::Village);
+    }
+
+    fn seed_settled_frame(scene: &mut DioramaScene, w: u32, h: u32) {
+        let pool = Arc::new(Mutex::new(Vec::new()));
+        let expected_bytes = Arc::new(AtomicUsize::new((w * h * 4) as usize));
+        let now = Instant::now();
+        scene.world.settle_all();
+        scene.view_size = (w as f32, h as f32);
+        scene.last_scale_factor = 1.0;
+        scene.last_activity = now.checked_sub(Duration::from_secs(1)).unwrap_or(now);
+        scene.last_camera_motion = now.checked_sub(Duration::from_secs(1)).unwrap_or(now);
+        scene.last_submit = now;
+        scene.last_submitted_dims = Some((w, h));
+        scene.latest_frame = Some(RenderedFrame {
+            width: w,
+            height: h,
+            bgra: PooledFrameBuf {
+                data: Some(vec![0u8; (w * h * 4) as usize]),
+                pool,
+                expected_bytes,
+            },
+            telemetry: TelemetrySnapshot {
+                width: w,
+                height: h,
+                ..Default::default()
+            },
+        });
+        scene.frame_gen = 1;
+    }
+
+    #[test]
+    fn settled_scene_stops_idle_pump_and_wakes_on_interaction() {
+        let mut scene = DioramaScene::new_for_test(Some("demo".into()));
+        seed_settled_frame(&mut scene, 960, 640);
+
+        assert!(scene.world.is_static_settled());
+        assert!(!scene.is_active_motion());
+        assert!(!scene.needs_pump(true), "settled static scene must not schedule 66ms pump");
+        assert!(!scene.needs_pump(false));
+
+        let elapsed_before = scene.world.elapsed;
+        scene.tick_and_submit(960.0, 640.0, 1.0, true, true);
+        assert_eq!(scene.world.elapsed, elapsed_before, "idle tick must not drift world.elapsed");
+        assert!(!scene.needs_pump(true));
+
+        // Any interaction wakes motion and re-arms the pump.
+        scene.pan(18.0, 0.0);
+        assert!(scene.is_active_motion());
+        assert!(scene.needs_pump(true));
+
+        // Resettling returns cleanly to idle zero-render.
+        seed_settled_frame(&mut scene, 960, 640);
+        assert!(!scene.needs_pump(true));
+
+        // Time-of-day transition wakes pump cleanly.
+        let next_tod = if scene.world.time_of_day == TimeOfDay::Night {
+            TimeOfDay::Noon
+        } else {
+            TimeOfDay::Night
+        };
+        scene.set_time_of_day(next_tod, false);
+        assert!(scene.needs_pump(true));
+    }
+
+    #[test]
+    fn hibernate_releases_frame_and_auto_hibernates_after_background_grace() {
+        let mut scene = DioramaScene::new_for_test(Some("demo".into()));
+        seed_settled_frame(&mut scene, 960, 640);
+        assert!(!scene.is_hibernated());
+        assert!(scene.latest_bgra().is_some());
+
+        // Explicit hibernation drops cached frame & stops pumping.
+        let _ = scene.hibernate();
+        assert!(scene.is_hibernated());
+        assert!(scene.latest_bgra().is_none());
+        assert!(!scene.needs_pump(true));
+        assert!(!scene.is_active_motion());
+
+        // Explicit wake restores rendering readiness.
+        assert!(scene.wake());
+        assert!(!scene.is_hibernated());
+        assert!(scene.needs_pump(true));
+
+        // Background inactivity past HIBERNATE_AFTER triggers automatic hibernation.
+        seed_settled_frame(&mut scene, 960, 640);
+        let past = Instant::now().checked_sub(HIBERNATE_AFTER + Duration::from_millis(50)).expect("past instant");
+        scene.inactive_since = Some(past);
+        scene.tick_and_submit(960.0, 640.0, 1.0, false, true);
+        assert!(scene.is_hibernated(), "backgrounded scene must hibernate after grace period");
+        assert!(scene.latest_bgra().is_none());
+        assert!(!scene.needs_pump(true));
+
+        // Returning active automatically wakes the scene.
+        scene.tick_and_submit(960.0, 640.0, 1.0, true, true);
+        assert!(!scene.is_hibernated());
+        assert!(scene.needs_pump(true));
+    }
+
+    #[test]
+    fn gpu_renderer_skips_duplicate_frames_and_hibernates_and_resumes_cleanly() {
+        let dist = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/diorama"));
+        let Ok(mut scene) = vibevalley_kit::rt::block_on(DioramaScene::load(dist)) else {
+            return;
+        };
+        scene.world.settle_all();
+
+        let worker = scene.worker.as_ref().expect("loaded scene has worker");
+        let aspect = 640.0 / 400.0;
+        let mut input = prepare_scene_input(&scene.world, &scene.bundle, aspect);
+        input.dof_mode = DofMode::Crisp;
+
+        // First render allocates GPU targets & produces BGRA pixels.
+        let first = worker
+            .renderer
+            .lock()
+            .render_bgra_if_changed(&input, 320, 200, RenderQuality::Interactive, Vec::new())
+            .expect("first GPU render");
+        assert!(first.is_some());
+        let allocated_bytes = scene.estimated_target_bytes();
+        assert!(allocated_bytes > 0, "first render must allocate GPU targets");
+
+        // Identical static frame skips GPU encoding & MAP_READ completely.
+        let second = worker
+            .renderer
+            .lock()
+            .render_bgra_if_changed(&input, 320, 200, RenderQuality::Interactive, Vec::new())
+            .expect("second static check");
+        assert!(second.is_none(), "identical static frame must be skipped");
+        assert_eq!(scene.skipped_redundant_frames(), 1);
+
+        // Hibernating reclaims all transient GPU targets & readback buffers.
+        let reclaimed = scene.hibernate();
+        assert_eq!(reclaimed, allocated_bytes);
+        assert_eq!(scene.estimated_target_bytes(), 0);
+        assert!(scene.is_hibernated());
+
+        // Waking and rendering recreates targets cleanly.
+        assert!(scene.wake());
+        let resumed = scene
+            .worker
+            .as_ref()
+            .unwrap()
+            .renderer
+            .lock()
+            .render_bgra_if_changed(&input, 320, 200, RenderQuality::Interactive, Vec::new())
+            .expect("resumed GPU render");
+        assert!(resumed.is_some(), "post-hibernation frame must render fresh pixels");
+        assert_eq!(scene.estimated_target_bytes(), allocated_bytes);
     }
 }
