@@ -24,7 +24,9 @@ use vibevalley_protocol::{BizCode, Envelope, SliceKind};
 use super::auth::{Authenticated, AuthenticatedQuery, LOCAL_TOKEN_PREFIX, LocalOnly, bearer_token, matches_local_token};
 use super::machine_ws;
 use super::media;
-use super::shared::{FileRangeSpec, FileServeError, HttpState, Shared, refuse, reply, serve_file_range};
+use super::shared::{
+    HttpState, MissingFileResponse, OwnedFileRangeSpec, Shared, mcp_json_response, mcp_parse_error_response, refuse, reply, serve_rpc_file_range,
+};
 use crate::gateway::api::{CallerContext, GatewayPorts, ServerExt as _};
 
 const HEARTBEAT: Duration = Duration::from_secs(20);
@@ -264,20 +266,7 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
     };
     let mcp_headers = vibevalley_mcp::HttpHeaders::from_pairs(headers.iter().filter_map(|(name, value)| value.to_str().ok().map(|val| (name.as_str(), val))));
     let Ok(message_json) = std::str::from_utf8(&body) else {
-        let error = vibevalley_mcp::RpcResponse::err(vibevalley_mcp::RpcId::Null, vibevalley_mcp::RpcError::parse_error("parse error"));
-        return (
-            StatusCode::BAD_REQUEST,
-            [
-                ("content-type", "application/json"),
-                (
-                    vibevalley_mcp::HEADER_PROTOCOL_VERSION,
-                    mcp_headers.protocol_version.as_deref().unwrap_or(vibevalley_mcp::PROTOCOL_STATELESS),
-                ),
-                ("cache-control", "no-store"),
-            ],
-            vibevalley_kit::web::Json(error),
-        )
-            .into_response();
+        return mcp_parse_error_response(mcp_headers.protocol_version.as_deref().unwrap_or(vibevalley_mcp::PROTOCOL_STATELESS));
     };
     let validated = match mcp_headers.validate_raw_json(message_json) {
         Ok(v) => v,
@@ -285,56 +274,19 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
             let status = StatusCode::from_u16(err.status).unwrap_or(StatusCode::BAD_REQUEST);
             let encoded = serde_json::to_string(&err.response)
                 .unwrap_or_else(|_| r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"internal error"}}"#.to_string());
-            return (
-                status,
-                [
-                    ("content-type", "application/json".to_string()),
-                    (vibevalley_mcp::HEADER_PROTOCOL_VERSION, err.headers.protocol_version),
-                    ("cache-control", err.headers.cache_control.to_string()),
-                ],
-                encoded,
-            )
-                .into_response();
+            return mcp_json_response(status, err.headers.protocol_version, err.headers.cache_control, Some(encoded));
         }
     };
     match crate::gateway::api::dispatch_mcp_message_async(door, token, message_json.to_string()).await {
         Ok(Some(answer_json)) => {
             let resp_headers = vibevalley_mcp::build_response_headers(&validated, Some(&answer_json));
-            (
-                StatusCode::OK,
-                [
-                    ("content-type", "application/json".to_string()),
-                    (vibevalley_mcp::HEADER_PROTOCOL_VERSION, resp_headers.protocol_version),
-                    ("cache-control", resp_headers.cache_control.to_string()),
-                ],
-                answer_json,
-            )
-                .into_response()
+            mcp_json_response(StatusCode::OK, resp_headers.protocol_version, resp_headers.cache_control, Some(answer_json))
         }
         Ok(None) => {
             let resp_headers = vibevalley_mcp::build_response_headers(&validated, None);
-            (
-                StatusCode::ACCEPTED,
-                [
-                    (vibevalley_mcp::HEADER_PROTOCOL_VERSION, resp_headers.protocol_version),
-                    ("cache-control", resp_headers.cache_control.to_string()),
-                ],
-            )
-                .into_response()
+            mcp_json_response(StatusCode::ACCEPTED, resp_headers.protocol_version, resp_headers.cache_control, None)
         }
-        Err(_) => {
-            let error = vibevalley_mcp::RpcResponse::err(vibevalley_mcp::RpcId::Null, vibevalley_mcp::RpcError::parse_error("parse error"));
-            (
-                StatusCode::BAD_REQUEST,
-                [
-                    ("content-type", "application/json".to_string()),
-                    (vibevalley_mcp::HEADER_PROTOCOL_VERSION, validated.negotiated_protocol),
-                    ("cache-control", "no-store".to_string()),
-                ],
-                vibevalley_kit::web::Json(error),
-            )
-                .into_response()
-        }
+        Err(_) => mcp_parse_error_response(validated.negotiated_protocol),
     }
 }
 
@@ -497,26 +449,24 @@ struct AttachmentFileReply {
 }
 
 async fn attachment(State(state): State<HttpState>, AuthenticatedQuery(ctx): AuthenticatedQuery, Path(id): Path<String>, headers: HeaderMap) -> Response {
-    let server = state.server;
-    let envelope = server.call_with_async(ctx, "attachment.file".into(), serde_json::json!({ "id": id })).await;
-    if envelope.biz_code != 0 {
-        return reply(envelope);
-    }
-    let Some(file_info) = envelope.data.and_then(|d| serde_json::from_value::<AttachmentFileReply>(d).ok()) else {
-        return refuse(BizCode::InternalError, "attachment.file answered no path");
-    };
-    let spec = FileRangeSpec {
-        path: std::path::Path::new(&file_info.path),
-        content_type: &file_info.r#type,
-        filename: &file_info.name,
-        cache_control: "private, max-age=31536000, immutable",
-        truncated_msg: "attachment truncated",
-    };
-    match serve_file_range(&headers, spec).await {
-        Ok(response) => response,
-        Err(FileServeError::Open(e)) => refuse(BizCode::NotFound, e.to_string()),
-        Err(FileServeError::Seek(e)) => refuse(BizCode::InternalError, e.to_string()),
-    }
+    serve_rpc_file_range::<AttachmentFileReply, _>(
+        state.server,
+        ctx,
+        "attachment.file",
+        serde_json::json!({ "id": id }),
+        &headers,
+        MissingFileResponse::Envelope,
+        |file_info| {
+            Some(OwnedFileRangeSpec {
+                path: file_info.path,
+                content_type: file_info.r#type,
+                filename: file_info.name,
+                cache_control: "private, max-age=31536000, immutable",
+                truncated_msg: "attachment truncated",
+            })
+        },
+    )
+    .await
 }
 
 #[derive(serde::Deserialize)]
@@ -525,29 +475,24 @@ struct NoteCoverReply {
 }
 
 async fn note_cover(State(state): State<HttpState>, AuthenticatedQuery(ctx): AuthenticatedQuery, Path(id): Path<String>, headers: HeaderMap) -> Response {
-    let envelope = state.server.call_with_async(ctx, "note.get".into(), serde_json::json!({ "id": id })).await;
-    if envelope.biz_code != 0 {
-        return reply(envelope);
-    }
-    let Some(cover) = envelope
-        .data
-        .and_then(|d| serde_json::from_value::<NoteCoverReply>(d).ok())
-        .and_then(|r| r.cover)
-    else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let spec = FileRangeSpec {
-        path: std::path::Path::new(&cover.path),
-        content_type: &cover.mime,
-        filename: "cover",
-        cache_control: "private, no-cache",
-        truncated_msg: "note cover truncated",
-    };
-    match serve_file_range(&headers, spec).await {
-        Ok(response) => response,
-        Err(FileServeError::Open(_)) => StatusCode::NOT_FOUND.into_response(),
-        Err(FileServeError::Seek(e)) => refuse(BizCode::InternalError, e.to_string()),
-    }
+    serve_rpc_file_range::<NoteCoverReply, _>(
+        state.server,
+        ctx,
+        "note.get",
+        serde_json::json!({ "id": id }),
+        &headers,
+        MissingFileResponse::NotFoundStatus,
+        |reply| {
+            reply.cover.map(|cover| OwnedFileRangeSpec {
+                path: cover.path,
+                content_type: cover.mime,
+                filename: "cover".into(),
+                cache_control: "private, no-cache",
+                truncated_msg: "note cover truncated",
+            })
+        },
+    )
+    .await
 }
 
 #[derive(serde::Deserialize)]
@@ -582,25 +527,24 @@ async fn note_export_html(
     if let Some(notes) = query.include_speaker_notes {
         payload.insert("includeSpeakerNotes".to_owned(), Value::Bool(notes));
     }
-    let envelope = state.server.call_with_async(ctx, "note.export.html".into(), Value::Object(payload)).await;
-    if envelope.biz_code != 0 {
-        return reply(envelope);
-    }
-    let Some(exported) = envelope.data.and_then(|d| serde_json::from_value::<NoteExportHtmlReply>(d).ok()) else {
-        return refuse(BizCode::InternalError, "note.export.html answered no path");
-    };
-    let spec = FileRangeSpec {
-        path: std::path::Path::new(&exported.path),
-        content_type: "text/html; charset=utf-8",
-        filename: &exported.filename,
-        cache_control: "private, no-cache",
-        truncated_msg: "exported html truncated",
-    };
-    match serve_file_range(&headers, spec).await {
-        Ok(response) => response,
-        Err(FileServeError::Open(e)) => refuse(BizCode::NotFound, e.to_string()),
-        Err(FileServeError::Seek(e)) => refuse(BizCode::InternalError, e.to_string()),
-    }
+    serve_rpc_file_range::<NoteExportHtmlReply, _>(
+        state.server,
+        ctx,
+        "note.export.html",
+        Value::Object(payload),
+        &headers,
+        MissingFileResponse::Envelope,
+        |exported| {
+            Some(OwnedFileRangeSpec {
+                path: exported.path,
+                content_type: "text/html; charset=utf-8".into(),
+                filename: exported.filename,
+                cache_control: "private, no-cache",
+                truncated_msg: "exported html truncated",
+            })
+        },
+    )
+    .await
 }
 
 async fn issue_watch(State(state): State<HttpState>, Authenticated(ctx): Authenticated, Path(id): Path<String>) -> Response {

@@ -11,7 +11,7 @@ use serde_json::json;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{ConnectorID, ConnectorLogin, ConnectorState};
 
-use super::adapter::{Adapter, AppFailed, FailedKind, Inbound, Linked, LoginIo, Progress, Receiving, VendorId, client, timed};
+use super::adapter::{Adapter, AppFailed, ConnectorHttp, FailedKind, Inbound, Linked, LoginIo, Progress, Receiving, VendorId, timed};
 use vibevalley_protocol::Secret;
 
 /// A confirmed login may name another host for its account.
@@ -21,7 +21,6 @@ const STALE_TOKEN: i64 = -14;
 const RESTRICTED: i64 = -2;
 /// The long poll's own length until WeChat says another.
 const POLL: Duration = Duration::from_secs(35);
-const CONNECTOR_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -212,9 +211,9 @@ impl Weixin {
     }
 
     async fn request<T: DeserializeOwned>(&self, label: &str, url: String, body: Option<serde_json::Value>, token: &str) -> Result<T, AppFailed> {
-        let why = |e: &dyn std::fmt::Display| AppFailed::failed(format!("{label}: {e}"));
+        let why = |e: String| AppFailed::failed(format!("{label}: {e}"));
         let client_version = (VERSION.0 & 0xff) << 16 | (VERSION.1 & 0xff) << 8 | (VERSION.2 & 0xff);
-        let http = client()?;
+        let http = vibevalley_kit::http::client();
         let mut call = match &body {
             Some(_) => http.post(url),
             None => http.get(url),
@@ -232,14 +231,11 @@ impl Weixin {
                 call = call.bearer_auth(token);
             }
         }
-        let answer = call.send().await.map_err(|e| why(&e))?;
-        let status = answer.status();
-        let is_ok = answer.is_success();
-        let bytes = answer.bytes_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| why(&e))?;
+        let (status, is_ok, bytes) = ConnectorHttp::send_bytes(call, why).await?;
         if !is_ok {
             return Err(http_failure(label, status, &bytes));
         }
-        serde_json::from_slice(&bytes).map_err(|e| why(&e))
+        serde_json::from_slice(&bytes).map_err(|e| why(e.to_string()))
     }
 
     /// The code to poll, and what to show for scanning.
