@@ -10,7 +10,8 @@ pub mod sea_orm;
 pub use jsonl::{JsonlOptions, JsonlStorage};
 pub use memory::MemoryStorage;
 pub use sea_orm::{DbTx, SeaOrmStorage};
-pub use vibevalley_kit::db::query::{CursorPage, FilterExpr, FilterOp, FilterValue, OrderSpec, QuerySpec, SortDir};
+pub use vibevalley_kit::db::query::QueryValue as FilterValue;
+pub use vibevalley_kit::db::query::{Col, CursorPage, FilterExpr, FilterOp, OrderSpec, Predicate, QuerySpec, QueryValue, SortDir};
 
 use serde_json::Value;
 use tokio::sync::mpsc;

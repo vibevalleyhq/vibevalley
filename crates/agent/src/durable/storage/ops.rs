@@ -11,7 +11,7 @@ use sea_orm::{
 };
 use serde_json::{Value, json};
 use vibevalley_kit::db::engine::DbBackendKind;
-use vibevalley_kit::db::query::{CursorPage, FilterValue, QuerySpec, SqlParam};
+use vibevalley_kit::db::query::{CursorPage, QuerySpec, QueryValue};
 
 use super::PruneReport;
 use super::query::{
@@ -143,12 +143,13 @@ fn backend_kind(db_backend: DbBackend) -> Result<DbBackendKind> {
     }
 }
 
-fn sql_param_to_value(param: SqlParam) -> sea_orm::Value {
+fn query_value_to_sea_orm(param: QueryValue) -> sea_orm::Value {
     match param {
-        SqlParam::Text(s) => sea_orm::Value::from(s),
-        SqlParam::Int(i) => sea_orm::Value::from(i),
-        SqlParam::Bool(b) => sea_orm::Value::from(b),
-        SqlParam::Null => sea_orm::Value::String(None),
+        QueryValue::Text(s) => sea_orm::Value::from(s),
+        QueryValue::Int(i) => sea_orm::Value::from(i),
+        QueryValue::Bool(b) => sea_orm::Value::from(b),
+        QueryValue::Null => sea_orm::Value::String(None),
+        QueryValue::TextList(_) | QueryValue::IntList(_) => unreachable!("BuiltSql.params contains only validated scalars"),
     }
 }
 
@@ -157,12 +158,12 @@ where
     C: ConnectionTrait,
     M: FromQueryResult,
     Conv: Fn(M) -> Result<T>,
-    Lookup: Fn(&T, &'static str) -> FilterValue,
+    Lookup: Fn(&T, &'static str) -> QueryValue,
 {
     let prepared = query::prepare_query(schema, spec)?;
     let db_backend = db.get_database_backend();
     let (built, needs_post_cursor_filter) = query::build_sql_query(schema, &prepared, backend_kind(db_backend)?)?;
-    let values: Vec<sea_orm::Value> = built.params.into_iter().map(sql_param_to_value).collect();
+    let values: Vec<sea_orm::Value> = built.params.into_iter().map(query_value_to_sea_orm).collect();
     let stmt = Statement::from_sql_and_values(db_backend, built.sql, values);
     let raw_rows = db.query_all_raw(stmt).await?;
     let mut items = Vec::with_capacity(raw_rows.len());
@@ -206,11 +207,7 @@ pub(crate) async fn query_signals<C: ConnectionTrait>(db: &C, spec: &QuerySpec) 
         signal_field,
     )
     .await?;
-    Ok(CursorPage {
-        items: page.items.into_iter().map(|(_, s)| s).collect(),
-        next_cursor: page.next_cursor,
-        has_more: page.has_more,
-    })
+    Ok(page.map(|(_, s)| s))
 }
 
 pub(crate) async fn document<C: ConnectionTrait>(db: &C, scope: &str, id: &str, kind: &str) -> Result<Option<Document>> {

@@ -668,11 +668,7 @@ impl MemoryRead<'_> {
 
     fn query_signals(&self, spec: &QuerySpec) -> Result<CursorPage<Signal>> {
         let page = query::eval_memory_query(self.0.signals.iter().cloned(), &SIGNAL_SCHEMA, spec, signal_field)?;
-        Ok(CursorPage {
-            items: page.items.into_iter().map(|(_, s)| s).collect(),
-            next_cursor: page.next_cursor,
-            has_more: page.has_more,
-        })
+        Ok(page.map(|(_, s)| s))
     }
 }
 
