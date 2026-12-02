@@ -1,6 +1,6 @@
 ---
 name: vv-governance
-description: 在 VibeValley 里管住 agent 写的代码不变坏：加规矩、lint、检查或棘轮时选最便宜的手段；评审一块代码有没有在变坏（抄第二份、旧的没删、as/空 catch/改断言、N+1、乱引依赖）；执行对抗证伪审查（interrogate）、爆炸半径支点验证（blast-radius）、性能优化七问（benchmark-checklist）与复盘结构化优先漏斗（reflect）；写计划前问清边界；做纯重构或跨很多文件的机械改动；用户问白皮书（五层金字塔、十条铁律）或说「怎么防止 agent 把代码写烂」「这个检查该怎么加」「这块是不是越改越乱」时也用。
+description: 在 VibeValley 里管住 agent 写的代码不变坏：加规矩、lint、检查或棘轮时选最便宜的手段；评审一块代码有没有在变坏（抄第二份、旧的没删、as/空 catch/改断言、N+1、乱引依赖）；执行对抗证伪审查（interrogate）、爆炸半径支点验证（blast-radius）、性能优化七问（benchmark-checklist）、并发/状态机形式化验证（formal-verification）与复盘防复发挖矿（reflect / correct）；写计划前问清边界；做纯重构或跨很多文件的机械改动；用户问白皮书（五层金字塔、十条铁律）或说「怎么防止 agent 把代码写烂」「这个检查该怎么加」「这块是不是越改越乱」时也用。
 ---
 
 # 管住 agent 写的代码不变坏
@@ -19,6 +19,7 @@ description: 在 VibeValley 里管住 agent 写的代码不变坏：加规矩、
   - 需要用隔离 worktree + 异构模型做可运行证伪的对抗式审查（仅保留附真实失败命令的缺陷）：读 [references/interrogate.md](.agents/skills/vv-governance/references/interrogate.md)。
   - 评审跨 `crates/protocol`、`service/`、数据库迁移或 Rust ↔ TS 桥的小而险改动（证明唯一安全支点事实 + 5 级确定性阶梯）：读 [references/blast-radius.md](.agents/skills/vv-governance/references/blast-radius.md)。
   - 评审或执行性能优化（必答 `Why not double?`、A/B 交替 ≥5 次中位数、阿姆达尔上限与 7 句性能口诀）：读 [references/benchmark-checklist.md](.agents/skills/vv-governance/references/benchmark-checklist.md)。
+  - 为高危并发、重试幂等、无锁状态机或跨进程协议建立/维护形式化验证（对接 `just rust-loom`、挂掉证明与 `sync commit` 防漂移）：读 [references/formal-verification.md](.agents/skills/vv-governance/references/formal-verification.md)。
 
 ## 1. 加一条规矩或一个检查
 
@@ -75,13 +76,15 @@ agent 加功能时只在局部补，不会顺手提炼；提炼要单独一道�
 - 每处不一样、要逐处判断的（删死代码、改调用方的逻辑），即使文件多也逐处看过再改。
 - 漏改由 `vp check`（类型）、`just check --only audit` 和 `just docs-stale-names` 兜底：改名是一个决定时，把旧名写进 `stale-names.ts`，旧名就回不来。
 
-## 6. 复盘沉淀（Reflect 结构化优先漏斗与两败验前提）
+## 6. 复盘沉淀（Reflect 结构化优先漏斗、Correct 防复发挖矿与两败验前提）
 
 复盘执行会话轨迹、事故或评审返工时，严格按结构化优先漏斗沉淀教训，严禁把本可机检的细则堆进 `AGENTS.md`：
 
-1. **先判能否写成静态防线**：凡能靠 Rust 类型、Clippy 禁令（`clippy.toml`）、`just check --only audit` / `xtask/src/ratchets.rs`、oxlint 规则（`scripts/audit/oxlint-plugin.ts`）、`docs` 道的脚本或离线 `regression:` 单测拦住的问题，一律在 VibeValley Issue 看板建单（`Category: process | testing`）或当场补门禁，**不**往 `AGENTS.md` 加文字条文。
-2. **仅无法机检的判断进 Skill 或子系统文档**：需要人或 agent 权衡的流程沉淀进 `.agents/skills/`，长期架构取舍写进对应 `docs/subsystems/*.md` 的「为什么这样」；根目录 `AGENTS.md` 只留一句话索引并链回它的家。
-3. **两败即证伪前提（Attack the Premise）**：排查任何构建/测试/验收失败时，在同一门禁上基于同一前提连续失败 **2 次** 即强制停手，把前提写成明确的一句话，先运行最小观测或测试直接证伪该前提本身，禁止继续打第 3 个盲猜补丁。
+1. **重复犯错挖矿（Correct）**：用户反复纠正同一类问题，或定期做工程复盘时，先读近期 commits、reverts、PR 评审意见与 workaround 注释，按错因归类；**出现 ≥ 2 次即成类**，优先按高频错因类逐类根治（每类独立提交）。
+2. **先判能否写成静态防线**：凡能靠架构隔离、Rust 类型、Clippy 禁令（`clippy.toml`）、`just check --only audit` / `xtask/src/ratchets.rs`、oxlint 规则（`scripts/audit/oxlint-plugin.ts`）、`docs` 道的脚本或离线 `regression:` 单测拦住的问题，一律在 VibeValley Issue 看板建单（`Category: process | testing`）或当场补门禁，**不**往 `AGENTS.md` 加文字条文。
+3. **新检查必须有「挂掉证明」（Able to fail）**：每条新增的 lint、audit 规则、形式化检查或回归测试，都必须证明它**真能在过去那次真实错误（或故意破坏的变体）上失败**，而不是只靠顺手写的合成用例通过；例外只允许写在违例行上，且必须附原因与到期清理条件。
+4. **仅无法机检的判断进 Skill 或子系统文档，并淘汰旧文字**：需要人或 agent 权衡的流程沉淀进 `.agents/skills/`，长期架构取舍写进对应 `docs/subsystems/*.md` 的「为什么这样」；根目录 `AGENTS.md` 只留一句话索引并链回它的家。**一旦某类错误已被架构或类型彻底杜绝，立刻删除对应的文字规矩**，不让过时条文占上下文。
+5. **两败即证伪前提（Attack the Premise）**：排查任何构建/测试/验收失败时，在同一门禁上基于同一前提连续失败 **2 次** 即强制停手，把前提写成明确的一句话，先运行最小观测或测试直接证伪该前提本身，禁止继续打第 3 个盲猜补丁。
 
 ## 7. 快慢双轨、窄切片预算与 S0–S2 稳定环
 
