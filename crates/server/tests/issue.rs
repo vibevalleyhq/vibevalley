@@ -134,7 +134,10 @@ fn an_unsent_issue_is_updated_and_deleted() {
     assert_eq!(no_title["bizCode"], 300002);
     let preview = call(router, "issue.previewDelete", json!({ "id": id }));
     assert!(preview["data"]["does"][0].as_str().unwrap().contains("A better question"), "{preview}");
-    assert_eq!(call(router, "issue.delete", json!({ "id": id })), json!({ "bizCode": 0, "message": "ok" }));
+    let deleted = call(router, "issue.delete", json!({ "id": id }));
+    assert_eq!(deleted["bizCode"], 0);
+    assert_eq!(deleted["message"], "ok");
+    assert!(deleted["traceId"].as_str().is_some_and(|s| !s.is_empty()));
     assert!(board_issues(app.test_internals().board).is_empty());
     assert_eq!(call(router, "issue.conversation.get", json!({ "id": id }))["bizCode"], 300001);
     vibevalley_kit::rt::block_on(app.close());

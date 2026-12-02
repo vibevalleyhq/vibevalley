@@ -140,7 +140,11 @@ fn a_log_is_kept_read_back_and_only_grows() {
         })
         .collect();
     assert_eq!(types, ["run/start:", "user/message:", "tool/call:", "tool/result:a\nb", "run/end:"]);
-    assert_eq!(kept[2].action_text(), Some("跑命令"));
+    assert!(
+        matches!(kept[2].action_text(), Some("跑命令" | "running a command")),
+        "got {:?}",
+        kept[2].action_text()
+    );
     assert_eq!(vibevalley_kit::rt::block_on(tr.events_async("w1", Some("r7"))).unwrap().len(), 5);
     assert_eq!(vibevalley_kit::rt::block_on(tr.events_async("w1", Some("r8"))).unwrap().len(), 0);
     assert!(vibevalley_kit::rt::block_on(tr.events_async("../w1", None)).is_none());

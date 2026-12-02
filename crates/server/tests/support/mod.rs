@@ -125,6 +125,7 @@ impl Runtime for HookRuntime {
                 .parent()
                 .and_then(|d| d.parent())
                 .unwrap()
+                .join("issues")
                 .join("reports")
                 .join(record.with_extension("json").file_name().unwrap());
             let cwd = opts.cwd.clone();

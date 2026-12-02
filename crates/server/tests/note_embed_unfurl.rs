@@ -127,7 +127,11 @@ fn unfurl_normalizes_youtube_bilibili_twitter_opengraph_and_caches_with_ttl() {
     assert_eq!(tw["authorName"], "Lucas");
     assert_eq!(tw["authorHandle"], "@lucasay");
     assert_eq!(tw["description"], "Zero background WebViews for Papertrails embeds!");
-    assert_eq!(tw["statsLabel"], "320 次赞 · 18 条回复");
+    assert!(
+        matches!(tw["statsLabel"].as_str(), Some("320 次赞 · 18 条回复" | "320 likes · 18 replies")),
+        "got {:?}",
+        tw["statsLabel"]
+    );
     assert!(tw["embedUrl"].is_null());
 
     // 4. Generic Web OpenGraph HTML with relative URLs

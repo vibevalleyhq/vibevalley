@@ -116,6 +116,7 @@ fn issue_create_materializes_hidden_body_note_supports_tree_promotion_and_zero_c
     assert_ne!(missing_note.biz_code, 0, "unshared hidden body note must be cleaned up on issue delete");
 
     vibevalley_kit::rt::block_on(app.close());
+    drop(app);
 
     // 5. Reboot persists the exact same bodyNoteId & promoted `inTree` flag.
     let second = start(dir.path());

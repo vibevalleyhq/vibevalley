@@ -8,6 +8,7 @@ import { setDefaultActReporter } from "../infra/act";
 import { api, reasonOf } from "../infra/api";
 import { attachmentData } from "../infra/attachment";
 import { importLocalAttachment, openAttachment, saveFile, useAttachmentFile } from "../infra/attachmentFile";
+import { useActive } from "../infra/base/activity";
 import { matches } from "../infra/base/search";
 import { act } from "../infra/bridge";
 import { currentHost } from "../infra/host";
@@ -61,6 +62,7 @@ export function createAppDesignHost(navigate: DesignHost["navigate"]): DesignHos
     setPrefWidth: (pane, width) => setWidth(pane, width),
     formatError: reasonOf,
     rich: richNative,
+    useActive,
     useAttachmentFile,
     openAttachment,
     uploadAttachmentBlob: async (file, fallbackName) => {

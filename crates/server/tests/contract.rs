@@ -64,14 +64,16 @@ fn an_endpoint_without_a_result_answers_the_void_envelope_and_null_data_is_kept(
     let created = router.call("issue.create", json!({ "title": "Void envelope check" }));
     assert_eq!(created.biz_code, 0, "{}", created.message);
     let id = created.data.unwrap()["id"].as_str().unwrap().to_string();
-    assert_eq!(
-        serde_json::to_value(router.call("issue.conversation.get", json!({ "id": id }))).unwrap(),
-        json!({ "bizCode": 0, "message": "ok", "data": null })
-    );
-    assert_eq!(
-        serde_json::to_value(router.call("issue.delete", json!({ "id": id }))).unwrap(),
-        json!({ "bizCode": 0, "message": "ok" })
-    );
+    let conv = serde_json::to_value(router.call("issue.conversation.get", json!({ "id": id }))).unwrap();
+    assert_eq!(conv["bizCode"], 0);
+    assert_eq!(conv["message"], "ok");
+    assert_eq!(conv["data"], Value::Null);
+    assert!(conv["traceId"].as_str().is_some_and(|s| !s.is_empty()));
+    let del = serde_json::to_value(router.call("issue.delete", json!({ "id": id }))).unwrap();
+    assert_eq!(del["bizCode"], 0);
+    assert_eq!(del["message"], "ok");
+    assert!(del.get("data").is_none());
+    assert!(del["traceId"].as_str().is_some_and(|s| !s.is_empty()));
     vibevalley_kit::rt::block_on(started.close());
 }
 

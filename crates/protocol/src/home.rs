@@ -401,6 +401,12 @@ impl HomeLock {
     }
 }
 
+impl Drop for HomeLock {
+    fn drop(&mut self) {
+        let _ = self._file.unlock();
+    }
+}
+
 /// Acquires an exclusive non-blocking `flock` on `<home>/server.lock`.
 pub fn acquire_lock(home: &Path) -> Result<HomeLock, HomeLockError> {
     use std::io::{Read as _, Seek as _, SeekFrom, Write as _};

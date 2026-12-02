@@ -414,11 +414,11 @@ fn state_snapshot_and_doctor_verify_sse_and_channel() {
 
     let doc_json = srv.run(&["doctor", "--json"]).json();
     let checks = doc_json.as_array().unwrap();
-    assert_eq!(checks.len(), 5, "{doc_json}");
+    assert_eq!(checks.len(), 7, "{doc_json}");
     assert_eq!(checks[0]["check"], "home");
     assert!(checks[0]["channel"].is_string());
-    assert_eq!(checks[2]["check"], "state");
-    assert_eq!(checks[2]["ok"], true);
+    let state = checks.iter().find(|c| c["check"] == "state").expect("state check");
+    assert_eq!(state["ok"], true);
 }
 
 #[test]

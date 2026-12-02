@@ -1012,7 +1012,7 @@ mod tests {
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         while rec.named("reply:1").is_empty() {
             assert!(std::time::Instant::now() < deadline, "timed out waiting for bridge reply");
-            vibevalley_kit::rt::block_on(tokio::time::sleep(Duration::from_millis(5)));
+            vibevalley_kit::rt::block_on(async { tokio::time::sleep(Duration::from_millis(5)).await });
         }
         let traces = server.traces.lock().clone();
         assert_eq!(traces.len(), 1);

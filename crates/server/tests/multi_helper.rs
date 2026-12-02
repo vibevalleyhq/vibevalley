@@ -151,6 +151,7 @@ impl Runtime for InteractiveRuntime {
                 .parent()
                 .and_then(|d| d.parent())
                 .unwrap()
+                .join("issues")
                 .join("reports")
                 .join(record.with_extension("json").file_name().unwrap());
             let inner = vibevalley_oar::scripted::ScriptedRuntime::new(&id, quick()).open(opts.clone()).await?;

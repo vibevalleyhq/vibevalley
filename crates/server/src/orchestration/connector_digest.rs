@@ -630,7 +630,8 @@ pub fn personal_event_for_issue(issue: &Issue, session_summary: Option<&str>, fa
         }
         IssueStageKind::Reviewing => {
             let summary = summary_or(&issue.title);
-            (PersonalEventKind::IssueReviewing { summary }, String::new(), issue.parent.is_some())
+            let fp = summary.clone();
+            (PersonalEventKind::IssueReviewing { summary }, fp, issue.parent.is_some())
         }
         IssueStageKind::Stuck => match issue.stage.stuck {
             Some(StuckReason::Conflict) => {
