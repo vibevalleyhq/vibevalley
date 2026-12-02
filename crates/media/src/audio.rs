@@ -277,22 +277,17 @@ impl Media {
         let mut usage: Option<MediaAudioUsage> = None;
         let mut saved: Option<Instant> = None;
         let mut dirty = false;
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<TranscriptionEvent>(32);
         let moss = self.moss.clone();
         let key = account.key.clone();
         let body = body.clone();
         let stop_stream = stop.clone();
-        let stream_task = self.host.task_group().spawn_named("media.transcription.stream", async move {
+        let mut stream = self.spawn_vendor_stream("media.transcription.stream", move |tx| async move {
             moss.transcription_stream(&key, &body, &stop_stream, tx).await
         });
         let mut mine_error = false;
-        while let Some(event) = rx.recv().await {
+        while let Some(event) = stream.rx.recv().await {
             match event {
-                TranscriptionEvent::TaskCreated(task) => {
-                    let _ = self
-                        .change_async(id, &[Phase::Generating, Phase::Canceled], |r| r.remote_task = Some(task))
-                        .await;
-                }
+                TranscriptionEvent::TaskCreated(task) => self.record_remote_task(id, task).await,
                 TranscriptionEvent::Delta(more) => {
                     text.push_str(&more);
                     dirty = true;
@@ -321,19 +316,14 @@ impl Media {
                 }
             }
         }
-        drop(rx);
-        let streamed = stream_task.await;
+        let streamed = stream.finish(mine_error).await;
         if dirty {
             self.save_transcript_async(id, &text, &segments, &usage, false).await;
         }
-        if mine_error {
-            self.failed_async(id, Outcome::Unknown).await;
-            return;
-        }
         match streamed {
-            Ok(Ok(()) | Err(StreamError::Stopped)) => {}
-            Ok(Err(StreamError::Vendor(e))) => self.failed_async(id, e.outcome).await,
-            Ok(Err(StreamError::Mine(_))) | Err(_) => self.failed_async(id, Outcome::Unknown).await,
+            Ok(()) | Err(StreamError::Stopped) => {}
+            Err(StreamError::Vendor(e)) => self.failed_async(id, e.outcome).await,
+            Err(StreamError::Mine(_)) => self.failed_async(id, Outcome::Unknown).await,
         }
     }
 

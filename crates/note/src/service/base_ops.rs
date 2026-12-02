@@ -2,26 +2,22 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use vibevalley_core::SliceMask;
-use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_protocol::{
     ApiError, BaseCellValue, BaseColumn, BaseColumnKind, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseMutateOp, BaseRow,
     BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, BaseSheet, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
-    BaseViewSnapshot, DocBlock, NoteEvent, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteRequest, NoteType,
+    BaseViewSnapshot, DocBlock, NoteFileEncoding, NoteFileWriteItem, NoteFileWriteRequest, NoteRequest, NoteType,
 };
 
-use super::collab_ops::{export_doc_snapshot, upsert_file_for_write};
+use super::collab_ops::upsert_file_for_write;
+use super::commit_tx::{NoteTxAction, NoteTxCommit, apply_origin_override};
 use super::{Maker, NOTE_USER_ORIGIN, NoteManager, is_user_actor, new_id, refused};
-use crate::acceptance::acceptance_progress_of_files;
 use crate::base::{
     BaseDocument, cell_as_text, ensure_primary_column, format_agent_prompt, format_validation_errors, parse_base_document, primary_column, project_base_view,
     row_primary_title, serialize_base_document, text_cell, upsert_row, validate_row_cells,
 };
-use crate::collab::encode_frontiers;
 use crate::doc::{DocDocument, serialize_doc_document};
-use crate::extract_note_preview;
 use crate::starter::base_document_for_template;
-use crate::store_types::{NoteCommitInput, NoteMetaUpdate};
+use crate::store_types::NoteMetaUpdate;
 
 /// Prepared Agent Action target item passed to the issue/agent execution coordinator in `router/glue.rs`.
 #[derive(Debug, Clone)]
@@ -97,96 +93,51 @@ impl NoteManager {
         origin: Option<String>,
         summary: &str,
     ) -> Result<(), ApiError> {
-        let _guard = self.note_lock(note_id).await;
-        let row = self.row_async(note_id).await?;
-        let ty = row.note_type;
-        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
-        let before = disk_files
-            .get("structure/base.json")
-            .and_then(|b| std::str::from_utf8(b).ok())
-            .and_then(|raw| parse_base_document(raw).ok());
-        let mut doc = doc.clone();
-        self.settle_acceptance_async(maker, note_id, before.as_ref(), &mut doc).await?;
-        let encoded = serialize_base_document(&doc).map_err(refused)?;
-        let (collab_doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
+        let outcome = self
+            .commit_note_tx(note_id, false, |mut ctx| async move {
+                let ty = ctx.row.note_type;
+                let before = ctx
+                    .disk_files
+                    .get("structure/base.json")
+                    .and_then(|b| std::str::from_utf8(b).ok())
+                    .and_then(|raw| parse_base_document(raw).ok());
+                let mut doc = doc.clone();
+                self.settle_acceptance_async(maker, note_id, before.as_ref(), &mut doc).await?;
+                let encoded = serialize_base_document(&doc).map_err(refused)?;
 
-        let written_metas = self
-            .storage
-            .write_files_async(
-                &row.id,
-                ty,
-                &row.title,
-                &[NoteFileWriteItem {
-                    path: "structure/base.json".to_owned(),
-                    content: encoded.clone(),
-                    encoding: Some(NoteFileEncoding::Utf8),
-                    mime: Some("application/json".to_owned()),
-                    expected_hash: None,
-                }],
-            )
-            .await?;
+                let written_metas = self
+                    .storage
+                    .write_files_async(
+                        &ctx.row.id,
+                        ty,
+                        &ctx.row.title,
+                        &[NoteFileWriteItem {
+                            path: "structure/base.json".to_owned(),
+                            content: encoded.clone(),
+                            encoding: Some(NoteFileEncoding::Utf8),
+                            mime: Some("application/json".to_owned()),
+                            expected_hash: None,
+                        }],
+                    )
+                    .await?;
 
-        upsert_file_for_write(&collab_doc, "structure/base.json", "application/json", encoded.as_bytes())?;
+                upsert_file_for_write(&ctx.doc, "structure/base.json", "application/json", encoded.as_bytes())?;
 
-        let at = self.host.now();
-        let mut meta = super::collab_ops::commit_meta_for_maker(maker, Some(summary.to_owned()), at);
-        if let Some(origin_override) = origin.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            meta.origin = origin_override.to_owned();
-            if let Some(actor) = origin_override.strip_prefix("agent:").map(str::trim).filter(|s| !s.is_empty()) {
-                meta.author = actor.to_owned();
-                meta.agent = Some(actor.to_owned());
-            } else if is_user_actor(origin_override) {
-                meta.author = NOTE_USER_ORIGIN.to_owned();
-                meta.agent = None;
-            }
-        }
-        let frontiers = collab_doc.commit(&meta).internal_ctx("collab commit")?;
-        let frontiers_b64 = encode_frontiers(&frontiers);
-        let doc_bytes = export_doc_snapshot(&collab_doc)?;
-        let new_seq = row.seq + 1;
-        let written_paths: Vec<String> = written_metas.iter().map(|m| m.path.clone()).collect();
+                let mut meta = super::collab_ops::commit_meta_for_maker(maker, Some(summary.to_owned()), ctx.at);
+                apply_origin_override(&mut meta, origin.as_deref());
+                let record_human_touched = is_user_actor(&meta.author);
 
-        let mut fresh_files = disk_files;
-        fresh_files.insert("structure/base.json".to_owned(), encoded.into_bytes());
-        let parsed_links = Self::extract_note_parsed_links(&row.id, &row.title, ty, &fresh_files);
-        let preview = extract_note_preview(ty, &fresh_files);
-        let acceptance = acceptance_progress_of_files(ty, &fresh_files);
+                ctx.disk_files.insert("structure/base.json".to_owned(), encoded.into_bytes());
 
-        let dirty_issue = self
-            .host
-            .commit_note_edit_async(NoteCommitInput {
-                note_id: row.id.clone(),
-                note_type: ty,
-                new_seq,
-                new_title: None,
-                doc_snapshot: doc_bytes,
-                actor: meta.author.clone(),
-                record_human_touched: is_user_actor(&meta.author),
-                frontiers: Some(frontiers_b64.clone()),
-                written_paths,
-                deleted_paths: Vec::new(),
-                parsed_links: Some(parsed_links),
-                preview: Some(preview),
-                acceptance,
-                accepted_suggestion: None,
-                at,
+                Ok(NoteTxAction::<(), ()>::Commit(
+                    NoteTxCommit::with_commit(ctx.doc, ctx.disk_files, meta)
+                        .written(written_metas)
+                        .human_touched(record_human_touched),
+                    (),
+                ))
             })
             .await?;
-        if dirty_issue {
-            self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
-        }
-
-        self.emit_change(
-            &row.id,
-            NoteEvent::Files {
-                seq: new_seq,
-                files: written_metas,
-                deleted: vec![],
-                origin: Some(meta.origin),
-                frontiers: Some(frontiers_b64),
-            },
-        );
-        Ok(())
+        Ok(outcome.into_value())
     }
 
     async fn validate_sheet_row_server_async(

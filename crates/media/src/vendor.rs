@@ -15,6 +15,7 @@ use vibevalley_protocol::{
 };
 
 use super::Stop;
+use vibevalley_kit::http::{SseDecoder, SseError};
 use vibevalley_kit::net::outbound::{Fetch, FetchError, ReadError, Request, Response, read_max_until};
 use vibevalley_kit::task::spawn_blocking;
 use vibevalley_protocol::{IMAGE_MODELS, MOSS, SPEAKERS_MODELS, SPEECH_MODELS, TRANSCRIPTION_MODELS, UNDERSTANDING_MODELS, VOICE_DESIGN_MODELS};
@@ -76,6 +77,26 @@ fn invalid_response() -> VendorError {
 }
 
 const REJECTED: [u16; 6] = [400, 401, 403, 413, 422, 429];
+
+fn classify_http_status(status: u16, raw: &[u8], rejected_not_found_codes: &[&str], include_code: bool) -> VendorError {
+    let parsed_code = if include_code || (status == 404 && !rejected_not_found_codes.is_empty()) {
+        serde_json::from_slice::<WireErrorBody>(raw).ok().and_then(|e| e.error).and_then(|e| e.code)
+    } else {
+        None
+    };
+    let missing = status == 404 && parsed_code.as_deref().is_some_and(|c| rejected_not_found_codes.contains(&c));
+    let outcome = if REJECTED.contains(&status) || missing {
+        Outcome::Rejected
+    } else {
+        Outcome::Unknown
+    };
+    VendorError {
+        reason: Reason::HttpStatus,
+        outcome,
+        status: Some(status),
+        code: if include_code { parsed_code } else { None },
+    }
+}
 
 fn bad_key(key: &str) -> bool {
     key.trim().is_empty() || key.chars().any(char::is_whitespace)
@@ -298,7 +319,11 @@ enum WireSpeechSseEvent {
     },
 }
 
-impl WireSpeechSseEvent {
+trait SseWireEvent: DeserializeOwned {
+    fn event_type(&self) -> &'static str;
+}
+
+impl SseWireEvent for WireSpeechSseEvent {
     fn event_type(&self) -> &'static str {
         match self {
             WireSpeechSseEvent::TaskCreated { .. } => "task.created",
@@ -329,7 +354,7 @@ enum WireTranscriptionSseEvent {
     TextDone { text: String, usage: Option<WireAudioUsage> },
 }
 
-impl WireTranscriptionSseEvent {
+impl SseWireEvent for WireTranscriptionSseEvent {
     fn event_type(&self) -> &'static str {
         match self {
             WireTranscriptionSseEvent::TaskCreated { .. } => "task.created",
@@ -574,6 +599,17 @@ struct VendorCall<'a> {
     stop: Option<&'a Stop>,
 }
 
+struct SseStreamSpec<'a> {
+    key: &'a str,
+    path: &'a str,
+    body: &'a MossBody,
+    timeout: Duration,
+    max_event_bytes: usize,
+    max_wire_bytes: usize,
+    rejected_not_found_codes: &'static [&'static str],
+    stop: &'a Stop,
+}
+
 impl Moss {
     async fn send(&self, req: VendorCall<'_>, accept: &str) -> Result<Response, VendorError> {
         if bad_key(req.key) {
@@ -600,21 +636,109 @@ impl Moss {
         let r = self.send(req, "application/json").await?;
         let raw = read_body_async(r.body, 1 << 20, stop).await?;
         if !(200..300).contains(&r.status) {
-            let code = serde_json::from_slice::<WireErrorBody>(&raw).ok().and_then(|e| e.error).and_then(|e| e.code);
-            let missing = r.status == 404 && audio && matches!(code.as_deref(), Some("voice_not_found" | "task_not_found"));
-            let outcome = if REJECTED.contains(&r.status) || missing {
-                Outcome::Rejected
-            } else {
-                Outcome::Unknown
-            };
-            return Err(VendorError {
-                reason: Reason::HttpStatus,
-                outcome,
-                status: Some(r.status),
-                code,
-            });
+            let not_found_codes: &[&str] = if audio { &["voice_not_found", "task_not_found"] } else { &[] };
+            return Err(classify_http_status(r.status, &raw, not_found_codes, true));
         }
         serde_json::from_slice(&raw).map_err(|_| invalid_response())
+    }
+
+    async fn stream_sse<W, E, F>(&self, spec: SseStreamSpec<'_>, tx: tokio::sync::mpsc::Sender<E>, mut map_event: F) -> Result<(), StreamError>
+    where
+        W: SseWireEvent,
+        E: Send + 'static,
+        F: FnMut(W) -> Result<(E, bool), StreamError> + Send + 'static,
+    {
+        let started = Instant::now();
+        let r = self
+            .send(
+                VendorCall {
+                    key: spec.key,
+                    method: "POST",
+                    path: spec.path,
+                    body: json_body(spec.body),
+                    timeout: spec.timeout,
+                    audio: true,
+                    stop: Some(spec.stop),
+                },
+                "text/event-stream",
+            )
+            .await?;
+        let status = r.status;
+        let media_type = r.media_type();
+        if !(200..300).contains(&status) {
+            let raw = read_body_async(r.body, 1 << 20, Some(spec.stop.clone())).await?;
+            return Err(StreamError::Vendor(classify_http_status(status, &raw, spec.rejected_not_found_codes, false)));
+        }
+        if media_type != "text/event-stream" {
+            return Err(StreamError::Vendor(invalid_response()));
+        }
+        let mut body_reader = r.body;
+        let stop_read = spec.stop.clone();
+        let timeout = spec.timeout;
+        let max_event_bytes = spec.max_event_bytes;
+        let max_wire_bytes = spec.max_wire_bytes;
+        spawn_blocking(move || {
+            let mut decoder = SseDecoder::with_max_line_bytes(max_event_bytes);
+            let mut buf = [0u8; 16384];
+            let mut total = 0usize;
+            let mut count = 0usize;
+            let mut done = false;
+            let too_large = || StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown));
+            let bad = || StreamError::Vendor(invalid_response());
+            loop {
+                if stop_read.aborted() {
+                    return Err(StreamError::Stopped);
+                }
+                if started.elapsed() > timeout {
+                    return Err(StreamError::Vendor(VendorError::new(Reason::Timeout, Outcome::Unknown)));
+                }
+                let n = body_reader
+                    .read(&mut buf)
+                    .map_err(|_| StreamError::Vendor(VendorError::new(Reason::Network, Outcome::Unknown)))?;
+                if n == 0 {
+                    break;
+                }
+                total += n;
+                if total > max_wire_bytes {
+                    return Err(too_large());
+                }
+                let events = decoder.push_chunk(&buf[..n]).map_err(|e| match e {
+                    SseError::LineTooLarge { .. } => too_large(),
+                })?;
+                for ev in events {
+                    if ev.retry.is_some() {
+                        return Err(bad());
+                    }
+                    if ev.data.is_empty() && ev.event.is_none() {
+                        continue;
+                    }
+                    if ev.data.len() > max_event_bytes {
+                        return Err(too_large());
+                    }
+                    count += 1;
+                    if count > 100_000 {
+                        return Err(too_large());
+                    }
+                    let parsed: W = serde_json::from_str(&ev.data).map_err(|_| bad())?;
+                    let name = ev.event.as_deref().unwrap_or("message");
+                    if name != "message" && name != parsed.event_type() {
+                        return Err(bad());
+                    }
+                    let (next, is_done) = map_event(parsed)?;
+                    tx.blocking_send(next).map_err(|_| StreamError::Mine("stopped".into()))?;
+                    if is_done {
+                        done = true;
+                        break;
+                    }
+                }
+                if done {
+                    break;
+                }
+            }
+            if done { Ok(()) } else { Err(bad()) }
+        })
+        .await
+        .map_err(|_| StreamError::Mine("join error".into()))?
     }
 
     /// Validates all image request refinements omitted by protocol generation.
@@ -828,132 +952,82 @@ impl Moss {
         b.0["stream"] = json!(true);
         b.0["stream_format"] = json!("sse");
         b.0["async"] = json!(false);
-        let started = Instant::now();
-        let r = self
-            .send(
-                VendorCall {
-                    key,
-                    method: "POST",
-                    path: "/audio/speech",
-                    body: json_body(&b),
-                    timeout: Duration::from_secs(300),
-                    audio: true,
-                    stop: Some(stop),
-                },
-                "text/event-stream",
-            )
-            .await?;
-        let status = r.status;
-        let media_type = r.media_type();
-        if !(200..300).contains(&status) {
-            let raw = read_body_async(r.body, 1 << 20, Some(stop.clone())).await?;
-            let missing = serde_json::from_slice::<WireErrorBody>(&raw)
-                .ok()
-                .and_then(|e| e.error)
-                .and_then(|e| e.code)
-                .as_deref()
-                == Some("voice_not_found");
-            let outcome = if REJECTED.contains(&status) || (status == 404 && missing) {
-                Outcome::Rejected
-            } else {
-                Outcome::Unknown
-            };
-            return Err(StreamError::Vendor(VendorError {
-                reason: Reason::HttpStatus,
-                outcome,
-                status: Some(status),
-                code: None,
-            }));
-        }
-        if media_type != "text/event-stream" {
-            return Err(StreamError::Vendor(invalid_response()));
-        }
-        let mut body_reader = r.body;
-        let stop_read = stop.clone();
-        spawn_blocking(move || {
-            let (mut frame, mut audio, mut count, mut task) = (0i64, 0usize, 0, false);
-            let mut done = false;
-            sse(
-                &mut *body_reader,
-                1 << 20,
-                192 << 20,
-                &stop_read,
-                started,
-                Duration::from_secs(300),
-                &mut |event, data| {
-                    count += 1;
-                    if count > 100_000 {
-                        return Err(StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown)));
-                    }
-                    let bad = || StreamError::Vendor(invalid_response());
-                    let parsed: WireSpeechSseEvent = serde_json::from_str(data).map_err(|_| bad())?;
-                    if event != "message" && event != parsed.event_type() {
-                        return Err(bad());
-                    }
-                    let next = match parsed {
-                        WireSpeechSseEvent::TaskCreated { task_id } => {
-                            if task || frame != 0 || !audio_id(&task_id) {
-                                return Err(bad());
-                            }
-                            task = true;
-                            SpeechEvent::TaskCreated(task_id)
+        let (mut frame, mut audio, mut task) = (0i64, 0usize, false);
+        self.stream_sse::<WireSpeechSseEvent, _, _>(
+            SseStreamSpec {
+                key,
+                path: "/audio/speech",
+                body: &b,
+                timeout: Duration::from_secs(300),
+                max_event_bytes: 1 << 20,
+                max_wire_bytes: 192 << 20,
+                rejected_not_found_codes: &["voice_not_found"],
+                stop,
+            },
+            tx,
+            move |parsed| {
+                let bad = || StreamError::Vendor(invalid_response());
+                let mut done = false;
+                let next = match parsed {
+                    WireSpeechSseEvent::TaskCreated { task_id } => {
+                        if task || frame != 0 || !audio_id(&task_id) {
+                            return Err(bad());
                         }
-                        WireSpeechSseEvent::SpeechCreated {
-                            format,
+                        task = true;
+                        SpeechEvent::TaskCreated(task_id)
+                    }
+                    WireSpeechSseEvent::SpeechCreated {
+                        format,
+                        sample_rate,
+                        channels,
+                        bit_depth,
+                    } => {
+                        if frame != 0
+                            || format != "pcm"
+                            || !(8000..=192000).contains(&sample_rate)
+                            || !(1..=8).contains(&channels)
+                            || ![8, 16, 24, 32].contains(&bit_depth)
+                        {
+                            return Err(bad());
+                        }
+                        frame = channels * bit_depth / 8;
+                        SpeechEvent::Created {
                             sample_rate,
                             channels,
                             bit_depth,
-                        } => {
-                            if frame != 0
-                                || format != "pcm"
-                                || !(8000..=192000).contains(&sample_rate)
-                                || !(1..=8).contains(&channels)
-                                || ![8, 16, 24, 32].contains(&bit_depth)
-                            {
-                                return Err(bad());
-                            }
-                            frame = channels * bit_depth / 8;
-                            SpeechEvent::Created {
-                                sample_rate,
-                                channels,
-                                bit_depth,
-                            }
                         }
-                        WireSpeechSseEvent::AudioDelta { audio: raw_audio } => {
-                            use base64::Engine;
-                            let text: String = raw_audio.chars().filter(|c| *c != '\n' && *c != '\r').collect();
-                            if frame == 0 || text.is_empty() {
-                                return Err(bad());
-                            }
-                            let bytes = base64::engine::general_purpose::STANDARD.decode(&text).map_err(|_| bad())?;
-                            audio += bytes.len();
-                            if bytes.len() > 512 << 10 || audio > 128 << 20 {
-                                return Err(StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown)));
-                            }
-                            if bytes.is_empty() {
-                                return Err(bad());
-                            }
-                            SpeechEvent::Delta(bytes)
+                    }
+                    WireSpeechSseEvent::AudioDelta { audio: raw_audio } => {
+                        use base64::Engine;
+                        let text: String = raw_audio.chars().filter(|c| *c != '\n' && *c != '\r').collect();
+                        if frame == 0 || text.is_empty() {
+                            return Err(bad());
                         }
-                        WireSpeechSseEvent::AudioDone { usage, meta_info } => {
-                            if frame == 0 || audio == 0 || audio % frame as usize != 0 {
-                                return Err(bad());
-                            }
-                            done = true;
-                            SpeechEvent::Done {
-                                usage: usage.and_then(usage_of),
-                                duration: meta_info.and_then(|m| m.performance).and_then(|p| p.audio_duration_s),
-                            }
+                        let bytes = base64::engine::general_purpose::STANDARD.decode(&text).map_err(|_| bad())?;
+                        audio += bytes.len();
+                        if bytes.len() > 512 << 10 || audio > 128 << 20 {
+                            return Err(StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown)));
                         }
-                    };
-                    tx.blocking_send(next).map_err(|_| StreamError::Mine("stopped".into()))?;
-                    Ok(!done)
-                },
-            )?;
-            if done { Ok(()) } else { Err(StreamError::Vendor(invalid_response())) }
-        })
+                        if bytes.is_empty() {
+                            return Err(bad());
+                        }
+                        SpeechEvent::Delta(bytes)
+                    }
+                    WireSpeechSseEvent::AudioDone { usage, meta_info } => {
+                        if frame == 0 || audio == 0 || audio % frame as usize != 0 {
+                            return Err(bad());
+                        }
+                        done = true;
+                        SpeechEvent::Done {
+                            usage: usage.and_then(usage_of),
+                            duration: meta_info.and_then(|m| m.performance).and_then(|p| p.audio_duration_s),
+                        }
+                    }
+                };
+                Ok((next, done))
+            },
+        )
         .await
-        .map_err(|_| StreamError::Mine("join error".into()))?
     }
 
     pub fn prepare_speakers(
@@ -1033,111 +1107,73 @@ impl Moss {
         b.0["response_format"] = json!("verbose_json");
         b.0["stream"] = json!(true);
         b.0["async"] = json!(false);
-        let started = Instant::now();
-        let r = self
-            .send(
-                VendorCall {
-                    key,
-                    method: "POST",
-                    path: "/audio/transcriptions",
-                    body: json_body(&b),
-                    timeout: Duration::from_secs(900),
-                    audio: true,
-                    stop: Some(stop),
-                },
-                "text/event-stream",
-            )
-            .await?;
-        let status = r.status;
-        let media_type = r.media_type();
-        if !(200..300).contains(&status) {
-            read_body_async(r.body, 1 << 20, Some(stop.clone())).await?;
-            let outcome = if REJECTED.contains(&status) { Outcome::Rejected } else { Outcome::Unknown };
-            return Err(StreamError::Vendor(VendorError {
-                reason: Reason::HttpStatus,
-                outcome,
-                status: Some(status),
-                code: None,
-            }));
-        }
-        if media_type != "text/event-stream" {
-            return Err(StreamError::Vendor(invalid_response()));
-        }
-        let mut body_reader = r.body;
-        let stop_read = stop.clone();
-        spawn_blocking(move || {
-            let (mut count, mut deltas, mut seg_len, mut segs, mut done) = (0, 0usize, 0usize, 0, false);
-            let too_large = || StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown));
-            sse(
-                &mut *body_reader,
-                4 << 20,
-                32 << 20,
-                &stop_read,
-                started,
-                Duration::from_secs(900),
-                &mut |event, data| {
-                    count += 1;
-                    if count > 100_000 {
-                        return Err(too_large());
-                    }
-                    let bad = || StreamError::Vendor(invalid_response());
-                    let parsed: WireTranscriptionSseEvent = serde_json::from_str(data).map_err(|_| bad())?;
-                    if event != "message" && event != parsed.event_type() {
-                        return Err(bad());
-                    }
-                    let next = match parsed {
-                        WireTranscriptionSseEvent::TaskCreated { task_id } => {
-                            if count != 1 || !audio_id(&task_id) {
-                                return Err(bad());
-                            }
-                            TranscriptionEvent::TaskCreated(task_id)
+        let (mut first, mut deltas, mut seg_len, mut segs) = (true, 0usize, 0usize, 0usize);
+        self.stream_sse::<WireTranscriptionSseEvent, _, _>(
+            SseStreamSpec {
+                key,
+                path: "/audio/transcriptions",
+                body: &b,
+                timeout: Duration::from_secs(900),
+                max_event_bytes: 4 << 20,
+                max_wire_bytes: 32 << 20,
+                rejected_not_found_codes: &[],
+                stop,
+            },
+            tx,
+            move |parsed| {
+                let is_first = std::mem::replace(&mut first, false);
+                let bad = || StreamError::Vendor(invalid_response());
+                let too_large = || StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown));
+                let mut done = false;
+                let next = match parsed {
+                    WireTranscriptionSseEvent::TaskCreated { task_id } => {
+                        if !is_first || !audio_id(&task_id) {
+                            return Err(bad());
                         }
-                        WireTranscriptionSseEvent::TextDelta { delta } => {
-                            deltas += delta.encode_utf16().count();
-                            if deltas > 1 << 20 {
-                                return Err(too_large());
-                            }
-                            TranscriptionEvent::Delta(delta)
+                        TranscriptionEvent::TaskCreated(task_id)
+                    }
+                    WireTranscriptionSseEvent::TextDelta { delta } => {
+                        deltas += delta.encode_utf16().count();
+                        if deltas > 1 << 20 {
+                            return Err(too_large());
                         }
-                        WireTranscriptionSseEvent::SegmentDone {
-                            content_index,
-                            speaker,
+                        TranscriptionEvent::Delta(delta)
+                    }
+                    WireTranscriptionSseEvent::SegmentDone {
+                        content_index,
+                        speaker,
+                        text,
+                        start,
+                        end,
+                        session_usage,
+                    } => {
+                        let segment = segment_of(speaker, text, start, end).ok_or_else(bad)?;
+                        seg_len += segment.text.encode_utf16().count();
+                        segs += 1;
+                        if segs > 10000 || seg_len > 1 << 20 {
+                            return Err(too_large());
+                        }
+                        TranscriptionEvent::Segment {
+                            index: content_index,
+                            segment,
+                            usage: session_usage.and_then(usage_of),
+                        }
+                    }
+                    WireTranscriptionSseEvent::TextDone { text, usage } => {
+                        if text.encode_utf16().count() > 1 << 20 {
+                            return Err(too_large());
+                        }
+                        done = true;
+                        TranscriptionEvent::Done {
                             text,
-                            start,
-                            end,
-                            session_usage,
-                        } => {
-                            let segment = segment_of(speaker, text, start, end).ok_or_else(bad)?;
-                            seg_len += segment.text.encode_utf16().count();
-                            segs += 1;
-                            if segs > 10000 || seg_len > 1 << 20 {
-                                return Err(too_large());
-                            }
-                            TranscriptionEvent::Segment {
-                                index: content_index,
-                                segment,
-                                usage: session_usage.and_then(usage_of),
-                            }
+                            usage: usage.and_then(usage_of),
                         }
-                        WireTranscriptionSseEvent::TextDone { text, usage } => {
-                            if text.encode_utf16().count() > 1 << 20 {
-                                return Err(too_large());
-                            }
-                            done = true;
-                            TranscriptionEvent::Done {
-                                text,
-                                usage: usage.and_then(usage_of),
-                            }
-                        }
-                    };
-                    tx.blocking_send(next).map_err(|_| StreamError::Mine("stopped".into()))?;
-                    Ok(!done)
-                },
-            )?;
-            if done { Ok(()) } else { Err(StreamError::Vendor(invalid_response())) }
-        })
+                    }
+                };
+                Ok((next, done))
+            },
+        )
         .await
-        .map_err(|_| StreamError::Mine("join error".into()))?
     }
 
     pub fn prepare_understanding(model: &str, text: &str, media: &[(MediaInputKind, String)], max_tokens: i64) -> Result<MossBody, VendorError> {
@@ -1178,13 +1214,7 @@ impl Moss {
         let status = r.status;
         let raw = read_body_async(r.body, 1 << 20, Some(stop.clone())).await?;
         if status != 200 {
-            let outcome = if REJECTED.contains(&status) { Outcome::Rejected } else { Outcome::Unknown };
-            return Err(VendorError {
-                reason: Reason::HttpStatus,
-                outcome,
-                status: Some(status),
-                code: None,
-            });
+            return Err(classify_http_status(status, &raw, &[], false));
         }
         let v: WireUnderstandingResponse = serde_json::from_slice(&raw).map_err(|_| invalid_response())?;
         let status = match v.status.as_str() {
@@ -1348,75 +1378,61 @@ impl From<VendorError> for StreamError {
     }
 }
 
-fn sse(
-    body: &mut dyn Read,
-    max: usize,
-    wire: usize,
-    stop: &Stop,
-    started: Instant,
-    deadline: Duration,
-    on: &mut dyn FnMut(&str, &str) -> Result<bool, StreamError>,
-) -> Result<(), StreamError> {
-    let mut buf = [0u8; 16384];
-    let mut pending: Vec<u8> = vec![];
-    let mut total = 0;
-    let (mut event, mut data): (String, Vec<String>) = (String::new(), vec![]);
-    loop {
-        if stop.aborted() {
-            return Err(StreamError::Stopped);
-        }
-        if started.elapsed() > deadline {
-            return Err(StreamError::Vendor(VendorError::new(Reason::Timeout, Outcome::Unknown)));
-        }
-        let n = body
-            .read(&mut buf)
-            .map_err(|_| StreamError::Vendor(VendorError::new(Reason::Network, Outcome::Unknown)))?;
-        if n == 0 {
-            return Ok(());
-        }
-        total += n;
-        if total > wire {
-            return Err(StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown)));
-        }
-        pending.extend_from_slice(&buf[..n]);
-        while let Some(at) = pending.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = pending.drain(..=at).collect();
-            let line = String::from_utf8_lossy(&line);
-            let line = line.trim_end_matches(['\n', '\r']);
-            if line.is_empty() {
-                if !data.is_empty() {
-                    let name = if event.is_empty() { "message" } else { event.as_str() };
-                    if !on(name, &data.join("\n"))? {
-                        return Ok(());
-                    }
-                }
-                event.clear();
-                data.clear();
-                continue;
-            }
-            if line.starts_with(':') {
-                continue;
-            }
-            let (field, value) = line.split_once(':').map(|(f, v)| (f, v.strip_prefix(' ').unwrap_or(v))).unwrap_or((line, ""));
-            match field {
-                "event" => event = value.into(),
-                "data" => data.push(value.into()),
-                "retry" => return Err(StreamError::Vendor(invalid_response())),
-                _ => {}
-            }
-            if data.iter().map(String::len).sum::<usize>() > max {
-                return Err(StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown)));
-            }
-        }
-        if pending.len() > max {
-            return Err(StreamError::Vendor(VendorError::new(Reason::TooLarge, Outcome::Unknown)));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct ChunkedReader {
+        chunks: std::collections::VecDeque<Vec<u8>>,
+    }
+
+    impl Read for ChunkedReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let Some(mut front) = self.chunks.pop_front() else {
+                return Ok(0);
+            };
+            let take = front.len().min(buf.len());
+            buf[..take].copy_from_slice(&front[..take]);
+            if take < front.len() {
+                front.drain(..take);
+                self.chunks.push_front(front);
+            }
+            Ok(take)
+        }
+    }
+
+    #[tokio::test]
+    async fn sse_stream_preserves_multibyte_utf8_across_chunk_splits() {
+        // Split a 3-byte UTF-8 CJK character ("你" = E4 BD A0) across two chunks.
+        let full = "event: transcript.text.delta\r\ndata: {\"type\":\"transcript.text.delta\",\"delta\":\"你好\"}\r\n\r\ndata: {\"type\":\"transcript.text.done\",\"text\":\"你好\"}\n\n"
+            .as_bytes();
+        let split = full.windows(3).position(|w| w == "你".as_bytes()).unwrap() + 1;
+        let chunks = vec![full[..split].to_vec(), full[split..].to_vec()];
+        let fetch: Arc<dyn Fetch> = Arc::new(move |_req: Request| {
+            Ok(Response {
+                status: 200,
+                headers: vec![("content-type".into(), "text/event-stream; charset=utf-8".into())],
+                body: Box::new(ChunkedReader { chunks: chunks.clone().into() }),
+            })
+        });
+        let moss = Moss { fetch };
+        let model = TRANSCRIPTION_MODELS
+            .iter()
+            .copied()
+            .find(|m| m.starts_with("moss-transcribe-diarize-"))
+            .unwrap();
+        let body = Moss::prepare_transcription(model, "file_1", None, None).unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+        let stop = Stop::default();
+        moss.transcription_stream("sk-test", &body, &stop, tx).await.unwrap();
+        let mut events = Vec::new();
+        while let Some(ev) = rx.recv().await {
+            events.push(ev);
+        }
+        assert_eq!(events.len(), 2);
+        assert!(matches!(&events[0], TranscriptionEvent::Delta(d) if d == "你好"));
+        assert!(matches!(&events[1], TranscriptionEvent::Done { text, .. } if text == "你好"));
+    }
 
     #[test]
     fn multipart_sanitizes_quotes_and_newlines_in_headers() {
