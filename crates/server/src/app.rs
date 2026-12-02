@@ -4,6 +4,9 @@
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
+use std::time::Duration;
+
+use vibevalley_kit::app::ServiceStatus;
 
 use crate::agent::{Agent, AgentAssemblyParts, AgentDriver, PendingExecution};
 pub use crate::boot::Overrides;
@@ -64,6 +67,8 @@ pub struct TestInternals<'a> {
     pub game: &'a Arc<Game>,
 }
 
+const SUPERVISOR_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+
 /// Assembled server handle returned by [`create_app`].
 pub struct App {
     router: Arc<Router>,
@@ -85,6 +90,14 @@ impl App {
     }
     pub fn on_system_wake(&self) {
         self.router.core.ctx.task.notify_wake();
+    }
+    /// Names of all currently running [`vibevalley_kit::app::ManagedService`]s in registration order.
+    pub fn running_services(&self) -> Vec<&'static str> {
+        self.router.core.ctx.running_services()
+    }
+    /// Point-in-time lifecycle snapshots for all registered supervised services.
+    pub fn service_statuses(&self) -> Vec<ServiceStatus> {
+        self.router.core.ctx.service_statuses()
     }
 
     #[doc(hidden)]
@@ -117,11 +130,19 @@ impl App {
         }
     }
 
-    /// Cooperatively shuts down every module concurrently, drains all tracked
-    /// [`TaskGroup`] tasks, flushes trajectories, and closes the database pools.
+    /// Cooperatively shuts down supervised background services, every module concurrently,
+    /// drains all tracked [`TaskGroup`] tasks, flushes trajectories, and closes the database pools.
     pub async fn close(&self) {
         self.router.close_subscriptions();
         self.router.remote.close_async().await;
+        let report = self.router.core.ctx.supervisor.shutdown(SUPERVISOR_SHUTDOWN_GRACE).await;
+        if !report.is_clean() {
+            tracing::warn!(
+                drained = ?report.drained,
+                timed_out = ?report.timed_out,
+                "app.close supervised services timed out during shutdown"
+            );
+        }
         self.router.core.close_all_async().await;
         *self.home_lock.lock() = None;
     }
@@ -364,9 +385,15 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
     core.register_lifecycle();
     let router = Router::new(core.clone(), remote.clone(), gw);
 
+    core.ctx.supervisor.register(core.ctx.outbox.managed_service());
+    core.ctx.supervisor.start_all().await.map_err(|e| failed("background services")(&e))?;
+
     finish_boot_and_start_feeds(&core.ctx, &core.board, &core.channel, &core.cron, &core.note, &core.game, &core.repo);
     core.ctx.feed.flush().await;
-    core.board.refresh_queue_async().await.map_err(|e| failed("the queue")(&e))?;
+    if let Err(e) = core.board.refresh_queue_async().await {
+        let _ = core.ctx.supervisor.shutdown(SUPERVISOR_SHUTDOWN_GRACE).await;
+        return Err(failed("the queue")(&e));
+    }
     remote.restore_if_enabled_async(router.clone()).await;
 
     Ok(App {
@@ -489,6 +516,42 @@ mod tests {
         for rel in ["crates/server/src/main.rs", "apps/mac/src/main.rs"] {
             let src = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
             assert!(src.contains("install_panic_hook"), "{rel} must call vibevalley_kit::trace::install_panic_hook");
+        }
+    }
+
+    #[test]
+    fn supervised_background_services_start_in_order_and_drain_cleanly_on_close() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
+
+        let running = app.running_services();
+        for expected in [
+            "storage.retention",
+            "orchestration.issue_dispatch",
+            "orchestration.delivery",
+            "connector.prune_history",
+            "connector.board_events",
+            "orchestration.cron",
+            "outbox.dispatch",
+        ] {
+            assert!(
+                running.contains(&expected),
+                "expected managed service `{expected}` to be running, got: {running:?}"
+            );
+        }
+
+        vibevalley_kit::rt::block_on(app.close());
+
+        assert!(app.running_services().is_empty(), "all supervised services must stop after App::close");
+        for status in app.service_statuses() {
+            assert_eq!(
+                status.state,
+                vibevalley_kit::app::ServiceState::Stopped,
+                "service `{}` did not reach Stopped state: {status:?}",
+                status.name
+            );
+            assert!(status.started_at_ms.is_some());
+            assert!(status.stopped_at_ms.is_some());
         }
     }
 }

@@ -3,19 +3,19 @@
 //! [`Chat`], [`Orchestrator`], and [`ConnectorWorkflow`].
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::app::{BoxFuture as AppBoxFuture, ManagedService};
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{ActorKind, ApiError, BizCode, Caller, Cron, CronRequest, CronWhen, IssueMandate, IssueStatus, Millis, NoticeLevel};
 
 use super::connector::ConnectorWorkflow;
 use super::cron_digest::{DigestSpec, DigestTargets, format_digest_directive, format_progress_digest, parse_digest_directive, progress_digest_from_morning};
 use crate::agent::{Orchestrator, Profile};
 use crate::channel::{Chat, Noticing};
-use crate::context::{Context, OUTBOX_CRON_DUE, OutboxCronDue, Ticker};
+use crate::context::{Context, DomainEvent, OUTBOX_CRON_DUE, OutboxCronDue};
 use crate::cron::{DueCron, Scheduler as CronScheduler};
 use crate::issue::{Board, NewIssue};
 
@@ -42,7 +42,7 @@ pub type DigestSender = Arc<dyn Fn(String, Millis, DigestTargets, String) -> cra
 /// Callback used to notify an orchestrator on a non-issue, non-digest cron firing.
 pub type OrchestratorTrigger = Arc<dyn Fn(String, String, String, String) -> crate::BoxFuture<'static, bool> + Send + Sync>;
 
-/// Application-layer cron orchestration owning the ticker and cross-domain dispatch.
+/// Application-layer cron orchestration owning the supervised ticker and cross-domain dispatch.
 pub struct CronWorkflow {
     ctx: Arc<Context>,
     scheduler: Arc<CronScheduler>,
@@ -51,7 +51,7 @@ pub struct CronWorkflow {
     chat: Option<Arc<Chat>>,
     orchestrator_trigger: Option<OrchestratorTrigger>,
     digest_sender: Option<DigestSender>,
-    ticker: Mutex<Option<Ticker>>,
+    stop: CancellationToken,
 }
 
 impl CronWorkflow {
@@ -82,7 +82,7 @@ impl CronWorkflow {
             chat: Some(chat),
             orchestrator_trigger,
             digest_sender: Some(digest_sender),
-            ticker: Mutex::new(None),
+            stop: CancellationToken::new(),
         });
         wf.register_outbox();
         wf
@@ -178,32 +178,20 @@ impl CronWorkflow {
         self.add_async(req, by).await
     }
 
-    /// Starts the 20 s cron ticker on `ctx.task`.
+    /// Registers the 20 s cron ticker as a [`ManagedService`] on `ctx.supervisor`.
     pub fn start_ticker(self: &Arc<Self>, tick: bool) {
         if !tick {
             return;
         }
-        let weak = Arc::downgrade(self);
-        let ticker = self.ctx.task.every_immediate("cron.tick", TICK, move || {
-            let weak = weak.clone();
-            async move {
-                let Some(wf) = weak.upgrade() else { return false };
-                if wf.ctx.task.is_cancelled() || wf.scheduler.is_closed() {
-                    return false;
-                }
-                wf.tick_async().await;
-                true
-            }
+        self.ctx.supervisor.register(CronTickerService {
+            workflow: Arc::downgrade(self),
+            stop: self.stop.clone(),
         });
-        *self.ticker.lock() = Some(ticker);
     }
 
     pub async fn close_async(&self) {
         self.scheduler.close_async().await;
-        let ticker = self.ticker.lock().take();
-        if let Some(ticker) = ticker {
-            ticker.stop().await;
-        }
+        self.stop.cancel();
     }
 
     pub async fn tick_async(&self) {
@@ -240,7 +228,10 @@ impl CronWorkflow {
                 .await
                 .map_err(ApiError::from)?;
             self.scheduler.link_issue_async(&cron.id, Some(&made.id)).await?;
-            self.ctx.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
+            self.ctx.dispatch_domain_events(vec![DomainEvent::CronMutated {
+                cron_id: cron.id.clone(),
+                affects_board: true,
+            }]);
             self.board.move_to_async(&made.id, IssueStatus::Todo, None).await.map_err(ApiError::from)?;
             return Ok(());
         };
@@ -320,9 +311,43 @@ impl CronWorkflow {
     }
 }
 
+/// [`ManagedService`] running [`CronWorkflow::tick_async`] every [`TICK`] under `ServiceSupervisor`.
+struct CronTickerService {
+    workflow: Weak<CronWorkflow>,
+    stop: CancellationToken,
+}
+
+impl ManagedService for CronTickerService {
+    fn name(&self) -> &'static str {
+        "orchestration.cron"
+    }
+
+    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
+        Box::pin(async move {
+            loop {
+                if cancel.is_cancelled() || self.stop.is_cancelled() {
+                    break;
+                }
+                let Some(wf) = self.workflow.upgrade() else { break };
+                if wf.ctx.task.is_cancelled() || wf.scheduler.is_closed() {
+                    break;
+                }
+                wf.tick_async().await;
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => break,
+                    () = self.stop.cancelled() => break,
+                    () = vibevalley_kit::task::sleep(TICK) => {}
+                }
+            }
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use vibevalley_kit::sync::Mutex;
 
     use vibevalley_kit::core::time::{Clock, ManualClock};
     use vibevalley_oar::Registry;
@@ -374,7 +399,7 @@ mod tests {
                 Box::pin(std::future::ready(true))
             })),
             digest_sender: None,
-            ticker: Mutex::new(None),
+            stop: CancellationToken::new(),
         });
         crons.register_outbox();
 
@@ -474,7 +499,7 @@ mod tests {
                 calls_cb.lock().push((cron_id, at, targets, text));
                 Box::pin(std::future::ready(Ok(1)))
             })),
-            ticker: Mutex::new(None),
+            stop: CancellationToken::new(),
         });
         crons.register_outbox();
 

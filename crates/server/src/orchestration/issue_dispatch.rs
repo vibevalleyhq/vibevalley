@@ -7,13 +7,12 @@
 //! existing direct dispatch behavior stays unchanged while the event pipeline
 //! runs end-to-end.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
+use tokio::sync::broadcast;
 use vibevalley_core::{DispatchAction, DispatchRule, IssueEvent};
-use vibevalley_kit::broadcast::subscribe_loop;
-use vibevalley_kit::schedule::ScheduledHandle;
-use vibevalley_kit::sync::RwLock;
-use vibevalley_kit::task::TaskGroup;
+use vibevalley_kit::app::{BoxFuture as AppBoxFuture, ManagedService, ServiceSupervisor};
+use vibevalley_kit::sync::{CancellationToken, Mutex, RwLock};
 
 use crate::issue::Board;
 
@@ -21,35 +20,22 @@ use crate::issue::Board;
 /// with its configured [`DispatchRule`].
 pub struct IssueDispatch {
     rule: RwLock<DispatchRule>,
-    subscriber: vibevalley_kit::sync::Mutex<Option<ScheduledHandle>>,
+    stop: CancellationToken,
 }
 
 impl IssueDispatch {
-    /// Starts the L4 issue-event subscriber with `rule` bound to `tasks`.
-    pub fn start(tasks: &TaskGroup, board: &Board, rule: DispatchRule) -> Arc<Self> {
+    /// Registers the L4 issue-event subscriber [`ManagedService`] on `supervisor`.
+    pub fn start(supervisor: &ServiceSupervisor, board: &Board, rule: DispatchRule) -> Arc<Self> {
         let this = Arc::new(Self {
             rule: RwLock::new(rule),
-            subscriber: vibevalley_kit::sync::Mutex::new(None),
+            stop: CancellationToken::new(),
         });
         let rx = board.subscribe_events();
-        let weak = Arc::downgrade(&this);
-        let handle = subscribe_loop(tasks, "orchestration.issue_dispatch", rx, move |event| {
-            let weak = weak.clone();
-            async move {
-                let Some(worker) = weak.upgrade() else { return false };
-                match worker.evaluate(&event) {
-                    DispatchAction::StartRun { issue_uri, agent_id, reason } => {
-                        tracing::debug!(%issue_uri, %agent_id, ?reason, "orchestration.issue_dispatch evaluated StartRun");
-                    }
-                    DispatchAction::NotifyUser { issue_uri, user_id, reason } => {
-                        tracing::debug!(%issue_uri, %user_id, ?reason, "orchestration.issue_dispatch evaluated NotifyUser");
-                    }
-                    DispatchAction::Ignore => {}
-                }
-                true
-            }
+        supervisor.register(IssueDispatchService {
+            worker: Arc::downgrade(&this),
+            rx: Mutex::new(Some(rx)),
+            stop: this.stop.clone(),
         });
-        *this.subscriber.lock() = Some(handle);
         this
     }
 
@@ -66,12 +52,54 @@ impl IssueDispatch {
         self.rule().evaluate(event)
     }
 
-    /// Cooperatively stops the subscriber loop.
+    /// Cooperatively signals the supervised subscriber loop to stop.
     pub async fn close_async(&self) {
-        let handle = self.subscriber.lock().take();
-        if let Some(handle) = handle {
-            handle.stop().await;
-        }
+        self.stop.cancel();
+    }
+}
+
+struct IssueDispatchService {
+    worker: Weak<IssueDispatch>,
+    rx: Mutex<Option<broadcast::Receiver<IssueEvent>>>,
+    stop: CancellationToken,
+}
+
+impl ManagedService for IssueDispatchService {
+    fn name(&self) -> &'static str {
+        "orchestration.issue_dispatch"
+    }
+
+    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
+        Box::pin(async move {
+            let Some(mut rx) = self.rx.lock().take() else {
+                return;
+            };
+            loop {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => break,
+                    () = self.stop.cancelled() => break,
+                    recv = rx.recv() => match recv {
+                        Ok(event) => {
+                            let Some(worker) = self.worker.upgrade() else { break };
+                            match worker.evaluate(&event) {
+                                DispatchAction::StartRun { issue_uri, agent_id, reason } => {
+                                    tracing::debug!(%issue_uri, %agent_id, ?reason, "orchestration.issue_dispatch evaluated StartRun");
+                                }
+                                DispatchAction::NotifyUser { issue_uri, user_id, reason } => {
+                                    tracing::debug!(%issue_uri, %user_id, ?reason, "orchestration.issue_dispatch evaluated NotifyUser");
+                                }
+                                DispatchAction::Ignore => {}
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                            tracing::warn!(skipped, "orchestration.issue_dispatch broadcast receiver lagged");
+                        }
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
+        })
     }
 }
 

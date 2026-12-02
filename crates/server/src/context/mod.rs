@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod error;
+pub mod events;
 pub mod feed;
 pub mod http;
 pub mod live;
@@ -17,6 +18,7 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 use vibevalley_core::SliceMask;
 use vibevalley_kit::Kit;
+use vibevalley_kit::app::{ManagedService, ServiceStatus, ServiceSupervisor};
 use vibevalley_kit::core::time::SharedClock;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::Millis;
@@ -27,6 +29,7 @@ pub use api::{
     SharedMcp, SharedRemoteAuth, dispatch_mcp_message_async, dispatch_mcp_tunnel_async, refusal,
 };
 pub use error::{ApiResultExt, AsyncRequestKeys, LookIn, internal, internal_ctx, missing, refused, refused_t};
+pub use events::{DomainEvent, slice_mask_from_dirty, stage_domain_event, stage_domain_events};
 pub use feed::{SliceFeed, SliceFrame, SliceSubscription, StateFeed, TypedSlice, encode_slice};
 pub use http::{
     Fetch, FetchError, Http, PublicBytes, PublicDownload, PublicDownloadError, ReadError, Request, Response, install_tls, read_max, read_max_until,
@@ -34,7 +37,7 @@ pub use http::{
 pub use live::{FarmEffect, LiveSessionSnapshot, LiveState, Sink, bridge_live_receiver};
 pub use outbox::{
     OUTBOX_CONNECTOR_NOTIFY, OUTBOX_CRON_DUE, OUTBOX_SESSION_REPORTED, Outbox, OutboxConnectorNotify, OutboxCronDue, OutboxDeadLetter, OutboxDelivery,
-    OutboxEvent, OutboxSessionReported,
+    OutboxEvent, OutboxService, OutboxSessionReported,
 };
 pub use task::{TaskGroup, Ticker};
 
@@ -45,6 +48,7 @@ use crate::service::Service;
 #[derive(Clone)]
 pub struct Context {
     pub kit: Arc<Kit>,
+    pub supervisor: ServiceSupervisor,
     pub service: Arc<Service>,
     pub task: TaskGroup,
     pub live: Arc<LiveState>,
@@ -68,8 +72,10 @@ impl Context {
         download: Arc<dyn Fetch>,
     ) -> Self {
         let kit = Arc::new(Kit::from_parts(clock.clone(), task.clone()));
+        let supervisor = ServiceSupervisor::new(clock.clone());
         Self {
             kit,
+            supervisor,
             service,
             task,
             live,
@@ -94,8 +100,10 @@ impl Context {
     ) -> Self {
         let task = kit.task.clone();
         let clock = kit.clock.clone();
+        let supervisor = ServiceSupervisor::new(clock.clone());
         Self {
             kit,
+            supervisor,
             service,
             task,
             live,
@@ -135,6 +143,21 @@ impl Context {
         self.kit.schedule()
     }
 
+    /// Registers and immediately starts a [`ManagedService`] on [`Self::supervisor`].
+    pub async fn start_service<S: ManagedService>(&self, service: S) -> Result<(), String> {
+        self.supervisor.start_service(service).await
+    }
+
+    /// Names of all currently running supervised services in registration order.
+    pub fn running_services(&self) -> Vec<&'static str> {
+        self.supervisor.running_services()
+    }
+
+    /// Point-in-time lifecycle status snapshots for all registered supervised services.
+    pub fn service_statuses(&self) -> Vec<ServiceStatus> {
+        self.supervisor.statuses()
+    }
+
     /// Marks the slices in `mask` dirty on [`Self::feed`] and returns the new sequence.
     pub fn mark_dirty(&self, mask: SliceMask) -> i64 {
         self.feed.mark_dirty(mask)
@@ -145,9 +168,11 @@ impl Context {
         self.task.token()
     }
 
-    /// Cancels tracked tasks and awaits graceful drain up to `grace`.
+    /// Cancels supervised services and tracked tasks, awaiting graceful drain up to `grace`.
     pub async fn shutdown(&self, grace: Duration) -> bool {
-        self.task.shutdown(grace).await
+        let report = self.supervisor.shutdown(grace).await;
+        let tasks_ok = self.task.shutdown(grace).await;
+        report.is_clean() && tasks_ok
     }
 }
 
