@@ -59,7 +59,7 @@ pub enum ScreenshotTargetArg {
     Shell,
     Webview,
 }
-vibevalley_kit::mirror_enum!(ScreenshotTargetArg <=> VdpScreenshotTarget { Shell, Webview });
+vibevalley_kit::mirror_enum!(impl From<ScreenshotTargetArg> for VdpScreenshotTarget { Shell, Webview });
 
 #[derive(Debug, Args)]
 pub struct UiTreeArgs {

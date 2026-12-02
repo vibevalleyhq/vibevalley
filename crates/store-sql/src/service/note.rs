@@ -1106,16 +1106,26 @@ impl super::Service {
     }
 
     pub async fn update_note_meta(&self, update: NoteMetaUpdate) -> Result<(), vibevalley_protocol::ApiError> {
+        enum MetaUpdateErr {
+            Db(DbError),
+            Refused(vibevalley_protocol::ApiError),
+        }
+        impl From<DbError> for MetaUpdateErr {
+            fn from(err: DbError) -> Self {
+                Self::Db(err)
+            }
+        }
+
         let key = update.note_id.clone();
         super::retry_cas(
             &self.note.locks,
             key,
-            |err: &vibevalley_protocol::ApiError| err.code == vibevalley_protocol::BizCode::Conflict,
+            |err: &MetaUpdateErr| matches!(err, MetaUpdateErr::Db(e) if e.is_revision_conflict()),
             |_| {
                 let svc = self.clone();
                 let update = update.clone();
                 async move {
-                    svc.transaction::<_, vibevalley_protocol::ApiError>(move |tx| {
+                    svc.transaction::<_, MetaUpdateErr>(move |tx| {
                         Box::pin(async move {
                             if let Some(ref t) = update.new_title {
                                 update_note_field_impl(tx, &update.note_id, note::Column::Title, t.as_str(), update.at).await?;
@@ -1126,7 +1136,10 @@ impl super::Service {
                             if let Some((ref next_parent, next_sort)) = update.tree_order
                                 && let Err(msg) = set_parent_order_conn(tx, &update.note_id, next_parent.as_deref(), next_sort, update.at).await?
                             {
-                                return Err(vibevalley_core::error::refused(vibevalley_protocol::BizCode::NoteRefused, msg));
+                                return Err(MetaUpdateErr::Refused(vibevalley_core::error::refused(
+                                    vibevalley_protocol::BizCode::NoteRefused,
+                                    msg,
+                                )));
                             }
                             if let Some(ref issue_opt) = update.explicit_issue {
                                 super::link::set_explicit_note_issue(tx, &update.note_id, issue_opt.as_deref(), "user:self", update.at).await?;
@@ -1139,5 +1152,9 @@ impl super::Service {
             },
         )
         .await
+        .map_err(|err| match err {
+            MetaUpdateErr::Db(db_err) => db_err.into(),
+            MetaUpdateErr::Refused(api_err) => api_err,
+        })
     }
 }

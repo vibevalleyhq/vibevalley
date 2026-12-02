@@ -75,36 +75,6 @@ pub fn format_list<T>(items: &[T], empty: &str, row: impl Fn(&T) -> String) -> S
     if items.is_empty() { empty.to_string() } else { lines_of(items, row) }
 }
 
-pub fn format_table(rows: &[Vec<String>]) -> String {
-    if rows.is_empty() {
-        return String::new();
-    }
-    let mut widths = vec![0usize; rows.iter().map(Vec::len).max().unwrap_or(0)];
-    for row in rows {
-        for (idx, cell) in row.iter().enumerate() {
-            widths[idx] = widths[idx].max(cell.chars().count());
-        }
-    }
-    rows.iter()
-        .map(|row| {
-            let last = row.iter().rposition(|c| !c.is_empty()).unwrap_or(0);
-            row.iter()
-                .take(last + 1)
-                .enumerate()
-                .map(|(idx, cell)| {
-                    if idx == last {
-                        cell.clone()
-                    } else {
-                        format!("{cell}{}", " ".repeat(widths[idx].saturating_sub(cell.chars().count())))
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("  ")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 pub fn kv_lines(rows: &[(&str, &str)]) -> String {
     rows.iter()
         .filter(|(_, val)| !val.is_empty())
@@ -214,17 +184,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn list_and_table_helpers_format_rows_and_empty_states() {
+    fn list_and_kv_helpers_format_rows_and_empty_states() {
         let empty: Vec<i32> = Vec::new();
         assert_eq!(format_list(&empty, "No items", |x| x.to_string()), "No items");
         assert_eq!(format_list(&[1, 2], "No items", |x| format!("#{x}")), "#1\n#2");
-
-        let table = format_table(&[
-            vec!["id".into(), "status".into(), "title".into()],
-            vec!["iss-1".into(), "open".into(), "First".into()],
-            vec!["iss-200".into(), "closed".into(), "Second".into()],
-        ]);
-        assert_eq!(table, "id       status  title\niss-1    open    First\niss-200  closed  Second");
         assert_eq!(
             kv_lines(&[("server", "http://127.0.0.1:8790"), ("empty", ""), ("mode", "json")]),
             "server  http://127.0.0.1:8790\nmode  json"

@@ -5,7 +5,7 @@ use serde_json::json;
 use vibevalley_protocol::{RemoteDeviceRevokeRequest, RemoteDeviceSummary, RemoteEnableRequest, RemotePairCode, RemoteStatus, ops};
 
 use crate::client::{Client, Done, decode_failure, no_dry_run};
-use crate::output::{call_op_empty, line, minute_of, mutate_msg, mutate_op, non_empty_opt, subcommand_group};
+use crate::output::{call_op_empty, kv_lines, line, minute_of, mutate_msg, mutate_op, non_empty_opt, subcommand_group};
 
 subcommand_group!(RemoteCmd => RemoteAction);
 
@@ -76,16 +76,13 @@ fn status_text(status: &RemoteStatus) -> String {
 
 fn pair_code_text(code: &RemotePairCode) -> String {
     let expires = minute_of(code.expires_at);
-    let mut lines = vec![
-        line(&["code", &code.code]),
-        line(&["expires", &expires]),
-        line(&["url", &code.url]),
-        line(&["pair-url", &code.pair_url]),
-    ];
-    if let Some(scope) = &code.scope {
-        lines.push(line(&["scope", scope]));
-    }
-    lines.join("\n")
+    kv_lines(&[
+        ("code", &code.code),
+        ("expires", &expires),
+        ("url", &code.url),
+        ("pair-url", &code.pair_url),
+        ("scope", code.scope.as_deref().unwrap_or("")),
+    ])
 }
 
 pub async fn run(client: &Client, cmd: RemoteCmd) -> Done {

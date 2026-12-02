@@ -444,7 +444,7 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
 
     // Edit m-0030 to add a link and searchable text, verifying triggers + has_link stay in sync.
     let tx = svc.begin_tx().await.unwrap();
-    let mut write_tx = Box::new(SqlChannelWriteTx::new(svc.clone(), tx));
+    let mut write_tx = Box::new(SqlChannelWriteTx::new(std::sync::Arc::new(svc.clone()), tx));
     write_tx
         .edit_message("m-0030", "Updated with https://docs.vibevalley.dev edited-marker", 60_000, 999)
         .await

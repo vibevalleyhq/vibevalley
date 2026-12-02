@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 
 use sea_orm::sea_query::{Alias, Expr, Func, OnConflict};
-use sea_orm::{ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use sea_orm::{ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder, QuerySelect};
 use vibevalley_core::{apply_session_telemetry, fold_session_telemetry};
 use vibevalley_kit::cache::LruCache;
 use vibevalley_protocol::{SessionEvent, SessionTelemetry};

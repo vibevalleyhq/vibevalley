@@ -1,13 +1,15 @@
 //! Direct [`RuntimeHost`] implementation backed by [`Service`] and [`RuntimeEnv`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
 use tokio::sync::broadcast;
 use vibevalley_core::events::OutboxEvent;
 use vibevalley_core::{LiveSessionOverlay, LiveSessionSnapshot, SliceMask};
-use vibevalley_execution::runtime::{AtomicTxHook, FinishTurnCommit, RuntimeBoxFuture, RuntimeHost, SessionIssueBootstrap, SessionsSliceSubscription};
+use vibevalley_execution::runtime::{AtomicTxHook, FinishTurnCommit, RuntimeBoxFuture, RuntimeHost, SessionsSliceSubscription};
+
+type SessionIssueBootstrap = (HashMap<String, String>, HashSet<String>);
 use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{
     ApiError, LastRun, LiveEvent, Millis, Outcome, Phase, Run, Session, SessionController, SessionEvent, SessionSubagents, SessionTelemetry, Spent,

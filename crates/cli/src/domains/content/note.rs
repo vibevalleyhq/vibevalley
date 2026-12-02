@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use clap::{Args, Subcommand, ValueEnum};
 use vibevalley_protocol::{
-    BaseCellValue, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewRequest, DocBlock, EntityKind, EntityLinkListRequest, Note, NoteCoverSetRequest,
-    NoteDeleteInput, NoteDocAppendBlockRequest, NoteDocView, NoteDocViewRequest, NoteExportHtmlRequest, NoteExportPreset, NoteFileDeleteRequest,
+    BaseCellValue, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewRequest, DocBlock, DocView, EntityKind, EntityLinkListRequest, Note,
+    NoteCoverSetRequest, NoteDeleteInput, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteExportHtmlRequest, NoteExportPreset, NoteFileDeleteRequest,
     NoteFileDeleteResult, NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteFileWriteResult,
     NoteGetInput, NoteHistoryCompactRequest, NoteHistoryForkRequest, NoteHistoryListRequest, NoteHistoryPreviewRequest, NoteHistoryRestoreRequest,
     NoteHistoryUndoOriginRequest, NoteListRequest, NoteReadRequest, NoteRequest, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteSuggestionListInput,
@@ -550,7 +550,7 @@ fn suggestion_line(s: &Suggestion) -> String {
     line(&[&s.id, s.status.as_str(), &s.path, &s.author, s.change.summary.as_deref().unwrap_or("")])
 }
 
-fn doc_view_text(v: &NoteDocView) -> String {
+fn doc_view_text(v: &DocView) -> String {
     format!("{}  {} blocks  {} words", v.note_id, v.blocks.len(), v.word_count)
 }
 
