@@ -99,7 +99,7 @@ impl Chat {
         self.prepare_seat(who);
         let model = self.snapshot.get();
         model.unread_of_async(self.host.as_ref(), who, channel).await.unwrap_or_else(|e| {
-            eprintln!("vibevalley-server: chat: unread of {who}: {}", e.message);
+            tracing::warn!(who = %who, error = %e.message, "chat unread lookup failed");
             vec![]
         })
     }

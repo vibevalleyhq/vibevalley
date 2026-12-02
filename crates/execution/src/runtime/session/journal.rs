@@ -745,7 +745,7 @@ impl Trajectory {
             .flat_map(|(id, events)| events.into_iter().map(move |e| (id.clone(), e)))
             .collect();
         if let Err(e) = self.host.session_upsert_events_batch(&flat).await {
-            eprintln!("vibevalley: persisting session events: {e}");
+            tracing::warn!(error = %e, "persisting session events failed");
         }
     }
 

@@ -1,8 +1,8 @@
-type MobileLogLevel = "debug" | "info" | "warn" | "error";
+import { formatLogArg, type UiLogLevel } from "@vibevalley/protocol/ui";
 
 interface MobileLogEntry {
   readonly time: number;
-  readonly level: MobileLogLevel;
+  readonly level: UiLogLevel;
   readonly scope: string;
   readonly message: string;
 }
@@ -13,24 +13,7 @@ const MAX_MOBILE_LOG_ENTRIES = 200;
 const ring: MobileLogEntry[] = [];
 let installed = false;
 
-function formatArg(value: LogArg): string {
-  if (value instanceof Error) {
-    return value.stack ? `${value.name}: ${value.message}\n${value.stack}` : `${value.name}: ${value.message}`;
-  }
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint" || typeof value === "symbol") {
-    return String(value);
-  }
-  if (value === undefined) return "undefined";
-  if (value === null) return "null";
-  try {
-    return JSON.stringify(value) ?? "[object]";
-  } catch {
-    return "[unserializable]";
-  }
-}
-
-export function logMobile(level: MobileLogLevel, scope: string, message: string): void {
+export function logMobile(level: UiLogLevel, scope: string, message: string): void {
   if (ring.length >= MAX_MOBILE_LOG_ENTRIES) {
     ring.shift();
   }
@@ -38,7 +21,7 @@ export function logMobile(level: MobileLogLevel, scope: string, message: string)
 }
 
 export function reportIgnored(reason: string, err: LogArg): undefined {
-  logMobile("debug", `ignored:${reason}`, formatArg(err));
+  logMobile("debug", `ignored:${reason}`, formatLogArg(err));
   return undefined;
 }
 
@@ -49,10 +32,10 @@ export function installMobileLogger(): void {
   const origError = console.error;
   console.warn = (...args: LogArg[]) => {
     origWarn.apply(console, args);
-    logMobile("warn", "console", args.map(formatArg).join(" "));
+    logMobile("warn", "console", args.map(formatLogArg).join(" "));
   };
   console.error = (...args: LogArg[]) => {
     origError.apply(console, args);
-    logMobile("error", "console", args.map(formatArg).join(" "));
+    logMobile("error", "console", args.map(formatLogArg).join(" "));
   };
 }

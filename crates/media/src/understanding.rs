@@ -286,12 +286,12 @@ impl Media {
                 .await
             }
             Err(e) => {
-                eprintln!("media {id}: cleanup is blocked: {}", e.message);
+                tracing::warn!(media_id = %id, error = %e.message, "media cleanup is blocked");
                 self.change_async(id, &Phase::ENDED, |r| r.cleanup = Some(MediaCleanup::Blocked)).await
             }
         };
         if let Err(e) = wrote {
-            eprintln!("media {id}: {}", e.message);
+            tracing::warn!(media_id = %id, error = %e.message, "media cleanup state update failed");
         }
     }
 
@@ -335,7 +335,10 @@ impl Media {
     pub(super) async fn expire_approvals_async(&self) {
         let waiting = match self.authorized_jobs_async().await {
             Ok(w) => w,
-            Err(e) => return eprintln!("media: {}", e.message),
+            Err(e) => {
+                tracing::warn!(error = %e.message, "media expire approvals query failed");
+                return;
+            }
         };
         let at = self.now_ms();
         for r in waiting.iter().filter(|r| r.authorization.as_ref().is_some_and(|a| a.expires_at <= at)) {

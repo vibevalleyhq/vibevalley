@@ -147,7 +147,9 @@ fn map_report(report: McpHostReport, http_cfg: &McpServerConfig) -> McpHostInfo 
 
 impl Runtime {
     fn mcp_http_url(&self) -> String {
-        self.mcp_url().unwrap_or_else(|| format!("http://127.0.0.1:{}/mcp", default_port()))
+        self.session_engine()
+            .mcp_url()
+            .unwrap_or_else(|| format!("http://127.0.0.1:{}/mcp", default_port()))
     }
 
     fn resolve_mcp_repo_root(&self, requested: Option<&str>) -> Result<Option<PathBuf>, ApiError> {
@@ -209,7 +211,7 @@ impl Runtime {
         Ok(map_report(report, &http_cfg))
     }
 
-    pub async fn list_host_mcp_servers_endpoint_async(&self, input: McpServerListInput) -> std::result::Result<McpServerListResult, ApiError> {
+    pub async fn list_host_mcp_servers(&self, input: McpServerListInput) -> std::result::Result<McpServerListResult, ApiError> {
         vibevalley_kit::task::try_blocking(
             move || build_host_server_list(input.host),
             || ApiError::new(BizCode::InternalError, "blocking task cancelled"),

@@ -2,11 +2,14 @@ id: no-eprintln-in-lib
 language: Rust
 severity: error
 message: "Direct `eprintln!` in library crates is forbidden; emit structured `tracing::{warn,error,info,debug}!` events instead."
-note: "Library crates must not write unstructured text directly to stderr. (`crates/{work,execution,media}/src/**` will be added here once their remaining `eprintln!` sites are migrated to `tracing`.)"
+note: "Library crates must not write unstructured text directly to stderr. (`crates/{agent,rich}/src/**` will be added here once their remaining `eprintln!` sites are migrated to `tracing`.)"
 files:
   - "crates/core/src/**/*.rs"
   - "crates/farm/src/**/*.rs"
   - "crates/note/src/**/*.rs"
+  - "crates/media/src/**/*.rs"
+  - "crates/work/src/**/*.rs"
+  - "crates/execution/src/**/*.rs"
   - "crates/store-sql/src/**/*.rs"
   - "crates/git/src/**/*.rs"
   - "crates/files/src/**/*.rs"
@@ -14,6 +17,7 @@ files:
   - "crates/machine/src/**/*.rs"
   - "crates/mcp/src/**/*.rs"
   - "crates/realtime/src/**/*.rs"
+  - "crates/engines/*/src/**/*.rs"
   - "crates/protocol/src/**/*.rs"
   - "crates/i18n/src/**/*.rs"
   - "crates/kit/src/**/*.rs"

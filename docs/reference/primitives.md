@@ -11,12 +11,18 @@
 | `createActCore` | `act.ts` | Shared busy-counter and refusal/delivery-unknown runner for desktop and mobile. |
 | `sameFormValue` | `action.ts` | Structural equality for form drafts so unchanged edits skip reactive writes and `dirty()` stays exact. |
 | `createActionCore` | `action.ts` | Shared async action state machine with re-entrancy guard, `AbortSignal` propagation, and `VibeValleyApiError` formatting. |
+| `createReactiveAction` | `action.ts` | Reactive async action primitive shared by desktop and mobile (`nsh` signals injected via `reactive`). |
+| `createReactiveAction` | `action.ts` |  |
+| `createReactiveAction` | `action.ts` |  |
+| `createReactiveForm` | `action.ts` | Reactive form primitive combining `data()`, `dirty()`, `setField()`, `pending()`, `error()`, `run()`, and `reset()`. |
+| `formatLogArg` | `index.ts` | Formats an arbitrary console or error argument for structured UI logging across desktop and mobile. |
 | `MOTION_DURATIONS` | `index.ts` |  |
 | `MOTION_ENTER_CLASSES` | `index.ts` |  |
 | `TACTILE_PRESS_CLASS` | `index.ts` | Shared tactile press transition class (always gated through `motionClass`). |
 | `mixHexColor` | `index.ts` | Tints a `#RRGGBB` or `#RRGGBBAA` hex color at `part` (0..1) over transparent (`rgba(...)`). |
 | `resolveIconTone` | `index.ts` | The theme color an icon without an explicit `color` paints with: explicit `tone`, semantic fallback (`DEFAULT_ICON_TONES`), or `"ink"`. |
 | `resolveIconColorHex` | `index.ts` | Resolves an icon's hex color: explicit `color`, else the theme color of `resolveIconTone`. |
+| `intentFaultOf` | `intent.ts` | Extracts a structured `IntentFault` from an API refusal or unexpected client error. |
 | `bySeq` | `intent.ts` | A reply that carries the seq of the fold with its change (an issue moved): shown once the slice has caught up. |
 | `sendReplacing` | `intent.ts` | A setting the user changes again before the first change showed (a reaction off and on, a level picked twice). |
 | `normalizeIntentKind` | `intent.ts` |  |

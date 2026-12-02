@@ -7,14 +7,18 @@ use vibevalley_kit::queue::Sink;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_oar::{ControlAction, ControlStatus};
 use vibevalley_protocol::{
-    ApiError, BizCode, LiveEvent, Session, SessionChildTranscript, SessionChildTranscriptInput, SessionController, SessionEventListInput, SessionEventPage,
-    SessionOpenWorkspaceInput, SessionRespondInteractionInput, SessionRespondPermissionInput, SessionSendInput, SessionSetConfigInput, SessionWatchEvent,
-    SessionWatchPayload, SessionWorkspace,
+    ApiError, BizCode, LiveEvent, Session, SessionController, SessionEventListInput, SessionEventPage, SessionWatchEvent, SessionWatchPayload,
 };
 
 use super::engine::SessionEngine;
 use super::types::{helper_ref, session_error};
-use crate::runtime::SessionsSliceSubscription;
+use crate::runtime::{RuntimeError, SessionsSliceSubscription};
+
+impl From<RuntimeError> for ApiError {
+    fn from(e: RuntimeError) -> Self {
+        session_error(e)
+    }
+}
 
 const WATCH_HISTORY_LIMIT: usize = 2_000;
 
@@ -33,9 +37,9 @@ fn watch_stopped(sink: &Sink) -> bool {
 }
 
 impl SessionEngine {
-    pub(crate) async fn list_endpoint_async(&self, profile: Option<String>, controller: Option<SessionController>) -> Result<Vec<Session>, ApiError> {
+    pub async fn list_settled(&self, profile: Option<String>, controller: Option<SessionController>) -> Result<Vec<Session>, ApiError> {
         let profile = profile.unwrap_or_default();
-        let all = self.sessions_with_telemetry_async().await.map_err(session_error)?;
+        let all = self.sessions_with_telemetry_async().await?;
         let mut out: Vec<_> = all
             .into_iter()
             .filter(|x| (profile.is_empty() || x.profile_id() == Some(profile.as_str())) && controller.is_none_or(|c| x.controller == c))
@@ -45,15 +49,15 @@ impl SessionEngine {
         Ok(out)
     }
 
-    pub(crate) async fn get_endpoint_async(&self, id: &str) -> Result<Session, ApiError> {
+    pub async fn get_settled(&self, id: &str) -> Result<Session, ApiError> {
         self.session_with_telemetry_async(id).await.map(settled).ok_or_else(|| helper_ref(id))
     }
 
-    pub(crate) async fn event_list_endpoint_async(&self, input: &SessionEventListInput) -> Result<SessionEventPage, ApiError> {
+    pub async fn event_list(&self, input: &SessionEventListInput) -> SessionEventPage {
         let Some(tr) = &self.0.trajectory else {
-            return Ok(SessionEventPage::default());
+            return SessionEventPage::default();
         };
-        Ok(tr.events_page_async(input).await.unwrap_or_default())
+        tr.events_page_async(input).await.unwrap_or_default()
     }
 
     /// Aborts any active turn on a live session and returns its current snapshot.
@@ -67,36 +71,7 @@ impl SessionEngine {
         Ok(session)
     }
 
-    pub(crate) async fn open_workspace_endpoint_async(&self, input: SessionOpenWorkspaceInput) -> Result<SessionWorkspace, ApiError> {
-        self.open_workspace_async(input).await.map_err(session_error)
-    }
-
-    pub(crate) async fn close_workspace_endpoint_async(&self, id: &str) -> Result<(), ApiError> {
-        self.close_workspace_async(id).await;
-        Ok(())
-    }
-
-    pub(crate) async fn send_workspace_endpoint_async(&self, input: SessionSendInput, trace_id: Option<String>) -> Result<Session, ApiError> {
-        self.send_workspace_with_trace_async(input, trace_id).await.map_err(session_error)
-    }
-
-    pub(crate) async fn respond_permission_endpoint_async(&self, input: SessionRespondPermissionInput) -> Result<(), ApiError> {
-        self.respond_permission_async(input).await.map_err(session_error)
-    }
-
-    pub(crate) async fn respond_interaction_endpoint_async(&self, input: SessionRespondInteractionInput) -> Result<(), ApiError> {
-        self.respond_interaction_async(input).await.map_err(session_error)
-    }
-
-    pub(crate) async fn set_config_endpoint_async(&self, input: SessionSetConfigInput) -> Result<SessionWorkspace, ApiError> {
-        self.set_workspace_config_async(input).await.map_err(session_error)
-    }
-
-    pub(crate) async fn child_transcript_endpoint_async(&self, input: SessionChildTranscriptInput) -> Result<SessionChildTranscript, ApiError> {
-        self.read_child_transcript_async(input).await.map_err(session_error)
-    }
-
-    pub(crate) async fn compact_live_async(&self, id: &str) -> Result<(), ApiError> {
+    pub async fn compact_live(&self, id: &str) -> Result<(), ApiError> {
         let Some(agent) = self.live_agent(id) else {
             return Err(ApiError::new(BizCode::SessionRefused, t("server.session.workspace.notLive", &[])));
         };
@@ -112,7 +87,7 @@ impl SessionEngine {
         }
     }
 
-    pub(crate) fn worker_conversation(&self, id: &str) -> Option<String> {
+    pub fn worker_conversation(&self, id: &str) -> Option<String> {
         self.extra(id)
             .agent_session
             .filter(|vendor| !vendor.trim().is_empty())

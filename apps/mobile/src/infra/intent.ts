@@ -1,25 +1,10 @@
 import { effect, signal, untracked } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import { type AppliedIssue, isApiErrorRetryable, type IssueStatus, reasonOfError, VibeValleyApiError } from "@vibevalley/protocol";
-import { bySeq, createIntentRunner, type Intent, type IntentFault, type IntentLink, type Intents, normalizeIntentKind } from "@vibevalley/protocol/ui";
+import type { AppliedIssue, IssueStatus } from "@vibevalley/protocol";
+import { bySeq, createIntentRunner, type Intent, intentFaultOf, type IntentLink, type Intents, normalizeIntentKind } from "@vibevalley/protocol/ui";
 
 import type { RemoteSession } from "./session";
-
-function mobileFaultOf(error: unknown): IntentFault {
-  if (error instanceof VibeValleyApiError) {
-    return {
-      ...(error.bizCode !== undefined ? { bizCode: error.bizCode } : {}),
-      tag: error.tag ?? "Client",
-      reason: error.reason,
-      ...(error.error?.next ? { next: error.error.next } : {}),
-      ...(error.error?.settings ? { settings: error.error.settings } : {}),
-      ...(error.error?.fix ? { fix: error.error.fix } : {}),
-      retryable: isApiErrorRetryable(error),
-    };
-  }
-  return { tag: "Client", reason: reasonOfError(error), retryable: false };
-}
 
 export interface MobileIssueStatusMove {
   readonly id: string;
@@ -65,7 +50,7 @@ export function createMobileIssueStatusIntents(session: () => RemoteSession): In
     },
     getKept: () => untracked(kept),
     setKept: (next) => kept.set(next),
-    faultOf: mobileFaultOf,
+    faultOf: intentFaultOf,
     timedOutMessage: t("web.base.intent.timedOut"),
     offlineMessage: t("web.base.intent.offline"),
   });

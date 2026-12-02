@@ -349,7 +349,7 @@ impl Chat {
             ..Write::new(&n.channel, "system", MessageKind::Notice, &n.text)
         };
         if let Err(e) = self.write_async(inner, w).await {
-            eprintln!("vibevalley-server: chat: notice: {}", e.message);
+            tracing::warn!(error = %e.message, "chat notice write failed");
         }
     }
 
