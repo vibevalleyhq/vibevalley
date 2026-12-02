@@ -24,6 +24,8 @@ arc-swap = { workspace = true }
 axum = { workspace = true, optional = true }
 backon = { workspace = true }
 futures-util = { workspace = true, optional = true }
+# Unify getrandom 0.2 `std` feature across single-crate builds to prevent ring rebuild splits (#341).
+getrandom = { workspace = true }
 hex = { workspace = true }
 hmac = { workspace = true, optional = true }
 jiff = { workspace = true }
