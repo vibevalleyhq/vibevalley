@@ -6,12 +6,12 @@ import type { DocBlock } from "@vibevalley/protocol";
 
 import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
-import { Icon } from "../../../design/Icon";
-import { Region, Toggle } from "../../../design/layout";
+import { Toggle } from "../../../design/layout";
 import { Slider } from "../../../design/Slider";
 import { jsonBool, jsonNum, jsonStr, parseJsonObject } from "../../../infra/base/json";
 import { useVdpNode } from "../../../infra/vdpProbe";
 import { buildDollyWebViewHtml, DOLLY_TEMPLATES } from "../dolly/dollyWebRuntime";
+import { BlockFrame } from "./BlockFrame";
 
 type MotionSceneBlockData = Extract<DocBlock, { type: "motionScene" }>;
 
@@ -47,16 +47,16 @@ export interface DollyMotionBlockViewProps {
 function DollyMotionErrorFallback(props: { readonly blockId: string; readonly error: unknown; readonly reset: () => void }) {
   const detail = () => (props.error instanceof Error ? props.error.message : String(props.error));
   return (
-    <View testID={`doc-dolly-error-${props.blockId}`} class="min-w-0 gap-2 rounded-lg border border-berry bg-bad-soft p-3">
-      <View class="flex-row items-center gap-2">
-        <View class="size-2 shrink-0 rounded-full bg-berry" />
-        <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{t("web.note.fallback.title")}</Text>
-        <Button size="compact" tone="primary" testID={`doc-dolly-retry-${props.blockId}`} onPress={props.reset}>
+    <BlockFrame
+      testID={`doc-dolly-error-${props.blockId}`}
+      title={t("web.note.doc.slash.motionScene.label")}
+      fault={{ title: t("web.note.fallback.title"), detail: detail() }}
+      faultActions={
+        <Button size="compact" tone="quiet" testID={`doc-dolly-retry-${props.blockId}`} onPress={props.reset}>
           {t("web.note.fallback.retry")}
         </Button>
-      </View>
-      <Text class="font-mono text-2xs text-berry">{detail()}</Text>
-    </View>
+      }
+    />
   );
 }
 
@@ -159,31 +159,34 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
     return trimmed || "Dolly 2D Motion";
   });
 
+  const sceneFault = computed(() => (!runtime().valid && !editing() ? { title: t("web.note.dolly.invalidScene"), detail: runtime().error } : undefined));
+
   return (
-    <Region testID={`doc-dolly-block-${props.block.id}`} class="min-w-0 gap-2 overflow-hidden rounded-lg border border-line bg-side p-2.5">
-      <View class="min-w-0 flex-row items-center justify-between gap-2">
-        <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-          <Icon name="play" size={14} tone="accent" />
-          <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{titleLabel()}</Text>
-        </View>
-        <View class="shrink-0 flex-row items-center gap-1">
+    <BlockFrame
+      testID={`doc-dolly-block-${props.block.id}`}
+      icon="play"
+      title={titleLabel()}
+      source="dolly"
+      flush
+      fault={sceneFault()}
+      faultTestID={`doc-dolly-invalid-${props.block.id}`}
+      faultActions={
+        <Button size="compact" tone="quiet" onPress={() => editing.set(true)}>
+          {t("web.note.dolly.editScene")}
+        </Button>
+      }
+      actions={
+        <>
           <Button size="compact" tone="quiet" testID={`doc-dolly-rate-${props.block.id}`} onPress={cycleRate}>
             {`${rate()}x`}
           </Button>
           <Button size="compact" tone="quiet" testID={`doc-dolly-toggle-edit-${props.block.id}`} onPress={() => editing.set(!editing())}>
             {editing() ? t("web.note.dolly.done") : t("web.note.dolly.editScene")}
           </Button>
-        </View>
-      </View>
-
-      <If when={!runtime().valid}>
-        <View testID={`doc-dolly-invalid-${props.block.id}`} class="gap-0.5 rounded-md border border-berry bg-bad-soft px-3 py-2">
-          <Text class="text-xs font-semibold text-berry">{t("web.note.dolly.invalidScene")}</Text>
-          <If when={runtime().error}>{(err) => <Text class="font-mono text-2xs text-berry">{err()}</Text>}</If>
-        </View>
-      </If>
-
-      <View class="overflow-hidden rounded-md bg-page">
+        </>
+      }
+    >
+      <View class="min-w-0">
         <WebView
           ref={(el) => {
             webViewRef = el;
@@ -193,84 +196,84 @@ function DollyMotionBlockBody(props: DollyMotionBlockViewProps) {
           html={runtime().html}
           incognito
           onMessage={handleWebViewMessage}
-          class="w-full bg-page"
+          class="w-full border-t border-line bg-page"
           style={{ height: frameHeight() }}
         />
-      </View>
 
-      <View class="flex-row flex-wrap items-center gap-2 px-0.5">
-        <View class="shrink-0">
-          <Button size="compact" tone="plain" icon={playing() ? "stop" : "play"} testID={`doc-dolly-play-${props.block.id}`} onPress={togglePlay}>
-            {playing() ? t("web.note.dolly.pause") : t("web.note.dolly.play")}
-          </Button>
-        </View>
-        <Button size="compact" tone="quiet" icon="refresh" testID={`doc-dolly-replay-${props.block.id}`} onPress={replay}>
-          {t("web.note.dolly.replay")}
-        </Button>
-        <View class="min-w-28 flex-1">
-          <Slider
-            testid={`doc-dolly-scrub-${props.block.id}`}
-            label="Timeline"
-            value={currentTime()}
-            min={0}
-            max={durationSecs()}
-            step={0.05}
-            onChange={seekTo}
-            class="w-full"
-          />
-        </View>
-        <View class="shrink-0 flex-row items-center gap-1.5">
-          <Toggle bare ariaLabel={t("web.note.dolly.loop")} checked={looping()} onChange={toggleLoop} testid={`doc-dolly-loop-${props.block.id}`} />
-          <Text class="text-2xs text-muted">{t("web.note.dolly.loop")}</Text>
-        </View>
-        <Text testID={`doc-dolly-time-${props.block.id}`} class="shrink-0 text-2xs text-muted tabular-nums">
-          {formattedTime()}
-        </Text>
-      </View>
-
-      <If when={editing()}>
-        <View testID={`doc-dolly-editor-panel-${props.block.id}`} class="gap-2 border-t border-line pt-2">
-          <TextInput
-            testID={`doc-dolly-title-${props.block.id}`}
-            value={props.block.title ?? ""}
-            placeholder={t("web.note.dolly.titlePlaceholder")}
-            onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
-          />
-          <View class="flex-row flex-wrap items-center gap-1.5">
-            <Each of={DOLLY_TEMPLATES} key={(tpl) => tpl.key}>
-              {(tpl) => (
-                <Button
-                  size="compact"
-                  tone="quiet"
-                  testID={`doc-dolly-template-${tpl().key}-${props.block.id}`}
-                  onPress={() =>
-                    props.onUpdate({
-                      ...props.block,
-                      source: tpl().source,
-                      durationSecs: tpl().durationSecs,
-                    })
-                  }
-                >
-                  {t(tpl().labelKey)}
-                </Button>
-              )}
-            </Each>
+        <View class="flex-row flex-wrap items-center gap-2 border-t border-line px-3 py-2">
+          <View class="shrink-0">
+            <Button size="compact" tone="plain" icon={playing() ? "stop" : "play"} testID={`doc-dolly-play-${props.block.id}`} onPress={togglePlay}>
+              {playing() ? t("web.note.dolly.pause") : t("web.note.dolly.play")}
+            </Button>
           </View>
-          <Editor
-            testID={`doc-dolly-editor-${props.block.id}`}
-            value={props.block.source}
-            language="json"
-            minRows={6}
-            maxRows={16}
-            lineNumbers
-            folding={false}
-            scrollBeyondLastLine={false}
-            softWrap
-            onChange={(e) => props.onUpdate({ ...props.block, source: e.value })}
-            class="w-full rounded-sm border border-line bg-page"
-          />
+          <Button size="compact" tone="quiet" icon="refresh" testID={`doc-dolly-replay-${props.block.id}`} onPress={replay}>
+            {t("web.note.dolly.replay")}
+          </Button>
+          <View class="min-w-28 flex-1">
+            <Slider
+              testid={`doc-dolly-scrub-${props.block.id}`}
+              label="Timeline"
+              value={currentTime()}
+              min={0}
+              max={durationSecs()}
+              step={0.05}
+              onChange={seekTo}
+              class="w-full"
+            />
+          </View>
+          <View class="shrink-0 flex-row items-center gap-1.5">
+            <Toggle bare ariaLabel={t("web.note.dolly.loop")} checked={looping()} onChange={toggleLoop} testid={`doc-dolly-loop-${props.block.id}`} />
+            <Text class="text-2xs text-muted">{t("web.note.dolly.loop")}</Text>
+          </View>
+          <Text testID={`doc-dolly-time-${props.block.id}`} class="shrink-0 text-2xs text-muted tabular-nums">
+            {formattedTime()}
+          </Text>
         </View>
-      </If>
-    </Region>
+
+        <If when={editing()}>
+          <View testID={`doc-dolly-editor-panel-${props.block.id}`} class="gap-2 border-t border-line px-3 py-2.5">
+            <TextInput
+              testID={`doc-dolly-title-${props.block.id}`}
+              value={props.block.title ?? ""}
+              placeholder={t("web.note.dolly.titlePlaceholder")}
+              onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
+            />
+            <View class="flex-row flex-wrap items-center gap-1.5">
+              <Each of={DOLLY_TEMPLATES} key={(tpl) => tpl.key}>
+                {(tpl) => (
+                  <Button
+                    size="compact"
+                    tone="quiet"
+                    testID={`doc-dolly-template-${tpl().key}-${props.block.id}`}
+                    onPress={() =>
+                      props.onUpdate({
+                        ...props.block,
+                        source: tpl().source,
+                        durationSecs: tpl().durationSecs,
+                      })
+                    }
+                  >
+                    {t(tpl().labelKey)}
+                  </Button>
+                )}
+              </Each>
+            </View>
+            <Editor
+              testID={`doc-dolly-editor-${props.block.id}`}
+              value={props.block.source}
+              language="json"
+              minRows={6}
+              maxRows={16}
+              lineNumbers
+              folding={false}
+              scrollBeyondLastLine={false}
+              softWrap
+              onChange={(e) => props.onUpdate({ ...props.block, source: e.value })}
+              class="w-full rounded-sm border border-line bg-page"
+            />
+          </View>
+        </If>
+      </View>
+    </BlockFrame>
   );
 }

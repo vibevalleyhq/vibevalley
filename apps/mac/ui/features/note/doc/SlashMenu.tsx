@@ -150,7 +150,9 @@ export function SlashMenu(props: SlashMenuProps) {
                             class={`flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-hover ${isActive() ? "bg-selected" : ""}`}
                           >
                             <View class="size-7 shrink-0 items-center justify-center rounded-sm border border-line bg-page">
-                              <Icon name={item().icon} size={14} tone={isActive() ? "accent" : "muted"} />
+                              <If when={item().headingLevel} else={<Icon name={item().icon} size={14} tone={isActive() ? "accent" : "muted"} />}>
+                                {(lvl) => <Text class={`font-mono text-2xs font-bold ${isActive() ? "text-accent" : "text-muted"}`}>{`H${lvl()}`}</Text>}
+                              </If>
                             </View>
                             <View class="min-w-0 flex-1 gap-0.5">
                               <Text class="truncate text-xs font-medium text-ink">{slashCommandLabel(item().key)}</Text>

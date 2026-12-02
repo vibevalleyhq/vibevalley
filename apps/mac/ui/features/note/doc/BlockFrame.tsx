@@ -23,8 +23,12 @@ export function BlockFrame(props: {
   readonly icon?: IconName | undefined;
   readonly title: string;
   readonly source?: string | undefined;
+  readonly headerPressTestID?: string | undefined;
+  readonly onHeaderPress?: (() => void) | undefined;
+  readonly headerMeta?: JSX.Element | undefined;
   readonly actions?: JSX.Element | undefined;
   readonly fault?: BlockFrameFault | undefined;
+  readonly faultTestID?: string | undefined;
   readonly faultActions?: JSX.Element | undefined;
   readonly empty?: string | undefined;
   /** Content runs to the frame's edges (a WebView, an image): no inner padding. */
@@ -53,9 +57,29 @@ export function BlockFrame(props: {
       class="group relative min-w-0 overflow-hidden rounded-lg border border-line"
     >
       <View class="min-h-8 min-w-0 flex-row items-center gap-2 px-3 py-1">
-        <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="muted" />}</If>
-        <Text class="min-w-0 shrink truncate text-xs font-medium text-ink">{props.title}</Text>
+        <If
+          when={props.onHeaderPress}
+          else={
+            <>
+              <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="muted" />}</If>
+              <Text class="min-w-0 shrink truncate text-xs font-medium text-ink">{props.title}</Text>
+            </>
+          }
+        >
+          {(onPress) => (
+            <View
+              role="button"
+              testID={props.headerPressTestID}
+              onPress={() => onPress()()}
+              class="min-w-0 shrink flex-row items-center gap-2 rounded-sm hover:opacity-80"
+            >
+              <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="accent" />}</If>
+              <Text class="min-w-0 shrink truncate text-xs font-medium text-ink">{props.title}</Text>
+            </View>
+          )}
+        </If>
         <If when={props.source}>{(source) => <Text class="min-w-0 shrink truncate font-mono text-2xs text-faint">{source()}</Text>}</If>
+        {props.headerMeta}
       </View>
       <View class="absolute top-0.5 right-1.5 z-10 flex-row items-center gap-0.5 rounded-md bg-page pl-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100">
         {props.actions}
@@ -73,7 +97,7 @@ export function BlockFrame(props: {
         }
       >
         {(fault) => (
-          <View testID={`${props.testID}-fault`} class="min-w-0 gap-1.5 px-3 pt-1 pb-3">
+          <View testID={props.faultTestID ?? `${props.testID}-fault`} class="min-w-0 gap-1.5 px-3 pt-1 pb-3">
             <View class="min-w-0 flex-row items-center gap-2">
               <View class="mx-1 size-1.5 shrink-0 rounded-full bg-berry" />
               <Text class="min-w-0 flex-1 text-xs font-medium text-ink">{fault().title}</Text>

@@ -444,9 +444,9 @@ export function MediaBlockView(props: {
               role="button"
               testID={`doc-media-caption-${props.block.id}`}
               onPress={startCaptionEdit}
-              class="mt-1.5 self-start rounded-xs px-0.5 py-0.5 hover:bg-hover"
+              class={`mt-1.5 rounded-xs px-0.5 py-0.5 hover:bg-hover ${hasSrc() && isImageKind() ? "self-center" : "self-start"}`}
             >
-              <Text class="text-xs leading-relaxed text-muted">{props.block.caption ?? ""}</Text>
+              <Text class={`text-xs leading-relaxed text-muted ${hasSrc() && isImageKind() ? "text-center" : ""}`}>{props.block.caption ?? ""}</Text>
             </View>
           }
         >
@@ -884,28 +884,20 @@ export function BaseEmbedBlockView(props: {
   };
 
   return (
-    <View testID={`doc-base-embed-${props.block.id}`} class="group relative min-w-0 gap-1.5 py-1">
-      <View class="min-w-0 flex-row items-center gap-2 pr-8">
-        <View
-          role="button"
-          testID={`doc-base-embed-open-${props.block.id}`}
-          onPress={() => {
-            if (props.block.noteId !== "") props.onOpenNote(props.block.noteId);
-          }}
-          class="min-w-0 flex-1 flex-row items-center gap-2 rounded-sm hover:opacity-80"
-        >
-          <Icon name="catalog" size={14} tone="accent" />
-          <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">
-            {target()?.title ?? (props.block.noteId !== "" ? props.block.noteId : t("web.note.doc.selectBase"))}
-          </Text>
-        </View>
-      </View>
-      <View class="absolute top-0.5 right-0.5 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+    <BlockFrame
+      testID={`doc-base-embed-${props.block.id}`}
+      icon="catalog"
+      title={target()?.title ?? (props.block.noteId !== "" ? props.block.noteId : t("web.note.doc.selectBase"))}
+      headerPressTestID={`doc-base-embed-open-${props.block.id}`}
+      onHeaderPress={() => {
+        if (props.block.noteId !== "") props.onOpenNote(props.block.noteId);
+      }}
+      flush
+      actions={
         <BlockEditPopover
           open={editing()}
           onOpenChange={(open) => editing.set(open)}
           testID={`doc-base-embed-edit-${props.block.id}`}
-          framedTrigger
           popupClass="w-64 max-h-60 gap-1 rounded-lg border border-line bg-elevated p-2 shadow-float"
         >
           <Each of={baseNotes()} key={(n) => n.id}>
@@ -926,7 +918,8 @@ export function BaseEmbedBlockView(props: {
             )}
           </Each>
         </BlockEditPopover>
-      </View>
+      }
+    >
       <If
         when={snapData()}
         else={
@@ -942,10 +935,10 @@ export function BaseEmbedBlockView(props: {
                   return (
                     <If when={basePreview()}>
                       {(bp) => (
-                        <View class="min-w-0 overflow-hidden rounded-md border border-line bg-page">
-                          <Scroll horizontal scrollbar={false} class="w-full" contentClass="flex-row">
-                            <View class="min-w-full">
-                              <View class="flex-row border-b border-line bg-side px-2.5 py-1.5">
+                        <View class="min-w-0 border-t border-line bg-page">
+                          <Scroll horizontal scrollbar={false} class="w-full" contentClass="min-w-full flex-row">
+                            <View class="min-w-full flex-1">
+                              <View class="w-full flex-row border-b border-line bg-side px-2.5 py-1.5">
                                 <Each of={bp().columns} key={(col) => col}>
                                   {(col) => (
                                     <View class="w-40 shrink-0 min-w-0 overflow-hidden pr-2">
@@ -956,7 +949,7 @@ export function BaseEmbedBlockView(props: {
                               </View>
                               <Each of={bp().rows} key={(_, idx) => String(idx)}>
                                 {(row) => (
-                                  <View class="flex-row border-t border-line px-2.5 py-1.5">
+                                  <View class="w-full flex-row border-t border-line px-2.5 py-1.5">
                                     <Each of={row()} key={(_, cIdx) => String(cIdx)}>
                                       {(cell) => (
                                         <View class="w-40 shrink-0 min-w-0 overflow-hidden pr-2">
@@ -977,7 +970,7 @@ export function BaseEmbedBlockView(props: {
               </If>
             }
           >
-            <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-line bg-side px-3 py-2.5">
+            <View class="flex-row flex-wrap items-center justify-between gap-2 border-t border-line bg-side px-3 py-2.5">
               <Text class="text-xs text-muted">{t("web.note.doc.selectBase")}</Text>
               <Button
                 size="compact"
@@ -1033,8 +1026,8 @@ export function BaseEmbedBlockView(props: {
           };
 
           return (
-            <View class="min-w-0 gap-1.5">
-              <View class="flex-row flex-wrap items-center justify-between gap-2">
+            <View class="min-w-0 border-t border-line">
+              <View class="flex-row flex-wrap items-center justify-between gap-2 border-b border-line px-2.5 py-1.5">
                 <SearchField
                   testid={`doc-base-embed-filter-${props.block.id}`}
                   value={filterText()}
@@ -1057,10 +1050,10 @@ export function BaseEmbedBlockView(props: {
                   </If>
                 </View>
               </View>
-              <View class="min-w-0 overflow-hidden rounded-md border border-line bg-page">
+              <View class="min-w-0 bg-page">
                 <Scroll horizontal scrollbar={false} class="w-full" contentClass="min-w-full flex-row">
                   <View class="min-w-full flex-1">
-                    <View class="flex-row items-center gap-2 border-b border-line bg-side px-2.5 py-1.5">
+                    <View class="w-full flex-row items-center gap-2 border-b border-line bg-side px-2.5 py-1.5">
                       <If when={hasAnyLinkedPin()}>
                         <View class="w-16 shrink-0">
                           <Text class="font-mono text-2xs font-semibold text-faint">#</Text>
@@ -1171,6 +1164,15 @@ export function BaseEmbedBlockView(props: {
           );
         }}
       </If>
+    </BlockFrame>
+  );
+}
+
+/** Shared status pill used by both `IssueCardBlockView` and `IssueListBlockView` so in-app entity embeds look uniform (#332). */
+function IssueStatusPill(props: { readonly status: IssueStatus }) {
+  return (
+    <View class="shrink-0 rounded-sm bg-side px-1.5 py-0.5">
+      <Text class="text-2xs font-medium text-muted">{statusLabel(props.status)}</Text>
     </View>
   );
 }
@@ -1186,7 +1188,7 @@ export function IssueCardBlockView(props: {
 
   return (
     <View testID={`doc-issue-card-${props.block.id}`} class="group relative min-w-0 py-0.5">
-      <View class="flex-row items-center gap-2 rounded-md border border-line bg-page px-3 py-2 pr-10 hover:border-faint">
+      <View class="flex-row items-center gap-2 rounded-lg border border-line bg-page px-3 py-2 pr-10 hover:border-faint">
         <If
           when={resolved()}
           else={
@@ -1206,9 +1208,7 @@ export function IssueCardBlockView(props: {
               <Dot tone={ISSUE_STATUS_TONES[issue().status]} size={9} ring={false} />
               <Text class="shrink-0 text-xs text-muted tabular-nums">{`#${issue().number}`}</Text>
               <Text class="min-w-0 flex-1 truncate text-sm font-medium text-ink">{issue().title}</Text>
-              <View class="shrink-0 rounded-sm bg-side px-1.5 py-0.5">
-                <Text class="text-2xs font-medium text-muted">{statusLabel(issue().status)}</Text>
-              </View>
+              <IssueStatusPill status={issue().status} />
             </View>
           )}
         </If>
@@ -1255,22 +1255,26 @@ export function IssueListBlockView(props: {
   );
 
   return (
-    <View testID={`doc-issue-list-${props.block.id}`} class="group relative min-w-0 gap-1.5 py-1">
-      <View class="min-w-0 flex-row items-center gap-1.5 pr-8">
-        <Icon name="issues" size={14} tone="muted" />
-        <Text class="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{t("web.note.doc.issuesTitle", { n: matched().length })}</Text>
-        <If when={props.block.repo}>{(r) => <Text class="truncate font-mono text-2xs text-faint">{r()}</Text>}</If>
-        <If when={props.block.status}>{(s) => <Text class="truncate text-2xs text-faint">{s()}</Text>}</If>
-        <If when={props.block.tag}>{(tg) => <Text class="truncate text-2xs text-faint">{`#${tg()}`}</Text>}</If>
-      </View>
-      <View class="absolute top-0.5 right-0.5 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+    <BlockFrame
+      testID={`doc-issue-list-${props.block.id}`}
+      icon="issues"
+      title={t("web.note.doc.issuesTitle", { n: matched().length })}
+      flush
+      empty={matched().length === 0 ? t("web.base.table.empty") : undefined}
+      headerMeta={
+        <>
+          <If when={props.block.repo}>{(r) => <Text class="truncate font-mono text-2xs text-faint">{r()}</Text>}</If>
+          <If when={props.block.status}>{(s) => <Text class="truncate text-2xs text-faint">{statusLabel(s())}</Text>}</If>
+          <If when={props.block.tag}>{(tg) => <Text class="truncate text-2xs text-faint">{`#${tg()}`}</Text>}</If>
+        </>
+      }
+      actions={
         <BlockEditPopover
           open={editing()}
           onOpenChange={(open) => editing.set(open)}
           testID={`doc-issue-list-edit-${props.block.id}`}
           label={t("web.note.doc.issueListFilter")}
           icon="filter"
-          framedTrigger
           popupClass="w-72 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
         >
           <TextInput
@@ -1295,26 +1299,25 @@ export function IssueListBlockView(props: {
             onInput={(v) => props.onUpdate({ ...props.block, tag: v || undefined })}
           />
         </BlockEditPopover>
+      }
+    >
+      <View class="border-t border-line bg-page">
+        <Each of={matched()} key={(iss) => iss.id}>
+          {(iss) => (
+            <View
+              role="button"
+              testID={`doc-issue-list-row-${iss().id}`}
+              onPress={() => props.onOpenIssue(iss().id)}
+              class="flex-row items-center gap-2 border-b border-line px-3 py-1.5 last:border-b-0 hover:bg-hover"
+            >
+              <Dot tone={ISSUE_STATUS_TONES[iss().status]} size={8} ring={false} />
+              <Text class="shrink-0 text-2xs text-muted tabular-nums">{`#${iss().number}`}</Text>
+              <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{iss().title}</Text>
+              <IssueStatusPill status={iss().status} />
+            </View>
+          )}
+        </Each>
       </View>
-      <If when={matched().length > 0} else={<Text class="text-xs text-faint">{t("web.base.table.empty")}</Text>}>
-        <View class="overflow-hidden rounded-md border border-line bg-page">
-          <Each of={matched()} key={(iss) => iss.id}>
-            {(iss) => (
-              <View
-                role="button"
-                testID={`doc-issue-list-row-${iss().id}`}
-                onPress={() => props.onOpenIssue(iss().id)}
-                class="flex-row items-center gap-2 border-b border-line px-2.5 py-1.5 last:border-b-0 hover:bg-hover"
-              >
-                <Dot tone={ISSUE_STATUS_TONES[iss().status]} size={8} ring={false} />
-                <Text class="shrink-0 text-2xs text-muted tabular-nums">{`#${iss().number}`}</Text>
-                <Text class="min-w-0 flex-1 truncate text-xs font-medium text-ink">{iss().title}</Text>
-                <Text class="shrink-0 text-2xs text-faint">{statusLabel(iss().status)}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-      </If>
-    </View>
+    </BlockFrame>
   );
 }

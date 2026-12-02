@@ -58,6 +58,8 @@ export {
   turnSelectedBlocksInto,
 } from "./docOps/selection";
 export {
+  type BlockFamily,
+  blockFamilyOf,
   type BlockType,
   buildChartSpecJson,
   calloutToneLabel,

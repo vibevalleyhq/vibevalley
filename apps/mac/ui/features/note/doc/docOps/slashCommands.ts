@@ -6,7 +6,50 @@ import type { IconName } from "../../../../design/icons";
 import { matches } from "../../../../infra/base/search";
 
 export type BlockType = DocBlock["type"];
+export type BlockFamily = "text" | "layout" | "render" | "link" | "media" | "entity";
 type SlashCategory = "basic" | "structure" | "data";
+
+/** Maps every `BlockKind` into its `#332` UI family without altering wire schema. */
+export function blockFamilyOf(type: BlockType): BlockFamily {
+  switch (type) {
+    case "prose":
+    case "heading":
+    case "bulleted":
+    case "numbered":
+    case "todo":
+    case "quote":
+    case "divider":
+      return "text";
+    case "toggle":
+    case "callout":
+    case "code":
+    case "table":
+    case "toc":
+    case "columns":
+    case "column":
+    case "pageBreak":
+      return "layout";
+    case "diagram":
+    case "chart":
+    case "math":
+    case "svgArtifact":
+    case "motionScene":
+    case "widget":
+    case "preview":
+    case "kpi":
+      return "render";
+    case "bookmark":
+    case "embed":
+      return "link";
+    case "media":
+    case "compare":
+      return "media";
+    case "baseEmbed":
+    case "issueCard":
+    case "issueList":
+      return "entity";
+  }
+}
 
 type SlashI18nId =
   | "prose"
@@ -30,7 +73,6 @@ type SlashI18nId =
   | "motionScene"
   | "widget"
   | "columns"
-  | "columns2"
   | "columns3"
   | "columns4"
   | "pageBreak"
@@ -49,6 +91,7 @@ type SlashI18nId =
 export interface SlashCommandItem {
   readonly key: string;
   readonly type: BlockType;
+  readonly family: BlockFamily;
   readonly action?: "aiImage";
   readonly headingLevel?: 1 | 2 | 3;
   readonly columnCount?: 2 | 3 | 4;
@@ -66,6 +109,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
     key: "prose",
     type: "prose",
+    family: "text",
     category: "basic",
     labelKey: "web.note.doc.slash.prose.label",
     descKey: "web.note.doc.slash.prose.desc",
@@ -75,59 +119,65 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
     key: "heading-1",
     type: "heading",
+    family: "text",
     headingLevel: 1,
     category: "basic",
     labelKey: "web.note.doc.slash.heading1.label",
     descKey: "web.note.doc.slash.heading1.desc",
     shortcut: "#",
-    icon: "memory",
+    icon: "notes",
     keywords: ["h1", "heading", "title", "biaoti"],
   },
   {
     key: "heading-2",
     type: "heading",
+    family: "text",
     headingLevel: 2,
     category: "basic",
     labelKey: "web.note.doc.slash.heading2.label",
     descKey: "web.note.doc.slash.heading2.desc",
     shortcut: "##",
-    icon: "memory",
+    icon: "notes",
     keywords: ["h2", "heading", "subtitle", "erjibiaoti"],
   },
   {
     key: "heading-3",
     type: "heading",
+    family: "text",
     headingLevel: 3,
     category: "basic",
     labelKey: "web.note.doc.slash.heading3.label",
     descKey: "web.note.doc.slash.heading3.desc",
     shortcut: "###",
-    icon: "memory",
+    icon: "notes",
     keywords: ["h3", "heading", "sanjibiaoti"],
   },
   {
     key: "list-bullet",
     type: "bulleted",
+    family: "text",
     category: "basic",
     labelKey: "web.note.doc.slash.listBullet.label",
     descKey: "web.note.doc.slash.listBullet.desc",
     shortcut: "-",
-    icon: "artifacts",
+    icon: "indent",
     keywords: ["ul", "bullet", "list", "liebiao"],
   },
   {
     key: "list-ordered",
     type: "numbered",
+    family: "text",
     category: "basic",
     labelKey: "web.note.doc.slash.listOrdered.label",
     descKey: "web.note.doc.slash.listOrdered.desc",
     shortcut: "1.",
-    icon: "artifacts",
+    icon: "log",
     keywords: ["ol", "ordered", "numbered", "list", "youxuliebiao"],
   },
   {
     key: "todo",
     type: "todo",
+    family: "text",
     category: "basic",
     labelKey: "web.note.doc.slash.todo.label",
     descKey: "web.note.doc.slash.todo.desc",
@@ -138,6 +188,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
     key: "quote",
     type: "quote",
+    family: "text",
     category: "basic",
     labelKey: "web.note.doc.slash.quote.label",
     descKey: "web.note.doc.slash.quote.desc",
@@ -148,6 +199,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
     key: "divider",
     type: "divider",
+    family: "text",
     category: "basic",
     labelKey: "web.note.doc.slash.divider.label",
     descKey: "web.note.doc.slash.divider.desc",
@@ -156,17 +208,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ["divider", "hr", "line", "separator", "fengexian"],
   },
   {
-    key: "toggle",
-    type: "toggle",
-    category: "structure",
-    labelKey: "web.note.doc.slash.toggle.label",
-    descKey: "web.note.doc.slash.toggle.desc",
-    icon: "expand",
-    keywords: ["toggle", "collapse", "details", "zhedie"],
-  },
-  {
     key: "callout",
     type: "callout",
+    family: "layout",
     category: "structure",
     labelKey: "web.note.doc.slash.callout.label",
     descKey: "web.note.doc.slash.callout.desc",
@@ -174,8 +218,19 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ["callout", "notice", "alert", "tip", "tishi"],
   },
   {
+    key: "toggle",
+    type: "toggle",
+    family: "layout",
+    category: "structure",
+    labelKey: "web.note.doc.slash.toggle.label",
+    descKey: "web.note.doc.slash.toggle.desc",
+    icon: "expand",
+    keywords: ["toggle", "collapse", "details", "zhedie"],
+  },
+  {
     key: "code",
     type: "code",
+    family: "layout",
     category: "structure",
     labelKey: "web.note.doc.slash.code.label",
     descKey: "web.note.doc.slash.code.desc",
@@ -186,6 +241,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
     key: "table",
     type: "table",
+    family: "layout",
     category: "structure",
     labelKey: "web.note.doc.slash.table.label",
     descKey: "web.note.doc.slash.table.desc",
@@ -193,17 +249,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ["table", "grid", "biaoge"],
   },
   {
-    key: "bookmark",
-    type: "bookmark",
-    category: "structure",
-    labelKey: "web.note.doc.slash.bookmark.label",
-    descKey: "web.note.doc.slash.bookmark.desc",
-    icon: "link",
-    keywords: ["bookmark", "url", "link", "shuqian"],
-  },
-  {
     key: "toc",
     type: "toc",
+    family: "layout",
     category: "structure",
     labelKey: "web.note.doc.slash.toc.label",
     descKey: "web.note.doc.slash.toc.desc",
@@ -211,79 +259,21 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ["toc", "outline", "contents", "mulu"],
   },
   {
-    key: "math",
-    type: "math",
-    category: "structure",
-    labelKey: "web.note.doc.slash.math.label",
-    descKey: "web.note.doc.slash.math.desc",
-    shortcut: "$$",
-    icon: "understand",
-    keywords: ["math", "latex", "formula", "equation", "gongshi"],
-  },
-  {
-    key: "svgArtifact",
-    type: "svgArtifact",
-    category: "structure",
-    labelKey: "web.note.doc.slash.svgArtifact.label",
-    descKey: "web.note.doc.slash.svgArtifact.desc",
-    shortcut: "```svg-artifact",
-    icon: "branch",
-    keywords: ["svg", "artifact", "architecture", "stage", "interactive", "widget", "jiagou"],
-  },
-  {
-    key: "embed",
-    type: "embed",
-    category: "structure",
-    labelKey: "web.note.doc.slash.embed.label",
-    descKey: "web.note.doc.slash.embed.desc",
-    icon: "link",
-    keywords: ["embed", "youtube", "bilibili", "twitter", "x", "figma", "github", "video", "qianru"],
-  },
-  {
-    key: "motionScene",
-    type: "motionScene",
-    category: "structure",
-    labelKey: "web.note.doc.slash.motionScene.label",
-    descKey: "web.note.doc.slash.motionScene.desc",
-    shortcut: "```dolly",
-    icon: "present",
-    keywords: ["dolly", "motion", "2d", "animation", "svg", "dongxiao"],
-  },
-  {
-    key: "widget",
-    type: "widget",
-    category: "structure",
-    labelKey: "web.note.doc.slash.widget.label",
-    descKey: "web.note.doc.slash.widget.desc",
-    shortcut: "```widget",
-    icon: "bolt",
-    keywords: ["widget", "applet", "quickjs", "miniapp", "xiaochengxu", "sandbox"],
-  },
-  {
     key: "columns",
     type: "columns",
+    family: "layout",
     columnCount: 2,
     category: "structure",
     labelKey: "web.note.doc.slash.columns.label",
     descKey: "web.note.doc.slash.columns.desc",
-    shortcut: "/col",
-    icon: "sidebar",
-    keywords: ["columns", "col", "grid", "layout", "fenlan"],
-  },
-  {
-    key: "columns2",
-    type: "columns",
-    columnCount: 2,
-    category: "structure",
-    labelKey: "web.note.doc.slash.columns2.label",
-    descKey: "web.note.doc.slash.columns2.desc",
     shortcut: "/2col",
     icon: "sidebar",
-    keywords: ["2col", "columns2", "two", "columns", "2lan", "fenlan"],
+    keywords: ["columns", "col", "2col", "columns2", "two", "grid", "layout", "2lan", "fenlan"],
   },
   {
     key: "columns3",
     type: "columns",
+    family: "layout",
     columnCount: 3,
     category: "structure",
     labelKey: "web.note.doc.slash.columns3.label",
@@ -295,6 +285,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
     key: "columns4",
     type: "columns",
+    family: "layout",
     columnCount: 4,
     category: "structure",
     labelKey: "web.note.doc.slash.columns4.label",
@@ -306,6 +297,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
     key: "pageBreak",
     type: "pageBreak",
+    family: "layout",
     category: "structure",
     labelKey: "web.note.doc.slash.pageBreak.label",
     descKey: "web.note.doc.slash.pageBreak.desc",
@@ -313,26 +305,29 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ["pagebreak", "slide", "presenter", "fenye"],
   },
   {
-    key: "kpi",
-    type: "kpi",
-    category: "data",
-    labelKey: "web.note.doc.slash.kpi.label",
-    descKey: "web.note.doc.slash.kpi.desc",
-    icon: "spend",
-    keywords: ["kpi", "metric", "stat", "zhibiao"],
+    key: "bookmark",
+    type: "bookmark",
+    family: "link",
+    category: "structure",
+    labelKey: "web.note.doc.slash.bookmark.label",
+    descKey: "web.note.doc.slash.bookmark.desc",
+    icon: "link",
+    keywords: ["bookmark", "url", "link", "shuqian"],
   },
   {
-    key: "chart",
-    type: "chart",
-    category: "data",
-    labelKey: "web.note.doc.slash.chart.label",
-    descKey: "web.note.doc.slash.chart.desc",
-    icon: "generate",
-    keywords: ["chart", "graph", "bar", "line", "tubiao"],
+    key: "embed",
+    type: "embed",
+    family: "link",
+    category: "structure",
+    labelKey: "web.note.doc.slash.embed.label",
+    descKey: "web.note.doc.slash.embed.desc",
+    icon: "web",
+    keywords: ["embed", "youtube", "bilibili", "twitter", "x", "figma", "github", "video", "qianru"],
   },
   {
     key: "diagram",
     type: "diagram",
+    family: "render",
     category: "data",
     labelKey: "web.note.doc.slash.diagram.label",
     descKey: "web.note.doc.slash.diagram.desc",
@@ -340,17 +335,83 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ["diagram", "mermaid", "flowchart", "jiagoutu"],
   },
   {
-    key: "compare",
-    type: "compare",
+    key: "chart",
+    type: "chart",
+    family: "render",
     category: "data",
-    labelKey: "web.note.doc.slash.compare.label",
-    descKey: "web.note.doc.slash.compare.desc",
-    icon: "diff",
-    keywords: ["compare", "diff", "before", "after", "duibi"],
+    labelKey: "web.note.doc.slash.chart.label",
+    descKey: "web.note.doc.slash.chart.desc",
+    icon: "realtime",
+    keywords: ["chart", "graph", "bar", "line", "tubiao"],
+  },
+  {
+    key: "math",
+    type: "math",
+    family: "render",
+    category: "data",
+    labelKey: "web.note.doc.slash.math.label",
+    descKey: "web.note.doc.slash.math.desc",
+    shortcut: "$$",
+    icon: "understand",
+    keywords: ["math", "latex", "formula", "equation", "gongshi"],
+  },
+  {
+    key: "svgArtifact",
+    type: "svgArtifact",
+    family: "render",
+    category: "data",
+    labelKey: "web.note.doc.slash.svgArtifact.label",
+    descKey: "web.note.doc.slash.svgArtifact.desc",
+    shortcut: "```svg-artifact",
+    icon: "idea",
+    keywords: ["svg", "artifact", "architecture", "stage", "interactive", "widget", "jiagou"],
+  },
+  {
+    key: "motionScene",
+    type: "motionScene",
+    family: "render",
+    category: "data",
+    labelKey: "web.note.doc.slash.motionScene.label",
+    descKey: "web.note.doc.slash.motionScene.desc",
+    shortcut: "```dolly",
+    icon: "play",
+    keywords: ["dolly", "motion", "2d", "animation", "svg", "dongxiao"],
+  },
+  {
+    key: "widget",
+    type: "widget",
+    family: "render",
+    category: "data",
+    labelKey: "web.note.doc.slash.widget.label",
+    descKey: "web.note.doc.slash.widget.desc",
+    shortcut: "```widget",
+    icon: "bolt",
+    keywords: ["widget", "applet", "quickjs", "miniapp", "xiaochengxu", "sandbox"],
+  },
+  {
+    key: "preview",
+    type: "preview",
+    family: "render",
+    category: "data",
+    labelKey: "web.note.doc.slash.preview.label",
+    descKey: "web.note.doc.slash.preview.desc",
+    icon: "open",
+    keywords: ["preview", "html", "prototype", "yulan"],
+  },
+  {
+    key: "kpi",
+    type: "kpi",
+    family: "render",
+    category: "data",
+    labelKey: "web.note.doc.slash.kpi.label",
+    descKey: "web.note.doc.slash.kpi.desc",
+    icon: "spend",
+    keywords: ["kpi", "metric", "stat", "zhibiao"],
   },
   {
     key: "media",
     type: "media",
+    family: "media",
     category: "data",
     labelKey: "web.note.doc.slash.media.label",
     descKey: "web.note.doc.slash.media.desc",
@@ -360,6 +421,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
     key: "ai-image",
     type: "media",
+    family: "media",
     action: "aiImage",
     category: "data",
     labelKey: "web.note.doc.slash.aiImage.label",
@@ -368,26 +430,29 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ["ai", "image", "generate", "shengtu", "tupian", "peitu"],
   },
   {
-    key: "preview",
-    type: "preview",
+    key: "compare",
+    type: "compare",
+    family: "media",
     category: "data",
-    labelKey: "web.note.doc.slash.preview.label",
-    descKey: "web.note.doc.slash.preview.desc",
-    icon: "web",
-    keywords: ["preview", "html", "prototype", "yulan"],
+    labelKey: "web.note.doc.slash.compare.label",
+    descKey: "web.note.doc.slash.compare.desc",
+    icon: "diff",
+    keywords: ["compare", "diff", "before", "after", "duibi"],
   },
   {
     key: "baseEmbed",
     type: "baseEmbed",
+    family: "entity",
     category: "data",
     labelKey: "web.note.doc.slash.baseEmbed.label",
     descKey: "web.note.doc.slash.baseEmbed.desc",
-    icon: "folder",
+    icon: "catalog",
     keywords: ["base", "embed", "database", "duoweiku"],
   },
   {
     key: "reviewTable",
     type: "baseEmbed",
+    family: "entity",
     category: "data",
     labelKey: "web.note.doc.slash.reviewTable.label",
     descKey: "web.note.doc.slash.reviewTable.desc",
@@ -397,6 +462,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
     key: "issueCard",
     type: "issueCard",
+    family: "entity",
     category: "data",
     labelKey: "web.note.doc.slash.issueCard.label",
     descKey: "web.note.doc.slash.issueCard.desc",
@@ -406,6 +472,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   {
     key: "issueList",
     type: "issueList",
+    family: "entity",
     category: "data",
     labelKey: "web.note.doc.slash.issueList.label",
     descKey: "web.note.doc.slash.issueList.desc",

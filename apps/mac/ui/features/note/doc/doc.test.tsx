@@ -14,6 +14,7 @@ import { setCoreBridgeForTest } from "../../../infra/rich";
 import {
   addTableColumn,
   addTableRow,
+  blockFamilyOf,
   buildChartSpecJson,
   computeDocMutationOps,
   computeDocStats,
@@ -122,7 +123,37 @@ describe("docOps: 24 BlockKinds, Markdown rules, Turn Into, Slash & Wikilink ops
     expect(filterSlashCommands("##").some((c) => c.key === "heading-2")).toBe(true);
     expect(filterSlashCommands("gongshi").some((c) => c.type === "math")).toBe(true);
     expect(filterSlashCommands("kpi").some((c) => c.type === "kpi")).toBe(true);
+    expect(filterSlashCommands("2col").some((c) => c.key === "columns" && c.columnCount === 2)).toBe(true);
     expect(filterSlashCommands("nonexistent-xyz").length).toBe(0);
+  });
+
+  test("#332 slash commands fix heading/list/block icons, drop duplicate 2-col entry, and assign block families", () => {
+    const keys = SLASH_COMMANDS.map((c) => c.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).not.toContain("columns2");
+    expect(SLASH_COMMANDS.filter((c) => c.type === "columns" && c.columnCount === 2)).toHaveLength(1);
+
+    const byKey = new Map(SLASH_COMMANDS.map((c) => [c.key, c]));
+    for (const hKey of ["heading-1", "heading-2", "heading-3"]) {
+      expect(byKey.get(hKey)?.icon).toBe("notes");
+    }
+    expect(byKey.get("list-bullet")?.icon).toBe("indent");
+    expect(byKey.get("list-ordered")?.icon).toBe("log");
+    expect(byKey.get("motionScene")?.icon).toBe("play");
+    expect(byKey.get("baseEmbed")?.icon).toBe("catalog");
+    expect(byKey.get("embed")?.icon).toBe("web");
+
+    for (const item of SLASH_COMMANDS) {
+      expect(item.family).toBe(blockFamilyOf(item.type));
+    }
+    expect(blockFamilyOf("diagram")).toBe("render");
+    expect(blockFamilyOf("motionScene")).toBe("render");
+    expect(blockFamilyOf("widget")).toBe("render");
+    expect(blockFamilyOf("bookmark")).toBe("link");
+    expect(blockFamilyOf("embed")).toBe("link");
+    expect(blockFamilyOf("issueCard")).toBe("entity");
+    expect(blockFamilyOf("issueList")).toBe("entity");
+    expect(blockFamilyOf("baseEmbed")).toBe("entity");
   });
 
   test("matchMarkdownInputRule converts all prose prefixes accurately", () => {
