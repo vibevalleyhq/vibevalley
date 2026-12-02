@@ -8,7 +8,8 @@
 //! - [`broadcast`]: explicit-capacity [`broadcast::Broadcaster`], `BoundedSink`, `LagGuard`, and `DirtyMask`.
 //! - [`queue`]: typed [`queue::Job`] + [`queue::QueueWorker`], `KeyedLane`, `BatchCoalescer`, and transactional `outbox`.
 //! - [`schedule`]: fluent [`schedule::Schedule`] builder (`.every` / `.cron_in_zone`), `CronExpr`, `CronScheduler`, and `Ticker`.
-//! - [`db`] (opt-in `db-sql` / `postgres`): SQLite/PostgreSQL pool builders, `PostCommitHooks`, `run_with_hooks`, `run_cas_with_hooks`, `SeqAllocator`, `SchemaVerifier`, and `QueryMetrics`.
+//! - [`db`] (opt-in `db-sql` / `postgres`): SQLite/PostgreSQL pool builders, `QuerySpec` / `CursorPage` / `SqlQueryBuilder`, `PostCommitHooks`, `run_with_hooks`, `run_cas_with_hooks`, `SeqAllocator`, `SchemaVerifier`, and `QueryMetrics`.
+//! - [`id`]: monotonic lexicographically time-sortable UUID v7 IDs (`new_v7`, `new_v7_prefixed`, `v7_timestamp_ms`) and random UUID v4 tokens (`new_v4_token`).
 //! - [`cache`]: explicit-capacity `Cache`, `LruCache`, `ShardedLruCache`, `TtlCache`, and `ReadThrough`.
 //! - [`fs`]: async filesystem facade and crash-safe `write_atomic` / `write_atomic_sync`.
 //! - [`process`]: bounded subprocess `command(prog)` runner enforcing `.kill_on_drop(true)`.
@@ -28,6 +29,7 @@ pub mod db;
 pub mod events;
 pub mod fs;
 pub mod http;
+pub mod id;
 pub mod net;
 pub mod prelude;
 pub mod process;

@@ -2,23 +2,23 @@
 //! message, and the bot hears direct (C2C) messages over the gateway's
 //! WebSocket; replies are passive, each to a message of the user's.
 
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use vibevalley_i18n::t;
+use vibevalley_kit::cache::LruCache;
 use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::ws::WsFrame;
 use vibevalley_protocol::{ConnectorID, ConnectorLogin};
 
-use super::adapter::{Adapter, AppFailed, FailedKind, Inbound, Linked, LoginIo, Receiving, TokenCache, client, timed};
-use crate::now_ms as now;
+use super::adapter::{Adapter, AppFailed, ConnectorHttp, FailedKind, Inbound, Linked, LoginIo, Receiving, TokenCache, WsStep, timed, ws_heartbeat_loop};
 use vibevalley_protocol::Secret;
 
 pub const API: &str = "https://api.sgroup.qq.com";
 pub const TOKEN_URL: &str = "https://bots.qq.com/app/getAppAccessToken";
 const INTENTS: u32 = 1 << 25;
-const CONNECTOR_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 /// QQ takes passive replies to a message for minutes only: the counts of the latest messages answered are enough.
 const REPLIES_KEPT: usize = 256;
 
@@ -139,17 +139,10 @@ fn message_of(m: C2c) -> Option<Inbound> {
     })
 }
 
-/// The next msg_seq for a reply to `msg`: QQ refuses the same (msg_id, msg_seq) twice. Newest last: a message
-/// answered again moves to the end, and the oldest goes past the cap.
-fn next_reply_seq(seqs: &mut Vec<(String, u32)>, msg: &str) -> u32 {
-    let next = match seqs.iter().position(|(id, _)| id == msg) {
-        Some(at) => seqs.remove(at).1 + 1,
-        None => 1,
-    };
-    seqs.push((msg.to_string(), next));
-    if seqs.len() > REPLIES_KEPT {
-        seqs.remove(0);
-    }
+/// The next msg_seq for a reply to `msg`: QQ refuses the same (msg_id, msg_seq) twice.
+fn next_reply_seq(seqs: &mut LruCache<String, u32>, msg: &str) -> u32 {
+    let next = seqs.get(msg).copied().unwrap_or(0) + 1;
+    seqs.insert(msg.to_owned(), next);
     next
 }
 
@@ -158,7 +151,7 @@ pub struct Qq {
     token_at: String,
     /// One active QQ account; changing its credentials evicts the previous token.
     token: TokenCache,
-    reply_seq: Mutex<Vec<(String, u32)>>,
+    reply_seq: Mutex<LruCache<String, u32>>,
 }
 
 impl Qq {
@@ -167,29 +160,25 @@ impl Qq {
             api,
             token_at,
             token: TokenCache::default(),
-            reply_seq: Mutex::new(vec![]),
+            reply_seq: Mutex::new(LruCache::new(NonZeroUsize::new(REPLIES_KEPT).expect("non-zero"))),
         }
     }
 
     async fn token(&self, keys: &Keys) -> Result<String, AppFailed> {
         let of = format!("{}\u{0}{}", keys.app_id, keys.secret.expose());
-        let at = now();
-        if let Some(cached) = self.token.get(&of, at) {
+        if let Some(cached) = self.token.get(&of) {
             return Ok(cached);
         }
         let auth = |why: String| AppFailed::failed(t("server.connector.qq.auth", &[("why", why.into())]));
         let body: TokenAnswer = timed(
             Duration::from_secs(20),
             || AppFailed::failed(t("server.connector.qq.authTimeout", &[])),
-            async {
-                let answer = client()?
-                    .post(&self.token_at)
-                    .json(&json!({ "appId": keys.app_id, "clientSecret": keys.secret.expose() }))
-                    .send()
-                    .await
-                    .map_err(|e| auth(e.to_string()))?;
-                answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| auth(e.to_string()))
-            },
+            ConnectorHttp::post_json(
+                &self.token_at,
+                &json!({ "appId": keys.app_id, "clientSecret": keys.secret.expose() }),
+                &[],
+                auth,
+            ),
         )
         .await?;
         let Some(token) = body.access_token.filter(|x| !x.is_empty()) else {
@@ -202,64 +191,68 @@ impl Qq {
             Some(Seconds::Text(s)) => s.trim().parse().unwrap_or(7200),
             None => 7200,
         };
-        self.token.put(of, token.clone(), at, seconds);
+        self.token.put(of, token.clone(), seconds);
         Ok(token)
     }
 
-    fn authorized(&self, call: vibevalley_kit::http::RequestBuilder, keys: &Keys, token: &str) -> vibevalley_kit::http::RequestBuilder {
-        call.header("Authorization", format!("QQBot {token}")).header("X-Union-Appid", &keys.app_id)
+    fn auth_headers<'a>(keys: &'a Keys, auth_val: &'a str) -> [(&'static str, &'a str); 2] {
+        [("Authorization", auth_val), ("X-Union-Appid", &keys.app_id)]
     }
 
     /// Until the gateway closes or fails, taking each message before the next is read.
-    async fn listen(&self, keys: &Keys, io: &Receiving<'_>) -> Result<std::convert::Infallible, AppFailed> {
-        let token = self.token(keys).await?;
+    async fn listen(&self, keys: &Keys, io: &Receiving<'_>) -> AppFailed {
+        let token = match self.token(keys).await {
+            Ok(t) => t,
+            Err(e) => return e,
+        };
+        let auth_val = format!("QQBot {token}");
         let gateway_failed = |why: String| AppFailed::failed(t("server.connector.qq.gateway", &[("why", why.into())]));
-        let answer = self
-            .authorized(client()?.get(format!("{}/gateway", self.api)), keys, &token)
-            .send()
-            .await
-            .map_err(|e| gateway_failed(e.to_string()))?;
-        let gateway: GatewayAnswer = answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| gateway_failed(e.to_string()))?;
+        let gateway: GatewayAnswer = match ConnectorHttp::get_json(format!("{}/gateway", self.api), &Self::auth_headers(keys, &auth_val), gateway_failed).await
+        {
+            Ok(g) => g,
+            Err(e) => return e,
+        };
         if gateway.url.is_empty() {
-            return Err(AppFailed::failed(t("server.connector.qq.noGateway", &[])));
+            return AppFailed::failed(t("server.connector.qq.noGateway", &[]));
         }
         let broken = || AppFailed::failed(t("server.connector.qq.gatewayError", &[]));
-        let mut ws = vibevalley_kit::ws::connect(gateway.url.as_str()).connect().await.map_err(|_| broken())?;
-        let mut seq: Option<i64> = None;
-        let mut beat: Option<vibevalley_kit::task::PeriodicTick> = None;
-        loop {
-            let frame = tokio::select! {
-                frame = ws.recv() => frame,
-                _ = async { match beat.as_mut() { Some(b) => { b.tick().await; } None => std::future::pending().await } } => {
-                    ws.send_text(json!({ "op": 1, "d": seq }).to_string()).await.map_err(|_| broken())?;
-                    continue;
-                }
-            };
-            let raw = match frame {
-                Some(Ok(WsFrame::Text(raw))) => raw,
-                Some(Ok(WsFrame::Close(close))) => {
-                    let code = close.map_or(1005, |c| c.code);
-                    return Err(AppFailed::failed(t("server.connector.qq.closed", &[("code", i64::from(code).into())])));
-                }
-                Some(Ok(_)) => continue,
-                Some(Err(_)) | None => return Err(broken()),
-            };
-            let (s, event) = decode(raw.as_str()).ok_or_else(broken)?;
-            seq = s.or(seq);
-            match event {
-                Event::Hello { heartbeat } => {
-                    let identify = json!({ "op": 2, "d": { "token": format!("QQBot {token}"), "intents": INTENTS, "shard": [0, 1], "properties": {} } });
-                    ws.send_text(identify.to_string()).await.map_err(|_| broken())?;
-                    if beat.is_none() {
-                        beat = Some(vibevalley_kit::task::Ticker::periodic_delayed(heartbeat));
+        ws_heartbeat_loop(
+            gateway.url.as_str(),
+            io,
+            None,
+            None::<i64>,
+            |_| broken(),
+            |seq| WsFrame::Text(json!({ "op": 1, "d": seq }).to_string()),
+            |frame, seq| {
+                let raw = match frame {
+                    WsFrame::Text(raw) => raw,
+                    WsFrame::Close(close) => {
+                        let code = close.map_or(1005, |c| c.code);
+                        return Err(AppFailed::failed(t("server.connector.qq.closed", &[("code", i64::from(code).into())])));
                     }
+                    _ => return Ok(WsStep::default()),
+                };
+                let (s, event) = decode(raw.as_str()).ok_or_else(broken)?;
+                *seq = s.or(*seq);
+                match event {
+                    Event::Hello { heartbeat } => Ok(WsStep {
+                        inbound: None,
+                        reply: Some(WsFrame::Text(
+                            json!({ "op": 2, "d": { "token": &auth_val, "intents": INTENTS, "shard": [0, 1], "properties": {} } }).to_string(),
+                        )),
+                        start_heartbeat: Some(heartbeat),
+                    }),
+                    Event::Message(m) => Ok(WsStep {
+                        inbound: Some(m),
+                        ..WsStep::default()
+                    }),
+                    Event::Reconnect => Err(AppFailed::failed(t("server.connector.qq.reconnect", &[]))),
+                    Event::Invalid => Err(AppFailed::failed(t("server.connector.qq.invalid", &[]))),
+                    Event::Other => Ok(WsStep::default()),
                 }
-                Event::Message(m) => (io.accept)(vec![m], String::new()).await?,
-                Event::Reconnect => return Err(AppFailed::failed(t("server.connector.qq.reconnect", &[]))),
-                Event::Invalid => return Err(AppFailed::failed(t("server.connector.qq.invalid", &[]))),
-                Event::Other => {}
-            }
-        }
+            },
+        )
+        .await
     }
 }
 
@@ -293,10 +286,7 @@ impl Adapter for Qq {
     }
 
     async fn receive(&self, keys: &Keys, io: &Receiving<'_>) -> AppFailed {
-        match self.listen(keys, io).await {
-            Err(e) => e,
-            Ok(never) => match never {},
-        }
+        self.listen(keys, io).await
     }
 
     async fn send(&self, keys: &Keys, to: &str, text: &str, reply: &str) -> Result<String, AppFailed> {
@@ -312,22 +302,12 @@ impl Adapter for Qq {
             .map_err(|()| failed("no path".into()))?
             .pop_if_empty()
             .extend(["v2", "users", to, "messages"]);
-        let (status, is_ok, bytes) = timed(Duration::from_secs(25), || failed("timed out".into()), async {
-            let answer = self
-                .authorized(client()?.post(url.as_str()), keys, &token)
-                .json(&payload)
-                .send()
-                .await
-                .map_err(|e| failed(e.to_string()))?;
-            let status = answer.status();
-            let is_ok = answer.is_success();
-            Ok((
-                status,
-                is_ok,
-                answer.bytes_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| failed(e.to_string()))?,
-            ))
-        })
-        .await?;
+        let req = vibevalley_kit::http::client()
+            .post(url.as_str())
+            .header("Authorization", format!("QQBot {token}"))
+            .header("X-Union-Appid", &keys.app_id)
+            .json(&payload);
+        let (status, is_ok, bytes) = timed(Duration::from_secs(25), || failed("timed out".into()), ConnectorHttp::send_bytes(req, failed)).await?;
         let read = serde_json::from_slice::<SendAnswer>(&bytes);
         if !is_ok {
             let code = read.as_ref().ok().and_then(|r| r.code).unwrap_or(i64::from(status));
@@ -393,7 +373,7 @@ mod tests {
 
     #[test]
     fn reply_numbers_count_each_message_and_keep_only_the_latest_messages() {
-        let mut seqs = vec![];
+        let mut seqs = LruCache::new(NonZeroUsize::new(REPLIES_KEPT).unwrap());
         assert_eq!(next_reply_seq(&mut seqs, "a"), 1);
         assert_eq!(next_reply_seq(&mut seqs, "a"), 2);
         assert_eq!(next_reply_seq(&mut seqs, "b"), 1);

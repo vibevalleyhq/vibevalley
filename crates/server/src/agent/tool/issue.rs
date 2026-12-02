@@ -1,5 +1,6 @@
 //! Issues and the helpers on them.
 
+use schemars::JsonSchema;
 use serde::Deserialize;
 use vibevalley_i18n::t;
 use vibevalley_protocol::{
@@ -9,6 +10,9 @@ use vibevalley_protocol::{
 };
 
 use super::registry::{Route, RouteSource, ToolRegistry, Who};
+use super::schema::{
+    AcceptanceCheckSchema, DeliverableSchema, DeliveryReceiptSchema, IssueAnswerSchema, IssueRelationSchema, IssueReportMemorySchema, ReportQuestionSchema,
+};
 use super::shared::{
     EmptyArgs, IssueFields, LooseIdArgs, OneOrMany, given, issue_update_input, lenient_id, parse_priority_opt, parse_status, parse_status_opt, repo_health_str,
 };
@@ -61,7 +65,7 @@ async fn authorize_who(f: &ToolRegistry, who: &Who, tier: AuthTier) -> Result<()
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ListArgs {
     text: Option<String>,
@@ -154,11 +158,14 @@ pub(super) async fn diff(f: &ToolRegistry, _who: &Who, a: LooseIdArgs) -> Result
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct ReviewArgs {
     #[serde(default, deserialize_with = "lenient_id")]
+    #[schemars(required)]
     id: String,
     #[serde(default)]
+    #[schemars(required)]
     pass: bool,
     findings: Option<OneOrMany>,
     text: Option<String>,
@@ -198,11 +205,14 @@ pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct CommentArgs {
     #[serde(default, deserialize_with = "lenient_id")]
+    #[schemars(required)]
     id: String,
     #[serde(default)]
+    #[schemars(required)]
     text: String,
 }
 
@@ -279,15 +289,19 @@ async fn chosen(f: &ToolRegistry, who: &Who, named: Option<&str>, brief: &str, n
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct UpdateArgs {
     #[serde(default, deserialize_with = "lenient_id")]
+    #[schemars(required)]
     id: String,
     title: Option<String>,
+    #[schemars(with = "Option<DeliverableSchema>")]
     deliver: Option<Deliverable>,
+    #[schemars(with = "Option<DeliveryReceiptSchema>")]
     delivery_receipt: Option<DeliveryReceipt>,
     priority: Option<String>,
+    #[schemars(with = "Option<Vec<IssueRelationSchema>>")]
     relations: Option<Vec<IssueRelation>>,
     #[serde(flatten)]
     fields: IssueFields,
@@ -331,15 +345,18 @@ pub(super) async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result
     )
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct StatusArgs {
     #[serde(default, deserialize_with = "lenient_id")]
+    #[schemars(required)]
     id: String,
     #[serde(default)]
+    #[schemars(required)]
     status: String,
     text: Option<String>,
     agent: Option<String>,
+    #[schemars(with = "Option<DeliveryReceiptSchema>")]
     delivery_receipt: Option<DeliveryReceipt>,
 }
 
@@ -388,12 +405,15 @@ pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CreateArgs {
     #[serde(default)]
+    #[schemars(required)]
     title: String,
+    #[schemars(with = "Option<DeliverableSchema>")]
     deliver: Option<Deliverable>,
+    #[schemars(with = "Option<Vec<IssueRelationSchema>>")]
     relations: Option<Vec<IssueRelation>>,
     priority: Option<String>,
     channel: Option<String>,
@@ -536,13 +556,17 @@ async fn helper_issue(f: &ToolRegistry, who: &Who) -> Result<(vibevalley_protoco
     Ok(((**me).clone(), issue))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Task {
     #[serde(default)]
+    #[schemars(required)]
     id: String,
     #[serde(default)]
+    #[schemars(required)]
     title: String,
     #[serde(default)]
+    #[schemars(required)]
     brief: String,
     #[serde(default)]
     needs: Vec<String>,
@@ -554,10 +578,12 @@ pub(super) struct Task {
     agent: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct SplitArgs {
     title: Option<String>,
     #[serde(default)]
+    #[schemars(required)]
     tasks: Vec<Task>,
 }
 
@@ -608,20 +634,26 @@ pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<S
     Ok(format!("#{} 拆成了 {} 张子工单：\n{}", issue.number, children.len(), lines.join("\n")))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ReportArgs {
     #[serde(default)]
+    #[schemars(required)]
     summary: String,
     #[serde(default)]
+    #[schemars(with = "Vec<ReportQuestionSchema>")]
     questions: Vec<ReportQuestion>,
     #[serde(default)]
+    #[schemars(with = "Vec<AcceptanceCheckSchema>")]
     checks: Vec<AcceptanceCheck>,
     #[serde(default)]
+    #[schemars(with = "Vec<IssueReportMemorySchema>")]
     remember: Vec<IssueReportMemory>,
     #[serde(default)]
     pr_submit: bool,
+    #[schemars(with = "Option<IssueAnswerSchema>")]
     answer: Option<IssueAnswer>,
+    #[schemars(with = "Option<DeliveryReceiptSchema>")]
     delivery_receipt: Option<DeliveryReceipt>,
 }
 
@@ -672,7 +704,8 @@ pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result
     Ok("报告已记录；现在用简短正文说明结果。".into())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct PrArgs {
     summary: Option<String>,
 }
@@ -739,7 +772,7 @@ async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Op
     Ok(Some(receipt))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct DigestArgs {
     window_hours: Option<i64>,
@@ -808,7 +841,7 @@ pub(super) async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> R
     Ok(parts.join("\n\n"))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct TriageSuggestArgs {
     #[serde(deserialize_with = "lenient_id")]
@@ -820,6 +853,7 @@ pub(super) struct TriageSuggestArgs {
     agent: Option<String>,
     tags: Option<Vec<String>>,
     status: Option<String>,
+    #[schemars(with = "Option<Vec<IssueRelationSchema>>")]
     relations: Option<Vec<IssueRelation>>,
 }
 

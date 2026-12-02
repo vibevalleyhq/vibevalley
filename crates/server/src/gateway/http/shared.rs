@@ -11,7 +11,7 @@ use vibevalley_kit::web::http::{HeaderMap, StatusCode};
 use vibevalley_kit::web::response::{IntoResponse, Response};
 use vibevalley_protocol::{ApiError, BizCode, Envelope};
 
-use crate::gateway::api::{GatewayPorts, Server};
+use crate::gateway::api::{CallerContext, GatewayPorts, Server, ServerExt as _};
 
 const FILE_STREAM_CHUNK_BYTES: usize = 64 * 1024;
 
@@ -83,18 +83,112 @@ pub(super) enum FileServeError {
     Seek(io::Error),
 }
 
+pub(super) fn mcp_json_response(status: StatusCode, protocol_version: impl Into<String>, cache_control: impl Into<String>, body: Option<String>) -> Response {
+    let protocol_version = protocol_version.into();
+    let cache_control = cache_control.into();
+    match body {
+        Some(json) => (
+            status,
+            [
+                ("content-type", "application/json".to_string()),
+                (vibevalley_mcp::HEADER_PROTOCOL_VERSION, protocol_version),
+                ("cache-control", cache_control),
+            ],
+            json,
+        )
+            .into_response(),
+        None => (
+            status,
+            [(vibevalley_mcp::HEADER_PROTOCOL_VERSION, protocol_version), ("cache-control", cache_control)],
+        )
+            .into_response(),
+    }
+}
+
+pub(super) fn mcp_parse_error_response(protocol_version: impl Into<String>) -> Response {
+    let error = vibevalley_mcp::RpcResponse::err(vibevalley_mcp::RpcId::Null, vibevalley_mcp::RpcError::parse_error("parse error"));
+    let body = serde_json::to_string(&error).unwrap_or_else(|_| r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}"#.into());
+    mcp_json_response(StatusCode::BAD_REQUEST, protocol_version, "no-store", Some(body))
+}
+
+pub(super) struct OwnedFileRangeSpec {
+    pub(super) path: String,
+    pub(super) content_type: String,
+    pub(super) filename: String,
+    pub(super) cache_control: &'static str,
+    pub(super) truncated_msg: &'static str,
+}
+
+pub(super) enum MissingFileResponse {
+    Envelope,
+    NotFoundStatus,
+}
+
+pub(super) async fn serve_rpc_file_range<T, F>(
+    server: Shared,
+    ctx: CallerContext,
+    op: &str,
+    payload: serde_json::Value,
+    headers: &HeaderMap,
+    missing: MissingFileResponse,
+    extract: F,
+) -> Response
+where
+    T: serde::de::DeserializeOwned,
+    F: FnOnce(T) -> Option<OwnedFileRangeSpec>,
+{
+    let envelope = server.call_with_async(ctx, op.into(), payload).await;
+    if envelope.biz_code != 0 {
+        return reply(envelope);
+    }
+    let Some(spec) = envelope.data.and_then(|d| serde_json::from_value::<T>(d).ok()).and_then(extract) else {
+        return match missing {
+            MissingFileResponse::Envelope => refuse(BizCode::InternalError, format!("{op} answered no path")),
+            MissingFileResponse::NotFoundStatus => StatusCode::NOT_FOUND.into_response(),
+        };
+    };
+    let range_spec = FileRangeSpec {
+        path: std::path::Path::new(&spec.path),
+        content_type: &spec.content_type,
+        filename: &spec.filename,
+        cache_control: spec.cache_control,
+        truncated_msg: spec.truncated_msg,
+    };
+    match serve_file_range(headers, range_spec).await {
+        Ok(response) => response,
+        Err(FileServeError::Open(e)) => match missing {
+            MissingFileResponse::Envelope => refuse(BizCode::NotFound, e.to_string()),
+            MissingFileResponse::NotFoundStatus => StatusCode::NOT_FOUND.into_response(),
+        },
+        Err(FileServeError::Seek(e)) => refuse(BizCode::InternalError, e.to_string()),
+    }
+}
+
+fn file_response(status: StatusCode, spec: &FileRangeSpec<'_>, content_length: u64, disposition: &str, content_range: Option<String>, body: Body) -> Response {
+    let mut builder = Response::builder()
+        .status(status)
+        .header("content-type", spec.content_type)
+        .header("content-length", content_length)
+        .header("accept-ranges", "bytes")
+        .header("content-disposition", disposition)
+        .header("cache-control", spec.cache_control)
+        .header("x-content-type-options", "nosniff")
+        .header("content-security-policy", "sandbox");
+    if let Some(cr) = content_range {
+        builder = builder.header("content-range", cr);
+    }
+    builder.body(body).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 pub(super) async fn serve_file_range(headers: &HeaderMap, spec: FileRangeSpec<'_>) -> Result<Response, FileServeError> {
     let mut file = tokio::fs::File::open(spec.path).await.map_err(FileServeError::Open)?;
     let size = file.metadata().await.map_err(FileServeError::Open)?.len();
-    let range_header = headers.get("range");
     let disposition = format!("inline; filename*=UTF-8''{}", encode_rfc5987_filename(spec.filename));
 
-    let range_str = match range_header {
+    let range_str = match headers.get("range") {
         Some(value) => match value.to_str() {
             Ok(s) => Some(s),
-            Err(_) => {
-                return Ok((StatusCode::RANGE_NOT_SATISFIABLE, [("content-range", unsatisfiable_content_range(size))]).into_response());
-            }
+            Err(_) => return Ok((StatusCode::RANGE_NOT_SATISFIABLE, [("content-range", unsatisfiable_content_range(size))]).into_response()),
         },
         None => None,
     };
@@ -103,30 +197,10 @@ pub(super) async fn serve_file_range(headers: &HeaderMap, spec: FileRangeSpec<'_
         RangeOutcome::Unsatisfiable { total } => {
             Ok((StatusCode::RANGE_NOT_SATISFIABLE, [("content-range", unsatisfiable_content_range(total))]).into_response())
         }
-        RangeOutcome::Full { total: 0 } => Ok(Response::builder()
-            .status(StatusCode::OK)
-            .header("content-type", spec.content_type)
-            .header("content-length", 0)
-            .header("accept-ranges", "bytes")
-            .header("content-disposition", disposition)
-            .header("cache-control", spec.cache_control)
-            .header("x-content-type-options", "nosniff")
-            .header("content-security-policy", "sandbox")
-            .body(Body::empty())
-            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())),
+        RangeOutcome::Full { total: 0 } => Ok(file_response(StatusCode::OK, &spec, 0, &disposition, None, Body::empty())),
         RangeOutcome::Full { total } => {
             let stream = file_range_stream(file, total, spec.truncated_msg);
-            Ok(Response::builder()
-                .status(StatusCode::OK)
-                .header("content-type", spec.content_type)
-                .header("content-length", total)
-                .header("accept-ranges", "bytes")
-                .header("content-disposition", disposition)
-                .header("cache-control", spec.cache_control)
-                .header("x-content-type-options", "nosniff")
-                .header("content-security-policy", "sandbox")
-                .body(Body::from_stream(stream))
-                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()))
+            Ok(file_response(StatusCode::OK, &spec, total, &disposition, None, Body::from_stream(stream)))
         }
         RangeOutcome::Partial(range) => {
             if range.start > 0 {
@@ -134,18 +208,14 @@ pub(super) async fn serve_file_range(headers: &HeaderMap, spec: FileRangeSpec<'_
             }
             let length = range.len();
             let stream = file_range_stream(file, length, spec.truncated_msg);
-            Ok(Response::builder()
-                .status(StatusCode::PARTIAL_CONTENT)
-                .header("content-type", spec.content_type)
-                .header("content-length", length)
-                .header("accept-ranges", "bytes")
-                .header("content-disposition", disposition)
-                .header("cache-control", spec.cache_control)
-                .header("x-content-type-options", "nosniff")
-                .header("content-security-policy", "sandbox")
-                .header("content-range", range.content_range_header())
-                .body(Body::from_stream(stream))
-                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()))
+            Ok(file_response(
+                StatusCode::PARTIAL_CONTENT,
+                &spec,
+                length,
+                &disposition,
+                Some(range.content_range_header()),
+                Body::from_stream(stream),
+            ))
         }
     }
 }

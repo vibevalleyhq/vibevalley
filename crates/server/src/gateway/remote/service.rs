@@ -2,11 +2,12 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use hmac::{Hmac, KeyInit, Mac};
 use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::LruCache;
+use vibevalley_kit::cache::TtlCache;
 use vibevalley_kit::core::constant_time_eq;
 use vibevalley_kit::crypt::Sha256;
 use vibevalley_kit::net::gateway::remote::{
@@ -60,6 +61,14 @@ fn is_valid_scope(scope: &str) -> bool {
     matches!(scope, SCOPE_REMOTE_CLIENT | SCOPE_REMOTE_MACHINE)
 }
 
+fn normalize_scope(scope: Option<&str>) -> Result<Option<String>, ApiError> {
+    match scope.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) if is_valid_scope(s) => Ok(Some(s.to_string())),
+        Some(other) => Err(ApiError::new(BizCode::InvalidInput, format!("unsupported remote scope {other:?}"))),
+        None => Ok(None),
+    }
+}
+
 pub(super) fn default_scope_for_platform(platform: RemotePlatform) -> &'static str {
     match platform {
         RemotePlatform::Machine | RemotePlatform::Sandbox => SCOPE_REMOTE_MACHINE,
@@ -80,7 +89,7 @@ pub struct Remote {
     lifecycle: AsyncMutex<()>,
     listener: Mutex<Option<Listener>>,
     pairing: Mutex<PairingStore<Option<String>>>,
-    last_seen_cache: Mutex<LruCache<String, Millis>>,
+    last_seen_cache: Mutex<TtlCache<String, ()>>,
     media_signing_key: Vec<u8>,
 }
 
@@ -195,6 +204,11 @@ impl Remote {
     pub async fn open(ctx: Arc<Context>, config_store: Arc<dyn RemoteConfigStore>, version: String) -> Result<Arc<Self>, ApiError> {
         let persisted_enabled = config_store.get_remote_config().is_some_and(|cfg| cfg.enabled);
         let media_signing_key = generate_prefixed_token("vv_sig_").expose().as_bytes().to_vec();
+        let last_seen_cache = Mutex::new(TtlCache::new(
+            LAST_SEEN_CACHE_CAP,
+            Duration::from_millis(LAST_SEEN_THROTTLE_MS as u64),
+            ctx.clock.clone(),
+        ));
         Ok(Arc::new(Self {
             ctx,
             config_store,
@@ -203,7 +217,7 @@ impl Remote {
             lifecycle: AsyncMutex::new(()),
             listener: Mutex::new(None),
             pairing: Mutex::new(PairingStore::new(PAIRING_CONFIG)),
-            last_seen_cache: Mutex::new(LruCache::new(LAST_SEEN_CACHE_CAP)),
+            last_seen_cache,
             media_signing_key,
         }))
     }
@@ -421,13 +435,7 @@ impl Remote {
         let Some(url) = self.listener.lock().as_ref().map(Listener::url) else {
             return Err(ApiError::new(BizCode::Refused, t("server.remote.disabled", &[])));
         };
-        let normalized_scope = match scope.map(str::trim).filter(|s| !s.is_empty()) {
-            Some(s) if is_valid_scope(s) => Some(s.to_string()),
-            Some(other) => {
-                return Err(ApiError::new(BizCode::InvalidInput, format!("unsupported remote scope {other:?}")));
-            }
-            None => None,
-        };
+        let normalized_scope = normalize_scope(scope)?;
 
         let issued = self.pairing.lock().issue(self.ctx.now(), normalized_scope.clone());
         let pair_url = build_pair_url(&url, &issued.code, normalized_scope.as_deref());
@@ -445,13 +453,7 @@ impl Remote {
             return Err(ApiError::new(BizCode::Refused, t("server.remote.disabled", &[])));
         }
 
-        let requested_scope = match req.scope.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            Some(s) if is_valid_scope(s) => Some(s.to_string()),
-            Some(other) => {
-                return Err(ApiError::new(BizCode::InvalidInput, format!("unsupported remote scope {other:?}")));
-            }
-            None => None,
-        };
+        let requested_scope = normalize_scope(req.scope.as_deref())?;
 
         let now = self.ctx.now();
         let entry_scope = self.pairing.lock().redeem(now, &req.code).map_err(|err| match err {
@@ -572,6 +574,41 @@ impl Remote {
         })
     }
 
+    fn verify_active_device(
+        &self,
+        device: Option<RemoteDeviceSummary>,
+        now: Millis,
+        required_scope: Option<&str>,
+        distinguish_revoked: bool,
+    ) -> Result<RemoteDeviceIdentity, ApiError> {
+        let Some(device) = device else {
+            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
+        };
+        if device.revoked_at.is_some() {
+            let key = if distinguish_revoked {
+                "server.remote.revoked"
+            } else {
+                "server.remote.unauthorized"
+            };
+            return Err(ApiError::new(BizCode::Unauthorized, t(key, &[])));
+        }
+        if is_device_expired(&device, now) {
+            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
+        }
+        if let Some(expected) = required_scope {
+            if device.scope != expected {
+                return Err(ApiError::new(BizCode::Forbidden, "signed media URL requires client scope"));
+            }
+        } else if !is_valid_scope(&device.scope) {
+            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
+        }
+        Ok(RemoteDeviceIdentity {
+            device_id: device.id,
+            name: device.name,
+            scope: device.scope,
+        })
+    }
+
     async fn verify_bearer_inner_async(&self, token: &str) -> Result<RemoteDeviceIdentity, ApiError> {
         if !self.enabled.load(Ordering::Acquire) {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.disabled", &[])));
@@ -580,39 +617,24 @@ impl Remote {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
         }
         let hash = hash_token(token);
-        let Some(device) = self.ctx.service.remote.find_device_by_token_hash(&hash).await? else {
-            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
-        };
-        if device.revoked_at.is_some() {
-            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.revoked", &[])));
-        }
-        if !is_valid_scope(&device.scope) {
-            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
-        }
+        let device = self.ctx.service.remote.find_device_by_token_hash(&hash).await?;
         let now = self.ctx.now();
-        if is_device_expired(&device, now) {
-            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
-        }
+        let identity = self.verify_active_device(device, now, None, true)?;
 
         let should_touch = {
             let mut cache = self.last_seen_cache.lock();
-            match cache.get(&device.id) {
-                Some(&prev) if now.saturating_sub(prev) < LAST_SEEN_THROTTLE_MS => false,
-                _ => {
-                    cache.insert(device.id.clone(), now);
-                    true
-                }
+            if cache.get(&identity.device_id).is_some() {
+                false
+            } else {
+                cache.insert(identity.device_id.clone(), ());
+                true
             }
         };
-        if should_touch && let Err(err) = self.ctx.service.remote.touch_device_last_seen(&device.id, now).await {
-            tracing::warn!(device_id = %device.id, error = %err, "failed to persist remote device last_seen_at");
+        if should_touch && let Err(err) = self.ctx.service.remote.touch_device_last_seen(&identity.device_id, now).await {
+            tracing::warn!(device_id = %identity.device_id, error = %err, "failed to persist remote device last_seen_at");
         }
 
-        Ok(RemoteDeviceIdentity {
-            device_id: device.id,
-            name: device.name,
-            scope: device.scope,
-        })
+        Ok(identity)
     }
 
     async fn verify_signed_media_url_inner_async(
@@ -644,20 +666,8 @@ impl Remote {
         if !self.enabled.load(Ordering::Acquire) {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.disabled", &[])));
         }
-        let Some(device) = self.ctx.service.remote.find_device_by_id(device_id).await? else {
-            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
-        };
-        if device.revoked_at.is_some() || is_device_expired(&device, now) {
-            return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
-        }
-        if device.scope != SCOPE_REMOTE_CLIENT {
-            return Err(ApiError::new(BizCode::Forbidden, "signed media URL requires client scope"));
-        }
-        Ok(RemoteDeviceIdentity {
-            device_id: device.id,
-            name: device.name,
-            scope: device.scope,
-        })
+        let device = self.ctx.service.remote.find_device_by_id(device_id).await?;
+        self.verify_active_device(device, now, Some(SCOPE_REMOTE_CLIENT), false)
     }
 }
 

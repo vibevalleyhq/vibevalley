@@ -9,18 +9,124 @@ use vibevalley_core::{CanonicalLink, SliceMask, reject_hard_blocker_relation_nam
 use vibevalley_note::collab::CommitMeta;
 use vibevalley_note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_protocol::{
-    AcceptancePreset, ActorRef, ApiError, BaseCreateRequest, BaseCreateResult, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, EntityKind, EntityLink,
+    AcceptancePreset, ActorRef, ApiError, BaseColumnMutateRequest, BaseCreateRequest, BaseCreateResult, BaseRowMutateRequest, BaseRunAgentColumnRequest,
+    BaseRunAgentColumnResult, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest, BaseViewSnapshot, DocView, EntityKind, EntityLink,
     EntityLinkListRequest, EntityLinkListResult, EntityRef, IssueRequest, IssueStatus, IssueUpdate, IssueUpdateInput, JsNumber, LinkOrigin, Note,
-    NoteAssetImportRequest, NoteAssetImportResult, NoteCard, NoteCover, NoteCoverSetRequest, NoteFileWriteRequest, NoteFileWriteResult, NoteListRequest,
-    NoteRequest, NoteSuggestionCreateInput, NoteType, Priority, RelationKind, RepoHealthStatus, SuggestionChange,
+    NoteAssetImportRequest, NoteAssetImportResult, NoteCard, NoteCover, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteFileWriteRequest,
+    NoteFileWriteResult, NoteListRequest, NoteRequest, NoteSuggestionCreateInput, NoteType, Priority, RelationKind, RepoHealthStatus, Session,
+    SuggestionChange,
 };
 
-use super::registry::ToolRegistry;
+use super::registry::{Route, ToolRegistry, Who};
 use crate::agent::profile::text;
 use crate::issue::NewIssue;
 use crate::note::{ExecutedAgentCellOutcome, Maker, Manager as NoteManager};
 
+pub(super) const DEFAULT_MCP_ORIGIN: &str = "agent:mcp";
 pub(super) const PRIORITIES: &str = "Expected one of: 紧急, 高, 普通, 中, 低, urgent, high, medium, low";
+
+/// Unified caller identity across internal orchestrator, helper session, and external MCP tools.
+#[derive(Clone, Copy)]
+pub(super) enum ToolCaller<'a> {
+    Orchestrator(&'a Route),
+    Helper(&'a Session),
+    ExternalMcp { origin: Option<&'a str> },
+}
+
+impl<'a> ToolCaller<'a> {
+    pub(super) fn from_who(who: &'a Who) -> Self {
+        match who {
+            Who::Orchestrator(route) => Self::Orchestrator(route),
+            Who::Helper(session) => Self::Helper(session),
+        }
+    }
+
+    pub(super) fn external(origin: Option<&'a str>) -> Self {
+        Self::ExternalMcp { origin }
+    }
+
+    pub(super) fn resolved_origin(&self) -> String {
+        match self {
+            Self::ExternalMcp { origin } => origin.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(DEFAULT_MCP_ORIGIN).to_owned(),
+            Self::Helper(me) => format!("session:{}", me.id),
+            Self::Orchestrator(here) => format!("orchestrator:{}", here.agent),
+        }
+    }
+
+    pub(super) fn maker(&self) -> Maker {
+        match self {
+            Self::Helper(me) => Maker {
+                from: me.id.clone(),
+                by: me.profile.clone().unwrap_or_default(),
+                run: None,
+            },
+            Self::Orchestrator(here) => Maker {
+                from: here.agent.clone(),
+                by: here.agent.clone(),
+                run: None,
+            },
+            Self::ExternalMcp { .. } => Maker {
+                from: crate::channel::local_user_id(),
+                by: self.resolved_origin(),
+                run: None,
+            },
+        }
+    }
+
+    pub(super) fn actor(&self) -> String {
+        match self {
+            Self::Helper(me) => me.profile.clone().unwrap_or_default(),
+            Self::Orchestrator(here) => here.agent.clone(),
+            Self::ExternalMcp { .. } => self.resolved_origin(),
+        }
+    }
+
+    pub(super) fn commit_meta(&self, tools: &ToolRegistry, summary: Option<String>) -> CommitMeta {
+        let at = tools.ctx.now();
+        match self {
+            Self::Helper(me) => CommitMeta::session(&me.name, me.profile.as_deref().unwrap_or(""), &me.id, me.runs.max(1) as u32, summary, at),
+            Self::Orchestrator(here) => CommitMeta {
+                author: here.agent.clone(),
+                agent: Some(here.agent.clone()),
+                session_id: None,
+                turn: None,
+                origin: format!("orchestrator:{}", here.agent),
+                summary,
+                at,
+            },
+            Self::ExternalMcp { .. } => {
+                let origin = self.resolved_origin();
+                CommitMeta {
+                    author: origin.clone(),
+                    agent: Some("mcp".to_owned()),
+                    session_id: None,
+                    turn: None,
+                    origin,
+                    summary,
+                    at,
+                }
+            }
+        }
+    }
+
+    pub(super) fn format_err(&self, err: ApiError) -> String {
+        match self {
+            Self::ExternalMcp { .. } => format_api_error(&err),
+            Self::Orchestrator(_) | Self::Helper(_) => err.message,
+        }
+    }
+
+    pub(super) fn prepare_origin(&self, origin: &mut Option<String>) -> Maker {
+        if matches!(self, Self::ExternalMcp { .. }) {
+            let resolved = non_empty_trimmed(origin.take()).unwrap_or_else(|| self.resolved_origin());
+            let maker = ToolCaller::external(Some(&resolved)).maker();
+            *origin = Some(resolved);
+            maker
+        } else {
+            self.maker()
+        }
+    }
+}
 
 struct LenientId(String);
 
@@ -70,9 +176,11 @@ pub(super) fn opt_lenient_id_list<'de, D: Deserializer<'de>>(d: D) -> Result<Opt
 #[serde(rename_all = "camelCase")]
 pub(super) struct EmptyArgs {}
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct LooseIdArgs {
     #[serde(default, deserialize_with = "lenient_id")]
+    #[schemars(required)]
     pub id: String,
 }
 
@@ -84,7 +192,7 @@ pub(super) struct RequiredIdArgs {
     pub id: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub(super) enum OneOrMany {
     One(String),
@@ -533,15 +641,111 @@ pub(super) async fn run_base_agent_column(tools: &ToolRegistry, maker: &Maker, r
     tools.note.apply_base_agent_column_outcomes_async(maker, &plan, &outcomes).await
 }
 
-pub(super) async fn set_note_cover(tools: &ToolRegistry, req: &NoteCoverSetRequest) -> Result<Option<NoteCover>, ApiError> {
-    tools.note.set_cover_async(req).await
+pub(super) async fn doc_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, id: &str) -> Result<DocView, String> {
+    let id = require_non_empty(tool_name, "id", id)?;
+    tools.note.doc_view_async(&id).await.map_err(|e| caller.format_err(e))
+}
+
+pub(super) async fn doc_append_block(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: NoteDocAppendBlockRequest,
+) -> Result<DocView, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    let maker = caller.prepare_origin(&mut req.origin);
+    req.after_block_id = non_empty_trimmed(req.after_block_id);
+    tools.note.doc_append_block_async(&maker, &req).await.map_err(|e| caller.format_err(e))
+}
+
+pub(super) async fn base_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: BaseViewRequest) -> Result<BaseViewSnapshot, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    req.view_id = non_empty_trimmed(req.view_id);
+    tools.note.base_view_async(&req).await.map_err(|e| caller.format_err(e))
+}
+
+pub(super) async fn base_column_mutate(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: BaseColumnMutateRequest,
+) -> Result<BaseViewSnapshot, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    let maker = caller.prepare_origin(&mut req.origin);
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    req.column_id = non_empty_trimmed(req.column_id);
+    tools.note.base_column_mutate_async(&maker, &req).await.map_err(|e| caller.format_err(e))
+}
+
+pub(super) async fn base_view_mutate(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: BaseViewMutateRequest,
+) -> Result<BaseViewSnapshot, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    let maker = caller.prepare_origin(&mut req.origin);
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    req.view_id = non_empty_trimmed(req.view_id);
+    tools.note.base_view_mutate_async(&maker, &req).await.map_err(|e| caller.format_err(e))
+}
+
+pub(super) async fn base_row_mutate(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: BaseRowMutateRequest,
+) -> Result<BaseViewSnapshot, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    let maker = caller.prepare_origin(&mut req.origin);
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    tools.note.base_row_mutate_async(&maker, &req).await.map_err(|e| caller.format_err(e))
+}
+
+pub(super) async fn base_upsert_row(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: BaseUpsertRowRequest,
+) -> Result<BaseViewSnapshot, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    let maker = caller.prepare_origin(&mut req.origin);
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    req.row_id = non_empty_trimmed(req.row_id);
+    tools.note.base_upsert_row_async(&maker, &req).await.map_err(|e| caller.format_err(e))
+}
+
+pub(super) async fn base_run_agent_column(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: BaseRunAgentColumnRequest,
+) -> Result<BaseRunAgentColumnResult, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    req.column_id = require_non_empty(tool_name, "columnId", &req.column_id)?;
+    let maker = caller.prepare_origin(&mut req.origin);
+    req.sheet_id = non_empty_trimmed(req.sheet_id);
+    run_base_agent_column(tools, &maker, &req).await.map_err(|e| caller.format_err(e))
+}
+
+pub(super) async fn set_note_cover(
+    tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
+    mut req: NoteCoverSetRequest,
+) -> Result<Option<NoteCover>, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    tools.note.set_cover_async(&req).await.map_err(|e| caller.format_err(e))
 }
 
 pub(super) async fn import_note_asset(
     tools: &ToolRegistry,
+    caller: &ToolCaller<'_>,
+    tool_name: &str,
     mut req: NoteAssetImportRequest,
-    default_origin: impl FnOnce() -> String,
-) -> Result<NoteAssetImportResult, ApiError> {
-    req.origin = Some(non_empty_trimmed(req.origin.take()).unwrap_or_else(default_origin));
-    tools.note.import_asset_async(&req).await
+) -> Result<NoteAssetImportResult, String> {
+    req.id = require_non_empty(tool_name, "id", &req.id)?;
+    req.origin = Some(non_empty_trimmed(req.origin.take()).unwrap_or_else(|| caller.resolved_origin()));
+    tools.note.import_asset_async(&req).await.map_err(|e| caller.format_err(e))
 }

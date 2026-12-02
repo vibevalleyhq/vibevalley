@@ -9,32 +9,27 @@ use crate::ai::types::{Completion, Delta, FinishReason, Message, Role, ToolCall,
 use crate::{BrainError, Result};
 
 #[derive(Clone, Debug, Default)]
-pub struct CancelToken {
-    token: Option<CancellationToken>,
-}
+pub struct CancelToken(CancellationToken);
 
 impl CancelToken {
     pub fn never() -> Self {
-        Self { token: None }
+        Self(CancellationToken::new())
     }
 
     pub fn from_tokio(token: CancellationToken) -> Self {
-        Self { token: Some(token) }
+        Self(token)
     }
 
-    pub fn token(&self) -> Option<&CancellationToken> {
-        self.token.as_ref()
+    pub fn token(&self) -> &CancellationToken {
+        &self.0
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.token.as_ref().is_some_and(CancellationToken::is_cancelled)
+        self.0.is_cancelled()
     }
 
     pub async fn cancelled(&self) {
-        match &self.token {
-            Some(token) => token.cancelled().await,
-            None => std::future::pending().await,
-        }
+        self.0.cancelled().await;
     }
 }
 

@@ -17,8 +17,7 @@ use vibevalley_i18n::t;
 use vibevalley_kit::ws::WsFrame;
 use vibevalley_protocol::{ConnectorID, ConnectorLogin, ConnectorState};
 
-use super::adapter::{Adapter, AppFailed, Inbound, Linked, LoginIo, Progress, Receiving, TokenCache, client, timed};
-use crate::now_ms as now;
+use super::adapter::{Adapter, AppFailed, ConnectorHttp, Inbound, Linked, LoginIo, Progress, Receiving, TokenCache, WsStep, timed, ws_heartbeat_loop};
 use vibevalley_protocol::Secret;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,7 +220,6 @@ struct Frame {
 
 const CONTROL: i32 = 0;
 const DATA: i32 = 1;
-const CONNECTOR_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 fn put_varint(out: &mut Vec<u8>, mut n: u64) {
     while n >= 0x80 {
@@ -414,19 +412,14 @@ impl Feishu {
     async fn form<T: DeserializeOwned>(&self, domain: Domain, fields: &[(&str, &str)]) -> Result<T, AppFailed> {
         let why = |e: String| AppFailed::failed(t("server.connector.feishu.register", &[("why", e.into())]));
         let body = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(fields).finish();
+        let req = vibevalley_kit::http::client()
+            .post(format!("{}/oauth/v1/app/registration", self.accounts(domain)))
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body_bytes(body.into_bytes());
         timed(
             Duration::from_secs(10),
             || AppFailed::failed(t("server.connector.feishu.registerTimeout", &[])),
-            async {
-                let answer = client()?
-                    .post(format!("{}/oauth/v1/app/registration", self.accounts(domain)))
-                    .header("content-type", "application/x-www-form-urlencoded")
-                    .body_bytes(body.into_bytes())
-                    .send()
-                    .await
-                    .map_err(|e| why(e.to_string()))?;
-                answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| why(e.to_string()))
-            },
+            ConnectorHttp::send_json(req, why),
         )
         .await
     }
@@ -460,74 +453,74 @@ impl Feishu {
 
     async fn tenant_token(&self, keys: &Keys) -> Result<String, AppFailed> {
         let of = format!("{}\u{0}{}", keys.app_id, keys.app_secret.expose());
-        let at = now();
-        if let Some(cached) = self.token.get(&of, at) {
+        if let Some(cached) = self.token.get(&of) {
             return Ok(cached);
         }
         let why = |e: String| AppFailed::failed(t("server.connector.feishu.send", &[("why", e.into())]));
-        let answer = client()?
-            .post(format!("{}/open-apis/auth/v3/tenant_access_token/internal", self.open(keys.domain)))
-            .json(&json!({ "app_id": keys.app_id, "app_secret": keys.app_secret.expose() }))
-            .send()
-            .await
-            .map_err(|e| why(e.to_string()))?;
-        let body: TenantToken = answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| why(e.to_string()))?;
+        let body: TenantToken = ConnectorHttp::post_json(
+            format!("{}/open-apis/auth/v3/tenant_access_token/internal", self.open(keys.domain)),
+            &json!({ "app_id": keys.app_id, "app_secret": keys.app_secret.expose() }),
+            &[],
+            why,
+        )
+        .await?;
         let Some(token) = body.tenant_access_token.filter(|x| !x.is_empty() && body.code.unwrap_or(0) == 0) else {
             return Err(why(format!("{} {}", body.code.unwrap_or(0), body.msg.unwrap_or_default())));
         };
-        self.token.put(of, token.clone(), at, body.expire.unwrap_or(7200));
+        self.token.put(of, token.clone(), body.expire.unwrap_or(7200));
         Ok(token)
     }
 
     /// Until the long connection fails; an event is acknowledged once what it carries is kept.
-    async fn listen(&self, keys: &Keys, io: &Receiving<'_>) -> Result<std::convert::Infallible, AppFailed> {
+    async fn listen(&self, keys: &Keys, io: &Receiving<'_>) -> AppFailed {
         let lost = |why: String| AppFailed::failed(t("server.connector.feishu.disconnected", &[("why", why.into())]));
-        let answer = client()?
-            .post(format!("{}/callback/ws/endpoint", self.open(keys.domain)))
-            .header("locale", "zh")
-            .json(&json!({ "AppID": keys.app_id, "AppSecret": keys.app_secret.expose() }))
-            .send()
-            .await
-            .map_err(|e| lost(e.to_string()))?;
-        let endpoint: EndpointAnswer = answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| lost(e.to_string()))?;
+        let endpoint: EndpointAnswer = match ConnectorHttp::post_json(
+            format!("{}/callback/ws/endpoint", self.open(keys.domain)),
+            &json!({ "AppID": keys.app_id, "AppSecret": keys.app_secret.expose() }),
+            &[("locale", "zh")],
+            lost,
+        )
+        .await
+        {
+            Ok(ep) => ep,
+            Err(e) => return e,
+        };
         let data = endpoint.data.filter(|_| endpoint.code.unwrap_or(0) == 0);
         let Some((address, config)) = data.and_then(|d| Some((d.url.filter(|u| !u.is_empty())?, d.client_config))) else {
-            return Err(lost(format!("{} {}", endpoint.code.unwrap_or(0), endpoint.msg.unwrap_or_default())));
+            return lost(format!("{} {}", endpoint.code.unwrap_or(0), endpoint.msg.unwrap_or_default()));
         };
         let service: i32 = url::Url::parse(&address)
             .ok()
             .and_then(|u| u.query_pairs().find(|(k, _)| k == "service_id").and_then(|(_, v)| v.parse().ok()))
             .unwrap_or(0);
         let every = Duration::from_secs(config.and_then(|c| c.ping_interval).filter(|s| *s > 0).unwrap_or(120));
-        let mut ws = vibevalley_kit::ws::connect(address.as_str()).connect().await.map_err(|e| lost(e.to_string()))?;
-        let mut ping = vibevalley_kit::task::Ticker::periodic(every);
-        let mut parts = HashMap::new();
-        loop {
-            let message = tokio::select! {
-                message = ws.recv() => message,
-                _ = ping.tick() => {
-                    ws.send_binary(Frame::ping(service).encode()).await.map_err(|e| lost(e.to_string()))?;
-                    continue;
-                }
-            };
-            let bytes = match message {
-                Some(Ok(WsFrame::Binary(bytes))) => bytes,
-                Some(Ok(WsFrame::Close(_))) | None => return Err(lost("closed".into())),
-                Some(Ok(_)) => continue,
-                Some(Err(e)) => return Err(lost(e.to_string())),
-            };
-            let Some(frame) = Frame::decode(&bytes) else { continue };
-            if frame.method != DATA {
-                continue;
-            }
-            if frame.header("type") == "event" {
-                let Some(payload) = whole(&mut parts, &frame) else { continue };
-                if let Some(m) = inbound_of(&payload) {
-                    (io.accept)(vec![m], String::new()).await?;
-                }
-            }
-            ws.send_binary(frame.acknowledged().encode()).await.map_err(|e| lost(e.to_string()))?;
-        }
+        ws_heartbeat_loop(
+            address.as_str(),
+            io,
+            Some(every),
+            HashMap::new(),
+            lost,
+            move |_| WsFrame::Binary(Frame::ping(service).encode()),
+            |message, parts| {
+                let bytes = match message {
+                    WsFrame::Binary(bytes) => bytes,
+                    WsFrame::Close(_) => return Err(lost("closed".into())),
+                    _ => return Ok(WsStep::default()),
+                };
+                let Some(frame) = Frame::decode(&bytes).filter(|f| f.method == DATA) else {
+                    return Ok(WsStep::default());
+                };
+                let inbound = (frame.header("type") == "event")
+                    .then(|| whole(parts, &frame).and_then(|p| inbound_of(&p)))
+                    .flatten();
+                Ok(WsStep {
+                    inbound,
+                    reply: Some(WsFrame::Binary(frame.acknowledged().encode())),
+                    start_heartbeat: None,
+                })
+            },
+        )
+        .await
     }
 }
 
@@ -594,24 +587,18 @@ impl Adapter for Feishu {
     }
 
     async fn receive(&self, keys: &Keys, io: &Receiving<'_>) -> AppFailed {
-        match self.listen(keys, io).await {
-            Err(e) => e,
-            Ok(never) => match never {},
-        }
+        self.listen(keys, io).await
     }
 
     async fn send(&self, keys: &Keys, to: &str, text: &str, _reply: &str) -> Result<String, AppFailed> {
         let why = |e: String| AppFailed::failed(t("server.connector.feishu.send", &[("why", e.into())]));
         timed(Duration::from_secs(25), || why("timed out".into()), async {
             let token = self.tenant_token(keys).await?;
-            let answer = client()?
+            let req = vibevalley_kit::http::client()
                 .post(format!("{}/open-apis/im/v1/messages?receive_id_type=open_id", self.open(keys.domain)))
                 .bearer_auth(token)
-                .json(&json!({ "receive_id": to, "msg_type": "text", "content": json!({ "text": text }).to_string() }))
-                .send()
-                .await
-                .map_err(|e| why(e.to_string()))?;
-            let body: SendAnswer = answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| why(e.to_string()))?;
+                .json(&json!({ "receive_id": to, "msg_type": "text", "content": json!({ "text": text }).to_string() }));
+            let body: SendAnswer = ConnectorHttp::send_json(req, why).await?;
             if let Some(code) = body.code.filter(|c| *c != 0) {
                 return Err(why(format!("{code} {}", body.msg.unwrap_or_default())));
             }

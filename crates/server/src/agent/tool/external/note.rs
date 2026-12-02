@@ -4,7 +4,6 @@ use std::path::Path;
 
 use base64::Engine as _;
 use serde_json::{Value, json};
-use vibevalley_note::collab::CommitMeta;
 use vibevalley_note::{apply_json_merge_patch, type_spec, validate_deletable_path, validate_note_path, validate_prefix};
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
@@ -17,43 +16,15 @@ use super::note_defs::{EntityLinkDeleteArgs, NoteCreateArgs, NotePatchArgs, Note
 use super::util::{BinaryReadSpec, ReadMode, ToolResult, api_err, api_json, export_or_image_result, is_multimodal_image_mime, ok_json};
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
-    EntityLinkCreateArgs, NoteListArgs, create_base_with_links, create_note_with_card, delete_entity_link, import_note_asset, issue_ref, list_entity_links,
-    list_notes, non_empty_trimmed, require_non_empty, run_base_agent_column, set_note_cover, upsert_entity_link, write_note_files,
+    DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, ToolCaller, base_column_mutate, base_row_mutate, base_run_agent_column, base_upsert_row, base_view,
+    base_view_mutate, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, import_note_asset, issue_ref,
+    list_entity_links, list_notes, non_empty_trimmed, require_non_empty, set_note_cover, upsert_entity_link, write_note_files,
 };
-use crate::note::Maker;
-
-const DEFAULT_MCP_ORIGIN: &str = "agent:mcp";
 
 fn encode_patch_value(raw: Value) -> Result<String, String> {
     match raw {
         Value::String(s) => Ok(s),
         other => serde_json::to_string(&other).map_err(|err| format!("invalid JSON merge patch: {err}")),
-    }
-}
-
-fn external_maker(origin: &str) -> Maker {
-    Maker {
-        from: crate::channel::local_user_id(),
-        by: origin.to_owned(),
-        run: None,
-    }
-}
-
-fn external_actor(raw_origin: Option<String>) -> (String, Maker) {
-    let origin = non_empty_trimmed(raw_origin).unwrap_or_else(|| DEFAULT_MCP_ORIGIN.to_owned());
-    let maker = external_maker(&origin);
-    (origin, maker)
-}
-
-fn external_commit_meta(tools: &ToolRegistry, origin: &str, summary: Option<String>) -> CommitMeta {
-    CommitMeta {
-        author: origin.to_owned(),
-        agent: Some("mcp".to_owned()),
-        session_id: None,
-        turn: None,
-        origin: origin.to_owned(),
-        summary,
-        at: tools.ctx.now(),
     }
 }
 
@@ -149,7 +120,7 @@ pub(super) async fn tool_note_create(tools: &ToolRegistry, _home: Option<&Path>,
             validate_note_path(item.path.trim()).map_err(|e| format!("vv_note_create invalid path '{}': {e}", item.path))?;
         }
     }
-    let maker = external_maker(DEFAULT_MCP_ORIGIN);
+    let maker = ToolCaller::external(None).maker();
     let channel = match non_empty_trimmed(args.channel) {
         Some(ch) => Some(tools.chat.place_of_async(&maker.from, &ch).await.map_err(api_err)?),
         None => None,
@@ -269,9 +240,11 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, _home: Option<&Path>, t
 
 pub(super) async fn tool_note_write(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteWriteArgs) -> ToolResult {
     let id = require_non_empty(tool_name, "id", &args.id)?;
-    let (origin, maker) = external_actor(args.meta.origin);
+    let caller = ToolCaller::external(args.meta.origin.as_deref());
+    let origin = caller.resolved_origin();
+    let maker = caller.maker();
     let summary = non_empty_trimmed(args.meta.summary);
-    let meta = external_commit_meta(tools, &origin, summary.clone());
+    let meta = caller.commit_meta(tools, summary.clone());
 
     let single_path = non_empty_trimmed(args.path);
     if let Some(delete_path) = non_empty_trimmed(args.delete_path) {
@@ -334,7 +307,7 @@ pub(super) async fn tool_note_write(tools: &ToolRegistry, _home: Option<&Path>, 
             content: None,
             note: ver_note.clone(),
         };
-        let ver_meta = external_commit_meta(tools, &origin, ver_note);
+        let ver_meta = caller.commit_meta(tools, ver_note);
         let note = tools.note.version_with_meta_async(&maker, &ver_req, &ver_meta).await.map_err(api_err)?;
         ok_json(&json!({ "write": written, "note": note }))
     } else {
@@ -390,9 +363,11 @@ pub(super) async fn tool_note_patch(tools: &ToolRegistry, _home: Option<&Path>, 
         ));
     }
     let updated_content = apply_patch_body(&target_path, &current.content, patch_str, &args)?;
-    let (origin, maker) = external_actor(args.meta.origin);
+    let caller = ToolCaller::external(args.meta.origin.as_deref());
+    let origin = caller.resolved_origin();
+    let maker = caller.maker();
     let summary = non_empty_trimmed(args.meta.summary);
-    let meta = external_commit_meta(tools, &origin, summary.clone());
+    let meta = caller.commit_meta(tools, summary.clone());
     let write_req = NoteFileWriteRequest {
         id,
         files: vec![NoteFileWriteItem {
@@ -490,26 +465,12 @@ pub(super) async fn tool_entity_link_delete(tools: &ToolRegistry, _home: Option<
     ok_json(&json!({ "ok": true }))
 }
 
-fn prepare_note_actor(tool_name: &str, id: &mut String, origin: &mut Option<String>) -> Result<Maker, String> {
-    *id = require_non_empty(tool_name, "id", id)?;
-    let (resolved, maker) = external_actor(origin.take());
-    *origin = Some(resolved);
-    Ok(maker)
-}
-
 pub(super) async fn tool_doc_view(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteDocViewRequest) -> ToolResult {
-    api_json(tools.note.doc_view_async(&require_non_empty(tool_name, "id", &args.id)?).await)
+    ok_json(&doc_view(tools, &ToolCaller::external(None), tool_name, &args.id).await?)
 }
 
-pub(super) async fn tool_doc_append_block(
-    tools: &ToolRegistry,
-    _home: Option<&Path>,
-    tool_name: &'static str,
-    mut req: NoteDocAppendBlockRequest,
-) -> ToolResult {
-    let maker = prepare_note_actor(tool_name, &mut req.id, &mut req.origin)?;
-    req.after_block_id = non_empty_trimmed(req.after_block_id);
-    api_json(tools.note.doc_append_block_async(&maker, &req).await)
+pub(super) async fn tool_doc_append_block(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteDocAppendBlockRequest) -> ToolResult {
+    ok_json(&doc_append_block(tools, &ToolCaller::external(None), tool_name, req).await?)
 }
 
 pub(super) async fn tool_base_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: BaseCreateRequest) -> ToolResult {
@@ -518,68 +479,44 @@ pub(super) async fn tool_base_create(tools: &ToolRegistry, _home: Option<&Path>,
         Some(i) => Some(tools.issue.get_async(&issue_ref(&i)).await.map_err(api_err)?.id),
         None => None,
     };
-    api_json(create_base_with_links(tools, &external_maker(DEFAULT_MCP_ORIGIN), req, issue).await)
+    api_json(create_base_with_links(tools, &ToolCaller::external(None).maker(), req, issue).await)
 }
 
-pub(super) async fn tool_base_schema_mutate(
-    tools: &ToolRegistry,
-    _home: Option<&Path>,
-    tool_name: &'static str,
-    mut req: BaseColumnMutateRequest,
-) -> ToolResult {
-    let maker = prepare_note_actor(tool_name, &mut req.id, &mut req.origin)?;
-    req.sheet_id = non_empty_trimmed(req.sheet_id);
-    req.column_id = non_empty_trimmed(req.column_id);
-    api_json(tools.note.base_column_mutate_async(&maker, &req).await)
+pub(super) async fn tool_base_schema_mutate(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: BaseColumnMutateRequest) -> ToolResult {
+    ok_json(&base_column_mutate(tools, &ToolCaller::external(None), tool_name, req).await?)
 }
 
-pub(super) async fn tool_base_view_mutate(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: BaseViewMutateRequest) -> ToolResult {
-    let maker = prepare_note_actor(tool_name, &mut req.id, &mut req.origin)?;
-    req.sheet_id = non_empty_trimmed(req.sheet_id);
-    req.view_id = non_empty_trimmed(req.view_id);
-    api_json(tools.note.base_view_mutate_async(&maker, &req).await)
+pub(super) async fn tool_base_view_mutate(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: BaseViewMutateRequest) -> ToolResult {
+    ok_json(&base_view_mutate(tools, &ToolCaller::external(None), tool_name, req).await?)
 }
 
-pub(super) async fn tool_base_row_mutate(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: BaseRowMutateRequest) -> ToolResult {
-    let maker = prepare_note_actor(tool_name, &mut req.id, &mut req.origin)?;
-    req.sheet_id = non_empty_trimmed(req.sheet_id);
-    api_json(tools.note.base_row_mutate_async(&maker, &req).await)
+pub(super) async fn tool_base_row_mutate(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: BaseRowMutateRequest) -> ToolResult {
+    ok_json(&base_row_mutate(tools, &ToolCaller::external(None), tool_name, req).await?)
 }
 
-pub(super) async fn tool_base_view(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: BaseViewRequest) -> ToolResult {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    req.sheet_id = non_empty_trimmed(req.sheet_id);
-    req.view_id = non_empty_trimmed(req.view_id);
-    api_json(tools.note.base_view_async(&req).await)
+pub(super) async fn tool_base_view(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: BaseViewRequest) -> ToolResult {
+    ok_json(&base_view(tools, &ToolCaller::external(None), tool_name, req).await?)
 }
 
-pub(super) async fn tool_base_upsert_row(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: BaseUpsertRowRequest) -> ToolResult {
-    let maker = prepare_note_actor(tool_name, &mut req.id, &mut req.origin)?;
-    req.sheet_id = non_empty_trimmed(req.sheet_id);
-    req.row_id = non_empty_trimmed(req.row_id);
-    api_json(tools.note.base_upsert_row_async(&maker, &req).await)
+pub(super) async fn tool_base_upsert_row(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: BaseUpsertRowRequest) -> ToolResult {
+    ok_json(&base_upsert_row(tools, &ToolCaller::external(None), tool_name, req).await?)
 }
 
 pub(super) async fn tool_base_run_agent_column(
     tools: &ToolRegistry,
     _home: Option<&Path>,
     tool_name: &'static str,
-    mut req: BaseRunAgentColumnRequest,
+    req: BaseRunAgentColumnRequest,
 ) -> ToolResult {
-    let maker = prepare_note_actor(tool_name, &mut req.id, &mut req.origin)?;
-    req.column_id = require_non_empty(tool_name, "columnId", &req.column_id)?;
-    req.sheet_id = non_empty_trimmed(req.sheet_id);
-    api_json(run_base_agent_column(tools, &maker, &req).await)
+    ok_json(&base_run_agent_column(tools, &ToolCaller::external(None), tool_name, req).await?)
 }
 
-pub(super) async fn tool_note_asset_import(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: NoteAssetImportRequest) -> ToolResult {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    api_json(import_note_asset(tools, req, || DEFAULT_MCP_ORIGIN.to_owned()).await)
+pub(super) async fn tool_note_asset_import(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteAssetImportRequest) -> ToolResult {
+    ok_json(&import_note_asset(tools, &ToolCaller::external(None), tool_name, req).await?)
 }
 
-pub(super) async fn tool_note_cover_set(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: NoteCoverSetRequest) -> ToolResult {
-    req.id = require_non_empty(tool_name, "id", &req.id)?;
-    match set_note_cover(tools, &req).await.map_err(api_err)? {
+pub(super) async fn tool_note_cover_set(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, req: NoteCoverSetRequest) -> ToolResult {
+    match set_note_cover(tools, &ToolCaller::external(None), tool_name, req).await? {
         Some(cover) => ok_json(&cover),
         None => ok_json(&json!({ "cleared": true, "cover": null })),
     }

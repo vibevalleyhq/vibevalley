@@ -749,52 +749,29 @@ fn format_handled(res: &VdpInputResult) -> String {
     format!("handled {}", res.handled)
 }
 
-async fn vdp_typed<T: DeserializeOwned + Serialize>(
+async fn run_vdp_cmd<T: DeserializeOwned + Serialize>(
     client: &Client,
     target: &DebugTargetArgs,
+    mutate_name: Option<&str>,
     cmd: VdpCommand,
     timeout: Duration,
     format: impl FnOnce(&T) -> String,
 ) -> Done {
-    let endpoint = resolve_endpoint(client, target)?;
-    let mut ws = VdpWsClient::connect(&endpoint).await?;
+    if let Some(name) = mutate_name
+        && client.dry_run
+    {
+        return Err(no_dry_run(name));
+    }
+    let mut ws = VdpWsClient::connect(&resolve_endpoint(client, target)?).await?;
     let res: T = ws.call_typed(&cmd, timeout).await?;
     ws.close().await;
     client.output.show(&res, format);
     Ok(())
 }
 
-async fn vdp_value(client: &Client, target: &DebugTargetArgs, cmd: VdpCommand, format: impl FnOnce(&Value) -> String) -> Done {
-    let endpoint = resolve_endpoint(client, target)?;
-    let mut ws = VdpWsClient::connect(&endpoint).await?;
-    let val = ws.call_command(&cmd, DEFAULT_RPC_TIMEOUT).await?;
-    ws.close().await;
-    client.output.show(&val, format);
-    Ok(())
-}
-
-async fn vdp_mutate_typed<T: DeserializeOwned + Serialize>(
-    client: &Client,
-    target: &DebugTargetArgs,
-    name: &str,
-    cmd: VdpCommand,
-    format: impl FnOnce(&T) -> String,
-) -> Done {
-    if client.dry_run {
-        return Err(no_dry_run(name));
-    }
-    vdp_typed(client, target, cmd, DEFAULT_RPC_TIMEOUT, format).await
-}
-
-async fn vdp_mutate_value(client: &Client, target: &DebugTargetArgs, name: &str, cmd: VdpCommand, format: impl FnOnce(&Value) -> String) -> Done {
-    if client.dry_run {
-        return Err(no_dry_run(name));
-    }
-    vdp_value(client, target, cmd, format).await
-}
-
 pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
     let t = &cmd.target;
+    let rpc = DEFAULT_RPC_TIMEOUT;
     match cmd.action {
         DebugAction::Discover => {
             let extra: Vec<PathBuf> = t.home.clone().into_iter().collect();
@@ -807,17 +784,16 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
             client.output.show(&version, version_line);
             Ok(())
         }
-        DebugAction::Targets => {
-            vdp_typed::<VdpTargetListResult>(client, t, VdpCommand::TargetList, DEFAULT_RPC_TIMEOUT, |r| lines_of(&r.targets, target_line)).await
-        }
-        DebugAction::State => vdp_value(client, t, VdpCommand::ShellGetState, format_shell_state).await,
+        DebugAction::Targets => run_vdp_cmd::<VdpTargetListResult>(client, t, None, VdpCommand::TargetList, rpc, |r| lines_of(&r.targets, target_line)).await,
+        DebugAction::State => run_vdp_cmd::<Value>(client, t, None, VdpCommand::ShellGetState, rpc, format_shell_state).await,
         DebugAction::Navigate { route } => {
             let label = line(&["navigate", &route]);
-            vdp_mutate_value(
+            run_vdp_cmd::<Value>(
                 client,
                 t,
-                "debug navigate",
+                Some("debug navigate"),
                 VdpCommand::ShellNavigate(VdpShellNavigateParams { route }),
+                rpc,
                 move |_| label,
             )
             .await
@@ -827,44 +803,37 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
                 return Err(Failure::usage("InvalidValue", "width and height must be positive numbers"));
             }
             let label = line(&["resize", &format!("{width:.0}x{height:.0}")]);
-            vdp_mutate_value(
-                client,
-                t,
-                "debug resize",
-                VdpCommand::ShellResize(VdpShellResizeParams { width, height }),
-                move |_| label,
-            )
-            .await
+            let cmd = VdpCommand::ShellResize(VdpShellResizeParams { width, height });
+            run_vdp_cmd::<Value>(client, t, Some("debug resize"), cmd, rpc, move |_| label).await
         }
         DebugAction::Theme { dark, light, toggle: _ } => {
-            let dark_opt = if dark {
-                Some(true)
-            } else if light {
-                Some(false)
-            } else {
-                None
-            };
+            let dark_opt = dark.then_some(true).or_else(|| light.then_some(false));
             let label = line(&["theme", dark_opt.map_or("toggle", |d| if d { "dark" } else { "light" })]);
-            vdp_mutate_value(
-                client,
-                t,
-                "debug theme",
-                VdpCommand::ShellSetTheme(VdpShellSetThemeParams { dark: dark_opt }),
-                move |_| label,
-            )
-            .await
+            let cmd = VdpCommand::ShellSetTheme(VdpShellSetThemeParams { dark: dark_opt });
+            run_vdp_cmd::<Value>(client, t, Some("debug theme"), cmd, rpc, move |_| label).await
         }
         DebugAction::Key { keys } => {
-            vdp_mutate_typed(
+            run_vdp_cmd(
                 client,
                 t,
-                "debug key",
+                Some("debug key"),
                 VdpCommand::InputDispatchKey(VdpDispatchKeyParams { keys }),
+                rpc,
                 format_handled,
             )
             .await
         }
-        DebugAction::Type { text } => vdp_mutate_typed(client, t, "debug type", VdpCommand::InputTypeText(VdpTypeTextParams { text }), format_handled).await,
+        DebugAction::Type { text } => {
+            run_vdp_cmd(
+                client,
+                t,
+                Some("debug type"),
+                VdpCommand::InputTypeText(VdpTypeTextParams { text }),
+                rpc,
+                format_handled,
+            )
+            .await
+        }
         DebugAction::Click { x, y, right } => {
             if !x.is_finite() || !y.is_finite() {
                 return Err(Failure::usage("InvalidValue", "click coordinates must be finite numbers"));
@@ -877,7 +846,7 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
                 end_x: None,
                 end_y: None,
             });
-            vdp_mutate_typed(client, t, "debug click", cmd, format_handled).await
+            run_vdp_cmd(client, t, Some("debug click"), cmd, rpc, format_handled).await
         }
         DebugAction::Screenshot { output, target, width, height } => {
             let mut ws = VdpWsClient::connect(&resolve_endpoint(client, t)?).await?;
@@ -886,7 +855,7 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
                 width,
                 height,
             });
-            let shot: VdpScreenshotResult = ws.call_typed(&cmd, DEFAULT_RPC_TIMEOUT).await?;
+            let shot: VdpScreenshotResult = ws.call_typed(&cmd, rpc).await?;
             ws.close().await;
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(shot.data.trim())
@@ -905,37 +874,37 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
             Ok(())
         }
         DebugAction::UiTree(UiTreeArgs { view, max_depth }) => {
-            vdp_typed(
+            run_vdp_cmd(
                 client,
                 t,
+                None,
                 VdpCommand::UiGetTree(VdpUiGetTreeParams { view, max_depth }),
-                DEFAULT_RPC_TIMEOUT,
+                rpc,
                 format_ui_tree,
             )
             .await
         }
         DebugAction::DumpLayout(UiTreeArgs { view, max_depth }) => {
-            vdp_typed::<VdpUiDumpLayoutResult>(
-                client,
-                t,
-                VdpCommand::UiDumpLayout(VdpUiDumpLayoutParams { view, max_depth }),
-                DEFAULT_RPC_TIMEOUT,
-                |d| serde_json::to_string_pretty(d).unwrap_or_else(|_| format!("{} surfaces", d.surfaces.len())),
-            )
+            let cmd = VdpCommand::UiDumpLayout(VdpUiDumpLayoutParams { view, max_depth });
+            run_vdp_cmd::<VdpUiDumpLayoutResult>(client, t, None, cmd, rpc, |d| {
+                serde_json::to_string_pretty(d).unwrap_or_else(|_| format!("{} surfaces", d.surfaces.len()))
+            })
             .await
         }
         DebugAction::UiQuery { test_id, text, role, view } => {
-            vdp_typed(
+            run_vdp_cmd(
                 client,
                 t,
+                None,
                 VdpCommand::UiQuery(VdpUiQueryParams { test_id, text, role, view }),
-                DEFAULT_RPC_TIMEOUT,
+                rpc,
                 format_ui_query,
             )
             .await
         }
         DebugAction::UiPress { test_id, view } => {
-            vdp_mutate_typed::<VdpUiPressResult>(client, t, "debug ui-press", VdpCommand::UiPress(VdpUiPressParams { test_id, view }), |r| {
+            let cmd = VdpCommand::UiPress(VdpUiPressParams { test_id, view });
+            run_vdp_cmd::<VdpUiPressResult>(client, t, Some("debug ui-press"), cmd, rpc, |r| {
                 line(&[&r.view, &r.test_id, if r.pressed { "pressed" } else { "not-pressed" }])
             })
             .await
@@ -946,35 +915,29 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
             view,
             timeout_ms,
         } => {
-            let rpc_timeout = Duration::from_millis(timeout_ms.saturating_add(5_000));
             let cmd = VdpCommand::UiWaitFor(VdpUiWaitForParams {
                 test_id,
                 text,
                 view,
                 timeout_ms: Some(timeout_ms),
             });
-            vdp_typed(client, t, cmd, rpc_timeout, format_ui_wait).await
+            run_vdp_cmd(client, t, None, cmd, Duration::from_millis(timeout_ms.saturating_add(5_000)), format_ui_wait).await
         }
         DebugAction::UiInspectAt { x, y } => {
             if !x.is_finite() || !y.is_finite() {
                 return Err(Failure::usage("InvalidValue", "inspect coordinates must be finite numbers"));
             }
-            vdp_typed(
-                client,
-                t,
-                VdpCommand::UiInspectAt(VdpUiInspectAtParams { x, y }),
-                DEFAULT_RPC_TIMEOUT,
-                format_ui_inspect,
-            )
-            .await
+            run_vdp_cmd(client, t, None, VdpCommand::UiInspectAt(VdpUiInspectAtParams { x, y }), rpc, format_ui_inspect).await
         }
-        DebugAction::ServerSlice { name } => vdp_value(client, t, VdpCommand::ServerSlice(VdpServerSliceParams { name }), pretty_json).await,
+        DebugAction::ServerSlice { name } => {
+            run_vdp_cmd::<Value>(client, t, None, VdpCommand::ServerSlice(VdpServerSliceParams { name }), rpc, pretty_json).await
+        }
         DebugAction::ServerRpc { method, params } => {
             let cmd = VdpCommand::ServerInvoke(VdpServerInvokeParams {
                 method,
                 params: parse_optional_json(params)?,
             });
-            vdp_mutate_value(client, t, "debug server-rpc", cmd, pretty_json).await
+            run_vdp_cmd::<Value>(client, t, Some("debug server-rpc"), cmd, rpc, pretty_json).await
         }
         DebugAction::Call { method, params, session_id } => {
             if client.dry_run {
@@ -982,14 +945,14 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
             }
             let params = parse_optional_json(params)?.unwrap_or_else(|| json!({}));
             let mut ws = VdpWsClient::connect(&resolve_endpoint(client, t)?).await?;
-            let value = ws.call_raw(&method, params, session_id, DEFAULT_RPC_TIMEOUT).await?;
+            let value = ws.call_raw(&method, params, session_id, rpc).await?;
             ws.close().await;
             client.output.show(&value, pretty_json);
             Ok(())
         }
         DebugAction::Watch { limit } => {
             let mut ws = VdpWsClient::connect(&resolve_endpoint(client, t)?).await?;
-            let _ = ws.call_command(&VdpCommand::LogEnable, DEFAULT_RPC_TIMEOUT).await?;
+            let _ = ws.call_command(&VdpCommand::LogEnable, rpc).await?;
             let mut count = 0usize;
             for ev in ws.drain_buffered_events() {
                 if limit.is_some_and(|max| count >= max) {

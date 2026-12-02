@@ -1,14 +1,14 @@
+use std::sync::Arc;
+
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use vibevalley_kit::http::Client;
 
-use crate::ai::providers::openai_compat::{OpenAiDialect, compat_request_body, complete_openai_request};
-use crate::ai::providers::{ERROR_BODY_MAX_BYTES, build_http_client, error_message};
+use crate::ai::providers::openai_compat::{OpenAiCompatClient, OpenAiDialect, compat_request_body};
+use crate::ai::providers::{ERROR_BODY_MAX_BYTES, error_message, impl_model_client};
 use crate::ai::retry::RetryPolicy;
 use crate::ai::stream::CancelToken;
-use crate::ai::types::{ChatRequest, Completion, Delta, ModelClient};
+use crate::ai::types::{ChatRequest, Completion, Delta};
 use crate::{BrainError, Result};
-use vibevalley_oar::BoxFuture;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BalanceEntry {
@@ -44,14 +44,8 @@ where
     }
 }
 
-/// DeepSeek (or any OpenAI-compatible endpoint). The key is read on every
-/// request, so a key set in the settings takes effect without a restart.
-pub struct OpenAiClient {
-    pub base_url: String,
-    pub key: Box<dyn Fn() -> Option<String> + Send + Sync>,
-    pub retry: RetryPolicy,
-    client: Client,
-}
+/// DeepSeek (or any OpenAI-compatible endpoint) backed by [`OpenAiCompatClient`].
+pub struct OpenAiClient(OpenAiCompatClient);
 
 impl OpenAiClient {
     pub fn deepseek(key: impl Fn() -> Option<String> + Send + Sync + 'static) -> OpenAiClient {
@@ -60,27 +54,21 @@ impl OpenAiClient {
     }
 
     pub fn new(base_url: impl Into<String>, key: impl Fn() -> Option<String> + Send + Sync + 'static) -> OpenAiClient {
-        OpenAiClient {
-            base_url: base_url.into().trim_end_matches('/').to_string(),
-            key: Box::new(key),
-            retry: RetryPolicy::default(),
-            client: build_http_client(),
-        }
+        OpenAiClient(OpenAiCompatClient::new(base_url, OpenAiDialect::DeepSeek, Arc::new(key)))
     }
 
     pub fn with_retry(mut self, policy: RetryPolicy) -> Self {
-        self.retry = policy;
+        self.0 = self.0.with_retry(policy);
         self
     }
 
     pub async fn fetch_balance(&self) -> Result<AccountBalance> {
-        let key = (self.key)().filter(|k| !k.trim().is_empty()).ok_or(BrainError::NoKey)?;
-        let url = format!("{}/user/balance", self.base_url);
-        let client = &self.client;
-        let retry = self.retry;
-        let mut backoff = retry.backoff();
+        let base = &self.0.base;
+        let key = base.resolve_key(&CancelToken::never())?;
+        let url = format!("{}/user/balance", base.base_url);
+        let mut backoff = base.retry.backoff();
         loop {
-            match client.get(&url).bearer_auth(&key).send().await {
+            match base.client.get(&url).bearer_auth(&key).send().await {
                 Ok(response) => {
                     let status = response.status();
                     let retry_after = response.retry_after();
@@ -100,7 +88,7 @@ impl OpenAiClient {
                     return serde_json::from_str(&text).map_err(|e| BrainError::Model(format!("invalid balance response: {e}")));
                 }
                 Err(err) => {
-                    if RetryPolicy::is_retryable_error(&err)
+                    if err.is_retryable()
                         && let Some(delay) = backoff.next()
                     {
                         vibevalley_kit::task::sleep(delay).await;
@@ -111,40 +99,21 @@ impl OpenAiClient {
             }
         }
     }
-}
 
-pub fn request_body(request: &ChatRequest) -> Value {
-    compat_request_body(OpenAiDialect::DeepSeek, request)
-}
-
-impl OpenAiClient {
     pub(crate) async fn complete_cancellable_async(
         &self,
         request: &ChatRequest,
         cancel: &CancelToken,
         on: &mut (dyn FnMut(Delta) + Send),
     ) -> Result<Completion> {
-        if cancel.is_cancelled() {
-            return Err(BrainError::Cancelled);
-        }
-        let key = (self.key)().filter(|k| !k.trim().is_empty()).ok_or(BrainError::NoKey)?;
-        complete_openai_request(&self.client, self.retry, OpenAiDialect::DeepSeek, &self.base_url, &key, request, cancel, on).await
+        self.0.complete_cancellable_async(request, cancel, on).await
     }
 }
 
-impl ModelClient for OpenAiClient {
-    fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> BoxFuture<'a, Result<Completion>> {
-        Box::pin(async move { self.complete_cancellable_async(request, &CancelToken::never(), on).await })
-    }
+impl_model_client!(OpenAiClient);
 
-    fn complete_cancellable<'a>(
-        &'a self,
-        request: &'a ChatRequest,
-        cancel: &'a CancelToken,
-        on: &'a mut (dyn FnMut(Delta) + Send),
-    ) -> BoxFuture<'a, Result<Completion>> {
-        Box::pin(self.complete_cancellable_async(request, cancel, on))
-    }
+pub fn request_body(request: &ChatRequest) -> Value {
+    compat_request_body(OpenAiDialect::DeepSeek, request)
 }
 
 #[cfg(test)]
@@ -155,7 +124,7 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::ai::types::Message;
+    use crate::ai::types::{Message, ModelClient};
 
     #[tokio::test]
     async fn regression_deepseek_sse_preserves_multibyte_utf8_split_across_chunks() {

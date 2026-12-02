@@ -3,6 +3,7 @@
 //! own typed keys; the bridge holds them sealed, as one `Secret`.
 
 use std::future::Future;
+use std::num::NonZeroUsize;
 use std::pin::Pin;
 use std::time::Duration;
 
@@ -10,9 +11,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
+use vibevalley_kit::cache::TtlCache;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
-use vibevalley_kit::task::TaskGroup;
+use vibevalley_kit::task::{TaskGroup, Ticker};
+use vibevalley_kit::ws::{WsFrame, WsStream};
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 
 use crate::store_types::{ConnectorAccountRow, ConnectorInboundRow, ConnectorOutgoingRow};
@@ -271,32 +274,141 @@ impl<A: Adapter> App for A {
     }
 }
 
+pub(super) const CONNECTOR_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+
 /// Shared pooled [`vibevalley_kit::http::Client`] reused across connector calls.
 pub fn client() -> Result<vibevalley_kit::http::Client, AppFailed> {
     Ok(vibevalley_kit::http::client())
 }
 
-struct CachedToken {
-    of: String,
-    token: String,
-    until: i64,
-}
+/// Bounded HTTP helpers shared by IM connector adapters.
+pub(super) struct ConnectorHttp;
 
-/// Caches one active credential-scoped token until 60 s before expiry.
-#[derive(Default)]
-pub(super) struct TokenCache(Mutex<Option<CachedToken>>);
-
-impl TokenCache {
-    pub(super) fn get(&self, of: &str, at: i64) -> Option<String> {
-        self.0.lock().as_ref().filter(|c| c.of == of && c.until > at).map(|c| c.token.clone())
+impl ConnectorHttp {
+    pub(super) async fn send_bytes(req: vibevalley_kit::http::RequestBuilder, err: impl Fn(String) -> AppFailed) -> Result<(u16, bool, Vec<u8>), AppFailed> {
+        let ans = req.send().await.map_err(|e| err(e.to_string()))?;
+        let (status, is_ok) = (ans.status(), ans.is_success());
+        let bytes = ans.bytes_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| err(e.to_string()))?;
+        Ok((status, is_ok, bytes.to_vec()))
     }
 
-    pub(super) fn put(&self, of: String, token: String, at: i64, ttl_seconds: i64) {
-        *self.0.lock() = Some(CachedToken {
-            of,
-            token,
-            until: at + (ttl_seconds - 60) * 1000,
-        });
+    pub(super) async fn send_json<T: DeserializeOwned>(req: vibevalley_kit::http::RequestBuilder, err: impl Fn(String) -> AppFailed) -> Result<T, AppFailed> {
+        let ans = req.send().await.map_err(|e| err(e.to_string()))?;
+        ans.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| err(e.to_string()))
+    }
+
+    pub(super) async fn post_json<T: DeserializeOwned, B: Serialize + ?Sized>(
+        url: impl AsRef<str>,
+        body: &B,
+        headers: &[(&str, &str)],
+        err: impl Fn(String) -> AppFailed,
+    ) -> Result<T, AppFailed> {
+        let req = headers
+            .iter()
+            .fold(vibevalley_kit::http::client().post(url.as_ref()).json(body), |r, &(k, v)| r.header(k, v));
+        Self::send_json(req, err).await
+    }
+
+    pub(super) async fn get_json<T: DeserializeOwned>(
+        url: impl AsRef<str>,
+        headers: &[(&str, &str)],
+        err: impl Fn(String) -> AppFailed,
+    ) -> Result<T, AppFailed> {
+        let req = headers
+            .iter()
+            .fold(vibevalley_kit::http::client().get(url.as_ref()), |r, &(k, v)| r.header(k, v));
+        Self::send_json(req, err).await
+    }
+}
+
+/// Caches one active credential-scoped token until 60 s before expiry via [`TtlCache`].
+pub(super) struct TokenCache(Mutex<TtlCache<String, String>>);
+
+impl Default for TokenCache {
+    fn default() -> Self {
+        Self(Mutex::new(TtlCache::new(
+            NonZeroUsize::new(1).expect("non-zero"),
+            Duration::from_secs(7140),
+            vibevalley_kit::time::system_clock(),
+        )))
+    }
+}
+
+impl TokenCache {
+    pub(super) fn get(&self, of: &str) -> Option<String> {
+        self.0.lock().get(of).cloned()
+    }
+
+    pub(super) fn put(&self, of: String, token: String, ttl_seconds: i64) {
+        self.0.lock().insert_with_ttl(of, token, Duration::from_secs((ttl_seconds - 60).max(0) as u64));
+    }
+}
+
+#[derive(Default)]
+pub(super) struct WsStep {
+    pub(super) inbound: Option<Inbound>,
+    pub(super) reply: Option<WsFrame>,
+    pub(super) start_heartbeat: Option<Duration>,
+}
+
+async fn send_ws_frame(ws: &mut WsStream, frame: WsFrame, on_err: &impl Fn(String) -> AppFailed) -> Result<(), AppFailed> {
+    let res = match frame {
+        WsFrame::Binary(b) => ws.send_binary(b).await,
+        WsFrame::Text(t) => ws.send_text(t).await,
+        _ => Ok(()),
+    };
+    res.map_err(|e| on_err(e.to_string()))
+}
+
+/// Shared WebSocket receive + periodic heartbeat loop for IM gateway adapters.
+pub(super) async fn ws_heartbeat_loop<S>(
+    url: &str,
+    io: &Receiving<'_>,
+    initial_heartbeat: Option<Duration>,
+    mut state: S,
+    on_err: impl Fn(String) -> AppFailed,
+    mut heartbeat_frame: impl FnMut(&S) -> WsFrame,
+    mut on_frame: impl FnMut(WsFrame, &mut S) -> Result<WsStep, AppFailed>,
+) -> AppFailed {
+    let mut ws = match vibevalley_kit::ws::connect(url).connect().await {
+        Ok(ws) => ws,
+        Err(e) => return on_err(e.to_string()),
+    };
+    let mut beat = initial_heartbeat.map(Ticker::periodic);
+    loop {
+        let frame = tokio::select! {
+            frame = ws.recv() => frame,
+            _ = async { match beat.as_mut() { Some(b) => { b.tick().await; } None => std::future::pending().await } } => {
+                if let Err(e) = send_ws_frame(&mut ws, heartbeat_frame(&state), &on_err).await {
+                    return e;
+                }
+                continue;
+            }
+        };
+        let ws_frame = match frame {
+            Some(Ok(f)) => f,
+            Some(Err(e)) => return on_err(e.to_string()),
+            None => return on_err("closed".into()),
+        };
+        let step = match on_frame(ws_frame, &mut state) {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
+        if let Some(m) = step.inbound
+            && let Err(e) = (io.accept)(vec![m], String::new()).await
+        {
+            return e;
+        }
+        if let Some(reply) = step.reply
+            && let Err(e) = send_ws_frame(&mut ws, reply, &on_err).await
+        {
+            return e;
+        }
+        if let Some(dur) = step.start_heartbeat
+            && beat.is_none()
+        {
+            beat = Some(Ticker::periodic_delayed(dur));
+        }
     }
 }
 

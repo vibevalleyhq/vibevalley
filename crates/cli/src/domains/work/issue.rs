@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use clap::{ArgGroup, Subcommand, ValueEnum};
+use vibevalley_kit::core::{RetryPolicy, sleep_cancelable};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_note::acceptance::{AcceptanceRow, acceptance_rows};
 use vibevalley_note::base::BaseDocument;
@@ -848,27 +849,13 @@ async fn wait_for_issue(client: &Client, issue: &Issue, timeout: Option<i64>) ->
     }
 }
 
-const OBSERVE_RETRY_MIN: Duration = Duration::from_secs(1);
-const OBSERVE_RETRY_MAX: Duration = Duration::from_secs(8);
-
-fn observe_reconnect_delay(attempt: u32) -> Duration {
-    let shift = attempt.min(3);
-    OBSERVE_RETRY_MIN.saturating_mul(1u32 << shift).min(OBSERVE_RETRY_MAX)
-}
-
-async fn wait_observe_retry(delay: Duration, cancel: &CancellationToken) -> bool {
-    tokio::select! {
-        biased;
-        () = cancel.cancelled() => false,
-        () = vibevalley_kit::task::sleep(delay) => true,
-    }
-}
+const OBSERVE_RETRY: RetryPolicy = RetryPolicy::new(0, Duration::from_secs(1), Duration::from_secs(8));
 
 async fn observe(client: &Client, id: &str, follow: bool) -> Done {
     let mut seen: HashMap<String, HashMap<i64, i64>> = HashMap::new();
     let mut previous = String::new();
     let mut gaps: HashMap<String, String> = HashMap::new();
-    let mut unreachable_attempts: u32 = 0;
+    let mut unreachable_attempts: usize = 0;
     let path = format!("/api/v1/issue/watch/{}", url_segment(id));
     loop {
         let mut received_event = false;
@@ -933,7 +920,7 @@ async fn observe(client: &Client, id: &str, follow: bool) -> Done {
         match res {
             Ok(()) => return Ok(()),
             Err(f) if f.tag == "Unreachable" => {
-                let delay = observe_reconnect_delay(unreachable_attempts);
+                let delay = OBSERVE_RETRY.delay_for(unreachable_attempts, None);
                 unreachable_attempts = unreachable_attempts.saturating_add(1);
                 let cancel = CancellationToken::new();
                 let interrupted = tokio::select! {
@@ -942,7 +929,7 @@ async fn observe(client: &Client, id: &str, follow: bool) -> Done {
                         cancel.cancel();
                         true
                     }
-                    cont = wait_observe_retry(delay, &cancel) => !cont,
+                    cont = sleep_cancelable(delay, &cancel) => !cont,
                 };
                 if interrupted {
                     return Ok(());
@@ -1000,17 +987,17 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn observe_retry_backoff_caps_and_cancels_on_virtual_clock() {
-        assert_eq!(observe_reconnect_delay(0), Duration::from_secs(1));
-        assert_eq!(observe_reconnect_delay(1), Duration::from_secs(2));
-        assert_eq!(observe_reconnect_delay(2), Duration::from_secs(4));
-        assert_eq!(observe_reconnect_delay(3), Duration::from_secs(8));
-        assert_eq!(observe_reconnect_delay(20), Duration::from_secs(8));
+        assert_eq!(OBSERVE_RETRY.delay_for(0, None), Duration::from_secs(1));
+        assert_eq!(OBSERVE_RETRY.delay_for(1, None), Duration::from_secs(2));
+        assert_eq!(OBSERVE_RETRY.delay_for(2, None), Duration::from_secs(4));
+        assert_eq!(OBSERVE_RETRY.delay_for(3, None), Duration::from_secs(8));
+        assert_eq!(OBSERVE_RETRY.delay_for(20, None), Duration::from_secs(8));
 
         let wall = std::time::Instant::now();
         let t0 = tokio::time::Instant::now();
         let cancel = CancellationToken::new();
         let child = cancel.child_token();
-        let task = vibevalley_kit::task::spawn(async move { wait_observe_retry(observe_reconnect_delay(3), &child).await });
+        let task = vibevalley_kit::task::spawn(async move { sleep_cancelable(OBSERVE_RETRY.delay_for(3, None), &child).await });
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(7)).await;
         tokio::task::yield_now().await;
@@ -1021,7 +1008,7 @@ mod tests {
         assert_eq!(t0.elapsed(), Duration::from_secs(8));
 
         let c2 = cancel.child_token();
-        let task2 = vibevalley_kit::task::spawn(async move { wait_observe_retry(observe_reconnect_delay(2), &c2).await });
+        let task2 = vibevalley_kit::task::spawn(async move { sleep_cancelable(OBSERVE_RETRY.delay_for(2, None), &c2).await });
         tokio::task::yield_now().await;
         cancel.cancel();
         assert!(!task2.await.unwrap());

@@ -4,9 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
-use vibevalley_note::collab::CommitMeta;
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
     Caller, EntityLinkDeleteRequest, EntityLinkListRequest, LibraryAddRequest, LibraryListRequest, MediaImageRequest, MediaSource, MediaSpeakersRequest,
@@ -17,11 +17,12 @@ use vibevalley_protocol::{
 
 use super::registry::{ToolRegistry, Who};
 use super::shared::{
-    EmptyArgs, EntityLinkCreateArgs, LooseIdArgs, NoteListArgs, create_base_with_links, create_note_with_card, delete_entity_link, given, import_note_asset,
-    json_string, lenient_id, list_entity_links, list_notes, run_base_agent_column, set_note_cover, upsert_entity_link, write_note_files,
+    EmptyArgs, EntityLinkCreateArgs, LooseIdArgs, NoteListArgs, ToolCaller, base_column_mutate, base_row_mutate, base_run_agent_column, base_upsert_row,
+    base_view, base_view_mutate, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, given, import_note_asset,
+    json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link, write_note_files,
 };
 use crate::agent::mcp::ResourceReadArgs as McpResourceReadArgs;
-use crate::note::{AddedBy, Maker};
+use crate::note::AddedBy;
 
 macro_rules! json_op {
     ($name:ident($f:ident, $who:pat, $arg:ident : $ty:ty) => $expr:expr) => {
@@ -31,7 +32,17 @@ macro_rules! json_op {
     };
 }
 
-#[derive(Deserialize)]
+macro_rules! caller_json_op {
+    ($name:ident($f:ident, $caller:ident, $arg:ident : $ty:ty) => $expr:expr) => {
+        pub(super) async fn $name($f: &ToolRegistry, who: &Who, $arg: $ty) -> Result<String, String> {
+            let $caller = ToolCaller::from_who(who);
+            json_string(&$expr.await?)
+        }
+    };
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct ResourceReadArgs {
     pub uri: String,
     pub offset: Option<i64>,
@@ -132,33 +143,13 @@ pub(super) async fn note_list(f: &ToolRegistry, who: &Who, a: NoteListArgs) -> R
     json_string(&list_notes(f, a.channel, issue, a.note_type, a.parent_id).await.map_err(|e| e.message)?)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct NoteContentArgs {
     #[serde(default, deserialize_with = "lenient_id")]
+    #[schemars(required)]
     id: String,
     version: Option<i64>,
-}
-
-fn maker_of(who: &Who) -> Maker {
-    match who {
-        Who::Helper(me) => Maker {
-            from: me.id.clone(),
-            by: me.profile.clone().unwrap_or_default(),
-            run: None,
-        },
-        Who::Orchestrator(here) => Maker {
-            from: here.agent.clone(),
-            by: here.agent.clone(),
-            run: None,
-        },
-    }
-}
-
-fn actor_of(who: &Who) -> &str {
-    match who {
-        Who::Helper(me) => me.profile.as_deref().unwrap_or(""),
-        Who::Orchestrator(here) => here.agent.as_str(),
-    }
 }
 
 #[derive(Deserialize)]
@@ -195,7 +186,7 @@ pub(super) async fn note_create(f: &ToolRegistry, who: &Who, mut a: NoteCreateAr
             }
         }
     }
-    let maker = maker_of(who);
+    let maker = ToolCaller::from_who(who).maker();
     if let Some(ch) = given(&a.req.channel) {
         a.req.channel = Some(f.chat.place_of_async(&maker.from, ch).await.map_err(|e| e.message)?);
     }
@@ -209,30 +200,15 @@ pub(super) struct NoteVersionArgs {
     file: Option<String>,
 }
 
-fn commit_meta_for_who(f: &ToolRegistry, who: &Who, summary: Option<String>) -> CommitMeta {
-    let at = f.ctx.now();
-    match who {
-        Who::Helper(me) => CommitMeta::session(&me.name, me.profile.as_deref().unwrap_or(""), &me.id, me.runs.max(1) as u32, summary, at),
-        Who::Orchestrator(here) => CommitMeta {
-            author: here.agent.clone(),
-            agent: Some(here.agent.clone()),
-            session_id: None,
-            turn: None,
-            origin: format!("orchestrator:{}", here.agent),
-            summary,
-            at,
-        },
-    }
-}
-
 pub(super) async fn note_version(f: &ToolRegistry, who: &Who, mut a: NoteVersionArgs) -> Result<String, String> {
     if let Who::Helper(me) = who
         && let Some(content) = read_helper_file(f, me, &a.file).await?
     {
         a.req.content = Some(content);
     }
-    let maker = maker_of(who);
-    let meta = commit_meta_for_who(f, who, a.req.note.clone());
+    let caller = ToolCaller::from_who(who);
+    let maker = caller.maker();
+    let meta = caller.commit_meta(f, a.req.note.clone());
     json_string(&f.note.version_with_meta_async(&maker, &a.req, &meta).await.map_err(|e| e.message)?)
 }
 
@@ -245,7 +221,7 @@ pub(super) async fn entity_link_list(f: &ToolRegistry, _who: &Who, req: EntityLi
 }
 
 pub(super) async fn entity_link_create(f: &ToolRegistry, who: &Who, args: EntityLinkCreateArgs) -> Result<String, String> {
-    json_string(&upsert_entity_link(f, args, &maker_of(who).by).await?)
+    json_string(&upsert_entity_link(f, args, &ToolCaller::from_who(who).actor()).await?)
 }
 
 pub(super) async fn entity_link_delete(f: &ToolRegistry, _who: &Who, req: EntityLinkDeleteRequest) -> Result<String, String> {
@@ -266,20 +242,24 @@ pub(super) async fn note_base_create(f: &ToolRegistry, who: &Who, req: BaseCreat
         Some(r) => Some(f.issue(r).await?.id),
         None => None,
     };
-    json_string(&create_base_with_links(f, &maker_of(who), req, issue).await.map_err(|e| e.message)?)
+    json_string(
+        &create_base_with_links(f, &ToolCaller::from_who(who).maker(), req, issue)
+            .await
+            .map_err(|e| e.message)?,
+    )
 }
 
 json_op!(note_get(f, _who, a: LooseIdArgs) => f.note.get_async(&a.id));
 json_op!(note_content(f, _who, a: NoteContentArgs) => f.note.content_async(&a.id, a.version));
 json_op!(note_tree_move(f, _who, req: NoteTreeMoveRequest) => f.note.move_tree_async(&req));
-json_op!(note_doc_view(f, _who, a: LooseIdArgs) => f.note.doc_view_async(a.id.trim()));
-json_op!(note_doc_append_block(f, who, req: NoteDocAppendBlockRequest) => f.note.doc_append_block_async(&maker_of(who), &req));
-json_op!(note_base_view(f, _who, req: BaseViewRequest) => f.note.base_view_async(&req));
-json_op!(note_base_schema_mutate(f, who, req: BaseColumnMutateRequest) => f.note.base_column_mutate_async(&maker_of(who), &req));
-json_op!(note_base_view_mutate(f, who, req: BaseViewMutateRequest) => f.note.base_view_mutate_async(&maker_of(who), &req));
-json_op!(note_base_row_mutate(f, who, req: BaseRowMutateRequest) => f.note.base_row_mutate_async(&maker_of(who), &req));
-json_op!(note_base_upsert_row(f, who, req: BaseUpsertRowRequest) => f.note.base_upsert_row_async(&maker_of(who), &req));
-json_op!(note_base_run_agent_column(f, who, req: BaseRunAgentColumnRequest) => run_base_agent_column(f, &maker_of(who), &req));
+caller_json_op!(note_doc_view(f, caller, a: LooseIdArgs) => doc_view(f, &caller, "note_doc_view", &a.id));
+caller_json_op!(note_doc_append_block(f, caller, req: NoteDocAppendBlockRequest) => doc_append_block(f, &caller, "note_doc_append_block", req));
+caller_json_op!(note_base_view(f, caller, req: BaseViewRequest) => base_view(f, &caller, "note_base_view", req));
+caller_json_op!(note_base_schema_mutate(f, caller, req: BaseColumnMutateRequest) => base_column_mutate(f, &caller, "note_base_schema_mutate", req));
+caller_json_op!(note_base_view_mutate(f, caller, req: BaseViewMutateRequest) => base_view_mutate(f, &caller, "note_base_view_mutate", req));
+caller_json_op!(note_base_row_mutate(f, caller, req: BaseRowMutateRequest) => base_row_mutate(f, &caller, "note_base_row_mutate", req));
+caller_json_op!(note_base_upsert_row(f, caller, req: BaseUpsertRowRequest) => base_upsert_row(f, &caller, "note_base_upsert_row", req));
+caller_json_op!(note_base_run_agent_column(f, caller, req: BaseRunAgentColumnRequest) => base_run_agent_column(f, &caller, "note_base_run_agent_column", req));
 json_op!(note_type_list(f, _who, _a: EmptyArgs) => f.note.list_types_async());
 json_op!(note_type_read(f, _who, req: NoteTypeReadRequest) => f.note.read_type_async(&req));
 json_op!(note_suggestion_list(f, _who, a: LooseIdArgs) => f.note.suggestions_async(a.id.trim()));
@@ -296,38 +276,37 @@ pub(super) async fn note_file_get(f: &ToolRegistry, _who: &Who, mut req: NoteFil
 
 pub(super) async fn note_file_write(f: &ToolRegistry, who: &Who, mut req: NoteFileWriteRequest) -> Result<String, String> {
     req.id = req.id.trim().to_string();
-    let maker = maker_of(who);
-    let meta = commit_meta_for_who(f, who, req.summary.clone());
+    let caller = ToolCaller::from_who(who);
+    let maker = caller.maker();
+    let meta = caller.commit_meta(f, req.summary.clone());
     json_string(&write_note_files(f, &maker, &meta, &req).await.map_err(|e| e.message)?)
 }
 
 pub(super) async fn note_file_delete(f: &ToolRegistry, who: &Who, mut req: NoteFileDeleteRequest) -> Result<String, String> {
     req.id = req.id.trim().to_string();
-    let meta = commit_meta_for_who(f, who, req.summary.clone());
-    json_string(&f.note.delete_file_with_meta_async(&maker_of(who), &req, &meta).await.map_err(|e| e.message)?)
+    let caller = ToolCaller::from_who(who);
+    let meta = caller.commit_meta(f, req.summary.clone());
+    json_string(&f.note.delete_file_with_meta_async(&caller.maker(), &req, &meta).await.map_err(|e| e.message)?)
 }
 
 pub(super) async fn note_suggestion_create(f: &ToolRegistry, who: &Who, mut req: NoteSuggestionCreateInput) -> Result<String, String> {
     req.id = req.id.trim().to_string();
-    json_string(&f.note.create_suggestion_async(actor_of(who), &req).await.map_err(|e| e.message)?)
+    json_string(
+        &f.note
+            .create_suggestion_async(&ToolCaller::from_who(who).actor(), &req)
+            .await
+            .map_err(|e| e.message)?,
+    )
 }
 
-pub(super) async fn note_cover_set(f: &ToolRegistry, _who: &Who, req: NoteCoverSetRequest) -> Result<String, String> {
-    match set_note_cover(f, &req).await.map_err(|e| e.message)? {
+pub(super) async fn note_cover_set(f: &ToolRegistry, who: &Who, req: NoteCoverSetRequest) -> Result<String, String> {
+    match set_note_cover(f, &ToolCaller::from_who(who), "note_cover_set", req).await? {
         Some(c) => json_string(&c),
         None => Ok(json!({ "cleared": true, "cover": null }).to_string()),
     }
 }
 
-pub(super) async fn note_asset_import(f: &ToolRegistry, who: &Who, req: NoteAssetImportRequest) -> Result<String, String> {
-    let res = import_note_asset(f, req, || match who {
-        Who::Helper(me) => format!("session:{}", me.id),
-        Who::Orchestrator(here) => format!("orchestrator:{}", here.agent),
-    })
-    .await
-    .map_err(|e| e.message)?;
-    json_string(&res)
-}
+caller_json_op!(note_asset_import(f, caller, req: NoteAssetImportRequest) => import_note_asset(f, &caller, "note_asset_import", req));
 
 async fn read_helper_file(f: &ToolRegistry, me: &Session, file: &Option<String>) -> Result<Option<String>, String> {
     let Some(file) = given(file).map(str::to_string) else {

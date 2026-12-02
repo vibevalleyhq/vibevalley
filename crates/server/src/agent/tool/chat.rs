@@ -1,5 +1,6 @@
 //! Channels and threads.
 
+use schemars::JsonSchema;
 use serde::Deserialize;
 use vibevalley_protocol::{Actor, AgentRole, ChannelUpdate};
 
@@ -39,7 +40,8 @@ pub fn message_line(m: &AddressedMessage) -> String {
     format!("{head}{edited} {}{files}{made}{view}", m.text.trim().replace('\n', "\n  │ "))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct ReadArgs {
     id: Option<String>,
     #[serde(default)]
@@ -80,9 +82,11 @@ pub(super) async fn read(f: &ToolRegistry, who: &Who, a: ReadArgs) -> Result<Str
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct SendArgs {
     #[serde(default)]
+    #[schemars(required)]
     text: String,
     id: Option<String>,
     #[serde(default)]
@@ -153,9 +157,11 @@ pub(super) async fn channels(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Resu
         .join("\n"))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct OpenArgs {
     #[serde(default)]
+    #[schemars(required)]
     name: String,
     #[serde(default)]
     description: String,
@@ -177,9 +183,11 @@ pub(super) async fn open(f: &ToolRegistry, _who: &Who, a: OpenArgs) -> Result<St
     Ok(format!("开好了 #{}{repo}。", info.name))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct UpdateArgs {
     #[serde(default)]
+    #[schemars(required)]
     id: String,
     description: Option<String>,
     repo: Option<String>,

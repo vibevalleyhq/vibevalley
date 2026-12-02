@@ -2,20 +2,19 @@
 //! a Tokio task that receives and a Tokio task that works through what came in
 //! and what goes out, both cancelled and awaited before the account is replaced.
 
-use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tokio::sync::{Mutex as AsyncMutex, Notify};
-use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
-use vibevalley_kit::core::{ExponentialBackoff, RetryPolicy};
+use vibevalley_kit::core::{ExponentialBackoff, RetryPolicy, sleep_cancelable};
 use vibevalley_kit::crypt::{Digest, Sha256};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{ApiError, ConnectorID, ConnectorLogin, ConnectorState, ConnectorStatus, Secret};
 
 use super::adapter::{App, AppFailed, ConnectorHost, ConnectorStore, FailedKind, Inbound, InboundDispatch, LoginIo, Progress, Receiving};
@@ -147,36 +146,19 @@ fn coalesce_outgoing(rows: &[&ConnectorOutgoingRow]) -> Vec<(String, String)> {
     grouped
 }
 
-/// The account's work now: a login task, or receiving and worker tasks.
-struct Generation {
-    cancel: CancellationToken,
-    tasks: Vec<JoinHandle<()>>,
-}
-
 pub struct Bridge {
     app: Arc<dyn App>,
     env: Arc<Env>,
     shown: Mutex<Shown>,
     progressed: Notify,
-    /// One command at a time; only its holder replaces the generation.
-    commands: AsyncMutex<Option<Generation>>,
+    /// One command at a time; only its holder replaces the active task group.
+    commands: AsyncMutex<Option<TaskGroup>>,
     wake: Notify,
     told: Mutex<Option<ConnectorStatus>>,
 }
 
 fn paused(a: &Account, at: i64) -> bool {
     a.paused_until != 0 && a.paused_until > at
-}
-
-async fn sleep_or_cancel(cancel: &CancellationToken, d: Duration) -> bool {
-    if cancel.is_cancelled() {
-        return true;
-    }
-    tokio::select! {
-        biased;
-        _ = cancel.cancelled() => true,
-        _ = vibevalley_kit::task::sleep(d) => false,
-    }
 }
 
 fn pair_code() -> String {
@@ -770,17 +752,16 @@ impl Bridge {
                 let Some(a) = self.snapshot() else { return };
                 let now_ms = self.env.store.now();
                 if paused(&a, now_ms) {
-                    if sleep_or_cancel(&cancel, Duration::from_millis((a.paused_until - now_ms).max(0) as u64)).await {
+                    if !sleep_cancelable(Duration::from_millis((a.paused_until - now_ms).max(0) as u64), &cancel).await {
                         return;
                     }
-                    if let Err(e) = self.env.store.pause_async(id, None).await {
+                    let resumed = match self.env.store.pause_async(id, None).await {
+                        Ok(()) => self.reload_async().await,
+                        Err(e) => Err(e),
+                    };
+                    if let Err(e) = resumed {
                         self.set_err_async(e.message).await;
-                        if sleep_or_cancel(&cancel, self.env.reconnect).await {
-                            return;
-                        }
-                    } else if let Err(e) = self.reload_async().await {
-                        self.set_err_async(e.message).await;
-                        if sleep_or_cancel(&cancel, self.env.reconnect).await {
+                        if !sleep_cancelable(self.env.reconnect, &cancel).await {
                             return;
                         }
                     }
@@ -790,7 +771,7 @@ impl Bridge {
                     Ok(row) => row.map(|r| r.cursor).unwrap_or_default(),
                     Err(e) => {
                         self.set_err_async(e.message).await;
-                        if sleep_or_cancel(&cancel, self.env.reconnect).await {
+                        if !sleep_cancelable(self.env.reconnect, &cancel).await {
                             return;
                         }
                         continue;
@@ -807,7 +788,7 @@ impl Bridge {
                 };
                 if ended.kind == FailedKind::Stale {
                     let paused_ok = self.pause_async().await;
-                    if !paused_ok && sleep_or_cancel(&cancel, self.env.reconnect).await {
+                    if !paused_ok && !sleep_cancelable(self.env.reconnect, &cancel).await {
                         return;
                     }
                     continue;
@@ -819,7 +800,7 @@ impl Bridge {
                     wait *= 15;
                     failures = 0;
                 }
-                if sleep_or_cancel(&cancel, wait).await {
+                if !sleep_cancelable(wait, &cancel).await {
                     return;
                 }
             }
@@ -828,39 +809,26 @@ impl Bridge {
         .await
     }
 
-    fn child_cancel(&self) -> CancellationToken {
-        self.env.store.task().child_token()
-    }
-
-    fn spawn_task(&self, fut: impl Future<Output = ()> + Send + 'static) -> JoinHandle<()> {
-        self.env.store.task().spawn(fut)
-    }
-
-    async fn stop_generation(current: &mut Option<Generation>) {
-        let Some(g) = current.take() else { return };
-        g.cancel.cancel();
-        for task in g.tasks {
-            let _ = task.await;
+    async fn stop_generation(current: &mut Option<TaskGroup>) {
+        if let Some(group) = current.take() {
+            let _ = group.shutdown(Duration::from_secs(30)).await;
         }
     }
 
-    fn connected(self: &Arc<Self>) -> Option<Generation> {
+    fn connected(self: &Arc<Self>) -> Option<TaskGroup> {
         if self.closing() || self.snapshot().is_none() {
             return None;
         }
-        let cancel = self.child_cancel();
-        let receiving = self.spawn_task(self.clone().receiving(cancel.clone()));
-        let worker = self.spawn_task(self.clone().work(cancel.clone()));
-        Some(Generation {
-            cancel,
-            tasks: vec![receiving, worker],
-        })
+        let group = TaskGroup::new();
+        group.spawn(self.clone().receiving(group.token()));
+        group.spawn(self.clone().work(group.token()));
+        Some(group)
     }
 
-    fn logging_in(self: &Arc<Self>, input: ConnectorLogin, attempt: u64) -> Generation {
-        let cancel = self.child_cancel();
-        let (b, c) = (self.clone(), cancel.clone());
-        let login = self.spawn_task(async move {
+    fn logging_in(self: &Arc<Self>, input: ConnectorLogin, attempt: u64) -> TaskGroup {
+        let group = TaskGroup::new();
+        let (b, c) = (self.clone(), group.token());
+        group.spawn(async move {
             let (tell_tx, mut tell_rx) = vibevalley_kit::queue::bounded_stream::<()>(
                 std::num::NonZeroUsize::new(1).expect("non-zero"),
                 vibevalley_kit::queue::OverflowPolicy::DropNewest,
@@ -899,7 +867,7 @@ impl Bridge {
                 b.logged_in(&c, result).await;
             }
         });
-        Generation { cancel, tasks: vec![login] }
+        group
     }
 
     /// The login's answer, taken as a command by the login's own task: a newer command that stops it first wins.

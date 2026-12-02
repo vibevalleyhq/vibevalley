@@ -221,7 +221,7 @@ impl WebSearchTool {
     }
 
     async fn send_cancellable(&self, req: RequestBuilder, cancel: &CancelToken) -> Result<(u16, String), String> {
-        let resp = match req.cancel_opt(cancel.token()).send().await {
+        let resp = match req.cancel(cancel.token()).send().await {
             Ok(resp) => resp,
             Err(HttpError::Cancelled) => return Err("aborted by the user".into()),
             Err(err) => return Err(format!("search request failed: {err}")),

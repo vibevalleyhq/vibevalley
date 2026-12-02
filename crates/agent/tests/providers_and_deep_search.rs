@@ -19,7 +19,7 @@ use vibevalley_agent::{
     ResolvedTarget, Role, RoutedModelClient, RoutedPlan, SearchProviderKind, SearchSettings, ToolCall, ToolContext, ToolSpec, TypedTool, Usage,
     sync_openrouter_pricing,
 };
-use vibevalley_kit::net::outbound::{Fetch, FetchError, Http, MemoryFetch, MemoryResponse, Request as OutboundRequest, Response as OutboundResponse};
+use vibevalley_kit::http::Client;
 
 async fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -637,18 +637,29 @@ async fn web_fetch_blocks_ssrf_urls_and_extracts_clean_markdown() {
         doc.markdown
     );
 
-    // Custom fetcher verifies TTL cache hit.
-    let mem = Arc::new(MemoryFetch::new());
-    mem.enqueue_ok(MemoryResponse {
-        status: 200,
-        headers: vec![("content-type".into(), "text/html".into())],
-        body: b"<html><head><title>Cached</title></head><body><p>Hello</p></body></html>".to_vec(),
-    });
-    let cached_tool = WebFetchTool::with_custom_fetcher(mem.clone());
+    // Custom HTTP client verifies TTL cache hit.
+    let hits = Arc::new(AtomicUsize::new(0));
+    let server_hits = hits.clone();
+    let app = Router::new().route(
+        "/cached",
+        get(move || {
+            server_hits.fetch_add(1, Ordering::SeqCst);
+            async {
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "text/html")],
+                    "<html><head><title>Cached</title></head><body><p>Hello</p></body></html>",
+                )
+            }
+        }),
+    );
+    let (addr, _guard) = spawn_mock(app).await;
+    let cached_url = format!("http://{addr}/cached");
+    let cached_tool = WebFetchTool::with_http_client(Client::builder().build().unwrap());
     let first = cached_tool
         .execute(
             vibevalley_agent::tools::WebFetchArgs {
-                url: "https://example.com/cached".into(),
+                url: cached_url.clone(),
                 max_chars: None,
             },
             &ctx,
@@ -658,7 +669,7 @@ async fn web_fetch_blocks_ssrf_urls_and_extracts_clean_markdown() {
     let second = cached_tool
         .execute(
             vibevalley_agent::tools::WebFetchArgs {
-                url: "https://example.com/cached".into(),
+                url: cached_url,
                 max_chars: None,
             },
             &ctx,
@@ -667,19 +678,7 @@ async fn web_fetch_blocks_ssrf_urls_and_extracts_clean_markdown() {
         .unwrap();
     assert!(!first.details.unwrap().cached);
     assert!(second.details.unwrap().cached);
-    assert_eq!(mem.requests().len(), 1);
-}
-
-struct LocalTestHttpFetch;
-
-impl Fetch for LocalTestHttpFetch {
-    fn fetch_async(
-        self: Arc<Self>,
-        request: OutboundRequest,
-        cancel: CancellationToken,
-    ) -> vibevalley_kit::net::outbound::BoxFuture<'static, std::result::Result<OutboundResponse, FetchError>> {
-        Box::pin(Http::fetch_async(request, Some(cancel)))
-    }
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -794,7 +793,7 @@ async fn web_search_cache_and_deep_search_multi_hop_citations_and_pills() {
         api_key: None,
         base_url: Some(base_url.clone()),
     }));
-    let fetch_tool = WebFetchTool::with_custom_fetcher(Arc::new(LocalTestHttpFetch));
+    let fetch_tool = WebFetchTool::with_http_client(Client::builder().build().unwrap());
 
     // 1. Verify TtlCache hit on duplicate WebSearchTool query.
     let ctx = ToolContext::background();

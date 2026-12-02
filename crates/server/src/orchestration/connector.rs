@@ -9,7 +9,7 @@ use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 use vibevalley_core::channel::for_user;
 use vibevalley_i18n::t;
-use vibevalley_kit::broadcast::subscribe_loop;
+use vibevalley_kit::broadcast::{subscribe_loop, subscribe_loop_resync};
 use vibevalley_kit::schedule::ScheduledHandle;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
@@ -334,8 +334,8 @@ pub struct ConnectorWorkflow {
     chat: Arc<Chat>,
     notify: Arc<NotifyRouter>,
     cancel: CancellationToken,
-    tasks: Mutex<Vec<JoinHandle<()>>>,
-    perm_sub: Mutex<Option<ScheduledHandle>>,
+    board_task: Mutex<Option<JoinHandle<()>>>,
+    scheduled: Mutex<Vec<ScheduledHandle>>,
 }
 
 impl ConnectorWorkflow {
@@ -387,14 +387,24 @@ impl ConnectorWorkflow {
         }
 
         let cancel = ctx.task.child_token();
-        let feed_handle = ctx.spawn("connector.feed", feed(connector.clone(), chat.clone(), chat.subscribe_events(), cancel.clone()));
+        let prune_conn = connector.clone();
+        let prune_handle = ctx.schedule().every("connector.prune_history", DAY).immediate().spawn(move || {
+            let prune_conn = prune_conn.clone();
+            async move {
+                if prune_conn.is_closing() {
+                    return false;
+                }
+                prune_conn.prune_history_async().await;
+                true
+            }
+        });
+        let feed_handle = spawn_channel_feed(&ctx, connector.clone(), chat.clone());
         let connector_rx = ctx.live.subscribe_connector_changes();
         let board_handle = ctx.spawn(
             "connector.board_events",
             watch_board_events(ctx.clone(), connector.clone(), chat.clone(), notify.clone(), connector_rx, cancel.clone()),
         );
-        let perm_rx = runtime.subscribe_permissions();
-        let perm_sub = spawn_permission_watcher(ctx.clone(), connector.clone(), chat.clone(), notify.clone(), perm_rx);
+        let perm_sub = spawn_permission_watcher(ctx.clone(), connector.clone(), chat.clone(), notify.clone(), runtime.subscribe_permissions());
 
         Ok(Arc::new(Self {
             ctx,
@@ -402,8 +412,8 @@ impl ConnectorWorkflow {
             chat,
             notify,
             cancel,
-            tasks: Mutex::new(vec![feed_handle, board_handle]),
-            perm_sub: Mutex::new(Some(perm_sub)),
+            board_task: Mutex::new(Some(board_handle)),
+            scheduled: Mutex::new(vec![prune_handle, feed_handle, perm_sub]),
         }))
     }
 
@@ -414,12 +424,12 @@ impl ConnectorWorkflow {
     pub async fn close_async(&self) {
         self.connector.close_async().await;
         self.cancel.cancel();
-        let perm_sub = self.perm_sub.lock().take();
-        if let Some(sub) = perm_sub {
-            sub.stop().await;
-        }
-        let handles = std::mem::take(&mut *self.tasks.lock());
+        let handles = std::mem::take(&mut *self.scheduled.lock());
         for handle in handles {
+            handle.stop().await;
+        }
+        let board = self.board_task.lock().take();
+        if let Some(handle) = board {
             let _ = handle.await;
         }
     }
@@ -548,59 +558,53 @@ impl ConnectorWorkflow {
     }
 }
 
-async fn feed(connector: Arc<Connector>, chat: Arc<Chat>, mut events: broadcast::Receiver<ChannelEvent>, cancel: CancellationToken) {
-    loop {
-        connector.prune_history_async().await;
-        let day = vibevalley_kit::task::sleep(DAY);
-        tokio::pin!(day);
-        loop {
-            enum Fed {
-                Event(Box<ChannelEvent>),
-                Lagged,
-                Day,
-                Over,
-            }
-            let fed = tokio::select! {
-                biased;
-                _ = cancel.cancelled() => Fed::Over,
-                res = events.recv() => match res {
-                    Ok(ev) => Fed::Event(Box::new(ev)),
-                    Err(broadcast::error::RecvError::Lagged(_)) => Fed::Lagged,
-                    Err(broadcast::error::RecvError::Closed) => Fed::Over,
-                },
-                _ = &mut day => Fed::Day,
-            };
-            match fed {
-                Fed::Event(event) => {
-                    let wake = match *event {
-                        ChannelEvent::Posted(c) => {
-                            let m = to_message(&c.row);
-                            if for_user(&m, chat.notify_of(&m.channel))
-                                && matches!(handoff_async(&chat, &m.id).await, Ok(Handoff::Unseen))
-                                && let Some(place) = chat.place(&m.channel)
-                            {
-                                let top = chat.top_of(&m.channel).id;
-                                let default_ch = chat.default_channel();
-                                let formatted = user_line_for_type(&m, place.r#type);
-                                connector.offer_channel_text_async(&m.id, &top, &default_ch, &formatted).await;
-                            }
-                            true
-                        }
-                        ChannelEvent::Removed(_) | ChannelEvent::UserRead { .. } => true,
-                        ChannelEvent::Edited(_) | ChannelEvent::Reacted(_) | ChannelEvent::Pinned(_) => false,
-                    };
-                    if wake {
-                        connector.notify_changed_all_async().await;
-                    }
+fn spawn_channel_feed(ctx: &Context, connector: Arc<Connector>, chat: Arc<Chat>) -> ScheduledHandle {
+    let resync_conn = connector.clone();
+    subscribe_loop_resync(
+        &ctx.task,
+        "connector.feed",
+        chat.subscribe_events(),
+        move || {
+            let connector = resync_conn.clone();
+            async move {
+                if connector.is_closing() {
+                    return false;
                 }
-                Fed::Lagged => {
+                connector.notify_changed_all_async().await;
+                true
+            }
+        },
+        move |event| {
+            let connector = connector.clone();
+            let chat = chat.clone();
+            async move {
+                if connector.is_closing() {
+                    return false;
+                }
+                let wake = match event {
+                    ChannelEvent::Posted(c) => {
+                        let m = to_message(&c.row);
+                        if for_user(&m, chat.notify_of(&m.channel))
+                            && matches!(handoff_async(&chat, &m.id).await, Ok(Handoff::Unseen))
+                            && let Some(place) = chat.place(&m.channel)
+                        {
+                            let top = chat.top_of(&m.channel).id;
+                            let default_ch = chat.default_channel();
+                            let formatted = user_line_for_type(&m, place.r#type);
+                            connector.offer_channel_text_async(&m.id, &top, &default_ch, &formatted).await;
+                        }
+                        true
+                    }
+                    ChannelEvent::Removed(_) | ChannelEvent::UserRead { .. } => true,
+                    ChannelEvent::Edited(_) | ChannelEvent::Reacted(_) | ChannelEvent::Pinned(_) => false,
+                };
+                if wake {
                     connector.notify_changed_all_async().await;
                 }
-                Fed::Day => break,
-                Fed::Over => return,
+                true
             }
-        }
-    }
+        },
+    )
 }
 
 fn issue_top_channel(chat: &Chat, issue: &Issue, sessions: &[Session]) -> Option<String> {
