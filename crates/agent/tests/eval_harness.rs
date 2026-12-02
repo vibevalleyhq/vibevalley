@@ -277,10 +277,10 @@ async fn sqlite_to_jsonl_export_preserves_full_closure_and_at_seq_slice() -> Dur
                 tx.create_conversation_async("anc", "deepseek-flash").await?;
                 tx.append_entry_async("anc", "pi.user", &json!({ "text": "ancestor turn" })).await?;
                 tx.append_entry_async("anc", "pi.assistant", &json!({ "text": "ancestor reply" })).await?;
-                tx.fork_conversation_async("anc", "leaf", "", "deepseek-flash", 2).await?;
+                tx.fork_conversation("anc", "leaf", "", "deepseek-flash", 2).await?;
                 tx.append_entry_async("leaf", "pi.user", &json!({ "text": "leaf ask" })).await?;
                 tx.append_entry_async("leaf", "pi.assistant", &json!({ "text": "leaf answer" })).await?;
-                tx.compact_async(
+                tx.compact(
                     "leaf",
                     Compaction {
                         level: "hard",
@@ -360,7 +360,7 @@ async fn sqlite_to_jsonl_export_preserves_full_closure_and_at_seq_slice() -> Dur
                 assert_eq!(subs[0].status, SubmissionStatus::Done);
                 assert_eq!(subs[0].result, json!({ "output": "leaf answer" }));
 
-                let all_sigs = r.signals_async("t-root", true).await?;
+                let all_sigs = r.signals("t-root", true).await?;
                 assert_eq!(all_sigs.len(), 2);
                 assert!(all_sigs[0].consumed);
                 assert!(!all_sigs[1].consumed);
@@ -450,7 +450,7 @@ async fn trace_metrics_detects_tool_errors_repeated_loops_compactions_and_render
                     &json!({ "toolCallId": "c2", "toolName": "read", "ok": false, "error": "missing" }),
                 )
                 .await?;
-                tx.compact_async(
+                tx.compact(
                     "trace-conv",
                     Compaction {
                         level: "soft",

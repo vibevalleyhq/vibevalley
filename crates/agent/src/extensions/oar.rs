@@ -479,7 +479,7 @@ impl OarExtension {
             .store()
             .read_async(move |r| {
                 Box::pin(async move {
-                    Ok(r.children_async(&tid)
+                    Ok(r.children(&tid)
                         .await?
                         .into_iter()
                         .find(|c| c.dedup_key == dedup_read && c.kind == OAR_TASK_KIND))

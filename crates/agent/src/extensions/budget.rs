@@ -29,8 +29,8 @@ pub async fn tree_spend(tx: &Read<'_>, conv: &str) -> Result<i64> {
             }
             let task_usage = read_doc::<UsageDoc>(tx, TASK_SCOPE, &task.id).await?;
             total = total.saturating_add(task_usage.cost_micros.unwrap_or_default());
-            conversations.extend(tx.conversations_by_owner_task_async(&task.id).await?.into_iter().map(|c| c.id));
-            tasks.extend(tx.children_async(&task.id).await?);
+            conversations.extend(tx.conversations_by_owner_task(&task.id).await?.into_iter().map(|c| c.id));
+            tasks.extend(tx.children(&task.id).await?);
         }
     }
     Ok(total)

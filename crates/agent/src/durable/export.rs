@@ -186,7 +186,7 @@ where
                 entries.push(e);
             }
         }
-        for doc in r.documents_by_scope_async(CONVERSATION_SCOPE, &anc_id).await? {
+        for doc in r.documents_by_scope(CONVERSATION_SCOPE, &anc_id).await? {
             let Some(doc) = transform_doc(doc, opts.at_seq.is_some())? else {
                 continue;
             };
@@ -209,7 +209,7 @@ where
                 }
             }
         }
-        for doc in r.documents_by_scope_async(CONVERSATION_SCOPE, &root.id).await? {
+        for doc in r.documents_by_scope(CONVERSATION_SCOPE, &root.id).await? {
             let Some(doc) = transform_doc(doc, true)? else {
                 continue;
             };
@@ -231,7 +231,7 @@ where
                     entries.push(e);
                 }
             }
-            for doc in r.documents_by_scope_async(CONVERSATION_SCOPE, &cid).await? {
+            for doc in r.documents_by_scope(CONVERSATION_SCOPE, &cid).await? {
                 let Some(doc) = transform_doc(doc, false)? else {
                     continue;
                 };
@@ -255,19 +255,19 @@ where
                 if task_map.contains_key(&tid) {
                     continue;
                 }
-                for child in r.children_async(&tid).await? {
+                for child in r.children(&tid).await? {
                     if !task_map.contains_key(&child.id) {
                         task_queue.push_back(child);
                     }
                 }
                 if opts.include_children {
-                    for owned_conv in r.conversations_by_owner_task_async(&tid).await? {
+                    for owned_conv in r.conversations_by_owner_task(&tid).await? {
                         if !conv_map.contains_key(&owned_conv.id) {
                             conv_queue.push_back(owned_conv);
                         }
                     }
                 }
-                for doc in r.documents_by_scope_async(TASK_SCOPE, &tid).await? {
+                for doc in r.documents_by_scope(TASK_SCOPE, &tid).await? {
                     let Some(doc) = transform_doc(doc, false)? else {
                         continue;
                     };
@@ -275,7 +275,7 @@ where
                         documents.push(doc);
                     }
                 }
-                for sig in r.signals_async(&tid, true).await? {
+                for sig in r.signals(&tid, true).await? {
                     if signal_ids.insert(sig.id.clone()) {
                         signals.push(sig);
                     }

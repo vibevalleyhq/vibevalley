@@ -573,7 +573,7 @@ async fn engine_tool_join_steering_skips_remaining_calls_and_pairs_ids() -> crat
     assert_eq!(second_calls.load(Ordering::SeqCst), 0);
 
     let steer_id = steer_sub.id.clone();
-    let updated_steer = store.read_async(move |r| Box::pin(async move { r.submission_async(&steer_id).await })).await?;
+    let updated_steer = store.read_async(move |r| Box::pin(async move { r.submission(&steer_id).await })).await?;
     assert_eq!(updated_steer.status, SubmissionStatus::Done);
 
     let reqs = client.captured_requests();
@@ -672,11 +672,11 @@ async fn engine_yield_retry_and_follow_up_settle_together() -> crate::durable::R
     let pid = prompt_sub.id.clone();
     let fid = fu_sub.id.clone();
     assert_eq!(
-        store.read_async(move |r| Box::pin(async move { r.submission_async(&pid).await })).await?.status,
+        store.read_async(move |r| Box::pin(async move { r.submission(&pid).await })).await?.status,
         SubmissionStatus::Done
     );
     assert_eq!(
-        store.read_async(move |r| Box::pin(async move { r.submission_async(&fid).await })).await?.status,
+        store.read_async(move |r| Box::pin(async move { r.submission(&fid).await })).await?.status,
         SubmissionStatus::Done
     );
     Ok(())

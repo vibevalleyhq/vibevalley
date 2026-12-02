@@ -246,7 +246,7 @@ impl Runtime for VibeValleyRuntime {
             let dirs = default_skill_dirs(&opts.cwd);
             let skills = scan_skills(&dirs);
             if !skills.is_empty() {
-                system.push_str("\n\n## 技能\n");
+                system.push_str(&crate::prompts::prompts().skills.section_heading);
                 system.push_str(&skill_index(&skills, 160));
             }
             let workspace = Workspace {

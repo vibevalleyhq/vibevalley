@@ -215,7 +215,7 @@ async fn compactor_persists_summary_and_pi_file_ops_doc_and_checks_base_head() {
                 tx.append_entry_async("conv", "pi.user", &json!({"text": "after"})).await?;
                 let conv = tx.conversation_async("conv").await?;
                 assert!(
-                    tx.compact_async(
+                    tx.compact(
                         "conv",
                         crate::durable::Compaction {
                             level: "manual",

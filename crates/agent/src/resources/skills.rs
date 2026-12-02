@@ -155,16 +155,19 @@ pub fn find_skill<'a>(skills: &'a [SkillInfo], key: &str) -> Option<&'a SkillInf
 }
 
 pub fn read_skill(skills: &[SkillInfo], name: &str) -> Result<String, String> {
+    let p = &crate::prompts::prompts().skills;
     let Some(s) = find_skill(skills, name) else {
         let known: Vec<&str> = skills.iter().map(|s| s.name.as_str()).collect();
-        let list = if known.is_empty() { "（没有）".to_string() } else { known.join("、") };
-        return Err(format!("没有叫 {name} 的技能。有：{list}"));
+        let list = if known.is_empty() { p.none.clone() } else { known.join(&p.list_sep) };
+        return Err(crate::prompts::render(&p.not_found, &[("name", name), ("list", &list)]));
     };
+    let path_str = s.path.display().to_string();
     let text = match &s.content {
         Some(raw) => raw.clone(),
-        None => std::fs::read_to_string(&s.path).map_err(|_| format!("读不到 {}", s.path.display()))?,
+        None => std::fs::read_to_string(&s.path).map_err(|_| crate::prompts::render(&p.unreadable, &[("path", &path_str)]))?,
     };
-    Ok(format!("# {}\n（来自 {}）\n\n{}", s.name, s.path.display(), skill_body(&text)))
+    let body = skill_body(&text);
+    Ok(crate::prompts::render(&p.loaded, &[("name", &s.name), ("path", &path_str), ("body", &body)]))
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -193,7 +196,7 @@ impl TypedTool for LoadSkill {
     }
 
     fn description(&self) -> &'static str {
-        "读一个技能的全文（系统提示里「技能」列着有哪些）。要用某个技能之前先读它，再照着做。"
+        &crate::prompts::prompts().skills.load_description
     }
 
     fn replay(&self) -> ReplayPolicy {

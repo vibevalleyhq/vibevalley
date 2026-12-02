@@ -131,7 +131,7 @@ impl Compactor {
             .write_async(move |tx| {
                 Box::pin(async move {
                     let committed = tx
-                        .compact_async(
+                        .compact(
                             &conv_write,
                             durable::Compaction {
                                 level: level.name(),

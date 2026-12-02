@@ -49,7 +49,7 @@ pub async fn resolve_root_conversation(store: &Store, conv_id: Option<&str>) -> 
                     r.conversation_async(&id).await?;
                     return Ok(id);
                 }
-                let convs = r.conversations_async().await?;
+                let convs = r.conversations().await?;
                 if let Some(root) = convs.iter().find(|c| c.owner_task_id.is_empty() && !c.id.contains(":grader:")) {
                     return Ok(root.id.clone());
                 }

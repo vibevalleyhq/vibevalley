@@ -44,7 +44,7 @@ pub async fn run_query_spec_conformance(store: &Store) -> Result<()> {
                     let c = tx.create_conversation_async("", provider).await?;
                     conv_ids.push(c.id);
                 }
-                let fork = tx.fork_conversation_async(&conv_ids[0], "", "owner-1", "", 0).await?;
+                let fork = tx.fork_conversation(&conv_ids[0], "", "owner-1", "", 0).await?;
                 conv_ids.push(fork.id);
 
                 // Entries for conv 0.
@@ -332,11 +332,11 @@ where
                 for n in 1..=5 {
                     tx.append_entry_async("root", "pi.user", &json!({"n": n})).await?;
                 }
-                tx.fork_conversation_async("root", "branch", "", "", 3).await?;
+                tx.fork_conversation("root", "branch", "", "", 3).await?;
                 tx.append_entry_async("branch", "pi.user", &json!({"branch": true})).await?;
                 tx.put_document_async("conversation", "root", "pi.agent", &json!({"model": "deepseek-flash"}))
                     .await?;
-                tx.compact_async(
+                tx.compact(
                     "root",
                     Compaction {
                         level: "hard",
@@ -377,7 +377,7 @@ where
                     r.document_async("conversation", "root", "pi.agent").await?.unwrap().state,
                     json!({"model": "deepseek-flash"})
                 );
-                assert_eq!(r.submission_async(&sub_id).await?.request_id, "req-reopen");
+                assert_eq!(r.submission(&sub_id).await?.request_id, "req-reopen");
                 Ok(())
             })
         })
@@ -406,23 +406,19 @@ async fn test_conversations_forks_compaction_and_reset(store: &Store) -> Result<
                 for n in 1..=7 {
                     assert_eq!(tx.append_entry_async("root", "pi.user", &json!(n)).await?.seq, n);
                 }
-                let child = tx.fork_conversation_async("root", "child", "t-owner", "", 3).await?;
+                let child = tx.fork_conversation("root", "child", "t-owner", "", 3).await?;
                 assert_eq!(child.next_seq, 4);
                 assert_eq!(child.provider_affinity, "deepseek-flash");
                 tx.append_entry_async("child", "pi.user", &json!("branch")).await?;
-                tx.fork_conversation_async("child", "zero", "", "", 0).await?;
+                tx.fork_conversation("child", "zero", "", "", 0).await?;
 
                 assert_eq!(
-                    tx.conversations_by_owner_task_async("t-owner")
-                        .await?
-                        .into_iter()
-                        .map(|c| c.id)
-                        .collect::<Vec<_>>(),
+                    tx.conversations_by_owner_task("t-owner").await?.into_iter().map(|c| c.id).collect::<Vec<_>>(),
                     vec!["child"]
                 );
 
                 assert!(
-                    tx.compact_async(
+                    tx.compact(
                         "root",
                         Compaction {
                             level: "hard",
@@ -437,7 +433,7 @@ async fn test_conversations_forks_compaction_and_reset(store: &Store) -> Result<
                     .is_some()
                 );
                 assert!(
-                    tx.compact_async(
+                    tx.compact(
                         "root",
                         Compaction {
                             level: "soft",
@@ -455,7 +451,7 @@ async fn test_conversations_forks_compaction_and_reset(store: &Store) -> Result<
                     tx.visible_entries_async("root").await?.into_iter().map(|e| e.seq).collect::<Vec<_>>(),
                     vec![8, 6, 7]
                 );
-                tx.reset_async("root", &Value::Null).await?;
+                tx.reset("root", &Value::Null).await?;
                 assert!(tx.visible_entries_async("root").await?.is_empty());
                 Ok(())
             })
@@ -465,7 +461,7 @@ async fn test_conversations_forks_compaction_and_reset(store: &Store) -> Result<
     store
         .read_async(|r| {
             Box::pin(async move {
-                let convs = r.conversations_async().await?;
+                let convs = r.conversations().await?;
                 let mut ids: Vec<_> = convs.iter().map(|c| c.id.as_str()).collect();
                 ids.sort();
                 assert_eq!(ids, vec!["child", "root", "zero"]);
@@ -497,10 +493,10 @@ async fn test_documents_revs_ordering_and_alert(store: &Store) -> Result<()> {
 
                 let by_kind = tx.documents_by_kind_async("conversation", "z-doc").await?;
                 assert_eq!(by_kind.iter().map(|d| d.scope_id.as_str()).collect::<Vec<_>>(), ["a-conv", "b-conv"]);
-                let by_scope = tx.documents_by_scope_async("conversation", "b-conv").await?;
+                let by_scope = tx.documents_by_scope("conversation", "b-conv").await?;
                 assert_eq!(by_scope.iter().map(|d| d.doc_kind.as_str()).collect::<Vec<_>>(), ["a-doc", "pi.inbox", "z-doc"]);
 
-                tx.delete_document_async("conversation", "b-conv", "a-doc").await?;
+                tx.delete_document("conversation", "b-conv", "a-doc").await?;
                 assert!(tx.document_async("conversation", "b-conv", "a-doc").await?.is_none());
                 Ok(())
             })
@@ -625,10 +621,7 @@ async fn test_submissions_and_settle_wakeup(store: &Store) -> Result<()> {
         .await?;
     let sub_id = sub.id.clone();
     assert_eq!(
-        store
-            .read_async(move |r| Box::pin(async move { r.submission_async(&sub_id).await }))
-            .await?
-            .status,
+        store.read_async(move |r| Box::pin(async move { r.submission(&sub_id).await })).await?.status,
         SubmissionStatus::Placed
     );
 
@@ -661,10 +654,7 @@ async fn test_submissions_and_settle_wakeup(store: &Store) -> Result<()> {
     assert_eq!(done.result["status"], json!("done"));
     assert_eq!(done.result["result"], json!({"answer": 42}));
     assert_eq!(
-        store
-            .read_async(|r| Box::pin(async move { r.signals_async("parent-task", true).await }))
-            .await?
-            .len(),
+        store.read_async(|r| Box::pin(async move { r.signals("parent-task", true).await })).await?.len(),
         1
     );
     sched.close().await;
@@ -712,7 +702,7 @@ async fn test_tasks_signals_and_scheduler(store: &Store) -> Result<()> {
     let tid_read = tid.clone();
     assert_eq!(
         store
-            .read_async(move |r| Box::pin(async move { r.signals_async(&tid_read, false).await }))
+            .read_async(move |r| Box::pin(async move { r.signals(&tid_read, false).await }))
             .await?
             .len(),
         1

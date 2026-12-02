@@ -679,16 +679,16 @@ impl StorageRead for MemoryRead<'_> {
     fn documents_by_kind_async<'a>(&'a self, scope: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(std::future::ready(self.documents_by_kind(scope, kind)))
     }
-    fn documents_by_scope_async<'a>(&'a self, scope: &'a str, id: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
+    fn documents_by_scope<'a>(&'a self, scope: &'a str, id: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(std::future::ready(self.documents_by_scope(scope, id)))
     }
     fn conversation_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Conversation>>> {
         Box::pin(std::future::ready(self.conversation(id)))
     }
-    fn conversations_async(&self) -> BoxFuture<'_, Result<Vec<Conversation>>> {
+    fn conversations(&self) -> BoxFuture<'_, Result<Vec<Conversation>>> {
         Box::pin(std::future::ready(self.conversations()))
     }
-    fn conversations_by_owner_task_async<'a>(&'a self, owner_task_id: &'a str) -> BoxFuture<'a, Result<Vec<Conversation>>> {
+    fn conversations_by_owner_task<'a>(&'a self, owner_task_id: &'a str) -> BoxFuture<'a, Result<Vec<Conversation>>> {
         Box::pin(std::future::ready(self.conversations_by_owner_task(owner_task_id)))
     }
     fn entries_from_async<'a>(&'a self, conv: &'a str, from_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>> {
@@ -697,7 +697,7 @@ impl StorageRead for MemoryRead<'_> {
     fn entries_within_async<'a>(&'a self, conv: &'a str, first_seq: i64, last_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>> {
         Box::pin(std::future::ready(self.entries_within(conv, first_seq, last_seq)))
     }
-    fn submission_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
+    fn submission<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
         Box::pin(std::future::ready(self.submission(id)))
     }
     fn submission_by_request_async<'a>(&'a self, conv: &'a str, request_id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
@@ -709,22 +709,22 @@ impl StorageRead for MemoryRead<'_> {
     fn task_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
         Box::pin(std::future::ready(self.task(id)))
     }
-    fn task_by_dedup_async<'a>(&'a self, owner: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
+    fn task_by_dedup<'a>(&'a self, owner: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
         Box::pin(std::future::ready(self.task_by_dedup(owner, key)))
     }
     fn tasks_by_conversation_async<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
         Box::pin(std::future::ready(self.tasks_by_conversation(conv)))
     }
-    fn children_async<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
+    fn children<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
         Box::pin(std::future::ready(self.children(owner)))
     }
-    fn tasks_by_status_async(&self, status: TaskStatus) -> BoxFuture<'_, Result<Vec<Task>>> {
+    fn tasks_by_status(&self, status: TaskStatus) -> BoxFuture<'_, Result<Vec<Task>>> {
         Box::pin(std::future::ready(self.tasks_by_status(status)))
     }
-    fn active_tasks_async(&self) -> BoxFuture<'_, Result<Vec<Task>>> {
+    fn active_tasks(&self) -> BoxFuture<'_, Result<Vec<Task>>> {
         Box::pin(std::future::ready(self.active_tasks()))
     }
-    fn signals_async<'a>(&'a self, task_id: &'a str, include_consumed: bool) -> BoxFuture<'a, Result<Vec<Signal>>> {
+    fn signals<'a>(&'a self, task_id: &'a str, include_consumed: bool) -> BoxFuture<'a, Result<Vec<Signal>>> {
         Box::pin(std::future::ready(self.signals(task_id, include_consumed)))
     }
     fn signal_by_key_async<'a>(&'a self, task_id: &'a str, name: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Signal>>> {
@@ -794,16 +794,16 @@ impl StorageRead for MemoryTx<'_> {
     fn documents_by_kind_async<'a>(&'a self, scope: &'a str, kind: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).documents_by_kind(scope, kind)))
     }
-    fn documents_by_scope_async<'a>(&'a self, scope: &'a str, id: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
+    fn documents_by_scope<'a>(&'a self, scope: &'a str, id: &'a str) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).documents_by_scope(scope, id)))
     }
     fn conversation_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Conversation>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).conversation(id)))
     }
-    fn conversations_async(&self) -> BoxFuture<'_, Result<Vec<Conversation>>> {
+    fn conversations(&self) -> BoxFuture<'_, Result<Vec<Conversation>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).conversations()))
     }
-    fn conversations_by_owner_task_async<'a>(&'a self, owner_task_id: &'a str) -> BoxFuture<'a, Result<Vec<Conversation>>> {
+    fn conversations_by_owner_task<'a>(&'a self, owner_task_id: &'a str) -> BoxFuture<'a, Result<Vec<Conversation>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).conversations_by_owner_task(owner_task_id)))
     }
     fn entries_from_async<'a>(&'a self, conv: &'a str, from_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>> {
@@ -812,7 +812,7 @@ impl StorageRead for MemoryTx<'_> {
     fn entries_within_async<'a>(&'a self, conv: &'a str, first_seq: i64, last_seq: i64) -> BoxFuture<'a, Result<Vec<Entry>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).entries_within(conv, first_seq, last_seq)))
     }
-    fn submission_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
+    fn submission<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).submission(id)))
     }
     fn submission_by_request_async<'a>(&'a self, conv: &'a str, request_id: &'a str) -> BoxFuture<'a, Result<Option<Submission>>> {
@@ -824,22 +824,22 @@ impl StorageRead for MemoryTx<'_> {
     fn task_async<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).task(id)))
     }
-    fn task_by_dedup_async<'a>(&'a self, owner: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
+    fn task_by_dedup<'a>(&'a self, owner: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Task>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).task_by_dedup(owner, key)))
     }
     fn tasks_by_conversation_async<'a>(&'a self, conv: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).tasks_by_conversation(conv)))
     }
-    fn children_async<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
+    fn children<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<Vec<Task>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).children(owner)))
     }
-    fn tasks_by_status_async(&self, status: TaskStatus) -> BoxFuture<'_, Result<Vec<Task>>> {
+    fn tasks_by_status(&self, status: TaskStatus) -> BoxFuture<'_, Result<Vec<Task>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).tasks_by_status(status)))
     }
-    fn active_tasks_async(&self) -> BoxFuture<'_, Result<Vec<Task>>> {
+    fn active_tasks(&self) -> BoxFuture<'_, Result<Vec<Task>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).active_tasks()))
     }
-    fn signals_async<'a>(&'a self, task_id: &'a str, include_consumed: bool) -> BoxFuture<'a, Result<Vec<Signal>>> {
+    fn signals<'a>(&'a self, task_id: &'a str, include_consumed: bool) -> BoxFuture<'a, Result<Vec<Signal>>> {
         Box::pin(std::future::ready(MemoryRead(&self.state.lock()).signals(task_id, include_consumed)))
     }
     fn signal_by_key_async<'a>(&'a self, task_id: &'a str, name: &'a str, key: &'a str) -> BoxFuture<'a, Result<Option<Signal>>> {
@@ -1011,7 +1011,7 @@ impl StorageWrite for MemoryTx<'_> {
     fn put_document_async<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str, state: &'a Value, now_ms: i64) -> BoxFuture<'a, Result<i64>> {
         Box::pin(std::future::ready(self.put_document(scope, id, kind, state, now_ms)))
     }
-    fn delete_document_async<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str) -> BoxFuture<'a, Result<()>> {
+    fn delete_document<'a>(&'a self, scope: &'a str, id: &'a str, kind: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(std::future::ready(self.delete_document(scope, id, kind)))
     }
     fn insert_conversation_async<'a>(&'a self, conv: &'a Conversation) -> BoxFuture<'a, Result<()>> {
@@ -1041,7 +1041,7 @@ impl StorageWrite for MemoryTx<'_> {
     fn insert_task_async<'a>(&'a self, task: &'a Task) -> BoxFuture<'a, Result<()>> {
         Box::pin(std::future::ready(self.insert_task(task)))
     }
-    fn update_task_async<'a>(&'a self, task: &'a Task, now_ms: i64) -> BoxFuture<'a, Result<bool>> {
+    fn update_task<'a>(&'a self, task: &'a Task, now_ms: i64) -> BoxFuture<'a, Result<bool>> {
         Box::pin(std::future::ready(self.update_task(task, now_ms)))
     }
     fn insert_signal_async<'a>(&'a self, signal: &'a Signal) -> BoxFuture<'a, Result<Signal>> {

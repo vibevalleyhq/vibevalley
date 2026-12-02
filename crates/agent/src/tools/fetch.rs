@@ -98,7 +98,7 @@ impl WebFetchTool {
         }
     }
 
-    pub async fn fetch_document_async(&self, url: &str) -> Result<FetchedDocument, String> {
+    pub async fn fetch_document(&self, url: &str) -> Result<FetchedDocument, String> {
         let (doc, _) = self.fetch_document_with_options(url, DEFAULT_MAX_CHARS, &CancelToken::never()).await?;
         Ok(doc)
     }

@@ -137,7 +137,7 @@ impl Harness {
                     while let Some(next) = stack.pop() {
                         if !tree.contains(&next) {
                             tree.push(next.clone());
-                            for child in r.children_async(&next).await? {
+                            for child in r.children(&next).await? {
                                 stack.push(child.id);
                             }
                         }

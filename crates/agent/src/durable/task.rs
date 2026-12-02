@@ -7,28 +7,28 @@ impl Read<'_> {
         self.ops.task_async(id).await?.ok_or_else(|| Error::Missing(id.into()))
     }
 
-    pub async fn task_by_dedup_async(&self, owner: &str, key: &str) -> Result<Option<Task>> {
-        self.ops.task_by_dedup_async(owner, key).await
+    pub async fn task_by_dedup(&self, owner: &str, key: &str) -> Result<Option<Task>> {
+        self.ops.task_by_dedup(owner, key).await
     }
 
     pub async fn tasks_by_conversation_async(&self, id: &str) -> Result<Vec<Task>> {
         self.ops.tasks_by_conversation_async(id).await
     }
 
-    pub async fn children_async(&self, owner: &str) -> Result<Vec<Task>> {
-        self.ops.children_async(owner).await
+    pub async fn children(&self, owner: &str) -> Result<Vec<Task>> {
+        self.ops.children(owner).await
     }
 
-    pub async fn tasks_by_status_async(&self, status: TaskStatus) -> Result<Vec<Task>> {
-        self.ops.tasks_by_status_async(status).await
+    pub async fn tasks_by_status(&self, status: TaskStatus) -> Result<Vec<Task>> {
+        self.ops.tasks_by_status(status).await
     }
 
-    pub async fn active_tasks_async(&self) -> Result<Vec<Task>> {
-        self.ops.active_tasks_async().await
+    pub async fn active_tasks(&self) -> Result<Vec<Task>> {
+        self.ops.active_tasks().await
     }
 
-    pub async fn signals_async(&self, id: &str, include_consumed: bool) -> Result<Vec<Signal>> {
-        self.ops.signals_async(id, include_consumed).await
+    pub async fn signals(&self, id: &str, include_consumed: bool) -> Result<Vec<Signal>> {
+        self.ops.signals(id, include_consumed).await
     }
 }
 
@@ -38,7 +38,7 @@ impl Tx<'_> {
             return Err(Error::Invalid("task kind is empty".into()));
         }
         if !t.dedup_key.is_empty()
-            && let Some(previous) = self.task_by_dedup_async(&t.owner_task_id, &t.dedup_key).await?
+            && let Some(previous) = self.task_by_dedup(&t.owner_task_id, &t.dedup_key).await?
         {
             return Ok((previous, true));
         }
@@ -57,8 +57,8 @@ impl Tx<'_> {
         Ok((t, false))
     }
 
-    pub async fn update_task_async(&mut self, t: &Task) -> Result<Task> {
-        if !self.write.update_task_async(t, self.now_ms).await? {
+    pub async fn update_task(&mut self, t: &Task) -> Result<Task> {
+        if !self.write.update_task(t, self.now_ms).await? {
             return Err(Error::Missing(t.id.clone()));
         }
         self.tasks_changed = true;

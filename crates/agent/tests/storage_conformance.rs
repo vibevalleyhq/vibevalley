@@ -778,10 +778,10 @@ async fn assert_seed_state_intact(store: &Store, label: &str) -> DurableResult<(
                 );
                 assert!(r.document_async("conversation", "conv-1", "pi.temp").await?.is_none(), "{label}");
                 assert_eq!(r.submissions_async("conv-1").await?.len(), 1, "{label}");
-                assert!(r.task_by_dedup_async("", "dk-seed").await?.is_some(), "{label}");
-                assert!(r.task_by_dedup_async("", "dk-aborted").await?.is_none(), "{label}");
+                assert!(r.task_by_dedup("", "dk-seed").await?.is_some(), "{label}");
+                assert!(r.task_by_dedup("", "dk-aborted").await?.is_none(), "{label}");
                 assert!(r.conversation_async("conv-aborted").await.is_err(), "{label}");
-                let pending = r.signals_async("task-seed", false).await?;
+                let pending = r.signals("task-seed", false).await?;
                 assert_eq!(pending.len(), 1, "{label}");
                 assert_eq!(pending[0].payload, json!({"n": 1}), "{label}");
                 Ok(())

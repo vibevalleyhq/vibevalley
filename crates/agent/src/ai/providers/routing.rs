@@ -74,26 +74,26 @@ impl RoutedModelClient {
                 let client = OpenAiCompatClient::new(base_url.clone(), *dialect, Arc::new(move || key.clone()))
                     .with_http_client(self.client.clone())
                     .with_retry(self.retry);
-                client.complete_cancellable_async(request, cancel, on).await
+                client.complete_request(request, cancel, on).await
             }
             ProviderEndpoint::Anthropic { base_url, key } => {
                 let key = key.clone();
                 let client = AnthropicClient::new(base_url.clone(), Arc::new(move || key.clone()))
                     .with_http_client(self.client.clone())
                     .with_retry(self.retry);
-                client.complete_cancellable_async(request, cancel, on).await
+                client.complete_request(request, cancel, on).await
             }
             ProviderEndpoint::Gemini { base_url, key } => {
                 let key = key.clone();
                 let client = GeminiClient::new(base_url.clone(), Arc::new(move || key.clone()))
                     .with_http_client(self.client.clone())
                     .with_retry(self.retry);
-                client.complete_cancellable_async(request, cancel, on).await
+                client.complete_request(request, cancel, on).await
             }
         }
     }
 
-    async fn complete_cancellable_async(&self, request: &ChatRequest, cancel: &CancelToken, on: &mut (dyn FnMut(Delta) + Send)) -> Result<Completion> {
+    async fn complete_request(&self, request: &ChatRequest, cancel: &CancelToken, on: &mut (dyn FnMut(Delta) + Send)) -> Result<Completion> {
         if cancel.is_cancelled() {
             return Err(BrainError::Cancelled);
         }
@@ -138,7 +138,7 @@ impl RoutedModelClient {
 
 impl ModelClient for RoutedModelClient {
     fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> BoxFuture<'a, Result<Completion>> {
-        Box::pin(async move { self.complete_cancellable_async(request, &CancelToken::never(), on).await })
+        Box::pin(async move { self.complete_request(request, &CancelToken::never(), on).await })
     }
 
     fn complete_cancellable<'a>(
@@ -147,6 +147,6 @@ impl ModelClient for RoutedModelClient {
         cancel: &'a CancelToken,
         on: &'a mut (dyn FnMut(Delta) + Send),
     ) -> BoxFuture<'a, Result<Completion>> {
-        Box::pin(self.complete_cancellable_async(request, cancel, on))
+        Box::pin(self.complete_request(request, cancel, on))
     }
 }

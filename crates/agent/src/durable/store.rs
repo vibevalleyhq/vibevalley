@@ -372,8 +372,8 @@ impl Read<'_> {
         self.ops.documents_by_kind_async(scope, kind).await
     }
 
-    pub async fn documents_by_scope_async(&self, scope: &str, id: &str) -> Result<Vec<Document>> {
-        self.ops.documents_by_scope_async(scope, id).await
+    pub async fn documents_by_scope(&self, scope: &str, id: &str) -> Result<Vec<Document>> {
+        self.ops.documents_by_scope(scope, id).await
     }
 
     pub async fn query_documents(&self, spec: &QuerySpec) -> Result<CursorPage<Document>> {
@@ -442,9 +442,9 @@ impl<'a> Tx<'a> {
         document
     }
 
-    pub async fn delete_document_async(&mut self, scope: &str, id: &str, kind: &str) -> Result<()> {
+    pub async fn delete_document(&mut self, scope: &str, id: &str, kind: &str) -> Result<()> {
         if let Some(doc) = self.document_async(scope, id, kind).await? {
-            self.write.delete_document_async(scope, id, kind).await?;
+            self.write.delete_document(scope, id, kind).await?;
             self.record_delete_document(doc);
         }
         Ok(())

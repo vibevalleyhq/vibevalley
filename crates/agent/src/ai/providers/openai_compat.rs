@@ -54,12 +54,7 @@ impl OpenAiCompatClient {
         self::sync_openrouter_pricing(list);
     }
 
-    pub(crate) async fn complete_cancellable_async(
-        &self,
-        request: &ChatRequest,
-        cancel: &CancelToken,
-        on: &mut (dyn FnMut(Delta) + Send),
-    ) -> Result<Completion> {
+    pub(crate) async fn complete_request(&self, request: &ChatRequest, cancel: &CancelToken, on: &mut (dyn FnMut(Delta) + Send)) -> Result<Completion> {
         let key = self.base.resolve_key(cancel)?;
         let url = format!("{}/chat/completions", self.base.base_url);
         let auth = format!("Bearer {key}");

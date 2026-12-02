@@ -263,7 +263,7 @@ pub async fn resolve(store: &Store, _scheduler: &Scheduler, conv: &str, task: &s
                 let key = &decision.tool_call_id;
                 let signal = json!(decision);
                 if let Some(prior) = tx
-                    .signals_async(&task, true)
+                    .signals(&task, true)
                     .await?
                     .into_iter()
                     .find(|s| s.signal_name == PERMISSION_SIGNAL && s.signal_key == *key)

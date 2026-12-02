@@ -57,13 +57,13 @@ async fn build_task_graph(r: &Read<'_>, root_conversation_id: Option<&str>) -> R
             }
         }
         while let Some(task_id) = queue.pop_front() {
-            for child in r.children_async(&task_id).await? {
+            for child in r.children(&task_id).await? {
                 let cid = child.id.clone();
                 if tasks_by_id.insert(cid.clone(), child).is_none() {
                     queue.push_back(cid);
                 }
             }
-            for child_conv in r.conversations_by_owner_task_async(&task_id).await? {
+            for child_conv in r.conversations_by_owner_task(&task_id).await? {
                 if seen_convs.insert(child_conv.id.clone()) {
                     for t in r.tasks_by_conversation_async(&child_conv.id).await? {
                         let tid = t.id.clone();
@@ -75,22 +75,22 @@ async fn build_task_graph(r: &Read<'_>, root_conversation_id: Option<&str>) -> R
             }
         }
     } else {
-        for conv in r.conversations_async().await? {
+        for conv in r.conversations().await? {
             if seen_convs.insert(conv.id.clone()) {
                 for t in r.tasks_by_conversation_async(&conv.id).await? {
                     tasks_by_id.insert(t.id.clone(), t);
                 }
             }
         }
-        for t in r.active_tasks_async().await? {
+        for t in r.active_tasks().await? {
             tasks_by_id.insert(t.id.clone(), t);
         }
     }
 
     let mut nodes = Vec::with_capacity(tasks_by_id.len());
     for task in tasks_by_id.into_values() {
-        let owned_conversations = r.conversations_by_owner_task_async(&task.id).await?.into_iter().map(|c| c.id).collect();
-        let children = r.children_async(&task.id).await?.into_iter().map(|c| c.id).collect();
+        let owned_conversations = r.conversations_by_owner_task(&task.id).await?.into_iter().map(|c| c.id).collect();
+        let children = r.children(&task.id).await?.into_iter().map(|c| c.id).collect();
         let aborted = task.terminal_reason == "aborted" || task.terminal_reason == "restart_limit";
         let background = !task.owner_task_id.is_empty();
         nodes.push(TaskGraphNode {

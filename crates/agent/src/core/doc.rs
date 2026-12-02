@@ -216,12 +216,13 @@ pub enum TodoState {
 
 impl TodoState {
     pub fn word(self) -> &'static str {
+        let p = &crate::prompts::prompts().todo_state;
         match self {
-            TodoState::Waiting => "还没做",
-            TodoState::Working => "在做",
-            TodoState::Done => "做完了",
-            TodoState::Failed => "没做成",
-            TodoState::Skipped => "跳过了",
+            TodoState::Waiting => &p.waiting,
+            TodoState::Working => &p.working,
+            TodoState::Done => &p.done,
+            TodoState::Failed => &p.failed,
+            TodoState::Skipped => &p.skipped,
         }
     }
 

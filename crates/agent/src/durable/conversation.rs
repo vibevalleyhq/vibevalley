@@ -10,12 +10,12 @@ impl Read<'_> {
         self.ops.conversation_async(id).await?.ok_or_else(|| Error::Missing(id.into()))
     }
 
-    pub async fn conversations_async(&self) -> Result<Vec<Conversation>> {
-        self.ops.conversations_async().await
+    pub async fn conversations(&self) -> Result<Vec<Conversation>> {
+        self.ops.conversations().await
     }
 
-    pub async fn conversations_by_owner_task_async(&self, id: &str) -> Result<Vec<Conversation>> {
-        self.ops.conversations_by_owner_task_async(id).await
+    pub async fn conversations_by_owner_task(&self, id: &str) -> Result<Vec<Conversation>> {
+        self.ops.conversations_by_owner_task(id).await
     }
 
     pub async fn entries_async(&self, id: &str, from: i64) -> Result<Vec<Entry>> {
@@ -43,8 +43,8 @@ impl Read<'_> {
         finalize_visible_entries(chain)
     }
 
-    pub async fn submission_async(&self, id: &str) -> Result<Submission> {
-        self.ops.submission_async(id).await?.ok_or_else(|| Error::Missing(id.into()))
+    pub async fn submission(&self, id: &str) -> Result<Submission> {
+        self.ops.submission(id).await?.ok_or_else(|| Error::Missing(id.into()))
     }
 
     pub async fn submission_by_request_async(&self, conv: &str, request: &str) -> Result<Option<Submission>> {
@@ -95,7 +95,7 @@ impl Tx<'_> {
         self.conversation_async(&id).await
     }
 
-    pub async fn fork_conversation_async(&mut self, parent: &str, child: &str, owner: &str, provider: &str, seq: i64) -> Result<Conversation> {
+    pub async fn fork_conversation(&mut self, parent: &str, child: &str, owner: &str, provider: &str, seq: i64) -> Result<Conversation> {
         let p = self.conversation_async(parent).await?;
         if seq < 0 || seq >= p.next_seq {
             return Err(Error::Invalid(format!("fork sequence {seq} outside conversation {parent}")));
@@ -146,7 +146,7 @@ impl Tx<'_> {
         Ok(entry)
     }
 
-    pub async fn compact_async(&mut self, conv: &str, request: Compaction<'_>) -> Result<Option<Entry>> {
+    pub async fn compact(&mut self, conv: &str, request: Compaction<'_>) -> Result<Option<Entry>> {
         let Compaction {
             level,
             base_head,
@@ -173,7 +173,7 @@ impl Tx<'_> {
         Ok(Some(e))
     }
 
-    pub async fn reset_async(&mut self, conv: &str, payload: &Value) -> Result<Entry> {
+    pub async fn reset(&mut self, conv: &str, payload: &Value) -> Result<Entry> {
         let e = self.append_entry_async(conv, "pi.reset", payload).await?;
         self.write.reset_head_async(conv).await?;
         Ok(e)
@@ -200,7 +200,7 @@ impl Tx<'_> {
             updated_at_ms: self.now_ms,
         };
         self.write.insert_submission_async(&sub).await?;
-        let saved = self.submission_async(&id).await?;
+        let saved = self.submission(&id).await?;
         self.record_telemetry(TelemetryEvent::Submission {
             conversation_id: conv.into(),
             submission_id: saved.id.clone(),
@@ -212,19 +212,19 @@ impl Tx<'_> {
 
     pub async fn set_submission_status_async(&mut self, id: &str, status: SubmissionStatus) -> Result<Submission> {
         self.write.set_submission_status_async(id, status, self.now_ms).await?;
-        self.submission_async(id).await
+        self.submission(id).await
     }
 
     pub async fn settle_async(&mut self, id: &str, status: SubmissionStatus, result: &Value) -> Result<Submission> {
         if !matches!(status, SubmissionStatus::Done | SubmissionStatus::Unanswered) {
             return Err(Error::Invalid("settlement requires done or unanswered".into()));
         }
-        let prior = self.submission_async(id).await?;
+        let prior = self.submission(id).await?;
         if matches!(prior.status, SubmissionStatus::Done | SubmissionStatus::Unanswered) {
             return Ok(prior);
         }
         self.write.settle_submission_async(id, status, result, self.now_ms).await?;
-        let sub = self.submission_async(id).await?;
+        let sub = self.submission(id).await?;
         self.record_telemetry(TelemetryEvent::Submission {
             conversation_id: sub.conversation_id.clone(),
             submission_id: sub.id.clone(),

@@ -76,7 +76,7 @@ impl TaskContext {
                     let phase = task.phase_name.clone();
                     let task_id = task.id.clone();
                     let at_ms = tx.now_ms;
-                    tx.update_task_async(&task).await?;
+                    tx.update_task(&task).await?;
                     tx.record_telemetry(TelemetryEvent::Checkpoint { task_id, phase, at_ms });
                     Ok(())
                 })
@@ -115,7 +115,7 @@ impl TaskContext {
                         .as_object_mut()
                         .ok_or_else(|| Error::Invalid("task memo must be an object".into()))?
                         .insert(key_owned, value.clone());
-                    tx.update_task_async(&task).await?;
+                    tx.update_task(&task).await?;
                     Ok(value)
                 })
             })
@@ -176,7 +176,7 @@ impl Owner {
         self.coordinator.lock().take()
     }
 
-    async fn close_async(&self) {
+    async fn close(&self) {
         if let Some(handle) = self.signal_shutdown() {
             let _ = handle.await;
         }
@@ -289,7 +289,7 @@ impl Scheduler {
             .write_async(move |tx| {
                 Box::pin(async move {
                     let mut aborts = vec![];
-                    for t in tx.active_tasks_async().await? {
+                    for t in tx.active_tasks().await? {
                         if active_ids.contains(&t.id) {
                             continue;
                         }
@@ -299,7 +299,7 @@ impl Scheduler {
                                 if !t.is_model_task {
                                     t.restart_count = t.restart_count.saturating_add(1);
                                     if t.restart_count >= t.restart_limit {
-                                        tx.update_task_async(&t).await?;
+                                        tx.update_task(&t).await?;
                                         aborts.extend(abort_tree(tx, &t.id, "restart_limit").await?);
                                         tx.alert_async(
                                             Some(&t.conversation_id),
@@ -317,7 +317,7 @@ impl Scheduler {
                                     }
                                 }
                                 t.status = TaskStatus::Pending;
-                                tx.update_task_async(&t).await?;
+                                tx.update_task(&t).await?;
                             }
                             TaskStatus::Sleeping => {
                                 wake_sleep(tx, &mut t).await?;
@@ -398,7 +398,7 @@ impl Scheduler {
     }
 
     pub async fn close(&self) {
-        self.0.close_async().await;
+        self.0.close().await;
     }
 }
 
@@ -417,7 +417,7 @@ async fn abort_tree(tx: &mut Tx<'_>, id: &str, reason: &str) -> Result<Vec<Strin
     while let Some((next, post)) = stack.pop() {
         if !post {
             if visited.insert(next.clone()) {
-                let children = tx.children_async(&next).await?;
+                let children = tx.children(&next).await?;
                 stack.push((next, true));
                 stack.extend(children.into_iter().rev().map(|c| (c.id, false)));
             }
@@ -428,7 +428,7 @@ async fn abort_tree(tx: &mut Tx<'_>, id: &str, reason: &str) -> Result<Vec<Strin
                 task.terminal_reason = if next == id { reason.into() } else { "aborted".into() };
                 task.wake_until_ms = 0;
                 task.wait_signal_name.clear();
-                tx.update_task_async(&task).await?;
+                tx.update_task(&task).await?;
                 order.push(next);
             }
         }
@@ -454,7 +454,7 @@ async fn wake_sleep(tx: &mut Tx<'_>, t: &mut Task) -> Result<bool> {
     t.status = TaskStatus::Pending;
     t.wake_until_ms = 0;
     t.wait_signal_name.clear();
-    tx.update_task_async(t).await?;
+    tx.update_task(t).await?;
     Ok(true)
 }
 
@@ -484,7 +484,7 @@ async fn wake_children(tx: &mut Tx<'_>, t: &mut Task) -> Result<bool> {
     };
     if ready {
         t.status = TaskStatus::Pending;
-        tx.update_task_async(t).await?;
+        tx.update_task(t).await?;
     }
     Ok(ready)
 }
@@ -562,7 +562,7 @@ async fn dispatch(e: &Arc<Engine>) -> Result<Option<Duration>> {
             Box::pin(async move {
                 let mut claimed = vec![];
                 let mut nearest: Option<i64> = None;
-                for mut task in tx.active_tasks_async().await? {
+                for mut task in tx.active_tasks().await? {
                     if active_ids.contains(&task.id) {
                         continue;
                     }
@@ -581,7 +581,7 @@ async fn dispatch(e: &Arc<Engine>) -> Result<Option<Duration>> {
                         continue;
                     }
                     task.status = TaskStatus::Running;
-                    tx.update_task_async(&task).await?;
+                    tx.update_task(&task).await?;
                     let signal = task.memo.get(WOKEN).map(|v| serde_json::from_value(v.clone())).transpose()?;
                     let mut children = vec![];
                     for id in &task.wait_task_ids {
@@ -752,12 +752,12 @@ async fn advance(tx: &mut Tx<'_>, id: &str, outcome: Transition) -> Result<Vec<S
             t.terminal_reason = "completed".into();
             t.result = result;
             t.error_text.clear();
-            tx.update_task_async(&t).await?;
+            tx.update_task(&t).await?;
             return Ok(vec![]);
         }
         Transition::Fail(err) => {
             t.error_text = err;
-            tx.update_task_async(&t).await?;
+            tx.update_task(&t).await?;
             return abort_tree(tx, id, "failed").await;
         }
     };
@@ -770,7 +770,7 @@ async fn advance(tx: &mut Tx<'_>, id: &str, outcome: Transition) -> Result<Vec<S
     if let Some(data) = checkpoint {
         t.checkpoint = data;
     }
-    tx.update_task_async(&t).await?;
+    tx.update_task(&t).await?;
     match t.status {
         TaskStatus::Sleeping => {
             wake_sleep(tx, &mut t).await?;

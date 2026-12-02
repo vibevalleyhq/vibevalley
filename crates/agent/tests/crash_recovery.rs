@@ -423,10 +423,7 @@ async fn row2_safe_tool_reruns_trips_restart_limit_and_uses_memo_when_saved() {
         let done = harness.scheduler().wait(&root_id, WAIT).await.unwrap();
         assert_eq!(done.terminal_reason, "completed");
         let root_q = root_id.clone();
-        let children = store
-            .read_async(move |tx| Box::pin(async move { tx.children_async(&root_q).await }))
-            .await
-            .unwrap();
+        let children = store.read_async(move |tx| Box::pin(async move { tx.children(&root_q).await })).await.unwrap();
         assert_eq!(children.len(), 1);
         assert_eq!(children[0].terminal_reason, "restart_limit");
         let conv_b_q = conv_b.clone();
@@ -755,7 +752,7 @@ async fn row4_steer_survives_restart_with_paired_tool_results_and_follow_up_defe
     let p_id = primary_sub.id.clone();
     assert_eq!(
         store_b
-            .read_async(move |r| Box::pin(async move { r.submission_async(&p_id).await }))
+            .read_async(move |r| Box::pin(async move { r.submission(&p_id).await }))
             .await
             .unwrap()
             .status,
@@ -768,7 +765,7 @@ async fn row4_steer_survives_restart_with_paired_tool_results_and_follow_up_defe
     let f_id = fu_sub.id.clone();
     assert_eq!(
         store_b
-            .read_async(move |r| Box::pin(async move { r.submission_async(&p_id).await }))
+            .read_async(move |r| Box::pin(async move { r.submission(&p_id).await }))
             .await
             .unwrap()
             .status,
@@ -776,7 +773,7 @@ async fn row4_steer_survives_restart_with_paired_tool_results_and_follow_up_defe
     );
     assert_eq!(
         store_b
-            .read_async(move |r| Box::pin(async move { r.submission_async(&f_id).await }))
+            .read_async(move |r| Box::pin(async move { r.submission(&f_id).await }))
             .await
             .unwrap()
             .status,
@@ -825,9 +822,9 @@ async fn row5_subagent_crash_resumes_same_child_tracks_tree_spend_and_cascades_a
         let child_convs_before = store
             .read_async(move |tx| {
                 Box::pin(async move {
-                    let tools = tx.children_async(&pid_q).await?;
+                    let tools = tx.children(&pid_q).await?;
                     assert_eq!(tools.len(), 1);
-                    tx.conversations_by_owner_task_async(&tools[0].id).await
+                    tx.conversations_by_owner_task(&tools[0].id).await
                 })
             })
             .await
@@ -863,8 +860,8 @@ async fn row5_subagent_crash_resumes_same_child_tracks_tree_spend_and_cascades_a
         let child_convs_after = store
             .read_async(move |tx| {
                 Box::pin(async move {
-                    let tools = tx.children_async(&pid_q2).await?;
-                    tx.conversations_by_owner_task_async(&tools[0].id).await
+                    let tools = tx.children(&pid_q2).await?;
+                    tx.conversations_by_owner_task(&tools[0].id).await
                 })
             })
             .await
@@ -915,7 +912,7 @@ async fn row5_subagent_crash_resumes_same_child_tracks_tree_spend_and_cascades_a
                     assert_eq!(t.status, TaskStatus::Terminal, "task {id} should be terminal");
                     assert_eq!(t.terminal_reason, "aborted", "task {id} should be aborted");
                     count += 1;
-                    for child in tx.children_async(&id).await? {
+                    for child in tx.children(&id).await? {
                         stack.push(child.id);
                     }
                 }
@@ -1020,7 +1017,7 @@ async fn row6_oar_run_crash_before_turn_resumes_and_crash_after_turn_started_ret
                 tool_task.status = TaskStatus::Waiting;
                 tool_task.wait_mode = Some(WaitMode::AllSettled);
                 tool_task.wait_task_ids = vec![oar_task.id];
-                tx.update_task_async(&tool_task).await?;
+                tx.update_task(&tool_task).await?;
 
                 gen_task.status = TaskStatus::Waiting;
                 gen_task.wait_mode = Some(WaitMode::AllSettled);
@@ -1296,7 +1293,7 @@ async fn row8_llm_compaction_tracks_file_ops_and_rejects_stale_base_head() {
     let stale = store
         .write_async(move |tx| {
             Box::pin(async move {
-                tx.compact_async(
+                tx.compact(
                     &conv_c,
                     vibevalley_agent::durable::Compaction {
                         level: Level::Soft.name(),

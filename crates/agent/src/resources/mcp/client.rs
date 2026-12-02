@@ -27,7 +27,7 @@ async fn run_with_timeout<T>(future: impl Future<Output = Result<T, String>>, ca
 pub(super) struct Client(RunningService<RoleClient, ClientConfig>);
 
 impl Client {
-    pub(super) async fn connect_async(config: McpServerConfig) -> Result<Self, String> {
+    pub(super) async fn connect(config: McpServerConfig) -> Result<Self, String> {
         run_with_timeout(
             async move {
                 let info = ClientConfig::new(Default::default(), Implementation::new("vibevalley", env!("CARGO_PKG_VERSION")))
@@ -61,7 +61,7 @@ impl Client {
         .await
     }
 
-    pub(super) async fn tools_async(&self) -> Result<Vec<Tool>, String> {
+    pub(super) async fn tools(&self) -> Result<Vec<Tool>, String> {
         let peer = self.0.peer().clone();
         run_with_timeout(
             async move {

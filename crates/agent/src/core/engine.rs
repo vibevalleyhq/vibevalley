@@ -205,7 +205,7 @@ impl Engine {
         let tid = task_id.to_owned();
         let has_pending = self
             .store
-            .read_async(move |tx| Box::pin(async move { Ok(tx.signals_async(&tid, false).await?.iter().any(|s| s.signal_name == ATTACHED_SIGNAL)) }))
+            .read_async(move |tx| Box::pin(async move { Ok(tx.signals(&tid, false).await?.iter().any(|s| s.signal_name == ATTACHED_SIGNAL)) }))
             .await?;
         if has_pending {
             let tid = task_id.to_owned();
@@ -878,7 +878,7 @@ impl Engine {
                     let mut task = running(&tc_write, tx).await?;
                     tx.append_entry_async(&conv_write, "pi.tool_result", &payload).await?;
                     task.checkpoint = cp_json;
-                    tx.update_task_async(&task).await?;
+                    tx.update_task(&task).await?;
                     Ok(())
                 })
             })
@@ -1279,7 +1279,7 @@ impl Engine {
                         tx.settle_async(fid, SubmissionStatus::Done, &res_write).await?;
                     }
                     task.memo["yielded"] = res_write;
-                    tx.update_task_async(&task).await?;
+                    tx.update_task(&task).await?;
                     Ok((false, cp_write))
                 })
             })
@@ -1437,7 +1437,7 @@ impl Engine {
                                 Box::pin(async move {
                                     let mut t = running(&tc_write, tx).await?;
                                     t.checkpoint["parked"] = json!(true);
-                                    tx.update_task_async(&t).await?;
+                                    tx.update_task(&t).await?;
                                     Ok(())
                                 })
                             })
@@ -1698,7 +1698,7 @@ async fn checkpoint_transition(task: &mut Task, tx: &mut Tx<'_>, cp: &Checkpoint
     let task_id = task.id.clone();
     let phase = task.phase_name.clone();
     let at_ms = tx.now_ms;
-    tx.update_task_async(task).await?;
+    tx.update_task(task).await?;
     tx.record_telemetry(durable::TelemetryEvent::Checkpoint { task_id, phase, at_ms });
     Ok(())
 }

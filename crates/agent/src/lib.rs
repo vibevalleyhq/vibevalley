@@ -10,6 +10,7 @@ pub mod eval;
 pub mod experiments;
 pub mod extensions;
 pub mod harness;
+pub(crate) mod prompts;
 pub mod resources;
 pub mod runtime;
 pub mod tools;
