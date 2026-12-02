@@ -6,7 +6,6 @@ import {
   type ProviderScene,
   type ProviderScenePolicy,
   type ProviderStatus,
-  type ProviderUpdate,
   type WebSearchEngine,
   WebSearchEngineValues,
   type WebSearchUpdate,
@@ -15,23 +14,21 @@ import {
 import { Button, ButtonLink } from "../../design/Button";
 import { KeyRow, SettingRow, SettingsGroup, SettingsPage } from "../../design/domain/settings";
 import { Select, TextInput } from "../../design/Field";
-import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { Banner, Quiet, Toggle } from "../../design/layout";
 import { SkeletonLines } from "../../design/Skeleton";
 import { Tag } from "../../design/Tag";
 import { TextLink } from "../../design/TextLink";
 import { toast } from "../../design/toasts";
-import { createAct } from "../../infra/act";
-import { api, reasonOf } from "../../infra/api";
-import { same } from "../../infra/base/same";
-import { providerQuery, ready, settingsQuery, useQuery, useQueryClient } from "../../infra/query";
+import { reasonOf } from "../../infra/api";
+import { providerQuery, ready, useQuery } from "../../infra/query";
 import { useVdpNode } from "../../infra/vdpProbe";
 import {
+  createProviderDraft,
   discoveredModelsForCapability,
-  editableProviderUpdate,
   encodeBindingValue,
   parseBindingValue,
+  ProviderErrorPill,
   requiredCapabilityForScene,
   vendorMeta,
 } from "../provider";
@@ -144,27 +141,15 @@ export function ModelsPage(props: { embedded?: boolean }) {
 }
 
 function ModelsPolicyForm(props: { initial: ProviderStatus }) {
-  const start = untracked(() => props.initial);
-  const base = signal(start);
-  const draft = signal<ProviderUpdate>(editableProviderUpdate(start));
+  const provider = createProviderDraft(untracked(() => props.initial));
+  const { base, draft, dirty, pending, error, setDraft } = provider;
   const openFallback = signal<Record<string, boolean>>({});
   const searchBaseUrlOpen = signal(false);
-  const error = signal<string | undefined>(undefined);
-  const client = useQueryClient();
-  const act = createAct((why) => error.set(why));
 
-  const dirty = computed(() => !same(draft(), editableProviderUpdate(base())));
   const chatReady = computed(() => base().chat.ready);
   const chatSource = computed(() => chatSourceText(base()));
   const showSearchKey = () => searchEngine() !== "auto" && searchEngine() !== "searxng";
   const showSearchBaseUrl = () => searchEngine() === "searxng" || searchBaseUrlOpen() || Boolean(draft().webSearch?.baseUrl ?? base().webSearch?.baseUrl);
-
-  const accept = (status: ProviderStatus) => {
-    base.set(status);
-    draft.set(editableProviderUpdate(status));
-    error.set(undefined);
-    client.setData(providerQuery(), () => ({ value: status }));
-  };
 
   const upsertScenePolicy = (
     policies: readonly ProviderScenePolicy[],
@@ -185,8 +170,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
     const binding = parseBindingValue(raw);
     const current = draft();
     const nextPolicies = binding ? current.scenePolicies : upsertScenePolicy(current.scenePolicies, scene, { fallbacks: [] });
-    draft.set({ ...current, [scene]: binding, scenePolicies: nextPolicies });
-    error.set(undefined);
+    setDraft({ ...current, [scene]: binding, scenePolicies: nextPolicies });
     commit();
   };
 
@@ -194,11 +178,10 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
 
   const setSceneWebSearch = (scene: ProviderScene, enabled: boolean) => {
     const current = draft();
-    draft.set({
+    setDraft({
       ...current,
       scenePolicies: upsertScenePolicy(current.scenePolicies, scene, { webSearch: enabled ? true : undefined }),
     });
-    error.set(undefined);
     commit();
   };
 
@@ -206,8 +189,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
 
   const setFallbacks = (scene: ProviderScene, nextFallbacks: readonly ProviderBinding[]) => {
     const current = draft();
-    draft.set({ ...current, scenePolicies: upsertScenePolicy(current.scenePolicies, scene, { fallbacks: nextFallbacks }) });
-    error.set(undefined);
+    setDraft({ ...current, scenePolicies: upsertScenePolicy(current.scenePolicies, scene, { fallbacks: nextFallbacks }) });
     commit();
   };
 
@@ -218,11 +200,10 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
     const shouldOmit = base().webSearch === undefined && next.engine === "auto" && next.key === undefined && next.baseUrl === undefined;
     if (shouldOmit) {
       const { webSearch: _ws, ...rest } = current;
-      draft.set(rest);
+      setDraft(rest);
     } else {
-      draft.set({ ...current, webSearch: next });
+      setDraft({ ...current, webSearch: next });
     }
-    error.set(undefined);
   };
 
   const currentSearchBase = (): WebSearchUpdate => {
@@ -305,17 +286,11 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
 
   // Every setting saves as it changes (selects and toggles at once, typed fields on blur): no page-level Save.
   const commit = () => {
-    if (dirty() && !act.busy()) void save();
-  };
-
-  const save = () => {
-    const input = draft();
-    return act.run(async () => {
-      const next = await api.provider.update(input);
-      accept(next);
-      await client.invalidate({ key: settingsQuery().key });
-      toast(t("web.setting.keys.saved"));
-    });
+    if (dirty() && !pending()) {
+      void provider.save().then((saved) => {
+        if (saved) toast(t("web.setting.keys.saved"));
+      });
+    }
   };
 
   const optionsForScene = (scene: ProviderScene) => {
@@ -415,7 +390,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
                                 label={t("web.provider.webSearchToggle")}
                                 tip={t("web.provider.webSearchHint")}
                                 checked={webSearchFor("orchestrator")}
-                                disabled={act.busy()}
+                                disabled={pending()}
                                 onChange={(on) => setSceneWebSearch("orchestrator", on)}
                               />
                             </If>
@@ -441,7 +416,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
                               testid={`scene-select-${scene()}`}
                               label={t("web.provider.modelFor", { use: label() })}
                               placeholder={t("web.provider.unbound")}
-                              disabled={act.busy()}
+                              disabled={pending()}
                               value={selected()}
                               options={sceneOptions()}
                               onChange={(val) => setSceneBinding(scene(), val)}
@@ -472,7 +447,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
                                   testid={`scene-fallback-add-${scene()}`}
                                   label={t("web.provider.addFallback")}
                                   placeholder={t("web.provider.fallbackSelect")}
-                                  disabled={act.busy()}
+                                  disabled={pending()}
                                   value=""
                                   options={remainingFallbacks()}
                                   onChange={(val) => addFallback(scene(), val)}
@@ -494,14 +469,14 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
                                         icon="moveUp"
                                         size={12}
                                         label={t("web.provider.moveFallbackUp")}
-                                        disabled={act.busy() || fbIdx() === 0}
+                                        disabled={pending() || fbIdx() === 0}
                                         onClick={() => moveFallback(scene(), fbIdx(), -1)}
                                       />
                                       <IconButton
                                         icon="moveDown"
                                         size={12}
                                         label={t("web.provider.moveFallbackDown")}
-                                        disabled={act.busy() || fbIdx() === fbs().length - 1}
+                                        disabled={pending() || fbIdx() === fbs().length - 1}
                                         onClick={() => moveFallback(scene(), fbIdx(), 1)}
                                       />
                                       <IconButton
@@ -509,7 +484,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
                                         size={12}
                                         tone="danger"
                                         label={t("web.provider.removeFallback")}
-                                        disabled={act.busy()}
+                                        disabled={pending()}
                                         onClick={() => removeFallback(scene(), fbIdx())}
                                       />
                                     </View>
@@ -544,7 +519,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
               testid="deep-search-engine"
               label={t("web.provider.searchEngineLabel")}
               value={searchEngine()}
-              disabled={act.busy()}
+              disabled={pending()}
               options={WebSearchEngineValues.map((engine) => ({
                 value: engine,
                 label: t(`web.provider.searchEngine.${engine}`),
@@ -581,7 +556,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
                       ? ""
                       : (base().webSearch?.baseUrl ?? "")
                 }
-                disabled={act.busy()}
+                disabled={pending()}
                 onInput={(val) => setSearchBaseUrl(val)}
                 onCommit={commit}
               />
@@ -590,16 +565,7 @@ function ModelsPolicyForm(props: { initial: ProviderStatus }) {
         </If>
       </SettingsGroup>
 
-      <If when={error()}>
-        {(why) => (
-          <View class="flex-row items-center gap-1.5 self-start rounded-md bg-bad-soft px-2.5 py-1">
-            <Icon name="cross" size={12} />
-            <Text testID="provider-error" role="alert" class="min-w-0 text-xs font-medium text-berry">
-              {why()}
-            </Text>
-          </View>
-        )}
-      </If>
+      <ProviderErrorPill error={error()} />
     </View>
   );
 }

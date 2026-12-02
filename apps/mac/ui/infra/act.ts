@@ -13,8 +13,13 @@ export function setDefaultActReporter(reporter: (reason: string) => void): void 
   defaultReporter = reporter;
 }
 
+/** Reports an action refusal through the installed host reporter. */
+export function reportActRefusal(reason: string): void {
+  defaultReporter(reason);
+}
+
 /** `say` tells a refusal; defaults to the installed host reporter unless a caller supplies its own. */
-export function createAct(say: (reason: string) => void = (reason) => defaultReporter(reason)): Act {
+export function createAct(say: (reason: string) => void = reportActRefusal): Act {
   const registry = useRegistry();
   // A count, not a flag: of two runs at once, the first to end does not clear the other's busy.
   const [running, setRunning] = createSignal(0);

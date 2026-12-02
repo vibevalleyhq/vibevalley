@@ -22,7 +22,7 @@ import { Qr } from "../../design/Qr";
 import { Segmented } from "../../design/Segmented";
 import { SkeletonLines } from "../../design/Skeleton";
 import { Tag } from "../../design/Tag";
-import { createAct } from "../../infra/act";
+import { createAction, createForm } from "../../infra/action";
 import { api, reasonOf } from "../../infra/api";
 import { shortMomentText } from "../../infra/base/format";
 import { useTimeout } from "../../infra/base/timer";
@@ -38,89 +38,114 @@ const DEFAULT_CONNECTION: DesktopConnectionSnapshot = {
   restartRequired: false,
 };
 
+function UrlPill(props: { readonly url: string; readonly testID: string }) {
+  return (
+    <View class="max-w-full flex-row items-center gap-1.5 rounded-sm bg-page px-2 py-0.5">
+      <Icon name="link" size={12} tone="muted" />
+      <Text testID={props.testID} class="min-w-0 select-text truncate font-mono text-xs tabular-nums text-ink">
+        {props.url}
+      </Text>
+    </View>
+  );
+}
+
+function IpPill(props: { readonly ip: string; readonly testID: string }) {
+  return (
+    <View testID={props.testID} class="rounded-sm bg-page px-2 py-0.5">
+      <Text class="select-text font-mono text-xs tabular-nums text-ink">{props.ip}</Text>
+    </View>
+  );
+}
+
 function ControlPlaneConnectionSection() {
   const conn = signal<DesktopConnectionSnapshot>(DEFAULT_CONNECTION);
   const editing = signal(false);
-  const method = signal<AuthMethod>("pair");
-  const urlDraft = signal("");
-  const codeDraft = signal("");
-  const tokenDraft = signal("");
-  const labelDraft = signal("");
-  const errorText = signal<string | undefined>(undefined);
 
-  let alive = true;
-  const act = createAct((msg) => {
-    if (alive) errorText.set(msg);
-  });
-  const busy = act.busy;
-
-  const refreshConnection = async () => {
-    try {
-      const snapshot = await api.host.connectionState();
-      if (alive) conn.set(snapshot);
-    } catch (err) {
-      if (!alive) return;
-      if (err instanceof VibeValleyApiError && (err.bizCode === BizCode.RouteNotFound || err.bizCode === BizCode.ServiceUnavailable)) return;
-      errorText.set(reasonOf(err));
-    }
-  };
-
-  onSettled(() => {
-    void refreshConnection();
-    return () => {
-      alive = false;
-    };
-  });
-
-  const openEditor = () => {
-    const current = conn();
-    urlDraft.set(current.configuredUrl ?? current.activeUrl ?? "");
-    labelDraft.set(current.configuredLabel ?? current.activeLabel ?? "");
-    codeDraft.set("");
-    tokenDraft.set("");
-    errorText.set(undefined);
-    editing.set(true);
-  };
-
-  const canSave = computed(() => {
-    if (busy() || urlDraft().trim() === "") return false;
-    return method() === "pair" ? codeDraft().trim() !== "" : tokenDraft().trim() !== "";
-  });
-
-  const onSave = async () => {
-    if (!canSave()) return;
-    errorText.set(undefined);
-    await act.run(async () => {
-      const url = urlDraft().trim();
-      const trimmedLabel = labelDraft().trim();
+  const initialConnection: {
+    readonly method: AuthMethod;
+    readonly url: string;
+    readonly code: string;
+    readonly token: string;
+    readonly label: string;
+  } = { method: "pair", url: "", code: "", token: "", label: "" };
+  const form = createForm({
+    initialValues: initialConnection,
+    submit: async (draft) => {
+      const url = draft.url.trim();
+      const trimmedLabel = draft.label.trim();
       const input: ConnectionSaveRequest =
-        method() === "pair"
+        draft.method === "pair"
           ? {
               url,
-              pairCode: codeDraft().trim(),
+              pairCode: draft.code.trim(),
               ...(trimmedLabel !== "" ? { label: trimmedLabel } : {}),
             }
           : {
               url,
-              token: tokenDraft().trim(),
+              token: draft.token.trim(),
               ...(trimmedLabel !== "" ? { label: trimmedLabel } : {}),
             };
       const snapshot = await api.host.connectionSave(input);
-      if (!alive) return;
       conn.set(snapshot);
-      codeDraft.set("");
-      tokenDraft.set("");
+      form.setField("code", "");
+      form.setField("token", "");
       editing.set(false);
+    },
+  });
+
+  const act = createAction({ onError: () => form.clearError() });
+  const loadConnection = createAction(
+    async () => {
+      try {
+        conn.set(await api.host.connectionState());
+      } catch (err) {
+        if (err instanceof VibeValleyApiError && (err.bizCode === BizCode.RouteNotFound || err.bizCode === BizCode.ServiceUnavailable)) return;
+        throw err;
+      }
+    },
+    { concurrency: "restart" },
+  );
+
+  onSettled(() => {
+    void loadConnection.run();
+  });
+
+  const busy = () => form.pending() || act.pending();
+  const errorText = () => form.error() ?? act.error() ?? loadConnection.error();
+
+  const openEditor = () => {
+    const current = conn();
+    act.clearError();
+    loadConnection.clearError();
+    form.reset({
+      method: form.data().method,
+      url: current.configuredUrl ?? current.activeUrl ?? "",
+      code: "",
+      token: "",
+      label: current.configuredLabel ?? current.activeLabel ?? "",
     });
+    editing.set(true);
+  };
+
+  const canSave = computed(() => {
+    const d = form.data();
+    if (busy() || d.url.trim() === "") return false;
+    return d.method === "pair" ? d.code.trim() !== "" : d.token.trim() !== "";
+  });
+
+  const onSave = async () => {
+    if (!canSave()) return;
+    act.clearError();
+    loadConnection.clearError();
+    await form.run();
   };
 
   const onReset = async () => {
     if (busy()) return;
-    errorText.set(undefined);
+    form.clearError();
+    loadConnection.clearError();
     await act.run(async () => {
-      const snapshot = await api.host.connectionReset();
-      if (!alive) return;
-      conn.set(snapshot);
+      conn.set(await api.host.connectionReset());
       editing.set(false);
     });
   };
@@ -183,16 +208,7 @@ function ControlPlaneConnectionSection() {
 
         <If when={showTargetDetails()}>
           <SettingRow label={t("web.remote.controlPlane.urlLabel")} hint={displayedLabel()} testid="control-plane-target-row" last={!editing()}>
-            <If when={displayedUrl()}>
-              {(url) => (
-                <View class="max-w-full flex-row items-center gap-1.5 rounded-sm bg-page px-2 py-0.5">
-                  <Icon name="link" size={12} tone="muted" />
-                  <Text testID="control-plane-url" class="min-w-0 select-text truncate font-mono text-xs tabular-nums text-ink">
-                    {url()}
-                  </Text>
-                </View>
-              )}
-            </If>
+            <If when={displayedUrl()}>{(url) => <UrlPill testID="control-plane-url" url={url()} />}</If>
             <If when={conn().tokenHint}>
               {(hint) => (
                 <Text testID="control-plane-token-hint" class="font-mono text-xs text-muted">
@@ -209,8 +225,8 @@ function ControlPlaneConnectionSection() {
               <Segmented<AuthMethod>
                 testid="control-plane-method"
                 label={t("web.remote.controlPlane.methodLabel")}
-                value={method()}
-                onChange={(v) => method.set(v)}
+                value={form.data().method}
+                onChange={(v) => form.setField("method", v)}
                 options={[
                   { value: "pair", label: t("web.remote.controlPlane.method.pair"), icon: "devices" },
                   { value: "token", label: t("web.remote.controlPlane.method.token"), icon: "lock" },
@@ -223,23 +239,23 @@ function ControlPlaneConnectionSection() {
                 testID="control-plane-url-input"
                 accessibilityLabel={t("web.remote.controlPlane.urlLabel")}
                 placeholder={t("web.remote.controlPlane.urlPlaceholder")}
-                value={urlDraft()}
+                value={form.data().url}
                 disabled={busy()}
-                onInput={(v) => urlDraft.set(v)}
+                onInput={(v) => form.setField("url", v)}
               />
             </Field>
 
             <If
-              when={method() === "pair"}
+              when={form.data().method === "pair"}
               else={
                 <Field label={t("web.remote.controlPlane.tokenLabel")}>
                   <SecretInput
                     testID="control-plane-token-input"
                     accessibilityLabel={t("web.remote.controlPlane.tokenLabel")}
                     placeholder={t("web.remote.controlPlane.tokenPlaceholder")}
-                    value={tokenDraft()}
+                    value={form.data().token}
                     disabled={busy()}
-                    onInput={(v) => tokenDraft.set(v)}
+                    onInput={(v) => form.setField("token", v)}
                   />
                 </Field>
               }
@@ -249,9 +265,9 @@ function ControlPlaneConnectionSection() {
                   testID="control-plane-code-input"
                   accessibilityLabel={t("web.remote.controlPlane.codeLabel")}
                   placeholder={t("web.remote.controlPlane.codePlaceholder")}
-                  value={codeDraft()}
+                  value={form.data().code}
                   disabled={busy()}
-                  onInput={(v) => codeDraft.set(v)}
+                  onInput={(v) => form.setField("code", v)}
                 />
               </Field>
             </If>
@@ -261,9 +277,9 @@ function ControlPlaneConnectionSection() {
                 testID="control-plane-label-input"
                 accessibilityLabel={t("web.remote.controlPlane.labelField")}
                 placeholder={t("web.remote.controlPlane.labelPlaceholder")}
-                value={labelDraft()}
+                value={form.data().label}
                 disabled={busy()}
-                onInput={(v) => labelDraft.set(v)}
+                onInput={(v) => form.setField("label", v)}
               />
             </Field>
 
@@ -276,7 +292,9 @@ function ControlPlaneConnectionSection() {
                 testID="control-plane-cancel"
                 disabled={busy()}
                 onPress={() => {
-                  errorText.set(undefined);
+                  form.clearError();
+                  act.clearError();
+                  loadConnection.clearError();
                   editing.set(false);
                 }}
               >
@@ -329,14 +347,26 @@ function activeDevicesOf(status: RemoteStatus): readonly RemoteDeviceSummary[] {
 
 export function RemoteAccessPage(props: { embedded?: boolean }) {
   const status = signal<RemoteStatus | undefined>(undefined);
-  const loadError = signal<string | undefined>(undefined);
-  const actionError = signal<string | undefined>(undefined);
+  const clipboardError = signal<string | undefined>(undefined);
   const pair = signal<RemotePairCode | undefined>(undefined);
   const copied = signal(false);
   const revokingId = signal<string | undefined>(undefined);
   const preferredMode = signal<RemoteAccessMode | undefined>(undefined);
   const resetCopied = useTimeout();
-  const act = createAct((reason) => actionError.set(reason));
+  const act = createAction({ onError: () => clipboardError.set(undefined) });
+  const loadStatus = createAction(
+    async (abortSignal) => {
+      const next = await api.remote.status({ signal: abortSignal });
+      status.set(next);
+      if (!next.enabled) {
+        pair.set(undefined);
+        copied.set(false);
+      }
+      return next;
+    },
+    { concurrency: "restart" },
+  );
+  const actionError = () => act.error() ?? clipboardError();
 
   const activeMode = computed((): RemoteAccessMode => {
     const current = status();
@@ -350,41 +380,18 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
     return current?.tailscaleOnline === true ? "tailscale" : "lan";
   });
 
-  let alive = true;
-  let loadSeq = 0;
-
-  const refreshStatus = async () => {
-    const seq = ++loadSeq;
-    loadError.set(undefined);
-    try {
-      const next = await api.remote.status();
-      if (!alive || seq !== loadSeq) return;
-      status.set(next);
-      if (!next.enabled) {
-        pair.set(undefined);
-        copied.set(false);
-      }
-    } catch (error) {
-      if (!alive || seq !== loadSeq) return;
-      loadError.set(reasonOf(error));
-    }
-  };
-
   onSettled(() => {
-    void refreshStatus();
-    return () => {
-      alive = false;
-    };
+    void loadStatus.run();
   });
 
   const onEnable = async () => {
-    actionError.set(undefined);
+    clipboardError.set(undefined);
     const current = status();
     const pref = preferredMode();
     const bindAddr = pref === "lan" ? current?.lanIp : pref === "tailscale" && current?.tailscaleOnline === true ? current.tailscaleIp : undefined;
-    const next = await act.run(() => api.remote.enable(bindAddr !== undefined ? { bindAddr } : {}));
-    if (!alive || !next) return;
-    loadSeq++;
+    const next = await act.run((abortSignal) => api.remote.enable(bindAddr !== undefined ? { bindAddr } : {}, { signal: abortSignal }));
+    if (!next) return;
+    loadStatus.abort();
     status.set(next);
   };
 
@@ -394,29 +401,29 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
     if (current?.enabled !== true) return;
     const targetIp = mode === "lan" ? current.lanIp : current.tailscaleOnline ? current.tailscaleIp : undefined;
     if (targetIp === undefined || (current.listening && current.bindAddr === targetIp)) return;
-    actionError.set(undefined);
-    const next = await act.run(() => api.remote.enable({ bindAddr: targetIp }));
-    if (!alive || !next) return;
-    loadSeq++;
+    clipboardError.set(undefined);
+    const next = await act.run((abortSignal) => api.remote.enable({ bindAddr: targetIp }, { signal: abortSignal }));
+    if (!next) return;
+    loadStatus.abort();
     status.set(next);
     pair.set(undefined);
     copied.set(false);
   };
 
   const onDisable = async () => {
-    actionError.set(undefined);
-    const next = await act.run(() => api.remote.disable());
-    if (!alive || !next) return;
-    loadSeq++;
+    clipboardError.set(undefined);
+    const next = await act.run((abortSignal) => api.remote.disable({ signal: abortSignal }));
+    if (!next) return;
+    loadStatus.abort();
     status.set(next);
     pair.set(undefined);
     copied.set(false);
   };
 
   const onCreatePair = async () => {
-    actionError.set(undefined);
-    const next = await act.run(() => api.remote.pair.create());
-    if (!alive || !next) return;
+    clipboardError.set(undefined);
+    const next = await act.run((abortSignal) => api.remote.pair.create({ signal: abortSignal }));
+    if (!next) return;
     pair.set(next);
     copied.set(false);
   };
@@ -426,27 +433,26 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
     if (!current) return;
     void Clipboard.writeText(current.pairUrl).then(
       () => {
-        if (!alive) return;
         copied.set(true);
-        resetCopied(() => {
-          if (alive) copied.set(false);
-        }, 2000);
+        resetCopied(() => copied.set(false), 2000);
       },
       (error: unknown) => {
-        if (alive) actionError.set(reasonOf(error));
+        clipboardError.set(reasonOf(error));
       },
     );
   };
 
   const onRevoke = async (id: string) => {
-    actionError.set(undefined);
+    clipboardError.set(undefined);
     revokingId.set(id);
     try {
-      const submission = await act.attempt(() => api.remote.device.revoke({ id }));
-      if (!alive || submission.kind !== "accepted") return;
-      await refreshStatus();
+      const revoked = await act.run(async (abortSignal) => {
+        await api.remote.device.revoke({ id }, { signal: abortSignal });
+        return true;
+      });
+      if (revoked === true) await loadStatus.run();
     } finally {
-      if (alive) revokingId.set(undefined);
+      revokingId.set(undefined);
     }
   };
 
@@ -458,7 +464,7 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
         when={status()}
         else={
           <If
-            when={loadError()}
+            when={loadStatus.error()}
             else={
               <SettingsGroup testid="remote-loading" title={t("web.setting.remote.toggleLabel")}>
                 <View class="gap-3 px-4 py-4">
@@ -503,12 +509,12 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
                   <If
                     when={s().enabled}
                     else={
-                      <Button tone="primary" icon="lock" testID="remote-enable" disabled={act.busy()} onPress={() => void onEnable()}>
+                      <Button tone="primary" icon="lock" testID="remote-enable" disabled={act.pending()} onPress={() => void onEnable()}>
                         {t("web.remote.toggle.enable")}
                       </Button>
                     }
                   >
-                    <Button tone="plain" icon="lock" testID="remote-disable" disabled={act.busy()} onPress={() => void onDisable()}>
+                    <Button tone="plain" icon="lock" testID="remote-disable" disabled={act.pending()} onPress={() => void onDisable()}>
                       {t("web.remote.toggle.disable")}
                     </Button>
                   </If>
@@ -526,8 +532,8 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
                       value={activeMode()}
                       onChange={(v) => void onSelectMode(v)}
                       options={[
-                        { value: "lan", label: t("web.remote.mode.lan"), icon: "web", disabled: act.busy() },
-                        { value: "tailscale", label: t("web.remote.mode.tailscale"), icon: "link", disabled: act.busy() },
+                        { value: "lan", label: t("web.remote.mode.lan"), icon: "web", disabled: act.pending() },
+                        { value: "tailscale", label: t("web.remote.mode.tailscale"), icon: "link", disabled: act.pending() },
                       ]}
                     />
                   </SettingRow>
@@ -541,13 +547,7 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
                       label={s().lanIp !== undefined ? (lanActive() ? t("web.remote.lan.active") : t("web.remote.lan.ready")) : t("web.remote.lan.unavailable")}
                     />
                   </View>
-                  <If when={s().lanIp}>
-                    {(ip) => (
-                      <View testID="remote-lan-ip" class="rounded-sm bg-page px-2 py-0.5">
-                        <Text class="select-text font-mono text-xs tabular-nums text-ink">{ip()}</Text>
-                      </View>
-                    )}
-                  </If>
+                  <If when={s().lanIp}>{(ip) => <IpPill testID="remote-lan-ip" ip={ip()} />}</If>
                 </SettingRow>
 
                 <SettingRow label={t("web.remote.tailscale.ip")} hint={tailscaleHint()} testid="remote-tailscale-row" last={!liveUrl()}>
@@ -558,24 +558,13 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
                       label={s().tailscaleOnline ? t("web.remote.tailscale.online") : t("web.remote.tailscale.offline")}
                     />
                   </View>
-                  <If when={s().tailscaleIp}>
-                    {(ip) => (
-                      <View testID="remote-tailscale-ip" class="rounded-sm bg-page px-2 py-0.5">
-                        <Text class="select-text font-mono text-xs tabular-nums text-ink">{ip()}</Text>
-                      </View>
-                    )}
-                  </If>
+                  <If when={s().tailscaleIp}>{(ip) => <IpPill testID="remote-tailscale-ip" ip={ip()} />}</If>
                 </SettingRow>
 
                 <If when={liveUrl()}>
                   {(url) => (
                     <SettingRow label={t("web.remote.tailscale.url")} testid="remote-url-row" last>
-                      <View class="max-w-full flex-row items-center gap-1.5 rounded-sm bg-page px-2 py-0.5">
-                        <Icon name="link" size={12} tone="muted" />
-                        <Text testID="remote-access-url" class="min-w-0 select-text truncate font-mono text-xs tabular-nums text-ink">
-                          {url()}
-                        </Text>
-                      </View>
+                      <UrlPill testID="remote-access-url" url={url()} />
                     </SettingRow>
                   )}
                 </If>
@@ -588,7 +577,7 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
                       tone="primary"
                       icon={pair() ? "refresh" : "devices"}
                       testID="remote-pair-create"
-                      disabled={act.busy()}
+                      disabled={act.pending()}
                       onPress={() => void onCreatePair()}
                     >
                       {t("web.remote.pair.action")}
@@ -658,7 +647,7 @@ export function RemoteAccessPage(props: { embedded?: boolean }) {
                           size="compact"
                           icon="delete"
                           testID={`remote-device-revoke-${device().id}`}
-                          disabled={act.busy() || revokingId() === device().id}
+                          disabled={act.pending() || revokingId() === device().id}
                           onPress={() => void onRevoke(device().id)}
                         >
                           {t("web.remote.devices.revoke")}

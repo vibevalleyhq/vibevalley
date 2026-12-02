@@ -1,23 +1,27 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
 import { Icon } from "../design/Icon";
 import type { MobileLayout } from "../design/layout";
 import { FieldInput, PillButton, SafeScreen, SectionCard } from "../design/ui";
+import { createForm } from "../infra/action";
 import { defaultDeviceName, type RemoteSession } from "../infra/session";
 
 export function PairScreen(props: { readonly session: RemoteSession; readonly layout: () => MobileLayout }) {
-  const serverUrl = signal("");
-  const pairCode = signal("");
-  const deviceName = signal(defaultDeviceName());
+  const form = createForm({
+    initialValues: { serverUrl: "", pairCode: "", deviceName: defaultDeviceName() },
+    submit: (values) => props.session.pair(values.serverUrl, values.pairCode, values.deviceName),
+  });
   const isDual = computed(() => props.layout().mode === "dual_pane");
-  const canSubmit = computed(() => !props.session.pairing());
-  const submitLabel = computed(() => (props.session.pairing() ? t("web.remote.mobile.pairing") : t("web.remote.mobile.pairAction")));
+  const busy = computed(() => form.pending() || props.session.pairing());
+  const canSubmit = computed(() => !busy());
+  const submitLabel = computed(() => (busy() ? t("web.remote.mobile.pairing") : t("web.remote.mobile.pairAction")));
+  const errorText = computed(() => props.session.pairError() ?? form.error());
 
   const submit = () => {
-    if (props.session.pairing()) return;
-    void props.session.pair(serverUrl(), pairCode(), deviceName());
+    if (busy()) return;
+    void form.run();
   };
 
   const formCard = () => (
@@ -26,29 +30,29 @@ export function PairScreen(props: { readonly session: RemoteSession; readonly la
         testID="pair-url-input"
         label={t("web.remote.mobile.urlLabel")}
         placeholder="http://192.168.1.x:8890"
-        value={serverUrl()}
-        onInput={(v) => serverUrl.set(v)}
-        disabled={props.session.pairing()}
+        value={form.data().serverUrl}
+        onInput={(v) => form.setField("serverUrl", v)}
+        disabled={busy()}
       />
       <FieldInput
         testID="pair-code-input"
         label={t("web.remote.mobile.codeLabel")}
         placeholder="ABCD12"
-        value={pairCode()}
-        onInput={(v) => pairCode.set(v)}
-        disabled={props.session.pairing()}
+        value={form.data().pairCode}
+        onInput={(v) => form.setField("pairCode", v)}
+        disabled={busy()}
       />
       <FieldInput
         testID="pair-device-input"
         label={t("web.remote.mobile.deviceNameLabel")}
         placeholder={defaultDeviceName()}
-        value={deviceName()}
-        onInput={(v) => deviceName.set(v)}
+        value={form.data().deviceName}
+        onInput={(v) => form.setField("deviceName", v)}
         onSubmit={() => submit()}
-        disabled={props.session.pairing()}
+        disabled={busy()}
       />
 
-      <If when={props.session.pairError()}>
+      <If when={errorText()}>
         {(error) => (
           <View testID="pair-error" class="flex-row items-center gap-2 rounded-lg border border-berry bg-bad-soft px-3 py-2.5">
             <Icon name="warn" size={16} tone="berry" />

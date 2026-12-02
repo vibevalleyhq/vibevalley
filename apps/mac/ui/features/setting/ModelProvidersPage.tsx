@@ -1,7 +1,7 @@
 import { computed, Image, signal, Text, untracked, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
-import type { ModelCapability, ProviderConnection, ProviderConnectionUpdate, ProviderStatus, ProviderUpdate } from "@vibevalley/protocol";
+import type { ModelCapability, ProviderConnection, ProviderConnectionUpdate, ProviderStatus } from "@vibevalley/protocol";
 
 import { providerLogoUrl, useAssetsDir } from "../../design/art";
 import { Button } from "../../design/Button";
@@ -16,12 +16,10 @@ import { Tag, type TagTone } from "../../design/Tag";
 import { TextLink } from "../../design/TextLink";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
-import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
-import { same } from "../../infra/base/same";
-import { providerQuery, ready, settingsQuery, useQuery, useQueryClient } from "../../infra/query";
+import { providerQuery, ready, useQuery } from "../../infra/query";
 import { useVdpNode } from "../../infra/vdpProbe";
-import { editableProviderUpdate, PROVIDER_CATALOG, type ProviderVendorMeta } from "../provider";
+import { createProviderDraft, PROVIDER_CATALOG, ProviderErrorPill, type ProviderVendorMeta } from "../provider";
 import { SettingsReadiness } from "./SettingsReadiness";
 
 const CAP_TONES: Record<ModelCapability, TagTone> = {
@@ -141,25 +139,12 @@ export function ModelProvidersPage(props: { embedded?: boolean }) {
 }
 
 function ProvidersForm(props: { initial: ProviderStatus }) {
-  const start = untracked(() => props.initial);
-  const base = signal(start);
-  const draft = signal<ProviderUpdate>(editableProviderUpdate(start));
+  const provider = createProviderDraft(untracked(() => props.initial));
+  const { base, draft, dirty, pending, error, setDraft, accept, reset, runAction, invalidateSettings } = provider;
   const verifying = signal<string | undefined>(undefined);
   const baseUrlOpen = signal<Record<string, boolean>>({});
   const expanded = signal<ReadonlySet<string>>(new Set());
-  const error = signal<string | undefined>(undefined);
   const assetsDir = useAssetsDir();
-  const client = useQueryClient();
-  const act = createAct((why) => error.set(why));
-
-  const dirty = computed(() => !same(draft(), editableProviderUpdate(base())));
-
-  const accept = (status: ProviderStatus) => {
-    base.set(status);
-    draft.set(editableProviderUpdate(status));
-    error.set(undefined);
-    client.setData(providerQuery(), () => ({ value: status }));
-  };
 
   const savedFor = (id: string) => base().connections.find((c) => c.id === id);
   const draftFor = (id: string) => draft().connections.find((c) => c.id === id);
@@ -169,8 +154,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
     const existing = current.connections.find((c) => c.id === rowId);
     const nextConn = existing ? { ...existing, ...patch } : { ...defaultConnectionDraft(rowId, vendor), ...patch };
     const connections = existing ? current.connections.map((c) => (c.id === rowId ? nextConn : c)) : [...current.connections, nextConn];
-    draft.set({ ...current, connections });
-    error.set(undefined);
+    setDraft({ ...current, connections });
   };
 
   const keepKey = (rowId: string, isExtra: boolean) => {
@@ -184,8 +168,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
       !isExtra && !saved && rest.baseUrl === undefined
         ? current.connections.filter((c) => c.id !== rowId)
         : current.connections.map((c) => (c.id === rowId ? rest : c));
-    draft.set({ ...current, connections });
-    error.set(undefined);
+    setDraft({ ...current, connections });
   };
 
   const setBaseUrl = (rowId: string, vendor: ProviderVendorMeta, raw: string) => {
@@ -198,7 +181,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
         upsertDraft(rowId, vendor, { baseUrl: null });
       } else if (existing) {
         const { baseUrl: _baseUrl, ...rest } = existing;
-        draft.set({
+        setDraft({
           ...current,
           connections: current.connections.map((c) => (c.id === rowId ? rest : c)),
         });
@@ -217,19 +200,17 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
     }
     const newId = `${vendor.adapter}-${nextIndex}`;
     const nextConn = defaultConnectionDraft(newId, vendor, `${vendor.name} #${nextIndex}`);
-    draft.set({ ...current, connections: [...current.connections, nextConn] });
+    setDraft({ ...current, connections: [...current.connections, nextConn] });
     baseUrlOpen.set({ ...baseUrlOpen(), [newId]: true });
-    error.set(undefined);
   };
 
   const removeConnection = (rowId: string) => {
     const current = draft();
-    draft.set({ ...current, connections: current.connections.filter((c) => c.id !== rowId) });
-    error.set(undefined);
+    setDraft({ ...current, connections: current.connections.filter((c) => c.id !== rowId) });
   };
 
-  const persistAndAutoVerify = async (targetIds: readonly string[]) => {
-    const saved = await api.provider.update(draft());
+  const persistAndAutoVerify = async (targetIds: readonly string[], abortSignal: AbortSignal) => {
+    const saved = await api.provider.update(draft(), { signal: abortSignal });
     accept(saved);
     let latest = saved;
     for (const id of targetIds) {
@@ -237,13 +218,14 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
       if (!conn || !conn.enabled || conn.key.source === null) continue;
       verifying.set(conn.id);
       try {
-        latest = await api.provider.verify({ connection: conn.id, revision: latest.revision });
+        // Sequential per connection: each verification advances `latest.revision`.
+        latest = await api.provider.verify({ connection: conn.id, revision: latest.revision }, { signal: abortSignal });
         accept(latest);
       } finally {
         verifying.set(undefined);
       }
     }
-    await client.invalidate({ key: settingsQuery().key });
+    await invalidateSettings();
     return latest;
   };
 
@@ -251,8 +233,8 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
     const changedKeys = draft()
       .connections.filter((c) => typeof c.key === "string" && c.key.trim() !== "")
       .map((c) => c.id);
-    return act.run(async () => {
-      await persistAndAutoVerify(changedKeys);
+    return runAction(async (abortSignal) => {
+      await persistAndAutoVerify(changedKeys, abortSignal);
       toast(t("web.setting.keys.saved"));
     });
   };
@@ -267,15 +249,15 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
         entry.name !== saved?.name ||
         entry.enabled !== saved?.enabled ||
         saved === undefined);
-    return act.run(async () => {
+    return runAction(async (abortSignal) => {
       if (dirty() || hasPendingChange) {
-        await persistAndAutoVerify([rowId]);
+        await persistAndAutoVerify([rowId], abortSignal);
       } else if (saved) {
         verifying.set(saved.id);
         try {
-          const verified = await api.provider.verify({ connection: saved.id, revision: base().revision });
+          const verified = await api.provider.verify({ connection: saved.id, revision: base().revision }, { signal: abortSignal });
           accept(verified);
-          await client.invalidate({ key: settingsQuery().key });
+          await invalidateSettings();
         } finally {
           verifying.set(undefined);
         }
@@ -320,7 +302,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
           const isKeyRemoving = () => entry()?.key === null;
           const hasDraftKey = () => typeof entry()?.key === "string" && entry()!.key!.trim() !== "";
           const hasSavedKey = () => saved()?.key.source !== null && saved()?.key.source !== undefined;
-          const canVerify = () => !act.busy() && (hasDraftKey() || (hasSavedKey() && !isKeyRemoving() && entry()?.enabled !== false));
+          const canVerify = () => !pending() && (hasDraftKey() || (hasSavedKey() && !isKeyRemoving() && entry()?.enabled !== false));
           const showBaseUrl = () => (baseUrlOpen()[rowId()] ?? false) || Boolean(entry()?.baseUrl ?? saved()?.baseUrl);
           const showConnectionName = () => isExtra() || showBaseUrl();
           const verifyLabel = () =>
@@ -354,7 +336,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
                       label={t("web.provider.enabled")}
                       testid={`provider-enabled-${rowId()}`}
                       checked={entry()?.enabled ?? saved()?.enabled ?? true}
-                      disabled={act.busy()}
+                      disabled={pending()}
                       onChange={(enabled) => upsertDraft(rowId(), vendor(), { enabled })}
                     />
                   </If>
@@ -364,7 +346,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
                       tone="quiet"
                       icon="add"
                       testID={`provider-add-${vendor().adapter}`}
-                      disabled={act.busy()}
+                      disabled={pending()}
                       onPress={() => addConnection(vendor())}
                     >
                       {t("web.provider.addConnection")}
@@ -399,7 +381,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
                       accessibilityLabel={t("web.provider.connectionName")}
                       placeholder={t("web.provider.connectionNamePlaceholder")}
                       value={entry()?.name ?? saved()?.name ?? vendor().name}
-                      disabled={act.busy()}
+                      disabled={pending()}
                       onInput={(name) => upsertDraft(rowId(), vendor(), { name })}
                     />
                   </View>
@@ -426,7 +408,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
                     icon="refresh"
                     disabled={!canVerify()}
                     tooltip={
-                      <If when={!act.busy() && !hasDraftKey() && !hasSavedKey()}>
+                      <If when={!pending() && !hasDraftKey() && !hasSavedKey()}>
                         <Bubble text={t("web.provider.verifyNeedsKey")} />
                       </If>
                     }
@@ -451,7 +433,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
                       class="font-mono"
                       placeholder={t("web.provider.baseUrlPlaceholder", { url: vendor().defaultBaseUrl })}
                       value={typeof entry()?.baseUrl === "string" ? entry()!.baseUrl! : entry()?.baseUrl === null ? "" : (saved()?.baseUrl ?? "")}
-                      disabled={act.busy()}
+                      disabled={pending()}
                       onInput={(v) => setBaseUrl(rowId(), vendor(), v)}
                     />
                   </View>
@@ -530,24 +512,7 @@ function ProvidersForm(props: { initial: ProviderStatus }) {
         </SettingsGroup>
       </If>
 
-      <SaveBar
-        dirty={dirty()}
-        busy={act.busy()}
-        onSave={() => void saveAll()}
-        onUndo={() => accept(base())}
-        left={
-          <If when={error()}>
-            {(why) => (
-              <View class="flex-row items-center gap-1.5 self-start rounded-md bg-bad-soft px-2.5 py-1">
-                <Icon name="cross" size={12} />
-                <Text testID="provider-error" role="alert" class="min-w-0 text-xs font-medium text-berry">
-                  {why()}
-                </Text>
-              </View>
-            )}
-          </If>
-        }
-      />
+      <SaveBar dirty={dirty()} busy={pending()} onSave={() => void saveAll()} onUndo={reset} left={<ProviderErrorPill error={error()} />} />
     </View>
   );
 }

@@ -5,8 +5,9 @@ import type { InboxItem, SessionPermissionDecision } from "@vibevalley/protocol"
 
 import type { MobileLayout } from "../design/layout";
 import { EmptyPanel, FieldInput, MarkdownText, PillButton, SectionCard, SplitPane, StatusTag, TopBar, type TagTone } from "../design/ui";
+import { createAction } from "../infra/action";
 import { createMobileIssueStatusIntents } from "../infra/intent";
-import { errorMessage, hapticImpact, hapticNotification, type PendingInteractionItem, type PendingPermissionItem, type RemoteSession } from "../infra/session";
+import { hapticImpact, hapticNotification, type PendingInteractionItem, type PendingPermissionItem, type RemoteSession } from "../infra/session";
 
 type InboxEntry =
   | { readonly kind: "permission"; readonly key: string; readonly item: PendingPermissionItem }
@@ -72,11 +73,13 @@ export function InboxTab(props: {
   readonly onSelectKey: (key: string | undefined) => void;
   readonly onNavigateTarget: (target: InboxItem["target"]) => void;
 }) {
-  const busyKey = signal<string | undefined>(undefined);
+  const activeKey = signal<string | undefined>(undefined);
   const answerDrafts = signal<Readonly<Record<string, string>>>({});
   const rejectOpenId = signal<string | undefined>(undefined);
   const rejectDrafts = signal<Readonly<Record<string, string>>>({});
-  const actionError = signal<string | undefined>(undefined);
+  const act = createAction({ onError: () => hapticNotification("error") });
+  const busyKey = computed(() => (act.pending() ? activeKey() : undefined));
+  const actionError = () => act.error();
   const statusIntents = createMobileIssueStatusIntents(() => props.session);
   let userPicked = false;
 
@@ -142,114 +145,58 @@ export function InboxTab(props: {
     }
   };
 
-  const acceptReview = async (itemId: string, issueId: string) => {
-    const key = `review:${itemId}`;
-    if (untracked(busyKey) === key) return;
-    busyKey.set(key);
-    actionError.set(undefined);
+  const runKeyed = async (key: string, fn: (abortSignal: AbortSignal) => Promise<void>) => {
+    if (act.pending()) return;
+    activeKey.set(key);
     try {
-      const end = await statusIntents.send({ id: issueId, status: "done" }).done;
-      if (end?.phase === "failed") {
-        statusIntents.drop(end.key);
-        actionError.set(end.fault.reason);
-        hapticNotification("error");
-        return;
-      }
-      if (untracked(rejectOpenId) === itemId) rejectOpenId.set(undefined);
-      hapticNotification("success");
-    } catch (err: unknown) {
-      actionError.set(errorMessage(err));
-      hapticNotification("error");
+      await act.run(fn);
     } finally {
-      busyKey.set(undefined);
+      activeKey.set(undefined);
     }
   };
+
+  const runIssueStatus = async (key: string, issueId: string, status: "done" | "todo", onOk: () => void) => {
+    await runKeyed(key, async () => {
+      const end = await statusIntents.send({ id: issueId, status }).done;
+      if (end?.phase === "failed") {
+        statusIntents.drop(end.key);
+        throw new Error(end.fault.reason);
+      }
+      onOk();
+    });
+  };
+
+  const acceptReview = (itemId: string, issueId: string) =>
+    runIssueStatus(`review:${itemId}`, issueId, "done", () => {
+      if (untracked(rejectOpenId) === itemId) rejectOpenId.set(undefined);
+      hapticNotification("success");
+    });
 
   const submitRejectReview = async (itemId: string, issueId: string) => {
     const text = (untracked(rejectDrafts)[itemId] ?? "").trim();
-    const key = `review:${itemId}`;
-    if (text === "" || untracked(busyKey) === key) return;
-    busyKey.set(key);
-    actionError.set(undefined);
-    try {
-      await props.session.api.issue.review({
-        id: issueId,
-        pass: false,
-        text,
-      });
+    if (text === "") return;
+    await runKeyed(`review:${itemId}`, async (abortSignal) => {
+      await props.session.api.issue.review({ id: issueId, pass: false, text }, { signal: abortSignal });
       setRejectDraft(itemId, "");
       rejectOpenId.set(undefined);
       hapticNotification("warning");
-    } catch (err: unknown) {
-      actionError.set(errorMessage(err));
-      hapticNotification("error");
-    } finally {
-      busyKey.set(undefined);
-    }
+    });
   };
 
-  const retryOrResumeIssue = async (itemId: string, issueId: string) => {
-    const key = `retry:${itemId}`;
-    if (untracked(busyKey) === key) return;
-    busyKey.set(key);
-    actionError.set(undefined);
-    try {
-      const end = await statusIntents.send({ id: issueId, status: "todo" }).done;
-      if (end?.phase === "failed") {
-        statusIntents.drop(end.key);
-        actionError.set(end.fault.reason);
-        hapticNotification("error");
-        return;
-      }
-      hapticImpact("light");
-    } catch (err: unknown) {
-      actionError.set(errorMessage(err));
-      hapticNotification("error");
-    } finally {
-      busyKey.set(undefined);
-    }
-  };
+  const retryOrResumeIssue = (itemId: string, issueId: string) => runIssueStatus(`retry:${itemId}`, issueId, "todo", () => hapticImpact("light"));
 
-  const respondPermission = async (sessionId: string, requestId: string, decision: SessionPermissionDecision) => {
-    const key = `perm:${requestId}`;
-    if (untracked(busyKey) === key) return;
-    busyKey.set(key);
-    actionError.set(undefined);
-    try {
-      await props.session.respondPermission({
-        id: sessionId,
-        requestId,
-        decision,
-      });
+  const respondPermission = (sessionId: string, requestId: string, decision: SessionPermissionDecision) =>
+    runKeyed(`perm:${requestId}`, async () => {
+      await props.session.respondPermission({ id: sessionId, requestId, decision });
       hapticNotification(decision === "deny" ? "warning" : "success");
-    } catch (err: unknown) {
-      actionError.set(errorMessage(err));
-      hapticNotification("error");
-    } finally {
-      busyKey.set(undefined);
-    }
-  };
+    });
 
-  const respondInteraction = async (sessionId: string, requestId: string, payload: { readonly optionId?: string; readonly text?: string }) => {
-    const key = `inter:${requestId}`;
-    if (untracked(busyKey) === key) return;
-    busyKey.set(key);
-    actionError.set(undefined);
-    try {
-      await props.session.respondInteraction({
-        id: sessionId,
-        requestId,
-        ...payload,
-      });
+  const respondInteraction = (sessionId: string, requestId: string, payload: { readonly optionId?: string; readonly text?: string }) =>
+    runKeyed(`inter:${requestId}`, async () => {
+      await props.session.respondInteraction({ id: sessionId, requestId, ...payload });
       setDraft(requestId, "");
       hapticImpact("light");
-    } catch (err: unknown) {
-      actionError.set(errorMessage(err));
-      hapticNotification("error");
-    } finally {
-      busyKey.set(undefined);
-    }
-  };
+    });
 
   const renderPermissionCard = (entry: () => PendingPermissionItem) => {
     const req = computed(() => entry().request);

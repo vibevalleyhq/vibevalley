@@ -1,4 +1,4 @@
-import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type JSX } from "nsh";
 import { Input } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
@@ -34,6 +34,7 @@ import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
+import { createAction } from "../../../infra/action";
 import { api, reasonOf } from "../../../infra/api";
 import { currentHost } from "../../../infra/host";
 import { ready, useQuery, useQueryClient } from "../../../infra/query";
@@ -75,6 +76,89 @@ function sandboxHtmlForPreview(entry: string, title?: string): string {
 }
 
 const statusLabel = (status: IssueStatus): string => t(`shared.status.${status}`);
+
+function BlockEditPopover(props: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly testID: string;
+  readonly label?: string | undefined;
+  readonly icon?: "edit" | "filter" | undefined;
+  readonly framedTrigger?: boolean | undefined;
+  readonly popupClass?: string | undefined;
+  readonly children: JSX.Element;
+}) {
+  const label = () => props.label ?? t("web.note.doc.blockEdit");
+  return (
+    <Popover
+      open={props.open}
+      onOpenChange={(e) => props.onOpenChange(e.open)}
+      placement="bottom"
+      align="end"
+      offset={6}
+      popupClass={props.popupClass ?? "w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"}
+      trigger={
+        <View
+          role="button"
+          testID={props.testID}
+          accessibilityLabel={label()}
+          tooltip={<Bubble text={label()} />}
+          class={
+            props.framedTrigger === true
+              ? "rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover"
+              : "rounded-xs border border-transparent p-1 hover:bg-hover"
+          }
+        >
+          <Icon name={props.icon ?? "edit"} size={13} tone="muted" />
+        </View>
+      }
+    >
+      {props.children}
+    </Popover>
+  );
+}
+
+function CompareSideStage(props: {
+  readonly scopeId: string;
+  readonly label: string;
+  readonly labelToneClass: string;
+  readonly src: string;
+  readonly emptyText: string;
+  readonly annotations: readonly MediaAnnotation[];
+  readonly selectedAnnotationId?: string | undefined;
+  readonly issues?: readonly Issue[] | undefined;
+  readonly resolvedSrc: string | undefined;
+  readonly onSelectAnnotation: (annId: string | undefined) => void;
+  readonly onChangeAnnotations: (next: readonly MediaAnnotation[]) => void;
+  readonly onOpenLightbox?: ((pic: Picture) => void) | undefined;
+  readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
+  readonly onCreateIssue?: ((ann: MediaAnnotation) => Promise<IssueId | undefined> | undefined) | undefined;
+  readonly onJumpToBaseRow?: ((rowId: string, annId: string) => void) | undefined;
+}) {
+  return (
+    <View class="min-w-0 flex-1 gap-1 rounded-md border border-line bg-page p-2">
+      <Text class={`text-2xs font-semibold ${props.labelToneClass}`}>{props.label}</Text>
+      <If when={props.src.trim().length > 0} else={<Text class="text-2xs text-faint">{props.emptyText}</Text>}>
+        <MediaAnnotationStage
+          scopeId={props.scopeId}
+          src={props.src}
+          caption={props.label}
+          annotations={props.annotations}
+          stageClass="h-40"
+          selectedAnnotationId={props.selectedAnnotationId}
+          issues={props.issues}
+          onSelectAnnotation={props.onSelectAnnotation}
+          onChangeAnnotations={props.onChangeAnnotations}
+          onOpenLightbox={
+            props.onOpenLightbox ? () => props.onOpenLightbox?.({ src: props.resolvedSrc ?? props.src, name: props.label || props.src }) : undefined
+          }
+          onOpenIssue={props.onOpenIssue}
+          onCreateIssue={props.onCreateIssue}
+          onJumpToBaseRow={props.onJumpToBaseRow}
+        />
+      </If>
+    </View>
+  );
+}
 
 export function CompareBlockView(props: {
   readonly block: CompareBlockData;
@@ -122,25 +206,7 @@ export function CompareBlockView(props: {
             { value: "focus", label: t("web.base.compare.after") },
           ]}
         />
-        <Popover
-          open={editing()}
-          onOpenChange={(e) => editing.set(e.open)}
-          placement="bottom"
-          align="end"
-          offset={6}
-          popupClass="w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
-          trigger={
-            <View
-              role="button"
-              testID={`doc-compare-edit-${props.block.id}`}
-              accessibilityLabel={t("web.note.doc.blockEdit")}
-              tooltip={<Bubble text={t("web.note.doc.blockEdit")} />}
-              class="rounded-xs p-1 hover:bg-hover"
-            >
-              <Icon name="edit" size={13} tone="muted" />
-            </View>
-          }
-        >
+        <BlockEditPopover open={editing()} onOpenChange={(open) => editing.set(open)} testID={`doc-compare-edit-${props.block.id}`}>
           <TextInput
             value={props.block.title ?? ""}
             placeholder={t("web.note.doc.titleOptional")}
@@ -178,67 +244,45 @@ export function CompareBlockView(props: {
               onInput={(v) => props.onUpdate({ ...props.block, afterAsset: v })}
             />
           </View>
-        </Popover>
+        </BlockEditPopover>
       </View>
       <View class="flex-row gap-2">
         <If when={mode() === "side"}>
-          <View class="min-w-0 flex-1 gap-1 rounded-md border border-line bg-page p-2">
-            <Text class="text-2xs font-semibold text-muted">{props.block.beforeLabel || t("web.base.compare.before")}</Text>
-            <If when={props.block.beforeAsset.trim().length > 0} else={<Text class="text-2xs text-faint">{t("web.note.doc.noBeforeAsset")}</Text>}>
-              <MediaAnnotationStage
-                scopeId={`${props.block.id}-before`}
-                src={props.block.beforeAsset}
-                caption={props.block.beforeLabel}
-                annotations={beforeAnnotations()}
-                stageClass="h-40"
-                selectedAnnotationId={props.selectedAnnotationId}
-                issues={props.issues}
-                onSelectAnnotation={handleSelect}
-                onChangeAnnotations={(next) => updateSideAnnotations("before", next)}
-                onOpenLightbox={
-                  props.onOpenLightbox
-                    ? () =>
-                        props.onOpenLightbox?.({
-                          src: resolvedBefore() ?? props.block.beforeAsset,
-                          name: props.block.beforeLabel || props.block.beforeAsset,
-                        })
-                    : undefined
-                }
-                onOpenIssue={props.onOpenIssue}
-                onCreateIssue={props.onCreateIssueFromAnnotation ? (ann) => props.onCreateIssueFromAnnotation?.(ann, props.block.id) : undefined}
-                onJumpToBaseRow={props.onJumpToBaseRow}
-              />
-            </If>
-          </View>
+          <CompareSideStage
+            scopeId={`${props.block.id}-before`}
+            label={props.block.beforeLabel || t("web.base.compare.before")}
+            labelToneClass="text-muted"
+            src={props.block.beforeAsset}
+            emptyText={t("web.note.doc.noBeforeAsset")}
+            annotations={beforeAnnotations()}
+            selectedAnnotationId={props.selectedAnnotationId}
+            issues={props.issues}
+            resolvedSrc={resolvedBefore()}
+            onSelectAnnotation={handleSelect}
+            onChangeAnnotations={(next) => updateSideAnnotations("before", next)}
+            onOpenLightbox={props.onOpenLightbox}
+            onOpenIssue={props.onOpenIssue}
+            onCreateIssue={props.onCreateIssueFromAnnotation ? (ann) => props.onCreateIssueFromAnnotation?.(ann, props.block.id) : undefined}
+            onJumpToBaseRow={props.onJumpToBaseRow}
+          />
         </If>
-        <View class="min-w-0 flex-1 gap-1 rounded-md border border-line bg-page p-2">
-          <Text class="text-2xs font-semibold text-ok-ink">{props.block.afterLabel || t("web.base.compare.after")}</Text>
-          <If when={props.block.afterAsset.trim().length > 0} else={<Text class="text-2xs text-faint">{t("web.note.doc.noAfterAsset")}</Text>}>
-            <MediaAnnotationStage
-              scopeId={`${props.block.id}-after`}
-              src={props.block.afterAsset}
-              caption={props.block.afterLabel}
-              annotations={afterAnnotations()}
-              stageClass="h-40"
-              selectedAnnotationId={props.selectedAnnotationId}
-              issues={props.issues}
-              onSelectAnnotation={handleSelect}
-              onChangeAnnotations={(next) => updateSideAnnotations("after", next)}
-              onOpenLightbox={
-                props.onOpenLightbox
-                  ? () =>
-                      props.onOpenLightbox?.({
-                        src: resolvedAfter() ?? props.block.afterAsset,
-                        name: props.block.afterLabel || props.block.afterAsset,
-                      })
-                  : undefined
-              }
-              onOpenIssue={props.onOpenIssue}
-              onCreateIssue={props.onCreateIssueFromAnnotation ? (ann) => props.onCreateIssueFromAnnotation?.(ann, props.block.id) : undefined}
-              onJumpToBaseRow={props.onJumpToBaseRow}
-            />
-          </If>
-        </View>
+        <CompareSideStage
+          scopeId={`${props.block.id}-after`}
+          label={props.block.afterLabel || t("web.base.compare.after")}
+          labelToneClass="text-ok-ink"
+          src={props.block.afterAsset}
+          emptyText={t("web.note.doc.noAfterAsset")}
+          annotations={afterAnnotations()}
+          selectedAnnotationId={props.selectedAnnotationId}
+          issues={props.issues}
+          resolvedSrc={resolvedAfter()}
+          onSelectAnnotation={handleSelect}
+          onChangeAnnotations={(next) => updateSideAnnotations("after", next)}
+          onOpenLightbox={props.onOpenLightbox}
+          onOpenIssue={props.onOpenIssue}
+          onCreateIssue={props.onCreateIssueFromAnnotation ? (ann) => props.onCreateIssueFromAnnotation?.(ann, props.block.id) : undefined}
+          onJumpToBaseRow={props.onJumpToBaseRow}
+        />
       </View>
     </View>
   );
@@ -283,24 +327,11 @@ export function MediaBlockView(props: {
   };
 
   const renderEditPopover = () => (
-    <Popover
+    <BlockEditPopover
       open={editing()}
-      onOpenChange={(e) => editing.set(e.open)}
-      placement="bottom"
-      align="end"
-      offset={6}
-      popupClass="w-80 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
-      trigger={
-        <View
-          role="button"
-          testID={`doc-media-edit-${props.block.id}`}
-          accessibilityLabel={t("web.channel.tools.edit")}
-          tooltip={<Bubble text={t("web.channel.tools.edit")} />}
-          class="rounded-xs p-1 hover:bg-hover"
-        >
-          <Icon name="edit" size={13} tone="muted" />
-        </View>
-      }
+      onOpenChange={(open) => editing.set(open)}
+      testID={`doc-media-edit-${props.block.id}`}
+      label={t("web.channel.tools.edit")}
     >
       <View class="flex-row gap-1">
         <Each of={MediaInputKindValues} key={(mk) => mk}>
@@ -321,7 +352,7 @@ export function MediaBlockView(props: {
         placeholder={t("web.note.doc.descOptional")}
         onInput={(v) => props.onUpdate({ ...props.block, caption: v || undefined })}
       />
-    </Popover>
+    </BlockEditPopover>
   );
 
   const renderStageTrailingActions = () => (
@@ -353,19 +384,7 @@ export function MediaBlockView(props: {
                 editing() ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
               }`}
             >
-              <If when={!showCaptionRow()}>
-                <View
-                  role="button"
-                  testID={`doc-media-caption-add-${props.block.id}`}
-                  accessibilityLabel={t("web.note.doc.descOptional")}
-                  tooltip={<Bubble text={t("web.note.doc.descOptional")} />}
-                  onPress={startCaptionEdit}
-                  class="rounded-xs p-1 hover:bg-hover"
-                >
-                  <Icon name="notes" size={13} tone="muted" />
-                </View>
-              </If>
-              {renderEditPopover()}
+              {renderStageTrailingActions()}
             </View>
             <If
               when={hasSrc()}
@@ -577,24 +596,11 @@ function PreviewBlockFrame(props: {
       flush
       empty={props.entryMissing ? t("web.note.doc.previewEmpty", { entry: props.block.entry || "index.html" }) : undefined}
       actions={
-        <Popover
+        <BlockEditPopover
           open={editing()}
-          onOpenChange={(e) => editing.set(e.open)}
-          placement="bottom"
-          align="end"
-          offset={6}
+          onOpenChange={(open) => editing.set(open)}
+          testID={`doc-preview-edit-${props.block.id}`}
           popupClass="w-72 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
-          trigger={
-            <View
-              role="button"
-              testID={`doc-preview-edit-${props.block.id}`}
-              accessibilityLabel={t("web.note.doc.blockEdit")}
-              tooltip={<Bubble text={t("web.note.doc.blockEdit")} />}
-              class="rounded-sm p-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-            >
-              <Icon name="edit" size={13} tone="muted" />
-            </View>
-          }
         >
           <TextInput
             value={props.block.title ?? ""}
@@ -602,7 +608,7 @@ function PreviewBlockFrame(props: {
             onInput={(v) => props.onUpdate({ ...props.block, title: v || undefined })}
           />
           <TextInput value={props.block.entry} placeholder="structure/index.html" onInput={(v) => props.onUpdate({ ...props.block, entry: v })} />
-        </Popover>
+        </BlockEditPopover>
       }
     >
       <WebView
@@ -829,28 +835,23 @@ export function BaseEmbedBlockView(props: {
     },
   );
   const editing = signal(false);
-  const creatingReview = signal(false);
+  const createReviewAct = createAction(
+    async (abortSignal) => {
+      const made = await api.note.base.create(
+        { title: t("web.note.doc.reviewTemplateTitle"), template: "ui_review", announce: false },
+        { signal: abortSignal },
+      );
+      void queries.invalidate({ prefix: ["notes"] });
+      props.onUpdate({ ...props.block, noteId: made.note.id, sheetId: made.snapshot.activeSheetId, viewId: "v_table" });
+    },
+    { toastError: true },
+  );
   const runningKey = signal<string | undefined>(undefined);
   const filterText = signal("");
   const sortState = signal<{ readonly colId: string; readonly desc: boolean } | undefined>(undefined);
   const showAllRows = signal(true);
   const lightboxRowId = signal<string | undefined>(undefined);
   const snapData = computed(() => ready(liveSnap, undefined));
-
-  const createReviewBaseHere = () => {
-    if (untracked(creatingReview)) return;
-    creatingReview.set(true);
-    void api.note.base
-      .create({ title: t("web.note.doc.reviewTemplateTitle"), template: "ui_review", announce: false })
-      .then((made) => {
-        void queries.invalidate({ prefix: ["notes"] });
-        props.onUpdate({ ...props.block, noteId: made.note.id, sheetId: made.snapshot.activeSheetId, viewId: "v_table" });
-      })
-      .catch((e) => toast(reasonOf(e), "bad"))
-      .finally(() => {
-        creatingReview.set(false);
-      });
-  };
 
   const linkedRefOfRow = (row: BaseRow): DocAnnotationRef | undefined => {
     if (row.annotationRef !== undefined) {
@@ -900,24 +901,12 @@ export function BaseEmbedBlockView(props: {
         </View>
       </View>
       <View class="absolute top-0.5 right-0.5 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-        <Popover
+        <BlockEditPopover
           open={editing()}
-          onOpenChange={(e) => editing.set(e.open)}
-          placement="bottom"
-          align="end"
-          offset={6}
+          onOpenChange={(open) => editing.set(open)}
+          testID={`doc-base-embed-edit-${props.block.id}`}
+          framedTrigger
           popupClass="w-64 max-h-60 gap-1 rounded-lg border border-line bg-elevated p-2 shadow-float"
-          trigger={
-            <View
-              role="button"
-              testID={`doc-base-embed-edit-${props.block.id}`}
-              accessibilityLabel={t("web.note.doc.blockEdit")}
-              tooltip={<Bubble text={t("web.note.doc.blockEdit")} />}
-              class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover"
-            >
-              <Icon name="edit" size={13} tone="muted" />
-            </View>
-          }
         >
           <Each of={baseNotes()} key={(n) => n.id}>
             {(n) => (
@@ -936,7 +925,7 @@ export function BaseEmbedBlockView(props: {
               </View>
             )}
           </Each>
-        </Popover>
+        </BlockEditPopover>
       </View>
       <If
         when={snapData()}
@@ -994,9 +983,9 @@ export function BaseEmbedBlockView(props: {
                 size="compact"
                 tone="primary"
                 icon="diff"
-                disabled={creatingReview()}
+                disabled={createReviewAct.pending()}
                 testID={`doc-base-embed-create-review-${props.block.id}`}
-                onPress={createReviewBaseHere}
+                onPress={() => void createReviewAct.run()}
               >
                 {t("web.note.doc.slash.reviewTable.label")}
               </Button>
@@ -1225,24 +1214,12 @@ export function IssueCardBlockView(props: {
         </If>
       </View>
       <View class="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-        <Popover
+        <BlockEditPopover
           open={picking()}
-          onOpenChange={(e) => picking.set(e.open)}
-          placement="bottom"
-          align="end"
-          offset={6}
+          onOpenChange={(open) => picking.set(open)}
+          testID={`doc-issue-card-edit-${props.block.id}`}
+          framedTrigger
           popupClass="w-72 max-h-52 gap-0.5 rounded-lg border border-line bg-elevated p-1.5 shadow-float"
-          trigger={
-            <View
-              role="button"
-              testID={`doc-issue-card-edit-${props.block.id}`}
-              accessibilityLabel={t("web.note.doc.blockEdit")}
-              tooltip={<Bubble text={t("web.note.doc.blockEdit")} />}
-              class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover"
-            >
-              <Icon name="edit" size={13} tone="muted" />
-            </View>
-          }
         >
           <Each of={props.issues.slice(0, 12)} key={(iss) => iss.id}>
             {(iss) => (
@@ -1260,7 +1237,7 @@ export function IssueCardBlockView(props: {
               </View>
             )}
           </Each>
-        </Popover>
+        </BlockEditPopover>
       </View>
     </View>
   );
@@ -1287,24 +1264,14 @@ export function IssueListBlockView(props: {
         <If when={props.block.tag}>{(tg) => <Text class="truncate text-2xs text-faint">{`#${tg()}`}</Text>}</If>
       </View>
       <View class="absolute top-0.5 right-0.5 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-        <Popover
+        <BlockEditPopover
           open={editing()}
-          onOpenChange={(e) => editing.set(e.open)}
-          placement="bottom"
-          align="end"
-          offset={6}
+          onOpenChange={(open) => editing.set(open)}
+          testID={`doc-issue-list-edit-${props.block.id}`}
+          label={t("web.note.doc.issueListFilter")}
+          icon="filter"
+          framedTrigger
           popupClass="w-72 gap-2 rounded-lg border border-line bg-elevated p-3 shadow-float"
-          trigger={
-            <View
-              role="button"
-              testID={`doc-issue-list-edit-${props.block.id}`}
-              accessibilityLabel={t("web.note.doc.issueListFilter")}
-              tooltip={<Bubble text={t("web.note.doc.issueListFilter")} />}
-              class="rounded-md border border-line bg-elevated p-1 shadow-float hover:bg-hover"
-            >
-              <Icon name="filter" size={13} tone="muted" />
-            </View>
-          }
         >
           <TextInput
             value={props.block.repo ?? ""}
@@ -1327,7 +1294,7 @@ export function IssueListBlockView(props: {
             placeholder={t("web.note.doc.tagFilter")}
             onInput={(v) => props.onUpdate({ ...props.block, tag: v || undefined })}
           />
-        </Popover>
+        </BlockEditPopover>
       </View>
       <If when={matched().length > 0} else={<Text class="text-xs text-faint">{t("web.base.table.empty")}</Text>}>
         <View class="overflow-hidden rounded-md border border-line bg-page">
