@@ -217,7 +217,7 @@ impl VdpWsClient {
         use vibevalley_kit::time::DurationExt as _;
 
         let ws = vibevalley_kit::ws::connect(endpoint.ws_url.as_str())
-            .bearer(endpoint.token.as_ref())
+            .bearer(endpoint.token.as_ref().map(|s| s.expose()))
             .header("X-VibeValley-Client", "mcp")
             .timeout(5.seconds())
             .connect()

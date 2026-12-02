@@ -1043,11 +1043,11 @@ impl super::Service {
                 .execute(async |tx| {
                     for iss in issues {
                         if !iss.relations.is_empty() {
-                            super::link::replace_issue_relations_conn(tx, &iss.id, &iss.relations, "user:self", iss.created_at).await?;
+                            super::link::replace_issue_relations_conn(tx.conn(), &iss.id, &iss.relations, "user:self", iss.created_at).await?;
                         }
                         if iss.repo.is_some() {
                             super::link::sync_primary_project_conn(
-                                tx,
+                                tx.conn(),
                                 &vibevalley_protocol::EntityRef::Issue { id: iss.id.clone() },
                                 iss.repo.as_deref(),
                                 "user:self",

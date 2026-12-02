@@ -148,7 +148,8 @@ async fn moves_words_async(board: &Board, item: &Issue, s: &Settled) -> Result<V
     let name = match s.mv {
         // `readyOf`: what starting it would refuse, its preview refuses.
         Move::Start => {
-            let id = item.assigned_agent().trimmed_non_empty();
+            let assigned = item.assigned_agent();
+            let id = assigned.trimmed_non_empty();
             let pick = || {
                 vec![
                     LookIn::Agent.next(),
