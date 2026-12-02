@@ -383,12 +383,6 @@ impl LiveState {
         self.effects.lock().drain_since(since)
     }
 
-    /// Drains buffered `FarmEffect`s with `seq > since` in ascending sequence order.
-    #[cfg(test)]
-    pub(crate) fn drain_farm_effects(&self, since: u64) -> Vec<FarmEffect> {
-        self.drain_effects_since(since).into_iter().map(|entry| entry.effect).collect()
-    }
-
     /// Latest monotonic farm effect sequence assigned by this state.
     #[cfg(test)]
     pub(crate) fn farm_effect_seq(&self) -> u64 {

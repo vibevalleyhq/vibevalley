@@ -1159,7 +1159,7 @@ mod tests {
         assert_eq!(snaps[1].pid, 103);
 
         // Verify Trace::open + Trace::log writes redacted lines into the global ring by default.
-        let trace = Trace::open("test-wire-redact", 99999);
+        let trace = Trace::open("test-wire-redact", 99999, None);
         trace.log("send", r#"{"apiKey":"sk-fake-wire-secret-1234"}"#);
         let global = recent_wire_traces();
         let entry = global

@@ -1,6 +1,6 @@
-export type MobileLogLevel = "debug" | "info" | "warn" | "error";
+type MobileLogLevel = "debug" | "info" | "warn" | "error";
 
-export interface MobileLogEntry {
+interface MobileLogEntry {
   readonly time: number;
   readonly level: MobileLogLevel;
   readonly scope: string;
@@ -40,14 +40,6 @@ export function logMobile(level: MobileLogLevel, scope: string, message: string)
 export function reportIgnored(reason: string, err: LogArg): undefined {
   logMobile("debug", `ignored:${reason}`, formatArg(err));
   return undefined;
-}
-
-export function recentMobileLogs(): readonly MobileLogEntry[] {
-  return ring.slice();
-}
-
-export function formatMobileDiagnostics(): string {
-  return ring.map((e) => `[${new Date(e.time).toISOString()}] ${e.level.toUpperCase()} ${e.scope}: ${e.message}`).join("\n");
 }
 
 export function installMobileLogger(): void {

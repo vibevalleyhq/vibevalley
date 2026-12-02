@@ -1580,7 +1580,7 @@ mod tests {
     #[tokio::test]
     async fn housekeeper_prunes_active_events_talk_dirs_durable_tables_orphan_attachments_and_note_dirs() {
         use vibevalley_agent::durable::{SubmissionStatus, Task, TaskStatus};
-        use vibevalley_protocol::{ExecutionPolicy, Session, SessionController, SessionEvent, SessionEventType};
+        use vibevalley_protocol::{ExecutionPolicy, Session, SessionController};
 
         use crate::service::note::NewNote;
 
@@ -1608,30 +1608,13 @@ mod tests {
         // 1. Long-lived active session with 6 events -> capped to newest 3 (seqs 4, 5, 6).
         let active_session = Session::new("orch-live", SessionController::Channel, "orch", "scripted", ExecutionPolicy::SandboxDir, t0);
         ctx.service.session.put(&active_session, false).await.unwrap();
-        let make_ev = |seq: i64| SessionEvent {
-            seq,
-            revision: 1,
-            time: t0 + seq,
-            r#type: SessionEventType::AssistantMessage,
-            run: None,
-            call: None,
-            under: None,
-            thread_id: None,
-            text: format!("ev-{seq}"),
-            action: None,
-            action_text: None,
-            tool: None,
-            input: None,
-            output: None,
-            ok: None,
-            tokens: None,
-            connection: None,
-            permission: None,
-            interaction: None,
-            interaction_resolution: None,
-            attachments: None,
-            fix: None,
-            send_key: None,
+        let make_ev = |seq: i64| {
+            vibevalley_protocol::SessionEvent::new(
+                seq,
+                1,
+                t0 + seq,
+                vibevalley_protocol::SessionEventKind::AssistantMessage { text: format!("ev-{seq}") },
+            )
         };
         ctx.service
             .session

@@ -195,7 +195,7 @@ fn redaction_scrubs_secrets_across_rpc_timeline_trajectories_and_exported_zip() 
             kind: ClientKind::Cli,
             label: "CLI".into(),
         }),
-        trace_id: 42,
+        trace_id: "42".into(),
     };
     let created = started.router().call_with(
         &call_ctx,
@@ -343,7 +343,7 @@ fn ring_buffer_bounds_each_lane_at_512_and_truncates_oversized_payloads() {
                 time: 1_732_000_000_000 + i as i64,
                 lane,
                 kind: format!("{}-ev-{i}", lane.as_str()),
-                trace_id: Some(i as i64),
+                trace_id: Some(i.to_string()),
                 duration_us: Some(500),
                 summary: format!("event {i}"),
                 detail: if i == PER_LANE - 1 {

@@ -304,7 +304,7 @@ mod tests {
         // Advance last_run + enqueue outbox atomically, then simulate crash BEFORE any outbox drain.
         let due = scheduler.take_due_async().await;
         assert_eq!(due.len(), 1);
-        let stored = scheduler.find(&cron.id).unwrap();
+        let stored = scheduler.list_async().await.unwrap().into_iter().find(|c| c.id == cron.id).unwrap();
         assert_eq!(stored.last_run, Some(due_at));
         assert!(!stored.enabled);
 

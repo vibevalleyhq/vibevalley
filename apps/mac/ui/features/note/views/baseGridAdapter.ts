@@ -32,7 +32,7 @@ function fallbackCellText(cell: BaseCellValue): string {
 }
 
 /** Formats a Base cell for native `VvBaseGrid`, delegating to Rust `VvCore.baseCellText` when available. */
-export function formatBaseGridCellText(cell: BaseCellValue | undefined): string {
+function formatBaseGridCellText(cell: BaseCellValue | undefined): string {
   if (cell === undefined) return "";
   return coreBridge()?.baseCellText?.(cell) ?? fallbackCellText(cell);
 }

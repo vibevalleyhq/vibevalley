@@ -69,7 +69,7 @@ fn crons_are_kept_refused_and_run_when_due() {
     assert_eq!(nowhere.biz_code, BizCode::ChannelNotFound.code(), "{}", nowhere.message);
     let id = daily["id"].as_str().unwrap().to_string();
     call("cron.update", json!({ "id": id, "enabled": false })).data.unwrap_or_default();
-    assert!(!crons.list()[0].enabled);
+    assert!(!vibevalley_kit::rt::block_on(crons.list_async()).unwrap()[0].enabled);
     let preview = call("cron.previewDelete", json!({ "id": id })).data.unwrap();
     assert!(preview["does"][0].as_str().unwrap().contains("早报"));
     assert_eq!(call("cron.delete", json!({ "id": "nope" })).biz_code, BizCode::CronNotFound.code());
@@ -107,7 +107,11 @@ fn crons_are_kept_refused_and_run_when_due() {
     .unwrap();
     assert_eq!(made.title, "say hi");
     assert!(made.was_sent() || made.status == vibevalley_protocol::IssueStatus::Todo, "{:?}", made.status);
-    let after = crons.list().into_iter().find(|c| c.id == once["id"].as_str().unwrap()).unwrap();
+    let after = vibevalley_kit::rt::block_on(crons.list_async())
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == once["id"].as_str().unwrap())
+        .unwrap();
     assert!(!after.enabled && after.last_run == Some(at));
     // Run once: the next tick makes nothing new.
     clock.advance(Duration::from_secs(60));
@@ -146,7 +150,7 @@ fn crons_are_kept_refused_and_run_when_due() {
 
     // Kept through a restart, including Issue.cron projected from cron.issue_id.
     let again = server(dir.path(), clock);
-    let reloaded_crons = again.test_internals().cron.list_async().await.unwrap();
+    let reloaded_crons = vibevalley_kit::rt::block_on(again.test_internals().cron.list_async()).unwrap();
     assert_eq!(reloaded_crons.len(), 1);
     assert_eq!(reloaded_crons[0].name, "say hi");
     let reloaded = vibevalley_kit::rt::block_on(

@@ -1,14 +1,5 @@
 import { t } from "@vibevalley/i18n";
-import {
-  formatErrorDiagnostics,
-  isApiErrorRetryable,
-  type Missing,
-  newSendKey,
-  reasonOfError,
-  traceIdOfError,
-  VibeValleyApi,
-  VibeValleyApiError,
-} from "@vibevalley/protocol";
+import { isApiErrorRetryable, type Missing, newSendKey, reasonOfError, VibeValleyApi, VibeValleyApiError } from "@vibevalley/protocol";
 import { type ApiErrorKind, type BizErrorCode, type Next, type VoiceFix } from "@vibevalley/protocol/api";
 
 import { transport } from "./transport";
@@ -44,12 +35,6 @@ export const api = VibeValleyApi.over(async (op, input) => {
 
 /** What a refusal says, for a toast or an inline line. */
 export const reasonOf = reasonOfError;
-
-/** Gateway trace identifier attached to a refusal, if present. */
-export const traceIdOf = traceIdOfError;
-
-/** Diagnostic summary (message, bizCode, kind, traceId) for copy-diagnostics actions. */
-export const diagnosticOf = formatErrorDiagnostics;
 
 /** The fault a refusal or connection failure carries. */
 export function faultOf(e: unknown): UiFault {

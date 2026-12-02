@@ -12,7 +12,7 @@ use vibevalley_oar::{
 };
 use vibevalley_protocol::{ExecutionPolicy, Phase, Session, SessionAction, SessionController};
 
-use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup, now};
+use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use vibevalley_server::runtime::session::RuntimeDriver;
 use vibevalley_server::runtime::{RuntimeConfig, SessionEngine, reopen_sessions_async, runtime_host};
 use vibevalley_server::service::Service;
@@ -212,9 +212,9 @@ async fn pump_async_quiet_timer_uses_virtual_clock_and_propagates_session_pump_s
             "Quiet test",
             "stub",
             ExecutionPolicy::SandboxDir,
-            now(),
+            ctx.now(),
         );
-        session.phase = Phase::working(now(), SessionAction::Thinking, "");
+        session.phase = Phase::working(ctx.now(), SessionAction::Thinking, "");
 
         sessions.go_live_async(agent, session, None).await.unwrap();
         // Pause after `go_live_async` commits to SQLite so `sqlx` pool acquisition does not
@@ -251,7 +251,7 @@ async fn pump_async_quiet_timer_uses_virtual_clock_and_propagates_session_pump_s
 
         tx.try_send(Event {
             seq: 1,
-            at_ms: now() as u64,
+            at_ms: ctx.now() as u64,
             agent_path: vec![],
             kind: EventKind::TextDelta { text: "progress".into() },
         })

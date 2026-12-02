@@ -11,7 +11,7 @@ use vibevalley_protocol::{
     IssueStatusUpdateInput, Look, NoteFileWriteItem, NoteFileWriteRequest, NoteHistoryListRequest, NoteRequest, NoteType, ORCHESTRATOR_RUNTIME, PersonaMode,
     Skill, Species, Toolset,
 };
-use vibevalley_server::agent::profile::{Profile, ProfileStore, profile};
+use vibevalley_server::agent::profile::{ProfileStore, profile};
 use vibevalley_server::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
 use vibevalley_server::service::Service;
 use vibevalley_server::{Config, create_app};

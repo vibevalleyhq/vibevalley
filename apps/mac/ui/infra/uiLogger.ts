@@ -65,7 +65,7 @@ function currentRoute(): string | undefined {
   }
 }
 
-export function postUiLog(level: UiLogLevel, message: string, source: UiLogPayload["source"] = "console"): void {
+function postUiLog(level: UiLogLevel, message: string, source: UiLogPayload["source"] = "console"): void {
   if (forwarding || !host.available()) return;
   const now = Date.now();
   if (!allowLevel(level, now)) return;

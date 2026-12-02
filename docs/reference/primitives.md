@@ -44,8 +44,6 @@
 | `useWorkAgentReadiness` | `agents.ts` | Validated runtime & config readiness (from `agent.validate` + `runtime.list`) keyed by agent id for managed OAR workers. |
 | `api` | `api.ts` | Calls the in-process Rust server directly through the current bridge transport. |
 | `reasonOf` | `api.ts` | What a refusal says, for a toast or an inline line. |
-| `traceIdOf` | `api.ts` | Gateway trace identifier attached to a refusal, if present. |
-| `diagnosticOf` | `api.ts` | Diagnostic summary (message, bizCode, kind, traceId) for copy-diagnostics actions. |
 | `faultOf` | `api.ts` | The fault a refusal or connection failure carries. |
 | `sha256Hex` | `api.ts` | Lowercase hex SHA-256 digest of UTF-8 `text`, computed in Rust with WebCrypto fallback for headless tests. |
 | `createRequestKey` | `api.ts` | The request key of one thing the user may send again (a form's create, a button's). a new one after. |
@@ -334,7 +332,6 @@
 | `link` | `transport.ts` | The raw link under the transport: only for host ops, which the contract does not type yet (#255 1c). |
 | `setLink` | `transport.ts` | Swaps the link (at start-up: the bridge, or a story's fixtures). |
 | `onTransportChange` | `transport.ts` |  |
-| `postUiLog` | `uiLogger.ts` |  |
 | `reportIgnored` | `uiLogger.ts` | Explicit replacement for silent `.catch(() => undefined)` / `.catch(() => {})` handlers: |
 | `installUiErrorLogging` | `uiLogger.ts` | Always-on UI error & console.warn/error forwarder: captures uncaught errors, |
 | `createVdpPerfTracker` | `vdpProbe.ts` | Records route-switch view-commit latency and main-thread long tasks into bounded ring buffers; `createVdpPerfTracker` starts its heartbeat at once. |

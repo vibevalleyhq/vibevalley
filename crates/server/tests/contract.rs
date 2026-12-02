@@ -328,7 +328,7 @@ fn regression_slow_workbench_skips_revisions_and_farm_slice_and_http_receive_ord
 fn spine_observer_fault_gate_and_host_debug_bridge_work() {
     #[derive(Default)]
     struct TestObserver {
-        starts: Mutex<Vec<(String, Option<ClientKind>, u64)>>,
+        starts: Mutex<Vec<(String, Option<ClientKind>, String)>>,
         ends: Mutex<Vec<(String, u32)>>,
     }
     impl InvokeObserver for TestObserver {
@@ -336,7 +336,7 @@ fn spine_observer_fault_gate_and_host_debug_bridge_work() {
             self.starts
                 .lock()
                 .unwrap()
-                .push((op.to_string(), ctx.client.as_ref().map(|c| c.kind), ctx.trace_id));
+                .push((op.to_string(), ctx.client.as_ref().map(|c| c.kind), ctx.trace_id.clone()));
         }
         fn on_call_end(&self, _ctx: &CallerContext, op: &str, biz_code: u32, _duration_us: u64) {
             self.ends.lock().unwrap().push((op.to_string(), biz_code));
@@ -381,7 +381,7 @@ fn spine_observer_fault_gate_and_host_debug_bridge_work() {
             kind: ClientKind::DevTools,
             label: "DevTools".into(),
         }),
-        trace_id: 99,
+        trace_id: "99".into(),
     };
     let t0 = Instant::now();
     let env = router.call_with(&ctx, "server.health.get", Value::Null);
@@ -390,7 +390,7 @@ fn spine_observer_fault_gate_and_host_debug_bridge_work() {
 
     let starts = obs.starts.lock().unwrap();
     let ends = obs.ends.lock().unwrap();
-    assert!(starts.contains(&("server.health.get".into(), Some(ClientKind::DevTools), 99)));
+    assert!(starts.contains(&("server.health.get".into(), Some(ClientKind::DevTools), "99".into())));
     assert!(ends.contains(&("server.health.get".into(), 0)));
     vibevalley_kit::rt::block_on(started.close());
 }
