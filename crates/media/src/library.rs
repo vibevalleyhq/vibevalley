@@ -83,25 +83,27 @@ impl Library {
             cancel: cancel.clone(),
         });
 
-        if let Some(mut rx) = media_jobs {
+        if let Some(rx) = media_jobs {
             let weak = Arc::downgrade(&store);
             let task_cancel = cancel;
             host.task_group().spawn_named("library.media_jobs", async move {
-                loop {
-                    let jobs = tokio::select! {
-                        biased;
-                        _ = task_cancel.cancelled() => return,
-                        res = rx.recv() => match res {
-                            Ok(j) => j,
-                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                            Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
-                        },
-                    };
-                    let Some(l) = weak.upgrade() else { return };
-                    if let Err(e) = l.record_made_async(&jobs).await {
-                        eprintln!("vibevalley-media: library: recording: {}", e.message);
-                    }
-                }
+                vibevalley_kit::broadcast::run_subscribe_loop(
+                    "library.media_jobs",
+                    rx,
+                    task_cancel,
+                    |_| async { true },
+                    move |jobs| {
+                        let weak = weak.clone();
+                        async move {
+                            let Some(l) = weak.upgrade() else { return false };
+                            if let Err(e) = l.record_made_async(&jobs).await {
+                                eprintln!("vibevalley-media: library: recording: {}", e.message);
+                            }
+                            true
+                        }
+                    },
+                )
+                .await;
             });
         }
 

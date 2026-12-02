@@ -708,6 +708,7 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<WsFrame>();
     let mut events_rx = hub.events_tx.subscribe();
     let owned_sessions = Arc::new(Mutex::new(Vec::<String>::new()));
+    let rpc_tasks = vibevalley_kit::task::TaskGroup::new();
 
     let writer_shutdown = shutdown.clone();
     let writer = vibevalley_kit::task::spawn(async move {
@@ -755,7 +756,7 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
                         let hub = hub.clone();
                         let out = out_tx.clone();
                         let owned = owned_sessions.clone();
-                        vibevalley_kit::task::spawn(async move {
+                        rpc_tasks.spawn_named("vdp.rpc", async move {
                             let resp = hub.handle_request(req, Some(&owned)).await;
                             if let Ok(wire) = serde_json::to_string(&resp) {
                                 let _ = out.send(WsFrame::Text(wire));
@@ -787,6 +788,7 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
         }
     }
 
+    let _ = rpc_tasks.shutdown(Duration::from_secs(2)).await;
     let cleanup: Vec<String> = std::mem::take(&mut *owned_sessions.lock());
     hub.cleanup_sessions(&cleanup);
     drop(out_tx);

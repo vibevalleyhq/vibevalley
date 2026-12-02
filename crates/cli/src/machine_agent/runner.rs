@@ -92,6 +92,7 @@ pub struct MachineAgent {
     transport: Arc<TransportSlot>,
     pending_mcp: Arc<PendingMcpMap>,
     cancel: CancellationToken,
+    tasks: vibevalley_kit::task::TaskGroup,
 }
 
 impl MachineAgent {
@@ -105,6 +106,7 @@ impl MachineAgent {
             transport: Arc::new(TransportSlot::new()),
             pending_mcp: Arc::new(Mutex::new(HashMap::new())),
             cancel,
+            tasks: vibevalley_kit::task::TaskGroup::new(),
         }
     }
 
@@ -177,6 +179,7 @@ impl MachineAgent {
         }
 
         self.shutdown();
+        let _ = self.tasks.shutdown(std::time::Duration::from_secs(5)).await;
         Ok(())
     }
 
@@ -325,10 +328,11 @@ impl MachineAgent {
         let pending_mcp = self.pending_mcp.clone();
         let cancel = self.cancel.clone();
         let ephemeral = self.config.ephemeral;
+        let tasks = self.tasks.clone();
 
         // Spawn off the WS read loop so `MachineMcpResponse` and `MachinePing` keep flowing
         // even when a runtime performs an MCP `initialize` handshake during `runtime.open(...)`.
-        vibevalley_kit::task::spawn(async move {
+        self.tasks.spawn_named("machine.session.open", async move {
             let session_id_for_dir = req.session_id.clone();
             let explicit_workdir = req.workdir.clone();
 
@@ -470,7 +474,7 @@ impl MachineAgent {
                 error: None,
             }));
 
-            vibevalley_kit::task::spawn(async move {
+            tasks.spawn_named("machine.session.events", async move {
                 loop {
                     tokio::select! {
                         biased;
@@ -501,7 +505,7 @@ impl MachineAgent {
         };
 
         let transport = self.transport.clone();
-        vibevalley_kit::task::spawn(async move {
+        self.tasks.spawn_named("machine.session.input", async move {
             let ack = managed.handle_input(&req).await;
             transport.send(MachineWireFrame::MachineSessionAck(ack));
         });
@@ -520,7 +524,7 @@ impl MachineAgent {
         };
 
         let transport = self.transport.clone();
-        vibevalley_kit::task::spawn(async move {
+        self.tasks.spawn_named("machine.session.respond", async move {
             let ack = managed.handle_respond(&req).await;
             transport.send(MachineWireFrame::MachineSessionAck(ack));
         });

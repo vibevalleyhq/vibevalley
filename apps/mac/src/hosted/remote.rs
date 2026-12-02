@@ -538,35 +538,10 @@ impl Server for RemoteServer {
     }
 
     fn live(&self) -> tokio::sync::mpsc::Receiver<LiveEvent> {
-        let (tx, rx) = tokio::sync::mpsc::channel::<LiveEvent>(LIVE_BROADCAST_CAP);
-        if let Some(mut live_rx) = self.subscribe_live() {
-            let cancel = self.shutdown.child_token();
-            vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-                loop {
-                    let event = tokio::select! {
-                        biased;
-                        _ = cancel.cancelled() => break,
-                        _ = tx.closed() => break,
-                        res = live_rx.recv() => match res {
-                            Ok(ev) => ev,
-                            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                                tracing::warn!(skipped, "remote_server.live broadcast lagged; skipped live events");
-                                continue;
-                            }
-                            Err(broadcast::error::RecvError::Closed) => break,
-                        },
-                    };
-                    match tx.try_send(event) {
-                        Ok(()) => {}
-                        Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                            tracing::warn!(capacity = LIVE_BROADCAST_CAP, "remote_server.live buffer full; disconnecting slow consumer");
-                            break;
-                        }
-                        Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => break,
-                    }
-                }
-            });
+        if let Some(live_rx) = self.subscribe_live() {
+            return vibevalley_kit::broadcast::bridge_to_mpsc("remote_server.live", live_rx, self.shutdown.child_token(), LIVE_BROADCAST_CAP);
         }
+        let (_tx, rx) = tokio::sync::mpsc::channel::<LiveEvent>(1);
         rx
     }
 

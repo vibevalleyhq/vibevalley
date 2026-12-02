@@ -182,6 +182,7 @@ impl AppletHost {
 }
 
 async fn accept_loop(listener: UnixListener, cmd_tx: mpsc::UnboundedSender<HostCommand>, cancel: CancellationToken) {
+    let conn_tasks = vibevalley_kit::task::TaskGroup::new();
     let mut next_conn_id = 1u64;
     loop {
         let accepted = tokio::select! {
@@ -194,8 +195,9 @@ async fn accept_loop(listener: UnixListener, cmd_tx: mpsc::UnboundedSender<HostC
         };
         let conn_id = next_conn_id;
         next_conn_id += 1;
-        vibevalley_kit::task::spawn(run_connection(conn_id, stream, cmd_tx.clone(), cancel.clone()));
+        conn_tasks.spawn_named("applet.connection", run_connection(conn_id, stream, cmd_tx.clone(), cancel.clone()));
     }
+    let _ = conn_tasks.shutdown(Duration::from_secs(2)).await;
 }
 
 async fn run_connection(conn_id: u64, stream: UnixStream, cmd_tx: mpsc::UnboundedSender<HostCommand>, cancel: CancellationToken) {

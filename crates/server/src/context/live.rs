@@ -423,39 +423,8 @@ pub fn bridge_live_receiver(rx: broadcast::Receiver<LiveEvent>, cancel: Cancella
     bridge_live_receiver_with_capacity(rx, cancel, DEFAULT_LIVE_CAPACITY)
 }
 
-pub(crate) fn bridge_live_receiver_with_capacity(
-    mut rx: broadcast::Receiver<LiveEvent>,
-    cancel: CancellationToken,
-    capacity: usize,
-) -> mpsc::Receiver<LiveEvent> {
-    let cap = capacity.max(1);
-    let (tx, out) = mpsc::channel(cap);
-    vibevalley_kit::task::spawn(async move {
-        loop {
-            let item = tokio::select! {
-                biased;
-                _ = cancel.cancelled() => break,
-                _ = tx.closed() => break,
-                res = rx.recv() => match res {
-                    Ok(ev) => ev,
-                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                        tracing::warn!(skipped, "live.bridge broadcast lagged; skipped live events");
-                        continue;
-                    }
-                    Err(broadcast::error::RecvError::Closed) => break,
-                },
-            };
-            match tx.try_send(item) {
-                Ok(()) => {}
-                Err(mpsc::error::TrySendError::Full(_)) => {
-                    tracing::warn!(capacity = cap, "live.bridge receiver full; disconnecting slow consumer");
-                    break;
-                }
-                Err(mpsc::error::TrySendError::Closed(_)) => break,
-            }
-        }
-    });
-    out
+pub(crate) fn bridge_live_receiver_with_capacity(rx: broadcast::Receiver<LiveEvent>, cancel: CancellationToken, capacity: usize) -> mpsc::Receiver<LiveEvent> {
+    vibevalley_kit::broadcast::bridge_to_mpsc("live.bridge", rx, cancel, capacity)
 }
 
 #[cfg(test)]

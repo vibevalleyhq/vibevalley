@@ -347,31 +347,27 @@ async fn pump_slice_subscription(pump: SlicePump, mut sub: SliceSubscription, ta
     }
 }
 
-async fn pump_live_broadcast(mut rx: broadcast::Receiver<LiveEvent>, outlet: Arc<dyn Outlet>, task_cancel: CancellationToken) {
+async fn pump_live_broadcast(rx: broadcast::Receiver<LiveEvent>, outlet: Arc<dyn Outlet>, task_cancel: CancellationToken) {
     let mut rev = 0u64;
-    loop {
-        let event = tokio::select! {
-            biased;
-            _ = task_cancel.cancelled() => break,
-            res = rx.recv() => match res {
-                Ok(ev) => ev,
-                Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                    tracing::warn!(skipped, "bridge.live broadcast lagged; skipped live events");
-                    continue;
+    vibevalley_kit::broadcast::run_subscribe_loop(
+        "bridge.live",
+        rx,
+        task_cancel,
+        |_| std::future::ready(true),
+        move |event| {
+            match serde_json::to_value(&event) {
+                Ok(data) => {
+                    rev += 1;
+                    outlet.send("frame:live", json!({ "rev": rev, "data": data }));
                 }
-                Err(broadcast::error::RecvError::Closed) => break,
-            },
-        };
-        let data = match serde_json::to_value(&event) {
-            Ok(data) => data,
-            Err(err) => {
-                tracing::error!(error = %err, "bridge.live serialize failed; skipping malformed event");
-                continue;
+                Err(err) => {
+                    tracing::error!(error = %err, "bridge.live serialize failed; skipping malformed event");
+                }
             }
-        };
-        rev += 1;
-        outlet.send("frame:live", json!({ "rev": rev, "data": data }));
-    }
+            std::future::ready(true)
+        },
+    )
+    .await;
 }
 
 impl Client {
