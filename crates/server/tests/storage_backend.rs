@@ -451,7 +451,7 @@ async fn s3_backend_presigned_url_download_and_invalid_signature_rejection() {
     let url = s3.signed_url("attachments/sample.bin", 120).expect("presigned URL");
     let resp = vibevalley_kit::http::loopback_client().get(&url).send().await.expect("presigned GET");
     assert_eq!(resp.status(), 200);
-    assert_eq!(resp.bytes_bounded(1024 * 1024).await.unwrap().as_slice(), payload);
+    assert_eq!(resp.bytes().await.unwrap().as_slice(), payload);
 
     // Wrong secret key is rejected by SigV4 verification with HTTP 403.
     let mut bad_cfg = mock.s3_config(Some("farm"));
@@ -505,7 +505,7 @@ async fn s3_storage_attachment_read_through_cache_media_inputs_and_artifact_mirr
     let presigned = storage.signed_attachment_url(&att.id, 60).expect("signed attachment url");
     let dl = vibevalley_kit::http::loopback_client().get(&presigned).send().await.unwrap();
     assert_eq!(dl.status(), 200);
-    assert_eq!(dl.bytes_bounded(1024 * 1024).await.unwrap().as_slice(), png_bytes.as_slice());
+    assert_eq!(dl.bytes().await.unwrap().as_slice(), png_bytes.as_slice());
 
     // 5. MediaInputStorage works seamlessly over S3Backend (upload -> pin -> content_async).
     let req: MediaInputRequest = serde_json::from_value(json!({

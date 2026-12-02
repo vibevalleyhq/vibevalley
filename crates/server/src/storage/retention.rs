@@ -7,12 +7,12 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use vibevalley_agent::durable::{DurableTable, PruneReport as DurablePruneReport};
-use vibevalley_kit::app::{BoxFuture as AppBoxFuture, ManagedService};
+use vibevalley_kit::app::service;
 use vibevalley_kit::storage::{OrphanSweeper, extract_sha256_tokens, is_sha256_hex};
 use vibevalley_kit::sync::{CancellationToken, Mutex as SyncMutex};
 use vibevalley_protocol::ApiError;
@@ -329,7 +329,7 @@ pub struct Housekeeper {
 }
 
 impl Housekeeper {
-    /// Creates a [`Housekeeper`] and registers its [`ManagedService`] on `ctx.supervisor`
+    /// Creates a [`Housekeeper`] and registers its retention service on `ctx.supervisor`
     /// when `policy.interval > 0`.
     pub fn open_and_start(
         home: &Path,
@@ -358,11 +358,24 @@ impl Housekeeper {
         if self.policy.interval.is_zero() {
             return;
         }
-        self.ctx.supervisor.register(HousekeeperService {
-            housekeeper: Arc::downgrade(self),
-            interval: self.policy.interval,
-            stop: self.stop.clone(),
-        });
+        let housekeeper = Arc::downgrade(self);
+        let interval = self.policy.interval;
+        let stop = self.stop.clone();
+        self.ctx.supervisor.register(service("storage.retention", move |cancel| async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => break,
+                    () = stop.cancelled() => break,
+                    () = vibevalley_kit::task::sleep(interval) => {
+                        let Some(hk) = housekeeper.upgrade() else { break };
+                        if let Err(err) = hk.run_once_async().await {
+                            tracing::warn!(error = %err.message, "storage.retention pass failed");
+                        }
+                    }
+                }
+            }
+        }));
     }
 
     /// Signals the supervised periodic housekeeping loop to stop cleanly.
@@ -704,37 +717,6 @@ impl Housekeeper {
             );
         }
         Ok(report)
-    }
-}
-
-/// [`ManagedService`] running periodic [`Housekeeper::run_once_async`] passes under `ServiceSupervisor`.
-struct HousekeeperService {
-    housekeeper: Weak<Housekeeper>,
-    interval: Duration,
-    stop: CancellationToken,
-}
-
-impl ManagedService for HousekeeperService {
-    fn name(&self) -> &'static str {
-        "storage.retention"
-    }
-
-    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
-        Box::pin(async move {
-            loop {
-                tokio::select! {
-                    biased;
-                    () = cancel.cancelled() => break,
-                    () = self.stop.cancelled() => break,
-                    () = vibevalley_kit::task::sleep(self.interval) => {
-                        let Some(hk) = self.housekeeper.upgrade() else { break };
-                        if let Err(err) = hk.run_once_async().await {
-                            tracing::warn!(error = %err.message, "storage.retention pass failed");
-                        }
-                    }
-                }
-            }
-        })
     }
 }
 

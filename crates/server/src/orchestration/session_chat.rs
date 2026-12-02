@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use vibevalley_i18n::t;
-use vibevalley_kit::broadcast::{subscribe_loop, subscribe_loop_resync};
+use vibevalley_kit::broadcast::subscribe;
 use vibevalley_kit::schedule::ScheduledHandle;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
@@ -89,43 +89,40 @@ impl SessionChat {
         }
 
         let w_rem = Arc::downgrade(&sc);
-        let removals_sub = subscribe_loop(&ctx.task, "session_chat.removals", removals, move |message_id| {
-            let w = w_rem.clone();
-            async move {
-                let Some(sc) = w.upgrade() else { return false };
-                if sc.cancel.is_cancelled() {
-                    return false;
-                }
-                sc.withdraw_message_mailbox_async(&message_id).await;
-                !sc.cancel.is_cancelled()
-            }
-        });
-
-        let w_resync = Arc::downgrade(&sc);
-        let w_ev = Arc::downgrade(&sc);
-        let session_events = sc.board.session_engine().subscribe_events();
-        let lifecycle_sub = subscribe_loop_resync(
-            &ctx.task,
-            "session_chat.lifecycle",
-            session_events,
-            move || {
-                let w = w_resync.clone();
+        let removals_sub = subscribe("session_chat.removals", removals)
+            .cancel(sc.cancel.clone())
+            .spawn_on(&ctx.task, move |message_id| {
+                let w = w_rem.clone();
                 async move {
                     let Some(sc) = w.upgrade() else { return false };
-                    if sc.cancel.is_cancelled() {
-                        return false;
-                    }
-                    sc.sync_seats_async().await;
-                    !sc.cancel.is_cancelled()
+                    sc.withdraw_message_mailbox_async(&message_id).await;
+                    true
                 }
-            },
-            move |ev| {
+            });
+
+        let w_start = Arc::downgrade(&sc);
+        let w_lag = Arc::downgrade(&sc);
+        let w_ev = Arc::downgrade(&sc);
+        let session_events = sc.board.session_engine().subscribe_events();
+        let lifecycle_sub = subscribe("session_chat.lifecycle", session_events)
+            .cancel(sc.cancel.clone())
+            .on_start(move || async move {
+                let Some(sc) = w_start.upgrade() else { return false };
+                sc.sync_seats_async().await;
+                true
+            })
+            .on_lag(move |_| {
+                let w = w_lag.clone();
+                async move {
+                    let Some(sc) = w.upgrade() else { return false };
+                    sc.sync_seats_async().await;
+                    true
+                }
+            })
+            .spawn_on(&ctx.task, move |ev| {
                 let w = w_ev.clone();
                 async move {
                     let Some(sc) = w.upgrade() else { return false };
-                    if sc.cancel.is_cancelled() {
-                        return false;
-                    }
                     match ev {
                         SessionLifecycleEvent::Changed(session) => {
                             if session.is_direct_talker() && sc.board.session_engine().session_issue_id_async(&session.id).await.is_none() {
@@ -134,15 +131,14 @@ impl SessionChat {
                         }
                         SessionLifecycleEvent::Left { id, .. } => {
                             if let Err(e) = sc.channel.leave_async(&id).await {
-                                eprintln!("vibevalley-server: session-chat: leave {id}: {}", e.message);
+                                tracing::warn!(session_id = %id, error = %e.message, "session-chat leave failed");
                             }
                             sessions_left_async(&sc.board, &sc.channel).await;
                         }
                     }
-                    !sc.cancel.is_cancelled()
+                    true
                 }
-            },
-        );
+            });
         *sc.subscribers.lock() = vec![removals_sub, lifecycle_sub];
 
         sc
@@ -317,13 +313,13 @@ async fn seat_direct_session_async(channel: &Chat, h: &Session) {
         })
         .await
     {
-        eprintln!("vibevalley-server: session-chat: seat {}: {}", h.id, e.message);
+        tracing::warn!(session_id = %h.id, error = %e.message, "session-chat seat failed");
         return;
     }
     if !channel.members_of(&direct).contains(&h.id)
         && let Err(e) = channel.add_follower_async(&direct, &h.id).await
     {
-        eprintln!("vibevalley-server: session-chat: follower {}: {}", h.id, e.message);
+        tracing::warn!(session_id = %h.id, error = %e.message, "session-chat add follower failed");
     }
 }
 
@@ -342,7 +338,7 @@ async fn sessions_left_async(board: &Board, channel: &Chat) {
             continue;
         }
         if let Err(e) = channel.leave_async(&p.id).await {
-            eprintln!("vibevalley-server: session-chat: leave {}: {}", p.id, e.message);
+            tracing::warn!(participant_id = %p.id, error = %e.message, "session-chat leave failed");
         }
     }
 }
@@ -370,6 +366,6 @@ async fn post_talk_report_async(channel: &Chat, h: &Session, f: &OutboxSessionRe
         seat: None,
     };
     if let Err(e) = channel.note_once_async(note, f.run.as_ref().map(|id| format!("report:{id}"))).await {
-        eprintln!("vibevalley-server: session-chat: talk report {}: {}", h.id, e.message);
+        tracing::warn!(session_id = %h.id, error = %e.message, "session-chat talk report failed");
     }
 }

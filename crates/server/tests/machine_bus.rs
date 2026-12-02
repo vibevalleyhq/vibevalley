@@ -77,10 +77,7 @@ fn ws_url(http_base: &str, query: Option<&str>) -> String {
 }
 
 async fn connect_ws(url: &str, bearer: Option<&str>) -> Result<WsStream, u16> {
-    let mut builder = vibevalley_kit::ws::connect(url);
-    if let Some(token) = bearer {
-        builder = builder.bearer_token(&vibevalley_kit::core::Secret::new(token));
-    }
+    let builder = vibevalley_kit::ws::connect(url).bearer(bearer);
     match builder.connect().await {
         Ok(ws) => Ok(ws),
         Err(WsError::Http { status, .. }) => Err(status),

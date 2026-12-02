@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 use vibevalley_i18n::t;
-use vibevalley_kit::broadcast::subscribe_loop_resync;
+use vibevalley_kit::broadcast::subscribe;
 use vibevalley_kit::schedule::ScheduledHandle;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
@@ -110,38 +110,35 @@ impl IssueChat {
             }
         });
 
-        let w_resync = Arc::downgrade(&ic);
+        let w_start = Arc::downgrade(&ic);
+        let w_lag = Arc::downgrade(&ic);
         let w_item = Arc::downgrade(&ic);
         let session_events = ic.board.session_engine().subscribe_events();
-        let coordinator = subscribe_loop_resync(
-            &ctx.task,
-            "issue_chat.coordinator",
-            session_events,
-            move || {
-                let w = w_resync.clone();
+        let coordinator = subscribe("issue_chat.coordinator", session_events)
+            .cancel(ic.cancel.clone())
+            .on_start(move || async move {
+                let Some(ic) = w_start.upgrade() else { return false };
+                ic.open_threads_async().await;
+                true
+            })
+            .on_lag(move |_| {
+                let w = w_lag.clone();
                 async move {
                     let Some(ic) = w.upgrade() else { return false };
-                    if ic.cancel.is_cancelled() {
-                        return false;
-                    }
                     ic.open_threads_async().await;
-                    !ic.cancel.is_cancelled()
+                    true
                 }
-            },
-            move |ev| {
+            })
+            .spawn_on(&ctx.task, move |ev| {
                 let w = w_item.clone();
                 async move {
                     let Some(ic) = w.upgrade() else { return false };
-                    if ic.cancel.is_cancelled() {
-                        return false;
-                    }
                     if let SessionLifecycleEvent::Changed(session) = ev {
                         ic.ensure_session_thread_async(&session).await;
                     }
-                    !ic.cancel.is_cancelled()
+                    true
                 }
-            },
-        );
+            });
         *ic.coordinator.lock() = Some(coordinator);
 
         ic

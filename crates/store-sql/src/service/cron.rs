@@ -284,17 +284,17 @@ impl<E: CronEnv> CronHost for SqlCronHost<E> {
                 }),
             ));
             vibevalley_kit::db::tx(self.service.as_ref())
-                .run_boxed(move |tx, hooks| {
+                .run(move |tx| {
                     let service = self.service.clone();
                     let env = self.env.clone();
                     let payload = Arc::clone(&payload);
-                    Box::pin(async move {
+                    async move {
                         let (cron_owned, issue_owned, event) = payload.as_ref();
-                        upsert_impl(tx, cron_owned, issue_owned.as_deref()).await.map_err(internal_db)?;
-                        service.outbox.enqueue_event_in_tx(tx, event, now_ms).await?;
-                        hooks.on_commit(move || env.wake_outbox());
+                        upsert_impl(tx.conn(), cron_owned, issue_owned.as_deref()).await.map_err(internal_db)?;
+                        service.outbox.enqueue_event_in_tx(tx.conn(), event, now_ms).await?;
+                        tx.on_commit(move || env.wake_outbox());
                         Ok::<_, ApiError>(())
-                    })
+                    }
                 })
                 .await
                 .map(|_| ())

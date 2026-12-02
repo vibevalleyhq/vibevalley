@@ -65,7 +65,9 @@ pub async fn export_bundle_async(
     let file_name = format!("debug-bundle-{now_ms}.zip");
     let final_path = dir.join(&file_name);
 
-    vibevalley_kit::fs::write_atomic_private(&final_path, &archive)
+    vibevalley_kit::fs::WriteFile::new(&final_path)
+        .private()
+        .bytes(&archive)
         .await
         .internal_ctx("write debug bundle")?;
 

@@ -204,14 +204,11 @@ mod tests {
         // Rolled-back transaction discards staged DomainEvents and does not dirty StateFeed.
         let rolled_back: Result<((), DirtyMask, Vec<DomainEvent>), ApiError> = vibevalley_kit::db::tx(ctx.service.as_ref())
             .with_events::<DomainEvent>()
-            .run(async |_tx, hooks| {
-                stage_domain_event(
-                    hooks,
-                    DomainEvent::IssueMutated {
-                        issue_id: "iss-rb".into(),
-                        affects_sessions: false,
-                    },
-                );
+            .run(move |tx| async move {
+                tx.emit(DomainEvent::IssueMutated {
+                    issue_id: "iss-rb".into(),
+                    affects_sessions: false,
+                });
                 Err(ApiError::new(BizCode::InternalError, "simulated rollback"))
             })
             .await;
@@ -222,14 +219,11 @@ mod tests {
         // Committed transaction yields staged DomainEvents in FIFO order; dispatch marks StateFeed dirty and notifies EventBus.
         let (_, raw_dirty, events) = vibevalley_kit::db::tx(ctx.service.as_ref())
             .with_events::<DomainEvent>()
-            .run(async |_tx, hooks| {
-                stage_domain_events(
-                    hooks,
-                    [
-                        DomainEvent::RepoUpdated { repo_id: "repo-1".into() },
-                        DomainEvent::MediaMutated { id: "media-1".into() },
-                    ],
-                );
+            .run(move |tx| async move {
+                tx.emit_all([
+                    DomainEvent::RepoUpdated { repo_id: "repo-1".into() },
+                    DomainEvent::MediaMutated { id: "media-1".into() },
+                ]);
                 Ok::<_, ApiError>(())
             })
             .await

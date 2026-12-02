@@ -145,7 +145,7 @@ pub(super) async fn write_exported_file(dest: &str, bytes: &[u8]) -> Result<Path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .ok_or_else(|| format!("invalid exportToPath '{trimmed}': missing parent directory"))?;
-    vibevalley_kit::fs::write_atomic(&target, bytes)
+    vibevalley_kit::fs::write(&target, bytes)
         .await
         .map_err(|err| format!("failed to write exportToPath '{}': {err}", target.display()))?;
     Ok(target)

@@ -79,7 +79,7 @@ async fn run_tailscale_status_async(bin: &str) -> Option<String> {
         .args(["status", "--json"])
         .timeout(PROBE_TIMEOUT)
         .max_output_bytes(MAX_OUTPUT_BYTES)
-        .stdout_ok()
+        .stdout()
         .await
         .ok()
 }

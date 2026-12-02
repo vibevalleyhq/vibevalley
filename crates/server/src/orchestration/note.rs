@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use vibevalley_core::{CanonicalLink, SliceMask};
 use vibevalley_i18n::t;
-use vibevalley_kit::broadcast::subscribe_loop;
+use vibevalley_kit::broadcast::subscribe;
 use vibevalley_note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_protocol::{
     ApiError, AppliedIssue, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, BizCode, Caller, EntityKind, EntityLink, EntityLinkDeleteRequest,
@@ -58,7 +58,7 @@ impl NoteWorkflow {
         // 1. Media job completion/failure announcements -> Chat attachments.
         let media_rx = note.subscribe_media_announcements();
         let ch = Arc::downgrade(channel);
-        let _ = subscribe_loop(&ctx.task, "note.media_announcements", media_rx, move |ann| {
+        let _ = subscribe("note.media_announcements", media_rx).spawn_on(&ctx.task, move |ann| {
             let ch = ch.clone();
             async move {
                 let Some(chat) = ch.upgrade() else { return false };
@@ -75,7 +75,7 @@ impl NoteWorkflow {
         // 2. Chat messages with attachments -> Library catalog indexing.
         let msg_rx = channel.subscribe_message_events();
         let lib = Arc::downgrade(&note.library);
-        let _ = subscribe_loop(&ctx.task, "note.chat_library", msg_rx, move |ev| {
+        let _ = subscribe("note.chat_library", msg_rx).spawn_on(&ctx.task, move |ev| {
             let lib = lib.clone();
             async move {
                 let (ChannelMessageEvent::Posted { message, .. } | ChannelMessageEvent::Edited(message)) = ev;

@@ -17,7 +17,7 @@ fn sanitize_export_stem(id: &str) -> String {
 }
 
 async fn write_atomic_async(target: &Path, bytes: &[u8]) -> Result<(), ApiError> {
-    vibevalley_kit::fs::write_atomic(target, bytes).await.map_err(q)
+    vibevalley_kit::fs::write(target, bytes).await.map_err(q)
 }
 
 pub(super) async fn export_html_async(mgr: &Manager, req: &NoteExportHtmlRequest) -> Result<NoteExportHtmlResult, ApiError> {

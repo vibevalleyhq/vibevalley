@@ -7,7 +7,7 @@ use crate::db::DbBackend;
 pub use crate::db::entity::SchemaTable;
 pub use crate::db::error::internal_db;
 use crate::db::{BoxFuture, Database, commit_tx, rollback_tx};
-pub use crate::db::{DatabaseConfig, DbError, DbResult, EventTxBuilder, PostCommitHooks, Tx, TxBoxFuture, TxBuilder};
+pub use crate::db::{DatabaseConfig, DbError, DbResult, EventTxBuilder, PostCommitHooks, Tx, TxBuilder, TxContext};
 #[cfg(any(test, feature = "fake"))]
 use vibevalley_core::SliceMask;
 
@@ -456,19 +456,23 @@ mod batch_tests {
         let rollback_commits = Arc::new(AtomicUsize::new(0));
         let rollback_err: DbResult<((), vibevalley_kit::core::DirtyMask, Vec<TestTxEvent>)> = vibevalley_kit::db::tx(svc.as_ref())
             .with_events::<TestTxEvent>()
-            .run_boxed(|tx, hooks| {
+            .run({
                 let svc = svc.clone();
                 let rollback_commits = rollback_commits.clone();
-                Box::pin(async move {
-                    let (mut issue, rev) = svc.issue.get_with_revision_in_tx(tx, "iss-ev-1").await?.unwrap();
-                    issue.title = "Should rollback".into();
-                    svc.issue.put_checked_in_tx(tx, &issue, rev).await?;
-                    hooks.emit(TestTxEvent::Attempt(99));
-                    hooks.on_commit(move || {
-                        rollback_commits.fetch_add(1, Ordering::SeqCst);
-                    });
-                    Err(DbError::custom("force rollback"))
-                })
+                move |tx| {
+                    let svc = svc.clone();
+                    let rollback_commits = rollback_commits.clone();
+                    async move {
+                        let (mut issue, rev) = svc.issue.get_with_revision_in_tx(tx.conn(), "iss-ev-1").await?.unwrap();
+                        issue.title = "Should rollback".into();
+                        svc.issue.put_checked_in_tx(tx.conn(), &issue, rev).await?;
+                        tx.emit(TestTxEvent::Attempt(99));
+                        tx.on_commit(move || {
+                            rollback_commits.fetch_add(1, Ordering::SeqCst);
+                        });
+                        Err(DbError::custom("force rollback"))
+                    }
+                }
             })
             .await;
         assert!(rollback_err.is_err());
@@ -486,23 +490,28 @@ mod batch_tests {
             .locked(&locks, "iss-ev-1".to_owned())
             .attempts(3)
             .retry_if(DbError::is_revision_conflict)
-            .run_boxed(|tx, hooks| {
+            .run({
                 let svc = svc.clone();
                 let attempts = attempts.clone();
                 let hook_fires = hook_fires.clone();
-                Box::pin(async move {
-                    let attempt = attempts.fetch_add(1, Ordering::SeqCst);
-                    hooks.emit(TestTxEvent::Attempt(attempt));
-                    hooks.on_commit(move || {
-                        hook_fires.fetch_add(1, Ordering::SeqCst);
-                    });
-                    let (mut issue, rev) = svc.issue.get_with_revision_in_tx(tx, "iss-ev-1").await?.unwrap();
-                    issue.title = format!("Updated on attempt {attempt}");
-                    let expected = if attempt == 0 { rev - 1 } else { rev };
-                    let next_rev = svc.issue.put_checked_in_tx(tx, &issue, expected).await?;
-                    hooks.emit(TestTxEvent::Committed("ok"));
-                    Ok::<_, DbError>(next_rev)
-                })
+                move |tx| {
+                    let svc = svc.clone();
+                    let attempts = attempts.clone();
+                    let hook_fires = hook_fires.clone();
+                    async move {
+                        let attempt = attempts.fetch_add(1, Ordering::SeqCst);
+                        tx.emit(TestTxEvent::Attempt(attempt));
+                        tx.on_commit(move || {
+                            hook_fires.fetch_add(1, Ordering::SeqCst);
+                        });
+                        let (mut issue, rev) = svc.issue.get_with_revision_in_tx(tx.conn(), "iss-ev-1").await?.unwrap();
+                        issue.title = format!("Updated on attempt {attempt}");
+                        let expected = if attempt == 0 { rev - 1 } else { rev };
+                        let next_rev = svc.issue.put_checked_in_tx(tx.conn(), &issue, expected).await?;
+                        tx.emit(TestTxEvent::Committed("ok"));
+                        Ok::<_, DbError>(next_rev)
+                    }
+                }
             })
             .await
             .unwrap();

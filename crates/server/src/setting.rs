@@ -1081,7 +1081,7 @@ impl Setting {
     }
 
     async fn persist_async(&self, next: &Stored) -> Result<(), ApiError> {
-        vibevalley_kit::fs::write_json_atomic_private(&self.file, next).await.map_err(|e| {
+        vibevalley_kit::fs::WriteFile::new(&self.file).private().json(next).await.map_err(|e| {
             ApiError::new(
                 BizCode::SettingRefused,
                 t(
