@@ -411,9 +411,14 @@ fn state_snapshot_and_doctor_verify_sse_and_channel() {
 
     let doc_json = srv.run(&["doctor", "--json"]).json();
     let checks = doc_json.as_array().unwrap();
-    assert_eq!(checks.len(), 7, "{doc_json}");
+    assert_eq!(checks.len(), 8, "{doc_json}");
     assert_eq!(checks[0]["check"], "home");
     assert!(checks[0]["channel"].is_string());
+    let names: Vec<&str> = checks.iter().filter_map(|c| c["check"].as_str()).collect();
+    assert_eq!(names, vec!["home", "logs", "disk", "crashes", "server", "state", "runtimes", "model"]);
+    let disk = checks.iter().find(|c| c["check"] == "disk").expect("disk check");
+    assert_eq!(disk["ok"], true);
+    assert!(disk["free_mb"].is_u64());
     let state = checks.iter().find(|c| c["check"] == "state").expect("state check");
     assert_eq!(state["ok"], true);
 }
