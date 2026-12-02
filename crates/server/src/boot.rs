@@ -123,7 +123,10 @@ pub(crate) fn apply_env_overrides(config: &mut Config, overrides: &mut TestOverr
         vibevalley_protocol::env::var_trimmed("VIBEVALLEY_TEST_MODEL_PORT").as_deref(),
     );
     #[cfg(not(any(test, feature = "fake")))]
-    tracing::warn!("VIBEVALLEY_TEST_RUNTIMES=1 ignored (built without `fake` feature)");
+    {
+        let _ = config;
+        tracing::warn!("VIBEVALLEY_TEST_RUNTIMES=1 ignored (built without `fake` feature)");
+    }
 }
 
 pub(crate) async fn open_service(config: &Config) -> Result<Arc<Service>, StartError> {
