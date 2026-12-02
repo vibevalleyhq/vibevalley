@@ -266,7 +266,7 @@ mod tests {
 
     use super::TaskGroup;
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn spawn_and_spawn_blocking_track_tasks_and_drain_cleanly_on_shutdown() {
         let group = TaskGroup::new();
         let token = group.token();
@@ -304,7 +304,7 @@ mod tests {
         assert_eq!(group.task_count(), 0);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn wake_watch_notifies_subscribers_monotonically() {
         let group = TaskGroup::new();
         assert_eq!(group.wake_count(), 0);
@@ -345,7 +345,7 @@ mod tests {
         gate.notify_one();
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn every_runs_on_interval_and_stops_cleanly() {
         let group = TaskGroup::new();
         let count = Arc::new(AtomicUsize::new(0));

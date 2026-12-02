@@ -868,7 +868,7 @@ mod tests {
         s
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn workspace_sessions_are_filtered_from_station_agents_streak_and_full_house() {
         let home = tempfile::tempdir().unwrap();
         let host = FakeFarmHost::new(system_clock());
@@ -986,7 +986,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn want_station_window_uses_injected_clock_without_sleeping() {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
@@ -1014,7 +1014,7 @@ mod tests {
         host.shutdown().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn seed_doing_and_leave_manage_farm_plays_inside_game() {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));
@@ -1060,7 +1060,7 @@ mod tests {
         host.shutdown().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn on_session_left_records_harvested_only_for_merged_hired_workers_with_commits() {
         let home = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(1_700_000_000_000));

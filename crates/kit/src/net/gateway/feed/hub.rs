@@ -532,7 +532,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn feed_hub_coalesces_dirty_marks_defers_watcherless_and_flushes() {
         let task = TaskGroup::new();
         let hub = Arc::new(FeedHub::<TestTopic, 2>::new(Duration::ZERO, |_| (0, Arc::<str>::from("{}"))));

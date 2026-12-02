@@ -139,7 +139,7 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn batch_coalescer_flushes_pending_items_on_shutdown() {
         let tasks = TaskGroup::new();
         type FlushedLog = Arc<Mutex<Vec<(String, Vec<usize>)>>>;

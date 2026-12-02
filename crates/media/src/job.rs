@@ -1300,7 +1300,7 @@ mod tests {
     use super::*;
     use crate::test_host::FakeMediaHost;
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn regression_speech_claim_gone_does_not_block_tokio_worker_on_drop() {
         let dir = tempfile::tempdir().unwrap();
         let host = FakeMediaHost::new(dir.path().to_path_buf(), vibevalley_kit::core::time::system_clock());
