@@ -43,6 +43,35 @@ where
     crate::trace::spawn_blocking_traced(f)
 }
 
+/// Runs blocking closure `f` on the Tokio blocking pool and returns its output directly,
+/// propagating panics cleanly (matching [`map_bounded`]) without `JoinError` ceremony.
+pub async fn blocking<F, R>(f: F) -> R
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    match spawn_blocking(f).await {
+        Ok(val) => val,
+        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+        Err(err) => panic!("blocking task cancelled unexpectedly: {err}"),
+    }
+}
+
+/// Fallible counterpart to [`blocking`]: propagates panics, forwards `Result<R, E>` from `f`,
+/// and maps unexpected runtime-shutdown cancellation through `on_shutdown`.
+pub async fn try_blocking<F, R, E>(f: F, on_shutdown: impl FnOnce() -> E) -> Result<R, E>
+where
+    F: FnOnce() -> Result<R, E> + Send + 'static,
+    R: Send + 'static,
+    E: Send + 'static,
+{
+    match spawn_blocking(f).await {
+        Ok(res) => res,
+        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+        Err(_) => Err(on_shutdown()),
+    }
+}
+
 /// Maps `items` concurrently with at most `concurrency` tasks running at once on
 /// [`crate::rt::current_or_global_handle`], preserving input order and active tracing spans.
 pub async fn map_bounded<I, T, F, Fut, R>(concurrency: usize, items: I, mut f: F) -> Vec<R>
@@ -194,5 +223,17 @@ mod tests {
 
         let timed_out = timeout(Duration::from_secs(1), sleep(Duration::from_secs(5))).await;
         assert!(timed_out.is_err());
+    }
+
+    #[tokio::test]
+    async fn blocking_and_try_blocking_return_values_and_errors() {
+        let sum = blocking(|| 20usize + 22).await;
+        assert_eq!(sum, 42);
+
+        let ok = try_blocking(|| Ok::<usize, &'static str>(7), || "shutdown").await;
+        assert_eq!(ok, Ok(7));
+
+        let err = try_blocking(|| Err::<usize, &'static str>("bad"), || "shutdown").await;
+        assert_eq!(err, Err("bad"));
     }
 }

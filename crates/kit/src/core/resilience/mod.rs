@@ -2,4 +2,4 @@
 
 mod retry;
 
-pub use retry::{ExponentialBackoff, MAX_RETRY_AFTER, RetryPolicy, parse_retry_after, sleep_cancelable};
+pub use retry::{ExponentialBackoff, MAX_RETRY_AFTER, RetryDecision, RetryError, RetryPolicy, parse_retry_after, sleep_cancelable};
