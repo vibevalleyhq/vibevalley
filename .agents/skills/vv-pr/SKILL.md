@@ -31,9 +31,16 @@ VibeValley 控制面不再代管仓库分支、worktree 创建或自动合并；
 - 界面上的中文词放进「」：`The board's 「完成」 column keeps issues done today`。代码和路径用反引号。
 - 好几处小修放在一起时，说它们共同的结果，或说最重要的那处、其余在正文里：`gh answers are decoded, and a failed input ends its caller`。
 
-## 4. 正文（STE 约束与 Changelog）
+## 4. 正文（STE 约束、去 AI 味红线与 Changelog）
 
-正文按 [writing.md](docs/style/writing.md)（ASD-STE100）用主动语态、精确动词和唯一术语撰写，不用「seamlessly」「out of the box」「empower」「significantly」「appropriately」等空洞程度词或套话，分四段写（英文，正文即 `main` 上 squash 提交的说明）：
+正文按 [writing.md](docs/style/writing.md)（ASD-STE100）用主动语态、精确动词和唯一术语撰写，同时守住**去 AI 味红线（Unslop）**：
+
+- 禁 AI 套词与空洞程度词：`crucial`、`delve`、`enhance`、`foster`、`landscape`、`pivotal`、`showcase`、`testament`、`underscore`、`vibrant`、`utilize`、`leverage`、`seamlessly`、`out of the box`、`empower`、`significantly`、`appropriately`。
+- 禁空洞抽象隐喻词：`substrate`、`wedge`、`vector`、`nexus`、`primitive`、`harness`、`surface`、`scaffolding`、`paradigm`、`north star`、`flywheel`——直接写具体模块、类型、路径或命令名。
+- 禁修辞套式：不用 `not just X, but Y`、不用无事实增量的 `-ing` 尾句（`highlighting...`、`ensuring...`）、不强凑三联排比、不用破折号连接分句、不用装饰性 emoji、不写空泛总结句。
+- 写机制和数字：一句一个意思；把能原封不动粘到任何别的项目里的空话直接删掉。
+
+分四段写（英文，正文即 `main` 上 squash 提交的说明）：
 
 - `## What changed`：现在的行为、机制和为什么；一处变化一条，说清以前会怎样（输入、结果），现在怎样。链接相关子系统文档或 issue（如 `#NN`）。看过、决定不改的，也写一句和理由，下一个人不用再查一遍。
 - `## Changelog`：按 `### Added`、`### Changed`、`### Fixed`、`### Removed` 分组列出对外/用户可见或契约变化，每条用严格 STE 句式写清实体、动作与 `#NN` 工单号，供发版说明直接复用。
