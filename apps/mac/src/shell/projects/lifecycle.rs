@@ -77,7 +77,10 @@ impl Shell {
                         return Err(format!("{}: {}", vibevalley_i18n::t("desktop.terminal.missingFolder", &[]), path.display()));
                     }
                     let loaded = match store {
-                        Some(db) => load_project(&*db, &path).await.map_err(|e| eprintln!("open project: {e}")).ok(),
+                        Some(db) => load_project(&*db, &path)
+                            .await
+                            .map_err(|e| tracing::warn!(path = %path.display(), error = %e, "failed to open project"))
+                            .ok(),
                         None => None,
                     };
                     Ok((path, loaded))
@@ -115,7 +118,7 @@ impl Shell {
                 s.activate_project(id, window, cx);
                 then(s, window, cx);
             }
-            Err(error) => eprintln!("open project: {error}"),
+            Err(error) => tracing::warn!(error = %error, "failed to open project"),
         });
     }
 
@@ -165,7 +168,7 @@ impl Shell {
                             s.sync_repo_mounts(vec![root], cx);
                         }
                     }
-                    Err(e) => eprintln!("add project: {e}"),
+                    Err(e) => tracing::warn!(error = %e, "failed to add project"),
                 });
             });
         })
@@ -243,7 +246,7 @@ impl Shell {
                         pv._watcher = Some(watcher);
                     }
                 }
-                Err(e) => eprintln!("{e}"),
+                Err(e) => tracing::warn!(error = %e, "failed to start project file watcher"),
             },
         );
         self.load_dirs(id, cx);
@@ -259,7 +262,7 @@ impl Shell {
                     }
                     s.refresh_palette(cx);
                 }
-                Err(e) => eprintln!("index {}: {e}", root.display()),
+                Err(e) => tracing::warn!(path = %root.display(), error = %e, "failed to index project"),
             },
         );
     }
@@ -297,7 +300,7 @@ impl Shell {
                                 pv.tree.children.insert(dir, entries);
                             }
                             Err(e) => {
-                                eprintln!("list {}: {e}", dir.display());
+                                tracing::warn!(dir = %dir.display(), error = %e, "failed to list project directory");
                                 pv.tree.expanded.remove(&dir);
                                 pv.tree.children.insert(dir, Vec::new());
                             }

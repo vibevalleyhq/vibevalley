@@ -342,8 +342,11 @@ impl Updater {
             *state = next;
             wire
         };
-        // One JSON line a change, for whoever drives the app from outside (scripts/release/update-check.ts).
-        eprintln!("update: {}", serde_json::to_string(&wire).unwrap_or_default());
+        tracing::info!(
+            target: "vibevalley::update",
+            state = %serde_json::to_string(&wire).unwrap_or_default(),
+            "update state changed"
+        );
         self.tx.send_replace(wire);
     }
 
@@ -357,7 +360,11 @@ impl Updater {
             *state = State::Checking;
             state.wire(&self.version)
         };
-        eprintln!("update: {}", serde_json::to_string(&wire).unwrap_or_default());
+        tracing::info!(
+            target: "vibevalley::update",
+            state = %serde_json::to_string(&wire).unwrap_or_default(),
+            "update state changed"
+        );
         self.tx.send_replace(wire);
         true
     }
@@ -487,7 +494,7 @@ impl Updater {
             return Err("no update is ready".into());
         };
         let fail = |staged: Staged, kind: FailureKind, why: String| -> Result<(), String> {
-            eprintln!("update: {why}");
+            tracing::warn!(target: "vibevalley::update", why = %why, "update swap failed");
             if reopen {
                 let page = (!staged.page.is_empty()).then_some(staged.page);
                 self.set(State::Failed { kind, why: why.clone(), page });
@@ -598,13 +605,12 @@ pub fn install(cx: &mut App) {
         let cancel = vibevalley_kit::sync::CancellationToken::new();
         let task_cancel = cancel.clone();
         vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-            let mut interval = tokio::time::interval(EVERY);
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut ticker = vibevalley_kit::schedule::Ticker::periodic(EVERY).with_delay_behavior();
             loop {
                 tokio::select! {
                     biased;
                     _ = task_cancel.cancelled() => break,
-                    _ = interval.tick() => {
+                    _ = ticker.tick() => {
                         asking.check().await;
                     }
                 }

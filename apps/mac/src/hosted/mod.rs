@@ -25,3 +25,32 @@ pub use debug::{DebugCacheEntry, SLOW_FRAME_US, ShellDebugHandle};
 pub use hub::ClientsProvider;
 pub use hub::{BridgeHub, Replier, ServerStartup, StartupFailure, StartupFailureKind, server_home};
 pub use view::{HostedEvent, HostedView, ensure_ui_sets};
+
+/// Awaits the next value on an optional watch feed; drops the feed and yields `None` when closed,
+/// and parks forever once absent so it can participate safely in `tokio::select!`.
+pub(crate) async fn next_watch<T: Clone>(rx: &mut Option<tokio::sync::watch::Receiver<T>>) -> Option<T> {
+    let Some(feed) = rx.as_mut() else {
+        return std::future::pending().await;
+    };
+    if feed.changed().await.is_ok() {
+        return Some(feed.borrow_and_update().clone());
+    }
+    *rx = None;
+    None
+}
+
+/// Awaits the next item on an optional broadcast feed with structured lag logging; drops the feed
+/// when closed and parks forever once absent.
+pub(crate) async fn next_broadcast<T: Clone + Send + 'static>(rx: &mut Option<tokio::sync::broadcast::Receiver<T>>, channel: &'static str) -> Option<T> {
+    let Some(feed) = rx.as_mut() else {
+        return std::future::pending().await;
+    };
+    match vibevalley_kit::broadcast::Broadcaster::recv_logged(feed, channel).await {
+        vibevalley_kit::broadcast::RecvOutcome::Item(item) => Some(item),
+        vibevalley_kit::broadcast::RecvOutcome::Lagged(_) => None,
+        vibevalley_kit::broadcast::RecvOutcome::Closed => {
+            *rx = None;
+            None
+        }
+    }
+}

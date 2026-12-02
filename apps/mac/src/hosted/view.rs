@@ -245,7 +245,7 @@ impl HostedView {
             });
             let label = name.clone();
             app.on_error(move |message| {
-                eprintln!("hosted view {label}: {message}");
+                tracing::warn!(view = %label, message = %message, "hosted view error");
                 crate::vdp_bus::emit_ui_error(&label, message);
                 let _ = err_tx.send(message.to_string());
             });
@@ -313,7 +313,7 @@ impl HostedView {
                     }
                 }
                 Ok(action) => cx.emit(HostedEvent::Action(action)),
-                Err(e) => eprintln!("hosted view {}: {e}", self.view),
+                Err(e) => tracing::warn!(view = %self.view, error = %e, "failed to parse hosted view action"),
             },
         }
     }
@@ -428,7 +428,7 @@ pub(super) fn route_to_bridge(bridge: &vibevalley_server::gateway::bridge::Clien
         Some("call") if !s("op").starts_with("host.") => bridge.call(&s("id"), s("op"), v["payload"].clone()),
         Some("watch") => {
             if let Err(e) = bridge.watch(&s("topic")) {
-                eprintln!("bridge: {e}");
+                tracing::warn!(error = %e, "bridge watch failed");
             }
         }
         Some("applied") => {

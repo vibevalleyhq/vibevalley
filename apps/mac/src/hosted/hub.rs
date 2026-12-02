@@ -391,7 +391,7 @@ where
         PortPreference::ChannelDefault(port) => match bind(loopback(port)) {
             Ok(bound) => Ok(bound),
             Err(err) if err.kind() == std::io::ErrorKind::AddrInUse && port != 0 => {
-                eprintln!("vibevalley http: 127.0.0.1:{port} is already in use; falling back to an ephemeral port");
+                tracing::warn!(port, "vibevalley http loopback port already in use; falling back to ephemeral port");
                 bind(loopback(0))
             }
             Err(err) => Err(err),

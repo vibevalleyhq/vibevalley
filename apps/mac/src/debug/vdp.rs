@@ -11,7 +11,8 @@ use std::time::Duration;
 use gpui::{App, AppContext as _, Entity, WindowHandle};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
+use vibevalley_kit::broadcast::{Broadcaster, RecvOutcome};
 use vibevalley_kit::sync::{CancellationToken, DropGuard, Mutex, RwLock};
 use vibevalley_kit::web::extract::ws::{WebSocket, WebSocketUpgrade};
 use vibevalley_kit::web::extract::{FromRequestParts, Query, State};
@@ -508,7 +509,7 @@ impl EventRing {
 pub(crate) struct VdpHub {
     endpoint: VdpEndpointInfo,
     dispatcher: Arc<dyn VdpDispatcher>,
-    events_tx: broadcast::Sender<VdpEvent>,
+    events: Broadcaster<VdpEvent>,
     event_ring: Mutex<EventRing>,
     sessions: Mutex<HashMap<String, String>>,
     next_session_seq: AtomicU64,
@@ -518,11 +519,10 @@ pub(crate) struct VdpHub {
 
 impl VdpHub {
     pub(crate) fn new(endpoint: VdpEndpointInfo, dispatcher: Arc<dyn VdpDispatcher>, sync_global_log_flag: bool) -> Self {
-        let (events_tx, _) = broadcast::channel(EVENT_BROADCAST_CAPACITY);
         Self {
             endpoint,
             dispatcher,
-            events_tx,
+            events: Broadcaster::new(EVENT_BROADCAST_CAPACITY),
             event_ring: Mutex::new(EventRing::new()),
             sessions: Mutex::new(HashMap::new()),
             next_session_seq: AtomicU64::new(1),
@@ -542,7 +542,7 @@ impl VdpHub {
     pub(crate) fn emit(&self, notification: VdpNotification) {
         let event = VdpEvent::from_notification(&notification, None);
         self.event_ring.lock().push(event.clone());
-        let _ = self.events_tx.send(event);
+        let _ = self.events.send(event);
     }
 
     fn attached_target_ids(&self) -> HashSet<String> {
@@ -708,7 +708,7 @@ async fn handle_ws(_auth: VdpAuth, ws: WebSocketUpgrade, State(state): State<Ser
 async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: CancellationToken) {
     let (mut ws_tx, mut ws_rx) = ServerWs::new(socket).split();
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<WsFrame>();
-    let mut events_rx = hub.events_tx.subscribe();
+    let mut events_rx = hub.events.subscribe();
     let owned_sessions = Arc::new(Mutex::new(Vec::<String>::new()));
     let rpc_tasks = vibevalley_kit::task::TaskGroup::new();
 
@@ -773,9 +773,9 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
                     Some(Err(_)) => break,
                 }
             }
-            ev = events_rx.recv() => {
+            ev = Broadcaster::recv_logged(&mut events_rx, "vdp.events") => {
                 match ev {
-                    Ok(event) => {
+                    RecvOutcome::Item(event) => {
                         let always_forward = matches!(event.method.as_str(), "Target.created" | "Target.destroyed");
                         if (always_forward || hub.log_enabled.load(Ordering::Relaxed))
                             && let Ok(wire) = serde_json::to_string(&event)
@@ -783,8 +783,8 @@ async fn serve_ws_connection(socket: WebSocket, hub: Arc<VdpHub>, shutdown: Canc
                             let _ = out_tx.send(WsFrame::Text(wire));
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(broadcast::error::RecvError::Closed) => break,
+                    RecvOutcome::Lagged(_) => {}
+                    RecvOutcome::Closed => break,
                 }
             }
         }

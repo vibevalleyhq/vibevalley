@@ -152,7 +152,7 @@ fn open_existing_system_file(path: &Path) -> Result<(), ()> {
         return Err(());
     }
     if let Err(e) = crate::host::open(path) {
-        eprintln!("open: {e}");
+        tracing::warn!(path = %path.display(), error = %e, "failed to open system file");
     }
     Ok(())
 }

@@ -318,7 +318,7 @@ impl Shell {
                             move || crate::host::notify(&title, &body),
                             |_, r, _| {
                                 if let Err(e) = r {
-                                    eprintln!("notify: {e}");
+                                    tracing::warn!(error = %e, "failed to deliver terminal notification");
                                 }
                             },
                         );
@@ -332,7 +332,7 @@ impl Shell {
                     }
                 }
                 TerminalEvent::SpawnFailed(e) => {
-                    eprintln!("terminal {tid}: {e}");
+                    tracing::warn!(terminal_id = %tid, error = %e, "terminal spawn failed");
                     return;
                 }
             }
@@ -360,7 +360,7 @@ impl Shell {
                                 TerminalFileAction::Viewer { path, line } => Some((path, line)),
                                 TerminalFileAction::SystemOpen(path) => {
                                     if let Err(e) = crate::host::open(&path) {
-                                        eprintln!("open {}: {e}", path.display());
+                                        tracing::warn!(path = %path.display(), error = %e, "failed to open terminal link");
                                     }
                                     None
                                 }

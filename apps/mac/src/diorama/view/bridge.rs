@@ -7,7 +7,7 @@ use tokio::sync::watch;
 use vibevalley_protocol::{BoardSlice, CollabSlice, FarmFrame, InboxSlice, SessionsSlice};
 use vibevalley_server::gateway::bridge::{Server, ServerExt as _};
 
-use crate::hosted::BridgeHub;
+use crate::hosted::{BridgeHub, next_watch};
 
 use super::{DioramaView, SceneState};
 
@@ -83,11 +83,11 @@ impl DioramaFeeds {
     pub(super) async fn next(&mut self) -> Option<DioramaSlice> {
         while !self.is_empty() {
             let slice = tokio::select! {
-                farm = next_value(&mut self.farm) => farm.map(DioramaSlice::Farm),
-                board = next_value(&mut self.board) => board.map(DioramaSlice::Board),
-                sessions = next_value(&mut self.sessions) => sessions.map(DioramaSlice::Sessions),
-                inbox = next_value(&mut self.inbox) => inbox.map(DioramaSlice::Inbox),
-                collab = next_value(&mut self.collab) => collab.map(DioramaSlice::Collab),
+                farm = next_watch(&mut self.farm) => farm.map(DioramaSlice::Farm),
+                board = next_watch(&mut self.board) => board.map(DioramaSlice::Board),
+                sessions = next_watch(&mut self.sessions) => sessions.map(DioramaSlice::Sessions),
+                inbox = next_watch(&mut self.inbox) => inbox.map(DioramaSlice::Inbox),
+                collab = next_watch(&mut self.collab) => collab.map(DioramaSlice::Collab),
             };
             if slice.is_some() {
                 return slice;
@@ -95,19 +95,6 @@ impl DioramaFeeds {
         }
         None
     }
-}
-
-/// Next value of one feed; drops the feed and yields `None` when its sender closes,
-/// and parks forever when the feed is already gone.
-async fn next_value<T>(rx: &mut Option<watch::Receiver<Arc<T>>>) -> Option<Arc<T>> {
-    let Some(feed) = rx.as_mut() else {
-        return std::future::pending().await;
-    };
-    if feed.changed().await.is_ok() {
-        return Some(feed.borrow_and_update().clone());
-    }
-    *rx = None;
-    None
 }
 
 /// Feeds the current value and then every update of the diorama's typed slices
