@@ -5,26 +5,10 @@ use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::process::Command;
-use tokio_util::sync::CancellationToken;
+
+use crate::sync::{CancellationToken, IntoCancelToken};
 
 const DEFAULT_MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
-
-/// Accepts either an owned [`CancellationToken`] or `&CancellationToken` in builder methods.
-pub trait IntoCancelToken {
-    fn into_cancel_token(self) -> CancellationToken;
-}
-
-impl IntoCancelToken for CancellationToken {
-    fn into_cancel_token(self) -> CancellationToken {
-        self
-    }
-}
-
-impl IntoCancelToken for &CancellationToken {
-    fn into_cancel_token(self) -> CancellationToken {
-        self.clone()
-    }
-}
 
 /// Bounded subprocess execution output returned by [`CommandBuilder::output`].
 #[derive(Debug, Clone)]
@@ -192,7 +176,7 @@ impl CommandBuilder {
     }
 
     pub fn cancel(mut self, token: impl IntoCancelToken) -> Self {
-        self.cancel = Some(token.into_cancel_token());
+        self.cancel = token.into_cancel_token();
         self
     }
 
@@ -350,7 +334,7 @@ impl CommandBuilder {
     }
 
     /// Runs the subprocess and returns `Err(ProcessError::Failed)` if the exit status is non-zero.
-    pub async fn run_ok(self) -> Result<ProcessOutput, ProcessError> {
+    pub async fn run(self) -> Result<ProcessOutput, ProcessError> {
         let program = self.program.to_string_lossy().into_owned();
         let out = self.output().await?;
         if out.success() {
@@ -366,8 +350,8 @@ impl CommandBuilder {
     }
 
     /// Runs the subprocess, checks exit status, and returns lossy UTF-8 stdout.
-    pub async fn stdout_ok(self) -> Result<String, ProcessError> {
-        Ok(self.run_ok().await?.stdout_lossy())
+    pub async fn stdout(self) -> Result<String, ProcessError> {
+        Ok(self.run().await?.stdout_lossy())
     }
 }
 
@@ -450,13 +434,13 @@ mod tests {
         let missing = command("/definitely/missing/vibevalley-kit-bin").status().await.unwrap_err();
         assert!(missing.is_not_found());
 
-        // run_ok / stdout_ok succeed on exit 0 and return ProcessError::Failed on non-zero exit.
-        let ok_stdout = command("sh").args(["-c", "printf 'hello ok'"]).stdout_ok().await.unwrap();
+        // run / stdout succeed on exit 0 and return ProcessError::Failed on non-zero exit.
+        let ok_stdout = command("sh").args(["-c", "printf 'hello ok'"]).stdout().await.unwrap();
         assert_eq!(ok_stdout, "hello ok");
 
         let failed = command("sh")
             .args(["-c", "printf 'out'; printf 'bad stuff\\n' >&2; exit 7"])
-            .run_ok()
+            .run()
             .await
             .unwrap_err();
         assert!(failed.is_failed());

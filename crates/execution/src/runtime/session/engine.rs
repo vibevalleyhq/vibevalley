@@ -14,6 +14,7 @@ use vibevalley_agent::durable::BoxFuture;
 use vibevalley_core::error::{LookIn, missing};
 use vibevalley_core::{LiveSessionSnapshot, SliceMask, overlay_sessions};
 use vibevalley_i18n::t;
+use vibevalley_kit::core::OptionStrExt as _;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
 use vibevalley_oar::{ContentBlock, EventKind, McpServer, PermissionDecision, PermissionMode, SessionOptions, StopReason};
@@ -427,7 +428,7 @@ impl SessionEngine {
     /// read when the round ends.
     pub async fn report_async(&self, session: &str, report: &Report) -> Result<()> {
         let path = self.report_path(session);
-        vibevalley_kit::fs::write_json_atomic(&path, report)
+        vibevalley_kit::fs::write_json(&path, report)
             .await
             .map_err(|e| RuntimeError::Other(format!("the report for {session}: {e}")))
     }
@@ -748,7 +749,7 @@ impl SessionEngine {
         prompt: String,
         resume: bool,
     ) -> Result<(Arc<dyn vibevalley_oar::Session>, String)> {
-        let cwd = match session.cwd.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let cwd = match session.cwd.trimmed_non_empty() {
             Some(dir) => PathBuf::from(dir),
             None if drive.is_local => std::env::temp_dir(),
             None => PathBuf::new(),
@@ -1262,12 +1263,7 @@ impl SessionEngine {
                     && let Some(session) = self.session_async(&session_id).await
                     && session.controller != vibevalley_protocol::SessionController::User
                 {
-                    let disconnect_error = state
-                        .failure
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or("会话连接在未结束前意外断开");
+                    let disconnect_error = state.failure.trimmed_non_empty().unwrap_or("会话连接在未结束前意外断开");
                     self.finish_async(
                         &session_id,
                         StopReason::Error,
@@ -1855,7 +1851,7 @@ impl SessionEngine {
             });
         let failed = matches!(reason, StopReason::Error | StopReason::MaxTurns);
         if failed {
-            let error_fact = failure.map(str::trim).filter(|e| !e.is_empty()).or_else(|| {
+            let error_fact = failure.trimmed_non_empty().or_else(|| {
                 report.as_ref().map(|_| match reason {
                     StopReason::MaxTurns => "达到最大轮次",
                     _ => "会话连接异常断开",
@@ -1864,7 +1860,7 @@ impl SessionEngine {
             if let Some(error) = error_fact {
                 summary = combine_report_and_failure(report.as_ref(), error);
             }
-        } else if let Some(error) = failure.map(str::trim).filter(|e| !e.is_empty())
+        } else if let Some(error) = failure.trimmed_non_empty()
             && outcome == Outcome::Interrupted
         {
             summary = combine_report_and_failure(report.as_ref(), error);

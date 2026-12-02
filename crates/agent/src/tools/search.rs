@@ -17,7 +17,6 @@ use vibevalley_oar::BoxFuture;
 const SEARCH_CACHE_CAPACITY: usize = 256;
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(20);
-const SEARCH_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const DEFAULT_MAX_RESULTS: usize = 8;
 
 static DDG_LINK_RE: LazyLock<Regex> =
@@ -221,7 +220,7 @@ impl WebSearchTool {
     }
 
     async fn send_cancellable(&self, req: RequestBuilder, cancel: &CancelToken) -> Result<String, String> {
-        req.cancel(cancel.token()).send_text(SEARCH_MAX_BODY_BYTES).await.map_err(|err| match err {
+        req.cancel(cancel.token()).send_text().await.map_err(|err| match err {
             HttpError::Cancelled => "aborted by the user".into(),
             HttpError::Status { status, body, .. } => format!("search HTTP {status}: {body}"),
             other => format!("search request failed: {other}"),
@@ -284,7 +283,7 @@ impl WebSearchTool {
             "count": limit,
             "summary": true
         });
-        let text = self.send_cancellable(self.client.post(&url).bearer_auth(key).json(&body), cancel).await?;
+        let text = self.send_cancellable(self.client.post(&url).bearer(key).json(&body), cancel).await?;
         let val: Value = serde_json::from_str(&text).map_err(|e| format!("invalid Bocha JSON: {e}"))?;
         let array = val.pointer("/data/webPages/value").or_else(|| val.get("results"));
         Ok(parse_json_results(

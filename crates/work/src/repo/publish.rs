@@ -584,7 +584,7 @@ async fn run_project_check_script(cwd: &Path, limit: Duration) -> ScriptOutcome 
     } else {
         vibevalley_kit::process::command("sh").arg(&script)
     };
-    match cmd.cwd(cwd).env("PATH", path_with_local_bins(cwd)).timeout(limit).run_ok().await {
+    match cmd.cwd(cwd).env("PATH", path_with_local_bins(cwd)).timeout(limit).run().await {
         Ok(_) => ScriptOutcome::Passed,
         Err(ProcessError::Failed { code, stdout, stderr, .. }) => ScriptOutcome::Exited {
             code: code.unwrap_or(-1),

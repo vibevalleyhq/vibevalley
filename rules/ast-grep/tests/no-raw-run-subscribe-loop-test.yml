@@ -6,9 +6,9 @@ valid:
         subscribe("events", rx).cancel(cancel).run_sync(|_| true).await;
     }
   - |
-    use vibevalley_kit::broadcast::subscribe_loop;
+    use vibevalley_kit::broadcast::subscribe;
     fn run() {
-        let _ = subscribe_loop(&tasks, "events", rx, |_| async { true });
+        let _ = subscribe("events", rx).spawn_on(&tasks, |_| async { true });
     }
 invalid:
   - |

@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +25,62 @@ pub trait ManagedService: Send + Sync + 'static {
 
     /// Runs the service loop until `cancel` is triggered or the service exits cleanly.
     fn start(&self, cancel: CancellationToken) -> BoxFuture<'_, ()>;
+}
+
+type StartFn = Box<dyn FnOnce(CancellationToken) -> BoxFuture<'static, ()> + Send + 'static>;
+type ReadyFn = Box<dyn FnOnce() -> BoxFuture<'static, Result<(), String>> + Send + 'static>;
+
+/// Closure-backed [`ManagedService`] created by [`service`].
+pub struct FnService {
+    name: &'static str,
+    start: Mutex<Option<StartFn>>,
+    ready: Mutex<Option<ReadyFn>>,
+}
+
+/// Constructs a [`ManagedService`] from an `FnOnce(CancellationToken) -> Fut` closure without
+/// boilerplate structs or manual `Box::pin`.
+pub fn service<F, Fut>(name: &'static str, f: F) -> FnService
+where
+    F: FnOnce(CancellationToken) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    FnService {
+        name,
+        start: Mutex::new(Some(Box::new(move |cancel| Box::pin(f(cancel))))),
+        ready: Mutex::new(None),
+    }
+}
+
+impl FnService {
+    /// Attaches an optional async readiness check awaited before advancing startup.
+    pub fn ready<F, Fut>(self, f: F) -> Self
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), String>> + Send + 'static,
+    {
+        *self.ready.lock() = Some(Box::new(move || Box::pin(f())));
+        self
+    }
+}
+
+impl ManagedService for FnService {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn ready(&self) -> BoxFuture<'_, Result<(), String>> {
+        match self.ready.lock().take() {
+            Some(f) => f(),
+            None => Box::pin(async { Ok(()) }),
+        }
+    }
+
+    fn start(&self, cancel: CancellationToken) -> BoxFuture<'_, ()> {
+        match self.start.lock().take() {
+            Some(f) => f(cancel),
+            None => Box::pin(async {}),
+        }
+    }
 }
 
 /// Runtime lifecycle state of a registered [`ManagedService`].
@@ -447,5 +504,46 @@ mod tests {
         // Release hung task so test cleans up without leaking background futures.
         gate.notify_one();
         tokio::task::yield_now().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn fn_service_supports_fnonce_captures_and_optional_ready() {
+        let clock = Arc::new(ManualClock::new(10_000));
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let supervisor = ServiceSupervisor::new(clock);
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<&'static str>(4);
+
+        let log_r = Arc::clone(&log);
+        let log_s = Arc::clone(&log);
+        supervisor.register(
+            service("worker", move |cancel| async move {
+                log_s.lock().push("start");
+                loop {
+                    tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => {
+                            log_s.lock().push("stop");
+                            break;
+                        }
+                        Some(msg) = rx.recv() => {
+                            log_s.lock().push(msg);
+                        }
+                    }
+                }
+            })
+            .ready(move || async move {
+                log_r.lock().push("ready");
+                Ok(())
+            }),
+        );
+
+        supervisor.start_all().await.unwrap();
+        tx.send("msg").await.unwrap();
+        tokio::task::yield_now().await;
+
+        let report = supervisor.shutdown(Duration::from_secs(1)).await;
+        assert!(report.is_clean());
+        assert_eq!(report.drained, vec!["worker"]);
+        assert_eq!(*log.lock(), vec!["ready", "start", "msg", "stop"]);
     }
 }

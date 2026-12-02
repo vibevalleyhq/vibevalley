@@ -3,11 +3,11 @@
 //! [`Chat`], [`Orchestrator`], and [`ConnectorWorkflow`].
 
 use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 use vibevalley_i18n::t;
-use vibevalley_kit::app::{BoxFuture as AppBoxFuture, ManagedService};
+use vibevalley_kit::app::service;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{ActorKind, ApiError, BizCode, Caller, Cron, CronRequest, CronWhen, IssueMandate, IssueStatus, Millis, NoticeLevel};
 
@@ -178,15 +178,31 @@ impl CronWorkflow {
         self.add_async(req, by).await
     }
 
-    /// Registers the 20 s cron ticker as a [`ManagedService`] on `ctx.supervisor`.
+    /// Registers the 20 s cron ticker service on `ctx.supervisor`.
     pub fn start_ticker(self: &Arc<Self>, tick: bool) {
         if !tick {
             return;
         }
-        self.ctx.supervisor.register(CronTickerService {
-            workflow: Arc::downgrade(self),
-            stop: self.stop.clone(),
-        });
+        let workflow = Arc::downgrade(self);
+        let stop = self.stop.clone();
+        self.ctx.supervisor.register(service("orchestration.cron", move |cancel| async move {
+            loop {
+                if cancel.is_cancelled() || stop.is_cancelled() {
+                    break;
+                }
+                let Some(wf) = workflow.upgrade() else { break };
+                if wf.ctx.task.is_cancelled() || wf.scheduler.is_closed() {
+                    break;
+                }
+                wf.tick_async().await;
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => break,
+                    () = stop.cancelled() => break,
+                    () = vibevalley_kit::task::sleep(TICK) => {}
+                }
+            }
+        }));
     }
 
     pub async fn close_async(&self) {
@@ -308,39 +324,6 @@ impl CronWorkflow {
         } else {
             Err(unserved())
         }
-    }
-}
-
-/// [`ManagedService`] running [`CronWorkflow::tick_async`] every [`TICK`] under `ServiceSupervisor`.
-struct CronTickerService {
-    workflow: Weak<CronWorkflow>,
-    stop: CancellationToken,
-}
-
-impl ManagedService for CronTickerService {
-    fn name(&self) -> &'static str {
-        "orchestration.cron"
-    }
-
-    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
-        Box::pin(async move {
-            loop {
-                if cancel.is_cancelled() || self.stop.is_cancelled() {
-                    break;
-                }
-                let Some(wf) = self.workflow.upgrade() else { break };
-                if wf.ctx.task.is_cancelled() || wf.scheduler.is_closed() {
-                    break;
-                }
-                wf.tick_async().await;
-                tokio::select! {
-                    biased;
-                    () = cancel.cancelled() => break,
-                    () = self.stop.cancelled() => break,
-                    () = vibevalley_kit::task::sleep(TICK) => {}
-                }
-            }
-        })
     }
 }
 

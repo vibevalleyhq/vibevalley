@@ -1,5 +1,4 @@
 use std::borrow::Borrow;
-use std::convert::Infallible;
 use std::future::Future;
 use std::hash::Hash;
 use std::num::NonZeroUsize;
@@ -223,31 +222,17 @@ impl<K: Eq + Hash, V> Cache<K, V> {
         Ok(loaded)
     }
 
-    /// Infallible counterpart to [`Self::remember`].
-    pub async fn remember_infallible<F, Fut>(&self, key: K, loader: F) -> V
-    where
-        K: Clone,
-        V: Clone,
-        F: FnOnce() -> Fut,
-        Fut: Future<Output = V>,
-    {
-        match self.remember(key, || async { Ok::<V, Infallible>(loader().await) }).await {
-            Ok(val) => val,
-            Err(never) => match never {},
-        }
-    }
-
-    /// Synchronous counterpart to [`Self::remember`]: returns the cached value for `key` if present
-    /// and unexpired, or invokes `f` and caches the `Ok` value under the configured default TTL.
-    pub fn remember_sync<E>(&self, key: K, f: impl FnOnce() -> Result<V, E>) -> Result<V, E>
+    /// Returns the cached value for `key` if present and unexpired, or computes and caches it
+    /// synchronously via `f` using the cache's configured default TTL.
+    pub fn get_or_insert(&self, key: K, f: impl FnOnce() -> V) -> V
     where
         V: Clone,
     {
         if let Some(hit) = self.get(&key) {
-            return Ok(hit);
+            return hit;
         }
         let start_gen = self.inner.generation.load(Ordering::Acquire);
-        let loaded = f()?;
+        let loaded = f();
         let expires_at_ms = self.deadline(self.inner.default_ttl);
         let mut entries = self.inner.entries.lock();
         if self.inner.generation.load(Ordering::Acquire) == start_gen {
@@ -259,18 +244,7 @@ impl<K: Eq + Hash, V> Cache<K, V> {
                 },
             );
         }
-        Ok(loaded)
-    }
-
-    /// Infallible synchronous counterpart to [`Self::remember_sync`].
-    pub fn remember_sync_infallible(&self, key: K, f: impl FnOnce() -> V) -> V
-    where
-        V: Clone,
-    {
-        match self.remember_sync(key, || Ok::<V, Infallible>(f())) {
-            Ok(val) => val,
-            Err(never) => match never {},
-        }
+        loaded
     }
 
     /// Atomically reads, inserts, updates, or removes the entry for `key` under the internal lock.
@@ -345,7 +319,7 @@ mod tests {
         clock.advance(Duration::from_secs(1));
         assert_eq!(cache.get("k1"), None);
 
-        let v = cache.remember_infallible("k1".to_owned(), || async { 42usize }).await;
+        let v = cache.remember("k1".to_owned(), || async { Ok::<usize, ()>(42usize) }).await.unwrap();
         assert_eq!(v, 42);
         assert_eq!(cache.forget("k1"), Some(42));
         assert_eq!(cache.get("k1"), None);
@@ -361,12 +335,13 @@ mod tests {
         let entered_tx = Arc::clone(&entered);
         let release_rx = Arc::clone(&release);
         let task = tokio::spawn(async move {
-            c_bg.remember_infallible("stale".to_owned(), || async move {
+            c_bg.remember("stale".to_owned(), || async move {
                 entered_tx.notify_one();
                 release_rx.notified().await;
-                "old"
+                Ok::<&'static str, ()>("old")
             })
             .await
+            .unwrap()
         });
 
         entered.notified().await;
@@ -380,26 +355,18 @@ mod tests {
     }
 
     #[test]
-    fn cache_new_remember_sync_and_upsert_with_work_without_caller_mutex() {
+    fn cache_new_get_or_insert_and_upsert_with_work_without_caller_mutex() {
         let cache: Cache<String, u32> = Cache::new(4usize);
         let mut calls = 0usize;
-        let v1 = cache
-            .remember_sync("a".to_owned(), || {
-                calls += 1;
-                Ok::<u32, &'static str>(10)
-            })
-            .unwrap();
-        let v2 = cache
-            .remember_sync("a".to_owned(), || {
-                calls += 1;
-                Ok::<u32, &'static str>(99)
-            })
-            .unwrap();
+        let v1 = cache.get_or_insert("a".to_owned(), || {
+            calls += 1;
+            10
+        });
+        let v2 = cache.get_or_insert("a".to_owned(), || {
+            calls += 1;
+            99
+        });
         assert_eq!((v1, v2, calls), (10, 10, 1));
-
-        let err = cache.remember_sync("bad".to_owned(), || Err::<u32, _>("nope"));
-        assert_eq!(err, Err("nope"));
-        assert_eq!(cache.get("bad"), None);
 
         let seq1 = cache.upsert_with("seq".to_owned(), |slot| {
             let next = slot.unwrap_or(0) + 1;

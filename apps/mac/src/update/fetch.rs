@@ -669,7 +669,7 @@ async fn signature(app: &Path) -> Result<String, UpdateError> {
     vibevalley_kit::process::command("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict"])
         .arg(app)
-        .run_ok()
+        .run()
         .await
         .map_err(|e| UpdateError::signature(e.to_string()))?;
     let said = vibevalley_kit::process::command("/usr/bin/codesign")
@@ -795,7 +795,7 @@ pub(super) async fn staged_app(
         .args(["-x", "-k"])
         .arg(&zip)
         .arg(folder)
-        .run_ok()
+        .run()
         .await
         .map_err(|e| UpdateError::permission(format!("{}: {e}", build.file)))?;
     let _ = tokio::fs::remove_file(&zip).await;

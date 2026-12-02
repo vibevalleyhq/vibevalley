@@ -4,7 +4,7 @@ pub use backon::ExponentialBackoff;
 use backon::{BackoffBuilder as _, ExponentialBuilder};
 use tokio_util::sync::CancellationToken;
 
-use crate::process::IntoCancelToken;
+use crate::sync::IntoCancelToken;
 
 /// Upper cap honored for server-supplied `Retry-After` hints.
 pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
@@ -136,7 +136,7 @@ impl RetryPolicy {
         retry_after.map(|after| after.min(MAX_RETRY_AFTER)).unwrap_or(backoff_delay)
     }
 
-    /// Runs `op` with exponential backoff, honoring `cancel` and `classify` decisions.
+    /// Runs `op` with exponential backoff, honoring `cancel` (pass `()` for no cancellation) and `classify` decisions.
     pub async fn run<T, E>(
         &self,
         cancel: impl IntoCancelToken,
@@ -147,13 +147,13 @@ impl RetryPolicy {
         let mut backoff = self.backoff();
         let mut attempt = 0usize;
         loop {
-            if cancel.is_cancelled() {
+            if cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
                 return Err(RetryError::Cancelled);
             }
             match op(attempt).await {
                 Ok(val) => return Ok(val),
                 Err(err) => {
-                    if cancel.is_cancelled() {
+                    if cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
                         return Err(RetryError::Cancelled);
                     }
                     match classify(&err) {
@@ -162,38 +162,18 @@ impl RetryPolicy {
                                 return Err(RetryError::Inner(err));
                             };
                             let delay = Self::resolve_delay(base_delay, after);
-                            if !sleep_cancelable(delay, &cancel).await {
-                                return Err(RetryError::Cancelled);
+                            if let Some(tok) = &cancel {
+                                if !sleep_cancelable(delay, tok).await {
+                                    return Err(RetryError::Cancelled);
+                                }
+                            } else if !delay.is_zero() {
+                                tokio::time::sleep(delay).await;
                             }
                             attempt += 1;
                         }
                         RetryDecision::Stop => return Err(RetryError::Inner(err)),
                     }
                 }
-            }
-        }
-    }
-
-    /// Runs `op` with exponential backoff without a cancellation token.
-    pub async fn run_without_cancel<T, E>(&self, classify: impl Fn(&E) -> RetryDecision, mut op: impl AsyncFnMut(usize) -> Result<T, E>) -> Result<T, E> {
-        let mut backoff = self.backoff();
-        let mut attempt = 0usize;
-        loop {
-            match op(attempt).await {
-                Ok(val) => return Ok(val),
-                Err(err) => match classify(&err) {
-                    RetryDecision::Retry { after } => {
-                        let Some(base_delay) = backoff.next() else {
-                            return Err(err);
-                        };
-                        let delay = Self::resolve_delay(base_delay, after);
-                        if !delay.is_zero() {
-                            tokio::time::sleep(delay).await;
-                        }
-                        attempt += 1;
-                    }
-                    RetryDecision::Stop => return Err(err),
-                },
             }
         }
     }
@@ -326,10 +306,11 @@ mod tests {
         assert_eq!(cancelled, Err(RetryError::Cancelled));
         assert!(!ran);
 
-        // Exhausting retries returns inner error.
+        // Exhausting retries with `()` (no cancel token) returns inner error.
         let mut exhaust_tries = 0usize;
         let exhausted = policy
-            .run_without_cancel(
+            .run(
+                (),
                 |_: &&str| RetryDecision::retry(),
                 async |_| {
                     exhaust_tries += 1;
@@ -337,7 +318,7 @@ mod tests {
                 },
             )
             .await;
-        assert_eq!(exhausted, Err("still_failing"));
+        assert_eq!(exhausted, Err(RetryError::Inner("still_failing")));
         assert_eq!(exhaust_tries, 4); // 1 initial + 3 retries
     }
 }

@@ -73,7 +73,7 @@ impl RawResponse {
 
     async fn read_bytes(self, max: usize, cancel: &CancellationToken) -> Result<Vec<u8>, Error> {
         match self {
-            Self::Http(r) => r.bytes_bounded(max).await.map_err(|e| map_http_err(e, max, cancel)),
+            Self::Http(r) => r.max_body(max).bytes().await.map_err(|e| map_http_err(e, max, cancel)),
             Self::Fetch(r) => read_fetch_body(r.body, max, cancel).await,
         }
     }
@@ -348,7 +348,7 @@ impl Moss {
             Transport::Http(client) => {
                 let mut req = client
                     .request(method, &url)
-                    .bearer_secret(&self.key)
+                    .bearer(&self.key)
                     .header("accept", accept)
                     .timeout(timeout)
                     .cancel(cancel.clone());

@@ -224,11 +224,7 @@ fn parse_envelope_or_fallback(status: u16, text: &str) -> Envelope {
 }
 
 fn attach_headers(req: kit_http::RequestBuilder, token: &Secret) -> kit_http::RequestBuilder {
-    let req = req.header("x-vibevalley-client", REMOTE_CLIENT_HEADER);
-    match token.trimmed() {
-        Some(secret) => req.bearer_auth(secret.expose()),
-        None => req,
-    }
+    req.header("x-vibevalley-client", REMOTE_CLIENT_HEADER).bearer(token.expose())
 }
 
 fn op_url(base_url: &str, op: &str) -> String {
@@ -410,7 +406,7 @@ impl RemoteServer {
             Err(err) => return refusal(BizCode::ServiceUnavailable, format!("remote control plane unreachable: {err}")),
         };
         let status = response.status();
-        let text = match response.text_bounded(MAX_REMOTE_BODY_BYTES).await {
+        let text = match response.max_body(MAX_REMOTE_BODY_BYTES).text().await {
             Ok(text) => text,
             Err(err) => return refusal(BizCode::ServiceUnavailable, format!("failed reading remote response: {err}")),
         };
@@ -431,7 +427,8 @@ impl RemoteServer {
             self.client.get(&url).header("accept", "application/json").timeout(SNAPSHOT_TIMEOUT),
             &self.token,
         )
-        .send_text(MAX_REMOTE_BODY_BYTES)
+        .max_body(MAX_REMOTE_BODY_BYTES)
+        .send_text()
         .await
         else {
             return Arc::<str>::from("null");
@@ -459,7 +456,7 @@ impl RemoteServer {
         let status = response.status();
         let is_json = response.header("content-type").is_some_and(|ct| ct.contains("application/json"));
         if !response.is_success() || is_json {
-            let text = response.text_bounded(MAX_REMOTE_BODY_BYTES).await.unwrap_or_default();
+            let text = response.max_body(MAX_REMOTE_BODY_BYTES).text().await.unwrap_or_default();
             return Err(parse_envelope_or_fallback(status, &text));
         }
 

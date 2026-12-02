@@ -596,7 +596,7 @@ impl Adapter for Feishu {
             let token = self.tenant_token(keys).await?;
             let req = vibevalley_kit::http::client()
                 .post(format!("{}/open-apis/im/v1/messages?receive_id_type=open_id", self.open(keys.domain)))
-                .bearer_auth(token)
+                .bearer(token)
                 .json(&json!({ "receive_id": to, "msg_type": "text", "content": json!({ "text": text }).to_string() }));
             let body: SendAnswer = ConnectorHttp::send_json(req, why).await?;
             if let Some(code) = body.code.filter(|c| *c != 0) {

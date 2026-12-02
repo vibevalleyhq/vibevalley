@@ -70,7 +70,7 @@ mod tests {
         let server = TestServer::spawn(router).await;
         let resp = loopback_client().get(server.url_for("/ping")).send().await.unwrap();
         assert_eq!(resp.status(), 200);
-        assert_eq!(resp.text_bounded(64).await.unwrap(), "pong");
+        assert_eq!(resp.text().await.unwrap(), "pong");
         server.shutdown().await;
     }
 }

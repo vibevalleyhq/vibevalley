@@ -280,9 +280,16 @@ impl SessionService {
                 .await?;
             for (session_id, payload) in rows {
                 let event = payload.into_inner();
-                let mut candidate = fetched.get(&session_id).cloned().unwrap_or_default();
-                if apply_session_telemetry(&mut candidate, &event) {
-                    fetched.insert(session_id, candidate);
+                match fetched.entry(session_id) {
+                    std::collections::hash_map::Entry::Occupied(mut entry) => {
+                        apply_session_telemetry(entry.get_mut(), &event);
+                    }
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        let mut candidate = SessionTelemetry::default();
+                        if apply_session_telemetry(&mut candidate, &event) {
+                            entry.insert(candidate);
+                        }
+                    }
                 }
             }
         }

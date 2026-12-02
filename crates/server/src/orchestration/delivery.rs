@@ -8,12 +8,12 @@
 //! and issue/worker sessions).
 
 use std::num::NonZeroUsize;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
-use tokio::sync::broadcast;
-use vibevalley_kit::app::{BoxFuture as AppBoxFuture, ManagedService};
+use vibevalley_kit::app::service;
+use vibevalley_kit::broadcast::subscribe;
 use vibevalley_kit::queue::{KeyedLane, LaneConfig};
-use vibevalley_kit::sync::{CancellationToken, Mutex};
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{ParticipantId, SubjectKind};
 
 use super::issue_chat::IssueChat;
@@ -211,11 +211,41 @@ impl DeliveryRouter {
             handler,
         );
         let router = Arc::new(Self { channel, core, cancel, lane });
-        ctx.supervisor.register(DeliveryService {
-            router: Arc::downgrade(&router),
-            dispatches: Mutex::new(Some(dispatches)),
-            stop: router.cancel.clone(),
-        });
+        let weak_router = Arc::downgrade(&router);
+        let stop = router.cancel.clone();
+        ctx.supervisor.register(service("orchestration.delivery", move |cancel| async move {
+            let on_start_router = weak_router.clone();
+            let on_lag_router = weak_router.clone();
+            let item_router = weak_router.clone();
+            subscribe("orchestration.delivery", dispatches)
+                .cancel(cancel)
+                .cancel(stop)
+                .on_start(move || async move {
+                    let Some(router) = on_start_router.upgrade() else { return false };
+                    router.replay_pending_async().await;
+                    true
+                })
+                .on_lag(move |_| {
+                    let on_lag_router = on_lag_router.clone();
+                    async move {
+                        let Some(router) = on_lag_router.upgrade() else { return false };
+                        router.replay_pending_async().await;
+                        true
+                    }
+                })
+                .run(move |batch| {
+                    let item_router = item_router.clone();
+                    async move {
+                        let Some(router) = item_router.upgrade() else { return false };
+                        router.enqueue_batch_async(batch).await;
+                        true
+                    }
+                })
+                .await;
+            if let Some(router) = weak_router.upgrade() {
+                router.lane.close();
+            }
+        }));
         router
     }
 
@@ -280,54 +310,5 @@ impl DeliveryRouter {
     pub async fn close_async(&self) {
         self.cancel.cancel();
         self.lane.close();
-    }
-}
-
-struct DeliveryService {
-    router: Weak<DeliveryRouter>,
-    dispatches: Mutex<Option<broadcast::Receiver<ChannelDispatched>>>,
-    stop: CancellationToken,
-}
-
-impl ManagedService for DeliveryService {
-    fn name(&self) -> &'static str {
-        "orchestration.delivery"
-    }
-
-    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
-        Box::pin(async move {
-            let Some(mut dispatches) = self.dispatches.lock().take() else {
-                return;
-            };
-            if let Some(router) = self.router.upgrade() {
-                if !cancel.is_cancelled() && !self.stop.is_cancelled() {
-                    router.replay_pending_async().await;
-                }
-            } else {
-                return;
-            }
-            loop {
-                tokio::select! {
-                    biased;
-                    () = cancel.cancelled() => break,
-                    () = self.stop.cancelled() => break,
-                    recv = dispatches.recv() => match recv {
-                        Ok(batch) => {
-                            let Some(router) = self.router.upgrade() else { break };
-                            router.enqueue_batch_async(batch).await;
-                        }
-                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                            tracing::warn!(skipped, "orchestration.delivery broadcast receiver lagged; replaying pending");
-                            let Some(router) = self.router.upgrade() else { break };
-                            router.replay_pending_async().await;
-                        }
-                        Err(broadcast::error::RecvError::Closed) => break,
-                    }
-                }
-            }
-            if let Some(router) = self.router.upgrade() {
-                router.lane.close();
-            }
-        })
     }
 }

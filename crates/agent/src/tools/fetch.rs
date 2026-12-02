@@ -145,7 +145,7 @@ impl WebFetchTool {
                         HttpError::Cancelled => "aborted by the user".to_string(),
                         other => format!("fetch failed: {other}"),
                     })?
-                    .ensure_success(0)
+                    .ok()
                     .await
                     .map_err(|e| match e {
                         HttpError::Cancelled => "aborted by the user".to_string(),
@@ -157,7 +157,7 @@ impl WebFetchTool {
                     .and_then(|v| v.split(';').next())
                     .map(|s| s.trim().to_ascii_lowercase())
                     .unwrap_or_default();
-                let bytes = resp.bytes_bounded(MAX_FETCH_BYTES).await.map_err(|e| match e {
+                let bytes = resp.max_body(MAX_FETCH_BYTES).bytes().await.map_err(|e| match e {
                     HttpError::Cancelled => "aborted by the user".to_string(),
                     other => format!("fetch read failed: {other}"),
                 })?;

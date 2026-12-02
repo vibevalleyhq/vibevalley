@@ -10,6 +10,7 @@ use include_dir::{Dir, include_dir};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vibevalley_i18n::{list, t};
+use vibevalley_kit::core::OptionStrExt as _;
 use vibevalley_kit::sync::Snapshot;
 use vibevalley_protocol::{
     Agent, AgentExecutionMode, AgentFrom, AgentRegisterInput, AgentRole, AgentTemplate, AgentTemplateSource, ApiError, BizCode, Build, DEFAULT_ORCHESTRATOR,
@@ -357,7 +358,7 @@ async fn read_user_skills_async(home: &Path) -> Vec<Skill> {
 
 async fn write_user_skill_async(home: &Path, skill: &Skill) -> std::io::Result<()> {
     let path = skills_dir(home).join(&skill.id).join("SKILL.md");
-    vibevalley_kit::fs::write_atomic(&path, format_skill_markdown(skill).as_bytes()).await
+    vibevalley_kit::fs::write(&path, format_skill_markdown(skill).as_bytes()).await
 }
 
 #[derive(Deserialize, Default)]
@@ -746,7 +747,7 @@ impl ProfileStore {
     }
 
     async fn write_async(&self, s: &Stored) -> std::io::Result<()> {
-        vibevalley_kit::fs::write_json_atomic(&self.file, s).await.map_err(std::io::Error::other)
+        vibevalley_kit::fs::write_json(&self.file, s).await.map_err(std::io::Error::other)
     }
 
     /// A change is kept only once it is on disk.
@@ -903,7 +904,7 @@ impl ProfileStore {
         if name.is_empty() {
             return Err(refused(t("server.agent.registerMissingName", &[])));
         }
-        let explicit_avatar = match input.avatar.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let explicit_avatar = match input.avatar.trimmed_non_empty() {
             Some(av) => {
                 if !is_valid_role_avatar(av) {
                     return Err(refused(t("server.agent.invalidAvatar", &[("avatar", av.into())])));
@@ -912,8 +913,8 @@ impl ProfileStore {
             }
             None => None,
         };
-        let explicit_runtime = input.runtime.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-        let id = match input.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let explicit_runtime = input.runtime.trimmed_non_empty().map(str::to_string);
+        let id = match input.id.trimmed_non_empty() {
             Some(raw) => raw.to_string(),
             None => derive_external_id(explicit_runtime.as_deref().unwrap_or("external"), &name),
         };
@@ -923,7 +924,7 @@ impl ProfileStore {
                     if existing.role != AgentRole::Worker || existing.mode != AgentExecutionMode::External {
                         return Err(refused(t("server.agent.cannotOverwriteManaged", &[("id", id.clone().into())])));
                     }
-                    let code = match input.code.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                    let code = match input.code.trimmed_non_empty() {
                         Some(raw_code) => resolve_agent_code(raw_code, AgentRole::Worker, &s.agents, Some(&id))?,
                         None => resolve_agent_code("", AgentRole::Worker, &s.agents, Some(&id))?,
                     };

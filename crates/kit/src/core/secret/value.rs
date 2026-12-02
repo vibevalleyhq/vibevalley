@@ -78,6 +78,43 @@ impl fmt::Display for Secret {
     }
 }
 
+/// Converts a bearer token source (`&str`, `String`, `&String`, `&Secret`, or `Option<...>` thereof)
+/// into a trimmed, non-empty token slice suitable for `Authorization: Bearer <token>`.
+pub trait IntoBearer {
+    fn as_bearer(&self) -> Option<&str>;
+}
+
+impl IntoBearer for str {
+    fn as_bearer(&self) -> Option<&str> {
+        let trimmed = self.trim();
+        (!trimmed.is_empty()).then_some(trimmed)
+    }
+}
+
+impl IntoBearer for String {
+    fn as_bearer(&self) -> Option<&str> {
+        self.as_str().as_bearer()
+    }
+}
+
+impl IntoBearer for Secret {
+    fn as_bearer(&self) -> Option<&str> {
+        self.expose().as_bearer()
+    }
+}
+
+impl<T: IntoBearer + ?Sized> IntoBearer for &T {
+    fn as_bearer(&self) -> Option<&str> {
+        (**self).as_bearer()
+    }
+}
+
+impl<T: IntoBearer> IntoBearer for Option<T> {
+    fn as_bearer(&self) -> Option<&str> {
+        self.as_ref().and_then(IntoBearer::as_bearer)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,5 +136,23 @@ mod tests {
         let json = serde_json::to_string(&long).unwrap();
         let parsed: Secret = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, long);
+    }
+
+    #[test]
+    fn into_bearer_trims_and_skips_empty_across_types() {
+        fn take(tok: impl IntoBearer) -> Option<String> {
+            tok.as_bearer().map(str::to_owned)
+        }
+        assert_eq!(take("  tok  "), Some("tok".into()));
+        assert_eq!(take("   "), None);
+        assert_eq!(take(String::from("  owned  ")), Some("owned".into()));
+        let s = String::from(" ref ");
+        assert_eq!(take(&s), Some("ref".into()));
+        let sec = Secret::new("  sec_123  ");
+        assert_eq!(take(&sec), Some("sec_123".into()));
+        assert_eq!(take(Some("  opt  ")), Some("opt".into()));
+        assert_eq!(take(None::<&str>), None);
+        assert_eq!(take(Some(String::from("  "))), None);
+        assert_eq!(take(Some(&sec)), Some("sec_123".into()));
     }
 }

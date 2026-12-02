@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use vibevalley_core::error::{LookIn, missing, refused as core_refused};
 use vibevalley_core::repo::github_repository;
 use vibevalley_i18n::t;
+use vibevalley_kit::core::OptionStrExt as _;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::task::{TaskGroup, map_bounded};
@@ -139,9 +140,7 @@ async fn read_mounts_async(file: &Path) -> Vec<MountedRepo> {
 
 async fn write_mounts_async(file: &Path, mounts: &[MountedRepo]) -> Result<(), ApiError> {
     let text = serde_json::to_string_pretty(mounts).unwrap_or_else(|_| "[]".to_string()) + "\n";
-    vibevalley_kit::fs::write_atomic(file, text.as_bytes())
-        .await
-        .map_err(|e| refused(e.to_string()))
+    vibevalley_kit::fs::write(file, text.as_bytes()).await.map_err(|e| refused(e.to_string()))
 }
 
 fn sanitize_repo_name(raw: &str) -> String {
@@ -734,7 +733,7 @@ impl Repo {
             taken.extend(state.pending.iter().cloned());
             state.mounts.clone()
         };
-        let name = if let Some(explicit) = req.name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let name = if let Some(explicit) = req.name.trimmed_non_empty() {
             if !good_name(explicit) {
                 return Err(refused(t("server.repo.notRepoName", &[("name", explicit.into())])));
             }

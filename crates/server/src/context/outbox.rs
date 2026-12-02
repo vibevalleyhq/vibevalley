@@ -14,7 +14,7 @@ pub use vibevalley_core::events::{
     OUTBOX_CONNECTOR_NOTIFY, OUTBOX_CRON_DUE, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxConnectorNotify, OutboxCronDue,
     OutboxEvent, OutboxSessionReported,
 };
-use vibevalley_kit::app::{BoxFuture as AppBoxFuture, ManagedService};
+use vibevalley_kit::app::{FnService, service as managed_service};
 use vibevalley_kit::core::time::SharedClock;
 pub use vibevalley_kit::queue::outbox::OutboxDeadLetter;
 use vibevalley_kit::queue::outbox::{
@@ -22,11 +22,10 @@ use vibevalley_kit::queue::outbox::{
 };
 #[cfg(test)]
 use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxRetryPolicy};
-use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{ApiError, BizCode};
 
 use super::task::TaskGroup;
-use crate::service::{PostCommitHooks, Service, Tx};
+use crate::service::{Service, Tx, TxContext};
 
 fn from_kit_err(err: OutboxError) -> ApiError {
     match err {
@@ -310,12 +309,12 @@ impl Outbox {
         self.enqueue_event_in_tx_at(tx, event, self.now_ms()).await
     }
 
-    /// Enqueues a typed [`OutboxEvent`] inside `tx` and registers a post-commit hook on `hooks`
+    /// Enqueues a typed [`OutboxEvent`] inside `tx` and registers a post-commit hook
     /// so [`Self::wake`] fires automatically ONLY after the transaction commits.
-    pub async fn enqueue_event_in_tx_with_hooks(self: &Arc<Self>, tx: &Tx, hooks: &mut PostCommitHooks, event: &OutboxEvent) -> Result<i64, ApiError> {
-        let id = self.enqueue_event_in_tx(tx, event).await?;
+    pub async fn enqueue_event_in_tx_with_hooks(self: &Arc<Self>, tx: &TxContext<Tx>, event: &OutboxEvent) -> Result<i64, ApiError> {
+        let id = self.enqueue_event_in_tx(tx.conn(), event).await?;
         let outbox = self.clone();
-        hooks.on_commit(move || outbox.wake());
+        tx.on_commit(move || outbox.wake());
         Ok(id)
     }
 
@@ -351,17 +350,32 @@ impl Outbox {
 
     /// Starts the background outbox dispatcher bound to `task`'s lifecycle.
     ///
-    /// No-ops when already started by [`OutboxService`] under `ServiceSupervisor`.
+    /// No-ops when already started by [`Self::managed_service`] under `ServiceSupervisor`.
     pub fn start(self: &Arc<Self>, task: &TaskGroup) {
         if !self.started.swap(true, Ordering::AcqRel) {
             let _ = self.dispatcher.start(task);
         }
     }
 
-    /// Returns a [`ManagedService`] adapter that runs the background outbox dispatcher
+    /// Returns a [`FnService`] adapter that runs the background outbox dispatcher
     /// inside `kit::app::ServiceSupervisor`.
-    pub fn managed_service(self: &Arc<Self>) -> OutboxService {
-        OutboxService { outbox: self.clone() }
+    pub fn managed_service(self: &Arc<Self>) -> FnService {
+        let ready_outbox = self.clone();
+        let run_outbox = self.clone();
+        managed_service("outbox.dispatch", move |cancel| async move {
+            let tasks = TaskGroup::new();
+            let handle = run_outbox.dispatcher.start(&tasks);
+            cancel.cancelled().await;
+            handle.stop().await;
+            let _ = tasks.shutdown(Duration::from_secs(2)).await;
+            run_outbox.started.store(false, Ordering::Release);
+        })
+        .ready(move || async move {
+            if ready_outbox.started.swap(true, Ordering::AcqRel) {
+                return Err("outbox dispatcher already started".into());
+            }
+            Ok(())
+        })
     }
 
     /// Drains due outbox rows at the current clock timestamp.
@@ -372,37 +386,6 @@ impl Outbox {
     #[cfg(test)]
     pub(crate) async fn drain_once(&self, current_ms: i64) -> Result<usize, ApiError> {
         self.dispatcher.drain_once(current_ms).await.map_err(from_kit_err)
-    }
-}
-
-/// [`ManagedService`] wrapper hosting [`Outbox`]'s background dispatcher inside `ServiceSupervisor`.
-pub struct OutboxService {
-    outbox: Arc<Outbox>,
-}
-
-impl ManagedService for OutboxService {
-    fn name(&self) -> &'static str {
-        "outbox.dispatch"
-    }
-
-    fn ready(&self) -> AppBoxFuture<'_, Result<(), String>> {
-        Box::pin(async move {
-            if self.outbox.started.swap(true, Ordering::AcqRel) {
-                return Err("outbox dispatcher already started".into());
-            }
-            Ok(())
-        })
-    }
-
-    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
-        Box::pin(async move {
-            let tasks = TaskGroup::new();
-            let handle = self.outbox.dispatcher.start(&tasks);
-            cancel.cancelled().await;
-            handle.stop().await;
-            let _ = tasks.shutdown(Duration::from_secs(2)).await;
-            self.outbox.started.store(false, Ordering::Release);
-        })
     }
 }
 
@@ -759,14 +742,20 @@ mod tests {
 
         // Rolled-back transaction must NOT commit row or deliver event.
         let rb: Result<((), vibevalley_kit::core::DirtyMask), ApiError> = vibevalley_kit::db::tx(service.as_ref())
-            .run(async |tx, hooks| {
-                let ev = OutboxEvent::SessionRemember {
-                    agent: "a1".into(),
-                    text: "rolled back".into(),
-                    repo: None,
-                };
-                outbox.enqueue_event_in_tx_with_hooks(tx, hooks, &ev).await?;
-                Err(ApiError::new(vibevalley_protocol::BizCode::InternalError, "rollback"))
+            .run({
+                let outbox = outbox.clone();
+                move |tx| {
+                    let outbox = outbox.clone();
+                    async move {
+                        let ev = OutboxEvent::SessionRemember {
+                            agent: "a1".into(),
+                            text: "rolled back".into(),
+                            repo: None,
+                        };
+                        outbox.enqueue_event_in_tx_with_hooks(&tx, &ev).await?;
+                        Err(ApiError::new(vibevalley_protocol::BizCode::InternalError, "rollback"))
+                    }
+                }
             })
             .await;
         assert!(rb.is_err());
@@ -774,13 +763,19 @@ mod tests {
 
         // Committed transaction enqueues row AND fires post-commit `outbox.wake()` immediately.
         let (id, _) = vibevalley_kit::db::tx(service.as_ref())
-            .run(async |tx, hooks| {
-                let ev = OutboxEvent::SessionRemember {
-                    agent: "a1".into(),
-                    text: "committed".into(),
-                    repo: None,
-                };
-                outbox.enqueue_event_in_tx_with_hooks(tx, hooks, &ev).await
+            .run({
+                let outbox = outbox.clone();
+                move |tx| {
+                    let outbox = outbox.clone();
+                    async move {
+                        let ev = OutboxEvent::SessionRemember {
+                            agent: "a1".into(),
+                            text: "committed".into(),
+                            repo: None,
+                        };
+                        outbox.enqueue_event_in_tx_with_hooks(&tx, &ev).await
+                    }
+                }
             })
             .await
             .unwrap();

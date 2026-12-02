@@ -121,7 +121,9 @@ pub fn save_secret_json<T: Serialize>(home: &Path, file_name: &str, value: &T, l
     let mut body = serde_json::to_string_pretty(value).map_err(|err| Failure::new(exit::OTHER, "Auth", format!("failed to encode {label}: {err}")))?;
     body.push('\n');
     let path = home.join(file_name);
-    vibevalley_kit::fs::write_atomic_private_sync(&path, body.as_bytes())
+    vibevalley_kit::fs::WriteFile::new(&path)
+        .private()
+        .bytes_sync(body.as_bytes())
         .map_err(|err| Failure::new(exit::OTHER, "Auth", format!("failed to write {}: {err}", path.display())))?;
     Ok(path)
 }

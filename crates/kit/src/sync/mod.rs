@@ -16,3 +16,39 @@ pub use singleflight::FlightGroup;
 pub use snapshot::{Snapshot, SnapshotGuard};
 pub use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedSemaphorePermit, RwLock as AsyncRwLock, Semaphore, broadcast, mpsc, oneshot, watch};
 pub use tokio_util::sync::{CancellationToken, DropGuard};
+
+/// Accepts a [`CancellationToken`], `&CancellationToken`, `Option<CancellationToken>`,
+/// `Option<&CancellationToken>`, or `()` (no cancellation) in builder and helper methods.
+pub trait IntoCancelToken {
+    fn into_cancel_token(self) -> Option<CancellationToken>;
+}
+
+impl IntoCancelToken for CancellationToken {
+    fn into_cancel_token(self) -> Option<CancellationToken> {
+        Some(self)
+    }
+}
+
+impl IntoCancelToken for &CancellationToken {
+    fn into_cancel_token(self) -> Option<CancellationToken> {
+        Some(self.clone())
+    }
+}
+
+impl IntoCancelToken for Option<CancellationToken> {
+    fn into_cancel_token(self) -> Option<CancellationToken> {
+        self
+    }
+}
+
+impl IntoCancelToken for Option<&CancellationToken> {
+    fn into_cancel_token(self) -> Option<CancellationToken> {
+        self.cloned()
+    }
+}
+
+impl IntoCancelToken for () {
+    fn into_cancel_token(self) -> Option<CancellationToken> {
+        None
+    }
+}

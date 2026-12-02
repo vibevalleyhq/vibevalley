@@ -2,7 +2,7 @@ id: no-mutex-kit-cache
 language: Rust
 severity: error
 message: "Wrapping `LruCache` or `TtlCache` in a manual `Mutex`/`RwLock` is forbidden outside `crates/kit`; use `vibevalley_kit::cache::Cache` instead."
-note: "`vibevalley_kit::cache::Cache` encapsulates internal locking and provides `remember_sync`, `upsert_with`, and optional TTL without manual lock boilerplate."
+note: "`vibevalley_kit::cache::Cache` encapsulates internal locking and provides `get_or_insert`, `remember`, `upsert_with`, and optional TTL without manual lock boilerplate."
 files:
   - "crates/**/*.rs"
   - "apps/**/*.rs"

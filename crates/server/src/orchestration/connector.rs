@@ -8,8 +8,8 @@ use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 use vibevalley_core::channel::for_user;
 use vibevalley_i18n::t;
-use vibevalley_kit::app::{BoxFuture as AppBoxFuture, ManagedService};
-use vibevalley_kit::broadcast::{subscribe_loop, subscribe_loop_resync};
+use vibevalley_kit::app::service;
+use vibevalley_kit::broadcast::subscribe;
 use vibevalley_kit::schedule::ScheduledHandle;
 use vibevalley_kit::sync::{CancellationToken, Mutex};
 use vibevalley_protocol::{
@@ -385,20 +385,44 @@ impl ConnectorWorkflow {
         }
 
         let cancel = ctx.task.child_token();
-        ctx.supervisor.register(ConnectorPruneService {
-            connector: connector.clone(),
-            stop: cancel.clone(),
-        });
+        {
+            let connector = connector.clone();
+            let stop = cancel.clone();
+            ctx.supervisor.register(service("connector.prune_history", move |cancel| async move {
+                loop {
+                    if cancel.is_cancelled() || stop.is_cancelled() || connector.is_closing() {
+                        break;
+                    }
+                    connector.prune_history_async().await;
+                    tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => break,
+                        () = stop.cancelled() => break,
+                        () = vibevalley_kit::task::sleep(DAY) => {}
+                    }
+                }
+            }));
+        }
         let feed_handle = spawn_channel_feed(&ctx, connector.clone(), chat.clone());
         let connector_rx = ctx.live.subscribe_connector_changes();
-        ctx.supervisor.register(ConnectorBoardEventsService {
-            ctx: ctx.clone(),
-            connector: connector.clone(),
-            chat: chat.clone(),
-            notify: notify.clone(),
-            connector_rx: Mutex::new(Some(connector_rx)),
-            stop: cancel.clone(),
-        });
+        {
+            let ctx_bg = ctx.clone();
+            let connector = connector.clone();
+            let chat = chat.clone();
+            let notify = notify.clone();
+            let stop = cancel.clone();
+            ctx.supervisor.register(service("connector.board_events", move |cancel| async move {
+                let run_cancel = cancel.child_token();
+                let stop_watcher = run_cancel.clone();
+                tokio::select! {
+                    biased;
+                    () = stop.cancelled() => {
+                        stop_watcher.cancel();
+                    }
+                    () = watch_board_events(ctx_bg, connector, chat, notify, connector_rx, run_cancel) => {}
+                }
+            }));
+        }
         let perm_sub = spawn_permission_watcher(ctx.clone(), connector.clone(), chat.clone(), notify.clone(), runtime.subscribe_permissions());
 
         Ok(Arc::new(Self {
@@ -549,13 +573,18 @@ impl ConnectorWorkflow {
 }
 
 fn spawn_channel_feed(ctx: &Context, connector: Arc<Connector>, chat: Arc<Chat>) -> ScheduledHandle {
-    let resync_conn = connector.clone();
-    subscribe_loop_resync(
-        &ctx.task,
-        "connector.feed",
-        chat.subscribe_events(),
-        move || {
-            let connector = resync_conn.clone();
+    let start_conn = connector.clone();
+    let lag_conn = connector.clone();
+    subscribe("connector.feed", chat.subscribe_events())
+        .on_start(move || async move {
+            if start_conn.is_closing() {
+                return false;
+            }
+            start_conn.notify_changed_all_async().await;
+            true
+        })
+        .on_lag(move |_| {
+            let connector = lag_conn.clone();
             async move {
                 if connector.is_closing() {
                     return false;
@@ -563,8 +592,8 @@ fn spawn_channel_feed(ctx: &Context, connector: Arc<Connector>, chat: Arc<Chat>)
                 connector.notify_changed_all_async().await;
                 true
             }
-        },
-        move |event| {
+        })
+        .spawn_on(&ctx.task, move |event| {
             let connector = connector.clone();
             let chat = chat.clone();
             async move {
@@ -593,8 +622,7 @@ fn spawn_channel_feed(ctx: &Context, connector: Arc<Connector>, chat: Arc<Chat>)
                 }
                 true
             }
-        },
-    )
+        })
 }
 
 fn issue_top_channel(chat: &Chat, issue: &Issue, sessions: &[Session]) -> Option<String> {
@@ -626,73 +654,6 @@ async fn process_board_slice_json_async(ctx: &Context, connector: &Connector, ch
     for event in events {
         let channel_notify = event.channel_id.as_deref().map(|cid| chat.notify_of(cid)).unwrap_or(Notify::All);
         let _ = notify.submit_event_async(ctx, None, &event, channel_notify).await;
-    }
-}
-
-struct ConnectorPruneService {
-    connector: Arc<Connector>,
-    stop: CancellationToken,
-}
-
-impl ManagedService for ConnectorPruneService {
-    fn name(&self) -> &'static str {
-        "connector.prune_history"
-    }
-
-    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
-        Box::pin(async move {
-            loop {
-                if cancel.is_cancelled() || self.stop.is_cancelled() || self.connector.is_closing() {
-                    break;
-                }
-                self.connector.prune_history_async().await;
-                tokio::select! {
-                    biased;
-                    () = cancel.cancelled() => break,
-                    () = self.stop.cancelled() => break,
-                    () = vibevalley_kit::task::sleep(DAY) => {}
-                }
-            }
-        })
-    }
-}
-
-struct ConnectorBoardEventsService {
-    ctx: Arc<Context>,
-    connector: Arc<Connector>,
-    chat: Arc<Chat>,
-    notify: Arc<NotifyRouter>,
-    connector_rx: Mutex<Option<watch::Receiver<u64>>>,
-    stop: CancellationToken,
-}
-
-impl ManagedService for ConnectorBoardEventsService {
-    fn name(&self) -> &'static str {
-        "connector.board_events"
-    }
-
-    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
-        Box::pin(async move {
-            let Some(connector_rx) = self.connector_rx.lock().take() else {
-                return;
-            };
-            let run_cancel = cancel.child_token();
-            let stop_watcher = run_cancel.clone();
-            tokio::select! {
-                biased;
-                () = self.stop.cancelled() => {
-                    stop_watcher.cancel();
-                }
-                () = watch_board_events(
-                    self.ctx.clone(),
-                    self.connector.clone(),
-                    self.chat.clone(),
-                    self.notify.clone(),
-                    connector_rx,
-                    run_cancel,
-                ) => {}
-            }
-        })
     }
 }
 
@@ -776,7 +737,7 @@ fn spawn_permission_watcher(
     perm_rx: broadcast::Receiver<PermissionEvent>,
 ) -> ScheduledHandle {
     let tasks = ctx.task.clone();
-    subscribe_loop(&tasks, "connector.permission_events", perm_rx, move |ev| {
+    subscribe("connector.permission_events", perm_rx).spawn_on(&tasks, move |ev| {
         let ctx = ctx.clone();
         let connector = connector.clone();
         let chat = chat.clone();

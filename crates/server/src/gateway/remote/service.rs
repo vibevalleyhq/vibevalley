@@ -7,8 +7,8 @@ use hmac::{Hmac, KeyInit, Mac};
 use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::Cache;
-use vibevalley_kit::core::constant_time_eq;
-use vibevalley_kit::crypt::Sha256;
+use vibevalley_kit::core::{OptionStrExt, constant_time_eq};
+use vibevalley_kit::crypt::{Sha256, hex_encode};
 use vibevalley_kit::net::gateway::remote::{
     PairingConfig, PairingError, PairingStore, build_pair_deep_link, generate_prefixed_token, hash_token, verify_token_format,
 };
@@ -61,7 +61,7 @@ fn is_valid_scope(scope: &str) -> bool {
 }
 
 fn normalize_scope(scope: Option<&str>) -> Result<Option<String>, ApiError> {
-    match scope.map(str::trim).filter(|s| !s.is_empty()) {
+    match scope.trimmed_non_empty() {
         Some(s) if is_valid_scope(s) => Ok(Some(s.to_string())),
         Some(other) => Err(ApiError::new(BizCode::InvalidInput, format!("unsupported remote scope {other:?}"))),
         None => Ok(None),
@@ -144,13 +144,7 @@ async fn probe_network_async() -> NetworkProbe {
 fn hmac_sha256_hex(key: &[u8], message: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC-SHA256 accepts any key length");
     mac.update(message.as_bytes());
-    let bytes = mac.finalize().into_bytes();
-    let mut hex = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{b:02x}");
-    }
-    hex
+    hex_encode(mac.finalize().into_bytes())
 }
 
 fn is_valid_segment(seg: &str) -> bool {
@@ -232,13 +226,7 @@ impl Remote {
         let Some(cfg) = self.config_store.get_remote_config().filter(|c| c.enabled) else {
             return;
         };
-        let requested_bind = cfg
-            .bind_addr
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-            .or_else(env_bind_addr);
+        let requested_bind = cfg.bind_addr.trimmed_non_empty().map(String::from).or_else(env_bind_addr);
         let allow_lan = cfg.allow_lan || is_remote_allow_lan();
         let ip = match requested_bind {
             Some(raw) => match raw.parse::<IpAddr>() {
@@ -316,13 +304,7 @@ impl Remote {
     ) -> Result<RemoteStatus, ApiError> {
         let _guard = self.lifecycle.lock().await;
         let stored = self.config_store.get_remote_config();
-        let requested_bind = req
-            .bind_addr
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-            .or_else(env_bind_addr);
+        let requested_bind = req.bind_addr.trimmed_non_empty().map(String::from).or_else(env_bind_addr);
         let allow_lan = req.allow_lan.unwrap_or(false) || is_remote_allow_lan();
         let ip = match requested_bind {
             Some(raw) => raw.parse::<IpAddr>().map_err(|e| bind_failed(&raw, e))?,
@@ -620,7 +602,7 @@ impl Remote {
         let identity = self.verify_active_device(device, now, None, true)?;
 
         let mut should_touch = false;
-        self.last_seen_cache.remember_sync_infallible(identity.device_id.clone(), || {
+        self.last_seen_cache.get_or_insert(identity.device_id.clone(), || {
             should_touch = true;
         });
         if should_touch && let Err(err) = self.ctx.service.remote.touch_device_last_seen(&identity.device_id, now).await {

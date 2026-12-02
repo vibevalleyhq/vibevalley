@@ -3,17 +3,61 @@
 use std::future::Future;
 use std::hash::Hash;
 use std::marker::PhantomData;
-use std::pin::Pin;
+use std::sync::Arc;
+
+use parking_lot::Mutex;
 
 use super::hook::PostCommitHooks;
 use crate::core::DirtyMask;
+use crate::events::{Event, EventBus};
 use crate::sync::KeyLock;
+use crate::task::TaskGroup;
 
-/// Boxed `Send` future returned by [`TxBuilder::run_boxed`] and [`TxBuilder::execute_boxed`] closures.
+/// Owned, non-`Clone` transaction handle passed to [`TxBuilder::run`], [`TxBuilder::execute`],
+/// and [`EventTxBuilder::run`].
 ///
-/// Using an explicit `+ Send + 'a` boxed future avoids rustc's `AsyncFnMut` HRTB `Send` limitation
-/// when calling `db::tx(...)` inside `async_trait`, `Box::pin`, or `tokio::spawn`.
-pub type TxBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+/// Holding an owned `TxContext<Tx>` eliminates higher-ranked `'tx` lifetimes so `move |tx| async move { ... }`
+/// closures are natively `Send` inside `tokio::spawn`, `async_trait`, and `Box::pin` without any `*_boxed`
+/// shims. Do not move `TxContext` into a detached background task that outlives the transaction closure.
+pub struct TxContext<Tx> {
+    conn: Arc<Tx>,
+    hooks: Arc<Mutex<PostCommitHooks>>,
+}
+
+impl<Tx> TxContext<Tx> {
+    /// Returns a shared reference to the underlying database transaction connection.
+    pub fn conn(&self) -> &Tx {
+        &self.conn
+    }
+
+    /// Accumulates `mask` into the transaction's post-commit dirty set.
+    pub fn mark_dirty(&self, mask: DirtyMask) {
+        self.hooks.lock().mark_dirty(mask);
+    }
+
+    /// Schedules `cb` to run in FIFO order ONLY after the surrounding transaction commits.
+    pub fn on_commit<F>(&self, cb: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        self.hooks.lock().on_commit(cb);
+    }
+
+    /// Records a typed domain event to be returned via [`EventTxBuilder::run`] ONLY after commit succeeds.
+    pub fn emit<Ev: Send + 'static>(&self, event: Ev) {
+        self.hooks.lock().emit(event);
+    }
+
+    /// Records multiple typed domain events in exact iteration order for post-commit delivery.
+    pub fn emit_all<Ev: Send + 'static>(&self, events: impl IntoIterator<Item = Ev>) {
+        self.hooks.lock().emit_all(events);
+    }
+
+    /// Schedules `event` to be emitted onto `bus` (tracked by `task`) ONLY after commit succeeds.
+    pub fn dispatch_after_commit<Ev: Event>(&self, bus: EventBus, task: TaskGroup, event: Ev) {
+        self.hooks.lock().dispatch_after_commit(bus, task, event);
+    }
+}
 
 /// Backend adapter implementing transaction lifecycle hooks for [`tx`].
 pub trait TxBackend {
@@ -56,13 +100,16 @@ impl<E, F: Fn(&E) -> bool> ConflictCheck<E> for FnConflict<F> {
 
 /// Starts a fluent transaction builder bound to `backend`.
 ///
-/// Unifies `run_with_hooks`, `retry_cas_locked`, and `run_cas_with_hooks`:
 /// ```ignore
 /// vibevalley_kit::db::tx(&self.db)
 ///     .locked(&self.locks, key)
 ///     .attempts(5)
 ///     .retry_if(|e: &MyErr| e.is_conflict())
-///     .run(async |tx, hooks| { ... })
+///     .run(move |tx| async move {
+///         let row = repo.get_in_tx(tx.conn(), &id).await?;
+///         tx.mark_dirty(DirtyMask::bit(0));
+///         Ok(row)
+///     })
 ///     .await
 /// ```
 pub fn tx<B: TxBackend>(backend: &B) -> TxBuilder<'_, B> {
@@ -112,7 +159,7 @@ impl<'a, B: TxBackend, K, P> TxBuilder<'a, B, K, P> {
         }
     }
 
-    /// Collects typed post-commit domain events `Ev` recorded via `hooks.emit(ev)` and returns
+    /// Collects typed post-commit domain events `Ev` recorded via `tx.emit(ev)` and returns
     /// them alongside `(value, dirty_mask, events)` ONLY after commit succeeds.
     pub fn with_events<Ev: Send + 'static>(self) -> EventTxBuilder<'a, B, Ev, K, P> {
         EventTxBuilder {
@@ -127,10 +174,12 @@ where
     B: TxBackend,
     K: Eq + Hash + Clone,
 {
-    async fn run_inner<T, E>(self, mut body: impl AsyncFnMut(&mut B::Tx, &mut PostCommitHooks) -> Result<T, E>) -> Result<(T, PostCommitHooks), E>
+    async fn run_inner<T, E, F, Fut>(self, mut body: F) -> Result<(T, PostCommitHooks), E>
     where
         E: From<B::Error>,
         P: ConflictCheck<E>,
+        F: FnMut(TxContext<B::Tx>) -> Fut,
+        Fut: Future<Output = Result<T, E>>,
     {
         let _guard = match self.lock {
             Some((locks, key)) => Some(locks.lock(key).await),
@@ -140,7 +189,7 @@ where
         let limit = self.max_attempts.max(1);
         let mut attempt = 0usize;
         loop {
-            let mut tx = match self.backend.begin().await {
+            let tx = match self.backend.begin().await {
                 Ok(tx) => tx,
                 Err(db_err) => {
                     let backend_conflict = self.backend.is_conflict(&db_err);
@@ -153,8 +202,19 @@ where
                 }
             };
 
-            let mut hooks = PostCommitHooks::new();
-            match body(&mut tx, &mut hooks).await {
+            let tx_arc = Arc::new(tx);
+            let hooks_arc = Arc::new(Mutex::new(PostCommitHooks::new()));
+            let ctx = TxContext {
+                conn: Arc::clone(&tx_arc),
+                hooks: Arc::clone(&hooks_arc),
+            };
+            let body_res = body(ctx).await;
+            let tx = Arc::try_unwrap(tx_arc).unwrap_or_else(|_| panic!("TxContext must not outlive its transaction closure"));
+            let hooks = Arc::try_unwrap(hooks_arc)
+                .unwrap_or_else(|_| panic!("TxContext must not outlive its transaction closure"))
+                .into_inner();
+
+            match body_res {
                 Ok(value) => match self.backend.commit(tx).await {
                     Ok(()) => return Ok((value, hooks)),
                     Err(db_err) => {
@@ -181,111 +241,34 @@ where
         }
     }
 
-    async fn run_boxed_inner<T, E, F>(self, mut body: F) -> Result<(T, PostCommitHooks), E>
-    where
-        E: From<B::Error>,
-        P: ConflictCheck<E>,
-        F: for<'tx> FnMut(&'tx mut B::Tx, &'tx mut PostCommitHooks) -> TxBoxFuture<'tx, Result<T, E>>,
-    {
-        let _guard = match self.lock {
-            Some((locks, key)) => Some(locks.lock(key).await),
-            None => None,
-        };
-
-        let limit = self.max_attempts.max(1);
-        let mut attempt = 0usize;
-        loop {
-            let mut tx = match self.backend.begin().await {
-                Ok(tx) => tx,
-                Err(db_err) => {
-                    let backend_conflict = self.backend.is_conflict(&db_err);
-                    let err = E::from(db_err);
-                    if attempt + 1 < limit && (backend_conflict || self.conflict.is_conflict(&err)) {
-                        attempt += 1;
-                        continue;
-                    }
-                    return Err(err);
-                }
-            };
-
-            let mut hooks = PostCommitHooks::new();
-            match body(&mut tx, &mut hooks).await {
-                Ok(value) => match self.backend.commit(tx).await {
-                    Ok(()) => return Ok((value, hooks)),
-                    Err(db_err) => {
-                        hooks.discard();
-                        let backend_conflict = self.backend.is_conflict(&db_err);
-                        let err = E::from(db_err);
-                        if attempt + 1 < limit && (backend_conflict || self.conflict.is_conflict(&err)) {
-                            attempt += 1;
-                            continue;
-                        }
-                        return Err(err);
-                    }
-                },
-                Err(err) => {
-                    hooks.discard();
-                    let _ = self.backend.rollback(tx).await;
-                    if attempt + 1 < limit && self.conflict.is_conflict(&err) {
-                        attempt += 1;
-                        continue;
-                    }
-                    return Err(err);
-                }
-            }
-        }
-    }
-
-    /// Runs `body` inside a transaction with [`PostCommitHooks`], retrying on conflict up to `attempts`.
+    /// Runs `body` inside a transaction with [`TxContext`], retrying on conflict up to `attempts`.
     ///
     /// Hooks fire in FIFO order **only** after `commit` succeeds and are discarded on rollback or retry.
-    pub async fn run<T, E>(self, body: impl AsyncFnMut(&mut B::Tx, &mut PostCommitHooks) -> Result<T, E>) -> Result<(T, DirtyMask), E>
+    pub async fn run<T, E, F, Fut>(self, body: F) -> Result<(T, DirtyMask), E>
     where
         E: From<B::Error>,
         P: ConflictCheck<E>,
+        F: FnMut(TxContext<B::Tx>) -> Fut,
+        Fut: Future<Output = Result<T, E>>,
     {
         let (value, hooks) = self.run_inner(body).await?;
         Ok((value, hooks.fire()))
     }
 
-    /// Shorthand for transactions that do not need [`PostCommitHooks`], returning `Result<T, E>` directly.
-    pub async fn execute<T, E>(self, mut body: impl AsyncFnMut(&mut B::Tx) -> Result<T, E>) -> Result<T, E>
+    /// Shorthand for transactions that do not need [`DirtyMask`] returned, returning `Result<T, E>` directly.
+    pub async fn execute<T, E, F, Fut>(self, body: F) -> Result<T, E>
     where
         E: From<B::Error>,
         P: ConflictCheck<E>,
+        F: FnMut(TxContext<B::Tx>) -> Fut,
+        Fut: Future<Output = Result<T, E>>,
     {
-        let (value, _) = self.run(async |tx, _hooks| body(tx).await).await?;
-        Ok(value)
-    }
-
-    /// `Send`-safe counterpart to [`Self::run`] for callers inside `async_trait`, `Box::pin`, or `tokio::spawn`.
-    ///
-    /// The closure returns a [`TxBoxFuture`] (`Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'tx>>`),
-    /// avoiding rustc's `AsyncFnMut` HRTB `Send` limitation while preserving full `.locked()`, `.attempts()`,
-    /// `.retry_if()`, and commit-only [`PostCommitHooks`] semantics.
-    pub async fn run_boxed<T, E, F>(self, body: F) -> Result<(T, DirtyMask), E>
-    where
-        E: From<B::Error>,
-        P: ConflictCheck<E>,
-        F: for<'tx> FnMut(&'tx mut B::Tx, &'tx mut PostCommitHooks) -> TxBoxFuture<'tx, Result<T, E>>,
-    {
-        let (value, hooks) = self.run_boxed_inner(body).await?;
-        Ok((value, hooks.fire()))
-    }
-
-    /// `Send`-safe counterpart to [`Self::execute`] returning `Result<T, E>` directly.
-    pub async fn execute_boxed<T, E, F>(self, mut body: F) -> Result<T, E>
-    where
-        E: From<B::Error>,
-        P: ConflictCheck<E>,
-        F: for<'tx> FnMut(&'tx mut B::Tx) -> TxBoxFuture<'tx, Result<T, E>>,
-    {
-        let (value, _) = self.run_boxed(move |tx, _hooks| body(tx)).await?;
+        let (value, _) = self.run(body).await?;
         Ok(value)
     }
 }
 
-/// Fluent transaction builder collecting typed post-commit domain events `Ev` via `hooks.emit(ev)`.
+/// Fluent transaction builder collecting typed post-commit domain events `Ev` via `tx.emit(ev)`.
 pub struct EventTxBuilder<'a, B, Ev, K = (), P = NeverConflict> {
     inner: TxBuilder<'a, B, K, P>,
     _event: PhantomData<fn() -> Ev>,
@@ -327,24 +310,14 @@ where
     /// Runs `body` inside a transaction and returns `(value, dirty_mask, events)` ONLY after commit succeeds.
     ///
     /// Events emitted during rolled-back or retried attempts are automatically discarded and never leak.
-    pub async fn run<T, E>(self, body: impl AsyncFnMut(&mut B::Tx, &mut PostCommitHooks) -> Result<T, E>) -> Result<(T, DirtyMask, Vec<Ev>), E>
+    pub async fn run<T, E, F, Fut>(self, body: F) -> Result<(T, DirtyMask, Vec<Ev>), E>
     where
         E: From<B::Error>,
         P: ConflictCheck<E>,
+        F: FnMut(TxContext<B::Tx>) -> Fut,
+        Fut: Future<Output = Result<T, E>>,
     {
         let (value, hooks) = self.inner.run_inner(body).await?;
-        let (dirty, events) = hooks.fire_with_events::<Ev>();
-        Ok((value, dirty, events))
-    }
-
-    /// `Send`-safe counterpart to [`Self::run`] for callers inside `async_trait`, `Box::pin`, or `tokio::spawn`.
-    pub async fn run_boxed<T, E, F>(self, body: F) -> Result<(T, DirtyMask, Vec<Ev>), E>
-    where
-        E: From<B::Error>,
-        P: ConflictCheck<E>,
-        F: for<'tx> FnMut(&'tx mut B::Tx, &'tx mut PostCommitHooks) -> TxBoxFuture<'tx, Result<T, E>>,
-    {
-        let (value, hooks) = self.inner.run_boxed_inner(body).await?;
         let (dirty, events) = hooks.fire_with_events::<Ev>();
         Ok((value, dirty, events))
     }
@@ -352,6 +325,7 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::pin::Pin;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
@@ -454,17 +428,20 @@ mod tests {
             .locked(&locks, "note-1".to_owned())
             .attempts(5)
             .retry_if(|e: &DomainErr| matches!(e, DomainErr::DomainConflict | DomainErr::Db(FakeDbErr::Conflict)))
-            .run(async |_tx, hooks| {
-                let n = br.fetch_add(1, Ordering::SeqCst);
-                let h = hf.clone();
-                hooks.mark_dirty(DirtyMask::bit(2));
-                hooks.on_commit(move || {
-                    h.fetch_add(1, Ordering::SeqCst);
-                });
-                if n == 0 {
-                    return Err(DomainErr::DomainConflict);
+            .run(move |tx| {
+                let br = br.clone();
+                let hf = hf.clone();
+                async move {
+                    let n = br.fetch_add(1, Ordering::SeqCst);
+                    tx.mark_dirty(DirtyMask::bit(2));
+                    tx.on_commit(move || {
+                        hf.fetch_add(1, Ordering::SeqCst);
+                    });
+                    if n == 0 {
+                        return Err(DomainErr::DomainConflict);
+                    }
+                    Ok(n)
                 }
-                Ok(n)
             })
             .await
             .unwrap();
@@ -478,25 +455,29 @@ mod tests {
         assert_eq!(hook_fires.load(Ordering::SeqCst), 1);
 
         // Non-conflict error stops immediately without retrying.
-        let mut tries = 0usize;
+        let tries = Arc::new(AtomicUsize::new(0));
+        let tries_c = tries.clone();
         let err = tx(&backend)
             .attempts(4)
             .retry_if(|e: &DomainErr| matches!(e, DomainErr::DomainConflict))
-            .execute(async |_tx| {
-                tries += 1;
-                Err::<(), DomainErr>(DomainErr::Invalid)
+            .execute(move |_tx| {
+                let tries = tries_c.clone();
+                async move {
+                    tries.fetch_add(1, Ordering::SeqCst);
+                    Err::<(), DomainErr>(DomainErr::Invalid)
+                }
             })
             .await;
         assert_eq!(err, Err(DomainErr::Invalid));
-        assert_eq!(tries, 1);
+        assert_eq!(tries.load(Ordering::SeqCst), 1);
 
         // Simple execute without lock/retry returns T directly.
-        let simple: Result<usize, FakeDbErr> = tx(&backend).execute(async |tx_val| Ok(*tx_val + 41)).await;
+        let simple: Result<usize, FakeDbErr> = tx(&backend).execute(move |tx| async move { Ok(*tx.conn() + 41) }).await;
         assert_eq!(simple, Ok(42));
     }
 
     #[tokio::test]
-    async fn run_boxed_and_execute_boxed_are_send_inside_spawn_and_box_pin() {
+    async fn run_and_execute_are_natively_send_inside_spawn_and_box_pin() {
         let backend = Arc::new(FakeBackend::new(1));
         let locks = Arc::new(KeyLock::<String>::new());
 
@@ -509,16 +490,16 @@ mod tests {
                     .locked(l1.as_ref(), "issue-1".to_owned())
                     .attempts(4)
                     .retry_if(|e: &DomainErr| matches!(e, DomainErr::DomainConflict | DomainErr::Db(FakeDbErr::Conflict)))
-                    .run_boxed(move |tx_val, hooks| {
+                    .run(move |tx| {
                         let tries = Arc::clone(&tries);
-                        Box::pin(async move {
+                        async move {
                             let n = tries.fetch_add(1, Ordering::SeqCst);
-                            hooks.mark_dirty(DirtyMask::bit(0));
+                            tx.mark_dirty(DirtyMask::bit(0));
                             if n == 0 {
                                 return Err(DomainErr::DomainConflict);
                             }
-                            Ok(*tx_val + n)
-                        })
+                            Ok(*tx.conn() + n)
+                        }
                     }),
             );
             fut.await
@@ -530,7 +511,7 @@ mod tests {
         assert_eq!(val, 3);
         assert_eq!(dirty, DirtyMask::bit(0));
 
-        // Prove execute_boxed is also Send inside a Box::pin dyn-Send future.
+        // Prove execute is also natively Send inside a Box::pin dyn-Send future.
         let b2 = Arc::clone(&backend);
         let l2 = Arc::clone(&locks);
         let boxed_dyn: Pin<Box<dyn Future<Output = Result<usize, FakeDbErr>> + Send>> = Box::pin(async move {
@@ -538,7 +519,7 @@ mod tests {
                 tx(b2.as_ref())
                     .locked(l2.as_ref(), "issue-2".to_owned())
                     .attempts(2)
-                    .execute_boxed(|tx_val| Box::pin(async move { Ok(*tx_val + 99) })),
+                    .execute(move |tx| async move { Ok(*tx.conn() + 99) }),
             )
             .await
         });
@@ -565,28 +546,28 @@ mod tests {
                 .locked(locks.as_ref(), "note-42".to_owned())
                 .attempts(5)
                 .retry_if(|e: &DomainErr| matches!(e, DomainErr::DomainConflict | DomainErr::Db(FakeDbErr::Conflict)))
-                .run_boxed({
+                .run({
                     let attempts = Arc::clone(&attempts);
                     let bus = bus.clone();
                     let tasks = tasks.clone();
-                    move |_tx, hooks| {
+                    move |tx| {
                         let attempts = Arc::clone(&attempts);
                         let bus = bus.clone();
                         let tasks = tasks.clone();
-                        Box::pin(async move {
+                        async move {
                             let n = attempts.fetch_add(1, Ordering::SeqCst);
-                            hooks.mark_dirty(DirtyMask::bit(3));
-                            hooks.emit(DomainEvent::Attempt(n));
-                            hooks.emit(OtherEvent(n as u8));
-                            hooks.dispatch_after_commit(bus, tasks, DomainEvent::Attempt(n));
+                            tx.mark_dirty(DirtyMask::bit(3));
+                            tx.emit(DomainEvent::Attempt(n));
+                            tx.emit(OtherEvent(n as u8));
+                            tx.dispatch_after_commit(bus, tasks, DomainEvent::Attempt(n));
                             if n == 0 {
                                 // Domain rollback on attempt 0
                                 return Err(DomainErr::DomainConflict);
                             }
-                            hooks.emit(DomainEvent::Finalized("ok"));
+                            tx.emit(DomainEvent::Finalized("ok"));
                             // Attempt 1 hits commit conflict (FakeBackend::new(1)), attempt 2 commits.
                             Ok(n)
-                        })
+                        }
                     }
                 }),
         )
@@ -605,8 +586,8 @@ mod tests {
         // Rolled-back transaction returns Err and discards all staged events.
         let err = tx(backend.as_ref())
             .with_events::<DomainEvent>()
-            .run(async |_tx, hooks| {
-                hooks.emit(DomainEvent::Attempt(99));
+            .run(move |tx| async move {
+                tx.emit(DomainEvent::Attempt(99));
                 Err::<(), DomainErr>(DomainErr::Invalid)
             })
             .await;

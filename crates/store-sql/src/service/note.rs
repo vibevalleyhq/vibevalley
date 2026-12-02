@@ -1068,17 +1068,17 @@ impl super::Service {
             .locked(&self.note.locks, note_id)
             .attempts(super::DEFAULT_CAS_ATTEMPTS)
             .retry_if(|err: &MetaUpdateErr| matches!(err, MetaUpdateErr::Db(e) if e.is_revision_conflict()))
-            .execute_boxed(move |tx| {
+            .execute(move |tx| {
                 let update = Arc::clone(&update);
-                Box::pin(async move {
+                async move {
                     if let Some(ref t) = update.new_title {
-                        update_note_field_impl(tx, &update.note_id, note::Column::Title, t.as_str(), update.at).await?;
+                        update_note_field_impl(tx.conn(), &update.note_id, note::Column::Title, t.as_str(), update.at).await?;
                     }
                     if let Some(in_tree) = update.in_tree {
-                        update_note_field_impl(tx, &update.note_id, note::Column::InTree, in_tree, update.at).await?;
+                        update_note_field_impl(tx.conn(), &update.note_id, note::Column::InTree, in_tree, update.at).await?;
                     }
                     if let Some((ref next_parent, next_sort)) = update.tree_order
-                        && let Err(msg) = set_parent_order_conn(tx, &update.note_id, next_parent.as_deref(), next_sort, update.at).await?
+                        && let Err(msg) = set_parent_order_conn(tx.conn(), &update.note_id, next_parent.as_deref(), next_sort, update.at).await?
                     {
                         return Err(MetaUpdateErr::Refused(vibevalley_core::error::refused(
                             vibevalley_protocol::BizCode::NoteRefused,
@@ -1086,10 +1086,10 @@ impl super::Service {
                         )));
                     }
                     if let Some(ref issue_opt) = update.explicit_issue {
-                        super::link::set_explicit_note_issue(tx, &update.note_id, issue_opt.as_deref(), "user:self", update.at).await?;
+                        super::link::set_explicit_note_issue(tx.conn(), &update.note_id, issue_opt.as_deref(), "user:self", update.at).await?;
                     }
                     Ok(())
-                })
+                }
             })
             .await
             .map_err(|err| match err {

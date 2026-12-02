@@ -273,8 +273,6 @@ impl<A: Adapter> App for A {
     }
 }
 
-pub(super) const CONNECTOR_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
-
 /// Shared pooled [`vibevalley_kit::http::Client`] reused across connector calls.
 pub fn client() -> Result<vibevalley_kit::http::Client, AppFailed> {
     Ok(vibevalley_kit::http::client())
@@ -287,13 +285,13 @@ impl ConnectorHttp {
     pub(super) async fn send_bytes(req: vibevalley_kit::http::RequestBuilder, err: impl Fn(String) -> AppFailed) -> Result<(u16, bool, Vec<u8>), AppFailed> {
         let ans = req.send().await.map_err(|e| err(e.to_string()))?;
         let (status, is_ok) = (ans.status(), ans.is_success());
-        let bytes = ans.bytes_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| err(e.to_string()))?;
+        let bytes = ans.bytes().await.map_err(|e| err(e.to_string()))?;
         Ok((status, is_ok, bytes.to_vec()))
     }
 
     pub(super) async fn send_json<T: DeserializeOwned>(req: vibevalley_kit::http::RequestBuilder, err: impl Fn(String) -> AppFailed) -> Result<T, AppFailed> {
         let ans = req.send().await.map_err(|e| err(e.to_string()))?;
-        ans.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| err(e.to_string()))
+        ans.json().await.map_err(|e| err(e.to_string()))
     }
 
     pub(super) async fn post_json<T: DeserializeOwned, B: Serialize + ?Sized>(

@@ -8,10 +8,14 @@ use vibevalley_kit::time::DurationExt;
 use crate::ai::stream::CancelToken;
 use crate::{BrainError, Result};
 
-pub(crate) const ERROR_BODY_MAX_BYTES: usize = 512 * 1024;
+const ERROR_BODY_MAX_BYTES: usize = 512 * 1024;
 
 pub(crate) fn build_http_client() -> Client {
-    Client::builder().timeout(600.seconds()).build().expect("kit::http model client")
+    Client::builder()
+        .timeout(600.seconds())
+        .max_err_body(ERROR_BODY_MAX_BYTES)
+        .build()
+        .expect("kit::http model client")
 }
 
 pub(crate) struct ProviderBase {
@@ -50,7 +54,7 @@ impl ProviderBase {
             .send()
             .await
         {
-            Ok(resp) => resp.ensure_success(ERROR_BODY_MAX_BYTES).await,
+            Ok(resp) => resp.ok().await,
             Err(err) => Err(err),
         };
         match resp {

@@ -9,11 +9,17 @@ use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 
 use super::sse::{SseDriveError, SseEvent, SseStream, drive_sse_events, drive_sse_lines};
-use crate::core::Secret;
+use crate::core::IntoBearer;
 use crate::core::resilience::{RetryPolicy, parse_retry_after, sleep_cancelable};
 use crate::core::secret::global_redactor;
 pub use crate::net::outbound::install_tls;
-use crate::process::IntoCancelToken;
+use crate::sync::IntoCancelToken;
+
+/// Default maximum response body size enforced by [`Response::bytes`], [`Response::text`], and [`Response::json`] (4 MiB).
+pub const DEFAULT_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+
+/// Default maximum error response body prefix captured by [`Response::ok`] (8 KiB).
+pub const DEFAULT_MAX_ERR_BODY_BYTES: usize = 8 * 1024;
 
 fn scrub(raw: String) -> String {
     let mut count = 0;
@@ -137,6 +143,8 @@ pub fn loopback_client() -> Client {
 /// Fluent builder for [`Client`], installing the `ring` TLS crypto provider automatically.
 pub struct ClientBuilder {
     inner: reqwest::ClientBuilder,
+    max_body_bytes: usize,
+    max_err_body_bytes: usize,
 }
 
 impl ClientBuilder {
@@ -196,8 +204,29 @@ impl ClientBuilder {
         self
     }
 
+    /// Overrides the default maximum response body size (default: 4 MiB).
+    pub fn max_body(mut self, max_bytes: usize) -> Self {
+        self.max_body_bytes = max_bytes;
+        self
+    }
+
+    /// Overrides the default maximum error body prefix size captured by [`Response::ok`] (default: 8 KiB).
+    pub fn max_err_body(mut self, max_bytes: usize) -> Self {
+        self.max_err_body_bytes = max_bytes;
+        self
+    }
+
     pub fn build(self) -> Result<Client, HttpError> {
-        self.inner.build().map(|inner| Client { inner }).map_err(HttpError::from_reqwest)
+        let max_body_bytes = self.max_body_bytes;
+        let max_err_body_bytes = self.max_err_body_bytes;
+        self.inner
+            .build()
+            .map(|inner| Client {
+                inner,
+                max_body_bytes,
+                max_err_body_bytes,
+            })
+            .map_err(HttpError::from_reqwest)
     }
 }
 
@@ -205,6 +234,8 @@ impl ClientBuilder {
 #[derive(Clone, Debug)]
 pub struct Client {
     inner: reqwest::Client,
+    max_body_bytes: usize,
+    max_err_body_bytes: usize,
 }
 
 impl Client {
@@ -213,13 +244,19 @@ impl Client {
         install_tls();
         ClientBuilder {
             inner: reqwest::Client::builder(),
+            max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+            max_err_body_bytes: DEFAULT_MAX_ERR_BODY_BYTES,
         }
     }
 
     /// Builds a DNS-pinned public client bound to `addrs` with proxies and redirects disabled.
     pub fn pinned_public(host: &str, addrs: &[SocketAddr]) -> Result<Self, HttpError> {
         crate::net::outbound::pinned_public_client(host, addrs)
-            .map(|inner| Self { inner })
+            .map(|inner| Self {
+                inner,
+                max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+                max_err_body_bytes: DEFAULT_MAX_ERR_BODY_BYTES,
+            })
             .map_err(|message| HttpError::Transport {
                 message: scrub(message),
                 retryable: false,
@@ -237,6 +274,8 @@ impl Client {
             timeout: None,
             cancel: None,
             retry: None,
+            max_body_bytes: self.max_body_bytes,
+            max_err_body_bytes: self.max_err_body_bytes,
         }
     }
 
@@ -287,6 +326,8 @@ pub struct RequestBuilder {
     timeout: Option<Duration>,
     cancel: Option<CancellationToken>,
     retry: Option<RetryConfig>,
+    max_body_bytes: usize,
+    max_err_body_bytes: usize,
 }
 
 impl RequestBuilder {
@@ -302,12 +343,12 @@ impl RequestBuilder {
         self
     }
 
-    pub fn bearer_auth(self, token: impl AsRef<str>) -> Self {
-        self.header("authorization", format!("Bearer {}", token.as_ref()))
-    }
-
-    pub fn bearer_secret(self, secret: &Secret) -> Self {
-        self.bearer_auth(secret.expose().trim())
+    /// Attaches an `Authorization: Bearer <token>` header when `token` is non-empty after trimming.
+    pub fn bearer(self, token: impl IntoBearer) -> Self {
+        match token.as_bearer() {
+            Some(tok) => self.header("authorization", format!("Bearer {tok}")),
+            None => self,
+        }
     }
 
     pub fn query<K: AsRef<str>, V: AsRef<str>>(mut self, pairs: &[(K, V)]) -> Self {
@@ -336,13 +377,20 @@ impl RequestBuilder {
         self
     }
 
-    pub fn cancel(mut self, token: impl IntoCancelToken) -> Self {
-        self.cancel = Some(token.into_cancel_token());
+    /// Overrides the maximum response body size for this request.
+    pub fn max_body(mut self, max_bytes: usize) -> Self {
+        self.max_body_bytes = max_bytes;
         self
     }
 
-    pub fn cancel_opt(mut self, token: Option<&CancellationToken>) -> Self {
-        self.cancel = token.cloned();
+    /// Overrides the maximum error response body prefix captured by [`Response::ok`].
+    pub fn max_err_body(mut self, max_bytes: usize) -> Self {
+        self.max_err_body_bytes = max_bytes;
+        self
+    }
+
+    pub fn cancel(mut self, token: impl IntoCancelToken) -> Self {
+        self.cancel = token.into_cancel_token();
         self
     }
 
@@ -434,6 +482,8 @@ impl RequestBuilder {
             return Ok(Response {
                 inner: resp,
                 cancel: self.cancel,
+                max_body_bytes: self.max_body_bytes,
+                max_err_body_bytes: self.max_err_body_bytes,
             });
         };
 
@@ -460,6 +510,8 @@ impl RequestBuilder {
                     return Ok(Response {
                         inner: resp,
                         cancel: self.cancel,
+                        max_body_bytes: self.max_body_bytes,
+                        max_err_body_bytes: self.max_err_body_bytes,
                     });
                 }
                 Err(err) => {
@@ -478,20 +530,22 @@ impl RequestBuilder {
     }
 
     /// Sends the request, enforces a 2xx response, and decodes a bounded JSON body.
-    pub async fn send_json<T: DeserializeOwned>(self, max_bytes: usize) -> Result<T, HttpError> {
-        self.send().await?.ok_json_bounded(max_bytes).await
+    pub async fn send_json<T: DeserializeOwned>(self) -> Result<T, HttpError> {
+        self.send().await?.ok_json().await
     }
 
     /// Sends the request, enforces a 2xx response, and reads a bounded UTF-8 text body.
-    pub async fn send_text(self, max_bytes: usize) -> Result<String, HttpError> {
-        self.send().await?.ok_text_bounded(max_bytes).await
+    pub async fn send_text(self) -> Result<String, HttpError> {
+        self.send().await?.ok_text().await
     }
 }
 
-/// Outbound HTTP response supporting bounded body reads and UTF-8-safe SSE streaming.
+/// Outbound HTTP response supporting default-bounded body reads and UTF-8-safe SSE streaming.
 pub struct Response {
     inner: reqwest::Response,
     cancel: Option<CancellationToken>,
+    max_body_bytes: usize,
+    max_err_body_bytes: usize,
 }
 
 impl Response {
@@ -519,6 +573,12 @@ impl Response {
         self.inner.content_length()
     }
 
+    /// Overrides the maximum response body size for this response.
+    pub fn max_body(mut self, max_bytes: usize) -> Self {
+        self.max_body_bytes = max_bytes;
+        self
+    }
+
     /// Reads the next raw body chunk, respecting any request cancellation token.
     pub async fn chunk(&mut self) -> Result<Option<Vec<u8>>, HttpError> {
         if self.cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
@@ -535,8 +595,9 @@ impl Response {
         Ok(next.map(|b| b.to_vec()))
     }
 
-    /// Reads the response body up to `max_bytes`, failing fast as soon as the limit is exceeded.
-    pub async fn bytes_bounded(mut self, max_bytes: usize) -> Result<Vec<u8>, HttpError> {
+    /// Reads the response body up to the configured `max_body` limit, failing fast as soon as it is exceeded.
+    pub async fn bytes(mut self) -> Result<Vec<u8>, HttpError> {
+        let max_bytes = self.max_body_bytes;
         let mut out = Vec::new();
         loop {
             if self.cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
@@ -592,41 +653,42 @@ impl Response {
         Ok(out)
     }
 
-    /// Reads the response body as UTF-8 text bounded to `max_bytes`.
-    pub async fn text_bounded(self, max_bytes: usize) -> Result<String, HttpError> {
-        let bytes = self.bytes_bounded(max_bytes).await?;
+    /// Reads the response body as UTF-8 text bounded to the configured `max_body` limit.
+    pub async fn text(self) -> Result<String, HttpError> {
+        let bytes = self.bytes().await?;
         Ok(match String::from_utf8(bytes) {
             Ok(s) => s,
             Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
         })
     }
 
-    /// Reads and deserializes a JSON response body bounded to `max_bytes`.
-    pub async fn json_bounded<T: DeserializeOwned>(self, max_bytes: usize) -> Result<T, HttpError> {
-        let bytes = self.bytes_bounded(max_bytes).await?;
+    /// Reads and deserializes a JSON response body bounded to the configured `max_body` limit.
+    pub async fn json<T: DeserializeOwned>(self) -> Result<T, HttpError> {
+        let bytes = self.bytes().await?;
         serde_json::from_slice::<T>(&bytes).map_err(|e| HttpError::Decode(scrub(e.to_string())))
     }
 
-    /// Returns `Ok(self)` if status is 2xx, otherwise reads up to `max_err_bytes` and returns [`HttpError::Status`].
-    pub async fn ensure_success(self, max_err_bytes: usize) -> Result<Self, HttpError> {
+    /// Returns `Ok(self)` if status is 2xx, otherwise reads up to `max_err_body` and returns [`HttpError::Status`].
+    pub async fn ok(self) -> Result<Self, HttpError> {
         if self.is_success() {
             return Ok(self);
         }
         let status = self.status();
         let retry_after = self.retry_after();
+        let max_err_bytes = self.max_err_body_bytes;
         let bytes = self.bytes_prefix(max_err_bytes).await.unwrap_or_default();
         let body = scrub(String::from_utf8_lossy(&bytes).trim().to_owned());
         Err(HttpError::Status { status, body, retry_after })
     }
 
-    /// Enforces a 2xx status, then reads and deserializes a JSON response body bounded to `max_bytes`.
-    pub async fn ok_json_bounded<T: DeserializeOwned>(self, max_bytes: usize) -> Result<T, HttpError> {
-        self.ensure_success(max_bytes).await?.json_bounded(max_bytes).await
+    /// Enforces a 2xx status, then reads and deserializes a bounded JSON response body.
+    pub async fn ok_json<T: DeserializeOwned>(self) -> Result<T, HttpError> {
+        self.ok().await?.json().await
     }
 
-    /// Enforces a 2xx status, then reads a UTF-8 text response body bounded to `max_bytes`.
-    pub async fn ok_text_bounded(self, max_bytes: usize) -> Result<String, HttpError> {
-        self.ensure_success(max_bytes).await?.text_bounded(max_bytes).await
+    /// Enforces a 2xx status, then reads a bounded UTF-8 text response body.
+    pub async fn ok_text(self) -> Result<String, HttpError> {
+        self.ok().await?.text().await
     }
 
     /// Streams UTF-8-safe SSE lines until EOF, cancellation, or `on_line` returning `Ok(true)`.
@@ -634,7 +696,7 @@ impl Response {
     where
         F: FnMut(&str) -> Result<bool, E>,
     {
-        let token = cancel.into_cancel_token();
+        let token = cancel.into_cancel_token().unwrap_or_default();
         drive_sse_lines(self, &token, on_line).await
     }
 
@@ -643,7 +705,7 @@ impl Response {
     where
         F: FnMut(SseEvent) -> Result<bool, E>,
     {
-        let token = cancel.into_cancel_token();
+        let token = cancel.into_cancel_token().unwrap_or_default();
         drive_sse_events(self, &token, on_event).await
     }
 
@@ -722,11 +784,11 @@ mod tests {
         });
 
         let http = loopback_client();
-        let secret = Secret::new("  sec_tok_123456  ");
+        let secret = crate::core::Secret::new("  sec_tok_123456  ");
         let resp = http
             .get(format!("http://{addr}/v1/echo"))
             .query(&[("q", "rust"), ("limit", "2")])
-            .bearer_secret(&secret)
+            .bearer(&secret)
             .timeout(Duration::from_secs(5))
             .send()
             .await
@@ -734,10 +796,10 @@ mod tests {
         assert_eq!(resp.status(), 200);
         assert!(resp.is_success());
         assert_eq!(resp.retry_after(), Some(Duration::from_secs(3)));
-        assert_eq!(resp.json_bounded::<EchoResp>(1024).await.unwrap(), EchoResp { ok: true });
+        assert_eq!(resp.json::<EchoResp>().await.unwrap(), EchoResp { ok: true });
 
-        let resp2 = http.get(format!("http://{addr}/big")).send().await.unwrap();
-        assert_eq!(resp2.bytes_bounded(8).await, Err(HttpError::BodyTooLarge { max_bytes: 8 }));
+        let resp2 = http.get(format!("http://{addr}/big")).max_body(8).send().await.unwrap();
+        assert_eq!(resp2.bytes().await, Err(HttpError::BodyTooLarge { max_bytes: 8 }));
 
         let resp3 = http.get(format!("http://{addr}/sse")).send().await.unwrap();
         let cancel = CancellationToken::new();
@@ -801,12 +863,12 @@ mod tests {
             .get(format!("http://{addr}/retry"))
             .headers([("X-One", "1"), ("X-Two", "2")])
             .retry(policy)
-            .send_json(1024)
+            .send_json()
             .await
             .unwrap();
         assert_eq!(echoed, EchoResp { ok: true });
 
-        let err = http.get(format!("http://{addr}/missing")).retry(policy).send_text(1024).await.unwrap_err();
+        let err = http.get(format!("http://{addr}/missing")).retry(policy).send_text().await.unwrap_err();
         assert_eq!(err.status_code(), Some(404));
         assert!(!err.is_retryable());
         assert_eq!(err.to_string(), "HTTP 404: missing");

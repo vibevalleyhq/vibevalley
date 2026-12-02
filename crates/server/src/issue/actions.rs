@@ -6,6 +6,7 @@ use vibevalley_core::Move;
 use vibevalley_core::brief::{findings_of, milestones_of, resume_words};
 use vibevalley_core::rules::short_title;
 use vibevalley_i18n::t;
+use vibevalley_kit::core::OptionStrExt;
 use vibevalley_kit::core::time::Clock;
 use vibevalley_protocol::{
     ActWords, ActorKind, ApiError, AppliedIssue, BacklogTriageConfirmInput, BacklogTriageDismissInput, BacklogTriageSuggestInput, BacklogTriageSuggestion,
@@ -147,7 +148,8 @@ async fn moves_words_async(board: &Board, item: &Issue, s: &Settled) -> Result<V
     let name = match s.mv {
         // `readyOf`: what starting it would refuse, its preview refuses.
         Move::Start => {
-            let id = item.assigned_agent().map(str::trim).filter(|a| !a.is_empty());
+            let assigned = item.assigned_agent();
+            let id = assigned.trimmed_non_empty();
             let pick = || {
                 vec![
                     LookIn::Agent.next(),
@@ -386,7 +388,7 @@ impl Board {
             description: req.description.clone().unwrap_or_default(),
             acceptance: req.acceptance.clone().unwrap_or_default(),
             acceptance_preset: req.acceptance_preset.unwrap_or_default(),
-            repo: req.repo.as_deref().map(str::trim).filter(|r| !r.is_empty()).map(PathBuf::from),
+            repo: req.repo.trimmed_non_empty().map(PathBuf::from),
             agent,
             machine_id: req.machine_id.clone(),
             // An issue for the orchestrator asks for an answer; any other a change.
@@ -686,13 +688,7 @@ impl Board {
         if let Some(rels) = patch.relations {
             patch.relations = Some(super::board::resolve_relations(&all_issues, Some(&item.id), &rels).map_err(api)?);
         }
-        let summary = input
-            .summary
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-            .unwrap_or_else(|| reason.to_string());
+        let summary = input.summary.trimmed_non_empty().map(String::from).unwrap_or_else(|| reason.to_string());
         let source = match caller {
             Caller::User | Caller::Remote => ActorKind::User,
             Caller::Orchestrator | Caller::Session => ActorKind::Agent,
@@ -912,7 +908,7 @@ impl Board {
 
     pub(crate) async fn issue_split_endpoint_async(&self, input: &IssueSplitInput) -> Result<String, ApiError> {
         let mut parent = self.get_async(&input.id).await?;
-        if let Some(title) = input.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        if let Some(title) = input.title.trimmed_non_empty() {
             parent = self
                 .edit_async(
                     &parent.id,

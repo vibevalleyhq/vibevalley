@@ -11,7 +11,7 @@ use tracing::Instrument as _;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
 use vibevalley_kit::core::{ExponentialBackoff, RetryPolicy, sleep_cancelable};
-use vibevalley_kit::crypt::{Digest, Sha256};
+use vibevalley_kit::crypt::sha256_hex;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
 use vibevalley_kit::task::TaskGroup;
@@ -304,7 +304,7 @@ impl Bridge {
             }
         }
         if unread {
-            eprintln!("vibevalley-server: connector: {}: the saved secrets cannot be read", self.id().as_str());
+            tracing::warn!(connector = %self.id().as_str(), "saved secrets cannot be read");
         }
     }
 
@@ -416,12 +416,12 @@ impl Bridge {
         let id = self.id();
         let store = &self.env.store;
         if let Err(e) = store.reclaim_expired_outbox_async(store.now()).await {
-            eprintln!("vibevalley-server: connector: {}: outbox lease reclaim failed: {}", id.as_str(), e.message);
+            tracing::warn!(connector = %id.as_str(), error = %e.message, "outbox lease reclaim failed");
         }
         let listed = match store.pending_outgoing_async(id).await {
             Ok(l) => l,
             Err(e) => {
-                eprintln!("vibevalley-server: connector: {}: the outbox could not be read: {}", id.as_str(), e.message);
+                tracing::warn!(connector = %id.as_str(), error = %e.message, "outbox could not be read");
                 return Err(());
             }
         };
@@ -512,7 +512,7 @@ impl Bridge {
                     Ok(ext) => last_ext = ext,
                     Err(refused) => {
                         if let Err(e) = store.not_sent_async(&batch.seqs, &refused.message).await {
-                            eprintln!("vibevalley-server: connector: {}: {}", id.as_str(), e.message);
+                            tracing::warn!(connector = %id.as_str(), error = %e.message, "failed to record unsent outbox batch");
                         }
                         match refused.kind {
                             FailedKind::Stale => {
@@ -590,10 +590,7 @@ impl Bridge {
                     String::new()
                 } else {
                     // Keyed by the app's message: one said but not yet settled when the farm stopped is said once, not twice.
-                    Sha256::digest(format!("{}:{}", id.as_str(), m.id))
-                        .iter()
-                        .map(|b| format!("{b:02x}"))
-                        .collect::<String>()
+                    sha256_hex(format!("{}:{}", id.as_str(), m.id).as_bytes())
                 };
                 Step::Speak { key }
             }
@@ -603,10 +600,10 @@ impl Bridge {
             Step::Paired(a) => {
                 // Told once the user has the word: the status is not paired before the app's confirmation went out.
                 if let Err(e) = self.app.send(&a.keys, &m.from, &t("server.connector.paired", &[]), &m.reply).await {
-                    eprintln!(
-                        "vibevalley-server: connector: {}: the pairing confirmation was not sent: {}",
-                        self.id().as_str(),
-                        e.message
+                    tracing::warn!(
+                        connector = %self.id().as_str(),
+                        error = %e.message,
+                        "pairing confirmation was not sent",
                     );
                 }
                 self.tell_async().await;
@@ -923,7 +920,7 @@ impl Bridge {
 
     pub async fn load_async(&self) {
         if let Err(e) = self.reload_async().await {
-            eprintln!("vibevalley-server: connector: {}: {}", self.id().as_str(), e.message);
+            tracing::warn!(connector = %self.id().as_str(), error = %e.message, "failed to load connector state");
         }
     }
 
