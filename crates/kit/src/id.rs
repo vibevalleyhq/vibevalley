@@ -8,20 +8,13 @@
 //! - [`new_v4_token`]: cryptographically random, non-sortable 32-char lowercase hex
 //!   UUID v4 for opaque tokens and nonces.
 
-use std::sync::LazyLock;
-
 pub use uuid::Uuid;
-use uuid::{ContextV7, Timestamp, Version};
-
-use crate::sync::Mutex;
-
-static V7_CONTEXT: LazyLock<Mutex<ContextV7>> = LazyLock::new(|| Mutex::new(ContextV7::new()));
+use uuid::Version;
 
 /// Generates a canonical hyphenated lowercase UUID v7 that is monotonic and
 /// lexicographically time-sortable.
 pub fn new_v7() -> String {
-    let ctx = V7_CONTEXT.lock();
-    Uuid::new_v7(Timestamp::now(&*ctx)).hyphenated().to_string()
+    Uuid::now_v7().hyphenated().to_string()
 }
 
 /// Generates a prefixed monotonic UUID v7 formatted as `{prefix}_{uuid}`.
@@ -119,7 +112,7 @@ mod tests {
     #[test]
     fn v7_timestamp_ms_matches_explicit_timestamp() {
         let expected_ms: u64 = 1_735_689_600_123;
-        let ts = Timestamp::from_unix_time(expected_ms / 1000, ((expected_ms % 1000) * 1_000_000) as u32, 0, 0);
+        let ts = uuid::Timestamp::from_unix_time(expected_ms / 1000, ((expected_ms % 1000) * 1_000_000) as u32, 0, 0);
         let id = Uuid::new_v7(ts).hyphenated().to_string();
         assert_eq!(v7_timestamp_ms(&id), Some(expected_ms as i64));
         assert_eq!(v7_timestamp_ms(&format!("note_{id}")), Some(expected_ms as i64));
