@@ -228,7 +228,7 @@ impl Shell {
             "theme.light" => self.set_theme(ThemeChoice::Light, cx),
             "theme.system" => self.set_theme(ThemeChoice::System, cx),
             "theme.toggle" => self.toggle_theme(cx),
-            other => eprintln!("unknown command {other}"),
+            other => tracing::warn!(command = %other, "unknown palette command"),
         }
         self.close_palette(window, cx);
     }

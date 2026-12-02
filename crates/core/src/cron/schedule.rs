@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::fmt;
 use std::sync::OnceLock;
 
 use jiff::Timestamp;
@@ -238,6 +239,47 @@ pub(super) fn next_run(s: &Cron) -> Option<i64> {
 
 const FIELDS: [(i64, i64, &str); 5] = [(0, 59, "0"), (0, 23, "1"), (1, 31, "2"), (1, 12, "3"), (0, 7, "4")];
 
+/// Typed validation failure for a [`CronRequest`] or cron expression.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CronValidationError {
+    EmptyName,
+    EmptyText,
+    InvalidTimezone(String),
+    InThePast,
+    IntervalTooShort,
+    InvalidTime(String),
+    InvalidWeekdays,
+    WrongFieldCount,
+    InvalidField { field_key: &'static str, value: String },
+    NeverFires(String),
+}
+
+impl fmt::Display for CronValidationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let msg = match self {
+            Self::EmptyName => t("server.cron.problem.noName", &[]),
+            Self::EmptyText => t("server.cron.problem.noText", &[]),
+            Self::InvalidTimezone(tz) => t("server.cron.problem.zone", &[("tz", tz.as_str().into())]),
+            Self::InThePast => t("server.cron.problem.past", &[]),
+            Self::IntervalTooShort => t("server.cron.problem.every", &[("min", Value::Num(MIN_EVERY_MINUTES))]),
+            Self::InvalidTime(time) => t("server.cron.problem.time", &[("time", time.as_str().into())]),
+            Self::InvalidWeekdays => t("server.cron.problem.days", &[]),
+            Self::WrongFieldCount => t("server.cron.expr.fiveFields", &[]),
+            Self::InvalidField { field_key, value } => t(
+                "server.cron.expr.badField",
+                &[
+                    ("name", t(&format!("server.cron.expr.fields.{field_key}"), &[]).into()),
+                    ("field", value.as_str().into()),
+                ],
+            ),
+            Self::NeverFires(expr) => t("server.cron.expr.never", &[("expr", expr.as_str().into())]),
+        };
+        f.write_str(&msg)
+    }
+}
+
+impl std::error::Error for CronValidationError {}
+
 /// Go's strconv.Atoi: an optional sign and ASCII digits.
 fn atoi(s: &str) -> Option<i64> {
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
@@ -252,12 +294,10 @@ fn fields(s: &str) -> Vec<&str> {
     s.split(|c: char| c.is_whitespace() || c == '\u{85}').filter(|f| !f.is_empty()).collect()
 }
 
-fn cron_field(field: &str, (lo, hi, key): (i64, i64, &str)) -> Result<BTreeSet<i64>, String> {
-    let bad = || {
-        t(
-            "server.cron.expr.badField",
-            &[("name", t(&format!("server.cron.expr.fields.{key}"), &[]).into()), ("field", field.into())],
-        )
+fn cron_field(field: &str, (lo, hi, key): (i64, i64, &'static str)) -> Result<BTreeSet<i64>, CronValidationError> {
+    let bad = || CronValidationError::InvalidField {
+        field_key: key,
+        value: field.to_owned(),
     };
     let mut bits = BTreeSet::new();
     for item in field.split(',') {
@@ -293,10 +333,10 @@ fn cron_field(field: &str, (lo, hi, key): (i64, i64, &str)) -> Result<BTreeSet<i
     Ok(bits)
 }
 
-fn parse_cron(expr: &str) -> Result<Spec, String> {
+fn parse_cron(expr: &str) -> Result<Spec, CronValidationError> {
     let f = fields(expr);
     if f.len() != 5 {
-        return Err(t("server.cron.expr.fiveFields", &[]));
+        return Err(CronValidationError::WrongFieldCount);
     }
     let minutes = cron_field(f[0], FIELDS[0])?;
     let hours = cron_field(f[1], FIELDS[1])?;
@@ -437,63 +477,65 @@ pub fn needs_ok(req: &CronRequest, for_user: bool) -> bool {
     !for_user && (!matches!(req.when, CronWhen::Once { .. }) || !req.agent.as_deref().unwrap_or("").trim().is_empty())
 }
 
-/// What is wrong with a request, or "" when nothing is.
-pub fn cron_problem(req: &CronRequest, now: i64) -> String {
+/// Validates a [`CronRequest`] and returns a typed [`CronValidationError`] on failure.
+pub fn validate_cron(req: &CronRequest, now: i64) -> Result<(), CronValidationError> {
     if req.name.trim().is_empty() {
-        return t("server.cron.problem.noName", &[]);
+        return Err(CronValidationError::EmptyName);
     }
     if req.text.trim().is_empty() {
-        return t("server.cron.problem.noText", &[]);
+        return Err(CronValidationError::EmptyText);
     }
     if let Some(tz) = &req.tz
         && given_zone(tz).is_none()
     {
-        return t("server.cron.problem.zone", &[("tz", tz.as_str().into())]);
+        return Err(CronValidationError::InvalidTimezone(tz.clone()));
     }
-    let bad_time = |time: &str| t("server.cron.problem.time", &[("time", time.into())]);
     match &req.when {
         CronWhen::Once { at } => {
             if *at > now {
-                String::new()
+                Ok(())
             } else {
-                t("server.cron.problem.past", &[])
+                Err(CronValidationError::InThePast)
             }
         }
         CronWhen::Every { minutes } => {
             if *minutes >= MIN_EVERY_MINUTES {
-                String::new()
+                Ok(())
             } else {
-                t("server.cron.problem.every", &[("min", Value::Num(MIN_EVERY_MINUTES))])
+                Err(CronValidationError::IntervalTooShort)
             }
         }
         CronWhen::Daily { time } => {
             if time_re().is_match(time) {
-                String::new()
+                Ok(())
             } else {
-                bad_time(time)
+                Err(CronValidationError::InvalidTime(time.clone()))
             }
         }
         CronWhen::Weekly { days, time } => {
             if !time_re().is_match(time) {
-                bad_time(time)
+                Err(CronValidationError::InvalidTime(time.clone()))
             } else if !days.is_empty() && days.iter().all(|d| (0..=6).contains(d)) {
-                String::new()
+                Ok(())
             } else {
-                t("server.cron.problem.days", &[])
+                Err(CronValidationError::InvalidWeekdays)
             }
         }
-        CronWhen::Cron { expr } => match parse_cron(expr) {
-            Err(e) => e,
-            Ok(spec) => {
-                let zone = req.tz.as_deref().and_then(given_zone).unwrap_or_else(local_zone);
-                if next_of(&spec, &zone, now).is_none() {
-                    t("server.cron.expr.never", &[("expr", expr.as_str().into())])
-                } else {
-                    String::new()
-                }
+        CronWhen::Cron { expr } => {
+            let spec = parse_cron(expr)?;
+            let zone = req.tz.as_deref().and_then(given_zone).unwrap_or_else(local_zone);
+            if next_of(&spec, &zone, now).is_none() {
+                Err(CronValidationError::NeverFires(expr.clone()))
+            } else {
+                Ok(())
             }
-        },
+        }
     }
+}
+
+/// What is wrong with a request, or "" when nothing is.
+pub fn cron_problem(req: &CronRequest, now: i64) -> String {
+    validate_cron(req, now).err().map_or_default(|e| e.to_string())
 }
 
 pub fn due_text(s: &Cron, missed: bool) -> String {

@@ -76,7 +76,7 @@ impl Shell {
             move || crate::host::notify(&req.title, &req.body),
             |_, r, _| {
                 if let Err(e) = r {
-                    eprintln!("notify: {e}");
+                    tracing::warn!(error = %e, "failed to deliver desktop notification");
                 }
             },
         );

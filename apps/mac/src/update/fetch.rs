@@ -1,11 +1,10 @@
-use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use vibevalley_kit::cache::Cache;
 use vibevalley_kit::crypt::{Digest as _, Sha512, hex_encode};
-use vibevalley_kit::sync::Mutex;
 
 use super::releases::{self, Build};
 
@@ -93,22 +92,21 @@ struct CachedText {
     body: String,
 }
 
-#[derive(Debug, Default)]
-pub(super) struct EtagCache {
-    entries: Mutex<HashMap<String, CachedText>>,
+pub(super) struct EtagCache(Cache<String, CachedText>);
+
+impl Default for EtagCache {
+    fn default() -> Self {
+        Self(Cache::new(MAX_ETAG_ENTRIES))
+    }
 }
 
 impl EtagCache {
     fn get(&self, url: &str) -> Option<CachedText> {
-        self.entries.lock().get(url).cloned()
+        self.0.get(url)
     }
 
     fn insert(&self, url: &str, etag: String, body: String) {
-        let mut map = self.entries.lock();
-        if map.len() >= MAX_ETAG_ENTRIES && !map.contains_key(url) {
-            map.clear();
-        }
-        map.insert(url.to_string(), CachedText { etag, body });
+        self.0.put(url.to_string(), CachedText { etag, body });
     }
 }
 
@@ -822,7 +820,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use tokio::net::TcpListener;
-    use vibevalley_kit::sync::{CancellationToken, DropGuard};
+    use vibevalley_kit::sync::{CancellationToken, DropGuard, Mutex};
     use vibevalley_kit::web::Router;
     use vibevalley_kit::web::body::Body;
     use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};

@@ -157,7 +157,7 @@ fn read_disk_bundle(disk: &DiskBundle) -> Option<(Bundle, &'static str)> {
             .map(|b| (b, "js")),
         Ok(_) => None,
         Err(e) => {
-            eprintln!("ui bundle at {}: {e}; using the embedded bundle", disk.dir.display());
+            tracing::warn!(dir = %disk.dir.display(), error = %e, "failed to read disk ui bundle; using embedded bundle");
             None
         }
     }

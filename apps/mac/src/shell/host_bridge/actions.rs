@@ -29,10 +29,10 @@ impl Shell {
             | Action::OpenHit { .. }
             | Action::ToggleDevtools => {}
             Action::Probe { results } => {
-                eprintln!("bridge probe: {results}");
+                tracing::info!(results = %results, "bridge probe");
                 self.overlays.probe = Some(results);
             }
-            Action::Call { op, .. } => eprintln!("host call {op} reached the shell without a reply handle"),
+            Action::Call { op, .. } => tracing::warn!(op = %op, "host call reached the shell without a reply handle"),
             Action::ActivatePath { path } => self.activate_path(PathBuf::from(path), window, cx, |_, _, _| {}),
             Action::ActivateTab { path, tab_id } => self.activate_path(PathBuf::from(path), window, cx, move |s, window, cx| {
                 if let Some(p) = s.workspace.ws.active_mut() {

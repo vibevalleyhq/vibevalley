@@ -12,6 +12,7 @@ use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, OwnedSemaphorePermit, Semaphore, broadcast};
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
+use vibevalley_kit::broadcast::Broadcaster;
 use vibevalley_kit::cache::Cache;
 use vibevalley_kit::net::outbound::{Fetch, Request, public_https};
 use vibevalley_kit::sync::CancellationToken;
@@ -122,8 +123,8 @@ pub struct Media {
     pub(super) cleaning: AsyncMutex<()>,
     pub(super) moss: Moss,
     download: Arc<dyn Fetch>,
-    job_updates: broadcast::Sender<Vec<MediaJob>>,
-    announcements: broadcast::Sender<MediaAnnouncement>,
+    job_updates: Broadcaster<Vec<MediaJob>>,
+    announcements: Broadcaster<MediaAnnouncement>,
     closed: AtomicBool,
     me: OnceLock<Weak<Media>>,
     streams: Mutex<HashMap<String, Stream>>,
@@ -134,8 +135,6 @@ pub struct Media {
 impl Media {
     pub async fn open_with_host_async(host: Arc<dyn MediaHost>) -> Result<Arc<Media>, ApiError> {
         let cancel = host.task_group().child_token();
-        let (job_updates, _) = broadcast::channel(64);
-        let (announcements, _) = broadcast::channel(128);
         let jobs = Arc::new(Media {
             moss: Moss { fetch: host.http() },
             download: host.download(),
@@ -145,8 +144,8 @@ impl Media {
             semaphores: KindSemaphores::new(),
             scheduling: AsyncMutex::new(()),
             cleaning: AsyncMutex::new(()),
-            job_updates,
-            announcements,
+            job_updates: Broadcaster::new(64usize),
+            announcements: Broadcaster::new(128usize),
             closed: AtomicBool::new(false),
             me: OnceLock::new(),
             streams: Mutex::default(),
@@ -226,10 +225,10 @@ impl Media {
         match self.recent_async().await {
             Ok(jobs) => {
                 let views: Vec<MediaJob> = jobs.iter().map(Record::view).collect();
-                let _ = self.job_updates.send(views);
+                self.job_updates.send(views);
                 self.host.mark_dirty(SliceMask::OPS);
             }
-            Err(e) => eprintln!("media: {}", e.message),
+            Err(e) => tracing::warn!(error = %e.message, "failed to publish media jobs"),
         }
     }
 
@@ -434,7 +433,10 @@ impl Media {
             let _one = self.scheduling.lock().await;
             let waiting = match self.waiting_jobs_async().await {
                 Ok(w) => w,
-                Err(e) => return eprintln!("media: {}", e.message),
+                Err(e) => {
+                    tracing::warn!(error = %e.message, "failed to load waiting media jobs");
+                    return;
+                }
             };
             for r in waiting {
                 if !r.is_schedulable() {
@@ -689,7 +691,7 @@ impl Media {
                 .await
             }
             Err(why) => {
-                eprintln!("media {id}: {why}");
+                tracing::warn!(job_id = %id, error = %why, "media download failed");
                 self.change_async(id, &[Phase::Downloading], |r| {
                     r.phase = Phase::DownloadFailed;
                     r.problem = t(&format!("server.media.{failed_key}"), &[]);
@@ -698,7 +700,7 @@ impl Media {
             }
         };
         if let Err(e) = moved {
-            eprintln!("media {id}: {}", e.message);
+            tracing::warn!(job_id = %id, error = %e.message, "failed to update media download state");
         }
         if let Ok(r) = self.found_async(id).await {
             self.post_back(&r);
@@ -1048,7 +1050,7 @@ impl Media {
 
     fn post_back(&self, r: &Record) {
         if let Some(announcement) = image_announcement(r) {
-            let _ = self.announcements.send(announcement);
+            self.announcements.send(announcement);
         }
     }
 

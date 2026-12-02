@@ -5,8 +5,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
-use tokio::sync::broadcast;
 use vibevalley_agent::{ModelClient, RoutedModelClient, harness::SharedExecution, runtime::VibeValleyRuntime};
+use vibevalley_kit::broadcast::{Broadcaster, RecvOutcome};
 use vibevalley_oar::Registry;
 use vibevalley_protocol::{Phase, ProviderScene};
 
@@ -40,7 +40,7 @@ pub(crate) fn apply_env_overrides(config: &mut Config) {
     #[cfg(any(test, feature = "fake"))]
     crate::fake::runtime::configure(config, vibevalley_protocol::env::var_trimmed("VIBEVALLEY_TEST_MODEL_PORT").as_deref());
     #[cfg(not(any(test, feature = "fake")))]
-    eprintln!("vibevalley-server: VIBEVALLEY_TEST_RUNTIMES=1 ignored (built without `fake` feature)");
+    tracing::warn!("VIBEVALLEY_TEST_RUNTIMES=1 ignored (built without `fake` feature)");
 }
 
 pub(crate) async fn open_service(config: &Config) -> Result<Arc<Service>, StartError> {
@@ -94,7 +94,7 @@ pub(crate) async fn seed_starter_issues_on_boot(config: &Config, setting: &Setti
         return;
     }
     if let Err(e) = board.seed_starter_issues_if_fresh_async(setting.status().locale).await {
-        eprintln!("vibevalley-server: issue: seeding starter issues: {e}");
+        tracing::warn!(error = %e, "failed to seed starter issues");
     }
 }
 
@@ -129,7 +129,7 @@ pub(crate) fn build_runtimes(setting: &Arc<Setting>, home: &std::path::Path, exe
 pub(crate) async fn seat_orchestrators_and_watch(ctx: &Context, profile: &Arc<Profile>, channel: &Arc<Chat>) {
     for orch in profile.orchestrators() {
         if let Err(e) = channel.seat_orchestrator_async(&orch).await {
-            eprintln!("vibevalley-server: chat: seating {}: {}", orch.id, e.message);
+            tracing::warn!(orchestrator_id = %orch.id, error = %e.message, "failed to seat orchestrator in chat");
         }
     }
     let (c_w, p_w, ctx_seat) = (Arc::downgrade(channel), Arc::downgrade(profile), ctx.clone());
@@ -140,16 +140,12 @@ pub(crate) async fn seat_orchestrators_and_watch(ctx: &Context, profile: &Arc<Pr
             let agent = agent.clone();
             ctx_seat.spawn("channel.seat_orchestrator", async move {
                 if let Err(e) = c.seat_orchestrator_async(&agent).await {
-                    eprintln!("vibevalley-server: chat: seating {}: {}", agent.id, e.message);
+                    tracing::warn!(agent_id = %agent.id, error = %e.message, "failed to seat orchestrator in chat");
                 }
             });
         }
         Ok(())
     }));
-}
-
-fn warn_lagged(bridge: &'static str, stream: &'static str, skipped: u64) {
-    tracing::warn!(skipped, bridge, stream, "broadcast receiver lagged");
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -225,8 +221,8 @@ pub(crate) async fn spawn_skin_event_bridge(ctx: &Context, game: &Arc<Game>, run
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return,
-                ev = session_rx.recv() => match ev {
-                    Ok(SessionLifecycleEvent::Changed(session)) => {
+                ev = Broadcaster::recv_logged(&mut session_rx, "game.event_bridge.session") => match ev {
+                    RecvOutcome::Item(SessionLifecycleEvent::Changed(session)) => {
                         let Some(g) = game.upgrade() else { return };
                         let others: Vec<&vibevalley_protocol::Session> = known_sessions.values().filter(|s| s.id != session.id).collect();
                         if known_sessions.contains_key(&session.id) { g.on_session_changed(&session, &others); } else { g.on_session_hired(&session, &others); }
@@ -239,29 +235,28 @@ pub(crate) async fn spawn_skin_event_bridge(ctx: &Context, game: &Arc<Game>, run
                         }
                         known_sessions.insert(session.id.clone(), *session);
                     }
-                    Ok(SessionLifecycleEvent::Left { id, closed, merged_commits, .. }) => {
+                    RecvOutcome::Item(SessionLifecycleEvent::Left { id, closed, merged_commits, .. }) => {
                         was_working.remove(&id);
                         if let Some(g) = game.upgrade() {
                             if let Some(removed) = known_sessions.remove(&id) { g.on_session_left(&removed, closed, merged_commits); } else { g.remove_play(&id); }
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                        warn_lagged("game.event_bridge", "session", skipped);
+                    RecvOutcome::Lagged(_) => {
                         if let Some(rt) = runtime_ref.upgrade() {
                             let current = rt.list_async().await;
                             if let Some(g) = game.upgrade() { g.seed_sessions(&current); }
                             index_sessions(current, &mut known_sessions, &mut was_working);
                         }
                     },
-                    Err(broadcast::error::RecvError::Closed) => return,
+                    RecvOutcome::Closed => return,
                 },
-                ev = doing_rx.recv() => match ev {
-                    Ok((id, at, doing)) => if let (Some(g), Some(s)) = (game.upgrade(), known_sessions.get(&id)) { g.on_session_doing(s, at, &doing); },
-                    Err(broadcast::error::RecvError::Lagged(skipped)) => warn_lagged("game.event_bridge", "doing", skipped),
-                    Err(broadcast::error::RecvError::Closed) => return,
+                ev = Broadcaster::recv_logged(&mut doing_rx, "game.event_bridge.doing") => match ev {
+                    RecvOutcome::Item((id, at, doing)) => if let (Some(g), Some(s)) = (game.upgrade(), known_sessions.get(&id)) { g.on_session_doing(s, at, &doing); },
+                    RecvOutcome::Lagged(_) => {}
+                    RecvOutcome::Closed => return,
                 },
-                ev = message_rx.recv() => match ev {
-                    Ok(ChannelMessageEvent::Posted { message, thread_issue_id, answers }) => {
+                ev = Broadcaster::recv_logged(&mut message_rx, "game.event_bridge.message") => match ev {
+                    RecvOutcome::Item(ChannelMessageEvent::Posted { message, thread_issue_id, answers }) => {
                         let Some(g) = game.upgrade() else { return };
                         let thread_worker = if let Some(iid) = thread_issue_id.as_deref() {
                             service
@@ -278,9 +273,8 @@ pub(crate) async fn spawn_skin_event_bridge(ctx: &Context, game: &Arc<Game>, run
                         let mentioned: Vec<String> = message.mentions.iter().filter(|m| known_sessions.contains_key(m.as_str())).cloned().collect();
                         g.on_message_posted(&message.actor, thread_worker.as_deref(), &mentioned, answers.is_some());
                     }
-                    Ok(ChannelMessageEvent::Edited(_)) => {}
-                    Err(broadcast::error::RecvError::Lagged(skipped)) => warn_lagged("game.event_bridge", "message", skipped),
-                    Err(broadcast::error::RecvError::Closed) => return,
+                    RecvOutcome::Item(ChannelMessageEvent::Edited(_)) | RecvOutcome::Lagged(_) => {}
+                    RecvOutcome::Closed => return,
                 }
             }
         }

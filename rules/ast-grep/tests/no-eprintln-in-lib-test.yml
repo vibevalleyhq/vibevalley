@@ -1,0 +1,14 @@
+id: no-eprintln-in-lib
+valid:
+  - |
+    fn log_warn(err: &str) { tracing::warn!(%err, "operation failed"); }
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn skip_msg() { eprintln!("skipping test: local fixture unavailable"); }
+    }
+invalid:
+  - |
+    fn report(err: &str) { eprintln!("failed: {err}"); }
+  - |
+    fn report(err: &str) { std::eprintln!("failed: {err}"); }

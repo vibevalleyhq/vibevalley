@@ -158,7 +158,7 @@ impl Shell {
             async move { vibevalley_workspace::save_terminal_hooks(&*store, &config).await },
             |_, r, _| {
                 if let Err(e) = r {
-                    eprintln!("save terminal hooks: {e}");
+                    tracing::warn!(error = %e, "failed to save terminal hooks");
                 }
             },
         );

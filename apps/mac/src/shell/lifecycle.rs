@@ -96,7 +96,7 @@ impl Shell {
                         if let Some(store) = store {
                             for job in jobs {
                                 if let Err(e) = job.run(&*store).await {
-                                    eprintln!("save on quit: {e}");
+                                    tracing::warn!(error = %e, "failed to save workspace on quit");
                                 }
                             }
                             if let Ok(store) = Arc::try_unwrap(store) {
@@ -224,7 +224,7 @@ impl Shell {
                             shell.finish_opening(true, cx);
                         }
                         Err(failure) => {
-                            eprintln!("{}", failure.summary);
+                            tracing::error!(summary = %failure.summary, "embedded server startup failed");
                             shell.workspace.load_error = Some(failure.summary.clone());
                             shell.overlays.startup.failure = Some(failure);
                             shell.overlays.startup.slow = false;
@@ -353,7 +353,6 @@ impl Shell {
                     cx.notify();
                 }
                 Err(e) => {
-                    eprintln!("could not load projects: {e}");
                     tracing::error!(error = %e, "could not load workspace store");
                     if this.overlays.startup.failure.is_none() {
                         this.overlays.startup.failure = Some(crate::hosted::StartupFailure::simple(

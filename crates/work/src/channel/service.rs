@@ -5,6 +5,7 @@ use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, internal, missing};
 use vibevalley_core::links::extract_markdown_links;
 use vibevalley_i18n::t;
+use vibevalley_kit::broadcast::Broadcaster;
 use vibevalley_kit::sync::RwLock;
 use vibevalley_kit::sync::{Snapshot, SnapshotGuard};
 use vibevalley_protocol::{
@@ -42,10 +43,10 @@ pub struct Chat {
     /// Idempotency gate for `channel.thread.create` (`request_key`).
     pub(super) thread_keys: AsyncRequestKeys<String>,
     me: Weak<Chat>,
-    pub(super) events: broadcast::Sender<ChannelEvent>,
-    pub(super) removals: broadcast::Sender<String>,
-    message_events: broadcast::Sender<ChannelMessageEvent>,
-    pub(super) dispatches: broadcast::Sender<ChannelDispatched>,
+    pub(super) events: Broadcaster<ChannelEvent>,
+    pub(super) removals: Broadcaster<String>,
+    message_events: Broadcaster<ChannelMessageEvent>,
+    pub(super) dispatches: Broadcaster<ChannelDispatched>,
     pub(super) seaters: RwLock<Vec<Seater>>,
     /// Link previews are read off the web; tests turn it off.
     embeds: bool,
@@ -74,10 +75,6 @@ impl Chat {
         let mut model = ChatModel::default();
         model.load(host.all_channels_async().await?, host.participants_async().await?, system_links);
         let snapshot = Arc::new(Snapshot::new(model.clone()));
-        let (events, _events_rx) = broadcast::channel(CHANNEL_EVENT_CAPACITY);
-        let (removals, _removals_rx) = broadcast::channel(CHANNEL_EVENT_CAPACITY);
-        let (message_events, _message_events_rx) = broadcast::channel(CHANNEL_EVENT_CAPACITY);
-        let (dispatches, _dispatches_rx) = broadcast::channel(CHANNEL_EVENT_CAPACITY);
         Ok(Arc::new_cyclic(|me| Chat {
             host,
             snapshot: snapshot.clone(),
@@ -88,10 +85,10 @@ impl Chat {
             }),
             thread_keys: AsyncRequestKeys::default(),
             me: me.clone(),
-            events,
-            removals,
-            message_events,
-            dispatches,
+            events: Broadcaster::new(CHANNEL_EVENT_CAPACITY),
+            removals: Broadcaster::new(CHANNEL_EVENT_CAPACITY),
+            message_events: Broadcaster::new(CHANNEL_EVENT_CAPACITY),
+            dispatches: Broadcaster::new(CHANNEL_EVENT_CAPACITY),
             seaters: RwLock::default(),
             embeds,
         }))
@@ -178,14 +175,14 @@ impl Chat {
     pub(super) fn emit_event(&self, event: ChannelEvent) {
         match &event {
             ChannelEvent::Removed(m) => {
-                let _ = self.removals.send(m.id.clone());
+                self.removals.send(m.id.clone());
             }
             ChannelEvent::Edited(message) => {
-                let _ = self.message_events.send(ChannelMessageEvent::Edited(message.clone()));
+                self.message_events.send(ChannelMessageEvent::Edited(message.clone()));
             }
             ChannelEvent::Posted(_) | ChannelEvent::Reacted(_) | ChannelEvent::Pinned(_) | ChannelEvent::UserRead { .. } => {}
         }
-        let _ = self.events.send(event);
+        self.events.send(event);
     }
 
     #[doc(hidden)]
@@ -216,7 +213,7 @@ impl Chat {
             .and_then(|(k, id)| (k == SubjectKind::Issue).then_some(id));
         let message = to_message(row);
         let has_user_mention = message.mentions.iter().any(|m| ParticipantId::parse(m).is_some_and(|p| p.is_human()));
-        let _ = self.message_events.send(ChannelMessageEvent::Posted {
+        self.message_events.send(ChannelMessageEvent::Posted {
             message,
             thread_issue_id: thread,
             answers,
@@ -242,7 +239,7 @@ impl Chat {
                 let events = self.events.clone();
                 let ch = channel.to_string();
                 wtx.hooks.on_commit(move || {
-                    let _ = events.send(ChannelEvent::UserRead { channel: ch, upto, at });
+                    events.send(ChannelEvent::UserRead { channel: ch, upto, at });
                 });
             }
             wtx.commit().await?;
@@ -459,7 +456,7 @@ impl Chat {
                             deliveries: queued.clone(),
                         };
                         wtx.hooks.on_commit(move || {
-                            let _ = dispatches.send(dispatched);
+                            dispatches.send(dispatched);
                         });
                     }
                     plan.hop_limit_hit

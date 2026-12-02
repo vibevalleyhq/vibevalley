@@ -12,10 +12,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use tokio::sync::broadcast;
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::{ApiResultExt as _, LookIn, missing};
 use vibevalley_i18n::t;
+use vibevalley_kit::broadcast::Broadcaster;
 use vibevalley_kit::stream::{self, StreamExt as _};
 use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
@@ -88,9 +88,9 @@ pub struct NoteManager {
     host: Arc<dyn NoteHost>,
     pub storage: Arc<NoteStorage>,
     pub embed: Arc<Unfurler>,
-    changes: broadcast::Sender<(String, NoteEvent)>,
-    suggestion_events: broadcast::Sender<(String, SuggestionEvent)>,
-    presence_events: broadcast::Sender<(String, NotePresenceEvent)>,
+    changes: Broadcaster<(String, NoteEvent)>,
+    suggestion_events: Broadcaster<(String, SuggestionEvent)>,
+    presence_events: Broadcaster<(String, NotePresenceEvent)>,
     presence_rooms: Mutex<HashMap<String, Arc<PresenceRoom>>>,
     write_batcher: OriginWriteBatcher,
     doc_locks: vibevalley_kit::sync::KeyLock<String>,
@@ -99,17 +99,14 @@ pub struct NoteManager {
 impl NoteManager {
     pub fn open(host: Arc<dyn NoteHost>, storage: Arc<NoteStorage>) -> Arc<Self> {
         let embed = Arc::new(Unfurler::new(host.clock(), host.download(), true));
-        let (changes, _) = broadcast::channel(512);
-        let (suggestion_events, _) = broadcast::channel(512);
-        let (presence_events, _) = broadcast::channel(512);
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             host,
             storage,
             embed,
-            changes,
-            suggestion_events,
-            presence_events,
+            changes: Broadcaster::new(512usize),
+            suggestion_events: Broadcaster::new(512usize),
+            presence_events: Broadcaster::new(512usize),
             presence_rooms: Mutex::new(HashMap::new()),
             write_batcher: OriginWriteBatcher::default(),
             doc_locks: vibevalley_kit::sync::KeyLock::new(),

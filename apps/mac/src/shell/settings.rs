@@ -4,7 +4,7 @@ use gpui::{Context, MouseButton, MouseMoveEvent, Window};
 use vibevalley_protocol::{BoardSlice, OpsSlice, SessionsSlice};
 use vibevalley_server::gateway::bridge::ServerExt as _;
 
-use crate::hosted::HostedView;
+use crate::hosted::{HostedView, next_broadcast, next_watch};
 use crate::panes::PaneEntity;
 use crate::theme::{MotionChoice, ThemeChoice, Ui};
 
@@ -34,7 +34,7 @@ impl Shell {
             async move {
                 for job in jobs {
                     if let Err(e) = job.run(&*store).await {
-                        eprintln!("save: {e}");
+                        tracing::warn!(error = %e, "failed to save workspace");
                     }
                 }
             },
@@ -55,7 +55,7 @@ impl Shell {
             async move { vibevalley_workspace::persist::save_setting(&*store, SETTINGS_KEY, &settings).await },
             |_, r, _| {
                 if let Err(e) = r {
-                    eprintln!("save settings: {e}");
+                    tracing::warn!(error = %e, "failed to save settings");
                 }
             },
         );
@@ -232,28 +232,28 @@ impl Shell {
                                 emit(&mut state, &current_settings, &routes, &glance_tx);
                                 continue;
                             }
-                            board = next_typed(&mut board_rx) => match board {
+                            board = next_watch(&mut board_rx) => match board {
                                 Some(board) => {
                                     state.apply_board(board);
                                     true
                                 }
                                 None => false,
                             },
-                            sessions = next_typed(&mut sessions_rx) => match sessions {
+                            sessions = next_watch(&mut sessions_rx) => match sessions {
                                 Some(sessions) => {
                                     state.apply_sessions(sessions);
                                     true
                                 }
                                 None => false,
                             },
-                            ops = next_typed(&mut ops_rx) => match ops {
+                            ops = next_watch(&mut ops_rx) => match ops {
                                 Some(ops) => {
                                     state.apply_ops(ops);
                                     true
                                 }
                                 None => false,
                             },
-                            live = next_live(&mut live_rx) => match live {
+                            live = next_broadcast(&mut live_rx, "island.live") => match live {
                                 Some(live) => {
                                     state.apply_live(&live);
                                     true
@@ -303,7 +303,7 @@ impl Shell {
                 .detach();
             }
             Ok(None) => {}
-            Err(error) => eprintln!("island: {error}"),
+            Err(error) => tracing::warn!(error = %error, "failed to start island"),
         }
     }
 
@@ -449,33 +449,6 @@ impl Shell {
         }
         if self.chrome.dragging_split.take().is_some() {
             self.schedule_save(cx);
-        }
-    }
-}
-
-/// Next value of a typed slice feed; parks forever once the feed is absent or closed.
-async fn next_typed<T>(rx: &mut Option<tokio::sync::watch::Receiver<std::sync::Arc<T>>>) -> Option<std::sync::Arc<T>> {
-    let Some(feed) = rx.as_mut() else {
-        return std::future::pending().await;
-    };
-    if feed.changed().await.is_ok() {
-        return Some(feed.borrow_and_update().clone());
-    }
-    *rx = None;
-    None
-}
-
-/// Next live event; a lagged receiver skips ahead, a closed one parks forever.
-async fn next_live(rx: &mut Option<tokio::sync::broadcast::Receiver<vibevalley_protocol::LiveEvent>>) -> Option<vibevalley_protocol::LiveEvent> {
-    let Some(live) = rx.as_mut() else {
-        return std::future::pending().await;
-    };
-    match live.recv().await {
-        Ok(event) => Some(event),
-        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
-        Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-            *rx = None;
-            None
         }
     }
 }

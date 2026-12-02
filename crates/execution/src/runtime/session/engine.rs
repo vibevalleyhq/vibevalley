@@ -14,6 +14,7 @@ use vibevalley_agent::durable::BoxFuture;
 use vibevalley_core::error::{LookIn, missing};
 use vibevalley_core::{LiveSessionSnapshot, SliceMask, overlay_sessions};
 use vibevalley_i18n::t;
+use vibevalley_kit::broadcast::Broadcaster;
 use vibevalley_kit::core::OptionStrExt as _;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
@@ -168,9 +169,9 @@ pub(super) struct Inner {
     pub drivers: Arc<dyn SessionDriver>,
     pub config: Arc<RuntimeConfig>,
     pub trajectory: Option<Arc<Trajectory>>,
-    events: broadcast::Sender<SessionLifecycleEvent>,
-    doing_events: broadcast::Sender<(String, Millis, Doing)>,
-    permission_events: broadcast::Sender<PermissionEvent>,
+    events: Broadcaster<SessionLifecycleEvent>,
+    doing_events: Broadcaster<(String, Millis, Doing)>,
+    permission_events: Broadcaster<PermissionEvent>,
     pub(super) live: SessionGenerationTable<Arc<dyn vibevalley_oar::Session>>,
     pub(super) slots: Mutex<HashMap<String, SessionRuntimeSlot>>,
     door: DoorRegistry,
@@ -215,9 +216,6 @@ impl SessionEngine {
         for (id, issue_id) in issue_ids {
             slots.entry(id).or_default().issue_id = Some(issue_id);
         }
-        let (events, _) = broadcast::channel(256);
-        let (doing_events, _) = broadcast::channel(512);
-        let (permission_events, _) = broadcast::channel(128);
         Ok(SessionEngine(Arc::new(Inner {
             host,
             durable,
@@ -226,9 +224,9 @@ impl SessionEngine {
             drivers,
             config,
             trajectory,
-            events,
-            doing_events,
-            permission_events,
+            events: Broadcaster::new(256usize),
+            doing_events: Broadcaster::new(512usize),
+            permission_events: Broadcaster::new(128usize),
             live: SessionGenerationTable::new(),
             slots: Mutex::new(slots),
             door: DoorRegistry::default(),
@@ -300,11 +298,11 @@ impl SessionEngine {
     }
 
     pub(super) fn emit_lifecycle(&self, event: SessionLifecycleEvent) {
-        let _ = self.0.events.send(event);
+        self.0.events.send(event);
     }
 
     pub(super) fn emit_permission(&self, event: PermissionEvent) {
-        let _ = self.0.permission_events.send(event);
+        self.0.permission_events.send(event);
     }
 
     /// Who hears rounds end; set once.
@@ -443,7 +441,7 @@ impl SessionEngine {
             let fut = async move {
                 for id in ids {
                     if let Err(e) = me.restore_generation_async(&id).await {
-                        eprintln!("vibevalley: restoring {id}: {e}");
+                        tracing::warn!(session_id = %id, error = %e, "failed to restore session generation");
                         me.0.recovering.lock().push(id);
                     }
                 }
@@ -930,7 +928,7 @@ impl SessionEngine {
                     && me.current(&session_id, generation)
                     && let Err(err) = me.reconcile_subagents_async(&session_id, &before, after).await
                 {
-                    eprintln!("could not reconcile subagents for {session_id}: {err}");
+                    tracing::warn!(session_id = %session_id, error = %err, "failed to reconcile subagents");
                 }
             };
             self.0.host.task().spawn(reconcile.in_current_span().with_current_subscriber());
@@ -1304,7 +1302,7 @@ impl SessionEngine {
             && super::subagent::relevant(&event)
             && let Err(error) = self.observe_subagents_async(session_id, generation, run, &event).await
         {
-            eprintln!("could not record subagent progress for {session_id}: {error}");
+            tracing::warn!(session_id = %session_id, error = %error, "failed to record subagent progress");
         }
         if let EventKind::ToolImages { id, images } = event.kind {
             self.keep_tool_images_async(session_id, event.agent_path, id, images).await;
@@ -1599,7 +1597,7 @@ impl SessionEngine {
                 snap.last_event_at = Some(at);
             }),
         );
-        let _ = self.0.doing_events.send((session_id.to_string(), at, doing));
+        self.0.doing_events.send((session_id.to_string(), at, doing));
         self.0.host.mark_dirty(SliceMask::SESSIONS | SliceMask::INBOX | SliceMask::FARM);
     }
 
@@ -1668,7 +1666,7 @@ impl SessionEngine {
                 IssueReportMemoryScope::All => None,
             };
             if let Err(e) = self.0.host.outbox_enqueue_session_remember(agent.clone(), m.text.clone(), repo).await {
-                eprintln!("memory: {}'s report note was not kept: {e}", session.id);
+                tracing::warn!(session_id = %session.id, error = %e, "failed to enqueue report memory note");
             } else {
                 enqueued = true;
             }
@@ -1797,7 +1795,7 @@ impl SessionEngine {
             match self.graded_output_async(&session, &extra).await {
                 Ok(output) => output,
                 Err(e) => {
-                    eprintln!("vibevalley: reading the outcome for {session_id}: {e}");
+                    tracing::warn!(session_id = %session_id, error = %e, "failed to read session outcome");
                     return;
                 }
             }
@@ -1870,7 +1868,7 @@ impl SessionEngine {
             .settle_report_async(&session, outcome, summary, spent, None, run_id, failure_fix, None)
             .await
         {
-            eprintln!("vibevalley: settling {session_id}: {error}");
+            tracing::warn!(session_id = %session_id, error = %error, "failed to settle session report");
             return;
         }
         if let Some(r) = report.as_ref() {
