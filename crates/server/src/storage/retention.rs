@@ -1501,7 +1501,10 @@ mod tests {
         let mut registry = vibevalley_oar::Registry::new();
         registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
         let app = crate::app::create_app_with_overrides(
-            crate::Config { debug_enabled: true, ..crate::Config::for_test(dir.path()) },
+            crate::Config {
+                debug_enabled: true,
+                ..crate::Config::for_test(dir.path())
+            },
             crate::app::TestOverrides::new().with_registry(Arc::new(registry)),
         )
         .await

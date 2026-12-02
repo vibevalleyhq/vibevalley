@@ -29,8 +29,8 @@ pub const SERVER_UNBOUNDED_CACHE_CEILING: usize = 0;
 /// `crates/{server,core,agent}/src/` (issue #300: prompts belong in `crates/server/assets`,
 /// user-facing copy belongs in `crates/i18n/locales`).
 pub const CJK_LITERAL_CEILING: usize = 497;
-pub const MIRROR_ENUM_BRANCH_CEILING: usize = 102;
-pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 1180;
+pub const MIRROR_ENUM_BRANCH_CEILING: usize = 101;
+pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 1167;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[allow(clippy::enum_variant_names)]
