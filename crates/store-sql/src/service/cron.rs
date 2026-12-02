@@ -272,27 +272,26 @@ impl<E: CronEnv> CronHost for SqlCronHost<E> {
 
     fn advance_and_enqueue_due_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>, due: &'a DueCron) -> CronBoxFuture<'a, Result<(), ApiError>> {
         Box::pin(async move {
-            let service = self.service.clone();
-            let env = self.env.clone();
-            let now_ms = env.now();
-            let cron_owned = cron.clone();
-            let issue_owned = issue_id.map(str::to_owned);
-            let event = OutboxEvent::CronDue(OutboxCronDue {
-                cron: due.cron.clone(),
-                words: due.words.clone(),
-                prev_last_run: due.prev_last_run,
-                at: due.at,
-            });
-            self.service
-                .write_with_hooks(move |tx, hooks| {
-                    let service = service.clone();
-                    let env = env.clone();
-                    let cron_owned = cron_owned.clone();
-                    let issue_owned = issue_owned.clone();
-                    let event = event.clone();
+            let now_ms = self.env.now();
+            let payload = Arc::new((
+                cron.clone(),
+                issue_id.map(str::to_owned),
+                OutboxEvent::CronDue(OutboxCronDue {
+                    cron: due.cron.clone(),
+                    words: due.words.clone(),
+                    prev_last_run: due.prev_last_run,
+                    at: due.at,
+                }),
+            ));
+            vibevalley_kit::db::tx(self.service.as_ref())
+                .run_boxed(move |tx, hooks| {
+                    let service = self.service.clone();
+                    let env = self.env.clone();
+                    let payload = Arc::clone(&payload);
                     Box::pin(async move {
-                        upsert_impl(tx, &cron_owned, issue_owned.as_deref()).await.map_err(internal_db)?;
-                        service.outbox.enqueue_event_in_tx(tx, &event, now_ms).await?;
+                        let (cron_owned, issue_owned, event) = payload.as_ref();
+                        upsert_impl(tx, cron_owned, issue_owned.as_deref()).await.map_err(internal_db)?;
+                        service.outbox.enqueue_event_in_tx(tx, event, now_ms).await?;
                         hooks.on_commit(move || env.wake_outbox());
                         Ok::<_, ApiError>(())
                     })

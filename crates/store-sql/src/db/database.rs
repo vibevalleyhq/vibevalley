@@ -16,7 +16,6 @@ pub use vibevalley_kit::db::engine::{
 };
 use vibevalley_kit::db::engine::{SqlPool, SqlitePoolConfig, connect_sqlite_pool, redact_db_url};
 use vibevalley_kit::db::seq::{DEFAULT_SEQ_TABLE, SeqAllocator, next_seq_sql};
-use vibevalley_kit::db::tx::PostCommitHooks;
 use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_TABLE, OutboxLeaseMode, SqlOutbox};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::Mutex;
@@ -414,50 +413,13 @@ impl Database {
     where
         E: From<DbError>,
     {
-        self.write_dirty_with(E::from, f).await
-    }
-
-    /// Runs an async write transaction like [`Self::write_dirty`] with an explicit [`DbError`] mapper.
-    pub async fn write_dirty_with<T, E>(
-        &self,
-        mut map_err: impl FnMut(DbError) -> E,
-        f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<(T, SliceMask), E>> + Send,
-    ) -> Result<(T, SliceMask), E> {
-        let tx = begin_write_tx(&self.write_conn).await.map_err(&mut map_err)?;
+        let tx = begin_write_tx(&self.write_conn).await.map_err(E::from)?;
         match f(&tx).await {
             Ok((val, dirty)) => {
-                commit_tx(tx).await.map_err(map_err)?;
+                commit_tx(tx).await.map_err(E::from)?;
                 Ok((val, dirty))
             }
             Err(err) => {
-                let _ = rollback_tx(tx).await;
-                Err(err)
-            }
-        }
-    }
-
-    /// Runs an async write transaction with an attached [`PostCommitHooks`] collector whose
-    /// `on_commit` callbacks (e.g. `outbox.wake()`) fire ONLY after commit succeeds.
-    pub async fn write_with_hooks<T, E>(
-        &self,
-        f: impl for<'a> FnOnce(&'a Tx, &'a mut PostCommitHooks) -> BoxFuture<'a, Result<T, E>> + Send,
-    ) -> Result<(T, vibevalley_kit::core::DirtyMask), E>
-    where
-        E: From<DbError>,
-    {
-        let tx = begin_write_tx(&self.write_conn).await.map_err(E::from)?;
-        let mut hooks = PostCommitHooks::new();
-        match f(&tx, &mut hooks).await {
-            Ok(val) => {
-                if let Err(err) = commit_tx(tx).await {
-                    hooks.discard();
-                    return Err(E::from(err));
-                }
-                let dirty = hooks.fire();
-                Ok((val, dirty))
-            }
-            Err(err) => {
-                hooks.discard();
                 let _ = rollback_tx(tx).await;
                 Err(err)
             }

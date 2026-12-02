@@ -957,104 +957,96 @@ impl super::Service {
     }
 
     pub async fn create_note_commit(&self, commit: NoteCreateCommit) -> DbResult<()> {
-        let svc = self.clone();
-        self.transaction::<_, DbError>(move |tx| {
-            Box::pin(async move {
-                let note_id = commit.note.id.clone();
-                let ty = commit.note.note_type;
-                add_impl(tx, commit.note).await?;
-                add_version_impl(tx, commit.version).await?;
-                upsert_collab_snapshot_impl(tx, &note_id, &commit.doc_snapshot, commit.at).await?;
-                update_note_field_impl(tx, &note_id, note::Column::Seq, 1i64, commit.at).await?;
-                if let Some(iss) = commit.issue_id {
-                    super::link::set_explicit_note_issue(tx, &note_id, Some(&iss), &commit.actor, commit.at).await?;
-                }
-                if let Some(ch) = commit.channel_id {
-                    super::link::set_explicit_note_channel(tx, &note_id, &ch, &commit.actor, commit.at).await?;
-                }
-                add_file_change_impl(tx, &note_id, 1, &commit.actor, commit.frontiers.as_deref(), &commit.paths, &[], commit.at).await?;
-                svc.sync_note_links_in_tx(
-                    tx,
-                    SyncNoteLinks {
-                        note_id: &note_id,
-                        ty,
-                        links: &commit.parsed_links,
-                        preview: commit.sync_preview.as_ref(),
-                        acceptance: None,
-                        actor: &commit.actor,
-                        at: commit.at,
-                    },
-                )
-                .await?;
-                Ok(())
-            })
+        with_write_tx(&self.database, async |tx| {
+            let note_id = commit.note.id.clone();
+            let ty = commit.note.note_type;
+            add_impl(tx, commit.note).await?;
+            add_version_impl(tx, commit.version).await?;
+            upsert_collab_snapshot_impl(tx, &note_id, &commit.doc_snapshot, commit.at).await?;
+            update_note_field_impl(tx, &note_id, note::Column::Seq, 1i64, commit.at).await?;
+            if let Some(iss) = commit.issue_id {
+                super::link::set_explicit_note_issue(tx, &note_id, Some(&iss), &commit.actor, commit.at).await?;
+            }
+            if let Some(ch) = commit.channel_id {
+                super::link::set_explicit_note_channel(tx, &note_id, &ch, &commit.actor, commit.at).await?;
+            }
+            add_file_change_impl(tx, &note_id, 1, &commit.actor, commit.frontiers.as_deref(), &commit.paths, &[], commit.at).await?;
+            self.sync_note_links_in_tx(
+                tx,
+                SyncNoteLinks {
+                    note_id: &note_id,
+                    ty,
+                    links: &commit.parsed_links,
+                    preview: commit.sync_preview.as_ref(),
+                    acceptance: None,
+                    actor: &commit.actor,
+                    at: commit.at,
+                },
+            )
+            .await?;
+            Ok(())
         })
         .await
     }
 
     pub async fn commit_note_edit(&self, commit: NoteCommitInput) -> DbResult<bool> {
-        let svc = self.clone();
-        self.transaction::<_, DbError>(move |tx| {
-            Box::pin(async move {
-                upsert_collab_snapshot_impl(tx, &commit.note_id, &commit.doc_snapshot, commit.at).await?;
-                if let Some(ref new_title) = commit.new_title {
-                    update_note_field_impl(tx, &commit.note_id, note::Column::Title, new_title.as_str(), commit.at).await?;
+        with_write_tx(&self.database, async |tx| {
+            upsert_collab_snapshot_impl(tx, &commit.note_id, &commit.doc_snapshot, commit.at).await?;
+            if let Some(ref new_title) = commit.new_title {
+                update_note_field_impl(tx, &commit.note_id, note::Column::Title, new_title.as_str(), commit.at).await?;
+            }
+            update_note_field_impl(tx, &commit.note_id, note::Column::Seq, commit.new_seq, commit.at).await?;
+            if commit.record_human_touched {
+                record_human_touched_paths_conn(tx, &commit.note_id, &commit.written_paths).await?;
+            }
+            add_file_change_impl(
+                tx,
+                &commit.note_id,
+                commit.new_seq,
+                &commit.actor,
+                commit.frontiers.as_deref(),
+                &commit.written_paths,
+                &commit.deleted_paths,
+                commit.at,
+            )
+            .await?;
+            if let Some((ref sug_id, ref resolver)) = commit.accepted_suggestion {
+                resolve_suggestion_impl(tx, sug_id, SuggestionStatus::Accepted, commit.at, resolver).await?;
+            }
+            match commit.parsed_links {
+                Some(ref links) => {
+                    self.sync_note_links_in_tx(
+                        tx,
+                        SyncNoteLinks {
+                            note_id: &commit.note_id,
+                            ty: commit.note_type,
+                            links,
+                            preview: commit.preview.as_ref(),
+                            acceptance: commit.acceptance.as_ref(),
+                            actor: &commit.actor,
+                            at: commit.at,
+                        },
+                    )
+                    .await
                 }
-                update_note_field_impl(tx, &commit.note_id, note::Column::Seq, commit.new_seq, commit.at).await?;
-                if commit.record_human_touched {
-                    record_human_touched_paths_conn(tx, &commit.note_id, &commit.written_paths).await?;
-                }
-                add_file_change_impl(
-                    tx,
-                    &commit.note_id,
-                    commit.new_seq,
-                    &commit.actor,
-                    commit.frontiers.as_deref(),
-                    &commit.written_paths,
-                    &commit.deleted_paths,
-                    commit.at,
-                )
-                .await?;
-                if let Some((ref sug_id, ref resolver)) = commit.accepted_suggestion {
-                    resolve_suggestion_impl(tx, sug_id, SuggestionStatus::Accepted, commit.at, resolver).await?;
-                }
-                match commit.parsed_links {
-                    Some(ref links) => {
-                        svc.sync_note_links_in_tx(
-                            tx,
-                            SyncNoteLinks {
-                                note_id: &commit.note_id,
-                                ty: commit.note_type,
-                                links,
-                                preview: commit.preview.as_ref(),
-                                acceptance: commit.acceptance.as_ref(),
-                                actor: &commit.actor,
-                                at: commit.at,
-                            },
-                        )
-                        .await
+                None => {
+                    if let Some(ref preview) = commit.preview {
+                        self.note.set_preview_in_tx(tx, &commit.note_id, Some(preview), commit.at).await?;
                     }
-                    None => {
-                        if let Some(ref preview) = commit.preview {
-                            svc.note.set_preview_in_tx(tx, &commit.note_id, Some(preview), commit.at).await?;
-                        }
-                        Ok(false)
-                    }
+                    Ok(false)
                 }
-            })
+            }
         })
         .await
     }
 
     pub async fn add_note_version(&self, ver: NewVersion) -> DbResult<()> {
-        self.transaction::<_, DbError>(move |tx| {
-            Box::pin(async move {
-                let note_id = ver.note_id.clone();
-                let next_ver = ver.version;
-                let at = ver.created_at;
-                add_version_impl(tx, ver).await?;
-                update_note_field_impl(tx, &note_id, note::Column::Version, next_ver, at).await
-            })
+        with_write_tx(&self.database, async |tx| {
+            let note_id = ver.note_id.clone();
+            let next_ver = ver.version;
+            let at = ver.created_at;
+            add_version_impl(tx, ver).await?;
+            update_note_field_impl(tx, &note_id, note::Column::Version, next_ver, at).await
         })
         .await
     }
@@ -1070,42 +1062,39 @@ impl super::Service {
             }
         }
 
-        vibevalley_kit::db::retry_cas_locked(
-            &self.note.locks,
-            update.note_id.clone(),
-            super::DEFAULT_CAS_ATTEMPTS,
-            |err: &MetaUpdateErr| matches!(err, MetaUpdateErr::Db(e) if e.is_revision_conflict()),
-            |_| {
-                let update = &update;
-                async move {
-                    super::with_write_tx(&self.database, async |tx| {
-                        if let Some(ref t) = update.new_title {
-                            update_note_field_impl(tx, &update.note_id, note::Column::Title, t.as_str(), update.at).await?;
-                        }
-                        if let Some(in_tree) = update.in_tree {
-                            update_note_field_impl(tx, &update.note_id, note::Column::InTree, in_tree, update.at).await?;
-                        }
-                        if let Some((ref next_parent, next_sort)) = update.tree_order
-                            && let Err(msg) = set_parent_order_conn(tx, &update.note_id, next_parent.as_deref(), next_sort, update.at).await?
-                        {
-                            return Err(MetaUpdateErr::Refused(vibevalley_core::error::refused(
-                                vibevalley_protocol::BizCode::NoteRefused,
-                                msg,
-                            )));
-                        }
-                        if let Some(ref issue_opt) = update.explicit_issue {
-                            super::link::set_explicit_note_issue(tx, &update.note_id, issue_opt.as_deref(), "user:self", update.at).await?;
-                        }
-                        Ok::<_, MetaUpdateErr>(())
-                    })
-                    .await
-                }
-            },
-        )
-        .await
-        .map_err(|err| match err {
-            MetaUpdateErr::Db(db_err) => db_err.into(),
-            MetaUpdateErr::Refused(api_err) => api_err,
-        })
+        let note_id = update.note_id.clone();
+        let update = Arc::new(update);
+        vibevalley_kit::db::tx(self)
+            .locked(&self.note.locks, note_id)
+            .attempts(super::DEFAULT_CAS_ATTEMPTS)
+            .retry_if(|err: &MetaUpdateErr| matches!(err, MetaUpdateErr::Db(e) if e.is_revision_conflict()))
+            .execute_boxed(move |tx| {
+                let update = Arc::clone(&update);
+                Box::pin(async move {
+                    if let Some(ref t) = update.new_title {
+                        update_note_field_impl(tx, &update.note_id, note::Column::Title, t.as_str(), update.at).await?;
+                    }
+                    if let Some(in_tree) = update.in_tree {
+                        update_note_field_impl(tx, &update.note_id, note::Column::InTree, in_tree, update.at).await?;
+                    }
+                    if let Some((ref next_parent, next_sort)) = update.tree_order
+                        && let Err(msg) = set_parent_order_conn(tx, &update.note_id, next_parent.as_deref(), next_sort, update.at).await?
+                    {
+                        return Err(MetaUpdateErr::Refused(vibevalley_core::error::refused(
+                            vibevalley_protocol::BizCode::NoteRefused,
+                            msg,
+                        )));
+                    }
+                    if let Some(ref issue_opt) = update.explicit_issue {
+                        super::link::set_explicit_note_issue(tx, &update.note_id, issue_opt.as_deref(), "user:self", update.at).await?;
+                    }
+                    Ok(())
+                })
+            })
+            .await
+            .map_err(|err| match err {
+                MetaUpdateErr::Db(db_err) => db_err.into(),
+                MetaUpdateErr::Refused(api_err) => api_err,
+            })
     }
 }

@@ -7,7 +7,8 @@ use crate::db::DbBackend;
 pub use crate::db::entity::SchemaTable;
 pub use crate::db::error::internal_db;
 use crate::db::{BoxFuture, Database, commit_tx, rollback_tx};
-pub use crate::db::{DatabaseConfig, DbError, DbResult, PostCommitHooks, Tx};
+pub use crate::db::{DatabaseConfig, DbError, DbResult, EventTxBuilder, PostCommitHooks, Tx, TxBoxFuture, TxBuilder};
+#[cfg(any(test, feature = "fake"))]
 use vibevalley_core::SliceMask;
 
 pub mod channel;
@@ -176,19 +177,12 @@ impl Service {
         self.database.write_dirty(f).await
     }
 
-    pub async fn write_dirty_with<T, E>(
-        &self,
-        map_err: impl FnMut(DbError) -> E,
-        f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<(T, SliceMask), E>> + Send,
-    ) -> Result<(T, SliceMask), E> {
-        self.database.write_dirty_with(map_err, f).await
+    pub fn tx(&self) -> TxBuilder<'_, Self> {
+        vibevalley_kit::db::tx(self)
     }
 
-    pub async fn write_with_hooks<T, E: From<DbError>>(
-        &self,
-        f: impl for<'a> FnOnce(&'a Tx, &'a mut PostCommitHooks) -> BoxFuture<'a, Result<T, E>> + Send,
-    ) -> Result<(T, vibevalley_kit::core::DirtyMask), E> {
-        self.database.write_with_hooks(f).await
+    pub fn tx_with_events<Ev: Send + 'static>(&self) -> EventTxBuilder<'_, Self, Ev> {
+        vibevalley_kit::db::tx(self).with_events::<Ev>()
     }
 }
 
@@ -438,6 +432,89 @@ mod batch_tests {
             svc.session.list_events_after("sess-bad", "run-1", 0, 10).await.is_err(),
             "corrupt session_event.payload must fail loudly"
         );
+
+        svc.close().await;
+    }
+
+    #[tokio::test]
+    async fn after_commit_events_discarded_on_rollback_and_cas_retry() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use vibevalley_kit::sync::KeyLock;
+
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        enum TestTxEvent {
+            Attempt(usize),
+            Committed(&'static str),
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let svc = Service::open(dir.path()).await.unwrap();
+        let seed = Issue::new("iss-ev-1", 1, "Initial", 1_000);
+        svc.issue.put(&seed).await.unwrap();
+
+        // 1. Rolled-back transaction discards staged events and does not fire on_commit hooks.
+        let rollback_commits = Arc::new(AtomicUsize::new(0));
+        let rollback_err: DbResult<((), vibevalley_kit::core::DirtyMask, Vec<TestTxEvent>)> = vibevalley_kit::db::tx(svc.as_ref())
+            .with_events::<TestTxEvent>()
+            .run_boxed(|tx, hooks| {
+                let svc = svc.clone();
+                let rollback_commits = rollback_commits.clone();
+                Box::pin(async move {
+                    let (mut issue, rev) = svc.issue.get_with_revision_in_tx(tx, "iss-ev-1").await?.unwrap();
+                    issue.title = "Should rollback".into();
+                    svc.issue.put_checked_in_tx(tx, &issue, rev).await?;
+                    hooks.emit(TestTxEvent::Attempt(99));
+                    hooks.on_commit(move || {
+                        rollback_commits.fetch_add(1, Ordering::SeqCst);
+                    });
+                    Err(DbError::custom("force rollback"))
+                })
+            })
+            .await;
+        assert!(rollback_err.is_err());
+        assert_eq!(rollback_commits.load(Ordering::SeqCst), 0);
+        let (after_rb, rb_rev) = svc.issue.get_with_revision("iss-ev-1").await.unwrap().unwrap();
+        assert_eq!(after_rb.title, "Initial");
+        assert_eq!(rb_rev, 1);
+
+        // 2. Retried CAS transaction discards events from the conflicted attempt and returns ONLY the committed attempt's events.
+        let locks: KeyLock<String> = KeyLock::new();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let hook_fires = Arc::new(AtomicUsize::new(0));
+        let (new_rev, _dirty, events) = svc
+            .tx_with_events::<TestTxEvent>()
+            .locked(&locks, "iss-ev-1".to_owned())
+            .attempts(3)
+            .retry_if(DbError::is_revision_conflict)
+            .run_boxed(|tx, hooks| {
+                let svc = svc.clone();
+                let attempts = attempts.clone();
+                let hook_fires = hook_fires.clone();
+                Box::pin(async move {
+                    let attempt = attempts.fetch_add(1, Ordering::SeqCst);
+                    hooks.emit(TestTxEvent::Attempt(attempt));
+                    hooks.on_commit(move || {
+                        hook_fires.fetch_add(1, Ordering::SeqCst);
+                    });
+                    let (mut issue, rev) = svc.issue.get_with_revision_in_tx(tx, "iss-ev-1").await?.unwrap();
+                    issue.title = format!("Updated on attempt {attempt}");
+                    let expected = if attempt == 0 { rev - 1 } else { rev };
+                    let next_rev = svc.issue.put_checked_in_tx(tx, &issue, expected).await?;
+                    hooks.emit(TestTxEvent::Committed("ok"));
+                    Ok::<_, DbError>(next_rev)
+                })
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(hook_fires.load(Ordering::SeqCst), 1);
+        assert_eq!(new_rev, 2);
+        assert_eq!(events, vec![TestTxEvent::Attempt(1), TestTxEvent::Committed("ok")]);
+
+        let (final_issue, final_rev) = svc.issue.get_with_revision("iss-ev-1").await.unwrap().unwrap();
+        assert_eq!(final_issue.title, "Updated on attempt 1");
+        assert_eq!(final_rev, 2);
 
         svc.close().await;
     }

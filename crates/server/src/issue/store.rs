@@ -227,83 +227,75 @@ impl IssueState {
         let record_episode = matches!(change, IssueChange::Delivered(..));
         let resolved_id = self.ctx.service.issue.get_by_ref(id).await?.ok_or_else(|| BoardError::NoIssue(id.into()))?.id;
 
-        let change_ref = &change;
-        let resolved_ref = &resolved_id;
-        let (saved_issue, enqueued_episode) = vibevalley_kit::db::retry_cas_locked(
-            &self.issue_locks,
-            resolved_id.clone(),
-            5,
-            |err| matches!(err, BoardError::Store(e) if e.is_revision_conflict()),
-            |_attempt| async move {
-                let (mut issue, expected_rev) = self
-                    .ctx
-                    .service
-                    .issue
-                    .get_with_revision(resolved_ref)
-                    .await?
-                    .ok_or_else(|| BoardError::NoIssue(id.into()))?;
-                let session = if record_episode && let Some(sid) = issue.latest_session_id() {
-                    match self.ctx.service.session.get(sid).await.ok().flatten() {
-                        Some(s) => Some(s),
-                        None => self.past_session_async(sid).await,
-                    }
-                } else {
-                    None
-                };
-                let at = self.ctx.now();
-                change_ref.clone().fold(&mut issue, at);
-                let episode = record_episode.then(|| {
-                    let agent = issue
-                        .assigned_agent()
-                        .map(str::to_string)
-                        .or_else(|| session.as_ref().and_then(|s| s.profile.clone()))
-                        .unwrap_or_else(|| vibevalley_protocol::DEFAULT_ORCHESTRATOR.to_string());
-                    let title_text = vibevalley_core::text::clip(&issue.title, 120);
-                    let title = format!("#{} {title_text}", issue.number);
-                    let summary = session
-                        .as_ref()
-                        .and_then(|s| s.last_run.as_ref())
-                        .map(|r| r.summary.as_str())
-                        .filter(|s| !s.trim().is_empty())
-                        .or_else(|| issue.answer.as_ref().map(|a| a.conclusion.as_str()).filter(|s| !s.trim().is_empty()))
-                        .or_else(|| (!issue.description.trim().is_empty()).then_some(issue.description.as_str()));
-                    let text = match summary {
-                        Some(s) => format!("{title}：{}", vibevalley_core::text::clip(s, 600)),
-                        None => title.clone(),
+        let id_owned = id.to_owned();
+        let (saved_issue, _) = vibevalley_kit::db::tx(self.ctx.service.as_ref())
+            .locked(&self.issue_locks, resolved_id.clone())
+            .attempts(5)
+            .retry_if(|err: &BoardError| matches!(err, BoardError::Store(e) if e.is_revision_conflict()))
+            .run_boxed(|tx, hooks| {
+                let ctx = self.ctx.clone();
+                let change = change.clone();
+                let resolved_id = resolved_id.clone();
+                let id_owned = id_owned.clone();
+                Box::pin(async move {
+                    let (mut issue, expected_rev) = ctx
+                        .service
+                        .issue
+                        .get_with_revision_in_tx(tx, &resolved_id)
+                        .await?
+                        .ok_or_else(|| BoardError::NoIssue(id_owned))?;
+                    let session = if record_episode && let Some(sid) = issue.latest_session_id() {
+                        match ctx.service.session.get(sid).await.ok().flatten() {
+                            Some(s) => Some(s),
+                            None => ctx.service.session.past(sid).await.ok().flatten(),
+                        }
+                    } else {
+                        None
                     };
-                    crate::context::OutboxEvent::IssueEpisode {
-                        agent,
-                        title: Some(title),
-                        text,
-                        repo: issue.repo.clone(),
-                        session: issue.latest_session_id().cloned(),
+                    let at = ctx.now();
+                    change.fold(&mut issue, at);
+                    let episode = record_episode.then(|| {
+                        let agent = issue
+                            .assigned_agent()
+                            .map(str::to_string)
+                            .or_else(|| session.as_ref().and_then(|s| s.profile.clone()))
+                            .unwrap_or_else(|| vibevalley_protocol::DEFAULT_ORCHESTRATOR.to_string());
+                        let title_text = vibevalley_core::text::clip(&issue.title, 120);
+                        let title = format!("#{} {title_text}", issue.number);
+                        let summary = session
+                            .as_ref()
+                            .and_then(|s| s.last_run.as_ref())
+                            .map(|r| r.summary.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .or_else(|| issue.answer.as_ref().map(|a| a.conclusion.as_str()).filter(|s| !s.trim().is_empty()))
+                            .or_else(|| (!issue.description.trim().is_empty()).then_some(issue.description.as_str()));
+                        let text = match summary {
+                            Some(s) => format!("{title}：{}", vibevalley_core::text::clip(s, 600)),
+                            None => title.clone(),
+                        };
+                        crate::context::OutboxEvent::IssueEpisode {
+                            agent,
+                            title: Some(title),
+                            text,
+                            repo: issue.repo.clone(),
+                            session: issue.latest_session_id().cloned(),
+                        }
+                    });
+                    ctx.service.issue.put_checked_in_tx(tx, &issue, expected_rev).await?;
+                    let has_episode = episode.is_some();
+                    if let Some(ev) = episode {
+                        ctx.outbox.enqueue_event_in_tx(tx, &ev).await.map_err(BoardError::Api)?;
                     }
-                });
-                let to_save = issue.clone();
-                let issue_svc = self.ctx.service.issue.clone();
-                let outbox = self.ctx.outbox.clone();
-                let has_episode = episode.is_some();
-                let (_, written_dirty) = self
-                    .ctx
-                    .service
-                    .write_dirty_with(BoardError::Store, |tx| {
-                        Box::pin(async move {
-                            issue_svc.put_checked_in_tx(tx, &to_save, expected_rev).await?;
-                            if let Some(ev) = episode {
-                                outbox.enqueue_event_in_tx(tx, &ev).await.map_err(BoardError::Api)?;
-                            }
-                            Ok(((), dirty))
-                        })
-                    })
-                    .await?;
-                self.ctx.mark_dirty(written_dirty);
-                Ok((issue, has_episode))
-            },
-        )
-        .await?;
-        if enqueued_episode {
-            self.ctx.outbox.wake();
-        }
+                    hooks.on_commit(move || {
+                        ctx.mark_dirty(dirty);
+                        if has_episode {
+                            ctx.outbox.wake();
+                        }
+                    });
+                    Ok(issue)
+                })
+            })
+            .await?;
         self.derive_single_issue_async(saved_issue).await
     }
 
