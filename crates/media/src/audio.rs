@@ -383,7 +383,7 @@ impl Media {
             Ok(()) if r.problem == pending => String::new(),
             Ok(()) => return,
             Err(e) => {
-                eprintln!("media {id}: cleanup is pending: {}", e.message);
+                tracing::warn!(media_id = %id, error = %e.message, "media cleanup is pending");
                 pending
             }
         };
@@ -391,7 +391,7 @@ impl Media {
             .change_async(id, &[Phase::Ready, Phase::Failed, Phase::Canceled], |r| r.problem = said)
             .await
         {
-            eprintln!("media {id}: {}", e.message);
+            tracing::warn!(media_id = %id, error = %e.message, "media cleanup state update failed");
         }
     }
 

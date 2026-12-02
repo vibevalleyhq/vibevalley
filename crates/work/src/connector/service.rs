@@ -225,7 +225,7 @@ impl Connector {
     pub async fn prune_history_async(&self) {
         let cutoff = self.env.store.now() - KEPT_MS;
         if let Err(e) = self.env.store.prune_async(cutoff).await {
-            eprintln!("vibevalley-server: connector: history was not pruned: {}", e.message);
+            tracing::warn!(error = %e.message, "connector history was not pruned");
         }
     }
 

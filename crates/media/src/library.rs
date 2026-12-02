@@ -94,7 +94,7 @@ impl Library {
                     async move {
                         let Some(l) = weak.upgrade() else { return false };
                         if let Err(e) = l.record_made_async(&jobs).await {
-                            eprintln!("vibevalley-media: library: recording: {}", e.message);
+                            tracing::warn!(error = %e.message, "library recording failed");
                         }
                         true
                     }

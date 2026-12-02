@@ -296,6 +296,10 @@ impl WireGitlabMr {
     }
 }
 
+fn encode_uri_component(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
 struct Hosting<'a> {
     repo: &'a HostedRepo,
     run: &'a HostRunner,
@@ -312,23 +316,20 @@ impl<'a> Hosting<'a> {
     }
 
     fn project(&self) -> String {
-        format!(
-            "projects/{}",
-            url::form_urlencoded::byte_serialize(self.repo.name.as_bytes()).collect::<String>()
-        )
+        format!("projects/{}", encode_uri_component(&self.repo.name))
     }
 
     async fn request(&self, args: &[&str]) -> Result<String, ApiError> {
-        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-        let r = self.run.run_async(args.clone()).await;
+        let owned: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
+        let r = self.run.run_async(owned).await;
         if !r.ok {
-            if self.github() && (r.missing || args.first().map(String::as_str) == Some("auth")) {
+            if self.github() && (r.missing || args.first().copied() == Some("auth")) {
                 return Err(missing_credentials());
             }
             let stage = if r.missing {
                 "glab missing".to_string()
             } else {
-                args.iter().take(2).cloned().collect::<Vec<_>>().join(" ")
+                args.iter().take(2).copied().collect::<Vec<_>>().join(" ")
             };
             return Err(platform_failed(&stage));
         }
@@ -444,12 +445,11 @@ impl<'a> Hosting<'a> {
                 .map(|p| self.receipt(p.number, &p.url))
                 .transpose();
         }
-        let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
         let query = format!(
             "{}/merge_requests?state=opened&source_branch={}&target_branch={}&per_page=2",
             self.project(),
-            enc(branch),
-            enc(base)
+            encode_uri_component(branch),
+            encode_uri_component(base)
         );
         let out = self.request(&["api", &query]).await?;
         let list: Vec<WireGitlabMr> = serde_json::from_str(&out).map_err(|_| platform_failed("list decode"))?;
@@ -731,16 +731,18 @@ impl Publisher {
         self
     }
 
-    /// Merges a pull/merge request via GitHub REST API (when Token is configured) or `gh`/`glab`.
-    pub async fn merge_pull_async(&self, repo: &HostedRepo, number: i64, method: Option<&str>) -> Result<(), ApiError> {
+    fn hosting<'a>(&'a self, repo: &'a HostedRepo) -> Hosting<'a> {
         let run = if repo.platform == PublishPlatform::Github { &self.gh } else { &self.glab };
         Hosting {
             repo,
             run,
             github_rest: self.github_rest.as_ref(),
         }
-        .merge(number, method)
-        .await
+    }
+
+    /// Merges a pull/merge request via GitHub REST API (when Token is configured) or `gh`/`glab`.
+    pub async fn merge_pull_async(&self, repo: &HostedRepo, number: i64, method: Option<&str>) -> Result<(), ApiError> {
+        self.hosting(repo).merge(number, method).await
     }
 
     /// `submitBranch` (async).
@@ -782,16 +784,7 @@ impl Publisher {
         }
         verify_unchanged_async(repo, &req.branch, &req.sha).await?;
         let remote = read_destination_async(repo).await?;
-        let run = if remote.target.platform == PublishPlatform::Github {
-            &self.gh
-        } else {
-            &self.glab
-        };
-        let host = Hosting {
-            repo: &remote.target,
-            run,
-            github_rest: self.github_rest.as_ref(),
-        };
+        let host = self.hosting(&remote.target);
         let default_branch = host.inspect().await?;
         if req.branch == req.base || req.branch == default_branch {
             return Err(refused("default / base branch"));
