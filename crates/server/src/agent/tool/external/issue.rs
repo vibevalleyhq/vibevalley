@@ -15,8 +15,8 @@ use vibevalley_protocol::{
 use super::util::{BinaryReadSpec, ExternalTool, ReadMode, ToolResult, api_err, api_json, export_or_image_result, is_multimodal_image_mime, ok_json};
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
-    IssueFields, RequiredIdArgs, ToolApiExt, ToolDisplayExt, divert_issue_body_suggestion, issue_ref, issue_update_input, lenient_id, non_empty_trimmed,
-    require_non_empty,
+    IssueFields, PageArgs, RequiredIdArgs, ToolApiExt, ToolDisplayExt, divert_issue_body_suggestion, issue_ref, issue_update_input, lenient_id,
+    non_empty_trimmed, paginate_vec, require_non_empty,
 };
 use crate::channel::Saying;
 
@@ -33,8 +33,8 @@ struct IssueListArgs {
     text: Option<String>,
     #[serde(default)]
     closed: Option<bool>,
-    #[serde(default)]
-    limit: Option<i64>,
+    #[serde(flatten)]
+    page: PageArgs,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -175,7 +175,6 @@ async fn tool_issue_evidence(tools: &ToolRegistry, _home: Option<&Path>, tool_na
 }
 
 async fn tool_issue_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: IssueListArgs) -> ToolResult {
-    let limit = args.limit.unwrap_or(50).clamp(1, 200);
     let agent_filter = non_empty_trimmed(args.agent);
     let filter = IssueFilter {
         tag: None,
@@ -183,15 +182,23 @@ async fn tool_issue_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'st
         repo: non_empty_trimmed(args.repo),
         text: non_empty_trimmed(args.text),
         closed: args.closed,
-        limit: Some(if agent_filter.is_some() { 200 } else { limit }),
+        limit: Some(500),
         wants_user: None,
     };
     let mut issues = tools.issue.list_async(&filter).await.tool_api()?;
     if let Some(agent) = agent_filter.as_deref() {
         issues.retain(|issue| matches_agent(issue, agent));
     }
-    issues.truncate(limit as usize);
-    ok_json(&json!({ "count": issues.len(), "issues": issues }))
+    let (page_items, meta) = paginate_vec(issues, args.page, 50, 200);
+    ok_json(&json!({
+        "total": meta.total,
+        "count": meta.count,
+        "offset": meta.offset,
+        "limit": meta.limit,
+        "hasMore": meta.has_more,
+        "nextOffset": meta.next_offset,
+        "issues": page_items,
+    }))
 }
 
 async fn tool_issue_get(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: RequiredIdArgs) -> ToolResult {

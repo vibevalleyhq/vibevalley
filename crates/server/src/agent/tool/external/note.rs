@@ -18,15 +18,9 @@ use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
     DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate, base_run_agent_column,
     base_upsert_row, base_view, base_view_mutate, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view,
-    import_note_asset, issue_ref, list_entity_links, list_notes, non_empty_trimmed, require_non_empty, set_note_cover, upsert_entity_link, write_note_files,
+    import_note_asset, issue_ref, list_entity_links, list_notes, non_empty_trimmed, paginate_vec, require_non_empty, set_note_cover, upsert_entity_link,
+    write_note_files,
 };
-
-fn encode_patch_value(raw: Value) -> Result<String, String> {
-    match raw {
-        Value::String(s) => Ok(s),
-        other => serde_json::to_string(&other).tool_ctx("invalid JSON merge patch"),
-    }
-}
 
 async fn resolve_entry_path(tools: &ToolRegistry, id: &str) -> Result<(vibevalley_protocol::Note, String), String> {
     let note = tools.note.get_async(id).await.tool_api()?;
@@ -66,8 +60,17 @@ fn apply_patch_body(target_path: &str, current_content: &str, patch_str: Option<
 
 pub(super) async fn tool_note_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: NoteListArgs) -> ToolResult {
     let issue = non_empty_trimmed(args.issue).map(|i| issue_ref(&i));
-    let notes = list_notes(tools, args.channel, issue, args.note_type, args.parent_id).await.tool_api()?;
-    ok_json(&json!({ "count": notes.len(), "notes": notes }))
+    let all_notes = list_notes(tools, args.channel, issue, args.note_type, args.parent_id).await.tool_api()?;
+    let (notes, meta) = paginate_vec(all_notes, args.page, 50, 200);
+    ok_json(&json!({
+        "total": meta.total,
+        "count": meta.count,
+        "offset": meta.offset,
+        "limit": meta.limit,
+        "hasMore": meta.has_more,
+        "nextOffset": meta.next_offset,
+        "notes": notes,
+    }))
 }
 
 pub(super) async fn tool_note_get(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteGetInput) -> ToolResult {
@@ -334,7 +337,7 @@ pub(super) async fn tool_note_patch(tools: &ToolRegistry, _home: Option<&Path>, 
             return Err("vv_note_patch: 'find' requires 'replace'".into());
         }
     }
-    let patch_str = args.patch.clone().map(encode_patch_value).transpose()?;
+    let patch_str = args.patch.as_ref().map(|p| p.to_json_string()).transpose()?;
     let explicit_path = non_empty_trimmed(args.path.clone());
     if let Some(ref p) = explicit_path {
         validate_note_path(p).tool_ctx(format_args!("vv_note_patch invalid path '{p}'"))?;
@@ -391,7 +394,17 @@ pub(super) async fn tool_note_suggest(tools: &ToolRegistry, _home: Option<&Path>
         SuggestAction::List => {
             let list = tools.note.suggestions_async(&id).await.tool_api()?;
             let open_count = list.iter().filter(|s| s.status == SuggestionStatus::Open).count();
-            ok_json(&json!({ "count": list.len(), "openCount": open_count, "suggestions": list }))
+            let (suggestions, meta) = paginate_vec(list, args.page, 50, 200);
+            ok_json(&json!({
+                "total": meta.total,
+                "count": meta.count,
+                "offset": meta.offset,
+                "limit": meta.limit,
+                "hasMore": meta.has_more,
+                "nextOffset": meta.next_offset,
+                "openCount": open_count,
+                "suggestions": suggestions,
+            }))
         }
         SuggestAction::Accept | SuggestAction::Reject => {
             let suggestion = non_empty_trimmed(args.suggestion_id).ok_or("vv_note_suggest accept/reject requires a non-empty suggestionId")?;
@@ -406,7 +419,7 @@ pub(super) async fn tool_note_suggest(tools: &ToolRegistry, _home: Option<&Path>
             api_json(res)
         }
         SuggestAction::Create => {
-            let patch = args.patch.map(encode_patch_value).transpose()?;
+            let patch = args.patch.as_ref().map(|p| p.to_json_string()).transpose()?;
             let is_delete = args.delete == Some(true);
             if args.content.is_none() && patch.is_none() && !is_delete {
                 return Err("vv_note_suggest create requires 'content', 'patch', or 'delete: true'".into());

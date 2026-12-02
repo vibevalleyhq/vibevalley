@@ -15,7 +15,18 @@ use super::note::{
     tool_note_create, tool_note_get, tool_note_list, tool_note_patch, tool_note_read, tool_note_suggest, tool_note_tree_move, tool_note_write,
 };
 use super::util::{ExternalTool, ReadMode};
-use crate::agent::tool::shared::{EntityLinkCreateArgs, NoteListArgs, lenient_id, opt_lenient_id};
+use crate::agent::tool::shared::{EntityLinkCreateArgs, NoteListArgs, PageArgs, lenient_id, opt_lenient_id};
+
+/// Typed RFC 7396 JSON Merge Patch object (rejects stringified JSON / non-objects at the boundary).
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub(super) struct JsonMergePatch(pub serde_json::Map<String, Value>);
+
+impl JsonMergePatch {
+    pub(super) fn to_json_string(&self) -> Result<String, String> {
+        serde_json::to_string(&self.0).map_err(|e| format!("invalid JSON merge patch: {e}"))
+    }
+}
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -103,7 +114,7 @@ pub(super) struct NotePatchArgs {
     #[serde(default)]
     pub path: Option<String>,
     #[serde(default)]
-    pub patch: Option<Value>,
+    pub patch: Option<JsonMergePatch>,
     #[serde(default)]
     pub find: Option<String>,
     #[serde(default)]
@@ -143,7 +154,7 @@ pub(super) struct NoteSuggestArgs {
     #[serde(default)]
     pub content: Option<String>,
     #[serde(default)]
-    pub patch: Option<Value>,
+    pub patch: Option<JsonMergePatch>,
     #[serde(default)]
     pub target: Option<String>,
     #[serde(default)]
@@ -158,6 +169,8 @@ pub(super) struct NoteSuggestArgs {
     pub cursor_start: Option<String>,
     #[serde(default)]
     pub cursor_end: Option<String>,
+    #[serde(flatten)]
+    pub page: PageArgs,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

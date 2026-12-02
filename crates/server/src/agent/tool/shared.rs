@@ -325,6 +325,51 @@ pub(super) fn issue_update_input(id: String, upd: IssueUpdate) -> IssueUpdateInp
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PageArgs {
+    /// Maximum items to return (clamped to 1..=200).
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// Zero-based item offset for pagination (default 0).
+    #[serde(default)]
+    pub offset: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PageMeta {
+    pub total: usize,
+    pub count: usize,
+    pub offset: usize,
+    pub limit: usize,
+    pub has_more: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_offset: Option<usize>,
+}
+
+/// Laravel-style length-aware slice pagination for MCP list tools.
+pub(super) fn paginate_vec<T>(items: Vec<T>, page: PageArgs, default_limit: usize, max_limit: usize) -> (Vec<T>, PageMeta) {
+    let total = items.len();
+    let limit = page.limit.unwrap_or(default_limit).clamp(1, max_limit);
+    let offset = page.offset.unwrap_or(0).min(total);
+    let page_items: Vec<T> = items.into_iter().skip(offset).take(limit).collect();
+    let count = page_items.len();
+    let has_more = offset + count < total;
+    let next_offset = has_more.then_some(offset + count);
+    (
+        page_items,
+        PageMeta {
+            total,
+            count,
+            offset,
+            limit,
+            has_more,
+            next_offset,
+        },
+    )
+}
+
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct NoteListArgs {
@@ -336,6 +381,8 @@ pub(super) struct NoteListArgs {
     pub issue: Option<String>,
     #[serde(default)]
     pub parent_id: Option<String>,
+    #[serde(flatten)]
+    pub page: PageArgs,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
