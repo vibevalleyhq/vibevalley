@@ -146,7 +146,7 @@ pub(super) async fn tool_note_create(tools: &ToolRegistry, _home: Option<&Path>,
     api_json(create_note_with_card(tools, &maker, &req).await)
 }
 
-pub(super) async fn tool_note_read(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: NoteReadArgs) -> ToolResult {
+pub(super) async fn tool_note_read(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'static str, args: NoteReadArgs) -> ToolResult {
     let id = require_non_empty(tool_name, "id", &args.id)?;
     let path = non_empty_trimmed(args.path);
     let prefix = non_empty_trimmed(args.prefix);
@@ -208,6 +208,7 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, _home: Option<&Path>, t
         raw_bytes: decoded_bytes.as_deref(),
         image_b64,
         mode: args.mode,
+        export_root: home,
         export_to_path: args.export_to_path,
         base_meta: json!({
             "id": file.note_id,

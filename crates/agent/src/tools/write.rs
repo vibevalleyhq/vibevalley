@@ -43,7 +43,7 @@ impl TypedTool for WriteFile {
             if ctx.cancel.is_cancelled() {
                 return Err("aborted by the user".into());
             }
-            let path = self.0.resolve(&args.path);
+            let path = self.0.resolve_confined(&args.path)?;
             if let Some(parent) = path.parent()
                 && !parent.as_os_str().is_empty()
             {

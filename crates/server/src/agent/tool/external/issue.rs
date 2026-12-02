@@ -354,7 +354,7 @@ async fn tool_attachment_upload(tools: &ToolRegistry, _home: Option<&Path>, tool
     )
 }
 
-async fn tool_attachment_read(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, args: AttachmentReadArgs) -> ToolResult {
+async fn tool_attachment_read(tools: &ToolRegistry, home: Option<&Path>, tool_name: &'static str, args: AttachmentReadArgs) -> ToolResult {
     let id = require_non_empty(tool_name, "id", &args.id)?;
     let att = tools
         .storage
@@ -374,6 +374,7 @@ async fn tool_attachment_read(tools: &ToolRegistry, _home: Option<&Path>, tool_n
         raw_bytes: Some(&bytes),
         image_b64: b64,
         mode: args.mode,
+        export_root: home,
         export_to_path: args.export_to_path,
         base_meta: json!({ "id": att.id, "name": att.name, "mime": mime, "size": bytes.len() }),
         image_extra_meta: None,

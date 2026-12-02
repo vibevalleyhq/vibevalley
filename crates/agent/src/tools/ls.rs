@@ -67,7 +67,10 @@ impl TypedTool for Ls {
                 Some(n) => n,
                 None => DEFAULT_MAX_ENTRIES,
             };
-            let dir = args.path.as_deref().map(|p| self.0.resolve(p)).unwrap_or_else(|| self.0.cwd.clone());
+            let dir = match args.path.as_deref() {
+                Some(p) => self.0.resolve_confined(p)?,
+                None => self.0.cwd.clone(),
+            };
             let reader = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
 
             let mut items = Vec::new();

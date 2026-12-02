@@ -62,7 +62,10 @@ impl TypedTool for Find {
             };
             let matcher = Glob::new(&args.pattern).map_err(|e| format!("invalid glob pattern: {e}"))?.compile_matcher();
 
-            let root = args.path.as_deref().map(|p| self.0.resolve(p)).unwrap_or_else(|| self.0.cwd.clone());
+            let root = match args.path.as_deref() {
+                Some(p) => self.0.resolve_confined(p)?,
+                None => self.0.cwd.clone(),
+            };
             if !root.exists() {
                 return Err(format!("{}: not found", root.display()));
             }
