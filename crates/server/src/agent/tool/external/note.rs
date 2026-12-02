@@ -7,15 +7,17 @@ use serde_json::{Value, json};
 use vibevalley_note::{apply_json_merge_patch, type_spec, validate_deletable_path, validate_note_path, validate_prefix};
 use vibevalley_protocol::{
     BaseColumnMutateRequest, BaseCreateRequest, BaseRowMutateRequest, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewMutateRequest, BaseViewRequest,
-    NoteAssetImportRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileDeleteRequest, NoteFileEncoding,
-    NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteGetInput, NoteRequest, NoteSuggestionAcceptInput,
-    NoteSuggestionCreateInput, NoteTreeMoveRequest, NoteVersionRequest, SuggestionChange, SuggestionStatus,
+    NoteAssetImportRequest, NoteCoverSetRequest, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteFileDeleteRequest, NoteFileEncoding, NoteFileGetRequest,
+    NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteGetInput, NoteRequest, NoteSuggestionAcceptInput, NoteSuggestionCreateInput,
+    NoteTreeMoveRequest, NoteVersionRequest, SuggestionChange, SuggestionStatus,
 };
 
 use super::note_defs::{
     EntityLinkDeleteArgs, EntityLinkListArgs, NoteCreateArgs, NotePatchArgs, NoteReadArgs, NoteSuggestArgs, NoteTreeMoveArgs, NoteWriteArgs, SuggestAction,
 };
-use super::util::{BinaryReadSpec, ReadMode, ToolResult, api_json, export_or_image_result, is_multimodal_image_mime, ok_json};
+use super::util::{
+    BinaryReadMeta, BinaryReadSpec, NoteImageExtraMeta, ReadMode, ToolResult, api_json, export_or_image_result, is_multimodal_image_mime, ok_json,
+};
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
     DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate, base_run_agent_column,
@@ -209,12 +211,10 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, home: Option<&Path>, to
         None
     };
 
-    let extra_meta = note_meta.as_ref().map(|note| {
-        json!({
-            "noteType": note.note_type,
-            "seq": note.seq,
-            "version": args.version.unwrap_or(note.version),
-        })
+    let extra_meta = note_meta.as_ref().map(|note| NoteImageExtraMeta {
+        note_type: note.note_type,
+        seq: note.seq,
+        version: args.version.unwrap_or(note.version),
     });
     let image_b64 = (is_image && args.mode != Some(ReadMode::Text) && args.export_to_path.is_none()).then(|| file.content.clone());
     if let Some(res) = export_or_image_result(BinaryReadSpec {
@@ -227,13 +227,20 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, home: Option<&Path>, to
         mode: args.mode,
         export_root: home,
         export_to_path: args.export_to_path,
-        base_meta: json!({
-            "id": file.note_id,
-            "path": file.path,
-            "mime": file.mime,
-            "size": file.size,
-            "hash": file.hash,
-        }),
+        base_meta: BinaryReadMeta {
+            id: file.note_id.clone(),
+            mime: file.mime.clone(),
+            size: file.size as u64,
+            name: None,
+            path: Some(file.path.clone()),
+            hash: Some(file.hash.clone()),
+            exported_path: None,
+            width: None,
+            height: None,
+            note_type: None,
+            seq: None,
+            version: None,
+        },
         image_extra_meta: extra_meta,
     })
     .await?

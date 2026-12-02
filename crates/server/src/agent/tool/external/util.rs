@@ -169,6 +169,39 @@ pub(super) async fn write_exported_file(export_root: Option<&Path>, dest: &str, 
     Ok(target)
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct BinaryReadMeta {
+    pub id: String,
+    pub mime: String,
+    pub size: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exported_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note_type: Option<vibevalley_protocol::NoteType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seq: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct NoteImageExtraMeta {
+    pub note_type: vibevalley_protocol::NoteType,
+    pub seq: i64,
+    pub version: i64,
+}
+
 pub(super) struct BinaryReadSpec<'a> {
     pub tool_name: &'static str,
     pub label: &'a str,
@@ -179,8 +212,8 @@ pub(super) struct BinaryReadSpec<'a> {
     pub mode: Option<ReadMode>,
     pub export_root: Option<&'a Path>,
     pub export_to_path: Option<String>,
-    pub base_meta: Value,
-    pub image_extra_meta: Option<Value>,
+    pub base_meta: BinaryReadMeta,
+    pub image_extra_meta: Option<NoteImageExtraMeta>,
 }
 
 pub(super) async fn export_or_image_result(spec: BinaryReadSpec<'_>) -> Result<Option<ToolCallResult>, String> {
@@ -188,15 +221,11 @@ pub(super) async fn export_or_image_result(spec: BinaryReadSpec<'_>) -> Result<O
     if let Some(export_dest) = non_empty_trimmed(spec.export_to_path) {
         let written = write_exported_file(spec.export_root, &export_dest, bytes).await?;
         let mut out = spec.base_meta;
-        out["exportedPath"] = json!(written.to_string_lossy());
+        out.exported_path = Some(written.to_string_lossy().into_owned());
         if spec.is_image {
             let (width, height) = image_dimensions(bytes);
-            if let Some(w) = width {
-                out["width"] = json!(w);
-            }
-            if let Some(h) = height {
-                out["height"] = json!(h);
-            }
+            out.width = width;
+            out.height = height;
         }
         return Ok(Some(ToolCallResult::json(&out)));
     }
@@ -204,24 +233,21 @@ pub(super) async fn export_or_image_result(spec: BinaryReadSpec<'_>) -> Result<O
     if spec.is_image && spec.mode != Some(ReadMode::Text) {
         let (width, height) = image_dimensions(bytes);
         let mut meta = spec.base_meta;
-        if let Some(w) = width {
-            meta["width"] = json!(w);
+        meta.width = width;
+        meta.height = height;
+        if let Some(extra) = spec.image_extra_meta {
+            meta.note_type = Some(extra.note_type);
+            meta.seq = Some(extra.seq);
+            meta.version = Some(extra.version);
         }
-        if let Some(h) = height {
-            meta["height"] = json!(h);
-        }
-        if let Some(Value::Object(extra)) = spec.image_extra_meta
-            && let Some(obj) = meta.as_object_mut()
-        {
-            obj.extend(extra);
-        }
+        let text = serde_json::to_string(&meta).tool_ctx("failed to serialize image metadata")?;
         return Ok(Some(ToolCallResult {
             content: vec![
                 ContentBlock::Image {
                     data: spec.image_b64.unwrap_or_default(),
                     mime_type: spec.mime.to_owned(),
                 },
-                ContentBlock::Text { text: meta.to_string() },
+                ContentBlock::Text { text },
             ],
             is_error: false,
         }));

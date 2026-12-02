@@ -12,7 +12,9 @@ use vibevalley_protocol::{
     IssueUpdateInput, NoteUpdateRequest, Priority,
 };
 
-use super::util::{BinaryReadSpec, ExternalTool, ReadMode, ToolResult, api_err, api_json, export_or_image_result, is_multimodal_image_mime, ok_json};
+use super::util::{
+    BinaryReadMeta, BinaryReadSpec, ExternalTool, ReadMode, ToolResult, api_err, api_json, export_or_image_result, is_multimodal_image_mime, ok_json,
+};
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
     IssueFields, PageArgs, RequiredIdArgs, ToolApiExt, ToolDisplayExt, divert_issue_body_suggestion, issue_ref, issue_update_input, lenient_id,
@@ -383,7 +385,20 @@ async fn tool_attachment_read(tools: &ToolRegistry, home: Option<&Path>, tool_na
         mode: args.mode,
         export_root: home,
         export_to_path: args.export_to_path,
-        base_meta: json!({ "id": att.id, "name": att.name, "mime": mime, "size": bytes.len() }),
+        base_meta: BinaryReadMeta {
+            id: att.id.clone(),
+            mime: mime.clone(),
+            size: bytes.len() as u64,
+            name: Some(att.name.clone()),
+            path: None,
+            hash: None,
+            exported_path: None,
+            width: None,
+            height: None,
+            note_type: None,
+            seq: None,
+            version: None,
+        },
         image_extra_meta: None,
     })
     .await?
