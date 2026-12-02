@@ -1146,3 +1146,35 @@ fn line_changes_add_up_staged_and_unstaged_edits_against_head() {
     f.write("untracked.txt", "not counted\n");
     assert_eq!(f.repo.line_changes().unwrap(), LineChanges { added: 4, removed: 3 });
 }
+
+#[tokio::test]
+async fn worktree_statuses_returns_deterministic_order_with_bounded_concurrency() {
+    let f = Fixture::new();
+    let parent = tempfile::tempdir().unwrap();
+    let wt1 = f.repo.worktree_add_async(&parent.path().join("wt1"), "feat/wt1", None).await.unwrap();
+    let wt2 = f.repo.worktree_add_async(&parent.path().join("wt2"), "feat/wt2", None).await.unwrap();
+
+    fs::write(wt1.root().join("dirty1.txt"), "one\n").unwrap();
+    fs::write(wt2.root().join("dirty2.txt"), "two\n").unwrap();
+
+    let expected_order: Vec<PathBuf> = f.repo.worktrees().unwrap().into_iter().map(|w| w.path).collect();
+    let statuses = f.repo.worktree_statuses(2).await.unwrap();
+    let actual_order: Vec<PathBuf> = statuses.iter().map(|(w, _)| w.path.clone()).collect();
+    assert_eq!(actual_order, expected_order);
+    assert_eq!(statuses.len(), 3);
+
+    for (wt, st) in statuses {
+        let st = st.unwrap();
+        if wt.is_main {
+            assert!(st.entries.is_empty());
+        } else if wt.branch.as_deref() == Some("feat/wt1") {
+            assert_eq!(st.entries.len(), 1);
+            assert_eq!(st.entries[0].path, PathBuf::from("dirty1.txt"));
+        } else if wt.branch.as_deref() == Some("feat/wt2") {
+            assert_eq!(st.entries.len(), 1);
+            assert_eq!(st.entries[0].path, PathBuf::from("dirty2.txt"));
+        } else {
+            panic!("unexpected worktree: {wt:?}");
+        }
+    }
+}

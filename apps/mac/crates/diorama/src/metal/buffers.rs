@@ -51,7 +51,7 @@ pub(super) struct InstanceData {
     pub params: [f32; 4],
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum FrameChannels {
     Rgba,
     Bgra,

@@ -3,8 +3,10 @@
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use tokio::sync::Semaphore;
 use vibevalley_kit::process::{ProcessError, command};
 pub(crate) use vibevalley_kit::rt::block_on;
 
@@ -14,6 +16,37 @@ use crate::{GitError, Result};
 pub const DEFAULT_GIT_TIMEOUT: Duration = Duration::from_secs(120);
 /// Extended timeout for network-bound git subprocesses (`clone`, `fetch`, `pull`, `push`, `ls-remote`).
 pub const NETWORK_GIT_TIMEOUT: Duration = Duration::from_secs(300);
+/// Process-wide cap on concurrent `git` child processes spawned by `vibevalley-git`.
+pub const MAX_CONCURRENT_GIT_SUBPROCESSES: usize = 8;
+
+static GIT_SUBPROCESS_SEMAPHORE: Semaphore = Semaphore::const_new(MAX_CONCURRENT_GIT_SUBPROCESSES);
+static ACTIVE_GIT_SUBPROCESSES: AtomicUsize = AtomicUsize::new(0);
+
+/// Number of `git` subprocesses currently running through `vibevalley-git`.
+pub fn active_git_subprocesses() -> usize {
+    ACTIVE_GIT_SUBPROCESSES.load(Ordering::Relaxed)
+}
+
+struct ActiveSubprocessGuard {
+    counter: &'static AtomicUsize,
+}
+
+impl ActiveSubprocessGuard {
+    fn enter() -> Self {
+        Self::for_counter(&ACTIVE_GIT_SUBPROCESSES)
+    }
+
+    fn for_counter(counter: &'static AtomicUsize) -> Self {
+        counter.fetch_add(1, Ordering::Relaxed);
+        Self { counter }
+    }
+}
+
+impl Drop for ActiveSubprocessGuard {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 /// Variables that would redirect git away from the repository at `cwd`.
 const REPO_OVERRIDES: &[&str] = &[
@@ -152,6 +185,12 @@ impl<'a> Cmd<'a> {
             None => cmd.stdin_null(),
         };
 
+        let _permit = GIT_SUBPROCESS_SEMAPHORE
+            .acquire()
+            .await
+            .map_err(|_| GitError::Io("git subprocess semaphore closed".into()))?;
+        let _active = ActiveSubprocessGuard::enter();
+
         let out = cmd.output().await.map_err(|err| match err {
             ProcessError::Spawn { source, .. } => {
                 if source.kind() == std::io::ErrorKind::NotFound && cwd.is_dir() {
@@ -243,5 +282,39 @@ mod tests {
             matches!(err, GitError::Command { ref stderr, .. } if stderr.contains("timed out")),
             "unexpected error: {err}"
         );
+    }
+
+    #[tokio::test]
+    async fn git_subprocess_semaphore_bounds_concurrent_children() {
+        let dir = tempfile::tempdir().unwrap();
+        let peak = std::sync::Arc::new(AtomicUsize::new(0));
+        let mut set = tokio::task::JoinSet::new();
+        for _ in 0..(MAX_CONCURRENT_GIT_SUBPROCESSES + 4) {
+            let path = dir.path().to_path_buf();
+            let peak = std::sync::Arc::clone(&peak);
+            set.spawn(async move {
+                let out = Cmd::new(&path, "--version").output_async().await.unwrap();
+                let current = active_git_subprocesses();
+                peak.fetch_max(current, Ordering::Relaxed);
+                assert!(out.ok());
+            });
+        }
+        while let Some(res) = set.join_next().await {
+            res.unwrap();
+        }
+        assert!(peak.load(Ordering::Relaxed) <= MAX_CONCURRENT_GIT_SUBPROCESSES);
+        assert!(active_git_subprocesses() <= MAX_CONCURRENT_GIT_SUBPROCESSES);
+    }
+
+    #[test]
+    fn active_subprocess_guard_releases_on_drop() {
+        static TEST_COUNTER: AtomicUsize = AtomicUsize::new(0);
+        assert_eq!(TEST_COUNTER.load(Ordering::Relaxed), 0);
+        {
+            let _g1 = ActiveSubprocessGuard::for_counter(&TEST_COUNTER);
+            let _g2 = ActiveSubprocessGuard::for_counter(&TEST_COUNTER);
+            assert_eq!(TEST_COUNTER.load(Ordering::Relaxed), 2);
+        }
+        assert_eq!(TEST_COUNTER.load(Ordering::Relaxed), 0);
     }
 }

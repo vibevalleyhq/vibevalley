@@ -515,3 +515,125 @@ fn village_plot_grid_and_apply_domain_sync_expand_dynamically_on_dry_west_farm()
     let town_eye = w.camera.view_params(1.6).target;
     assert!(town_eye.x > 3.0, "Town camera must frame EastBank");
 }
+
+#[test]
+fn static_settled_world_skips_idle_step_and_keeps_frame_fingerprint_identical() {
+    use crate::asset::{AssetBundle, AtlasDesc, LightPreset, LightsFile, Manifest, TextureImage, TiltShiftSpec};
+    use crate::foley::FoleySpec;
+    use crate::metal::{RenderQuality, estimate_render_targets_bytes, prepare_scene_input};
+
+    let mut w = sample_world();
+    w.settle_all();
+    assert!(w.is_static_settled());
+    assert!(!w.has_active_motion());
+
+    let elapsed_before = w.elapsed;
+    assert!(!w.step_if_active(0.066), "settled world must skip idle simulation step");
+    assert_eq!(w.elapsed, elapsed_before, "idle frame must not drift elapsed time");
+
+    let light = LightPreset {
+        azimuth_deg: 35.0,
+        elevation_deg: 48.0,
+        key_color: [1.0, 0.96, 0.90],
+        key_intensity: 1.2,
+        sky_color: [0.68, 0.80, 0.94],
+        ground_color: [0.40, 0.36, 0.30],
+        hemi_intensity: 0.55,
+        shadow_leak: [0.22, 0.25, 0.32],
+        shadow_strength: 0.65,
+        table_bg: [0.16, 0.18, 0.17],
+        fog_color: [0.72, 0.78, 0.82],
+        lamp_intensity: 0.4,
+        lamp_color: [1.0, 0.85, 0.55],
+        exposure: 1.0,
+    };
+    let mut presets = BTreeMap::new();
+    presets.insert("noon".into(), light);
+    let dummy_tex = || TextureImage {
+        width: 1,
+        height: 1,
+        rgba: vec![0, 0, 0, 0],
+    };
+    let bundle = AssetBundle {
+        manifest: Manifest {
+            version: 1,
+            source_sha256: "test".into(),
+            ground_size: 16.0,
+            ground_thickness: 0.4,
+            card_thickness: 0.02,
+            atlases: vec![AtlasDesc {
+                index: 0,
+                file: "atlas.png".into(),
+                width: 1,
+                height: 1,
+            }],
+            meshes: BTreeMap::new(),
+            scene: w.base_scene.clone(),
+        },
+        lights: LightsFile {
+            presets,
+            tilt_shift: TiltShiftSpec {
+                focus_screen_y: 0.5,
+                half_band: 0.14,
+                ramp: 0.28,
+                max_blur_px: 8.0,
+                depth_weight: 0.5,
+                ao_radius: 0.25,
+                ao_intensity: 0.35,
+                vignette: 0.2,
+            },
+        },
+        foley: FoleySpec::default(),
+        vertices: Vec::new(),
+        indices: Vec::new(),
+        atlases: vec![dummy_tex()],
+        card_fibre: dummy_tex(),
+        page_fibre: dummy_tex(),
+        cut_edge: dummy_tex(),
+        blue_noise: dummy_tex(),
+        ground_bc: None,
+        card_fibre_bc: None,
+        page_fibre_bc: None,
+        cut_edge_bc: None,
+        materials_bc: None,
+        dist_dir: None,
+    };
+
+    let input1 = prepare_scene_input(&w, &bundle, 16.0 / 10.0);
+    let input2 = prepare_scene_input(&w, &bundle, 16.0 / 10.0);
+    let fp1 = input1.frame_fingerprint(1024, 640, RenderQuality::Interactive);
+    let fp2 = input2.frame_fingerprint(1024, 640, RenderQuality::Interactive);
+    assert_eq!(fp1, fp2, "identical static scene must yield identical fingerprint");
+    assert_ne!(
+        fp1,
+        input2.frame_fingerprint(1024, 640, RenderQuality::Ultra),
+        "quality change must alter fingerprint"
+    );
+    assert_ne!(
+        fp1,
+        input2.frame_fingerprint(1280, 720, RenderQuality::Interactive),
+        "dimension change must alter fingerprint"
+    );
+
+    // Triggering camera pan wakes motion and changes fingerprint.
+    w.camera.pan(24.0, 0.0);
+    assert!(w.has_active_motion());
+    assert!(w.step_if_active(0.016));
+    let input3 = prepare_scene_input(&w, &bundle, 16.0 / 10.0);
+    assert_ne!(fp1, input3.frame_fingerprint(1024, 640, RenderQuality::Interactive));
+
+    // Verify target byte estimation reflects transient MSAA savings & Retina footprint.
+    let mem_with_msaa = estimate_render_targets_bytes(2048, 1312, 1024, 2, false, 4);
+    let mem_transient = estimate_render_targets_bytes(2048, 1312, 1024, 2, true, 4);
+    assert!(mem_with_msaa > mem_transient);
+    assert!(mem_transient > 40 * 1024 * 1024, "Retina targets + readback should exceed 40MB");
+}
+
+#[test]
+fn undo_history_is_bounded_to_prevent_unbounded_snapshot_growth() {
+    let mut w = sample_world();
+    for i in 0..80 {
+        w.set_plot_stage(0, if i % 2 == 0 { PlotStage::Leafy } else { PlotStage::Sprout });
+    }
+    assert!(w.undo_stack.len() <= 64, "undo stack must stay bounded, got {}", w.undo_stack.len());
+}

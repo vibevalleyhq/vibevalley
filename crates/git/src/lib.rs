@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 
 mod cmd;
+pub use cmd::{MAX_CONCURRENT_GIT_SUBPROCESSES, active_git_subprocesses};
 mod diff;
 pub mod read;
 mod repo;

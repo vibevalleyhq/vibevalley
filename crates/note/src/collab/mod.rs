@@ -4,6 +4,7 @@
 //! base, canvas, media). Never
 //! used for the control plane (`SpaceState`), event stream plane, or code plane.
 
+pub mod cache;
 pub mod doc;
 pub mod presence;
 
@@ -58,6 +59,10 @@ impl From<CollabError> for vibevalley_protocol::ApiError {
     }
 }
 
+pub use cache::{
+    CollabCacheConfig, CollabCacheStats, CollabRoomCache, DEFAULT_COLLAB_CACHE_CAPACITY, DEFAULT_COMPACT_AFTER_EDITS, DEFAULT_FLUSH_AFTER_EDITS,
+    DEFAULT_MAX_DIRTY_AGE_MS, FileSyncDelta, FlushMode, FlushPayload, RoomDirtyState, compute_file_sync_delta,
+};
 pub use doc::{
     BlockNodeSnapshot, CollabDoc, CommitMeta, DocSnapshot, HTML_TEXT_KEY, HistoryEntry, ResolvedRange, StoreEntrySnapshot, SuggestionSpan, SyncExport,
     TextRangeAnchor, TreeNode, coalesce_suggestions, decode_frontiers, decode_version_vector, encode_frontiers, encode_version_vector,

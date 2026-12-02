@@ -698,6 +698,34 @@ impl Repo {
         read_blocking(move || read::worktrees(&root)).await
     }
 
+    /// Reads `git status` for the main checkout and all linked worktrees on the shared
+    /// Tokio runtime with bounded per-call and process-wide subprocess concurrency,
+    /// preserving the deterministic worktree order returned by [`Self::worktrees`].
+    pub async fn worktree_statuses(&self, max_concurrency: usize) -> Result<Vec<(Worktree, Result<Status>)>> {
+        let worktrees = self.worktrees_async().await?;
+        if worktrees.is_empty() {
+            return Ok(Vec::new());
+        }
+        let limit = max_concurrency.clamp(1, crate::cmd::MAX_CONCURRENT_GIT_SUBPROCESSES);
+        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(limit));
+        let mut set = tokio::task::JoinSet::new();
+        for (idx, wt) in worktrees.into_iter().enumerate() {
+            let sem = std::sync::Arc::clone(&sem);
+            set.spawn(async move {
+                let _permit = sem.acquire_owned().await.ok();
+                let status = Repo { root: wt.path.clone() }.status_async().await;
+                (idx, wt, status)
+            });
+        }
+        let mut indexed = Vec::new();
+        while let Some(joined) = set.join_next().await {
+            let (idx, wt, status) = joined.map_err(|e| GitError::Io(format!("worktree status task failed: {e}")))?;
+            indexed.push((idx, wt, status));
+        }
+        indexed.sort_by_key(|(idx, _, _)| *idx);
+        Ok(indexed.into_iter().map(|(_, wt, status)| (wt, status)).collect())
+    }
+
     pub async fn worktree_add_async(&self, path: &Path, branch: &str, base: Option<&str>) -> Result<Repo> {
         check_rev("worktree", branch)?;
         let mut cmd = self.git("worktree").args(["add", "--quiet", "-b", branch, "--"]).arg(path);

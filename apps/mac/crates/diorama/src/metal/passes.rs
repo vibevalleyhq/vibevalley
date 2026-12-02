@@ -311,6 +311,25 @@ impl MetalRenderer {
         }
     }
 
+    pub(super) fn render_pixels_if_changed(
+        &mut self,
+        input: &RenderSceneInput,
+        width: u32,
+        height: u32,
+        quality: RenderQuality,
+        reuse_buf: Vec<u8>,
+        channels: FrameChannels,
+    ) -> Result<Option<(FrameStats, Vec<u8>)>, String> {
+        let w = width.max(16);
+        let h = height.max(16);
+        let fp = input.frame_fingerprint(w, h, quality);
+        if self.targets.is_some() && self.last_frame_channels == Some(channels) && self.last_frame_fingerprint == Some(fp) {
+            self.skipped_redundant_frames = self.skipped_redundant_frames.saturating_add(1);
+            return Ok(None);
+        }
+        self.render_pixels(input, w, h, quality, reuse_buf, channels).map(Some)
+    }
+
     pub(super) fn render_pixels(
         &mut self,
         input: &RenderSceneInput,
@@ -625,6 +644,8 @@ impl MetalRenderer {
         drop(mapped);
         targets.readback_buf.unmap();
         let readback_ms = t_copy.elapsed().as_secs_f32() * 1000.0;
+        self.last_frame_fingerprint = Some(input.frame_fingerprint(w, h, quality));
+        self.last_frame_channels = Some(channels);
 
         Ok((
             FrameStats {

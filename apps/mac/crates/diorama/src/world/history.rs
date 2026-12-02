@@ -3,8 +3,14 @@ use crate::foley::SoundKind;
 use super::DioramaWorld;
 use super::types::{DioramaHit, EditAction, prop_display_label};
 
+const MAX_UNDO_HISTORY: usize = 64;
+
 impl DioramaWorld {
     pub(super) fn push_undo(&mut self, action: EditAction) {
+        if self.undo_stack.len() >= MAX_UNDO_HISTORY {
+            let overflow = self.undo_stack.len() + 1 - MAX_UNDO_HISTORY;
+            self.undo_stack.drain(..overflow);
+        }
         self.undo_stack.push(action);
         self.redo_stack.clear();
     }
