@@ -39,7 +39,7 @@
 ### 仓库和包
 
 - **Rust 为准**：服务端（`vibevalley-server`）、命令行（`vibevalley-cli`）、原生应用（`apps/mac`）都是 Rust；TS 承接桌面工作台（`apps/mac/ui`）、独立原生移动端（`apps/mobile`，`nsh/mobile`，iOS 优先、Android 就绪）、2 个共用包（`packages/{protocol,i18n}`）、官网（`apps/site`）与脚本，不维护浏览器应用与 Electron 桌面壳。
-- **一个 Cargo 工作区（22 个成员）**：成员按四环分层组织为 Ring 0 `crates/kit`、Ring 1 `crates/{protocol,core,i18n}`、Ring 2 `crates/{mcp,git,files,oar,machine,agent,runtime,rich}` 与 `crates/engines/{onig,pele,shiki,export}`、Ring 3 `crates/{server,cli}`、`apps/mac`、桌面支撑 `apps/mac/crates/{diorama,terminal,workspace}` 与 `xtask`（包名仍保留 `vibevalley-*`，使 `core` 不遮蔽 `::core`），版本与 edition 写在根 `Cargo.toml` 的 `[workspace.package]`，依赖各 crate 自己写；`just check` 的 `rust` 道跑 `cargo fmt --check`、`cargo clippy -D warnings` 与 nextest。
+- **一个 Cargo 工作区（22 个成员）**：成员按四环分层组织为 Ring 0 `crates/kit`、Ring 1 `crates/{protocol,core,i18n}`、Ring 2 `crates/{mcp,git,files,oar,machine,agent,runtime,rich}` 与 `crates/engines/{onig,pele,shiki,export}`、Ring 3 `crates/{server,cli}`、`apps/mac`、桌面支撑 `apps/mac/crates/{diorama,terminal,workspace}` 与 `xtask`（包名仍保留 `vibevalley-*`，使 `core` 不遮蔽 `::core`），版本与 edition 写在根 `Cargo.toml` 的 `[workspace.package]`，依赖各 crate 自己写；`just check` 的 `rust` 道跑 `cargo fmt --check` 与 `cargo clippy -D warnings`（`just release-check` 另跑 `cargo test`）。
 - **TS 依赖版本集中**：版本在 `pnpm-workspace.yaml` 的 catalog，各包写 `catalog:`（`scripts/audit/catalog.test.ts` 查）。
 - **跨包走包名**：TS 跨包写 `@vibevalley/*`（`no-cross-package-path` 查）；`apps/mac/ui` 经 `nsh.json` 的别名解析它们；`packages/*` 的类型导出指向 `dist/*.d.ts`（`just packages-build`）。
 

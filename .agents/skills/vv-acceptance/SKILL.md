@@ -26,7 +26,7 @@ description: 改完 VibeValley 的代码之后，在真的程序上验收、拿�
 ## 准备
 
 1. **内环窄检查（Inner Loop）**：按改动范围跑最窄检查，把全量的 `just pr` 留到合批或提 PR 前的外环跑一次：内环跑 `just check`（只选改动够得着的步骤，通过过的复用，修完用 `just resume`）：
-   - **Rust（服务端、命令行、`apps/mac/src`）**：先跑受影响 crate 的 `cargo test -p <crate>`（或 `just rust-nextest default 'package(<crate>)'`）与 `just check --only rust`（改到契约加跑 `just gen-protocol-check`）。
+   - **Rust（服务端、命令行、`apps/mac/src`）**：先跑受影响 crate 的 `cargo test -p <crate>`（或 `just rust-tests <crate>`）与 `just check --only rust`（改到契约加跑 `just gen-protocol-check`）。
    - **原生页面（`apps/mac/ui`）**：跑 `just check --only mac`；纯 UI 迭代接 `just vdp <场景> --ui-only`（跳过 Cargo 重编，快速拿截图），改了 Rust 或素材再跑 `just vdp <场景>`。
 2. **构建服务端沙箱二进制**：改了服务端或命令行时跑 `cargo build -p vibevalley-server -p vibevalley-cli`（沙箱脚本直接起编好的二进制，不替你构建）。
 3. 照分册的「准备」做它要的事（构建、钥匙）。

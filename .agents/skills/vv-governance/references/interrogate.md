@@ -12,7 +12,7 @@
 
 1. **建立只读隔离 worktree**：从待审分支切出临时只读 worktree，禁止在主工作区或作者分支上直接改代码。
 2. **分派异构模型攻击**：优先选用与作者不同的模型家族作为只读审查者，给它分支 diff 与子系统文档（`docs/subsystems/*.md`），要求只盯可证伪的失效路径（并发竞态、边界解码错误、状态撕裂、事务遗漏、回滚漏清理、序列化不兼容）。
-3. **强制运行证伪**：每条候选缺陷必须通过真实命令（`cargo nextest run`、定向单元测试、协议解码脚本或 `vp run vdp`）打出实际失败或错误状态输出；跑不出失败的臆测统一标 `Dropped` 并附理由，不得升级为阻塞意见。
+3. **强制运行证伪**：每条候选缺陷必须通过真实命令（`cargo test`、定向单元测试、协议解码脚本或 `vp run vdp`）打出实际失败或错误状态输出；跑不出失败的臆测统一标 `Dropped` 并附理由，不得升级为阻塞意见。
 4. **写入结构化台账与首屏警示**：
    - 有 VibeValley 服务端时，将每条经验证的缺陷经 `vv_base_upsert_row` 写入关联 `NoteType::Base` 分诊表（列：`target`、`verdict` 为 `confirmed | dropped`、`repro_cmd`、`observed_output`、`issue_ref`），并在工单正文首屏用 `callout`（`tone: "bad"` 或 `"warn"`，标题 `Attention`）置顶已证伪的高危缺陷，完整失败输出收进 `toggle`（`collapsed: true`）。
    - 无服务端时，按同样字段输出精简表格，先列 `Confirmed`（按严重度降序），再折叠或简列 `Dropped` 数量。

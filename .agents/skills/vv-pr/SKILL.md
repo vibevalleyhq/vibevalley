@@ -55,7 +55,7 @@ VibeValley 控制面不再代管仓库分支、worktree 创建或自动合并；
    gh pr create --base main --head <分支> --title "<标题>" --body-file <正文文件>
    ```
 
-3. 等 CI：`gh pr checks <号> --watch`。红了就看日志修，推上去再等；不要为了过而跳检查。CI 只在 Linux 上查，不编 Rust、不查原生页面：动了 `crates/`、`apps/mac/`、`Cargo.*`、`packages/protocol` 或 SQL，合之前在 PR 的最新提交上跑受影响 crate 的 `cargo test -p <crate>` / `just rust-nextest` 与快速按改动裁剪的 `just pr`（`rust-fmt` + 裁剪 `rust-clippy`，发版或 S0 契约大改时跑 `just release-check`），把通过的结果写进 `## Checks`。
+3. 等 CI：`gh pr checks <号> --watch`。红了就看日志修，推上去再等；不要为了过而跳检查。CI 只在 Linux 上查，不编 Rust、不查原生页面：动了 `crates/`、`apps/mac/`、`Cargo.*`、`packages/protocol` 或 SQL，合之前在 PR 的最新提交上跑受影响 crate 的 `cargo test -p <crate>` / `just rust-tests` 与快速按改动裁剪的 `just pr`（`rust-fmt` + 裁剪 `rust-clippy`，发版或 S0 契约大改时跑 `just release-check`），把通过的结果写进 `## Checks`。
 4. 只改了标题或正文（`gh pr edit`），CI 不会重跑。合之前在本机再查一遍 PR 上现在的样子：
 
    ```bash

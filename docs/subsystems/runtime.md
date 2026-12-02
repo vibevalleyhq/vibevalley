@@ -40,7 +40,7 @@
 
 ## 怎么验证
 
-- `cargo nextest run -p vibevalley-machine`：`MachineRegistry` 无锁解析与事件广播测试。
-- `cargo nextest run -p vibevalley-server`：`/api/v1/machine/ws` 鉴权与作用域拒绝（401 / 403）、`MachineManager` 握手/心跳/附件拉取/唤醒探活与 `RemoteMachine` 全链路测试。
-- `cargo nextest run -p vibevalley-cli`：`vibevalley machine up` 守护进程、断线重连 `session.attach` 补放、`/mcp` 隧道与 `--scripted --once` 集成测试（[machine_agent.rs](crates/cli/tests/machine_agent.rs)）。
+- `cargo test -p vibevalley-machine`：`MachineRegistry` 无锁解析与事件广播测试。
+- `cargo test -p vibevalley-server`：`/api/v1/machine/ws` 鉴权与作用域拒绝（401 / 403）、`MachineManager` 握手/心跳/附件拉取/唤醒探活与 `RemoteMachine` 全链路测试。
+- `cargo test -p vibevalley-cli`：`vibevalley machine up` 守护进程、断线重连 `session.attach` 补放、`/mcp` 隧道与 `--scripted --once` 集成测试（[machine_agent.rs](crates/cli/tests/machine_agent.rs)）。
 - `just check --only mac`：[RuntimesPage.test.tsx](apps/mac/ui/features/runtime/RuntimesPage.test.tsx) 覆盖多机条合并渲染与实时状态更新。

@@ -34,7 +34,7 @@ check *args:
 pr *args:
     cargo xtask flow run pr {{ args }}
 
-# Full release gate: every gate step unscoped, full nextest profile, all audits and doc checks.
+# Full release gate: every gate step unscoped, full cargo test, all audits and doc checks.
 [group('flow')]
 release-check *args:
     cargo xtask flow run release-check {{ args }}
@@ -109,10 +109,17 @@ rust-clippy packages="" targets="--all-targets":
 rust-test pkg *args:
     cargo test -p {{ pkg }} {{ args }}
 
-# `profile` is a .config/nextest.toml profile; `filter` a nextest filterset.
 [group('rust')]
-rust-nextest profile="default" filter="all()":
-    cargo nextest run --workspace --no-fail-fast --profile {{ profile }} -E '{{ filter }}'
+rust-tests packages="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "{{ packages }}" ]; then
+        cargo test --workspace --no-fail-fast
+    else
+        pkgs=()
+        for p in {{ packages }}; do pkgs+=(-p "$p"); done
+        cargo test "${pkgs[@]}" --no-fail-fast
+    fi
 
 [group('rust')]
 rust-doctest:
@@ -187,7 +194,7 @@ gen-protocol:
 gen-protocol-check:
     cargo xtask protocol
 
-# Their checks run with the core tests in rust-nextest.
+# Their checks run with the core tests in rust-tests.
 # The vibevalley-core and vibevalley-note goldens (slice projection, chat watch, channel, note edit rules), rewritten from Rust after a deliberate change.
 [group('gen')]
 gen-goldens:

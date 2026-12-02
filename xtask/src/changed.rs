@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde::Deserialize;
 
@@ -41,7 +41,7 @@ pub struct RustChangedOptions {
     pub help: bool,
 }
 
-const ROOT_TRIGGER_FILES: &[&str] = &["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".config/nextest.toml"];
+const ROOT_TRIGGER_FILES: &[&str] = &["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"];
 
 // Nested non-Rust subtrees inside a crate directory: `apps/mac/ui/` is built and checked by `mac:check`,
 // and debug builds load it from disk (`apps/mac/build.rs`), so TSX edits do not affect Rust crates.
@@ -256,16 +256,6 @@ fn run_step(cmd: &str, args: &[String], cwd: &Path) -> Result<i32, String> {
     Ok(status.code().unwrap_or(1))
 }
 
-pub fn has_nextest() -> bool {
-    Command::new("cargo")
-        .args(["nextest", "--version"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
 pub fn run(root: &Path, argv: &[String]) -> Result<i32, String> {
     let options = parse_changed_args(argv)?;
     if options.help {
@@ -323,20 +313,10 @@ pub fn run(root: &Path, argv: &[String]) -> Result<i32, String> {
         return Ok(clippy_code);
     }
 
-    if has_nextest() {
-        let mut nextest_args = vec!["nextest".to_owned(), "run".to_owned()];
-        if options.fast {
-            nextest_args.push("--profile".to_owned());
-            nextest_args.push("fast".to_owned());
-        }
-        nextest_args.extend(pkg_args);
-        nextest_args.push("--no-fail-fast".to_owned());
-        run_step("cargo", &nextest_args, root)
-    } else {
-        let mut test_args = vec!["test".to_owned()];
-        test_args.extend(pkg_args);
-        run_step("cargo", &test_args, root)
-    }
+    let _ = options.fast;
+    let mut test_args = vec!["test".to_owned(), "--no-fail-fast".to_owned()];
+    test_args.extend(pkg_args);
+    run_step("cargo", &test_args, root)
 }
 
 #[cfg(test)]
@@ -395,7 +375,7 @@ mod tests {
     #[test]
     fn selects_all_workspace_crates_on_root_trigger_files() {
         let meta = sample_metadata();
-        for trigger in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".config/nextest.toml"] {
+        for trigger in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
             assert_eq!(
                 parse_changed_packages(&meta, &s(&[trigger]), ROOT),
                 ChangedPackagesResult {
