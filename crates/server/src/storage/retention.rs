@@ -1500,15 +1500,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut registry = vibevalley_oar::Registry::new();
         registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
-        let app = crate::create_app(crate::Config {
-            registry: Some(Arc::new(registry)),
-            probe_runtimes: false,
-            orchestrator_listens: false,
-            link_previews: false,
-            tick_crons: false,
-            debug_enabled: true,
-            ..crate::Config::under(dir.path())
-        })
+        let app = crate::app::create_app_with_overrides(
+            crate::Config { debug_enabled: true, ..crate::Config::for_test(dir.path()) },
+            crate::app::TestOverrides::new().with_registry(Arc::new(registry)),
+        )
         .await
         .expect("server starts");
 
