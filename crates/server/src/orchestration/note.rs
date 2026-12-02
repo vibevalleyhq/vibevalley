@@ -78,10 +78,9 @@ impl NoteWorkflow {
         let _ = subscribe_loop(&ctx.task, "note.chat_library", msg_rx, move |ev| {
             let lib = lib.clone();
             async move {
-                if let ChannelMessageEvent::Posted { message, .. } | ChannelMessageEvent::Edited(message) = ev {
-                    let Some(library) = lib.upgrade() else { return false };
-                    let _ = library.record_said_async(&message).await;
-                }
+                let (ChannelMessageEvent::Posted { message, .. } | ChannelMessageEvent::Edited(message)) = ev;
+                let Some(library) = lib.upgrade() else { return false };
+                let _ = library.record_said_async(&message).await;
                 true
             }
         });

@@ -714,7 +714,8 @@ fn spawn_permission_watcher(
     notify: Arc<NotifyRouter>,
     perm_rx: broadcast::Receiver<PermissionEvent>,
 ) -> ScheduledHandle {
-    subscribe_loop(&ctx.task, "connector.permission_events", perm_rx, move |ev| {
+    let tasks = ctx.task.clone();
+    subscribe_loop(&tasks, "connector.permission_events", perm_rx, move |ev| {
         let ctx = ctx.clone();
         let connector = connector.clone();
         let chat = chat.clone();

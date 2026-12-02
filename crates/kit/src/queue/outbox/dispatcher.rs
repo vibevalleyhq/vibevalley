@@ -351,7 +351,7 @@ mod tests {
                 let val: serde_json::Value = d.decode().map_err(|e| e.to_string())?;
                 assert_eq!(val["k"], 7);
                 if fm.load(Ordering::SeqCst) {
-                    Err("boom")
+                    Err("boom".to_owned())
                 } else {
                     oc.fetch_add(1, Ordering::SeqCst);
                     Ok(())

@@ -436,11 +436,13 @@ impl Response {
         SseStream::new(chunks, cancel)
     }
 
-    pub(crate) fn into_parts(self) -> (Pin<Box<dyn Stream<Item = Result<Vec<u8>, HttpError>> + Send>>, Option<CancellationToken>) {
+    pub(crate) fn into_parts(self) -> (ByteChunkStream, Option<CancellationToken>) {
         let stream = self.inner.bytes_stream().map_ok(|b| b.to_vec()).map_err(HttpError::from_reqwest);
         (Box::pin(stream), self.cancel)
     }
 }
+
+pub(crate) type ByteChunkStream = Pin<Box<dyn Stream<Item = Result<Vec<u8>, HttpError>> + Send>>;
 
 #[cfg(test)]
 mod tests {

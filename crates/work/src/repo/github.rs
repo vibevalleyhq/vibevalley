@@ -14,7 +14,9 @@ use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
 use vibevalley_kit::http::{Method, client as http_client};
-use vibevalley_kit::task::{map_bounded, spawn_blocking};
+use vibevalley_kit::task::map_bounded;
+#[cfg(test)]
+use vibevalley_kit::task::spawn_blocking;
 use vibevalley_protocol::{GitHubAuthMode, GitHubStatus, PullRequestCapability, Secret};
 
 pub const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
@@ -180,7 +182,7 @@ impl GitHubRest {
             .request(method, &url)
             .query(query)
             .timeout(Duration::from_secs(15))
-            .bearer_secret(&token)
+            .bearer_auth(token.expose().trim())
             .header("accept", "application/vnd.github+json")
             .header("user-agent", "vibevalley")
             .header("x-github-api-version", "2022-11-28");
@@ -228,7 +230,7 @@ impl GitHubRest {
         let resp = client
             .get(&url)
             .timeout(Duration::from_secs(15))
-            .bearer_secret(&token)
+            .bearer_auth(token.expose().trim())
             .header("accept", "application/vnd.github+json")
             .header("user-agent", "vibevalley")
             .header("x-github-api-version", "2022-11-28")

@@ -14,7 +14,7 @@ use futures_util::Stream;
 use tokio_util::sync::CancellationToken;
 
 #[cfg(feature = "net-client")]
-use super::client::{HttpError, Response};
+use super::client::{ByteChunkStream, HttpError, Response};
 
 const DEFAULT_MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 const UTF8_BOM: char = '\u{FEFF}';
@@ -269,7 +269,7 @@ impl<E: std::error::Error + 'static> std::error::Error for SseDriveError<E> {
 /// Async stream of [`SseEvent`]s decoded from an HTTP [`Response`].
 #[cfg(feature = "net-client")]
 pub struct SseStream {
-    chunks: Pin<Box<dyn Stream<Item = Result<Vec<u8>, HttpError>> + Send>>,
+    chunks: ByteChunkStream,
     decoder: SseDecoder,
     queued: VecDeque<SseEvent>,
     cancel: Option<CancellationToken>,
@@ -278,7 +278,7 @@ pub struct SseStream {
 
 #[cfg(feature = "net-client")]
 impl SseStream {
-    pub(crate) fn new(chunks: Pin<Box<dyn Stream<Item = Result<Vec<u8>, HttpError>> + Send>>, cancel: Option<CancellationToken>) -> Self {
+    pub(crate) fn new(chunks: ByteChunkStream, cancel: Option<CancellationToken>) -> Self {
         Self {
             chunks,
             decoder: SseDecoder::new(),

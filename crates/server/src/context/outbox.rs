@@ -5,6 +5,7 @@
 use std::fmt::Display;
 use std::future::Future;
 use std::sync::Arc;
+#[cfg(test)]
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -16,9 +17,10 @@ pub use vibevalley_core::events::{
 use vibevalley_kit::core::time::SharedClock;
 pub use vibevalley_kit::queue::outbox::OutboxDeadLetter;
 use vibevalley_kit::queue::outbox::{
-    BoxFuture as KitBoxFuture, DEFAULT_OUTBOX_LEASE_MS, OutboxDelivery as KitOutboxDelivery, OutboxDispatcher, OutboxDispatcherConfig, OutboxError, OutboxItem,
-    OutboxRetryPolicy, OutboxStore,
+    BoxFuture as KitBoxFuture, OutboxDelivery as KitOutboxDelivery, OutboxDispatcher, OutboxDispatcherConfig, OutboxError, OutboxItem, OutboxStore,
 };
+#[cfg(test)]
+use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxRetryPolicy};
 use vibevalley_protocol::{ApiError, BizCode};
 
 use super::task::TaskGroup;
