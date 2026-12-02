@@ -5714,6 +5714,7 @@ export const RemoteWhoami = z.object({
   serverName: z.string(),
   version: z.string(),
   channel: z.string(),
+  contractHash: z.exactOptional(z.string()),
 }) satisfies Codec<T.RemoteWhoami>;
 export const GitHubAuthMode = z.enum(T.GitHubAuthModeValues) satisfies Codec<T.GitHubAuthMode>;
 export const GitHubStatus = z.object({

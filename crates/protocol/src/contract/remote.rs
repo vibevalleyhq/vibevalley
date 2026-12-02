@@ -166,6 +166,34 @@ pub struct RemoteWhoami {
     pub server_name: String,
     pub version: String,
     pub channel: String,
+    /// Deterministic 16-hex fingerprint of the protocol endpoint/subscription table for client-server handshake.
+    pub contract_hash: Option<String>,
+}
+
+/// Computes a deterministic 64-bit FNV-1a hex fingerprint of the declared RPC endpoints and subscriptions.
+pub fn contract_fingerprint() -> String {
+    const FNV_OFFSET: u64 = 0xcbf29ce484222325;
+    const FNV_PRIME: u64 = 0x100000001b3;
+    let mut hash = FNV_OFFSET;
+    let mut feed = |bytes: &[u8]| {
+        for &b in bytes {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+        hash ^= 0xff;
+        hash = hash.wrapping_mul(FNV_PRIME);
+    };
+    for ep in crate::ENDPOINTS {
+        feed(ep.op.as_bytes());
+        feed(ep.module.as_bytes());
+        for caller in ep.can {
+            feed(caller.as_str().as_bytes());
+        }
+    }
+    for sub in crate::SUBSCRIPTIONS {
+        feed(sub.name.as_bytes());
+    }
+    format!("{hash:016x}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,4 +239,31 @@ crate::typescript::module! {
         RemoteWhoami,
     ];
     aliases: [];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contract_fingerprint_is_deterministic_16_hex_and_whoami_roundtrips() {
+        let a = contract_fingerprint();
+        let b = contract_fingerprint();
+        assert_eq!(a, b);
+        assert_eq!(a.len(), 16);
+        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
+
+        let whoami = RemoteWhoami {
+            device: None,
+            caller: "remote".into(),
+            server_name: "mac".into(),
+            version: "0.4.0".into(),
+            channel: "alpha".into(),
+            contract_hash: Some(a.clone()),
+        };
+        let encoded = serde_json::to_value(&whoami).unwrap();
+        assert_eq!(encoded["contractHash"], a);
+        let decoded: RemoteWhoami = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, whoami);
+    }
 }

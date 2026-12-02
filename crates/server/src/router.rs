@@ -354,3 +354,49 @@ impl Server for Router {
         self.gw.subs.remove(id);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use vibevalley_protocol::{Caller, RemoteWhoami};
+
+    use crate::app::{Config, TestOverrides, create_app_with_overrides};
+    use crate::gateway::api::{CallerContext, Server};
+
+    async fn test_router(dir: &std::path::Path) -> crate::app::App {
+        let mut registry = vibevalley_oar::Registry::new();
+        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+        let cfg = Config::for_test(dir);
+        create_app_with_overrides(cfg, TestOverrides::new().with_registry(Arc::new(registry)))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn router_rejects_unknown_op_and_enforces_remote_scope_and_returns_contract_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = test_router(dir.path()).await;
+        let server: Arc<dyn Server> = app.server();
+
+        // 1. Unknown op returns non-zero biz_code
+        let unknown = server.clone().call_with_raw(CallerContext::local(), "no.such.endpoint".into(), json!({})).await;
+        assert_ne!(unknown.biz_code, 0, "unknown endpoint must fail: {unknown:?}");
+
+        // 2. Remote caller is denied on local-only setting mutation
+        let denied = server
+            .clone()
+            .call_with_raw(CallerContext::from_caller(Caller::Remote), "setting.set".into(), json!({}))
+            .await;
+        assert_ne!(denied.biz_code, 0, "remote caller must be denied setting.set: {denied:?}");
+
+        // 3. remote.whoami returns deterministic 16-hex contractHash
+        let whoami_env = server.call_with_raw(CallerContext::local(), "remote.whoami".into(), json!({})).await;
+        assert_eq!(whoami_env.biz_code, 0, "remote.whoami must succeed: {whoami_env:?}");
+        let whoami: RemoteWhoami = serde_json::from_value(whoami_env.data.unwrap()).unwrap();
+        assert_eq!(whoami.contract_hash.as_deref(), Some(vibevalley_protocol::contract_fingerprint().as_str()));
+
+        app.close().await;
+    }
+}

@@ -587,6 +587,7 @@ impl Remote {
             server_name: server_name(),
             version: self.version.clone(),
             channel: vibevalley_protocol::home::current_channel().as_str().to_string(),
+            contract_hash: Some(vibevalley_protocol::contract_fingerprint()),
         })
     }
 

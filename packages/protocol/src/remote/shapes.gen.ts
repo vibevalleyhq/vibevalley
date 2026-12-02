@@ -38,4 +38,8 @@ export type RemoteMediaSignResult = {
  */
 url: string, expiresAt: number, };
 
-export type RemoteWhoami = { device?: RemoteDeviceSummary, caller: string, serverName: string, version: string, channel: string, };
+export type RemoteWhoami = { device?: RemoteDeviceSummary, caller: string, serverName: string, version: string, channel: string,
+/**
+ * Deterministic 16-hex fingerprint of the protocol endpoint/subscription table for client-server handshake.
+ */
+contractHash?: string, };
