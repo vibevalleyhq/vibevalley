@@ -211,11 +211,7 @@ impl<T: AsRef<str>> Untrusted<T> {
 
     /// Renders a single-line fenced snippet (flattens line breaks and escapes closing tags).
     pub fn fence_inline(&self) -> String {
-        let escaped = self
-            .inner
-            .as_ref()
-            .replace(['\r', '\n'], " ")
-            .replace("</", "<\\/");
+        let escaped = self.inner.as_ref().replace(['\r', '\n'], " ").replace("</", "<\\/");
         format!("<untrusted source=\"{}\">{escaped}</untrusted>", self.source)
     }
 }

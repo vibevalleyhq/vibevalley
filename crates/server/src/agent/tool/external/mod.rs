@@ -145,13 +145,29 @@ mod tests {
             assert!(props.contains_key("offset"), "{name} missing offset");
         }
 
-        let (p1, m1) = crate::agent::tool::shared::paginate_vec(vec![1, 2, 3, 4, 5], crate::agent::tool::shared::PageArgs { limit: Some(2), offset: Some(0) }, 50, 200);
+        let (p1, m1) = crate::agent::tool::shared::paginate_vec(
+            vec![1, 2, 3, 4, 5],
+            crate::agent::tool::shared::PageArgs {
+                limit: Some(2),
+                offset: Some(0),
+            },
+            50,
+            200,
+        );
         assert_eq!(p1, vec![1, 2]);
         assert_eq!(m1.total, 5);
         assert!(m1.has_more);
         assert_eq!(m1.next_offset, Some(2));
 
-        let (p2, m2) = crate::agent::tool::shared::paginate_vec(vec![1, 2, 3, 4, 5], crate::agent::tool::shared::PageArgs { limit: Some(2), offset: Some(4) }, 50, 200);
+        let (p2, m2) = crate::agent::tool::shared::paginate_vec(
+            vec![1, 2, 3, 4, 5],
+            crate::agent::tool::shared::PageArgs {
+                limit: Some(2),
+                offset: Some(4),
+            },
+            50,
+            200,
+        );
         assert_eq!(p2, vec![5]);
         assert!(!m2.has_more);
         assert_eq!(m2.next_offset, None);

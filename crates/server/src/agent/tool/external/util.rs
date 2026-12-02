@@ -143,23 +143,23 @@ pub(super) async fn write_exported_file(export_root: Option<&Path>, dest: &str, 
     vibevalley_kit::fs::create_dir_all(&root_dir)
         .await
         .tool_ctx(format_args!("failed to prepare export root '{}'", root_dir.display()))?;
-    let rooted = vibevalley_kit::fs::RootedPath::new(&root_dir)
-        .map_err(|e| format!("failed to resolve export root '{}': {e}", root_dir.display()))?;
+    let rooted = vibevalley_kit::fs::RootedPath::new(&root_dir).map_err(|e| format!("failed to resolve export root '{}': {e}", root_dir.display()))?;
 
     let candidate = Path::new(trimmed);
     let confined = if candidate.is_absolute() {
         let rel = candidate
             .strip_prefix(rooted.root())
             .or_else(|_| candidate.strip_prefix(&root_dir))
-            .map_err(|_| format!("invalid exportToPath '{trimmed}': path escapes allowed export root '{}'", rooted.root().display()))?;
+            .map_err(|_| {
+                format!(
+                    "invalid exportToPath '{trimmed}': path escapes allowed export root '{}'",
+                    rooted.root().display()
+                )
+            })?;
         let rel_str = rel.to_str().ok_or_else(|| format!("invalid exportToPath '{trimmed}': non-UTF-8 path"))?;
-        rooted
-            .join_str(rel_str)
-            .map_err(|e| format!("invalid exportToPath '{trimmed}': {e}"))?
+        rooted.join_str(rel_str).map_err(|e| format!("invalid exportToPath '{trimmed}': {e}"))?
     } else {
-        rooted
-            .join_str(trimmed)
-            .map_err(|e| format!("invalid exportToPath '{trimmed}': {e}"))?
+        rooted.join_str(trimmed).map_err(|e| format!("invalid exportToPath '{trimmed}': {e}"))?
     };
 
     let target = confined.into_path_buf();

@@ -415,7 +415,9 @@ impl NoteStorage {
     }
 
     pub fn note_dir(&self, id: &str) -> PathBuf {
-        self.rooted_note_dir(id).map(vibevalley_kit::fs::RootedPath::into_path_buf).unwrap_or_else(|_| self.live_root.join(id))
+        self.rooted_note_dir(id)
+            .map(vibevalley_kit::fs::RootedPath::into_path_buf)
+            .unwrap_or_else(|_| self.live_root.join(id))
     }
 
     pub fn rooted_note_dir(&self, id: &str) -> Result<vibevalley_kit::fs::RootedPath, ApiError> {
