@@ -22,4 +22,4 @@ pub use crate::sync::{
 pub use crate::task::{TaskGroup, blocking, spawn, spawn_blocking, try_blocking};
 pub use crate::time::{self, DurationExt};
 #[cfg(feature = "net-web")]
-pub use crate::web;
+pub use crate::web::{self, BoxFuture, Middleware, Next, Pipeline};
