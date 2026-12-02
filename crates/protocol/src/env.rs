@@ -449,6 +449,14 @@ pub const ENV_REGISTRY: &[EnvSpec] = &[
         description: "Dev server URL for hot-reloading desktop UI.",
     },
     EnvSpec {
+        name: "VIBEVALLEY_UPDATE_ALLOW_ADHOC",
+        kind: EnvType::Bool,
+        default: Some("0"),
+        secret: false,
+        scopes: &[EnvScope::Mac],
+        description: "Allow auto-updating an ad-hoc signed desktop build (developer opt-in only).",
+    },
+    EnvSpec {
         name: "VIBEVALLEY_UPDATE_FEED",
         kind: EnvType::Url,
         default: None,
