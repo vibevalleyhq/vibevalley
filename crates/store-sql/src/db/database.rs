@@ -22,6 +22,16 @@ use vibevalley_kit::sync::Mutex;
 
 use super::{DbBackend, DbError, DbResult, QueryMetrics, migration, verify};
 
+vibevalley_kit::mirror_enum!(
+    pub(crate) fn kit_backend_of(DatabaseBackend) -> DbBackend {
+        Postgres,
+        Sqlite,
+    }
+    extra {
+        _ => DbBackend::Sqlite,
+    }
+);
+
 /// Active database write transaction passed to `*_in_tx` methods on `crate::service::Service` sub-services.
 pub type Tx = DatabaseTransaction;
 
@@ -286,10 +296,7 @@ impl Database {
     }
 
     pub fn backend(&self) -> DbBackend {
-        match self.write_conn.get_database_backend() {
-            DatabaseBackend::Postgres => DbBackend::Postgres,
-            _ => DbBackend::Sqlite,
-        }
+        kit_backend_of(self.write_conn.get_database_backend())
     }
 
     pub fn is_postgres(&self) -> bool {
@@ -435,10 +442,7 @@ impl Database {
     /// Atomically allocates the next monotonic counter value strictly above `at_least` inside `tx`.
     pub async fn next_seq_in_tx(&self, tx: &Tx, name: &str, at_least: i64) -> DbResult<i64> {
         let raw_backend = tx.get_database_backend();
-        let kit_backend = match raw_backend {
-            DatabaseBackend::Postgres => DbBackend::Postgres,
-            _ => DbBackend::Sqlite,
-        };
+        let kit_backend = kit_backend_of(raw_backend);
         let sql = next_seq_sql(kit_backend, DEFAULT_SEQ_TABLE)?;
         let initial = at_least.saturating_add(1);
         let stmt = Statement::from_sql_and_values(raw_backend, sql, [name.into(), initial.into(), at_least.into()]);

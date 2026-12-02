@@ -222,7 +222,7 @@ impl Machine {
         }
     }
 
-    async fn handle_hello_async(
+    async fn handle_hello(
         &self,
         mut hello: MachineHello,
         conn_id: u64,
@@ -328,7 +328,7 @@ impl Machine {
                 };
 
                 match frame {
-                    MachineWireFrame::MachineHello(hello) => match self.handle_hello_async(hello, conn_id, &outgoing).await {
+                    MachineWireFrame::MachineHello(hello) => match self.handle_hello(hello, conn_id, &outgoing).await {
                         Ok(remote) => {
                             tracing::Span::current().record("machine_id", remote.machine_id());
                             active = Some(remote);

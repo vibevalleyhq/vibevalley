@@ -67,7 +67,7 @@ pub struct Game {
 }
 
 /// The ledger's entries that still read as a `LedgerEntry`.
-async fn read_ledger_async(file: &Path) -> Vec<LedgerEntry> {
+async fn read_ledger(file: &Path) -> Vec<LedgerEntry> {
     let Ok(body) = tokio::fs::read_to_string(file).await else { return vec![] };
     body.lines().filter_map(|line| serde_json::from_str::<LedgerEntry>(line).ok()).collect()
 }
@@ -110,7 +110,7 @@ impl Game {
     /// and marks `SliceMask::FARM` dirty.
     pub async fn open_with_host_async(home: &Path, host: Arc<dyn FarmHost>) -> Arc<Self> {
         let file = home.join("ledger.jsonl");
-        let mut folded = progress_fold(&read_ledger_async(&file).await);
+        let mut folded = progress_fold(&read_ledger(&file).await);
         let at = host.now();
         let day = local_day(at);
         let mut pending_lines = Vec::new();
@@ -533,14 +533,14 @@ impl Game {
         *self.wanted.lock() = Some((station, self.host.now() + WANT_STATION_FOR_MS));
     }
 
-    pub async fn achievements_async(&self) -> Result<AchievementList, ApiError> {
+    pub async fn achievements(&self) -> Result<AchievementList, ApiError> {
         let items = achievements().iter().map(achievement_in_words).collect();
         let progress = self.progress();
         let standings = standings_of(Some(&progress));
         Ok(AchievementList { items, standings })
     }
 
-    pub async fn set_title_async(self: &Arc<Self>, req: ChooseTitleRequest) -> Result<(), ApiError> {
+    pub async fn set_title(self: &Arc<Self>, req: ChooseTitleRequest) -> Result<(), ApiError> {
         let game = self.clone();
         self.host
             .task_group()

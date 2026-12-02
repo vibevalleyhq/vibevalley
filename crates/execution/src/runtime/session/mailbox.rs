@@ -37,7 +37,7 @@ impl SessionEngine {
             .map_err(RuntimeError::Store)
     }
 
-    pub async fn claim_next_mailbox_async(&self, session_id: &str) -> Result<Option<MailboxEntry>> {
+    pub async fn claim_next_mailbox(&self, session_id: &str) -> Result<Option<MailboxEntry>> {
         let now = self.0.host.now();
         self.0.host.session_claim_next_mailbox(session_id, now).await.map_err(RuntimeError::Store)
     }

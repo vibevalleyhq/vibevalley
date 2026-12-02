@@ -160,8 +160,8 @@ impl Connector {
         self.bridge(id).verify_async(code).await
     }
 
-    pub async fn logout_async(&self, id: ConnectorID) -> ConnectorStatus {
-        self.bridge(id).logout_async().await
+    pub async fn logout(&self, id: ConnectorID) -> ConnectorStatus {
+        self.bridge(id).logout().await
     }
 
     /// Persists the bound channel id (`None` means default channel) for `id`.
@@ -181,7 +181,7 @@ impl Connector {
             let target = b.bound_channel_id();
             let effective = target.as_deref().unwrap_or(default_channel_id);
             if effective == top_channel_id {
-                b.offer_text_async(message_id, text).await;
+                b.offer_text(message_id, text).await;
             }
         }
     }
@@ -198,7 +198,7 @@ impl Connector {
     pub async fn notify_changed_all_async(&self) {
         for b in &self.bridges {
             if b.has_account() {
-                b.changed_async().await;
+                b.changed().await;
             }
         }
     }
@@ -207,7 +207,7 @@ impl Connector {
     pub async fn withdraw_push_message_all_async(&self, message_id: &str) {
         for b in &self.bridges {
             if b.is_paired() {
-                b.withdraw_push_message_async(message_id).await;
+                b.withdraw_push_message(message_id).await;
             }
         }
     }
@@ -216,7 +216,7 @@ impl Connector {
     pub async fn withdraw_prefix_all_async(&self, prefix: &str) {
         for b in &self.bridges {
             if b.is_paired() {
-                b.withdraw_prefix_async(prefix).await;
+                b.withdraw_prefix(prefix).await;
             }
         }
     }
@@ -258,7 +258,7 @@ impl Connector {
 
     pub async fn handle_logout(&self, req: <ops::ConnectorLogout as Op>::Input) -> Result<ConnectorStatus, ApiError> {
         let id = app_of(&req.id)?;
-        Ok(self.logout_async(id).await)
+        Ok(self.logout(id).await)
     }
 }
 

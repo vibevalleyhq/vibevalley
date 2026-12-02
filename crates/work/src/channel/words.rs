@@ -417,7 +417,7 @@ pub fn embed_of(url: &str, html: &str) -> Option<Embed> {
 
 /// `readEmbed`: asynchronously reads a link's preview via DNS-pinned per-hop SSRF
 /// validation, or returns none when it cannot be read (not public, not a page, too slow, too big).
-pub async fn read_embed_async(link: &str) -> Option<Embed> {
+pub async fn read_embed(link: &str) -> Option<Embed> {
     let fetched = vibevalley_kit::net::outbound::PublicDownload::get_bytes_with_redirects_async(link, EMBED_TIMEOUT, BODY_MAX, REDIRECTS_MAX)
         .await
         .ok()?;
@@ -575,7 +575,7 @@ mod tests {
             "https://[::1]/secret",
             "http://example.com/downgrade",
         ] {
-            assert!(read_embed_async(bad).await.is_none(), "{bad} must be rejected");
+            assert!(read_embed(bad).await.is_none(), "{bad} must be rejected");
         }
         let base = url::Url::parse("https://example.com/page").unwrap();
         for bad_redirect in [

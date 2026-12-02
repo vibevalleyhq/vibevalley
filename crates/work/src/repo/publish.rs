@@ -644,7 +644,7 @@ struct Remote {
     target: HostedRepo,
 }
 
-async fn verify_unchanged_async(repo: &Repo, branch_want: &str, sha_want: &str) -> Result<(), ApiError> {
+async fn verify_unchanged(repo: &Repo, branch_want: &str, sha_want: &str) -> Result<(), ApiError> {
     let status = repo.status_async().await.map_err(|_| refused("git failed; checkout retained"))?;
     if status.branch.as_deref() != Some(branch_want) || status.head.as_deref() != Some(sha_want) || !status.entries.is_empty() {
         return Err(refused("checkout changed or dirty"));
@@ -652,7 +652,7 @@ async fn verify_unchanged_async(repo: &Repo, branch_want: &str, sha_want: &str) 
     Ok(())
 }
 
-async fn read_destination_async(repo: &Repo) -> Result<Remote, ApiError> {
+async fn read_destination(repo: &Repo) -> Result<Remote, ApiError> {
     let out = repo
         .run_async(&["config", "--null", "--list"])
         .await
@@ -772,18 +772,18 @@ impl Publisher {
         )
         .await?;
         let _held = self.serial.lock(key).await;
-        self.publish_async(&repo, req).await
+        self.publish(&repo, req).await
     }
 
-    async fn publish_async(&self, repo: &Repo, req: &SubmitBranch) -> Result<BranchPublication, ApiError> {
+    async fn publish(&self, repo: &Repo, req: &SubmitBranch) -> Result<BranchPublication, ApiError> {
         let cwd = repo.root();
         let branch_ok = repo.check_ref_format_async(&format!("refs/heads/{}", req.branch)).await.unwrap_or(false);
         let base_ok = repo.check_ref_format_async(&format!("refs/heads/{}", req.base)).await.unwrap_or(false);
         if !branch_ok || !base_ok || req.branch.starts_with('-') || req.base.starts_with('-') {
             return Err(refused("branch / base"));
         }
-        verify_unchanged_async(repo, &req.branch, &req.sha).await?;
-        let remote = read_destination_async(repo).await?;
+        verify_unchanged(repo, &req.branch, &req.sha).await?;
+        let remote = read_destination(repo).await?;
         let host = self.hosting(&remote.target);
         let default_branch = host.inspect().await?;
         if req.branch == req.base || req.branch == default_branch {
@@ -816,11 +816,11 @@ impl Publisher {
             Err(_) => return Err(refused("git failed; checkout retained")),
         }
         result.check = check_repository(cwd, self.check_timeout).await?;
-        let after = read_destination_async(repo).await?;
+        let after = read_destination(repo).await?;
         if after.name != remote.name || after.read != remote.read || after.write != remote.write {
             return Err(refused("remote changed during check"));
         }
-        verify_unchanged_async(repo, &req.branch, &req.sha).await?;
+        verify_unchanged(repo, &req.branch, &req.sha).await?;
         if self.network.tip(cwd, &remote.read, &req.base).await.map_err(net)? != base_sha {
             return Err(refused("remote changed during check"));
         }

@@ -256,7 +256,7 @@ impl RuntimeFleet {
             let startup_fleet = Arc::downgrade(&fleet);
             fleet.host.task().spawn_named("agent.fleet.probe_all", async move {
                 let Some(fleet) = startup_fleet.upgrade() else { return };
-                fleet.probe_all_async(ids).await;
+                fleet.probe_all(ids).await;
             });
             let f = Arc::downgrade(&fleet);
             let cancel = fleet.cancel.clone();
@@ -269,7 +269,7 @@ impl RuntimeFleet {
                         _ = tick.tick() => {}
                     }
                     let Some(fleet) = f.upgrade() else { break };
-                    fleet.refresh_all_usage_async().await;
+                    fleet.refresh_all_usage().await;
                 }
             });
         }
@@ -289,7 +289,7 @@ impl RuntimeFleet {
         }
     }
 
-    async fn probe_all_async(self: &Arc<Self>, ids: Vec<String>) {
+    async fn probe_all(self: &Arc<Self>, ids: Vec<String>) {
         let mut targets = Vec::new();
         for id in ids {
             if !self.cancel.is_cancelled() && self.state.lock().probing.insert(id.clone()) {
@@ -304,7 +304,7 @@ impl RuntimeFleet {
             let fleet = fleet.clone();
             async move {
                 if !fleet.cancel.is_cancelled() {
-                    fleet.lookup_async(&id, ProbeIntent::Background).await;
+                    fleet.lookup(&id, ProbeIntent::Background).await;
                 }
                 fleet.state.lock().probing.remove(&id);
             }
@@ -379,7 +379,7 @@ impl RuntimeFleet {
     }
 
     /// Refreshes usage across all available runtimes in parallel with bounded concurrency.
-    async fn refresh_all_usage_async(self: &Arc<Self>) {
+    async fn refresh_all_usage(self: &Arc<Self>) {
         if self.cancel.is_cancelled() {
             return;
         }
@@ -474,7 +474,7 @@ impl RuntimeFleet {
     }
 
     /// One probe of the machine (async; probes models and account usage in parallel).
-    async fn probe_async(&self, id: &str, intent: ProbeIntent) -> RuntimeInfo {
+    async fn probe(&self, id: &str, intent: ProbeIntent) -> RuntimeInfo {
         let mut info = self.placeholder(id, self.host.now());
         Self::use_binary(id, &info.settings.bin_path);
         let Some(runtime) = self.runtime(id) else {
@@ -597,9 +597,9 @@ impl RuntimeFleet {
     }
 
     /// A new lookup, kept and told on the live stream.
-    async fn lookup_async(&self, id: &str, intent: ProbeIntent) -> RuntimeInfo {
+    async fn lookup(&self, id: &str, intent: ProbeIntent) -> RuntimeInfo {
         let read = self.reads.fetch_add(1, Ordering::Relaxed) + 1;
-        let info = self.shown(self.probe_async(id, intent).await);
+        let info = self.shown(self.probe(id, intent).await);
         {
             let mut state = self.state.lock();
             // A slower older lookup does not overwrite a newer one.
@@ -625,7 +625,7 @@ impl RuntimeFleet {
         let fleet = self.clone();
         let id = id.to_string();
         self.host.task().spawn_named("agent.fleet.probe_one", async move {
-            fleet.lookup_async(&id, ProbeIntent::Background).await;
+            fleet.lookup(&id, ProbeIntent::Background).await;
             fleet.state.lock().probing.remove(&id);
         });
     }
@@ -690,7 +690,7 @@ impl RuntimeFleet {
         if !self.known(id) || self.cancel.is_cancelled() {
             return None;
         }
-        Some(self.lookup_async(id, ProbeIntent::Explicit).await)
+        Some(self.lookup(id, ProbeIntent::Explicit).await)
     }
 
     /// What is kept in the farm's language, else a new probe.
@@ -712,14 +712,14 @@ impl RuntimeFleet {
         }
         let _ = self
             .profiles
-            .save_settings_async(id, settings)
+            .save_settings(id, settings)
             .await
             .map_err(|e| refused(t("server.runtime.notSaved", &[("id", id.into()), ("why", e.message.into())])))?;
         Ok(self.refresh_async(id).await)
     }
 
     /// The probe with the settings saved now laid over it.
-    async fn configuration_async(&self, id: &str) -> (RuntimeSettings, Option<RuntimeInfo>) {
+    async fn configuration(&self, id: &str) -> (RuntimeSettings, Option<RuntimeInfo>) {
         let observed = self.info_async(id).await;
         let settings = self.profiles.settings(id);
         (settings.clone(), observed.map(|i| self.shown(RuntimeInfo { settings, ..i })))
@@ -733,7 +733,7 @@ impl RuntimeFleet {
     }
 
     pub async fn assess_async(&self, agent: &Agent) -> Assessment {
-        let (_, info) = self.configuration_async(&agent.runtime).await;
+        let (_, info) = self.configuration(&agent.runtime).await;
         let problems = agent_problems(agent, info.as_ref());
         let blocking = problems.iter().filter(|p| p.level == AgentProblemLevel::Error).cloned().collect();
         Assessment {
@@ -744,7 +744,7 @@ impl RuntimeFleet {
         }
     }
 
-    pub async fn assess_from_cache_async(&self, agent: &Agent) -> Assessment {
+    pub async fn assess_from_cache(&self, agent: &Agent) -> Assessment {
         let (settings, cached) = self.configuration_cached(&agent.runtime);
         let info = match cached {
             Some(c) => Some(c),
@@ -794,11 +794,11 @@ impl RuntimeFleet {
         }
     }
 
-    pub async fn problems_of_async(&self, agent: &Agent) -> Vec<AgentProblem> {
+    pub async fn problems_of(&self, agent: &Agent) -> Vec<AgentProblem> {
         self.assess_async(agent).await.problems
     }
 
-    pub async fn candidates_async(&self) -> Vec<Candidate> {
+    pub async fn candidates(&self) -> Vec<Candidate> {
         let agents = self.profiles.managed_workers();
         let mut out = Vec::with_capacity(agents.len());
         for agent in agents {
@@ -812,14 +812,14 @@ impl RuntimeFleet {
         let agents = self.profiles.managed_workers();
         let mut out = Vec::with_capacity(agents.len());
         for agent in agents {
-            let usable = self.assess_from_cache_async(&agent).await.usable();
+            let usable = self.assess_from_cache(&agent).await.usable();
             out.push(Candidate { agent, usable });
         }
         out
     }
 
     pub async fn choose_async(&self, brief: &str, named: &str, picked: &str) -> Option<Agent> {
-        let candidates = self.candidates_async().await;
+        let candidates = self.candidates().await;
         choose_agent(&candidates, brief, named, picked)
     }
 
@@ -834,7 +834,7 @@ impl RuntimeFleet {
     }
 
     /// Resolves an explicit non-local `(machine_id, runtime_id)` pair from `MachineRegistry`.
-    async fn resolve_remote_target_async(&self, machine_id: &str, runtime_id: &str) -> Result<(Arc<dyn Runtime>, bool), ApiError> {
+    async fn resolve_remote_target(&self, machine_id: &str, runtime_id: &str) -> Result<(Arc<dyn Runtime>, bool), ApiError> {
         let machine = self
             .machines
             .get(machine_id)
@@ -859,12 +859,12 @@ impl RuntimeFleet {
 
     /// What a session on `agent` opens with (async probe if uncached); refused
     /// when its options cannot be honoured.
-    pub async fn resolve_async(&self, agent: &Agent) -> Result<Resolved, ApiError> {
-        self.resolve_on_machine_async(agent, None).await
+    pub async fn resolve(&self, agent: &Agent) -> Result<Resolved, ApiError> {
+        self.resolve_on_machine(agent, None).await
     }
 
     /// Async resolution of `agent` against an explicit `machine_override`.
-    pub async fn resolve_on_machine_async(&self, agent: &Agent, machine_override: Option<&str>) -> Result<Resolved, ApiError> {
+    pub async fn resolve_on_machine(&self, agent: &Agent, machine_override: Option<&str>) -> Result<Resolved, ApiError> {
         let (ref_machine, bare_runtime) = match RuntimeRef::parse(agent.runtime.trim()) {
             Ok(parsed) => (Some(parsed.machine_id), parsed.runtime_id),
             Err(_) => (None, agent.runtime.trim().to_string()),
@@ -877,15 +877,15 @@ impl RuntimeFleet {
             .unwrap_or(LOCAL_MACHINE_ID);
 
         if target_machine != LOCAL_MACHINE_ID {
-            return self.resolve_remote_agent_async(agent, target_machine, &bare_runtime).await;
+            return self.resolve_remote_agent(agent, target_machine, &bare_runtime).await;
         }
 
-        let (settings, info) = self.configuration_async(&bare_runtime).await;
+        let (settings, info) = self.configuration(&bare_runtime).await;
         self.resolve_local_agent(agent, &bare_runtime, settings, info)
     }
 
     /// Non-blocking resolution of `agent` using cached runtime metadata.
-    pub async fn resolve_from_cache_async(&self, agent: &Agent) -> Result<Resolved, ApiError> {
+    pub async fn resolve_from_cache(&self, agent: &Agent) -> Result<Resolved, ApiError> {
         self.resolve_on_machine_from_cache_async(agent, None).await
     }
 
@@ -905,15 +905,15 @@ impl RuntimeFleet {
             .unwrap_or(LOCAL_MACHINE_ID);
 
         if target_machine != LOCAL_MACHINE_ID {
-            return self.resolve_remote_agent_async(agent, target_machine, &bare_runtime).await;
+            return self.resolve_remote_agent(agent, target_machine, &bare_runtime).await;
         }
 
         let (settings, info) = self.configuration_cached(&bare_runtime);
         self.resolve_local_agent(agent, &bare_runtime, settings, info)
     }
 
-    async fn resolve_remote_agent_async(&self, agent: &Agent, target_machine: &str, bare_runtime: &str) -> Result<Resolved, ApiError> {
-        let (runtime, is_local) = self.resolve_remote_target_async(target_machine, bare_runtime).await?;
+    async fn resolve_remote_agent(&self, agent: &Agent, target_machine: &str, bare_runtime: &str) -> Result<Resolved, ApiError> {
+        let (runtime, is_local) = self.resolve_remote_target(target_machine, bare_runtime).await?;
         let settings = self.profiles.settings(bare_runtime);
         let model = if !agent.model.trim().is_empty() {
             agent.model.trim().to_string()
@@ -992,7 +992,7 @@ impl RuntimeFleet {
         if let Ok(parsed) = RuntimeRef::parse(runtime_id.trim())
             && !parsed.is_local()
         {
-            let (runtime, is_local) = self.resolve_remote_target_async(&parsed.machine_id, &parsed.runtime_id).await?;
+            let (runtime, is_local) = self.resolve_remote_target(&parsed.machine_id, &parsed.runtime_id).await?;
             let settings = self.profiles.settings(&parsed.runtime_id);
             let model = model
                 .map(str::trim)
@@ -1233,17 +1233,17 @@ mod usage_tests {
         let profiles = ProfileStore::open_async(home.path(), &[]).await.unwrap();
         let fleet = RuntimeFleet::new(Arc::new(registry), profiles, FakeProfileHost::new(), false);
 
-        let listed = fleet.lookup_async("antigravity", ProbeIntent::Background).await;
+        let listed = fleet.lookup("antigravity", ProbeIntent::Background).await;
         assert!(matches!(listed.installation, Installation::Available(_)), "installation is still checked");
         assert_eq!(started.load(AtomicOrdering::SeqCst), 0, "a background probe must not start the agent");
-        fleet.refresh_all_usage_async().await;
+        fleet.refresh_all_usage().await;
         assert_eq!(started.load(AtomicOrdering::SeqCst), 0, "the usage poll must not start the agent");
 
         let refreshed = fleet.refresh_async("antigravity").await.unwrap();
         assert_eq!(started.load(AtomicOrdering::SeqCst), 2, "an explicit refresh reads models and usage");
         assert_eq!(refreshed.models.as_ref().map(Vec::len), Some(1));
 
-        let relisted = fleet.lookup_async("antigravity", ProbeIntent::Background).await;
+        let relisted = fleet.lookup("antigravity", ProbeIntent::Background).await;
         assert_eq!(started.load(AtomicOrdering::SeqCst), 2);
         assert_eq!(
             relisted.models.as_ref().map(Vec::len),

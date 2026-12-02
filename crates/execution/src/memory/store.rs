@@ -344,7 +344,7 @@ impl Memory {
             .collect()
     }
 
-    pub async fn write_entry_async(&self, w: &WriteMemory) -> Result<MemoryItem, ApiError> {
+    pub async fn write_entry(&self, w: &WriteMemory) -> Result<MemoryItem, ApiError> {
         let (entry, wire) = build_memory_entry(w, self.host.now())?;
         let candidate_body = entry.body.clone();
         self.host
@@ -355,7 +355,7 @@ impl Memory {
     }
 
     pub async fn write_async(&self, n: &Note) -> Result<MemoryItem, ApiError> {
-        self.write_entry_async(&WriteMemory {
+        self.write_entry(&WriteMemory {
             agent: n.agent.clone(),
             kind: MemoryKind::Note,
             scope: None,
@@ -374,7 +374,7 @@ impl Memory {
             By::Orchestrator => vibevalley_protocol::DEFAULT_ORCHESTRATOR.to_string(),
             By::Session(s) => s.clone(),
         };
-        self.write_entry_async(&WriteMemory {
+        self.write_entry(&WriteMemory {
             agent,
             kind: MemoryKind::Profile,
             scope: Some(SCOPE_FARM.into()),
@@ -479,7 +479,7 @@ impl Memory {
         self.host.memory_rewrite_agent_notes(agent, &entries).await.map_err(db_failed)
     }
 
-    async fn forgettable_async(&self, agent: &str, id: &str) -> Result<m::Memory, ApiError> {
+    async fn forgettable(&self, agent: &str, id: &str) -> Result<m::Memory, ApiError> {
         self.list_async(agent).await?.into_iter().find(|x| x.id == id).ok_or_else(|| {
             ApiError::new(
                 BizCode::MemoryNotFound,
@@ -493,13 +493,13 @@ impl Memory {
     }
 
     pub async fn forget_async(&self, agent: &str, id: &str) -> Result<(), ApiError> {
-        self.forgettable_async(agent, id).await?;
+        self.forgettable(agent, id).await?;
         self.host.memory_delete(agent, id).await.map_err(db_failed)?;
         Ok(())
     }
 
     pub async fn preview_forget_async(&self, agent: &str, id: &str) -> Result<Preview, ApiError> {
-        let x = self.forgettable_async(agent, id).await?;
+        let x = self.forgettable(agent, id).await?;
         Ok(Preview {
             does: vec![t("server.memory.forget", &[("agent", agent.into()), ("text", x.text.into())])],
         })
@@ -721,7 +721,7 @@ impl Memory {
             by,
             importance: input.importance.unwrap_or(0),
         };
-        self.create_keys.once(input.request_key.as_deref(), || self.write_entry_async(&entry)).await
+        self.create_keys.once(input.request_key.as_deref(), || self.write_entry(&entry)).await
     }
 
     pub async fn search(&self, input: MemorySearchInput) -> MemorySearch {

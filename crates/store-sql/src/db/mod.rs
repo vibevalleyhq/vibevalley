@@ -22,7 +22,7 @@ pub use database::{
     BoxFuture, DEFAULT_POSTGRES_ACQUIRE_TIMEOUT, DEFAULT_POSTGRES_IDLE_TIMEOUT, DEFAULT_POSTGRES_MAX_CONNECTIONS, DEFAULT_POSTGRES_MAX_LIFETIME,
     DEFAULT_POSTGRES_MIN_CONNECTIONS, Database, DatabaseConfig, Tx, commit_tx, rollback_tx,
 };
-pub(crate) use database::{begin_read_tx, begin_write_tx};
+pub(crate) use database::{begin_read_tx, begin_write_tx, kit_backend_of};
 pub use error::{DbError, DbResult, internal_db};
 pub use metrics::{DEFAULT_SLOW_QUERY_THRESHOLD, QueryMetrics, QueryStatsSnapshot, redact_sql_literals};
 pub use verify::{SchemaMismatchReport, TableDrift};

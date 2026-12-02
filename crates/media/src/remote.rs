@@ -68,9 +68,9 @@ fn extension(mime: &str) -> Option<&'static str> {
 
 impl Media {
     /// Uploads an input to the vendor once per job, returning its remote file id.
-    pub(super) async fn upload_async(&self, id: &str, input: &MediaInputReference, account: &Account, stop: &Stop) -> Result<String, Outcome> {
+    pub(super) async fn upload(&self, id: &str, input: &MediaInputReference, account: &Account, stop: &Stop) -> Result<String, Outcome> {
         let unsent = |_| Outcome::NotSubmitted;
-        let r = self.found_async(id).await.map_err(unsent)?;
+        let r = self.found(id).await.map_err(unsent)?;
         if let Some(sent) = r.remote.iter().find(|f| f.input == input.id) {
             return match (sent.state, &sent.remote_id) {
                 (RemoteState::Ready, Some(file)) => Ok(file.clone()),
@@ -84,7 +84,7 @@ impl Media {
         }
         let filename = format!("vv-{}.{extension}", uuid::Uuid::new_v4().simple());
         let wrote = self
-            .note_async(id, |r| {
+            .note(id, |r| {
                 r.remote.push(RemoteFile {
                     input: input.id.clone(),
                     filename: filename.clone(),
@@ -101,7 +101,7 @@ impl Media {
             Ok(file) => file,
             _ => {
                 let _ = self
-                    .note_async(id, |r| {
+                    .note(id, |r| {
                         if let Some(f) = r.remote.iter_mut().find(|f| f.input == input.id) {
                             f.state = RemoteState::Rejected;
                         }
@@ -119,7 +119,7 @@ impl Media {
             Err(_) => (RemoteState::Rejected, None, Err(Outcome::Rejected)),
         };
         let _ = self
-            .note_async(id, |r| {
+            .note(id, |r| {
                 if let Some(file) = r.remote.iter_mut().find(|f| f.input == input.id) {
                     file.state = state;
                     file.remote_id = remote_id;
@@ -131,8 +131,8 @@ impl Media {
 
     /// Deletes vendor-side uploaded files for a job; fails if the originating account
     /// changed or the vendor refuses deletion so cleanup can be retried.
-    pub(super) async fn remove_remote_async(&self, id: &str) -> Result<(), ApiError> {
-        let r = self.found_async(id).await?;
+    pub(super) async fn remove_remote(&self, id: &str) -> Result<(), ApiError> {
+        let r = self.found(id).await?;
         let left: Vec<RemoteFile> = r.remote.iter().filter(|f| f.kept() || f.state == RemoteState::Rejected).cloned().collect();
         if left.is_empty() {
             return Ok(());
@@ -146,7 +146,7 @@ impl Media {
             if let (Some(account), Some(remote)) = (&account, file.remote_id.as_ref().filter(|_| file.kept())) {
                 self.moss.delete_file(&account.key, remote).await.map_err(|_| refused("remoteCleanupFailed"))?;
             }
-            self.note_async(id, |r| {
+            self.note(id, |r| {
                 if let Some(f) = r.remote.iter_mut().find(|f| f.input == file.input) {
                     f.state = RemoteState::Deleted;
                 }

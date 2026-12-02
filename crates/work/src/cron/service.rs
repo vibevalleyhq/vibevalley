@@ -109,7 +109,7 @@ impl Scheduler {
 
     /// Persists `cron` with optimistic-locking verification (keeping its linked issue, if any)
     /// and marks dirty slices.
-    async fn put_checked_async(&self, cron: &Cron, prev_pending: bool, expected_revision: Option<i64>) -> Result<(), ApiError> {
+    async fn put_checked(&self, cron: &Cron, prev_pending: bool, expected_revision: Option<i64>) -> Result<(), ApiError> {
         let issue_id = if expected_revision.is_some() {
             self.issue_of_async(&cron.id).await
         } else {
@@ -124,7 +124,7 @@ impl Scheduler {
         Ok(())
     }
 
-    async fn advance_due_async(&self, due: &DueCron, prev_pending: bool) -> Result<(), ApiError> {
+    async fn advance_due(&self, due: &DueCron, prev_pending: bool) -> Result<(), ApiError> {
         let issue_id = self.issue_of_async(&due.cron.id).await;
         self.host.advance_and_enqueue_due_async(&due.cron, issue_id.as_deref(), due).await?;
         let mut dirty = SliceMask::OPS;
@@ -153,7 +153,7 @@ impl Scheduler {
             .ok_or_else(|| missing(t("server.cron.noCron", &[("id", id.into())]), LookIn::Cron))
     }
 
-    async fn find_with_revision_async(&self, id: &str) -> Result<(Cron, i64), ApiError> {
+    async fn find_with_revision(&self, id: &str) -> Result<(Cron, i64), ApiError> {
         self.host
             .get_cron_with_revision_async(id)
             .await?
@@ -197,14 +197,14 @@ impl Scheduler {
             by,
             pending,
         };
-        self.put_checked_async(&cron, false, None).await?;
+        self.put_checked(&cron, false, None).await?;
         Ok(cron)
     }
 
     /// Turned on is the user's yes; switched back on, it counts from now.
-    pub async fn set_enabled_async(&self, id: &str, enabled: bool) -> Result<Cron, ApiError> {
+    pub async fn set_enabled(&self, id: &str, enabled: bool) -> Result<Cron, ApiError> {
         let _l = self.lock.lock().await;
-        let (was, rev) = self.find_with_revision_async(id).await?;
+        let (was, rev) = self.find_with_revision(id).await?;
         let mut cron = Cron {
             enabled,
             pending: was.pending && !enabled,
@@ -213,7 +213,7 @@ impl Scheduler {
         if enabled && !was.enabled && !matches!(was.when, vibevalley_protocol::CronWhen::Once(_)) {
             cron.last_run = Some(self.host.now());
         }
-        self.put_checked_async(&cron, was.pending, Some(rev)).await?;
+        self.put_checked(&cron, was.pending, Some(rev)).await?;
         Ok(cron)
     }
 
@@ -273,7 +273,7 @@ impl Scheduler {
             .collect();
         let mut claimed = Vec::with_capacity(due_runs.len());
         for (after, words, prev_last_run) in due_runs {
-            let prev_pending = match self.find_with_revision_async(&after.id).await {
+            let prev_pending = match self.find_with_revision(&after.id).await {
                 Ok((was, _rev)) => was.pending,
                 Err(_) => continue,
             };
@@ -283,7 +283,7 @@ impl Scheduler {
                 prev_last_run,
                 at,
             };
-            if let Err(e) = self.advance_due_async(&due, prev_pending).await {
+            if let Err(e) = self.advance_due(&due, prev_pending).await {
                 // Not kept: due again at the next tick.
                 self.host
                     .publish_notice(self.host.now(), NoticeLevel::Warn, format!("cron {}: {}", due.cron.id, e.message));
@@ -297,7 +297,7 @@ impl Scheduler {
     pub async fn update_endpoint_async(&self, id: &str, enabled: Option<bool>) -> Result<(), ApiError> {
         match enabled {
             Some(enabled) => {
-                self.set_enabled_async(id, enabled).await?;
+                self.set_enabled(id, enabled).await?;
             }
             None => {
                 self.find_async(id).await?;

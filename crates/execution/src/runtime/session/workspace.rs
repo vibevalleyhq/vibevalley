@@ -2,7 +2,7 @@
 //! `session.respondPermission`, `session.respondInteraction`,
 //! `session.setConfig`): a `Session` with `SessionController::User` and
 //! `ExecutionPolicy::DirectCwd`, reusing `SessionEngine::go_live_async`,
-//! `pump_async`, and `Trajectory`.
+//! `pump`, and `Trajectory`.
 
 use std::path::{Path, PathBuf};
 
@@ -189,7 +189,7 @@ pub(super) enum LiveConfig {
 }
 
 /// Asks the live agent to switch; a refusal is the user's to see, never dropped.
-pub(super) async fn apply_live_config_async(
+pub(super) async fn apply_live_config(
     agent: &dyn vibevalley_oar::Session,
     model: Option<&str>,
     effort: Option<&str>,
@@ -291,7 +291,7 @@ impl SessionEngine {
             if let Err(e) = self.end_run_async(session_id, Outcome::Interrupted, "", None).await {
                 tracing::warn!(session_id = %session_id, error = %e, "failed to end workspace run");
             }
-            self.finish_workspace_async(session, StopReason::Aborted, None, "", None).await;
+            self.finish_workspace(session, StopReason::Aborted, None, "", None).await;
         }
         if let Err(e) = self.dismiss_async(session_id).await {
             tracing::warn!(session_id = %session_id, error = %e, "failed to dismiss workspace session");
@@ -455,7 +455,7 @@ impl SessionEngine {
 
     /// Reads the live runtime session title (persisting changes to workspace meta),
     /// falling back to the persisted workspace title.
-    pub async fn session_title_async(&self, session_id: &str) -> Option<String> {
+    pub async fn session_title(&self, session_id: &str) -> Option<String> {
         let live = self
             .live_agent(session_id)
             .and_then(|agent| agent.session_title())
@@ -481,8 +481,8 @@ impl SessionEngine {
         resolved
     }
 
-    async fn workspace_reply_async(&self, session: Session) -> SessionWorkspace {
-        let title = self.session_title_async(&session.id).await;
+    async fn workspace_reply(&self, session: Session) -> SessionWorkspace {
+        let title = self.session_title(&session.id).await;
         let snap = self.workspace_snapshot(&session.id);
         SessionWorkspace {
             id: session.id.clone(),
@@ -498,12 +498,12 @@ impl SessionEngine {
     pub async fn open_workspace_async(&self, input: SessionOpenWorkspaceInput) -> Result<SessionWorkspace> {
         let cwd = input.cwd.as_deref().unwrap_or("").trim().to_string();
         if let Some(existing_id) = input.session_id.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(String::from) {
-            return self.reconnect_workspace_async(&existing_id, cwd, input).await;
+            return self.reconnect_workspace(&existing_id, cwd, input).await;
         }
-        self.create_workspace_async(cwd, input).await
+        self.create_workspace(cwd, input).await
     }
 
-    async fn resolve_workspace_repo_async(&self, cwd: &str, requested_repo: Option<&str>) -> Option<String> {
+    async fn resolve_workspace_repo(&self, cwd: &str, requested_repo: Option<&str>) -> Option<String> {
         let requested = requested_repo.map(str::trim).filter(|r| !r.is_empty()).map(String::from);
         if !cwd.is_empty()
             && let Some(repos) = &self.0.config.repo
@@ -520,7 +520,7 @@ impl SessionEngine {
         requested
     }
 
-    async fn reconnect_workspace_async(&self, existing_id: &str, cwd: String, input: SessionOpenWorkspaceInput) -> Result<SessionWorkspace> {
+    async fn reconnect_workspace(&self, existing_id: &str, cwd: String, input: SessionOpenWorkspaceInput) -> Result<SessionWorkspace> {
         let mut session = self.session_async(existing_id).await.ok_or_else(|| missing_session(existing_id))?;
         if session.controller != SessionController::User {
             return Err(refused_session(t("server.session.workspace.notWorkspace", &[])));
@@ -531,7 +531,7 @@ impl SessionEngine {
         let snap = self.workspace_snapshot(&session.id);
         let next_meta = apply_workspace_input_updates(&mut session, snap, &input);
         if let Some(agent) = self.live_agent(&session.id) {
-            let applied = apply_live_config_async(
+            let applied = apply_live_config(
                 agent.as_ref(),
                 input.model.as_deref().map(str::trim).filter(|m| !m.is_empty()),
                 input.effort.as_deref().map(str::trim).filter(|e| !e.is_empty()),
@@ -539,22 +539,22 @@ impl SessionEngine {
             )
             .await?;
             if let LiveConfig::NeedsRelaunch = applied {
-                return self.relaunch_with_config_async(session, next_meta).await;
+                return self.relaunch_with_config(session, next_meta).await;
             }
-            self.set_workspace_meta_async(&session.id, next_meta).await;
+            self.set_workspace_meta(&session.id, next_meta).await;
             self.notify_workspace(&session.id);
-            return Ok(self.workspace_reply_async(self.session_async(&session.id).await.unwrap_or(session)).await);
+            return Ok(self.workspace_reply(self.session_async(&session.id).await.unwrap_or(session)).await);
         }
         let effective_cwd = if cwd.is_empty() { session.cwd.as_deref().unwrap_or("") } else { &cwd };
         let resolved_repo = self
-            .resolve_workspace_repo_async(effective_cwd, input.repo.as_deref().or_else(|| session.repo_name()))
+            .resolve_workspace_repo(effective_cwd, input.repo.as_deref().or_else(|| session.repo_name()))
             .await;
         prepare_relaunch_session(&mut session, cwd, input, resolved_repo, next_meta.permission_mode);
-        let session = self.launch_workspace_agent_async(session, next_meta, true).await?;
-        Ok(self.workspace_reply_async(session).await)
+        let session = self.launch_workspace_agent(session, next_meta, true).await?;
+        Ok(self.workspace_reply(session).await)
     }
 
-    async fn create_workspace_async(&self, cwd: String, input: SessionOpenWorkspaceInput) -> Result<SessionWorkspace> {
+    async fn create_workspace(&self, cwd: String, input: SessionOpenWorkspaceInput) -> Result<SessionWorkspace> {
         let runtime_id = input.runtime.trim();
         if runtime_id.is_empty() {
             return Err(invalid_input(t("server.session.workspace.runtimeRequired", &[])));
@@ -579,7 +579,7 @@ impl SessionEngine {
             .filter(|_| !drive.runtime.refused_options().contains(&RefusableOption::Effort));
         let title = input.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
         let repo_name = if drive.is_local {
-            self.resolve_workspace_repo_async(&cwd, input.repo.as_deref()).await
+            self.resolve_workspace_repo(&cwd, input.repo.as_deref()).await
         } else {
             input.repo.filter(|r| !r.trim().is_empty())
         };
@@ -614,7 +614,7 @@ impl SessionEngine {
         let mut mcp_servers: Vec<_> = self.door_for(&id).into_iter().collect();
         mcp_servers.extend(drive.mcp_servers.iter().cloned());
         let env = drive.env.clone();
-        let remote_dispatch = self.build_workspace_dispatch_meta_async(&id, &drive, repo_name.as_deref()).await;
+        let remote_dispatch = self.build_workspace_dispatch_meta(&id, &drive, repo_name.as_deref()).await;
         let spawn_cwd = if !cwd.is_empty() {
             PathBuf::from(&cwd)
         } else if drive.is_local {
@@ -636,14 +636,14 @@ impl SessionEngine {
             trace_id,
             ..Default::default()
         };
-        let agent = self.open_runtime_for_session_async(drive.runtime.as_ref(), &session, opts).await?;
+        let agent = self.open_runtime_for_session(drive.runtime.as_ref(), &session, opts).await?;
         self.go_live_async(agent, session.clone(), None).await?;
-        self.set_workspace_meta_async(&id, meta).await;
+        self.set_workspace_meta(&id, meta).await;
         self.notify_workspace(&id);
-        Ok(self.workspace_reply_async(self.session_async(&id).await.unwrap_or(session)).await)
+        Ok(self.workspace_reply(self.session_async(&id).await.unwrap_or(session)).await)
     }
 
-    async fn build_workspace_dispatch_meta_async(
+    async fn build_workspace_dispatch_meta(
         &self,
         id: &str,
         drive: &super::driver::Drive,
@@ -653,7 +653,7 @@ impl SessionEngine {
             return None;
         }
         let repo_ref = match repo_name {
-            Some(r) => Some(self.resolve_remote_repo_ref_async(r).await),
+            Some(r) => Some(self.resolve_remote_repo_ref(r).await),
             None => None,
         };
         Some(vibevalley_oar::RemoteDispatchMeta {
@@ -665,14 +665,14 @@ impl SessionEngine {
         })
     }
 
-    async fn set_workspace_meta_async(&self, session_id: &str, meta: WorkspaceMeta) {
+    async fn set_workspace_meta(&self, session_id: &str, meta: WorkspaceMeta) {
         self.save_workspace_meta_async(session_id, &meta).await;
         let mut map = self.0.slots.lock();
         let ws = self.ensure_workspace_entry(&mut map, session_id);
         ws.meta = meta;
     }
 
-    async fn launch_workspace_agent_async(&self, mut session: Session, mut meta: WorkspaceMeta, try_resume: bool) -> Result<Session> {
+    async fn launch_workspace_agent(&self, mut session: Session, mut meta: WorkspaceMeta, try_resume: bool) -> Result<Session> {
         let cwd = session.cwd.clone().unwrap_or_default();
         let runtime_target = match session.machine.as_deref() {
             Some(machine) if !machine.is_empty() => format!("{machine}/{}", session.runtime),
@@ -699,7 +699,7 @@ impl SessionEngine {
         let mut mcp_servers: Vec<_> = self.door_for(&session.id).into_iter().collect();
         mcp_servers.extend(drive.mcp_servers.iter().cloned());
         let env = drive.env.clone();
-        let remote_dispatch = self.build_workspace_dispatch_meta_async(&session.id, &drive, session.repo_name()).await;
+        let remote_dispatch = self.build_workspace_dispatch_meta(&session.id, &drive, session.repo_name()).await;
         let spawn_cwd = if !cwd.is_empty() {
             PathBuf::from(&cwd)
         } else if drive.is_local {
@@ -721,10 +721,10 @@ impl SessionEngine {
             trace_id,
             ..Default::default()
         };
-        let agent = self.open_runtime_for_session_async(drive.runtime.as_ref(), &session, opts).await?;
+        let agent = self.open_runtime_for_session(drive.runtime.as_ref(), &session, opts).await?;
         session.phase = Phase::Resting(PhaseResting {});
         self.go_live_async(agent, session.clone(), None).await?;
-        self.set_workspace_meta_async(&session.id, meta).await;
+        self.set_workspace_meta(&session.id, meta).await;
         self.notify_workspace(&session.id);
         Ok(self.session_async(&session.id).await.unwrap_or(session))
     }
@@ -732,10 +732,10 @@ impl SessionEngine {
     /// Sends a user message to a user workspace session: starts a turn when idle,
     /// or steers/queues when a turn is already running.
     pub async fn send_workspace_async(&self, input: SessionSendInput) -> Result<Session> {
-        self.send_workspace_with_trace_async(input, None).await
+        self.send_workspace_with_trace(input, None).await
     }
 
-    pub async fn send_workspace_with_trace_async(&self, input: SessionSendInput, trace_id: Option<String>) -> Result<Session> {
+    pub async fn send_workspace_with_trace(&self, input: SessionSendInput, trace_id: Option<String>) -> Result<Session> {
         let has_text = !input.text.trim().is_empty();
         let has_attachments = input.attachments.as_ref().is_some_and(|a| !a.is_empty());
         let has_context = input.context_files.as_ref().is_some_and(|f| !f.is_empty());
@@ -801,7 +801,7 @@ impl SessionEngine {
                     effort: snap.effort,
                     permission_mode: snap.permission_mode,
                 };
-                match self.launch_workspace_agent_async(session.clone(), meta, true).await {
+                match self.launch_workspace_agent(session.clone(), meta, true).await {
                     Ok(_) => self
                         .live_agent(&session.id)
                         .ok_or_else(|| refused_session(t("server.session.workspace.notLive", &[])))?,
@@ -820,7 +820,7 @@ impl SessionEngine {
 
         let turn_opts = TurnOptions { trace_id };
         if session.phase.is_working() {
-            self.record_async(
+            self.record(
                 &session.id,
                 Step::Asked {
                     text: logged_text,
@@ -843,8 +843,8 @@ impl SessionEngine {
 
         let phase = Phase::working(self.0.host.now(), SessionAction::Thinking, "");
         let brief = session.brief.is_empty().then(|| vibevalley_core::text::clip(&logged_text, 120));
-        self.persist_phase_change_async(&session.id, phase, brief, None).await?;
-        self.record_async(
+        self.persist_phase_change(&session.id, phase, brief, None).await?;
+        self.record(
             &session.id,
             Step::Asked {
                 text: logged_text,
@@ -855,7 +855,7 @@ impl SessionEngine {
         .await;
         if let Err(e) = agent.prompt_with(blocks, turn_opts).await {
             let _ = self.settle_mailbox_async(settle_id, false, Some(&e.to_string())).await;
-            let _ = self.persist_phase_change_async(&session.id, Phase::Failed(PhaseFailed {}), None, None).await;
+            let _ = self.persist_phase_change(&session.id, Phase::Failed(PhaseFailed {}), None, None).await;
             self.notify_workspace(&session.id);
             return Err(e.into());
         }
@@ -870,7 +870,7 @@ impl SessionEngine {
         let agent = self
             .live_agent(&session.id)
             .ok_or_else(|| refused_session(t("server.session.workspace.notLive", &[])))?;
-        let decision = allow_permission_decision(input.decision).unwrap_or_else(|| PermissionDecision::Deny { message: input.message });
+        let decision = allow_permission_decision(input.decision).unwrap_or(PermissionDecision::Deny { message: input.message });
         agent.respond_permission(&input.request_id, decision).await?;
         self.on_workspace_permission_resolved(&session.id, &input.request_id);
         Ok(())
@@ -936,7 +936,7 @@ impl SessionEngine {
         }
         let relaunch = match self.live_agent(&session.id) {
             Some(agent) => matches!(
-                apply_live_config_async(agent.as_ref(), model_opt, effort_opt, input.permission_mode).await?,
+                apply_live_config(agent.as_ref(), model_opt, effort_opt, input.permission_mode).await?,
                 LiveConfig::NeedsRelaunch
             ),
             None => false,
@@ -952,27 +952,27 @@ impl SessionEngine {
             }
         }
         if relaunch {
-            return self.relaunch_with_config_async(session, next).await;
+            return self.relaunch_with_config(session, next).await;
         }
-        self.set_workspace_meta_async(&session.id, next).await;
+        self.set_workspace_meta(&session.id, next).await;
         self.notify_workspace(&session.id);
-        Ok(self.workspace_reply_async(self.session_async(&session.id).await.unwrap_or(session)).await)
+        Ok(self.workspace_reply(self.session_async(&session.id).await.unwrap_or(session)).await)
     }
 
     /// Restarts an idle session's agent on the same conversation (`resume`) so it launches
     /// with `meta`; a running turn would be cut, so that is refused instead.
-    async fn relaunch_with_config_async(&self, session: Session, meta: WorkspaceMeta) -> Result<SessionWorkspace> {
+    async fn relaunch_with_config(&self, session: Session, meta: WorkspaceMeta) -> Result<SessionWorkspace> {
         let current = self.session_async(&session.id).await.unwrap_or(session);
         if current.phase.is_working() {
             return Err(refused_session(t("server.session.workspace.configBusy", &[])));
         }
-        self.retire_live_agent_async(&current.id).await;
-        let relaunched = self.launch_workspace_agent_async(current, meta, true).await?;
-        Ok(self.workspace_reply_async(relaunched).await)
+        self.retire_live_agent(&current.id).await;
+        let relaunched = self.launch_workspace_agent(current, meta, true).await?;
+        Ok(self.workspace_reply(relaunched).await)
     }
 
     /// The runtime reports it switched mode (an approved plan leaves plan mode); the chat follows.
-    pub(super) async fn on_workspace_permission_mode_changed_async(&self, session_id: &str, mode: PermissionMode) {
+    pub(super) async fn on_workspace_permission_mode_changed(&self, session_id: &str, mode: PermissionMode) {
         let mode = from_oar_permission(mode);
         let updated = {
             let mut map = self.0.slots.lock();
@@ -1004,7 +1004,7 @@ impl SessionEngine {
         self.notify_workspace(session_id);
     }
 
-    pub(super) async fn on_workspace_session_started_async(&self, session_id: &str, model: Option<String>) {
+    pub(super) async fn on_workspace_session_started(&self, session_id: &str, model: Option<String>) {
         let Some(model) = model.filter(|m| !m.trim().is_empty()) else { return };
         if !self.session_async(session_id).await.is_some_and(|s| s.controller == SessionController::User) {
             return;
@@ -1145,7 +1145,7 @@ impl SessionEngine {
         self.notify_workspace(session_id);
     }
 
-    pub(super) async fn finish_workspace_async(&self, session: &Session, reason: StopReason, spent: Option<Spent>, said: &str, failure: Option<&str>) {
+    pub(super) async fn finish_workspace(&self, session: &Session, reason: StopReason, spent: Option<Spent>, said: &str, failure: Option<&str>) {
         let outcome = super::stop_reason_to_outcome(reason);
         let summary = if outcome == Outcome::Failed {
             failure
@@ -1166,7 +1166,7 @@ impl SessionEngine {
         self.notify_workspace(&session.id);
     }
 
-    pub(super) async fn on_workspace_pump_exited_async(&self, session_id: &str) {
+    pub(super) async fn on_workspace_pump_exited(&self, session_id: &str) {
         let Some(session) = self.session_async(session_id).await.filter(|s| s.controller == SessionController::User) else {
             return;
         };
@@ -1188,7 +1188,7 @@ impl SessionEngine {
             });
         }
         if session.phase.is_working() {
-            let _ = self.persist_phase_change_async(session_id, Phase::Resting(PhaseResting {}), None, None).await;
+            let _ = self.persist_phase_change(session_id, Phase::Resting(PhaseResting {}), None, None).await;
             self.notify_workspace(session_id);
         } else if had_pending {
             self.notify_workspace(session_id);

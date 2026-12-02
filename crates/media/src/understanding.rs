@@ -73,7 +73,7 @@ fn shown(r: &Record) -> Result<MediaUnderstandingJob, ApiError> {
 
 impl Media {
     pub async fn understanding_async(&self, request: MediaUnderstandingRequest) -> Result<MediaUnderstandingJob, ApiError> {
-        self.understanding_for_async(request, None).await
+        self.understanding_for(request, None).await
     }
 
     pub async fn authorize_understanding_async(&self, r: MediaUnderstandingAuthorizationRequest) -> Result<MediaUnderstandingJob, ApiError> {
@@ -89,17 +89,17 @@ impl Media {
             allow_upload: r.allow_upload,
             max_output_tokens: r.max_output_tokens,
         };
-        self.understanding_for_async(request, Some(r.channel)).await
+        self.understanding_for(request, Some(r.channel)).await
     }
 
-    async fn understanding_for_async(&self, request: MediaUnderstandingRequest, channel: Option<String>) -> Result<MediaUnderstandingJob, ApiError> {
+    async fn understanding_for(&self, request: MediaUnderstandingRequest, channel: Option<String>) -> Result<MediaUnderstandingJob, ApiError> {
         self.open_for_work()?;
         if !id_ok(&request.id) {
             return Err(invalid());
         }
         let ask = Ask::Understanding(request);
         if let Some(old) = self
-            .known_async(&ask, |old| old.authorization.as_ref().map(|a| &a.channel) == channel.as_ref())
+            .known(&ask, |old| old.authorization.as_ref().map(|a| &a.channel) == channel.as_ref())
             .await?
         {
             return shown(&old);
@@ -150,13 +150,13 @@ impl Media {
             }
             None => Some(Held::Account(account)),
         };
-        shown(&self.admit_async(r, held).await?)
+        shown(&self.admit(r, held).await?)
     }
 
     pub async fn start_understanding_async(&self, id: &str, agent: &str, channel: &str) -> Result<MediaUnderstandingJob, ApiError> {
         self.open_for_work()?;
         let unapproved = || refused("authorizationRequired");
-        let r = self.found_async(id).await?;
+        let r = self.found(id).await?;
         let Some(approval) = r
             .authorization
             .as_ref()
@@ -186,7 +186,7 @@ impl Media {
             })
             .ok_or_else(|| refused("consentChanged"))?;
         if self
-            .change_async(id, &[Phase::Authorized], |r| {
+            .change(id, &[Phase::Authorized], |r| {
                 r.source = source;
                 r.phase = Phase::Queued;
             })
@@ -195,11 +195,11 @@ impl Media {
             self.hold(id, Held::Account(account));
             self.schedule_async().await;
         }
-        shown(&self.found_async(id).await?)
+        shown(&self.found(id).await?)
     }
 
-    pub async fn start_understanding_with_agent_async(&self, id: &str, resolve_agent: impl FnOnce(&str) -> String) -> Result<MediaUnderstandingJob, ApiError> {
-        let r = self.found_async(id).await?;
+    pub async fn start_understanding_with_agent(&self, id: &str, resolve_agent: impl FnOnce(&str) -> String) -> Result<MediaUnderstandingJob, ApiError> {
+        let r = self.found(id).await?;
         let channel = r
             .authorization
             .as_ref()
@@ -209,11 +209,11 @@ impl Media {
         self.start_understanding_async(id, &agent, &channel).await
     }
 
-    pub(super) async fn understand_async(self: &Arc<Self>, r: &Record, request: &MediaUnderstandingRequest, account: &Account, stop: &Stop) {
+    pub(super) async fn understand(self: &Arc<Self>, r: &Record, request: &MediaUnderstandingRequest, account: &Account, stop: &Stop) {
         let id = r.id();
         let mut files = vec![];
         for input in &r.inputs {
-            match self.upload_async(id, input, account, stop).await {
+            match self.upload(id, input, account, stop).await {
                 Ok(file) => files.push(file),
                 Err(outcome) => {
                     let (phase, key) = match outcome {
@@ -221,7 +221,7 @@ impl Media {
                         Outcome::Rejected | Outcome::NotSubmitted => (Phase::Failed, "remoteUploadRejected"),
                     };
                     let _ = self
-                        .change_async(id, &[Phase::Uploading], |r| {
+                        .change(id, &[Phase::Uploading], |r| {
                             r.phase = phase;
                             r.problem = t(&format!("server.media.{key}"), &[]);
                         })
@@ -230,7 +230,7 @@ impl Media {
                 }
             }
         }
-        if !matches!(self.change_async(id, &[Phase::Uploading], |r| r.phase = Phase::Generating).await, Ok(true)) {
+        if !matches!(self.change(id, &[Phase::Uploading], |r| r.phase = Phase::Generating).await, Ok(true)) {
             return;
         }
         let sent: Vec<(MediaInputKind, String)> = r.inputs.iter().map(|i| i.kind).zip(files).collect();
@@ -245,7 +245,7 @@ impl Media {
         match answer {
             Ok(result) => {
                 let answered = self
-                    .change_async(id, &[Phase::Generating], |r| {
+                    .change(id, &[Phase::Generating], |r| {
                         r.phase = match result.status {
                             MediaUnderstandingStatus::Completed => Phase::Ready,
                             MediaUnderstandingStatus::Incomplete => Phase::Incomplete,
@@ -256,18 +256,18 @@ impl Media {
                     })
                     .await;
                 if matches!(answered, Ok(true)) {
-                    self.tidy_understanding_async(id).await;
+                    self.tidy_understanding(id).await;
                 }
             }
-            Err(e) => self.failed_async(id, e.outcome).await,
+            Err(e) => self.failed(id, e.outcome).await,
         }
     }
 
-    async fn tidy_understanding_async(&self, id: &str) {
+    async fn tidy_understanding(&self, id: &str) {
         let _one = self.cleaning.lock().await;
-        let cleaned = match self.remove_remote_async(id).await {
+        let cleaned = match self.remove_remote(id).await {
             Ok(()) => match self.host.release_input_pins(id.to_string()).await {
-                Ok(()) => self.found_async(id).await,
+                Ok(()) => self.found(id).await,
                 Err(e) => Err(e),
             },
             Err(e) => Err(e),
@@ -275,7 +275,7 @@ impl Media {
         let wrote = match cleaned {
             Ok(r) => {
                 let unresolved: Vec<&str> = r.remote.iter().filter(|f| f.unresolved()).map(|f| f.filename.as_str()).collect();
-                self.change_async(id, &Phase::ENDED, |r| {
+                self.change(id, &Phase::ENDED, |r| {
                     if unresolved.is_empty() {
                         r.cleanup = Some(MediaCleanup::Done);
                     } else {
@@ -287,7 +287,7 @@ impl Media {
             }
             Err(e) => {
                 tracing::warn!(media_id = %id, error = %e.message, "media cleanup is blocked");
-                self.change_async(id, &Phase::ENDED, |r| r.cleanup = Some(MediaCleanup::Blocked)).await
+                self.change(id, &Phase::ENDED, |r| r.cleanup = Some(MediaCleanup::Blocked)).await
             }
         };
         if let Err(e) = wrote {
@@ -295,8 +295,8 @@ impl Media {
         }
     }
 
-    async fn cleanable_async(&self, id: &str) -> Result<(Record, bool), ApiError> {
-        let r = self.found_async(id).await?;
+    async fn cleanable(&self, id: &str) -> Result<(Record, bool), ApiError> {
+        let r = self.found(id).await?;
         if !matches!(r.ask, Ask::Understanding(_)) {
             return Err(refused("missing"));
         }
@@ -307,8 +307,8 @@ impl Media {
         Ok((r, left))
     }
 
-    pub async fn preview_understanding_cleanup_async(&self, id: &str) -> Result<Preview, ApiError> {
-        let (r, left) = self.cleanable_async(id).await?;
+    pub async fn preview_understanding_cleanup(&self, id: &str) -> Result<Preview, ApiError> {
+        let (r, left) = self.cleanable(id).await?;
         if !left {
             return Ok(Preview { does: vec![] });
         }
@@ -325,15 +325,15 @@ impl Media {
     }
 
     pub async fn understanding_cleanup_async(&self, id: &str) -> Result<MediaUnderstandingJob, ApiError> {
-        let (r, left) = self.cleanable_async(id).await?;
-        if left && self.change_async(id, &[r.phase], |r| r.cleanup = Some(MediaCleanup::Running)).await? {
-            self.tidy_understanding_async(id).await;
+        let (r, left) = self.cleanable(id).await?;
+        if left && self.change(id, &[r.phase], |r| r.cleanup = Some(MediaCleanup::Running)).await? {
+            self.tidy_understanding(id).await;
         }
-        shown(&self.found_async(id).await?)
+        shown(&self.found(id).await?)
     }
 
-    pub(super) async fn expire_approvals_async(&self) {
-        let waiting = match self.authorized_jobs_async().await {
+    pub(super) async fn expire_approvals(&self) {
+        let waiting = match self.authorized_jobs().await {
             Ok(w) => w,
             Err(e) => {
                 tracing::warn!(error = %e.message, "media expire approvals query failed");
@@ -343,7 +343,7 @@ impl Media {
         let at = self.now_ms();
         for r in waiting.iter().filter(|r| r.authorization.as_ref().is_some_and(|a| a.expires_at <= at)) {
             let expired = self
-                .change_async(r.id(), &[Phase::Authorized], |r| {
+                .change(r.id(), &[Phase::Authorized], |r| {
                     r.phase = Phase::Canceled;
                     r.cleanup = Some(MediaCleanup::Done);
                     r.problem = t("server.media.authorizationExpired", &[]);
@@ -403,15 +403,15 @@ mod tests {
         assert!(!host.get_input(reserved.id.clone()).await.unwrap().can_delete);
 
         clock.advance(Duration::from_millis((APPROVAL - 1) as u64));
-        jobs.expire_approvals_async().await;
-        assert_eq!(jobs.found_async("approval-clock-test").await.unwrap().phase, Phase::Authorized);
+        jobs.expire_approvals().await;
+        assert_eq!(jobs.found("approval-clock-test").await.unwrap().phase, Phase::Authorized);
 
         clock.advance(Duration::from_millis(1));
         let refused_start = jobs.start_understanding_async("approval-clock-test", "orchestrator", &channel).await;
         assert!(refused_start.is_err());
 
-        jobs.expire_approvals_async().await;
-        let ended = jobs.found_async("approval-clock-test").await.unwrap();
+        jobs.expire_approvals().await;
+        let ended = jobs.found("approval-clock-test").await.unwrap();
         assert_eq!(ended.phase, Phase::Canceled);
         assert_eq!(ended.cleanup, Some(MediaCleanup::Done));
         assert!(host.get_input(reserved.id.clone()).await.unwrap().can_delete);

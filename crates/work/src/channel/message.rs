@@ -67,18 +67,18 @@ impl Chat {
                 None => inner.model.default_id(),
                 Some(c) if inner.model.channel(c).is_some() => c.clone(),
                 Some(c) => {
-                    let (place, thread) = self.resolve_target_async(&mut inner, &sender_id, c).await?;
+                    let (place, thread) = self.resolve_target(&mut inner, &sender_id, c).await?;
                     opened = thread;
                     place
                 }
             };
             if let Some(thread) = opened {
-                self.publish_channel_async(&inner.model, &thread).await?;
+                self.publish_channel(&inner.model, &thread).await?;
             }
             if inner.model.channel(&place).is_none() {
                 return Err(no_channel(&place));
             }
-            self.answered_async(&place, s.reply_to).await?;
+            self.answered(&place, s.reply_to).await?;
             let picked = Picked {
                 agent: s.picked.as_ref().and_then(|p| p.agent.clone()).filter(|a| !a.is_empty()),
                 repo: s
@@ -118,7 +118,7 @@ impl Chat {
             };
             let empty = meta == Meta::default();
             let written = self
-                .write_async(
+                .write(
                     &mut inner,
                     Write {
                         send_key: Some(s.send_key.clone()),
@@ -164,9 +164,9 @@ impl Chat {
         if text.is_empty() {
             return Err(refused(t("server.channel.empty", &[])));
         }
-        let (channel, opened) = self.resolve_target_async(&mut inner, &s.from, s.target.as_deref().unwrap_or("")).await?;
+        let (channel, opened) = self.resolve_target(&mut inner, &s.from, s.target.as_deref().unwrap_or("")).await?;
         if let Some(thread) = opened {
-            self.publish_channel_async(&inner.model, &thread).await?;
+            self.publish_channel(&inner.model, &thread).await?;
         }
         let row = inner
             .model
@@ -209,9 +209,9 @@ impl Chat {
             let more = unseen.len() - shown.len();
             return Ok(Spoken::Held { target, shown, more });
         }
-        self.answered_async(&channel, s.reply).await?;
+        self.answered(&channel, s.reply).await?;
         let written = self
-            .write_async(
+            .write(
                 &mut inner,
                 Write {
                     reply_to: s.reply,
@@ -250,9 +250,9 @@ impl Chat {
             let place = if inner.model.channel(&p.channel).is_some() {
                 p.channel.clone()
             } else {
-                let (place, opened) = self.resolve_target_async(&mut inner, &p.from, &p.channel).await?;
+                let (place, opened) = self.resolve_target(&mut inner, &p.from, &p.channel).await?;
                 if let Some(thread) = opened {
-                    self.publish_channel_async(&inner.model, &thread).await?;
+                    self.publish_channel(&inner.model, &thread).await?;
                 }
                 place
             };
@@ -269,7 +269,7 @@ impl Chat {
                 Some(Made::Attachments(ids)) => meta.attachments = Some(self.attachments_of(ids).await?),
                 None => {}
             }
-            self.write_async(
+            self.write(
                 &mut inner,
                 Write {
                     meta: Some(meta),
@@ -333,10 +333,10 @@ impl Chat {
     /// `notice`: the farm's line; best effort, never fails, wakes no one.
     pub async fn notice_async(&self, n: Noticing) {
         let mut inner = self.locked().await;
-        self.notice_locked_async(&mut inner, n).await;
+        self.notice_locked(&mut inner, n).await;
     }
 
-    pub(super) async fn notice_locked_async(&self, inner: &mut super::model::Inner, n: Noticing) {
+    pub(super) async fn notice_locked(&self, inner: &mut super::model::Inner, n: Noticing) {
         if n.until_user_speaks && self.host.notice_since_user_async(&n.channel, &n.code).await.unwrap_or(0) > 0 {
             return;
         }
@@ -348,7 +348,7 @@ impl Chat {
             send_key: Some(n.send_key),
             ..Write::new(&n.channel, "system", MessageKind::Notice, &n.text)
         };
-        if let Err(e) = self.write_async(inner, w).await {
+        if let Err(e) = self.write(inner, w).await {
             tracing::warn!(error = %e.message, "chat notice write failed");
         }
     }
@@ -367,7 +367,7 @@ impl Chat {
             wtx.commit().await?;
         }
         let written = self
-            .write_async(
+            .write(
                 &mut inner,
                 Write {
                     meta: Some(n.meta),
@@ -393,10 +393,10 @@ impl Chat {
 
     /// `edit`: a participant's own words, changed; nobody is woken.
     pub async fn edit_async(&self, id: &str, text: &str, keep: Option<&[String]>) -> Result<ChatMessage, ApiError> {
-        self.edit_as_async(&ParticipantId::local_user(), id, text, keep).await
+        self.edit_as(&ParticipantId::local_user(), id, text, keep).await
     }
 
-    pub async fn edit_as_async(&self, who: &ParticipantId, id: &str, text: &str, keep: Option<&[String]>) -> Result<ChatMessage, ApiError> {
+    pub async fn edit_as(&self, who: &ParticipantId, id: &str, text: &str, keep: Option<&[String]>) -> Result<ChatMessage, ApiError> {
         let mut inner = self.locked().await;
         let row = message_of(self.host.as_ref(), id).await?;
         if row.sender_id != who.to_string() || row.kind != "chat" || row.deleted_at.is_some() {
@@ -437,7 +437,7 @@ impl Chat {
                 .await?;
             wtx.commit().await?;
         }
-        let changed = self.finish_message_change_async(&inner.model, &row).await?;
+        let changed = self.finish_message_change(&inner.model, &row).await?;
         self.emit_event(ChannelEvent::Edited(changed.clone()));
         if words != row.body {
             self.embed_later(&MsgRow { body: words.clone(), ..row });
@@ -462,8 +462,8 @@ impl Chat {
             wtx.tx.delete_links_for_entity(vibevalley_protocol::EntityKind::Message, id).await?;
             wtx.commit().await?;
         }
-        let message = self.finish_message_change_async(&inner.model, &row).await?;
-        self.publish_user_mentions_async(&inner.model).await?;
+        let message = self.finish_message_change(&inner.model, &row).await?;
+        self.publish_user_mentions(&inner.model).await?;
         self.emit_event(ChannelEvent::Removed(message));
         Ok(())
     }
@@ -527,7 +527,7 @@ impl Chat {
             wtx.tx.set_reactions(id, text.as_deref(), revision).await?;
             wtx.commit().await?;
         }
-        let message = self.finish_message_change_async(&inner.model, &row).await?;
+        let message = self.finish_message_change(&inner.model, &row).await?;
         self.emit_event(ChannelEvent::Reacted(message.clone()));
         Ok(message)
     }
@@ -548,7 +548,7 @@ impl Chat {
             wtx.tx.set_pinned(id, on.then_some(at), revision).await?;
             wtx.commit().await?;
         }
-        let message = self.finish_message_change_async(&inner.model, &row).await?;
+        let message = self.finish_message_change(&inner.model, &row).await?;
         self.emit_event(ChannelEvent::Pinned(message.clone()));
         Ok(message)
     }
@@ -585,7 +585,7 @@ impl Chat {
             wtx.commit().await?;
             thread
         };
-        self.publish_channel_async(&inner.model, &thread).await?;
+        self.publish_channel(&inner.model, &thread).await?;
         Ok(thread)
     }
 
@@ -604,7 +604,7 @@ impl Chat {
             return Err(refused(t("server.channel.threadOnlyInChannel", &[])));
         }
         let written = self
-            .write_async(
+            .write(
                 &mut inner,
                 Write {
                     thread: Some(ThreadSubject {
@@ -633,7 +633,7 @@ impl Chat {
             wtx.ensure_human(&ParticipantId::local_user(), None).await?;
             wtx.commit().await?;
         }
-        self.write_async(
+        self.write(
             &mut inner,
             Write {
                 send_key,
@@ -653,10 +653,10 @@ impl Chat {
     /// The newest 50 messages of an issue's thread.
     pub async fn issue_messages_async(&self, issue: &str) -> Result<Vec<AddressedMessage>, ApiError> {
         let Some(thread) = self.issue_thread_id(issue) else { return Ok(vec![]) };
-        self.recent_async(&thread, 50).await
+        self.recent(&thread, 50).await
     }
 
-    async fn recent_async(&self, channel: &str, n: i64) -> Result<Vec<AddressedMessage>, ApiError> {
+    async fn recent(&self, channel: &str, n: i64) -> Result<Vec<AddressedMessage>, ApiError> {
         let model = self.snapshot.get();
         if model.channel(channel).is_none() {
             return Ok(vec![]);

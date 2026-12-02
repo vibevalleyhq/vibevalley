@@ -15,7 +15,7 @@ use super::types::{Opened, Result, RuntimeConfig, RuntimeError, io};
 
 /// Reaps any surviving oar child process groups persisted in `session_run.pgid`
 /// from a previous crashed server instance, then clears their `pgid` column.
-async fn reap_orphan_runs_on_boot_async(host: &Arc<dyn RuntimeHost>) -> Result<()> {
+async fn reap_orphan_runs_on_boot(host: &Arc<dyn RuntimeHost>) -> Result<()> {
     let active = host.session_run_active_pgids().await.map_err(RuntimeError::Store)?;
     if active.is_empty() {
         return Ok(());
@@ -39,7 +39,7 @@ async fn reap_orphan_runs_on_boot_async(host: &Arc<dyn RuntimeHost>) -> Result<(
 /// Reopens stored sessions on server boot: reaps surviving orphan subprocesses,
 /// interrupts active non-recoverable runs, and records drafts for recovery.
 pub async fn reopen_sessions_async(host: &Arc<dyn RuntimeHost>, paused_issues: &HashSet<String>) -> Result<Opened> {
-    reap_orphan_runs_on_boot_async(host).await?;
+    reap_orphan_runs_on_boot(host).await?;
     let durable = host.durable_store().await.map_err(RuntimeError::Store)?;
     let (stored, (session_to_issue, drafting_sessions), all_extras, helper_modes) = tokio::try_join!(
         host.session_all(),
@@ -126,7 +126,7 @@ impl Runtime {
         let write_lock = Arc::new(AsyncMutex::new(()));
         let session = SessionEngine::new_async(host.clone(), write_lock, drivers, config, Some(trajectory.clone())).await?;
         session.recover_on_connect(opened.recoverable.clone());
-        session.record_interrupted_async(opened.interrupted.clone()).await;
+        session.record_interrupted(opened.interrupted.clone()).await;
         Ok((Arc::new(Runtime { host, session, trajectory }), opened))
     }
 
@@ -279,7 +279,7 @@ impl Runtime {
     }
 
     pub async fn send_workspace_endpoint_async(&self, input: SessionSendInput, trace_id: Option<String>) -> std::result::Result<Session, ApiError> {
-        Ok(self.session.send_workspace_with_trace_async(input, trace_id).await?)
+        Ok(self.session.send_workspace_with_trace(input, trace_id).await?)
     }
 
     pub async fn respond_permission_endpoint_async(&self, input: SessionRespondPermissionInput) -> std::result::Result<(), ApiError> {

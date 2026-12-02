@@ -6,7 +6,7 @@ use crate::runtime::Result;
 use crate::store_types::SessionExtra;
 
 impl SessionEngine {
-    pub(super) async fn graded_output_async(&self, session: &Session, extra: &SessionExtra) -> Result<Option<String>> {
+    pub(super) async fn graded_output(&self, session: &Session, extra: &SessionExtra) -> Result<Option<String>> {
         if session.runtime != vibevalley_agent::runtime::ID {
             return Ok(None);
         }

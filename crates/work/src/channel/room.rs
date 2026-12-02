@@ -32,9 +32,9 @@ impl Chat {
         if inner.model.channel(channel).is_some() {
             return Ok(channel.into());
         }
-        let (place, opened) = self.resolve_target_async(&mut inner, from, channel).await?;
+        let (place, opened) = self.resolve_target(&mut inner, from, channel).await?;
         if let Some(thread) = opened {
-            self.publish_channel_async(&inner.model, &thread).await?;
+            self.publish_channel(&inner.model, &thread).await?;
         }
         Ok(place)
     }
@@ -48,9 +48,9 @@ impl Chat {
     pub async fn read_async(&self, who: &str, opt: ReadOptions) -> Result<ReadResult, ApiError> {
         self.prepare_seat(who);
         let mut inner = self.locked().await;
-        let (channel, opened) = self.resolve_target_async(&mut inner, who, opt.target.as_deref().unwrap_or("")).await?;
+        let (channel, opened) = self.resolve_target(&mut inner, who, opt.target.as_deref().unwrap_or("")).await?;
         if let Some(thread) = opened {
-            self.publish_channel_async(&inner.model, &thread).await?;
+            self.publish_channel(&inner.model, &thread).await?;
         }
         let row = inner
             .model
@@ -77,7 +77,7 @@ impl Chat {
         if let Some(newest) = rows.last()
             && before.is_none()
         {
-            self.read_through_async(&mut inner, who, &channel, newest.number).await?;
+            self.read_through(&mut inner, who, &channel, newest.number).await?;
         }
         let keep: Vec<String> = inner.model.last_read.keys().cloned().collect();
         for p in keep {
@@ -98,7 +98,7 @@ impl Chat {
     pub async fn unread_async(&self, who: &str, channel: Option<&str>) -> Vec<ChannelUnread> {
         self.prepare_seat(who);
         let model = self.snapshot.get();
-        model.unread_of_async(self.host.as_ref(), who, channel).await.unwrap_or_else(|e| {
+        model.unread_of(self.host.as_ref(), who, channel).await.unwrap_or_else(|e| {
             tracing::warn!(who = %who, error = %e.message, "chat unread lookup failed");
             vec![]
         })
@@ -110,7 +110,7 @@ impl Chat {
         let host = self.host.as_ref();
         let mut out = vec![];
         for row in model.channels("channel").iter().chain(model.channels("direct").iter()) {
-            out.push(model.counted_async(host, row).await?);
+            out.push(model.counted(host, row).await?);
         }
         Ok(out)
     }
@@ -125,9 +125,9 @@ impl Chat {
                 channel.to_string()
             } else {
                 let local = local_user_id();
-                let (place, opened) = self.resolve_target_async(&mut inner, &local, channel).await?;
+                let (place, opened) = self.resolve_target(&mut inner, &local, channel).await?;
                 if let Some(thread) = opened {
-                    self.publish_channel_async(&inner.model, &thread).await?;
+                    self.publish_channel(&inner.model, &thread).await?;
                 }
                 place
             }
@@ -140,7 +140,7 @@ impl Chat {
         Ok(rows.iter().map(to_message).collect())
     }
 
-    pub async fn mark_read_async(&self, channel: &str, number: i64) -> Result<(), ApiError> {
+    pub async fn mark_read(&self, channel: &str, number: i64) -> Result<(), ApiError> {
         self.mark_read_as_async(&ParticipantId::local_user(), channel, number).await
     }
 
@@ -155,8 +155,8 @@ impl Chat {
             wtx.ensure_human(who, None).await?;
             wtx.commit().await?;
         }
-        self.read_through_async(&mut inner, &who_id, channel, number).await?;
-        self.publish_channel_async(&inner.model, channel).await
+        self.read_through(&mut inner, &who_id, channel, number).await?;
+        self.publish_channel(&inner.model, channel).await
     }
 
     /// Unified broadcast subscription for committed channel events.
@@ -351,7 +351,7 @@ impl Chat {
         Ok(rows)
     }
 
-    pub async fn rows_after_async(&self, channel: &str, after: i64) -> Result<Vec<MsgRow>, ApiError> {
+    pub async fn rows_after(&self, channel: &str, after: i64) -> Result<Vec<MsgRow>, ApiError> {
         self.host.messages_after_async(channel, after, 1000).await
     }
 
@@ -438,7 +438,7 @@ impl Chat {
             }
             wtx.commit().await?;
         }
-        self.publish_channel_async(&inner.model, &id).await?;
+        self.publish_channel(&inner.model, &id).await?;
         Ok(Info {
             id,
             name: clean,
@@ -570,18 +570,18 @@ impl Chat {
             wtx.commit().await?;
         }
         for each in order.clone().unwrap_or_else(|| vec![id.to_string()]) {
-            self.publish_channel_async(&inner.model, &each).await?;
+            self.publish_channel(&inner.model, &each).await?;
         }
         // Its threads are in the same channel: they show who is in it now too.
         if !joining.is_empty() || !leaving.is_empty() {
             for thread in inner.model.threads_of(id) {
-                self.publish_channel_async(&inner.model, &thread.id).await?;
+                self.publish_channel(&inner.model, &thread.id).await?;
             }
         }
         Ok(())
     }
 
-    pub async fn archive_async(&self, id: &str, on: bool) -> Result<(), ApiError> {
+    pub async fn archive(&self, id: &str, on: bool) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         let row = inner
             .model
@@ -602,11 +602,11 @@ impl Chat {
             wtx.model.patch(id, |c| c.archived_at = at);
             wtx.commit().await?;
         }
-        self.publish_channel_async(&inner.model, id).await
+        self.publish_channel(&inner.model, id).await
     }
 
     /// `removable`: a channel nothing points at; (target, threads, said).
-    async fn removable_with_async(&self, model: &ChatModel, id: &str) -> Result<(String, usize, i64), ApiError> {
+    async fn removable_with(&self, model: &ChatModel, id: &str) -> Result<(String, usize, i64), ApiError> {
         let row = model.channel(id).filter(|r| r.r#type == "channel").ok_or_else(|| no_channel(id))?;
         if row.is_default {
             return Err(refused(t("server.channel.defaultStays", &[])));
@@ -631,9 +631,9 @@ impl Chat {
         Ok((model.target_of_channel(row), threads.len(), said))
     }
 
-    pub async fn preview_remove_channel_async(&self, id: &str) -> Result<Preview, ApiError> {
+    pub async fn preview_remove_channel(&self, id: &str) -> Result<Preview, ApiError> {
         let model = self.snapshot.get();
-        let (target, threads, said) = self.removable_with_async(&model, id).await?;
+        let (target, threads, said) = self.removable_with(&model, id).await?;
         Ok(Preview {
             does: vec![t(
                 "server.channel.deletesChannel",
@@ -642,9 +642,9 @@ impl Chat {
         })
     }
 
-    pub async fn remove_channel_async(&self, id: &str) -> Result<(), ApiError> {
+    pub async fn remove_channel(&self, id: &str) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
-        self.removable_with_async(&inner.model, id).await?;
+        self.removable_with(&inner.model, id).await?;
         let mut gone: Vec<String> = vec![];
         for c in inner.model.channel(id).into_iter().cloned().chain(inner.model.threads_of(id)) {
             gone.push(inner.model.target_of_channel(&c));
@@ -674,10 +674,10 @@ impl Chat {
             wtx.model.set_thread_subject(channel_id, "issue", issue_id);
             wtx.commit().await?;
         }
-        self.publish_channel_async(&inner.model, channel_id).await
+        self.publish_channel(&inner.model, channel_id).await
     }
 
-    pub async fn set_notify_async(&self, id: &str, notify: Notify) -> Result<(), ApiError> {
+    pub async fn set_notify(&self, id: &str, notify: Notify) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         if inner.model.channel(id).is_none() {
             return Err(no_channel(id));
@@ -688,8 +688,8 @@ impl Chat {
             wtx.model.patch(id, |c| c.notify = notify.as_str().into());
             wtx.commit().await?;
         }
-        self.publish_channel_async(&inner.model, id).await?;
-        self.publish_user_mentions_async(&inner.model).await
+        self.publish_channel(&inner.model, id).await?;
+        self.publish_user_mentions(&inner.model).await
     }
 
     /// `notifyOf`: "none" on the thread or its channel silences both.
@@ -708,7 +708,7 @@ impl Chat {
 
     /// `createDirect`: the direct channel with a seated agent, made when
     /// there is none.
-    pub async fn create_direct_async(&self, peer: &str) -> Result<String, ApiError> {
+    pub async fn create_direct(&self, peer: &str) -> Result<String, ApiError> {
         {
             let model = self.model();
             if model.participant(peer).is_some_and(|p| p.kind == "agent")
@@ -743,12 +743,12 @@ impl Chat {
             wtx.add_member(&id, peer, "manual", 0).await?;
             wtx.commit().await?;
         }
-        self.publish_channel_async(&inner.model, &id).await?;
+        self.publish_channel(&inner.model, &id).await?;
         Ok(id)
     }
 
     /// Creates or retrieves a direct channel between two participants (Human <-> Human or Human <-> Agent).
-    pub async fn create_direct_between_async(&self, from: &ParticipantId, peer: &ParticipantId) -> Result<String, ApiError> {
+    pub async fn create_direct_between(&self, from: &ParticipantId, peer: &ParticipantId) -> Result<String, ApiError> {
         let from_id = from.to_string();
         let peer_id = peer.to_string();
         if from_id == peer_id {
@@ -777,15 +777,15 @@ impl Chat {
             wtx.add_member(&id, &peer_id, "manual", 0).await?;
             wtx.commit().await?;
         }
-        self.publish_channel_async(&inner.model, &id).await?;
+        self.publish_channel(&inner.model, &id).await?;
         Ok(id)
     }
 
-    pub async fn mark_unread_async(&self, channel: &str, number: i64) -> Result<(), ApiError> {
-        self.mark_unread_as_async(&ParticipantId::local_user(), channel, number).await
+    pub async fn mark_unread(&self, channel: &str, number: i64) -> Result<(), ApiError> {
+        self.mark_unread_as(&ParticipantId::local_user(), channel, number).await
     }
 
-    pub async fn mark_unread_as_async(&self, who: &ParticipantId, channel: &str, number: i64) -> Result<(), ApiError> {
+    pub async fn mark_unread_as(&self, who: &ParticipantId, channel: &str, number: i64) -> Result<(), ApiError> {
         let mut inner = self.locked().await;
         if inner.model.channel(channel).is_none() {
             return Err(no_channel(channel));
@@ -801,8 +801,8 @@ impl Chat {
             wtx.model.read_back(&who_id, channel, upto);
             wtx.commit().await?;
         }
-        self.publish_channel_async(&inner.model, channel).await?;
-        self.publish_user_mentions_async(&inner.model).await
+        self.publish_channel(&inner.model, channel).await?;
+        self.publish_user_mentions(&inner.model).await
     }
 
     pub async fn make_default_async(&self, id: &str) -> Result<(), ApiError> {
@@ -822,8 +822,8 @@ impl Chat {
             wtx.model.default_moved(&was, id);
             wtx.commit().await?;
         }
-        self.publish_channel_async(&inner.model, &was).await?;
-        self.publish_channel_async(&inner.model, id).await
+        self.publish_channel(&inner.model, &was).await?;
+        self.publish_channel(&inner.model, id).await
     }
 
     /// `follow`: what changed in a channel after revision `after`, then each

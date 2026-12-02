@@ -23,14 +23,14 @@ impl Chat {
             home: None,
         })
         .await?;
-        self.create_direct_async(&agent.id).await.map(|_| ())
+        self.create_direct(&agent.id).await.map(|_| ())
     }
 
     /// Creates or retrieves the direct channel with a resolved agent profile.
-    pub async fn direct_with_agent_async(&self, agent: &Agent, is_orchestrator: bool) -> Result<String, ApiError> {
+    pub async fn direct_with_agent(&self, agent: &Agent, is_orchestrator: bool) -> Result<String, ApiError> {
         if is_orchestrator {
             self.seat_orchestrator_async(agent).await?;
-            return self.create_direct_async(&agent.id).await;
+            return self.create_direct(&agent.id).await;
         }
         let seat = agent_seat_id(&agent.id);
         self.seat_async(&Seat {
@@ -40,7 +40,7 @@ impl Chat {
             home: None,
         })
         .await?;
-        self.create_direct_async(&seat).await
+        self.create_direct(&seat).await
     }
 
     /// Handles `channel.message.send` with optional station selection and async block quoting.
@@ -111,7 +111,7 @@ impl Chat {
 
     pub async fn handle_message_update(&self, req: <ops::ChannelMessageUpdate as Op>::Input) -> Result<ChatMessage, ApiError> {
         let who = req.from.unwrap_or_else(ParticipantId::local_user);
-        self.edit_as_async(&who, &req.id, &req.text, req.attachments.as_deref()).await
+        self.edit_as(&who, &req.id, &req.text, req.attachments.as_deref()).await
     }
 
     pub async fn handle_message_delete(&self, req: <ops::ChannelMessageDelete as Op>::Input) -> Result<(), ApiError> {
@@ -144,35 +144,35 @@ impl Chat {
     }
 
     pub async fn handle_archive_set(&self, req: <ops::ChannelArchiveSet as Op>::Input) -> Result<(), ApiError> {
-        self.archive_async(&req.id, req.on).await
+        self.archive(&req.id, req.on).await
     }
 
     pub async fn handle_delete(&self, req: <ops::ChannelDelete as Op>::Input) -> Result<(), ApiError> {
-        self.remove_channel_async(&req.id).await
+        self.remove_channel(&req.id).await
     }
 
     pub async fn handle_preview_delete(&self, req: <ops::ChannelPreviewDelete as Op>::Input) -> Result<Preview, ApiError> {
-        self.preview_remove_channel_async(&req.id).await
+        self.preview_remove_channel(&req.id).await
     }
 
     pub async fn handle_direct_create(&self, resolved: Option<(&Agent, bool)>, reference: &str, from: Option<ParticipantId>) -> Result<String, ApiError> {
         if let Some(peer) = ParticipantId::parse(reference).filter(ParticipantId::is_human) {
             let initiator = from.unwrap_or_else(ParticipantId::local_user);
-            return self.create_direct_between_async(&initiator, &peer).await;
+            return self.create_direct_between(&initiator, &peer).await;
         }
         let Some((agent, is_orchestrator)) = resolved else {
             return Err(missing(t("server.channel.noProfileNamed", &[("key", reference.into())]), LookIn::Agent));
         };
-        self.direct_with_agent_async(agent, is_orchestrator).await
+        self.direct_with_agent(agent, is_orchestrator).await
     }
 
     pub async fn handle_notify_set(&self, req: <ops::ChannelNotifySet as Op>::Input) -> Result<(), ApiError> {
-        self.set_notify_async(&req.id, req.notify).await
+        self.set_notify(&req.id, req.notify).await
     }
 
     pub async fn handle_mark_unread(&self, req: <ops::ChannelMarkUnread as Op>::Input) -> Result<(), ApiError> {
         let who = req.from.unwrap_or_else(ParticipantId::local_user);
-        self.mark_unread_as_async(&who, &req.id, req.number).await
+        self.mark_unread_as(&who, &req.id, req.number).await
     }
 
     pub async fn handle_list(&self) -> Result<Vec<Channel>, ApiError> {

@@ -72,7 +72,7 @@ pub fn activity_of(log: &str, day_of: impl Fn(i64) -> String) -> (Vec<DayCount>,
 }
 
 impl Repo {
-    pub async fn languages_async(&self, name: &str) -> Result<Option<RepoLanguages>, ApiError> {
+    pub async fn languages(&self, name: &str) -> Result<Option<RepoLanguages>, ApiError> {
         let Some(p) = self.find_async(name).await else { return Ok(None) };
         let path = p.path;
         let stats = try_blocking(
@@ -97,7 +97,7 @@ impl Repo {
         }))
     }
 
-    pub async fn activity_async(&self, name: &str) -> Option<RepoActivity> {
+    pub async fn activity(&self, name: &str) -> Option<RepoActivity> {
         let p = self.find_async(name).await?;
         let at = now();
         let mut out = RepoActivity {
@@ -126,21 +126,21 @@ impl Repo {
 
     /// The user's commits per repository under the root and mounted external repositories.
     pub async fn contributions_async(&self, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
-        let mut dirs = repo_dirs_async(self.root(), 3).await;
+        let mut dirs = repo_dirs(self.root(), 3).await;
         for folder in self.list_async().await {
             if folder.git {
                 dirs.push(folder.path);
             }
         }
-        contributions_for_dirs_async(dirs, extra).await
+        contributions_for_dirs(dirs, extra).await
     }
 
     pub async fn languages_endpoint_async(&self, id: &str) -> Result<RepoLanguages, ApiError> {
-        self.languages_async(id).await?.ok_or_else(|| repo_ref(id))
+        self.languages(id).await?.ok_or_else(|| repo_ref(id))
     }
 
     pub async fn activity_endpoint_async(&self, id: &str) -> Result<RepoActivity, ApiError> {
-        self.activity_async(id).await.ok_or_else(|| repo_ref(id))
+        self.activity(id).await.ok_or_else(|| repo_ref(id))
     }
 
     /// `repo.template.list`: detected stack, recent issue titles, and filled template catalog.
@@ -206,7 +206,7 @@ impl Repo {
 }
 
 /// Finds git repositories under `dir` up to `depth` folders deep without descending into a repo.
-async fn repo_dirs_async(root: &Path, max_depth: usize) -> Vec<PathBuf> {
+async fn repo_dirs(root: &Path, max_depth: usize) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut visited = HashSet::new();
     let mut stack = vec![(root.to_path_buf(), max_depth)];
@@ -249,8 +249,8 @@ fn global_email() -> String {
 /// Counts the user's commits in each repository under `root`
 /// (matching global `user.email`, repo `user.email`, and `extra`).
 pub async fn contributions_of_async(root: PathBuf, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
-    let dirs = repo_dirs_async(&root, 3).await;
-    contributions_for_dirs_async(dirs, extra).await
+    let dirs = repo_dirs(&root, 3).await;
+    contributions_for_dirs(dirs, extra).await
 }
 
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
@@ -265,7 +265,7 @@ fn fnv_write(hash: &mut u64, bytes: &[u8]) {
     }
 }
 
-async fn hash_metadata_async(hash: &mut u64, tag: &str, path: &Path) {
+async fn hash_metadata(hash: &mut u64, tag: &str, path: &Path) {
     fnv_write(hash, tag.as_bytes());
     fnv_write(hash, &[0]);
     match tokio::fs::metadata(path).await {
@@ -288,7 +288,7 @@ async fn hash_metadata_async(hash: &mut u64, tag: &str, path: &Path) {
     }
 }
 
-async fn hash_refs_tree_async(hash: &mut u64, root: PathBuf, max_depth: usize) {
+async fn hash_refs_tree(hash: &mut u64, root: PathBuf, max_depth: usize) {
     let mut stack = vec![(root, max_depth)];
     while let Some((dir, depth)) = stack.pop() {
         if depth == 0 {
@@ -307,7 +307,7 @@ async fn hash_refs_tree_async(hash: &mut u64, root: PathBuf, max_depth: usize) {
             let name = entry.file_name();
             let name_str = name.to_string_lossy();
             let path = entry.path();
-            hash_metadata_async(hash, &name_str, &path).await;
+            hash_metadata(hash, &name_str, &path).await;
             if entry.file_type().await.is_ok_and(|ft| ft.is_dir()) {
                 subdirs.push((path, depth - 1));
             }
@@ -318,13 +318,13 @@ async fn hash_refs_tree_async(hash: &mut u64, root: PathBuf, max_depth: usize) {
     }
 }
 
-async fn git_refs_fingerprint_async(common_dir: &Path) -> u64 {
+async fn git_refs_fingerprint(common_dir: &Path) -> u64 {
     let mut hash = FNV_OFFSET_BASIS;
-    hash_metadata_async(&mut hash, "HEAD", &common_dir.join("HEAD")).await;
-    hash_metadata_async(&mut hash, "packed-refs", &common_dir.join("packed-refs")).await;
-    hash_metadata_async(&mut hash, "config", &common_dir.join("config")).await;
-    hash_metadata_async(&mut hash, "reftable", &common_dir.join("reftable")).await;
-    hash_refs_tree_async(&mut hash, common_dir.join("refs"), MAX_REFS_DEPTH).await;
+    hash_metadata(&mut hash, "HEAD", &common_dir.join("HEAD")).await;
+    hash_metadata(&mut hash, "packed-refs", &common_dir.join("packed-refs")).await;
+    hash_metadata(&mut hash, "config", &common_dir.join("config")).await;
+    hash_metadata(&mut hash, "reftable", &common_dir.join("reftable")).await;
+    hash_refs_tree(&mut hash, common_dir.join("refs"), MAX_REFS_DEPTH).await;
     hash
 }
 
@@ -340,7 +340,7 @@ fn commit_count_cache() -> &'static Cache<PathBuf, CachedCommitCount> {
     CACHE.get_or_init(|| Cache::new(COMMIT_COUNT_CACHE_CAPACITY))
 }
 
-async fn contributions_for_dirs_async(dirs: Vec<PathBuf>, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
+async fn contributions_for_dirs(dirs: Vec<PathBuf>, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
     if dirs.is_empty() {
         return vec![];
     }
@@ -378,7 +378,7 @@ async fn contributions_for_dirs_async(dirs: Vec<PathBuf>, extra: Vec<String>) ->
         let extra_lower = extra_lower.clone();
         let email_key = email_key.clone();
         async move {
-            let fingerprint = git_refs_fingerprint_async(&common).await;
+            let fingerprint = git_refs_fingerprint(&common).await;
             let cached = commit_count_cache()
                 .get(&common)
                 .filter(|c| c.fingerprint == fingerprint && c.email_key == *email_key)

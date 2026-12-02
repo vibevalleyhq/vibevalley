@@ -110,14 +110,14 @@ impl Profile {
         self.fleet.refresh_async(id).await.ok_or_else(|| no_runtime(id))
     }
 
-    pub async fn runtime_setting_update_async(&self, id: &str, settings: RuntimeSettings) -> Result<RuntimeInfo, ApiError> {
+    pub async fn runtime_setting_update(&self, id: &str, settings: RuntimeSettings) -> Result<RuntimeInfo, ApiError> {
         let fleet = self.fleet.clone();
         let id_owned = id.to_string();
         fleet.update_async(&id_owned, settings).await?.ok_or_else(|| no_runtime(id))
     }
 
     pub async fn runtime_setting_update_input_async(&self, r: vibevalley_protocol::RuntimeSettingUpdateInput) -> Result<RuntimeInfo, ApiError> {
-        self.runtime_setting_update_async(
+        self.runtime_setting_update(
             &r.id,
             RuntimeSettings {
                 enabled: r.enabled,
@@ -141,7 +141,7 @@ impl Profile {
     }
 
     pub async fn agent_register_async(&self, input: AgentRegisterInput) -> Result<Agent, ApiError> {
-        self.store.register_external_async(input).await
+        self.store.register_external(input).await
     }
 
     pub async fn agent_delete_async(&self, id: &str) -> Result<(), ApiError> {
@@ -155,10 +155,10 @@ impl Profile {
     pub async fn agent_template_install_async(&self, id: &str, runtime: Option<&str>) -> Result<Agent, ApiError> {
         let override_cfg = self
             .store
-            .template_of_async(id)
+            .template_of(id)
             .await
             .and_then(|item| resolve_install_runtime(&self.fleet, &item, runtime));
-        self.store.install_template_with_runtime_async(id, override_cfg).await
+        self.store.install_template_with_runtime(id, override_cfg).await
     }
 
     pub async fn agent_template_update_async(&self, agent: &str) -> Result<Agent, ApiError> {
@@ -173,7 +173,7 @@ impl Profile {
         self.store.remove_template_async(id).await
     }
 
-    pub async fn agent_template_preview_delete_async(&self, id: &str) -> Result<Preview, ApiError> {
+    pub async fn agent_template_preview_delete(&self, id: &str) -> Result<Preview, ApiError> {
         self.store.preview_remove_template_async(id).await
     }
 
@@ -198,7 +198,7 @@ impl Profile {
         for a in agents {
             out.push(AgentValidation {
                 id: a.id.clone(),
-                problems: self.fleet.problems_of_async(a).await,
+                problems: self.fleet.problems_of(a).await,
             });
         }
         out

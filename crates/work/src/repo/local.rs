@@ -125,7 +125,7 @@ pub struct Repo {
     pub(super) cancel: CancellationToken,
 }
 
-async fn read_mounts_async(file: &Path) -> Vec<MountedRepo> {
+async fn read_mounts(file: &Path) -> Vec<MountedRepo> {
     let Ok(body) = tokio::fs::read_to_string(file).await else {
         return Vec::new();
     };
@@ -138,7 +138,7 @@ async fn read_mounts_async(file: &Path) -> Vec<MountedRepo> {
     parsed
 }
 
-async fn write_mounts_async(file: &Path, mounts: &[MountedRepo]) -> Result<(), ApiError> {
+async fn write_mounts(file: &Path, mounts: &[MountedRepo]) -> Result<(), ApiError> {
     let text = serde_json::to_string_pretty(mounts).unwrap_or_else(|_| "[]".to_string()) + "\n";
     vibevalley_kit::fs::write(file, text.as_bytes()).await.map_err(|e| refused(e.to_string()))
 }
@@ -200,7 +200,7 @@ impl Repo {
         let root = work_root.join("repos");
         tokio::fs::create_dir_all(&root).await?;
         let canon_root = tokio::fs::canonicalize(&root).await.unwrap_or_else(|_| root.clone());
-        let mounts = read_mounts_async(&root.join(MOUNTS_FILE)).await;
+        let mounts = read_mounts(&root.join(MOUNTS_FILE)).await;
         Ok(Arc::new(Repo {
             root,
             canon_root,
@@ -749,7 +749,7 @@ impl Repo {
             name: name.clone(),
             path: canon.clone(),
         });
-        write_mounts_async(&self.root.join(MOUNTS_FILE), &next).await?;
+        write_mounts(&self.root.join(MOUNTS_FILE), &next).await?;
         self.state.lock().mounts = next;
 
         let status = self.github_status();
@@ -776,7 +776,7 @@ impl Repo {
         let current = self.state.lock().mounts.clone();
         if current.iter().any(|m| m.name == id) {
             let next: Vec<MountedRepo> = current.into_iter().filter(|m| m.name != id).collect();
-            write_mounts_async(&self.root.join(MOUNTS_FILE), &next).await?;
+            write_mounts(&self.root.join(MOUNTS_FILE), &next).await?;
             {
                 let mut state = self.state.lock();
                 state.mounts = next;

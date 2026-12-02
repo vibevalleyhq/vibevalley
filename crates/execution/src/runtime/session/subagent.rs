@@ -185,7 +185,7 @@ vibevalley_kit::mirror_enum!(
     }
 );
 
-pub(super) async fn read_back_async<'a, F>(summary: &mut SessionSubagents, mut read: F, confirmed_at: impl Fn() -> i64) -> bool
+pub(super) async fn read_back<'a, F>(summary: &mut SessionSubagents, mut read: F, confirmed_at: impl Fn() -> i64) -> bool
 where
     F: for<'b> FnMut(&'b str, Option<&'b str>) -> vibevalley_oar::BoxFuture<'b, vibevalley_oar::Result<vibevalley_oar::SubagentSnapshot>>,
 {
@@ -249,7 +249,7 @@ mod tests {
         done.turn_id = Some("finished".into());
         done.status = Some(SubagentStatus::Errored);
         assert!(
-            read_back_async(
+            read_back(
                 &mut summary,
                 |id, turn| {
                     let id = id.to_owned();
