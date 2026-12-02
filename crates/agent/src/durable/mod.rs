@@ -18,7 +18,8 @@ pub use graph::{TaskGraph, TaskGraphNode};
 pub use rows::*;
 pub use scheduler::*;
 pub use storage::{
-    BoxFuture, DbTx, JsonlOptions, JsonlStorage, PruneReport, ReadAsyncOp, SeaOrmStorage, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp, WriteOutcome,
+    BoxFuture, CursorPage, DbTx, FilterExpr, FilterOp, FilterValue, JsonlOptions, JsonlStorage, MemoryStorage, OrderSpec, PruneReport, QuerySpec, ReadAsyncOp,
+    SeaOrmStorage, SortDir, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp, WriteOutcome,
 };
 pub use store::{Read, Store, Tx};
 pub use telemetry::{JsonlTelemetrySink, MemoryTelemetrySink, NoopTelemetrySink, TelemetryEvent, TelemetrySink, read_telemetry_jsonl};
@@ -63,6 +64,16 @@ pub fn now_ms() -> i64 {
     vibevalley_kit::time::now_ms()
 }
 
+/// Generates a monotonic, lexicographically time-ordered RFC 9562 UUID v7 identifier.
+pub fn new_id() -> String {
+    vibevalley_kit::id::new_v7()
+}
+
+/// Generates a prefixed monotonic UUID v7 identifier (`{prefix}_{uuid}`).
+pub fn new_prefixed_id(prefix: &str) -> String {
+    vibevalley_kit::id::new_v7_prefixed(prefix)
+}
+
 fn id() -> String {
-    uuid::Uuid::now_v7().to_string()
+    new_id()
 }

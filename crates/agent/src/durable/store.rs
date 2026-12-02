@@ -10,10 +10,11 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::storage::{
-    BoxFuture, DbTx, JsonlOptions, JsonlStorage, PruneReport, ReadAsyncOp, SeaOrmStorage, StorageBackend, StorageRead, StorageWrite, WriteAsyncOp, WriteOutcome,
+    BoxFuture, CursorPage, DbTx, JsonlOptions, JsonlStorage, MemoryStorage, PruneReport, QuerySpec, ReadAsyncOp, SeaOrmStorage, StorageBackend, StorageRead,
+    StorageWrite, WriteAsyncOp, WriteOutcome,
 };
 use super::telemetry::{NoopTelemetrySink, TelemetryEvent, TelemetrySink};
-use super::{CommitStats, Document, DocumentEvent, Error, Result};
+use super::{CommitStats, Conversation, Document, DocumentEvent, Entry, Error, Result, Signal, Submission, Task};
 
 pub struct Read<'a> {
     pub(crate) ops: &'a dyn StorageRead,
@@ -84,6 +85,14 @@ impl Store {
 
     pub async fn open_with_clock(path: Option<&Path>, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Result<Self> {
         Ok(Self::from_backend(Arc::new(SeaOrmStorage::open_sqlite_with_clock(path, clock).await?)))
+    }
+
+    pub fn memory() -> Self {
+        Self::from_backend(Arc::new(MemoryStorage::new()))
+    }
+
+    pub fn memory_with_clock(clock: impl Fn() -> i64 + Send + Sync + 'static) -> Self {
+        Self::from_backend(Arc::new(MemoryStorage::with_clock(clock)))
     }
 
     pub async fn sqlite_memory() -> Result<Self> {
@@ -365,6 +374,30 @@ impl Read<'_> {
 
     pub async fn documents_by_scope_async(&self, scope: &str, id: &str) -> Result<Vec<Document>> {
         self.ops.documents_by_scope_async(scope, id).await
+    }
+
+    pub async fn query_documents(&self, spec: &QuerySpec) -> Result<CursorPage<Document>> {
+        self.ops.query_documents(spec).await
+    }
+
+    pub async fn query_conversations(&self, spec: &QuerySpec) -> Result<CursorPage<Conversation>> {
+        self.ops.query_conversations(spec).await
+    }
+
+    pub async fn query_entries(&self, spec: &QuerySpec) -> Result<CursorPage<Entry>> {
+        self.ops.query_entries(spec).await
+    }
+
+    pub async fn query_submissions(&self, spec: &QuerySpec) -> Result<CursorPage<Submission>> {
+        self.ops.query_submissions(spec).await
+    }
+
+    pub async fn query_tasks(&self, spec: &QuerySpec) -> Result<CursorPage<Task>> {
+        self.ops.query_tasks(spec).await
+    }
+
+    pub async fn query_signals(&self, spec: &QuerySpec) -> Result<CursorPage<Signal>> {
+        self.ops.query_signals(spec).await
     }
 }
 

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Barrier, mpsc};
 use tokio::task::JoinSet;
 
-use super::{Compaction, Error, Result, Scheduler, Store, SubmissionStatus, Task, TaskStatus, Transition, WaitMode};
+use super::{Compaction, Error, QuerySpec, Result, Scheduler, SortDir, Store, SubmissionStatus, Task, TaskStatus, Transition, WaitMode};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -26,7 +26,297 @@ where
     test_atomic_rollback_and_concurrency(&make().await?).await?;
     test_submissions_and_settle_wakeup(&make().await?).await?;
     test_tasks_signals_and_scheduler(&make().await?).await?;
+    run_query_spec_conformance(&make().await?).await?;
     Ok(())
+}
+
+/// Verifies unified UUID v7 ID generation and `QuerySpec` / `CursorPage` filtering,
+/// deterministic sorting, cursor pagination, and error handling on any `Store` backend.
+pub async fn run_query_spec_conformance(store: &Store) -> Result<()> {
+    let before_ms = vibevalley_kit::time::now_ms();
+
+    let (conv_ids, task_ids, sub_ids, sig_ids) = store
+        .write_async(|tx| {
+            Box::pin(async move {
+                // 1. Auto-generated IDs must be strictly monotonic RFC 9562 UUID v7s.
+                let mut conv_ids = Vec::new();
+                for provider in ["deepseek-flash", "deepseek-pro", "deepseek-flash"] {
+                    let c = tx.create_conversation_async("", provider).await?;
+                    conv_ids.push(c.id);
+                }
+                let fork = tx.fork_conversation_async(&conv_ids[0], "", "owner-1", "", 0).await?;
+                conv_ids.push(fork.id);
+
+                // Entries for conv 0.
+                for idx in 1..=5 {
+                    let kind = if idx % 2 == 0 { "pi.assistant" } else { "pi.user" };
+                    tx.append_entry_async(&conv_ids[0], kind, &json!({ "idx": idx })).await?;
+                }
+
+                // Documents across scopes and kinds.
+                tx.put_document_async("conversation", &conv_ids[0], "alpha", &json!({ "n": 1 })).await?;
+                tx.put_document_async("conversation", &conv_ids[0], "beta", &json!({ "n": 2 })).await?;
+                tx.put_document_async("conversation", &conv_ids[1], "alpha", &json!({ "n": 3 })).await?;
+                tx.put_document_async("conversation", &conv_ids[0], "alpha", &json!({ "n": 4 })).await?;
+
+                // Tasks with intentional timestamp ties (same created_at_ms) and varied statuses/flags.
+                let mut task_ids = Vec::new();
+                let specs = [
+                    ("agent", TaskStatus::Pending, true, 1000_i64, "owner-a"),
+                    ("agent", TaskStatus::Running, false, 1000_i64, "owner-a"),
+                    ("tool", TaskStatus::Sleeping, false, 2000_i64, "owner-b"),
+                    ("agent", TaskStatus::Terminal, true, 2000_i64, "owner-a"),
+                    ("tool", TaskStatus::Pending, false, 3000_i64, "owner-b"),
+                ];
+                for (kind, status, is_model_task, created_at_ms, owner) in specs {
+                    let mut t = Task::new(kind, "run");
+                    t.id.clear(); // force store-side ID generation
+                    t.conversation_id = conv_ids[0].clone();
+                    t.owner_task_id = owner.into();
+                    t.status = status;
+                    t.is_model_task = is_model_task;
+                    t.created_at_ms = created_at_ms;
+                    let (saved, dup) = tx.create_task_async(t).await?;
+                    assert!(!dup);
+                    task_ids.push(saved.id);
+                }
+
+                // Submissions.
+                let mut sub_ids = Vec::new();
+                for i in 0..3 {
+                    let (sub, dup) = tx.submit_async(&conv_ids[0], &format!("req-{i}"), "prompt", &json!({ "i": i }), None).await?;
+                    assert!(!dup);
+                    if i == 1 {
+                        tx.set_submission_status_async(&sub.id, SubmissionStatus::Placed).await?;
+                    }
+                    sub_ids.push(sub.id);
+                }
+
+                // Signals (one consumed, two pending).
+                let mut sig_ids = Vec::new();
+                for i in 0..3 {
+                    let (sig, dup) = tx.send_signal_async(&task_ids[0], "wake", Some(&format!("k-{i}")), &json!({ "i": i })).await?;
+                    assert!(!dup);
+                    sig_ids.push(sig.id);
+                }
+                let consumed = tx.consume_first_signal_async(&task_ids[0], "wake").await?;
+                assert_eq!(consumed.as_ref().map(|s| s.id.as_str()), Some(sig_ids[0].as_str()));
+
+                Ok((conv_ids, task_ids, sub_ids, sig_ids))
+            })
+        })
+        .await?;
+
+    let after_ms = vibevalley_kit::time::now_ms();
+    for group in [&conv_ids, &task_ids, &sub_ids, &sig_ids] {
+        for pair in group.windows(2) {
+            assert!(pair[0] < pair[1], "expected strictly monotonic UUID v7s: {} < {}", pair[0], pair[1]);
+        }
+        for id in group {
+            assert_eq!(id.len(), 36);
+            assert_eq!(id, &id.to_ascii_lowercase());
+            let ts = vibevalley_kit::id::v7_timestamp_ms(id).expect("valid UUID v7 timestamp");
+            assert!(ts >= before_ms && ts <= after_ms, "timestamp {ts} not in [{before_ms}, {after_ms}]");
+        }
+    }
+
+    let c0 = conv_ids[0].clone();
+    let expected_task_ids = task_ids.clone();
+    let expected_sig_ids = sig_ids.clone();
+    let expected_sub_ids = sub_ids.clone();
+
+    store
+        .read_async(move |r| {
+            Box::pin(async move {
+                // 2. Filtering: eq, ne, in, bool, range.
+                let model_tasks = r
+                    .query_tasks(
+                        &QuerySpec::new()
+                            .where_eq("conversation_id", c0.as_str())
+                            .where_eq("is_model_task", true)
+                            .order_by("id", SortDir::Asc),
+                    )
+                    .await?;
+                assert!(!model_tasks.has_more);
+                assert_eq!(model_tasks.next_cursor, None);
+                assert_eq!(
+                    model_tasks.items.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+                    vec![expected_task_ids[0].as_str(), expected_task_ids[3].as_str()]
+                );
+
+                let in_statuses = r
+                    .query_tasks(
+                        &QuerySpec::new()
+                            .where_in("status", vec!["pending".to_owned(), "sleeping".to_owned()])
+                            .where_ne("owner_task_id", "owner-z")
+                            .order_by("created_at_ms", SortDir::Asc),
+                    )
+                    .await?;
+                assert_eq!(
+                    in_statuses.items.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+                    vec![expected_task_ids[0].as_str(), expected_task_ids[2].as_str(), expected_task_ids[4].as_str()]
+                );
+
+                // Empty IN list yields empty page on every backend.
+                let empty_in = r.query_tasks(&QuerySpec::new().where_in("status", Vec::<String>::new())).await?;
+                assert!(empty_in.items.is_empty());
+                assert!(!empty_in.has_more);
+
+                // 3. Multi-column cursor pagination with timestamp ties (created_at_ms DESC, id DESC).
+                let mut collected_desc = Vec::new();
+                let mut cursor: Option<String> = None;
+                loop {
+                    let mut spec = QuerySpec::new()
+                        .where_eq("conversation_id", c0.as_str())
+                        .order_by("created_at_ms", SortDir::Desc)
+                        .limit(2);
+                    if let Some(c) = cursor.take() {
+                        spec = spec.cursor(c);
+                    }
+                    let page = r.query_tasks(&spec).await?;
+                    collected_desc.extend(page.items.into_iter().map(|t| t.id));
+                    if !page.has_more {
+                        assert_eq!(page.next_cursor, None);
+                        break;
+                    }
+                    cursor = page.next_cursor;
+                    assert!(cursor.is_some());
+                }
+                assert_eq!(
+                    collected_desc,
+                    vec![
+                        expected_task_ids[4].clone(),
+                        expected_task_ids[3].clone(),
+                        expected_task_ids[2].clone(),
+                        expected_task_ids[1].clone(),
+                        expected_task_ids[0].clone(),
+                    ]
+                );
+
+                // 4. Single-column cursor pagination on id ASC (fast SQL keyset path).
+                let mut collected_asc = Vec::new();
+                let mut cursor: Option<String> = None;
+                loop {
+                    let mut spec = QuerySpec::new().order_by("id", SortDir::Asc).limit(2);
+                    if let Some(c) = cursor.take() {
+                        spec = spec.cursor(c);
+                    }
+                    let page = r.query_tasks(&spec).await?;
+                    collected_asc.extend(page.items.into_iter().map(|t| t.id));
+                    if !page.has_more {
+                        assert_eq!(page.next_cursor, None);
+                        break;
+                    }
+                    cursor = page.next_cursor;
+                }
+                assert_eq!(collected_asc, expected_task_ids);
+
+                // 5. limit(0) and offset (with and without limit).
+                let zero = r.query_tasks(&QuerySpec::new().limit(0)).await?;
+                assert!(zero.items.is_empty());
+                assert!(zero.has_more);
+                assert_eq!(zero.next_cursor, None);
+
+                let offset_only = r.query_tasks(&QuerySpec::new().order_by("id", SortDir::Asc).offset(3)).await?;
+                assert_eq!(
+                    offset_only.items.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+                    vec![expected_task_ids[3].as_str(), expected_task_ids[4].as_str()]
+                );
+
+                // 6. Entries, documents, submissions, signals, and conversations queries.
+                let entry_page = r
+                    .query_entries(
+                        &QuerySpec::new()
+                            .where_eq("conversation_id", c0.as_str())
+                            .where_eq("kind", "pi.user")
+                            .order_by("seq", SortDir::Desc)
+                            .limit(2),
+                    )
+                    .await?;
+                assert_eq!(entry_page.items.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![5, 3]);
+                assert!(entry_page.has_more);
+                let entry_page_2 = r
+                    .query_entries(
+                        &QuerySpec::new()
+                            .where_eq("conversation_id", c0.as_str())
+                            .where_eq("kind", "pi.user")
+                            .order_by("seq", SortDir::Desc)
+                            .limit(2)
+                            .cursor(entry_page.next_cursor.expect("entry cursor")),
+                    )
+                    .await?;
+                assert_eq!(entry_page_2.items.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![1]);
+                assert!(!entry_page_2.has_more);
+
+                let docs = r
+                    .query_documents(
+                        &QuerySpec::new()
+                            .where_eq("scope_kind", "conversation")
+                            .where_gte("rev", 2_i64)
+                            .order_by("rev", SortDir::Desc),
+                    )
+                    .await?;
+                assert_eq!(docs.items.len(), 1);
+                assert_eq!(docs.items[0].doc_kind, "alpha");
+                assert_eq!(docs.items[0].rev, 2);
+
+                let placed_subs = r
+                    .query_submissions(&QuerySpec::new().where_eq("status", SubmissionStatus::Placed.as_str()))
+                    .await?;
+                assert_eq!(
+                    placed_subs.items.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+                    vec![expected_sub_ids[1].as_str()]
+                );
+
+                let pending_sigs = r
+                    .query_signals(
+                        &QuerySpec::new()
+                            .where_eq("task_id", expected_task_ids[0].as_str())
+                            .where_eq("consumed", false)
+                            .order_by("insert_seq", SortDir::Asc)
+                            .limit(1),
+                    )
+                    .await?;
+                assert_eq!(
+                    pending_sigs.items.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+                    vec![expected_sig_ids[1].as_str()]
+                );
+                assert!(pending_sigs.has_more);
+                let pending_sigs_2 = r
+                    .query_signals(
+                        &QuerySpec::new()
+                            .where_eq("task_id", expected_task_ids[0].as_str())
+                            .where_eq("consumed", false)
+                            .order_by("insert_seq", SortDir::Asc)
+                            .limit(1)
+                            .cursor(pending_sigs.next_cursor.expect("signal cursor")),
+                    )
+                    .await?;
+                assert_eq!(
+                    pending_sigs_2.items.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+                    vec![expected_sig_ids[2].as_str()]
+                );
+                assert!(!pending_sigs_2.has_more);
+
+                let flash_convs = r
+                    .query_conversations(&QuerySpec::new().where_eq("provider_affinity", "deepseek-flash").order_by("id", SortDir::Asc))
+                    .await?;
+                assert_eq!(flash_convs.items.len(), 3);
+
+                // 7. Validation errors are identical across all backends.
+                assert!(r.query_tasks(&QuerySpec::new().where_eq("nonexistent_col", "x")).await.is_err());
+                assert!(r.query_tasks(&QuerySpec::new().order_by("id", SortDir::Asc).cursor("not-json")).await.is_err());
+                assert!(
+                    r.query_tasks(&QuerySpec::new().order_by("created_at_ms", SortDir::Asc).cursor("[\"only-one\"]"))
+                        .await
+                        .is_err()
+                );
+                Ok(())
+            })
+        })
+        .await?;
+
+    store.close().await
 }
 
 pub async fn run_reopen_conformance<F, Fut>(mut open: F) -> Result<()>
@@ -520,4 +810,94 @@ async fn test_tasks_signals_and_scheduler(store: &Store) -> Result<()> {
 
     sched.close().await;
     store.close().await
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::tempdir;
+
+    use super::*;
+    use crate::durable::{JsonlOptions, new_id, new_prefixed_id};
+
+    #[derive(Clone, Copy, Debug)]
+    enum BackendKind {
+        Memory,
+        Jsonl,
+        SeaOrm,
+    }
+
+    async fn open_backend(kind: BackendKind, root: &std::path::Path, idx: usize) -> Result<Store> {
+        match kind {
+            BackendKind::Memory => Ok(Store::memory()),
+            BackendKind::Jsonl => Store::jsonl_with_options(
+                &root.join(format!("jsonl-{idx}")),
+                JsonlOptions {
+                    fsync: false,
+                    read_only: false,
+                },
+            ),
+            BackendKind::SeaOrm => Store::sqlite_memory().await,
+        }
+    }
+
+    #[tokio::test]
+    async fn unified_contract_suite_all_three_backends() -> Result<()> {
+        let tmp = tempdir().expect("tempdir");
+        for kind in [BackendKind::Memory, BackendKind::Jsonl, BackendKind::SeaOrm] {
+            let mut counter = 0usize;
+            let root = tmp.path().to_path_buf();
+            run_storage_conformance(|| {
+                let idx = counter;
+                counter += 1;
+                let root = root.clone();
+                async move { open_backend(kind, &root, idx).await }
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn unified_reopen_roundtrip_jsonl_and_sea_orm() -> Result<()> {
+        let tmp = tempdir().expect("tempdir");
+        let jsonl_dir = tmp.path().join("reopen-jsonl");
+        run_reopen_conformance(|| {
+            let dir = jsonl_dir.clone();
+            async move {
+                Store::jsonl_with_options(
+                    &dir,
+                    JsonlOptions {
+                        fsync: false,
+                        read_only: false,
+                    },
+                )
+            }
+        })
+        .await?;
+
+        let sqlite_path = tmp.path().join("reopen.sqlite");
+        run_reopen_conformance(|| {
+            let path = sqlite_path.clone();
+            async move { Store::open(&path).await }
+        })
+        .await?;
+        Ok(())
+    }
+
+    #[test]
+    fn durable_id_generation_uses_kit_uuid_v7() {
+        let before = vibevalley_kit::time::now_ms();
+        let mut prev = new_id();
+        for _ in 0..64 {
+            let next = new_id();
+            assert!(prev < next, "expected monotonic UUID v7: {prev} < {next}");
+            prev = next;
+        }
+        let prefixed = new_prefixed_id("run");
+        let after = vibevalley_kit::time::now_ms();
+
+        assert!(prefixed.starts_with("run_"));
+        let ts = vibevalley_kit::id::v7_timestamp_ms(&prefixed).expect("prefixed v7 timestamp");
+        assert!(ts >= before && ts <= after);
+    }
 }
