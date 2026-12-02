@@ -54,6 +54,15 @@ fn flags() -> Result<Flags, String> {
 }
 
 fn main() {
+    if let Some(raw) = vibevalley_protocol::env::var_trimmed("VIBEVALLEY_IO_WORKERS") {
+        match raw.parse::<usize>() {
+            Ok(workers) => vibevalley_kit::rt::configure_io_workers(workers),
+            Err(_) => {
+                eprintln!("vibevalley: invalid VIBEVALLEY_IO_WORKERS={raw:?} (expected positive integer)");
+                std::process::exit(2);
+            }
+        }
+    }
     let home = vibevalley_server::home::home();
     let verbose = vibevalley_protocol::env::var_flag("VIBEVALLEY_DEBUG");
     if let Err(why) = vibevalley_server::log::init(home.clone(), verbose) {

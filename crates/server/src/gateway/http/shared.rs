@@ -56,7 +56,30 @@ impl IntoResponse for HttpEnvelope {
                 .and_then(|c| StatusCode::from_u16(c.meta().status).ok())
                 .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
         };
-        let body = serde_json::to_vec(&self.0).unwrap_or_default();
+        let wire = if status.is_server_error() {
+            tracing::error!(
+                biz_code = self.0.biz_code,
+                status = status.as_u16(),
+                message = %self.0.message,
+                detail = ?self.0.error,
+                "redacting internal server error on HTTP gateway"
+            );
+            let safe_msg = if status == StatusCode::SERVICE_UNAVAILABLE {
+                "service unavailable"
+            } else {
+                "internal server error"
+            };
+            Envelope {
+                biz_code: self.0.biz_code,
+                message: safe_msg.to_owned(),
+                data: None,
+                error: None,
+                trace_id: self.0.trace_id,
+            }
+        } else {
+            self.0
+        };
+        let body = serde_json::to_vec(&wire).unwrap_or_default();
         (status, [("content-type", "application/json; charset=utf-8")], body).into_response()
     }
 }
@@ -227,5 +250,45 @@ pub(super) async fn serve_file_range(headers: &HeaderMap, spec: FileRangeSpec<'_
                 Body::from_stream(stream),
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vibevalley_kit::web::body::to_bytes;
+
+    #[tokio::test]
+    async fn http_envelope_redacts_5xx_internal_details_and_preserves_4xx() {
+        let internal = ApiError::new(BizCode::InternalError, "sqlite error at /Users/secret/server.db").with_next(vec![vibevalley_protocol::Next {
+            say: "internal hint".into(),
+            run: None,
+        }]);
+        let resp = HttpEnvelope(Envelope::failure(&internal)).into_response();
+        assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(resp.into_body(), 4096).await.unwrap();
+        let wire: Envelope = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(wire.biz_code, BizCode::InternalError.code());
+        assert_eq!(wire.message, "internal server error");
+        assert!(wire.error.is_none());
+
+        let unavail = ApiError::new(BizCode::ServiceUnavailable, "upstream panic: token=sk-123");
+        let resp503 = HttpEnvelope(Envelope::failure(&unavail)).into_response();
+        assert_eq!(resp503.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let bytes503 = to_bytes(resp503.into_body(), 4096).await.unwrap();
+        let wire503: Envelope = serde_json::from_slice(&bytes503).unwrap();
+        assert_eq!(wire503.message, "service unavailable");
+        assert!(wire503.error.is_none());
+
+        let bad_req = ApiError::new(BizCode::InvalidInput, "title is required").with_next(vec![vibevalley_protocol::Next {
+            say: "provide a non-empty title".into(),
+            run: None,
+        }]);
+        let resp400 = HttpEnvelope(Envelope::failure(&bad_req)).into_response();
+        assert_eq!(resp400.status(), StatusCode::BAD_REQUEST);
+        let bytes400 = to_bytes(resp400.into_body(), 4096).await.unwrap();
+        let wire400: Envelope = serde_json::from_slice(&bytes400).unwrap();
+        assert_eq!(wire400.message, "title is required");
+        assert!(wire400.error.is_some());
     }
 }

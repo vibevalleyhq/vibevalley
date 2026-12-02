@@ -2,4 +2,4 @@
 
 mod runtime;
 
-pub use runtime::{block_on, current_or_global_handle, handle, on_runtime, spawn};
+pub use runtime::{block_on, configure_io_workers, current_or_global_handle, handle, on_runtime, spawn};
