@@ -652,7 +652,7 @@ impl IssueChat {
             text = format!("{text}\n\n{}", wake_input(&earlier_lines));
         }
         let from_user = c.row.sender_kind == "user";
-        let tell_res = self.board.tell_thread_message_async(issue_id, &text, &delivery.message_id, from_user).await;
+        let tell_res = self.board.tell_thread_message(issue_id, &text, &delivery.message_id, from_user).await;
         match tell_res {
             Ok(()) => {
                 if let Err(err) = self.channel.settle_delivery_async(delivery.id, true).await {
@@ -723,7 +723,7 @@ impl IssueChat {
             return;
         }
         let body = wake_input(&lines);
-        let tell_res = self.board.tell_thread_message_async(issue_id, &body, &delivery.message_id, from_user).await;
+        let tell_res = self.board.tell_thread_message(issue_id, &body, &delivery.message_id, from_user).await;
         match tell_res {
             Ok(()) => {
                 for (did, _) in &settled_ids {
