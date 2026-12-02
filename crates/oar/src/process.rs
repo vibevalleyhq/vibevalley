@@ -14,12 +14,12 @@ use std::time::Duration;
 use nix::errno::Errno;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use parking_lot::Mutex;
 use serde_json::json;
 use tempfile::{Builder, TempDir};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{Mutex as AsyncMutex, Notify, oneshot, watch};
+use vibevalley_kit::sync::Mutex;
 
 use crate::core::SessionCore;
 use crate::{AgentError, EventKind, Installation, Result, SessionOptions, StopReason, Usage};
@@ -328,8 +328,8 @@ pub async fn run_output_with_timeout(mut command: Command, timeout: Duration, ma
         .kill_on_drop(true);
     let mut child = command.spawn()?;
     let pid = child.id().unwrap_or(0);
-    let stdout_task = child.stdout.take().map(|out| tokio::spawn(read_pipe_bounded(out, max_bytes)));
-    let stderr_task = child.stderr.take().map(|err| tokio::spawn(read_pipe_bounded(err, max_bytes)));
+    let stdout_task = child.stdout.take().map(|out| vibevalley_kit::task::spawn(read_pipe_bounded(out, max_bytes)));
+    let stderr_task = child.stderr.take().map(|err| vibevalley_kit::task::spawn(read_pipe_bounded(err, max_bytes)));
 
     let deadline = tokio::time::Instant::now() + timeout;
     match tokio::time::timeout_at(deadline, child.wait()).await {

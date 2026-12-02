@@ -574,7 +574,7 @@ fn regression_a_stale_approval_cannot_grant_the_next_call_over_http() {
     let http = vibevalley_server::gateway::http::serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
     let channel = ask_to_create_issue(&started);
     let request = |path: &str, input: Value| -> Envelope {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        vibevalley_kit::net::install_default_tls();
         let url = format!("{}/api/v1/{path}", http.url());
         let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
         client

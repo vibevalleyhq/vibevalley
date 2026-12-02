@@ -1,12 +1,12 @@
 use std::sync::{Arc, Weak};
 
-use arc_swap::{ArcSwap, Guard as SnapshotGuard};
-use parking_lot::RwLock;
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard, broadcast};
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, internal, missing};
 use vibevalley_core::links::extract_markdown_links;
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::RwLock;
+use vibevalley_kit::sync::{Snapshot, SnapshotGuard};
 use vibevalley_protocol::{
     ApiError, ChatMessage, DEFAULT_ORCHESTRATOR, Embed, EntityKind, EntityRef, NoteLinkRef, ParticipantId, RelationKind, SubjectKind, UserMention,
 };
@@ -36,7 +36,7 @@ pub struct Chat {
     /// Lock-free atomic snapshot of the committed in-memory [`ChatModel`],
     /// used by read-only queries alongside [`ChannelHost`]
     /// without contending on `inner`.
-    pub(super) snapshot: Arc<ArcSwap<ChatModel>>,
+    pub(super) snapshot: Arc<Snapshot<ChatModel>>,
     /// Write-side async lock serializing transactions and protecting `reach`.
     inner: AsyncMutex<Inner>,
     /// Idempotency gate for `channel.thread.create` (`request_key`).
@@ -73,7 +73,7 @@ impl Chat {
         let system_links = host.list_primary_thread_links_async().await?;
         let mut model = ChatModel::default();
         model.load(host.all_channels_async().await?, host.participants_async().await?, system_links);
-        let snapshot = Arc::new(ArcSwap::from_pointee(model.clone()));
+        let snapshot = Arc::new(Snapshot::new(model.clone()));
         let (events, _events_rx) = broadcast::channel(CHANNEL_EVENT_CAPACITY);
         let (removals, _removals_rx) = broadcast::channel(CHANNEL_EVENT_CAPACITY);
         let (message_events, _message_events_rx) = broadcast::channel(CHANNEL_EVENT_CAPACITY);
@@ -193,7 +193,7 @@ impl Chat {
         self.inner.lock().await
     }
 
-    pub(super) fn model(&self) -> SnapshotGuard<Arc<ChatModel>> {
+    pub(super) fn model(&self) -> SnapshotGuard<ChatModel> {
         self.snapshot.load()
     }
 

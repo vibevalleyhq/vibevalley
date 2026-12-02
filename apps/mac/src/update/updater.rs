@@ -3,8 +3,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use gpui::App;
-use parking_lot::Mutex;
 use tokio::sync::watch;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::UpdateState;
 
 use super::fetch::{self, EtagCache, FailureKind, UpdateError};
@@ -595,7 +595,7 @@ pub fn install(cx: &mut App) {
     let updater = updater().clone();
     let cancel = (updater.feed != Feed::Off).then(|| {
         let asking = updater.clone();
-        let cancel = tokio_util::sync::CancellationToken::new();
+        let cancel = vibevalley_kit::sync::CancellationToken::new();
         let task_cancel = cancel.clone();
         vibevalley_kit::rt::current_or_global_handle().spawn(async move {
             let mut interval = tokio::time::interval(EVERY);

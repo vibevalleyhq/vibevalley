@@ -55,7 +55,7 @@ fn git(cwd: &Path, args: &[&str]) -> String {
 }
 
 fn call(listener: &vibevalley_server::gateway::http::Listener, op: &str, input: Value) -> Value {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    vibevalley_kit::net::install_default_tls();
     let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
     let response = client
         .post(format!("{}/api/v1/{}", listener.url(), op.replace('.', "/")))
@@ -83,7 +83,7 @@ fn config(home: &Path, model: Arc<Model>, clock: SharedClock) -> Config {
             McpServer::Http { name, url, headers } if name == "vibevalley" => Some((url, headers)),
             _ => None,
         }).ok_or("missing MCP door")?;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        vibevalley_kit::net::install_default_tls();
         let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().map_err(|e| e.to_string())?;
         let mut request = client.post(url);
         for (name, value) in headers { request = request.header(name, value); }

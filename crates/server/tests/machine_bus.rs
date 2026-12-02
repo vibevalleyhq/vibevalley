@@ -11,11 +11,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
-use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::http::header::AUTHORIZATION;
+use vibevalley_kit::ws::{WsError, WsFrame, WsStream};
 use vibevalley_machine::RuntimeRef as RtRuntimeRef;
 use vibevalley_oar::{ContentBlock, Event, EventKind, SessionOptions, StopReason, Usage};
 use vibevalley_protocol::{
@@ -24,8 +21,6 @@ use vibevalley_protocol::{
     SCOPE_REMOTE_MACHINE,
 };
 use vibevalley_server::gateway::http::serve;
-
-type WsStream = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
     let mut registry = vibevalley_oar::Registry::new();
@@ -44,7 +39,7 @@ fn start_server(dir: &std::path::Path) -> vibevalley_server::App {
 }
 
 fn http_client() -> vibevalley_kit::http::blocking::Client {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    vibevalley_kit::net::install_default_tls();
     vibevalley_kit::http::blocking::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(5))
@@ -82,39 +77,36 @@ fn ws_url(http_base: &str, query: Option<&str>) -> String {
 }
 
 async fn connect_ws(url: &str, bearer: Option<&str>) -> Result<WsStream, u16> {
-    let mut req = url.into_client_request().unwrap();
+    let mut builder = vibevalley_kit::ws::connect(url);
     if let Some(token) = bearer {
-        req.headers_mut().insert(AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+        builder = builder.bearer_token(&vibevalley_kit::core::Secret::new(token));
     }
-    match tokio_tungstenite::connect_async(req).await {
-        Ok((ws, resp)) => {
-            assert_eq!(resp.status(), 101);
-            Ok(ws)
-        }
-        Err(tokio_tungstenite::tungstenite::Error::Http(resp)) => Err(resp.status().as_u16()),
+    match builder.connect().await {
+        Ok(ws) => Ok(ws),
+        Err(WsError::Http { status, .. }) => Err(status),
         Err(err) => panic!("unexpected ws error for {url}: {err}"),
     }
 }
 
 async fn send_frame(ws: &mut WsStream, frame: &MachineWireFrame) {
     let raw = serde_json::to_string(frame).unwrap();
-    ws.send(Message::Text(raw.into())).await.unwrap();
+    ws.send_text(raw).await.unwrap();
 }
 
 async fn recv_frame(ws: &mut WsStream) -> MachineWireFrame {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let msg = tokio::time::timeout_at(deadline, ws.next())
+        let msg = tokio::time::timeout_at(deadline, ws.recv())
             .await
             .expect("timed out waiting for WS frame")
             .expect("WS stream closed unexpectedly")
             .expect("WS read error");
         match msg {
-            Message::Text(text) => return serde_json::from_str(&text).expect("valid MachineWireFrame"),
-            Message::Ping(payload) => {
-                let _ = ws.send(Message::Pong(payload)).await;
+            WsFrame::Text(text) => return serde_json::from_str(&text).expect("valid MachineWireFrame"),
+            WsFrame::Ping(payload) => {
+                let _ = ws.send_pong(payload).await;
             }
-            Message::Pong(_) => continue,
+            WsFrame::Pong(_) => continue,
             other => panic!("unexpected WS message: {other:?}"),
         }
     }
@@ -174,12 +166,12 @@ fn machine_ws_enforces_bearer_auth_and_machine_scope_on_loopback_and_remote() {
             );
             // Machine scope (`remote:runtime`) -> 101 upgrade via Bearer AND via ?token=
             let mut ws_header = connect_ws(&ws_url(&base, None), Some(&machine_token)).await.expect("bearer upgrade");
-            let _ = ws_header.close(None).await;
+            let _ = ws_header.close().await;
 
             let mut ws_query = connect_ws(&ws_url(&base, Some(&format!("token={machine_token}"))), None)
                 .await
                 .expect("query token upgrade");
-            let _ = ws_query.close(None).await;
+            let _ = ws_query.close().await;
         }
     });
 
@@ -295,7 +287,7 @@ fn machine_hello_inventory_and_ephemeral_sandbox_disconnect_project_into_slices(
         .await;
 
         // 3. Disconnect ephemeral sandbox -> emitted `MachineRemoved` drops it completely.
-        let _ = sbx_ws.close(None).await;
+        let _ = sbx_ws.close().await;
         drop(sbx_ws);
         crate::support::wait_until_transition_async(started.ctx(), Duration::from_secs(3), "sbx-9 removed", || {
             let slice: vibevalley_protocol::SessionsSlice =
@@ -308,7 +300,7 @@ fn machine_hello_inventory_and_ephemeral_sandbox_disconnect_project_into_slices(
         assert!(!after_sbx.iter().any(|m| m.id == "sbx-9"));
 
         // 4. Disconnect persistent `gpu-1` -> stays listed with `Offline`.
-        let _ = gpu_ws.close(None).await;
+        let _ = gpu_ws.close().await;
         drop(gpu_ws);
         crate::support::wait_until_transition_async(started.ctx(), Duration::from_secs(3), "gpu-1 offline", || {
             let slice: vibevalley_protocol::SessionsSlice =
@@ -465,7 +457,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
         assert!(matches!(recv_frame(&mut ws).await, MachineWireFrame::MachinePong(_)));
 
         // 4. DROP WS connection while session is mid-turn!
-        let _ = ws.close(None).await;
+        let _ = ws.close().await;
         drop(ws);
 
         (open.session_id, mcp_token)
@@ -598,7 +590,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
             other => panic!("expected 403 mcp.response, got {other:?}"),
         }
 
-        let _ = ws2.close(None).await;
+        let _ = ws2.close().await;
     });
 
     // Wait for TurnFinished to settle the issue into InReview and verify NO duplicate `alpha-`!
@@ -698,7 +690,7 @@ fn remote_session_disconnect_reconnect_replays_losslessly_and_skips_local_worktr
                 .await;
             }
         }
-        let _ = ws3.close(None).await;
+        let _ = ws3.close().await;
     });
     rt_thread.join().unwrap();
 
@@ -800,7 +792,7 @@ fn machine_attachment_fetch_and_system_wake_hook_work_end_to_end() {
         tokio::time::timeout(Duration::from_secs(2), wake_a.changed()).await.unwrap().unwrap();
         assert_eq!(*wake_a.borrow_and_update(), 2);
 
-        let _ = ws.close(None).await;
+        let _ = ws.close().await;
     });
 
     // Verify invalid `machine_id == "local"` is rejected with MachineWireError.
@@ -821,7 +813,7 @@ fn machine_attachment_fetch_and_system_wake_hook_work_end_to_end() {
             MachineWireFrame::MachineWireError(err) => assert_eq!(err.code, "invalid_machine_id"),
             other => panic!("expected invalid_machine_id error, got {other:?}"),
         }
-        let _ = ws.close(None).await;
+        let _ = ws.close().await;
     });
 
     // Clean shutdown with zero Arc cycles.

@@ -634,13 +634,15 @@ mod tests {
         assert_eq!(r.token_source, TokenSource::Env);
     }
 
-    async fn spawn_mock(router: vibevalley_kit::web::Router) -> (std::net::SocketAddr, tokio_util::sync::CancellationToken, tokio_util::sync::DropGuard) {
+    async fn spawn_mock(
+        router: vibevalley_kit::web::Router,
+    ) -> (std::net::SocketAddr, vibevalley_kit::sync::CancellationToken, vibevalley_kit::sync::DropGuard) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let cancel = tokio_util::sync::CancellationToken::new();
+        let cancel = vibevalley_kit::sync::CancellationToken::new();
         let guard = cancel.clone().drop_guard();
         let shutdown = cancel.clone();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let _ = vibevalley_kit::web::serve(listener, router)
                 .with_graceful_shutdown(shutdown.cancelled_owned())
                 .await;
@@ -655,7 +657,7 @@ mod tests {
         use vibevalley_kit::web::routing::get;
 
         let (auth_tx, auth_rx) = std::sync::mpsc::channel::<Option<String>>();
-        let stream_cancel = tokio_util::sync::CancellationToken::new();
+        let stream_cancel = vibevalley_kit::sync::CancellationToken::new();
         let stream_cancel_for_route = stream_cancel.clone();
         let router = vibevalley_kit::web::Router::new().route(
             "/events",
@@ -663,7 +665,7 @@ mod tests {
                 let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).map(ToString::to_string);
                 let _ = auth_tx.send(auth);
                 let cancel = stream_cancel_for_route.clone();
-                let stream = futures_util::stream::unfold((true, cancel), |(first, cancel)| async move {
+                let stream = vibevalley_kit::stream::unfold((true, cancel), |(first, cancel)| async move {
                     if first {
                         Some((Ok::<_, std::convert::Infallible>(Event::default().data("line-1\nline-2")), (false, cancel)))
                     } else {

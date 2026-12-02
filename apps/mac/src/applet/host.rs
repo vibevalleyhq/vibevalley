@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{HostOp, HostTitleBar, Note, host_ops};
 use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Envelope, Server, ServerExt as _, refusal};
 
@@ -194,7 +194,7 @@ async fn accept_loop(listener: UnixListener, cmd_tx: mpsc::UnboundedSender<HostC
         };
         let conn_id = next_conn_id;
         next_conn_id += 1;
-        tokio::spawn(run_connection(conn_id, stream, cmd_tx.clone(), cancel.clone()));
+        vibevalley_kit::task::spawn(run_connection(conn_id, stream, cmd_tx.clone(), cancel.clone()));
     }
 }
 
@@ -212,7 +212,7 @@ async fn run_connection(conn_id: u64, stream: UnixStream, cmd_tx: mpsc::Unbounde
     }
 
     let write_cancel = cancel.clone();
-    let writer = tokio::spawn(async move {
+    let writer = vibevalley_kit::task::spawn(async move {
         loop {
             let msg = tokio::select! {
                 biased;
@@ -875,7 +875,7 @@ mod tests {
             let listener = UnixListener::bind(&sock).unwrap();
             let cancel = CancellationToken::new();
             let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
-            let accept = tokio::spawn(accept_loop(listener, cmd_tx, cancel.clone()));
+            let accept = vibevalley_kit::task::spawn(accept_loop(listener, cmd_tx, cancel.clone()));
 
             let stream = UnixStream::connect(&sock).await.unwrap();
             let (r, mut w) = tokio::io::split(stream);

@@ -367,7 +367,7 @@ where
         "issue.watch" => sub!(IssueWatch),
         other => return Err(refusal(BizCode::RouteNotFound, format!("no subscription {other}"))),
     };
-    let stop = tokio_util::sync::CancellationToken::new();
+    let stop = vibevalley_kit::sync::CancellationToken::new();
     let id = gw.subs.next_id.fetch_add(1, Ordering::Relaxed);
     let (sink, rx) = crate::context::Sink::with_default_capacity(stop.clone());
     if let Err(err) = open_domain(domain_sub, sink).await {
@@ -395,7 +395,7 @@ pub(crate) async fn flush_and_subscribe_slice(ctx: Arc<crate::context::Context>,
 
 #[derive(Default)]
 pub(crate) struct SubscriptionRegistry {
-    pub(crate) active: parking_lot::Mutex<std::collections::HashMap<u64, tokio_util::sync::CancellationToken>>,
+    pub(crate) active: vibevalley_kit::sync::Mutex<std::collections::HashMap<u64, vibevalley_kit::sync::CancellationToken>>,
     pub(crate) next_id: std::sync::atomic::AtomicU64,
     pub(crate) count: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -403,7 +403,7 @@ pub(crate) struct SubscriptionRegistry {
 impl SubscriptionRegistry {
     pub(crate) fn with_counter(count: Arc<std::sync::atomic::AtomicUsize>) -> Self {
         Self {
-            active: parking_lot::Mutex::new(std::collections::HashMap::new()),
+            active: vibevalley_kit::sync::Mutex::new(std::collections::HashMap::new()),
             next_id: std::sync::atomic::AtomicU64::new(1),
             count,
         }

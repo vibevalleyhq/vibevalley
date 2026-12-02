@@ -5,14 +5,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::channel::for_user;
 use vibevalley_i18n::t;
 use vibevalley_kit::broadcast::subscribe_loop;
 use vibevalley_kit::schedule::ScheduledHandle;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     ApiError, BizCode, BoardSlice, ConnectorID, ConnectorStatus, Issue, IssueStageKind, Millis, Notify, Op, Outcome, Session, SessionPermissionDecision,
     SessionRespondPermissionInput, SliceKind, StuckReason, ops,

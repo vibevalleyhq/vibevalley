@@ -1,9 +1,9 @@
 use std::time::Duration;
 
 use tokio::sync::broadcast;
-use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
 use vibevalley_kit::queue::Sink;
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_oar::{ControlAction, ControlStatus};
 use vibevalley_protocol::{
     ApiError, BizCode, LiveEvent, Session, SessionChildTranscript, SessionChildTranscriptInput, SessionController, SessionEventListInput, SessionEventPage,

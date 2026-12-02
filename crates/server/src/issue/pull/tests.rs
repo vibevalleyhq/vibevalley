@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_oar::Registry;
 use vibevalley_protocol::{Deliverable, IssueCanceled, IssueStatus, Landing, PublishPlatform, PullRequestState};
 
@@ -354,7 +354,7 @@ async fn pull_background_poller_preserves_pull_poll_span_and_stops_on_runtime_sh
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fetch_snapshot_uses_github_rest_api_for_checks_and_errors_without_credentials() {
     use serde_json::json;
-    use tokio_util::sync::CancellationToken;
+    use vibevalley_kit::sync::CancellationToken;
     use vibevalley_kit::web::Json;
     use vibevalley_kit::web::routing::get;
 
@@ -399,7 +399,7 @@ async fn fetch_snapshot_uses_github_rest_api_for_checks_and_errors_without_crede
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
-    tokio::spawn(async move {
+    vibevalley_kit::task::spawn(async move {
         let _ = vibevalley_kit::web::serve(listener, router)
             .with_graceful_shutdown(cancel.cancelled_owned())
             .await;

@@ -91,7 +91,7 @@ fn callers_are_held_to_can() {
 fn a_new_slice_watcher_gets_current_snapshot_then_coalesced_updates_only_when_dirty() {
     let dir = tempfile::tempdir().unwrap();
     let started = app(dir.path());
-    let stop = tokio_util::sync::CancellationToken::new();
+    let stop = vibevalley_kit::sync::CancellationToken::new();
     let stopped = stop.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     let server = started.server();
@@ -227,7 +227,7 @@ fn regression_slow_workbench_skips_revisions_and_farm_slice_and_http_receive_ord
         }
     }
 
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    vibevalley_kit::net::install_default_tls();
     let dir = tempfile::tempdir().unwrap();
     let started = app(dir.path());
     let listener = vibevalley_server::gateway::http::serve(started.server(), "127.0.0.1:0".parse().unwrap()).unwrap();
@@ -247,7 +247,7 @@ fn regression_slow_workbench_skips_revisions_and_farm_slice_and_http_receive_ord
         }
     };
 
-    let farm_stop = tokio_util::sync::CancellationToken::new();
+    let farm_stop = vibevalley_kit::sync::CancellationToken::new();
     let farm_stopped = farm_stop.clone();
     let (farm_tx, farm_rx) = std::sync::mpsc::channel();
     let farm_server = started.server();

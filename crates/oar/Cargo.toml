@@ -17,7 +17,6 @@ futures-util = { workspace = true }
 jiff = { workspace = true }
 loom = { workspace = true, optional = true }
 nix = { workspace = true }
-parking_lot = { workspace = true }
 regex = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
@@ -26,7 +25,6 @@ sqlx = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
-tokio-util = { workspace = true }
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
 tracing = { workspace = true }
 uuid = { workspace = true }

@@ -12,7 +12,7 @@ vibevalley-core = { workspace = true }
 vibevalley-files = { workspace = true }
 vibevalley-git = { workspace = true }
 vibevalley-i18n = { workspace = true }
-vibevalley-kit = { workspace = true, features = ["net-client", "net-web"] }
+vibevalley-kit = { workspace = true, features = ["net-client", "net-web", "net-ws"] }
 vibevalley-protocol = { workspace = true, features = ["host"] }
 vibevalley-realtime = { workspace = true }
 vibevalley-rich = { workspace = true }
@@ -84,10 +84,7 @@ unicode-width = { workspace = true }
 uuid = { workspace = true }
 zip = { workspace = true }
 
-parking_lot = { workspace = true }
-rustls = { workspace = true }
 tokio = { workspace = true }
-tokio-tungstenite = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

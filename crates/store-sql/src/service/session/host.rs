@@ -3,11 +3,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use parking_lot::Mutex;
 use tokio::sync::broadcast;
 use vibevalley_core::events::OutboxEvent;
 use vibevalley_core::{LiveSessionOverlay, LiveSessionSnapshot, SliceMask};
 use vibevalley_execution::runtime::{AtomicTxHook, FinishTurnCommit, RuntimeBoxFuture, RuntimeHost, SessionsSliceSubscription};
+use vibevalley_kit::sync::Mutex;
 
 type SessionIssueBootstrap = (HashMap<String, String>, HashSet<String>);
 use vibevalley_kit::task::TaskGroup;

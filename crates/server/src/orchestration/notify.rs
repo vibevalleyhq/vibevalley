@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use parking_lot::Mutex;
 use vibevalley_core::cron::{Zone, given_zone};
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ApiError, ConnectorID, Issue, Millis, Notify, Session};
 
 use super::connector_digest::{PersonalEvent, format_personal_event, personal_event_for_issue};

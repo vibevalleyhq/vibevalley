@@ -8,7 +8,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio_util::sync::CancellationToken;
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_server::BoxFuture;
 use vibevalley_server::context::{Fetch, FetchError, Request, Response};
 
@@ -323,7 +323,7 @@ fn orchestrator_image_tool_requires_user_intent_and_posts_once_to_its_channel() 
     let backend = Backend::new("ok");
     let s = start(dir.path(), backend);
     let channel = s.test_internals().channel.default_channel();
-    let route = Arc::new(arc_swap::ArcSwap::from_pointee(Route {
+    let route = Arc::new(vibevalley_kit::sync::Snapshot::new(Route {
         agent: "orchestrator".into(),
         channel: channel.clone(),
         ..Route::default()
@@ -332,12 +332,12 @@ fn orchestrator_image_tool_requires_user_intent_and_posts_once_to_its_channel() 
     let tool = tools.iter().find(|t| t.spec().name == "media_image_create").unwrap();
     assert!(vibevalley_kit::rt::block_on(tool.execute(&request("asked"))).is_error);
     assert_eq!(ok(&s, "media.job.list", Value::Null), json!([]));
-    route.store(Arc::new(Route {
+    route.set(Route {
         agent: "orchestrator".into(),
         channel: channel.clone(),
         user: true,
         ..Route::default()
-    }));
+    });
     let result = vibevalley_kit::rt::block_on(tool.execute(&request("asked")));
     assert!(!result.is_error, "{}", result.text);
     let ready = wait(&s, "asked", "ready");

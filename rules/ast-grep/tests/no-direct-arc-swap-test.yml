@@ -1,0 +1,10 @@
+id: no-direct-arc-swap
+valid:
+  - |
+    use vibevalley_kit::sync::Snapshot;
+    fn make() { let _ = Snapshot::new(1); }
+invalid:
+  - |
+    use arc_swap::ArcSwap;
+  - |
+    fn make() { let _ = arc_swap::ArcSwap::from_pointee(1); }

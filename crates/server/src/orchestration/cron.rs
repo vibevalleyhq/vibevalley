@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ActorKind, ApiError, BizCode, Caller, Cron, CronRequest, CronWhen, IssueMandate, IssueStatus, Millis, NoticeLevel};
 
 use super::connector::ConnectorWorkflow;

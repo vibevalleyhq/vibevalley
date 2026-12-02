@@ -62,7 +62,7 @@ fn worker_profile(id: &str, name: &str, runtime: &str) -> Agent {
 }
 
 fn rpc(url: &str, token: &str, id: i64, method: &str, params: Value) -> Value {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
     let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
     client
@@ -231,7 +231,9 @@ impl Session for InteractiveSession {
         let action = self.action.clone();
         let inner = self.inner.clone();
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || action(&opts, &cwd, &report, &prompt, idx)).await.unwrap();
+            vibevalley_kit::task::spawn_blocking(move || action(&opts, &cwd, &report, &prompt, idx))
+                .await
+                .unwrap();
             inner.prompt_with(content, turn_opts).await
         })
     }

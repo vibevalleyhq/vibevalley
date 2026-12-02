@@ -18,7 +18,7 @@ use vibevalley_protocol::{ApiError, Attachment, AttachmentFile, AttachmentImport
 
 use super::backend::{LocalFsBackend, StorageBackend, StorageKind};
 use crate::context::{Context, internal};
-use crate::log::spawn_blocking_traced;
+use vibevalley_kit::task::spawn_blocking;
 
 /// Maximum uploaded attachment size (25 MB).
 pub use vibevalley_protocol::ATTACHMENT_MAX;
@@ -114,7 +114,7 @@ impl AttachmentStorage {
     /// Decodes a base64 upload, writes it to CAS, and records metadata.
     pub async fn attach_async(&self, upload: AttachmentUpload) -> Result<Attachment, ApiError> {
         let data = upload.data;
-        let (id, bytes) = spawn_blocking_traced(move || -> Result<(String, Vec<u8>), ApiError> {
+        let (id, bytes) = spawn_blocking(move || -> Result<(String, Vec<u8>), ApiError> {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(data.trim())
                 .map_err(|e| ApiError::new(BizCode::InvalidInput, format!("data: {e}")))?;
@@ -160,7 +160,7 @@ impl AttachmentStorage {
             return Err(refused(t("server.attachment.emptyFile", &[])));
         }
         let bytes_for_hash = bytes.clone();
-        let (id, size) = spawn_blocking_traced(move || -> (String, i64) {
+        let (id, size) = spawn_blocking(move || -> (String, i64) {
             let id = sha256_hex(&bytes_for_hash);
             (id, bytes_for_hash.len() as i64)
         })

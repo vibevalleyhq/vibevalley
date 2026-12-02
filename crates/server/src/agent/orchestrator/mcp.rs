@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use parking_lot::Mutex;
 use tokio::sync::OnceCell;
 use vibevalley_agent::Tool;
 use vibevalley_agent::resources::mcp::{McpConfig, McpHub, McpServerConfig};
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{Agent, MCPServer};
 
 #[derive(Default)]

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use parking_lot::RwLock;
+use vibevalley_kit::sync::RwLock;
 
 use crate::ai::types::Usage;
 

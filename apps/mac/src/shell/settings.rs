@@ -151,7 +151,7 @@ impl Shell {
                 self.overlays.island = Some(island);
                 let server = cx.global::<crate::hosted::BridgeHub>().0.server().clone();
 
-                let routes = std::sync::Arc::new(parking_lot::RwLock::new(std::collections::HashMap::<String, String>::new()));
+                let routes = std::sync::Arc::new(vibevalley_kit::sync::RwLock::new(std::collections::HashMap::<String, String>::new()));
                 let routes_for_click = routes.clone();
                 let (glance_tx, mut glance_rx) = tokio::sync::mpsc::unbounded_channel::<crate::island::Glance>();
 
@@ -202,7 +202,7 @@ impl Shell {
 
                     let emit = |state: &mut crate::island::IslandState,
                                 settings: &crate::island::IslandSettings,
-                                routes: &parking_lot::RwLock<std::collections::HashMap<String, String>>,
+                                routes: &vibevalley_kit::sync::RwLock<std::collections::HashMap<String, String>>,
                                 tx: &tokio::sync::mpsc::UnboundedSender<crate::island::Glance>| {
                         let glance = state.build_glance(settings);
                         *routes.write() = state.routes.clone();

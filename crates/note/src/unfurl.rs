@@ -5,15 +5,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::embed::{enrich_embed_from_html, parse_embed_url};
-use parking_lot::RwLock;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
-use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::{self, Cache};
 use vibevalley_kit::core::time::SharedClock;
 use vibevalley_kit::http::{Client as HttpClient, HttpError};
 use vibevalley_kit::net::outbound::{Fetch, Request, is_forbidden_ip, read_max, resolve_public_v4};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::RwLock;
 use vibevalley_protocol::{ApiError, BizCode, EmbedKind, EmbedMeta};
 
 const CACHE_CAPACITY: usize = 256;
@@ -391,7 +391,7 @@ async fn fetch_public_bytes(fetcher: &Arc<dyn Fetch>, start_url: &str, accept: &
         }
         let media_type = resp.media_type();
         let mut body = resp.body;
-        let Ok(bytes) = vibevalley_kit::trace::spawn_blocking_traced(move || read_max(&mut *body, MAX_BODY_BYTES))
+        let Ok(bytes) = vibevalley_kit::task::spawn_blocking(move || read_max(&mut *body, MAX_BODY_BYTES))
             .await
             .ok()
             .and_then(Result::ok)

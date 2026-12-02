@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
-use arc_swap::ArcSwap;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use vibevalley_kit::sync::Snapshot;
 use vibevalley_mcp::{ToolCallResult, ToolDef};
 use vibevalley_protocol::{Agent, Session};
 
@@ -388,7 +388,7 @@ impl Tool {
 pub struct Held {
     pub tool: Tool,
     pub tools: Arc<ToolRegistry>,
-    pub route: Arc<ArcSwap<Route>>,
+    pub route: Arc<Snapshot<Route>>,
 }
 
 impl vibevalley_agent::Tool for Held {
@@ -418,11 +418,11 @@ impl vibevalley_agent::Tool for Held {
     }
 }
 
-pub fn held(tools: &Arc<ToolRegistry>, route: &Arc<ArcSwap<Route>>) -> Vec<Box<dyn vibevalley_agent::Tool>> {
+pub fn held(tools: &Arc<ToolRegistry>, route: &Arc<Snapshot<Route>>) -> Vec<Box<dyn vibevalley_agent::Tool>> {
     held_for(tools, route, None)
 }
 
-pub fn held_for(tools: &Arc<ToolRegistry>, route: &Arc<ArcSwap<Route>>, agent: Option<&Agent>) -> Vec<Box<dyn vibevalley_agent::Tool>> {
+pub fn held_for(tools: &Arc<ToolRegistry>, route: &Arc<Snapshot<Route>>, agent: Option<&Agent>) -> Vec<Box<dyn vibevalley_agent::Tool>> {
     orchestrator()
         .into_iter()
         .filter(|t| toolset::allows(agent, &t.words.op, &t.words.name, toolset::Role::Orchestrator))

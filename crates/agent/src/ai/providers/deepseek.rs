@@ -170,7 +170,7 @@ mod tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut req_buf = vec![0u8; 4096];
             let _ = sock.read(&mut req_buf).await;

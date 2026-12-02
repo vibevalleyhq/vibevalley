@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use parking_lot::Mutex as SyncMutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use vibevalley_kit::sync::Mutex as SyncMutex;
 
 use super::live::DocKey;
 use super::{BoxFuture, StorageRead, StorageWrite};

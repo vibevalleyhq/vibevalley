@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot};
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     MachineHello, MachineInfo, MachineInputKind, MachinePlatform, MachineRuntimeSummary, MachineSessionAck, MachineSessionAttach, MachineSessionEvent,
     MachineSessionInput, MachineSessionOpen, MachineSessionOpened, MachineSessionRecord, MachineSessionRespond, MachineStatus, MachineWireError,

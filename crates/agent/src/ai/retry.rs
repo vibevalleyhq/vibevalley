@@ -87,7 +87,7 @@ mod tests {
 
         let handle = CancelHandle::new();
         let token = handle.token();
-        let sleeper = tokio::spawn(async move { sleep_interruptible(Duration::from_secs(60), &token).await });
+        let sleeper = vibevalley_kit::task::spawn(async move { sleep_interruptible(Duration::from_secs(60), &token).await });
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(5)).await;
         handle.cancel();

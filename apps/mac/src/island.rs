@@ -5,7 +5,7 @@ use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
+use vibevalley_kit::sync::CancellationToken;
 
 #[path = "island_glance.rs"]
 mod island_glance;
@@ -166,7 +166,7 @@ mod tests {
             let (stdin_tx, mut stdin_rx) = tokio::io::duplex(256);
             let (frames_tx, frames_rx) = watch::channel(None::<String>);
             let cancel = CancellationToken::new();
-            let writer = tokio::spawn(write_frames(stdin_tx, frames_rx, cancel.clone()));
+            let writer = vibevalley_kit::task::spawn(write_frames(stdin_tx, frames_rx, cancel.clone()));
             let _ = frames_tx.send(Some("first".into()));
             let _ = frames_tx.send(Some("final".into()));
             let mut line = String::new();
@@ -179,7 +179,7 @@ mod tests {
             let (mut stdout_tx, stdout_rx) = tokio::io::duplex(256);
             let (clicks_tx, mut clicks_rx) = tokio::sync::mpsc::channel(8);
             let cancel = CancellationToken::new();
-            let reader_task = tokio::spawn(read_clicks(stdout_rx, clicks_tx, cancel.clone()));
+            let reader_task = vibevalley_kit::task::spawn(read_clicks(stdout_rx, clicks_tx, cancel.clone()));
             stdout_tx.write_all(b"{\"open\":\"issue-42\"}\n").await.unwrap();
             stdout_tx.flush().await.unwrap();
             assert_eq!(clicks_rx.recv().await.unwrap(), "issue-42");

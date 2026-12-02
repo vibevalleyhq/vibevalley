@@ -26,7 +26,7 @@ fn ok(e: Envelope) -> Value {
 }
 
 fn rpc_no_auth(url: &str, id: i64, method: &str, params: Value) -> Value {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    vibevalley_kit::net::install_default_tls();
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
     let client = vibevalley_kit::http::blocking::Client::builder().no_proxy().build().unwrap();
     let res = client.post(url).json(&body).send().expect("POST /mcp");

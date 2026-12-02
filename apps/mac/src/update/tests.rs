@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::json;
 use tokio::net::TcpListener;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::body::Body;
 use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
@@ -24,7 +24,7 @@ async fn spawn_mock(router: Router) -> (SocketAddr, DropGuard) {
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
     let guard = cancel.clone().drop_guard();
-    tokio::spawn(async move {
+    vibevalley_kit::task::spawn(async move {
         let _ = vibevalley_kit::web::serve(listener, router)
             .with_graceful_shutdown(cancel.cancelled_owned())
             .await;
@@ -449,7 +449,7 @@ async fn swap_emits_installing_and_transitions_to_failed_install_if_staging_fail
     };
 
     let mut rx = updater.subscribe();
-    let watcher = tokio::spawn(async move {
+    let watcher = vibevalley_kit::task::spawn(async move {
         let mut seen = Vec::new();
         while rx.changed().await.is_ok() {
             let tag = json_of(&rx.borrow_and_update())["_tag"].as_str().unwrap_or_default().to_string();
@@ -608,9 +608,9 @@ async fn end_to_end_check_emits_verifying_stages_update_and_cleans_old_versions(
     );
 
     let mut rx = updater.subscribe();
-    let seen = Arc::new(parking_lot::Mutex::new(Vec::<String>::new()));
+    let seen = Arc::new(vibevalley_kit::sync::Mutex::new(Vec::<String>::new()));
     let seen_task = seen.clone();
-    let watcher = tokio::spawn(async move {
+    let watcher = vibevalley_kit::task::spawn(async move {
         while rx.changed().await.is_ok() {
             let tag = json_of(&rx.borrow_and_update())["_tag"].as_str().unwrap_or_default().to_string();
             let done = tag == "ready" || tag == "failed";

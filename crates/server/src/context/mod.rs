@@ -15,10 +15,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::SliceMask;
 use vibevalley_kit::Kit;
 use vibevalley_kit::core::time::SharedClock;
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::Millis;
 
 pub use api::{

@@ -12,8 +12,8 @@ pub use crate::queue::{Job, JobContext, KeyedLane, MemoryOutbox, OutboxDispatche
 pub use crate::schedule::{CronExpr, Schedule, ScheduledHandle, Ticker, Zone};
 #[cfg(any(feature = "storage-fs", feature = "storage-s3"))]
 pub use crate::storage::StorageBackend;
-pub use crate::sync::{FlightGroup, KeyLock, WakeGate};
-pub use crate::task::TaskGroup;
+pub use crate::sync::{CancellationToken, DropGuard, FlightGroup, KeyLock, Snapshot, WakeGate};
+pub use crate::task::{TaskGroup, spawn, spawn_blocking};
 pub use crate::time;
 #[cfg(feature = "net-web")]
 pub use crate::web;

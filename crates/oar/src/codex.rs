@@ -22,10 +22,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
+use vibevalley_kit::sync::Mutex;
 
 use crate::BoxFuture;
 use crate::core::{CoreSession, Driver, SessionCore, absolute, file_as_text, rejected, rejection};

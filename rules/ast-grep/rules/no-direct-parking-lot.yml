@@ -1,0 +1,15 @@
+id: no-direct-parking-lot
+language: Rust
+severity: error
+message: "Direct `parking_lot` usage is forbidden outside `crates/kit`; use `vibevalley_kit::sync::{Mutex, RwLock}` instead."
+note: "See docs/subsystems/kit.md for the unified `kit::sync` concurrency toolbox."
+files:
+  - "crates/**/*.rs"
+  - "apps/**/*.rs"
+ignores:
+  - "crates/kit/**"
+rule:
+  any:
+    - pattern: "use parking_lot::$$$;"
+    - pattern: "use parking_lot;"
+    - pattern: "parking_lot::$$$"

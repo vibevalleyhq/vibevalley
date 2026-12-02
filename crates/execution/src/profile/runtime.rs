@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use parking_lot::Mutex;
-use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_machine::{MachineRegistry, MachineStatus as RtMachineStatus};
 use vibevalley_oar::mcp_install::HostMcpTransport;
 use vibevalley_oar::{HostMcpServer, Registry, Runtime};

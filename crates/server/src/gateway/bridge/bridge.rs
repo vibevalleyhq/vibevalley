@@ -3,11 +3,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, Semaphore, broadcast};
-use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::{CancellationToken, DropGuard};
 
 use crate::context::SliceSubscription;
 use crate::gateway::bridge::{
@@ -886,7 +886,7 @@ mod tests {
             }
             let rec = Arc::new(Recorder::default());
             let cancel = CancellationToken::new();
-            let task = tokio::spawn(pump_live_broadcast(rx, rec.clone(), cancel.clone()));
+            let task = vibevalley_kit::task::spawn(pump_live_broadcast(rx, rec.clone(), cancel.clone()));
 
             tokio::time::timeout(Duration::from_secs(2), async {
                 loop {
@@ -931,7 +931,7 @@ mod tests {
                 outlet: rec.clone(),
                 event_name: "frame:slice:board".into(),
             };
-            let task = tokio::spawn(pump_slice_subscription(pump, sub, cancel.clone()));
+            let task = vibevalley_kit::task::spawn(pump_slice_subscription(pump, sub, cancel.clone()));
 
             tokio::time::sleep(Duration::from_millis(20)).await;
             assert!(rec.named("frame:slice:board").is_empty(), "malformed JSON must not emit null frame");
@@ -978,7 +978,7 @@ mod tests {
     #[test]
     fn bridge_client_call_assigns_non_empty_ulid_trace_id() {
         struct TraceCaptureServer {
-            traces: parking_lot::Mutex<Vec<String>>,
+            traces: vibevalley_kit::sync::Mutex<Vec<String>>,
         }
         impl Server for TraceCaptureServer {
             fn call_with_raw(self: Arc<Self>, ctx: CallerContext, _op: String, _payload: Value) -> crate::gateway::api::BoxFuture<'static, Envelope> {
@@ -1003,7 +1003,7 @@ mod tests {
         }
 
         let server = Arc::new(TraceCaptureServer {
-            traces: parking_lot::Mutex::new(Vec::new()),
+            traces: vibevalley_kit::sync::Mutex::new(Vec::new()),
         });
         let bridge = Bridge::new(server.clone(), 2);
         let rec = Arc::new(Recorder::default());

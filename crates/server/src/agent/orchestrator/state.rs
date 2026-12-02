@@ -3,13 +3,13 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
-use arc_swap::ArcSwap;
-use parking_lot::Mutex;
 use tokio::sync::{Notify, mpsc};
 use vibevalley_agent::extensions::governance::Permissions;
 use vibevalley_agent::{ModelClient, RoutedModelClient};
 use vibevalley_core::SliceMask;
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::Snapshot;
 use vibevalley_protocol::{ExecutionPolicy, NoticeLevel, ORCHESTRATOR_RUNTIME, ProviderConnectionAdapter, ProviderScene, Session, SessionController};
 
 use super::execution::{Execution, PendingExecution};
@@ -129,7 +129,7 @@ impl Orchestrator {
             return;
         }
         let _ = tokio::fs::create_dir_all(&skills_dir).await;
-        let _ = crate::log::spawn_blocking_traced(move || SKILLS.extract(&skills_dir)).await;
+        let _ = vibevalley_kit::task::spawn_blocking(move || SKILLS.extract(&skills_dir)).await;
     }
 
     /// `keepOnDuty`: ensures an orchestrator's standing session is persisted.
@@ -170,11 +170,11 @@ impl Orchestrator {
         }
     }
 
-    pub(super) fn route_of(&self, id: &str) -> Arc<ArcSwap<Route>> {
+    pub(super) fn route_of(&self, id: &str) -> Arc<Snapshot<Route>> {
         if let Some(i) = self.state.lock().instances.get(id) {
             return i.route.clone();
         }
-        Arc::new(ArcSwap::from_pointee(Route {
+        Arc::new(Snapshot::new(Route {
             channel: self.chat.default_channel(),
             ..Route::default()
         }))
@@ -189,11 +189,11 @@ impl Orchestrator {
             id: id.to_string(),
             pending: AtomicBool::new(false),
             more: Arc::new(Notify::new()),
-            route: Arc::new(ArcSwap::from_pointee(Route {
+            route: Arc::new(Snapshot::new(Route {
                 channel: self.chat.default_channel(),
                 ..Route::default()
             })),
-            shown: ArcSwap::from_pointee(String::new()),
+            shown: Snapshot::new(String::new()),
             state: Mutex::default(),
         });
         state.instances.insert(id.to_string(), me.clone());

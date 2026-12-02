@@ -5,6 +5,11 @@
 pub mod gateway;
 #[cfg(feature = "net-client")]
 pub mod outbound;
+mod tls;
+pub mod ws_frame;
+
+pub use tls::install_default_tls;
+pub use ws_frame::{WsCloseFrame, WsFrame};
 
 /// Returns `true` when `host` is a loopback host (`localhost`, IPv4 `127.0.0.0/8`, or IPv6 `::1` / `[::1]`)
 /// with an optional numeric `:port` suffix.

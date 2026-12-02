@@ -10,9 +10,9 @@ use agent_client_protocol::v1::schema::{
     RequestPermissionResponse, ResumeSessionRequest, SelectedPermissionOutcome, SetSessionConfigOptionRequest, SetSessionModeRequest, SystemPrompt,
 };
 use agent_client_protocol::{Agent, Builder, Client, ConnectionTo, Lines, Responder, UntypedMessage};
-use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
+use vibevalley_kit::sync::Mutex;
 
 use super::antigravity;
 use super::antigravity_db;

@@ -54,15 +54,15 @@ pub(super) struct PendingWriteBatch {
 type NoteFileWriteResult = vibevalley_protocol::NoteFileWriteResult;
 
 pub(super) struct OriginWriteBatcher {
-    window: parking_lot::Mutex<Duration>,
-    buckets: parking_lot::Mutex<HashMap<BatchKey, PendingWriteBatch>>,
+    window: vibevalley_kit::sync::Mutex<Duration>,
+    buckets: vibevalley_kit::sync::Mutex<HashMap<BatchKey, PendingWriteBatch>>,
 }
 
 impl Default for OriginWriteBatcher {
     fn default() -> Self {
         Self {
-            window: parking_lot::Mutex::new(DEFAULT_STREAM_BATCH_WINDOW),
-            buckets: parking_lot::Mutex::new(HashMap::new()),
+            window: vibevalley_kit::sync::Mutex::new(DEFAULT_STREAM_BATCH_WINDOW),
+            buckets: vibevalley_kit::sync::Mutex::new(HashMap::new()),
         }
     }
 }
@@ -131,7 +131,7 @@ type PresenceExtraMap = HashMap<String, (Option<String>, Option<String>)>;
 #[derive(Default)]
 pub(super) struct PresenceRoom {
     pub(super) hub: PresenceHub,
-    pub(super) meta: parking_lot::Mutex<PresenceExtraMap>,
+    pub(super) meta: vibevalley_kit::sync::Mutex<PresenceExtraMap>,
 }
 
 pub(super) fn commit_meta_for_actor(actor: &str, summary: Option<String>, at: i64) -> CommitMeta {

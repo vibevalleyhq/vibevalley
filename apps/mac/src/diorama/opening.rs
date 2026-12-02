@@ -10,8 +10,8 @@ use gpui::{
     Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render, RenderImage, Styled as _, StyledImage as _,
     Window, div, img, px, relative,
 };
-use parking_lot::Mutex;
 use smallvec::SmallVec;
+use vibevalley_kit::sync::Mutex;
 
 /// Boot phases displayed while the embedded server and workbench initialize.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

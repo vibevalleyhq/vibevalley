@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use parking_lot::Mutex;
 use std::time::{Duration, Instant};
+use vibevalley_kit::sync::Mutex;
 
 use serde_json::json;
 
@@ -241,7 +241,7 @@ async fn bash_streams_updates_respects_timeout_and_cancels_mid_run_under_500ms()
         }
     }));
 
-    let running = tokio::spawn(async move { cancel_tool.execute_with_context(&json!({"command": "echo ready; sleep 30"}), &cancel_ctx).await });
+    let running = vibevalley_kit::task::spawn(async move { cancel_tool.execute_with_context(&json!({"command": "echo ready; sleep 30"}), &cancel_ctx).await });
     tokio::time::timeout(Duration::from_secs(5), ready_rx.recv())
         .await
         .expect("bash command started")

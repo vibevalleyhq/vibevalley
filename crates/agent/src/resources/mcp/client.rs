@@ -49,7 +49,7 @@ impl Client {
                             let value = value.parse().map_err(|_| format!("invalid MCP header value for {name}"))?;
                             cfg.custom_headers.insert(key, value);
                         }
-                        let _ = rustls::crypto::ring::default_provider().install_default();
+                        vibevalley_kit::net::install_default_tls();
                         info.serve(StreamableHttpClientTransport::from_config(cfg)).await
                     }
                 }

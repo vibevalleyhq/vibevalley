@@ -1,9 +1,9 @@
 use std::io::BufRead;
 
-use parking_lot::Mutex;
 use serde_json::Value;
-use tokio_util::sync::CancellationToken;
 use vibevalley_kit::http::{SseDecoder, SseEvent};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 
 use crate::ai::types::{Completion, Delta, FinishReason, Message, Role, ToolCall, Usage};
 use crate::{BrainError, Result};

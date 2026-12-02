@@ -681,7 +681,7 @@ pub trait ServerTestExt {
         &self,
         slice: SliceKind,
         after_seq: Option<i64>,
-        stop: &tokio_util::sync::CancellationToken,
+        stop: &vibevalley_kit::sync::CancellationToken,
         receive: &mut dyn FnMut(i64, &serde_json::Value),
     );
 }
@@ -721,10 +721,10 @@ impl<T: vibevalley_server::gateway::api::Server + ?Sized> ServerTestExt for Arc<
         &self,
         slice: SliceKind,
         after_seq: Option<i64>,
-        stop: &tokio_util::sync::CancellationToken,
+        stop: &vibevalley_kit::sync::CancellationToken,
         receive: &mut dyn FnMut(i64, &serde_json::Value),
     ) {
-        use tokio_stream::StreamExt as _;
+        use vibevalley_kit::stream::StreamExt as _;
         let server = self.clone();
         vibevalley_kit::rt::block_on(async {
             let Some(sub) = server.clone().subscribe_slice_async(slice).await else {

@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
-use parking_lot::Mutex;
 use tokio::sync::broadcast;
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::Snapshot;
 
 use vibevalley_oar::{Registry, Runtime};
 
@@ -19,9 +19,9 @@ struct MachineTable {
 }
 
 /// Dynamic routing table of active `Machine`s with lock-free reads via
-/// `ArcSwap` and serialized copy-on-write mutations.
+/// `Snapshot` and serialized copy-on-write mutations.
 pub struct MachineRegistry {
-    table: ArcSwap<MachineTable>,
+    table: Snapshot<MachineTable>,
     // Serializes copy-on-write mutations and event broadcast ordering; reads never acquire this lock.
     write_lock: Mutex<()>,
     events: broadcast::Sender<MachineRegistryEvent>,
@@ -35,7 +35,7 @@ impl MachineRegistry {
     pub fn with_event_capacity(capacity: usize) -> Self {
         let (events, _) = broadcast::channel(capacity.max(1));
         Self {
-            table: ArcSwap::from_pointee(MachineTable::default()),
+            table: Snapshot::new(MachineTable::default()),
             write_lock: Mutex::new(()),
             events,
         }
@@ -60,7 +60,7 @@ impl MachineRegistry {
 
         let mut next = (**self.table.load()).clone();
         let replaced = next.machines.insert(machine_id, machine).is_some();
-        self.table.store(Arc::new(next));
+        self.table.set(next);
 
         let event = if replaced {
             MachineRegistryEvent::Updated { descriptor }
@@ -90,7 +90,7 @@ impl MachineRegistry {
         let mut next = (**self.table.load()).clone();
         let removed = next.machines.remove(machine_id)?;
         let descriptor = removed.descriptor();
-        self.table.store(Arc::new(next));
+        self.table.set(next);
         let _ = self.events.send(MachineRegistryEvent::Unregistered { descriptor });
         Some(removed)
     }

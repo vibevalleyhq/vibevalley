@@ -7,17 +7,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex as SyncMutex;
 use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_i18n::t;
 use vibevalley_kit::storage::{CasError, StageError, StageLimits, StagingArea, verify_file_cas_async};
+use vibevalley_kit::sync::Mutex as SyncMutex;
 use vibevalley_protocol::{ApiError, AttachmentFile, BizCode, MediaInput, MediaInputKind, MediaInputPhase, MediaInputRequest, Preview};
 
 use super::attachment::AttachmentStorage;
 use super::validate;
 use crate::context::{Context, Ticker};
-use crate::log::spawn_blocking_traced;
 use crate::service::Tx;
+use vibevalley_kit::task::spawn_blocking;
 
 const LIFETIME: i64 = 86_400_000;
 const QUOTA_BYTES: i64 = 2 * 1024 * 1024 * 1024;
@@ -282,7 +282,7 @@ impl MediaInputStorage {
     async fn upload_inner_async(&self, r: &MediaInput, source: Box<dyn Read + Send>) -> Result<(), ApiError> {
         let directory = self.staging.join(&r.id);
         let record = r.clone();
-        let (path, hash) = spawn_blocking_traced(move || stage_upload_blocking(&directory, &record, source))
+        let (path, hash) = spawn_blocking(move || stage_upload_blocking(&directory, &record, source))
             .await
             .map_err(storage)??;
         if r.kind == MediaInputKind::Audio {
@@ -519,7 +519,7 @@ mod tests {
 
         let shared: SharedMediaInputs = inputs.clone();
         let inputs_async = inputs.clone();
-        let file = tokio::spawn(async move {
+        let file = vibevalley_kit::task::spawn(async move {
             let reserved = inputs_async.create_async(&png_request()).await.unwrap();
             let uploaded = shared
                 .clone()

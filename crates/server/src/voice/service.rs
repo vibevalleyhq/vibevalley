@@ -2,9 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ApiError, ApiErrorDetail, BizCode, Millis, NoticeLevel, Validation, VoiceCall, VoiceFix, VoiceGrant};
 use vibevalley_realtime::moss::{LiveModel, Setup, ToolCall, TranscribeModel};
 

@@ -4,7 +4,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use futures_util::FutureExt as _;
-use parking_lot::Mutex;
 use sea_orm::{
     AccessMode, ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, SqliteTransactionMode, SqlxSqliteConnector, TransactionOptions,
     TransactionTrait,
@@ -13,6 +12,7 @@ use sea_orm_migration::MigratorTrait;
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
 use vibevalley_kit::db::engine::{PostgresPoolConfig, SqlitePoolConfig, connect_sqlite_pool, connect_sqlite_url};
+use vibevalley_kit::sync::Mutex;
 
 use super::live::LiveHub;
 use super::ops;

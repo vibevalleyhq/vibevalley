@@ -11,12 +11,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use futures_util::stream::{self, StreamExt as _};
-use parking_lot::Mutex;
 use tokio::sync::broadcast;
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::{ApiResultExt as _, LookIn, missing};
 use vibevalley_i18n::t;
+use vibevalley_kit::stream::{self, StreamExt as _};
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     ApiError, BizCode, EmbedMeta, EntityKind, EntityLinkListRequest, EntityLinkListResult, Note as Wire, NoteAssetImportRequest, NoteAssetImportResult,
     NoteContent, NoteCover, NoteCoverSetRequest, NoteEmbedUnfurlRequest, NoteEvent, NoteFileContent, NoteFileDeleteRequest, NoteFileDeleteResult,

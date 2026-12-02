@@ -5,9 +5,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use parking_lot::{Mutex, RwLock};
 use serde_json::{Value, json};
 use vibevalley_core::{SliceMask, Transition};
+use vibevalley_kit::sync::{Mutex, RwLock};
 use vibevalley_oar::{Event as OarEvent, EventKind as OarEventKind, OarObserver};
 use vibevalley_protocol::{DebugCacheStat, DebugOverrideConfig, DebugTimelineEvent, DebugTimelineLane, DebugTimelinePage, DebugTimelineQuery, Fact};
 

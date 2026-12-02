@@ -109,7 +109,7 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f)
+    vibevalley_kit::task::spawn_blocking(f)
         .await
         .map_err(|e| GitError::Io(format!("spawn_blocking failed: {e}")))?
 }

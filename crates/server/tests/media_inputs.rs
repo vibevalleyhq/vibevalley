@@ -246,7 +246,7 @@ fn audio_requires_more_than_a_container_header() {
 
 #[test]
 fn real_http_upload_preview_ranges_and_origin_checks() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    vibevalley_kit::net::install_default_tls();
     let (_dir, app) = setup();
     let inputs = &app.test_internals().storage.media_input;
     let listener = vibevalley_server::gateway::http::serve(app.server(), "127.0.0.1:0".parse().unwrap()).unwrap();

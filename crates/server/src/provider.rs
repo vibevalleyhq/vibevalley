@@ -495,7 +495,7 @@ async fn provider_get_async(
                 body: None,
                 timeout,
             },
-            tokio_util::sync::CancellationToken::new(),
+            vibevalley_kit::sync::CancellationToken::new(),
         )
         .await
         .map_err(|e| match e {
@@ -518,7 +518,7 @@ async fn provider_get_async(
         }
     }
     let mut body = response.body;
-    let bytes = crate::log::spawn_blocking_traced(move || read_max(&mut body, 1 << 20))
+    let bytes = vibevalley_kit::task::spawn_blocking(move || read_max(&mut body, 1 << 20))
         .await
         .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?
         .map_err(|_| provider_refuse("server.provider.tooLarge", adapter))?;

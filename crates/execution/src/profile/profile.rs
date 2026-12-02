@@ -6,11 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
 use include_dir::{Dir, include_dir};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vibevalley_i18n::{list, t};
+use vibevalley_kit::sync::Snapshot;
 use vibevalley_protocol::{
     Agent, AgentExecutionMode, AgentFrom, AgentRegisterInput, AgentRole, AgentTemplate, AgentTemplateSource, ApiError, BizCode, Build, DEFAULT_ORCHESTRATOR,
     Head, Look, ORCHESTRATOR_RUNTIME, OrchestratorLook, Outfit, PersonaMode, Preview, RuntimeSettings, Skill, Species, TemplateCategory, Toolset,
@@ -675,8 +675,8 @@ pub type Keep = Arc<dyn Fn(&Agent) -> Result<(), ApiError> + Send + Sync>;
 pub struct ProfileStore {
     home: PathBuf,
     file: PathBuf,
-    stored: ArcSwap<Stored>,
-    keeps: ArcSwap<Vec<Keep>>,
+    stored: Snapshot<Stored>,
+    keeps: Snapshot<Vec<Keep>>,
     write_gate: tokio::sync::Semaphore,
 }
 
@@ -736,12 +736,12 @@ impl ProfileStore {
         let profiles = ProfileStore {
             home: home.to_path_buf(),
             file,
-            stored: ArcSwap::from_pointee(Stored::default()),
-            keeps: ArcSwap::from_pointee(Vec::new()),
+            stored: Snapshot::new(Stored::default()),
+            keeps: Snapshot::new(Vec::new()),
             write_gate: tokio::sync::Semaphore::new(1),
         };
         profiles.write_async(&s).await?;
-        profiles.stored.store(Arc::new(s));
+        profiles.stored.set(s);
         Ok(Arc::new(profiles))
     }
 
@@ -765,7 +765,7 @@ impl ProfileStore {
                 &[("file", self.file.to_string_lossy().into_owned().into()), ("why", e.to_string().into())],
             ))
         })?;
-        self.stored.store(Arc::new(next));
+        self.stored.set(next);
         Ok(out)
     }
 
@@ -1060,7 +1060,7 @@ impl ProfileStore {
         })?;
         let mut next = (**self.stored.load()).clone();
         next.user_skills = upsert(&next.user_skills, kept.clone(), |k| &k.id);
-        self.stored.store(Arc::new(next));
+        self.stored.set(next);
         Ok(kept)
     }
 
@@ -1103,7 +1103,7 @@ impl ProfileStore {
         })?;
         let mut next = (**self.stored.load()).clone();
         next.user_skills.push(created.clone());
-        self.stored.store(Arc::new(next));
+        self.stored.set(next);
         Ok(created)
     }
 

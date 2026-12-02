@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use parking_lot::{Mutex, MutexGuard};
 use serde_json::Value;
+use vibevalley_kit::sync::{Mutex, MutexGuard};
 
 use crate::core::{SessionCore, rejected, rejection};
 use crate::process::{AbortWatchdog, LineChild};

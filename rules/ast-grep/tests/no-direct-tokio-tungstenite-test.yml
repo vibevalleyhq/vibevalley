@@ -1,0 +1,10 @@
+id: no-direct-tokio-tungstenite
+valid:
+  - |
+    use vibevalley_kit::ws::{WsFrame, connect};
+    async fn dial(url: &str) { let _ = connect(url).send().await; }
+invalid:
+  - |
+    use tokio_tungstenite::tungstenite::Message;
+  - |
+    async fn dial(url: &str) { let _ = tokio_tungstenite::connect_async(url).await; }

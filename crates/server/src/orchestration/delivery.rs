@@ -11,12 +11,12 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::SliceMask;
 use vibevalley_kit::broadcast::subscribe_loop_resync;
 use vibevalley_kit::queue::{KeyedLane, LaneConfig};
 use vibevalley_kit::schedule::ScheduledHandle;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{ParticipantId, SubjectKind};
 
 use super::issue_chat::IssueChat;

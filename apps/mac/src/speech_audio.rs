@@ -2,8 +2,8 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use base64::Engine as _;
-use parking_lot::Mutex;
-use tokio_util::sync::CancellationToken;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::HostSpeechAudioPhase as Phase;
 pub use vibevalley_protocol::HostSpeechAudioState as State;
 use vibevalley_protocol::MediaSpeechEvent;
@@ -55,7 +55,7 @@ pub fn start(streams: SharedSpeechStreams, id: &str) -> Result<State, String> {
     let initial = current.state.clone();
     drop(current);
     vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-        let reserved = tokio::task::spawn_blocking(crate::audio::reserve_output)
+        let reserved = vibevalley_kit::task::spawn_blocking(crate::audio::reserve_output)
             .await
             .map_err(|e| e.to_string())
             .and_then(|r| r);
@@ -66,7 +66,7 @@ pub fn start(streams: SharedSpeechStreams, id: &str) -> Result<State, String> {
                 })
                 .await;
                 // Release CoreAudio lease off the Tokio worker thread.
-                let _ = tokio::task::spawn_blocking(move || drop(lease)).await;
+                let _ = vibevalley_kit::task::spawn_blocking(move || drop(lease)).await;
                 outcome
             }
             Err(err) => Err(err),
@@ -322,7 +322,7 @@ mod tests {
             send.send(json!({"type":"audio","sequence":0,"audio":"AAAAAA=="})).await.unwrap();
             let (full, mut reached) = tokio::sync::mpsc::channel(1);
             let task_cancel = cancel.clone();
-            let worker = tokio::spawn(async move {
+            let worker = vibevalley_kit::task::spawn(async move {
                 let mut output = OutputProbe {
                     queued: Mutex::new(5.0),
                     bytes: 0,

@@ -15,7 +15,7 @@ mod tests {
     use std::time::Duration;
 
     use tokio::net::TcpListener;
-    use tokio_util::sync::{CancellationToken, DropGuard};
+    use vibevalley_kit::sync::{CancellationToken, DropGuard};
     use vibevalley_kit::web::Router;
     use vibevalley_kit::web::body::{Body, Bytes};
     use vibevalley_kit::web::http::{HeaderMap, StatusCode, header};
@@ -28,7 +28,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
         let guard = cancel.clone().drop_guard();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let _ = vibevalley_kit::web::serve(listener, router)
                 .with_graceful_shutdown(cancel.cancelled_owned())
                 .await;
@@ -113,7 +113,7 @@ mod tests {
         .unwrap();
         assert_eq!(res.status, 201);
         assert_eq!(res.media_type(), "application/json");
-        let body = tokio::task::spawn_blocking(move || {
+        let body = vibevalley_kit::task::spawn_blocking(move || {
             let mut body = String::new();
             res.body.read_to_string(&mut body).unwrap();
             body
@@ -161,7 +161,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(res.status, 200);
-        let body = tokio::task::spawn_blocking(move || {
+        let body = vibevalley_kit::task::spawn_blocking(move || {
             let mut text = String::new();
             res.body.read_to_string(&mut text).unwrap();
             text
@@ -179,7 +179,7 @@ mod tests {
             .route(
                 "/chunks",
                 get(|| async {
-                    let stream = futures_util::stream::iter([Ok::<_, Infallible>(Bytes::from_static(b"hello")), Ok(Bytes::from_static(b"world"))]);
+                    let stream = vibevalley_kit::stream::iter([Ok::<_, Infallible>(Bytes::from_static(b"hello")), Ok(Bytes::from_static(b"world"))]);
                     ([(header::CONTENT_TYPE, "application/octet-stream")], Body::from_stream(stream))
                 }),
             )
@@ -187,7 +187,7 @@ mod tests {
                 "/stalled",
                 get(move || {
                     let cancel = stream_cancel_for_route.clone();
-                    let stream = futures_util::stream::unfold((true, cancel), |(first, cancel)| async move {
+                    let stream = vibevalley_kit::stream::unfold((true, cancel), |(first, cancel)| async move {
                         if first {
                             Some((Ok::<_, Infallible>(Bytes::from_static(b"first")), (false, cancel)))
                         } else {
@@ -213,7 +213,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let read_res = tokio::task::spawn_blocking(move || read_max(&mut res.body, 8)).await.unwrap();
+        let read_res = vibevalley_kit::task::spawn_blocking(move || read_max(&mut res.body, 8)).await.unwrap();
         assert_eq!(read_res, Err(ReadError::TooLarge));
 
         let cancel = CancellationToken::new();
@@ -229,7 +229,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let res = tokio::task::spawn_blocking(move || {
+        let res = vibevalley_kit::task::spawn_blocking(move || {
             let mut first = [0u8; 5];
             res.body.read_exact(&mut first).unwrap();
             assert_eq!(&first, b"first");
@@ -239,12 +239,12 @@ mod tests {
         .unwrap();
 
         let cancel_trigger = cancel.clone();
-        let canceller = tokio::spawn(async move {
+        let canceller = vibevalley_kit::task::spawn(async move {
             tokio::time::sleep(Duration::from_millis(20)).await;
             cancel_trigger.cancel();
         });
         let started = std::time::Instant::now();
-        tokio::task::spawn_blocking(move || {
+        vibevalley_kit::task::spawn_blocking(move || {
             let mut res = res;
             let mut rest = [0u8; 16];
             let err = res.body.read(&mut rest).expect_err("cancelled read must fail");

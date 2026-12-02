@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::body::Bytes;
 use vibevalley_kit::web::http::{HeaderMap, Method, StatusCode, Uri, header};
@@ -54,7 +54,7 @@ impl MockResponse {
     }
 
     fn sse_event(data: Value) -> Self {
-        let stream = futures_util::stream::once(async move { Ok::<_, Infallible>(Event::default().data(data.to_string())) });
+        let stream = vibevalley_kit::stream::once(async move { Ok::<_, Infallible>(Event::default().data(data.to_string())) });
         Self(Sse::new(stream).into_response())
     }
 
@@ -100,7 +100,7 @@ impl MockServer {
             let addr = listener.local_addr().unwrap();
             let cancel = CancellationToken::new();
             let guard = cancel.clone().drop_guard();
-            tokio::spawn(async move {
+            vibevalley_kit::task::spawn(async move {
                 let _ = vibevalley_kit::web::serve(listener, app).with_graceful_shutdown(cancel.cancelled_owned()).await;
             });
             (format!("http://{addr}"), guard)

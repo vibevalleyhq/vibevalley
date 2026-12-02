@@ -1,0 +1,10 @@
+id: no-direct-parking-lot
+valid:
+  - |
+    use vibevalley_kit::sync::{Mutex, RwLock};
+    fn make() { let _ = Mutex::new(1); let _ = RwLock::new(2); }
+invalid:
+  - |
+    use parking_lot::Mutex;
+  - |
+    fn make() { let _ = parking_lot::RwLock::new(1); }

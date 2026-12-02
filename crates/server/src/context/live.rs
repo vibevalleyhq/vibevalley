@@ -6,13 +6,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
-use parking_lot::Mutex;
 use tokio::sync::{broadcast, mpsc, watch};
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::LiveSessionOverlay;
 pub use vibevalley_core::events::LiveSessionSnapshot;
 pub use vibevalley_kit::queue::{DEFAULT_SUBSCRIPTION_CAPACITY, Sink, SubscriptionRx};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::Snapshot;
 use vibevalley_protocol::{
     CallState, CommitCount, ConnectorStatus, GameEffect, InboxItem, LiveEvent, LiveEventNotice, LiveEventRuntime, LiveEventSession, Machine, Millis,
     NoticeLevel, Phase, Progress, RuntimeInfo, SessionEvent, SessionId,
@@ -108,7 +108,7 @@ impl Default for LiveData {
 /// effects, live machines/connectors/call/commits/progress, runtime inbox
 /// alerts, and `LiveEvent` broadcast fan-out.
 pub struct LiveState {
-    data: ArcSwap<LiveData>,
+    data: Snapshot<LiveData>,
     write_lock: Mutex<()>,
     effects: Mutex<EffectRing>,
     live_tx: broadcast::Sender<LiveEvent>,
@@ -126,7 +126,7 @@ impl LiveState {
         let (live_tx, _) = broadcast::channel(live_capacity.max(1));
         let (connector_version, _) = watch::channel(0u64);
         Self {
-            data: ArcSwap::from_pointee(LiveData::default()),
+            data: Snapshot::new(LiveData::default()),
             write_lock: Mutex::new(()),
             effects: Mutex::new(EffectRing::new(farm_effect_capacity)),
             live_tx,
@@ -139,7 +139,7 @@ impl LiveState {
         let mut next = (**self.data.load()).clone();
         let (changed, out) = f(&mut next);
         if changed {
-            self.data.store(Arc::new(next));
+            self.data.set(next);
         }
         out
     }
@@ -430,7 +430,7 @@ pub(crate) fn bridge_live_receiver_with_capacity(
 ) -> mpsc::Receiver<LiveEvent> {
     let cap = capacity.max(1);
     let (tx, out) = mpsc::channel(cap);
-    crate::log::spawn_traced(async move {
+    vibevalley_kit::task::spawn(async move {
         loop {
             let item = tokio::select! {
                 biased;

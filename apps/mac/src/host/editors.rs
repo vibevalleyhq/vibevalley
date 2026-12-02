@@ -25,7 +25,7 @@ pub struct EditorOption {
     pub subtitle: Option<String>,
 }
 
-static DETECTED_GUI_EDITORS: parking_lot::RwLock<Option<Vec<EditorOption>>> = parking_lot::RwLock::new(None);
+static DETECTED_GUI_EDITORS: vibevalley_kit::sync::RwLock<Option<Vec<EditorOption>>> = vibevalley_kit::sync::RwLock::new(None);
 static EDITOR_WARM_STARTED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn resolve_editor_basename(editor_env: Option<&str>) -> String {

@@ -21,7 +21,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Installs the process-wide `ring` TLS crypto provider once (idempotent).
 pub fn install_tls() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::net::install_default_tls();
 }
 
 pub struct Request {

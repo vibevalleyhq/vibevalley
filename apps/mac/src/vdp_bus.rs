@@ -12,10 +12,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use futures_util::{SinkExt as _, StreamExt as _};
-use parking_lot::{Mutex, RwLock};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
+use vibevalley_kit::sync::{Mutex, RwLock};
+use vibevalley_kit::ws::{WsError, WsFrame};
 use vibevalley_protocol::{
     HostVdpCallPayload, VdpCommand, VdpError, VdpLogEntry, VdpLogLevel, VdpNotification, VdpPageFrameEvent, VdpPerfReport, VdpRequest, VdpTarget, VdpUiBounds,
     VdpUiConsoleEvent, VdpUiInspectAtResult, VdpUiNode, VdpUiProbeError, VdpUiProbeResponse, VdpWireMessage,
@@ -496,10 +496,10 @@ pub async fn call_remote_vdp(req: HostVdpCallPayload) -> Envelope {
     let session_id = req.session_id;
 
     let work = async move {
-        let (mut ws, _) = match tokio_tungstenite::connect_async(&url).await {
+        let mut ws = match vibevalley_kit::ws::connect(&url).connect().await {
             Ok(conn) => conn,
-            Err(tokio_tungstenite::tungstenite::Error::Http(resp)) if resp.status().as_u16() == 401 || resp.status().as_u16() == 403 => {
-                return refusal(BizCode::Unauthorized, format!("VDP rejected credentials (HTTP {})", resp.status()));
+            Err(WsError::Http { status, .. }) if status == 401 || status == 403 => {
+                return refusal(BizCode::Unauthorized, format!("VDP rejected credentials (HTTP {status})"));
             }
             Err(err) => return refusal(BizCode::ServiceUnavailable, format!("VDP connect failed: {err}")),
         };
@@ -509,24 +509,24 @@ pub async fn call_remote_vdp(req: HostVdpCallPayload) -> Envelope {
             Ok(s) => s,
             Err(err) => return refusal(BizCode::InvalidInput, format!("serialize VDP request: {err}")),
         };
-        if let Err(err) = ws.send(tokio_tungstenite::tungstenite::Message::Text(wire.into())).await {
+        if let Err(err) = ws.send_text(wire).await {
             return refusal(BizCode::ServiceUnavailable, format!("VDP send failed: {err}"));
         }
 
-        while let Some(frame) = ws.next().await {
+        while let Some(frame) = ws.recv().await {
             match frame {
-                Ok(tokio_tungstenite::tungstenite::Message::Text(text)) => {
+                Ok(WsFrame::Text(text)) => {
                     if let Ok(VdpWireMessage::Response(resp)) = serde_json::from_str::<VdpWireMessage>(&text)
                         && resp.id == 1
                     {
-                        let _ = ws.close(None).await;
+                        let _ = ws.close().await;
                         return match resp.into_result() {
                             Ok(val) => Envelope::answer::<vibevalley_protocol::host_ops::VdpCall>(vibevalley_protocol::VdpCallResult(val)),
                             Err(err) => refusal(biz_code_for_vdp_error(err.code), err.message),
                         };
                     }
                 }
-                Ok(tokio_tungstenite::tungstenite::Message::Close(_)) => break,
+                Ok(WsFrame::Close(_)) => break,
                 Ok(_) => {}
                 Err(err) => return refusal(BizCode::ServiceUnavailable, format!("VDP read failed: {err}")),
             }

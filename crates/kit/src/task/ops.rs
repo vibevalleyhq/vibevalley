@@ -23,6 +23,16 @@ pub async fn timeout<F: Future>(duration: Duration, future: F) -> Result<F::Outp
     tokio::time::timeout(duration, future).await
 }
 
+/// Spawns an async task on the ambient Tokio runtime (or shared `vibevalley-io` fallback),
+/// propagating the active `tracing::Span`, subscriber, and task-local `trace_id`.
+pub fn spawn<F>(future: F) -> JoinHandle<F::Output>
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    crate::trace::spawn_traced(future)
+}
+
 /// Runs blocking closure `f` on the ambient Tokio blocking pool (or shared `vibevalley-io` fallback),
 /// propagating the active `tracing::Span` and subscriber.
 pub fn spawn_blocking<F, R>(f: F) -> JoinHandle<R>
@@ -177,9 +187,10 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn timeout_and_spawn_blocking_execute_cleanly() {
-        let val = spawn_blocking(|| 21usize * 2).await.unwrap();
-        assert_eq!(val, 42);
+    async fn timeout_and_spawn_execute_cleanly() {
+        let a = spawn(async { 21usize }).await.unwrap();
+        let b = spawn_blocking(|| 21usize).await.unwrap();
+        assert_eq!(a + b, 42);
 
         let timed_out = timeout(Duration::from_secs(1), sleep(Duration::from_secs(5))).await;
         assert!(timed_out.is_err());

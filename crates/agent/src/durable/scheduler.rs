@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::FutureExt as _;
-use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
-use tokio_util::sync::CancellationToken;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 
 use super::telemetry::TelemetryEvent;
 use super::{Error, Read, Result, Signal, Store, Task, TaskStatus, Tx, WaitMode};

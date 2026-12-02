@@ -8,9 +8,9 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 
-use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::sync::{broadcast, watch};
+use vibevalley_kit::sync::Mutex;
 use vibevalley_server::SliceSubscription;
 use vibevalley_server::gateway::api::{BoxFuture, GatewayPorts, refusal};
 use vibevalley_server::gateway::bridge::{BizCode, CallerContext, Envelope, LiveEvent, Server, SliceKind};
@@ -418,11 +418,11 @@ mod tests {
             starting.recv().unwrap();
             Arc::new(FakeServer::new())
         }));
-        let stop = tokio_util::sync::CancellationToken::new();
+        let stop = vibevalley_kit::sync::CancellationToken::new();
         let stopped = stop.clone();
         let late_wait = Arc::clone(&late);
         let finished = vibevalley_kit::rt::block_on(async move {
-            let task = tokio::spawn(async move {
+            let task = vibevalley_kit::task::spawn(async move {
                 tokio::select! {
                     biased;
                     _ = stopped.cancelled() => true,
@@ -448,7 +448,7 @@ mod tests {
         }));
         vibevalley_kit::rt::block_on(async {
             let late_sub = Arc::clone(&late);
-            let sub_task = tokio::spawn(async move { late_sub.subscribe_slice_async(SliceKind::Board).await });
+            let sub_task = vibevalley_kit::task::spawn(async move { late_sub.subscribe_slice_async(SliceKind::Board).await });
             tokio::time::sleep(Duration::from_millis(15)).await;
             assert!(!sub_task.is_finished(), "no frame before the server is up");
             go_tx.send(()).unwrap();
@@ -578,7 +578,7 @@ mod tests {
             fake.respond("issue.list", json!([{ "id": "i1" }]));
 
             let pre_late = late.clone();
-            let pre_task = tokio::spawn(async move {
+            let pre_task = vibevalley_kit::task::spawn(async move {
                 let mut ctx = CallerContext::local();
                 ctx.client = Some(test_identity("pre-async"));
                 pre_late.call_with_async(ctx, "issue.list".into(), json!({})).await

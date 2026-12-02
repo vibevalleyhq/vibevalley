@@ -12,8 +12,8 @@ use base64::Engine as _;
 use sea_orm::{ConnectionTrait, Database};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
-use tokio_util::sync::{CancellationToken, DropGuard};
 use vibevalley_agent::durable::now_ms;
+use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::extract::Query;
 use vibevalley_kit::web::routing::{get, post};
@@ -446,7 +446,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
     let pair = ok(&started, "remote.pair.create", json!({}));
     let pair_code = pair["code"].as_str().unwrap().to_string();
 
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    vibevalley_kit::net::install_default_tls();
     let client = vibevalley_kit::http::blocking::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(5))

@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
-use parking_lot::{Mutex, MutexGuard};
 use tokio::sync::mpsc;
+use vibevalley_kit::sync::{Mutex, MutexGuard};
 use vibevalley_kit::trace::ObserverSlot;
 
 use crate::BoxFuture;

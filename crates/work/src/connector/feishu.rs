@@ -10,12 +10,11 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio_tungstenite::tungstenite::Message as WsMessage;
 use vibevalley_i18n::t;
+use vibevalley_kit::ws::WsFrame;
 use vibevalley_protocol::{ConnectorID, ConnectorLogin, ConnectorState};
 
 use super::adapter::{Adapter, AppFailed, Inbound, Linked, LoginIo, Progress, Receiving, TokenCache, client, timed};
@@ -500,20 +499,20 @@ impl Feishu {
             .and_then(|u| u.query_pairs().find(|(k, _)| k == "service_id").and_then(|(_, v)| v.parse().ok()))
             .unwrap_or(0);
         let every = Duration::from_secs(config.and_then(|c| c.ping_interval).filter(|s| *s > 0).unwrap_or(120));
-        let (mut ws, _) = tokio_tungstenite::connect_async(address.as_str()).await.map_err(|e| lost(e.to_string()))?;
+        let mut ws = vibevalley_kit::ws::connect(address.as_str()).connect().await.map_err(|e| lost(e.to_string()))?;
         let mut ping = vibevalley_kit::task::Ticker::periodic(every);
         let mut parts = HashMap::new();
         loop {
             let message = tokio::select! {
-                message = ws.next() => message,
+                message = ws.recv() => message,
                 _ = ping.tick() => {
-                    ws.send(WsMessage::binary(Frame::ping(service).encode())).await.map_err(|e| lost(e.to_string()))?;
+                    ws.send_binary(Frame::ping(service).encode()).await.map_err(|e| lost(e.to_string()))?;
                     continue;
                 }
             };
             let bytes = match message {
-                Some(Ok(WsMessage::Binary(bytes))) => bytes,
-                Some(Ok(WsMessage::Close(_))) | None => return Err(lost("closed".into())),
+                Some(Ok(WsFrame::Binary(bytes))) => bytes,
+                Some(Ok(WsFrame::Close(_))) | None => return Err(lost("closed".into())),
                 Some(Ok(_)) => continue,
                 Some(Err(e)) => return Err(lost(e.to_string())),
             };
@@ -527,9 +526,7 @@ impl Feishu {
                     (io.accept)(vec![m], String::new()).await?;
                 }
             }
-            ws.send(WsMessage::binary(frame.acknowledged().encode()))
-                .await
-                .map_err(|e| lost(e.to_string()))?;
+            ws.send_binary(frame.acknowledged().encode()).await.map_err(|e| lost(e.to_string()))?;
         }
     }
 }

@@ -112,18 +112,24 @@ impl Pull {
         let issue = board.get_async(id).await?;
         let body = board.read_body_note_markdown_async(&issue).await;
         let cards = issue_github_refs(&issue, &body);
-        let filled = cards.iter().take(FILLED_CARDS).map(|card| async move {
-            // A failed answer is not cached: the next open asks GitHub again.
-            let fetched = self
-                .cards
-                .get_or_load(card.url.clone(), || async { fill_async(&self.gh, card).await.ok_or(()) })
-                .await;
-            match fetched {
-                Ok(f) => GitHubRef { origin: card.origin, ..f },
-                Err(()) => card.clone(),
-            }
-        });
-        let mut out = futures_util::future::join_all(filled).await;
+        let filled: Vec<_> = cards
+            .iter()
+            .take(FILLED_CARDS)
+            .cloned()
+            .map(|card| async move {
+                // A failed answer is not cached: the next open asks GitHub again.
+                let fetched = self
+                    .cards
+                    .get_or_load(card.url.clone(), || async { fill_async(&self.gh, &card).await.ok_or(()) })
+                    .await;
+                match fetched {
+                    Ok(f) => GitHubRef { origin: card.origin, ..f },
+                    Err(()) => card,
+                }
+            })
+            .collect();
+        use vibevalley_kit::stream::StreamExt as _;
+        let mut out: Vec<GitHubRef> = vibevalley_kit::stream::iter(filled).buffered(4).collect().await;
         out.extend(cards.into_iter().skip(FILLED_CARDS));
         Ok(out)
     }

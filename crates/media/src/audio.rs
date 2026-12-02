@@ -16,7 +16,7 @@ use super::Stop;
 use super::job::Media;
 use super::state::{Ask, Held, Phase, Record, RecordUsage, active, id_ok, refused};
 use super::vendor::{Account, Moss, MossBody, Outcome, StreamError, TranscriptionEvent, VendorError};
-use vibevalley_kit::trace::spawn_blocking_traced;
+use vibevalley_kit::task::spawn_blocking;
 use vibevalley_protocol::ProviderScene;
 
 const SAMPLE_MAX: i64 = 10_000_000;
@@ -200,7 +200,7 @@ impl Media {
         let mime = input.mime.clone();
         let bytes = tokio::fs::read(&content.path).await.map_err(|_| invalid())?;
         let bytes_for_probe = bytes.clone();
-        let facts = spawn_blocking_traced(move || super::validate::audio_facts(bytes_for_probe, &mime))
+        let facts = spawn_blocking(move || super::validate::audio_facts(bytes_for_probe, &mime))
             .await
             .map_err(|_| invalid())?
             .map_err(|_| invalid())?;

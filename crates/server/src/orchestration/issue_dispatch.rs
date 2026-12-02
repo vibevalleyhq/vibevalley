@@ -9,10 +9,10 @@
 
 use std::sync::Arc;
 
-use parking_lot::RwLock;
 use vibevalley_core::{DispatchAction, DispatchRule, IssueEvent};
 use vibevalley_kit::broadcast::subscribe_loop;
 use vibevalley_kit::schedule::ScheduledHandle;
+use vibevalley_kit::sync::RwLock;
 use vibevalley_kit::task::TaskGroup;
 
 use crate::issue::Board;
@@ -21,7 +21,7 @@ use crate::issue::Board;
 /// with its configured [`DispatchRule`].
 pub struct IssueDispatch {
     rule: RwLock<DispatchRule>,
-    subscriber: parking_lot::Mutex<Option<ScheduledHandle>>,
+    subscriber: vibevalley_kit::sync::Mutex<Option<ScheduledHandle>>,
 }
 
 impl IssueDispatch {
@@ -29,7 +29,7 @@ impl IssueDispatch {
     pub fn start(tasks: &TaskGroup, board: &Board, rule: DispatchRule) -> Arc<Self> {
         let this = Arc::new(Self {
             rule: RwLock::new(rule),
-            subscriber: parking_lot::Mutex::new(None),
+            subscriber: vibevalley_kit::sync::Mutex::new(None),
         });
         let rx = board.subscribe_events();
         let weak = Arc::downgrade(&this);

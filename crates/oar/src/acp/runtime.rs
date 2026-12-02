@@ -3,9 +3,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use agent_client_protocol::v1::schema::{RequestPermissionOutcome, RequestPermissionResponse, SelectedPermissionOutcome};
-use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
+use vibevalley_kit::sync::Mutex;
 
 use super::antigravity;
 use super::antigravity_db;

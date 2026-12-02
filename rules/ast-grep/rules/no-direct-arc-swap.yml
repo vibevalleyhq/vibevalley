@@ -1,0 +1,15 @@
+id: no-direct-arc-swap
+language: Rust
+severity: error
+message: "Direct `arc_swap` usage is forbidden outside `crates/kit`; use `vibevalley_kit::sync::Snapshot` instead."
+note: "See docs/subsystems/kit.md for `kit::sync::{Snapshot, SnapshotGuard}`."
+files:
+  - "crates/**/*.rs"
+  - "apps/**/*.rs"
+ignores:
+  - "crates/kit/**"
+rule:
+  any:
+    - pattern: "use arc_swap::$$$;"
+    - pattern: "use arc_swap;"
+    - pattern: "arc_swap::$$$"

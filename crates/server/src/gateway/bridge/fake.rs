@@ -19,10 +19,10 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use parking_lot::{Mutex, RwLock};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
-use tokio_util::sync::CancellationToken;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::{Mutex, RwLock};
 use vibevalley_protocol::{SliceBundle, SliceKind};
 
 use crate::context::{SliceFeed, SliceSubscription, bridge_live_receiver};

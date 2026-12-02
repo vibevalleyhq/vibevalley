@@ -7,7 +7,6 @@ description = "VibeValley's L1 media domain: audio/container validation, MOSS ve
 
 [dependencies]
 base64 = { workspace = true }
-parking_lot = { workspace = true }
 percent-encoding = { workspace = true }
 png = { workspace = true }
 regex = { workspace = true }
@@ -16,7 +15,6 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 symphonia = { version = "0.6.1", default-features = false, features = ["wav", "mp3", "isomp4", "flac", "ogg", "mkv"] }
 tokio = { workspace = true }
-tokio-util = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 vibevalley-core = { workspace = true }

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use parking_lot::Mutex;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_oar::McpServer;
 use vibevalley_protocol::Session;
 

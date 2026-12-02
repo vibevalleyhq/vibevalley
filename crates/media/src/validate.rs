@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use vibevalley_i18n::t;
-use vibevalley_kit::trace::spawn_blocking_traced;
+use vibevalley_kit::task::spawn_blocking;
 use vibevalley_protocol::{ApiError, BizCode, MediaInputKind, MediaInputRequest};
 
 fn refused(key: &str) -> ApiError {
@@ -65,7 +65,7 @@ pub async fn audio_async(path: &Path, mime: &str) -> Result<(), ApiError> {
     use symphonia::core::io::MediaSourceStream;
     let file = tokio::fs::File::open(path).await.map_err(|_| refused("inputStorage"))?.into_std().await;
     let mime = mime.to_string();
-    spawn_blocking_traced(move || -> Result<(), ApiError> {
+    spawn_blocking(move || -> Result<(), ApiError> {
         let mut file = file;
         if mime == "audio/wav" {
             wave(&mut file)?;

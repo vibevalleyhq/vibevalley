@@ -2,10 +2,10 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use tracing::instrument::WithSubscriber as _;
 use vibevalley_agent::durable::BoxFuture;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_oar::{
     Capabilities, ContentBlock, ControlAction, ControlOutcome, ControlStatus, Event, EventKind, Installation, ModelInfo, PermissionDecision, Registry,
     Runtime as OarRuntime, Session as OarSession, SessionOptions, SessionStatus, voyage,

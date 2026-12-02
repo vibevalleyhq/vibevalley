@@ -2,9 +2,9 @@ use std::io::{self, BufRead, BufReader, Read};
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::StreamExt as _;
 use serde_json::{Value, json};
 use tokio_util::io::{StreamReader, SyncIoBridge};
+use vibevalley_kit::stream::StreamExt as _;
 use vibevalley_kit::web::body::{Body, Bytes};
 use vibevalley_kit::web::http::HeaderMap;
 use vibevalley_protocol::{ApiError, BizCode, Envelope, Issue, SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE, SliceKind};
@@ -437,7 +437,7 @@ fn regression_native_file_operations_never_reach_the_server_over_http() {
 
 #[test]
 fn events_aliases_live_sse_stream() {
-    struct LiveOnly(parking_lot::Mutex<Option<tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent>>>);
+    struct LiveOnly(vibevalley_kit::sync::Mutex<Option<tokio::sync::mpsc::Receiver<vibevalley_protocol::LiveEvent>>>);
     impl Server for LiveOnly {
         fn call_with_raw(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
             Box::pin(async { Envelope::void() })
@@ -459,7 +459,7 @@ fn events_aliases_live_sse_stream() {
         fn unsubscribe(&self, _: u64) {}
     }
     let (tx, rx) = tokio::sync::mpsc::channel(16);
-    let listener = serve(Arc::new(LiveOnly(parking_lot::Mutex::new(Some(rx)))), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let listener = serve(Arc::new(LiveOnly(vibevalley_kit::sync::Mutex::new(Some(rx)))), "127.0.0.1:0".parse().unwrap()).unwrap();
     tx.try_send(vibevalley_protocol::LiveEvent::Notice(vibevalley_protocol::LiveEventNotice {
         level: vibevalley_protocol::NoticeLevel::Info,
         text: "ready".into(),
@@ -762,14 +762,14 @@ fn auth_extractors_enforce_authenticated_query_local_only_and_local_only_status(
 fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_truncation() {
     // 1. StreamReader + SyncIoBridge multi-chunk upload.
     vibevalley_kit::rt::block_on(async {
-        let chunks = futures_util::stream::iter([
+        let chunks = vibevalley_kit::stream::iter([
             Ok::<_, io::Error>(Bytes::from_static(b"hello ")),
             Ok(Bytes::from_static(b"tokio-")),
             Ok(Bytes::from_static(b"util!")),
         ]);
         let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(chunks), 64, Duration::from_secs(5)));
         let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let collected = tokio::task::spawn_blocking(move || {
+        let collected = vibevalley_kit::task::spawn_blocking(move || {
             let mut out = Vec::new();
             reader.read_to_end(&mut out).map(|_| out)
         })
@@ -779,10 +779,10 @@ fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_tr
         assert_eq!(collected, b"hello tokio-util!");
 
         // 2. Max-size cap returns InvalidData.
-        let oversized = futures_util::stream::iter([Ok::<_, io::Error>(Bytes::from(vec![b'a'; 10])), Ok(Bytes::from(vec![b'b'; 10]))]);
+        let oversized = vibevalley_kit::stream::iter([Ok::<_, io::Error>(Bytes::from(vec![b'a'; 10])), Ok(Bytes::from(vec![b'b'; 10]))]);
         let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(oversized), 15, Duration::from_secs(5)));
         let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let err = tokio::task::spawn_blocking(move || {
+        let err = vibevalley_kit::task::spawn_blocking(move || {
             let mut out = Vec::new();
             reader.read_to_end(&mut out)
         })
@@ -792,10 +792,10 @@ fn tokio_util_streaming_upload_and_ranged_download_enforce_bounds_timeout_and_tr
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
 
         // 3. Stalled body stream returns TimedOut when deadline elapses.
-        let stalled = futures_util::stream::pending::<Result<Bytes, io::Error>>();
+        let stalled = vibevalley_kit::stream::pending::<Result<Bytes, io::Error>>();
         let stream = Box::pin(media::bounded_upload_stream(Body::from_stream(stalled), 64, Duration::from_millis(25)));
         let mut reader = SyncIoBridge::new(StreamReader::new(stream));
-        let err = tokio::task::spawn_blocking(move || {
+        let err = vibevalley_kit::task::spawn_blocking(move || {
             let mut buf = [0u8; 16];
             reader.read(&mut buf)
         })
@@ -1218,7 +1218,7 @@ fn gateway_mcp_route_serves_stateless_discover_skills_and_routable_headers() {
 
 #[test]
 fn live_sse_emits_lagged_event_and_recovers_subsequent_events() {
-    struct LaggedLiveServer(parking_lot::Mutex<Option<tokio::sync::broadcast::Receiver<vibevalley_protocol::LiveEvent>>>);
+    struct LaggedLiveServer(vibevalley_kit::sync::Mutex<Option<tokio::sync::broadcast::Receiver<vibevalley_protocol::LiveEvent>>>);
     impl Server for LaggedLiveServer {
         fn call_with_raw(self: Arc<Self>, _: CallerContext, _: String, _: Value) -> BoxFuture<'static, Envelope> {
             Box::pin(async { Envelope::void() })
@@ -1252,7 +1252,11 @@ fn live_sse_emits_lagged_event_and_recovers_subsequent_events() {
         }));
     }
 
-    let listener = serve(Arc::new(LaggedLiveServer(parking_lot::Mutex::new(Some(rx)))), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let listener = serve(
+        Arc::new(LaggedLiveServer(vibevalley_kit::sync::Mutex::new(Some(rx)))),
+        "127.0.0.1:0".parse().unwrap(),
+    )
+    .unwrap();
     let res = agent()
         .get(format!("{}/api/v1/live", listener.url()))
         .header("authorization", bearer(&listener))
@@ -1439,7 +1443,7 @@ fn is_allowed_remote_ip_rejects_plaintext_lan_by_default_and_allows_when_opted_i
 
 #[test]
 fn http_gateway_assigns_unique_non_empty_ulid_trace_id_on_each_request() {
-    use parking_lot::Mutex;
+    use vibevalley_kit::sync::Mutex;
 
     struct RecordingServer {
         inner: Arc<FakeServer>,

@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use tokio::sync::broadcast;
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::{LookIn, missing};
 use vibevalley_i18n::{list, t};
 use vibevalley_kit::queue::Sink;
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{
     ApiError, Channel, ChannelEvent as ProtocolChannelEvent, ChannelUnread, ChannelUpdate, ChatMessage, DEFAULT_ORCHESTRATOR, MessageKind, Notify,
     ParticipantId, Preview, SubjectKind,
@@ -97,7 +97,7 @@ impl Chat {
     /// `unread_async`: a hint for the one asking; a failure is none, logged.
     pub async fn unread_async(&self, who: &str, channel: Option<&str>) -> Vec<ChannelUnread> {
         self.prepare_seat(who);
-        let model = self.snapshot.load_full();
+        let model = self.snapshot.get();
         model.unread_of_async(self.host.as_ref(), who, channel).await.unwrap_or_else(|e| {
             eprintln!("vibevalley-server: chat: unread of {who}: {}", e.message);
             vec![]
@@ -106,7 +106,7 @@ impl Chat {
 
     /// Every channel and direct channel, the default first.
     pub async fn list_async(&self) -> Result<Vec<Channel>, ApiError> {
-        let model = self.snapshot.load_full();
+        let model = self.snapshot.get();
         let host = self.host.as_ref();
         let mut out = vec![];
         for row in model.channels("channel").iter().chain(model.channels("direct").iter()) {
@@ -632,7 +632,7 @@ impl Chat {
     }
 
     pub async fn preview_remove_channel_async(&self, id: &str) -> Result<Preview, ApiError> {
-        let model = self.snapshot.load_full();
+        let model = self.snapshot.get();
         let (target, threads, said) = self.removable_with_async(&model, id).await?;
         Ok(Preview {
             does: vec![t(

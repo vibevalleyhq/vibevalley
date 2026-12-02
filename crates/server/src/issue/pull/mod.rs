@@ -9,7 +9,7 @@ mod service;
 pub mod snapshot;
 
 pub use crate::service::issue::{KnownPullEvent, PullRecord, UpsertPullInput};
-pub use publish::{Answer, HostRun, HostedRepo, Network, Publisher, hosted_origin};
+pub use publish::{Answer, HostRun, HostedRepo, NetFuture, Network, Publisher, hosted_origin};
 pub use service::Pull;
 pub use snapshot::{GitHubCheck, GitHubComment, GitHubPullSnapshot, GitHubReview, actions_job_of, checks_fingerprint, checks_verdict};
 

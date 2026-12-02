@@ -11,11 +11,11 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use jiff::Timestamp;
-use parking_lot::RwLock;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use vibevalley_kit::sync::RwLock;
+use vibevalley_kit::sync::{CancellationToken, DropGuard};
 use vibevalley_kit::web::Router;
 use vibevalley_kit::web::body::Bytes;
 use vibevalley_kit::web::extract::{Path as AxumPath, Query, State};
@@ -329,7 +329,7 @@ impl MockS3Server {
 
         let cancel = CancellationToken::new();
         let shutdown = cancel.clone();
-        tokio::spawn(async move {
+        vibevalley_kit::task::spawn(async move {
             let _ = vibevalley_kit::web::serve(listener, router)
                 .with_graceful_shutdown(async move { shutdown.cancelled().await })
                 .await;

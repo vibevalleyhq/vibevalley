@@ -13,13 +13,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
-use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::web::extract::State;
 use vibevalley_kit::web::extract::ws::rejection::WebSocketUpgradeRejection;
-use vibevalley_kit::web::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use vibevalley_kit::web::extract::ws::{WebSocket, WebSocketUpgrade};
 use vibevalley_kit::web::response::{IntoResponse, Response};
+use vibevalley_kit::web::ws::{ServerWs, WsFrame};
 use vibevalley_protocol::{BizCode, MachinePing, MachinePong, MachineWireError, MachineWireFrame};
 
 use crate::gateway::api::{MachineConnection, RemoteDeviceIdentity, Server, ServerExt as _, SharedMachineBus};
@@ -60,7 +60,7 @@ async fn handle_socket(
     device: RemoteDeviceIdentity,
     clock: vibevalley_kit::time::SharedClock,
 ) {
-    let (mut ws_tx, mut ws_rx) = socket.split();
+    let (mut ws_tx, mut ws_rx) = ServerWs::new(socket).split();
     let (in_tx, in_rx) = tokio::sync::mpsc::channel::<MachineWireFrame>(WS_CHANNEL_CAPACITY);
     let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<MachineWireFrame>(WS_CHANNEL_CAPACITY);
 
@@ -76,18 +76,18 @@ async fn handle_socket(
         tokio::select! {
             biased;
             _ = shutdown.cancelled() => {
-                let _ = ws_tx.send(Message::Close(None)).await;
+                let _ = ws_tx.close().await;
                 break;
             }
             out_frame = out_rx.recv() => match out_frame {
                 Some(frame) => {
                     let Ok(text) = serde_json::to_string(&frame) else { continue };
-                    if ws_tx.send(Message::Text(text.into())).await.is_err() {
+                    if ws_tx.send_text(text).await.is_err() {
                         break;
                     }
                 }
                 None => {
-                    let _ = ws_tx.send(Message::Close(None)).await;
+                    let _ = ws_tx.close().await;
                     break;
                 }
             },
@@ -96,13 +96,13 @@ async fn handle_socket(
                     ts: clock.now_ms(),
                 });
                 if let Ok(text) = serde_json::to_string(&ping)
-                    && ws_tx.send(Message::Text(text.into())).await.is_err()
+                    && ws_tx.send_text(text).await.is_err()
                 {
                     break;
                 }
             }
-            ws_msg = ws_rx.next() => match ws_msg {
-                Some(Ok(Message::Text(text))) => {
+            ws_msg = ws_rx.recv() => match ws_msg {
+                Some(Ok(WsFrame::Text(text))) => {
                     match serde_json::from_str::<MachineWireFrame>(&text) {
                         Ok(MachineWireFrame::MachinePing(ping)) => {
                             let pong = MachineWireFrame::MachinePong(MachinePong { ts: ping.ts });
@@ -113,7 +113,7 @@ async fn handle_socket(
                             let srv = server.clone();
                             let bus_ref = bus.clone();
                             let tx = out_tx.clone();
-                            crate::log::spawn_traced(async move {
+                            vibevalley_kit::task::spawn(async move {
                                 let resp = bus_ref.mcp_tunnel_async(srv.mcp(), req).await;
                                 let _ = tx.send(MachineWireFrame::MachineMcpResponse(resp)).await;
                             });
@@ -133,13 +133,13 @@ async fn handle_socket(
                         }
                     }
                 }
-                Some(Ok(Message::Ping(payload))) => {
-                    if ws_tx.send(Message::Pong(payload)).await.is_err() {
+                Some(Ok(WsFrame::Ping(payload))) => {
+                    if ws_tx.send_pong(payload).await.is_err() {
                         break;
                     }
                 }
-                Some(Ok(Message::Pong(_))) => {}
-                Some(Ok(Message::Binary(_))) => {
+                Some(Ok(WsFrame::Pong(_))) => {}
+                Some(Ok(WsFrame::Binary(_))) => {
                     let wire_err = MachineWireFrame::MachineWireError(MachineWireError {
                         request_id: None,
                         code: "unsupported_binary".into(),
@@ -147,7 +147,7 @@ async fn handle_socket(
                     });
                     let _ = out_tx.try_send(wire_err);
                 }
-                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                Some(Ok(WsFrame::Close(_))) | Some(Err(_)) | None => break,
             }
         }
     }

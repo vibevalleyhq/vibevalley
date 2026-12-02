@@ -1,0 +1,15 @@
+id: no-direct-tokio-util-sync
+language: Rust
+severity: error
+message: "Direct `tokio_util::sync` usage is forbidden outside `crates/kit`; use `vibevalley_kit::sync::{CancellationToken, DropGuard}` instead."
+note: "See docs/subsystems/kit.md for the unified `kit::sync` concurrency toolbox."
+files:
+  - "crates/**/*.rs"
+  - "apps/**/*.rs"
+ignores:
+  - "crates/kit/**"
+rule:
+  any:
+    - pattern: "use tokio_util::sync::$$$;"
+    - pattern: "use tokio_util::sync;"
+    - pattern: "tokio_util::sync::$$$"

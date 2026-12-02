@@ -144,7 +144,7 @@ async fn exec(tc: TaskContext) -> Result<Transition> {
     let created_at_ms = tc.task.created_at_ms;
     let cancel = tc.cancel_token();
     let spec_for_vm = spec.clone();
-    let outcome = tokio::task::spawn_blocking(move || vm::execute(task_id, created_at_ms, cancel, &spec_for_vm, records, sleeps))
+    let outcome = vibevalley_kit::task::spawn_blocking(move || vm::execute(task_id, created_at_ms, cancel, &spec_for_vm, records, sleeps))
         .await
         .map_err(|e| Error::Invalid(format!("codemode vm task failed: {e}")))?
         .map_err(Error::Invalid)?;

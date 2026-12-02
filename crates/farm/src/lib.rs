@@ -11,16 +11,16 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use parking_lot::{Mutex, RwLock};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle as TaskHandle;
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::SliceMask;
 use vibevalley_core::game::progress::{Folded, family_entry, progress_fold, progress_step};
 pub use vibevalley_core::game::*;
 use vibevalley_core::rules::farm_of;
 use vibevalley_i18n::t;
 use vibevalley_kit::queue::{BoundedSink, OverflowPolicy, bounded_stream};
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::{Mutex, RwLock};
 use vibevalley_kit::task::TaskGroup;
 use vibevalley_protocol::{
     AchievementList, Actor, AgentRole, ApiError, BizCode, ChooseTitleRequest, CommitCount, Doing, FarmShopView, GameEffect, Issue, IssueStatus, IssueTemplate,
@@ -947,7 +947,7 @@ mod tests {
         let runs = Arc::new(AtomicUsize::new(0));
         let wall_start = Instant::now();
 
-        let task = tokio::spawn({
+        let task = vibevalley_kit::task::spawn({
             let soon = soon.clone();
             let cancel = cancel.clone();
             let runs = runs.clone();

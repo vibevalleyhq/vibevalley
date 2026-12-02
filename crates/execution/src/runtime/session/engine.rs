@@ -7,15 +7,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use tokio::sync::{Mutex as AsyncMutex, broadcast, mpsc};
-use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 use tracing::instrument::WithSubscriber as _;
 use vibevalley_agent::durable::BoxFuture;
 use vibevalley_core::error::{LookIn, missing};
 use vibevalley_core::{LiveSessionSnapshot, SliceMask, overlay_sessions};
 use vibevalley_i18n::t;
+use vibevalley_kit::sync::CancellationToken;
+use vibevalley_kit::sync::Mutex;
 use vibevalley_oar::{ContentBlock, EventKind, McpServer, PermissionDecision, PermissionMode, SessionOptions, StopReason};
 use vibevalley_protocol::{
     ApiError, Deliverable, Doing, ExecutionPolicy, Issue, IssueAnswer, IssueReportMemoryScope, LastRun, Millis, Outcome, Phase, PhaseDone, PhaseFailed,
