@@ -39,7 +39,7 @@ pub(crate) fn check_rev(command: &str, rev: &str) -> Result<()> {
     Ok(())
 }
 
-/// What a raw [`Repo::run`] / [`Repo::run_async`] exited with.
+/// What a raw [`Repo::run_async`] exited with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawOutput {
     pub code: i32,
@@ -73,11 +73,6 @@ pub async fn init_async(dir: &Path, branch: Option<&str>) -> Result<Repo> {
         .ok_or_else(|| GitError::Parse(format!("{} is not a repository after init", dir.display())))
 }
 
-/// Synchronous wrapper around [`init_async`].
-pub fn init(dir: &Path, branch: Option<&str>) -> Result<Repo> {
-    block_on(init_async(dir, branch))
-}
-
 /// `git clone <url> <dest>`; `dest` must not exist yet. Never prompts for
 /// credentials (a private repo without them fails).
 pub async fn clone_async(url: &str, dest: &Path) -> Result<Repo> {
@@ -97,11 +92,6 @@ pub async fn clone_async(url: &str, dest: &Path) -> Result<Repo> {
     Repo::discover_async(dest)
         .await?
         .ok_or_else(|| GitError::Parse(format!("{} is not a repository after clone", dest.display())))
-}
-
-/// Synchronous wrapper around [`clone_async`].
-pub fn clone(url: &str, dest: &Path) -> Result<Repo> {
-    block_on(clone_async(url, dest))
 }
 
 async fn read_blocking<T, F>(f: F) -> Result<T>
@@ -212,14 +202,6 @@ impl Repo {
             return Ok(fast);
         }
         self.require_commit_async("rev-parse", rev).await
-    }
-
-    pub fn commit_id(&self, rev: &str) -> Result<String> {
-        check_rev("rev-parse", rev)?;
-        if let Some(fast) = read::commit_id_fast(&self.root, rev)? {
-            return Ok(fast);
-        }
-        block_on(self.require_commit_async("rev-parse", rev))
     }
 
     async fn empty_tree_async(&self) -> Result<String> {
@@ -522,6 +504,9 @@ impl Repo {
         block_on(self.commit_async(message))
     }
 
+    /// Stages every change in the working tree (new, modified, deleted;
+    /// ignored files stay out) and commits it. `None` when there was nothing
+    /// to commit.
     pub async fn commit_all_async(&self, message: &str) -> Result<Option<String>> {
         self.git("add").args(["--all", "--", "."]).run_async().await?;
         let staged = self.git("diff").args(["--cached", "--quiet"]).output_async().await?;
@@ -531,21 +516,9 @@ impl Repo {
         self.commit_async(message).await.map(Some)
     }
 
-    /// Stages every change in the working tree (new, modified, deleted;
-    /// ignored files stay out) and commits it. `None` when there was nothing
-    /// to commit.
-    pub fn commit_all(&self, message: &str) -> Result<Option<String>> {
-        block_on(self.commit_all_async(message))
-    }
-
     /// Returns `true` when the working tree or index has uncommitted or untracked non-ignored changes.
     pub async fn has_uncommitted_async(&self) -> Result<bool> {
         Ok(!self.status_async().await?.entries.is_empty())
-    }
-
-    /// Synchronous wrapper around [`Repo::has_uncommitted_async`].
-    pub fn has_uncommitted(&self) -> Result<bool> {
-        block_on(self.has_uncommitted_async())
     }
 
     /// Stashes all tracked and untracked (non-ignored) changes cleanly, returning the stash commit SHA or `None` when clean.
@@ -559,11 +532,6 @@ impl Repo {
             .run_async()
             .await?;
         self.rev_parse_async("refs/stash").await
-    }
-
-    /// Synchronous wrapper around [`Repo::stash_push_async`].
-    pub fn stash_push(&self, message: &str) -> Result<Option<String>> {
-        block_on(self.stash_push_async(message))
     }
 
     pub async fn log_async(&self, rev: Option<&str>, skip: usize, limit: usize) -> Result<Vec<Commit>> {
@@ -605,6 +573,7 @@ impl Repo {
         block_on(self.log_async(rev, skip, limit))
     }
 
+    /// Commits reachable from any ref (`git log --all`), newest first.
     pub async fn log_all_async(&self, skip: usize, limit: usize) -> Result<Vec<Commit>> {
         if self.head_async().await?.is_none() && self.branches_async().await?.is_empty() {
             return Ok(Vec::new());
@@ -612,11 +581,9 @@ impl Repo {
         self.log_of_async(&["--all"], skip, limit).await
     }
 
-    /// Commits reachable from any ref (`git log --all`), newest first.
-    pub fn log_all(&self, skip: usize, limit: usize) -> Result<Vec<Commit>> {
-        block_on(self.log_all_async(skip, limit))
-    }
-
+    /// Any git command in this repository, for what the typed calls do not
+    /// cover. Runs with the same isolated environment; never fails on a
+    /// non-zero exit, which is in the result.
     pub async fn run_async(&self, args: &[&str]) -> Result<RawOutput> {
         let (first, rest) = args.split_first().ok_or_else(|| GitError::Parse("no git subcommand".into()))?;
         let out = self.git(first).args(rest).output_async().await?;
@@ -625,13 +592,6 @@ impl Repo {
             stdout: out.stdout,
             stderr: out.stderr,
         })
-    }
-
-    /// Any git command in this repository, for what the typed calls do not
-    /// cover. Runs with the same isolated environment; never fails on a
-    /// non-zero exit, which is in the result.
-    pub fn run(&self, args: &[&str]) -> Result<RawOutput> {
-        block_on(self.run_async(args))
     }
 
     async fn log_of_async(&self, revs: &[&str], skip: usize, limit: usize) -> Result<Vec<Commit>> {
@@ -697,10 +657,6 @@ impl Repo {
         Ok(())
     }
 
-    pub fn create_branch(&self, name: &str, base: Option<&str>) -> Result<()> {
-        block_on(self.create_branch_async(name, base))
-    }
-
     pub async fn delete_branch_async(&self, branch: &str) -> Result<()> {
         check_rev("branch", branch)?;
         if self.branch_exists_async(branch).await? {
@@ -719,6 +675,7 @@ impl Repo {
         Ok(true)
     }
 
+    /// Content of a file at a revision (`None` rev = index).
     pub async fn show_file_async(&self, rev: Option<&str>, path: &Path) -> Result<Vec<u8>> {
         let mut object = Vec::new();
         if let Some(rev) = rev {
@@ -729,11 +686,6 @@ impl Repo {
         object.extend_from_slice(path_bytes(path));
         let out = self.git("cat-file").arg("blob").arg(path_from_bytes(&object)).read().run_async().await?;
         Ok(out.stdout)
-    }
-
-    /// Content of a file at a revision (`None` rev = index).
-    pub fn show_file(&self, rev: Option<&str>, path: &Path) -> Result<Vec<u8>> {
-        block_on(self.show_file_async(rev, path))
     }
 
     /// Lists the main checkout and all linked worktrees (pure Rust).
@@ -802,6 +754,7 @@ impl Repo {
         Ok(())
     }
 
+    /// Trial merge of `branch` into HEAD without touching the working tree.
     pub async fn merge_check_async(&self, branch: &str) -> Result<MergeCheck> {
         let theirs = self.require_commit_async("merge", branch).await?;
         let Some(ours) = self.head_async().await? else {
@@ -811,23 +764,19 @@ impl Repo {
         self.trial_merge_async(&ours, &theirs).await
     }
 
-    /// Trial merge of `branch` into HEAD without touching the working tree.
-    pub fn merge_check(&self, branch: &str) -> Result<MergeCheck> {
-        block_on(self.merge_check_async(branch))
-    }
-
+    /// Trial merge of `branch` into `base` (any two revisions), touching
+    /// neither the working tree nor any ref.
     pub async fn merge_check_between_async(&self, base: &str, branch: &str) -> Result<MergeCheck> {
         let ours = self.require_commit_async("merge", base).await?;
         let theirs = self.require_commit_async("merge", branch).await?;
         self.trial_merge_async(&ours, &theirs).await
     }
 
-    /// Trial merge of `branch` into `base` (any two revisions), touching
-    /// neither the working tree nor any ref.
-    pub fn merge_check_between(&self, base: &str, branch: &str) -> Result<MergeCheck> {
-        block_on(self.merge_check_between_async(base, branch))
-    }
-
+    /// Merges `branch` into the local branch `target` without checking it
+    /// out: fast-forwards when it can, else writes a merge commit from
+    /// `git merge-tree`. Refuses when `target` is checked out in any
+    /// worktree (moving its ref would leave that worktree behind; merge
+    /// there instead) or when the merge would conflict. Returns the new tip.
     pub async fn merge_into_async(&self, target: &str, branch: &str, message: &str) -> Result<String> {
         let target_ref = format!("refs/heads/{target}");
         let ours = self.require_commit_async("merge", &target_ref).await?;
@@ -876,15 +825,6 @@ impl Repo {
         Ok(tip)
     }
 
-    /// Merges `branch` into the local branch `target` without checking it
-    /// out: fast-forwards when it can, else writes a merge commit from
-    /// `git merge-tree`. Refuses when `target` is checked out in any
-    /// worktree (moving its ref would leave that worktree behind; merge
-    /// there instead) or when the merge would conflict. Returns the new tip.
-    pub fn merge_into(&self, target: &str, branch: &str, message: &str) -> Result<String> {
-        block_on(self.merge_into_async(target, branch, message))
-    }
-
     pub(crate) async fn trial_merge_async(&self, ours: &str, theirs: &str) -> Result<MergeCheck> {
         let ancestor = self.git("merge-base").args(["--is-ancestor", theirs, ours]).read().output_async().await?;
         match ancestor.code {
@@ -909,6 +849,8 @@ impl Repo {
         }
     }
 
+    /// Merges `branch` into HEAD. Fails (and leaves the tree untouched) when
+    /// `merge_check_async` would report conflicts. Returns the resulting HEAD.
     pub async fn merge_async(&self, branch: &str, message: Option<&str>) -> Result<String> {
         match self.merge_check_async(branch).await? {
             MergeCheck::Conflicts(paths) => {
@@ -938,12 +880,6 @@ impl Repo {
         self.head_async().await?.ok_or_else(|| GitError::Parse("no HEAD after merge".into()))
     }
 
-    /// Merges `branch` into HEAD. Fails (and leaves the tree untouched) when
-    /// `merge_check` would report conflicts. Returns the resulting HEAD.
-    pub fn merge(&self, branch: &str, message: Option<&str>) -> Result<String> {
-        block_on(self.merge_async(branch, message))
-    }
-
     pub async fn worktree_tree_async(&self) -> Result<String> {
         let temp = self.temp_index_async().await?;
         self.git("add").arg("--all").env("GIT_INDEX_FILE", &temp.path).run_async().await?;
@@ -957,10 +893,6 @@ impl Repo {
             .ok_or_else(|| GitError::Parse(format!("no tree for {rev}")))
     }
 
-    pub fn tree_id(&self, rev: &str) -> Result<String> {
-        block_on(self.tree_id_async(rev))
-    }
-
     pub async fn merge_base_async(&self, a: &str, b: &str) -> Result<String> {
         check_rev("merge-base", a)?;
         check_rev("merge-base", b)?;
@@ -972,10 +904,6 @@ impl Repo {
         let from = self.merge_base_async(base, "HEAD").await?;
         let out = self.git("diff").args(["--name-only", "-z", &from, "HEAD", "--"]).read().run_async().await?;
         Ok(split_nul(&out.stdout).map(|b| path_from_bytes(b).to_string_lossy().into_owned()).collect())
-    }
-
-    pub fn changed_files(&self, base: &str) -> Result<Vec<String>> {
-        block_on(self.changed_files_async(base))
     }
 
     /// Whether `branch` has commits that `into` does not.
@@ -1029,6 +957,9 @@ impl Repo {
         Ok(())
     }
 
+    /// Records the full working-tree state (tracked + untracked) as a commit
+    /// under `refs/vibevalley/snapshots/` without touching HEAD, the index or the
+    /// working tree. Returns the snapshot commit id.
     pub async fn snapshot_async(&self, label: &str) -> Result<String> {
         let tree = self.worktree_tree_async().await?;
 
@@ -1057,13 +988,7 @@ impl Repo {
         Ok(id)
     }
 
-    /// Records the full working-tree state (tracked + untracked) as a commit
-    /// under `refs/vibevalley/snapshots/` without touching HEAD, the index or the
-    /// working tree. Returns the snapshot commit id.
-    pub fn snapshot(&self, label: &str) -> Result<String> {
-        block_on(self.snapshot_async(label))
-    }
-
+    /// Snapshots made by `snapshot_async`, newest first.
     pub async fn snapshots_async(&self) -> Result<Vec<Snapshot>> {
         let out = self
             .git("for-each-ref")
@@ -1090,11 +1015,8 @@ impl Repo {
         Ok(snapshots)
     }
 
-    /// Snapshots made by `snapshot`, newest first.
-    pub fn snapshots(&self) -> Result<Vec<Snapshot>> {
-        block_on(self.snapshots_async())
-    }
-
+    /// Drops the ref(s) keeping a snapshot alive. The commit itself goes
+    /// away with git's next garbage collection.
     pub async fn delete_snapshot_async(&self, id: &str) -> Result<()> {
         for snapshot in self.snapshots_async().await?.into_iter().filter(|s| s.id == id) {
             self.git("update-ref").arg("-d").arg(&snapshot.ref_name).run_async().await?;
@@ -1102,12 +1024,10 @@ impl Repo {
         Ok(())
     }
 
-    /// Drops the ref(s) keeping a snapshot alive. The commit itself goes
-    /// away with git's next garbage collection.
-    pub fn delete_snapshot(&self, id: &str) -> Result<()> {
-        block_on(self.delete_snapshot_async(id))
-    }
-
+    /// Restores the working tree to a snapshot made by `snapshot_async`: files are
+    /// rewritten to their snapshot content and non-ignored files that the
+    /// snapshot does not have are removed. HEAD and the index stay as they
+    /// are. Destructive.
     pub async fn restore_snapshot_async(&self, id: &str) -> Result<()> {
         let commit = self.require_commit_async("read-tree", id).await?;
         let temp = self.temp_index_async().await?;
@@ -1121,13 +1041,5 @@ impl Repo {
             .run_async()
             .await?;
         Ok(())
-    }
-
-    /// Restores the working tree to a snapshot made by `snapshot`: files are
-    /// rewritten to their snapshot content and non-ignored files that the
-    /// snapshot does not have are removed. HEAD and the index stay as they
-    /// are. Destructive.
-    pub fn restore_snapshot(&self, id: &str) -> Result<()> {
-        block_on(self.restore_snapshot_async(id))
     }
 }
