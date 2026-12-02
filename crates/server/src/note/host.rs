@@ -202,3 +202,115 @@ impl NoteHost for ServerNoteHost {
         Box::pin(async move { self.media.get_async(&job_id).await })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+    use vibevalley_note::collab::{CollabDoc, CommitMeta, VersionVector};
+    use vibevalley_protocol::{NoteCollabExportRequest, NoteCollabImportRequest, NoteRequest, NoteType};
+
+    use crate::context::{Context, Http, LiveState, Outbox, PublicDownload, StateFeed, TaskGroup};
+    use crate::note::{Maker, Manager, NOTE_USER_ORIGIN};
+    use crate::service::Service;
+    use crate::setting::{Setting, SettingConfig};
+    use crate::storage::Storage;
+
+    #[tokio::test]
+    async fn server_note_manager_flushes_dirty_collab_rooms_on_lifecycle_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        tokio::fs::create_dir_all(&home).await.unwrap();
+
+        let service = Service::open(&home).await.unwrap();
+        let outbox = Arc::new(Outbox::new(service.clone()));
+        let ctx = Arc::new(Context::new(
+            service.clone(),
+            TaskGroup::new(),
+            Arc::new(LiveState::new()),
+            outbox,
+            Arc::new(StateFeed::new()),
+            vibevalley_kit::core::time::system_clock(),
+            Arc::new(Http),
+            Arc::new(PublicDownload),
+        ));
+        let setting = Setting::open_async(SettingConfig {
+            home: home.clone(),
+            work_root: dir.path().join("work"),
+            version: "test".into(),
+            deepseek_api_key: Default::default(),
+            github_token: None,
+            storage_backend: None,
+        })
+        .await;
+        let storage = Storage::open_async(&home, ctx.clone()).await.unwrap();
+        let note = Manager::open_async(ctx.clone(), setting, storage).await.unwrap();
+        note.set_stream_batch_window(Duration::ZERO);
+
+        let user = Maker {
+            from: NOTE_USER_ORIGIN.into(),
+            by: NOTE_USER_ORIGIN.into(),
+            run: None,
+        };
+        let created = note
+            .create_async(
+                &user,
+                &NoteRequest {
+                    title: "Server Shutdown Flush".into(),
+                    note_type: NoteType::Doc,
+                    markdown: Some("# Hello".into()),
+                    parent_id: None,
+                    sort_order: None,
+                    in_tree: None,
+                    content: None,
+                    files: None,
+                    announce: Some(false),
+                    note: None,
+                    channel: None,
+                    issue: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        let exp = note
+            .collab_export_async(&NoteCollabExportRequest {
+                id: created.id.clone(),
+                version_vector: None,
+            })
+            .await
+            .unwrap();
+        let peer = CollabDoc::from_snapshot(&BASE64.decode(&exp.update).unwrap()).unwrap();
+        peer.text_update_diff("ephemeral_shutdown_probe", "persisted-on-close").unwrap();
+        peer.commit(&CommitMeta::user("user", Some("probe".into()), ctx.now())).unwrap();
+        let update_b64 = BASE64.encode(peer.export_updates_since(&VersionVector::new()).unwrap());
+
+        let _ = note
+            .collab_import_async(
+                &user,
+                &NoteCollabImportRequest {
+                    id: created.id.clone(),
+                    update: update_b64,
+                    client_version_vector: None,
+                    origin: Some("user".into()),
+                    summary: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(note.collab_cache_stats().dirty_rooms, 1);
+
+        // Lifecycle shutdown must invoke the registered `note.collab_flush` hook before DB closes.
+        let _ = ctx.kit.lifecycle.shutdown_all(&ctx.task, Duration::from_secs(2), Duration::from_secs(2)).await;
+        assert_eq!(note.collab_cache_stats().dirty_rooms, 0);
+
+        let persisted = service.note.collab_snapshot(&created.id).await.unwrap().expect("persisted snapshot");
+        let reloaded = CollabDoc::from_snapshot(&persisted).unwrap();
+        assert_eq!(reloaded.text_get("ephemeral_shutdown_probe").as_deref(), Some("persisted-on-close"));
+
+        note.close();
+        service.close().await;
+    }
+}

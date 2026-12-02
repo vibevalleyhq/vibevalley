@@ -4,6 +4,7 @@ pub mod acceptance_ops;
 pub mod annotation_ops;
 pub mod asset_import;
 pub mod base_ops;
+mod collab_cache;
 pub mod collab_ops;
 mod commit_tx;
 mod crud_ops;
@@ -12,6 +13,7 @@ mod file_ops;
 mod read_ops;
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -25,6 +27,8 @@ pub use acceptance_ops::EvidenceSource;
 pub use base_ops::{ExecutedAgentCellOutcome, PreparedAgentCellTask, PreparedAgentColumnRun};
 pub use collab_ops::commit_meta_for_maker;
 
+use crate::collab::CollabRoomCache;
+pub use crate::collab::{CollabCacheConfig, CollabCacheStats, FlushMode};
 use crate::host::NoteHost;
 use crate::storage::NoteStorage;
 use crate::store_types::NoteRow;
@@ -77,11 +81,17 @@ pub struct NoteManager {
     presence_events: Broadcaster<(String, NotePresenceEvent)>,
     presence_rooms: Mutex<HashMap<String, Arc<PresenceRoom>>>,
     write_batcher: OriginWriteBatcher,
+    collab_cache: CollabRoomCache,
+    collab_flush_scheduled: AtomicBool,
     doc_locks: vibevalley_kit::sync::KeyLock<String>,
 }
 
 impl NoteManager {
     pub fn open(host: Arc<dyn NoteHost>, storage: Arc<NoteStorage>) -> Arc<Self> {
+        Self::open_with_cache_config(host, storage, CollabCacheConfig::default())
+    }
+
+    pub fn open_with_cache_config(host: Arc<dyn NoteHost>, storage: Arc<NoteStorage>, cache_config: CollabCacheConfig) -> Arc<Self> {
         let embed = Arc::new(Unfurler::new(host.clock(), host.download(), true));
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
@@ -93,6 +103,8 @@ impl NoteManager {
             presence_events: Broadcaster::new(512usize),
             presence_rooms: Mutex::new(HashMap::new()),
             write_batcher: OriginWriteBatcher::default(),
+            collab_cache: CollabRoomCache::new(cache_config),
+            collab_flush_scheduled: AtomicBool::new(false),
             doc_locks: vibevalley_kit::sync::KeyLock::new(),
         })
     }

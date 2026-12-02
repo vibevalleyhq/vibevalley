@@ -22,10 +22,10 @@ use vibevalley_protocol::{
 use super::commit_tx::{NoteTxAction, NoteTxCommit, NoteTxOutcome};
 use super::{Maker, NOTE_USER_ORIGIN, NoteManager, encode_manifest_title_if_needed, is_user_actor, new_id, refused};
 use crate::collab::{
-    CollabDoc, CommitMeta, DocSnapshot, HistoryEntry, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, TextRangeAnchor, decode_frontiers,
-    decode_version_vector, encode_frontiers, encode_version_vector,
+    CollabDoc, CommitMeta, DocSnapshot, FlushMode, HistoryEntry, PresenceHub, PresenceKind, PresencePayload, PresenceViewport, TextRangeAnchor,
+    compute_file_sync_delta, decode_frontiers, decode_version_vector, encode_frontiers, encode_version_vector,
 };
-use crate::store_types::{NewNote, NewVersion, NoteCreateCommit, NoteRow, StoredSuggestion};
+use crate::store_types::{NewNote, NewVersion, NoteCreateCommit, StoredSuggestion};
 use crate::{apply_json_merge_patch, extract_note_preview, infer_mime, is_text_mime, parse_manifest, serialize_manifest, validate_note_path};
 
 const DEFAULT_PRESENCE_COLORS: [&str; 6] = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"];
@@ -122,6 +122,11 @@ impl OriginWriteBatcher {
             }
         }
         out
+    }
+
+    pub(super) fn take_all_buckets(&self) -> Vec<(BatchKey, PendingWriteBatch)> {
+        let mut buckets = self.buckets.lock();
+        buckets.drain().collect()
     }
 }
 
@@ -395,18 +400,6 @@ fn snapshot_to_file_contents(note_id: &str, snap: &DocSnapshot, disk_fallback: &
 }
 
 impl NoteManager {
-    pub(super) async fn load_or_bootstrap_doc_async(&self, row: &NoteRow, disk_files: &BTreeMap<String, Vec<u8>>) -> Result<(CollabDoc, bool), ApiError> {
-        if let Some(bytes) = self.host.collab_snapshot_async(&row.id).await? {
-            let doc = CollabDoc::from_snapshot(&bytes).internal_ctx("collab load")?;
-            return Ok((doc, false));
-        }
-        let doc = CollabDoc::new();
-        ingest_files_into_doc(&doc, disk_files, &HashSet::new())?;
-        let meta = commit_meta_for_actor(&row.by_id, Some(row.title.clone()), row.created_at);
-        doc.commit(&meta).internal_ctx("collab init commit")?;
-        Ok((doc, true))
-    }
-
     pub(super) fn presence_room(&self, note_id: &str) -> Arc<PresenceRoom> {
         let mut rooms = self.presence_rooms.lock();
         if rooms.len() >= 16 {
@@ -454,7 +447,7 @@ impl NoteManager {
         }
     }
 
-    async fn run_pending_batch_async(&self, note_id: String, batch: PendingWriteBatch) {
+    pub(super) async fn run_pending_batch_async(&self, note_id: String, batch: PendingWriteBatch) {
         let req = NoteFileWriteRequest {
             id: note_id,
             files: batch.items,
@@ -525,14 +518,12 @@ impl NoteManager {
             if std::str::from_utf8(bytes).is_err() {
                 return Err(refused("Range suggestions require a UTF-8 text file"));
             }
-            let (doc, bootstrapped) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
+            let (doc, bootstrapped) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
             let anchor = doc
                 .anchor_text_range(&path, start as usize, end.max(start) as usize)
                 .map_err(|e| refused(format!("cannot anchor text range: {e}")))?;
             if bootstrapped {
-                let doc_bytes = export_doc_snapshot(&doc)?;
-                let now = self.host.now();
-                self.host.upsert_collab_snapshot_async(&row.id, &doc_bytes, now).await?;
+                self.flush_collab_room_locked(&row.id, FlushMode::FullOrCompact).await?;
             }
             (Some(anchor.start_cursor), Some(anchor.end_cursor))
         } else {
@@ -812,7 +803,7 @@ impl NoteManager {
         let _guard = self.note_lock(&req.id).await;
         let row = self.row_async(&req.id).await?;
         let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
-        let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
+        let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
         let mut entries: Vec<NoteHistoryEntry> = doc.history().internal_ctx("collab history")?.iter().rev().map(history_entry_to_wire).collect();
         let limit = req.limit.unwrap_or(50).clamp(1, 500) as usize;
         entries.truncate(limit);
@@ -825,7 +816,7 @@ impl NoteManager {
         let row = self.row_async(&req.id).await?;
         let ty = row.note_type;
         let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
-        let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
+        let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
         let frontiers = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
         let snap = doc.checkout_snapshot(&frontiers).internal_ctx("collab preview")?;
         let entry = doc
@@ -877,7 +868,7 @@ impl NoteManager {
                     restored_files.get("manifest.json").map(Vec::as_slice).unwrap_or_default(),
                 )?;
 
-                let (files_meta, deleted_paths) = self.storage.materialize_directory_async(&ctx.row.id, ty, &new_title, &restored_files).await?;
+                let (files_meta, deleted_paths, _) = self.sync_projected_files(&ctx.row.id, ty, &new_title, &ctx.disk_files, &restored_files).await?;
                 Ok(NoteTxAction::<String, String>::commit(
                     NoteTxCommit::already_committed(ctx.doc, restored_files, encode_frontiers(&new_frontiers), meta.author, meta.origin, ctx.at)
                         .title((new_title != ctx.row.title).then_some(new_title))
@@ -893,12 +884,16 @@ impl NoteManager {
 
     pub async fn history_fork_async(&self, maker: &Maker, req: &NoteHistoryForkRequest) -> Result<Wire, ApiError> {
         self.flush_pending_writes_async(&req.id).await;
-        let row = self.row_async(&req.id).await?;
+        let (row, disk_files, forked) = {
+            let _guard = self.note_lock(&req.id).await;
+            let row = self.row_async(&req.id).await?;
+            let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
+            let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
+            let target = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
+            let forked = doc.fork_at(&target).internal_ctx("collab fork")?;
+            (row, disk_files, forked)
+        };
         let ty = row.note_type;
-        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
-        let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
-        let target = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
-        let forked = doc.fork_at(&target).internal_ctx("collab fork")?;
 
         let snap = forked.project_snapshot();
         let mut forked_files = snapshot_to_raw_files(&snap, &disk_files);
@@ -969,6 +964,7 @@ impl NoteManager {
                 at,
             })
             .await?;
+        self.cache_created_doc(&new_id, forked, at);
 
         self.get_async(&new_id).await
     }
@@ -994,9 +990,8 @@ impl NoteManager {
                 )
                 .await?;
                 encode_manifest_title_if_needed(&mut updated_files, ty, &ctx.row.title)?;
-                let (files_meta, deleted_paths) = self
-                    .storage
-                    .materialize_directory_async(&ctx.row.id, ty, &ctx.row.title, &updated_files)
+                let (files_meta, deleted_paths, _) = self
+                    .sync_projected_files(&ctx.row.id, ty, &ctx.row.title, &ctx.disk_files, &updated_files)
                     .await?;
                 let frontiers_b64 = encode_frontiers(&ctx.doc.frontiers());
 
@@ -1018,10 +1013,14 @@ impl NoteManager {
 
         let row = self.row_async(&req.id).await?;
         let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
-        let (doc, _) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
+        let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
+        let vv = doc.version_vector();
         let compacted = doc.compact_shallow_snapshot().internal_ctx("collab compact")?;
         let at = self.host.now();
         self.host.upsert_collab_snapshot_async(&row.id, &compacted, at).await?;
+        self.collab_cache
+            .mark_flushed_and_shrink(&row.id, &vv, &compacted, at)
+            .internal_ctx("collab compact shrink")?;
         self.get_async(&row.id).await
     }
 
@@ -1031,11 +1030,9 @@ impl NoteManager {
 
         let row = self.row_async(&req.id).await?;
         let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
-        let (doc, bootstrapped) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
+        let (doc, bootstrapped) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
         if bootstrapped {
-            let doc_bytes = export_doc_snapshot(&doc)?;
-            let now = self.host.now();
-            self.host.upsert_collab_snapshot_async(&row.id, &doc_bytes, now).await?;
+            self.flush_collab_room_locked(&row.id, FlushMode::FullOrCompact).await?;
         }
 
         let from_vv = match req.version_vector.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -1080,13 +1077,9 @@ impl NoteManager {
                 )
                 .await?;
 
-                let mut changed_paths = HashSet::new();
-                for (path, bytes) in &merged_files {
-                    if path != "manifest.json" && ctx.disk_files.get(path) != Some(bytes) {
-                        changed_paths.insert(path.clone());
-                    }
-                }
-                let has_removed = ctx.disk_files.keys().any(|p| p != "manifest.json" && !merged_files.contains_key(p));
+                let delta = compute_file_sync_delta(&ctx.disk_files, &merged_files);
+                let changed_paths: HashSet<String> = delta.upsert.keys().filter(|p| p.as_str() != "manifest.json").cloned().collect();
+                let has_removed = delta.delete.iter().any(|p| p != "manifest.json");
 
                 let frontiers_b64 = encode_frontiers(&ctx.doc.frontiers());
                 let version_vector = encode_version_vector(&ctx.doc.version_vector());
@@ -1100,8 +1093,10 @@ impl NoteManager {
 
                 if !changed_paths.is_empty() || has_removed {
                     encode_manifest_title_if_needed(&mut merged_files, ty, &ctx.row.title)?;
-                    let (all_metas, materialized_deleted) = self.storage.materialize_directory_async(&ctx.row.id, ty, &ctx.row.title, &merged_files).await?;
-                    let changed_metas: Vec<NoteFileMeta> = all_metas.into_iter().filter(|m| changed_paths.contains(&m.path)).collect();
+                    let (changed_metas, materialized_deleted, _) = self
+                        .sync_projected_files(&ctx.row.id, ty, &ctx.row.title, &ctx.disk_files, &merged_files)
+                        .await?;
+                    let changed_metas: Vec<NoteFileMeta> = changed_metas.into_iter().filter(|m| changed_paths.contains(&m.path)).collect();
 
                     let latest_meta = ctx.doc.latest_commit_meta();
                     let effective_origin = req
@@ -1127,8 +1122,10 @@ impl NoteManager {
                 }
 
                 if imported_new_ops || ctx.bootstrapped {
-                    let doc_bytes = export_doc_snapshot(&ctx.doc)?;
-                    self.host.upsert_collab_snapshot_async(&ctx.row.id, &doc_bytes, ctx.at).await?;
+                    let dirty_state = self.collab_cache.mark_dirty(&ctx.row.id, ctx.at);
+                    if dirty_state.is_some_and(|s| s.should_flush || s.should_compact) {
+                        self.flush_collab_room_locked(&ctx.row.id, FlushMode::FullOrCompact).await?;
+                    }
                 }
 
                 Ok(NoteTxAction::Skip(NoteCollabImportResult {

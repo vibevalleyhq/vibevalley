@@ -160,6 +160,7 @@ impl NoteManager {
             let _ = self.storage.delete_directory_async(&id).await;
             return Err(err);
         }
+        self.cache_created_doc(&id, doc, at);
 
         if ty == NoteType::Base {
             self.ensure_base_row_pages_async(maker, &id, &title).await?;
@@ -308,6 +309,7 @@ impl NoteManager {
         let _ = self.row_async(id).await?;
         self.host.delete_note_async(id).await?;
         self.storage.delete_directory_async(id).await?;
+        self.invalidate_collab_room(id);
         self.presence_rooms.lock().remove(id);
         Ok(())
     }

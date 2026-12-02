@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::sync::Arc;
 
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::ApiResultExt as _;
@@ -10,7 +11,7 @@ use vibevalley_protocol::{ApiError, NoteEvent, NoteFileMeta};
 use super::collab_ops::export_doc_snapshot;
 use super::{NOTE_USER_ORIGIN, NoteManager, is_user_actor};
 use crate::acceptance::acceptance_progress_of_files;
-use crate::collab::{CollabDoc, CommitMeta, encode_frontiers};
+use crate::collab::{CollabDoc, CommitMeta, FlushMode, encode_frontiers};
 use crate::extract_note_preview;
 use crate::store_types::{NoteCommitInput, NoteRow};
 
@@ -18,7 +19,7 @@ use crate::store_types::{NoteCommitInput, NoteRow};
 pub(super) struct NoteTxContext {
     pub row: NoteRow,
     pub disk_files: BTreeMap<String, Vec<u8>>,
-    pub doc: CollabDoc,
+    pub doc: Arc<CollabDoc>,
     pub bootstrapped: bool,
     pub at: i64,
 }
@@ -33,7 +34,7 @@ pub(super) enum LoroCommitMode {
 
 /// Inputs for persisting a mutated note directory and Loro document.
 pub(super) struct NoteTxCommit {
-    pub doc: CollabDoc,
+    pub doc: Arc<CollabDoc>,
     pub final_files: BTreeMap<String, Vec<u8>>,
     pub loro: LoroCommitMode,
     pub new_title: Option<String>,
@@ -45,13 +46,13 @@ pub(super) struct NoteTxCommit {
 }
 
 impl NoteTxCommit {
-    pub(super) fn with_commit(doc: CollabDoc, final_files: BTreeMap<String, Vec<u8>>, meta: CommitMeta) -> Self {
+    pub(super) fn with_commit(doc: Arc<CollabDoc>, final_files: BTreeMap<String, Vec<u8>>, meta: CommitMeta) -> Self {
         let at = meta.at;
         Self::new(doc, final_files, LoroCommitMode::Commit(meta), at)
     }
 
     pub(super) fn already_committed(
-        doc: CollabDoc,
+        doc: Arc<CollabDoc>,
         final_files: BTreeMap<String, Vec<u8>>,
         frontiers_b64: String,
         actor: String,
@@ -61,7 +62,7 @@ impl NoteTxCommit {
         Self::new(doc, final_files, LoroCommitMode::AlreadyCommitted { frontiers_b64, actor, origin }, at)
     }
 
-    fn new(doc: CollabDoc, final_files: BTreeMap<String, Vec<u8>>, loro: LoroCommitMode, at: i64) -> Self {
+    fn new(doc: Arc<CollabDoc>, final_files: BTreeMap<String, Vec<u8>>, loro: LoroCommitMode, at: i64) -> Self {
         Self {
             doc,
             final_files,
@@ -167,25 +168,36 @@ impl NoteManager {
         F: FnOnce(NoteTxContext) -> Fut,
         Fut: Future<Output = Result<NoteTxAction<C, S>, ApiError>>,
     {
-        let _guard = self.note_lock(note_id).await;
-        let row = self.row_async(note_id).await?;
-        let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
-        let (doc, bootstrapped) = self.load_or_bootstrap_doc_async(&row, &disk_files).await?;
-        let at = self.host.now();
-        let ctx = NoteTxContext {
-            row: row.clone(),
-            disk_files,
-            doc,
-            bootstrapped,
-            at,
-        };
-        match mutate(ctx).await? {
-            NoteTxAction::Skip(value) => Ok(NoteTxOutcome::Skipped(value)),
-            NoteTxAction::Commit(commit, value) => {
-                let edited = self.finalize_note_commit(&row, *commit).await?;
-                Ok(NoteTxOutcome::Committed(edited, value))
+        let result = {
+            let _guard = self.note_lock(note_id).await;
+            let row = self.row_async(note_id).await?;
+            let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
+            let (doc, bootstrapped) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
+            let at = self.host.now();
+            let ctx = NoteTxContext {
+                row: row.clone(),
+                disk_files,
+                doc,
+                bootstrapped,
+                at,
+            };
+            match mutate(ctx).await {
+                Ok(NoteTxAction::Skip(value)) => Ok(NoteTxOutcome::Skipped(value)),
+                Ok(NoteTxAction::Commit(commit, value)) => match self.finalize_note_commit(&row, *commit).await {
+                    Ok(edited) => Ok(NoteTxOutcome::Committed(edited, value)),
+                    Err(err) => {
+                        self.invalidate_collab_room(&row.id);
+                        Err(err)
+                    }
+                },
+                Err(err) => {
+                    self.invalidate_collab_room(&row.id);
+                    Err(err)
+                }
             }
-        }
+        };
+        self.maybe_spawn_due_collab_flush();
+        result
     }
 
     async fn finalize_note_commit(&self, row: &NoteRow, commit: NoteTxCommit) -> Result<CommittedEdit, ApiError> {
@@ -197,7 +209,21 @@ impl NoteManager {
             }
             LoroCommitMode::AlreadyCommitted { frontiers_b64, actor, origin } => (frontiers_b64, actor, origin),
         };
-        let doc_bytes = export_doc_snapshot(&commit.doc)?;
+        let _ = self.collab_cache.mark_dirty(&row.id, commit.at);
+        let prepared = self
+            .collab_cache
+            .prepare_flush(&row.id, FlushMode::FullOrCompact)
+            .internal_ctx("collab prepare flush")?;
+        let (doc_bytes, compacted, flushed_vv) = match prepared {
+            Some(payload) => {
+                let bytes = match payload.snapshot {
+                    Some(snap) => snap,
+                    None => export_doc_snapshot(&commit.doc)?,
+                };
+                (bytes, payload.compacted, Some(payload.version_vector))
+            }
+            None => (export_doc_snapshot(&commit.doc)?, false, None),
+        };
         let new_seq = row.seq + 1;
         let written_paths: Vec<String> = commit.written_files.iter().map(|m| m.path.clone()).collect();
         let effective_title = commit.new_title.as_deref().unwrap_or(&row.title);
@@ -213,7 +239,7 @@ impl NoteManager {
                 note_type: ty,
                 new_seq,
                 new_title: commit.new_title,
-                doc_snapshot: doc_bytes,
+                doc_snapshot: doc_bytes.clone(),
                 actor,
                 record_human_touched: commit.record_human_touched,
                 frontiers: Some(frontiers_b64.clone()),
@@ -226,6 +252,15 @@ impl NoteManager {
                 at: commit.at,
             })
             .await?;
+        if let Some(vv) = flushed_vv {
+            if compacted {
+                self.collab_cache
+                    .mark_flushed_and_shrink(&row.id, &vv, &doc_bytes, commit.at)
+                    .internal_ctx("collab shrink")?;
+            } else {
+                self.collab_cache.mark_flushed(&row.id, &vv, false, commit.at);
+            }
+        }
         if dirty_issue {
             self.host.mark_dirty(SliceMask::BOARD | SliceMask::INBOX);
         }

@@ -12,10 +12,11 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use tokio::sync::broadcast;
+use vibevalley_kit::app::ShutdownPhase;
 use vibevalley_note::host::NoteHost;
 pub use vibevalley_note::service::{
-    EvidenceSource, ExecutedAgentCellOutcome, Maker, NOTE_USER_ORIGIN, NoteManager, PreparedAgentCellTask, PreparedAgentColumnRun, commit_meta_for_maker,
-    is_user_actor,
+    CollabCacheConfig, CollabCacheStats, EvidenceSource, ExecutedAgentCellOutcome, FlushMode, Maker, NOTE_USER_ORIGIN, NoteManager, PreparedAgentCellTask,
+    PreparedAgentColumnRun, commit_meta_for_maker, is_user_actor,
 };
 use vibevalley_protocol::{ApiError, BizCode, NoteExportHtmlRequest, NoteExportHtmlResult};
 
@@ -60,6 +61,14 @@ impl Manager {
             media: media.clone(),
         });
         let inner = NoteManager::open(host, storage.note.clone());
+        let flush_on_shutdown = Arc::clone(&inner);
+        ctx.kit
+            .lifecycle
+            .on_shutdown_async(ShutdownPhase::Modules, "note.collab_flush", move || async move {
+                if let Err(err) = flush_on_shutdown.close().await {
+                    tracing::warn!(error = %err.message, "note.collab_flush failed during shutdown");
+                }
+            });
         Ok(Arc::new(Self { inner, ctx, library, media }))
     }
 
