@@ -1,14 +1,19 @@
 //! Assembled domain container ([`AppCore`]) and thin endpoint/subscription glue
 //! helpers invoked by [`super::Router`].
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::de::DeserializeOwned;
 use vibevalley_core::SliceMask;
 use vibevalley_oar::{Registry, set_observer};
-use vibevalley_protocol::{ApiError, BizCode, Caller, Health, Op, ParticipantId, RepoTemplates, SayRequest, SessionSendInput, ops};
+use vibevalley_protocol::{
+    ApiError, BizCode, Caller, EndpointId, NativeEndpointId, Op, ParticipantId, RepoTemplates, SayRequest, SessionSendInput, SubscriptionId, ops,
+};
 
-use crate::agent::{Agent, Profile};
+use super::Router;
+use crate::agent::Agent;
 use crate::channel::Chat;
 use crate::connector::Connector;
 use crate::context::api::{CallerContext, DomainSubscription, NativeEndpointInput, NativeEndpointOutput};
@@ -89,11 +94,7 @@ impl AppCore {
     }
 }
 
-pub(crate) async fn repo_list_async(c: &AppCore) -> Vec<vibevalley_protocol::RepoSummary> {
-    c.board.repo_summaries_with_health_async(&c.repo, c.ctx.clock.now_ms()).await
-}
-
-pub(crate) async fn repo_templates_async(c: &AppCore, id: &str) -> Result<RepoTemplates, ApiError> {
+pub(crate) async fn repo_templates(c: &AppCore, id: &str) -> Result<RepoTemplates, ApiError> {
     let issues = c.board.issues_async().await.map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
     let mut out = c.repo.templates_async(id, &issues, |a| c.agent.profile.is_orchestrator(a)).await?;
     c.game.append_purchased_templates(&mut out);
@@ -113,29 +114,13 @@ pub(crate) async fn issue_status_update(c: &AppCore, r: &<ops::IssueStatusUpdate
     Ok(a)
 }
 
-pub(crate) async fn issue_split_async(c: &AppCore, req: &vibevalley_protocol::IssueSplitInput) -> Result<String, ApiError> {
+pub(crate) async fn issue_split(c: &AppCore, req: &vibevalley_protocol::IssueSplitInput) -> Result<String, ApiError> {
     let split = c.board.issue_split_endpoint_async(req).await?;
     c.game.on_issue_split();
     Ok(split)
 }
 
-pub(crate) async fn issue_diff_req_async(
-    c: &AppCore,
-    caller: Caller,
-    id: &str,
-    since_tree: Option<&str>,
-) -> Result<<ops::IssueDiffGet as Op>::Result, ApiError> {
-    c.orchestration
-        .issue
-        .diff_endpoint_async(caller, id, since_tree, Some(&|s| c.game.reviewed(s)))
-        .await
-}
-
-pub(crate) async fn issue_comment(c: &AppCore, r: <ops::IssueCommentCreate as Op>::Input) -> Result<<ops::IssueCommentCreate as Op>::Result, ApiError> {
-    c.orchestration.issue_chat.comment_endpoint_async(&r.id, &r.text, r.send_key.as_deref()).await
-}
-
-pub(crate) async fn channel_send_async(c: &AppCore, body: SayRequest) -> Result<(), ApiError> {
+pub(crate) async fn channel_send(c: &AppCore, body: SayRequest) -> Result<(), ApiError> {
     let picked_agent = body.agent.as_deref().and_then(|a| c.agent.profile.agent(a)).map(|p| p.id);
     let g = c.game.clone();
     if c.channel.handle_message_send(body, picked_agent, Some(&|s| g.want(s))).await? {
@@ -144,7 +129,7 @@ pub(crate) async fn channel_send_async(c: &AppCore, body: SayRequest) -> Result<
     Ok(())
 }
 
-pub(crate) async fn channel_direct_async(c: &AppCore, agent_name: &str, from: Option<ParticipantId>) -> Result<String, ApiError> {
+pub(crate) async fn channel_direct(c: &AppCore, agent_name: &str, from: Option<ParticipantId>) -> Result<String, ApiError> {
     let name = agent_name.trim();
     let pr = &c.agent.profile;
     let found = pr
@@ -155,34 +140,13 @@ pub(crate) async fn channel_direct_async(c: &AppCore, agent_name: &str, from: Op
     c.channel.handle_direct_create(resolved.as_ref().map(|(a, o)| (a, *o)), agent_name, from).await
 }
 
-pub(crate) async fn library_add_async(
+pub(crate) async fn library_add(
     c: &AppCore,
     ctx: &CallerContext,
     req: &vibevalley_protocol::LibraryAddRequest,
 ) -> Result<vibevalley_protocol::LibraryItem, ApiError> {
     let by = c.note.added_by_for_caller_async(ctx).await;
     c.note.library.add_async(req, &by).await
-}
-
-pub(crate) async fn agent_tmpl_install(pr: &Profile, r: vibevalley_protocol::AgentTemplateInstallInput) -> Result<vibevalley_protocol::Agent, ApiError> {
-    pr.agent_template_install_async(&r.id, r.runtime.as_deref()).await
-}
-
-pub(crate) async fn memory_create(
-    c: &AppCore,
-    ctx: &CallerContext,
-    r: vibevalley_protocol::MemoryCreateInput,
-) -> Result<<ops::MemoryCreate as Op>::Result, ApiError> {
-    c.agent
-        .memory
-        .create_endpoint_async(ctx.caller, ctx.client.as_ref().map(|x| x.id.as_str()), r)
-        .await
-}
-
-pub(crate) async fn session_send(c: &AppCore, ctx: &CallerContext, r: SessionSendInput) -> Result<vibevalley_protocol::Session, ApiError> {
-    c.runtime
-        .send_workspace_endpoint_async(r, vibevalley_protocol::normalize_trace_id(Some(ctx.trace_id.clone())))
-        .await
 }
 
 pub(crate) async fn setting_update(c: &AppCore, r: <ops::SettingUpdate as Op>::Input) -> Result<<ops::SettingUpdate as Op>::Result, ApiError> {
@@ -198,38 +162,38 @@ pub(crate) async fn setting_update(c: &AppCore, r: <ops::SettingUpdate as Op>::I
     Ok(status)
 }
 
-pub(crate) async fn mcp_server_save(c: &AppCore, r: <ops::RuntimeMcpServerSave as Op>::Input) -> Result<<ops::RuntimeMcpServerSave as Op>::Result, ApiError> {
+pub(crate) async fn mcp_save(c: &AppCore, r: <ops::RuntimeMcpServerSave as Op>::Input) -> Result<<ops::RuntimeMcpServerSave as Op>::Result, ApiError> {
     let res = c.runtime.save_host_mcp_server_endpoint_async(r).await?;
     c.agent.profile.fleet.sync_host_mcp_servers(res.host, &res.servers);
     Ok(res)
 }
 
-pub(crate) async fn mcp_server_toggle(
-    c: &AppCore,
-    r: <ops::RuntimeMcpServerToggle as Op>::Input,
-) -> Result<<ops::RuntimeMcpServerToggle as Op>::Result, ApiError> {
+pub(crate) async fn mcp_toggle(c: &AppCore, r: <ops::RuntimeMcpServerToggle as Op>::Input) -> Result<<ops::RuntimeMcpServerToggle as Op>::Result, ApiError> {
     let res = c.runtime.toggle_host_mcp_server_endpoint_async(r).await?;
     c.agent.profile.fleet.sync_host_mcp_servers(res.host, &res.servers);
     Ok(res)
 }
 
-pub(crate) async fn mcp_server_remove(
-    c: &AppCore,
-    r: <ops::RuntimeMcpServerRemove as Op>::Input,
-) -> Result<<ops::RuntimeMcpServerRemove as Op>::Result, ApiError> {
+pub(crate) async fn mcp_remove(c: &AppCore, r: <ops::RuntimeMcpServerRemove as Op>::Input) -> Result<<ops::RuntimeMcpServerRemove as Op>::Result, ApiError> {
     let res = c.runtime.remove_host_mcp_server_endpoint_async(r).await?;
     c.agent.profile.fleet.sync_host_mcp_servers(res.host, &res.servers);
     Ok(res)
 }
 
-pub(crate) fn health(c: &AppCore) -> Health {
-    Health {
-        ok: true,
-        version: c.version.clone(),
-    }
+pub(crate) async fn session_send(c: &AppCore, ctx: &CallerContext, r: SessionSendInput) -> Result<vibevalley_protocol::Session, ApiError> {
+    c.runtime
+        .send_workspace_endpoint_async(r, vibevalley_protocol::normalize_trace_id(Some(ctx.trace_id.clone())))
+        .await
 }
 
-pub(crate) async fn dispatch_native_domain_async(s: &Storage, input: NativeEndpointInput) -> Result<NativeEndpointOutput, ApiError> {
+pub(crate) async fn issue_diff(c: &AppCore, cal: Caller, r: &<ops::IssueDiffGet as Op>::Input) -> Result<<ops::IssueDiffGet as Op>::Result, ApiError> {
+    c.orchestration
+        .issue
+        .diff_endpoint_async(cal, &r.id, r.since_tree.as_deref(), Some(&|s| c.game.reviewed(s)))
+        .await
+}
+
+pub(crate) async fn dispatch_native_domain(s: &Storage, input: NativeEndpointInput) -> Result<NativeEndpointOutput, ApiError> {
     match input {
         NativeEndpointInput::Attachment(id) => Ok(NativeEndpointOutput::AttachmentFile(s.file_async(&id).await?)),
         NativeEndpointInput::MediaInput(id) => Ok(NativeEndpointOutput::AttachmentFile(s.input_content_async(&id).await?)),
@@ -237,7 +201,7 @@ pub(crate) async fn dispatch_native_domain_async(s: &Storage, input: NativeEndpo
     }
 }
 
-pub(crate) async fn open_sub_domain_async(core: &AppCore, input: DomainSubscription, sink: Sink) -> Result<(), ApiError> {
+pub(crate) async fn open_sub_domain(core: &AppCore, input: DomainSubscription, sink: Sink) -> Result<(), ApiError> {
     match input {
         DomainSubscription::ChannelFollow(q) => core.channel.follow(&q.id, q.after, sink),
         DomainSubscription::ChannelReports(q) => core.channel.reports(q.after, sink),
@@ -246,5 +210,49 @@ pub(crate) async fn open_sub_domain_async(core: &AppCore, input: DomainSubscript
         DomainSubscription::NotePresenceFollow(q) => core.note.follow_presence_async(&q.id, sink).await,
         DomainSubscription::SessionWatch(q) => core.runtime.watch_session_async(q, sink).await,
         DomainSubscription::IssueWatch(q) => core.orchestration.issue.watch_issue_async(q, sink).await,
+    }
+}
+
+impl Router {
+    pub fn has_observer(&self) -> bool {
+        self.gw.observer.is_some()
+    }
+    pub fn has_fault_gate(&self) -> bool {
+        self.gw.fault_gate.is_some()
+    }
+    pub fn active_subscription_count(&self) -> u32 {
+        self.gw.subs.len()
+    }
+    pub fn answers(&self, op: &str) -> bool {
+        EndpointId::from_op(op).is_some() || NativeEndpointId::from_op(op).is_some()
+    }
+    pub fn answers_subscription(&self, name: &str) -> bool {
+        SubscriptionId::from_name(name).is_some()
+    }
+    pub fn slice_seqs(&self) -> BTreeMap<String, i64> {
+        self.core.ctx.feed.slice_seqs()
+    }
+    pub fn slice_watcher_counts(&self) -> BTreeMap<String, u32> {
+        self.core.ctx.feed.watcher_counts()
+    }
+    pub async fn invoke_async<O: Op>(&self, ctx: &CallerContext, input: O::Input) -> Result<O::Result, ApiError>
+    where
+        O::Result: DeserializeOwned,
+    {
+        let p = serde_json::to_value(input).map_err(|e| ApiError::new(BizCode::InvalidInput, e.to_string()))?;
+        let env = self.dispatch_op(ctx.clone(), O::NAME.to_owned(), p).await;
+        if let Some(err) = env.error() {
+            return Err(err);
+        }
+        crate::context::ApiResultExt::map_internal(serde_json::from_value(env.data.unwrap_or(serde_json::Value::Null)))
+    }
+    pub async fn invoke_as_async<O: Op>(&self, caller: Caller, input: O::Input) -> Result<O::Result, ApiError>
+    where
+        O::Result: DeserializeOwned,
+    {
+        self.invoke_async::<O>(&CallerContext::from_caller(caller), input).await
+    }
+    pub(crate) fn close_subscriptions(&self) {
+        self.gw.subs.close_all();
     }
 }

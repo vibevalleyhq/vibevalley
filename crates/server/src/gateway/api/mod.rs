@@ -7,8 +7,9 @@ pub use crate::log::{InvokeObserver, SharedInvokeObserver};
 
 mod dispatch;
 pub mod media;
+pub mod rpc;
 
 pub use dispatch::{BridgeRpc, ClientRpc, Server, ServerExt};
-pub(crate) use dispatch::{
-    GatewayMeta, decode, dispatch_boundary_async, flush_and_snapshot_json, flush_and_subscribe_slice, ok_json, open_subscription_channel,
-};
+pub(crate) use dispatch::{GatewayMeta, flush_and_snapshot_json, flush_and_subscribe_slice, open_subscription_channel};
+pub use rpc::{decode, handle, handle_sync, handle_void, ok_json};
+pub(crate) use rpc::{handle_boxed, handle_sync_boxed, handle_void_boxed, ok_boxed, ok_fut_boxed, ok_try_boxed, run_rpc};
