@@ -585,7 +585,7 @@ export function TableBlockView(props: {
                         <View
                           style={colStyleOf(colIdx())}
                           // Centered: a header made of inline code has a shorter line box and would sit higher than its neighbours.
-                          class={`group relative min-w-0 shrink-0 justify-center py-1.5 ${tableCellPadClass(colIdx(), props.block.headers.length)} ${selectedCol() ? "bg-selected" : ""}`}
+                          class={`group relative min-w-0 shrink-0 justify-center overflow-hidden py-1.5 ${tableCellPadClass(colIdx(), props.block.headers.length)} ${selectedCol() ? "bg-selected" : ""}`}
                         >
                           <RichInlineField
                             ref={(el) => {
