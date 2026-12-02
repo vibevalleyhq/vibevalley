@@ -26,6 +26,13 @@ describe("parseFootprint", () => {
     expect(parseFootprint("    phys_footprint: 2336 KB\n    phys_footprint_peak: 2416 KB")?.heapMB).toBe(0);
   });
 
+  it("reads byte-unit footprint summaries too", () => {
+    const parsed = parseFootprint("    phys_footprint: 1048576 B\n    phys_footprint_peak: 2097152 B");
+    expect(parsed?.currentMB).toBe(1);
+    expect(parsed?.peakMB).toBe(2);
+    expect(parsed?.heapMB).toBe(0);
+  });
+
   it("returns undefined when footprint printed no summary", () => {
     expect(parseFootprint("footprint: no process")).toBeUndefined();
   });
@@ -66,6 +73,20 @@ describe("summarizeLeak", () => {
     expect(leak.passed).toBe(false);
     expect(formatLeak(leak)).toBe("+3.10 MB/visit over 10 visits (heap 300 -> 331 MB, limit 2)");
     expect(summarizeLeak({ ...base, endHeapMB: 331, thresholdMB: 4 }).passed).toBe(true);
+  });
+
+  it("includes optional physical footprint growth when start/end footprint samples are supplied", () => {
+    const leak = summarizeLeak({
+      ...base,
+      endHeapMB: 310,
+      startFootprintMB: 500,
+      endFootprintMB: 545,
+    });
+    expect(leak.passed).toBe(true);
+    expect(leak.startFootprintMB).toBe(500);
+    expect(leak.endFootprintMB).toBe(545);
+    expect(leak.footprintMbPerVisit).toBe(4.5);
+    expect(formatLeak(leak)).toBe("+1.00 MB/visit over 10 visits (heap 300 -> 310 MB, limit 2) [footprint +4.50 MB/visit: 500 -> 545 MB]");
   });
 });
 

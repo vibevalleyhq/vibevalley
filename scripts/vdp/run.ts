@@ -225,7 +225,7 @@ function printHelp(): void {
 
 Scenarios (default: note):
 ${available}
-  all            Run every scenario except leaks sequentially on one connection
+  all            Run every scenario except leaks and route-switch sequentially on one connection
 
 Options:
   --out <dir>          Output directory for PNGs, manifest.json, and index.html (default: /tmp/vv-vdp-out)
@@ -347,8 +347,22 @@ async function main(argv: readonly string[]): Promise<void> {
     else console.log(line);
   }
   for (const s of manifest.scenarios) {
-    if (s.memoryEndMB !== undefined) console.log(`vdp: memory after ${s.id.padEnd(12)} ${s.memoryEndMB} MB`);
+    if (s.memoryEndMB !== undefined) {
+      const deltaPart = s.memoryDeltaMB !== undefined ? ` (${s.memoryDeltaMB >= 0 ? "+" : ""}${s.memoryDeltaMB} MB)` : "";
+      const heapPart = s.heapEndMB !== undefined ? `, heap ${s.heapEndMB} MB` : "";
+      console.log(`vdp: memory after ${s.id.padEnd(12)} ${s.memoryEndMB} MB${deltaPart}${heapPart}`);
+    }
     if (s.perf !== undefined) console.log(`vdp: perf ${s.id.padEnd(13)} ${formatPerfSummary(s.perf)}`);
+    if (s.leakSummary !== undefined) {
+      const ls = s.leakSummary;
+      const worstPart =
+        ls.worstRoute !== null && ls.worstMbPerVisit !== null
+          ? `, worst ${ls.worstRoute} ${ls.worstMbPerVisit >= 0 ? "+" : ""}${ls.worstMbPerVisit.toFixed(2)} MB/visit`
+          : "";
+      const summaryLine = `vdp: leaks summary ${ls.passedRoutes}/${ls.totalRoutes} routes within ${ls.thresholdMB} MB/visit (${ls.leakingRoutes} leaking${worstPart})`;
+      if (ls.leakingRoutes > 0) console.warn(summaryLine);
+      else console.log(summaryLine);
+    }
     for (const leak of s.leaks ?? []) {
       const line = `vdp: leak ${leak.name.padEnd(13)} ${formatLeak(leak)}`;
       if (leak.passed) console.log(line);

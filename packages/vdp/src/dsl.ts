@@ -85,7 +85,7 @@ export const ScenarioShotRecordSchema = z.object({
 
 export type ScenarioShotRecord = z.infer<typeof ScenarioShotRecordSchema>;
 
-/** Heap growth of one route over repeated visits, measured by the `leaks` scenario. */
+/** Heap (and optional physical footprint) growth of one route over repeated visits, measured by the `leaks` scenario. */
 export const LeakRouteRecordSchema = z.object({
   name: z.string(),
   route: z.string(),
@@ -93,11 +93,45 @@ export const LeakRouteRecordSchema = z.object({
   startHeapMB: z.number().nonnegative(),
   endHeapMB: z.number().nonnegative(),
   mbPerVisit: z.number(),
+  startFootprintMB: z.number().nonnegative().optional(),
+  endFootprintMB: z.number().nonnegative().optional(),
+  footprintMbPerVisit: z.number().optional(),
   thresholdMB: z.number().positive(),
   passed: z.boolean(),
 });
 
 export type LeakRouteRecord = z.infer<typeof LeakRouteRecordSchema>;
+
+/** Aggregated per-route leak verdict for a scenario that recorded `leaks`. */
+export const LeakSummarySchema = z.object({
+  totalRoutes: z.number().int().nonnegative(),
+  passedRoutes: z.number().int().nonnegative(),
+  leakingRoutes: z.number().int().nonnegative(),
+  worstRoute: z.string().nullable(),
+  worstMbPerVisit: z.number().nullable(),
+  thresholdMB: z.number().positive(),
+});
+
+export type LeakSummary = z.infer<typeof LeakSummarySchema>;
+
+/** Summarizes per-route leak records into a compact manifest rollup; returns undefined when empty. */
+export function summarizeLeakRun(leaks: readonly LeakRouteRecord[]): LeakSummary | undefined {
+  if (leaks.length === 0) return undefined;
+  let passedRoutes = 0;
+  let worst = leaks[0]!;
+  for (const record of leaks) {
+    if (record.passed) passedRoutes += 1;
+    if (record.mbPerVisit > worst.mbPerVisit) worst = record;
+  }
+  return {
+    totalRoutes: leaks.length,
+    passedRoutes,
+    leakingRoutes: leaks.length - passedRoutes,
+    worstRoute: worst.name,
+    worstMbPerVisit: worst.mbPerVisit,
+    thresholdMB: worst.thresholdMB,
+  };
+}
 
 /** One `--memory-trace` sample, taken right after the named DSL step. */
 export const MemoryTracePointSchema = z.object({
@@ -168,9 +202,20 @@ export const ScenarioResultSchema = z.object({
   shots: z.array(ScenarioShotRecordSchema),
   checks: z.array(ScenarioCheckRecordSchema),
   recordings: z.array(ScenarioRecordingRecordSchema).default([]),
+  /** App footprint right before this scenario; absent without a memory probe (attached mode). */
+  memoryStartMB: z.number().nonnegative().optional(),
   /** App footprint right after this scenario; absent without a memory probe (attached mode). */
   memoryEndMB: z.number().nonnegative().optional(),
+  /** Signed footprint delta (`memoryEndMB - memoryStartMB`) across this scenario. */
+  memoryDeltaMB: z.number().optional(),
+  /** Dirty malloc heap right before this scenario; absent without a memory probe. */
+  heapStartMB: z.number().nonnegative().optional(),
+  /** Dirty malloc heap right after this scenario; absent without a memory probe. */
+  heapEndMB: z.number().nonnegative().optional(),
+  /** Signed heap delta (`heapEndMB - heapStartMB`) across this scenario. */
+  heapDeltaMB: z.number().optional(),
   leaks: z.array(LeakRouteRecordSchema).optional(),
+  leakSummary: LeakSummarySchema.optional(),
   memoryTrace: z.array(MemoryTracePointSchema).optional(),
   perf: ScenarioPerfSummarySchema.optional(),
 });
@@ -876,8 +921,10 @@ export async function runScenarios(
   mkdirSync(opts.outDir, { recursive: true });
 
   const results: ScenarioResult[] = [];
+  let prevSample = opts.memory?.();
   for (const scenario of scenarios) {
     const start = Date.now();
+    const startSample = prevSample;
     const ctx = new VdpScenarioContext({
       scenarioId: scenario.id,
       transport: opts.transport,
@@ -898,6 +945,14 @@ export async function runScenarios(
     const failedCheckCount = ctx.checks.filter((c) => !c.passed).length;
     const passed = errorMsg === null && shotErrorCount === 0 && failedCheckCount === 0;
     const endSample = opts.memory?.();
+    prevSample = endSample;
+    const memoryStartMB = startSample !== undefined ? Math.round(startSample.footprintMB) : undefined;
+    const memoryEndMB = endSample !== undefined ? Math.round(endSample.footprintMB) : undefined;
+    const memoryDeltaMB = memoryStartMB !== undefined && memoryEndMB !== undefined ? memoryEndMB - memoryStartMB : undefined;
+    const heapStartMB = startSample !== undefined ? Math.round(startSample.heapMB) : undefined;
+    const heapEndMB = endSample !== undefined ? Math.round(endSample.heapMB) : undefined;
+    const heapDeltaMB = heapStartMB !== undefined && heapEndMB !== undefined ? heapEndMB - heapStartMB : undefined;
+    const leakSummary = summarizeLeakRun(ctx.leaks);
     results.push({
       id: scenario.id,
       description: scenario.description,
@@ -907,8 +962,14 @@ export async function runScenarios(
       shots: [...ctx.shots],
       checks: [...ctx.checks],
       recordings: [...ctx.recordings],
-      ...(endSample !== undefined ? { memoryEndMB: Math.round(endSample.footprintMB) } : {}),
+      ...(memoryStartMB !== undefined ? { memoryStartMB } : {}),
+      ...(memoryEndMB !== undefined ? { memoryEndMB } : {}),
+      ...(memoryDeltaMB !== undefined ? { memoryDeltaMB } : {}),
+      ...(heapStartMB !== undefined ? { heapStartMB } : {}),
+      ...(heapEndMB !== undefined ? { heapEndMB } : {}),
+      ...(heapDeltaMB !== undefined ? { heapDeltaMB } : {}),
       ...(ctx.leaks.length > 0 ? { leaks: [...ctx.leaks] } : {}),
+      ...(leakSummary !== undefined ? { leakSummary } : {}),
       ...(ctx.memoryTrace.length > 0 ? { memoryTrace: [...ctx.memoryTrace] } : {}),
       ...(ctx.perfSummary !== undefined ? { perf: ctx.perfSummary } : {}),
     });

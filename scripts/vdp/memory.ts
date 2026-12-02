@@ -25,7 +25,7 @@ function toMB(value: number, unit: string): number {
 /** Parses `footprint <pid>` text output; returns undefined when the footprint summary is missing. */
 export function parseFootprint(text: string): ProcessFootprint | undefined {
   const read = (key: string): number | undefined => {
-    const m = new RegExp(`^\\s*${key}:\\s*([\\d.]+)\\s*(KB|MB|GB)`, "mu").exec(text);
+    const m = new RegExp(`^\\s*${key}:\\s*([\\d.]+)\\s*(B|KB|MB|GB)`, "mu").exec(text);
     return m ? toMB(Number(m[1]), m[2] ?? "MB") : undefined;
   };
   const currentMB = read("phys_footprint");
@@ -60,17 +60,27 @@ export function growthPerVisit(startHeapMB: number, endHeapMB: number, visits: n
   return (endHeapMB - startHeapMB) / visits;
 }
 
-/** One route's leak verdict: fails when it grows more than `thresholdMB` per visit; shrinking always passes. */
+/** One route's leak verdict: fails when heap grows more than `thresholdMB` per visit; shrinking always passes. */
 export function summarizeLeak(input: {
   readonly name: string;
   readonly route: string;
   readonly visits: number;
   readonly startHeapMB: number;
   readonly endHeapMB: number;
+  readonly startFootprintMB?: number | undefined;
+  readonly endFootprintMB?: number | undefined;
   readonly thresholdMB: number;
 }): LeakRouteRecord {
   const round = (mb: number) => Math.round(mb * 100) / 100;
   const mbPerVisit = round(growthPerVisit(input.startHeapMB, input.endHeapMB, input.visits));
+  const hasFootprint = input.startFootprintMB !== undefined && input.endFootprintMB !== undefined;
+  const footprintFields = hasFootprint
+    ? {
+        startFootprintMB: round(input.startFootprintMB),
+        endFootprintMB: round(input.endFootprintMB),
+        footprintMbPerVisit: round(growthPerVisit(input.startFootprintMB, input.endFootprintMB, input.visits)),
+      }
+    : {};
   return {
     name: input.name,
     route: input.route,
@@ -78,6 +88,7 @@ export function summarizeLeak(input: {
     startHeapMB: round(input.startHeapMB),
     endHeapMB: round(input.endHeapMB),
     mbPerVisit,
+    ...footprintFields,
     thresholdMB: input.thresholdMB,
     passed: mbPerVisit <= input.thresholdMB,
   };
@@ -85,7 +96,12 @@ export function summarizeLeak(input: {
 
 export function formatLeak(record: LeakRouteRecord): string {
   const sign = record.mbPerVisit >= 0 ? "+" : "";
-  return `${sign}${record.mbPerVisit.toFixed(2)} MB/visit over ${record.visits} visits (heap ${record.startHeapMB} -> ${record.endHeapMB} MB, limit ${record.thresholdMB})`;
+  const base = `${sign}${record.mbPerVisit.toFixed(2)} MB/visit over ${record.visits} visits (heap ${record.startHeapMB} -> ${record.endHeapMB} MB, limit ${record.thresholdMB})`;
+  if (record.footprintMbPerVisit === undefined || record.startFootprintMB === undefined || record.endFootprintMB === undefined) {
+    return base;
+  }
+  const fpSign = record.footprintMbPerVisit >= 0 ? "+" : "";
+  return `${base} [footprint ${fpSign}${record.footprintMbPerVisit.toFixed(2)} MB/visit: ${record.startFootprintMB} -> ${record.endFootprintMB} MB]`;
 }
 
 export interface TraceStepGrowth extends MemoryTracePoint {

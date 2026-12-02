@@ -29,6 +29,7 @@ pub mod highlight;
 pub mod i18n;
 pub mod icon;
 pub mod image_diff;
+pub mod inline_spans;
 pub mod issue_chip;
 pub mod markdown;
 mod markdown_base;

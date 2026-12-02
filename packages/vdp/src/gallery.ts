@@ -67,24 +67,60 @@ export function renderScenarioGalleryHtml(manifest: ScenarioManifest): string {
     manifest.memory === undefined
       ? ""
       : `<div class="kpi"><div class="label">App Memory (end / peak / budget)</div><div class="val${manifest.memory.overBudget ? " fail" : ""}">${manifest.memory.endMB} / ${manifest.memory.peakMB} / ${manifest.memory.budgetMB} MB</div></div>`;
+  const formatSignedMB = (delta: number) => `${delta >= 0 ? "+" : ""}${delta} MB`;
   const memoryRows = manifest.scenarios
     .filter((s) => s.memoryEndMB !== undefined)
-    .map((s) => `<tr><td><code>${escapeHtml(s.id)}</code></td><td>${s.memoryEndMB ?? 0} MB</td></tr>`)
+    .map((s) => {
+      const footprintCell =
+        s.memoryStartMB !== undefined && s.memoryDeltaMB !== undefined
+          ? `${s.memoryStartMB} → ${s.memoryEndMB ?? 0} MB (${formatSignedMB(s.memoryDeltaMB)})`
+          : `${s.memoryEndMB ?? 0} MB`;
+      const heapCell =
+        s.heapStartMB !== undefined && s.heapEndMB !== undefined && s.heapDeltaMB !== undefined
+          ? `${s.heapStartMB} → ${s.heapEndMB} MB (${formatSignedMB(s.heapDeltaMB)})`
+          : s.heapEndMB !== undefined
+            ? `${s.heapEndMB} MB`
+            : "—";
+      return `<tr><td><code>${escapeHtml(s.id)}</code></td><td>${footprintCell}</td><td>${heapCell}</td></tr>`;
+    })
     .join("");
   const leakRows = manifest.scenarios
     .flatMap((s) => s.leaks ?? [])
+    .map((l) => {
+      const footprintCol =
+        l.footprintMbPerVisit !== undefined && l.startFootprintMB !== undefined && l.endFootprintMB !== undefined
+          ? `${l.footprintMbPerVisit >= 0 ? "+" : ""}${l.footprintMbPerVisit.toFixed(2)} MB/visit (${l.startFootprintMB} → ${l.endFootprintMB} MB)`
+          : "—";
+      return `<tr><td><code>${escapeHtml(l.name)}</code></td><td><code>${escapeHtml(l.route)}</code></td><td>${l.mbPerVisit >= 0 ? "+" : ""}${l.mbPerVisit.toFixed(2)} MB/visit</td><td>${l.startHeapMB} → ${l.endHeapMB} MB / ${l.visits} visits</td><td>${footprintCol}</td><td><span class="badge ${l.passed ? "ok" : "fail"}">${l.passed ? "OK" : `> ${l.thresholdMB}`}</span></td></tr>`;
+    })
+    .join("");
+  const traceRows = manifest.scenarios
+    .flatMap((s) => {
+      const trace = s.memoryTrace ?? [];
+      const steps: { scenario: string; step: string; deltaMB: number; footprintMB: number; heapMB: number }[] = [];
+      for (let i = 1; i < trace.length; i++) {
+        const cur = trace[i]!;
+        const deltaMB = cur.footprintMB - trace[i - 1]!.footprintMB;
+        if (deltaMB > 0) steps.push({ scenario: s.id, step: cur.step, deltaMB, footprintMB: cur.footprintMB, heapMB: cur.heapMB });
+      }
+      return steps.toSorted((a, b) => b.deltaMB - a.deltaMB).slice(0, 8);
+    })
     .map(
-      (l) =>
-        `<tr><td><code>${escapeHtml(l.name)}</code></td><td><code>${escapeHtml(l.route)}</code></td><td>${l.mbPerVisit.toFixed(2)} MB/visit</td><td>${l.startHeapMB} → ${l.endHeapMB} MB / ${l.visits} visits</td><td><span class="badge ${l.passed ? "ok" : "fail"}">${l.passed ? "OK" : `> ${l.thresholdMB}`}</span></td></tr>`,
+      (t) =>
+        `<tr><td><code>${escapeHtml(t.scenario)}</code></td><td><code>${escapeHtml(t.step)}</code></td><td>+${t.deltaMB} MB</td><td>${t.footprintMB} MB</td><td>${t.heapMB} MB</td></tr>`,
     )
     .join("");
   const memorySection =
-    memoryRows === "" && leakRows === ""
+    memoryRows === "" && leakRows === "" && traceRows === ""
       ? ""
-      : `<section class="memory"><h2>Memory</h2>${memoryRows === "" ? "" : `<table><thead><tr><th>After scenario</th><th>Footprint</th></tr></thead><tbody>${memoryRows}</tbody></table>`}${
+      : `<section class="memory"><h2>Memory</h2>${memoryRows === "" ? "" : `<table><thead><tr><th>Scenario</th><th>Footprint</th><th>Heap</th></tr></thead><tbody>${memoryRows}</tbody></table>`}${
           leakRows === ""
             ? ""
-            : `<table><thead><tr><th>Page</th><th>Route</th><th>Heap growth</th><th>Heap</th><th></th></tr></thead><tbody>${leakRows}</tbody></table>`
+            : `<table><thead><tr><th>Page</th><th>Route</th><th>Heap growth</th><th>Heap</th><th>Footprint</th><th></th></tr></thead><tbody>${leakRows}</tbody></table>`
+        }${
+          traceRows === ""
+            ? ""
+            : `<table><thead><tr><th>Scenario</th><th>Top trace step</th><th>Delta</th><th>Footprint</th><th>Heap</th></tr></thead><tbody>${traceRows}</tbody></table>`
         }</section>`;
 
   const totalMb = (manifest.summary.totalBytes / (1024 * 1024)).toFixed(2);
