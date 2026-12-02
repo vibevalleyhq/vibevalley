@@ -42,6 +42,8 @@ pub mod svg_stage;
 pub mod svg_stage_hit;
 pub mod theme;
 mod theme_palette;
+pub mod timeline;
+pub mod trajectory;
 pub mod whiteboard;
 pub mod widget;
 pub mod wire;
@@ -99,6 +101,19 @@ pub use svg_stage_hit::{PreparedSvgStage, SvgEdgeHit, SvgHitMap, SvgNodeHit, Svg
 pub use theme::{
     AdaptiveUi, CODE_FONT_MONO, DIAGRAM_FONT_SANS, SHIKI_DARK_THEME, SHIKI_LIGHT_THEME, UiPalette, vv_pele_palette, vv_shiki_dark_theme, vv_shiki_light_theme,
 };
+pub use timeline::{
+    TIMELINE_BAR_HEIGHT, TIMELINE_BAR_INSIDE_MIN, TIMELINE_DEFAULT_DAY_WIDTH, TIMELINE_HEADER_HEIGHT, TIMELINE_LABEL_COL_WIDTH, TIMELINE_MAX_DAY_WIDTH,
+    TIMELINE_MAX_LABEL_WIDTH, TIMELINE_MIN_BAR_WIDTH, TIMELINE_MIN_DAY_WIDTH, TIMELINE_MIN_LABEL_WIDTH, TIMELINE_OVERSCAN_DAYS, TIMELINE_OVERSCAN_ROWS,
+    TIMELINE_ROW_HEIGHT, TimelineBarRect, VvTimeline, VvTimelineElement, VvTimelineEvent, VvTimelineItem, VvTimelineItemEvent, VvTimelineProps,
+    VvTimelineShiftEvent, VvTimelineTick, VvTimelineToggleEvent, clamp_day_width, clamp_label_width, compute_bar_rect, snap_pixel_delta_to_days,
+    timeline_canvas_width, today_marker_x, visible_day_range, visible_timeline_rows, vv_timeline,
+};
+pub use trajectory::{
+    TRAJECTORY_DETAIL_MIN_HEIGHT, TRAJECTORY_GROUP_HEADER_HEIGHT, TRAJECTORY_OVERSCAN_ROWS, TRAJECTORY_ROW_HEIGHT, TRAJECTORY_WATERFALL_WIDTH,
+    TrajectorySummary, VvTrajectory, VvTrajectoryElement, VvTrajectoryEvent, VvTrajectoryGroupEvent, VvTrajectoryProps, VvTrajectoryStep,
+    VvTrajectoryStepEvent, WaterfallBar, compute_total_span_ms, compute_waterfall_bar, estimate_step_height, format_duration_ms, summarize_trajectory,
+    visible_trajectory_range, vv_trajectory,
+};
 pub use vibevalley_kit::cache::CacheStats;
 pub use vibevalley_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};
 pub use whiteboard::{
@@ -123,6 +138,8 @@ pub fn registry() -> Registry {
     let mut set = Registry::ui_set(SPECIFIER);
     set.setup(register_shiki_editor_highlighters);
     set.register::<VvBaseGrid>()
+        .register::<VvTimeline>()
+        .register::<VvTrajectory>()
         .register::<VvMarkdown>()
         .register::<VvCodeBlock>()
         .register::<VvDiagram>()

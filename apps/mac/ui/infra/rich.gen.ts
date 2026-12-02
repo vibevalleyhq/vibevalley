@@ -239,6 +239,97 @@ export interface VvTaskPressEvent {
   checked: boolean;
 }
 
+/** One scheduled item/lane rendered in `VvTimeline`. */
+export interface VvTimelineItem {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  /** Offset in days from timeline origin `0.0`. */
+  startDay: number;
+  /** Span length in days (clamped to a clickable minimum). */
+  durationDays: number;
+  /** Optional semantic bar tone (`"leaf"`, `"wheat"`, `"berry"`, `"water"`, `"ok"`, `"warn"`, `"bad"`, `"info"`, `"muted"`). */
+  tone?: string | null;
+  /** Tree nesting level for parent/sub-issue hierarchy. */
+  depth?: number | null;
+  isParent?: boolean | null;
+  collapsed?: boolean | null;
+  selected?: boolean | null;
+  overdue?: boolean | null;
+  /** Optional completion ratio in `0.0..=1.0`. */
+  progress?: number | null;
+}
+
+/** Payload emitted when a timeline item bar or label row is pressed. */
+export interface VvTimelineItemEvent {
+  id: string;
+  rowIndex: number;
+  anchorX: number;
+  anchorY: number;
+  anchorW: number;
+  anchorH: number;
+}
+
+/** Payload emitted when an item is shifted by an integer number of days. */
+export interface VvTimelineShiftEvent {
+  id: string;
+  deltaDays: number;
+}
+
+/** One day tick in the timeline header passed without JSON serialization. */
+export interface VvTimelineTick {
+  dayIndex: number;
+  label: string;
+  monthLabel?: string | null;
+  weekend?: boolean | null;
+  today?: boolean | null;
+}
+
+/** Payload emitted when a parent row's disclosure control is toggled. */
+export interface VvTimelineToggleEvent {
+  id: string;
+}
+
+/** Payload emitted when a turn/run group header is pressed. */
+export interface VvTrajectoryGroupEvent {
+  groupId: string;
+}
+
+/** One trajectory step or tool call passed to `VvTrajectory` without JSON serialization. */
+export interface VvTrajectoryStep {
+  seq: number;
+  groupId?: string | null;
+  groupTitle?: string | null;
+  /** Semantic step kind (`"turn"`, `"thought"`, `"tool"`, `"message"`, `"error"`, `"subagent"`, `"status"`). */
+  kind: string;
+  title: string;
+  subtitle?: string | null;
+  detail?: string | null;
+  /** Optional semantic tone (`"ok"`, `"warn"`, `"bad"`, `"info"`, `"muted"`, `"leaf"`, `"wheat"`, `"berry"`, `"water"`). */
+  tone?: string | null;
+  /** Nesting level for subagent / child tool steps. */
+  depth?: number | null;
+  /** Relative start offset in milliseconds from trajectory start for waterfall placement. */
+  startMs?: number | null;
+  /** Step duration in milliseconds. */
+  durationMs?: number | null;
+  /** Optional pre-formatted duration label; auto-formatted from `duration_ms` when absent. */
+  durationLabel?: string | null;
+  /** Optional token summary label (e.g. `"1.4k tok"`). */
+  tokensLabel?: string | null;
+  expanded?: boolean | null;
+  selected?: boolean | null;
+  error?: boolean | null;
+  running?: boolean | null;
+}
+
+/** Payload emitted when a step row or its expand disclosure is pressed. */
+export interface VvTrajectoryStepEvent {
+  seq: number;
+  kind: string;
+  groupId?: string | null;
+}
+
 /** Payload emitted when local whiteboard edits need persistence via `artifact.file.write` or `artifact.collab.import`. */
 export interface VvWhiteboardBatchEvent {
   /** Typed list of whiteboard write operations for directory persistence. */
@@ -557,6 +648,52 @@ export interface VvSvgStageProps extends ComponentHostProps {
   onNodeSelect?: (event: VvSvgNodeSelectEvent) => void;
 }
 
+/** Native viewport-culled 2D schedule / Gantt timeline for VibeValley issues and Bases. */
+export interface VvTimelineProps extends ComponentHostProps {
+  /** Ordered timeline lanes to display inside the viewport-culled canvas. */
+  items: VvTimelineItem[];
+  /** Ordered day ticks covering `[0, ticks.len())`. */
+  ticks: VvTimelineTick[];
+  /** Horizontal width per day in logical points (default `28.0`). */
+  dayWidth?: number;
+  /** Lane height in logical points (default `36.0`). */
+  rowHeight?: number;
+  /** Pinned left label column width in logical points (default `220.0`). */
+  labelWidth?: number;
+  /** Optional fractional day offset for the vertical today hairline marker. */
+  todayDay?: number | null;
+  /** Disables interactive schedule shifts when `true`. */
+  readOnly?: boolean;
+  /** Fired when a timeline row or Gantt bar is clicked. */
+  onSelectItem?: (event: VvTimelineItemEvent) => void;
+  /** Fired when a parent item's expand/collapse chevron is pressed. */
+  onToggleCollapse?: (event: VvTimelineToggleEvent) => void;
+  /** Fired when an item's schedule is shifted by `delta_days`. */
+  onShiftItem?: (event: VvTimelineShiftEvent) => void;
+}
+
+/** Native viewport-culled agent execution trajectory & waterfall viewer. */
+export interface VvTrajectoryProps extends ComponentHostProps {
+  /** Ordered trajectory steps to display inside the viewport-culled container. */
+  steps: VvTrajectoryStep[];
+  /** Total duration span in ms used to normalize waterfall bars (derived from steps when omitted). */
+  totalDurationMs?: number | null;
+  /** Base row height in logical points (default `34.0`). */
+  rowHeight?: number;
+  /** Shows proportional waterfall bars on the right side of each step (default `true`). */
+  showWaterfall?: boolean;
+  /** Uses denser padding for sidebar/embedded trajectory logs. */
+  compact?: boolean;
+  /** Optional empty-state placeholder message. */
+  emptyLabel?: string | null;
+  /** Fired when a step row is selected. */
+  onSelectStep?: (event: VvTrajectoryStepEvent) => void;
+  /** Fired when a step's expand/collapse disclosure is toggled. */
+  onToggleExpand?: (event: VvTrajectoryStepEvent) => void;
+  /** Fired when a turn/run group header is clicked. */
+  onToggleGroup?: (event: VvTrajectoryGroupEvent) => void;
+}
+
 /** Interactive native whiteboard canvas with single-pass rendering, dock tools, minimap, and inspector. */
 export interface VvWhiteboardProps extends ComponentHostProps {
   /** Raw text of the note's `structure/board.json`, decoded here once; empty reads as an empty board. */
@@ -624,6 +761,8 @@ export interface VvRichComponents {
   VvIcon: (props: VvIconProps) => JSX.Element;
   VvMarkdown: (props: VvMarkdownProps) => JSX.Element;
   VvSvgStage: (props: VvSvgStageProps) => JSX.Element;
+  VvTimeline: (props: VvTimelineProps) => JSX.Element;
+  VvTrajectory: (props: VvTrajectoryProps) => JSX.Element;
   VvWhiteboard: (props: VvWhiteboardProps) => JSX.Element;
   VvWidget: (props: VvWidgetProps) => JSX.Element;
 }
