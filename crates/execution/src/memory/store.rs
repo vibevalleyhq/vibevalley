@@ -2,14 +2,13 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::num::NonZeroUsize;
 use std::pin::Pin;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::LruCache;
-use vibevalley_kit::sync::{FlightGroup, Mutex};
+use vibevalley_kit::cache::Cache;
+use vibevalley_kit::sync::FlightGroup;
 use vibevalley_protocol::{
     ActorKind, ApiError, BizCode, Caller, Memory as MemoryItem, MemoryCreateInput, MemoryDeleteInput, MemoryFound, MemoryKind, MemoryList, MemoryListInput,
     MemoryRecallInput, MemoryScope, MemorySearch, MemorySearchInput, MemorySourceInfo, Outcome, Preview, RecallPreview, Session,
@@ -46,11 +45,11 @@ pub trait MemoryHost: Send + Sync + 'static {
     fn issue_id_for_session<'a>(&'a self, session_id: &'a str) -> MemoryBoxFuture<'a, Result<Option<String>, String>>;
 }
 
-const REQUEST_KEY_CACHE_CAPACITY: NonZeroUsize = NonZeroUsize::new(1024).expect("non-zero capacity");
+const REQUEST_KEY_CACHE_CAPACITY: usize = 1024;
 
 struct RequestKeyCache<T, E> {
     flights: FlightGroup<String, T, E>,
-    done: Mutex<LruCache<String, T>>,
+    done: Cache<String, T>,
 }
 
 impl<T, E> Default for RequestKeyCache<T, E> {
@@ -60,10 +59,10 @@ impl<T, E> Default for RequestKeyCache<T, E> {
 }
 
 impl<T, E> RequestKeyCache<T, E> {
-    fn with_capacity(capacity: NonZeroUsize) -> Self {
+    fn with_capacity(capacity: usize) -> Self {
         Self {
             flights: FlightGroup::new(),
-            done: Mutex::new(LruCache::new(capacity)),
+            done: Cache::new(capacity),
         }
     }
 }
@@ -77,14 +76,14 @@ impl<T: Clone, E: Clone> RequestKeyCache<T, E> {
         let Some(k) = key.map(str::trim).filter(|k| !k.is_empty()).map(str::to_string) else {
             return f().await;
         };
-        if let Some(val) = self.done.lock().get(&k).cloned() {
+        if let Some(val) = self.done.get(&k) {
             return Ok(val);
         }
         self.flights
             .run(k.clone(), || {
                 let done = &self.done;
                 let k = k.clone();
-                let cached = done.lock().get(&k).cloned();
+                let cached = done.get(&k);
                 let fut = cached.is_none().then(&mut f);
                 async move {
                     if let Some(val) = cached {
@@ -92,7 +91,7 @@ impl<T: Clone, E: Clone> RequestKeyCache<T, E> {
                     }
                     let res = fut.expect("future built when cache misses").await;
                     if let Ok(ref v) = res {
-                        done.lock().insert(k, v.clone());
+                        done.put(k, v.clone());
                     }
                     res
                 }
@@ -757,7 +756,7 @@ mod tests {
 
     #[tokio::test]
     async fn request_key_cache_coalesces_concurrent_calls_and_bounds_lru_memory() {
-        let cache = Arc::new(RequestKeyCache::<usize, &'static str>::with_capacity(NonZeroUsize::new(2).unwrap()));
+        let cache = Arc::new(RequestKeyCache::<usize, &'static str>::with_capacity(2));
         let calls = Arc::new(AtomicUsize::new(0));
         let entered = Arc::new(tokio::sync::Notify::new());
         let release = Arc::new(tokio::sync::Notify::new());
@@ -807,7 +806,7 @@ mod tests {
 
         // Capacity is 2 (`k1`, `err` currently cached); inserting `k3` evicts `k1`.
         assert_eq!(cache.once(Some("k3"), || async { Ok(30) }).await, Ok(30));
-        assert_eq!(cache.done.lock().len(), 2);
+        assert_eq!(cache.done.len(), 2);
         assert_eq!(cache.once(Some("k1"), || async { Ok(11) }).await, Ok(11));
     }
 }

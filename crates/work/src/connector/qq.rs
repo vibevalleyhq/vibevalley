@@ -2,14 +2,13 @@
 //! message, and the bot hears direct (C2C) messages over the gateway's
 //! WebSocket; replies are passive, each to a message of the user's.
 
-use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::LruCache;
-use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::cache::Cache;
+use vibevalley_kit::time::DurationExt;
 use vibevalley_kit::ws::WsFrame;
 use vibevalley_protocol::{ConnectorID, ConnectorLogin};
 
@@ -140,10 +139,12 @@ fn message_of(m: C2c) -> Option<Inbound> {
 }
 
 /// The next msg_seq for a reply to `msg`: QQ refuses the same (msg_id, msg_seq) twice.
-fn next_reply_seq(seqs: &mut LruCache<String, u32>, msg: &str) -> u32 {
-    let next = seqs.get(msg).copied().unwrap_or(0) + 1;
-    seqs.insert(msg.to_owned(), next);
-    next
+fn next_reply_seq(seqs: &Cache<String, u32>, msg: &str) -> u32 {
+    seqs.upsert_with(msg.to_owned(), |slot| {
+        let next = slot.unwrap_or(0) + 1;
+        *slot = Some(next);
+        next
+    })
 }
 
 pub struct Qq {
@@ -151,7 +152,7 @@ pub struct Qq {
     token_at: String,
     /// One active QQ account; changing its credentials evicts the previous token.
     token: TokenCache,
-    reply_seq: Mutex<LruCache<String, u32>>,
+    reply_seq: Cache<String, u32>,
 }
 
 impl Qq {
@@ -160,7 +161,7 @@ impl Qq {
             api,
             token_at,
             token: TokenCache::default(),
-            reply_seq: Mutex::new(LruCache::new(NonZeroUsize::new(REPLIES_KEPT).expect("non-zero"))),
+            reply_seq: Cache::new(REPLIES_KEPT),
         }
     }
 
@@ -171,7 +172,7 @@ impl Qq {
         }
         let auth = |why: String| AppFailed::failed(t("server.connector.qq.auth", &[("why", why.into())]));
         let body: TokenAnswer = timed(
-            Duration::from_secs(20),
+            20.seconds(),
             || AppFailed::failed(t("server.connector.qq.authTimeout", &[])),
             ConnectorHttp::post_json(
                 &self.token_at,
@@ -294,7 +295,7 @@ impl Adapter for Qq {
         let mut payload = json!({ "content": text, "msg_type": 0 });
         if !reply.is_empty() {
             payload["msg_id"] = json!(reply);
-            payload["msg_seq"] = json!(next_reply_seq(&mut self.reply_seq.lock(), reply));
+            payload["msg_seq"] = json!(next_reply_seq(&self.reply_seq, reply));
         }
         let failed = |why: String| AppFailed::failed(t("server.connector.qq.send", &[("why", why.into())]));
         let mut url = url::Url::parse(&self.api).map_err(|e| failed(e.to_string()))?;
@@ -307,7 +308,7 @@ impl Adapter for Qq {
             .header("Authorization", format!("QQBot {token}"))
             .header("X-Union-Appid", &keys.app_id)
             .json(&payload);
-        let (status, is_ok, bytes) = timed(Duration::from_secs(25), || failed("timed out".into()), ConnectorHttp::send_bytes(req, failed)).await?;
+        let (status, is_ok, bytes) = timed(25.seconds(), || failed("timed out".into()), ConnectorHttp::send_bytes(req, failed)).await?;
         let read = serde_json::from_slice::<SendAnswer>(&bytes);
         if !is_ok {
             let code = read.as_ref().ok().and_then(|r| r.code).unwrap_or(i64::from(status));
@@ -373,16 +374,16 @@ mod tests {
 
     #[test]
     fn reply_numbers_count_each_message_and_keep_only_the_latest_messages() {
-        let mut seqs = LruCache::new(NonZeroUsize::new(REPLIES_KEPT).unwrap());
-        assert_eq!(next_reply_seq(&mut seqs, "a"), 1);
-        assert_eq!(next_reply_seq(&mut seqs, "a"), 2);
-        assert_eq!(next_reply_seq(&mut seqs, "b"), 1);
+        let seqs = Cache::new(REPLIES_KEPT);
+        assert_eq!(next_reply_seq(&seqs, "a"), 1);
+        assert_eq!(next_reply_seq(&seqs, "a"), 2);
+        assert_eq!(next_reply_seq(&seqs, "b"), 1);
         for i in 0..REPLIES_KEPT {
-            next_reply_seq(&mut seqs, &format!("m{i}"));
+            next_reply_seq(&seqs, &format!("m{i}"));
         }
         assert_eq!(seqs.len(), REPLIES_KEPT);
         // "a" and "b" went past the cap: answered again, they count from one.
-        assert_eq!(next_reply_seq(&mut seqs, "a"), 1);
-        assert_eq!(next_reply_seq(&mut seqs, "m255"), 2);
+        assert_eq!(next_reply_seq(&seqs, "a"), 1);
+        assert_eq!(next_reply_seq(&seqs, "m255"), 2);
     }
 }

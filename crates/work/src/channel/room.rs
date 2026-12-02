@@ -929,24 +929,16 @@ async fn relay(live: broadcast::Receiver<ChannelEvent>, cancel: CancellationToke
     if sink.stopped() {
         return;
     }
-    tokio::select! {
-        biased;
-        () = sink.stop.cancelled() => {}
-        () = vibevalley_kit::broadcast::run_subscribe_loop(
-            "channel.relay",
-            live,
-            cancel,
-            |_| {
-                let _ = sink.send(&ProtocolChannelEvent::Reset {});
-                std::future::ready(false)
-            },
-            |ev| {
-                let keep_going = match message_of(ev) {
-                    Some(m) if keep(&m) => sink.send(&ProtocolChannelEvent::Message { message: m }),
-                    _ => true,
-                };
-                std::future::ready(keep_going)
-            },
-        ) => {}
-    }
+    vibevalley_kit::broadcast::subscribe("channel.relay", live)
+        .cancel(&sink.stop)
+        .cancel(cancel)
+        .on_lag_sync(|_| {
+            let _ = sink.send(&ProtocolChannelEvent::Reset {});
+            false
+        })
+        .run_sync(|ev| match message_of(ev) {
+            Some(m) if keep(&m) => sink.send(&ProtocolChannelEvent::Message { message: m }),
+            _ => true,
+        })
+        .await;
 }

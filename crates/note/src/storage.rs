@@ -5,7 +5,6 @@
 //! `<home>/note_snapshot/<id>/<storage_id>/`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -13,11 +12,10 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use vibevalley_core::error::internal;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::LruCache;
+use vibevalley_kit::cache::Cache;
 use vibevalley_kit::core::time::SharedClock;
 use vibevalley_kit::crypt::sha256_hex;
 use vibevalley_kit::storage::{LocalFsStorage as LocalFsBackend, StorageBackend, StorageKind};
-use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, NoteCover, NoteCoverSetRequest, NoteFileContent, NoteFileEncoding, NoteFileMeta, NoteFileWriteItem, NotePreview, NoteType,
 };
@@ -34,8 +32,8 @@ const PREVIEW_CACHE_FILE: &str = ".preview.json";
 const PREVIEW_CACHE_VERSION: u32 = 1;
 const COVER_MAX_BYTES: usize = 2 * 1024 * 1024;
 const PREVIEW_STRUCTURE_MAX_BYTES: u64 = 512 * 1024;
-const NOTE_METADATA_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(256).unwrap();
-const FILE_HASH_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
+const NOTE_METADATA_CACHE_CAP: usize = 256;
+const FILE_HASH_CACHE_CAP: usize = 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -238,7 +236,7 @@ async fn collect_relative_files_async(root: &Path) -> std::io::Result<BTreeMap<S
     Ok(out)
 }
 
-type FileHashCache = Mutex<LruCache<(PathBuf, u64, i64), String>>;
+type FileHashCache = Cache<(PathBuf, u64, i64), String>;
 
 async fn list_dir_files_async(hash_cache: Option<&FileHashCache>, root: &Path, prefix: Option<&str>, fallback_at: i64) -> Result<Vec<NoteFileMeta>, ApiError> {
     if !tokio::fs::try_exists(root).await.map_err(internal)? {
@@ -257,13 +255,13 @@ async fn list_dir_files_async(hash_cache: Option<&FileHashCache>, root: &Path, p
         let len = meta.len();
         let updated_at = mtime_ms(meta.modified(), fallback_at);
         let cache_key = (abs.clone(), len, updated_at);
-        let hash = if let Some(cached) = hash_cache.and_then(|c| c.lock().get(&cache_key).cloned()) {
+        let hash = if let Some(cached) = hash_cache.and_then(|c| c.get(&cache_key)) {
             cached
         } else {
             let bytes = tokio::fs::read(&abs).await.map_err(internal)?;
             let computed = sha256_hex(&bytes);
             if let Some(cache) = hash_cache {
-                cache.lock().insert((abs, len, updated_at), computed.clone());
+                cache.put((abs, len, updated_at), computed.clone());
             }
             computed
         };
@@ -325,8 +323,8 @@ pub struct NoteStorage {
     snapshot_root: PathBuf,
     backend: Arc<dyn StorageBackend>,
     clock: SharedClock,
-    preview_cache: Mutex<LruCache<String, (i64, NotePreview)>>,
-    cover_cache: Mutex<LruCache<String, Option<NoteCover>>>,
+    preview_cache: Cache<String, (i64, NotePreview)>,
+    cover_cache: Cache<String, Option<NoteCover>>,
     file_hash_cache: FileHashCache,
 }
 
@@ -345,9 +343,9 @@ impl NoteStorage {
             snapshot_root: home.join("note_snapshot"),
             backend,
             clock,
-            preview_cache: Mutex::new(LruCache::new(NOTE_METADATA_CACHE_CAP)),
-            cover_cache: Mutex::new(LruCache::new(NOTE_METADATA_CACHE_CAP)),
-            file_hash_cache: Mutex::new(LruCache::new(FILE_HASH_CACHE_CAP)),
+            preview_cache: Cache::new(NOTE_METADATA_CACHE_CAP),
+            cover_cache: Cache::new(NOTE_METADATA_CACHE_CAP),
+            file_hash_cache: Cache::new(FILE_HASH_CACHE_CAP),
         })
     }
 
@@ -634,7 +632,7 @@ impl NoteStorage {
             let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
             let hash = sha256_hex(&bytes);
             let updated_at = mtime_ms(meta.modified(), now_at);
-            self.file_hash_cache.lock().insert((abs, meta.len(), updated_at), hash.clone());
+            self.file_hash_cache.put((abs, meta.len(), updated_at), hash.clone());
             changed.push(NoteFileMeta {
                 mime: infer_mime(&rel).to_owned(),
                 size: bytes.len() as i64,
@@ -739,12 +737,12 @@ impl NoteStorage {
             {
                 let mtime = mtime_ms(meta.modified(), now_at);
                 let cache_key = (abs.clone(), meta.len(), mtime);
-                let existing_hash = self.file_hash_cache.lock().get(&cache_key).cloned();
+                let existing_hash = self.file_hash_cache.get(&cache_key);
                 let existing_hash = match existing_hash {
                     Some(h) => Some(h),
                     None => tokio::fs::read(&abs).await.ok().map(|disk| {
                         let h = sha256_hex(&disk);
-                        self.file_hash_cache.lock().insert(cache_key, h.clone());
+                        self.file_hash_cache.put(cache_key, h.clone());
                         h
                     }),
                 };
@@ -760,7 +758,7 @@ impl NoteStorage {
                 self.mirror_live_file_async(note_id, rel, bytes).await?;
                 let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
                 let mtime = mtime_ms(meta.modified(), now_at);
-                self.file_hash_cache.lock().insert((abs, meta.len(), mtime), hash.clone());
+                self.file_hash_cache.put((abs, meta.len(), mtime), hash.clone());
                 mtime
             };
             updated_metas.push(NoteFileMeta {
@@ -802,8 +800,8 @@ impl NoteStorage {
 
     /// Deletes `<home>/note/<id>/` and any version snapshots under `<home>/note_snapshot/<id>/`.
     pub async fn delete_directory_async(&self, note_id: &str) -> Result<(), ApiError> {
-        self.preview_cache.lock().remove(note_id);
-        self.cover_cache.lock().remove(note_id);
+        self.preview_cache.forget(note_id);
+        self.cover_cache.forget(note_id);
         let live = self.note_dir(note_id);
         let snap = self.snapshot_root.join(note_id);
         if tokio::fs::try_exists(&live).await.map_err(internal)? {
@@ -848,21 +846,20 @@ impl NoteStorage {
 
     /// Extracts (or serves from cache) a lightweight structured [`NotePreview`] keyed by `(note_id, seq)`.
     pub async fn preview_async(&self, note_id: &str, note_type: NoteType, seq: i64) -> NotePreview {
-        if let Some((cached_seq, cached)) = self.preview_cache.lock().get(note_id)
-            && *cached_seq == seq
+        if let Some((cached_seq, cached)) = self.preview_cache.get(note_id)
+            && cached_seq == seq
         {
-            return cached.clone();
+            return cached;
         }
 
         let root = self.note_dir(note_id);
         let cache_file = root.join(PREVIEW_CACHE_FILE);
-        if let Ok(raw) = tokio::fs::read_to_string(&cache_file).await
-            && let Ok(mut disk) = serde_json::from_str::<StoredPreviewCache>(&raw)
+        if let Ok(mut disk) = vibevalley_kit::fs::read_json::<StoredPreviewCache>(&cache_file).await
             && disk.schema_version == PREVIEW_CACHE_VERSION
             && disk.seq == seq
         {
             self.resolve_frame_path_async(&root, &mut disk.preview).await;
-            self.preview_cache.lock().insert(note_id.to_owned(), (seq, disk.preview.clone()));
+            self.preview_cache.put(note_id.to_owned(), (seq, disk.preview.clone()));
             return disk.preview;
         }
 
@@ -885,24 +882,25 @@ impl NoteStorage {
         let mut preview = extract_note_preview(note_type, &files);
         self.resolve_frame_path_async(&root, &mut preview).await;
 
-        if tokio::fs::try_exists(&root).await.unwrap_or(false)
-            && let Ok(encoded) = serde_json::to_vec(&StoredPreviewCache {
-                schema_version: PREVIEW_CACHE_VERSION,
-                seq,
-                preview: preview.clone(),
-            })
-        {
-            let _ = write_atomic_async(&cache_file, &encoded).await;
+        if tokio::fs::try_exists(&root).await.unwrap_or(false) {
+            let _ = vibevalley_kit::fs::write_json_atomic(
+                &cache_file,
+                &StoredPreviewCache {
+                    schema_version: PREVIEW_CACHE_VERSION,
+                    seq,
+                    preview: preview.clone(),
+                },
+            )
+            .await;
         }
 
-        self.preview_cache.lock().insert(note_id.to_owned(), (seq, preview.clone()));
+        self.preview_cache.put(note_id.to_owned(), (seq, preview.clone()));
         preview
     }
 
     async fn read_cover_from_disk_async(&self, note_id: &str) -> Option<NoteCover> {
         let root = self.note_dir(note_id);
-        if let Ok(raw) = tokio::fs::read_to_string(root.join(COVER_META_FILE)).await
-            && let Ok(meta) = serde_json::from_str::<StoredCoverMeta>(&raw)
+        if let Ok(meta) = vibevalley_kit::fs::read_json::<StoredCoverMeta>(root.join(COVER_META_FILE)).await
             && is_safe_cover_file(&meta.file)
         {
             let abs = root.join(&meta.file);
@@ -941,12 +939,9 @@ impl NoteStorage {
 
     /// Reads the cover metadata for `note_id` if present (cached in memory).
     pub async fn cover_async(&self, note_id: &str) -> Option<NoteCover> {
-        if let Some(cached) = self.cover_cache.lock().get(note_id) {
-            return cached.clone();
-        }
-        let loaded = self.read_cover_from_disk_async(note_id).await;
-        self.cover_cache.lock().insert(note_id.to_owned(), loaded.clone());
-        loaded
+        self.cover_cache
+            .remember_infallible(note_id.to_owned(), || self.read_cover_from_disk_async(note_id))
+            .await
     }
 
     async fn cleanup_dot_cover_files_async(root: &Path, keep: Option<&str>) {
@@ -1051,7 +1046,7 @@ impl NoteStorage {
         } else {
             Vec::new()
         };
-        self.cover_cache.lock().insert(note_id.to_owned(), None);
+        self.cover_cache.put(note_id.to_owned(), None);
         Ok(CoverMutation {
             cover: None,
             written_files,
@@ -1071,9 +1066,7 @@ impl NoteStorage {
         let root = self.note_dir(note_id);
         let existing = self.cover_async(note_id).await.ok_or_else(|| refused("no existing cover to reposition"))?;
         let now_at = self.clock.now_ms();
-        let mut stored = if let Ok(raw) = tokio::fs::read_to_string(root.join(COVER_META_FILE)).await
-            && let Ok(parsed) = serde_json::from_str::<StoredCoverMeta>(&raw)
-        {
+        let mut stored = if let Ok(parsed) = vibevalley_kit::fs::read_json::<StoredCoverMeta>(root.join(COVER_META_FILE)).await {
             parsed
         } else {
             let file_rel = existing.asset_path.clone().unwrap_or_else(|| {
@@ -1097,8 +1090,9 @@ impl NoteStorage {
         };
         stored.focal_y = Some(clamped);
         stored.updated_at = now_at;
-        let meta_bytes = serde_json::to_vec(&stored).map_err(internal)?;
-        write_atomic_async(&root.join(COVER_META_FILE), &meta_bytes).await.map_err(internal)?;
+        vibevalley_kit::fs::write_json_atomic(&root.join(COVER_META_FILE), &stored)
+            .await
+            .map_err(internal)?;
 
         let mut written_files = Vec::new();
         let mut touched_directory = false;
@@ -1121,7 +1115,7 @@ impl NoteStorage {
         let abs = root.join(&stored.file);
         let canonical = tokio::fs::canonicalize(&abs).await.unwrap_or(abs);
         let wire = cover_wire(note_id, &canonical, &stored);
-        self.cover_cache.lock().insert(note_id.to_owned(), Some(wire.clone()));
+        self.cover_cache.put(note_id.to_owned(), Some(wire.clone()));
         Ok(CoverMutation {
             cover: Some(wire),
             written_files,
@@ -1187,12 +1181,13 @@ impl NoteStorage {
             prompt,
             updated_at: now_at,
         };
-        let meta_bytes = serde_json::to_vec(&stored).map_err(internal)?;
-        write_atomic_async(&root.join(COVER_META_FILE), &meta_bytes).await.map_err(internal)?;
+        vibevalley_kit::fs::write_json_atomic(&root.join(COVER_META_FILE), &stored)
+            .await
+            .map_err(internal)?;
 
         let canonical = tokio::fs::canonicalize(&abs).await.unwrap_or(abs);
         let wire = cover_wire(note_id, &canonical, &stored);
-        self.cover_cache.lock().insert(note_id.to_owned(), Some(wire.clone()));
+        self.cover_cache.put(note_id.to_owned(), Some(wire.clone()));
 
         let written_files = vec![
             self.file_meta_for_async(&root, &rel, now_at).await?,
@@ -1330,15 +1325,16 @@ impl NoteStorage {
             prompt,
             updated_at,
         };
-        let meta_bytes = serde_json::to_vec(&stored).map_err(internal)?;
         let cover_abs = root.join(&filename);
         write_atomic_async(&cover_abs, &bytes).await.map_err(internal)?;
-        write_atomic_async(&root.join(COVER_META_FILE), &meta_bytes).await.map_err(internal)?;
+        vibevalley_kit::fs::write_json_atomic(&root.join(COVER_META_FILE), &stored)
+            .await
+            .map_err(internal)?;
         Self::cleanup_dot_cover_files_async(&root, Some(&filename)).await;
 
         let canonical = tokio::fs::canonicalize(&cover_abs).await.unwrap_or(cover_abs);
         let wire = cover_wire(note_id, &canonical, &stored);
-        self.cover_cache.lock().insert(note_id.to_owned(), Some(wire.clone()));
+        self.cover_cache.put(note_id.to_owned(), Some(wire.clone()));
         Ok(CoverMutation {
             cover: Some(wire),
             written_files: Vec::new(),

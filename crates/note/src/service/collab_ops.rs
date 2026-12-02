@@ -1193,26 +1193,22 @@ impl NoteManager {
 
         let note_id = row.id;
         self.host.task().spawn_named("note.follow", async move {
-            let cancel = sink.stop.clone();
-            vibevalley_kit::broadcast::run_subscribe_loop(
-                "note.follow",
-                rx,
-                cancel,
-                |_| std::future::ready(sink.send(&NoteEvent::Reset {})),
-                |(id, ev)| {
+            vibevalley_kit::broadcast::subscribe("note.follow", rx)
+                .cancel(&sink.stop)
+                .on_lag_sync(|_| sink.send(&NoteEvent::Reset {}))
+                .run_sync(|(id, ev)| {
                     if id == note_id {
                         if let NoteEvent::Files { seq, .. } = &ev {
                             if *seq <= last_seq {
-                                return std::future::ready(true);
+                                return true;
                             }
                             last_seq = *seq;
                         }
-                        return std::future::ready(sink.send(&ev));
+                        return sink.send(&ev);
                     }
-                    std::future::ready(true)
-                },
-            )
-            .await;
+                    true
+                })
+                .await;
         });
         Ok(())
     }
@@ -1226,15 +1222,11 @@ impl NoteManager {
         let rx = self.suggestion_events.subscribe();
         let note_id = id.to_string();
         self.host.task().spawn_named("note.suggestion.follow", async move {
-            let cancel = sink.stop.clone();
-            vibevalley_kit::broadcast::run_subscribe_loop(
-                "note.suggestion.follow",
-                rx,
-                cancel,
-                |_| std::future::ready(true),
-                move |(id, ev)| std::future::ready(id != note_id || sink.send(&ev)),
-            )
-            .await;
+            vibevalley_kit::broadcast::subscribe("note.suggestion.follow", rx)
+                .cancel(&sink.stop)
+                .on_lag_sync(|_| true)
+                .run_sync(move |(id, ev)| id != note_id || sink.send(&ev))
+                .await;
         });
         Ok(())
     }

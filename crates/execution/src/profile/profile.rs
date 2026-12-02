@@ -746,8 +746,7 @@ impl ProfileStore {
     }
 
     async fn write_async(&self, s: &Stored) -> std::io::Result<()> {
-        let bytes = serde_json::to_vec(s).map_err(std::io::Error::other)?;
-        vibevalley_kit::fs::write_atomic(&self.file, &bytes).await
+        vibevalley_kit::fs::write_json_atomic(&self.file, s).await.map_err(std::io::Error::other)
     }
 
     /// A change is kept only once it is on disk.
