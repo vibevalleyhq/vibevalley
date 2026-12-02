@@ -10,8 +10,9 @@ use vibevalley_protocol::{
 };
 
 use super::Service;
-use super::channel::{NewMessage, ParticipantRow, SearchParams};
+use super::channel::{NewMessage, ParticipantRow, SearchParams, SqlChannelWriteTx};
 use super::memory::NewMemory;
+use vibevalley_work::channel::ChannelWriteTx as _;
 
 async fn sqlite_explain_lines(svc: &Service, sql: &str) -> Vec<String> {
     let rows = svc
@@ -94,16 +95,13 @@ async fn sqlite_explain_query_plan_guards_prevent_full_table_scan_regressions() 
     let svc = Service::open(dir.path()).await.unwrap();
 
     // Seed enough representative rows so SQLite's planner uses indexes cleanly after ANALYZE.
+    svc.channel.upsert_participant(&make_participant("user", "user", "User", None)).await.unwrap();
+    svc.channel
+        .upsert_participant(&make_participant("bot", "agent", "Bot", Some("coder")))
+        .await
+        .unwrap();
+    svc.channel.create_channel("c1", true, "general", None, None, 1_000).await.unwrap();
     let tx = svc.begin_tx().await.unwrap();
-    svc.channel
-        .upsert_participant_in_tx(&tx, &make_participant("user", "user", "User", None))
-        .await
-        .unwrap();
-    svc.channel
-        .upsert_participant_in_tx(&tx, &make_participant("bot", "agent", "Bot", Some("coder")))
-        .await
-        .unwrap();
-    svc.channel.create_channel_in_tx(&tx, "c1", true, "general", None, None, 1_000).await.unwrap();
     for i in 0..80 {
         let id = format!("msg-{i:04}");
         let body = if i % 10 == 0 {
@@ -367,16 +365,13 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
 
     // 3. Channel messages: verify explicit has_file / has_image / has_link columns + FTS5/pg_trgm ASCII & CJK search
     //    plus edit_message & delete_message keeping flags and FTS index synchronized.
+    svc.channel.upsert_participant(&make_participant("user", "user", "User", None)).await.unwrap();
+    svc.channel
+        .upsert_participant(&make_participant("bot", "agent", "Bot", Some("coder")))
+        .await
+        .unwrap();
+    svc.channel.create_channel("c-perf", true, "perf", None, None, 1_000).await.unwrap();
     let tx = svc.begin_tx().await.unwrap();
-    svc.channel
-        .upsert_participant_in_tx(&tx, &make_participant("user", "user", "User", None))
-        .await
-        .unwrap();
-    svc.channel
-        .upsert_participant_in_tx(&tx, &make_participant("bot", "agent", "Bot", Some("coder")))
-        .await
-        .unwrap();
-    svc.channel.create_channel_in_tx(&tx, "c-perf", true, "perf", None, None, 1_000).await.unwrap();
     for i in 0..500 {
         let id = format!("m-{i:04}");
         let body = match i {
@@ -449,11 +444,12 @@ async fn run_scale_and_search_suite(svc: &Service, issue_count: i64, event_count
 
     // Edit m-0030 to add a link and searchable text, verifying triggers + has_link stay in sync.
     let tx = svc.begin_tx().await.unwrap();
-    svc.channel
-        .edit_message_in_tx(&tx, "m-0030", "Updated with https://docs.vibevalley.dev edited-marker", 60_000, 999)
+    let mut write_tx = Box::new(SqlChannelWriteTx::new(svc.clone(), tx));
+    write_tx
+        .edit_message("m-0030", "Updated with https://docs.vibevalley.dev edited-marker", 60_000, 999)
         .await
         .unwrap();
-    svc.commit_tx(tx).await.unwrap();
+    write_tx.commit().await.unwrap();
 
     assert_eq!(
         svc.channel

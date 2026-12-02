@@ -354,27 +354,7 @@ async fn put_issue_checked_impl<C: ConnectionTrait>(db: &C, t: &Issue, expected_
     let next_rev = expected_revision.saturating_add(1);
     let mut model = issue_active_model(t, existing_auto_review.map(DbJson::into_inner));
     model.revision = Set(next_rev);
-    let res = issue::Entity::update_many()
-        .set(model)
-        .filter(issue::Column::Id.eq(&t.id))
-        .filter(issue::Column::Revision.eq(expected_revision))
-        .exec(db)
-        .await?;
-    if res.rows_affected == 0 {
-        let actual: Option<i64> = issue::Entity::find_by_id(t.id.clone())
-            .select_only()
-            .column(issue::Column::Revision)
-            .into_tuple()
-            .one(db)
-            .await?;
-        return Err(DbError::RevisionConflict {
-            entity: "issue",
-            id: t.id.clone(),
-            expected: expected_revision,
-            actual,
-        });
-    }
-    Ok(next_rev)
+    super::exec_cas_update::<issue::Entity, _>(db, "issue", issue::Column::Id, issue::Column::Revision, &t.id, expected_revision, model).await
 }
 
 async fn put_issue_impl<C: ConnectionTrait>(db: &C, t: &Issue) -> DbResult<()> {
@@ -616,15 +596,6 @@ impl IssueService {
             .await
     }
 
-    async fn list_board_window_in_tx(&self, tx: &Tx, keep_closed: usize, include_ids: &[String]) -> DbResult<Vec<Issue>> {
-        self.db
-            .query_metrics()
-            .observe("issue.list_board_window", "SELECT issue (board window)", async {
-                list_board_window_impl(tx, keep_closed, include_ids).await
-            })
-            .await
-    }
-
     /// Reads active sessions and the board issue window inside one consistent read transaction
     /// so slice projections never observe a torn `(session, issue)` pair across a concurrent commit.
     pub async fn board_projection_snapshot(
@@ -635,7 +606,13 @@ impl IssueService {
         let tx = crate::db::begin_read_tx(self.db.read_conn()).await?;
         let result = async {
             let raw_sessions = sessions.all_in_tx(&tx).await?;
-            let raw_issues = self.list_board_window_in_tx(&tx, keep_closed, &[]).await?;
+            let raw_issues = self
+                .db
+                .query_metrics()
+                .observe("issue.list_board_window", "SELECT issue (board window)", async {
+                    list_board_window_impl(&tx, keep_closed, &[]).await
+                })
+                .await?;
             Ok::<_, DbError>((raw_sessions, raw_issues))
         }
         .await;
@@ -714,11 +691,6 @@ impl IssueService {
     /// Reads an issue alongside its optimistic-locking `revision`.
     pub async fn get_with_revision(&self, id: &str) -> DbResult<Option<(Issue, i64)>> {
         get_issue_with_revision_impl(self.db.read_conn(), id).await
-    }
-
-    /// Reads an issue alongside its optimistic-locking `revision` inside `tx`.
-    pub async fn get_with_revision_in_tx(&self, tx: &Tx, id: &str) -> DbResult<Option<(Issue, i64)>> {
-        get_issue_with_revision_impl(tx, id).await
     }
 
     /// Updates an existing issue inside `tx` only if its stored `revision == expected_revision`,
@@ -1056,5 +1028,39 @@ impl super::Service {
             }
         }
         Ok((session_to_issue, drafting_sessions))
+    }
+
+    /// Seeds issue and session fixtures directly into persistence for integration tests.
+    #[cfg(any(test, feature = "fake"))]
+    pub async fn seed_for_test(&self, issues: &[Issue], sessions: &[(&vibevalley_protocol::Session, bool)]) -> DbResult<()> {
+        if !issues.is_empty() {
+            self.issue.put_batch(issues).await?;
+            let list = issues.to_vec();
+            self.transaction::<_, DbError>(move |tx| {
+                Box::pin(async move {
+                    for iss in &list {
+                        if !iss.relations.is_empty() {
+                            super::link::replace_issue_relations_conn(tx, &iss.id, &iss.relations, "user:self", iss.created_at).await?;
+                        }
+                        if iss.repo.is_some() {
+                            super::link::sync_primary_project_conn(
+                                tx,
+                                &vibevalley_protocol::EntityRef::Issue { id: iss.id.clone() },
+                                iss.repo.as_deref(),
+                                "user:self",
+                                iss.created_at,
+                            )
+                            .await?;
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .await?;
+        }
+        for (session, departed) in sessions {
+            self.session.put(session, *departed).await?;
+        }
+        Ok(())
     }
 }

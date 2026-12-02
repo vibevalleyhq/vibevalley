@@ -7,15 +7,17 @@ use std::path::PathBuf;
 use clap::{Args, Subcommand, ValueEnum};
 use vibevalley_protocol::{
     BaseCellValue, BaseRunAgentColumnRequest, BaseUpsertRowRequest, BaseViewRequest, DocBlock, EntityKind, EntityLinkListRequest, Note, NoteCoverSetRequest,
-    NoteDeleteInput, NoteDocAppendBlockRequest, NoteDocViewRequest, NoteExportHtmlRequest, NoteExportPreset, NoteFileDeleteRequest, NoteFileDeleteResult,
-    NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteFileWriteResult, NoteGetInput,
-    NoteHistoryCompactRequest, NoteHistoryForkRequest, NoteHistoryListRequest, NoteHistoryPreviewRequest, NoteHistoryRestoreRequest,
+    NoteDeleteInput, NoteDocAppendBlockRequest, NoteDocView, NoteDocViewRequest, NoteExportHtmlRequest, NoteExportPreset, NoteFileDeleteRequest,
+    NoteFileDeleteResult, NoteFileEncoding, NoteFileGetRequest, NoteFileListRequest, NoteFileWriteItem, NoteFileWriteRequest, NoteFileWriteResult,
+    NoteGetInput, NoteHistoryCompactRequest, NoteHistoryForkRequest, NoteHistoryListRequest, NoteHistoryPreviewRequest, NoteHistoryRestoreRequest,
     NoteHistoryUndoOriginRequest, NoteListRequest, NoteReadRequest, NoteRequest, NoteSuggestionAcceptInput, NoteSuggestionCreateInput, NoteSuggestionListInput,
     NoteTreeMoveRequest, NoteType, NoteTypeReadRequest, NoteUpdateRequest, NoteVersionRequest, Suggestion, SuggestionChange, ops,
 };
 
 use crate::client::{Client, Done, Failure};
-use crate::output::{issue_ref, line, read_json_input, read_text_input};
+use crate::output::{
+    call_op, issue_ref, line, lines_of, list_op, list_op_empty, mutate_msg, mutate_op, read_json_input, read_text_input, subcommand_group, write_file_bytes,
+};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum NoteTypeArg {
@@ -61,22 +63,15 @@ pub enum NoteExportPresetArg {
     Doc,
     Slides,
 }
+vibevalley_kit::mirror_enum!(impl From<NoteExportPresetArg> for NoteExportPreset { Doc, Slides });
 
-impl From<NoteExportPresetArg> for NoteExportPreset {
-    fn from(value: NoteExportPresetArg) -> Self {
-        match value {
-            NoteExportPresetArg::Doc => NoteExportPreset::Doc,
-            NoteExportPresetArg::Slides => NoteExportPreset::Slides,
-        }
-    }
-}
-
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct NoteCmd {
-    #[command(subcommand)]
-    pub action: NoteAction,
-}
+subcommand_group!(
+    NoteCmd => NoteAction,
+    NoteTypeCmd => NoteTypeAction,
+    NoteFileCmd => NoteFileAction,
+    NoteSuggestionCmd => NoteSuggestionAction,
+    NoteHistoryCmd => NoteHistoryAction,
+);
 
 #[derive(Debug, Subcommand)]
 pub enum NoteAction {
@@ -319,13 +314,6 @@ pub enum NoteAction {
     History(NoteHistoryCmd),
 }
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct NoteTypeCmd {
-    #[command(subcommand)]
-    pub action: NoteTypeAction,
-}
-
 #[derive(Debug, Subcommand)]
 pub enum NoteTypeAction {
     /// List all 4 note primitives
@@ -344,10 +332,13 @@ pub enum NoteTypeAction {
 }
 
 #[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct NoteFileCmd {
-    #[command(subcommand)]
-    pub action: NoteFileAction,
+pub struct WriteMetaArgs {
+    /// Optional origin attribution override
+    #[arg(long)]
+    pub origin: Option<String>,
+    /// Optional change summary
+    #[arg(long)]
+    pub summary: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -390,12 +381,8 @@ pub enum NoteFileAction {
         /// Optimistic concurrency guard matching current SHA-256 hash ("" requires absent)
         #[arg(long)]
         expected_hash: Option<String>,
-        /// Optional origin attribution override
-        #[arg(long)]
-        origin: Option<String>,
-        /// Optional change summary
-        #[arg(long)]
-        summary: Option<String>,
+        #[command(flatten)]
+        meta: WriteMetaArgs,
         /// Announce update in channel
         #[arg(long)]
         announce: bool,
@@ -407,12 +394,8 @@ pub enum NoteFileAction {
         note: String,
         /// JSON array of NoteFileWriteItem (inline, '-', or '@file')
         files: String,
-        /// Optional origin attribution override
-        #[arg(long)]
-        origin: Option<String>,
-        /// Optional change summary
-        #[arg(long)]
-        summary: Option<String>,
+        #[command(flatten)]
+        meta: WriteMetaArgs,
         /// Announce update in channel
         #[arg(long)]
         announce: bool,
@@ -424,20 +407,17 @@ pub enum NoteFileAction {
         note: String,
         /// Relative file path under `structure/` or `asset/`
         path: String,
-        /// Optional origin attribution override
-        #[arg(long)]
-        origin: Option<String>,
-        /// Optional change summary
-        #[arg(long)]
-        summary: Option<String>,
+        #[command(flatten)]
+        meta: WriteMetaArgs,
     },
 }
 
 #[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct NoteSuggestionCmd {
-    #[command(subcommand)]
-    pub action: NoteSuggestionAction,
+pub struct SuggestionIdArgs {
+    /// Note id
+    pub note: String,
+    /// Suggestion id
+    pub suggestion: String,
 }
 
 #[derive(Debug, Subcommand)]
@@ -479,27 +459,10 @@ pub enum NoteSuggestionAction {
     },
     /// Accept a pending suggestion
     #[command(after_help = "Examples:\n  vibevalley note suggestion accept n1 s1")]
-    Accept {
-        /// Note id
-        note: String,
-        /// Suggestion id
-        suggestion: String,
-    },
+    Accept(SuggestionIdArgs),
     /// Reject a pending suggestion
     #[command(after_help = "Examples:\n  vibevalley note suggestion reject n1 s1")]
-    Reject {
-        /// Note id
-        note: String,
-        /// Suggestion id
-        suggestion: String,
-    },
-}
-
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct NoteHistoryCmd {
-    #[command(subcommand)]
-    pub action: NoteHistoryAction,
+    Reject(SuggestionIdArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -584,8 +547,11 @@ fn delete_text(res: &NoteFileDeleteResult) -> String {
 }
 
 fn suggestion_line(s: &Suggestion) -> String {
-    let summary = s.change.summary.as_deref().unwrap_or("");
-    line(&[&s.id, s.status.as_str(), &s.path, &s.author, summary])
+    line(&[&s.id, s.status.as_str(), &s.path, &s.author, s.change.summary.as_deref().unwrap_or("")])
+}
+
+fn doc_view_text(v: &NoteDocView) -> String {
+    format!("{}  {} blocks  {} words", v.note_id, v.blocks.len(), v.word_count)
 }
 
 pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
@@ -596,27 +562,16 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             note_type,
             parent,
         } => {
-            let notes = client
-                .ask::<ops::NoteList>(&NoteListRequest {
-                    issue: issue.map(|i| issue_ref(&i)),
-                    channel,
-                    note_type: note_type.map(Into::into),
-                    parent_id: parent,
-                })
-                .await?;
-            client.output.show(&notes, |list| list.iter().map(note_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
+            let req = NoteListRequest {
+                issue: issue.map(|i| issue_ref(&i)),
+                channel,
+                note_type: note_type.map(Into::into),
+                parent_id: parent,
+            };
+            list_op::<ops::NoteList, _>(client, &req, "", note_line).await
         }
-        NoteAction::Show { note } => {
-            let found = client.ask::<ops::NoteGet>(&NoteGetInput { id: note }).await?;
-            client.output.show(&found, note_line);
-            Ok(())
-        }
-        NoteAction::Read { note, version } => {
-            let content = client.ask::<ops::NoteContentGet>(&NoteReadRequest { id: note, version }).await?;
-            client.output.show(&content, |c| c.content.clone());
-            Ok(())
-        }
+        NoteAction::Show { note } => call_op::<ops::NoteGet>(client, &NoteGetInput { id: note }, note_line).await,
+        NoteAction::Read { note, version } => call_op::<ops::NoteContentGet>(client, &NoteReadRequest { id: note, version }, |c| c.content.clone()).await,
         NoteAction::Export {
             note,
             format,
@@ -636,7 +591,6 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             note,
             announce,
         } => {
-            let content = content.as_deref().map(read_text_input).transpose()?;
             let request = NoteRequest {
                 markdown: None,
                 title,
@@ -644,19 +598,22 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
                 parent_id: parent,
                 sort_order,
                 in_tree: None,
-                content,
+                content: content.as_deref().map(read_text_input).transpose()?,
                 files: None,
                 announce: announce.then_some(true),
                 note,
                 channel,
                 issue: issue.map(|i| issue_ref(&i)),
             };
-            client.mutate::<ops::NoteCreate>("note create", &request, note_line).await
+            mutate_op::<ops::NoteCreate>(client, "note create", &request, note_line).await
         }
         NoteAction::Version { note_id, content, note } => {
-            let content = content.as_deref().map(read_text_input).transpose()?;
-            let request = NoteVersionRequest { id: note_id, content, note };
-            client.mutate::<ops::NoteVersionCreate>("note version", &request, note_line).await
+            let request = NoteVersionRequest {
+                id: note_id,
+                content: content.as_deref().map(read_text_input).transpose()?,
+                note,
+            };
+            mutate_op::<ops::NoteVersionCreate>(client, "note version", &request, note_line).await
         }
         NoteAction::Update {
             note,
@@ -676,82 +633,64 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
                 in_tree: None,
                 issue: issue.map(|i| if i.is_empty() { i } else { issue_ref(&i) }),
             };
-            client.mutate::<ops::NoteUpdate>("note update", &request, note_line).await
+            mutate_op::<ops::NoteUpdate>(client, "note update", &request, note_line).await
         }
         NoteAction::Delete { note } => {
-            let id = note.clone();
-            client
-                .mutate::<ops::NoteDelete>("note delete", &NoteDeleteInput { id: note }, |_| format!("deleted {id}"))
-                .await
+            let msg = format!("deleted {note}");
+            mutate_msg::<ops::NoteDelete>(client, "note delete", &NoteDeleteInput { id: note }, msg).await
         }
         NoteAction::Move { note, parent, sort_order } => {
-            let request = NoteTreeMoveRequest {
+            let req = NoteTreeMoveRequest {
                 id: note,
                 parent_id: parent,
                 sort_order,
             };
-            client.mutate::<ops::NoteTreeMove>("note move", &request, note_line).await
+            mutate_op::<ops::NoteTreeMove>(client, "note move", &req, note_line).await
         }
         NoteAction::Links { kind, id } => {
             let entity_kind: EntityKind = kind.into();
-            let entity_id = if matches!(entity_kind, EntityKind::Issue) { issue_ref(&id) } else { id };
-            let links = client
-                .ask::<ops::NoteLinkList>(&EntityLinkListRequest {
-                    entity_kind,
-                    entity_id,
-                    kind: None,
-                    origin: None,
-                })
-                .await?;
-            client.output.show(&links, |res| {
-                let mut lines = res
+            let req = EntityLinkListRequest {
+                entity_kind,
+                entity_id: if matches!(entity_kind, EntityKind::Issue) { issue_ref(&id) } else { id },
+                kind: None,
+                origin: None,
+            };
+            call_op::<ops::NoteLinkList>(client, &req, |res| {
+                let mut lines: Vec<String> = res
                     .outgoing
                     .iter()
                     .map(|l| format!("-> {}:{} ({} [{}])", l.target_kind.as_str(), l.target_id, l.kind.as_str(), l.origin.as_str()))
-                    .collect::<Vec<_>>();
+                    .collect();
                 lines.extend(
                     res.backlinks
                         .iter()
                         .map(|l| format!("<- {}:{} ({} [{}])", l.source_kind.as_str(), l.source_id, l.kind.as_str(), l.origin.as_str())),
                 );
                 lines.join("\n")
-            });
-            Ok(())
+            })
+            .await
         }
-        NoteAction::DocView { note } => {
-            let view = client.ask::<ops::NoteDocView>(&NoteDocViewRequest { id: note }).await?;
-            client
-                .output
-                .show(&view, |v| format!("{}  {} blocks  {} words", v.note_id, v.blocks.len(), v.word_count));
-            Ok(())
-        }
+        NoteAction::DocView { note } => call_op::<ops::NoteDocView>(client, &NoteDocViewRequest { id: note }, doc_view_text).await,
         NoteAction::DocAppend { note, block, after, origin } => {
-            let block: DocBlock = read_json_input(&block)?;
-            let request = NoteDocAppendBlockRequest {
+            let req = NoteDocAppendBlockRequest {
                 id: note,
-                block,
+                block: read_json_input::<DocBlock>(&block)?,
                 after_block_id: after,
                 origin,
             };
-            client
-                .mutate::<ops::NoteDocAppendBlock>("note doc-append", &request, |v| {
-                    format!("{}  {} blocks  {} words", v.note_id, v.blocks.len(), v.word_count)
-                })
-                .await
+            mutate_op::<ops::NoteDocAppendBlock>(client, "note doc-append", &req, doc_view_text).await
         }
         NoteAction::BaseView { note, sheet, view } => {
-            let snap = client
-                .ask::<ops::NoteBaseView>(&BaseViewRequest {
-                    query: None,
-                    id: note,
-                    sheet_id: sheet,
-                    view_id: view,
-                })
-                .await?;
-            client.output.show(&snap, |s| {
+            let req = BaseViewRequest {
+                query: None,
+                id: note,
+                sheet_id: sheet,
+                view_id: view,
+            };
+            call_op::<ops::NoteBaseView>(client, &req, |s| {
                 format!("{}  sheet {}  view {}  {} rows", s.note_id, s.active_sheet_id, s.active_view_id, s.total_rows)
-            });
-            Ok(())
+            })
+            .await
         }
         NoteAction::BaseUpsert {
             note,
@@ -760,20 +699,18 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             row,
             origin,
         } => {
-            let cells: BTreeMap<String, BaseCellValue> = read_json_input(&cells)?;
-            let request = BaseUpsertRowRequest {
+            let req = BaseUpsertRowRequest {
                 id: note,
                 sheet_id: sheet,
                 row_id: row,
-                cells,
+                cells: read_json_input::<BTreeMap<String, BaseCellValue>>(&cells)?,
                 clear_cells: Vec::new(),
                 origin,
             };
-            client
-                .mutate::<ops::NoteBaseUpsertRow>("note base-upsert", &request, |s| {
-                    format!("{}  sheet {}  {} rows", s.note_id, s.active_sheet_id, s.total_rows)
-                })
-                .await
+            mutate_op::<ops::NoteBaseUpsertRow>(client, "note base-upsert", &req, |s| {
+                format!("{}  sheet {}  {} rows", s.note_id, s.active_sheet_id, s.total_rows)
+            })
+            .await
         }
         NoteAction::BaseRun {
             note,
@@ -782,24 +719,23 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             rows,
             origin,
         } => {
-            let request = BaseRunAgentColumnRequest {
+            let req = BaseRunAgentColumnRequest {
                 id: note,
                 sheet_id: sheet,
                 column_id: column,
                 row_ids: (!rows.is_empty()).then_some(rows),
                 origin,
             };
-            client
-                .mutate::<ops::NoteBaseRunAgentColumn>("note base-run", &request, |r| {
-                    format!(
-                        "{}  executed {}  rows {}  spawned {}",
-                        r.note_id,
-                        r.executed,
-                        r.updated_row_ids.len(),
-                        r.spawned_issue_ids.len()
-                    )
-                })
-                .await
+            mutate_op::<ops::NoteBaseRunAgentColumn>(client, "note base-run", &req, |r| {
+                format!(
+                    "{}  executed {}  rows {}  spawned {}",
+                    r.note_id,
+                    r.executed,
+                    r.updated_row_ids.len(),
+                    r.spawned_issue_ids.len()
+                )
+            })
+            .await
         }
         NoteAction::Cover {
             note,
@@ -809,13 +745,12 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
             width,
             height,
         } => {
-            let data = read_text_input(&data)?;
-            let id = note.clone();
-            let request = NoteCoverSetRequest {
+            let msg = format!("updated cover {note}");
+            let req = NoteCoverSetRequest {
                 id: note,
                 seq: Some(seq),
                 mime: Some(mime),
-                data: Some(data),
+                data: Some(read_text_input(&data)?),
                 width,
                 height,
                 asset_path: None,
@@ -824,9 +759,7 @@ pub async fn run(client: &Client, cmd: NoteCmd) -> Done {
                 prompt: None,
                 clear: None,
             };
-            client
-                .mutate::<ops::NoteCoverSet>("note cover", &request, |_| format!("updated cover {id}"))
-                .await
+            mutate_msg::<ops::NoteCoverSet>(client, "note cover", &req, msg).await
         }
         NoteAction::Type(cmd) => run_type(client, cmd).await,
         NoteAction::File(cmd) => run_file(client, cmd).await,
@@ -857,8 +790,7 @@ async fn run_export(
                 .await?;
             if let Some(out_path) = output {
                 let (bytes, _) = client.get_bytes(&res.url).await?;
-                std::fs::write(&out_path, &bytes)
-                    .map_err(|e| Failure::new(vibevalley_cli::exit::OTHER, "File", format!("failed to write {}: {e}", out_path.display())))?;
+                write_file_bytes(&out_path, &bytes)?;
             }
             client.output.show(&res, |r| format!("{}  {}B", r.path, r.bytes));
             Ok(())
@@ -866,8 +798,7 @@ async fn run_export(
         NoteExportFormatArg::Md => {
             let content = client.ask::<ops::NoteContentGet>(&NoteReadRequest { id: note, version }).await?;
             if let Some(out_path) = output {
-                std::fs::write(&out_path, content.content.as_bytes())
-                    .map_err(|e| Failure::new(vibevalley_cli::exit::OTHER, "File", format!("failed to write {}: {e}", out_path.display())))?;
+                write_file_bytes(&out_path, content.content.as_bytes())?;
             }
             client.output.show(&content, |c| c.content.clone());
             Ok(())
@@ -877,25 +808,13 @@ async fn run_export(
 
 async fn run_type(client: &Client, cmd: NoteTypeCmd) -> Done {
     match cmd.action {
-        NoteTypeAction::List => {
-            let types = client.ask::<ops::NoteTypeList>(&()).await?;
-            client.output.show(&types, |list| {
-                list.iter()
-                    .map(|t| line(&[t.r#type.as_str(), &t.entry, &t.title]))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            });
-            Ok(())
-        }
+        NoteTypeAction::List => list_op_empty::<ops::NoteTypeList, _>(client, "", |t| line(&[t.r#type.as_str(), &t.entry, &t.title])).await,
         NoteTypeAction::Read { note_type, reference } => {
-            let guide = client
-                .ask::<ops::NoteTypeRead>(&NoteTypeReadRequest {
-                    r#type: note_type.into(),
-                    reference,
-                })
-                .await?;
-            client.output.show(&guide, |g| g.content.clone());
-            Ok(())
+            let req = NoteTypeReadRequest {
+                r#type: note_type.into(),
+                reference,
+            };
+            call_op::<ops::NoteTypeRead>(client, &req, |g| g.content.clone()).await
         }
     }
 }
@@ -903,20 +822,13 @@ async fn run_type(client: &Client, cmd: NoteTypeCmd) -> Done {
 async fn run_file(client: &Client, cmd: NoteFileCmd) -> Done {
     match cmd.action {
         NoteFileAction::List { note, prefix } => {
-            let listing = client.ask::<ops::NoteFileList>(&NoteFileListRequest { id: note, prefix }).await?;
-            client.output.show(&listing, |res| {
-                res.files
-                    .iter()
-                    .map(|f| line(&[&f.path, &f.mime, &format!("{}B", f.size), &f.hash]))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            });
-            Ok(())
+            call_op::<ops::NoteFileList>(client, &NoteFileListRequest { id: note, prefix }, |res| {
+                lines_of(&res.files, |f| line(&[&f.path, &f.mime, &format!("{}B", f.size), &f.hash]))
+            })
+            .await
         }
         NoteFileAction::Get { note, path, version } => {
-            let file = client.ask::<ops::NoteFileGet>(&NoteFileGetRequest { id: note, path, version }).await?;
-            client.output.show(&file, |f| f.content.clone());
-            Ok(())
+            call_op::<ops::NoteFileGet>(client, &NoteFileGetRequest { id: note, path, version }, |f| f.content.clone()).await
         }
         NoteFileAction::Write {
             note,
@@ -925,64 +837,50 @@ async fn run_file(client: &Client, cmd: NoteFileCmd) -> Done {
             encoding,
             mime,
             expected_hash,
-            origin,
-            summary,
+            meta,
             announce,
         } => {
-            let loaded = read_text_input(&content)?;
-            let request = NoteFileWriteRequest {
+            let item = NoteFileWriteItem {
+                path,
+                content: read_text_input(&content)?,
+                encoding: encoding.map(Into::into),
+                mime,
+                expected_hash,
+            };
+            let req = NoteFileWriteRequest {
                 id: note,
-                files: vec![NoteFileWriteItem {
-                    path,
-                    content: loaded,
-                    encoding: encoding.map(Into::into),
-                    mime,
-                    expected_hash,
-                }],
-                origin,
-                summary,
+                files: vec![item],
+                origin: meta.origin,
+                summary: meta.summary,
                 announce: announce.then_some(true),
             };
-            client.mutate::<ops::NoteFileWrite>("note file write", &request, write_text).await
+            mutate_op::<ops::NoteFileWrite>(client, "note file write", &req, write_text).await
         }
-        NoteFileAction::Batch {
-            note,
-            files,
-            origin,
-            summary,
-            announce,
-        } => {
-            let parsed: Vec<NoteFileWriteItem> = read_json_input(&files)?;
-            let request = NoteFileWriteRequest {
+        NoteFileAction::Batch { note, files, meta, announce } => {
+            let req = NoteFileWriteRequest {
                 id: note,
-                files: parsed,
-                origin,
-                summary,
+                files: read_json_input::<Vec<NoteFileWriteItem>>(&files)?,
+                origin: meta.origin,
+                summary: meta.summary,
                 announce: announce.then_some(true),
             };
-            client.mutate::<ops::NoteFileWrite>("note file batch", &request, write_text).await
+            mutate_op::<ops::NoteFileWrite>(client, "note file batch", &req, write_text).await
         }
-        NoteFileAction::Delete { note, path, origin, summary } => {
-            let request = NoteFileDeleteRequest {
+        NoteFileAction::Delete { note, path, meta } => {
+            let req = NoteFileDeleteRequest {
                 id: note,
                 path,
-                origin,
-                summary,
+                origin: meta.origin,
+                summary: meta.summary,
             };
-            client.mutate::<ops::NoteFileDelete>("note file delete", &request, delete_text).await
+            mutate_op::<ops::NoteFileDelete>(client, "note file delete", &req, delete_text).await
         }
     }
 }
 
 async fn run_suggestion(client: &Client, cmd: NoteSuggestionCmd) -> Done {
     match cmd.action {
-        NoteSuggestionAction::List { note } => {
-            let list = client.ask::<ops::NoteSuggestionList>(&NoteSuggestionListInput { id: note }).await?;
-            client
-                .output
-                .show(&list, |items| items.iter().map(suggestion_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
-        }
+        NoteSuggestionAction::List { note } => list_op::<ops::NoteSuggestionList, _>(client, &NoteSuggestionListInput { id: note }, "", suggestion_line).await,
         NoteSuggestionAction::Create {
             note,
             path,
@@ -999,7 +897,7 @@ async fn run_suggestion(client: &Client, cmd: NoteSuggestionCmd) -> Done {
             if content.is_none() && patch.is_none() && !delete {
                 return Err(Failure::usage("MissingArgument", "provide --content, --patch, or --delete"));
             }
-            let request = NoteSuggestionCreateInput {
+            let req = NoteSuggestionCreateInput {
                 id: note,
                 path,
                 base_rev,
@@ -1016,19 +914,15 @@ async fn run_suggestion(client: &Client, cmd: NoteSuggestionCmd) -> Done {
                 start_offset: None,
                 end_offset: None,
             };
-            client
-                .mutate::<ops::NoteSuggestionCreate>("note suggestion create", &request, suggestion_line)
-                .await
+            mutate_op::<ops::NoteSuggestionCreate>(client, "note suggestion create", &req, suggestion_line).await
         }
-        NoteSuggestionAction::Accept { note, suggestion } => {
-            client
-                .mutate::<ops::NoteSuggestionAccept>("note suggestion accept", &NoteSuggestionAcceptInput { id: note, suggestion }, suggestion_line)
-                .await
+        NoteSuggestionAction::Accept(SuggestionIdArgs { note, suggestion }) => {
+            let req = NoteSuggestionAcceptInput { id: note, suggestion };
+            mutate_op::<ops::NoteSuggestionAccept>(client, "note suggestion accept", &req, suggestion_line).await
         }
-        NoteSuggestionAction::Reject { note, suggestion } => {
-            client
-                .mutate::<ops::NoteSuggestionReject>("note suggestion reject", &NoteSuggestionAcceptInput { id: note, suggestion }, suggestion_line)
-                .await
+        NoteSuggestionAction::Reject(SuggestionIdArgs { note, suggestion }) => {
+            let req = NoteSuggestionAcceptInput { id: note, suggestion };
+            mutate_op::<ops::NoteSuggestionReject>(client, "note suggestion reject", &req, suggestion_line).await
         }
     }
 }
@@ -1036,40 +930,24 @@ async fn run_suggestion(client: &Client, cmd: NoteSuggestionCmd) -> Done {
 async fn run_history(client: &Client, cmd: NoteHistoryCmd) -> Done {
     match cmd.action {
         NoteHistoryAction::List { note, limit } => {
-            let entries = client.ask::<ops::NoteHistoryList>(&NoteHistoryListRequest { id: note, limit }).await?;
-            client.output.show(&entries, |list| {
-                list.iter()
-                    .map(|e| line(&[&e.frontiers, &e.origin, &e.author, e.summary.as_deref().unwrap_or("")]))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            });
-            Ok(())
+            list_op::<ops::NoteHistoryList, _>(client, &NoteHistoryListRequest { id: note, limit }, "", |e| {
+                line(&[&e.frontiers, &e.origin, &e.author, e.summary.as_deref().unwrap_or("")])
+            })
+            .await
         }
         NoteHistoryAction::Preview { note, frontiers } => {
-            let preview = client
-                .ask::<ops::NoteHistoryPreview>(&NoteHistoryPreviewRequest { id: note, frontiers })
-                .await?;
-            client.output.show(&preview, |p| {
-                p.files
-                    .iter()
-                    .map(|f| line(&[&f.path, &f.mime, &format!("{}B", f.size)]))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            });
-            Ok(())
+            call_op::<ops::NoteHistoryPreview>(client, &NoteHistoryPreviewRequest { id: note, frontiers }, |p| {
+                lines_of(&p.files, |f| line(&[&f.path, &f.mime, &format!("{}B", f.size)]))
+            })
+            .await
         }
         NoteHistoryAction::Restore { note, frontiers, note_text } => {
-            client
-                .mutate::<ops::NoteHistoryRestore>(
-                    "note history restore",
-                    &NoteHistoryRestoreRequest {
-                        id: note,
-                        frontiers,
-                        note: note_text,
-                    },
-                    note_line,
-                )
-                .await
+            let req = NoteHistoryRestoreRequest {
+                id: note,
+                frontiers,
+                note: note_text,
+            };
+            mutate_op::<ops::NoteHistoryRestore>(client, "note history restore", &req, note_line).await
         }
         NoteHistoryAction::Fork {
             note,
@@ -1077,28 +955,20 @@ async fn run_history(client: &Client, cmd: NoteHistoryCmd) -> Done {
             title,
             channel,
         } => {
-            client
-                .mutate::<ops::NoteHistoryFork>(
-                    "note history fork",
-                    &NoteHistoryForkRequest {
-                        id: note,
-                        frontiers,
-                        title,
-                        channel,
-                    },
-                    note_line,
-                )
-                .await
+            let req = NoteHistoryForkRequest {
+                id: note,
+                frontiers,
+                title,
+                channel,
+            };
+            mutate_op::<ops::NoteHistoryFork>(client, "note history fork", &req, note_line).await
         }
         NoteHistoryAction::UndoOrigin { note, origin } => {
-            client
-                .mutate::<ops::NoteHistoryUndoOrigin>("note history undo-origin", &NoteHistoryUndoOriginRequest { id: note, origin }, note_line)
-                .await
+            let req = NoteHistoryUndoOriginRequest { id: note, origin };
+            mutate_op::<ops::NoteHistoryUndoOrigin>(client, "note history undo-origin", &req, note_line).await
         }
         NoteHistoryAction::Compact { note } => {
-            client
-                .mutate::<ops::NoteHistoryCompact>("note history compact", &NoteHistoryCompactRequest { id: note }, note_line)
-                .await
+            mutate_op::<ops::NoteHistoryCompact>(client, "note history compact", &NoteHistoryCompactRequest { id: note }, note_line).await
         }
     }
 }

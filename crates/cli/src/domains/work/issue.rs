@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use clap::{ArgGroup, Args, Subcommand, ValueEnum};
+use clap::{ArgGroup, Subcommand, ValueEnum};
 use tokio_util::sync::CancellationToken;
 use vibevalley_note::acceptance::{AcceptanceRow, acceptance_rows};
 use vibevalley_note::base::BaseDocument;
@@ -11,11 +11,12 @@ use vibevalley_protocol::{
     AcceptancePreset, ActWords, ActorRef, AppliedIssue, BacklogTriageConfirmInput, BacklogTriageDismissInput, BaseSheet, BaseViewRequest, BoardSlice, Changes,
     DeliveryReceipt, EvidenceSide, Issue, IssueAction, IssueCommentCreateInput, IssueDeleteInput, IssueDiffGetInput, IssueDigestGetInput, IssueEvidenceInput,
     IssueFilter, IssueGetInput, IssueRelation, IssueRelationKind, IssueRequest, IssueReviewInput, IssueStageKind, IssueStatus, IssueStatusUpdateInput,
-    IssueTimelineGetInput, IssueUpdateInput, IssueWatch, MorningDigest, Priority, RepoHealthStatus, ReviewRevision, ops,
+    IssueTimelineGetInput, IssueUpdateInput, IssueWatch, MorningDigest, Priority, ReviewRevision, ops,
 };
 
+use super::repo::health_status_str;
 use crate::client::{Client, Done, Failure, decode_failure, exit};
-use crate::output::{issue_ref, line, minute_of, out, read_text_input, url_segment};
+use crate::output::{call_op, issue_ref, line, list_op, list_op_empty, minute_of, mutate_msg, mutate_op, out, read_text_input, subcommand_group, url_segment};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum IssueStatusArg {
@@ -48,22 +49,9 @@ pub enum EvidenceSideArg {
     Before,
     After,
 }
+vibevalley_kit::mirror_enum!(impl From<EvidenceSideArg> for EvidenceSide { Before, After });
 
-impl From<EvidenceSideArg> for EvidenceSide {
-    fn from(value: EvidenceSideArg) -> Self {
-        match value {
-            EvidenceSideArg::Before => EvidenceSide::Before,
-            EvidenceSideArg::After => EvidenceSide::After,
-        }
-    }
-}
-
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct IssueCmd {
-    #[command(subcommand)]
-    pub action: IssueActionCmd,
-}
+subcommand_group!(IssueCmd => IssueActionCmd);
 
 #[derive(Debug, Subcommand)]
 pub enum IssueActionCmd {
@@ -360,30 +348,23 @@ fn format_owner(owner: Option<&ActorRef>) -> String {
 }
 
 fn parse_actor_ref(raw: &str) -> Result<ActorRef, Failure> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(ActorRef::User { id: String::new() });
+    let invalid = |msg: String| Failure::new(exit::OTHER, "InvalidOwner", msg);
+    match raw.trim() {
+        "" => Ok(ActorRef::User { id: String::new() }),
+        "self" => Ok(ActorRef::self_user()),
+        s => match s.split_once(':') {
+            Some(("user", id)) => Ok(ActorRef::User { id: id.trim().to_string() }),
+            Some(("agent", id)) => Ok(ActorRef::Agent { id: id.trim().to_string() }),
+            Some((other, _)) => Err(invalid(format!("invalid owner kind '{other}': expected 'user:<id>', 'agent:<id>', or 'self'"))),
+            None => Err(invalid(format!("invalid owner '{s}': expected 'user:<id>', 'agent:<id>', or 'self'"))),
+        },
     }
-    if trimmed == "self" {
-        return Ok(ActorRef::self_user());
+}
+
+fn push_trimmed(parts: &mut Vec<String>, val: Option<&str>, fmt: impl FnOnce(&str) -> String) {
+    if let Some(s) = val.filter(|s| !s.trim().is_empty()) {
+        parts.push(fmt(s));
     }
-    if let Some((kind, id)) = trimmed.split_once(':') {
-        let id = id.trim().to_string();
-        return match kind.trim() {
-            "user" => Ok(ActorRef::User { id }),
-            "agent" => Ok(ActorRef::Agent { id }),
-            other => Err(Failure::new(
-                exit::OTHER,
-                "InvalidOwner",
-                format!("invalid owner kind '{other}': expected 'user:<id>', 'agent:<id>', or 'self'"),
-            )),
-        };
-    }
-    Err(Failure::new(
-        exit::OTHER,
-        "InvalidOwner",
-        format!("invalid owner '{trimmed}': expected 'user:<id>', 'agent:<id>', or 'self'"),
-    ))
 }
 
 fn format_delivery_receipt(receipt: &DeliveryReceipt) -> String {
@@ -393,34 +374,21 @@ fn format_delivery_receipt(receipt: &DeliveryReceipt) -> String {
             if let Some(n) = number {
                 parts.push(format!("#{n}"));
             }
-            if let Some(b) = branch.as_deref().filter(|s| !s.trim().is_empty()) {
-                parts.push(format!("({b})"));
-            }
+            push_trimmed(&mut parts, branch.as_deref(), |b| format!("({b})"));
             parts.push(url.clone());
-            if let Some(s) = summary.as_deref().filter(|s| !s.trim().is_empty()) {
-                parts.push(format!("- {s}"));
-            }
+            push_trimmed(&mut parts, summary.as_deref(), |s| format!("- {s}"));
             parts.join(" ")
         }
         DeliveryReceipt::Commit { sha, branch, summary } => {
-            let short = &sha[..sha.len().min(7)];
-            let mut parts = vec!["commit".to_string(), short.to_string()];
-            if let Some(b) = branch.as_deref().filter(|s| !s.trim().is_empty()) {
-                parts.push(format!("({b})"));
-            }
-            if let Some(s) = summary.as_deref().filter(|s| !s.trim().is_empty()) {
-                parts.push(format!("- {s}"));
-            }
+            let mut parts = vec!["commit".to_string(), sha[..sha.len().min(7)].to_string()];
+            push_trimmed(&mut parts, branch.as_deref(), |b| format!("({b})"));
+            push_trimmed(&mut parts, summary.as_deref(), |s| format!("- {s}"));
             parts.join(" ")
         }
         DeliveryReceipt::Note { note_id, title, summary } => {
             let mut parts = vec!["note".to_string(), note_id.clone()];
-            if let Some(t) = title.as_deref().filter(|s| !s.trim().is_empty()) {
-                parts.push(t.to_string());
-            }
-            if let Some(s) = summary.as_deref().filter(|s| !s.trim().is_empty()) {
-                parts.push(format!("- {s}"));
-            }
+            push_trimmed(&mut parts, title.as_deref(), str::to_string);
+            push_trimmed(&mut parts, summary.as_deref(), |s| format!("- {s}"));
             parts.join(" ")
         }
         DeliveryReceipt::Answer { summary } => format!("answer: {summary}"),
@@ -481,11 +449,15 @@ fn issue_text(issue: &Issue, acceptance: &[AcceptanceRow]) -> String {
             .relations
             .iter()
             .map(|r| {
-                let k = match r.kind {
-                    IssueRelationKind::Duplicate => "duplicate",
-                    IssueRelationKind::Related => "related",
-                };
-                format!("{k}:{}", r.issue)
+                format!(
+                    "{}:{}",
+                    if matches!(r.kind, IssueRelationKind::Duplicate) {
+                        "duplicate"
+                    } else {
+                        "related"
+                    },
+                    r.issue
+                )
             })
             .collect();
         lines.push(format!("relations: {}", formatted.join(", ")));
@@ -548,10 +520,23 @@ fn changes_text(changes: &Changes) -> String {
 }
 
 fn load_description(raw: Option<String>) -> Result<Option<String>, Failure> {
-    match raw {
-        None => Ok(None),
-        Some(value) => Ok(Some(read_text_input(&value)?).filter(|s| !s.is_empty())),
-    }
+    raw.map(|value| Ok(read_text_input(&value)?).map(|s| (!s.is_empty()).then_some(s)))
+        .transpose()
+        .map(Option::flatten)
+}
+
+fn build_relations(related: Vec<String>, duplicate: Vec<String>) -> Vec<IssueRelation> {
+    related
+        .into_iter()
+        .map(|r| IssueRelation {
+            kind: IssueRelationKind::Related,
+            issue: issue_ref(&r),
+        })
+        .chain(duplicate.into_iter().map(|d| IssueRelation {
+            kind: IssueRelationKind::Duplicate,
+            issue: issue_ref(&d),
+        }))
+        .collect()
 }
 
 pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
@@ -586,13 +571,11 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             Ok(())
         }
         IssueActionCmd::Show { issue, watch, timeout } => {
-            let found = client.ask::<ops::IssueGet>(&IssueGetInput { id: issue_ref(&issue) }).await?;
-            let found = if watch {
+            let mut found = client.ask::<ops::IssueGet>(&IssueGetInput { id: issue_ref(&issue) }).await?;
+            if watch {
                 wait_for_issue(client, &found, timeout).await?;
-                client.ask::<ops::IssueGet>(&IssueGetInput { id: found.id }).await?
-            } else {
-                found
-            };
+                found = client.ask::<ops::IssueGet>(&IssueGetInput { id: found.id }).await?;
+            }
             let acceptance = acceptance_of(client, &found).await?;
             client.output.show(&found, |i| issue_text(i, &acceptance));
             Ok(())
@@ -617,38 +600,24 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             attach,
             key,
         } => {
-            let owner = owner.as_deref().map(parse_actor_ref).transpose()?;
-            let blocked_by = (!blocked_by.is_empty()).then(|| blocked_by.into_iter().map(|b| issue_ref(&b)).collect());
-            let mut rels = Vec::new();
-            for r in related {
-                rels.push(IssueRelation {
-                    kind: IssueRelationKind::Related,
-                    issue: issue_ref(&r),
-                });
-            }
-            for d in duplicate {
-                rels.push(IssueRelation {
-                    kind: IssueRelationKind::Duplicate,
-                    issue: issue_ref(&d),
-                });
-            }
+            let rels = build_relations(related, duplicate);
             let request = IssueRequest {
                 title: title.join(" "),
                 description: load_description(description)?,
                 body_note_id: body_note,
                 repo,
                 agent,
-                owner,
+                owner: owner.as_deref().map(parse_actor_ref).transpose()?,
                 priority: priority.map(Into::into),
                 acceptance: (!standard.is_empty()).then_some(standard),
                 acceptance_preset: ui_review.then_some(AcceptancePreset::UiReview),
-                blocked_by,
+                blocked_by: (!blocked_by.is_empty()).then(|| blocked_by.into_iter().map(|b| issue_ref(&b)).collect()),
                 relations: (!rels.is_empty()).then_some(rels),
                 attachments: (!attach.is_empty()).then_some(attach),
                 request_key: key,
                 ..Default::default()
             };
-            client.mutate::<ops::IssueCreate>("issue create", &request, applied_line).await
+            mutate_op::<ops::IssueCreate>(client, "issue create", &request, applied_line).await
         }
         IssueActionCmd::Edit {
             issue,
@@ -666,31 +635,15 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             clear_relations,
             attach,
         } => {
-            let owner = owner.as_deref().map(parse_actor_ref).transpose()?;
             let blocked_by = if clear_blocked_by {
                 Some(Vec::new())
-            } else if !blocked_by.is_empty() {
-                Some(blocked_by.into_iter().map(|b| issue_ref(&b)).collect())
             } else {
-                None
+                (!blocked_by.is_empty()).then(|| blocked_by.into_iter().map(|b| issue_ref(&b)).collect())
             };
             let relations = if clear_relations {
                 Some(Vec::new())
             } else if !related.is_empty() || !duplicate.is_empty() {
-                let mut rels = Vec::new();
-                for r in related {
-                    rels.push(IssueRelation {
-                        kind: IssueRelationKind::Related,
-                        issue: issue_ref(&r),
-                    });
-                }
-                for d in duplicate {
-                    rels.push(IssueRelation {
-                        kind: IssueRelationKind::Duplicate,
-                        issue: issue_ref(&d),
-                    });
-                }
-                Some(rels)
+                Some(build_relations(related, duplicate))
             } else {
                 None
             };
@@ -700,7 +653,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
                 description: load_description(description)?,
                 repo,
                 agent,
-                owner,
+                owner: owner.as_deref().map(parse_actor_ref).transpose()?,
                 priority: priority.map(Into::into),
                 acceptance: (!standard.is_empty()).then_some(standard),
                 blocked_by,
@@ -708,7 +661,7 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
                 attachments: (!attach.is_empty()).then_some(attach),
                 ..Default::default()
             };
-            client.mutate::<ops::IssueUpdate>("issue edit", &request, applied_line).await
+            mutate_op::<ops::IssueUpdate>(client, "issue edit", &request, applied_line).await
         }
         IssueActionCmd::Status { issue, status, comment } => {
             let request = IssueStatusUpdateInput {
@@ -721,18 +674,17 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
                 delivery_receipt: None,
                 request_key: None,
             };
-            client.mutate::<ops::IssueStatusUpdate>("issue status", &request, applied_line).await
+            mutate_op::<ops::IssueStatusUpdate>(client, "issue status", &request, applied_line).await
         }
         IssueActionCmd::Comment { issue, words } => {
             let id = issue_ref(&issue);
-            let request = IssueCommentCreateInput {
-                id: id.clone(),
+            let msg = format!("commented on #{id}");
+            let req = IssueCommentCreateInput {
+                id,
                 text: words.join(" "),
                 ..Default::default()
             };
-            client
-                .mutate::<ops::IssueCommentCreate>("issue comment", &request, |_| format!("commented on #{id}"))
-                .await
+            mutate_msg::<ops::IssueCommentCreate>(client, "issue comment", &req, msg).await
         }
         IssueActionCmd::Review {
             issue,
@@ -743,25 +695,21 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             base_commit,
             tree,
         } => {
-            let revision = base_commit.zip(tree).map(|(base_commit, tree)| ReviewRevision { base_commit, tree });
-            let request = IssueReviewInput {
-                revision,
+            let req = IssueReviewInput {
+                revision: base_commit.zip(tree).map(|(base_commit, tree)| ReviewRevision { base_commit, tree }),
                 id: issue_ref(&issue),
                 pass,
                 findings: (!finding.is_empty()).then_some(finding),
                 text: comment,
             };
-            client.mutate::<ops::IssueReview>("issue review", &request, issue_line).await
+            mutate_op::<ops::IssueReview>(client, "issue review", &req, issue_line).await
         }
         IssueActionCmd::Diff { issue, since_tree } => {
-            let changes = client
-                .ask::<ops::IssueDiffGet>(&IssueDiffGetInput {
-                    id: issue_ref(&issue),
-                    since_tree,
-                })
-                .await?;
-            client.output.show(&changes, changes_text);
-            Ok(())
+            let req = IssueDiffGetInput {
+                id: issue_ref(&issue),
+                since_tree,
+            };
+            call_op::<ops::IssueDiffGet>(client, &req, changes_text).await
         }
         IssueActionCmd::Evidence {
             issue,
@@ -771,40 +719,36 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             attachment,
             label,
         } => {
-            let source_path = path.map(|p| std::path::absolute(&p).unwrap_or(p).to_string_lossy().into_owned());
-            let shots = client
-                .ask::<ops::IssueEvidenceAttach>(&IssueEvidenceInput {
-                    id: issue_ref(&issue),
-                    row,
-                    side: side.into(),
-                    label,
-                    source_path,
-                    attachment_id: attachment,
-                })
-                .await?;
-            client.output.show(&shots, |shots| {
-                shots
-                    .iter()
-                    .map(|p| line(&[&p.label, p.before.as_deref().unwrap_or("-"), if p.after.is_empty() { "-" } else { &p.after }]))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            });
-            Ok(())
+            let req = IssueEvidenceInput {
+                id: issue_ref(&issue),
+                row,
+                side: side.into(),
+                label,
+                source_path: path.map(|p| std::path::absolute(&p).unwrap_or(p).to_string_lossy().into_owned()),
+                attachment_id: attachment,
+            };
+            list_op::<ops::IssueEvidenceAttach, _>(client, &req, "", |p| {
+                line(&[&p.label, p.before.as_deref().unwrap_or("-"), if p.after.is_empty() { "-" } else { &p.after }])
+            })
+            .await
         }
         IssueActionCmd::Timeline { issue } => {
-            let timeline = client.ask::<ops::IssueTimelineGet>(&IssueTimelineGetInput { id: issue_ref(&issue) }).await?;
-            client.output.show(&timeline, |tl| {
+            call_op::<ops::IssueTimelineGet>(client, &IssueTimelineGetInput { id: issue_ref(&issue) }, |tl| {
                 let mut lines: Vec<String> = tl
                     .milestones
                     .iter()
                     .map(|m| {
-                        let who = m.who.as_deref().unwrap_or_default();
-                        let run = m.run.as_deref().unwrap_or_default();
                         let detail = match &m.said {
                             Some(said) if !said.is_empty() => format!("{}: {said}", m.text),
                             _ => m.text.clone(),
                         };
-                        line(&[&minute_of(m.at), m.kind.as_str(), who, run, &detail])
+                        line(&[
+                            &minute_of(m.at),
+                            m.kind.as_str(),
+                            m.who.as_deref().unwrap_or_default(),
+                            m.run.as_deref().unwrap_or_default(),
+                            &detail,
+                        ])
                     })
                     .collect();
                 if let Some(spent) = &tl.spent {
@@ -812,46 +756,28 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
                     lines.push(format!("spent: {} tokens (¥{cny})", spent.tokens));
                 }
                 lines.join("\n")
-            });
-            Ok(())
+            })
+            .await
         }
         IssueActionCmd::Delete { issue } => {
             let id = issue_ref(&issue);
-            client
-                .mutate::<ops::IssueDelete>("issue delete", &IssueDeleteInput { id: id.clone() }, |_| format!("deleted #{id}"))
-                .await
+            let msg = format!("deleted #{id}");
+            mutate_msg::<ops::IssueDelete>(client, "issue delete", &IssueDeleteInput { id }, msg).await
         }
-        IssueActionCmd::Digest { hours } => {
-            let digest = client.ask::<ops::IssueDigestGet>(&IssueDigestGetInput { window_hours: hours }).await?;
-            client.output.show(&digest, digest_text);
-            Ok(())
-        }
+        IssueActionCmd::Digest { hours } => call_op::<ops::IssueDigestGet>(client, &IssueDigestGetInput { window_hours: hours }, digest_text).await,
         IssueActionCmd::Triage { action } => match action {
             TriageCmd::List => {
-                let items = client.ask::<ops::IssueTriageList>(&()).await?;
-                client.output.show(&items, |list| {
-                    if list.is_empty() {
-                        "no triage suggestions".into()
-                    } else {
-                        list.iter()
-                            .map(|s| line(&[&s.id, &format!("#{}", s.issue_number), &s.summary, &s.reason]))
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    }
-                });
-                Ok(())
+                list_op_empty::<ops::IssueTriageList, _>(client, "no triage suggestions", |s| {
+                    line(&[&s.id, &format!("#{}", s.issue_number), &s.summary, &s.reason])
+                })
+                .await
             }
             TriageCmd::Confirm { id } => {
-                client
-                    .mutate::<ops::IssueTriageConfirm>("issue triage confirm", &BacklogTriageConfirmInput { id }, applied_line)
-                    .await
+                mutate_op::<ops::IssueTriageConfirm>(client, "issue triage confirm", &BacklogTriageConfirmInput { id }, applied_line).await
             }
             TriageCmd::Dismiss { id } => {
-                client
-                    .mutate::<ops::IssueTriageDismiss>("issue triage dismiss", &BacklogTriageDismissInput { id: id.clone() }, |_| {
-                        format!("dismissed {id}")
-                    })
-                    .await
+                let msg = format!("dismissed {id}");
+                mutate_msg::<ops::IssueTriageDismiss>(client, "issue triage dismiss", &BacklogTriageDismissInput { id }, msg).await
             }
         },
     }
@@ -871,21 +797,23 @@ fn digest_text(digest: &MorningDigest) -> String {
         ),
         "repo_health:".into(),
     ];
-    for h in &digest.repo_health {
-        let st = match h.status {
-            RepoHealthStatus::OnTrack => "on_track",
-            RepoHealthStatus::AtRisk => "at_risk",
-            RepoHealthStatus::OffTrack => "off_track",
-        };
-        lines.push(format!(
+    lines.extend(digest.repo_health.iter().map(|h| {
+        format!(
             "  {}  {}  open={} blocked={} stuck={}",
-            h.repo, st, h.open_issues, h.blocked_issues, h.stuck_issues
-        ));
-    }
+            h.repo,
+            health_status_str(h.status),
+            h.open_issues,
+            h.blocked_issues,
+            h.stuck_issues
+        )
+    }));
     lines.push(format!("triage ({}):", digest.triage.len()));
-    for s in &digest.triage {
-        lines.push(format!("  {}  #{}  {}  ({})", s.id, s.issue_number, s.summary, s.reason));
-    }
+    lines.extend(
+        digest
+            .triage
+            .iter()
+            .map(|s| format!("  {}  #{}  {}  ({})", s.id, s.issue_number, s.summary, s.reason)),
+    );
     lines.join("\n")
 }
 

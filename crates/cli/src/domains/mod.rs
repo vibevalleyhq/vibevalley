@@ -26,96 +26,73 @@ pub struct Cli {
     /// Server base URL (defaults to VIBEVALLEY_SERVER, <home>/auth.json, <home>/server.json, or the channel port)
     #[arg(long, global = true, value_name = "URL")]
     pub server: Option<String>,
-
     /// Bearer token for remote authentication (defaults to VIBEVALLEY_REMOTE_TOKEN or <home>/auth.json)
     #[arg(long, global = true, value_name = "TOKEN")]
     pub token: Option<Secret>,
-
     /// Preview what a mutating command would do without changing state
     #[arg(long, global = true)]
     pub dry_run: bool,
-
     /// Print raw protocol JSON instead of human-readable text
     #[arg(long, global = true)]
     pub json: bool,
-
     #[command(subcommand)]
     pub command: Command,
 }
 
-#[derive(Debug, Subcommand)]
-pub enum Command {
+macro_rules! domain_commands {
+    ($($(#[$meta:meta])* $variant:ident($cmd_ty:ty) => $runner:path),* $(,)?) => {
+        #[derive(Debug, Subcommand)]
+        pub enum Command {
+            $($(#[$meta])* $variant($cmd_ty),)*
+        }
+
+        pub async fn run(client: &Client, command: Command) -> Done {
+            match command {
+                $(Command::$variant(cmd) => $runner(client, cmd).await,)*
+            }
+        }
+    };
+}
+
+domain_commands!(
     /// Manage issues, transitions, reviews, diffs, and watches
-    Issue(work::issue::IssueCmd),
+    Issue(work::issue::IssueCmd) => work::issue::run,
     /// Inspect and stop worker execution sessions
-    Session(work::session::SessionCmd),
+    Session(work::session::SessionCmd) => work::session::run,
     /// Manage repositories and submit pull requests
-    Repo(work::repo::RepoCmd),
+    Repo(work::repo::RepoCmd) => work::repo::run,
     /// Schedule recurring or one-shot jobs
-    Cron(work::cron::CronCmd),
-
+    Cron(work::cron::CronCmd) => work::cron::run,
     /// Manage worker and orchestrator agent profiles
-    Agent(team::agent::AgentCmd),
+    Agent(team::agent::AgentCmd) => team::agent::run,
     /// Inspect and refresh coding runtimes
-    Runtime(team::runtime::RuntimeCmd),
+    Runtime(team::runtime::RuntimeCmd) => team::runtime::run,
     /// Manage agent memories
-    Memory(team::memory::MemoryCmd),
-
+    Memory(team::memory::MemoryCmd) => team::memory::run,
     /// List, create, pin, and message channels
-    Channel(collab::channel::ChannelCmd),
+    Channel(collab::channel::ChannelCmd) => collab::channel::run,
     /// Talk to the server orchestrator in a channel
-    Chat(collab::chat::ChatCmd),
-
+    Chat(collab::chat::ChatCmd) => collab::chat::run,
     /// Manage notes, block docs, multi-dimensional bases, canvases, and media
-    Note(content::note::NoteCmd),
+    Note(content::note::NoteCmd) => content::note::run,
     /// Manage media library items
-    Library(content::library::LibraryCmd),
+    Library(content::library::LibraryCmd) => content::library::run,
     /// Inspect media jobs and upload binary media inputs
-    Media(content::media::MediaCmd),
+    Media(content::media::MediaCmd) => content::media::run,
     /// Upload and download raw attachments
-    Attachment(content::attachment::AttachmentCmd),
-
+    Attachment(content::attachment::AttachmentCmd) => content::attachment::run,
     /// Snapshot or stream state slices from /api/v1/slice/<name>
-    State(infra::state::StateCmd),
+    State(infra::state::StateCmd) => infra::state::run,
     /// Read, validate, and update server settings
-    Setting(infra::setting::SettingCmd),
+    Setting(infra::setting::SettingCmd) => infra::setting::run,
     /// Manage CLI authentication credentials and active server identity
-    Auth(infra::auth::AuthCmd),
+    Auth(infra::auth::AuthCmd) => infra::auth::run,
     /// Manage remote access listener, pairing codes, and paired devices
-    Remote(infra::remote::RemoteCmd),
+    Remote(infra::remote::RemoteCmd) => infra::remote::run,
     /// List execution machines and run the outbound machine daemon
-    Machine(infra::machine::MachineCmd),
+    Machine(infra::machine::MachineCmd) => infra::machine::run,
     /// Verify home, server, SSE slice stream, runtimes, and model key
-    Doctor(infra::doctor::DoctorCmd),
+    Doctor(infra::doctor::DoctorCmd) => infra::doctor::run,
     /// Discover and live-debug running VibeValley instances over VDP
-    Debug(debug::DebugCmd),
-}
-
-pub async fn run(client: &Client, command: Command) -> Done {
-    match command {
-        Command::Issue(cmd) => work::issue::run(client, cmd).await,
-        Command::Session(cmd) => work::session::run(client, cmd).await,
-        Command::Repo(cmd) => work::repo::run(client, cmd).await,
-        Command::Cron(cmd) => work::cron::run(client, cmd).await,
-
-        Command::Agent(cmd) => team::agent::run(client, cmd).await,
-        Command::Runtime(cmd) => team::runtime::run(client, cmd).await,
-        Command::Memory(cmd) => team::memory::run(client, cmd).await,
-
-        Command::Channel(cmd) => collab::channel::run(client, cmd).await,
-        Command::Chat(cmd) => collab::chat::run(client, cmd).await,
-
-        Command::Note(cmd) => content::note::run(client, cmd).await,
-        Command::Library(cmd) => content::library::run(client, cmd).await,
-        Command::Media(cmd) => content::media::run(client, cmd).await,
-        Command::Attachment(cmd) => content::attachment::run(client, cmd).await,
-
-        Command::State(cmd) => infra::state::run(client, cmd).await,
-        Command::Setting(cmd) => infra::setting::run(client, cmd).await,
-        Command::Auth(cmd) => infra::auth::run(client, cmd).await,
-        Command::Remote(cmd) => infra::remote::run(client, cmd).await,
-        Command::Machine(cmd) => infra::machine::run(client, cmd).await,
-        Command::Doctor(cmd) => infra::doctor::run(client, cmd).await,
-        Command::Debug(cmd) => debug::run(client, cmd).await,
-    }
-}
+    Debug(debug::DebugCmd) => debug::run,
+);

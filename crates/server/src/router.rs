@@ -19,30 +19,13 @@ use crate::gateway::api::{
 };
 use crate::gateway::remote::Remote;
 
-macro_rules! on {
-    ($p:expr, $op:ident, |$r:ident| $body:expr) => {
-        Box::pin(async move {
-            let $r: <ops::$op as Op>::Input = decode($p)?;
-            ok_json($body)
-        })
-    };
-}
-macro_rules! void {
-    ($p:expr, $op:ident, |$r:ident| $body:expr) => {
-        Box::pin(async move {
-            let $r: <ops::$op as Op>::Input = decode($p)?;
-            $body;
-            Ok(Value::Null)
-        })
-    };
-}
-macro_rules! ret {
-    ($body:expr) => {
-        Box::pin(async move { $body })
-    };
-}
 macro_rules! router_methods {
     ($($item:item)*) => { $($item)* };
+}
+router_methods! {
+    macro_rules! on { ($p:expr, $op:ident, |$r:ident| $body:expr) => { Box::pin(async move { let $r: <ops::$op as Op>::Input = decode($p)?; ok_json($body) }) }; }
+    macro_rules! void { ($p:expr, $op:ident, |$r:ident| $body:expr) => { Box::pin(async move { let $r: <ops::$op as Op>::Input = decode($p)?; $body; Ok(Value::Null) }) }; }
+    macro_rules! ret { ($body:expr) => { Box::pin(async move { $body }) }; }
 }
 
 pub struct Router {
@@ -63,31 +46,17 @@ impl Router {
         pub fn slice_seqs(&self) -> BTreeMap<String, i64> { self.core.ctx.feed.slice_seqs() }
         pub fn slice_watcher_counts(&self) -> BTreeMap<String, u32> { self.core.ctx.feed.watcher_counts() }
         pub async fn call_as_async(&self, caller: Caller, op: &str, payload: Value) -> Envelope { self.dispatch_op_async(CallerContext::from_caller(caller), op, payload).await }
+        pub async fn invoke_async<O: Op>(&self, ctx: &CallerContext, input: O::Input) -> Result<O::Result, ApiError> where O::Result: DeserializeOwned {
+            let p = serde_json::to_value(input).map_err(|e| ApiError::new(BizCode::InvalidInput, e.to_string()))?;
+            let env = self.dispatch_op_async(ctx.clone(), O::NAME, p).await;
+            if let Some(err) = env.error() { return Err(err); }
+            crate::context::ApiResultExt::map_internal(serde_json::from_value(env.data.unwrap_or(Value::Null)))
+        }
+        pub async fn invoke_as_async<O: Op>(&self, caller: Caller, input: O::Input) -> Result<O::Result, ApiError> where O::Result: DeserializeOwned { self.invoke_async::<O>(&CallerContext::from_caller(caller), input).await }
         pub(crate) fn close_subscriptions(&self) { self.gw.subs.close_all(); }
         fn server_arc(&self) -> Result<Arc<dyn Server>, ApiError> { self.me.upgrade().map(|r| r as Arc<dyn Server>).ok_or_else(|| ApiError::new(BizCode::ServiceUnavailable, "router dropped")) }
-    }
-    pub async fn invoke_async<O: Op>(&self, ctx: &CallerContext, input: O::Input) -> Result<O::Result, ApiError>
-    where
-        O::Result: DeserializeOwned,
-    {
-        let p = serde_json::to_value(input).map_err(|e| ApiError::new(BizCode::InvalidInput, e.to_string()))?;
-        let env = self.dispatch_op_async(ctx.clone(), O::NAME, p).await;
-        if let Some(err) = env.error() {
-            return Err(err);
-        }
-        crate::context::ApiResultExt::map_internal(serde_json::from_value(env.data.unwrap_or(Value::Null)))
-    }
-    pub async fn invoke_as_async<O: Op>(&self, caller: Caller, input: O::Input) -> Result<O::Result, ApiError>
-    where
-        O::Result: DeserializeOwned,
-    {
-        self.invoke_async::<O>(&CallerContext::from_caller(caller), input).await
-    }
-    #[allow(clippy::result_large_err)]
-    async fn open_sub_async(&self, ctx: &CallerContext, name: &str, payload: Value) -> Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope> {
-        open_subscription_channel(&self.gw, ctx, name, payload, |sub, sink| glue::open_sub_domain_async(&self.core, sub, sink)).await
-    }
-    router_methods! {
+        #[allow(clippy::result_large_err)]
+        async fn open_sub_async(&self, ctx: &CallerContext, name: &str, payload: Value) -> Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope> { open_subscription_channel(&self.gw, ctx, name, payload, |sub, sink| glue::open_sub_domain_async(&self.core, sub, sink)).await }
         async fn dispatch_op_async(&self, ctx: CallerContext, op: &str, payload: Value) -> Envelope {
             let started = std::time::Instant::now();
             let env = dispatch_boundary_async(self, &self.gw, ctx, op, payload, |r, c, id, p| r.dispatch_endpoint_async(c, id, p), |r, n| Box::pin(glue::dispatch_native_domain_async(&r.core.storage, n))).await;
@@ -98,16 +67,18 @@ impl Router {
     }
 
     fn dispatch_endpoint_async<'a>(&'a self, ctx: &'a CallerContext, id: EndpointId, p: Value) -> BoxFuture<'a, Result<Value, ApiError>> {
-        let c = &self.core;
-        let (pr, mem, orch, med, lib, note) = (
-            &c.agent.profile,
-            &c.agent.memory,
-            &c.agent.orchestrator,
-            &c.note.media,
-            &c.note.library,
-            &c.note,
+        let (c, clk, cal) = (&self.core, &*self.core.ctx.clock, ctx.caller);
+        let (pr, mem, orch, note) = (&c.agent.profile, &c.agent.memory, &c.agent.orchestrator, &c.note);
+        let (med, lib, ch, rt, brd, st, dbg, wf) = (
+            &note.media,
+            &note.library,
+            &c.channel,
+            &c.runtime,
+            &c.board,
+            &c.storage,
+            &c.debug,
+            &c.orchestration,
         );
-        let (ch, rt, brd, st, dbg, wf) = (&c.channel, &c.runtime, &c.board, &c.storage, &c.debug, &c.orchestration);
         match id {
             E::AgentList => ret!(ok_json(pr.all())),
             E::AgentValidate => on!(p, AgentValidate, |r| pr.validate_async(&r.agents).await),
@@ -171,10 +142,9 @@ impl Router {
             E::IssueConversationGet => on!(p, IssueConversationGet, |r| wf.issue.conversation_endpoint_async(&r.id).await?),
             E::IssueGithubList => on!(p, IssueGithubList, |r| c.pull.issue_github_async(&r.id).await?),
             E::IssueCommentCreate => on!(p, IssueCommentCreate, |r| glue::issue_comment(c, r).await?),
-            E::IssueDiffGet => on!(p, IssueDiffGet, |r| glue::issue_diff_req_async(c, ctx.caller, &r.id, r.since_tree.as_deref())
-                .await?),
-            E::IssueHistoryList => ret!(ok_json(wf.issue.history_list_endpoint_async(&*c.ctx.clock).await?)),
-            E::IssueList => on!(p, IssueList, |r| wf.issue.list_endpoint_async(&r, &*c.ctx.clock).await?),
+            E::IssueDiffGet => on!(p, IssueDiffGet, |r| glue::issue_diff_req_async(c, cal, &r.id, r.since_tree.as_deref()).await?),
+            E::IssueHistoryList => ret!(ok_json(wf.issue.history_list_endpoint_async(clk).await?)),
+            E::IssueList => on!(p, IssueList, |r| wf.issue.list_endpoint_async(&r, clk).await?),
             E::IssueReview => on!(p, IssueReview, |r| glue::issue_review(c, r).await?),
             E::IssueSplit => on!(p, IssueSplit, |r| glue::issue_split_async(c, &r).await?),
             E::IssueGet => on!(p, IssueGet, |r| wf.issue.get_endpoint_async(&r.id).await?),
@@ -188,13 +158,11 @@ impl Router {
             E::IssueStatusUpdate => on!(p, IssueStatusUpdate, |r| glue::issue_status_update(c, &r).await?),
             E::IssueStatusPreviewUpdate => on!(p, IssueStatusPreviewUpdate, |r| brd.issue_status_preview_update_endpoint_async(&r).await?),
             E::IssueRefine => on!(p, IssueRefine, |r| wf.issue.refine_endpoint_async(&r).await?),
-            E::IssueRetroGet => on!(p, IssueRetroGet, |r| brd.issue_retro_endpoint_async(&r, &*c.ctx.clock).await?),
-            E::IssueDigestGet => on!(p, IssueDigestGet, |r| brd.issue_digest_get_endpoint_async(&r, &*c.ctx.clock).await?),
-            E::IssueTriageList => ret!(ok_json(brd.issue_triage_list_endpoint_async(&*c.ctx.clock).await?)),
-            E::IssueTriageSuggest => on!(p, IssueTriageSuggest, |r| brd
-                .issue_triage_suggest_endpoint_async(ctx.caller, r, &*c.ctx.clock)
-                .await?),
-            E::IssueTriageConfirm => on!(p, IssueTriageConfirm, |r| wf.issue.triage_confirm_endpoint_async(&r, &*c.ctx.clock).await?),
+            E::IssueRetroGet => on!(p, IssueRetroGet, |r| brd.issue_retro_endpoint_async(&r, clk).await?),
+            E::IssueDigestGet => on!(p, IssueDigestGet, |r| brd.issue_digest_get_endpoint_async(&r, clk).await?),
+            E::IssueTriageList => ret!(ok_json(brd.issue_triage_list_endpoint_async(clk).await?)),
+            E::IssueTriageSuggest => on!(p, IssueTriageSuggest, |r| brd.issue_triage_suggest_endpoint_async(cal, r, clk).await?),
+            E::IssueTriageConfirm => on!(p, IssueTriageConfirm, |r| wf.issue.triage_confirm_endpoint_async(&r, clk).await?),
             E::IssueTriageDismiss => void!(p, IssueTriageDismiss, |r| brd.issue_triage_dismiss_endpoint_async(&r).await?),
             E::CronCreate => on!(p, CronCreate, |r| wf.cron.create_endpoint_async(ctx.caller, r).await?),
             E::CronList => ret!(ok_json(c.cron.list_endpoint_async().await?)),
@@ -239,10 +207,7 @@ impl Router {
             E::MediaImageCreate => on!(p, MediaImageCreate, |r| med.create_image_for_caller_async(ctx.caller, r).await?),
             E::MediaUnderstandingCreate => on!(p, MediaUnderstandingCreate, |r| med.understanding_async(r).await?),
             E::MediaUnderstandingAuthorize => on!(p, MediaUnderstandingAuthorize, |r| wf.note.authorize_understanding_async(r).await?),
-            E::MediaUnderstandingStart => on!(p, MediaUnderstandingStart, |r| wf
-                .note
-                .start_understanding_for_caller_async(ctx.caller, &r.id)
-                .await?),
+            E::MediaUnderstandingStart => on!(p, MediaUnderstandingStart, |r| wf.note.start_understanding_for_caller_async(cal, &r.id).await?),
             E::MediaSpeechCreate => on!(p, MediaSpeechCreate, |r| med.create_speech_for_caller_async(ctx.caller, r).await?),
             E::MediaSpeechResume => on!(p, MediaSpeechResume, |r| med.resume_async(&r.id).await?),
             E::MediaUnderstandingCleanup => on!(p, MediaUnderstandingCleanup, |r| med.understanding_cleanup_async(&r.id).await?),
@@ -356,8 +321,6 @@ impl Server for Router {
         fn subscribe_with_raw(self: Arc<Self>, ctx: CallerContext, name: String, payload: Value) -> BoxFuture<'static, Result<(u64, tokio::sync::mpsc::Receiver<Value>), Envelope>> { Box::pin(async move { self.open_sub_async(&ctx, &name, payload).await }) }
         fn ports(&self) -> GatewayPorts { self.gw.ports.clone() }
         fn host_debug(&self) -> Option<SharedHostDebug> { self.gw.host_debug.clone() }
-    }
-    fn unsubscribe(&self, id: u64) {
-        self.gw.subs.remove(id);
+        fn unsubscribe(&self, id: u64) { self.gw.subs.remove(id); }
     }
 }

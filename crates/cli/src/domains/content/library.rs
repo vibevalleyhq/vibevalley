@@ -1,12 +1,12 @@
 //! `library list|add|delete`.
 
-use clap::{ArgGroup, Args, Subcommand, ValueEnum};
+use clap::{ArgGroup, Subcommand, ValueEnum};
 use vibevalley_protocol::{
     LibraryAddRequest, LibraryFileKind, LibraryItem, LibraryItemDeleteInput, LibraryListRequest, LibraryOrigin, LibraryOriginKind, LibrarySort, ops,
 };
 
 use crate::client::{Client, Done};
-use crate::output::line;
+use crate::output::{line, list_op, mutate_msg, mutate_op, subcommand_group};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum OriginArg {
@@ -14,7 +14,6 @@ pub enum OriginArg {
     Uploaded,
     Fetched,
 }
-
 vibevalley_kit::mirror_enum!(impl From<OriginArg> for LibraryOriginKind { Generated, Uploaded, Fetched });
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -24,7 +23,6 @@ pub enum FileKindArg {
     Video,
     Other,
 }
-
 vibevalley_kit::mirror_enum!(impl From<FileKindArg> for LibraryFileKind { Image, Audio, Video, Other });
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -33,15 +31,9 @@ pub enum SortArg {
     Name,
     Size,
 }
-
 vibevalley_kit::mirror_enum!(impl From<SortArg> for LibrarySort { Recent, Name, Size });
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct LibraryCmd {
-    #[command(subcommand)]
-    pub action: LibraryAction,
-}
+subcommand_group!(LibraryCmd => LibraryAction);
 
 #[derive(Debug, Subcommand)]
 pub enum LibraryAction {
@@ -109,26 +101,20 @@ fn item_line(item: &LibraryItem) -> String {
 pub async fn run(client: &Client, cmd: LibraryCmd) -> Done {
     match cmd.action {
         LibraryAction::List { origin, file_type, text, sort } => {
-            let items = client
-                .ask::<ops::LibraryItemList>(&LibraryListRequest {
-                    origin: origin.map(Into::into),
-                    r#type: file_type.map(Into::into),
-                    text,
-                    sort: sort.map(Into::into),
-                })
-                .await?;
-            client.output.show(&items, |list| list.iter().map(item_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
+            let req = LibraryListRequest {
+                origin: origin.map(Into::into),
+                r#type: file_type.map(Into::into),
+                text,
+                sort: sort.map(Into::into),
+            };
+            list_op::<ops::LibraryItemList, _>(client, &req, "", item_line).await
         }
         LibraryAction::Add { attachment, url, path, name } => {
-            let request = LibraryAddRequest { attachment, url, path, name };
-            client.mutate::<ops::LibraryItemAdd>("library add", &request, item_line).await
+            mutate_op::<ops::LibraryItemAdd>(client, "library add", &LibraryAddRequest { attachment, url, path, name }, item_line).await
         }
         LibraryAction::Delete { id } => {
-            let key = id.clone();
-            client
-                .mutate::<ops::LibraryItemDelete>("library delete", &LibraryItemDeleteInput { id }, |_| format!("deleted {key}"))
-                .await
+            let msg = format!("deleted {id}");
+            mutate_msg::<ops::LibraryItemDelete>(client, "library delete", &LibraryItemDeleteInput { id }, msg).await
         }
     }
 }

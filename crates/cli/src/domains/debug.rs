@@ -25,7 +25,7 @@ use vibevalley_protocol::{
 
 use crate::auth::Secret;
 use crate::client::{Client, Done, Failure, decode_failure, exit, no_dry_run};
-use crate::output::{line, out, read_json_input};
+use crate::output::{line, lines_of, out, pretty_json, read_json_input, wait_for_shutdown_signal, write_file_bytes};
 
 pub(crate) const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -59,14 +59,16 @@ pub enum ScreenshotTargetArg {
     Shell,
     Webview,
 }
+vibevalley_kit::mirror_enum!(ScreenshotTargetArg <=> VdpScreenshotTarget { Shell, Webview });
 
-impl From<ScreenshotTargetArg> for VdpScreenshotTarget {
-    fn from(arg: ScreenshotTargetArg) -> Self {
-        match arg {
-            ScreenshotTargetArg::Shell => VdpScreenshotTarget::Shell,
-            ScreenshotTargetArg::Webview => VdpScreenshotTarget::Webview,
-        }
-    }
+#[derive(Debug, Args)]
+pub struct UiTreeArgs {
+    /// Optional view id (e.g. workbench)
+    #[arg(long)]
+    pub view: Option<String>,
+    /// Optional maximum tree depth
+    #[arg(long)]
+    pub max_depth: Option<u32>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -74,26 +76,21 @@ pub enum DebugAction {
     /// Discover all live local debuggable VibeValley instances
     #[command(after_help = "Examples:\n  vibevalley debug discover\n  vibevalley debug discover --home /tmp/vv-sandbox --json")]
     Discover,
-
     /// Fetch VDP version and host metadata via GET /json/version
     #[command(after_help = "Examples:\n  vibevalley debug version\n  vibevalley debug version --port 9222 --json")]
     Version,
-
     /// List live inspectable targets (Target.list)
     #[command(after_help = "Examples:\n  vibevalley debug targets\n  vibevalley debug targets --home /tmp/vv-sandbox --json")]
     Targets,
-
     /// Inspect live Shell state snapshot (Shell.getState)
     #[command(after_help = "Examples:\n  vibevalley debug state\n  vibevalley debug state --json")]
     State,
-
     /// Navigate the desktop workbench to a route (Shell.navigate)
     #[command(after_help = "Examples:\n  vibevalley debug navigate /library\n  vibevalley debug navigate /issues --json")]
     Navigate {
         /// Target route path (e.g. /library, /issues, /channels)
         route: String,
     },
-
     /// Resize the desktop window (Shell.resize)
     #[command(after_help = "Examples:\n  vibevalley debug resize 1440 900\n  vibevalley debug resize 1280 800 --json")]
     Resize {
@@ -102,7 +99,6 @@ pub enum DebugAction {
         /// Target window height in logical pixels
         height: f32,
     },
-
     /// Set or toggle the desktop theme (Shell.setTheme)
     #[command(after_help = "Examples:\n  vibevalley debug theme --dark\n  vibevalley debug theme --light\n  vibevalley debug theme --toggle")]
     Theme {
@@ -116,21 +112,18 @@ pub enum DebugAction {
         #[arg(long, conflicts_with_all = ["dark", "light"])]
         toggle: bool,
     },
-
     /// Dispatch a key chord to the active window (Input.dispatchKey)
     #[command(after_help = "Examples:\n  vibevalley debug key cmd-k\n  vibevalley debug key enter --json")]
     Key {
         /// Keystroke descriptor (e.g. cmd-1, cmd-k, escape, enter)
         keys: String,
     },
-
     /// Type text into the focused element (Input.typeText)
     #[command(after_help = "Examples:\n  vibevalley debug type \"hello world\"\n  vibevalley debug type \"/library\" --json")]
     Type {
         /// UTF-8 text to type
         text: String,
     },
-
     /// Dispatch a mouse click at logical window coordinates (Input.dispatchMouse)
     #[command(after_help = "Examples:\n  vibevalley debug click 320 180\n  vibevalley debug click 320 180 --right --json")]
     Click {
@@ -142,7 +135,6 @@ pub enum DebugAction {
         #[arg(long)]
         right: bool,
     },
-
     /// Capture a live screenshot and write the decoded image to disk (Page.captureScreenshot)
     #[command(
         after_help = "Examples:\n  vibevalley debug screenshot /tmp/shell.png\n  vibevalley debug screenshot /tmp/web.png --target webview --width 1280 --height 720"
@@ -160,29 +152,12 @@ pub enum DebugAction {
         #[arg(long)]
         height: Option<u32>,
     },
-
     /// Inspect the live UI node tree from vdpProbe (UI.getTree)
     #[command(after_help = "Examples:\n  vibevalley debug ui-tree\n  vibevalley debug ui-tree --view workbench --max-depth 4 --json")]
-    UiTree {
-        /// Optional view id (e.g. workbench)
-        #[arg(long)]
-        view: Option<String>,
-        /// Optional maximum tree depth
-        #[arg(long)]
-        max_depth: Option<u32>,
-    },
-
+    UiTree(UiTreeArgs),
     /// Dump the full measured layout tree across mounted surfaces (UI.dumpLayout)
     #[command(after_help = "Examples:\n  vibevalley debug dump-layout\n  vibevalley debug dump-layout --view workbench --json")]
-    DumpLayout {
-        /// Optional view id (e.g. workbench)
-        #[arg(long)]
-        view: Option<String>,
-        /// Optional maximum tree depth
-        #[arg(long)]
-        max_depth: Option<u32>,
-    },
-
+    DumpLayout(UiTreeArgs),
     /// Query mounted UI nodes and bounds by testID, text, or role (UI.query)
     #[command(
         after_help = "Examples:\n  vibevalley debug ui-query --test-id nav-library\n  vibevalley debug ui-query --text Library --role button --view workbench"
@@ -201,7 +176,6 @@ pub enum DebugAction {
         #[arg(long)]
         view: Option<String>,
     },
-
     /// Press a UI element by testID without pixel coordinates (UI.press)
     #[command(after_help = "Examples:\n  vibevalley debug ui-press nav-library\n  vibevalley debug ui-press nav-library --view workbench --json")]
     UiPress {
@@ -211,7 +185,6 @@ pub enum DebugAction {
         #[arg(long)]
         view: Option<String>,
     },
-
     /// Wait until a UI node matching testID or text appears (UI.waitFor)
     #[command(
         after_help = "Examples:\n  vibevalley debug ui-wait --test-id library-grid\n  vibevalley debug ui-wait --text \"No issues\" --timeout-ms 5000 --json"
@@ -230,7 +203,6 @@ pub enum DebugAction {
         #[arg(long, default_value_t = 5000)]
         timeout_ms: u64,
     },
-
     /// Inspect the UI or native element at logical window coordinates (UI.inspectAt)
     #[command(after_help = "Examples:\n  vibevalley debug ui-inspect-at 320 180\n  vibevalley debug ui-inspect-at 640 420 --json")]
     UiInspectAt {
@@ -239,14 +211,12 @@ pub enum DebugAction {
         /// Logical Y coordinate
         y: f32,
     },
-
     /// Fetch a live server state slice through the VDP host (Server.slice)
     #[command(after_help = "Examples:\n  vibevalley debug server-slice board\n  vibevalley debug server-slice sessions --json")]
     ServerSlice {
         /// Slice name (board, sessions, collab, inbox, ops, farm)
         name: String,
     },
-
     /// Invoke a server RPC method through the VDP host (Server.invoke)
     #[command(after_help = "Examples:\n  vibevalley debug server-rpc debug.snapshot\n  vibevalley debug server-rpc issue.list '{\"limit\":5}' --json")]
     ServerRpc {
@@ -255,7 +225,6 @@ pub enum DebugAction {
         /// Optional JSON params inline, '-' for stdin, or '@path' for file
         params: Option<String>,
     },
-
     /// Send a raw JSON-RPC 2.0 VDP command (any method and params JSON)
     #[command(after_help = "Examples:\n  vibevalley debug call Page.getMetrics\n  vibevalley debug call Shell.navigate '{\"route\":\"/library\"}' --json")]
     Call {
@@ -267,7 +236,6 @@ pub enum DebugAction {
         #[arg(long)]
         session_id: Option<String>,
     },
-
     /// Enable Log.enable and stream live VDP events until Ctrl+C or --limit
     #[command(after_help = "Examples:\n  vibevalley debug watch\n  vibevalley debug watch --limit 20 --json")]
     Watch {
@@ -547,11 +515,24 @@ impl VdpWsClient {
         })
     }
 
+    async fn recv_wire(&mut self) -> Result<Option<VdpWireMessage>, Failure> {
+        loop {
+            match self.ws.next().await {
+                Some(Ok(WsMessage::Text(text))) => return serde_json::from_str(text.as_str()).map(Some).map_err(decode_failure),
+                Some(Ok(WsMessage::Ping(payload))) => {
+                    let _ = self.ws.send(WsMessage::Pong(payload)).await;
+                }
+                Some(Ok(WsMessage::Pong(_) | WsMessage::Binary(_) | WsMessage::Frame(_))) => continue,
+                Some(Ok(WsMessage::Close(_))) | None => return Ok(None),
+                Some(Err(err)) => return Err(Failure::new(exit::UNREACHABLE, "Disconnected", format!("VDP WebSocket error: {err}"))),
+            }
+        }
+    }
+
     pub(crate) async fn call_raw(&mut self, method: &str, params: Value, session_id: Option<String>, timeout: Duration) -> Result<Value, Failure> {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
-        let req = VdpRequest::new(id, method, params, session_id);
-        let wire = serde_json::to_string(&req).map_err(decode_failure)?;
+        let wire = serde_json::to_string(&VdpRequest::new(id, method, params, session_id)).map_err(decode_failure)?;
         self.ws
             .send(WsMessage::Text(wire.into()))
             .await
@@ -559,30 +540,16 @@ impl VdpWsClient {
 
         tokio::time::timeout(timeout, async {
             loop {
-                match self.ws.next().await {
-                    Some(Ok(WsMessage::Text(text))) => {
-                        let msg: VdpWireMessage = serde_json::from_str(text.as_str()).map_err(decode_failure)?;
-                        match msg {
-                            VdpWireMessage::Response(res) if res.id == id => {
-                                return res.into_result().map_err(vdp_error_failure);
-                            }
-                            VdpWireMessage::Response(_) => continue,
-                            VdpWireMessage::Event(ev) => self.buffered_events.push(ev),
-                        }
-                    }
-                    Some(Ok(WsMessage::Ping(payload))) => {
-                        let _ = self.ws.send(WsMessage::Pong(payload)).await;
-                    }
-                    Some(Ok(WsMessage::Pong(_) | WsMessage::Binary(_) | WsMessage::Frame(_))) => continue,
-                    Some(Ok(WsMessage::Close(_))) | None => {
+                match self.recv_wire().await? {
+                    Some(VdpWireMessage::Response(res)) if res.id == id => return res.into_result().map_err(vdp_error_failure),
+                    Some(VdpWireMessage::Response(_)) => continue,
+                    Some(VdpWireMessage::Event(ev)) => self.buffered_events.push(ev),
+                    None => {
                         return Err(Failure::new(
                             exit::UNREACHABLE,
                             "Disconnected",
                             format!("VDP connection closed while waiting for {method}"),
                         ));
-                    }
-                    Some(Err(err)) => {
-                        return Err(Failure::new(exit::UNREACHABLE, "Disconnected", format!("VDP WebSocket error: {err}")));
                     }
                 }
             }
@@ -606,50 +573,16 @@ impl VdpWsClient {
 
     async fn next_event(&mut self) -> Result<Option<VdpEvent>, Failure> {
         loop {
-            match self.ws.next().await {
-                Some(Ok(WsMessage::Text(text))) => {
-                    let msg: VdpWireMessage = serde_json::from_str(text.as_str()).map_err(decode_failure)?;
-                    match msg {
-                        VdpWireMessage::Event(ev) => return Ok(Some(ev)),
-                        VdpWireMessage::Response(_) => continue,
-                    }
-                }
-                Some(Ok(WsMessage::Ping(payload))) => {
-                    let _ = self.ws.send(WsMessage::Pong(payload)).await;
-                }
-                Some(Ok(WsMessage::Pong(_) | WsMessage::Binary(_) | WsMessage::Frame(_))) => continue,
-                Some(Ok(WsMessage::Close(_))) | None => return Ok(None),
-                Some(Err(err)) => {
-                    return Err(Failure::new(exit::UNREACHABLE, "Disconnected", format!("VDP WebSocket error: {err}")));
-                }
+            match self.recv_wire().await? {
+                Some(VdpWireMessage::Event(ev)) => return Ok(Some(ev)),
+                Some(VdpWireMessage::Response(_)) => continue,
+                None => return Ok(None),
             }
         }
     }
 
     pub(crate) async fn close(mut self) {
         let _ = self.ws.close(None).await;
-    }
-}
-
-async fn wait_for_shutdown_signal() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        let mut sigterm = signal(SignalKind::terminate()).ok();
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = async {
-                if let Some(ref mut term) = sigterm {
-                    term.recv().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
     }
 }
 
@@ -757,13 +690,9 @@ fn format_ui_inspect(res: &VdpUiInspectAtResult) -> String {
     ])
 }
 
-fn format_value_pretty(val: &Value) -> String {
-    serde_json::to_string_pretty(val).unwrap_or_else(|_| val.to_string())
-}
-
 fn format_shell_state(val: &Value) -> String {
     let Some(obj) = val.as_object() else {
-        return format_value_pretty(val);
+        return pretty_json(val);
     };
     let mut summary = Vec::new();
     if let Some(route) = obj.get("route").and_then(Value::as_str) {
@@ -778,7 +707,7 @@ fn format_shell_state(val: &Value) -> String {
     if let Some(panes) = obj.get("panes").and_then(Value::as_array) {
         summary.push(format!("panes {}", panes.len()));
     }
-    if summary.is_empty() { format_value_pretty(val) } else { summary.join("  ") }
+    if summary.is_empty() { pretty_json(val) } else { summary.join("  ") }
 }
 
 fn format_event_line(ev: &VdpEvent) -> String {
@@ -834,79 +763,98 @@ fn parse_optional_json(raw: Option<String>) -> Result<Option<Value>, Failure> {
     raw.map(|text| read_json_input::<Value>(&text)).transpose()
 }
 
+fn format_handled(res: &VdpInputResult) -> String {
+    format!("handled {}", res.handled)
+}
+
+async fn vdp_typed<T: DeserializeOwned + Serialize>(
+    client: &Client,
+    target: &DebugTargetArgs,
+    cmd: VdpCommand,
+    timeout: Duration,
+    format: impl FnOnce(&T) -> String,
+) -> Done {
+    let endpoint = resolve_endpoint(client, target)?;
+    let mut ws = VdpWsClient::connect(&endpoint).await?;
+    let res: T = ws.call_typed(&cmd, timeout).await?;
+    ws.close().await;
+    client.output.show(&res, format);
+    Ok(())
+}
+
+async fn vdp_value(client: &Client, target: &DebugTargetArgs, cmd: VdpCommand, format: impl FnOnce(&Value) -> String) -> Done {
+    let endpoint = resolve_endpoint(client, target)?;
+    let mut ws = VdpWsClient::connect(&endpoint).await?;
+    let val = ws.call_command(&cmd, DEFAULT_RPC_TIMEOUT).await?;
+    ws.close().await;
+    client.output.show(&val, format);
+    Ok(())
+}
+
+async fn vdp_mutate_typed<T: DeserializeOwned + Serialize>(
+    client: &Client,
+    target: &DebugTargetArgs,
+    name: &str,
+    cmd: VdpCommand,
+    format: impl FnOnce(&T) -> String,
+) -> Done {
+    if client.dry_run {
+        return Err(no_dry_run(name));
+    }
+    vdp_typed(client, target, cmd, DEFAULT_RPC_TIMEOUT, format).await
+}
+
+async fn vdp_mutate_value(client: &Client, target: &DebugTargetArgs, name: &str, cmd: VdpCommand, format: impl FnOnce(&Value) -> String) -> Done {
+    if client.dry_run {
+        return Err(no_dry_run(name));
+    }
+    vdp_value(client, target, cmd, format).await
+}
+
 pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
+    let t = &cmd.target;
     match cmd.action {
         DebugAction::Discover => {
-            let extra: Vec<PathBuf> = cmd.target.home.into_iter().collect();
+            let extra: Vec<PathBuf> = t.home.clone().into_iter().collect();
             let instances: Vec<VdpVersionInfo> = home::discover_local_debug_endpoints(&extra).into_iter().map(|ep| ep.version_info()).collect();
-            client
-                .output
-                .show(&instances, |list| list.iter().map(version_line).collect::<Vec<_>>().join("\n"));
+            client.output.show(&instances, |list| lines_of(list, version_line));
             Ok(())
         }
-
         DebugAction::Version => {
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let version = fetch_version(&endpoint).await?;
+            let version = fetch_version(&resolve_endpoint(client, t)?).await?;
             client.output.show(&version, version_line);
             Ok(())
         }
-
         DebugAction::Targets => {
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let result: VdpTargetListResult = ws.call_typed(&VdpCommand::TargetList, DEFAULT_RPC_TIMEOUT).await?;
-            ws.close().await;
-            client
-                .output
-                .show(&result, |res| res.targets.iter().map(target_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
+            vdp_typed::<VdpTargetListResult>(client, t, VdpCommand::TargetList, DEFAULT_RPC_TIMEOUT, |r| lines_of(&r.targets, target_line)).await
         }
-
-        DebugAction::State => {
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let state = ws.call_command(&VdpCommand::ShellGetState, DEFAULT_RPC_TIMEOUT).await?;
-            ws.close().await;
-            client.output.show(&state, format_shell_state);
-            Ok(())
-        }
-
+        DebugAction::State => vdp_value(client, t, VdpCommand::ShellGetState, format_shell_state).await,
         DebugAction::Navigate { route } => {
-            if client.dry_run {
-                return Err(no_dry_run("debug navigate"));
-            }
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let res = ws
-                .call_command(&VdpCommand::ShellNavigate(VdpShellNavigateParams { route: route.clone() }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            client.output.show(&res, |_| line(&["navigate", &route]));
-            Ok(())
+            let label = line(&["navigate", &route]);
+            vdp_mutate_value(
+                client,
+                t,
+                "debug navigate",
+                VdpCommand::ShellNavigate(VdpShellNavigateParams { route }),
+                move |_| label,
+            )
+            .await
         }
-
         DebugAction::Resize { width, height } => {
-            if client.dry_run {
-                return Err(no_dry_run("debug resize"));
-            }
             if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
                 return Err(Failure::usage("InvalidValue", "width and height must be positive numbers"));
             }
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let res = ws
-                .call_command(&VdpCommand::ShellResize(VdpShellResizeParams { width, height }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            client.output.show(&res, |_| line(&["resize", &format!("{width:.0}x{height:.0}")]));
-            Ok(())
+            let label = line(&["resize", &format!("{width:.0}x{height:.0}")]);
+            vdp_mutate_value(
+                client,
+                t,
+                "debug resize",
+                VdpCommand::ShellResize(VdpShellResizeParams { width, height }),
+                move |_| label,
+            )
+            .await
         }
-
         DebugAction::Theme { dark, light, toggle: _ } => {
-            if client.dry_run {
-                return Err(no_dry_run("debug theme"));
-            }
             let dark_opt = if dark {
                 Some(true)
             } else if light {
@@ -914,102 +862,54 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
             } else {
                 None
             };
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let res = ws
-                .call_command(&VdpCommand::ShellSetTheme(VdpShellSetThemeParams { dark: dark_opt }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            let label = match dark_opt {
-                Some(true) => "dark",
-                Some(false) => "light",
-                None => "toggle",
-            };
-            client.output.show(&res, |_| line(&["theme", label]));
-            Ok(())
+            let label = line(&["theme", dark_opt.map_or("toggle", |d| if d { "dark" } else { "light" })]);
+            vdp_mutate_value(
+                client,
+                t,
+                "debug theme",
+                VdpCommand::ShellSetTheme(VdpShellSetThemeParams { dark: dark_opt }),
+                move |_| label,
+            )
+            .await
         }
-
         DebugAction::Key { keys } => {
-            if client.dry_run {
-                return Err(no_dry_run("debug key"));
-            }
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let res: VdpInputResult = ws
-                .call_typed(&VdpCommand::InputDispatchKey(VdpDispatchKeyParams { keys }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            client.output.show(&res, |r| format!("handled {}", r.handled));
-            Ok(())
+            vdp_mutate_typed(
+                client,
+                t,
+                "debug key",
+                VdpCommand::InputDispatchKey(VdpDispatchKeyParams { keys }),
+                format_handled,
+            )
+            .await
         }
-
-        DebugAction::Type { text } => {
-            if client.dry_run {
-                return Err(no_dry_run("debug type"));
-            }
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let res: VdpInputResult = ws
-                .call_typed(&VdpCommand::InputTypeText(VdpTypeTextParams { text }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            client.output.show(&res, |r| format!("handled {}", r.handled));
-            Ok(())
-        }
-
+        DebugAction::Type { text } => vdp_mutate_typed(client, t, "debug type", VdpCommand::InputTypeText(VdpTypeTextParams { text }), format_handled).await,
         DebugAction::Click { x, y, right } => {
-            if client.dry_run {
-                return Err(no_dry_run("debug click"));
-            }
             if !x.is_finite() || !y.is_finite() {
                 return Err(Failure::usage("InvalidValue", "click coordinates must be finite numbers"));
             }
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let res: VdpInputResult = ws
-                .call_typed(
-                    &VdpCommand::InputDispatchMouse(VdpDispatchMouseParams {
-                        kind: VdpMouseEventKind::Click,
-                        x,
-                        y,
-                        button: Some(if right { VdpMouseButton::Right } else { VdpMouseButton::Left }),
-                        end_x: None,
-                        end_y: None,
-                    }),
-                    DEFAULT_RPC_TIMEOUT,
-                )
-                .await?;
-            ws.close().await;
-            client.output.show(&res, |r| format!("handled {}", r.handled));
-            Ok(())
+            let cmd = VdpCommand::InputDispatchMouse(VdpDispatchMouseParams {
+                kind: VdpMouseEventKind::Click,
+                x,
+                y,
+                button: Some(if right { VdpMouseButton::Right } else { VdpMouseButton::Left }),
+                end_x: None,
+                end_y: None,
+            });
+            vdp_mutate_typed(client, t, "debug click", cmd, format_handled).await
         }
-
         DebugAction::Screenshot { output, target, width, height } => {
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let shot: VdpScreenshotResult = ws
-                .call_typed(
-                    &VdpCommand::PageCaptureScreenshot(VdpCaptureScreenshotParams {
-                        target: target.map(Into::into),
-                        width,
-                        height,
-                    }),
-                    DEFAULT_RPC_TIMEOUT,
-                )
-                .await?;
+            let mut ws = VdpWsClient::connect(&resolve_endpoint(client, t)?).await?;
+            let cmd = VdpCommand::PageCaptureScreenshot(VdpCaptureScreenshotParams {
+                target: target.map(Into::into),
+                width,
+                height,
+            });
+            let shot: VdpScreenshotResult = ws.call_typed(&cmd, DEFAULT_RPC_TIMEOUT).await?;
             ws.close().await;
-
-            let raw_b64 = shot.data.trim();
             let bytes = base64::engine::general_purpose::STANDARD
-                .decode(raw_b64)
+                .decode(shot.data.trim())
                 .map_err(|e| Failure::new(exit::OTHER, "Decode", format!("invalid screenshot base64 payload: {e}")))?;
-
-            if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| Failure::new(exit::OTHER, "File", format!("failed to create directory {}: {e}", parent.display())))?;
-            }
-            std::fs::write(&output, &bytes).map_err(|e| Failure::new(exit::OTHER, "File", format!("failed to write {}: {e}", output.display())))?;
-
+            write_file_bytes(&output, &bytes)?;
             let saved = ScreenshotSaved {
                 path: output.display().to_string(),
                 mime: shot.mime,
@@ -1022,141 +922,92 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
             });
             Ok(())
         }
-
-        DebugAction::UiTree { view, max_depth } => {
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let tree: VdpUiTreeResult = ws
-                .call_typed(&VdpCommand::UiGetTree(VdpUiGetTreeParams { view, max_depth }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            client.output.show(&tree, format_ui_tree);
-            Ok(())
+        DebugAction::UiTree(UiTreeArgs { view, max_depth }) => {
+            vdp_typed(
+                client,
+                t,
+                VdpCommand::UiGetTree(VdpUiGetTreeParams { view, max_depth }),
+                DEFAULT_RPC_TIMEOUT,
+                format_ui_tree,
+            )
+            .await
         }
-
-        DebugAction::DumpLayout { view, max_depth } => {
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let dumped: VdpUiDumpLayoutResult = ws
-                .call_typed(&VdpCommand::UiDumpLayout(VdpUiDumpLayoutParams { view, max_depth }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            client.output.show(&dumped, |d| {
-                serde_json::to_string_pretty(d).unwrap_or_else(|_| format!("{} surfaces", d.surfaces.len()))
-            });
-            Ok(())
+        DebugAction::DumpLayout(UiTreeArgs { view, max_depth }) => {
+            vdp_typed::<VdpUiDumpLayoutResult>(
+                client,
+                t,
+                VdpCommand::UiDumpLayout(VdpUiDumpLayoutParams { view, max_depth }),
+                DEFAULT_RPC_TIMEOUT,
+                |d| serde_json::to_string_pretty(d).unwrap_or_else(|_| format!("{} surfaces", d.surfaces.len())),
+            )
+            .await
         }
-
         DebugAction::UiQuery { test_id, text, role, view } => {
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let res: VdpUiQueryResult = ws
-                .call_typed(&VdpCommand::UiQuery(VdpUiQueryParams { test_id, text, role, view }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            client.output.show(&res, format_ui_query);
-            Ok(())
+            vdp_typed(
+                client,
+                t,
+                VdpCommand::UiQuery(VdpUiQueryParams { test_id, text, role, view }),
+                DEFAULT_RPC_TIMEOUT,
+                format_ui_query,
+            )
+            .await
         }
-
         DebugAction::UiPress { test_id, view } => {
-            if client.dry_run {
-                return Err(no_dry_run("debug ui-press"));
-            }
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let res: VdpUiPressResult = ws
-                .call_typed(&VdpCommand::UiPress(VdpUiPressParams { test_id, view }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            client
-                .output
-                .show(&res, |r| line(&[&r.view, &r.test_id, if r.pressed { "pressed" } else { "not-pressed" }]));
-            Ok(())
+            vdp_mutate_typed::<VdpUiPressResult>(client, t, "debug ui-press", VdpCommand::UiPress(VdpUiPressParams { test_id, view }), |r| {
+                line(&[&r.view, &r.test_id, if r.pressed { "pressed" } else { "not-pressed" }])
+            })
+            .await
         }
-
         DebugAction::UiWait {
             test_id,
             text,
             view,
             timeout_ms,
         } => {
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
             let rpc_timeout = Duration::from_millis(timeout_ms.saturating_add(5_000));
-            let res: VdpUiWaitForResult = ws
-                .call_typed(
-                    &VdpCommand::UiWaitFor(VdpUiWaitForParams {
-                        test_id,
-                        text,
-                        view,
-                        timeout_ms: Some(timeout_ms),
-                    }),
-                    rpc_timeout,
-                )
-                .await?;
-            ws.close().await;
-            client.output.show(&res, format_ui_wait);
-            Ok(())
+            let cmd = VdpCommand::UiWaitFor(VdpUiWaitForParams {
+                test_id,
+                text,
+                view,
+                timeout_ms: Some(timeout_ms),
+            });
+            vdp_typed(client, t, cmd, rpc_timeout, format_ui_wait).await
         }
-
         DebugAction::UiInspectAt { x, y } => {
             if !x.is_finite() || !y.is_finite() {
                 return Err(Failure::usage("InvalidValue", "inspect coordinates must be finite numbers"));
             }
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let res: VdpUiInspectAtResult = ws
-                .call_typed(&VdpCommand::UiInspectAt(VdpUiInspectAtParams { x, y }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            client.output.show(&res, format_ui_inspect);
-            Ok(())
+            vdp_typed(
+                client,
+                t,
+                VdpCommand::UiInspectAt(VdpUiInspectAtParams { x, y }),
+                DEFAULT_RPC_TIMEOUT,
+                format_ui_inspect,
+            )
+            .await
         }
-
-        DebugAction::ServerSlice { name } => {
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let value = ws
-                .call_command(&VdpCommand::ServerSlice(VdpServerSliceParams { name }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            client.output.show(&value, format_value_pretty);
-            Ok(())
-        }
-
+        DebugAction::ServerSlice { name } => vdp_value(client, t, VdpCommand::ServerSlice(VdpServerSliceParams { name }), pretty_json).await,
         DebugAction::ServerRpc { method, params } => {
-            if client.dry_run {
-                return Err(no_dry_run("debug server-rpc"));
-            }
-            let params = parse_optional_json(params)?;
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
-            let value = ws
-                .call_command(&VdpCommand::ServerInvoke(VdpServerInvokeParams { method, params }), DEFAULT_RPC_TIMEOUT)
-                .await?;
-            ws.close().await;
-            client.output.show(&value, format_value_pretty);
-            Ok(())
+            let cmd = VdpCommand::ServerInvoke(VdpServerInvokeParams {
+                method,
+                params: parse_optional_json(params)?,
+            });
+            vdp_mutate_value(client, t, "debug server-rpc", cmd, pretty_json).await
         }
-
         DebugAction::Call { method, params, session_id } => {
             if client.dry_run {
                 return Err(no_dry_run("debug call"));
             }
             let params = parse_optional_json(params)?.unwrap_or_else(|| json!({}));
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
+            let mut ws = VdpWsClient::connect(&resolve_endpoint(client, t)?).await?;
             let value = ws.call_raw(&method, params, session_id, DEFAULT_RPC_TIMEOUT).await?;
             ws.close().await;
-            client.output.show(&value, format_value_pretty);
+            client.output.show(&value, pretty_json);
             Ok(())
         }
-
         DebugAction::Watch { limit } => {
-            let endpoint = resolve_endpoint(client, &cmd.target)?;
-            let mut ws = VdpWsClient::connect(&endpoint).await?;
+            let mut ws = VdpWsClient::connect(&resolve_endpoint(client, t)?).await?;
             let _ = ws.call_command(&VdpCommand::LogEnable, DEFAULT_RPC_TIMEOUT).await?;
-
             let mut count = 0usize;
             for ev in ws.drain_buffered_events() {
                 if limit.is_some_and(|max| count >= max) {
@@ -1165,28 +1016,19 @@ pub async fn run(client: &Client, cmd: DebugCmd) -> Done {
                 emit_event(client.output.json, &ev);
                 count += 1;
             }
-
-            if limit.is_none_or(|max| count < max) {
-                loop {
-                    tokio::select! {
-                        biased;
-                        () = wait_for_shutdown_signal() => break,
-                        next = ws.next_event() => {
-                            match next? {
-                                Some(ev) => {
-                                    emit_event(client.output.json, &ev);
-                                    count += 1;
-                                    if limit.is_some_and(|max| count >= max) {
-                                        break;
-                                    }
-                                }
-                                None => break,
-                            }
+            while limit.is_none_or(|max| count < max) {
+                tokio::select! {
+                    biased;
+                    () = wait_for_shutdown_signal() => break,
+                    next = ws.next_event() => match next? {
+                        Some(ev) => {
+                            emit_event(client.output.json, &ev);
+                            count += 1;
                         }
-                    }
+                        None => break,
+                    },
                 }
             }
-
             let _ = ws.call_command(&VdpCommand::LogDisable, Duration::from_secs(2)).await;
             ws.close().await;
             Ok(())

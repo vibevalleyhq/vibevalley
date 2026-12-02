@@ -8,7 +8,7 @@ use serde::Serialize;
 use vibevalley_protocol::{BoardSlice, Feature, Installation, Missing, Next, Readiness, SettingsStatus, ops};
 
 use crate::client::{Client, Done, Failure, ServerSource, decode_failure, exit};
-use crate::output::line;
+use crate::output::{line, lines_of};
 
 #[derive(Debug, Args)]
 #[command(after_help = "Examples:\n  vibevalley doctor\n  vibevalley doctor --metrics\n  vibevalley doctor --json")]
@@ -115,11 +115,18 @@ impl DoctorCheck {
 }
 
 fn render(checks: &[DoctorCheck]) -> String {
-    checks.iter().map(DoctorCheck::text_line).collect::<Vec<_>>().join("\n")
+    lines_of(checks, DoctorCheck::text_line)
 }
 
 fn failed(check: &'static str, why: String, next: Vec<Next>) -> DoctorCheck {
     DoctorCheck::Failed { check, ok: false, why, next }
+}
+
+fn next_hint(say: &str, run: Option<&[&str]>) -> Vec<Next> {
+    vec![Next {
+        say: say.into(),
+        run: run.map(|args| args.iter().map(|s| (*s).to_string()).collect()),
+    }]
 }
 
 pub async fn run(client: &Client, cmd: DoctorCmd) -> Done {
@@ -154,10 +161,7 @@ pub async fn run(client: &Client, cmd: DoctorCmd) -> Done {
             checks.push(failed(
                 "server",
                 failure.text,
-                vec![Next {
-                    say: "Start VibeValley (desktop app or `cargo run -p vibevalley-server`)".into(),
-                    run: None,
-                }],
+                next_hint("Start VibeValley (desktop app or `cargo run -p vibevalley-server`)", None),
             ));
             client.output.show(&checks, |cs| render(cs));
             return Err(Failure::new(exit::UNREACHABLE, "Doctor", format!("server unreachable at {}", client.server)));
@@ -182,10 +186,7 @@ pub async fn run(client: &Client, cmd: DoctorCmd) -> Done {
         Err(failure) => checks.push(failed(
             "state",
             failure.text,
-            vec![Next {
-                say: "Inspect /api/v1/slice/board directly".into(),
-                run: Some(vec!["state".into(), "--slice".into(), "board".into(), "--json".into()]),
-            }],
+            next_hint("Inspect /api/v1/slice/board directly", Some(&["state", "--slice", "board", "--json"])),
         )),
     }
 
@@ -199,10 +200,7 @@ pub async fn run(client: &Client, cmd: DoctorCmd) -> Done {
         failed(
             "runtimes",
             "no coding runtimes available".into(),
-            vec![Next {
-                say: "Inspect runtime installation status".into(),
-                run: Some(vec!["runtime".into(), "list".into()]),
-            }],
+            next_hint("Inspect runtime installation status", Some(&["runtime", "list"])),
         )
     } else {
         DoctorCheck::Runtimes {

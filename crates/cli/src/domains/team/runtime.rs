@@ -1,16 +1,12 @@
 //! `runtime list|refresh`.
 
-use clap::{Args, Subcommand};
+use clap::Subcommand;
 use vibevalley_protocol::{Installation, RuntimeInfo, RuntimeRefreshInput, ops};
 
 use crate::client::{Client, Done};
+use crate::output::{list_op_empty, mutate_op, subcommand_group};
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct RuntimeCmd {
-    #[command(subcommand)]
-    pub action: RuntimeAction,
-}
+subcommand_group!(RuntimeCmd => RuntimeAction);
 
 #[derive(Debug, Subcommand)]
 pub enum RuntimeAction {
@@ -27,7 +23,7 @@ pub enum RuntimeAction {
 
 fn runtime_line(runtime: &RuntimeInfo) -> String {
     let state = match &runtime.installation {
-        Installation::Available(a) => format!("{} {}", a.version.clone().unwrap_or_default(), a.command).trim().to_string(),
+        Installation::Available(a) => format!("{} {}", a.version.as_deref().unwrap_or_default(), a.command).trim().to_string(),
         Installation::Unsupported(failure) if failure.sign_in_command.is_some() => "login_required".into(),
         Installation::NotFound(_) => "not_found".into(),
         Installation::Checking(_) => "checking".into(),
@@ -38,15 +34,9 @@ fn runtime_line(runtime: &RuntimeInfo) -> String {
 
 pub async fn run(client: &Client, cmd: RuntimeCmd) -> Done {
     match cmd.action {
-        RuntimeAction::List => {
-            let runtimes = client.ask::<ops::RuntimeList>(&()).await?;
-            client.output.show(&runtimes, |rs| rs.iter().map(runtime_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
-        }
+        RuntimeAction::List => list_op_empty::<ops::RuntimeList, _>(client, "", runtime_line).await,
         RuntimeAction::Refresh { runtime } => {
-            client
-                .mutate::<ops::RuntimeRefresh>("runtime refresh", &RuntimeRefreshInput { id: runtime }, runtime_line)
-                .await
+            mutate_op::<ops::RuntimeRefresh>(client, "runtime refresh", &RuntimeRefreshInput { id: runtime }, runtime_line).await
         }
     }
 }

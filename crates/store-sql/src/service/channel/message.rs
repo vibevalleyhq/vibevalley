@@ -2,16 +2,30 @@
 
 use std::collections::HashMap;
 
-use sea_orm::sea_query::{Alias, Condition, Expr, Func, JoinType, LikeExpr, Order, Query, SelectStatement, SubQueryStatement};
+use sea_orm::sea_query::{Alias, Condition, Expr, Func, JoinType, LikeExpr, Order, Query, SelectStatement, SimpleExpr, SubQueryStatement};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, Update,
+    QuerySelect, Select, Update,
 };
 
-use super::{ChannelService, DeliveryRow, MsgRow, NewDelivery, NewMessage, PlacedRow, SearchParams, count_by_two, limit_u64};
+use super::{ChannelService, DeliveryRow, MsgRow, NewDelivery, NewMessage, PlacedRow, SearchParams, limit_u64};
 use crate::db::entity::{channel, channel_delivery, channel_mention, channel_message, channel_participant, entity_link};
 use crate::db::{DbError, DbResult, Tx};
-use crate::service::link::EntityLinkService;
+
+async fn count_by_two<E, C, V1, V2>(conn: &C, c1: E::Column, v1: V1, c2: E::Column, v2: V2) -> DbResult<i64>
+where
+    E: EntityTrait,
+    E::Column: ColumnTrait,
+    V1: Into<sea_orm::Value>,
+    V2: Into<sea_orm::Value>,
+    C: ConnectionTrait,
+    for<'a> Select<E>: PaginatorTrait<'a, C>,
+{
+    let f1: SimpleExpr = c1.eq(v1);
+    let f2: SimpleExpr = c2.eq(v2);
+    let count = E::find().filter(f1).filter(f2).count(conn).await?;
+    Ok(count as i64)
+}
 
 fn delivery_row_from_model(r: channel_delivery::Model) -> DeliveryRow {
     DeliveryRow {
@@ -247,7 +261,7 @@ fn body_has_link(body: &str) -> bool {
     body.contains("http://") || body.contains("https://")
 }
 
-async fn insert_message_impl<C: ConnectionTrait>(conn: &C, msg: &NewMessage<'_>) -> DbResult<i64> {
+pub(super) async fn insert_message_impl<C: ConnectionTrait>(conn: &C, msg: &NewMessage<'_>) -> DbResult<i64> {
     let next_num_subquery = Query::select()
         .expr(Expr::expr(Func::coalesce([Expr::col(channel_message::Column::Number).max(), Expr::val(0i64)])).add(1))
         .from(channel_message::Entity)
@@ -561,7 +575,7 @@ async fn notice_since_user_impl<C: ConnectionTrait>(conn: &C, channel_id: &str, 
     Ok(row.try_get("", "total")?)
 }
 
-async fn edit_message_impl<C: ConnectionTrait>(conn: &C, id: &str, body: &str, at: i64, revision: i64) -> DbResult<()> {
+pub(super) async fn edit_message_impl<C: ConnectionTrait>(conn: &C, id: &str, body: &str, at: i64, revision: i64) -> DbResult<()> {
     Update::many(channel_message::Entity)
         .col_expr(channel_message::Column::Body, Expr::value(body.to_owned()))
         .col_expr(channel_message::Column::HasLink, Expr::value(body_has_link(body)))
@@ -573,7 +587,7 @@ async fn edit_message_impl<C: ConnectionTrait>(conn: &C, id: &str, body: &str, a
     Ok(())
 }
 
-async fn delete_message_impl<C: ConnectionTrait>(conn: &C, id: &str, at: i64, revision: i64) -> DbResult<()> {
+pub(super) async fn delete_message_impl<C: ConnectionTrait>(conn: &C, id: &str, at: i64, revision: i64) -> DbResult<()> {
     Update::many(channel_message::Entity)
         .col_expr(channel_message::Column::Body, Expr::value(String::new()))
         .col_expr(channel_message::Column::Meta, Expr::value(Option::<String>::None))
@@ -599,6 +613,34 @@ async fn update_message_field_impl<C: ConnectionTrait, V: Into<sea_orm::Value>>(
 ) -> DbResult<()> {
     Update::many(channel_message::Entity)
         .col_expr(col, Expr::value(val))
+        .col_expr(channel_message::Column::Revision, Expr::value(revision))
+        .filter(channel_message::Column::Id.eq(id))
+        .exec(conn)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn message_by_send_key_impl<C: ConnectionTrait>(conn: &C, sender: &str, key: &str) -> DbResult<Option<MsgRow>> {
+    query_msg_opt(conn, |stmt| {
+        stmt.and_where(Expr::col((channel_message::Entity, channel_message::Column::SenderId)).eq(sender))
+            .and_where(Expr::col((channel_message::Entity, channel_message::Column::SendKey)).eq(key));
+    })
+    .await
+}
+
+pub(super) async fn set_reactions_impl<C: ConnectionTrait>(conn: &C, id: &str, reactions: Option<&str>, revision: i64) -> DbResult<()> {
+    update_message_field_impl(conn, id, channel_message::Column::Reactions, reactions.map(str::to_owned), revision).await
+}
+
+pub(super) async fn set_pinned_impl<C: ConnectionTrait>(conn: &C, id: &str, at: Option<i64>, revision: i64) -> DbResult<()> {
+    update_message_field_impl(conn, id, channel_message::Column::PinnedAt, at, revision).await
+}
+
+pub(super) async fn set_meta_impl<C: ConnectionTrait>(conn: &C, id: &str, meta: Option<&str>, revision: i64) -> DbResult<()> {
+    Update::many(channel_message::Entity)
+        .col_expr(channel_message::Column::Meta, Expr::value(meta.map(str::to_owned)))
+        .col_expr(channel_message::Column::HasFile, Expr::value(meta_has_file(meta)))
+        .col_expr(channel_message::Column::HasImage, Expr::value(meta_has_image(meta)))
         .col_expr(channel_message::Column::Revision, Expr::value(revision))
         .filter(channel_message::Column::Id.eq(id))
         .exec(conn)
@@ -750,7 +792,7 @@ async fn user_read_reports_impl<C: ConnectionTrait>(conn: &C, viewer: &str) -> D
     Ok(rows.into_iter().map(|r| (r.sender_id, r.created_at, r.updated_at)).collect())
 }
 
-async fn insert_delivery_impl<C: ConnectionTrait>(conn: &C, d: &NewDelivery<'_>) -> DbResult<i64> {
+pub(super) async fn insert_delivery_impl<C: ConnectionTrait>(conn: &C, d: &NewDelivery<'_>) -> DbResult<i64> {
     let saved = channel_delivery::ActiveModel {
         message_id: Set(d.message_id.to_owned()),
         channel_id: Set(d.channel_id.to_owned()),
@@ -875,6 +917,21 @@ async fn withdraw_deliveries_impl<C: ConnectionTrait>(conn: &C, filter: Conditio
     Ok(())
 }
 
+pub(super) async fn withdraw_deliveries_for_message_impl<C: ConnectionTrait>(conn: &C, message_id: &str, at: i64) -> DbResult<()> {
+    withdraw_deliveries_impl(conn, Condition::all().add(channel_delivery::Column::MessageId.eq(message_id)), at).await
+}
+
+pub(super) async fn withdraw_deliveries_for_recipient_impl<C: ConnectionTrait>(conn: &C, recipient_kind: &str, recipient_id: &str, at: i64) -> DbResult<()> {
+    withdraw_deliveries_impl(
+        conn,
+        Condition::all()
+            .add(channel_delivery::Column::RecipientKind.eq(recipient_kind))
+            .add(channel_delivery::Column::RecipientId.eq(recipient_id)),
+        at,
+    )
+    .await
+}
+
 async fn message_locations_impl<C: ConnectionTrait>(conn: &C, ids: &[String]) -> DbResult<HashMap<String, (String, i64)>> {
     if ids.is_empty() {
         return Ok(HashMap::new());
@@ -899,14 +956,6 @@ impl ChannelService {
     pub async fn message_by_id(&self, id: &str) -> DbResult<Option<MsgRow>> {
         query_msg_opt(self.db.read_conn(), |stmt| {
             stmt.and_where(Expr::col((channel_message::Entity, channel_message::Column::Id)).eq(id));
-        })
-        .await
-    }
-
-    pub async fn message_by_send_key_in_tx(&self, tx: &Tx, sender: &str, key: &str) -> DbResult<Option<MsgRow>> {
-        query_msg_opt(tx, |stmt| {
-            stmt.and_where(Expr::col((channel_message::Entity, channel_message::Column::SenderId)).eq(sender))
-                .and_where(Expr::col((channel_message::Entity, channel_message::Column::SendKey)).eq(key));
         })
         .await
     }
@@ -1001,34 +1050,6 @@ impl ChannelService {
         messages_cursor_impl(self.db.read_conn(), channel_id, channel_message::Column::Revision, true, revision, n).await
     }
 
-    pub async fn edit_message_in_tx(&self, tx: &Tx, id: &str, body: &str, at: i64, revision: i64) -> DbResult<()> {
-        edit_message_impl(tx, id, body, at, revision).await
-    }
-
-    pub async fn delete_message_in_tx(&self, tx: &Tx, id: &str, at: i64, revision: i64) -> DbResult<()> {
-        delete_message_impl(tx, id, at, revision).await
-    }
-
-    pub async fn set_reactions_in_tx(&self, tx: &Tx, id: &str, reactions: Option<&str>, revision: i64) -> DbResult<()> {
-        update_message_field_impl(tx, id, channel_message::Column::Reactions, reactions.map(str::to_owned), revision).await
-    }
-
-    pub async fn set_pinned_in_tx(&self, tx: &Tx, id: &str, at: Option<i64>, revision: i64) -> DbResult<()> {
-        update_message_field_impl(tx, id, channel_message::Column::PinnedAt, at, revision).await
-    }
-
-    pub async fn set_meta_in_tx(&self, tx: &Tx, id: &str, meta: Option<&str>, revision: i64) -> DbResult<()> {
-        Update::many(channel_message::Entity)
-            .col_expr(channel_message::Column::Meta, Expr::value(meta.map(str::to_owned)))
-            .col_expr(channel_message::Column::HasFile, Expr::value(meta_has_file(meta)))
-            .col_expr(channel_message::Column::HasImage, Expr::value(meta_has_image(meta)))
-            .col_expr(channel_message::Column::Revision, Expr::value(revision))
-            .filter(channel_message::Column::Id.eq(id))
-            .exec(tx)
-            .await?;
-        Ok(())
-    }
-
     pub async fn pinned_in(&self, channel_id: &str) -> DbResult<Vec<MsgRow>> {
         query_msgs(self.db.read_conn(), |stmt| {
             stmt.and_where(Expr::col((channel_message::Entity, channel_message::Column::ChannelId)).eq(channel_id))
@@ -1086,21 +1107,6 @@ impl ChannelService {
 
     pub async fn settle_delivery(&self, id: i64, status: &str, at: i64) -> DbResult<()> {
         settle_delivery_impl(&self.db, id, status, at).await
-    }
-
-    pub async fn withdraw_deliveries_for_message_in_tx(&self, tx: &Tx, message_id: &str, at: i64) -> DbResult<()> {
-        withdraw_deliveries_impl(tx, Condition::all().add(channel_delivery::Column::MessageId.eq(message_id)), at).await
-    }
-
-    pub async fn withdraw_deliveries_for_recipient_in_tx(&self, tx: &Tx, recipient_kind: &str, recipient_id: &str, at: i64) -> DbResult<()> {
-        withdraw_deliveries_impl(
-            tx,
-            Condition::all()
-                .add(channel_delivery::Column::RecipientKind.eq(recipient_kind))
-                .add(channel_delivery::Column::RecipientId.eq(recipient_id)),
-            at,
-        )
-        .await
     }
 
     pub async fn message_locations(&self, ids: &[String]) -> DbResult<HashMap<String, (String, i64)>> {
@@ -1181,7 +1187,7 @@ impl ChannelService {
         let send_key = send_key.filter(|k| !k.is_empty()).map(str::to_owned);
         super::super::with_write_tx(&self.db, async |tx| {
             if let Some(key) = send_key.as_deref()
-                && self.message_by_send_key_in_tx(tx, "user:self", key).await?.is_some()
+                && message_by_send_key_impl(tx, "user:self", key).await?.is_some()
             {
                 return Ok(());
             }
@@ -1198,16 +1204,16 @@ impl ChannelService {
             {
                 Some((tid,)) => tid,
                 None => {
-                    let default_ch = match self.default_id_in_tx(tx).await? {
+                    let default_ch = match super::room::default_id_impl(tx).await? {
                         Some(id) => id,
                         None => {
                             let id = "c1".to_owned();
-                            self.create_channel_in_tx(tx, &id, true, "general", None, None, at).await?;
+                            super::room::create_channel_impl(tx, &id, true, "general", None, None, at).await?;
                             id
                         }
                     };
                     let root_id = format!("m-root-{issue_id}");
-                    let root_rev = self.bump_revision_in_tx(tx, &default_ch).await?;
+                    let root_rev = super::room::bump_revision_impl(tx, &default_ch).await?;
                     let root_num = insert_message_impl(
                         tx,
                         &NewMessage {
@@ -1228,9 +1234,9 @@ impl ChannelService {
                         },
                     )
                     .await?;
-                    self.touch_channel_in_tx(tx, &default_ch, root_num).await?;
+                    super::room::touch_channel_impl(tx, &default_ch, root_num).await?;
                     let tid = format!("t-issue-{issue_id}");
-                    self.create_thread_in_tx(
+                    super::room::create_thread_impl(
                         tx,
                         &super::NewThread {
                             id: &tid,
@@ -1241,13 +1247,13 @@ impl ChannelService {
                         },
                     )
                     .await?;
-                    EntityLinkService::set_primary_thread_in_tx(tx, &issue_id, &tid, at).await?;
+                    super::super::link::set_primary_thread(tx, &issue_id, &tid, at).await?;
                     tid
                 }
             };
             let seq = self.db.next_seq_in_tx(tx, "standalone_msg", 0).await?;
             let msg_id = format!("m-{seq}");
-            let revision = self.bump_revision_in_tx(tx, &thread_id).await?;
+            let revision = super::room::bump_revision_impl(tx, &thread_id).await?;
             let number = insert_message_impl(
                 tx,
                 &NewMessage {
@@ -1268,7 +1274,7 @@ impl ChannelService {
                 },
             )
             .await?;
-            self.touch_channel_in_tx(tx, &thread_id, number).await?;
+            super::room::touch_channel_impl(tx, &thread_id, number).await?;
             Ok(())
         })
         .await

@@ -440,11 +440,15 @@ async fn save_media_job_impl<C: ConnectionTrait>(db: &C, row: &MediaJobRow) -> D
 #[derive(Clone)]
 pub struct NoteService {
     db: Arc<Database>,
+    locks: Arc<vibevalley_kit::sync::KeyLock<String>>,
 }
 
 impl NoteService {
     pub(super) fn new(db: Arc<Database>) -> Self {
-        Self { db }
+        Self {
+            db,
+            locks: Arc::new(vibevalley_kit::sync::KeyLock::new()),
+        }
     }
 
     pub async fn get(&self, id: &str) -> DbResult<Option<NoteRow>> {
@@ -521,42 +525,8 @@ impl NoteService {
         update_note_field_impl(tx, id, note::Column::Title, title, at).await
     }
 
-    pub async fn set_in_tree_in_tx(&self, tx: &Tx, id: &str, in_tree: bool, at: i64) -> DbResult<()> {
-        update_note_field_impl(tx, id, note::Column::InTree, in_tree, at).await
-    }
-
     pub async fn set_preview_in_tx(&self, tx: &Tx, id: &str, preview: Option<&NotePreview>, at: i64) -> DbResult<()> {
         update_note_field_impl(tx, id, note::Column::PreviewJson, preview.cloned().map(DbJson), at).await
-    }
-
-    pub async fn set_parent_order_in_tx(&self, tx: &Tx, id: &str, parent_id: Option<&str>, sort_order: i64, at: i64) -> DbResult<Result<(), String>> {
-        if let Some(pid) = parent_id {
-            if pid == id {
-                return Ok(Err("note cannot be its own parent".to_owned()));
-            }
-            let Some(parent_row) = get_impl(tx, pid).await? else {
-                return Ok(Err(format!("parent note {pid} not found")));
-            };
-            let mut cursor = parent_row.parent_id;
-            let mut visited: HashSet<String> = HashSet::from([pid.to_owned()]);
-            while let Some(anc) = cursor {
-                if anc == id {
-                    return Ok(Err("cannot move note under one of its descendants".to_owned()));
-                }
-                if !visited.insert(anc.clone()) {
-                    break;
-                }
-                cursor = get_impl(tx, &anc).await?.and_then(|r| r.parent_id);
-            }
-        }
-        Update::many(note::Entity)
-            .col_expr(note::Column::ParentId, Expr::value(parent_id.map(str::to_owned)))
-            .col_expr(note::Column::SortOrder, Expr::value(sort_order))
-            .col_expr(note::Column::UpdatedAt, Expr::value(at))
-            .filter(note::Column::Id.eq(id))
-            .exec(tx)
-            .await?;
-        Ok(Ok(()))
     }
 
     pub async fn delete(&self, id: &str) -> DbResult<()> {
@@ -603,10 +573,6 @@ impl NoteService {
 
     pub async fn resolve_suggestion(&self, id: &str, status: SuggestionStatus, at: i64, by: &str) -> DbResult<()> {
         resolve_suggestion_impl(self.db.write_conn(), id, status, at, by).await
-    }
-
-    pub async fn resolve_suggestion_in_tx(&self, tx: &Tx, id: &str, status: SuggestionStatus, at: i64, by: &str) -> DbResult<()> {
-        resolve_suggestion_impl(tx, id, status, at, by).await
     }
 
     pub async fn stored_suggestion(&self, id: &str) -> DbResult<Option<StoredSuggestion>> {
@@ -673,32 +639,6 @@ impl NoteService {
 
     pub async fn file_changes_after(&self, note_id: &str, seq: i64, limit: i64) -> DbResult<Vec<FileChangeRow>> {
         file_changes_after_impl(self.db.read_conn(), note_id, seq, limit).await
-    }
-
-    pub async fn record_human_touched_paths_in_tx(&self, tx: &Tx, note_id: &str, paths: &[String]) -> DbResult<()> {
-        let added: Vec<&String> = paths.iter().filter(|p| p.as_str() != "manifest.json").collect();
-        if added.is_empty() {
-            return Ok(());
-        }
-        let Some(existing) = note::Entity::find_by_id(note_id.to_owned())
-            .select_only()
-            .column(note::Column::HumanTouchedPaths)
-            .into_tuple::<DbJson<Vec<String>>>()
-            .one(tx)
-            .await?
-        else {
-            return Ok(());
-        };
-        let mut set: BTreeSet<String> = existing.into_inner().into_iter().collect();
-        let before = set.len();
-        for path in added {
-            set.insert(path.clone());
-        }
-        if set.len() != before {
-            let updated: Vec<String> = set.into_iter().collect();
-            super::update_col_by_id::<note::Entity, _, _>(tx, note::Column::Id, note_id, note::Column::HumanTouchedPaths, DbJson(updated)).await?;
-        }
-        Ok(())
     }
 
     /// Prunes excess `note_change` rows per note, keeping only the newest `keep_per_note` sequences.
@@ -972,17 +912,72 @@ struct SyncNoteLinks<'a> {
     at: i64,
 }
 
+async fn set_parent_order_conn<C: ConnectionTrait>(conn: &C, id: &str, parent_id: Option<&str>, sort_order: i64, at: i64) -> DbResult<Result<(), String>> {
+    if let Some(pid) = parent_id {
+        if pid == id {
+            return Ok(Err("note cannot be its own parent".to_owned()));
+        }
+        let Some(parent_row) = get_impl(conn, pid).await? else {
+            return Ok(Err(format!("parent note {pid} not found")));
+        };
+        let mut cursor = parent_row.parent_id;
+        let mut visited: HashSet<String> = HashSet::from([pid.to_owned()]);
+        while let Some(anc) = cursor {
+            if anc == id {
+                return Ok(Err("cannot move note under one of its descendants".to_owned()));
+            }
+            if !visited.insert(anc.clone()) {
+                break;
+            }
+            cursor = get_impl(conn, &anc).await?.and_then(|r| r.parent_id);
+        }
+    }
+    Update::many(note::Entity)
+        .col_expr(note::Column::ParentId, Expr::value(parent_id.map(str::to_owned)))
+        .col_expr(note::Column::SortOrder, Expr::value(sort_order))
+        .col_expr(note::Column::UpdatedAt, Expr::value(at))
+        .filter(note::Column::Id.eq(id))
+        .exec(conn)
+        .await?;
+    Ok(Ok(()))
+}
+
+async fn record_human_touched_paths_conn<C: ConnectionTrait>(conn: &C, note_id: &str, paths: &[String]) -> DbResult<()> {
+    let added: Vec<&String> = paths.iter().filter(|p| p.as_str() != "manifest.json").collect();
+    if added.is_empty() {
+        return Ok(());
+    }
+    let Some(existing) = note::Entity::find_by_id(note_id.to_owned())
+        .select_only()
+        .column(note::Column::HumanTouchedPaths)
+        .into_tuple::<DbJson<Vec<String>>>()
+        .one(conn)
+        .await?
+    else {
+        return Ok(());
+    };
+    let mut set: BTreeSet<String> = existing.into_inner().into_iter().collect();
+    let before = set.len();
+    for path in added {
+        set.insert(path.clone());
+    }
+    if set.len() != before {
+        let updated: Vec<String> = set.into_iter().collect();
+        super::update_col_by_id::<note::Entity, _, _>(conn, note::Column::Id, note_id, note::Column::HumanTouchedPaths, DbJson(updated)).await?;
+    }
+    Ok(())
+}
+
 impl super::Service {
     async fn sync_note_links_in_tx(&self, tx: &Tx, input: SyncNoteLinks<'_>) -> DbResult<bool> {
-        self.link
-            .replace_parsed_links_in_tx(
-                tx,
-                &vibevalley_protocol::EntityRef::Note { id: input.note_id.to_owned() },
-                input.links,
-                input.actor,
-                input.at,
-            )
-            .await?;
+        super::link::replace_parsed_links_conn(
+            tx,
+            &vibevalley_protocol::EntityRef::Note { id: input.note_id.to_owned() },
+            input.links,
+            input.actor,
+            input.at,
+        )
+        .await?;
         if let Some(preview) = input.preview {
             self.note.set_preview_in_tx(tx, input.note_id, Some(preview), input.at).await?;
         }
@@ -994,15 +989,14 @@ impl super::Service {
         if input.ty == NoteType::Doc
             && let Some(owning_issue) = self.issue.find_by_body_note_id_in_tx(tx, input.note_id).await?
         {
-            self.link
-                .replace_parsed_links_in_tx(
-                    tx,
-                    &vibevalley_protocol::EntityRef::Issue { id: owning_issue.id },
-                    input.links,
-                    input.actor,
-                    input.at,
-                )
-                .await?;
+            super::link::replace_parsed_links_conn(
+                tx,
+                &vibevalley_protocol::EntityRef::Issue { id: owning_issue.id },
+                input.links,
+                input.actor,
+                input.at,
+            )
+            .await?;
             return Ok(true);
         }
         Ok(false)
@@ -1014,21 +1008,17 @@ impl super::Service {
             Box::pin(async move {
                 let note_id = commit.note.id.clone();
                 let ty = commit.note.note_type;
-                svc.note.add_in_tx(tx, commit.note).await?;
-                svc.note.add_version_in_tx(tx, commit.version).await?;
-                svc.note.upsert_collab_snapshot_in_tx(tx, &note_id, &commit.doc_snapshot, commit.at).await?;
-                svc.note.set_seq_in_tx(tx, &note_id, 1, commit.at).await?;
+                add_impl(tx, commit.note).await?;
+                add_version_impl(tx, commit.version).await?;
+                upsert_collab_snapshot_impl(tx, &note_id, &commit.doc_snapshot, commit.at).await?;
+                update_note_field_impl(tx, &note_id, note::Column::Seq, 1i64, commit.at).await?;
                 if let Some(iss) = commit.issue_id {
-                    svc.link
-                        .set_explicit_note_issue_in_tx(tx, &note_id, Some(&iss), &commit.actor, commit.at)
-                        .await?;
+                    super::link::set_explicit_note_issue(tx, &note_id, Some(&iss), &commit.actor, commit.at).await?;
                 }
                 if let Some(ch) = commit.channel_id {
-                    svc.link.set_explicit_note_channel_in_tx(tx, &note_id, &ch, &commit.actor, commit.at).await?;
+                    super::link::set_explicit_note_channel(tx, &note_id, &ch, &commit.actor, commit.at).await?;
                 }
-                svc.note
-                    .add_file_change_in_tx(tx, &note_id, 1, &commit.actor, commit.frontiers.as_deref(), &commit.paths, &[], commit.at)
-                    .await?;
+                add_file_change_impl(tx, &note_id, 1, &commit.actor, commit.frontiers.as_deref(), &commit.paths, &[], commit.at).await?;
                 svc.sync_note_links_in_tx(
                     tx,
                     SyncNoteLinks {
@@ -1052,32 +1042,27 @@ impl super::Service {
         let svc = self.clone();
         self.transaction::<_, DbError>(move |tx| {
             Box::pin(async move {
-                svc.note
-                    .upsert_collab_snapshot_in_tx(tx, &commit.note_id, &commit.doc_snapshot, commit.at)
-                    .await?;
+                upsert_collab_snapshot_impl(tx, &commit.note_id, &commit.doc_snapshot, commit.at).await?;
                 if let Some(ref new_title) = commit.new_title {
-                    svc.note.rename_in_tx(tx, &commit.note_id, new_title, commit.at).await?;
+                    update_note_field_impl(tx, &commit.note_id, note::Column::Title, new_title.as_str(), commit.at).await?;
                 }
-                svc.note.set_seq_in_tx(tx, &commit.note_id, commit.new_seq, commit.at).await?;
+                update_note_field_impl(tx, &commit.note_id, note::Column::Seq, commit.new_seq, commit.at).await?;
                 if commit.record_human_touched {
-                    svc.note.record_human_touched_paths_in_tx(tx, &commit.note_id, &commit.written_paths).await?;
+                    record_human_touched_paths_conn(tx, &commit.note_id, &commit.written_paths).await?;
                 }
-                svc.note
-                    .add_file_change_in_tx(
-                        tx,
-                        &commit.note_id,
-                        commit.new_seq,
-                        &commit.actor,
-                        commit.frontiers.as_deref(),
-                        &commit.written_paths,
-                        &commit.deleted_paths,
-                        commit.at,
-                    )
-                    .await?;
+                add_file_change_impl(
+                    tx,
+                    &commit.note_id,
+                    commit.new_seq,
+                    &commit.actor,
+                    commit.frontiers.as_deref(),
+                    &commit.written_paths,
+                    &commit.deleted_paths,
+                    commit.at,
+                )
+                .await?;
                 if let Some((ref sug_id, ref resolver)) = commit.accepted_suggestion {
-                    svc.note
-                        .resolve_suggestion_in_tx(tx, sug_id, SuggestionStatus::Accepted, commit.at, resolver)
-                        .await?;
+                    resolve_suggestion_impl(tx, sug_id, SuggestionStatus::Accepted, commit.at, resolver).await?;
                 }
                 match commit.parsed_links {
                     Some(ref links) => {
@@ -1108,45 +1093,51 @@ impl super::Service {
     }
 
     pub async fn add_note_version(&self, ver: NewVersion) -> DbResult<()> {
-        let svc = self.clone();
         self.transaction::<_, DbError>(move |tx| {
             Box::pin(async move {
                 let note_id = ver.note_id.clone();
                 let next_ver = ver.version;
                 let at = ver.created_at;
-                svc.note.add_version_in_tx(tx, ver).await?;
-                svc.note.set_version_in_tx(tx, &note_id, next_ver, at).await
+                add_version_impl(tx, ver).await?;
+                update_note_field_impl(tx, &note_id, note::Column::Version, next_ver, at).await
             })
         })
         .await
     }
 
     pub async fn update_note_meta(&self, update: NoteMetaUpdate) -> Result<(), vibevalley_protocol::ApiError> {
-        let svc = self.clone();
-        self.transaction::<_, vibevalley_protocol::ApiError>(move |tx| {
-            Box::pin(async move {
-                if let Some(ref t) = update.new_title {
-                    svc.note.rename_in_tx(tx, &update.note_id, t, update.at).await?;
+        let key = update.note_id.clone();
+        super::retry_cas(
+            &self.note.locks,
+            key,
+            |err: &vibevalley_protocol::ApiError| err.code == vibevalley_protocol::BizCode::Conflict,
+            |_| {
+                let svc = self.clone();
+                let update = update.clone();
+                async move {
+                    svc.transaction::<_, vibevalley_protocol::ApiError>(move |tx| {
+                        Box::pin(async move {
+                            if let Some(ref t) = update.new_title {
+                                update_note_field_impl(tx, &update.note_id, note::Column::Title, t.as_str(), update.at).await?;
+                            }
+                            if let Some(in_tree) = update.in_tree {
+                                update_note_field_impl(tx, &update.note_id, note::Column::InTree, in_tree, update.at).await?;
+                            }
+                            if let Some((ref next_parent, next_sort)) = update.tree_order
+                                && let Err(msg) = set_parent_order_conn(tx, &update.note_id, next_parent.as_deref(), next_sort, update.at).await?
+                            {
+                                return Err(vibevalley_core::error::refused(vibevalley_protocol::BizCode::NoteRefused, msg));
+                            }
+                            if let Some(ref issue_opt) = update.explicit_issue {
+                                super::link::set_explicit_note_issue(tx, &update.note_id, issue_opt.as_deref(), "user:self", update.at).await?;
+                            }
+                            Ok(())
+                        })
+                    })
+                    .await
                 }
-                if let Some(in_tree) = update.in_tree {
-                    svc.note.set_in_tree_in_tx(tx, &update.note_id, in_tree, update.at).await?;
-                }
-                if let Some((ref next_parent, next_sort)) = update.tree_order
-                    && let Err(msg) = svc
-                        .note
-                        .set_parent_order_in_tx(tx, &update.note_id, next_parent.as_deref(), next_sort, update.at)
-                        .await?
-                {
-                    return Err(vibevalley_core::error::refused(vibevalley_protocol::BizCode::NoteRefused, msg));
-                }
-                if let Some(ref issue_opt) = update.explicit_issue {
-                    svc.link
-                        .set_explicit_note_issue_in_tx(tx, &update.note_id, issue_opt.as_deref(), "user:self", update.at)
-                        .await?;
-                }
-                Ok(())
-            })
-        })
+            },
+        )
         .await
     }
 }
