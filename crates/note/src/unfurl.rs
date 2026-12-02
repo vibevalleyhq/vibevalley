@@ -10,8 +10,7 @@ use serde::Deserialize;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::{self, Cache};
 use vibevalley_kit::core::time::SharedClock;
-use vibevalley_kit::http::{Client as HttpClient, HttpError};
-use vibevalley_kit::net::outbound::{Fetch, Request, is_forbidden_ip, read_max, resolve_public_v4};
+use vibevalley_kit::net::outbound::{Fetch, Request, is_forbidden_ip, read_max};
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_kit::sync::RwLock;
 use vibevalley_protocol::{ApiError, BizCode, EmbedKind, EmbedMeta};
@@ -87,10 +86,10 @@ struct TwitterOEmbed {
     html: Option<String>,
 }
 
-enum FetchOutcome {
-    Payload { final_url: url::Url, media_type: String, body: Vec<u8> },
-    SsrfBlocked(ApiError),
-    TransientError,
+struct FetchPayload {
+    final_url: url::Url,
+    media_type: String,
+    body: Vec<u8>,
 }
 
 /// SSRF-guarded, bounded-TTL metadata unfurler for external links in Block Doc notes.
@@ -168,123 +167,100 @@ impl Unfurler {
     async fn enrich_youtube(&self, fetcher: &Arc<dyn Fetch>, meta: &mut EmbedMeta) -> Result<(), ApiError> {
         let encoded = utf8_percent_encode(&meta.canonical_url, NON_ALPHANUMERIC).to_string();
         let endpoint = format!("https://www.youtube.com/oembed?url={encoded}&format=json");
-        match fetch_public_bytes(fetcher, &endpoint, "application/json, text/html").await {
-            FetchOutcome::SsrfBlocked(err) => Err(err),
-            FetchOutcome::TransientError => Ok(()),
-            FetchOutcome::Payload { final_url, media_type, body } => {
-                if media_type.contains("json")
-                    && let Ok(oembed) = serde_json::from_slice::<YoutubeOEmbed>(&body)
-                {
-                    if let Some(title) = oembed.title.filter(|s| !s.trim().is_empty()) {
-                        meta.title = Some(title);
-                    }
-                    if let Some(author) = oembed.author_name.filter(|s| !s.trim().is_empty()) {
-                        meta.author_name = Some(author);
-                    }
-                    if let Some(thumb) = oembed.thumbnail_url.filter(|s| s.starts_with("http")) {
-                        meta.thumbnail_url = Some(thumb);
-                    }
-                } else if is_html_type(&media_type) {
-                    let html = String::from_utf8_lossy(&body);
-                    enrich_embed_from_html(meta, final_url.as_str(), &html);
-                }
-                Ok(())
+        let Some(FetchPayload { final_url, media_type, body }) = fetch_public_bytes(fetcher, &endpoint, "application/json, text/html").await? else {
+            return Ok(());
+        };
+        if media_type.contains("json")
+            && let Ok(oembed) = serde_json::from_slice::<YoutubeOEmbed>(&body)
+        {
+            if let Some(title) = oembed.title.filter(|s| !s.trim().is_empty()) {
+                meta.title = Some(title);
             }
+            if let Some(author) = oembed.author_name.filter(|s| !s.trim().is_empty()) {
+                meta.author_name = Some(author);
+            }
+            if let Some(thumb) = oembed.thumbnail_url.filter(|s| s.starts_with("http")) {
+                meta.thumbnail_url = Some(thumb);
+            }
+        } else if is_html_type(&media_type) {
+            enrich_embed_from_html(meta, final_url.as_str(), &String::from_utf8_lossy(&body));
         }
+        Ok(())
     }
 
     async fn enrich_bilibili(&self, fetcher: &Arc<dyn Fetch>, meta: &mut EmbedMeta, bvid: &str) -> Result<(), ApiError> {
         let endpoint = format!("https://api.bilibili.com/x/web-interface/view?bvid={bvid}");
-        match fetch_public_bytes(fetcher, &endpoint, "application/json, text/html").await {
-            FetchOutcome::SsrfBlocked(err) => Err(err),
-            FetchOutcome::TransientError => Ok(()),
-            FetchOutcome::Payload { final_url, media_type, body } => {
-                if media_type.contains("json")
-                    && let Ok(resp) = serde_json::from_slice::<BilibiliViewResp>(&body)
-                    && resp.code == 0
-                    && let Some(data) = resp.data
-                {
-                    if let Some(title) = data.title.filter(|s| !s.trim().is_empty()) {
-                        meta.title = Some(title);
-                    }
-                    if let Some(desc) = data.desc.filter(|s| !s.trim().is_empty()) {
-                        meta.description = Some(desc);
-                    }
-                    if let Some(pic) = data.pic.filter(|s| !s.trim().is_empty()) {
-                        meta.thumbnail_url = Some(normalize_https_url(&pic));
-                    }
-                    if let Some(dur) = data.duration {
-                        meta.duration_secs = Some(dur);
-                    }
-                    if let Some(owner) = data.owner {
-                        if let Some(name) = owner.name.filter(|s| !s.trim().is_empty()) {
-                            meta.author_name = Some(name);
-                        }
-                        if let Some(face) = owner.face.filter(|s| !s.trim().is_empty()) {
-                            meta.avatar_url = Some(normalize_https_url(&face));
-                        }
-                    }
-                    if let Some(stat) = data.stat {
-                        let views = stat.view.unwrap_or(0);
-                        let likes = stat.like.unwrap_or(0);
-                        meta.stats_label = Some(t("server.note.embedStats.video", &[("views", count(views)), ("likes", count(likes))]));
-                    }
-                } else if is_html_type(&media_type) {
-                    let html = String::from_utf8_lossy(&body);
-                    enrich_embed_from_html(meta, final_url.as_str(), &html);
-                }
-                Ok(())
+        let Some(FetchPayload { final_url, media_type, body }) = fetch_public_bytes(fetcher, &endpoint, "application/json, text/html").await? else {
+            return Ok(());
+        };
+        if media_type.contains("json")
+            && let Ok(resp) = serde_json::from_slice::<BilibiliViewResp>(&body)
+            && resp.code == 0
+            && let Some(data) = resp.data
+        {
+            if let Some(title) = data.title.filter(|s| !s.trim().is_empty()) {
+                meta.title = Some(title);
             }
+            if let Some(desc) = data.desc.filter(|s| !s.trim().is_empty()) {
+                meta.description = Some(desc);
+            }
+            if let Some(pic) = data.pic.filter(|s| !s.trim().is_empty()) {
+                meta.thumbnail_url = Some(normalize_https_url(&pic));
+            }
+            if let Some(dur) = data.duration {
+                meta.duration_secs = Some(dur);
+            }
+            if let Some(owner) = data.owner {
+                if let Some(name) = owner.name.filter(|s| !s.trim().is_empty()) {
+                    meta.author_name = Some(name);
+                }
+                if let Some(face) = owner.face.filter(|s| !s.trim().is_empty()) {
+                    meta.avatar_url = Some(normalize_https_url(&face));
+                }
+            }
+            if let Some(stat) = data.stat {
+                let views = stat.view.unwrap_or(0);
+                let likes = stat.like.unwrap_or(0);
+                meta.stats_label = Some(t("server.note.embedStats.video", &[("views", count(views)), ("likes", count(likes))]));
+            }
+        } else if is_html_type(&media_type) {
+            enrich_embed_from_html(meta, final_url.as_str(), &String::from_utf8_lossy(&body));
         }
+        Ok(())
     }
 
     async fn enrich_twitter(&self, fetcher: &Arc<dyn Fetch>, meta: &mut EmbedMeta, tweet_id: &str) -> Result<(), ApiError> {
         let syndication_url = format!("https://cdn.syndication.twimg.com/tweet-result?id={tweet_id}&lang=en");
-        match fetch_public_bytes(fetcher, &syndication_url, "application/json, text/html").await {
-            FetchOutcome::SsrfBlocked(err) => return Err(err),
-            FetchOutcome::Payload { final_url, media_type, body } => {
-                if media_type.contains("json") {
-                    if apply_twitter_json(meta, &body) {
-                        return Ok(());
-                    }
-                } else if is_html_type(&media_type) {
-                    let html = String::from_utf8_lossy(&body);
-                    enrich_embed_from_html(meta, final_url.as_str(), &html);
+        if let Some(FetchPayload { final_url, media_type, body }) = fetch_public_bytes(fetcher, &syndication_url, "application/json, text/html").await? {
+            if media_type.contains("json") {
+                if apply_twitter_json(meta, &body) {
                     return Ok(());
                 }
+            } else if is_html_type(&media_type) {
+                enrich_embed_from_html(meta, final_url.as_str(), &String::from_utf8_lossy(&body));
+                return Ok(());
             }
-            FetchOutcome::TransientError => {}
         }
 
         let encoded = utf8_percent_encode(&meta.canonical_url, NON_ALPHANUMERIC).to_string();
         let oembed_url = format!("https://publish.twitter.com/oembed?url={encoded}&omit_script=1");
-        match fetch_public_bytes(fetcher, &oembed_url, "application/json, text/html").await {
-            FetchOutcome::SsrfBlocked(err) => Err(err),
-            FetchOutcome::TransientError => Ok(()),
-            FetchOutcome::Payload { final_url, media_type, body } => {
-                if media_type.contains("json") {
-                    let _ = apply_twitter_json(meta, &body);
-                } else if is_html_type(&media_type) {
-                    let html = String::from_utf8_lossy(&body);
-                    enrich_embed_from_html(meta, final_url.as_str(), &html);
-                }
-                Ok(())
+        if let Some(FetchPayload { final_url, media_type, body }) = fetch_public_bytes(fetcher, &oembed_url, "application/json, text/html").await? {
+            if media_type.contains("json") {
+                let _ = apply_twitter_json(meta, &body);
+            } else if is_html_type(&media_type) {
+                enrich_embed_from_html(meta, final_url.as_str(), &String::from_utf8_lossy(&body));
             }
         }
+        Ok(())
     }
 
     async fn enrich_html(&self, fetcher: &Arc<dyn Fetch>, meta: &mut EmbedMeta) -> Result<(), ApiError> {
-        match fetch_public_bytes(fetcher, &meta.canonical_url, "text/html,application/xhtml+xml").await {
-            FetchOutcome::SsrfBlocked(err) => Err(err),
-            FetchOutcome::TransientError => Ok(()),
-            FetchOutcome::Payload { final_url, media_type, body } => {
-                if is_html_type(&media_type) {
-                    let html = String::from_utf8_lossy(&body);
-                    enrich_embed_from_html(meta, final_url.as_str(), &html);
-                }
-                Ok(())
-            }
+        if let Some(FetchPayload { final_url, media_type, body }) = fetch_public_bytes(fetcher, &meta.canonical_url, "text/html,application/xhtml+xml").await?
+            && is_html_type(&media_type)
+        {
+            enrich_embed_from_html(meta, final_url.as_str(), &String::from_utf8_lossy(&body));
         }
+        Ok(())
     }
 }
 
@@ -331,34 +307,11 @@ pub fn validate_unfurl_url(url: &url::Url) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Resolves a domain via `resolve_public_v4` and binds a DNS-pinned [`vibevalley_kit::http::Client`].
-#[allow(dead_code)]
-pub async fn fetch_pinned_public_url(url: &url::Url, accept: &str) -> Result<Vec<u8>, ApiError> {
-    validate_unfurl_url(url)?;
-    let host = url.host_str().ok_or_else(|| ApiError::new(BizCode::NoteRefused, "missing host"))?;
-    let addrs = resolve_public_v4(host).await.map_err(|e| ApiError::new(BizCode::NoteRefused, e))?;
-    let client = HttpClient::pinned_public(host, &addrs).map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
-    let resp = client
-        .get(url.as_str())
-        .timeout(FETCH_TIMEOUT)
-        .header("accept", accept)
-        .header("user-agent", "VibeValley/1.0")
-        .send()
-        .await
-        .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
-    resp.bytes_bounded(MAX_BODY_BYTES).await.map_err(|err| match err {
-        HttpError::BodyTooLarge { .. } => ApiError::new(BizCode::NoteRefused, "embed response too large"),
-        other => ApiError::new(BizCode::InternalError, other.to_string()),
-    })
-}
-
-async fn fetch_public_bytes(fetcher: &Arc<dyn Fetch>, start_url: &str, accept: &str) -> FetchOutcome {
+async fn fetch_public_bytes(fetcher: &Arc<dyn Fetch>, start_url: &str, accept: &str) -> Result<Option<FetchPayload>, ApiError> {
     let Ok(mut current) = url::Url::parse(start_url) else {
-        return FetchOutcome::TransientError;
+        return Ok(None);
     };
-    if let Err(err) = validate_unfurl_url(&current) {
-        return FetchOutcome::SsrfBlocked(err);
-    }
+    validate_unfurl_url(&current)?;
 
     for _hop in 0..=MAX_REDIRECTS {
         let req = Request {
@@ -369,44 +322,37 @@ async fn fetch_public_bytes(fetcher: &Arc<dyn Fetch>, start_url: &str, accept: &
             timeout: FETCH_TIMEOUT,
         };
         let Ok(resp) = fetcher.clone().fetch_async(req, CancellationToken::new()).await else {
-            return FetchOutcome::TransientError;
+            return Ok(None);
         };
 
         if matches!(resp.status, 301 | 302 | 303 | 307 | 308) {
             let Some(loc) = resp.header("location") else {
-                return FetchOutcome::TransientError;
+                return Ok(None);
             };
-            let Ok(next) = current.join(loc.trim()) else {
-                return FetchOutcome::SsrfBlocked(ApiError::new(BizCode::NoteRefused, "invalid redirect url"));
-            };
-            if let Err(err) = validate_unfurl_url(&next) {
-                return FetchOutcome::SsrfBlocked(err);
-            }
+            let next = current
+                .join(loc.trim())
+                .map_err(|_| ApiError::new(BizCode::NoteRefused, "invalid redirect url"))?;
+            validate_unfurl_url(&next)?;
             current = next;
             continue;
         }
 
         if !(200..300).contains(&resp.status) {
-            return FetchOutcome::TransientError;
+            return Ok(None);
         }
         let media_type = resp.media_type();
         let mut body = resp.body;
-        let Ok(bytes) = vibevalley_kit::task::spawn_blocking(move || read_max(&mut *body, MAX_BODY_BYTES))
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .ok_or(())
-        else {
-            return FetchOutcome::TransientError;
+        let Ok(Ok(bytes)) = vibevalley_kit::task::spawn_blocking(move || read_max(&mut *body, MAX_BODY_BYTES)).await else {
+            return Ok(None);
         };
-        return FetchOutcome::Payload {
+        return Ok(Some(FetchPayload {
             final_url: current,
             media_type,
             body: bytes,
-        };
+        }));
     }
 
-    FetchOutcome::TransientError
+    Ok(None)
 }
 
 fn cache_key_for(meta: &EmbedMeta) -> String {
@@ -464,7 +410,7 @@ fn apply_twitter_json(meta: &mut EmbedMeta, body: &[u8]) -> bool {
         if let Some(media) = syn.media_details.and_then(|list| list.into_iter().find_map(|m| m.media_url_https)) {
             meta.thumbnail_url = Some(media);
         }
-        if meta.favorite_count_present(syn.favorite_count, syn.conversation_count) {
+        if syn.favorite_count.is_some() || syn.conversation_count.is_some() {
             let fav = syn.favorite_count.unwrap_or(0);
             let rep = syn.conversation_count.unwrap_or(0);
             meta.stats_label = Some(t("server.note.embedStats.post", &[("likes", count(fav)), ("replies", count(rep))]));
@@ -503,16 +449,6 @@ fn apply_twitter_json(meta: &mut EmbedMeta, body: &[u8]) -> bool {
     false
 }
 
-trait TwitterStatsExt {
-    fn favorite_count_present(&self, fav: Option<u64>, rep: Option<u64>) -> bool;
-}
-
-impl TwitterStatsExt for EmbedMeta {
-    fn favorite_count_present(&self, fav: Option<u64>, rep: Option<u64>) -> bool {
-        fav.is_some() || rep.is_some()
-    }
-}
-
 fn strip_html_tags(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut in_tag = false;
@@ -535,4 +471,39 @@ fn strip_html_tags(raw: &str) -> String {
 /// A provider's counter as a dictionary value.
 fn count(n: u64) -> vibevalley_i18n::Value {
     i64::try_from(n).unwrap_or(i64::MAX).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use vibevalley_kit::core::time::ManualClock;
+    use vibevalley_kit::net::outbound::{MemoryFetch, MemoryResponse};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn redirects_to_private_or_loopback_addresses_are_rejected() {
+        let fetch = Arc::new(MemoryFetch::new());
+        let clock: SharedClock = Arc::new(ManualClock::new(1_700_000_000_000));
+        let unfurler = Unfurler::new(clock, fetch.clone(), true);
+
+        for (i, target) in [
+            "http://127.0.0.1:8080/internal",
+            "https://[::1]/secret",
+            "http://169.254.169.254/latest/meta-data/",
+            "https://10.0.0.2/admin",
+            "https://localhost/admin",
+            "https://metadata.google.internal/computeMetadata/v1/",
+        ]
+        .iter()
+        .enumerate()
+        {
+            fetch.enqueue_ok(MemoryResponse::redirect(302, *target));
+            let err = unfurler
+                .unfurl_async(&format!("https://example.com/hop-{i}"))
+                .await
+                .expect_err("private/loopback redirect must fail");
+            assert_eq!(err.biz_code, BizCode::NoteRefused, "expected NoteRefused for {target}");
+        }
+        assert_eq!(fetch.requests().len(), 6);
+    }
 }

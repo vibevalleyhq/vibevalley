@@ -82,20 +82,10 @@ where
     }
     let mut next = tokio::time::Instant::now() + COUNT_EVERY;
     loop {
-        enum Wake {
-            Soon,
-            Periodic,
-            Stop,
-        }
-        let woke = tokio::select! {
+        tokio::select! {
             biased;
-            _ = cancel.cancelled() => Wake::Stop,
-            _ = soon.notified() => Wake::Soon,
-            _ = tokio::time::sleep_until(next) => Wake::Periodic,
-        };
-        match woke {
-            Wake::Stop => return,
-            Wake::Soon => {
+            _ = cancel.cancelled() => return,
+            _ = soon.notified() => {
                 let debounce = tokio::time::Instant::now() + COUNT_AFTER_RUN;
                 loop {
                     tokio::select! {
@@ -106,7 +96,7 @@ where
                     }
                 }
             }
-            Wake::Periodic => next = tokio::time::Instant::now() + COUNT_EVERY,
+            _ = tokio::time::sleep_until(next) => next = tokio::time::Instant::now() + COUNT_EVERY,
         }
         if !run_once().await {
             return;

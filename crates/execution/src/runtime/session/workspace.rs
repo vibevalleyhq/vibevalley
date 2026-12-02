@@ -258,11 +258,13 @@ impl SessionEngine {
 
     #[doc(hidden)]
     pub fn has_workspace_state(&self, session_id: &str) -> bool {
-        self.0.workspaces.lock().contains_key(session_id)
+        self.0.slots.lock().get(session_id).is_some_and(|s| s.workspace.is_some())
     }
 
     pub(super) fn remove_workspace_meta(&self, session_id: &str) {
-        self.0.workspaces.lock().remove(session_id);
+        if let Some(slot) = self.0.slots.lock().get_mut(session_id) {
+            slot.workspace = None;
+        }
     }
 
     /// Aborts and disposes a user session when its tab closes, ending
@@ -288,13 +290,19 @@ impl SessionEngine {
         }
     }
 
-    fn ensure_workspace_entry<'a>(&self, map: &'a mut std::collections::HashMap<String, WorkspaceState>, session_id: &str) -> &'a mut WorkspaceState {
-        map.entry(session_id.to_string()).or_default()
+    fn ensure_workspace_entry<'a>(
+        &self,
+        map: &'a mut std::collections::HashMap<String, super::engine::SessionRuntimeSlot>,
+        session_id: &str,
+    ) -> &'a mut WorkspaceState {
+        map.entry(session_id.to_string()).or_default().workspace.get_or_insert_with(Default::default)
     }
 
     pub(super) fn notify_workspace(&self, session_id: &str) {
-        let mut map = self.0.workspaces.lock();
-        let Some(ws) = map.get_mut(session_id) else { return };
+        let mut map = self.0.slots.lock();
+        let Some(ws) = map.get_mut(session_id).and_then(|s| s.workspace.as_mut()) else {
+            return;
+        };
         ws.watchers
             .retain(|tx| !matches!(tx.try_send(()), Err(tokio::sync::mpsc::error::TrySendError::Closed(_))));
     }
@@ -303,7 +311,7 @@ impl SessionEngine {
     /// pending interactions, live config, and latest token telemetry).
     pub fn watch_workspace(&self, session_id: &str) -> mpsc::Receiver<()> {
         let (tx, rx) = mpsc::channel(1);
-        let mut map = self.0.workspaces.lock();
+        let mut map = self.0.slots.lock();
         let ws = self.ensure_workspace_entry(&mut map, session_id);
         ws.watchers.push(tx);
         rx
@@ -311,7 +319,7 @@ impl SessionEngine {
 
     /// Reads the current workspace-specific state for `session_id`.
     pub fn workspace_snapshot(&self, session_id: &str) -> WorkspaceSnapshot {
-        let mut map = self.0.workspaces.lock();
+        let mut map = self.0.slots.lock();
         let ws = self.ensure_workspace_entry(&mut map, session_id);
         WorkspaceSnapshot {
             title: ws.meta.title.clone(),
@@ -446,7 +454,7 @@ impl SessionEngine {
             .filter(|t| !t.is_empty());
         let mut updated = None;
         let resolved = {
-            let mut map = self.0.workspaces.lock();
+            let mut map = self.0.slots.lock();
             let ws = self.ensure_workspace_entry(&mut map, session_id);
             if let Some(title) = live {
                 if ws.meta.title.as_deref() != Some(title.as_str()) {
@@ -650,7 +658,7 @@ impl SessionEngine {
 
     async fn set_workspace_meta_async(&self, session_id: &str, meta: WorkspaceMeta) {
         self.save_workspace_meta_async(session_id, &meta).await;
-        let mut map = self.0.workspaces.lock();
+        let mut map = self.0.slots.lock();
         let ws = self.ensure_workspace_entry(&mut map, session_id);
         ws.meta = meta;
     }
@@ -962,7 +970,7 @@ impl SessionEngine {
     pub(super) async fn on_workspace_permission_mode_changed_async(&self, session_id: &str, mode: PermissionMode) {
         let mode = from_oar_permission(mode);
         let updated = {
-            let mut map = self.0.workspaces.lock();
+            let mut map = self.0.slots.lock();
             let ws = self.ensure_workspace_entry(&mut map, session_id);
             (ws.meta.permission_mode != mode).then(|| {
                 ws.meta.permission_mode = mode;
@@ -985,7 +993,7 @@ impl SessionEngine {
             })
             .collect();
         {
-            let mut map = self.0.workspaces.lock();
+            let mut map = self.0.slots.lock();
             self.ensure_workspace_entry(&mut map, session_id).commands = commands;
         }
         self.notify_workspace(session_id);
@@ -998,7 +1006,7 @@ impl SessionEngine {
         }
         let mut updated = None;
         {
-            let mut map = self.0.workspaces.lock();
+            let mut map = self.0.slots.lock();
             let ws = self.ensure_workspace_entry(&mut map, session_id);
             if ws.meta.model.is_none() {
                 ws.meta.model = Some(model);
@@ -1047,7 +1055,7 @@ impl SessionEngine {
         let session_id = session.id.as_str();
         let request_id = req.request_id.clone();
         {
-            let mut map = self.0.workspaces.lock();
+            let mut map = self.0.slots.lock();
             let ws = self.ensure_workspace_entry(&mut map, session_id);
             ws.pending_permissions.retain(|p| p.request_id != request_id);
             ws.pending_permissions.push(req.clone());
@@ -1064,8 +1072,8 @@ impl SessionEngine {
 
     pub(super) fn on_workspace_permission_resolved(&self, session_id: &str, request_id: &str) {
         let changed = {
-            let mut map = self.0.workspaces.lock();
-            if let Some(ws) = map.get_mut(session_id) {
+            let mut map = self.0.slots.lock();
+            if let Some(ws) = map.get_mut(session_id).and_then(|s| s.workspace.as_mut()) {
                 let before = ws.pending_permissions.len();
                 ws.pending_permissions.retain(|p| p.request_id != request_id);
                 ws.pending_permissions.len() != before
@@ -1087,7 +1095,7 @@ impl SessionEngine {
     pub(super) fn on_workspace_interaction_requested(&self, session_id: &str, req: SessionInteractionRequest) {
         let request_id = req.request_id.clone();
         {
-            let mut map = self.0.workspaces.lock();
+            let mut map = self.0.slots.lock();
             let ws = self.ensure_workspace_entry(&mut map, session_id);
             ws.pending_interactions.retain(|i| i.request_id != request_id);
             ws.pending_interactions.push(req);
@@ -1097,8 +1105,8 @@ impl SessionEngine {
 
     pub(super) fn on_workspace_interaction_resolved(&self, session_id: &str, request_id: &str) {
         let changed = {
-            let mut map = self.0.workspaces.lock();
-            if let Some(ws) = map.get_mut(session_id) {
+            let mut map = self.0.slots.lock();
+            if let Some(ws) = map.get_mut(session_id).and_then(|s| s.workspace.as_mut()) {
                 let before = ws.pending_interactions.len();
                 ws.pending_interactions.retain(|i| i.request_id != request_id);
                 ws.pending_interactions.len() != before
@@ -1114,7 +1122,7 @@ impl SessionEngine {
     pub(super) fn on_workspace_turn_finished(&self, session_id: &str, usage: &Usage) {
         let tokens = super::journal::event_tokens_of(usage);
         let cleared_perms = {
-            let mut map = self.0.workspaces.lock();
+            let mut map = self.0.slots.lock();
             let ws = self.ensure_workspace_entry(&mut map, session_id);
             let had_perms = !ws.pending_permissions.is_empty();
             ws.pending_permissions.clear();
@@ -1162,8 +1170,8 @@ impl SessionEngine {
             return;
         };
         let (had_pending, had_perms) = {
-            let mut map = self.0.workspaces.lock();
-            if let Some(ws) = map.get_mut(session_id) {
+            let mut map = self.0.slots.lock();
+            if let Some(ws) = map.get_mut(session_id).and_then(|s| s.workspace.as_mut()) {
                 let any = !ws.pending_permissions.is_empty() || !ws.pending_interactions.is_empty();
                 let perms = !ws.pending_permissions.is_empty();
                 ws.pending_permissions.clear();

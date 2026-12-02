@@ -341,14 +341,10 @@ impl RuntimeFleet {
         let cancel = self.cancel.clone();
         let id = id.to_string();
         self.host.task().spawn_named("agent.fleet.usage_soon", async move {
-            let stopped = tokio::select! {
-                biased;
-                _ = cancel.cancelled() => true,
-                _ = vibevalley_kit::task::sleep(USAGE_AFTER_RUN) => false,
-            };
+            let completed = vibevalley_kit::core::sleep_cancelable(USAGE_AFTER_RUN, &cancel).await;
             let Some(fleet) = fleet.upgrade() else { return };
             fleet.state.lock().probing.remove(&key);
-            if !stopped {
+            if completed {
                 fleet.refresh_usage_async(&id).await;
             }
         });

@@ -77,7 +77,7 @@ impl SessionEngine {
             .tx_begin_run(&self.0.durable, session.to_string(), run, extra)
             .await
             .map_err(RuntimeError::Store)?;
-        self.0.extras.lock().insert(session.into(), saved_extra);
+        self.0.slots.lock().entry(session.into()).or_default().extra = saved_extra;
         drop(_extra_guard);
         if let Some(pgid) = self.0.live.get(session).and_then(|agent| agent.process_group_id()) {
             let _ = self.0.host.session_run_set_pgid(&id, Some(pgid)).await;
@@ -90,8 +90,8 @@ impl SessionEngine {
     pub async fn end_run_async(&self, session: &str, outcome: Outcome, summary: &str, spent: Option<Spent>) -> Result<()> {
         let _extra_guard = self.0.extra_lock.lock().await;
         let Some((id, extra)) = ({
-            let extras = self.0.extras.lock();
-            let mut extra = extras.get(session).cloned().unwrap_or_default();
+            let slots = self.0.slots.lock();
+            let mut extra = slots.get(session).map(|s| s.extra.clone()).unwrap_or_default();
             extra.run.take().map(|id| (id, extra))
         }) else {
             return Ok(());
@@ -111,7 +111,7 @@ impl SessionEngine {
             )
             .await
             .map_err(RuntimeError::Store)?;
-        self.0.extras.lock().insert(session.into(), saved_extra);
+        self.0.slots.lock().entry(session.into()).or_default().extra = saved_extra;
         drop(_extra_guard);
         self.record_async(session, Step::RunEnded { run: id, outcome }).await;
         Ok(())
