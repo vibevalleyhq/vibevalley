@@ -16,7 +16,19 @@ pub const ENV_CONTROL_PLANE_URL: &str = "VIBEVALLEY_CONTROL_PLANE_URL";
 pub const ENV_CONTROL_PLANE_TOKEN: &str = "VIBEVALLEY_CONTROL_PLANE_TOKEN";
 pub const ENV_CONTROL_PLANE_LABEL: &str = "VIBEVALLEY_CONTROL_PLANE_LABEL";
 
-const REMOTE_CLIENT_HEADER: &str = "remote";
+pub(super) const REMOTE_CLIENT_HEADER: &str = "remote";
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub(super) fn build_http_client(base_url: &str, timeout: Option<Duration>) -> Result<vibevalley_kit::http::Client, String> {
+    let mut builder = vibevalley_kit::http::Client::builder().connect_timeout(CONNECT_TIMEOUT).redirect_none();
+    if let Some(timeout) = timeout {
+        builder = builder.timeout(timeout);
+    }
+    if is_loopback_url(base_url) {
+        builder = builder.no_proxy();
+    }
+    builder.build().map_err(|e| format!("failed to build remote HTTP client: {e}"))
+}
 
 /// Persisted or active Control Plane transport mode for the macOS desktop app.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,14 +288,7 @@ pub async fn exchange_pair_code(base_url: &str, code: &str, device_name: &str) -
         scope: Some(SCOPE_REMOTE_CLIENT.to_string()),
     };
 
-    let mut builder = vibevalley_kit::http::Client::builder()
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(20))
-        .redirect_none();
-    if is_loopback_url(&normalized) {
-        builder = builder.no_proxy();
-    }
-    let client = builder.build().map_err(|e| format!("failed to build HTTP client: {e}"))?;
+    let client = build_http_client(&normalized, Some(Duration::from_secs(20)))?;
 
     let response = client
         .post(&endpoint)

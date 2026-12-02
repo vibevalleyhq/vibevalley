@@ -3,29 +3,22 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use vibevalley_kit::sync::CancellationToken;
+#[cfg(test)]
 use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::HostSpeechAudioPhase as Phase;
 pub use vibevalley_protocol::HostSpeechAudioState as State;
 use vibevalley_protocol::MediaSpeechEvent;
 use vibevalley_server::gateway::api::media::{SharedSpeechStreams, SpeechClaim};
 
-#[derive(Default)]
-struct Playback {
-    state: State,
-    cancel: Option<CancellationToken>,
-    owner: String,
+use crate::audio_session::OwnerSlot;
+
+fn playback() -> &'static OwnerSlot<State> {
+    static PLAYBACK: OnceLock<OwnerSlot<State>> = OnceLock::new();
+    PLAYBACK.get_or_init(OwnerSlot::new)
 }
-fn playback() -> &'static Mutex<Playback> {
-    static PLAYBACK: OnceLock<Mutex<Playback>> = OnceLock::new();
-    PLAYBACK.get_or_init(Default::default)
-}
-fn idle_watch() -> &'static tokio::sync::watch::Sender<u64> {
-    static IDLE: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
-    IDLE.get_or_init(|| tokio::sync::watch::channel(0).0)
-}
+
 pub fn state(owner: &str) -> State {
-    let current = playback().lock();
-    if current.owner == owner { current.state.clone() } else { State::default() }
+    playback().state(owner)
 }
 
 struct Claim(SpeechClaim);
@@ -37,75 +30,57 @@ impl Drop for Claim {
 }
 
 pub fn start(streams: SharedSpeechStreams, id: &str) -> Result<State, String> {
-    let mut current = playback().lock();
-    if current.state.phase != Phase::Idle {
-        if current.owner == id {
-            return Ok(current.state.clone());
-        }
-        return Err("speech playback is already active".into());
-    }
-    let claim = Claim(streams.claim(id).map_err(|e| e.message)?);
-    let cancel = CancellationToken::new();
-    current.cancel = Some(cancel.clone());
-    current.owner = id.to_string();
-    current.state = State {
-        phase: Phase::Playing,
-        problem: None,
-    };
-    let initial = current.state.clone();
-    drop(current);
-    vibevalley_kit::rt::current_or_global_handle().spawn(async move {
-        let reserved = vibevalley_kit::task::spawn_blocking(crate::audio::reserve_output)
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|r| r);
-        let result = match reserved {
-            Ok(lease) => {
-                let outcome = play(claim, cancel, &mut Native, || {
-                    playback().lock().state.phase = Phase::Draining;
-                })
-                .await;
-                // Release CoreAudio lease off the Tokio worker thread.
-                let _ = vibevalley_kit::task::spawn_blocking(move || drop(lease)).await;
-                outcome
+    playback().try_start(
+        id.to_string(),
+        "speech playback is already active",
+        |s| s.phase == Phase::Idle,
+        || streams.claim(id).map(Claim).map_err(|e| e.message),
+        || State {
+            phase: Phase::Playing,
+            problem: None,
+        },
+        |claim, cancel| async move {
+            let reserved = vibevalley_kit::task::spawn_blocking(crate::audio::reserve_output)
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r);
+            match reserved {
+                Ok(lease) => {
+                    let outcome = play(claim, cancel.abort, &mut Native, || {
+                        playback().with_state(|s| s.phase = Phase::Draining);
+                    })
+                    .await;
+                    // Release CoreAudio lease off the Tokio worker thread.
+                    let _ = vibevalley_kit::task::spawn_blocking(move || drop(lease)).await;
+                    outcome
+                }
+                Err(err) => Err(err),
             }
-            Err(err) => Err(err),
-        };
-        let mut current = playback().lock();
-        current.cancel = None;
-        current.state = State {
-            phase: Phase::Idle,
-            problem: result.err(),
-        };
-        drop(current);
-        idle_watch().send_modify(|seq| *seq = seq.wrapping_add(1));
-    });
-    Ok(initial)
+        },
+        |s, result| {
+            *s = State {
+                phase: Phase::Idle,
+                problem: result.err(),
+            };
+        },
+    )
 }
 
 pub fn stop(owner: Option<&str>) -> State {
-    let mut playback = playback().lock();
-    if owner.is_some_and(|id| id != playback.owner) {
-        return State::default();
-    }
-    if let Some(cancel) = playback.cancel.take() {
-        cancel.cancel();
-        playback.state.phase = Phase::Stopping;
-    }
-    playback.state.clone()
+    playback().stop(owner, |s| s.phase = Phase::Stopping)
 }
 
 /// Cancels any background TTS report playback and awaits output lease release so a MOSS Live call can start unblocked.
 pub async fn preempt_for_call() {
-    let mut rx = idle_watch().subscribe();
-    if playback().lock().state.phase == Phase::Idle {
+    let mut rx = playback().subscribe_idle();
+    if playback().is_idle(|s| s.phase == Phase::Idle) {
         return;
     }
     let _ = stop(None);
     let deadline = vibevalley_kit::task::sleep(Duration::from_secs(1));
     tokio::pin!(deadline);
     loop {
-        if playback().lock().state.phase == Phase::Idle && !crate::audio::output_reserved() {
+        if playback().is_idle(|s| s.phase == Phase::Idle) && !crate::audio::output_reserved() {
             break;
         }
         tokio::select! {

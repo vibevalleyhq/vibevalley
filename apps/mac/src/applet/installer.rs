@@ -1,21 +1,22 @@
 //! Pure-Rust macOS `.app` bundle and `.icns` icon generator for note applets.
 
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::time::Duration;
 
 use image::{ImageEncoder as _, Rgba, RgbaImage};
 use vibevalley_protocol::NoteType;
 
 use super::{AppletInfo, AppletInstallRequest, AppletOpenResult, AppletRemoveResult, apps_dir};
+use crate::env::{PlistDict, xml_escape};
 
 pub const BUNDLE_ID_PREFIX: &str = "dev.vibevalley.applet.";
 const SHIM_EXECUTABLE_NAME: &str = "VibeValleyShim";
 const ICON_FILE_NAME: &str = "AppIcon.icns";
 const LSREGISTER_PATH: &str = "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister";
 const ICON_SIZE: u32 = 512;
+const SUBPROCESS_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub fn bundle_id_for(note_id: &str) -> String {
     let mut sanitized = String::with_capacity(note_id.len());
@@ -87,12 +88,10 @@ pub fn host_app_path() -> PathBuf {
 }
 
 pub(crate) fn host_app_path_from(exe: &Path) -> PathBuf {
-    let text = exe.to_string_lossy();
-    if let Some(idx) = text.rfind(".app/Contents/MacOS/") {
-        PathBuf::from(&text[..idx + ".app".len()])
-    } else {
-        exe.to_path_buf()
-    }
+    exe.to_str()
+        .and_then(crate::env::bundle_of)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| exe.to_path_buf())
 }
 
 #[derive(Clone, Copy)]
@@ -250,16 +249,6 @@ pub fn build_icns(note_type: &str) -> Result<Vec<u8>, String> {
     encode_icns(&img)
 }
 
-fn xml_escape(raw: &str) -> String {
-    quick_xml::escape::escape(raw).into_owned()
-}
-
-fn xml_unescape(raw: &str) -> String {
-    quick_xml::escape::unescape(raw)
-        .map(std::borrow::Cow::into_owned)
-        .unwrap_or_else(|_| raw.to_owned())
-}
-
 pub struct InfoPlistParams<'a> {
     pub bundle_id: &'a str,
     pub app_name: &'a str,
@@ -324,63 +313,20 @@ pub fn build_info_plist(params: &InfoPlistParams<'_>) -> String {
     )
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum PlistValue {
-    String(String),
-    Bool(bool),
-}
-
-fn parse_plist_fields(xml: &str) -> HashMap<String, PlistValue> {
-    let mut fields = HashMap::new();
-    let mut rest = xml;
-    while let Some(key_start) = rest.find("<key>") {
-        let after_key_open = &rest[key_start + "<key>".len()..];
-        let Some(key_end) = after_key_open.find("</key>") else {
-            break;
-        };
-        let key = xml_unescape(after_key_open[..key_end].trim());
-        let after_key = after_key_open[key_end + "</key>".len()..].trim_start();
-        if let Some(str_body) = after_key.strip_prefix("<string>")
-            && let Some(str_end) = str_body.find("</string>")
-        {
-            fields.insert(key, PlistValue::String(xml_unescape(&str_body[..str_end])));
-            rest = &str_body[str_end + "</string>".len()..];
-        } else if let Some(after_true) = after_key.strip_prefix("<true/>") {
-            fields.insert(key, PlistValue::Bool(true));
-            rest = after_true;
-        } else if let Some(after_false) = after_key.strip_prefix("<false/>") {
-            fields.insert(key, PlistValue::Bool(false));
-            rest = after_false;
-        } else {
-            rest = after_key;
-        }
-    }
-    fields
-}
-
-fn plist_string(fields: &HashMap<String, PlistValue>, key: &str) -> Option<String> {
-    match fields.get(key) {
-        Some(PlistValue::String(v)) => Some(v.clone()),
-        _ => None,
-    }
-}
-
-fn plist_bool(fields: &HashMap<String, PlistValue>, key: &str) -> bool {
-    matches!(fields.get(key), Some(PlistValue::Bool(true)))
-}
-
 fn read_bundle_info(bundle_path: &Path) -> Option<AppletInfo> {
     let plist_path = bundle_path.join("Contents/Info.plist");
     let raw = std::fs::read_to_string(&plist_path).ok()?;
-    let fields = parse_plist_fields(&raw);
-    let bundle_id = plist_string(&fields, "CFBundleIdentifier")?;
+    let fields = PlistDict::parse(&raw);
+    let bundle_id = fields.string("CFBundleIdentifier")?.to_owned();
     if !bundle_id.starts_with(BUNDLE_ID_PREFIX) {
         return None;
     }
-    let note_id = plist_string(&fields, "VVNoteId")?;
-    let note_type = plist_string(&fields, "VVNoteType").unwrap_or_default();
-    let app_name = plist_string(&fields, "CFBundleDisplayName")
-        .or_else(|| plist_string(&fields, "CFBundleName"))
+    let note_id = fields.string("VVNoteId")?.to_owned();
+    let note_type = fields.string("VVNoteType").unwrap_or_default().to_owned();
+    let app_name = fields
+        .string("CFBundleDisplayName")
+        .or_else(|| fields.string("CFBundleName"))
+        .map(str::to_owned)
         .unwrap_or_else(|| bundle_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
     Some(AppletInfo {
         note_id,
@@ -388,7 +334,7 @@ fn read_bundle_info(bundle_path: &Path) -> Option<AppletInfo> {
         app_name,
         bundle_id,
         bundle_path: bundle_path.to_string_lossy().into_owned(),
-        always_on_top: plist_bool(&fields, "VVAlwaysOnTop"),
+        always_on_top: fields.bool("VVAlwaysOnTop"),
         installed: true,
     })
 }
@@ -403,8 +349,8 @@ fn verify_safe_applet_bundle(apps_root: &Path, bundle_path: &Path) -> Result<(),
     }
     let plist_path = bundle_path.join("Contents/Info.plist");
     let raw = std::fs::read_to_string(&plist_path).map_err(|e| format!("read {}: {e}", plist_path.display()))?;
-    let fields = parse_plist_fields(&raw);
-    let bundle_id = plist_string(&fields, "CFBundleIdentifier").unwrap_or_default();
+    let fields = PlistDict::parse(&raw);
+    let bundle_id = fields.string("CFBundleIdentifier").unwrap_or_default();
     if !bundle_id.starts_with(BUNDLE_ID_PREFIX) {
         return Err(format!("refusing to uninstall bundle without {BUNDLE_ID_PREFIX} identifier: {bundle_id:?}"));
     }
@@ -507,18 +453,27 @@ pub(crate) fn install_in(
     });
     std::fs::write(bundle_path.join("Contents/Info.plist"), plist).map_err(|e| format!("write Info.plist: {e}"))?;
 
-    let codesign_out = Command::new("codesign")
-        .args(["--force", "--sign", "-"])
-        .arg(&bundle_path)
-        .output()
-        .map_err(|e| format!("codesign {}: {e}", bundle_path.display()))?;
-    if !codesign_out.status.success() {
-        let stderr = String::from_utf8_lossy(&codesign_out.stderr);
+    let codesign_out = vibevalley_kit::rt::block_on(
+        vibevalley_kit::process::command("codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&bundle_path)
+            .timeout(SUBPROCESS_TIMEOUT)
+            .output(),
+    )
+    .map_err(|e| format!("codesign {}: {e}", bundle_path.display()))?;
+    if !codesign_out.success() {
+        let stderr = codesign_out.stderr_lossy();
         return Err(format!("codesign {} failed: {}", bundle_path.display(), stderr.trim()));
     }
 
     if register_launch_services && Path::new(LSREGISTER_PATH).is_file() {
-        let _ = Command::new(LSREGISTER_PATH).arg("-f").arg(&bundle_path).output();
+        let _ = vibevalley_kit::rt::block_on(
+            vibevalley_kit::process::command(LSREGISTER_PATH)
+                .arg("-f")
+                .arg(&bundle_path)
+                .timeout(SUBPROCESS_TIMEOUT)
+                .output(),
+        );
     }
 
     Ok(AppletInfo {
@@ -554,8 +509,8 @@ pub(crate) fn uninstall_in(apps_root: &Path, note_id: &str) -> Result<AppletRemo
         let Ok(raw) = std::fs::read_to_string(&plist_path) else {
             continue;
         };
-        let fields = parse_plist_fields(&raw);
-        if plist_string(&fields, "VVNoteId").as_deref() == Some(note_id) {
+        let fields = PlistDict::parse(&raw);
+        if fields.string("VVNoteId") == Some(note_id) {
             verify_safe_applet_bundle(apps_root, &path)?;
             std::fs::remove_dir_all(&path).map_err(|e| format!("remove {}: {e}", path.display()))?;
             removed_path = Some(path.to_string_lossy().into_owned());
@@ -634,17 +589,17 @@ mod tests {
             always_on_top: true,
         });
         assert!(xml.contains("<string>R&amp;D &lt;Spec&gt; &quot;v1&quot;</string>"));
-        let fields = parse_plist_fields(&xml);
-        assert_eq!(plist_string(&fields, "CFBundleIdentifier").as_deref(), Some("dev.vibevalley.applet.art-1"));
-        assert_eq!(plist_string(&fields, "CFBundleDisplayName").as_deref(), Some("R&D <Spec> \"v1\""));
-        assert_eq!(plist_string(&fields, "CFBundleExecutable").as_deref(), Some("VibeValleyShim"));
-        assert_eq!(plist_string(&fields, "CFBundleIconFile").as_deref(), Some("AppIcon.icns"));
-        assert_eq!(plist_string(&fields, "VVNoteId").as_deref(), Some("note-1"));
-        assert_eq!(plist_string(&fields, "VVNoteType").as_deref(), Some("doc"));
-        assert_eq!(plist_string(&fields, "VVServerHome").as_deref(), Some("/tmp/vv home/.vibevalley-dev"));
-        assert_eq!(plist_string(&fields, "VVChannel").as_deref(), Some("dev"));
-        assert_eq!(plist_string(&fields, "VVHostAppPath").as_deref(), Some("/Applications/VibeValley.app"));
-        assert!(plist_bool(&fields, "VVAlwaysOnTop"));
+        let fields = PlistDict::parse(&xml);
+        assert_eq!(fields.string("CFBundleIdentifier"), Some("dev.vibevalley.applet.art-1"));
+        assert_eq!(fields.string("CFBundleDisplayName"), Some("R&D <Spec> \"v1\""));
+        assert_eq!(fields.string("CFBundleExecutable"), Some("VibeValleyShim"));
+        assert_eq!(fields.string("CFBundleIconFile"), Some("AppIcon.icns"));
+        assert_eq!(fields.string("VVNoteId"), Some("note-1"));
+        assert_eq!(fields.string("VVNoteType"), Some("doc"));
+        assert_eq!(fields.string("VVServerHome"), Some("/tmp/vv home/.vibevalley-dev"));
+        assert_eq!(fields.string("VVChannel"), Some("dev"));
+        assert_eq!(fields.string("VVHostAppPath"), Some("/Applications/VibeValley.app"));
+        assert!(fields.bool("VVAlwaysOnTop"));
     }
 
     #[test]

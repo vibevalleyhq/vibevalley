@@ -178,43 +178,23 @@ impl Server for LateServer {
                 return;
             }
             let Some(server) = cell.get() else { return };
-            if let Some(live_rx) = server.subscribe_live() {
-                let tx_send = tx.clone();
+            let cancel = vibevalley_kit::sync::CancellationToken::new();
+            let _cancel_guard = cancel.clone().drop_guard();
+            let mut from = match server.subscribe_live() {
+                Some(live_rx) => vibevalley_kit::broadcast::bridge_to_mpsc("late_server.live", live_rx, cancel, 512),
+                None => server.live(),
+            };
+            loop {
                 tokio::select! {
                     biased;
-                    () = tx.closed() => {}
-                    () = vibevalley_kit::broadcast::run_subscribe_loop(
-                        "late_server.live",
-                        live_rx,
-                        vibevalley_kit::sync::CancellationToken::new(),
-                        |_| std::future::ready(true),
-                        move |ev| {
-                            let keep_going = match tx_send.try_send(ev) {
-                                Ok(()) => true,
-                                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                                    tracing::warn!("late_server.live buffer full; disconnecting slow consumer");
-                                    false
-                                }
-                                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => false,
-                            };
-                            std::future::ready(keep_going)
-                        },
-                    ) => {}
-                }
-            } else {
-                let mut from = server.live();
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = tx.closed() => break,
-                        item = from.recv() => match item {
-                            Some(item) => {
-                                if tx.send(item).await.is_err() {
-                                    break;
-                                }
+                    _ = tx.closed() => break,
+                    item = from.recv() => match item {
+                        Some(item) => {
+                            if tx.send(item).await.is_err() {
+                                break;
                             }
-                            None => break,
                         }
+                        None => break,
                     }
                 }
             }
