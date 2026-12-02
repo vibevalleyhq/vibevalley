@@ -9,8 +9,8 @@ use vibevalley_agent::{ChatRequest, Delta, Message, ModelClient, RoutedModelClie
 use vibevalley_i18n::t;
 use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{
-    Actor, AgentRole, ApiError, BizCode, ChannelType, NoticeLevel, Outcome, Phase, ProviderScene, SessionApproval, SessionApprovalListInput,
-    SessionApprovalResolveInput, SessionCompactResult, SessionController, SessionEval, SessionEvalRequest, SessionRunCodeInput, SessionRunCodeResult,
+    Actor, AgentRole, ApiError, BizCode, ChannelType, NoticeLevel, Outcome, Phase, ProviderScene, SessionApproval, SessionApprovalResolveInput,
+    SessionCompactResult, SessionController, SessionRunCodeInput, SessionRunCodeResult,
 };
 
 use super::execution::{Execution, TurnInput};
@@ -471,19 +471,15 @@ impl Orchestrator {
         batch.into_iter().flat_map(|i| i.messages).collect()
     }
 
-    pub(crate) async fn approvals_endpoint_async(self: &Arc<Self>, input: SessionApprovalListInput) -> Result<Vec<SessionApproval>, ApiError> {
-        self.execution.approvals_async(input.id.as_deref()).await
+    pub(crate) async fn approvals(&self, conversation: Option<&str>) -> Result<Vec<SessionApproval>, ApiError> {
+        self.execution.approvals_async(conversation).await
     }
 
-    pub(crate) async fn resolve_approval_endpoint_async(self: &Arc<Self>, input: SessionApprovalResolveInput) -> Result<(), ApiError> {
+    pub(crate) async fn resolve_approval(&self, input: SessionApprovalResolveInput) -> Result<(), ApiError> {
         self.execution.resolve_approval_async(input).await
     }
 
-    pub(crate) async fn eval_create_endpoint_async(self: &Arc<Self>, input: SessionEvalRequest) -> Result<SessionEval, ApiError> {
-        self.mark_wrong_async(input.id.as_deref(), input.on.0 as i64, &input.want).await
-    }
-
-    pub(crate) async fn compact_session_endpoint_async(self: &Arc<Self>, id: &str) -> Result<SessionCompactResult, ApiError> {
+    pub(crate) async fn compact_session(self: &Arc<Self>, id: &str) -> Result<SessionCompactResult, ApiError> {
         let id = id.trim();
         if id.is_empty() {
             return Err(ApiError::new(BizCode::InvalidInput, "session id must be nonempty"));
@@ -530,7 +526,7 @@ impl Orchestrator {
             return Err(ApiError::new(BizCode::SessionRefused, t("server.session.compact.closed", &[])));
         }
         if session.runtime != vibevalley_agent::runtime::ID {
-            self.runtime.compact_live_async(id).await?;
+            self.runtime.session_engine().compact_live(id).await?;
             return Ok(SessionCompactResult {
                 id: id.into(),
                 compacted: true,
@@ -538,13 +534,13 @@ impl Orchestrator {
                 reason: None,
             });
         }
-        let conv = self.runtime.worker_conversation(id);
+        let conv = self.runtime.session_engine().worker_conversation(id);
         let prev = match conv.as_deref() {
             Some(c) => self.execution.latest_compaction_async(c).await.ok().flatten().map(|(seq, _)| seq),
             None => None,
         };
-        if self.runtime.is_live_session(id) {
-            self.runtime.compact_live_async(id).await?;
+        if self.runtime.session_engine().is_live(id) {
+            self.runtime.session_engine().compact_live(id).await?;
             let after = match conv.as_deref() {
                 Some(c) => self.execution.latest_compaction_async(c).await.ok().flatten(),
                 None => None,
@@ -598,7 +594,7 @@ impl Orchestrator {
         }
     }
 
-    pub(crate) async fn run_code_endpoint_async(self: &Arc<Self>, input: SessionRunCodeInput) -> Result<SessionRunCodeResult, ApiError> {
+    pub(crate) async fn run_code(self: &Arc<Self>, input: SessionRunCodeInput) -> Result<SessionRunCodeResult, ApiError> {
         let id = input.id.trim();
         if id.is_empty() {
             return Err(ApiError::new(BizCode::InvalidInput, "session id must be nonempty"));
@@ -627,6 +623,7 @@ impl Orchestrator {
                 ));
             }
             self.runtime
+                .session_engine()
                 .worker_conversation(id)
                 .ok_or_else(|| ApiError::new(BizCode::SessionRefused, t("server.session.compact.empty", &[])))?
         };

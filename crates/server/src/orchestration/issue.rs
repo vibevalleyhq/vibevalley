@@ -83,17 +83,17 @@ impl IssueWorkflow {
         applied
     }
 
-    pub async fn get_endpoint_async(&self, id: &str) -> Result<Issue, ApiError> {
-        Ok(self.enrich_issue(self.board.issue_get_endpoint_async(id).await?).await)
+    pub async fn get(&self, id: &str) -> Result<Issue, ApiError> {
+        Ok(self.enrich_issue(self.board.get_async(id).await?).await)
     }
 
-    pub async fn list_endpoint_async(&self, filter: &IssueFilter, clock: &dyn Clock) -> Result<Vec<Issue>, ApiError> {
+    pub async fn list(&self, filter: &IssueFilter, clock: &dyn Clock) -> Result<Vec<Issue>, ApiError> {
         Ok(self.enrich_issues(self.board.issue_list_endpoint_async(filter, clock).await?).await)
     }
 
-    pub async fn history_list_endpoint_async(&self, clock: &dyn Clock) -> Result<Vec<IssueHistory>, ApiError> {
+    pub async fn history_list(&self, clock: &dyn Clock) -> Result<Vec<IssueHistory>, ApiError> {
         let channels = self.channel.projection_chat_bundle_async(true, false).await?.channels.unwrap_or_default();
-        let mut history = self.board.issue_history_list_endpoint_async(&channels, clock).await?;
+        let mut history = self.board.issue_history(&channels, clock).await?;
         let issue_ids: Vec<String> = history.iter().map(|e| e.issue.id.clone()).collect();
         let (crons_res, pulls_res) = tokio::join!(self.ctx.service.cron.cron_by_issue_map(), self.ctx.service.issue.pulls_by_issue_map(&issue_ids),);
         let crons = crons_res.unwrap_or_default();
@@ -105,30 +105,30 @@ impl IssueWorkflow {
         Ok(history)
     }
 
-    pub async fn create_endpoint_async(&self, req: &IssueRequest) -> Result<AppliedIssue, ApiError> {
+    pub async fn create(&self, req: &IssueRequest) -> Result<AppliedIssue, ApiError> {
         Ok(self.enrich_applied(self.board.issue_create_endpoint_async(req).await?).await)
     }
 
     pub async fn review_endpoint_async(&self, input: IssueReviewInput) -> Result<Issue, ApiError> {
-        Ok(self.enrich_issue(self.board.issue_review_endpoint_async(input).await?).await)
+        Ok(self.enrich_issue(self.board.review_from_input_async(input).await?).await)
     }
 
     pub async fn status_update_endpoint_async(&self, input: &IssueStatusUpdateInput) -> Result<AppliedIssue, ApiError> {
         Ok(self.enrich_applied(self.board.issue_status_update_endpoint_async(input).await?).await)
     }
 
-    pub async fn triage_confirm_endpoint_async(&self, input: &BacklogTriageConfirmInput, clock: &dyn Clock) -> Result<AppliedIssue, ApiError> {
+    pub async fn confirm_triage(&self, input: &BacklogTriageConfirmInput, clock: &dyn Clock) -> Result<AppliedIssue, ApiError> {
         Ok(self.enrich_applied(self.board.issue_triage_confirm_endpoint_async(input, clock).await?).await)
     }
 
     /// `issue.conversation.get`: returns the issue's discussion thread id, if opened.
-    pub async fn conversation_endpoint_async(&self, id: &str) -> Result<Option<String>, ApiError> {
+    pub async fn conversation(&self, id: &str) -> Result<Option<String>, ApiError> {
         let item = self.board.get_async(id).await?;
         Ok(self.channel.issue_thread_id(&item.id))
     }
 
     /// `issue.refine`: pulls recent issue thread discussion and starts a drafting session.
-    pub async fn refine_endpoint_async(&self, input: &IssueRefineInput) -> Result<Issue, ApiError> {
+    pub async fn refine(&self, input: &IssueRefineInput) -> Result<Issue, ApiError> {
         let item = self.board.get_async(&input.id).await?;
         let said = input.text.as_deref().unwrap_or("").trim().to_string();
         let discussion = if item.status == IssueStatus::Backlog && item.refining.is_none() {
@@ -154,7 +154,7 @@ impl IssueWorkflow {
 
     /// `session.stop`: stops a daemon orchestrator session or a worker/workspace session
     /// and records human pause on its issue if any.
-    pub async fn stop_session_endpoint_async(&self, session_id: &str) -> Result<(), ApiError> {
+    pub async fn stop_session(&self, session_id: &str) -> Result<(), ApiError> {
         let is_daemon = self.orchestrator.is_daemon_profile(session_id)
             || self
                 .runtime
@@ -206,7 +206,7 @@ impl IssueWorkflow {
         since_tree: Option<&str>,
         on_reviewed: Option<&(dyn Fn(&str) + Send + Sync)>,
     ) -> Result<vibevalley_protocol::Changes, ApiError> {
-        self.board.issue_diff_endpoint_async(caller, id, since_tree, on_reviewed).await
+        self.board.issue_diff(caller, id, since_tree, on_reviewed).await
     }
 }
 

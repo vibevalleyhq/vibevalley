@@ -652,10 +652,6 @@ impl Board {
         Ok(out)
     }
 
-    pub(crate) async fn issue_triage_list_endpoint_async(&self, clock: &dyn Clock) -> Result<Vec<BacklogTriageSuggestion>, ApiError> {
-        self.triage_list_async(clock).await
-    }
-
     pub(crate) async fn issue_triage_suggest_endpoint_async(
         &self,
         caller: Caller,
@@ -777,7 +773,7 @@ impl Board {
         Ok(AppliedIssue::from_issue(updated, self.seq()))
     }
 
-    pub(crate) async fn issue_triage_dismiss_endpoint_async(&self, input: &BacklogTriageDismissInput) -> Result<(), ApiError> {
+    pub(crate) async fn dismiss_triage(&self, input: &BacklogTriageDismissInput) -> Result<(), ApiError> {
         let mut store = self.triage.lock().await;
         store.custom.retain(|c| c.id != input.id);
         store.dismissed.insert(input.id.clone());
@@ -815,10 +811,6 @@ impl Board {
         self.morning_digest_async(window_start, window_end).await
     }
 
-    pub(crate) async fn issue_get_endpoint_async(&self, id: &str) -> Result<Issue, ApiError> {
-        self.get_async(id).await
-    }
-
     pub(crate) async fn issue_create_endpoint_async(&self, req: &IssueRequest) -> Result<AppliedIssue, ApiError> {
         let key = req.request_key.clone();
         self.create_keys
@@ -834,12 +826,12 @@ impl Board {
         Ok(AppliedIssue::from_issue(issue, self.seq()))
     }
 
-    pub(crate) async fn issue_delete_endpoint_async(&self, id: &str) -> Result<(), ApiError> {
+    pub(crate) async fn delete_issue(&self, id: &str) -> Result<(), ApiError> {
         let id = self.get_async(id).await?.id;
         self.remove_async(&id).await.map_err(api)
     }
 
-    pub(crate) async fn issue_preview_delete_endpoint_async(&self, id: &str) -> Result<Preview, ApiError> {
+    pub(crate) async fn preview_delete_issue(&self, id: &str) -> Result<Preview, ApiError> {
         let item = self.get_async(id).await?;
         if item.was_sent() {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.started", &[]));
@@ -864,7 +856,7 @@ impl Board {
             .await
     }
 
-    pub(crate) async fn issue_status_preview_update_endpoint_async(&self, input: &IssueStatusUpdateInput) -> Result<Preview, ApiError> {
+    pub(crate) async fn preview_status_update(&self, input: &IssueStatusUpdateInput) -> Result<Preview, ApiError> {
         let mut item = self.get_async(&input.id).await?;
         Self::verify_approval(&item, input.status, input.revision.as_ref()).map_err(api)?;
         if let Some(edit) = &input.edit {
@@ -900,10 +892,6 @@ impl Board {
         Ok(Preview {
             does: moves_words_async(self, &item, &settled).await?,
         })
-    }
-
-    pub(crate) async fn issue_review_endpoint_async(&self, input: IssueReviewInput) -> Result<Issue, ApiError> {
-        self.review_from_input_async(input).await
     }
 
     pub(crate) async fn issue_split_endpoint_async(&self, input: &IssueSplitInput) -> Result<String, ApiError> {
@@ -942,19 +930,19 @@ impl Board {
         Ok(out)
     }
 
-    pub(crate) async fn issue_timeline_endpoint_async(&self, id: &str) -> Result<IssueTimeline, ApiError> {
+    pub(crate) async fn issue_timeline(&self, id: &str) -> Result<IssueTimeline, ApiError> {
         let item = self.get_async(id).await?;
         let runs = self.runs_async(&item.id).await.map_err(api)?;
         let sessions = self.sessions_async().await.map_err(api)?;
         Ok(milestones_of(&item, &runs, |s| sessions.iter().find(|x| x.id == s).map(|x| x.name.clone())))
     }
 
-    pub(crate) async fn issue_run_list_endpoint_async(&self, id: &str) -> Result<Vec<Run>, ApiError> {
+    pub(crate) async fn issue_runs(&self, id: &str) -> Result<Vec<Run>, ApiError> {
         let item = self.get_async(id).await?;
         self.runs_async(&item.id).await.map_err(api)
     }
 
-    pub(crate) async fn issue_diff_endpoint_async(
+    pub(crate) async fn issue_diff(
         &self,
         caller: Caller,
         id: &str,
@@ -974,7 +962,7 @@ impl Board {
     }
 
     /// Every issue with its sessions and its board projection; `channels` name the agents on duty there.
-    pub(crate) async fn issue_history_list_endpoint_async(&self, channels: &[Channel], clock: &dyn Clock) -> Result<Vec<IssueHistory>, ApiError> {
+    pub(crate) async fn issue_history(&self, channels: &[Channel], clock: &dyn Clock) -> Result<Vec<IssueHistory>, ApiError> {
         let issues = self.issues_async().await.map_err(api)?;
         let active_sessions = self.sessions_async().await.map_err(api)?;
         let mut by_issue = vibevalley_core::status::board_summary(&issues, &active_sessions, channels, Some(clock.now_ms())).by_issue;

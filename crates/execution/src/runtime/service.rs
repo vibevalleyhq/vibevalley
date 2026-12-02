@@ -5,11 +5,7 @@ use tokio::sync::{Mutex as AsyncMutex, broadcast};
 use vibevalley_core::SliceMask;
 use vibevalley_kit::queue::Sink;
 use vibevalley_oar::Registry;
-use vibevalley_protocol::{
-    ApiError, Millis, Session, SessionChildTranscript, SessionChildTranscriptInput, SessionController, SessionEventListInput, SessionEventPage,
-    SessionOpenWorkspaceInput, SessionRespondInteractionInput, SessionRespondPermissionInput, SessionSendInput, SessionSetConfigInput, SessionWatchPayload,
-    SessionWorkspace,
-};
+use vibevalley_protocol::{ApiError, Millis, Session, SessionRespondPermissionInput, SessionSendInput, SessionWatchPayload};
 
 use super::host::RuntimeHost;
 use super::session::{
@@ -181,10 +177,6 @@ impl Runtime {
         self.session.set_mcp_url(url);
     }
 
-    pub fn mcp_url(&self) -> Option<String> {
-        self.session.mcp_url()
-    }
-
     pub fn subscribe_events(&self) -> broadcast::Receiver<SessionLifecycleEvent> {
         self.session.subscribe_events()
     }
@@ -215,10 +207,6 @@ impl Runtime {
 
     pub fn base_branch(&self, session: &str) -> Option<String> {
         self.session.base_branch(session)
-    }
-
-    pub async fn get_async(&self, id: &str) -> Option<Session> {
-        self.session.session_async(id).await
     }
 
     pub async fn session_async(&self, id: &str) -> Option<Session> {
@@ -278,10 +266,6 @@ impl Runtime {
         self.session.withdraw_mailbox_by_message_async(message_id).await
     }
 
-    pub async fn claim_next_mailbox_async(&self, session_id: &str) -> Result<Option<MailboxEntry>> {
-        self.session.claim_next_mailbox_async(session_id).await
-    }
-
     pub async fn claim_mailbox_by_key_async(&self, idempotency_key: &str) -> Result<bool> {
         self.session.claim_mailbox_by_key_async(idempotency_key).await
     }
@@ -294,58 +278,12 @@ impl Runtime {
         self.session.mailbox_entries_async(session_id).await
     }
 
-    // --- Router dispatch helpers for `Session*` & `Watch` endpoints ---
-
-    pub async fn list_endpoint_async(&self, profile: Option<String>, controller: Option<SessionController>) -> std::result::Result<Vec<Session>, ApiError> {
-        self.session.list_endpoint_async(profile, controller).await
-    }
-
-    pub async fn get_endpoint_async(&self, id: &str) -> std::result::Result<Session, ApiError> {
-        self.session.get_endpoint_async(id).await
-    }
-
-    pub async fn event_list_endpoint_async(&self, input: &SessionEventListInput) -> std::result::Result<SessionEventPage, ApiError> {
-        self.session.event_list_endpoint_async(input).await
-    }
-
-    pub async fn open_workspace_endpoint_async(&self, input: SessionOpenWorkspaceInput) -> std::result::Result<SessionWorkspace, ApiError> {
-        self.session.open_workspace_endpoint_async(input).await
-    }
-
-    pub async fn close_workspace_endpoint_async(&self, id: &str) -> std::result::Result<(), ApiError> {
-        self.session.close_workspace_endpoint_async(id).await
-    }
-
     pub async fn send_workspace_endpoint_async(&self, input: SessionSendInput, trace_id: Option<String>) -> std::result::Result<Session, ApiError> {
-        self.session.send_workspace_endpoint_async(input, trace_id).await
+        Ok(self.session.send_workspace_with_trace_async(input, trace_id).await?)
     }
 
     pub async fn respond_permission_endpoint_async(&self, input: SessionRespondPermissionInput) -> std::result::Result<(), ApiError> {
-        self.session.respond_permission_endpoint_async(input).await
-    }
-
-    pub async fn respond_interaction_endpoint_async(&self, input: SessionRespondInteractionInput) -> std::result::Result<(), ApiError> {
-        self.session.respond_interaction_endpoint_async(input).await
-    }
-
-    pub async fn set_config_endpoint_async(&self, input: SessionSetConfigInput) -> std::result::Result<SessionWorkspace, ApiError> {
-        self.session.set_config_endpoint_async(input).await
-    }
-
-    pub async fn child_transcript_endpoint_async(&self, input: SessionChildTranscriptInput) -> std::result::Result<SessionChildTranscript, ApiError> {
-        self.session.child_transcript_endpoint_async(input).await
-    }
-
-    pub async fn compact_live_async(&self, id: &str) -> std::result::Result<(), ApiError> {
-        self.session.compact_live_async(id).await
-    }
-
-    pub fn worker_conversation(&self, id: &str) -> Option<String> {
-        self.session.worker_conversation(id)
-    }
-
-    pub fn is_live_session(&self, id: &str) -> bool {
-        self.session.is_live(id)
+        Ok(self.session.respond_permission_async(input).await?)
     }
 
     pub async fn watch_session_async(&self, input: SessionWatchPayload, sink: Sink) -> std::result::Result<(), ApiError> {

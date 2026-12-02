@@ -10,8 +10,8 @@ use vibevalley_i18n::t;
 use vibevalley_kit::cache::Cache;
 use vibevalley_kit::sync::FlightGroup;
 use vibevalley_protocol::{
-    ActorKind, ApiError, BizCode, Caller, Memory as MemoryItem, MemoryCreateInput, MemoryDeleteInput, MemoryFound, MemoryKind, MemoryList, MemoryListInput,
-    MemoryRecallInput, MemoryScope, MemorySearch, MemorySearchInput, MemorySourceInfo, Outcome, Preview, RecallPreview, Session,
+    ActorKind, ApiError, BizCode, Caller, Memory as MemoryItem, MemoryCreateInput, MemoryFound, MemoryKind, MemoryList, MemoryRecallInput, MemoryScope,
+    MemorySearch, MemorySearchInput, MemorySourceInfo, Outcome, Preview, RecallPreview, Session,
 };
 
 use super::rules as m;
@@ -453,7 +453,7 @@ impl Memory {
             .record_episode_async(agent, Some(&title), summary, repo, Some(session_or_run), ActorKind::System)
             .await
         {
-            eprintln!("could not record compaction episode for {agent}/{session_or_run}: {}", error.message);
+            tracing::warn!(agent = %agent, session_or_run = %session_or_run, error = %error.message, "could not record compaction episode");
         }
     }
 
@@ -590,7 +590,7 @@ impl Memory {
             )
             .await;
         if let Err(error) = res {
-            eprintln!("could not keep the completed run for {}: {error}", run.session);
+            tracing::warn!(session = %run.session, error = %error, "could not keep the completed run");
         }
     }
 
@@ -677,14 +677,14 @@ impl Memory {
         .await;
     }
 
-    pub async fn list_endpoint_async(&self, input: MemoryListInput) -> Result<MemoryList, ApiError> {
-        Ok(MemoryList {
-            memories: self.listed_async(&input.agent).await.into_iter().map(to_wire).collect(),
+    pub async fn list(&self, agent: &str) -> MemoryList {
+        MemoryList {
+            memories: self.listed_async(agent).await.into_iter().map(to_wire).collect(),
             sources: self.sources(),
-        })
+        }
     }
 
-    pub async fn recall_endpoint_async(&self, input: MemoryRecallInput) -> Result<RecallPreview, ApiError> {
+    pub async fn recall_preview(&self, input: MemoryRecallInput) -> RecallPreview {
         let lines: Vec<String> = self
             .recall_async(
                 &input.agent,
@@ -698,11 +698,11 @@ impl Memory {
             .map(|(_, l)| l)
             .collect();
         let chars = lines.iter().map(|l| l.encode_utf16().count() as i64 + 1).sum();
-        Ok(RecallPreview {
+        RecallPreview {
             lines,
             chars,
             limit: m::RECALL_CHARS as i64,
-        })
+        }
     }
 
     pub async fn create_endpoint_async(&self, caller: Caller, client_id: Option<&str>, input: MemoryCreateInput) -> Result<MemoryItem, ApiError> {
@@ -724,27 +724,18 @@ impl Memory {
         self.create_keys.once(input.request_key.as_deref(), || self.write_entry_async(&entry)).await
     }
 
-    pub async fn search_endpoint_async(&self, input: MemorySearchInput) -> Result<MemorySearch, ApiError> {
+    pub async fn search(&self, input: MemorySearchInput) -> MemorySearch {
         let agent = input
             .agent
             .as_deref()
             .map(|a| self.profile.named(a).map(|p| p.id).unwrap_or_else(|| a.to_string()));
-        Ok(self
-            .search_async(
-                agent.as_deref().unwrap_or(""),
-                input.repo.as_deref().unwrap_or(""),
-                input.text.as_deref().unwrap_or(""),
-                0,
-            )
-            .await)
-    }
-
-    pub async fn delete_endpoint_async(&self, input: MemoryDeleteInput) -> Result<(), ApiError> {
-        self.forget_async(&input.agent, &input.memory).await
-    }
-
-    pub async fn preview_delete_endpoint_async(&self, input: MemoryDeleteInput) -> Result<Preview, ApiError> {
-        self.preview_forget_async(&input.agent, &input.memory).await
+        self.search_async(
+            agent.as_deref().unwrap_or(""),
+            input.repo.as_deref().unwrap_or(""),
+            input.text.as_deref().unwrap_or(""),
+            0,
+        )
+        .await
     }
 }
 

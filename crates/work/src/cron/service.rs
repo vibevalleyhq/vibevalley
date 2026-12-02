@@ -294,10 +294,6 @@ impl Scheduler {
         claimed
     }
 
-    pub async fn list_endpoint_async(&self) -> Result<Vec<Cron>, ApiError> {
-        self.list_async().await
-    }
-
     pub async fn update_endpoint_async(&self, id: &str, enabled: Option<bool>) -> Result<(), ApiError> {
         match enabled {
             Some(enabled) => {
@@ -308,13 +304,5 @@ impl Scheduler {
             }
         }
         Ok(())
-    }
-
-    pub async fn delete_endpoint_async(&self, id: &str) -> Result<(), ApiError> {
-        self.remove_async(id).await.map(|_| ())
-    }
-
-    pub async fn preview_delete_endpoint_async(&self, id: &str) -> Result<Preview, ApiError> {
-        self.preview_remove_async(id).await
     }
 }
