@@ -1,0 +1,23 @@
+id: no-nonzero-broadcaster
+valid:
+  - |
+    fn make() {
+        let _ = Broadcaster::<usize>::new(64);
+    }
+  - |
+    fn make() {
+        let _ = vibevalley_kit::broadcast::Broadcaster::new(128);
+    }
+invalid:
+  - |
+    fn make() {
+        let _ = Broadcaster::new(NonZeroUsize::new(64).unwrap());
+    }
+  - |
+    fn make() {
+        let _ = Broadcaster::new(NonZeroUsize::new(64).expect("non-zero"));
+    }
+  - |
+    fn make() {
+        let _ = vibevalley_kit::broadcast::Broadcaster::new(std::num::NonZeroUsize::new(64).unwrap());
+    }

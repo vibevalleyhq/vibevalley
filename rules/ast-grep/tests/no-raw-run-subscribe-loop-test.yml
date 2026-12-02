@@ -1,0 +1,23 @@
+id: no-raw-run-subscribe-loop
+valid:
+  - |
+    use vibevalley_kit::broadcast::subscribe;
+    async fn run() {
+        subscribe("events", rx).cancel(cancel).run_sync(|_| true).await;
+    }
+  - |
+    use vibevalley_kit::broadcast::subscribe_loop;
+    fn run() {
+        let _ = subscribe_loop(&tasks, "events", rx, |_| async { true });
+    }
+invalid:
+  - |
+    use vibevalley_kit::broadcast::run_subscribe_loop;
+  - |
+    async fn run() {
+        run_subscribe_loop("events", rx, cancel, |_| std::future::ready(true), |_| async { true }).await;
+    }
+  - |
+    async fn run() {
+        vibevalley_kit::broadcast::run_subscribe_loop("events", rx, cancel, |_| async { true }, |_| async { true }).await;
+    }

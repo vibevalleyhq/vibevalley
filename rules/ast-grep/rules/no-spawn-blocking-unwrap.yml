@@ -1,0 +1,17 @@
+id: no-spawn-blocking-unwrap
+language: Rust
+severity: error
+message: "Calling `.await.unwrap()` or `.await.expect(...)` on `spawn_blocking(...)` is forbidden; use `vibevalley_kit::task::blocking` instead."
+note: "`vibevalley_kit::task::blocking` propagates task panics cleanly via `std::panic::resume_unwind` without manual `JoinError` unwrapping."
+files:
+  - "crates/**/*.rs"
+  - "apps/**/*.rs"
+ignores:
+  - "crates/kit/**"
+  - "**/tests/**"
+rule:
+  any:
+    - pattern: "spawn_blocking($$$).await.unwrap()"
+    - pattern: "spawn_blocking($$$).await.expect($$$)"
+    - pattern: "vibevalley_kit::task::spawn_blocking($$$).await.unwrap()"
+    - pattern: "vibevalley_kit::task::spawn_blocking($$$).await.expect($$$)"

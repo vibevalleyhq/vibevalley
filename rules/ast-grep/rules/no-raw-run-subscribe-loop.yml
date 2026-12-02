@@ -1,0 +1,15 @@
+id: no-raw-run-subscribe-loop
+language: Rust
+severity: error
+message: "Calling raw `run_subscribe_loop(...)` is forbidden outside `crates/kit`; use `vibevalley_kit::broadcast::subscribe(name, rx)` or `subscribe_loop` / `subscribe_loop_resync` instead."
+note: "`vibevalley_kit::broadcast::subscribe` provides a fluent builder (`.cancel`, `.on_lag_sync`, `.run_sync`, `.run`, `.spawn_on`) without `std::future::ready(true)` boilerplate."
+files:
+  - "crates/**/*.rs"
+  - "apps/**/*.rs"
+ignores:
+  - "crates/kit/**"
+rule:
+  any:
+    - pattern: "run_subscribe_loop($$$)"
+    - pattern: "vibevalley_kit::broadcast::run_subscribe_loop($$$)"
+    - pattern: "use vibevalley_kit::broadcast::run_subscribe_loop;"

@@ -1,0 +1,20 @@
+id: no-nonzero-broadcaster
+language: Rust
+severity: error
+message: "Passing `NonZeroUsize::new(...)` to `Broadcaster::new(...)` is redundant; pass the integer capacity directly (`Broadcaster::new(N)` via `IntoCapacity`)."
+note: "`Broadcaster::new` accepts any `impl IntoCapacity` (such as `usize` literals) directly."
+files:
+  - "crates/**/*.rs"
+  - "apps/**/*.rs"
+ignores:
+  - "crates/kit/**"
+rule:
+  any:
+    - pattern: "Broadcaster::new(NonZeroUsize::new($$$).unwrap())"
+    - pattern: "Broadcaster::new(NonZeroUsize::new($$$).expect($$$))"
+    - pattern: "Broadcaster::new(std::num::NonZeroUsize::new($$$).unwrap())"
+    - pattern: "Broadcaster::new(std::num::NonZeroUsize::new($$$).expect($$$))"
+    - pattern: "vibevalley_kit::broadcast::Broadcaster::new(NonZeroUsize::new($$$).unwrap())"
+    - pattern: "vibevalley_kit::broadcast::Broadcaster::new(NonZeroUsize::new($$$).expect($$$))"
+    - pattern: "vibevalley_kit::broadcast::Broadcaster::new(std::num::NonZeroUsize::new($$$).unwrap())"
+    - pattern: "vibevalley_kit::broadcast::Broadcaster::new(std::num::NonZeroUsize::new($$$).expect($$$))"
