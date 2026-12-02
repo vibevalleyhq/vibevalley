@@ -28,7 +28,7 @@ import { api, reasonOf } from "../../infra/api";
 import { omitUndefined } from "../../infra/base/omit";
 import { useForm, type Submission } from "../../infra/form";
 import { currentHost } from "../../infra/host";
-import { defineQuery, ready, retryRead, useQuery, useQueryClient, useSettings } from "../../infra/query";
+import { defineEndpointQuery, ready, resourceTag, retryRead, useQuery, useQueryClient, useSettings } from "../../infra/query";
 import { useRouter } from "../../infra/router";
 import { useSaveSettings } from "../../infra/settings";
 
@@ -360,7 +360,7 @@ function GitHubTokenForm(props: { status: SettingsStatus; onSaved: () => void })
 }
 
 /** GitHub PR delivery readiness: direct GitHub Token REST API, optional `gh` CLI login, or unconfigured. */
-const githubQuery = defineQuery({ key: () => ["github"], fetch: (_: void, context) => api.github.get(context), ...retryRead });
+const githubQuery = defineEndpointQuery("github.get", retryRead);
 export function GitHub() {
   const error = signal<string | undefined>(undefined);
   // A refusal shows under the status it was asked about.
@@ -434,7 +434,7 @@ export function GitHub() {
             status={untracked(current)}
             onSaved={() => {
               void recheck();
-              void client.invalidate({ key: ["repos"] });
+              void client.invalidateTags([resourceTag.repos()]);
             }}
           />
         )}

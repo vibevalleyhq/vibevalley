@@ -7,9 +7,7 @@ import { Button } from "../../../design/Button";
 import { TextInput } from "../../../design/Field";
 import { EditSession } from "../../../design/Layer";
 import { Bubble } from "../../../design/Tip";
-import { createAct } from "../../../infra/act";
-import { api } from "../../../infra/api";
-import { useQueryClient } from "../../../infra/query";
+import { useEndpointMutation } from "../../../infra/query";
 import { untrack } from "../../../infra/solid";
 import { useVdpNode } from "../../../infra/vdpProbe";
 
@@ -95,16 +93,14 @@ function TodoTitleInput(props: { initial: string; onInput: (v: string) => void; 
 }
 
 export function NewRepoPopoverBody(props: { onClose: () => void; onMade: (name: string) => void }) {
-  const queries = useQueryClient();
   const name = signal("");
-  const act = createAct();
-  const canCreate = computed(() => Boolean(name().trim()) && !act.busy());
+  const createRepoMut = useEndpointMutation("repo.create");
+  const canCreate = computed(() => Boolean(name().trim()) && !createRepoMut.pending());
   const make = async () => {
     const wanted = name().trim();
     if (!wanted) return;
-    const made = await act.run(() => api.repo.create({ name: wanted }));
+    const made = await createRepoMut.mutate({ name: wanted });
     if (!made) return;
-    await queries.invalidate({ prefix: ["repos"] });
     props.onMade(made.name);
   };
   return (

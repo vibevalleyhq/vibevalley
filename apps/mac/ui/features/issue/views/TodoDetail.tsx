@@ -35,7 +35,7 @@ import { ago, shortMomentText } from "../../../infra/base/format";
 import { omitUndefined } from "../../../infra/base/omit";
 import { useTimeout } from "../../../infra/base/timer";
 import { newIssueTitle } from "../../../infra/issueActions";
-import { ready, useQueryClient, useRepos } from "../../../infra/query";
+import { mutateEndpoint, ready, useQueryClient, useRepos } from "../../../infra/query";
 import { createEffect, createSignal, untrack } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
 import { rememberPick } from "../../../infra/state/prefs";
@@ -311,8 +311,7 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
     });
     if (!folder) return;
     try {
-      const mounted = await api.repo.mount({ path: folder.path, ...(folder.git ? {} : { initGit: true }) });
-      await queries.invalidate({ prefix: ["repos"] });
+      const mounted = await mutateEndpoint(queries, "repo.mount", { path: folder.path, ...(folder.git ? {} : { initGit: true }) });
       edit({ repo: mounted.name });
     } catch (e) {
       toast(reasonOf(e));

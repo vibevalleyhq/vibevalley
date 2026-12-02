@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { issueId, noteId, SuggestionId } from "../schema";
+import { issueId, noteId, sessionId, SuggestionId } from "../schema";
 import { canonicalizeInput, endpointQueryKey, endpointReadTags, endpointWriteTags, resourceTag, resourceTagKey, tagsOverlap } from "./resources";
 
 describe("protocol store resource tags & endpoint invalidation table", () => {
@@ -69,5 +69,26 @@ describe("protocol store resource tags & endpoint invalidation table", () => {
     expect(tagsOverlap([resourceTag.noteBase("n1")], restore)).toBe(true);
     expect(tagsOverlap([resourceTag.notes()], restore)).toBe(true);
     expect(tagsOverlap([resourceTag.note("n2")], restore)).toBe(false);
+  });
+
+  test("endpointReadTags & endpointWriteTags cover issues, memory, skills, mcp, and sessions", () => {
+    expect(endpointReadTags("memory.list", { agent: "a1" })).toEqual([resourceTag.memory("a1")]);
+    expect(endpointWriteTags("memory.create", { agent: "a1", text: "note" }).map(resourceTagKey)).toEqual(["memory:a1"]);
+
+    expect(endpointReadTags("skill.list", undefined)).toEqual([resourceTag.skills()]);
+    expect(endpointWriteTags("skill.delete", { id: "sk1" }).map(resourceTagKey)).toEqual(["skills", "agents"]);
+
+    expect(endpointReadTags("runtime.mcpServer.list", { host: "claude" }).map(resourceTagKey)).toEqual(["runtime-mcp", "runtime-mcp-servers:claude"]);
+    expect(endpointWriteTags("runtime.mcp.install", { host: "claude" }).map(resourceTagKey)).toEqual(["runtimes", "runtime-mcp"]);
+
+    expect(endpointReadTags("issue.timeline.get", { id: issueId("i1") }).map(resourceTagKey)).toEqual(["issues", "issue-timeline:i1"]);
+    expect(endpointWriteTags("issue.comment.create", { id: issueId("i1"), text: "hi" }).map(resourceTagKey)).toEqual([
+      "issue-conversation:i1",
+      "issue-timeline:i1",
+    ]);
+    expect(endpointWriteTags("issue.triage.confirm", { id: "t1" }).map(resourceTagKey)).toEqual(["issue-digest", "issue-triage", "issues"]);
+
+    expect(endpointReadTags("session.list", {})).toEqual([resourceTag.sessions()]);
+    expect(endpointWriteTags("session.stop", { id: sessionId("s1") }).map(resourceTagKey)).toEqual(["sessions"]);
   });
 });

@@ -13,10 +13,10 @@ import { Segmented } from "../../../design/Segmented";
 import { toast } from "../../../design/toasts";
 import { tone } from "../../../design/tone";
 import { createAct } from "../../../infra/act";
-import { api, newSendKey, reasonOf } from "../../../infra/api";
+import { newSendKey, reasonOf } from "../../../infra/api";
 import { dateClockText } from "../../../infra/base/format";
 import { omitUndefined } from "../../../infra/base/omit";
-import { ready, useQueryClient } from "../../../infra/query";
+import { mutateEndpoint, ready, useQueryClient } from "../../../infra/query";
 import { createMemo } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
 import { useVdpNode } from "../../../infra/vdpProbe";
@@ -220,7 +220,9 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
     if (!title || quickAddAct.busy() || !open()) return;
     void quickAddAct
       .run(async () => {
-        await api.issue.create(
+        await mutateEndpoint(
+          queries,
+          "issue.create",
           omitUndefined({
             title,
             parent: live().id,
@@ -229,7 +231,6 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
           }),
         );
         quickAddTitle.set("");
-        await queries.invalidate({ prefix: ["issues"] });
       })
       .catch((e) => toast(reasonOf(e), "bad"));
   };

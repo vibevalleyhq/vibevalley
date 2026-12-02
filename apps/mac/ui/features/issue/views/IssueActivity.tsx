@@ -19,7 +19,7 @@ import { useNow } from "../../../infra/base/dom";
 import { momentText, shortMomentText, tookText } from "../../../infra/base/format";
 import { channelOf } from "../../../infra/channelMeta";
 import { useCollabSlice } from "../../../infra/frame";
-import { defineQuery, ready, retryRead, useQuery, useQueryClient } from "../../../infra/query";
+import { defineEndpointQuery, mutateEndpoint, ready, retryRead, useQuery, useQueryClient } from "../../../infra/query";
 import { fixHrefOf } from "../../../infra/readiness";
 import { plainText } from "../../../infra/rich";
 import { Attachments, followed, issueThreadOf, useFollowed } from "../../channel";
@@ -31,11 +31,8 @@ import { useIssueRuns, useIssueTimeline } from "../model/history";
 import { AgentFaceOf } from "./Marks";
 import { IssueChromeContext } from "./Sheet";
 
-const conversationQuery = defineQuery({
-  key: (id: string) => ["issues", "conversation", id],
-  fetch: (id, context) => api.issue.conversation.get({ id }, context),
-  ...retryRead,
-});
+const conversationEndpoint = defineEndpointQuery("issue.conversation.get", retryRead);
+const conversationQuery = (id: string) => conversationEndpoint({ id });
 
 const milestoneTone = (kind: Milestone["kind"]) =>
   kind === "failed" || kind === "rejected" ? "berry" : kind === "asked" ? "wheat" : kind === "closed" || kind === "accepted" ? "leaf" : "muted";
@@ -295,9 +292,7 @@ export function IssueActivity(props: {
     commentDraft.set("");
     void act
       .run(async () => {
-        await api.issue.comment.create({ id: props.issue.id, text, sendKey });
-        await queries.invalidate({ prefix: ["issues", "conversation", props.issue.id] });
-        await queries.invalidate({ prefix: ["issues", "timeline", props.issue.id] });
+        await mutateEndpoint(queries, "issue.comment.create", { id: props.issue.id, text, sendKey });
         return true;
       })
       .then((ok) => {

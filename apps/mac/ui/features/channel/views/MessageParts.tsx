@@ -37,7 +37,7 @@ import { workbenchClock } from "../../../infra/base/format";
 import { useMessage } from "../../../infra/channelFollow";
 import { channelOf } from "../../../infra/channelMeta";
 import { useCollabSlice } from "../../../infra/frame";
-import { useQueryClient } from "../../../infra/query";
+import { useEndpointMutation } from "../../../infra/query";
 import { type VvGenUiActionEvent } from "../../../infra/rich";
 import { useRouter } from "../../../infra/router";
 import { createEffect } from "../../../infra/solid";
@@ -437,38 +437,38 @@ type ToolbarMenu = "closed" | "quickEmoji" | "fullEmoji" | "more" | "confirmDele
 
 function SaveAsNoteDialog(props: { m: ChatMessage; channel: Channel | undefined; onClose: () => void }) {
   const router = useRouter();
-  const queries = useQueryClient();
   const initial = untracked(() => buildPromotedNoteDraft(props.m, props.channel));
   const title = signal(initial.title);
   const noteType = signal<NoteType>("doc");
   const content = signal(initial.content);
-  const act = createAct();
+  const createNoteMut = useEndpointMutation("note.create");
 
   const typeOptions: readonly { value: NoteType; label: string }[] = NOTE_TYPES.map((type) => ({
     value: type,
     label: noteTypeLabel(type),
   }));
 
-  const canSave = () => !act.busy() && title().trim() !== "";
+  const canSave = () => !createNoteMut.pending() && title().trim() !== "";
   const save = () => {
     const cleanTitle = title().trim();
-    if (!cleanTitle || act.busy()) return;
+    if (!cleanTitle || createNoteMut.pending()) return;
     const pickedType = noteType();
     const markdown = content();
     const channelId = props.m.channel;
-    void act.run(async () => {
-      const made = await api.note.create({
+    void createNoteMut
+      .mutate({
         title: cleanTitle,
         noteType: pickedType,
         markdown,
         channel: channelId,
         note: initial.note,
+      })
+      .then((made) => {
+        if (made === undefined) return;
+        props.onClose();
+        toast(t("web.channel.promote.noteSaved", { title: made.title }));
+        router.navigate(noteHref(made.id));
       });
-      await queries.invalidate({ prefix: ["notes"] });
-      props.onClose();
-      toast(t("web.channel.promote.noteSaved", { title: made.title }));
-      router.navigate(noteHref(made.id));
-    });
   };
 
   return (

@@ -12,8 +12,7 @@ import {
 
 import { Icon } from "../../design/Icon";
 import { createAction, createForm } from "../../infra/action";
-import { api } from "../../infra/api";
-import { providerQuery, settingsQuery, useQueryClient } from "../../infra/query";
+import { mutateEndpoint, providerQuery, resourceTag, useQueryClient } from "../../infra/query";
 
 export interface ProviderVendorMeta {
   readonly adapter: ProviderConnectionAdapter;
@@ -267,9 +266,8 @@ export function createProviderDraft(initial: ProviderStatus) {
   const form = createForm<ProviderUpdate, ProviderStatus>({
     initialValues: editableProviderUpdate(initial),
     submit: async (values, abortSignal) => {
-      const saved = await api.provider.update(values, { signal: abortSignal });
+      const saved = await mutateEndpoint(client, "provider.update", values, { signal: abortSignal });
       accept(saved);
-      await client.invalidate({ key: settingsQuery().key });
       return saved;
     },
   });
@@ -290,7 +288,7 @@ export function createProviderDraft(initial: ProviderStatus) {
     reset: () => accept(base()),
     save: form.run,
     runAction: action.run,
-    invalidateSettings: () => client.invalidate({ key: settingsQuery().key }),
+    invalidateSettings: () => client.invalidateTags([resourceTag.settings()]),
   };
 }
 

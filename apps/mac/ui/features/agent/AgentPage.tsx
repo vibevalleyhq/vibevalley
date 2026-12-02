@@ -18,7 +18,7 @@ import { createAct } from "../../infra/act";
 import { useAgentProblems } from "../../infra/agents";
 import { api, reasonOf } from "../../infra/api";
 import { same } from "../../infra/base/same";
-import { agentsQuery, ready, useAgents, useQueryClient, useRuntimes } from "../../infra/query";
+import { agentsQuery, mutateEndpoint, ready, useAgents, useQueryClient, useRuntimes } from "../../infra/query";
 import { Link as A, useRouter, useSearch } from "../../infra/router";
 import { untrack } from "../../infra/solid";
 import { runsHref } from "../session";
@@ -128,9 +128,8 @@ function Creator(props: { saved?: Agent | undefined; start: Agent; all: readonly
     const d = draft();
     const body = { ...d, name: d.name.trim() || t("web.agent.unnamedAgent") };
     return saving.run(async () => {
-      const got = isNew ? await api.agent.create(body) : await api.agent.update(body);
+      const got = isNew ? await mutateEndpoint(client, "agent.create", body) : await mutateEndpoint(client, "agent.update", body);
       client.setData(agentsQuery(), (record) => (record ? { value: [...record.value.filter((a) => a.id !== got.id), got] } : undefined));
-      await client.invalidate({ prefix: ["agents"] });
       draft.set(got);
       if (isNew) router.navigate(`/agents/${encodeURIComponent(got.id)}`);
     });
@@ -138,8 +137,7 @@ function Creator(props: { saved?: Agent | undefined; start: Agent; all: readonly
 
   const remove = (id: string) =>
     removing.run(async () => {
-      await api.agent.delete({ id });
-      await client.invalidate({ prefix: ["agents"] });
+      await mutateEndpoint(client, "agent.delete", { id });
       router.navigate("/agents");
     });
 

@@ -14,7 +14,7 @@ import { mix } from "../../design/tone";
 import { createAct } from "../../infra/act";
 import { useWorkAgents } from "../../infra/agents";
 import { api, reasonOf } from "../../infra/api";
-import { type QueryResult, ready, useQueryClient } from "../../infra/query";
+import { mutateEndpoint, type QueryResult, ready, useQueryClient } from "../../infra/query";
 import { languageShares, number, percent } from "../../infra/repos";
 import { githubRepositoryName } from "../../infra/rich";
 import { createMemo, untrack } from "../../infra/solid";
@@ -347,12 +347,11 @@ export function NewRepoForm(props: { initialMode?: "local" | "new" | "github" | 
     await act.run(async () => {
       if (importing() === "local") {
         const trimmedName = name().trim();
-        const made = await api.repo.mount({
+        const made = await mutateEndpoint(client, "repo.mount", {
           path: localPath().trim(),
           ...(trimmedName ? { name: trimmedName } : {}),
           ...(initGit() ? { initGit: true } : {}),
         });
-        await client.invalidate({ prefix: ["repos"] });
         done(made);
         return;
       }
@@ -362,8 +361,7 @@ export function NewRepoForm(props: { initialMode?: "local" | "new" | "github" | 
         error.set(problem);
         return;
       }
-      const made = await api.repo.create(request);
-      await client.invalidate({ prefix: ["repos"] });
+      const made = await mutateEndpoint(client, "repo.create", request);
       done(made);
     });
   };

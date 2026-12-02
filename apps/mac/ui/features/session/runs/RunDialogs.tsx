@@ -10,10 +10,9 @@ import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { useWorkAgents } from "../../../infra/agents";
 import { api } from "../../../infra/api";
-import { ready, useQueryClient, useRuntimes } from "../../../infra/query";
+import { mutateEndpoint, ready, resourceTag, useQueryClient, useRuntimes } from "../../../infra/query";
 import { createEffect, createMemo } from "../../../infra/solid";
 import type { RunEntry } from "../runsView";
-import { allSessionsQuery } from "./presentation";
 
 export function RerunDialog(props: {
   open: boolean;
@@ -83,13 +82,17 @@ export function RerunDialog(props: {
     void submitting.run(async () => {
       const id = issueId();
       if (id !== undefined) {
-        await api.issue.status.update({
-          id,
-          status: "todo",
-          agent: rawId,
-          ...(guidance.length > 0 ? { text: guidance } : {}),
-        });
-        await client.invalidate(allSessionsQuery());
+        await mutateEndpoint(
+          client,
+          "issue.status.update",
+          {
+            id,
+            status: "todo",
+            agent: rawId,
+            ...(guidance.length > 0 ? { text: guidance } : {}),
+          },
+          { extraTags: [resourceTag.sessions()] },
+        );
         toast(t("web.session.hub.recovery.rerunStartedToast", { target: label }));
         props.onClose();
         props.onRerunDone();
@@ -105,9 +108,7 @@ export function RerunDialog(props: {
         ...(session.name ? { title: session.name } : {}),
       });
       const promptText = guidance || props.lastPrompt || t("web.session.hub.recovery.resumePrompt");
-      const deliverSessionPrompt = api.session.send;
-      await deliverSessionPrompt({ id: ws.id, text: promptText });
-      await client.invalidate(allSessionsQuery());
+      await mutateEndpoint(client, "session.send", { id: ws.id, text: promptText });
       toast(t("web.session.hub.recovery.rerunStartedToast", { target: label }));
       props.onClose();
       props.onRerunDone(ws.id);
@@ -177,9 +178,8 @@ export function CodeModeDialog(props: { open: boolean; sessionId: string; onClos
     const body = script().trim();
     if (!body || running.busy()) return;
     void running.run(async () => {
-      const res = await api.session.runCode({ id: props.sessionId, script: body });
+      const res = await mutateEndpoint(client, "session.runCode", { id: props.sessionId, script: body });
       result.set(res);
-      await client.invalidate(allSessionsQuery());
     });
   };
 

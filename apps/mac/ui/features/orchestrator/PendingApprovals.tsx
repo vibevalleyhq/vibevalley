@@ -11,13 +11,10 @@ import { Bubble } from "../../design/Tip";
 import { createAct } from "../../infra/act";
 import { api, reasonOf } from "../../infra/api";
 import { momentText, wallClockText } from "../../infra/base/format";
-import { defineQuery, retryRead, useQuery, useQueryClient } from "../../infra/query";
+import { defineEndpointQuery, resourceTag, retryRead, useQuery, useQueryClient } from "../../infra/query";
 
-const approvalsQuery = defineQuery({
-  key: (id: string) => ["session-approvals", id],
-  fetch: (id, context) => api.session.approval.list({ id }, context),
-  ...retryRead,
-});
+const approvalsEndpoint = defineEndpointQuery("session.approval.list", retryRead);
+const approvalsQuery = (id: string) => approvalsEndpoint({ id });
 
 export function PendingApprovals(props: { id: string }) {
   const client = useQueryClient();
@@ -31,7 +28,7 @@ export function PendingApprovals(props: { id: string }) {
       try {
         await api.session.approval.resolve({ id, taskId, toolCallId, approved });
       } finally {
-        await client.invalidate({ key: approvalsQuery(id).key });
+        await client.invalidateTags([resourceTag.sessionApprovals(id)]);
       }
     });
   };

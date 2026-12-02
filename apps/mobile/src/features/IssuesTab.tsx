@@ -18,7 +18,7 @@ import type { MobileLayout } from "../design/layout";
 import { RemoteAttachmentStrip } from "../design/RemoteAttachmentStrip";
 import { EmptyPanel, FieldInput, PillButton, SearchInput, SectionCard, SplitPane, StatusTag, TopBar, useTimeout, type TagTone } from "../design/ui";
 import { WidgetMarkdownText } from "../design/WidgetCard";
-import { createAct } from "../infra/act";
+import { createAction } from "../infra/action";
 import { createMobileIssueStatusIntents } from "../infra/intent";
 import { hapticImpact, hapticNotification, hapticSelection, type RemoteSession } from "../infra/session";
 
@@ -80,14 +80,14 @@ export function IssuesTab(props: {
   const searchQuery = signal("");
   const commentDrafts = signal<Readonly<Record<string, string>>>({});
   const actionError = signal<string | undefined>(undefined);
-  const act = createAct({
+  const act = createAction({
     isOffline: () => props.session.connectionState() !== "connected",
-    say: (msg) => {
+    onError: (msg) => {
       actionError.set(msg);
       hapticNotification("error");
     },
   });
-  const busy = act.busy;
+  const busy = act.pending;
   const statusIntents = createMobileIssueStatusIntents(() => props.session);
   const copiedIssueId = signal<string | undefined>(undefined);
   const resetCopied = useTimeout();
@@ -165,10 +165,10 @@ export function IssuesTab(props: {
   const submitReview = async (issueId: string, pass: boolean) => {
     if (untracked(busy)) return;
     actionError.set(undefined);
-    await act.run(async () => {
+    await act.run(async (abortSignal) => {
       const notes = (untracked(commentDrafts)[issueId] ?? "").trim();
       const payload = notes ? { id: issueId, pass, text: notes } : { id: issueId, pass };
-      await props.session.api.issue.review(payload);
+      await props.session.api.issue.review(payload, { signal: abortSignal });
       if (notes) setCommentDraft(issueId, "");
       hapticNotification(pass ? "success" : "warning");
     });
@@ -180,8 +180,11 @@ export function IssuesTab(props: {
     setCommentDraft(issueId, "");
     actionError.set(undefined);
     const sendKey = newSendKey();
-    const res = await act.attempt(() => props.session.api.issue.comment.create({ id: issueId, text, sendKey }));
-    if (res.kind === "accepted") {
+    const ok = await act.run(async (abortSignal) => {
+      await props.session.api.issue.comment.create({ id: issueId, text, sendKey }, { signal: abortSignal });
+      return true;
+    });
+    if (ok === true) {
       hapticImpact("light");
     } else if ((untracked(commentDrafts)[issueId] ?? "") === "") {
       setCommentDraft(issueId, text);

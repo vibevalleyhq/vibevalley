@@ -59,11 +59,15 @@ export interface EndpointMutation<O extends Op> {
   readonly reset: () => void;
 }
 
+export type EndpointQueryFactory<O extends Op> = [OpInput<O>] extends [undefined]
+  ? (input?: undefined) => QueryDescriptor<OpResult<O>>
+  : (input: OpInput<O>) => QueryDescriptor<OpResult<O>>;
+
 /** Defines a typed query bound to a generated protocol op, deriving its cache key and resource tags automatically. */
-export function defineEndpointQuery<O extends Op>(op: O, options?: EndpointQueryOptions<O>): (input: OpInput<O>) => QueryDescriptor<OpResult<O>> {
+export function defineEndpointQuery<O extends Op>(op: O, options?: EndpointQueryOptions<O>): EndpointQueryFactory<O> {
   const customKey = options?.key;
   const extraTags = options?.extraTags;
-  return defineQuery<OpInput<O>, OpResult<O>>({
+  const factory = defineQuery<OpInput<O>, OpResult<O>>({
     ...(options?.staleTime !== undefined ? { staleTime: options.staleTime } : {}),
     ...(options?.gcTime !== undefined ? { gcTime: options.gcTime } : {}),
     ...(options?.retry !== undefined ? { retry: options.retry } : {}),
@@ -76,16 +80,17 @@ export function defineEndpointQuery<O extends Op>(op: O, options?: EndpointQuery
     },
     fetch: (input, context) => callEndpoint(op, input, context),
   });
+  return factory;
 }
 
 const defaultEndpointQueries = new Map<Op, (input: never) => QueryDescriptor<unknown>>();
 
 /** Shared singleton query descriptor factory for `op`, preventing conflicting definitions across components. */
-export function endpointQuery<O extends Op>(op: O): (input: OpInput<O>) => QueryDescriptor<OpResult<O>> {
+export function endpointQuery<O extends Op>(op: O): EndpointQueryFactory<O> {
   const existing = defaultEndpointQueries.get(op);
   if (existing !== undefined) {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- keyed by Op in the map above
-    return existing as (input: OpInput<O>) => QueryDescriptor<OpResult<O>>;
+    return existing as EndpointQueryFactory<O>;
   }
   const created = defineEndpointQuery(op);
   defaultEndpointQueries.set(op, created);
@@ -94,7 +99,8 @@ export function endpointQuery<O extends Op>(op: O): (input: OpInput<O>) => Query
 
 /** Reactive query hook bound directly to a protocol op with automatic cache key and resource-tag wiring. */
 export function useEndpointQuery<O extends Op>(op: O, input: Accessor<OpInput<O>>, options?: UseEndpointQueryOptions): QueryResult<OpResult<O>> {
-  const factory = endpointQuery(op);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- endpointQuery(op) accepts OpInput<O>
+  const factory = endpointQuery(op) as (arg: OpInput<O>) => QueryDescriptor<OpResult<O>>;
   return useQuery(() => factory(input()), options);
 }
 

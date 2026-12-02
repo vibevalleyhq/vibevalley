@@ -2,7 +2,7 @@ import { type Agent, type AgentProblem, DEFAULT_ORCHESTRATOR, type RuntimeInfo }
 
 import { api } from "./api";
 import { createSettled } from "./base/dom";
-import { defineQuery, ready, retryRead, useAgents, useQuery, useRuntimes } from "./query";
+import { defineQuery, ready, resourceTag, retryRead, useAgents, useQuery, useRuntimes } from "./query";
 import { fixOf } from "./readiness";
 import { createMemo } from "./solid";
 
@@ -87,8 +87,9 @@ export function agentValidationSignature(agents: readonly Agent[], runtimes: rea
 }
 
 /** What the server says is wrong with each of these drafts (agent.validate), by id; empty until it answers. */
-const problemsQuery = defineQuery({
-  key: (input: { agents: readonly Agent[]; sig: string }) => ["agent-check", input.sig],
+const agentValidateQuery = defineQuery({
+  key: (input: { agents: readonly Agent[]; sig: string }) => ["agent.validate", input.sig],
+  tags: () => [resourceTag.agents()],
   fetch: (input, context) => (input.agents.length === 0 ? Promise.resolve([]) : api.agent.validate({ agents: [...input.agents] }, context)),
   staleTime: 30_000,
   ...retryRead,
@@ -102,23 +103,16 @@ export function useAgentProblems(agents: () => readonly Agent[]) {
   });
   const runtimes = useRuntimes();
   const sig = createMemo(() => agentValidationSignature(effective(), ready(runtimes, [])));
-  const got = useQuery(() => problemsQuery({ agents: effective(), sig: sig() }));
+  const got = useQuery(() => agentValidateQuery({ agents: effective(), sig: sig() }));
   return createMemo((): Record<string, AgentProblem[]> => Object.fromEntries(ready(got, []).map((c) => [c.id, c.problems])));
 }
-
-const workValidateQuery = defineQuery({
-  key: (input: { agents: readonly Agent[]; sig: string }) => ["agent-work-validate", input.sig],
-  fetch: (input, context) => (input.agents.length === 0 ? Promise.resolve([]) : api.agent.validate({ agents: [...input.agents] }, context)),
-  staleTime: 30_000,
-  ...retryRead,
-});
 
 /** Validated runtime & config readiness (from `agent.validate` + `runtime.list`) keyed by agent id for managed OAR workers. */
 export function useWorkAgentReadiness(enabled = true) {
   const agents = useManagedWorkAgents(enabled);
   const runtimes = useRuntimes();
   const sig = createMemo(() => agentValidationSignature(agents(), ready(runtimes, [])));
-  const got = useQuery(() => workValidateQuery({ agents: agents(), sig: sig() }));
+  const got = useQuery(() => agentValidateQuery({ agents: agents(), sig: sig() }));
 
   return createMemo((): Record<string, AgentReadinessSummary> => {
     const list = agents();

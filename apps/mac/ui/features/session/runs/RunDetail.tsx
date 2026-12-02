@@ -14,12 +14,12 @@ import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { api, background } from "../../../infra/api";
 import { spentText, formatTokens, singleLine } from "../../../infra/base/format";
-import { ready, useQueryClient, useRuntimes } from "../../../infra/query";
+import { mutateEndpoint, ready, resourceTag, useQueryClient, useRuntimes } from "../../../infra/query";
 import { createEffect, createMemo } from "../../../infra/solid";
 import { createSessionProjection } from "../events";
 import { isRecoverableRun, type RunEntry, runStatusOf, runTelemetryOf, supportsCodeMode, supportsManualCompaction } from "../runsView";
 import { TrajectoryLog } from "../Trajectory";
-import { allSessionsQuery, entryName, entryTiming, lastUserPromptOf, markWrongOf, type RunApprovals, statusMeta } from "./presentation";
+import { entryName, entryTiming, lastUserPromptOf, markWrongOf, type RunApprovals, statusMeta } from "./presentation";
 import { CodeModeDialog, RerunDialog } from "./RunDialogs";
 import { ContextSaturationMeter } from "./RunListRow";
 
@@ -71,8 +71,7 @@ export function RunDetail(props: {
   const compactContext = () => {
     if (compactAct.busy()) return;
     void compactAct.run(async () => {
-      const res = await api.session.compact({ id: props.entry.id });
-      await client.invalidate(allSessionsQuery());
+      const res = await mutateEndpoint(client, "session.compact", { id: props.entry.id });
       toast(res.compacted ? t("web.session.hub.compact.compacted") : (res.reason ?? t("web.session.hub.compact.skipped")));
     });
   };
@@ -122,10 +121,9 @@ export function RunDetail(props: {
           await api.issue.status.update({ id: issueId, status: "todo", text: t("web.session.hub.recovery.resumePrompt") });
         }
       } else {
-        const deliverSessionPrompt = api.session.send;
-        await deliverSessionPrompt({ id: worker.id, text: prompt });
+        await mutateEndpoint(client, "session.send", { id: worker.id, text: prompt });
       }
-      await client.invalidate(allSessionsQuery());
+      await client.invalidateTags([resourceTag.sessions()]);
       toast(t("web.session.hub.recovery.resumedToast"));
     });
   };

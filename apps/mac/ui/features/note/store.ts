@@ -27,7 +27,7 @@ import { noteId } from "@vibevalley/protocol/schema";
 import { api } from "../../infra/api";
 import { decodeBase64Utf8 } from "../../infra/attachment";
 import { followNotePresence, followSuggestions } from "../../infra/gateway";
-import { defineEndpointQuery, endpointQuery, mutateEndpoint, type QueryClient, resourceTag, useQueryClient } from "../../infra/query";
+import { endpointQuery, mutateEndpoint, type QueryClient, resourceTag, useQueryClient } from "../../infra/query";
 import { noteSuffixOf } from "./html";
 import { saveTextFile } from "./views/noteFiles";
 
@@ -264,17 +264,14 @@ export async function createTypedNote(
 }
 
 const noteDocEndpoint = endpointQuery("note.doc.view");
-const noteLinksEndpoint = endpointQuery("entity.link.list");
-const issueLinksEndpoint = defineEndpointQuery("entity.link.list", {
-  key: (req) => ["note-links", req.entityKind, req.entityId],
-});
+const entityLinksEndpoint = endpointQuery("entity.link.list");
 const noteBaseEndpoint = endpointQuery("note.base.view");
 
 export const noteDocQuery = (id: string) => noteDocEndpoint({ id: noteId(id) });
 
-export const noteLinksQuery = (id: string) => noteLinksEndpoint({ entityKind: "note", entityId: id });
+export const noteLinksQuery = (id: string) => entityLinksEndpoint({ entityKind: "note", entityId: id });
 
-export const issueLinksQuery = (id: string) => issueLinksEndpoint({ entityKind: "issue", entityId: id });
+export const issueLinksQuery = (id: string) => entityLinksEndpoint({ entityKind: "issue", entityId: id });
 
 interface NoteBaseQueryInput {
   readonly id: string;

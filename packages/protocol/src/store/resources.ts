@@ -12,12 +12,34 @@ export type ResourceTag =
   | { readonly kind: "library" }
   | { readonly kind: "agents" }
   | { readonly kind: "agent-templates" }
+  | { readonly kind: "skills" }
+  | { readonly kind: "memory"; readonly agent: string }
   | { readonly kind: "repos" }
+  | { readonly kind: "repo-languages"; readonly id: string }
+  | { readonly kind: "repo-activity"; readonly id: string }
+  | { readonly kind: "github" }
   | { readonly kind: "providers" }
   | { readonly kind: "provider-voices"; readonly connection: string }
   | { readonly kind: "settings" }
   | { readonly kind: "runtimes" }
-  | { readonly kind: "issue-diff"; readonly id: string };
+  | { readonly kind: "machines" }
+  | { readonly kind: "runtime-mcp" }
+  | { readonly kind: "runtime-mcp-servers"; readonly host: string }
+  | { readonly kind: "sessions" }
+  | { readonly kind: "session-events"; readonly id: string }
+  | { readonly kind: "session-approvals"; readonly id: string }
+  | { readonly kind: "issues" }
+  | { readonly kind: "issue-history" }
+  | { readonly kind: "issue-diffs" }
+  | { readonly kind: "issue-diff"; readonly id: string }
+  | { readonly kind: "issue-conversation"; readonly id: string }
+  | { readonly kind: "issue-timeline"; readonly id: string }
+  | { readonly kind: "issue-runs"; readonly id: string }
+  | { readonly kind: "issue-github"; readonly id: string }
+  | { readonly kind: "issue-digest" }
+  | { readonly kind: "issue-triage" }
+  | { readonly kind: "issue-retro" }
+  | { readonly kind: "voice-verify" };
 
 export type EndpointQueryKey = readonly (string | number | boolean | null)[];
 
@@ -43,12 +65,34 @@ export const resourceTag = {
   library: (): ResourceTag => ({ kind: "library" }),
   agents: (): ResourceTag => ({ kind: "agents" }),
   agentTemplates: (): ResourceTag => ({ kind: "agent-templates" }),
+  skills: (): ResourceTag => ({ kind: "skills" }),
+  memory: (agent: string): ResourceTag => ({ kind: "memory", agent }),
   repos: (): ResourceTag => ({ kind: "repos" }),
+  repoLanguages: (id: string): ResourceTag => ({ kind: "repo-languages", id }),
+  repoActivity: (id: string): ResourceTag => ({ kind: "repo-activity", id }),
+  github: (): ResourceTag => ({ kind: "github" }),
   providers: (): ResourceTag => ({ kind: "providers" }),
   providerVoices: (connection: string): ResourceTag => ({ kind: "provider-voices", connection }),
   settings: (): ResourceTag => ({ kind: "settings" }),
   runtimes: (): ResourceTag => ({ kind: "runtimes" }),
+  machines: (): ResourceTag => ({ kind: "machines" }),
+  runtimeMcp: (): ResourceTag => ({ kind: "runtime-mcp" }),
+  runtimeMcpServers: (host: string): ResourceTag => ({ kind: "runtime-mcp-servers", host }),
+  sessions: (): ResourceTag => ({ kind: "sessions" }),
+  sessionEvents: (id: string): ResourceTag => ({ kind: "session-events", id }),
+  sessionApprovals: (id: string): ResourceTag => ({ kind: "session-approvals", id }),
+  issues: (): ResourceTag => ({ kind: "issues" }),
+  issueHistory: (): ResourceTag => ({ kind: "issue-history" }),
+  issueDiffs: (): ResourceTag => ({ kind: "issue-diffs" }),
   issueDiff: (id: string): ResourceTag => ({ kind: "issue-diff", id }),
+  issueConversation: (id: string): ResourceTag => ({ kind: "issue-conversation", id }),
+  issueTimeline: (id: string): ResourceTag => ({ kind: "issue-timeline", id }),
+  issueRuns: (id: string): ResourceTag => ({ kind: "issue-runs", id }),
+  issueGithub: (id: string): ResourceTag => ({ kind: "issue-github", id }),
+  issueDigest: (): ResourceTag => ({ kind: "issue-digest" }),
+  issueTriage: (): ResourceTag => ({ kind: "issue-triage" }),
+  issueRetro: (): ResourceTag => ({ kind: "issue-retro" }),
+  voiceVerify: (): ResourceTag => ({ kind: "voice-verify" }),
 } as const;
 
 /** Canonical string key for a typed `ResourceTag`, used for O(1) invalidation matching without prefix collisions. */
@@ -58,10 +102,22 @@ export function resourceTagKey(tag: ResourceTag): string {
     case "library":
     case "agents":
     case "agent-templates":
+    case "skills":
     case "repos":
+    case "github":
     case "providers":
     case "settings":
     case "runtimes":
+    case "machines":
+    case "runtime-mcp":
+    case "sessions":
+    case "issues":
+    case "issue-history":
+    case "issue-diffs":
+    case "issue-digest":
+    case "issue-triage":
+    case "issue-retro":
+    case "voice-verify":
       return tag.kind;
     case "note":
     case "note-doc":
@@ -69,12 +125,24 @@ export function resourceTagKey(tag: ResourceTag): string {
     case "note-suggestions":
     case "note-history":
     case "note-files":
+    case "repo-languages":
+    case "repo-activity":
+    case "session-events":
+    case "session-approvals":
     case "issue-diff":
+    case "issue-conversation":
+    case "issue-timeline":
+    case "issue-runs":
+    case "issue-github":
       return `${tag.kind}:${tag.id}`;
     case "note-links":
       return `${tag.kind}:${tag.entityKind}:${tag.entityId}`;
+    case "memory":
+      return `${tag.kind}:${tag.agent}`;
     case "provider-voices":
       return `${tag.kind}:${tag.connection}`;
+    case "runtime-mcp-servers":
+      return `${tag.kind}:${tag.host}`;
   }
 }
 
@@ -156,13 +224,36 @@ const READ_TAGS: ReadTagTable = {
   "note.file.get": (input) => [resourceTag.noteFiles(input.id)],
   "library.item.list": () => [resourceTag.library()],
   "agent.list": () => [resourceTag.agents()],
+  "agent.validate": () => [resourceTag.agents()],
   "agent.template.list": () => [resourceTag.agentTemplates()],
+  "skill.list": () => [resourceTag.skills()],
+  "memory.list": (input) => [resourceTag.memory(input.agent)],
+  "memory.recall": (input) => [resourceTag.memory(input.agent)],
   "repo.list": () => [resourceTag.repos()],
+  "repo.language.list": (input) => [resourceTag.repoLanguages(input.id)],
+  "repo.activity.get": (input) => [resourceTag.repoActivity(input.id)],
+  "github.get": () => [resourceTag.github()],
   "provider.get": () => [resourceTag.providers()],
   "provider.voice.list": (input) => [resourceTag.providerVoices(input.connection)],
   "setting.get": () => [resourceTag.settings()],
   "runtime.list": () => [resourceTag.runtimes()],
-  "issue.diff.get": (input) => [resourceTag.issueDiff(input.id)],
+  "machine.list": () => [resourceTag.machines()],
+  "runtime.mcp.list": () => [resourceTag.runtimeMcp()],
+  "runtime.mcpServer.list": (input) => [resourceTag.runtimeMcp(), resourceTag.runtimeMcpServers(input.host)],
+  "session.list": () => [resourceTag.sessions()],
+  "session.event.list": (input) => [resourceTag.sessionEvents(input.id)],
+  "session.approval.list": (input) => [resourceTag.sessionApprovals(input.id ?? "")],
+  "issue.list": () => [resourceTag.issues()],
+  "issue.history.list": () => [resourceTag.issues(), resourceTag.issueHistory()],
+  "issue.diff.get": (input) => [resourceTag.issues(), resourceTag.issueDiffs(), resourceTag.issueDiff(input.id)],
+  "issue.conversation.get": (input) => [resourceTag.issues(), resourceTag.issueConversation(input.id)],
+  "issue.timeline.get": (input) => [resourceTag.issues(), resourceTag.issueTimeline(input.id)],
+  "issue.run.list": (input) => [resourceTag.issues(), resourceTag.issueRuns(input.id)],
+  "issue.github.list": (input) => [resourceTag.issues(), resourceTag.issueGithub(input.id)],
+  "issue.digest.get": () => [resourceTag.issueDigest()],
+  "issue.triage.list": () => [resourceTag.issueTriage()],
+  "issue.retro.get": () => [resourceTag.issueRetro()],
+  "voice.moss.verify": () => [resourceTag.voiceVerify()],
 };
 
 const WRITE_TAGS: WriteTagTable = {
@@ -212,7 +303,39 @@ const WRITE_TAGS: WriteTagTable = {
   "note.history.fork": (_input, result) => [resourceTag.notes(), ...(result !== undefined ? [resourceTag.note(result.id)] : [])],
   "entity.link.upsert": (input) => [resourceTag.noteLinks(input.source.kind, input.source.id), resourceTag.noteLinks(input.target.kind, input.target.id)],
   "entity.link.delete": (input) => [resourceTag.noteLinks(input.source.kind, input.source.id), resourceTag.noteLinks(input.target.kind, input.target.id)],
-  "issue.create": (input) => (input.bodyNoteId !== undefined ? [resourceTag.note(input.bodyNoteId), resourceTag.notes()] : []),
+  "issue.create": (input) => [
+    resourceTag.issues(),
+    resourceTag.issueHistory(),
+    resourceTag.issueDigest(),
+    resourceTag.issueTriage(),
+    ...(input.bodyNoteId !== undefined ? [resourceTag.note(input.bodyNoteId), resourceTag.notes()] : []),
+  ],
+  "issue.update": (input) => [
+    resourceTag.issues(),
+    resourceTag.issueHistory(),
+    resourceTag.issueDigest(),
+    resourceTag.issueTriage(),
+    resourceTag.issueTimeline(input.id),
+  ],
+  "issue.status.update": (input) => [
+    resourceTag.issues(),
+    resourceTag.issueHistory(),
+    resourceTag.issueDigest(),
+    resourceTag.issueTriage(),
+    resourceTag.issueTimeline(input.id),
+  ],
+  "issue.review": (input) => [resourceTag.issues(), resourceTag.issueHistory(), resourceTag.issueTimeline(input.id)],
+  "issue.delete": (input) => [
+    resourceTag.issues(),
+    resourceTag.issueHistory(),
+    resourceTag.issueDigest(),
+    resourceTag.issueTriage(),
+    resourceTag.issueTimeline(input.id),
+  ],
+  "issue.comment.create": (input) => [resourceTag.issueConversation(input.id), resourceTag.issueTimeline(input.id)],
+  "issue.triage.suggest": () => [resourceTag.issueDigest(), resourceTag.issueTriage()],
+  "issue.triage.confirm": () => [resourceTag.issueDigest(), resourceTag.issueTriage(), resourceTag.issues()],
+  "issue.triage.dismiss": () => [resourceTag.issueDigest(), resourceTag.issueTriage()],
   "library.item.add": () => [resourceTag.library()],
   "library.item.delete": () => [resourceTag.library()],
   "agent.create": () => [resourceTag.agents()],
@@ -223,16 +346,32 @@ const WRITE_TAGS: WriteTagTable = {
   "agent.template.update": () => [resourceTag.agents()],
   "agent.template.add": () => [resourceTag.agentTemplates()],
   "agent.template.delete": () => [resourceTag.agentTemplates()],
+  "skill.create": () => [resourceTag.skills(), resourceTag.agents()],
+  "skill.update": () => [resourceTag.skills(), resourceTag.agents()],
+  "skill.delete": () => [resourceTag.skills(), resourceTag.agents()],
+  "memory.create": (input) => [resourceTag.memory(input.agent)],
+  "memory.delete": (input) => [resourceTag.memory(input.agent)],
   "repo.create": () => [resourceTag.repos()],
   "repo.mount": () => [resourceTag.repos()],
   "repo.unmount": () => [resourceTag.repos()],
-  "provider.update": () => [resourceTag.providers()],
-  "provider.verify": () => [resourceTag.providers()],
+  "github.refresh": () => [resourceTag.github()],
+  "provider.update": () => [resourceTag.providers(), resourceTag.settings()],
+  "provider.verify": () => [resourceTag.providers(), resourceTag.settings()],
   "setting.update": () => [resourceTag.settings()],
   "runtime.refresh": () => [resourceTag.runtimes()],
   "runtime.setting.update": () => [resourceTag.runtimes()],
-  "runtime.mcp.install": () => [resourceTag.runtimes()],
-  "runtime.mcp.uninstall": () => [resourceTag.runtimes()],
+  "runtime.mcp.install": () => [resourceTag.runtimes(), resourceTag.runtimeMcp()],
+  "runtime.mcp.uninstall": () => [resourceTag.runtimes(), resourceTag.runtimeMcp()],
+  "runtime.mcpServer.save": (input) => [resourceTag.runtimeMcp(), resourceTag.runtimeMcpServers(input.host)],
+  "runtime.mcpServer.toggle": (input) => [resourceTag.runtimeMcp(), resourceTag.runtimeMcpServers(input.host)],
+  "runtime.mcpServer.remove": (input) => [resourceTag.runtimeMcp(), resourceTag.runtimeMcpServers(input.host)],
+  "session.stop": () => [resourceTag.sessions()],
+  "session.openWorkspace": () => [resourceTag.sessions()],
+  "session.closeWorkspace": () => [resourceTag.sessions()],
+  "session.send": () => [resourceTag.sessions()],
+  "session.compact": () => [resourceTag.sessions()],
+  "session.runCode": () => [resourceTag.sessions()],
+  "session.approval.resolve": (input) => [resourceTag.sessionApprovals(input.id)],
 };
 
 /** Resource tags read by a protocol query op for automatic tag-based cache invalidation. */

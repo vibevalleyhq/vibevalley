@@ -17,19 +17,16 @@ import { Banner, Empty, Quiet } from "../../design/layout";
 import { Segmented } from "../../design/Segmented";
 import { CountPill, Tag, type TagTone } from "../../design/Tag";
 import { toast } from "../../design/toasts";
-import { api, reasonOf } from "../../infra/api";
+import { reasonOf } from "../../infra/api";
 import { useBoardSlice } from "../../infra/frame";
-import { defineQuery, ready, retryRead, useAgents, useQuery, useQueryClient } from "../../infra/query";
+import { defineEndpointQuery, ready, resourceTag, retryRead, useAgents, useQuery, useQueryClient } from "../../infra/query";
 import { Link as A } from "../../infra/router";
 import { createEffect } from "../../infra/solid";
 import { KpiCard } from "./Kpi";
 import { formatRetroMarkdown, retroDurationText, retroRateText, retroWindowLabel } from "./retroMarkdown";
 
-const issueRetroQuery = defineQuery({
-  key: (window: RetroWindow) => ["issue-retro", window],
-  fetch: (window, context) => api.issue.retro.get({ window }, context),
-  ...retryRead,
-});
+const issueRetroEndpoint = defineEndpointQuery("issue.retro.get", retryRead);
+const issueRetroQuery = (window: RetroWindow) => issueRetroEndpoint({ window });
 
 const STATUS_TAG_TONE: Readonly<Record<IssueStatusTone, TagTone>> = {
   leaf: "ok",
@@ -157,7 +154,7 @@ export function RetroView() {
     const seq = board()?.seq;
     if (seq === undefined) return;
     if (lastBoardSeq !== undefined && lastBoardSeq !== seq) {
-      void queryClient.invalidate({ prefix: ["issue-retro"] });
+      void queryClient.invalidateTags([resourceTag.issueRetro()]);
     }
     lastBoardSeq = seq;
   });

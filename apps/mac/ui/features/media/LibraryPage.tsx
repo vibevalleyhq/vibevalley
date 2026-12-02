@@ -17,7 +17,7 @@ import { importLocalAttachment, localPathFromUri } from "../../infra/attachmentF
 import { useBoardSlice, useCollabSlice, useOpsSlice, useSessionsSlice } from "../../infra/frame";
 import { currentHost } from "../../infra/host";
 import { libraryQuery } from "../../infra/libraryQuery";
-import { ready, useAgents, useQuery, useQueryClient, useRepos } from "../../infra/query";
+import { mutateEndpoint, ready, useAgents, useQuery, useQueryClient, useRepos } from "../../infra/query";
 import { useRouter, useSearchParams } from "../../infra/router";
 import { createMemo } from "../../infra/solid";
 import {
@@ -35,7 +35,7 @@ import {
 import { prefsNow } from "../../infra/state/prefs";
 import { reportIgnored } from "../../infra/uiLogger";
 import { useVdpNode } from "../../infra/vdpProbe";
-import { createTypedNote, InstallAppletModal, noteHref, noteTypeIcon, noteTypeLabel, uploadNoteOrMediaEntries, useInstalledApplets, useNotes } from "../note";
+import { InstallAppletModal, noteHref, noteTypeIcon, noteTypeLabel, uploadNoteOrMediaEntries, useInstalledApplets, useNotes } from "../note";
 import { Inspector } from "./Inspector";
 import {
   buildCategoryFilterOptions,
@@ -309,8 +309,7 @@ export function LibraryPage() {
   const createQuickNote = (noteType: NoteType) => {
     if (act.busy()) return;
     void act.run(async () => {
-      const made = await createTypedNote(noteType, noteTypeLabel(noteType));
-      void queries.invalidate({ prefix: ["notes"] });
+      const made = await mutateEndpoint(queries, "note.create", { title: noteTypeLabel(noteType), noteType }, { awaitInvalidation: false });
       router.navigate(noteHref(made.id));
     });
   };
@@ -630,9 +629,8 @@ export function LibraryPage() {
                     onTogglePin={(id) => handleTogglePin(`note:${id}`)}
                     onDelete={(n) => {
                       void act.run(async () => {
-                        await api.note.delete({ id: n.id });
+                        await mutateEndpoint(queries, "note.delete", { id: n.id }, { awaitInvalidation: false });
                         toast(t("web.note.page.deleted", { title: n.title }));
-                        void queries.invalidate({ prefix: ["notes"] });
                       });
                     }}
                     installedApplets={installedMap()}

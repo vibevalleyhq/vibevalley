@@ -3,23 +3,21 @@ import { type Issue, type IssueHistory, DEFAULT_ORCHESTRATOR, type Session } fro
 
 import { api } from "../../../infra/api";
 import { useBoardSlice, useSessionsSlice } from "../../../infra/frame";
-import { defineQuery, retryRead, useQueryClient, ready, useQuery, useAgents } from "../../../infra/query";
+import { defineEndpointQuery, defineQuery, ready, resourceTag, retryRead, useAgents, useQuery, useQueryClient } from "../../../infra/query";
 import { createEffect, createMemo, deep } from "../../../infra/solid";
 import { boardRows, historyKey } from "./cards";
 
 /** Every issue with its real sessions: the frame's issues as the frame has them, the history (issue.history.list) for the sessions that left and, with `older`, the issues the frame no longer keeps (rows.ts). */
-const historyQuery = defineQuery({
-  key: () => ["issues", "history"],
-  fetch: (_: void, context) => api.issue.history.list(context),
-  ...retryRead,
-});
+const historyQuery = defineEndpointQuery("issue.history.list", retryRead);
 const timelineQuery = defineQuery({
-  key: (a: { id: string; state: string; rounds: number; findings: number }) => ["issues", "timeline", a.id, a.state, a.rounds, a.findings],
+  key: (a: { id: string; state: string; rounds: number; findings: number }) => ["issue.timeline.get", a.id, a.state, a.rounds, a.findings],
+  tags: (a) => [resourceTag.issues(), resourceTag.issueTimeline(a.id)],
   fetch: (a, context) => api.issue.timeline.get({ id: a.id }, context),
   ...retryRead,
 });
 const runsQuery = defineQuery({
-  key: (a: { id: string; version: string }) => ["issues", "runs", a.id, a.version],
+  key: (a: { id: string; version: string }) => ["issue.run.list", a.id, a.version],
+  tags: (a) => [resourceTag.issues(), resourceTag.issueRuns(a.id)],
   fetch: (a, context) => api.issue.run.list({ id: a.id }, context),
   ...retryRead,
 });
@@ -31,7 +29,7 @@ export function useIssueHistory(older: () => boolean) {
   // Read again only when what it adds can have changed: a move or an edit is the board slice's alone.
   createEffect(
     () => historyKey(board(), sessionsSlice()?.sessions),
-    () => void queries.invalidate({ prefix: ["issues", "history"] }),
+    () => void queries.invalidateTags([resourceTag.issueHistory()]),
     { defer: true },
   );
   // An issue's changes follow its helper's work, which the board slice's issues show.
@@ -40,7 +38,7 @@ export function useIssueHistory(older: () => boolean) {
       const issues = board()?.issues;
       return issues ? deep(issues) : undefined;
     },
-    () => void queries.invalidate({ prefix: ["issues", "changes"] }),
+    () => void queries.invalidateTags([resourceTag.issueDiffs()]),
     { defer: true },
   );
   const history = useQuery(historyQuery);

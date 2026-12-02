@@ -1,10 +1,11 @@
 import type { Issue } from "@vibevalley/protocol";
 
 import { api } from "../../../infra/api";
-import { defineQuery, retryRead, useQuery } from "../../../infra/query";
+import { defineQuery, resourceTag, retryRead, useQuery } from "../../../infra/query";
 
 const githubQuery = defineQuery({
-  key: (a: { id: string; delivered: string }) => ["issues", "github", a.id, a.delivered],
+  key: (a: { id: string; delivered: string }) => ["issue.github.list", a.id, a.delivered],
+  tags: (a) => [resourceTag.issues(), resourceTag.issueGithub(a.id)],
   fetch: (a, context) => api.issue.github.list({ id: a.id }, context),
   ...retryRead,
 });

@@ -2,12 +2,13 @@ import type { SessionEventPage } from "@vibevalley/protocol";
 
 import { api } from "../../infra/api";
 import { subscribeLive } from "../../infra/frame";
-import { defineQuery, retryRead, useQueryClient, type QueryClient } from "../../infra/query";
+import { defineQuery, resourceTag, retryRead, useQueryClient, type QueryClient } from "../../infra/query";
 import { type Accessor, createEffect, createSignal } from "../../infra/solid";
 import { emptyProjectionState, SessionLogs, type SessionProjectionState } from "./runs";
 
 const eventQuery = defineQuery({
-  key: (a: { id: string; read: number }) => ["session-events", a.id, a.read],
+  key: (a: { id: string; read: number }) => ["session.event.list", a.id, a.read],
+  tags: (a) => [resourceTag.sessionEvents(a.id)],
   fetch: (a, context): Promise<SessionEventPage> => api.session.event.list({ id: a.id }, context),
   gcTime: 0,
   ...retryRead,

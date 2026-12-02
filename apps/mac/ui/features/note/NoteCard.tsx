@@ -6,18 +6,13 @@ import { noteId } from "@vibevalley/protocol/schema";
 
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
-import { defineEndpointQuery, retryRead, useQuery } from "../../infra/query";
+import { defineEndpointQuery, endpointQuery, retryRead, useQuery } from "../../infra/query";
 import { Link as A, useRouter } from "../../infra/router";
 
 const fresh = 5_000;
 
-const noteQuery = defineEndpointQuery("note.get", {
-  key: (input) => ["notes", "one", input.id],
-});
-const notesQuery = defineEndpointQuery("note.list", {
-  key: (q) => ["notes", "list", q.channel ?? null, q.issue ?? null, q.noteType ?? null, q.parentId ?? null],
-  ...retryRead,
-});
+const noteQuery = endpointQuery("note.get");
+const notesQuery = defineEndpointQuery("note.list", retryRead);
 export const useNote = (id: () => string) => useQuery(() => noteQuery({ id: noteId(id()) }), { interval: () => fresh });
 export const useNotes = (q: () => NoteListRequest) => useQuery(() => notesQuery(q()), { interval: () => fresh });
 
