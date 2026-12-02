@@ -4,37 +4,30 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 use vibevalley_kit::http::{Client, SseEvent};
 
-use crate::ai::providers::{build_http_client, drive_sse_events, post_sse_with_retry};
+use crate::ai::providers::{ProviderBase, drive_sse_events, impl_model_client};
 use crate::ai::retry::RetryPolicy;
 use crate::ai::stream::CancelToken;
-use crate::ai::types::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, ResponseFormat, Role, ToolCall, Usage};
+use crate::ai::types::{ChatRequest, Completion, Delta, FinishReason, Message, ResponseFormat, Role, ToolCall, Usage};
 use crate::{BrainError, Result};
-use vibevalley_oar::BoxFuture;
 
 pub struct GeminiClient {
-    pub base_url: String,
-    pub key: Arc<dyn Fn() -> Option<String> + Send + Sync>,
-    pub retry: RetryPolicy,
-    client: Client,
+    base: ProviderBase,
 }
 
 impl GeminiClient {
     pub fn new(base_url: impl Into<String>, key: Arc<dyn Fn() -> Option<String> + Send + Sync>) -> Self {
         Self {
-            base_url: base_url.into().trim_end_matches('/').to_string(),
-            key,
-            retry: RetryPolicy::default(),
-            client: build_http_client(),
+            base: ProviderBase::new(base_url, key),
         }
     }
 
     pub(crate) fn with_http_client(mut self, client: Client) -> Self {
-        self.client = client;
+        self.base.client = client;
         self
     }
 
     pub fn with_retry(mut self, policy: RetryPolicy) -> Self {
-        self.retry = policy;
+        self.base.retry = policy;
         self
     }
 
@@ -44,20 +37,19 @@ impl GeminiClient {
         cancel: &CancelToken,
         on: &mut (dyn FnMut(Delta) + Send),
     ) -> Result<Completion> {
-        if cancel.is_cancelled() {
-            return Err(BrainError::Cancelled);
-        }
-        let key = (self.key)().filter(|k| !k.trim().is_empty()).ok_or(BrainError::NoKey)?;
+        let key = self.base.resolve_key(cancel)?;
         let model = request.model.strip_prefix("models/").unwrap_or(&request.model);
-        let url = format!("{}/models/{model}:streamGenerateContent?alt=sse", self.base_url.trim_end_matches('/'));
+        let url = format!("{}/models/{model}:streamGenerateContent?alt=sse", self.base.base_url);
         let body = gemini_request_body(request);
         let headers = [("x-goog-api-key", key.as_str())];
-        let response = post_sse_with_retry(&self.client, self.retry, cancel, &url, &headers, &body).await?;
+        let response = self.base.post_sse(cancel, &url, &headers, &body).await?;
         let mut fold = GeminiSseFold::default();
         drive_sse_events(response, cancel, |ev| fold.push_event(ev, on)).await?;
         Ok(fold.finish(on))
     }
 }
+
+impl_model_client!(GeminiClient);
 
 pub fn gemini_request_body(request: &ChatRequest) -> Value {
     let mut call_names: HashMap<String, String> = HashMap::new();
@@ -312,20 +304,5 @@ impl GeminiSseFold {
             finish,
             usage: self.usage,
         }
-    }
-}
-
-impl ModelClient for GeminiClient {
-    fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> BoxFuture<'a, Result<Completion>> {
-        Box::pin(async move { self.complete_cancellable_async(request, &CancelToken::never(), on).await })
-    }
-
-    fn complete_cancellable<'a>(
-        &'a self,
-        request: &'a ChatRequest,
-        cancel: &'a CancelToken,
-        on: &'a mut (dyn FnMut(Delta) + Send),
-    ) -> BoxFuture<'a, Result<Completion>> {
-        Box::pin(self.complete_cancellable_async(request, cancel, on))
     }
 }

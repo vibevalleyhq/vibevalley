@@ -3,13 +3,12 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use vibevalley_kit::http::Client;
 
+use crate::Result;
 use crate::ai::models::{Price, register_dynamic_price};
-use crate::ai::providers::{build_http_client, drive_sse_events, post_sse_with_retry};
+use crate::ai::providers::{ProviderBase, drive_sse_events, impl_model_client};
 use crate::ai::retry::RetryPolicy;
 use crate::ai::stream::{CancelToken, SseFold};
-use crate::ai::types::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient};
-use crate::{BrainError, Result};
-use vibevalley_oar::BoxFuture;
+use crate::ai::types::{ChatRequest, Completion, Delta, FinishReason, Message};
 
 const MAX_BUILTIN_WEB_SEARCH_ROUNDS: usize = 2;
 
@@ -29,31 +28,25 @@ pub enum OpenAiDialect {
 }
 
 pub struct OpenAiCompatClient {
-    pub base_url: String,
+    pub(crate) base: ProviderBase,
     pub dialect: OpenAiDialect,
-    pub key: Arc<dyn Fn() -> Option<String> + Send + Sync>,
-    pub retry: RetryPolicy,
-    client: Client,
 }
 
 impl OpenAiCompatClient {
     pub fn new(base_url: impl Into<String>, dialect: OpenAiDialect, key: Arc<dyn Fn() -> Option<String> + Send + Sync>) -> Self {
         Self {
-            base_url: base_url.into().trim_end_matches('/').to_string(),
+            base: ProviderBase::new(base_url, key),
             dialect,
-            key,
-            retry: RetryPolicy::default(),
-            client: build_http_client(),
         }
     }
 
     pub(crate) fn with_http_client(mut self, client: Client) -> Self {
-        self.client = client;
+        self.base.client = client;
         self
     }
 
     pub fn with_retry(mut self, policy: RetryPolicy) -> Self {
-        self.retry = policy;
+        self.base.retry = policy;
         self
     }
 
@@ -67,13 +60,53 @@ impl OpenAiCompatClient {
         cancel: &CancelToken,
         on: &mut (dyn FnMut(Delta) + Send),
     ) -> Result<Completion> {
-        if cancel.is_cancelled() {
-            return Err(BrainError::Cancelled);
+        let key = self.base.resolve_key(cancel)?;
+        let url = format!("{}/chat/completions", self.base.base_url);
+        let auth = format!("Bearer {key}");
+        let mut headers = vec![("Authorization", auth.as_str())];
+        if self.dialect == OpenAiDialect::OpenRouter {
+            headers.push(("HTTP-Referer", "https://vibevalley.dev"));
+            headers.push(("X-Title", "VibeValley"));
         }
-        let key = (self.key)().filter(|k| !k.trim().is_empty()).ok_or(BrainError::NoKey)?;
-        complete_openai_request(&self.client, self.retry, self.dialect, &self.base_url, &key, request, cancel, on).await
+
+        let mut working = request.clone();
+        let mut total_usage = crate::ai::types::Usage::default();
+        let mut builtin_rounds = 0usize;
+
+        loop {
+            let body = compat_request_body(self.dialect, &working);
+            let response = self.base.post_sse(cancel, &url, &headers, &body).await?;
+            let mut fold = SseFold::new();
+            drive_sse_events(response, cancel, |ev| fold.push_event(&ev, on)).await?;
+            let mut completion = fold.finish();
+            total_usage.add(completion.usage);
+
+            let all_builtin_web_search = self.dialect == OpenAiDialect::Kimi
+                && working.web_search
+                && matches!(completion.finish, FinishReason::ToolCalls)
+                && !completion.message.tool_calls.is_empty()
+                && completion.message.tool_calls.iter().all(|c| c.name == "$web_search");
+
+            if all_builtin_web_search && builtin_rounds < MAX_BUILTIN_WEB_SEARCH_ROUNDS {
+                builtin_rounds += 1;
+                let assistant_msg = completion.message.clone();
+                let tool_echoes: Vec<Message> = assistant_msg
+                    .tool_calls
+                    .iter()
+                    .map(|call| Message::tool(call.id.clone(), call.arguments.clone()))
+                    .collect();
+                working.messages.push(assistant_msg);
+                working.messages.extend(tool_echoes);
+                continue;
+            }
+
+            completion.usage = total_usage;
+            return Ok(completion);
+        }
     }
 }
+
+impl_model_client!(OpenAiCompatClient);
 
 pub fn sync_openrouter_pricing(list: &Value) {
     let Some(items) = list.get("data").and_then(Value::as_array) else {
@@ -181,74 +214,4 @@ pub fn compat_request_body(dialect: OpenAiDialect, request: &ChatRequest) -> Val
         body["temperature"] = json!(temperature);
     }
     body
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn complete_openai_request(
-    client: &Client,
-    retry: RetryPolicy,
-    dialect: OpenAiDialect,
-    base_url: &str,
-    key: &str,
-    request: &ChatRequest,
-    cancel: &CancelToken,
-    on: &mut (dyn FnMut(Delta) + Send),
-) -> Result<Completion> {
-    let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
-    let auth = format!("Bearer {key}");
-    let mut headers = vec![("Authorization", auth.as_str())];
-    if dialect == OpenAiDialect::OpenRouter {
-        headers.push(("HTTP-Referer", "https://vibevalley.dev"));
-        headers.push(("X-Title", "VibeValley"));
-    }
-
-    let mut working = request.clone();
-    let mut total_usage = crate::ai::types::Usage::default();
-    let mut builtin_rounds = 0usize;
-
-    loop {
-        let body = compat_request_body(dialect, &working);
-        let response = post_sse_with_retry(client, retry, cancel, &url, &headers, &body).await?;
-        let mut fold = SseFold::new();
-        drive_sse_events(response, cancel, |ev| fold.push_event(&ev, on)).await?;
-        let mut completion = fold.finish();
-        total_usage.add(completion.usage);
-
-        let all_builtin_web_search = dialect == OpenAiDialect::Kimi
-            && working.web_search
-            && matches!(completion.finish, FinishReason::ToolCalls)
-            && !completion.message.tool_calls.is_empty()
-            && completion.message.tool_calls.iter().all(|c| c.name == "$web_search");
-
-        if all_builtin_web_search && builtin_rounds < MAX_BUILTIN_WEB_SEARCH_ROUNDS {
-            builtin_rounds += 1;
-            let assistant_msg = completion.message.clone();
-            let tool_echoes: Vec<Message> = assistant_msg
-                .tool_calls
-                .iter()
-                .map(|call| Message::tool(call.id.clone(), call.arguments.clone()))
-                .collect();
-            working.messages.push(assistant_msg);
-            working.messages.extend(tool_echoes);
-            continue;
-        }
-
-        completion.usage = total_usage;
-        return Ok(completion);
-    }
-}
-
-impl ModelClient for OpenAiCompatClient {
-    fn complete<'a>(&'a self, request: &'a ChatRequest, on: &'a mut (dyn FnMut(Delta) + Send)) -> BoxFuture<'a, Result<Completion>> {
-        Box::pin(async move { self.complete_cancellable_async(request, &CancelToken::never(), on).await })
-    }
-
-    fn complete_cancellable<'a>(
-        &'a self,
-        request: &'a ChatRequest,
-        cancel: &'a CancelToken,
-        on: &'a mut (dyn FnMut(Delta) + Send),
-    ) -> BoxFuture<'a, Result<Completion>> {
-        Box::pin(self.complete_cancellable_async(request, cancel, on))
-    }
 }

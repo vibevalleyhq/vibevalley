@@ -1,19 +1,17 @@
 use std::net::IpAddr;
-use std::num::NonZeroUsize;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
-use vibevalley_kit::sync::Mutex;
 
 use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
 use crate::ai::CancelToken;
-use vibevalley_kit::cache::TtlCache;
-use vibevalley_kit::core::time::system_clock;
-use vibevalley_kit::net::outbound::{Fetch, PublicDownload, Request, is_forbidden_ip, public_https, read_max_until};
+use vibevalley_kit::cache::{Cache, store as cache_store};
+use vibevalley_kit::http::{Client, HttpError};
+use vibevalley_kit::net::outbound::{PublicDownload, is_forbidden_ip, public_https};
 use vibevalley_oar::BoxFuture;
 
 const FETCH_CACHE_CAPACITY: usize = 128;
@@ -75,8 +73,8 @@ pub struct WebFetchDetails {
 
 #[derive(Clone)]
 pub struct WebFetchTool {
-    cache: Arc<Mutex<TtlCache<String, FetchedDocument>>>,
-    custom_fetcher: Option<Arc<dyn Fetch>>,
+    cache: Cache<String, FetchedDocument>,
+    custom_client: Option<Client>,
 }
 
 impl Default for WebFetchTool {
@@ -88,23 +86,15 @@ impl Default for WebFetchTool {
 impl WebFetchTool {
     pub fn new() -> Self {
         Self {
-            cache: Arc::new(Mutex::new(TtlCache::new(
-                NonZeroUsize::new(FETCH_CACHE_CAPACITY).expect("non-zero cache capacity"),
-                FETCH_CACHE_TTL,
-                system_clock(),
-            ))),
-            custom_fetcher: None,
+            cache: cache_store(FETCH_CACHE_CAPACITY, FETCH_CACHE_TTL),
+            custom_client: None,
         }
     }
 
-    pub fn with_custom_fetcher(fetcher: Arc<dyn Fetch>) -> Self {
+    pub fn with_http_client(client: Client) -> Self {
         Self {
-            cache: Arc::new(Mutex::new(TtlCache::new(
-                NonZeroUsize::new(FETCH_CACHE_CAPACITY).expect("non-zero cache capacity"),
-                FETCH_CACHE_TTL,
-                system_clock(),
-            ))),
-            custom_fetcher: Some(fetcher),
+            cache: cache_store(FETCH_CACHE_CAPACITY, FETCH_CACHE_TTL),
+            custom_client: Some(client),
         }
     }
 
@@ -123,11 +113,11 @@ impl WebFetchTool {
         }
         let limit = max_chars.clamp(MIN_MAX_CHARS, MAX_MAX_CHARS);
         let cache_key = url.trim().to_string();
-        if let Some(cached) = self.cache.lock().get(&cache_key).cloned() {
+        if let Some(cached) = self.cache.get(&cache_key) {
             return Ok((truncate_document(cached, limit), true));
         }
 
-        let (final_url, media_type, bytes) = match &self.custom_fetcher {
+        let (final_url, media_type, bytes) = match &self.custom_client {
             None => {
                 let parsed = Url::parse(cache_key.as_str()).map_err(|_| "URL rejected by SSRF guard: invalid URL".to_string())?;
                 if !public_https(&parsed) {
@@ -142,33 +132,31 @@ impl WebFetchTool {
                 };
                 (download.url.to_string(), download.media_type, download.bytes)
             }
-            Some(fetcher) => {
+            Some(client) => {
                 validate_custom_url(&cache_key)?;
-                let tok = cancel.token().cloned().unwrap_or_default();
-                let resp = fetcher
-                    .clone()
-                    .fetch_async(
-                        Request {
-                            method: "GET",
-                            url: cache_key.clone(),
-                            headers: vec![("accept".into(), "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8".into())],
-                            body: None,
-                            timeout: FETCH_TIMEOUT,
-                        },
-                        tok.clone(),
-                    )
+                let resp = client
+                    .get(&cache_key)
+                    .header("accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8")
+                    .timeout(FETCH_TIMEOUT)
+                    .cancel(cancel.token())
+                    .send()
                     .await
-                    .map_err(|e| format!("fetch failed: {e}"))?;
-                if resp.status >= 400 {
-                    return Err(format!("fetch failed: unexpected http status {}", resp.status));
+                    .map_err(|e| match e {
+                        HttpError::Cancelled => "aborted by the user".to_string(),
+                        other => format!("fetch failed: {other}"),
+                    })?;
+                if resp.status() >= 400 {
+                    return Err(format!("fetch failed: unexpected http status {}", resp.status()));
                 }
-                let media_type = resp.media_type();
-                let mut body = resp.body;
-                let cancel_flag = cancel.clone();
-                let bytes = vibevalley_kit::task::spawn_blocking(move || read_max_until(&mut *body, MAX_FETCH_BYTES, || cancel_flag.is_cancelled()))
-                    .await
-                    .map_err(|e| format!("fetch join failed: {e}"))?
-                    .map_err(|e| format!("fetch read failed: {e}"))?;
+                let media_type = resp
+                    .header("content-type")
+                    .and_then(|v| v.split(';').next())
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .unwrap_or_default();
+                let bytes = resp.bytes_bounded(MAX_FETCH_BYTES).await.map_err(|e| match e {
+                    HttpError::Cancelled => "aborted by the user".to_string(),
+                    other => format!("fetch read failed: {other}"),
+                })?;
                 (cache_key.clone(), media_type, bytes)
             }
         };
@@ -185,7 +173,7 @@ impl WebFetchTool {
             }
         };
 
-        self.cache.lock().insert(cache_key, doc.clone());
+        self.cache.put(cache_key, doc.clone());
         Ok((truncate_document(doc, limit), false))
     }
 }

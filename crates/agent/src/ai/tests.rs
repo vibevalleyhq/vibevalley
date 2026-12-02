@@ -62,11 +62,11 @@ async fn retry_policy_retries_429_with_retry_after_header_and_succeeds() {
     });
     let (addr, _guard) = spawn_mock(app).await;
 
-    let client = OpenAiClient::new(format!("http://{addr}"), || Some("sk-test".into())).with_retry(RetryPolicy {
-        max_retries: 2,
-        initial_backoff: Duration::from_millis(10),
-        max_backoff: Duration::from_secs(2),
-    });
+    let client = OpenAiClient::new(format!("http://{addr}"), || Some("sk-test".into())).with_retry(RetryPolicy::new(
+        2,
+        Duration::from_millis(10),
+        Duration::from_secs(2),
+    ));
     let req = ChatRequest {
         model: DEFAULT_MODEL.into(),
         messages: vec![Message::user("ping")],
@@ -144,11 +144,11 @@ async fn cancel_aborts_retry_backoff_immediately() {
     });
     let (addr, _guard) = spawn_mock(app).await;
 
-    let client = OpenAiClient::new(format!("http://{addr}"), || Some("sk-test".into())).with_retry(RetryPolicy {
-        max_retries: 3,
-        initial_backoff: Duration::from_secs(10),
-        max_backoff: Duration::from_secs(10),
-    });
+    let client = OpenAiClient::new(format!("http://{addr}"), || Some("sk-test".into())).with_retry(RetryPolicy::new(
+        3,
+        Duration::from_secs(10),
+        Duration::from_secs(10),
+    ));
     let req = ChatRequest {
         model: DEFAULT_MODEL.into(),
         messages: vec![Message::user("hi")],
@@ -359,11 +359,8 @@ async fn complete_cancellable_async_honors_long_retry_after_on_virtual_clock() {
 
     let wall = std::time::Instant::now();
     let t0 = tokio::time::Instant::now();
-    let client = OpenAiClient::new(format!("http://{addr}"), || Some("sk-test".into())).with_retry(RetryPolicy {
-        max_retries: 2,
-        initial_backoff: Duration::from_secs(1),
-        max_backoff: Duration::from_secs(10),
-    });
+    let client =
+        OpenAiClient::new(format!("http://{addr}"), || Some("sk-test".into())).with_retry(RetryPolicy::new(2, Duration::from_secs(1), Duration::from_secs(10)));
     let req = ChatRequest {
         model: DEFAULT_MODEL.into(),
         messages: vec![Message::user("ping")],
