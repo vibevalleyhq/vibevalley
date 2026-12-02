@@ -10,10 +10,9 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-use crate::core::Secret;
+use crate::core::IntoBearer;
 use crate::net::{WsCloseFrame, WsFrame, install_default_tls};
-use crate::process::IntoCancelToken;
-use crate::sync::CancellationToken;
+use crate::sync::{CancellationToken, IntoCancelToken};
 
 type InnerSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -124,38 +123,12 @@ pub struct WsConnectBuilder {
 }
 
 impl WsConnectBuilder {
-    /// Attaches an `Authorization: Bearer <token>` header when `token` is non-empty.
-    pub fn bearer(mut self, token: &str) -> Self {
-        if !token.is_empty() {
-            self.headers.push(("Authorization".into(), format!("Bearer {token}")));
+    /// Attaches an `Authorization: Bearer <token>` header when `token` is non-empty after trimming.
+    pub fn bearer(mut self, token: impl IntoBearer) -> Self {
+        if let Some(tok) = token.as_bearer() {
+            self.headers.push(("Authorization".into(), format!("Bearer {tok}")));
         }
         self
-    }
-
-    /// Attaches an `Authorization: Bearer <token>` header when `token` is `Some` and non-empty.
-    pub fn bearer_opt(self, token: Option<&str>) -> Self {
-        match token {
-            Some(tok) => self.bearer(tok),
-            None => self,
-        }
-    }
-
-    /// Attaches an `Authorization: Bearer <token>` header when `token` is non-empty.
-    pub fn bearer_token(self, token: &Secret) -> Self {
-        self.bearer(token.expose())
-    }
-
-    /// Attaches an `Authorization: Bearer <token>` header from a trimmed [`Secret`] when non-empty.
-    pub fn bearer_secret(self, secret: &Secret) -> Self {
-        self.bearer(secret.expose().trim())
-    }
-
-    /// Attaches an `Authorization: Bearer <token>` header when `token` is `Some` and non-empty.
-    pub fn bearer_token_opt(self, token: Option<&Secret>) -> Self {
-        match token {
-            Some(tok) => self.bearer_token(tok),
-            None => self,
-        }
     }
 
     /// Attaches an arbitrary HTTP handshake header.
@@ -172,7 +145,7 @@ impl WsConnectBuilder {
 
     /// Cancels the handshake when `token` is triggered.
     pub fn cancel(mut self, token: impl IntoCancelToken) -> Self {
-        self.cancel = Some(token.into_cancel_token());
+        self.cancel = token.into_cancel_token();
         self
     }
 
@@ -424,7 +397,7 @@ mod tests {
         });
 
         let client = connect(format!("ws://{addr}"))
-            .bearer_token(&Secret::new("tok"))
+            .bearer(crate::core::Secret::new("tok"))
             .header("X-Client", "test")
             .timeout(Duration::from_secs(5))
             .connect()

@@ -20,7 +20,7 @@ fn sibling_tmp_path(target: &Path) -> io::Result<PathBuf> {
     Ok(parent.join(tmp_name))
 }
 
-async fn write_atomic_with_mode(path: &Path, bytes: &[u8], owner_only: bool) -> io::Result<()> {
+pub(crate) async fn write_atomic_with_mode(path: &Path, bytes: &[u8], owner_only: bool) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         tokio::fs::create_dir_all(parent).await?;
     }
@@ -54,18 +54,7 @@ async fn write_atomic_with_mode(path: &Path, bytes: &[u8], owner_only: bool) -> 
     Ok(())
 }
 
-/// Atomically writes `bytes` to `path` via a unique sibling `.{filename}.{pid}.{counter}.tmp`
-/// file (`sync_all` + `rename`), creating parent directories if needed and cleaning up on failure.
-pub async fn write_atomic(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
-    write_atomic_with_mode(path.as_ref(), bytes.as_ref(), false).await
-}
-
-/// Atomically writes `bytes` to `path` with `0o600` owner-only permissions on Unix (for secret files).
-pub async fn write_atomic_private(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
-    write_atomic_with_mode(path.as_ref(), bytes.as_ref(), true).await
-}
-
-fn write_atomic_sync_with_mode(path: &Path, bytes: &[u8], owner_only: bool) -> io::Result<()> {
+pub(crate) fn write_atomic_sync_with_mode(path: &Path, bytes: &[u8], owner_only: bool) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
@@ -104,14 +93,43 @@ fn write_atomic_sync_with_mode(path: &Path, bytes: &[u8], owner_only: bool) -> i
     Ok(())
 }
 
-/// Synchronous counterpart to [`write_atomic`] for CLI / bootstrap boundaries outside async handlers.
-pub fn write_atomic_sync(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
-    write_atomic_sync_with_mode(path.as_ref(), bytes.as_ref(), false)
+/// Atomically writes `bytes` to `path` via a unique sibling `.{filename}.{pid}.{counter}.tmp`
+/// file (`sync_all` + `rename`), creating parent directories if needed and cleaning up on failure.
+pub async fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    write_atomic_with_mode(path.as_ref(), bytes.as_ref(), false).await
 }
 
-/// Synchronous counterpart to [`write_atomic_private`] enforcing `0o600` owner-only permissions on Unix.
-pub fn write_atomic_private_sync(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
-    write_atomic_sync_with_mode(path.as_ref(), bytes.as_ref(), true)
+/// Fluent builder for crash-safe atomic file writes with optional `0o600` owner-only permissions
+/// and synchronous/JSON terminals.
+#[derive(Debug, Clone)]
+pub struct WriteFile {
+    pub(crate) path: PathBuf,
+    pub(crate) owner_only: bool,
+}
+
+impl WriteFile {
+    pub fn new(path: impl AsRef<Path>) -> Self {
+        Self {
+            path: path.as_ref().to_path_buf(),
+            owner_only: false,
+        }
+    }
+
+    /// Enforces `0o600` owner-only permissions on Unix (for secret/credential files).
+    pub fn private(mut self) -> Self {
+        self.owner_only = true;
+        self
+    }
+
+    /// Atomically writes `bytes` asynchronously.
+    pub async fn bytes(self, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+        write_atomic_with_mode(&self.path, bytes.as_ref(), self.owner_only).await
+    }
+
+    /// Atomically writes `bytes` synchronously (for CLI / bootstrap boundaries outside async handlers).
+    pub fn bytes_sync(self, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+        write_atomic_sync_with_mode(&self.path, bytes.as_ref(), self.owner_only)
+    }
 }
 
 #[cfg(test)]
@@ -119,14 +137,14 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn write_atomic_and_sync_replace_target_without_leaving_tmp_siblings() {
+    async fn write_and_write_file_replace_target_without_leaving_tmp_siblings() {
         let dir = tempfile::tempdir().unwrap();
         let nested = dir.path().join("sub/config.json");
 
-        write_atomic(&nested, br#"{"v":1}"#).await.unwrap();
+        write(&nested, br#"{"v":1}"#).await.unwrap();
         assert_eq!(tokio::fs::read_to_string(&nested).await.unwrap(), r#"{"v":1}"#);
 
-        write_atomic_private(&nested, br#"{"v":2}"#).await.unwrap();
+        WriteFile::new(&nested).private().bytes(br#"{"v":2}"#).await.unwrap();
         assert_eq!(tokio::fs::read_to_string(&nested).await.unwrap(), r#"{"v":2}"#);
         #[cfg(unix)]
         {
@@ -136,14 +154,14 @@ mod tests {
         }
 
         let sync_target = dir.path().join("sub/sync.txt");
-        write_atomic_sync(&sync_target, b"hello atomic").unwrap();
+        WriteFile::new(&sync_target).bytes_sync(b"hello atomic").unwrap();
         assert_eq!(std::fs::read_to_string(&sync_target).unwrap(), "hello atomic");
 
         // Failing rename (target is an existing directory) cleans up sibling .tmp file.
         let as_dir = dir.path().join("sub/existing_dir");
         std::fs::create_dir_all(&as_dir).unwrap();
-        assert!(write_atomic(&as_dir, b"nope").await.is_err());
-        assert!(write_atomic_sync(&as_dir, b"nope").is_err());
+        assert!(write(&as_dir, b"nope").await.is_err());
+        assert!(WriteFile::new(&as_dir).bytes_sync(b"nope").is_err());
 
         let leftovers: Vec<_> = std::fs::read_dir(dir.path().join("sub"))
             .unwrap()

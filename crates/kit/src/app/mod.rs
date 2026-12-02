@@ -6,4 +6,4 @@ mod supervisor;
 
 pub use builder::{Application, ApplicationBuilder};
 pub use lifecycle::{BoxFuture, Lifecycle, ServiceProvider, ShutdownPhase};
-pub use supervisor::{ManagedService, ServiceState, ServiceStatus, ServiceSupervisor, ShutdownReport};
+pub use supervisor::{FnService, ManagedService, ServiceState, ServiceStatus, ServiceSupervisor, ShutdownReport, service};

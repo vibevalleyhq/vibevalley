@@ -5,9 +5,8 @@ use tokio::sync::{broadcast, mpsc};
 use tracing::Instrument as _;
 
 use crate::cache::IntoCapacity;
-use crate::process::IntoCancelToken;
 use crate::schedule::ScheduledHandle;
-use crate::sync::CancellationToken;
+use crate::sync::{CancellationToken, IntoCancelToken};
 use crate::task::TaskGroup;
 
 /// Outcome of receiving from a [`Broadcaster`] subscription with structured lag logging.
@@ -16,48 +15,6 @@ pub enum RecvOutcome<T> {
     Item(T),
     Lagged(u64),
     Closed,
-}
-
-/// Runs a managed broadcast receive loop in-place with `biased` cancellation,
-/// structured `tracing::warn!` on `RecvError::Lagged` (invoking `on_lagged`), and
-/// clean exit on cancellation, `Closed`, or when `on_lagged` / `on_item` returns `false`.
-pub async fn run_subscribe_loop<T, L, LFut, F, Fut>(
-    channel_name: &'static str,
-    mut rx: broadcast::Receiver<T>,
-    cancel: CancellationToken,
-    mut on_lagged: L,
-    mut on_item: F,
-) where
-    T: Clone + Send + 'static,
-    L: FnMut(u64) -> LFut,
-    LFut: Future<Output = bool>,
-    F: FnMut(T) -> Fut,
-    Fut: Future<Output = bool>,
-{
-    loop {
-        let recv_res = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return,
-            res = rx.recv() => res,
-        };
-        if cancel.is_cancelled() {
-            return;
-        }
-        match recv_res {
-            Ok(item) => {
-                if !on_item(item).await {
-                    return;
-                }
-            }
-            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                tracing::warn!(channel = channel_name, skipped, "kit.broadcast subscriber lagged");
-                if !on_lagged(skipped).await {
-                    return;
-                }
-            }
-            Err(broadcast::error::RecvError::Closed) => return,
-        }
-    }
 }
 
 /// Bridges a `broadcast::Receiver<T>` into a bounded `mpsc::Receiver<T>` with
@@ -74,75 +31,24 @@ where
         tokio::select! {
             biased;
             () = tx.closed() => {}
-            () = run_subscribe_loop(
-                channel_name,
-                rx,
-                cancel,
-                |_| std::future::ready(true),
-                move |item| {
-                    let keep_going = match tx_send.try_send(item) {
-                        Ok(()) => true,
-                        Err(mpsc::error::TrySendError::Full(_)) => {
-                            tracing::warn!(channel = channel_name, capacity = cap, "kit.broadcast bridge full; disconnecting slow consumer");
-                            false
-                        }
-                        Err(mpsc::error::TrySendError::Closed(_)) => false,
-                    };
-                    std::future::ready(keep_going)
-                },
-            ) => {}
+            () = subscribe(channel_name, rx)
+                .cancel(cancel)
+                .run_sync(move |item| match tx_send.try_send(item) {
+                    Ok(()) => true,
+                    Err(mpsc::error::TrySendError::Full(_)) => {
+                        tracing::warn!(channel = channel_name, capacity = cap, "kit.broadcast bridge full; disconnecting slow consumer");
+                        false
+                    }
+                    Err(mpsc::error::TrySendError::Closed(_)) => false,
+                }) => {}
         }
     });
     out
 }
 
-/// Spawns a managed broadcast subscriber loop onto `task_group` with `biased` cancellation,
-/// structured `tracing::warn!` on `RecvError::Lagged`, and clean exit on `Closed` or when
-/// `handler` returns `false`.
-pub fn subscribe_loop<T, F, Fut>(task_group: &TaskGroup, channel_name: &'static str, rx: broadcast::Receiver<T>, handler: F) -> ScheduledHandle
-where
-    T: Clone + Send + 'static,
-    F: FnMut(T) -> Fut + Send + 'static,
-    Fut: Future<Output = bool> + Send + 'static,
-{
-    subscribe_loop_resync(task_group, channel_name, rx, || async { true }, handler)
-}
-
-/// Spawns a managed broadcast subscriber loop onto `task_group` that runs `resync` once at
-/// startup and again whenever `RecvError::Lagged` occurs, stopping cleanly on cancellation,
-/// `Closed`, or when `resync` or `handler` returns `false`.
-pub fn subscribe_loop_resync<T, R, RFut, F, Fut>(
-    task_group: &TaskGroup,
-    channel_name: &'static str,
-    rx: broadcast::Receiver<T>,
-    mut resync: R,
-    handler: F,
-) -> ScheduledHandle
-where
-    T: Clone + Send + 'static,
-    R: FnMut() -> RFut + Send + 'static,
-    RFut: Future<Output = bool> + Send + 'static,
-    F: FnMut(T) -> Fut + Send + 'static,
-    Fut: Future<Output = bool> + Send + 'static,
-{
-    let cancel = task_group.child_token();
-    let task_cancel = cancel.clone();
-    let span = tracing::debug_span!("kit.broadcast.subscribe", channel = channel_name);
-    let handle = task_group.spawn_named(
-        channel_name,
-        async move {
-            if task_cancel.is_cancelled() || !resync().await {
-                return;
-            }
-            run_subscribe_loop(channel_name, rx, task_cancel, |_skipped| resync(), handler).await;
-        }
-        .instrument(span),
-    );
-    ScheduledHandle::from_parts(cancel, handle)
-}
-
-type LagFuture<'a> = Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
-type LagHandler<'a> = Box<dyn FnMut(u64) -> LagFuture<'a> + Send + 'a>;
+type BoolFuture<'a> = Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+type StartHandler<'a> = Box<dyn FnOnce() -> BoolFuture<'a> + Send + 'a>;
+type LagHandler<'a> = Box<dyn FnMut(u64) -> BoolFuture<'a> + Send + 'a>;
 
 fn any_cancelled(tokens: &[CancellationToken]) -> bool {
     tokens.iter().any(CancellationToken::is_cancelled)
@@ -198,21 +104,23 @@ async fn wait_any_cancelled(tokens: &[CancellationToken]) {
 /// Fluent subscriber builder returned by [`subscribe`].
 ///
 /// Supports zero, one, or multiple cancellation tokens (`.cancel(...)` / `.cancel_any(...)`),
-/// optional lag callbacks (`.on_lag(...)` / `.on_lag_sync(...)`, defaulting to warn-and-continue),
-/// and both sync (`.run_sync`) and async (`.run` / `.spawn_on`) item handlers.
+/// optional startup hooks (`.on_start(...)`), optional lag callbacks (`.on_lag(...)` / `.on_lag_sync(...)`,
+/// defaulting to warn-and-continue), and both sync (`.run_sync`) and async (`.run` / `.spawn_on`) item handlers.
 pub struct SubscribeLoop<'a, T: Clone + Send + 'static> {
     channel: &'static str,
     rx: broadcast::Receiver<T>,
     cancels: Vec<CancellationToken>,
+    on_start: Option<StartHandler<'a>>,
     on_lag: Option<LagHandler<'a>>,
 }
 
 /// Starts configuring a fluent broadcast subscriber loop for `rx`.
-pub fn subscribe<T: Clone + Send + 'static>(channel: &'static str, rx: broadcast::Receiver<T>) -> SubscribeLoop<'static, T> {
+pub fn subscribe<'a, T: Clone + Send + 'static>(channel: &'static str, rx: broadcast::Receiver<T>) -> SubscribeLoop<'a, T> {
     SubscribeLoop {
         channel,
         rx,
         cancels: Vec::new(),
+        on_start: None,
         on_lag: None,
     }
 }
@@ -220,7 +128,9 @@ pub fn subscribe<T: Clone + Send + 'static>(channel: &'static str, rx: broadcast
 impl<'a, T: Clone + Send + 'static> SubscribeLoop<'a, T> {
     /// Attaches a cancellation token (chainable to wait on multiple tokens).
     pub fn cancel(mut self, token: impl IntoCancelToken) -> Self {
-        self.cancels.push(token.into_cancel_token());
+        if let Some(tok) = token.into_cancel_token() {
+            self.cancels.push(tok);
+        }
         self
     }
 
@@ -230,28 +140,30 @@ impl<'a, T: Clone + Send + 'static> SubscribeLoop<'a, T> {
         self
     }
 
+    /// Registers an async startup hook invoked once before polling `rx`; returning `false` exits immediately.
+    pub fn on_start<F, Fut>(mut self, f: F) -> Self
+    where
+        F: FnOnce() -> Fut + Send + 'a,
+        Fut: Future<Output = bool> + Send + 'a,
+    {
+        self.on_start = Some(Box::new(move || Box::pin(f())));
+        self
+    }
+
     /// Registers a synchronous lag callback returning `true` to continue or `false` to stop.
-    pub fn on_lag_sync<'b>(self, mut f: impl FnMut(u64) -> bool + Send + 'b) -> SubscribeLoop<'b, T> {
-        SubscribeLoop {
-            channel: self.channel,
-            rx: self.rx,
-            cancels: self.cancels,
-            on_lag: Some(Box::new(move |skipped| Box::pin(std::future::ready(f(skipped))))),
-        }
+    pub fn on_lag_sync(mut self, mut f: impl FnMut(u64) -> bool + Send + 'a) -> Self {
+        self.on_lag = Some(Box::new(move |skipped| Box::pin(std::future::ready(f(skipped)))));
+        self
     }
 
     /// Registers an async lag callback returning `true` to continue or `false` to stop.
-    pub fn on_lag<'b, F, Fut>(self, mut f: F) -> SubscribeLoop<'b, T>
+    pub fn on_lag<F, Fut>(mut self, mut f: F) -> Self
     where
-        F: FnMut(u64) -> Fut + Send + 'b,
-        Fut: Future<Output = bool> + Send + 'b,
+        F: FnMut(u64) -> Fut + Send + 'a,
+        Fut: Future<Output = bool> + Send + 'a,
     {
-        SubscribeLoop {
-            channel: self.channel,
-            rx: self.rx,
-            cancels: self.cancels,
-            on_lag: Some(Box::new(move |skipped| Box::pin(f(skipped)))),
-        }
+        self.on_lag = Some(Box::new(move |skipped| Box::pin(f(skipped))));
+        self
     }
 
     /// Runs the subscriber loop in-place with an async handler returning `true` to continue.
@@ -260,6 +172,20 @@ impl<'a, T: Clone + Send + 'static> SubscribeLoop<'a, T> {
         F: FnMut(T) -> Fut,
         Fut: Future<Output = bool>,
     {
+        if let Some(on_start) = self.on_start.take() {
+            if any_cancelled(&self.cancels) {
+                return;
+            }
+            let keep_going = tokio::select! {
+                biased;
+                () = wait_any_cancelled(&self.cancels) => return,
+                res = on_start() => res,
+            };
+            if !keep_going {
+                return;
+            }
+        }
+
         loop {
             if any_cancelled(&self.cancels) {
                 return;
@@ -346,7 +272,7 @@ impl<T: Clone + Send + 'static> Broadcaster<T> {
         F: FnMut(T) -> Fut + Send + 'static,
         Fut: Future<Output = bool> + Send + 'static,
     {
-        subscribe_loop(task_group, channel_name, self.subscribe(), handler)
+        subscribe(channel_name, self.subscribe()).spawn_on(task_group, handler)
     }
 
     /// Awaits the next broadcast frame, emitting a structured `tracing::warn!` if the receiver lagged.
@@ -392,7 +318,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn subscribe_loop_resync_handles_boot_lag_and_stop() {
+    async fn subscribe_on_start_and_on_lag_handles_boot_lag_and_stop() {
         let tasks = TaskGroup::new();
         let hub = Broadcaster::<u32>::new(NonZeroUsize::new(2).unwrap());
         let rx = hub.subscribe();
@@ -406,22 +332,24 @@ mod tests {
         let seen = Arc::new(AtomicUsize::new(0));
         let done = Arc::new(Notify::new());
 
-        let r_cnt = resyncs.clone();
+        let r_start = resyncs.clone();
+        let r_lag = resyncs.clone();
         let s_cnt = seen.clone();
         let done_tx = done.clone();
 
-        let sub = subscribe_loop_resync(
-            &tasks,
-            "demo.resync",
-            rx,
-            move || {
-                let r_cnt = r_cnt.clone();
+        let sub = subscribe("demo.resync", rx)
+            .on_start(move || async move {
+                r_start.fetch_add(1, Ordering::SeqCst);
+                true
+            })
+            .on_lag(move |_skipped| {
+                let r_lag = r_lag.clone();
                 async move {
-                    r_cnt.fetch_add(1, Ordering::SeqCst);
+                    r_lag.fetch_add(1, Ordering::SeqCst);
                     true
                 }
-            },
-            move |val| {
+            })
+            .spawn_on(&tasks, move |val| {
                 let s_cnt = s_cnt.clone();
                 let done_tx = done_tx.clone();
                 async move {
@@ -431,8 +359,7 @@ mod tests {
                     }
                     true
                 }
-            },
-        );
+            });
 
         done.notified().await;
         sub.stop().await;

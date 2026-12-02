@@ -2,4 +2,5 @@
 
 mod runner;
 
-pub use runner::{CommandBuilder, IntoCancelToken, ProcessError, ProcessOutput, command};
+pub use crate::sync::IntoCancelToken;
+pub use runner::{CommandBuilder, ProcessError, ProcessOutput, command};
