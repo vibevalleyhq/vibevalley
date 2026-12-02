@@ -89,25 +89,19 @@ fn classify_meta(id: &str, meta: Option<&SessionStateMeta>, orchestrator_ids: &[
     DebugTrajectoryKind::WorkspaceChat
 }
 
-pub(crate) fn extract_session_meta(issues: &[Issue], sessions: &[Session], id: &str) -> Option<SessionStateMeta> {
-    let session = sessions.iter().find(|s| s.id == id);
-    let exec_issue = issues.iter().find(|i| i.executions().any(|e| e.session() == id));
-    if session.is_none() && exec_issue.is_none() {
-        return None;
-    }
-    let linked_issue = vibevalley_protocol::session_issue(issues, id).or(exec_issue);
+fn session_state_meta(session: Option<&Session>, linked_issue: Option<(i64, &str)>, exec_issue: Option<(i64, &str)>) -> SessionStateMeta {
     let title = if let Some(s) = session {
-        if let Some(issue) = linked_issue {
-            Some(format!("#{} {}", issue.number, issue.title))
+        if let Some((num, t)) = linked_issue {
+            Some(format!("#{num} {t}"))
         } else if !s.name.trim().is_empty() {
             Some(s.name.clone())
         } else {
-            None
+            exec_issue.map(|(num, t)| format!("#{num} {t}"))
         }
     } else {
-        linked_issue.map(|i| format!("#{} {}", i.number, i.title))
+        linked_issue.or(exec_issue).map(|(num, t)| format!("#{num} {t}"))
     };
-    Some(SessionStateMeta {
+    SessionStateMeta {
         exists: session.is_some(),
         is_orchestrator: session.is_some_and(|s| s.is_orchestrator() || s.controller == SessionController::Daemon),
         is_issue_session: session.is_some_and(|s| s.is_board_worker() || linked_issue.is_some()),
@@ -117,7 +111,22 @@ pub(crate) fn extract_session_meta(issues: &[Issue], sessions: &[Session], id: &
         updated_at: session.map(|s| s.last_run.as_ref().map_or(s.hired_at, |r| r.at.max(s.hired_at))).unwrap_or(0),
         title,
         subagents: session.and_then(|s| s.subagents.clone()),
-    })
+    }
+}
+
+pub(crate) fn extract_session_meta(issues: &[Issue], sessions: &[Session], id: &str) -> Option<SessionStateMeta> {
+    let session = sessions.iter().find(|s| s.id == id);
+    let exec_issue = issues
+        .iter()
+        .find(|i| i.executions().any(|e| e.session() == id))
+        .map(|i| (i.number, i.title.as_str()));
+    if session.is_none() && exec_issue.is_none() {
+        return None;
+    }
+    let linked_issue = vibevalley_protocol::session_issue(issues, id)
+        .map(|i| (i.number, i.title.as_str()))
+        .or(exec_issue);
+    Some(session_state_meta(session, linked_issue, exec_issue))
 }
 
 pub(crate) fn extract_trajectory_index(issues: &[Issue], sessions: &[Session]) -> StateTrajectoryIndex {
@@ -135,44 +144,15 @@ pub(crate) fn extract_trajectory_index(issues: &[Issue], sessions: &[Session]) -
     for s in sessions {
         index.known_ids.insert(s.id.clone());
         let linked_exec = exec_issue.get(s.id.as_str()).copied();
-        let issue_id = vibevalley_protocol::session_issue_id(issues, &s.id);
-        let title = if let Some(issue_id) = issue_id
-            && let Some((num, t)) = issue_by_id.get(issue_id).copied()
-        {
-            Some(format!("#{num} {t}"))
-        } else if !s.name.trim().is_empty() {
-            Some(s.name.clone())
-        } else {
-            linked_exec.map(|(num, t)| format!("#{num} {t}"))
-        };
-        index.sessions.insert(
-            s.id.clone(),
-            SessionStateMeta {
-                exists: true,
-                is_orchestrator: s.is_orchestrator() || s.controller == SessionController::Daemon,
-                is_issue_session: s.is_board_worker() || issue_id.is_some(),
-                in_issue_history: linked_exec.is_some(),
-                runtime: Some(s.runtime.clone()),
-                status: Some(phase_status_str(&s.phase)),
-                updated_at: s.last_run.as_ref().map_or(s.hired_at, |r| r.at.max(s.hired_at)),
-                title,
-                subagents: s.subagents.clone(),
-            },
-        );
+        let linked_issue = vibevalley_protocol::session_issue_id(issues, &s.id).and_then(|id| issue_by_id.get(id).copied());
+        index.sessions.insert(s.id.clone(), session_state_meta(Some(s), linked_issue, linked_exec));
     }
 
-    for (sid, (num, t)) in exec_issue {
-        index.sessions.entry(sid.to_string()).or_insert_with(|| SessionStateMeta {
-            exists: false,
-            is_orchestrator: false,
-            is_issue_session: false,
-            in_issue_history: true,
-            runtime: None,
-            status: None,
-            updated_at: 0,
-            title: Some(format!("#{num} {t}")),
-            subagents: None,
-        });
+    for (sid, issue_ref) in exec_issue {
+        index
+            .sessions
+            .entry(sid.to_string())
+            .or_insert_with(|| session_state_meta(None, None, Some(issue_ref)));
     }
 
     index
@@ -297,28 +277,18 @@ fn push_unique_error(errors: &mut Vec<String>, msg: String) {
     }
 }
 
-fn detect_redacted_text_silent_errors(clean: &str, out: &mut Vec<String>) {
-    if clean.is_empty() {
-        return;
-    }
-    if contains_step_type_17(clean) {
-        push_unique_error(out, "step_type=17 error step detected".into());
-    }
-    let bytes = clean.as_bytes();
-    for marker in SILENT_ERROR_MARKERS {
-        if contains_ascii_ci(bytes, marker.as_bytes()) {
-            let (snippet, _) = clip_utf8(clean, 160);
-            push_unique_error(out, format!("{marker}: {snippet}"));
-        }
-    }
+fn raw_may_contain_step_type(text: &str) -> bool {
+    text.contains("step_type") || text.contains("stepType") || text.contains("CORTEX_STEP_TYPE_ERROR_MESSAGE")
 }
 
-fn detect_text_silent_errors(text: &str, redactor: &Redactor, count: &mut u32, out: &mut Vec<String>) {
-    if text.is_empty() {
-        return;
-    }
-    let clean = redactor.redact_cow(text, count);
-    detect_redacted_text_silent_errors(&clean, out);
+fn contains_step_type_17(text: &str) -> bool {
+    text.contains("\"step_type\":17")
+        || text.contains("\"step_type\": 17")
+        || text.contains("\"stepType\":17")
+        || text.contains("\"stepType\": 17")
+        || text.contains("step_type = 17")
+        || text.contains("step_type=17")
+        || text.contains("CORTEX_STEP_TYPE_ERROR_MESSAGE")
 }
 
 fn text_has_silent_error(text: &str) -> bool {
@@ -332,10 +302,6 @@ fn text_has_silent_error(text: &str) -> bool {
     SILENT_ERROR_MARKERS.iter().any(|marker| contains_ascii_ci(bytes, marker.as_bytes()))
 }
 
-fn raw_may_contain_step_type(text: &str) -> bool {
-    text.contains("step_type") || text.contains("stepType") || text.contains("CORTEX_STEP_TYPE_ERROR_MESSAGE")
-}
-
 fn value_has_silent_error_text(val: &Value) -> bool {
     match val {
         Value::String(s) => text_has_silent_error(s),
@@ -343,16 +309,6 @@ fn value_has_silent_error_text(val: &Value) -> bool {
         Value::Object(map) => map.iter().any(|(k, v)| text_has_silent_error(k) || value_has_silent_error_text(v)),
         Value::Null | Value::Bool(_) | Value::Number(_) => false,
     }
-}
-
-fn contains_step_type_17(text: &str) -> bool {
-    text.contains("\"step_type\":17")
-        || text.contains("\"step_type\": 17")
-        || text.contains("\"stepType\":17")
-        || text.contains("\"stepType\": 17")
-        || text.contains("step_type = 17")
-        || text.contains("step_type=17")
-        || text.contains("CORTEX_STEP_TYPE_ERROR_MESSAGE")
 }
 
 fn value_has_step_type_17(val: &Value) -> bool {
@@ -375,168 +331,186 @@ fn value_has_step_type_17(val: &Value) -> bool {
     }
 }
 
-fn detect_redacted_session_event_errors(ev: &SessionEvent, out: &mut Vec<String>) {
-    if ev.is_failure() {
-        push_unique_error(out, ev.summary().to_string());
-    }
-    detect_redacted_text_silent_errors(ev.text(), out);
-    if let Some(output) = ev.output() {
-        detect_redacted_text_silent_errors(output, out);
-    }
+/// Shared silent-error detector driving both boolean summary scanning (short-circuiting)
+/// and redacted detail error collection so summary and detail views cannot drift.
+enum SilentErrorMatcher<'a> {
+    Any(&'a mut bool),
+    Collect {
+        redactor: &'a Redactor,
+        redacted_count: &'a mut u32,
+        out: &'a mut Vec<String>,
+    },
 }
 
-fn session_event_has_silent_error(ev: &SessionEvent) -> bool {
-    ev.is_failure() || text_has_silent_error(ev.text()) || ev.output().is_some_and(text_has_silent_error)
-}
+impl SilentErrorMatcher<'_> {
+    fn is_done(&self) -> bool {
+        matches!(self, Self::Any(found) if **found)
+    }
 
-fn detect_voyage_record_errors(rec: &VoyageRecord, clean_raw: Option<&str>, redactor: &Redactor, count: &mut u32, out: &mut Vec<String>) {
-    for native in &rec.native_events {
-        match &native.kind {
-            OarEventKind::Error { message, .. } => push_unique_error(out, redactor.redact_str(message, count)),
-            OarEventKind::TurnFinished { reason: StopReason::Error, .. } => push_unique_error(out, "turn_finished: error".into()),
-            OarEventKind::SessionStarted { .. }
-            | OarEventKind::TurnStarted { .. }
-            | OarEventKind::TextDelta { .. }
-            | OarEventKind::ThinkingDelta { .. }
-            | OarEventKind::ToolCallStarted { .. }
-            | OarEventKind::ToolCallFinished { .. }
-            | OarEventKind::SubagentSpawned { .. }
-            | OarEventKind::SubagentWait { .. }
-            | OarEventKind::SubagentMessage { .. }
-            | OarEventKind::SubagentPlanUpdated { .. }
-            | OarEventKind::SubagentStatusChanged { .. }
-            | OarEventKind::FileChanged { .. }
-            | OarEventKind::PermissionRequested { .. }
-            | OarEventKind::PermissionResolved { .. }
-            | OarEventKind::InteractionRequested { .. }
-            | OarEventKind::InteractionResolved { .. }
-            | OarEventKind::Question { .. }
-            | OarEventKind::PlanProposed { .. }
-            | OarEventKind::PermissionModeChanged { .. }
-            | OarEventKind::CommandsAvailable { .. }
-            | OarEventKind::ContextCompacted { .. }
-            | OarEventKind::ToolImages { .. }
-            | OarEventKind::HookNotice { .. }
-            | OarEventKind::TurnFinished { .. }
-            | OarEventKind::SessionEnded => {}
+    fn record_static(&mut self, msg: &str) {
+        match self {
+            Self::Any(found) => **found = true,
+            Self::Collect { out, .. } => push_unique_error(out, msg.to_owned()),
         }
     }
-    for ev in &rec.events {
-        if value_has_step_type_17(ev) {
-            push_unique_error(out, "step_type=17 error step detected".into());
-        }
-        if ev.get("kind").and_then(Value::as_str) == Some("error") {
-            let msg = ev
-                .get("message")
-                .or_else(|| ev.get("error"))
-                .and_then(Value::as_str)
-                .unwrap_or("voyage error event");
-            push_unique_error(out, redactor.redact_str(msg, count));
-        }
-        if ev.get("kind").and_then(Value::as_str) == Some("turn_ended") && ev.pointer("/outcome/kind").and_then(Value::as_str) == Some("failed") {
-            let reason = ev.pointer("/outcome/reason").and_then(Value::as_str).unwrap_or("turn_ended: failed");
-            push_unique_error(out, redactor.redact_str(reason, count));
-        }
-        if value_has_silent_error_text(ev) {
-            detect_text_silent_errors(&ev.to_string(), redactor, count, out);
-        }
-    }
-    if let Some(marker) = &rec.marker {
-        if value_has_step_type_17(marker) {
-            push_unique_error(out, "step_type=17 error marker detected".into());
-        }
-        if matches!(marker.get("name").and_then(Value::as_str), Some("error" | "silent_error")) {
-            push_unique_error(out, redactor.redact_str(&marker.to_string(), count));
-        }
-    }
-    if let Some(clean) = clean_raw {
-        if raw_may_contain_step_type(clean)
-            && let Ok(parsed) = serde_json::from_str::<Value>(clean)
-            && value_has_step_type_17(&parsed)
-        {
-            push_unique_error(out, "step_type=17 error frame detected".into());
-        }
-        detect_redacted_text_silent_errors(clean, out);
-    }
-}
 
-fn voyage_record_has_silent_error(rec: &VoyageRecord) -> bool {
-    for native in &rec.native_events {
-        let is_err = match &native.kind {
-            OarEventKind::Error { message, .. } => !message.trim().is_empty(),
-            OarEventKind::TurnFinished { reason: StopReason::Error, .. } => true,
-            OarEventKind::SessionStarted { .. }
-            | OarEventKind::TurnStarted { .. }
-            | OarEventKind::TextDelta { .. }
-            | OarEventKind::ThinkingDelta { .. }
-            | OarEventKind::ToolCallStarted { .. }
-            | OarEventKind::ToolCallFinished { .. }
-            | OarEventKind::SubagentSpawned { .. }
-            | OarEventKind::SubagentWait { .. }
-            | OarEventKind::SubagentMessage { .. }
-            | OarEventKind::SubagentPlanUpdated { .. }
-            | OarEventKind::SubagentStatusChanged { .. }
-            | OarEventKind::FileChanged { .. }
-            | OarEventKind::PermissionRequested { .. }
-            | OarEventKind::PermissionResolved { .. }
-            | OarEventKind::InteractionRequested { .. }
-            | OarEventKind::InteractionResolved { .. }
-            | OarEventKind::Question { .. }
-            | OarEventKind::PlanProposed { .. }
-            | OarEventKind::PermissionModeChanged { .. }
-            | OarEventKind::CommandsAvailable { .. }
-            | OarEventKind::ContextCompacted { .. }
-            | OarEventKind::ToolImages { .. }
-            | OarEventKind::HookNotice { .. }
-            | OarEventKind::TurnFinished { .. }
-            | OarEventKind::SessionEnded => false,
-        };
-        if is_err {
-            return true;
+    fn record_raw(&mut self, msg: &str) {
+        if msg.trim().is_empty() {
+            return;
         }
-    }
-    for ev in &rec.events {
-        if value_has_step_type_17(ev) {
-            return true;
-        }
-        if ev.get("kind").and_then(Value::as_str) == Some("error") {
-            let msg = ev
-                .get("message")
-                .or_else(|| ev.get("error"))
-                .and_then(Value::as_str)
-                .unwrap_or("voyage error event");
-            if !msg.trim().is_empty() {
-                return true;
+        match self {
+            Self::Any(found) => **found = true,
+            Self::Collect { redactor, redacted_count, out } => {
+                let clean = redactor.redact_str(msg, redacted_count);
+                push_unique_error(out, clean);
             }
         }
-        if ev.get("kind").and_then(Value::as_str) == Some("turn_ended") && ev.pointer("/outcome/kind").and_then(Value::as_str) == Some("failed") {
-            let reason = ev.pointer("/outcome/reason").and_then(Value::as_str).unwrap_or("turn_ended: failed");
-            if !reason.trim().is_empty() {
-                return true;
+    }
+
+    fn scan_text(&mut self, text: &str, already_redacted: bool) {
+        if self.is_done() || text.is_empty() {
+            return;
+        }
+        match self {
+            Self::Any(found) => {
+                if text_has_silent_error(text) {
+                    **found = true;
+                }
+            }
+            Self::Collect { redactor, redacted_count, out } => {
+                let clean = if already_redacted {
+                    std::borrow::Cow::Borrowed(text)
+                } else {
+                    redactor.redact_cow(text, redacted_count)
+                };
+                if contains_step_type_17(&clean) {
+                    push_unique_error(out, "step_type=17 error step detected".into());
+                }
+                let bytes = clean.as_bytes();
+                for marker in SILENT_ERROR_MARKERS {
+                    if contains_ascii_ci(bytes, marker.as_bytes()) {
+                        let (snippet, _) = clip_utf8(&clean, 160);
+                        push_unique_error(out, format!("{marker}: {snippet}"));
+                    }
+                }
             }
         }
-        if value_has_silent_error_text(ev) {
-            return true;
+    }
+
+    fn scan_session_event(&mut self, ev: &SessionEvent, already_redacted: bool) {
+        if self.is_done() {
+            return;
+        }
+        if ev.is_failure() {
+            self.record_static(ev.summary());
+            if self.is_done() {
+                return;
+            }
+        }
+        self.scan_text(ev.text(), already_redacted);
+        if let Some(output) = ev.output() {
+            self.scan_text(output, already_redacted);
         }
     }
-    if let Some(marker) = &rec.marker
-        && (value_has_step_type_17(marker) || matches!(marker.get("name").and_then(Value::as_str), Some("error" | "silent_error")))
-    {
-        return true;
-    }
-    if !rec.raw.is_empty() {
-        let raw_text = String::from_utf8_lossy(&rec.raw);
-        if text_has_silent_error(&raw_text) {
-            return true;
+
+    fn scan_voyage_record(&mut self, rec: &VoyageRecord, clean_raw: Option<&str>) {
+        if self.is_done() {
+            return;
         }
-        if raw_may_contain_step_type(&raw_text)
-            && let Ok(parsed) = serde_json::from_str::<Value>(&raw_text)
-            && value_has_step_type_17(&parsed)
-        {
-            return true;
+        for native in &rec.native_events {
+            match &native.kind {
+                OarEventKind::Error { message, .. } => self.record_raw(message),
+                OarEventKind::TurnFinished { reason: StopReason::Error, .. } => self.record_static("turn_finished: error"),
+                OarEventKind::SessionStarted { .. }
+                | OarEventKind::TurnStarted { .. }
+                | OarEventKind::TextDelta { .. }
+                | OarEventKind::ThinkingDelta { .. }
+                | OarEventKind::ToolCallStarted { .. }
+                | OarEventKind::ToolCallFinished { .. }
+                | OarEventKind::SubagentSpawned { .. }
+                | OarEventKind::SubagentWait { .. }
+                | OarEventKind::SubagentMessage { .. }
+                | OarEventKind::SubagentPlanUpdated { .. }
+                | OarEventKind::SubagentStatusChanged { .. }
+                | OarEventKind::FileChanged { .. }
+                | OarEventKind::PermissionRequested { .. }
+                | OarEventKind::PermissionResolved { .. }
+                | OarEventKind::InteractionRequested { .. }
+                | OarEventKind::InteractionResolved { .. }
+                | OarEventKind::Question { .. }
+                | OarEventKind::PlanProposed { .. }
+                | OarEventKind::PermissionModeChanged { .. }
+                | OarEventKind::CommandsAvailable { .. }
+                | OarEventKind::ContextCompacted { .. }
+                | OarEventKind::ToolImages { .. }
+                | OarEventKind::HookNotice { .. }
+                | OarEventKind::TurnFinished { .. }
+                | OarEventKind::SessionEnded => {}
+            }
+            if self.is_done() {
+                return;
+            }
+        }
+        for ev in &rec.events {
+            if value_has_step_type_17(ev) {
+                self.record_static("step_type=17 error step detected");
+            }
+            if ev.get("kind").and_then(Value::as_str) == Some("error") {
+                let msg = ev
+                    .get("message")
+                    .or_else(|| ev.get("error"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("voyage error event");
+                self.record_raw(msg);
+            }
+            if ev.get("kind").and_then(Value::as_str) == Some("turn_ended") && ev.pointer("/outcome/kind").and_then(Value::as_str) == Some("failed") {
+                let reason = ev.pointer("/outcome/reason").and_then(Value::as_str).unwrap_or("turn_ended: failed");
+                self.record_raw(reason);
+            }
+            if !self.is_done() && value_has_silent_error_text(ev) {
+                match self {
+                    Self::Any(found) => **found = true,
+                    Self::Collect { .. } => self.scan_text(&ev.to_string(), false),
+                }
+            }
+            if self.is_done() {
+                return;
+            }
+        }
+        if let Some(marker) = &rec.marker {
+            if value_has_step_type_17(marker) {
+                self.record_static("step_type=17 error marker detected");
+            }
+            if matches!(marker.get("name").and_then(Value::as_str), Some("error" | "silent_error")) {
+                match self {
+                    Self::Any(found) => **found = true,
+                    Self::Collect { .. } => self.record_raw(&marker.to_string()),
+                }
+            }
+            if self.is_done() {
+                return;
+            }
+        }
+        if let Some(clean) = clean_raw {
+            if raw_may_contain_step_type(clean)
+                && let Ok(parsed) = serde_json::from_str::<Value>(clean)
+                && value_has_step_type_17(&parsed)
+            {
+                self.record_static("step_type=17 error frame detected");
+            }
+            self.scan_text(clean, true);
+        } else if !rec.raw.is_empty() {
+            let raw_text = String::from_utf8_lossy(&rec.raw);
+            self.scan_text(&raw_text, false);
+            if !self.is_done()
+                && raw_may_contain_step_type(&raw_text)
+                && let Ok(parsed) = serde_json::from_str::<Value>(&raw_text)
+                && value_has_step_type_17(&parsed)
+            {
+                self.record_static("step_type=17 error frame detected");
+            }
         }
     }
-    false
 }
 
 fn voyage_kind_str(kind: VoyageKind) -> &'static str {
@@ -653,14 +627,17 @@ fn extract_voyage_system_prompt(voyage: &LoadedVoyage) -> Option<String> {
     None
 }
 
-#[derive(Clone, Copy)]
-struct TurnFlags {
+#[derive(Default)]
+struct TurnState {
+    started_at: i64,
+    run: Option<String>,
     has_prompt: bool,
     has_run_end: bool,
     has_non_preamble: bool,
+    has_tokens: bool,
 }
 
-fn should_start_session_turn(kind: SessionEventType, last: Option<TurnFlags>) -> bool {
+fn should_start_session_turn(kind: SessionEventType, last: Option<&TurnState>) -> bool {
     let Some(last) = last else {
         return true;
     };
@@ -671,79 +648,14 @@ fn should_start_session_turn(kind: SessionEventType, last: Option<TurnFlags>) ->
     }
 }
 
-fn turn_flags_of_detail(turn: &DebugTrajectoryTurn) -> TurnFlags {
-    TurnFlags {
-        has_prompt: turn.prompt.is_some(),
-        has_run_end: turn.events.iter().any(|e| e.event_type() == SessionEventType::RunEnd),
-        has_non_preamble: turn
-            .events
-            .iter()
-            .any(|e| !matches!(e.event_type(), SessionEventType::RunStart | SessionEventType::MemoryRecalled)),
-    }
-}
-
-fn find_turn_index(len: usize, span_id: &str, matches_span: impl Fn(usize) -> bool, started_at: impl Fn(usize) -> i64, received_at: u64) -> usize {
+fn find_turn_index(turns: &[TurnState], span_id: &str, received_at: u64) -> usize {
     if !span_id.is_empty()
-        && let Some(pos) = (0..len).rev().find(|&i| matches_span(i))
+        && let Some(pos) = (0..turns.len()).rev().find(|&i| turns[i].run.as_deref() == Some(span_id))
     {
         return pos;
     }
     let ts = received_at as i64;
-    (0..len).rev().find(|&i| started_at(i) <= ts).unwrap_or(0)
-}
-
-fn push_session_event_to_turns(
-    raw_ev: SessionEvent,
-    redactor: &Redactor,
-    count: &mut u32,
-    turns: &mut Vec<DebugTrajectoryTurn>,
-    turn_runs: &mut Vec<Option<String>>,
-    subagent_paths: &mut BTreeSet<String>,
-) {
-    let ev = redactor.redact_session_event(raw_ev, count);
-    if let Some(tid) = &ev.thread_id
-        && !tid.is_empty()
-    {
-        subagent_paths.insert(redactor.redact_str(tid, count));
-    }
-    let start_new = should_start_session_turn(ev.event_type(), turns.last().map(turn_flags_of_detail));
-    if start_new {
-        let index = turns.len() as u32;
-        let prompt = (ev.event_type() == SessionEventType::UserMessage).then(|| ev.text().to_string());
-        turns.push(DebugTrajectoryTurn {
-            index,
-            prompt,
-            started_at: ev.time,
-            ended_at: Some(ev.time),
-            duration_ms: Some(0),
-            events: Vec::new(),
-            raw_entries: Vec::new(),
-            tokens: None,
-            silent_errors: Vec::new(),
-            trace_ids: Vec::new(),
-        });
-        turn_runs.push(ev.run.clone());
-    } else if ev.event_type() == SessionEventType::UserMessage
-        && let Some(cur) = turns.last_mut()
-        && cur.prompt.is_none()
-    {
-        cur.prompt = Some(ev.text().to_string());
-    }
-    let Some(cur) = turns.last_mut() else {
-        return;
-    };
-    if let Some(slot) = turn_runs.last_mut()
-        && slot.is_none()
-        && ev.run.is_some()
-    {
-        *slot = ev.run.clone();
-    }
-    cur.ended_at = Some(cur.ended_at.map_or(ev.time, |end| end.max(ev.time)));
-    if let Some(tokens) = ev.tokens() {
-        merge_tokens(&mut cur.tokens, tokens);
-    }
-    detect_redacted_session_event_errors(&ev, &mut cur.silent_errors);
-    cur.events.push(ev);
+    (0..turns.len()).rev().find(|&i| turns[i].started_at <= ts).unwrap_or(0)
 }
 
 fn record_voyage_agent_path(rec: &VoyageRecord, redactor: &Redactor, count: &mut u32, subagent_paths: &mut BTreeSet<String>) {
@@ -752,100 +664,199 @@ fn record_voyage_agent_path(rec: &VoyageRecord, redactor: &Redactor, count: &mut
     }
 }
 
-fn append_voyage_record_to_turn(
-    rec: &VoyageRecord,
-    cur: &mut DebugTrajectoryTurn,
-    update_tokens: bool,
-    update_ended_at: bool,
-    redactor: &Redactor,
-    count: &mut u32,
-) {
-    if update_ended_at {
-        let t = rec.received_at as i64;
-        cur.ended_at = Some(cur.ended_at.map_or(t, |end| end.max(t)));
+fn new_detail_turn(index: u32, prompt: Option<String>, started_at: i64) -> DebugTrajectoryTurn {
+    DebugTrajectoryTurn {
+        index,
+        prompt,
+        started_at,
+        ended_at: Some(started_at),
+        duration_ms: Some(0),
+        events: Vec::new(),
+        raw_entries: Vec::new(),
+        tokens: None,
+        silent_errors: Vec::new(),
+        trace_ids: Vec::new(),
     }
-    if update_tokens && let Some(tokens) = tokens_from_voyage_record(rec) {
-        merge_tokens(&mut cur.tokens, &tokens);
-    }
-    let clean_raw = redacted_raw_text(rec, redactor, count);
-    detect_voyage_record_errors(rec, clean_raw.as_deref(), redactor, count, &mut cur.silent_errors);
-    cur.raw_entries.push(raw_entry_of(rec, clean_raw, redactor, count));
 }
 
-fn build_voyage_only_turns(records: &[VoyageRecord], redactor: &Redactor, count: &mut u32, subagent_paths: &mut BTreeSet<String>) -> Vec<DebugTrajectoryTurn> {
+struct FoldedTrajectory {
+    total_tokens: Option<EventTokens>,
+    updated_at: i64,
+    has_silent_error: bool,
+    turns: Vec<DebugTrajectoryTurn>,
+    subagent_paths: BTreeSet<String>,
+}
+
+/// Single-pass trajectory folder shared by both summary listing and full detail inspection
+/// so turn grouping, token totals, timestamps, and silent-error flags cannot drift.
+fn fold_trajectory(
+    events: Vec<SessionEvent>,
+    voyage: Option<&LoadedVoyage>,
+    initial_updated_at: i64,
+    mut detail_redactor: Option<(&Redactor, &mut u32)>,
+) -> FoldedTrajectory {
+    let mut turn_states: Vec<TurnState> = Vec::new();
     let mut turns: Vec<DebugTrajectoryTurn> = Vec::new();
-    let mut active_span: Option<String> = None;
-    for rec in records {
-        record_voyage_agent_path(rec, redactor, count, subagent_paths);
-        let prompt = voyage_turn_prompt(rec).map(|p| redactor.redact_owned(p, count));
-        let span_changed = !rec.span_id.is_empty() && active_span.as_deref().is_some_and(|s| s != rec.span_id);
-        let start_new = turns.is_empty() || prompt.is_some() || span_changed;
-        if start_new {
-            let index = turns.len() as u32;
-            turns.push(DebugTrajectoryTurn {
-                index,
-                prompt,
-                started_at: rec.received_at as i64,
-                ended_at: Some(rec.received_at as i64),
-                duration_ms: Some(0),
-                events: Vec::new(),
-                raw_entries: Vec::new(),
-                tokens: None,
-                silent_errors: Vec::new(),
-                trace_ids: Vec::new(),
-            });
-        }
-        if !rec.span_id.is_empty() && (start_new || active_span.is_none()) {
-            active_span = Some(rec.span_id.clone());
-        }
-        if let Some(cur) = turns.last_mut() {
-            append_voyage_record_to_turn(rec, cur, true, true, redactor, count);
-        }
-    }
-    turns
-}
-
-fn attach_voyage_to_turns(
-    records: &[VoyageRecord],
-    turn_runs: &[Option<String>],
-    redactor: &Redactor,
-    count: &mut u32,
-    turns: &mut [DebugTrajectoryTurn],
-    subagent_paths: &mut BTreeSet<String>,
-) {
-    for rec in records {
-        record_voyage_agent_path(rec, redactor, count, subagent_paths);
-        let idx = find_turn_index(
-            turns.len(),
-            &rec.span_id,
-            |i| turn_runs.get(i).and_then(|r| r.as_deref()) == Some(rec.span_id.as_str()),
-            |i| turns[i].started_at,
-            rec.received_at,
-        );
-        if let Some(cur) = turns.get_mut(idx) {
-            let need_tokens = cur.tokens.is_none();
-            append_voyage_record_to_turn(rec, cur, need_tokens, false, redactor, count);
-        }
-    }
-}
-
-fn build_turns(events: Vec<SessionEvent>, voyage: Option<&LoadedVoyage>, redactor: &Redactor, count: &mut u32) -> (Vec<DebugTrajectoryTurn>, BTreeSet<String>) {
     let mut subagent_paths = BTreeSet::new();
-    let mut turns: Vec<DebugTrajectoryTurn> = Vec::new();
-    let mut turn_runs: Vec<Option<String>> = Vec::new();
+    let mut total_tokens: Option<EventTokens> = None;
+    let mut updated_at = initial_updated_at;
+    let mut has_silent_error = false;
 
     for raw_ev in events {
-        push_session_event_to_turns(raw_ev, redactor, count, &mut turns, &mut turn_runs, &mut subagent_paths);
+        let ev = match &mut detail_redactor {
+            Some((redactor, count)) => {
+                let redacted = redactor.redact_session_event(raw_ev, count);
+                if let Some(tid) = &redacted.thread_id
+                    && !tid.is_empty()
+                {
+                    subagent_paths.insert(redactor.redact_str(tid, count));
+                }
+                redacted
+            }
+            None => raw_ev,
+        };
+
+        let start_new = should_start_session_turn(ev.event_type(), turn_states.last());
+        if start_new {
+            turn_states.push(TurnState {
+                started_at: ev.time,
+                run: ev.run.clone(),
+                has_prompt: ev.event_type() == SessionEventType::UserMessage,
+                has_run_end: false,
+                has_non_preamble: false,
+                has_tokens: false,
+            });
+            if detail_redactor.is_some() {
+                let prompt = (ev.event_type() == SessionEventType::UserMessage).then(|| ev.text().to_string());
+                turns.push(new_detail_turn(turns.len() as u32, prompt, ev.time));
+            }
+        } else if ev.event_type() == SessionEventType::UserMessage
+            && let Some(st) = turn_states.last_mut()
+            && !st.has_prompt
+        {
+            st.has_prompt = true;
+            if let Some(cur) = turns.last_mut() {
+                cur.prompt = Some(ev.text().to_string());
+            }
+        }
+
+        if let Some(st) = turn_states.last_mut() {
+            if st.run.is_none() && ev.run.is_some() {
+                st.run = ev.run.clone();
+            }
+            if ev.event_type() == SessionEventType::RunEnd {
+                st.has_run_end = true;
+            }
+            if !matches!(ev.event_type(), SessionEventType::RunStart | SessionEventType::MemoryRecalled) {
+                st.has_non_preamble = true;
+            }
+            updated_at = updated_at.max(ev.time);
+            if let Some(tokens) = ev.tokens() {
+                merge_tokens(&mut total_tokens, tokens);
+                st.has_tokens = true;
+                if let Some(cur) = turns.last_mut() {
+                    merge_tokens(&mut cur.tokens, tokens);
+                }
+            }
+        }
+
+        match (&mut detail_redactor, turns.last_mut()) {
+            (Some((redactor, count)), Some(cur)) => {
+                cur.ended_at = Some(cur.ended_at.map_or(ev.time, |end| end.max(ev.time)));
+                SilentErrorMatcher::Collect {
+                    redactor,
+                    redacted_count: count,
+                    out: &mut cur.silent_errors,
+                }
+                .scan_session_event(&ev, true);
+                if !cur.silent_errors.is_empty() {
+                    has_silent_error = true;
+                }
+                cur.events.push(ev);
+            }
+            _ => {
+                SilentErrorMatcher::Any(&mut has_silent_error).scan_session_event(&ev, false);
+            }
+        }
     }
 
     if let Some(loaded) = voyage {
-        if turns.is_empty() {
-            // Pure voyage-only trajectory (no SessionEvents in SQLite yet).
-            turns = build_voyage_only_turns(&loaded.records, redactor, count, &mut subagent_paths);
+        if turn_states.is_empty() {
+            let mut active_span: Option<&str> = None;
+            for rec in &loaded.records {
+                let ts = rec.received_at as i64;
+                updated_at = updated_at.max(ts);
+                let voyage_tokens = tokens_from_voyage_record(rec);
+                if let Some(tokens) = &voyage_tokens {
+                    merge_tokens(&mut total_tokens, tokens);
+                }
+                if let Some((redactor, count)) = &mut detail_redactor {
+                    record_voyage_agent_path(rec, redactor, count, &mut subagent_paths);
+                    let prompt = voyage_turn_prompt(rec).map(|p| redactor.redact_owned(p, count));
+                    let span_changed = !rec.span_id.is_empty() && active_span.is_some_and(|s| s != rec.span_id);
+                    let start_new = turns.is_empty() || prompt.is_some() || span_changed;
+                    if start_new {
+                        turns.push(new_detail_turn(turns.len() as u32, prompt, ts));
+                    }
+                    if !rec.span_id.is_empty() && (start_new || active_span.is_none()) {
+                        active_span = Some(rec.span_id.as_str());
+                    }
+                    if let Some(cur) = turns.last_mut() {
+                        cur.ended_at = Some(cur.ended_at.map_or(ts, |end| end.max(ts)));
+                        if let Some(tokens) = &voyage_tokens {
+                            merge_tokens(&mut cur.tokens, tokens);
+                        }
+                        let clean_raw = redacted_raw_text(rec, redactor, count);
+                        SilentErrorMatcher::Collect {
+                            redactor,
+                            redacted_count: count,
+                            out: &mut cur.silent_errors,
+                        }
+                        .scan_voyage_record(rec, clean_raw.as_deref());
+                        if !cur.silent_errors.is_empty() {
+                            has_silent_error = true;
+                        }
+                        cur.raw_entries.push(raw_entry_of(rec, clean_raw, redactor, count));
+                    }
+                } else {
+                    SilentErrorMatcher::Any(&mut has_silent_error).scan_voyage_record(rec, None);
+                }
+            }
         } else {
-            // Attach voyage records to the best-matching SessionEvent turn by span_id or timestamp.
-            attach_voyage_to_turns(&loaded.records, &turn_runs, redactor, count, &mut turns, &mut subagent_paths);
+            for rec in &loaded.records {
+                let idx = find_turn_index(&turn_states, &rec.span_id, rec.received_at);
+                let need_tokens = turn_states.get(idx).is_some_and(|st| !st.has_tokens);
+                let voyage_tokens = need_tokens.then(|| tokens_from_voyage_record(rec)).flatten();
+                if let Some(tokens) = &voyage_tokens {
+                    merge_tokens(&mut total_tokens, tokens);
+                    if let Some(st) = turn_states.get_mut(idx) {
+                        st.has_tokens = true;
+                    }
+                }
+                if let Some((redactor, count)) = &mut detail_redactor {
+                    record_voyage_agent_path(rec, redactor, count, &mut subagent_paths);
+                    if let Some(cur) = turns.get_mut(idx) {
+                        if let Some(tokens) = &voyage_tokens {
+                            merge_tokens(&mut cur.tokens, tokens);
+                        }
+                        let clean_raw = redacted_raw_text(rec, redactor, count);
+                        SilentErrorMatcher::Collect {
+                            redactor,
+                            redacted_count: count,
+                            out: &mut cur.silent_errors,
+                        }
+                        .scan_voyage_record(rec, clean_raw.as_deref());
+                        if !cur.silent_errors.is_empty() {
+                            has_silent_error = true;
+                        }
+                        cur.raw_entries.push(raw_entry_of(rec, clean_raw, redactor, count));
+                    }
+                } else {
+                    SilentErrorMatcher::Any(&mut has_silent_error).scan_voyage_record(rec, None);
+                }
+            }
         }
+        updated_at = max_voyage_updated_at(updated_at, loaded);
     }
 
     for turn in &mut turns {
@@ -853,7 +864,14 @@ fn build_turns(events: Vec<SessionEvent>, voyage: Option<&LoadedVoyage>, redacto
         let trace_set: BTreeSet<String> = turn.raw_entries.iter().filter_map(|e| e.trace_id.clone()).collect();
         turn.trace_ids = trace_set.into_iter().collect();
     }
-    (turns, subagent_paths)
+
+    FoldedTrajectory {
+        total_tokens,
+        updated_at,
+        has_silent_error,
+        turns,
+        subagent_paths,
+    }
 }
 
 fn subagent_status_str(status: SubagentStatus) -> &'static str {
@@ -1118,6 +1136,58 @@ fn max_voyage_updated_at(mut updated_at: i64, loaded: &LoadedVoyage) -> i64 {
     updated_at
 }
 
+struct LoadedTrajectoryInputs {
+    events: Vec<SessionEvent>,
+    voyage: Option<LoadedVoyage>,
+}
+
+async fn load_trajectory_inputs(
+    home: &Path,
+    id: &str,
+    meta: Option<&SessionStateMeta>,
+    sources: &dyn DebugDataSource,
+    orchestrator_ids: &[String],
+) -> Option<LoadedTrajectoryInputs> {
+    let events = sources.trajectory_events(id);
+    let voyage = load_voyage_async(home, id).await;
+    let exists_in_state = meta.is_some_and(|m| m.exists || m.in_issue_history);
+    let is_orchestrator_profile = orchestrator_ids.iter().any(|o| o == id);
+    if !exists_in_state && events.is_empty() && voyage.is_none() && !is_orchestrator_profile {
+        return None;
+    }
+    Some(LoadedTrajectoryInputs { events, voyage })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn assemble_summary(
+    id: &str,
+    kind: DebugTrajectoryKind,
+    meta: Option<&SessionStateMeta>,
+    voyage: Option<&LoadedVoyage>,
+    event_count: u32,
+    voyage_record_count: u32,
+    folded: &FoldedTrajectory,
+    redactor: &Redactor,
+    redacted_count: &mut u32,
+) -> DebugTrajectorySummary {
+    let runtime = resolve_trajectory_runtime(meta, voyage, kind);
+    let status = meta.and_then(|m| m.status).unwrap_or("recorded").to_string();
+    let raw_title = meta.and_then(|m| m.title.as_deref()).unwrap_or(id);
+    let title = redactor.redact_str(raw_title, redacted_count);
+    DebugTrajectorySummary {
+        id: id.to_string(),
+        kind,
+        title,
+        runtime,
+        status,
+        updated_at: folded.updated_at,
+        event_count: event_count.max(voyage_record_count),
+        has_voyage_record: voyage.is_some(),
+        has_silent_error: folded.has_silent_error,
+        tokens: folded.total_tokens.clone(),
+    }
+}
+
 pub(crate) async fn build_detail_async(
     home: &Path,
     meta: Option<&SessionStateMeta>,
@@ -1131,173 +1201,53 @@ pub(crate) async fn build_detail_async(
     if !is_safe_id(id) {
         return Err(ApiError::new(BizCode::InvalidInput, "invalid trajectory id"));
     }
-    let events = sources.trajectory_events(id);
-    let voyage = load_voyage_async(home, id).await;
-    let exists_in_state = meta.is_some_and(|m| m.exists || m.in_issue_history);
-    let is_orchestrator_profile = orchestrator_ids.iter().any(|o| o == id);
-    if !exists_in_state && events.is_empty() && voyage.is_none() && !is_orchestrator_profile {
+    let Some(inputs) = load_trajectory_inputs(home, id, meta, sources, orchestrator_ids).await else {
         return Err(ApiError::new(BizCode::SessionNotFound, format!("trajectory not found: {id}")));
-    }
+    };
 
     let kind = req
         .kind
-        .unwrap_or_else(|| classify_meta(id, meta, orchestrator_ids, voyage.as_ref().map(|v| &v.header)));
-    let event_count = events.len() as u32;
-    let voyage_record_count = voyage.as_ref().map(|v| v.records.len() as u32).unwrap_or(0);
-    let has_voyage_record = voyage.is_some();
+        .unwrap_or_else(|| classify_meta(id, meta, orchestrator_ids, inputs.voyage.as_ref().map(|v| &v.header)));
+    let event_count = inputs.events.len() as u32;
+    let voyage_record_count = inputs.voyage.as_ref().map(|v| v.records.len() as u32).unwrap_or(0);
 
     let raw_system_prompt = sources
         .system_prompt_async(id, kind)
         .await
-        .or_else(|| voyage.as_ref().and_then(extract_voyage_system_prompt));
+        .or_else(|| inputs.voyage.as_ref().and_then(extract_voyage_system_prompt));
     let system_prompt = redactor.redact_opt_str(raw_system_prompt, redacted_count);
 
-    let (turns, mut subagent_set) = build_turns(events, voyage.as_ref(), redactor, redacted_count);
-    let subagent_nodes = build_subagent_nodes(meta, &turns, voyage.as_ref(), redactor, redacted_count);
+    let mut folded = fold_trajectory(
+        inputs.events,
+        inputs.voyage.as_ref(),
+        meta.map_or(0, |m| m.updated_at),
+        Some((redactor, redacted_count)),
+    );
+    let subagent_nodes = build_subagent_nodes(meta, &folded.turns, inputs.voyage.as_ref(), redactor, redacted_count);
     for node in &subagent_nodes {
-        subagent_set.insert(node.path.clone());
+        folded.subagent_paths.insert(node.path.clone());
     }
 
-    let mut total_tokens: Option<EventTokens> = None;
-    let mut updated_at = meta.map_or(0, |m| m.updated_at);
-    for turn in &turns {
-        if let Some(tokens) = &turn.tokens {
-            merge_tokens(&mut total_tokens, tokens);
-        }
-        updated_at = updated_at.max(turn.ended_at.unwrap_or(turn.started_at));
-    }
-    if let Some(loaded) = &voyage {
-        updated_at = max_voyage_updated_at(updated_at, loaded);
-    }
-
-    let runtime = resolve_trajectory_runtime(meta, voyage.as_ref(), kind);
-    let status = meta.and_then(|m| m.status).unwrap_or("recorded").to_string();
-    let raw_title = meta.and_then(|m| m.title.as_deref()).unwrap_or(id);
-    let title = redactor.redact_str(raw_title, redacted_count);
-    let has_silent_error = turns.iter().any(|t| !t.silent_errors.is_empty());
+    let summary = assemble_summary(
+        id,
+        kind,
+        meta,
+        inputs.voyage.as_ref(),
+        event_count,
+        voyage_record_count,
+        &folded,
+        redactor,
+        redacted_count,
+    );
 
     Ok(DebugTrajectoryDetail {
-        summary: DebugTrajectorySummary {
-            id: id.to_string(),
-            kind,
-            title,
-            runtime,
-            status,
-            updated_at,
-            event_count: event_count.max(voyage_record_count),
-            has_voyage_record,
-            has_silent_error,
-            tokens: total_tokens,
-        },
+        summary,
         system_prompt,
-        turns,
-        subagent_paths: subagent_set.into_iter().collect(),
+        turns: folded.turns,
+        subagent_paths: folded.subagent_paths.into_iter().collect(),
         subagent_nodes,
         voyage_record_count,
     })
-}
-
-struct SummaryTurnMeta {
-    started_at: i64,
-    run: Option<String>,
-    has_prompt: bool,
-    has_run_end: bool,
-    has_non_preamble: bool,
-    has_tokens: bool,
-}
-
-fn turn_flags_of_summary(turn: &SummaryTurnMeta) -> TurnFlags {
-    TurnFlags {
-        has_prompt: turn.has_prompt,
-        has_run_end: turn.has_run_end,
-        has_non_preamble: turn.has_non_preamble,
-    }
-}
-
-fn summarize_session_events(
-    events: &[SessionEvent],
-    total_tokens: &mut Option<EventTokens>,
-    updated_at: &mut i64,
-    has_silent_error: &mut bool,
-) -> Vec<SummaryTurnMeta> {
-    let mut turns: Vec<SummaryTurnMeta> = Vec::new();
-    for ev in events {
-        let start_new = should_start_session_turn(ev.event_type(), turns.last().map(turn_flags_of_summary));
-        if start_new {
-            turns.push(SummaryTurnMeta {
-                started_at: ev.time,
-                run: ev.run.clone(),
-                has_prompt: ev.event_type() == SessionEventType::UserMessage,
-                has_run_end: false,
-                has_non_preamble: false,
-                has_tokens: false,
-            });
-        } else if ev.event_type() == SessionEventType::UserMessage
-            && let Some(cur) = turns.last_mut()
-            && !cur.has_prompt
-        {
-            cur.has_prompt = true;
-        }
-        if let Some(cur) = turns.last_mut() {
-            if cur.run.is_none() && ev.run.is_some() {
-                cur.run = ev.run.clone();
-            }
-            if ev.event_type() == SessionEventType::RunEnd {
-                cur.has_run_end = true;
-            }
-            if !matches!(ev.event_type(), SessionEventType::RunStart | SessionEventType::MemoryRecalled) {
-                cur.has_non_preamble = true;
-            }
-            *updated_at = (*updated_at).max(ev.time);
-            if let Some(tokens) = ev.tokens() {
-                merge_tokens(total_tokens, tokens);
-                cur.has_tokens = true;
-            }
-        }
-        if !*has_silent_error && session_event_has_silent_error(ev) {
-            *has_silent_error = true;
-        }
-    }
-    turns
-}
-
-fn merge_voyage_into_summary_turns(
-    records: &[VoyageRecord],
-    turns: &mut [SummaryTurnMeta],
-    total_tokens: &mut Option<EventTokens>,
-    has_silent_error: &mut bool,
-) {
-    for rec in records {
-        let idx = find_turn_index(
-            turns.len(),
-            &rec.span_id,
-            |i| turns[i].run.as_deref() == Some(rec.span_id.as_str()),
-            |i| turns[i].started_at,
-            rec.received_at,
-        );
-        if let Some(cur) = turns.get_mut(idx)
-            && !cur.has_tokens
-            && let Some(tokens) = tokens_from_voyage_record(rec)
-        {
-            merge_tokens(total_tokens, &tokens);
-            cur.has_tokens = true;
-        }
-        if !*has_silent_error && voyage_record_has_silent_error(rec) {
-            *has_silent_error = true;
-        }
-    }
-}
-
-fn summarize_voyage_only(records: &[VoyageRecord], total_tokens: &mut Option<EventTokens>, updated_at: &mut i64, has_silent_error: &mut bool) {
-    for rec in records {
-        *updated_at = (*updated_at).max(rec.received_at as i64);
-        if let Some(tokens) = tokens_from_voyage_record(rec) {
-            merge_tokens(total_tokens, &tokens);
-        }
-        if !*has_silent_error && voyage_record_has_silent_error(rec) {
-            *has_silent_error = true;
-        }
-    }
 }
 
 async fn build_summary_async(
@@ -1312,53 +1262,22 @@ async fn build_summary_async(
     if !is_safe_id(id) {
         return None;
     }
-    let events = sources.trajectory_events(id);
-    let voyage = load_voyage_async(home, id).await;
-    let exists_in_state = meta.is_some_and(|m| m.exists || m.in_issue_history);
-    let is_orchestrator_profile = orchestrator_ids.iter().any(|o| o == id);
-    if !exists_in_state && events.is_empty() && voyage.is_none() && !is_orchestrator_profile {
-        return None;
-    }
-
-    let kind = classify_meta(id, meta, orchestrator_ids, voyage.as_ref().map(|v| &v.header));
-    let event_count = events.len() as u32;
-    let voyage_record_count = voyage.as_ref().map(|v| v.records.len() as u32).unwrap_or(0);
-    let has_voyage_record = voyage.is_some();
-
-    let mut total_tokens: Option<EventTokens> = None;
-    let mut updated_at = meta.map_or(0, |m| m.updated_at);
-    let mut has_silent_error = false;
-
-    if !events.is_empty() {
-        let mut turns = summarize_session_events(&events, &mut total_tokens, &mut updated_at, &mut has_silent_error);
-        if let Some(loaded) = &voyage {
-            merge_voyage_into_summary_turns(&loaded.records, &mut turns, &mut total_tokens, &mut has_silent_error);
-        }
-    } else if let Some(loaded) = &voyage {
-        summarize_voyage_only(&loaded.records, &mut total_tokens, &mut updated_at, &mut has_silent_error);
-    }
-
-    if let Some(loaded) = &voyage {
-        updated_at = max_voyage_updated_at(updated_at, loaded);
-    }
-
-    let runtime = resolve_trajectory_runtime(meta, voyage.as_ref(), kind);
-    let status = meta.and_then(|m| m.status).unwrap_or("recorded").to_string();
-    let raw_title = meta.and_then(|m| m.title.as_deref()).unwrap_or(id);
-    let title = redactor.redact_str(raw_title, redacted_count);
-
-    Some(DebugTrajectorySummary {
-        id: id.to_string(),
+    let inputs = load_trajectory_inputs(home, id, meta, sources, orchestrator_ids).await?;
+    let kind = classify_meta(id, meta, orchestrator_ids, inputs.voyage.as_ref().map(|v| &v.header));
+    let event_count = inputs.events.len() as u32;
+    let voyage_record_count = inputs.voyage.as_ref().map(|v| v.records.len() as u32).unwrap_or(0);
+    let folded = fold_trajectory(inputs.events, inputs.voyage.as_ref(), meta.map_or(0, |m| m.updated_at), None);
+    Some(assemble_summary(
+        id,
         kind,
-        title,
-        runtime,
-        status,
-        updated_at,
-        event_count: event_count.max(voyage_record_count),
-        has_voyage_record,
-        has_silent_error,
-        tokens: total_tokens,
-    })
+        meta,
+        inputs.voyage.as_ref(),
+        event_count,
+        voyage_record_count,
+        &folded,
+        redactor,
+        redacted_count,
+    ))
 }
 
 pub(crate) async fn list_summaries_async(
@@ -1668,43 +1587,55 @@ mod tests {
     #[test]
     fn session_turn_splitting_respects_run_start_and_preamble_rules() {
         assert!(should_start_session_turn(SessionEventType::AssistantMessage, None));
-        let empty_flags = TurnFlags {
-            has_prompt: false,
-            has_run_end: false,
-            has_non_preamble: false,
-        };
-        assert!(!should_start_session_turn(SessionEventType::RunStart, Some(empty_flags)));
-        assert!(!should_start_session_turn(SessionEventType::UserMessage, Some(empty_flags)));
+        let empty = TurnState::default();
+        assert!(!should_start_session_turn(SessionEventType::RunStart, Some(&empty)));
+        assert!(!should_start_session_turn(SessionEventType::UserMessage, Some(&empty)));
         assert!(should_start_session_turn(
             SessionEventType::UserMessage,
-            Some(TurnFlags {
+            Some(&TurnState {
                 has_non_preamble: true,
-                ..empty_flags
+                ..TurnState::default()
             })
         ));
         assert!(should_start_session_turn(
             SessionEventType::RunStart,
-            Some(TurnFlags {
+            Some(&TurnState {
                 has_run_end: true,
-                ..empty_flags
+                ..TurnState::default()
             })
         ));
         assert!(!should_start_session_turn(
             SessionEventType::ToolCall,
-            Some(TurnFlags {
+            Some(&TurnState {
                 has_prompt: true,
                 has_run_end: true,
                 has_non_preamble: true,
+                ..TurnState::default()
             })
         ));
     }
 
     #[test]
     fn find_turn_index_matches_latest_span_else_timestamp_floor() {
-        let runs = [Some("r1"), Some("r2"), Some("r2")];
-        let starts = [100_i64, 200, 300];
-        assert_eq!(find_turn_index(3, "r2", |i| runs[i] == Some("r2"), |i| starts[i], 150), 2);
-        assert_eq!(find_turn_index(3, "missing", |i| runs[i] == Some("missing"), |i| starts[i], 250), 1);
-        assert_eq!(find_turn_index(3, "", |_| false, |i| starts[i], 50), 0);
+        let turns = [
+            TurnState {
+                started_at: 100,
+                run: Some("r1".into()),
+                ..TurnState::default()
+            },
+            TurnState {
+                started_at: 200,
+                run: Some("r2".into()),
+                ..TurnState::default()
+            },
+            TurnState {
+                started_at: 300,
+                run: Some("r2".into()),
+                ..TurnState::default()
+            },
+        ];
+        assert_eq!(find_turn_index(&turns, "r2", 150), 2);
+        assert_eq!(find_turn_index(&turns, "missing", 250), 1);
+        assert_eq!(find_turn_index(&turns, "", 50), 0);
     }
 }

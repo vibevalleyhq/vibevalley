@@ -193,15 +193,14 @@ async fn list_linked_notes_impl<C: ConnectionTrait>(db: &C, source_kind: DbEntit
     if linked_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let mut out = Vec::new();
-    for chunk in linked_ids.chunks(super::MAX_SQL_BIND_PARAMS) {
-        let mut q = note::Entity::find().filter(note::Column::Id.is_in(chunk.iter().cloned()));
+    let mut out: Vec<NoteRow> = super::query_chunked(&linked_ids, |chunk| async move {
+        let mut q = note::Entity::find().filter(note::Column::Id.is_in(chunk));
         if let Some(ty) = note_type {
             q = q.filter(note::Column::NoteType.eq(DbNoteType::from(ty)));
         }
-        let rows = q.all(db).await?;
-        out.extend(rows.into_iter().map(note_row_from_model));
-    }
+        Ok(q.all(db).await?.into_iter().map(note_row_from_model).collect())
+    })
+    .await?;
     out.sort_by(|a, b| {
         a.sort_order
             .cmp(&b.sort_order)
@@ -486,21 +485,18 @@ impl NoteService {
     }
 
     pub async fn versions_by_note_ids(&self, note_ids: &[String]) -> DbResult<HashMap<String, Vec<VersionRow>>> {
-        let mut out: HashMap<String, Vec<VersionRow>> = HashMap::new();
-        if note_ids.is_empty() {
-            return Ok(out);
-        }
-        for chunk in note_ids.chunks(super::MAX_SQL_BIND_PARAMS) {
-            let rows = note_version::Entity::find()
-                .filter(note_version::Column::NoteId.is_in(chunk.iter().cloned()))
+        let rows = super::query_chunked(note_ids, |chunk| async move {
+            Ok(note_version::Entity::find()
+                .filter(note_version::Column::NoteId.is_in(chunk))
                 .order_by_asc(note_version::Column::NoteId)
                 .order_by_asc(note_version::Column::Version)
                 .all(self.db.read_conn())
-                .await?;
-            for row in rows {
-                let note_id = row.note_id.clone();
-                out.entry(note_id).or_default().push(version_row_from_model(row));
-            }
+                .await?)
+        })
+        .await?;
+        let mut out: HashMap<String, Vec<VersionRow>> = HashMap::new();
+        for row in rows {
+            out.entry(row.note_id.clone()).or_default().push(version_row_from_model(row));
         }
         Ok(out)
     }
@@ -654,52 +650,10 @@ impl NoteService {
     }
 
     pub async fn prune_excess_note_changes_batch(&self, keep_per_note: u64, limit: u64) -> DbResult<u64> {
-        if keep_per_note == 0 || limit == 0 {
-            return Ok(0);
-        }
-        with_write_tx(&self.db, async |tx| {
-            let note_ids: Vec<String> = note_change::Entity::find()
-                .select_only()
-                .column(note_change::Column::NoteId)
-                .distinct()
-                .into_tuple()
-                .all(tx)
+        let (deleted, _) =
+            super::prune_excess_per_parent_batch::<note_change::Entity>(&self.db, note_change::Column::NoteId, note_change::Column::Seq, keep_per_note, limit)
                 .await?;
-            if note_ids.is_empty() {
-                return Ok(0);
-            }
-            let mut remaining = usize::try_from(limit).unwrap_or(usize::MAX);
-            let mut deleted = 0u64;
-            for note_id in note_ids {
-                if remaining == 0 {
-                    break;
-                }
-                let excess_seqs: Vec<i64> = note_change::Entity::find()
-                    .select_only()
-                    .column(note_change::Column::Seq)
-                    .filter(note_change::Column::NoteId.eq(&note_id))
-                    .order_by_desc(note_change::Column::Seq)
-                    .offset(keep_per_note)
-                    .limit(remaining as u64)
-                    .into_tuple()
-                    .all(tx)
-                    .await?;
-                if excess_seqs.is_empty() {
-                    continue;
-                }
-                remaining = remaining.saturating_sub(excess_seqs.len());
-                for chunk in excess_seqs.chunks(super::MAX_SQL_BIND_PARAMS - 1) {
-                    let res = note_change::Entity::delete_many()
-                        .filter(note_change::Column::NoteId.eq(&note_id))
-                        .filter(note_change::Column::Seq.is_in(chunk.iter().copied()))
-                        .exec(tx)
-                        .await?;
-                    deleted += res.rows_affected;
-                }
-            }
-            Ok(deleted)
-        })
-        .await
+        Ok(deleted)
     }
 
     // --- Media library ---

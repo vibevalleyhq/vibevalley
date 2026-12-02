@@ -146,8 +146,7 @@ async fn latest_subagents_for_sessions_impl<C: ConnectionTrait>(db: &C, ids: &[S
         return Ok(out);
     }
 
-    let mut out = HashMap::new();
-    for chunk in ids.chunks(super::super::MAX_SQL_BIND_PARAMS) {
+    let rows = super::super::query_chunked(ids, |chunk| async move {
         let ranked = Alias::new("ranked");
         let inner = Query::select()
             .column(session_run::Column::Session)
@@ -157,7 +156,7 @@ async fn latest_subagents_for_sessions_impl<C: ConnectionTrait>(db: &C, ids: &[S
                 "rn",
             )
             .from(session_run::Entity)
-            .and_where(session_run::Column::Session.is_in(chunk.iter().cloned()))
+            .and_where(session_run::Column::Session.is_in(chunk))
             .to_owned();
         let stmt = Query::select()
             .column((ranked.clone(), Alias::new("session")))
@@ -166,13 +165,16 @@ async fn latest_subagents_for_sessions_impl<C: ConnectionTrait>(db: &C, ids: &[S
             .and_where(Expr::col((ranked.clone(), Alias::new("rn"))).eq(1i64))
             .and_where(Expr::col((ranked, Alias::new("subagent_summary"))).is_not_null())
             .to_owned();
+        let mut chunk_out = Vec::new();
         for row in db.query_all(&stmt).await? {
             let session_id: String = row.try_get("", "session")?;
             let summary: DbJson<SessionSubagents> = row.try_get("", "subagent_summary")?;
-            out.insert(session_id, summary.into_inner());
+            chunk_out.push((session_id, summary.into_inner()));
         }
-    }
-    Ok(out)
+        Ok(chunk_out)
+    })
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 fn run_select() -> SelectStatement {
@@ -415,19 +417,16 @@ pub(super) async fn run_impl<C: ConnectionTrait>(db: &C, id: &str) -> DbResult<O
 }
 
 async fn runs_for_sessions_impl<C: ConnectionTrait>(db: &C, session_ids: &[String]) -> DbResult<Vec<Run>> {
-    if session_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let r_alias = Alias::new("r");
-    let mut all = Vec::new();
-    for chunk in session_ids.chunks(super::super::MAX_SQL_BIND_PARAMS) {
+    let mut all = super::super::query_chunked(session_ids, |chunk| async move {
         let mut stmt = run_select();
-        stmt.and_where(Expr::col((r_alias.clone(), session_run::Column::Session)).is_in(chunk.iter().cloned()));
-        let rows = db.query_all(&stmt).await?;
-        for row in rows {
-            all.push(read_run(RunQueryRow::from_query_result(&row, "").map_err(DbError::from)?));
-        }
-    }
+        stmt.and_where(Expr::col((Alias::new("r"), session_run::Column::Session)).is_in(chunk));
+        db.query_all(&stmt)
+            .await?
+            .into_iter()
+            .map(|row| RunQueryRow::from_query_result(&row, "").map_err(DbError::from).map(read_run))
+            .collect()
+    })
+    .await?;
     all.sort_by(|a, b| a.started_at.cmp(&b.started_at).then(a.id.len().cmp(&b.id.len())).then(a.id.cmp(&b.id)));
     Ok(all)
 }

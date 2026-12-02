@@ -239,12 +239,25 @@ impl<E: CronEnv> CronHost for SqlCronHost<E> {
         self.env.publish_notice(at, level, message);
     }
 
-    fn list_crons_async(&self) -> CronBoxFuture<'_, Result<Vec<Cron>, ApiError>> {
-        Box::pin(async { self.service.cron.list().await.map_err(internal_db) })
+    super::delegate_async_port! {
+        target = self.service.cron,
+        future = CronBoxFuture,
+        err = ApiError,
+        map_err = internal_db;
+
+        fn list_crons_async(&self) -> Vec<Cron> => list;
+        fn get_cron_with_revision_async<'a>(&'a self, cron_id: &'a str) -> Option<(Cron, i64)> => get_with_revision;
+        fn set_cron_issue_async<'a>(&'a self, cron_id: &'a str, issue_id: Option<&'a str>) -> () => set_issue;
+        fn remove_cron_async<'a>(&'a self, cron_id: &'a str) -> () => remove;
     }
 
-    fn get_cron_with_revision_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Result<Option<(Cron, i64)>, ApiError>> {
-        Box::pin(async move { self.service.cron.get_with_revision(cron_id).await.map_err(internal_db) })
+    super::delegate_async_port! {
+        target = self.service.cron,
+        future = CronBoxFuture,
+        err = ApiError,
+        map_err = ApiError::from;
+
+        fn upsert_cron_checked_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>, expected_revision: Option<i64>) -> i64 => upsert_checked;
     }
 
     fn issue_of_cron_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Option<String>> {
@@ -253,21 +266,6 @@ impl<E: CronEnv> CronHost for SqlCronHost<E> {
 
     fn cron_of_issue_async<'a>(&'a self, issue_id: &'a str) -> CronBoxFuture<'a, Option<String>> {
         Box::pin(async move { self.service.cron.cron_of_issue(issue_id).await.ok().flatten() })
-    }
-
-    fn upsert_cron_checked_async<'a>(
-        &'a self,
-        cron: &'a Cron,
-        issue_id: Option<&'a str>,
-        expected_revision: Option<i64>,
-    ) -> CronBoxFuture<'a, Result<i64, ApiError>> {
-        Box::pin(async move {
-            self.service
-                .cron
-                .upsert_checked(cron, issue_id, expected_revision)
-                .await
-                .map_err(ApiError::from)
-        })
     }
 
     fn advance_and_enqueue_due_async<'a>(&'a self, cron: &'a Cron, issue_id: Option<&'a str>, due: &'a DueCron) -> CronBoxFuture<'a, Result<(), ApiError>> {
@@ -300,14 +298,6 @@ impl<E: CronEnv> CronHost for SqlCronHost<E> {
                 .await
                 .map(|_| ())
         })
-    }
-
-    fn set_cron_issue_async<'a>(&'a self, cron_id: &'a str, issue_id: Option<&'a str>) -> CronBoxFuture<'a, Result<(), ApiError>> {
-        Box::pin(async move { self.service.cron.set_issue(cron_id, issue_id).await.map_err(internal_db) })
-    }
-
-    fn remove_cron_async<'a>(&'a self, cron_id: &'a str) -> CronBoxFuture<'a, Result<(), ApiError>> {
-        Box::pin(async move { self.service.cron.remove(cron_id).await.map_err(internal_db) })
     }
 }
 

@@ -1,9 +1,9 @@
 //! Durable delivery mailbox persistence (`session_mailbox`).
 
 use sea_orm::sea_query::{Condition, Expr, Order, Query};
-use sea_orm::{ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Update};
+use sea_orm::{ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Update};
 
-use super::super::{MAX_SQL_BIND_PARAMS, with_write_tx};
+use super::super::MAX_SQL_BIND_PARAMS;
 use super::{MailboxEntry, MailboxSource, SessionService};
 use crate::db::entity::session_mailbox;
 use crate::db::enums::{DbMailboxSource, DbMailboxStatus};
@@ -279,32 +279,9 @@ impl SessionService {
     }
 
     pub async fn prune_settled_mailbox_batch(&self, before_ms: i64, limit: u64) -> DbResult<u64> {
-        if limit == 0 {
-            return Ok(0);
-        }
-        with_write_tx(&self.db, async |tx| {
-            let ids: Vec<i64> = session_mailbox::Entity::find()
-                .select_only()
-                .column(session_mailbox::Column::Id)
-                .filter(session_mailbox::Column::Status.is_not_in([DbMailboxStatus::Pending, DbMailboxStatus::Claimed]))
+        super::super::prune_by_cutoff_batch::<session_mailbox::Entity, _>(&self.db, session_mailbox::Column::Id, limit, |q| {
+            q.filter(session_mailbox::Column::Status.is_not_in([DbMailboxStatus::Pending, DbMailboxStatus::Claimed]))
                 .filter(session_mailbox::Column::UpdatedAt.lt(before_ms))
-                .order_by_asc(session_mailbox::Column::Id)
-                .limit(limit)
-                .into_tuple()
-                .all(tx)
-                .await?;
-            if ids.is_empty() {
-                return Ok(0);
-            }
-            let mut deleted = 0u64;
-            for chunk in ids.chunks(MAX_SQL_BIND_PARAMS) {
-                let res = session_mailbox::Entity::delete_many()
-                    .filter(session_mailbox::Column::Id.is_in(chunk.iter().copied()))
-                    .exec(tx)
-                    .await?;
-                deleted += res.rows_affected;
-            }
-            Ok(deleted)
         })
         .await
     }

@@ -80,16 +80,6 @@ async fn interrupt_on_reopen(
     Ok(Some((id, needs_reconciliation)))
 }
 
-macro_rules! delegate_session_host {
-    ($(fn $hfn:ident<'a>(&'a self $(, $arg:ident : $ty:ty)*) -> $ret:ty => $sfn:ident;)*) => {
-        $(
-            fn $hfn<'a>(&'a self $(, $arg : $ty)*) -> RuntimeBoxFuture<'a, Result<$ret, String>> {
-                Box::pin(async move { self.service.session.$sfn($($arg),*).await.map_err(|e| e.to_string()) })
-            }
-        )*
-    };
-}
-
 impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
     fn now(&self) -> i64 {
         self.env.now()
@@ -155,8 +145,14 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
         self.env.attachment_file_async(id)
     }
 
-    fn next_seq<'a>(&'a self, name: &'a str, min_value: i64) -> RuntimeBoxFuture<'a, Result<i64, String>> {
-        Box::pin(async move { self.service.next_seq(name, min_value).await.map_err(|e| e.to_string()) })
+    super::super::delegate_async_port! {
+        target = self.service,
+        future = RuntimeBoxFuture,
+        err = String,
+        map_err = |e| e.to_string();
+
+        fn next_seq<'a>(&'a self, name: &'a str, min_value: i64) -> i64 => next_seq;
+        fn session_issue_bootstrap<'a>(&'a self) -> SessionIssueBootstrap => session_issue_bootstrap;
     }
 
     fn durable_store<'a>(&'a self) -> RuntimeBoxFuture<'a, Result<Arc<vibevalley_agent::durable::Store>, String>> {
@@ -186,11 +182,12 @@ impl<E: RuntimeEnv> RuntimeHost for SqlRuntimeHost<E> {
         })
     }
 
-    fn session_issue_bootstrap<'a>(&'a self) -> RuntimeBoxFuture<'a, Result<SessionIssueBootstrap, String>> {
-        Box::pin(async move { self.service.session_issue_bootstrap().await.map_err(|e| e.to_string()) })
-    }
+    super::super::delegate_async_port! {
+        target = self.service.session,
+        future = RuntimeBoxFuture,
+        err = String,
+        map_err = |e| e.to_string();
 
-    delegate_session_host! {
         fn session_get<'a>(&'a self, id: &'a str) -> Option<Session> => get;
         fn session_past<'a>(&'a self, id: &'a str) -> Option<Session> => past;
         fn session_all<'a>(&'a self) -> Vec<Session> => all;

@@ -40,21 +40,7 @@ impl SqlChannelWriteTx {
     }
 }
 
-macro_rules! delegate_channel_tx {
-    ($(fn $name:ident<'a>(&'a mut self $(, $arg:ident : $ty:ty)*) -> $ret:ty => $target:path;)*) => {
-        $(
-            fn $name<'a>(&'a mut self $(, $arg : $ty)*) -> ChannelBoxFuture<'a, Result<$ret, ApiError>> {
-                Box::pin(async move { $target(self.tx() $(, $arg)*).await.map_err(internal_db) })
-            }
-        )*
-    };
-}
-
 impl ChannelWriteTx for SqlChannelWriteTx {
-    fn clear_default(&mut self) -> ChannelBoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async move { room::clear_default_impl(self.tx()).await.map_err(internal_db) })
-    }
-
     fn remove_member<'a>(&'a mut self, channel_id: &'a str, participant_id: &'a str, at: i64) -> ChannelBoxFuture<'a, Result<(), ApiError>> {
         Box::pin(async move {
             participant::mark_member_left_impl(self.tx(), Some(channel_id), participant_id, at)
@@ -71,7 +57,13 @@ impl ChannelWriteTx for SqlChannelWriteTx {
         })
     }
 
-    delegate_channel_tx! {
+    super::super::delegate_async_port! {
+        tx = tx,
+        future = ChannelBoxFuture,
+        err = ApiError,
+        map_err = internal_db;
+
+        fn clear_default(&mut self) -> () => room::clear_default_impl;
         fn create_channel<'a>(&'a mut self, id: &'a str, is_default: bool, name: &'a str, description: Option<&'a str>, repo: Option<&'a str>, at: i64) -> () => room::create_channel_impl;
         fn create_direct<'a>(&'a mut self, id: &'a str, at: i64) -> () => room::create_direct_impl;
         fn make_default<'a>(&'a mut self, id: &'a str) -> () => room::make_default_impl;
@@ -132,28 +124,6 @@ impl<E> SqlChannelHost<E> {
     }
 }
 
-macro_rules! delegate_channel_host {
-    (
-        owned {
-            $(fn $ofn:ident(&self $(, $oarg:ident : $oty:ty)*) -> $oret:ty => $osvc:ident;)*
-        }
-        borrowed {
-            $(fn $bfn:ident<'a>(&'a self $(, $barg:ident : $bty:ty)*) -> $bret:ty => $bsvc:ident;)*
-        }
-    ) => {
-        $(
-            fn $ofn(&self $(, $oarg : $oty)*) -> ChannelBoxFuture<'_, Result<$oret, ApiError>> {
-                Box::pin(async move { self.service.channel.$osvc($($oarg),*).await.map_err(internal_db) })
-            }
-        )*
-        $(
-            fn $bfn<'a>(&'a self $(, $barg : $bty)*) -> ChannelBoxFuture<'a, Result<$bret, ApiError>> {
-                Box::pin(async move { self.service.channel.$bsvc($($barg),*).await.map_err(internal_db) })
-            }
-        )*
-    };
-}
-
 impl<E: ChannelEnv> ChannelHost for SqlChannelHost<E> {
     fn now(&self) -> i64 {
         self.env.now()
@@ -183,12 +153,22 @@ impl<E: ChannelEnv> ChannelHost for SqlChannelHost<E> {
         self.env.attachment_path_of(id)
     }
 
-    fn find_attachment_async<'a>(&'a self, id: &'a str) -> ChannelBoxFuture<'a, Result<Option<Attachment>, ApiError>> {
-        Box::pin(async move { self.service.storage.find_attachment(id).await.map_err(internal_db) })
+    super::super::delegate_async_port! {
+        target = self.service.storage,
+        future = ChannelBoxFuture,
+        err = ApiError,
+        map_err = internal_db;
+
+        fn find_attachment_async<'a>(&'a self, id: &'a str) -> Option<Attachment> => find_attachment;
     }
 
-    fn connector_accounts_in_channel_async<'a>(&'a self, channel_id: &'a str) -> ChannelBoxFuture<'a, Result<i64, ApiError>> {
-        Box::pin(async move { self.service.connector.accounts_in(channel_id).await.map_err(internal_db) })
+    super::super::delegate_async_port! {
+        target = self.service.connector,
+        future = ChannelBoxFuture,
+        err = ApiError,
+        map_err = internal_db;
+
+        fn connector_accounts_in_channel_async<'a>(&'a self, channel_id: &'a str) -> i64 => accounts_in;
     }
 
     fn has_active_helpers_in_channel_async<'a>(&'a self, channel_id: &'a str) -> ChannelBoxFuture<'a, Result<bool, ApiError>> {
@@ -211,49 +191,50 @@ impl<E: ChannelEnv> ChannelHost for SqlChannelHost<E> {
         Box::pin(async move { self.service.link.list_links_by_kind(RelationKind::PrimaryThread).await.map_err(internal_db) })
     }
 
-    delegate_channel_host! {
-        owned {
-            fn default_channel_id_async(&self) -> Option<String> => default_id;
-            fn all_channels_async(&self) -> Vec<ChannelRow> => all_channels;
-            fn recent_channels_async(&self, n: i64) -> Vec<ChannelRow> => recent_channels;
-            fn participants_async(&self) -> Vec<ParticipantRow> => participants;
-            fn recent_reports_async(&self, n: i64) -> Vec<MsgRow> => recent_reports;
-            fn pending_deliveries_all_async(&self) -> Vec<DeliveryRow> => pending_deliveries_all;
-            fn delivery_is_pending_async(&self, id: i64) -> bool => delivery_is_pending;
-        }
-        borrowed {
-            fn upsert_participant_async<'a>(&'a self, p: &'a ParticipantRow) -> () => upsert_participant;
-            fn add_participant_async<'a>(&'a self, id: &'a str, kind: &'a str, name: &'a str, at: i64) -> () => add_participant;
-            fn create_channel_async<'a>(&'a self, id: &'a str, is_default: bool, name: &'a str, description: Option<&'a str>, repo: Option<&'a str>, at: i64) -> () => create_channel;
-            fn add_member_async<'a>(&'a self, channel_id: &'a str, participant: &'a str, from: i64) -> () => add_member;
-            fn settle_delivery_async<'a>(&'a self, id: i64, status: &'a str, at: i64) -> () => settle_delivery;
-            fn read_cursor_async<'a>(&'a self, participant: &'a str, channel_id: &'a str) -> Option<i64> => read_cursor;
-            fn unread_of_async<'a>(&'a self, participant: &'a str, channel_id: &'a str) -> Vec<UnreadRow> => unread_of;
-            fn topic_threads_in_async<'a>(&'a self, channel_id: &'a str) -> i64 => topic_threads_in;
-            fn message_by_id_async<'a>(&'a self, id: &'a str) -> Option<MsgRow> => message_by_id;
-            fn message_by_number_async<'a>(&'a self, channel_id: &'a str, number: i64) -> Option<MsgRow> => message_by_number;
-            fn user_mentions_async<'a>(&'a self, viewer: &'a str) -> Vec<PlacedRow> => user_mentions;
-            fn messages_before_async<'a>(&'a self, channel_id: &'a str, number: i64, n: i64) -> Vec<MsgRow> => messages_before;
-            fn messages_after_async<'a>(&'a self, channel_id: &'a str, number: i64, n: i64) -> Vec<MsgRow> => messages_after;
-            fn messages_changed_after_async<'a>(&'a self, channel_id: &'a str, revision: i64, n: i64) -> Vec<MsgRow> => messages_changed_after;
-            fn reports_after_async<'a>(&'a self, after: &'a str, n: i64) -> Vec<MsgRow> => reports_after;
-            fn recent_duplicate_async<'a>(&'a self, sender: &'a str, channel_id: &'a str, body: &'a str, since: i64) -> Option<String> => recent_duplicate;
-            fn dispatches_in_async<'a>(&'a self, channel_id: &'a str) -> i64 => dispatches_in;
-            fn user_unread_async<'a>(&'a self, channel_id: &'a str, viewer: &'a str, read: i64) -> i64 => user_unread;
-            fn user_unread_batch_async<'a>(&'a self, channel_ids: &'a [String], viewer: &'a str) -> HashMap<String, i64> => user_unread_batch;
-            fn message_bodies_by_ids_async<'a>(&'a self, ids: &'a [String]) -> HashMap<String, String> => message_bodies_by_ids;
-            fn messages_by_channel_numbers_async<'a>(&'a self, pairs: &'a [(&'a str, i64)]) -> HashMap<String, MsgRow> => messages_by_channel_numbers;
-            fn latest_number_async<'a>(&'a self, channel_id: &'a str) -> i64 => latest_number;
-            fn callers_of_async<'a>(&'a self, speaker: &'a str, channel_id: &'a str, before: &'a str, n: i64) -> Vec<String> => callers_of;
-            fn unseen_in_async<'a>(&'a self, channel_id: &'a str, participant: &'a str) -> Vec<String> => unseen_in;
-            fn notice_since_user_async<'a>(&'a self, channel_id: &'a str, code: &'a str) -> i64 => notice_since_user;
-            fn pinned_in_async<'a>(&'a self, channel_id: &'a str) -> Vec<MsgRow> => pinned_in;
-            fn search_messages_async<'a>(&'a self, params: &'a SearchParams<'a>) -> Vec<PlacedRow> => search_messages;
-            fn notification_receipt_async<'a>(&'a self, id: &'a str, viewer: &'a str) -> MessageReceipt => notification_receipt;
-            fn user_read_reports_async<'a>(&'a self, viewer: &'a str) -> Vec<ReadReport> => user_read_reports;
-            fn pending_deliveries_for_recipient_async<'a>(&'a self, recipient_kind: &'a str, recipient_id: &'a str, max_id: i64) -> Vec<DeliveryRow> => pending_deliveries_for_recipient;
-            fn pending_deliveries_for_message_async<'a>(&'a self, message_id: &'a str) -> i64 => pending_deliveries_for_message;
-            fn message_locations_async<'a>(&'a self, ids: &'a [String]) -> HashMap<String, MessageLocation> => message_locations;
-        }
+    super::super::delegate_async_port! {
+        target = self.service.channel,
+        future = ChannelBoxFuture,
+        err = ApiError,
+        map_err = internal_db;
+
+        fn default_channel_id_async(&self) -> Option<String> => default_id;
+        fn all_channels_async(&self) -> Vec<ChannelRow> => all_channels;
+        fn recent_channels_async(&self, n: i64) -> Vec<ChannelRow> => recent_channels;
+        fn participants_async(&self) -> Vec<ParticipantRow> => participants;
+        fn recent_reports_async(&self, n: i64) -> Vec<MsgRow> => recent_reports;
+        fn pending_deliveries_all_async(&self) -> Vec<DeliveryRow> => pending_deliveries_all;
+        fn delivery_is_pending_async(&self, id: i64) -> bool => delivery_is_pending;
+        fn upsert_participant_async<'a>(&'a self, p: &'a ParticipantRow) -> () => upsert_participant;
+        fn add_participant_async<'a>(&'a self, id: &'a str, kind: &'a str, name: &'a str, at: i64) -> () => add_participant;
+        fn create_channel_async<'a>(&'a self, id: &'a str, is_default: bool, name: &'a str, description: Option<&'a str>, repo: Option<&'a str>, at: i64) -> () => create_channel;
+        fn add_member_async<'a>(&'a self, channel_id: &'a str, participant: &'a str, from: i64) -> () => add_member;
+        fn settle_delivery_async<'a>(&'a self, id: i64, status: &'a str, at: i64) -> () => settle_delivery;
+        fn read_cursor_async<'a>(&'a self, participant: &'a str, channel_id: &'a str) -> Option<i64> => read_cursor;
+        fn unread_of_async<'a>(&'a self, participant: &'a str, channel_id: &'a str) -> Vec<UnreadRow> => unread_of;
+        fn topic_threads_in_async<'a>(&'a self, channel_id: &'a str) -> i64 => topic_threads_in;
+        fn message_by_id_async<'a>(&'a self, id: &'a str) -> Option<MsgRow> => message_by_id;
+        fn message_by_number_async<'a>(&'a self, channel_id: &'a str, number: i64) -> Option<MsgRow> => message_by_number;
+        fn user_mentions_async<'a>(&'a self, viewer: &'a str) -> Vec<PlacedRow> => user_mentions;
+        fn messages_before_async<'a>(&'a self, channel_id: &'a str, number: i64, n: i64) -> Vec<MsgRow> => messages_before;
+        fn messages_after_async<'a>(&'a self, channel_id: &'a str, number: i64, n: i64) -> Vec<MsgRow> => messages_after;
+        fn messages_changed_after_async<'a>(&'a self, channel_id: &'a str, revision: i64, n: i64) -> Vec<MsgRow> => messages_changed_after;
+        fn reports_after_async<'a>(&'a self, after: &'a str, n: i64) -> Vec<MsgRow> => reports_after;
+        fn recent_duplicate_async<'a>(&'a self, sender: &'a str, channel_id: &'a str, body: &'a str, since: i64) -> Option<String> => recent_duplicate;
+        fn dispatches_in_async<'a>(&'a self, channel_id: &'a str) -> i64 => dispatches_in;
+        fn user_unread_async<'a>(&'a self, channel_id: &'a str, viewer: &'a str, read: i64) -> i64 => user_unread;
+        fn user_unread_batch_async<'a>(&'a self, channel_ids: &'a [String], viewer: &'a str) -> HashMap<String, i64> => user_unread_batch;
+        fn message_bodies_by_ids_async<'a>(&'a self, ids: &'a [String]) -> HashMap<String, String> => message_bodies_by_ids;
+        fn messages_by_channel_numbers_async<'a>(&'a self, pairs: &'a [(&'a str, i64)]) -> HashMap<String, MsgRow> => messages_by_channel_numbers;
+        fn latest_number_async<'a>(&'a self, channel_id: &'a str) -> i64 => latest_number;
+        fn callers_of_async<'a>(&'a self, speaker: &'a str, channel_id: &'a str, before: &'a str, n: i64) -> Vec<String> => callers_of;
+        fn unseen_in_async<'a>(&'a self, channel_id: &'a str, participant: &'a str) -> Vec<String> => unseen_in;
+        fn notice_since_user_async<'a>(&'a self, channel_id: &'a str, code: &'a str) -> i64 => notice_since_user;
+        fn pinned_in_async<'a>(&'a self, channel_id: &'a str) -> Vec<MsgRow> => pinned_in;
+        fn search_messages_async<'a>(&'a self, params: &'a SearchParams<'a>) -> Vec<PlacedRow> => search_messages;
+        fn notification_receipt_async<'a>(&'a self, id: &'a str, viewer: &'a str) -> MessageReceipt => notification_receipt;
+        fn user_read_reports_async<'a>(&'a self, viewer: &'a str) -> Vec<ReadReport> => user_read_reports;
+        fn pending_deliveries_for_recipient_async<'a>(&'a self, recipient_kind: &'a str, recipient_id: &'a str, max_id: i64) -> Vec<DeliveryRow> => pending_deliveries_for_recipient;
+        fn pending_deliveries_for_message_async<'a>(&'a self, message_id: &'a str) -> i64 => pending_deliveries_for_message;
+        fn message_locations_async<'a>(&'a self, ids: &'a [String]) -> HashMap<String, MessageLocation> => message_locations;
     }
 }

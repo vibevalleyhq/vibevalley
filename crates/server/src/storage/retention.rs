@@ -284,6 +284,16 @@ impl RetentionReport {
     }
 }
 
+/// Generic result of an orphan GC pass (supports `dry_run = true` preview).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrphanGcReport<T> {
+    pub dry_run: bool,
+    pub candidates: Vec<T>,
+    pub total_bytes: u64,
+    pub removed_count: u64,
+    pub removed_bytes: u64,
+}
+
 /// One unreferenced note directory eligible for orphan GC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrphanNoteDirCandidate {
@@ -293,14 +303,7 @@ pub struct OrphanNoteDirCandidate {
 }
 
 /// Result of [`Housekeeper::gc_orphan_note_dirs_async`] (supports `dry_run = true` preview).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrphanNoteDirReport {
-    pub dry_run: bool,
-    pub candidates: Vec<OrphanNoteDirCandidate>,
-    pub total_bytes: u64,
-    pub removed_count: u64,
-    pub removed_bytes: u64,
-}
+pub type OrphanNoteDirReport = OrphanGcReport<OrphanNoteDirCandidate>;
 
 /// One unreferenced attachment eligible for orphan GC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -312,14 +315,7 @@ pub struct OrphanAttachmentCandidate {
 }
 
 /// Result of [`Housekeeper::gc_orphan_attachments_async`] (supports `dry_run = true` preview).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrphanAttachmentReport {
-    pub dry_run: bool,
-    pub candidates: Vec<OrphanAttachmentCandidate>,
-    pub total_bytes: u64,
-    pub removed_count: u64,
-    pub removed_bytes: u64,
-}
+pub type OrphanAttachmentReport = OrphanGcReport<OrphanAttachmentCandidate>;
 
 /// Periodic maintenance worker owned by [`super::Storage`].
 pub struct Housekeeper {
@@ -459,12 +455,26 @@ impl Housekeeper {
             tokio::task::yield_now().await;
         }
 
-        let (debug_bundles_removed, debug_bundles_bytes) = prune_debug_bundles_async(&self.home, self.policy.debug_bundles_keep).await?;
-        let (records_removed, records_bytes) = prune_records_async(&self.home, now_ms, self.policy.records_ttl, self.policy.records_max_bytes).await?;
+        let (debug_bundles_removed, debug_bundles_bytes) = prune_disk_entries(
+            &debug_bundles_dir(&self.home),
+            DiskPrunePolicy::files(".zip").keep_newest(self.policy.debug_bundles_keep),
+        )
+        .await?;
+        let (records_removed, records_bytes) = prune_disk_entries(
+            &records_dir(&self.home),
+            DiskPrunePolicy::files(".jsonl")
+                .cutoff(cutoff_ms(now_ms, self.policy.records_ttl))
+                .max_bytes(self.policy.records_max_bytes),
+        )
+        .await?;
 
         let talk_cutoff = cutoff_ms(now_ms, self.policy.talk_dirs_ttl);
         let live_or_recent_sessions = self.ctx.service.session.list_live_or_recent_session_ids(talk_cutoff).await.map_err(internal)?;
-        let (talk_dirs_removed, talk_dirs_bytes) = prune_talk_dirs_async(&self.home, &live_or_recent_sessions, talk_cutoff).await?;
+        let (talk_dirs_removed, talk_dirs_bytes) = prune_disk_entries(
+            &talk_dir(&self.home),
+            DiskPrunePolicy::dirs().cutoff(talk_cutoff).protected(&live_or_recent_sessions),
+        )
+        .await?;
 
         let orphan_attachments = self.gc_orphan_attachments_async(false).await?;
         let orphan_note_dirs = self.gc_orphan_note_dirs_async(false).await?;
@@ -525,15 +535,12 @@ impl Housekeeper {
 
         let mut candidates = Vec::new();
         let mut seen = HashSet::new();
-
         for (subdir, is_snapshot) in [(HomeSubdir::Note, false), (HomeSubdir::NoteSnapshot, true)] {
-            let root = subdir.path_under(&self.home);
-            let dirs = list_subdirs_async(&root).await?;
-            for entry in dirs {
+            for entry in list_disk_entries(&subdir.path_under(&self.home), true, None).await? {
                 if live_note_ids.contains(&entry.name) || entry.modified_ms >= cutoff {
                     continue;
                 }
-                let bytes = dir_size_bytes_async(&entry.path).await;
+                let bytes = dir_size_bytes(&entry.path).await;
                 seen.insert((is_snapshot, entry.name.clone()));
                 candidates.push(OrphanNoteDirCandidate {
                     note_id: entry.name,
@@ -544,23 +551,25 @@ impl Housekeeper {
         }
 
         // For non-local backends (S3/Memory), also scan backend prefixes `note/` and `note_snapshot/`.
-        let mut backend_orphan_keys: Vec<(bool, String, String, u64)> = Vec::new();
+        let mut backend_orphan_keys: std::collections::HashMap<(bool, String), Vec<String>> = std::collections::HashMap::new();
+        let empty_active = HashSet::new();
         for (prefix, is_snapshot) in [("note/", false), ("note_snapshot/", true)] {
             if self.backend.local_path(prefix).is_some() {
                 continue;
             }
-            let objects = self.backend.list(prefix).await.map_err(internal)?;
+            let scan = OrphanSweeper::sweep_prefix(self.backend.as_ref(), prefix, &empty_active, i64::MAX, true, |meta| {
+                meta.key
+                    .strip_prefix(prefix)
+                    .and_then(|rest| rest.split('/').next())
+                    .is_some_and(|nid| !nid.is_empty() && !live_note_ids.contains(nid))
+            })
+            .await
+            .map_err(internal)?;
             let mut by_note: std::collections::HashMap<String, (i64, u64, Vec<String>)> = std::collections::HashMap::new();
-            for obj in objects {
-                let Some(rest) = obj.key.strip_prefix(prefix) else {
+            for obj in scan.candidates {
+                let Some(note_id) = obj.key.strip_prefix(prefix).and_then(|r| r.split('/').next()) else {
                     continue;
                 };
-                let Some(note_id) = rest.split('/').next().filter(|s| !s.is_empty()) else {
-                    continue;
-                };
-                if live_note_ids.contains(note_id) {
-                    continue;
-                }
                 let slot = by_note.entry(note_id.to_owned()).or_insert((0, 0, Vec::new()));
                 slot.0 = slot.0.max(obj.last_modified_ms.unwrap_or(0));
                 slot.1 = slot.1.saturating_add(obj.size);
@@ -577,64 +586,46 @@ impl Housekeeper {
                         bytes,
                     });
                 }
-                for key in keys {
-                    backend_orphan_keys.push((is_snapshot, note_id.clone(), key, 0));
-                }
+                backend_orphan_keys.entry((is_snapshot, note_id)).or_default().extend(keys);
             }
         }
 
-        let total_bytes: u64 = candidates.iter().map(|c| c.bytes).sum();
-        if dry_run || candidates.is_empty() {
-            return Ok(OrphanNoteDirReport {
-                dry_run,
-                candidates,
-                total_bytes,
-                removed_count: 0,
-                removed_bytes: 0,
-            });
-        }
-
-        let mut removed_count = 0u64;
-        let mut removed_bytes = 0u64;
-        for candidate in &candidates {
+        let backend_orphan_keys = &backend_orphan_keys;
+        let report = run_orphan_gc(dry_run, candidates, |c| c.bytes, |candidate| async move {
+            let keys = backend_orphan_keys
+                .get(&(candidate.is_snapshot, candidate.note_id.clone()))
+                .cloned()
+                .unwrap_or_default();
             let subdir = if candidate.is_snapshot { HomeSubdir::NoteSnapshot } else { HomeSubdir::Note };
             let local_dir = subdir.path_under(&self.home).join(&candidate.note_id);
             let mut removed_any = false;
             if tokio::fs::try_exists(&local_dir).await.unwrap_or(false) {
                 if let Err(err) = tokio::fs::remove_dir_all(&local_dir).await {
                     tracing::warn!(note_id = %candidate.note_id, path = %local_dir.display(), error = %err, "storage.orphan_note_gc failed to remove directory");
-                    continue;
+                    return false;
                 }
                 removed_any = true;
             }
-            for (_, nid, key, _) in backend_orphan_keys
-                .iter()
-                .filter(|(snap, nid, _, _)| *snap == candidate.is_snapshot && nid == &candidate.note_id)
-            {
+            for key in &keys {
                 match self.backend.delete(key).await {
                     Ok(_) => removed_any = true,
                     Err(err) => {
-                        tracing::warn!(note_id = %nid, key = %key, error = %err, "storage.orphan_note_gc failed to delete backend object");
+                        tracing::warn!(note_id = %candidate.note_id, key = %key, error = %err, "storage.orphan_note_gc failed to delete backend object");
                     }
                 }
             }
-            if removed_any {
-                removed_count += 1;
-                removed_bytes = removed_bytes.saturating_add(candidate.bytes);
-            }
-        }
-
-        if removed_count > 0 {
-            tracing::info!(removed_count, removed_bytes, "storage.orphan_note_gc reclaimed unreferenced note directories");
-        }
-
-        Ok(OrphanNoteDirReport {
-            dry_run: false,
-            candidates,
-            total_bytes,
-            removed_count,
-            removed_bytes,
+            removed_any
         })
+        .await;
+
+        if report.removed_count > 0 {
+            tracing::info!(
+                removed_count = report.removed_count,
+                removed_bytes = report.removed_bytes,
+                "storage.orphan_note_gc reclaimed unreferenced note directories"
+            );
+        }
+        Ok(report)
     }
 
     /// Scans for unreferenced attachments older than `policy.orphan_attachment_grace`.
@@ -647,19 +638,15 @@ impl Housekeeper {
         let db_candidates = self.ctx.service.storage.list_attachments_older_than(cutoff).await.map_err(internal)?;
         let all_db_ids = self.ctx.service.storage.list_all_attachment_ids().await.map_err(internal)?;
         let mut referenced = self.ctx.service.storage.list_referenced_attachment_ids().await.map_err(internal)?;
-        let note_refs = collect_note_attachment_refs_async(&self.backend).await?;
-        referenced.extend(note_refs);
+        referenced.extend(collect_note_attachment_refs(&self.backend).await?);
 
         let mut candidates = Vec::new();
-        let mut seen_ids = HashSet::new();
-        let mut db_orphan_ids = Vec::new();
-
+        let mut active_blob_keys: HashSet<String> = all_db_ids.iter().chain(referenced.iter()).map(|id| format!("attachments/{id}")).collect();
         for (id, size, _created_at) in db_candidates {
             if referenced.contains(&id) {
                 continue;
             }
-            seen_ids.insert(id.clone());
-            db_orphan_ids.push(id.clone());
+            active_blob_keys.insert(format!("attachments/{id}"));
             candidates.push(OrphanAttachmentCandidate {
                 id,
                 size: size.max(0) as u64,
@@ -667,10 +654,6 @@ impl Housekeeper {
             });
         }
 
-        let mut active_blob_keys: HashSet<String> = all_db_ids.iter().chain(referenced.iter()).map(|id| format!("attachments/{id}")).collect();
-        for id in &seen_ids {
-            active_blob_keys.insert(format!("attachments/{id}"));
-        }
         let unindexed_scan = OrphanSweeper::sweep_prefix(self.backend.as_ref(), "attachments/", &active_blob_keys, cutoff, true, |meta| {
             meta.key
                 .strip_prefix("attachments/")
@@ -680,7 +663,6 @@ impl Housekeeper {
         .map_err(internal)?;
         for orphan in unindexed_scan.candidates {
             if let Some(name) = orphan.key.strip_prefix("attachments/") {
-                seen_ids.insert(name.to_owned());
                 candidates.push(OrphanAttachmentCandidate {
                     id: name.to_owned(),
                     size: orphan.size,
@@ -689,56 +671,80 @@ impl Housekeeper {
             }
         }
 
-        let total_bytes: u64 = candidates.iter().map(|c| c.size).sum();
-        if dry_run || candidates.is_empty() {
-            return Ok(OrphanAttachmentReport {
-                dry_run,
-                candidates,
-                total_bytes,
-                removed_count: 0,
-                removed_bytes: 0,
-            });
-        }
-
-        let mut removed_count = 0u64;
-        let mut removed_bytes = 0u64;
-        let mut db_ids_to_delete = Vec::new();
-
-        for candidate in &candidates {
-            let key = format!("attachments/{}", candidate.id);
-            match self.backend.delete(&key).await {
-                Ok(_) => {
-                    // Best-effort eviction of any local read-through cache copy for remote/memory backends.
-                    if self.backend.local_path(&key).is_none() {
-                        let _ = tokio::fs::remove_file(self.attachment.path_of(&candidate.id)).await;
+        let db_ids_to_delete = SyncMutex::new(Vec::new());
+        let db_ids_ref = &db_ids_to_delete;
+        let report = run_orphan_gc(
+            dry_run,
+            candidates,
+            |c| c.size,
+            |candidate| async move {
+                let key = format!("attachments/{}", candidate.id);
+                match self.backend.delete(&key).await {
+                    Ok(_) => {
+                        // Best-effort eviction of any local read-through cache copy for remote/memory backends.
+                        if self.backend.local_path(&key).is_none() {
+                            let _ = tokio::fs::remove_file(self.attachment.path_of(&candidate.id)).await;
+                        }
+                        if !candidate.unindexed_blob {
+                            db_ids_ref.lock().push(candidate.id.clone());
+                        }
+                        true
                     }
-                    removed_count += 1;
-                    removed_bytes = removed_bytes.saturating_add(candidate.size);
-                    if !candidate.unindexed_blob {
-                        db_ids_to_delete.push(candidate.id.clone());
+                    Err(err) => {
+                        tracing::warn!(attachment_id = %candidate.id, error = %err, "storage.orphan_gc failed to delete blob");
+                        false
                     }
                 }
-                Err(err) => {
-                    tracing::warn!(attachment_id = %candidate.id, error = %err, "storage.orphan_gc failed to delete blob");
-                }
-            }
-        }
+            },
+        )
+        .await;
 
+        let db_ids_to_delete = db_ids_to_delete.into_inner();
         if !db_ids_to_delete.is_empty() {
             self.ctx.service.storage.delete_attachments_batch(&db_ids_to_delete).await.map_err(internal)?;
         }
 
-        if removed_count > 0 {
-            tracing::info!(removed_count, removed_bytes, "storage.orphan_gc reclaimed unreferenced attachments");
+        if report.removed_count > 0 {
+            tracing::info!(
+                removed_count = report.removed_count,
+                removed_bytes = report.removed_bytes,
+                "storage.orphan_gc reclaimed unreferenced attachments"
+            );
         }
+        Ok(report)
+    }
+}
 
-        Ok(OrphanAttachmentReport {
-            dry_run: false,
+async fn run_orphan_gc<T, F, Fut>(dry_run: bool, candidates: Vec<T>, size_of: impl Fn(&T) -> u64, mut delete: F) -> OrphanGcReport<T>
+where
+    T: Clone,
+    F: FnMut(T) -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let total_bytes: u64 = candidates.iter().map(&size_of).sum();
+    if dry_run || candidates.is_empty() {
+        return OrphanGcReport {
+            dry_run,
             candidates,
             total_bytes,
-            removed_count,
-            removed_bytes,
-        })
+            removed_count: 0,
+            removed_bytes: 0,
+        };
+    }
+    let mut removed_count = 0u64;
+    let mut removed_bytes = 0u64;
+    for candidate in &candidates {
+        if delete(candidate.clone()).await {
+            removed_count += 1;
+            removed_bytes = removed_bytes.saturating_add(size_of(candidate));
+        }
+    }
+    OrphanGcReport {
+        dry_run: false,
+        candidates,
+        total_bytes,
+        removed_count,
+        removed_bytes,
     }
 }
 
@@ -779,7 +785,7 @@ fn system_time_ms(res: std::io::Result<SystemTime>) -> i64 {
         .unwrap_or(0)
 }
 
-async fn list_flat_files_async(dir: &Path, suffix: &str) -> Result<Vec<DiskEntry>, ApiError> {
+async fn list_disk_entries(dir: &Path, is_dir: bool, file_suffix: Option<&str>) -> Result<Vec<DiskEntry>, ApiError> {
     let mut rd = match tokio::fs::read_dir(dir).await {
         Ok(rd) => rd,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -788,13 +794,15 @@ async fn list_flat_files_async(dir: &Path, suffix: &str) -> Result<Vec<DiskEntry
     let mut entries = Vec::new();
     while let Some(entry) = rd.next_entry().await.map_err(internal)? {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.ends_with(suffix) {
+        if let Some(suffix) = file_suffix
+            && !name.ends_with(suffix)
+        {
             continue;
         }
         let Ok(ft) = entry.file_type().await else {
             continue;
         };
-        if !ft.is_file() {
+        if (is_dir && !ft.is_dir()) || (!is_dir && !ft.is_file()) {
             continue;
         }
         let Ok(meta) = entry.metadata().await else {
@@ -803,41 +811,14 @@ async fn list_flat_files_async(dir: &Path, suffix: &str) -> Result<Vec<DiskEntry
         entries.push(DiskEntry {
             path: entry.path(),
             name,
-            size: meta.len(),
+            size: if is_dir { 0 } else { meta.len() },
             modified_ms: system_time_ms(meta.modified()),
         });
     }
     Ok(entries)
 }
 
-async fn list_subdirs_async(dir: &Path) -> Result<Vec<DiskEntry>, ApiError> {
-    let mut rd = match tokio::fs::read_dir(dir).await {
-        Ok(rd) => rd,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(internal(format!("read_dir {}: {e}", dir.display()))),
-    };
-    let mut entries = Vec::new();
-    while let Some(entry) = rd.next_entry().await.map_err(internal)? {
-        let Ok(ft) = entry.file_type().await else {
-            continue;
-        };
-        if !ft.is_dir() {
-            continue;
-        }
-        let Ok(meta) = entry.metadata().await else {
-            continue;
-        };
-        entries.push(DiskEntry {
-            path: entry.path(),
-            name: entry.file_name().to_string_lossy().into_owned(),
-            size: 0,
-            modified_ms: system_time_ms(meta.modified()),
-        });
-    }
-    Ok(entries)
-}
-
-async fn dir_size_bytes_async(root: &Path) -> u64 {
+async fn dir_size_bytes(root: &Path) -> u64 {
     let mut total = 0u64;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -860,81 +841,111 @@ async fn dir_size_bytes_async(root: &Path) -> u64 {
     total
 }
 
-async fn prune_debug_bundles_async(home: &Path, keep: usize) -> Result<(u64, u64), ApiError> {
-    let dir = debug_bundles_dir(home);
-    let mut entries = list_flat_files_async(&dir, ".zip").await?;
-    if entries.len() <= keep {
-        return Ok((0, 0));
-    }
-    // Newest first (tie-break by lexicographical filename descending, which encodes timestamp).
-    entries.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms).then_with(|| b.name.cmp(&a.name)));
-    let mut removed = 0u64;
-    let mut bytes = 0u64;
-    for entry in entries.into_iter().skip(keep) {
-        if tokio::fs::remove_file(&entry.path).await.is_ok() {
-            removed += 1;
-            bytes = bytes.saturating_add(entry.size);
-        }
-    }
-    Ok((removed, bytes))
+struct DiskPrunePolicy<'a> {
+    is_dir: bool,
+    file_suffix: Option<&'a str>,
+    cutoff_ms: Option<i64>,
+    keep_newest: Option<usize>,
+    max_bytes: Option<u64>,
+    protected_names: Option<&'a HashSet<String>>,
 }
 
-async fn prune_records_async(home: &Path, now_ms: i64, ttl: Duration, max_bytes: u64) -> Result<(u64, u64), ApiError> {
-    let dir = records_dir(home);
-    let entries = list_flat_files_async(&dir, ".jsonl").await?;
+impl<'a> DiskPrunePolicy<'a> {
+    fn files(suffix: &'a str) -> Self {
+        Self {
+            is_dir: false,
+            file_suffix: Some(suffix),
+            cutoff_ms: None,
+            keep_newest: None,
+            max_bytes: None,
+            protected_names: None,
+        }
+    }
+
+    fn dirs() -> Self {
+        Self {
+            is_dir: true,
+            file_suffix: None,
+            cutoff_ms: None,
+            keep_newest: None,
+            max_bytes: None,
+            protected_names: None,
+        }
+    }
+
+    fn cutoff(mut self, cutoff_ms: i64) -> Self {
+        self.cutoff_ms = Some(cutoff_ms);
+        self
+    }
+
+    fn keep_newest(mut self, keep: usize) -> Self {
+        self.keep_newest = Some(keep);
+        self
+    }
+
+    fn max_bytes(mut self, max_bytes: u64) -> Self {
+        self.max_bytes = Some(max_bytes);
+        self
+    }
+
+    fn protected(mut self, names: &'a HashSet<String>) -> Self {
+        self.protected_names = Some(names);
+        self
+    }
+}
+
+async fn prune_disk_entries(dir: &Path, policy: DiskPrunePolicy<'_>) -> Result<(u64, u64), ApiError> {
+    let entries = list_disk_entries(dir, policy.is_dir, policy.file_suffix).await?;
     if entries.is_empty() {
         return Ok((0, 0));
     }
-    let cutoff = cutoff_ms(now_ms, ttl);
-    let mut removed = 0u64;
-    let mut bytes_removed = 0u64;
-    let mut survivors = Vec::new();
-    let mut total_bytes = 0u64;
 
+    let mut to_remove = Vec::new();
+    let mut survivors = Vec::new();
     for entry in entries {
-        if entry.modified_ms < cutoff {
-            if tokio::fs::remove_file(&entry.path).await.is_ok() {
-                removed += 1;
-                bytes_removed = bytes_removed.saturating_add(entry.size);
-            }
+        if policy.protected_names.is_some_and(|set| set.contains(&entry.name)) {
+            continue;
+        }
+        if policy.cutoff_ms.is_some_and(|cutoff| entry.modified_ms < cutoff) {
+            to_remove.push(entry);
         } else {
-            total_bytes = total_bytes.saturating_add(entry.size);
             survivors.push(entry);
         }
     }
 
-    if total_bytes > max_bytes {
-        // Evict oldest survivors first until total size fits within `max_bytes`.
-        survivors.sort_by(|a, b| a.modified_ms.cmp(&b.modified_ms).then_with(|| a.name.cmp(&b.name)));
-        for entry in survivors {
-            if total_bytes <= max_bytes {
-                break;
-            }
-            if tokio::fs::remove_file(&entry.path).await.is_ok() {
-                removed += 1;
-                bytes_removed = bytes_removed.saturating_add(entry.size);
+    if let Some(keep) = policy.keep_newest
+        && survivors.len() > keep
+    {
+        // Newest first (tie-break by lexicographical filename descending, which encodes timestamp).
+        survivors.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms).then_with(|| b.name.cmp(&a.name)));
+        to_remove.extend(survivors.drain(keep..));
+    }
+
+    if let Some(max_bytes) = policy.max_bytes {
+        let mut total_bytes: u64 = survivors.iter().map(|e| e.size).sum();
+        if total_bytes > max_bytes {
+            // Evict oldest survivors first until total size fits within `max_bytes`.
+            survivors.sort_by(|a, b| a.modified_ms.cmp(&b.modified_ms).then_with(|| a.name.cmp(&b.name)));
+            for entry in survivors {
+                if total_bytes <= max_bytes {
+                    break;
+                }
                 total_bytes = total_bytes.saturating_sub(entry.size);
+                to_remove.push(entry);
             }
         }
     }
 
-    Ok((removed, bytes_removed))
-}
-
-async fn prune_talk_dirs_async(home: &Path, live_or_recent_sessions: &HashSet<String>, cutoff_ms: i64) -> Result<(u64, u64), ApiError> {
-    let dir = talk_dir(home);
-    let subdirs = list_subdirs_async(&dir).await?;
-    if subdirs.is_empty() {
-        return Ok((0, 0));
-    }
     let mut removed = 0u64;
     let mut bytes_removed = 0u64;
-    for entry in subdirs {
-        if live_or_recent_sessions.contains(&entry.name) || entry.modified_ms >= cutoff_ms {
-            continue;
-        }
-        let size = dir_size_bytes_async(&entry.path).await;
-        if tokio::fs::remove_dir_all(&entry.path).await.is_ok() {
+    for entry in to_remove {
+        let size = if policy.is_dir { dir_size_bytes(&entry.path).await } else { entry.size };
+        let ok = if policy.is_dir {
+            tokio::fs::remove_dir_all(&entry.path).await.is_ok()
+        } else {
+            tokio::fs::remove_file(&entry.path).await.is_ok()
+        };
+        if ok {
             removed += 1;
             bytes_removed = bytes_removed.saturating_add(size);
         }
@@ -944,7 +955,7 @@ async fn prune_talk_dirs_async(home: &Path, live_or_recent_sessions: &HashSet<St
 
 const NOTE_SCAN_MAX_BYTES: u64 = 4 * MIB;
 
-async fn collect_note_attachment_refs_async(backend: &Arc<dyn StorageBackend>) -> Result<HashSet<String>, ApiError> {
+async fn collect_note_attachment_refs(backend: &Arc<dyn StorageBackend>) -> Result<HashSet<String>, ApiError> {
     let mut refs = HashSet::new();
     let objects = backend.list("note/").await.map_err(internal)?;
     for meta in objects {
@@ -1014,7 +1025,7 @@ mod tests {
         // Non-zip file should be left untouched.
         tokio::fs::write(bundles.join("README.txt"), b"keep").await.unwrap();
 
-        let (removed, bytes) = prune_debug_bundles_async(dir.path(), 2).await.unwrap();
+        let (removed, bytes) = prune_disk_entries(&bundles, DiskPrunePolicy::files(".zip").keep_newest(2)).await.unwrap();
         assert_eq!(removed, 3);
         assert_eq!(bytes, 300);
         assert!(bundles.join("README.txt").exists());
@@ -1034,7 +1045,14 @@ mod tests {
         }
         // With `now_ms` set far in the future of file mtimes and a 1-day TTL, all 4 files expire by TTL.
         let far_future = system_time_ms(Ok(SystemTime::now())) + 10 * 86_400_000;
-        let (removed_ttl, bytes_ttl) = prune_records_async(dir.path(), far_future, Duration::from_secs(86_400), 10_000).await.unwrap();
+        let (removed_ttl, bytes_ttl) = prune_disk_entries(
+            &records,
+            DiskPrunePolicy::files(".jsonl")
+                .cutoff(cutoff_ms(far_future, Duration::from_secs(86_400)))
+                .max_bytes(10_000),
+        )
+        .await
+        .unwrap();
         assert_eq!(removed_ttl, 4);
         assert_eq!(bytes_ttl, 2_000);
 
@@ -1043,7 +1061,14 @@ mod tests {
             tokio::fs::write(records.join(format!("fresh-0{i}.jsonl")), vec![b'y'; 500]).await.unwrap();
         }
         let now = system_time_ms(Ok(SystemTime::now()));
-        let (removed_quota, bytes_quota) = prune_records_async(dir.path(), now, Duration::from_secs(7 * 86_400), 1_100).await.unwrap();
+        let (removed_quota, bytes_quota) = prune_disk_entries(
+            &records,
+            DiskPrunePolicy::files(".jsonl")
+                .cutoff(cutoff_ms(now, Duration::from_secs(7 * 86_400)))
+                .max_bytes(1_100),
+        )
+        .await
+        .unwrap();
         assert_eq!(removed_quota, 2);
         assert_eq!(bytes_quota, 1_000);
         assert!(records.join("fresh-04.jsonl").exists());
@@ -1570,9 +1595,14 @@ mod tests {
         tokio::fs::write(&session_record, b"{\"seq\":1}\n").await.unwrap();
 
         let far_future = system_time_ms(Ok(SystemTime::now())) + 30 * 86_400_000;
-        let (removed, _) = prune_records_async(dir.path(), far_future, Duration::from_secs(14 * DAY_SECS), 256 * MIB)
-            .await
-            .unwrap();
+        let (removed, _) = prune_disk_entries(
+            &cfg.records_dir,
+            DiskPrunePolicy::files(".jsonl")
+                .cutoff(cutoff_ms(far_future, Duration::from_secs(14 * DAY_SECS)))
+                .max_bytes(256 * MIB),
+        )
+        .await
+        .unwrap();
         assert_eq!(removed, 1);
         assert!(!session_record.exists());
     }

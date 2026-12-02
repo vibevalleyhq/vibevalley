@@ -11,7 +11,7 @@ use sea_orm::{
 };
 use vibevalley_protocol::{Attachment, MediaInput, MediaInputPhase, MediaInputRequest};
 
-use super::{MAX_SQL_BIND_PARAMS, with_write_tx};
+use super::with_write_tx;
 use crate::db::column::DbJson;
 use crate::db::entity::{attachment, channel_message, issue, media_input, media_input_pin, media_library_item};
 use crate::db::enums::DbMediaInputPhase;
@@ -435,15 +435,7 @@ impl StorageService {
             return Ok(0);
         }
         with_write_tx(&self.db, async |tx| {
-            let mut deleted = 0u64;
-            for chunk in ids.chunks(MAX_SQL_BIND_PARAMS) {
-                let res = attachment::Entity::delete_many()
-                    .filter(attachment::Column::Id.is_in(chunk.iter().cloned()))
-                    .exec(tx)
-                    .await?;
-                deleted += res.rows_affected;
-            }
-            Ok(deleted)
+            super::delete_by_ids_chunked::<attachment::Entity, _, _>(tx, attachment::Column::Id, ids).await
         })
         .await
     }

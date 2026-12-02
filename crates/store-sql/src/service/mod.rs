@@ -35,7 +35,11 @@ pub use note::NoteService;
 pub use outbox::OutboxService;
 pub use remote::RemoteService;
 pub use session::SessionService;
-use sql::{MAX_SQL_BIND_PARAMS, batch_chunk_rows, delete_by_id, escape_like, exec_cas_update, fts5_trigram_phrase, retry_cas, update_col_by_id, with_write_tx};
+use sql::{
+    MAX_SQL_BIND_PARAMS, batch_chunk_rows, delegate_async_port, delete_by_id, delete_by_ids_chunked, delete_by_parent_and_ids_chunked, escape_like,
+    exec_cas_update, fts5_trigram_phrase, prune_by_cutoff_batch, prune_excess_per_parent_batch, query_chunked, query_chunked_with, retry_cas, update_col_by_id,
+    with_write_tx,
+};
 pub use storage::StorageService;
 
 /// Unified entry point for all server data services across SQLite and PostgreSQL.
