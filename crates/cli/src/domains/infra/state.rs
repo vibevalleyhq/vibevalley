@@ -3,6 +3,8 @@
 use std::time::Duration;
 
 use clap::{Args, ValueEnum};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use vibevalley_protocol::{BoardSlice, CollabSlice, FarmFrame, InboxSlice, OpsSlice, SessionsSlice, SliceBundle, SliceKind};
 
 use crate::client::{Client, Done, Failure, decode_failure};
@@ -52,76 +54,51 @@ fn bundle_summary(bundle: &SliceBundle) -> String {
     ])
 }
 
-fn board_summary(s: &BoardSlice) -> String {
-    line(&["board", &format!("seq {}", s.seq), &format!("issues {}", s.issues.len())])
-}
-
-fn sessions_summary(s: &SessionsSlice) -> String {
-    line(&[
-        "sessions",
-        &format!("seq {}", s.seq),
-        &format!("sessions {}", s.sessions.len()),
-        &format!("machines {}", s.machines.len()),
-    ])
-}
-
-fn collab_summary(s: &CollabSlice) -> String {
-    let channels = s.chat.as_ref().map_or(0, |c| c.channels.len());
-    line(&[
-        "collab",
-        &format!("seq {}", s.seq),
-        &format!("channels {channels}"),
-        &format!("connectors {}", s.connectors.len()),
-    ])
-}
-
-fn inbox_summary(s: &InboxSlice) -> String {
-    line(&["inbox", &format!("seq {}", s.seq), &format!("items {}", s.items.len())])
-}
-
-fn ops_summary(s: &OpsSlice) -> String {
-    let media = s.media.as_ref().map_or(0, Vec::len);
-    line(&["ops", &format!("seq {}", s.seq), &format!("crons {}", s.crons.len()), &format!("media {media}")])
-}
-
-fn farm_summary(s: &FarmFrame) -> String {
-    line(&[
-        "farm",
-        &format!("seq {}", s.seq),
-        &format!("level {}", s.view.level.level),
-        &format!("plots {}", s.view.plots.len()),
-        &format!("effects {}", s.effects.len()),
-    ])
+fn show_slice<T: DeserializeOwned + Serialize>(client: &Client, data: &str, summary: impl FnOnce(&T) -> String) -> Done {
+    let slice: T = serde_json::from_str(data).map_err(decode_failure)?;
+    client.output.show(&slice, summary);
+    Ok(())
 }
 
 fn show_slice_json(client: &Client, kind: SliceKind, data: &str) -> Done {
     match kind {
-        SliceKind::Board => {
-            let s: BoardSlice = serde_json::from_str(data).map_err(decode_failure)?;
-            client.output.show(&s, board_summary);
-        }
-        SliceKind::Sessions => {
-            let s: SessionsSlice = serde_json::from_str(data).map_err(decode_failure)?;
-            client.output.show(&s, sessions_summary);
-        }
-        SliceKind::Collab => {
-            let s: CollabSlice = serde_json::from_str(data).map_err(decode_failure)?;
-            client.output.show(&s, collab_summary);
-        }
-        SliceKind::Inbox => {
-            let s: InboxSlice = serde_json::from_str(data).map_err(decode_failure)?;
-            client.output.show(&s, inbox_summary);
-        }
-        SliceKind::Ops => {
-            let s: OpsSlice = serde_json::from_str(data).map_err(decode_failure)?;
-            client.output.show(&s, ops_summary);
-        }
-        SliceKind::Farm => {
-            let s: FarmFrame = serde_json::from_str(data).map_err(decode_failure)?;
-            client.output.show(&s, farm_summary);
-        }
+        SliceKind::Board => show_slice::<BoardSlice>(client, data, |s| {
+            line(&["board", &format!("seq {}", s.seq), &format!("issues {}", s.issues.len())])
+        }),
+        SliceKind::Sessions => show_slice::<SessionsSlice>(client, data, |s| {
+            line(&[
+                "sessions",
+                &format!("seq {}", s.seq),
+                &format!("sessions {}", s.sessions.len()),
+                &format!("machines {}", s.machines.len()),
+            ])
+        }),
+        SliceKind::Collab => show_slice::<CollabSlice>(client, data, |s| {
+            let channels = s.chat.as_ref().map_or(0, |c| c.channels.len());
+            line(&[
+                "collab",
+                &format!("seq {}", s.seq),
+                &format!("channels {channels}"),
+                &format!("connectors {}", s.connectors.len()),
+            ])
+        }),
+        SliceKind::Inbox => show_slice::<InboxSlice>(client, data, |s| {
+            line(&["inbox", &format!("seq {}", s.seq), &format!("items {}", s.items.len())])
+        }),
+        SliceKind::Ops => show_slice::<OpsSlice>(client, data, |s| {
+            let media = s.media.as_ref().map_or(0, Vec::len);
+            line(&["ops", &format!("seq {}", s.seq), &format!("crons {}", s.crons.len()), &format!("media {media}")])
+        }),
+        SliceKind::Farm => show_slice::<FarmFrame>(client, data, |s| {
+            line(&[
+                "farm",
+                &format!("seq {}", s.seq),
+                &format!("level {}", s.view.level.level),
+                &format!("plots {}", s.view.plots.len()),
+                &format!("effects {}", s.effects.len()),
+            ])
+        }),
     }
-    Ok(())
 }
 
 pub async fn run(client: &Client, cmd: StateCmd) -> Done {

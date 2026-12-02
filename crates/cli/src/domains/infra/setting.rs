@@ -4,7 +4,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use vibevalley_protocol::{KeyStatus, Locale, Readiness, SettingsStatus, SettingsUpdate, ops};
 
 use crate::client::{Client, Done, Failure, exit, no_dry_run};
-use crate::output::line;
+use crate::output::{call_op_empty, line, mutate_op, subcommand_group};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum LocaleArg {
@@ -12,14 +12,8 @@ pub enum LocaleArg {
     En,
 }
 
-impl From<LocaleArg> for Locale {
-    fn from(value: LocaleArg) -> Self {
-        match value {
-            LocaleArg::Zh => Locale::Zh,
-            LocaleArg::En => Locale::En,
-        }
-    }
-}
+vibevalley_kit::mirror_enum!(impl From<LocaleArg> for Locale { Zh, En });
+subcommand_group!(SettingCmd => SettingAction);
 
 #[derive(Debug, Args)]
 pub struct SettingFields {
@@ -45,13 +39,6 @@ impl SettingFields {
         let any = update.locale.is_some() || update.deepseek_api_key.is_some() || update.github_token.is_some();
         (update, any)
     }
-}
-
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct SettingCmd {
-    #[command(subcommand)]
-    pub action: SettingAction,
 }
 
 #[derive(Debug, Subcommand)]
@@ -96,11 +83,7 @@ fn status_text(status: &SettingsStatus) -> String {
 
 pub async fn run(client: &Client, cmd: SettingCmd) -> Done {
     match cmd.action {
-        SettingAction::Get => {
-            let status = client.ask::<ops::SettingGet>(&()).await?;
-            client.output.show(&status, status_text);
-            Ok(())
-        }
+        SettingAction::Get => call_op_empty::<ops::SettingGet>(client, status_text).await,
         SettingAction::Update(fields) => {
             if client.dry_run {
                 return Err(no_dry_run("setting update"));
@@ -109,7 +92,7 @@ pub async fn run(client: &Client, cmd: SettingCmd) -> Done {
             if !any {
                 return Err(Failure::usage("MissingArgument", "provide at least one setting flag to update"));
             }
-            client.mutate::<ops::SettingUpdate>("setting update", &update, status_text).await
+            mutate_op::<ops::SettingUpdate>(client, "setting update", &update, status_text).await
         }
         SettingAction::Validate(fields) => {
             let (update, _) = fields.into_update();

@@ -2,11 +2,14 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Subcommand, ValueEnum};
+use clap::{Subcommand, ValueEnum};
 use vibevalley_protocol::{
     JsNumber, Phase, Session, SessionApprovalListInput, SessionApprovalResolveInput, SessionCompactInput, SessionCompactResult, SessionEvent,
     SessionEventListInput, SessionGetInput, SessionListInput, SessionRunCodeInput, SessionStopInput, ops,
 };
+
+use crate::client::{Client, Done, Failure, exit};
+use crate::output::{call_op, line, list_op, mutate_msg, mutate_op, one_line, subcommand_group};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ApprovalDecision {
@@ -14,15 +17,10 @@ pub enum ApprovalDecision {
     Deny,
 }
 
-use crate::client::{Client, Done, Failure, exit};
-use crate::output::{line, one_line};
-
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct SessionCmd {
-    #[command(subcommand)]
-    pub action: SessionAction,
-}
+subcommand_group!(
+    SessionCmd => SessionAction,
+    ApprovalCmd => ApprovalAction,
+);
 
 #[derive(Debug, Subcommand)]
 pub enum SessionAction {
@@ -95,13 +93,6 @@ pub enum SessionAction {
     Approval(ApprovalCmd),
 }
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct ApprovalCmd {
-    #[command(subcommand)]
-    pub action: ApprovalAction,
-}
-
 #[derive(Debug, Subcommand)]
 pub enum ApprovalAction {
     /// List pending session tool approvals
@@ -153,24 +144,15 @@ fn event_line(event: &SessionEvent) -> String {
         .map(one_line)
         .find(|s| !s.is_empty())
         .unwrap_or_default();
-    let ok = match event.ok() {
-        Some(true) => "ok",
-        Some(false) => "fail",
-        None => "",
-    };
+    let ok = event.ok().map_or("", |b| if b { "ok" } else { "fail" });
     line(&[&event.seq.to_string(), event.event_type().as_str(), tool, &detail, ok])
 }
 
 pub async fn run(client: &Client, cmd: SessionCmd) -> Done {
     match cmd.action {
-        SessionAction::List { profile } => {
-            let sessions = client.ask::<ops::SessionList>(&SessionListInput { profile, controller: None }).await?;
-            client.output.show(&sessions, |ss| ss.iter().map(session_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
-        }
+        SessionAction::List { profile } => list_op::<ops::SessionList, _>(client, &SessionListInput { profile, controller: None }, "", session_line).await,
         SessionAction::Show { session } => {
-            let found = client.ask::<ops::SessionGet>(&SessionGetInput { id: session }).await?;
-            client.output.show(&found, |s| {
+            call_op::<ops::SessionGet>(client, &SessionGetInput { id: session }, |s| {
                 [
                     session_line(s),
                     s.brief.lines().next().unwrap_or("").to_string(),
@@ -180,8 +162,8 @@ pub async fn run(client: &Client, cmd: SessionCmd) -> Done {
                 .filter(|l| !l.is_empty())
                 .collect::<Vec<_>>()
                 .join("\n")
-            });
-            Ok(())
+            })
+            .await
         }
         SessionAction::Events {
             session,
@@ -190,16 +172,14 @@ pub async fn run(client: &Client, cmd: SessionCmd) -> Done {
             after,
             limit,
         } => {
-            let page = client
-                .ask::<ops::SessionEventList>(&SessionEventListInput {
-                    id: session,
-                    run,
-                    before_seq: before,
-                    after_seq: after,
-                    limit,
-                })
-                .await?;
-            client.output.show(&page, |p| {
+            let req = SessionEventListInput {
+                id: session,
+                run,
+                before_seq: before,
+                after_seq: after,
+                limit,
+            };
+            call_op::<ops::SessionEventList>(client, &req, |p| {
                 let mut lines: Vec<String> = p.events.iter().map(event_line).collect();
                 if p.has_more
                     && let Some(oldest) = p.oldest_seq
@@ -207,28 +187,25 @@ pub async fn run(client: &Client, cmd: SessionCmd) -> Done {
                     lines.push(format!("more available: pass --before {oldest}"));
                 }
                 lines.join("\n")
-            });
-            Ok(())
+            })
+            .await
         }
         SessionAction::Stop { session } => {
-            let id = session.clone();
-            client
-                .mutate::<ops::SessionStop>("session stop", &SessionStopInput { id: session }, |_| format!("stopped {id}"))
-                .await
+            let msg = format!("stopped {session}");
+            mutate_msg::<ops::SessionStop>(client, "session stop", &SessionStopInput { id: session }, msg).await
         }
         SessionAction::Compact { session } => {
-            client
-                .mutate::<ops::SessionCompact>("session compact", &SessionCompactInput { id: session }, |r: &SessionCompactResult| {
-                    if r.compacted {
-                        match &r.summary {
-                            Some(s) if !s.trim().is_empty() => format!("compacted {}\n{}", r.id, one_line(s)),
-                            _ => format!("compacted {}", r.id),
-                        }
-                    } else {
-                        format!("no compaction performed for {} ({})", r.id, r.reason.as_deref().unwrap_or("already compact"))
+            mutate_op::<ops::SessionCompact>(client, "session compact", &SessionCompactInput { id: session }, |r: &SessionCompactResult| {
+                if r.compacted {
+                    match &r.summary {
+                        Some(s) if !s.trim().is_empty() => format!("compacted {}\n{}", r.id, one_line(s)),
+                        _ => format!("compacted {}", r.id),
                     }
-                })
-                .await
+                } else {
+                    format!("no compaction performed for {} ({})", r.id, r.reason.as_deref().unwrap_or("already compact"))
+                }
+            })
+            .await
         }
         SessionAction::RunCode {
             session,
@@ -239,52 +216,37 @@ pub async fn run(client: &Client, cmd: SessionCmd) -> Done {
             max_steps,
         } => {
             let body = match (script, file) {
-                (Some(_), Some(_)) => {
-                    return Err(Failure::new(exit::USAGE, "InvalidInput", "pass either inline script or --file, not both"));
-                }
+                (Some(_), Some(_)) => return Err(Failure::new(exit::USAGE, "InvalidInput", "pass either inline script or --file, not both")),
                 (Some(s), None) => s,
                 (None, Some(path)) => {
                     std::fs::read_to_string(&path).map_err(|e| Failure::new(exit::OTHER, "Io", format!("failed to read {}: {e}", path.display())))?
                 }
-                (None, None) => {
-                    return Err(Failure::new(exit::USAGE, "MissingArgument", "provide inline script or --file"));
-                }
+                (None, None) => return Err(Failure::new(exit::USAGE, "MissingArgument", "provide inline script or --file")),
             };
-            client
-                .mutate::<ops::SessionRunCode>(
-                    "session run-code",
-                    &SessionRunCodeInput {
-                        id: session,
-                        script: body,
-                        seed: seed.map(|s| JsNumber(s as f64)),
-                        timeout_ms,
-                        max_steps,
-                    },
-                    |r| {
-                        format!(
-                            "{} ({} steps, {} calls, {} sleeps)\n{}",
-                            r.task_id, r.executed_steps, r.replayed_calls, r.replayed_sleeps, r.output_json
-                        )
-                    },
+            let req = SessionRunCodeInput {
+                id: session,
+                script: body,
+                seed: seed.map(|s| JsNumber(s as f64)),
+                timeout_ms,
+                max_steps,
+            };
+            mutate_op::<ops::SessionRunCode>(client, "session run-code", &req, |r| {
+                format!(
+                    "{} ({} steps, {} calls, {} sleeps)\n{}",
+                    r.task_id, r.executed_steps, r.replayed_calls, r.replayed_sleeps, r.output_json
                 )
-                .await
+            })
+            .await
         }
         SessionAction::Approval(approval) => match approval.action {
             ApprovalAction::List { session } => {
-                let approvals = client.ask::<ops::SessionApprovalList>(&SessionApprovalListInput { id: session }).await?;
-                client.output.show(&approvals, |items| {
-                    items
-                        .iter()
-                        .map(|item| {
-                            format!(
-                                "{}  {}  {}  {}  {}  {}",
-                                item.id, item.task_id, item.tool_call_id, item.tool_name, item.arguments_json, item.reason
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                });
-                Ok(())
+                list_op::<ops::SessionApprovalList, _>(client, &SessionApprovalListInput { id: session }, "", |item| {
+                    format!(
+                        "{}  {}  {}  {}  {}  {}",
+                        item.id, item.task_id, item.tool_call_id, item.tool_name, item.arguments_json, item.reason
+                    )
+                })
+                .await
             }
             ApprovalAction::Resolve {
                 session,
@@ -293,19 +255,14 @@ pub async fn run(client: &Client, cmd: SessionCmd) -> Done {
                 decision,
                 reason,
             } => {
-                client
-                    .mutate::<ops::SessionApprovalResolve>(
-                        "session approval resolve",
-                        &SessionApprovalResolveInput {
-                            id: session,
-                            task_id: task,
-                            tool_call_id: tool_call,
-                            approved: matches!(decision, ApprovalDecision::Approve),
-                            reason,
-                        },
-                        |_| "saved".into(),
-                    )
-                    .await
+                let req = SessionApprovalResolveInput {
+                    id: session,
+                    task_id: task,
+                    tool_call_id: tool_call,
+                    approved: matches!(decision, ApprovalDecision::Approve),
+                    reason,
+                };
+                mutate_msg::<ops::SessionApprovalResolve>(client, "session approval resolve", &req, "saved").await
             }
         },
     }

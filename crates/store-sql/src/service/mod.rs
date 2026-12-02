@@ -1,8 +1,4 @@
 //! Top-level business-perspective data service layer (`Service`).
-//!
-//! Every SQLite/PostgreSQL SeaORM query in `crates/server` lives behind one of the
-//! singular domain sub-services below so business modules across the server can
-//! compose typed data operations cleanly without importing `sea_orm::*` or `db::entity`.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -39,14 +35,10 @@ pub use note::NoteService;
 pub use outbox::OutboxService;
 pub use remote::RemoteService;
 pub use session::SessionService;
-use sql::{MAX_SQL_BIND_PARAMS, batch_chunk_rows, delete_by_id, escape_like, fts5_trigram_phrase, update_col_by_id, with_write_tx};
+use sql::{MAX_SQL_BIND_PARAMS, batch_chunk_rows, delete_by_id, escape_like, exec_cas_update, fts5_trigram_phrase, retry_cas, update_col_by_id, with_write_tx};
 pub use storage::StorageService;
 
 /// Unified entry point for all server data services across SQLite and PostgreSQL.
-///
-/// Domain modules can either access `ctx.service.<domain>` or take a narrow,
-/// domain-scoped `<Domain>Service` via `AsRef` / `From<&Service>` / `From<&Arc<Service>>`
-/// during `app.rs` wiring to avoid coupling to unrelated tables.
 #[derive(Clone)]
 pub struct Service {
     database: Arc<Database>,
@@ -67,21 +59,13 @@ macro_rules! impl_domain_service_di {
     ($(($field:ident, $ty:ty)),* $(,)?) => {
         $(
             impl AsRef<$ty> for Service {
-                fn as_ref(&self) -> &$ty {
-                    &self.$field
-                }
+                fn as_ref(&self) -> &$ty { &self.$field }
             }
-
             impl From<&Service> for $ty {
-                fn from(service: &Service) -> Self {
-                    service.$field.clone()
-                }
+                fn from(service: &Service) -> Self { service.$field.clone() }
             }
-
             impl From<&Arc<Service>> for $ty {
-                fn from(service: &Arc<Service>) -> Self {
-                    service.$field.clone()
-                }
+                fn from(service: &Arc<Service>) -> Self { service.$field.clone() }
             }
         )*
     };
@@ -102,7 +86,6 @@ impl_domain_service_di!(
 );
 
 impl Service {
-    /// Wraps an already-open [`Database`] handle with all domain data services.
     fn new(database: Arc<Database>) -> Arc<Self> {
         Arc::new(Self {
             outbox: OutboxService::new(database.clone()),
@@ -120,22 +103,18 @@ impl Service {
         })
     }
 
-    /// Opens `<home>/server.db` and returns a ready [`Service`].
     pub async fn open(home: &Path) -> DbResult<Arc<Self>> {
         Ok(Self::new(Database::open(home).await?))
     }
 
-    /// Opens a SQLite or PostgreSQL database from `url` and returns a ready [`Service`].
     pub async fn open_url(url: &str) -> DbResult<Arc<Self>> {
         Ok(Self::new(Database::open_url(url).await?))
     }
 
-    /// Opens a database from [`DatabaseConfig`] and returns a ready [`Service`].
     pub async fn open_config(config: &DatabaseConfig) -> DbResult<Arc<Self>> {
         Ok(Self::new(Database::open_config(config).await?))
     }
 
-    /// Closes the underlying database pools and durable store cleanly.
     pub async fn close(&self) {
         self.database.close().await;
     }
@@ -152,7 +131,6 @@ impl Service {
         self.database.path()
     }
 
-    /// Exposes the underlying [`Database`] handle for crate-internal tests and migration checks.
     #[cfg(test)]
     pub fn database(&self) -> &Arc<Database> {
         &self.database
@@ -164,44 +142,6 @@ impl Service {
 
     pub async fn durable(&self) -> vibevalley_agent::durable::Result<vibevalley_agent::durable::Store> {
         self.database.durable().await
-    }
-
-    /// Seeds issue and session fixtures directly into persistence for integration tests.
-    #[cfg(any(test, feature = "fake"))]
-    pub async fn seed_for_test(&self, issues: &[vibevalley_protocol::Issue], sessions: &[(&vibevalley_protocol::Session, bool)]) -> DbResult<()> {
-        if !issues.is_empty() {
-            self.issue.put_batch(issues).await?;
-            let links = self.link.clone();
-            let list = issues.to_vec();
-            self.transaction::<_, DbError>(move |tx| {
-                Box::pin(async move {
-                    for iss in &list {
-                        if !iss.relations.is_empty() {
-                            links
-                                .replace_issue_relations_in_tx(tx, &iss.id, &iss.relations, "user:self", iss.created_at)
-                                .await?;
-                        }
-                        if iss.repo.is_some() {
-                            links
-                                .sync_primary_project_in_tx(
-                                    tx,
-                                    &vibevalley_protocol::EntityRef::Issue { id: iss.id.clone() },
-                                    iss.repo.as_deref(),
-                                    "user:self",
-                                    iss.created_at,
-                                )
-                                .await?;
-                        }
-                    }
-                    Ok(())
-                })
-            })
-            .await?;
-        }
-        for (session, departed) in sessions {
-            self.session.put(session, *departed).await?;
-        }
-        Ok(())
     }
 
     pub async fn next_seq(&self, name: &str, at_least: i64) -> DbResult<i64> {
@@ -220,18 +160,15 @@ impl Service {
         rollback_tx(tx).await
     }
 
-    pub async fn transaction<T, E>(&self, f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<T, E>> + Send) -> Result<T, E>
-    where
-        E: From<DbError>,
-    {
+    pub async fn transaction<T, E: From<DbError>>(&self, f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<T, E>> + Send) -> Result<T, E> {
         self.database.transaction(f).await
     }
 
     #[cfg(any(test, feature = "fake"))]
-    pub async fn write_dirty<T, E>(&self, f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<(T, SliceMask), E>> + Send) -> Result<(T, SliceMask), E>
-    where
-        E: From<DbError>,
-    {
+    pub async fn write_dirty<T, E: From<DbError>>(
+        &self,
+        f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<(T, SliceMask), E>> + Send,
+    ) -> Result<(T, SliceMask), E> {
         self.database.write_dirty(f).await
     }
 
@@ -243,13 +180,10 @@ impl Service {
         self.database.write_dirty_with(map_err, f).await
     }
 
-    pub async fn write_with_hooks<T, E>(
+    pub async fn write_with_hooks<T, E: From<DbError>>(
         &self,
         f: impl for<'a> FnOnce(&'a Tx, &'a mut PostCommitHooks) -> BoxFuture<'a, Result<T, E>> + Send,
-    ) -> Result<(T, vibevalley_kit::core::DirtyMask), E>
-    where
-        E: From<DbError>,
-    {
+    ) -> Result<(T, vibevalley_kit::core::DirtyMask), E> {
         self.database.write_with_hooks(f).await
     }
 }

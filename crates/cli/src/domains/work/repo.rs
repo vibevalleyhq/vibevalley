@@ -1,17 +1,15 @@
 //! `repo list|create|mount|unmount` and `repo pr submit`.
 
-use clap::{Args, Subcommand};
+use clap::Subcommand;
 use vibevalley_protocol::{MountRepo, NewRepo, RepoHealthStatus, RepoSummary, RepoUnmountInput, SubmitBranch, ops};
 
 use crate::client::{Client, Done};
-use crate::output::line;
+use crate::output::{call_op, line, list_op_empty, mutate_msg, mutate_op, subcommand_group};
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct RepoCmd {
-    #[command(subcommand)]
-    pub action: RepoAction,
-}
+subcommand_group!(
+    RepoCmd => RepoAction,
+    RepoPrCmd => RepoPrAction,
+);
 
 #[derive(Debug, Subcommand)]
 pub enum RepoAction {
@@ -49,13 +47,6 @@ pub enum RepoAction {
     Pr(RepoPrCmd),
 }
 
-#[derive(Debug, Args)]
-#[command(arg_required_else_help = true, subcommand_required = true)]
-pub struct RepoPrCmd {
-    #[command(subcommand)]
-    pub action: RepoPrAction,
-}
-
 #[derive(Debug, Subcommand)]
 pub enum RepoPrAction {
     /// Push a branch and open a pull request
@@ -84,7 +75,7 @@ pub enum RepoPrAction {
     },
 }
 
-fn health_status_str(status: RepoHealthStatus) -> &'static str {
+pub(super) fn health_status_str(status: RepoHealthStatus) -> &'static str {
     match status {
         RepoHealthStatus::OnTrack => "on_track",
         RepoHealthStatus::AtRisk => "at_risk",
@@ -93,7 +84,7 @@ fn health_status_str(status: RepoHealthStatus) -> &'static str {
 }
 
 fn repo_line(repo: &RepoSummary) -> String {
-    let health = repo.health.as_ref().map(|h| health_status_str(h.status)).unwrap_or("");
+    let health = repo.health.as_ref().map_or("", |h| health_status_str(h.status));
     line(&[
         &repo.name,
         &repo.path,
@@ -105,26 +96,19 @@ fn repo_line(repo: &RepoSummary) -> String {
 
 pub async fn run(client: &Client, cmd: RepoCmd) -> Done {
     match cmd.action {
-        RepoAction::List => {
-            let repos = client.ask::<ops::RepoList>(&()).await?;
-            client.output.show(&repos, |rs| rs.iter().map(repo_line).collect::<Vec<_>>().join("\n"));
-            Ok(())
-        }
-        RepoAction::Create { name, github } => {
-            let request = NewRepo { name, github };
-            client.mutate::<ops::RepoCreate>("repo create", &request, repo_line).await
-        }
+        RepoAction::List => list_op_empty::<ops::RepoList, _>(client, "", repo_line).await,
+        RepoAction::Create { name, github } => mutate_op::<ops::RepoCreate>(client, "repo create", &NewRepo { name, github }, repo_line).await,
         RepoAction::Mount { path, name, init_git } => {
-            let request = MountRepo {
+            let req = MountRepo {
                 path,
                 name,
                 init_git: init_git.then_some(true),
             };
-            client.mutate::<ops::RepoMount>("repo mount", &request, repo_line).await
+            mutate_op::<ops::RepoMount>(client, "repo mount", &req, repo_line).await
         }
         RepoAction::Unmount { id } => {
-            let request = RepoUnmountInput { id: id.clone() };
-            client.mutate::<ops::RepoUnmount>("repo unmount", &request, |_| format!("unmounted {id}")).await
+            let msg = format!("unmounted {id}");
+            mutate_msg::<ops::RepoUnmount>(client, "repo unmount", &RepoUnmountInput { id }, msg).await
         }
         RepoAction::Pr(pr) => match pr.action {
             RepoPrAction::Submit {
@@ -135,8 +119,7 @@ pub async fn run(client: &Client, cmd: RepoCmd) -> Done {
                 title,
                 body,
             } => {
-                // `repo.pr.submit` handles preview inline via `SubmitBranch.dry_run`.
-                let request = SubmitBranch {
+                let req = SubmitBranch {
                     cwd,
                     branch,
                     sha,
@@ -145,12 +128,11 @@ pub async fn run(client: &Client, cmd: RepoCmd) -> Done {
                     body,
                     dry_run: Some(client.dry_run),
                 };
-                let result = client.ask::<ops::RepoPrSubmit>(&request).await?;
-                client.output.show(&result, |r| match &r.url {
+                call_op::<ops::RepoPrSubmit>(client, &req, |r| match &r.url {
                     Some(url) => format!("{url}\ncheck: {}", r.check.as_str()),
                     None => format!("preview: {} ({}) -> {}", r.branch, r.sha, r.base),
-                });
-                Ok(())
+                })
+                .await
             }
         },
     }

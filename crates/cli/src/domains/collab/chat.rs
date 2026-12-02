@@ -42,17 +42,18 @@ pub async fn run(client: &Client, cmd: ChatCmd) -> Done {
     interactive_loop(async |line| orchestrator_turn(client, &cmd.channel, line, timeout).await).await
 }
 
-async fn orchestrator_turn(client: &Client, channel: &str, prompt: &str, timeout_secs: u64) -> Done {
-    let before = client
+async fn list_recent(client: &Client, channel: &str, limit: i64) -> Result<Vec<ChatMessage>, Failure> {
+    client
         .ask::<ops::ChannelMessageList>(&ChannelMessageListInput {
             id: channel.to_string(),
-            limit: Some(1),
+            limit: Some(limit),
             before: None,
         })
-        .await?
-        .last()
-        .map(|m| m.number)
-        .unwrap_or(0);
+        .await
+}
+
+async fn orchestrator_turn(client: &Client, channel: &str, prompt: &str, timeout_secs: u64) -> Done {
+    let before = list_recent(client, channel, 1).await?.last().map_or(0, |m| m.number);
     client
         .ask::<ops::ChannelMessageSend>(&SayRequest {
             id: channel.to_string(),
@@ -65,22 +66,16 @@ async fn orchestrator_turn(client: &Client, channel: &str, prompt: &str, timeout
     client
         .sse("/api/v1/slice/sessions", Some(Duration::from_secs(timeout_secs)), async |data| {
             let slice: SessionsSlice = serde_json::from_str(data).map_err(decode_failure)?;
-            let working = slice
+            if slice
                 .sessions
                 .iter()
-                .any(|s| s.role == Some(AgentRole::Orchestrator) && matches!(s.phase, PhaseView::Working(_)));
-            if working {
+                .any(|s| s.role == Some(AgentRole::Orchestrator) && matches!(s.phase, PhaseView::Working(_)))
+            {
                 saw_working = true;
                 return Ok(true);
             }
-            let recent = client
-                .ask::<ops::ChannelMessageList>(&ChannelMessageListInput {
-                    id: channel.to_string(),
-                    limit: Some(20),
-                    before: None,
-                })
-                .await?;
-            replies = recent
+            replies = list_recent(client, channel, 20)
+                .await?
                 .into_iter()
                 .filter(|m| m.number > before && !matches!(m.actor, Actor::User { .. }))
                 .collect();
