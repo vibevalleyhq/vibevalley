@@ -222,6 +222,7 @@ struct Frame {
 
 const CONTROL: i32 = 0;
 const DATA: i32 = 1;
+const CONNECTOR_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 fn put_varint(out: &mut Vec<u8>, mut n: u64) {
     while n >= 0x80 {
@@ -421,11 +422,11 @@ impl Feishu {
                 let answer = client()?
                     .post(format!("{}/oauth/v1/app/registration", self.accounts(domain)))
                     .header("content-type", "application/x-www-form-urlencoded")
-                    .body(body)
+                    .body_bytes(body.into_bytes())
                     .send()
                     .await
                     .map_err(|e| why(e.to_string()))?;
-                answer.json().await.map_err(|e| why(e.to_string()))
+                answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| why(e.to_string()))
             },
         )
         .await
@@ -471,7 +472,7 @@ impl Feishu {
             .send()
             .await
             .map_err(|e| why(e.to_string()))?;
-        let body: TenantToken = answer.json().await.map_err(|e| why(e.to_string()))?;
+        let body: TenantToken = answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| why(e.to_string()))?;
         let Some(token) = body.tenant_access_token.filter(|x| !x.is_empty() && body.code.unwrap_or(0) == 0) else {
             return Err(why(format!("{} {}", body.code.unwrap_or(0), body.msg.unwrap_or_default())));
         };
@@ -489,7 +490,7 @@ impl Feishu {
             .send()
             .await
             .map_err(|e| lost(e.to_string()))?;
-        let endpoint: EndpointAnswer = answer.json().await.map_err(|e| lost(e.to_string()))?;
+        let endpoint: EndpointAnswer = answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| lost(e.to_string()))?;
         let data = endpoint.data.filter(|_| endpoint.code.unwrap_or(0) == 0);
         let Some((address, config)) = data.and_then(|d| Some((d.url.filter(|u| !u.is_empty())?, d.client_config))) else {
             return Err(lost(format!("{} {}", endpoint.code.unwrap_or(0), endpoint.msg.unwrap_or_default())));
@@ -613,7 +614,7 @@ impl Adapter for Feishu {
                 .send()
                 .await
                 .map_err(|e| why(e.to_string()))?;
-            let body: SendAnswer = answer.json().await.map_err(|e| why(e.to_string()))?;
+            let body: SendAnswer = answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| why(e.to_string()))?;
             if let Some(code) = body.code.filter(|c| *c != 0) {
                 return Err(why(format!("{code} {}", body.msg.unwrap_or_default())));
             }

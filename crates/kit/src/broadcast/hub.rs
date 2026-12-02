@@ -1,6 +1,11 @@
+use std::future::Future;
 use std::num::NonZeroUsize;
 
 use tokio::sync::broadcast;
+use tracing::Instrument as _;
+
+use crate::schedule::ScheduledHandle;
+use crate::task::TaskGroup;
 
 /// Outcome of receiving from a [`Broadcaster`] subscription with structured lag logging.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8,6 +13,74 @@ pub enum RecvOutcome<T> {
     Item(T),
     Lagged(u64),
     Closed,
+}
+
+/// Spawns a managed broadcast subscriber loop onto `task_group` with `biased` cancellation,
+/// structured `tracing::warn!` on `RecvError::Lagged`, and clean exit on `Closed` or when
+/// `handler` returns `false`.
+pub fn subscribe_loop<T, F, Fut>(task_group: &TaskGroup, channel_name: &'static str, rx: broadcast::Receiver<T>, handler: F) -> ScheduledHandle
+where
+    T: Clone + Send + 'static,
+    F: FnMut(T) -> Fut + Send + 'static,
+    Fut: Future<Output = bool> + Send + 'static,
+{
+    subscribe_loop_resync(task_group, channel_name, rx, || async { true }, handler)
+}
+
+/// Spawns a managed broadcast subscriber loop onto `task_group` that runs `resync` once at
+/// startup and again whenever `RecvError::Lagged` occurs, stopping cleanly on cancellation,
+/// `Closed`, or when `resync` or `handler` returns `false`.
+pub fn subscribe_loop_resync<T, R, RFut, F, Fut>(
+    task_group: &TaskGroup,
+    channel_name: &'static str,
+    mut rx: broadcast::Receiver<T>,
+    mut resync: R,
+    mut handler: F,
+) -> ScheduledHandle
+where
+    T: Clone + Send + 'static,
+    R: FnMut() -> RFut + Send + 'static,
+    RFut: Future<Output = bool> + Send + 'static,
+    F: FnMut(T) -> Fut + Send + 'static,
+    Fut: Future<Output = bool> + Send + 'static,
+{
+    let cancel = task_group.child_token();
+    let task_cancel = cancel.clone();
+    let span = tracing::debug_span!("kit.broadcast.subscribe", channel = channel_name);
+    let handle = task_group.spawn_named(
+        channel_name,
+        async move {
+            if task_cancel.is_cancelled() || !resync().await {
+                return;
+            }
+            loop {
+                let recv_res = tokio::select! {
+                    biased;
+                    () = task_cancel.cancelled() => return,
+                    res = rx.recv() => res,
+                };
+                if task_cancel.is_cancelled() {
+                    return;
+                }
+                match recv_res {
+                    Ok(item) => {
+                        if !handler(item).await {
+                            return;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        tracing::warn!(channel = channel_name, skipped, "kit.broadcast subscriber lagged");
+                        if !resync().await {
+                            return;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Closed) => return,
+                }
+            }
+        }
+        .instrument(span),
+    );
+    ScheduledHandle::from_parts(cancel, handle)
 }
 
 /// Explicit-capacity real-time fan-out channel (`laravel::broadcast` counterpart).
@@ -37,6 +110,15 @@ impl<T: Clone + Send + 'static> Broadcaster<T> {
         self.tx.receiver_count()
     }
 
+    /// Subscribes and spawns a managed subscriber loop onto `task_group`.
+    pub fn subscribe_on<F, Fut>(&self, task_group: &TaskGroup, channel_name: &'static str, handler: F) -> ScheduledHandle
+    where
+        F: FnMut(T) -> Fut + Send + 'static,
+        Fut: Future<Output = bool> + Send + 'static,
+    {
+        subscribe_loop(task_group, channel_name, self.subscribe(), handler)
+    }
+
     /// Awaits the next broadcast frame, emitting a structured `tracing::warn!` if the receiver lagged.
     pub async fn recv_logged(rx: &mut broadcast::Receiver<T>, channel: &'static str) -> RecvOutcome<T> {
         match rx.recv().await {
@@ -52,6 +134,11 @@ impl<T: Clone + Send + 'static> Broadcaster<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use tokio::sync::Notify;
+
     use super::*;
 
     #[tokio::test]
@@ -71,5 +158,55 @@ mod tests {
         hub.send(40);
         assert_eq!(Broadcaster::recv_logged(&mut rx1, "demo").await, RecvOutcome::Lagged(1));
         assert_eq!(Broadcaster::recv_logged(&mut rx1, "demo").await, RecvOutcome::Item(30));
+    }
+
+    #[tokio::test]
+    async fn subscribe_loop_resync_handles_boot_lag_and_stop() {
+        let tasks = TaskGroup::new();
+        let hub = Broadcaster::<u32>::new(NonZeroUsize::new(2).unwrap());
+        let rx = hub.subscribe();
+
+        // Overflow the 2-slot buffer before the task starts polling rx.
+        hub.send(1);
+        hub.send(2);
+        hub.send(3);
+
+        let resyncs = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::new(AtomicUsize::new(0));
+        let done = Arc::new(Notify::new());
+
+        let r_cnt = resyncs.clone();
+        let s_cnt = seen.clone();
+        let done_tx = done.clone();
+
+        let sub = subscribe_loop_resync(
+            &tasks,
+            "demo.resync",
+            rx,
+            move || {
+                let r_cnt = r_cnt.clone();
+                async move {
+                    r_cnt.fetch_add(1, Ordering::SeqCst);
+                    true
+                }
+            },
+            move |val| {
+                let s_cnt = s_cnt.clone();
+                let done_tx = done_tx.clone();
+                async move {
+                    s_cnt.fetch_add(val as usize, Ordering::SeqCst);
+                    if val == 3 {
+                        done_tx.notify_one();
+                    }
+                    true
+                }
+            },
+        );
+
+        done.notified().await;
+        sub.stop().await;
+        // 1 boot resync + 1 lag resync; items 2 + 3 = 5.
+        assert_eq!(resyncs.load(Ordering::SeqCst), 2);
+        assert_eq!(seen.load(Ordering::SeqCst), 5);
     }
 }

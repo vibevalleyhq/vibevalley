@@ -8,12 +8,12 @@ Architecture, invariants, and design rationale live in [docs/subsystems/kit.md](
 
 | Feature | Enables |
 |---|---|
-| *(default)* | `prelude`, `app`, `events`, `broadcast`, `queue` (`Job`, `QueueWorker`, `MemoryOutbox`, `KeyedLane`, `BatchCoalescer`), `schedule`, `cache`, `core`, `rt`, `sync`, `task`, `testing`, `trace` |
+| *(default)* | `prelude`, `app`, `events`, `broadcast` (`subscribe_loop`, `subscribe_loop_resync`), `queue` (`Job`, `QueueWorker`, `OutboxDispatcher`, `MemoryOutbox`, `KeyedLane`, `BatchCoalescer`), `schedule`, `cache` (`Cache`, `LruCache`, `TtlCache`), `fs` (`write_atomic`), `process` (`process::command`), `http` (`SseDecoder`, `SseEvent`), `core`, `rt`, `sync`, `task` (`map_bounded`, `try_map_bounded`), `testing`, `trace` |
 | `db-sql` | `db` (SQLite WAL split pools, `PostCommitHooks`, `run_with_hooks`, `run_cas_with_hooks`, `retry_cas_locked`, `SeqAllocator`, `SchemaMismatchReport`, `QueryMetrics`, `SqlOutbox`) |
 | `postgres` | PostgreSQL pool builder (`connect_postgres_pool`) on top of `db-sql` |
 | `storage-fs` | Local filesystem `StorageBackend`, `StagingArea`, `CasGuard`, `OrphanSweeper` |
 | `storage-s3` | SigV4 S3 `StorageBackend` and presigned URL support |
-| `net-client` | SSRF-guarded outbound HTTP client and bounded body readers |
+| `net-client` | Pooled outbound `http::Client` / `Response` (`bytes_bounded`, `json_bounded`, `sse_lines`, `sse_events`, `SseStream`) and SSRF-guarded outbound helpers |
 | `net-gateway` | Gateway RPC dispatcher, `FeedHub` / `FeedChannel`, HTTP byte-range, in-process bridge, and remote pairing primitives |
 | `loom` | Test-only `loom` concurrency model checking (`just rust-loom vibevalley-kit`) |
 
@@ -25,11 +25,11 @@ use vibevalley_kit::prelude::*;
 
 - **`app`** (`Application::configure`, `ServiceProvider`, `Lifecycle`, `ShutdownPhase`): deterministic boot + phased shutdown (`Modules` -> `TaskGroup` -> `Runtime` -> `Persistence`).
 - **`events`** (`Event`, `EventBus`): `TypeId`-routed sync/async domain event listeners and `TaskGroup`-tracked `emit`.
-- **`broadcast`** (`Broadcaster<T>`, `BoundedSink`, `LagGuard`, `DirtyMask`): explicit-capacity pub/sub fan-out and backpressure stream sinks.
-- **`queue`** (`Job`, `QueueWorker`, `OutboxStore`, `KeyedLane`): bounded-concurrency background jobs with cancellation-aware `RetryPolicy` backoff and transactional outbox.
-- **`schedule`** (`Schedule`, `CronExpr`, `CronScheduler`, `Ticker`): `.every(name, interval)` and `.cron_in_zone(name, expr, zone, ...)` with mid-tick cancellation and wake-on-resume.
+- **`broadcast`** (`Broadcaster<T>`, `subscribe_loop`, `subscribe_loop_resync`, `BoundedSink`, `LagGuard`, `DirtyMask`): explicit-capacity pub/sub fan-out, managed subscriber loops with structured lag logging, and backpressure stream sinks.
+- **`queue`** (`Job`, `QueueWorker`, `OutboxStore`, `OutboxDispatcher`, `KeyedLane`): bounded-concurrency background jobs with cancellation-aware `RetryPolicy` backoff and transactional outbox dispatch.
+- **`schedule`** / **`task`** (`Schedule`, `CronExpr`, `Ticker`, `map_bounded`, `try_map_bounded`, `spawn_blocking`, `timeout`): periodic/Cron scheduling and order-preserving bounded parallel fan-out.
 - **`db`** (`run_with_hooks`, `run_cas_with_hooks`, `retry_cas_locked`): Unit-of-Work transactions with sharded `KeyLock`, bounded CAS conflict retries, and commit-only `PostCommitHooks`.
-- **`cache`** / **`storage`** / **`net`** / **`testing`**: `LruCache`/`TtlCache`/`ReadThrough`, multi-backend `StorageBackend`, SSRF-safe HTTP, and `Kit::fake(start_ms)`.
+- **`cache`** / **`fs`** / **`process`** / **`http`** / **`storage`** / **`testing`**: `Cache<K, V>` (`.remember` single-flight), atomic sibling writes (`fs::write_atomic`), `kill_on_drop` bounded `process::command`, UTF-8-safe `SseDecoder` + `http::Client`, multi-backend `StorageBackend`, and `Kit::fake(start_ms)`.
 
 ## Verification
 

@@ -463,12 +463,12 @@ pub fn embed_of(url: &str, html: &str) -> Option<Embed> {
 /// or returns none when it cannot be read (not public, not a page, too slow, too big).
 pub async fn read_embed_async(link: &str) -> Option<Embed> {
     let mut url = url::Url::parse(link).ok()?;
-    let client = vibevalley_kit::net::outbound::no_redirect_client().ok()?.clone();
+    let client = vibevalley_kit::http::client();
     for _ in 0..=REDIRECTS_MAX {
         if !reachable_async(&url).await {
             return None;
         }
-        let mut res = client
+        let res = client
             .get(url.as_str())
             .timeout(EMBED_TIMEOUT)
             .header("accept", "text/html")
@@ -476,43 +476,17 @@ pub async fn read_embed_async(link: &str) -> Option<Embed> {
             .send()
             .await
             .ok()?;
-        let status = res.status().as_u16();
+        let status = res.status();
         if (300..400).contains(&status) {
-            let next = res.headers().get("location").and_then(|v| v.to_str().ok())?;
+            let next = res.header("location")?;
             url = url.join(next).ok()?;
             continue;
         }
-        let html = res
-            .headers()
-            .get("content-type")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .contains("text/html");
+        let html = res.header("content-type").unwrap_or("").contains("text/html");
         if !(200..300).contains(&status) || !html {
             return None;
         }
-        let mut bytes = Vec::new();
-        loop {
-            let chunk = match res.chunk().await {
-                Ok(Some(c)) => c,
-                Ok(None) => break,
-                Err(_) => {
-                    if bytes.is_empty() {
-                        return None;
-                    }
-                    break;
-                }
-            };
-            let remaining = BODY_MAX.saturating_sub(bytes.len());
-            if remaining == 0 {
-                break;
-            }
-            let take = chunk.len().min(remaining);
-            bytes.extend_from_slice(&chunk[..take]);
-            if bytes.len() >= BODY_MAX {
-                break;
-            }
-        }
+        let bytes = res.bytes_prefix(BODY_MAX).await.ok()?;
         return embed_of(link, &String::from_utf8_lossy(&bytes));
     }
     None

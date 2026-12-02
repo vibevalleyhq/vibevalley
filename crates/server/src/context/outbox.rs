@@ -1,39 +1,118 @@
-//! Transactional outbox dispatcher: atomic enqueue inside [`crate::service::Tx`]
+//! Transactional outbox adapter: atomic enqueue inside [`crate::service::Tx`]
 //! transactions via [`crate::service::Service`], typed [`OutboxEvent`] payloads,
-//! exponential-backoff retries, and [`TaskGroup`]-bound dispatch.
+//! and background dispatch delegated to [`vibevalley_kit::queue::outbox::OutboxDispatcher`].
 
-use std::collections::HashMap;
 use std::fmt::Display;
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use parking_lot::RwLock;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use tokio::sync::Notify;
 pub use vibevalley_core::events::{
     OUTBOX_CONNECTOR_NOTIFY, OUTBOX_CRON_DUE, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxConnectorNotify, OutboxCronDue,
     OutboxEvent, OutboxSessionReported,
 };
-use vibevalley_kit::core::time::{SharedClock, system_clock};
-use vibevalley_protocol::ApiError;
-
-use super::api::BoxFuture;
-use super::task::TaskGroup;
-use crate::service::outbox::OutboxItem;
-use crate::service::{PostCommitHooks, Service, Tx};
+use vibevalley_kit::core::time::SharedClock;
 pub use vibevalley_kit::queue::outbox::OutboxDeadLetter;
-use vibevalley_kit::queue::outbox::OutboxRetryPolicy;
+use vibevalley_kit::queue::outbox::{
+    BoxFuture as KitBoxFuture, DEFAULT_OUTBOX_LEASE_MS, OutboxDelivery as KitOutboxDelivery, OutboxDispatcher, OutboxDispatcherConfig, OutboxError, OutboxItem,
+    OutboxRetryPolicy, OutboxStore,
+};
+use vibevalley_protocol::{ApiError, BizCode};
 
-const DEFAULT_BATCH_SIZE: u64 = 32;
-const DEFAULT_MAX_ATTEMPTS: i64 = 8;
-const DEFAULT_BASE_BACKOFF: Duration = Duration::from_millis(500);
-const DEFAULT_MAX_BACKOFF: Duration = Duration::from_secs(60);
-const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(5);
+use super::task::TaskGroup;
+use crate::service::{PostCommitHooks, Service, Tx};
+
+fn from_kit_err(err: OutboxError) -> ApiError {
+    match err {
+        OutboxError::Store(message) => ApiError::new(BizCode::InternalError, message),
+        other => ApiError::new(BizCode::InternalError, other.to_string()),
+    }
+}
+
+fn to_kit_err(err: ApiError) -> OutboxError {
+    OutboxError::Store(err.message)
+}
+
+#[derive(Clone)]
+struct ServiceOutboxStore(Arc<Service>);
+
+impl OutboxStore for ServiceOutboxStore {
+    fn enqueue_at<'a>(&'a self, topic: &'a str, payload_json: &'a str, created_at: i64, available_at: i64) -> KitBoxFuture<'a, Result<i64, OutboxError>> {
+        Box::pin(async move {
+            self.0
+                .outbox
+                .enqueue_at(topic, payload_json, created_at, available_at)
+                .await
+                .map_err(to_kit_err)
+        })
+    }
+
+    fn claim_with_lease<'a>(&'a self, now_ms: i64, limit: u64, _lease_ms: Option<i64>) -> KitBoxFuture<'a, Result<Vec<OutboxItem>, OutboxError>> {
+        Box::pin(async move { self.0.outbox.claim_pending(now_ms, limit).await.map_err(to_kit_err) })
+    }
+
+    fn recover_processing<'a>(&'a self, now_ms: i64) -> KitBoxFuture<'a, Result<u64, OutboxError>> {
+        Box::pin(async move { self.0.outbox.recover_processing(now_ms).await.map_err(to_kit_err) })
+    }
+
+    fn reclaim_expired_leases<'a>(&'a self, now_ms: i64) -> KitBoxFuture<'a, Result<u64, OutboxError>> {
+        Box::pin(async move { self.0.outbox.reclaim_expired_leases(now_ms).await.map_err(to_kit_err) })
+    }
+
+    fn next_pending_at(&self) -> KitBoxFuture<'_, Result<Option<i64>, OutboxError>> {
+        Box::pin(async move { self.0.outbox.next_pending_at().await.map_err(to_kit_err) })
+    }
+
+    fn complete(&self, id: i64) -> KitBoxFuture<'_, Result<(), OutboxError>> {
+        Box::pin(async move { self.0.outbox.complete(id).await.map_err(to_kit_err) })
+    }
+
+    fn reschedule<'a>(&'a self, id: i64, available_at: i64, error: &'a str) -> KitBoxFuture<'a, Result<(), OutboxError>> {
+        Box::pin(async move { self.0.outbox.reschedule(id, available_at, error).await.map_err(to_kit_err) })
+    }
+
+    fn fail<'a>(&'a self, id: i64, error: &'a str) -> KitBoxFuture<'a, Result<(), OutboxError>> {
+        Box::pin(async move { self.0.outbox.fail(id, error).await.map_err(to_kit_err) })
+    }
+
+    fn list_failed(&self, limit: u64) -> KitBoxFuture<'_, Result<Vec<OutboxItem>, OutboxError>> {
+        Box::pin(async move { self.0.outbox.list_failed(limit).await.map_err(to_kit_err) })
+    }
+
+    fn count_failed(&self) -> KitBoxFuture<'_, Result<u64, OutboxError>> {
+        Box::pin(async move { self.0.outbox.count_failed().await.map_err(to_kit_err) })
+    }
+
+    fn replay_failed(&self, id: i64, now_ms: i64) -> KitBoxFuture<'_, Result<bool, OutboxError>> {
+        Box::pin(async move { self.0.outbox.replay_failed(id, now_ms).await.map_err(to_kit_err) })
+    }
+
+    fn replay_all_failed(&self, now_ms: i64) -> KitBoxFuture<'_, Result<u64, OutboxError>> {
+        Box::pin(async move { self.0.outbox.replay_all_failed(now_ms).await.map_err(to_kit_err) })
+    }
+
+    fn prune_done_batch(&self, before_ms: i64, limit: u64) -> KitBoxFuture<'_, Result<u64, OutboxError>> {
+        Box::pin(async move { self.0.outbox.prune_done_batch(before_ms, limit).await.map_err(to_kit_err) })
+    }
+
+    fn list_all(&self) -> KitBoxFuture<'_, Result<Vec<OutboxItem>, OutboxError>> {
+        Box::pin(async move {
+            #[cfg(any(test, feature = "fake"))]
+            {
+                self.0.outbox.list().await.map_err(to_kit_err)
+            }
+            #[cfg(not(any(test, feature = "fake")))]
+            {
+                Ok(Vec::new())
+            }
+        })
+    }
+}
 
 /// Configuration governing outbox batch size, retry budget, and backoff timings.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct OutboxConfig {
     batch_size: u64,
@@ -43,14 +122,16 @@ struct OutboxConfig {
     poll_interval: Duration,
 }
 
+#[cfg(test)]
 impl Default for OutboxConfig {
     fn default() -> Self {
+        let defaults = OutboxDispatcherConfig::default();
         Self {
-            batch_size: DEFAULT_BATCH_SIZE,
-            max_attempts: DEFAULT_MAX_ATTEMPTS,
-            base_backoff: DEFAULT_BASE_BACKOFF,
-            max_backoff: DEFAULT_MAX_BACKOFF,
-            poll_interval: DEFAULT_POLL_INTERVAL,
+            batch_size: defaults.batch_size,
+            max_attempts: defaults.retry_policy.max_attempts,
+            base_backoff: defaults.retry_policy.base_backoff,
+            max_backoff: defaults.retry_policy.max_backoff,
+            poll_interval: defaults.poll_interval,
         }
     }
 }
@@ -63,6 +144,18 @@ pub struct OutboxDelivery {
     pub payload_json: String,
     pub attempts: i64,
     pub created_at: i64,
+}
+
+impl From<KitOutboxDelivery> for OutboxDelivery {
+    fn from(d: KitOutboxDelivery) -> Self {
+        Self {
+            id: d.id,
+            topic: d.topic,
+            payload_json: d.payload_json,
+            attempts: d.attempts,
+            created_at: d.created_at,
+        }
+    }
 }
 
 impl OutboxDelivery {
@@ -114,86 +207,78 @@ impl OutboxDelivery {
     }
 }
 
-type OutboxHandler = Arc<dyn Fn(OutboxDelivery) -> BoxFuture<'static, Result<(), String>> + Send + Sync>;
-
-/// Transactional outbox dispatcher backed by [`Service::outbox`] and driven by [`TaskGroup`].
+/// Transactional outbox adapter backed by [`Service::outbox`] and [`OutboxDispatcher`].
 pub struct Outbox {
     service: Arc<Service>,
-    config: OutboxConfig,
-    clock: SharedClock,
-    handlers: RwLock<HashMap<String, OutboxHandler>>,
-    notify: Notify,
-    failed_count: AtomicU64,
+    config: OutboxDispatcherConfig,
+    dispatcher: Arc<OutboxDispatcher>,
 }
 
 impl Outbox {
     /// Creates an [`Outbox`] dispatcher with default retry and poll configuration.
     pub fn new(service: Arc<Service>) -> Self {
-        Self::with_config(service, OutboxConfig::default())
+        Self::with_dispatcher_config(service, OutboxDispatcherConfig::default())
     }
 
-    /// Creates an [`Outbox`] dispatcher with explicit retry and poll configuration.
+    fn with_dispatcher_config(service: Arc<Service>, config: OutboxDispatcherConfig) -> Self {
+        let store: Arc<dyn OutboxStore> = Arc::new(ServiceOutboxStore(service.clone()));
+        let dispatcher = Arc::new(OutboxDispatcher::with_config(store, config.clone()));
+        Self { service, config, dispatcher }
+    }
+
+    #[cfg(test)]
     fn with_config(service: Arc<Service>, config: OutboxConfig) -> Self {
-        Self {
+        Self::with_dispatcher_config(
             service,
-            config,
-            clock: system_clock(),
-            handlers: RwLock::new(HashMap::new()),
-            notify: Notify::new(),
-            failed_count: AtomicU64::new(0),
-        }
-    }
-
-    /// Returns the last observed dead-letter (`failed`) count without blocking on I/O.
-    pub fn cached_failed_count(&self) -> u64 {
-        self.failed_count.load(Ordering::Relaxed)
-    }
-
-    /// Queries the authoritative dead-letter (`failed`) count and refreshes the cached counter.
-    pub async fn failed_count_async(&self) -> Result<u64, ApiError> {
-        let count = self.service.outbox.count_failed().await?;
-        self.failed_count.store(count, Ordering::Relaxed);
-        Ok(count)
-    }
-
-    /// Lists up to `limit` dead-lettered (`failed`) outbox items newest-first.
-    pub async fn list_failed_async(&self, limit: u64) -> Result<Vec<OutboxDeadLetter>, ApiError> {
-        let rows = self.service.outbox.list_failed(limit).await?;
-        Ok(rows.into_iter().map(OutboxDeadLetter::from).collect())
-    }
-
-    /// Replays a single dead-lettered (`failed`) item by ID, resetting its attempts and waking the dispatcher.
-    pub async fn replay_failed_async(&self, id: i64) -> Result<bool, ApiError> {
-        let replayed = self.service.outbox.replay_failed(id, self.clock.now_ms()).await?;
-        if replayed {
-            let _ = self.failed_count_async().await;
-            tracing::info!(outbox_id = id, "outbox dead-letter item replayed");
-            self.wake();
-        }
-        Ok(replayed)
-    }
-
-    /// Replays all dead-lettered (`failed`) items, resetting their attempts and waking the dispatcher.
-    pub async fn replay_all_failed_async(&self) -> Result<u64, ApiError> {
-        let replayed = self.service.outbox.replay_all_failed(self.clock.now_ms()).await?;
-        if replayed > 0 {
-            let _ = self.failed_count_async().await;
-            tracing::info!(replayed, "outbox dead-letter items replayed");
-            self.wake();
-        }
-        Ok(replayed)
+            OutboxDispatcherConfig {
+                batch_size: config.batch_size,
+                retry_policy: OutboxRetryPolicy::new(config.max_attempts, config.base_backoff, config.max_backoff),
+                poll_interval: config.poll_interval,
+                lease_ms: Some(DEFAULT_OUTBOX_LEASE_MS),
+            },
+        )
     }
 
     /// Overrides the clock used for enqueue timestamps, recovery, and retry scheduling.
     pub fn with_clock(mut self, clock: SharedClock) -> Self {
-        self.clock = clock;
+        let store: Arc<dyn OutboxStore> = Arc::new(ServiceOutboxStore(self.service.clone()));
+        self.dispatcher = Arc::new(OutboxDispatcher::with_config(store, self.config.clone()).with_clock(clock));
         self
+    }
+
+    fn now_ms(&self) -> i64 {
+        self.dispatcher.clock().now_ms()
+    }
+
+    /// Returns the last observed dead-letter (`failed`) count without blocking on I/O.
+    pub fn cached_failed_count(&self) -> u64 {
+        self.dispatcher.cached_failed_count()
+    }
+
+    /// Queries the authoritative dead-letter (`failed`) count and refreshes the cached counter.
+    pub async fn failed_count_async(&self) -> Result<u64, ApiError> {
+        self.dispatcher.failed_count().await.map_err(from_kit_err)
+    }
+
+    /// Lists up to `limit` dead-lettered (`failed`) outbox items newest-first.
+    pub async fn list_failed_async(&self, limit: u64) -> Result<Vec<OutboxDeadLetter>, ApiError> {
+        self.dispatcher.list_failed(limit).await.map_err(from_kit_err)
+    }
+
+    /// Replays a single dead-lettered (`failed`) item by ID, resetting its attempts and waking the dispatcher.
+    pub async fn replay_failed_async(&self, id: i64) -> Result<bool, ApiError> {
+        self.dispatcher.replay_failed(id).await.map_err(from_kit_err)
+    }
+
+    /// Replays all dead-lettered (`failed`) items, resetting their attempts and waking the dispatcher.
+    pub async fn replay_all_failed_async(&self) -> Result<u64, ApiError> {
+        self.dispatcher.replay_all_failed().await.map_err(from_kit_err)
     }
 
     /// Enqueues a typed [`OutboxEvent`] standalone on the write pool using the configured clock.
     pub async fn enqueue_event(&self, event: &OutboxEvent) -> Result<i64, ApiError> {
         let payload_json = event.serialize_payload_json()?;
-        let id = self.service.outbox.enqueue(event.topic(), &payload_json, self.clock.now_ms()).await?;
+        let id = self.service.outbox.enqueue(event.topic(), &payload_json, self.now_ms()).await?;
         self.wake();
         Ok(id)
     }
@@ -204,7 +289,7 @@ impl Outbox {
         let id = self
             .service
             .outbox
-            .enqueue_at(event.topic(), &payload_json, self.clock.now_ms(), available_at)
+            .enqueue_at(event.topic(), &payload_json, self.now_ms(), available_at)
             .await?;
         self.wake();
         Ok(id)
@@ -212,7 +297,7 @@ impl Outbox {
 
     /// Enqueues a typed [`OutboxEvent`] inside an open write transaction using the configured clock.
     pub async fn enqueue_event_in_tx(&self, tx: &Tx, event: &OutboxEvent) -> Result<i64, ApiError> {
-        self.enqueue_event_in_tx_at(tx, event, self.clock.now_ms()).await
+        self.enqueue_event_in_tx_at(tx, event, self.now_ms()).await
     }
 
     /// Enqueues a typed [`OutboxEvent`] inside `tx` and registers a post-commit hook on `hooks`
@@ -224,212 +309,49 @@ impl Outbox {
         Ok(id)
     }
 
-    /// Enqueues a typed [`OutboxEvent`] inside an open write transaction with an explicit timestamp (ms).
     async fn enqueue_event_in_tx_at(&self, tx: &Tx, event: &OutboxEvent, now_ms: i64) -> Result<i64, ApiError> {
         let payload_json = event.serialize_payload_json()?;
         self.service.outbox.enqueue_in_tx(tx, event.topic(), &payload_json, now_ms).await
     }
 
-    /// Enqueues a raw JSON payload inside an open write transaction using the configured clock.
     #[cfg(test)]
     async fn enqueue_in_tx(&self, tx: &Tx, topic: &str, payload_json: &str) -> Result<i64, ApiError> {
-        self.enqueue_in_tx_at(tx, topic, payload_json, self.clock.now_ms()).await
+        self.enqueue_in_tx_at(tx, topic, payload_json, self.now_ms()).await
     }
 
-    /// Enqueues a raw JSON payload inside an open write transaction with an explicit timestamp (ms).
     #[cfg(test)]
     async fn enqueue_in_tx_at(&self, tx: &Tx, topic: &str, payload_json: &str, now_ms: i64) -> Result<i64, ApiError> {
         self.service.outbox.enqueue_in_tx(tx, topic, payload_json, now_ms).await
     }
 
-    /// Registers the sole async handler for `topic`.
-    ///
-    /// Outbox topics are single-handler by design: calling `register` again for an
-    /// already-registered topic replaces the previous handler rather than fanning
-    /// out, so boot-level multiplexers (e.g. `OUTBOX_SESSION_REPORTED`) supersede
-    /// standalone component handlers without double-delivery.
+    /// Registers the sole async handler for `topic`, replacing any previous handler on that topic.
     pub fn register<F, Fut, E>(&self, topic: impl Into<String>, handler: F)
     where
         F: Fn(OutboxDelivery) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<(), E>> + Send + 'static,
         E: Display + 'static,
     {
-        let topic = topic.into();
-        let wrapped: OutboxHandler = Arc::new(move |delivery| {
-            let fut = handler(delivery);
-            Box::pin(async move { fut.await.map_err(|err| err.to_string()) })
-        });
-        if self.handlers.write().insert(topic.clone(), wrapped).is_some() {
-            tracing::debug!(topic = %topic, "outbox.register replacing existing topic handler");
-        }
+        self.dispatcher.register(topic, move |d| handler(OutboxDelivery::from(d)));
     }
 
     /// Wakes the background outbox dispatcher (call after committing a transaction that enqueued items).
     pub fn wake(&self) {
-        self.notify.notify_one();
+        self.dispatcher.wake();
     }
 
     /// Starts the background outbox dispatcher bound to `task`'s lifecycle.
     pub fn start(self: &Arc<Self>, task: &TaskGroup) {
-        let outbox = self.clone();
-        let cancel = task.token();
-        task.spawn_named("outbox.dispatch", async move {
-            if let Err(err) = outbox.service.outbox.recover_processing(outbox.clock.now_ms()).await {
-                tracing::warn!(error = %err.message, "outbox.recover_processing failed");
-            }
-            if let Ok(failed) = outbox.failed_count_async().await
-                && failed > 0
-            {
-                tracing::warn!(failed_count = failed, "outbox started with existing dead-letter items");
-            }
-
-            loop {
-                if cancel.is_cancelled() {
-                    return;
-                }
-
-                let now_ms = outbox.clock.now_ms();
-                let next = match outbox.service.outbox.next_pending_at().await {
-                    Ok(next) => next,
-                    Err(err) => {
-                        tracing::warn!(error = %err.message, "outbox.next_pending_at failed");
-                        tokio::select! {
-                            biased;
-                            _ = cancel.cancelled() => return,
-                            _ = outbox.notify.notified() => {}
-                            _ = tokio::time::sleep(outbox.config.poll_interval) => {}
-                        }
-                        continue;
-                    }
-                };
-
-                match next {
-                    Some(available_at) if available_at <= now_ms => {
-                        let drained = match outbox.drain_once_inner(now_ms).await {
-                            Ok(count) => count,
-                            Err(err) => {
-                                tracing::warn!(error = %err.message, "outbox.drain_once failed");
-                                0
-                            }
-                        };
-
-                        if cancel.is_cancelled() {
-                            return;
-                        }
-
-                        if drained as u64 >= outbox.config.batch_size {
-                            tokio::task::yield_now().await;
-                        } else if drained == 0 {
-                            tokio::select! {
-                                biased;
-                                _ = cancel.cancelled() => return,
-                                _ = outbox.notify.notified() => {}
-                                _ = tokio::time::sleep(outbox.config.poll_interval) => {}
-                            }
-                        }
-                    }
-                    Some(available_at) => {
-                        let wait = Duration::from_millis((available_at - now_ms) as u64).min(outbox.config.poll_interval);
-                        tokio::select! {
-                            biased;
-                            _ = cancel.cancelled() => return,
-                            _ = outbox.notify.notified() => {}
-                            _ = tokio::time::sleep(wait) => {}
-                        }
-                    }
-                    None => {
-                        // Park completely idle without writer-pool polling until a commit or enqueue wakes us.
-                        tokio::select! {
-                            biased;
-                            _ = cancel.cancelled() => return,
-                            _ = outbox.notify.notified() => {}
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    /// Claims and dispatches up to `config.batch_size` due rows at `current_ms`,
-    /// reclaiming any expired leases first.
-    async fn drain_once_inner(&self, current_ms: i64) -> Result<usize, ApiError> {
-        self.service.outbox.reclaim_expired_leases(current_ms).await?;
-        let rows = self.service.outbox.claim_pending(current_ms, self.config.batch_size).await?;
-        let count = rows.len();
-        for row in rows {
-            self.dispatch_row(row, current_ms).await?;
-        }
-        Ok(count)
+        let _ = self.dispatcher.start(task);
     }
 
     /// Drains due outbox rows at the current clock timestamp.
     pub(crate) async fn drain_once_now(&self) -> Result<usize, ApiError> {
-        self.drain_once_inner(self.clock.now_ms()).await
+        self.dispatcher.drain_once_now().await.map_err(from_kit_err)
     }
 
     #[cfg(test)]
     pub(crate) async fn drain_once(&self, current_ms: i64) -> Result<usize, ApiError> {
-        self.drain_once_inner(current_ms).await
-    }
-
-    async fn dispatch_row(&self, row: OutboxItem, current_ms: i64) -> Result<(), ApiError> {
-        if let Err(err) = serde_json::from_str::<serde_json::Value>(&row.payload_json) {
-            let msg = format!("invalid outbox payload json: {err}");
-            tracing::error!(
-                outbox_id = row.id,
-                topic = %row.topic,
-                attempts = row.attempts,
-                error = %msg,
-                "outbox item dead-lettered due to invalid payload json"
-            );
-            self.service.outbox.fail(row.id, &msg).await?;
-            self.failed_count.fetch_add(1, Ordering::Relaxed);
-            return Ok(());
-        }
-
-        let handler = self.handlers.read().get(&row.topic).cloned();
-        let Some(handler) = handler else {
-            let msg = format!("no outbox handler registered for topic `{}`", row.topic);
-            self.handle_failure(row.id, &row.topic, row.attempts, current_ms, &msg).await?;
-            return Ok(());
-        };
-
-        let topic = row.topic.clone();
-        let delivery = OutboxDelivery {
-            id: row.id,
-            topic: row.topic,
-            payload_json: row.payload_json,
-            attempts: row.attempts,
-            created_at: row.created_at,
-        };
-        match handler(delivery).await {
-            Ok(()) => self.service.outbox.complete(row.id).await,
-            Err(err) => self.handle_failure(row.id, &topic, row.attempts, current_ms, &err).await,
-        }
-    }
-
-    fn retry_policy(&self) -> OutboxRetryPolicy {
-        OutboxRetryPolicy::new(self.config.max_attempts, self.config.base_backoff, self.config.max_backoff)
-    }
-
-    async fn handle_failure(&self, id: i64, topic: &str, attempts: i64, current_ms: i64, err: &str) -> Result<(), ApiError> {
-        let policy = self.retry_policy();
-        if policy.is_exhausted(attempts) {
-            tracing::error!(
-                outbox_id = id,
-                topic = %topic,
-                attempts,
-                max_attempts = self.config.max_attempts,
-                error = %err,
-                "outbox item exhausted retries and entered dead-letter (failed) state"
-            );
-            self.service.outbox.fail(id, err).await?;
-            self.failed_count.fetch_add(1, Ordering::Relaxed);
-            Ok(())
-        } else {
-            let next_at = policy.next_available_at(current_ms, attempts);
-            self.service.outbox.reschedule(id, next_at, err).await
-        }
+        self.dispatcher.drain_once(current_ms).await.map_err(from_kit_err)
     }
 }
 

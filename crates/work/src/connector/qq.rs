@@ -19,6 +19,7 @@ use vibevalley_protocol::Secret;
 pub const API: &str = "https://api.sgroup.qq.com";
 pub const TOKEN_URL: &str = "https://bots.qq.com/app/getAppAccessToken";
 const INTENTS: u32 = 1 << 25;
+const CONNECTOR_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 /// QQ takes passive replies to a message for minutes only: the counts of the latest messages answered are enough.
 const REPLIES_KEPT: usize = 256;
 
@@ -188,7 +189,7 @@ impl Qq {
                     .send()
                     .await
                     .map_err(|e| auth(e.to_string()))?;
-                answer.json().await.map_err(|e| auth(e.to_string()))
+                answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| auth(e.to_string()))
             },
         )
         .await?;
@@ -206,7 +207,7 @@ impl Qq {
         Ok(token)
     }
 
-    fn authorized(&self, call: reqwest::RequestBuilder, keys: &Keys, token: &str) -> reqwest::RequestBuilder {
+    fn authorized(&self, call: vibevalley_kit::http::RequestBuilder, keys: &Keys, token: &str) -> vibevalley_kit::http::RequestBuilder {
         call.header("Authorization", format!("QQBot {token}")).header("X-Union-Appid", &keys.app_id)
     }
 
@@ -219,7 +220,7 @@ impl Qq {
             .send()
             .await
             .map_err(|e| gateway_failed(e.to_string()))?;
-        let gateway: GatewayAnswer = answer.json().await.map_err(|e| gateway_failed(e.to_string()))?;
+        let gateway: GatewayAnswer = answer.json_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| gateway_failed(e.to_string()))?;
         if gateway.url.is_empty() {
             return Err(AppFailed::failed(t("server.connector.qq.noGateway", &[])));
         }
@@ -312,22 +313,27 @@ impl Adapter for Qq {
             .map_err(|()| failed("no path".into()))?
             .pop_if_empty()
             .extend(["v2", "users", to, "messages"]);
-        let (status, bytes) = timed(Duration::from_secs(25), || failed("timed out".into()), async {
+        let (status, is_ok, bytes) = timed(Duration::from_secs(25), || failed("timed out".into()), async {
             let answer = self
-                .authorized(client()?.post(url), keys, &token)
+                .authorized(client()?.post(url.as_str()), keys, &token)
                 .json(&payload)
                 .send()
                 .await
                 .map_err(|e| failed(e.to_string()))?;
             let status = answer.status();
-            Ok((status, answer.bytes().await.map_err(|e| failed(e.to_string()))?))
+            let is_ok = answer.is_success();
+            Ok((
+                status,
+                is_ok,
+                answer.bytes_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| failed(e.to_string()))?,
+            ))
         })
         .await?;
         let read = serde_json::from_slice::<SendAnswer>(&bytes);
-        if !status.is_success() {
-            let code = read.as_ref().ok().and_then(|r| r.code).unwrap_or(i64::from(status.as_u16()));
+        if !is_ok {
+            let code = read.as_ref().ok().and_then(|r| r.code).unwrap_or(i64::from(status));
             let message = read.ok().and_then(|r| r.message).unwrap_or_default();
-            return Err(send_failure(status.as_u16(), failed(format!("{code} {message}").trim().to_string()).message));
+            return Err(send_failure(status, failed(format!("{code} {message}").trim().to_string()).message));
         }
         let read = read.map_err(|e| AppFailed::failed(t("server.connector.qq.unread", &[("why", e.to_string().into())])))?;
         match read.id.filter(|id| !id.is_empty()) {

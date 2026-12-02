@@ -10,10 +10,10 @@
 use std::sync::Arc;
 
 use parking_lot::RwLock;
-use tokio::sync::broadcast;
-use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
 use vibevalley_core::{DispatchAction, DispatchRule, IssueEvent};
+use vibevalley_kit::broadcast::subscribe_loop;
+use vibevalley_kit::schedule::ScheduledHandle;
+use vibevalley_kit::task::TaskGroup;
 
 use crate::issue::Board;
 
@@ -21,25 +21,35 @@ use crate::issue::Board;
 /// with its configured [`DispatchRule`].
 pub struct IssueDispatch {
     rule: RwLock<DispatchRule>,
-    cancel: CancellationToken,
-    task: parking_lot::Mutex<Option<JoinHandle<()>>>,
+    subscriber: parking_lot::Mutex<Option<ScheduledHandle>>,
 }
 
 impl IssueDispatch {
-    /// Starts the L4 issue-event subscriber with `rule`.
-    pub fn start(board: &Board, rule: DispatchRule) -> Arc<Self> {
-        let cancel = CancellationToken::new();
+    /// Starts the L4 issue-event subscriber with `rule` bound to `tasks`.
+    pub fn start(tasks: &TaskGroup, board: &Board, rule: DispatchRule) -> Arc<Self> {
         let this = Arc::new(Self {
             rule: RwLock::new(rule),
-            cancel: cancel.clone(),
-            task: parking_lot::Mutex::new(None),
+            subscriber: parking_lot::Mutex::new(None),
         });
         let rx = board.subscribe_events();
-        let worker = this.clone();
-        let handle = tokio::spawn(async move {
-            worker.run(rx, cancel).await;
+        let weak = Arc::downgrade(&this);
+        let handle = subscribe_loop(tasks, "orchestration.issue_dispatch", rx, move |event| {
+            let weak = weak.clone();
+            async move {
+                let Some(worker) = weak.upgrade() else { return false };
+                match worker.evaluate(&event) {
+                    DispatchAction::StartRun { issue_uri, agent_id, reason } => {
+                        tracing::debug!(%issue_uri, %agent_id, ?reason, "orchestration.issue_dispatch evaluated StartRun");
+                    }
+                    DispatchAction::NotifyUser { issue_uri, user_id, reason } => {
+                        tracing::debug!(%issue_uri, %user_id, ?reason, "orchestration.issue_dispatch evaluated NotifyUser");
+                    }
+                    DispatchAction::Ignore => {}
+                }
+                true
+            }
         });
-        *this.task.lock() = Some(handle);
+        *this.subscriber.lock() = Some(handle);
         this
     }
 
@@ -56,39 +66,11 @@ impl IssueDispatch {
         self.rule().evaluate(event)
     }
 
-    async fn run(&self, mut rx: broadcast::Receiver<IssueEvent>, cancel: CancellationToken) {
-        loop {
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => break,
-                received = rx.recv() => match received {
-                    Ok(event) => {
-                        let action = self.evaluate(&event);
-                        match action {
-                            DispatchAction::StartRun { issue_uri, agent_id, reason } => {
-                                tracing::debug!(%issue_uri, %agent_id, ?reason, "orchestration.issue_dispatch evaluated StartRun");
-                            }
-                            DispatchAction::NotifyUser { issue_uri, user_id, reason } => {
-                                tracing::debug!(%issue_uri, %user_id, ?reason, "orchestration.issue_dispatch evaluated NotifyUser");
-                            }
-                            DispatchAction::Ignore => {}
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                        tracing::warn!(skipped, "orchestration.issue_dispatch lagged behind issue events");
-                    }
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        }
-    }
-
     /// Cooperatively stops the subscriber loop.
     pub async fn close_async(&self) {
-        self.cancel.cancel();
-        let handle = self.task.lock().take();
+        let handle = self.subscriber.lock().take();
         if let Some(handle) = handle {
-            let _ = handle.await;
+            handle.stop().await;
         }
     }
 }

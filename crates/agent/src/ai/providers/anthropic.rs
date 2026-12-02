@@ -2,8 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use vibevalley_kit::http::{Client, SseEvent};
 
-use crate::ai::providers::{build_http_client, drive_sse_lines, post_sse_with_retry};
+use crate::ai::providers::{build_http_client, drive_sse_events, post_sse_with_retry};
 use crate::ai::retry::RetryPolicy;
 use crate::ai::stream::CancelToken;
 use crate::ai::types::{ChatRequest, Completion, Delta, FinishReason, Message, ModelClient, Role, ToolCall, Usage};
@@ -18,7 +19,7 @@ pub struct AnthropicClient {
     pub base_url: String,
     pub key: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     pub retry: RetryPolicy,
-    client: reqwest::Client,
+    client: Client,
 }
 
 impl AnthropicClient {
@@ -31,7 +32,7 @@ impl AnthropicClient {
         }
     }
 
-    pub(crate) fn with_http_client(mut self, client: reqwest::Client) -> Self {
+    pub(crate) fn with_http_client(mut self, client: Client) -> Self {
         self.client = client;
         self
     }
@@ -65,7 +66,7 @@ impl AnthropicClient {
         let headers = [("x-api-key", key.as_str()), ("anthropic-version", ANTHROPIC_VERSION)];
         let response = post_sse_with_retry(&self.client, self.retry, cancel, &url, &headers, &body).await?;
         let mut fold = AnthropicSseFold::default();
-        drive_sse_lines(response, cancel, |line| fold.push_line(line, on)).await?;
+        drive_sse_events(response, cancel, |ev| fold.push_event(ev, on)).await?;
         Ok(fold.finish())
     }
 }
@@ -181,7 +182,6 @@ pub fn anthropic_request_body(request: &ChatRequest) -> Value {
 
 #[derive(Default)]
 struct AnthropicSseFold {
-    current_event: String,
     text: String,
     reasoning: String,
     calls: Vec<ToolCall>,
@@ -192,23 +192,16 @@ struct AnthropicSseFold {
 }
 
 impl AnthropicSseFold {
-    fn push_line(&mut self, line: &str, on: &mut dyn FnMut(Delta)) -> Result<bool> {
-        let trimmed = line.trim();
-        if let Some(ev) = trimmed.strip_prefix("event:").map(str::trim) {
-            self.current_event = ev.to_string();
-            return Ok(false);
-        }
-        let Some(data) = trimmed.strip_prefix("data:").map(str::trim) else {
-            return Ok(false);
-        };
+    fn push_event(&mut self, ev: SseEvent, on: &mut dyn FnMut(Delta)) -> Result<bool> {
+        let data = ev.data.trim();
         if data.is_empty() {
-            return Ok(false);
+            return Ok(ev.event.as_deref() == Some("message_stop"));
         }
         let Ok(chunk) = serde_json::from_str::<Value>(data) else {
             return Ok(false);
         };
 
-        let event_type = chunk["type"].as_str().unwrap_or(self.current_event.as_str());
+        let event_type = chunk["type"].as_str().or(ev.event.as_deref()).unwrap_or("");
         match event_type {
             "error" => {
                 let msg = chunk

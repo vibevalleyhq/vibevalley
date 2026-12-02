@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use vibevalley_kit::http::Client;
+
 use crate::ai::providers::anthropic::AnthropicClient;
 use crate::ai::providers::build_http_client;
 use crate::ai::providers::gemini::GeminiClient;
@@ -42,7 +44,7 @@ pub struct RoutedPlan {
 pub struct RoutedModelClient {
     resolver: Arc<dyn Fn(&str) -> RoutedPlan + Send + Sync>,
     retry: RetryPolicy,
-    client: reqwest::Client,
+    client: Client,
 }
 
 impl RoutedModelClient {

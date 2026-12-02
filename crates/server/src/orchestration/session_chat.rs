@@ -7,10 +7,10 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use tokio::sync::broadcast;
-use tokio::task::JoinHandle as TaskHandle;
 use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
+use vibevalley_kit::broadcast::{subscribe_loop, subscribe_loop_resync};
+use vibevalley_kit::schedule::ScheduledHandle;
 use vibevalley_protocol::{ChannelType, MessageKind, Outcome, Session};
 
 use super::issue_chat::{CHAT_CLOSE_GRACE, IssueChat, REPORT_MAX, view_context_of};
@@ -25,18 +25,18 @@ pub struct SessionChat {
     board: Arc<Board>,
     channel: Arc<Chat>,
     cancel: CancellationToken,
-    coordinator: Mutex<Option<TaskHandle<()>>>,
+    subscribers: Mutex<Vec<ScheduledHandle>>,
 }
 
 impl SessionChat {
     pub fn start(ctx: Arc<Context>, board: Arc<Board>, channel: Arc<Chat>, issue_chat: Option<Arc<IssueChat>>) -> Arc<Self> {
-        let mut removals = channel.subscribe_removals();
+        let removals = channel.subscribe_removals();
         let cancel = ctx.task.child_token();
         let sc = Arc::new(Self {
             board: board.clone(),
             channel: channel.clone(),
-            cancel: cancel.clone(),
-            coordinator: Mutex::new(None),
+            cancel,
+            subscribers: Mutex::new(Vec::new()),
         });
 
         {
@@ -88,77 +88,71 @@ impl SessionChat {
             });
         }
 
-        let w = Arc::downgrade(&sc);
-        let mut session_events = sc.board.session_engine().subscribe_events();
-        let task_cancel = cancel;
-        let coordinator = ctx.spawn("session_chat.coordinator", async move {
-            enum CoordinatorEvent {
-                Removed(String),
-                Lifecycle(SessionLifecycleEvent),
-                LaggedLifecycle,
-                Ignore,
-                Stop,
-            }
-            let Some(boot_sc) = w.upgrade() else { return };
-            boot_sc.sync_seats_async().await;
-            loop {
-                let event = tokio::select! {
-                    biased;
-                    _ = task_cancel.cancelled() => CoordinatorEvent::Stop,
-                    res = removals.recv() => match res {
-                        Ok(message_id) => CoordinatorEvent::Removed(message_id),
-                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                            tracing::warn!(skipped, "session_chat removals broadcast lagged; skipped message removals");
-                            CoordinatorEvent::Ignore
-                        }
-                        Err(broadcast::error::RecvError::Closed) => CoordinatorEvent::Stop,
-                    },
-                    res = session_events.recv() => match res {
-                        Ok(ev) => CoordinatorEvent::Lifecycle(ev),
-                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                            tracing::warn!(skipped, "session_chat lifecycle broadcast lagged; resyncing seats");
-                            CoordinatorEvent::LaggedLifecycle
-                        }
-                        Err(broadcast::error::RecvError::Closed) => CoordinatorEvent::Stop,
-                    },
-                };
-                let Some(sc) = w.upgrade() else { return };
+        let w_rem = Arc::downgrade(&sc);
+        let removals_sub = subscribe_loop(&ctx.task, "session_chat.removals", removals, move |message_id| {
+            let w = w_rem.clone();
+            async move {
+                let Some(sc) = w.upgrade() else { return false };
                 if sc.cancel.is_cancelled() {
-                    return;
+                    return false;
                 }
-                match event {
-                    CoordinatorEvent::Removed(message_id) => {
-                        sc.withdraw_message_mailbox_async(&message_id).await;
-                    }
-                    CoordinatorEvent::Lifecycle(SessionLifecycleEvent::Changed(session)) => {
-                        if session.is_direct_talker() && sc.board.session_engine().session_issue_id_async(&session.id).await.is_none() {
-                            seat_direct_session_async(&sc.channel, &session).await;
-                        }
-                    }
-                    CoordinatorEvent::Lifecycle(SessionLifecycleEvent::Left { id, .. }) => {
-                        if let Err(e) = sc.channel.leave_async(&id).await {
-                            eprintln!("vibevalley-server: session-chat: leave {id}: {}", e.message);
-                        }
-                        sessions_left_async(&sc.board, &sc.channel).await;
-                    }
-                    CoordinatorEvent::LaggedLifecycle => {
-                        sc.sync_seats_async().await;
-                    }
-                    CoordinatorEvent::Ignore => {}
-                    CoordinatorEvent::Stop => return,
-                }
+                sc.withdraw_message_mailbox_async(&message_id).await;
+                !sc.cancel.is_cancelled()
             }
         });
-        *sc.coordinator.lock() = Some(coordinator);
+
+        let w_resync = Arc::downgrade(&sc);
+        let w_ev = Arc::downgrade(&sc);
+        let session_events = sc.board.session_engine().subscribe_events();
+        let lifecycle_sub = subscribe_loop_resync(
+            &ctx.task,
+            "session_chat.lifecycle",
+            session_events,
+            move || {
+                let w = w_resync.clone();
+                async move {
+                    let Some(sc) = w.upgrade() else { return false };
+                    if sc.cancel.is_cancelled() {
+                        return false;
+                    }
+                    sc.sync_seats_async().await;
+                    !sc.cancel.is_cancelled()
+                }
+            },
+            move |ev| {
+                let w = w_ev.clone();
+                async move {
+                    let Some(sc) = w.upgrade() else { return false };
+                    if sc.cancel.is_cancelled() {
+                        return false;
+                    }
+                    match ev {
+                        SessionLifecycleEvent::Changed(session) => {
+                            if session.is_direct_talker() && sc.board.session_engine().session_issue_id_async(&session.id).await.is_none() {
+                                seat_direct_session_async(&sc.channel, &session).await;
+                            }
+                        }
+                        SessionLifecycleEvent::Left { id, .. } => {
+                            if let Err(e) = sc.channel.leave_async(&id).await {
+                                eprintln!("vibevalley-server: session-chat: leave {id}: {}", e.message);
+                            }
+                            sessions_left_async(&sc.board, &sc.channel).await;
+                        }
+                    }
+                    !sc.cancel.is_cancelled()
+                }
+            },
+        );
+        *sc.subscribers.lock() = vec![removals_sub, lifecycle_sub];
 
         sc
     }
 
     pub async fn close_async(&self) {
         self.cancel.cancel();
-        let coordinator = self.coordinator.lock().take();
-        if let Some(handle) = coordinator {
-            let _ = tokio::time::timeout(CHAT_CLOSE_GRACE, handle).await;
+        let subs = std::mem::take(&mut *self.subscribers.lock());
+        for sub in subs {
+            sub.stop_timeout(CHAT_CLOSE_GRACE).await;
         }
     }
 

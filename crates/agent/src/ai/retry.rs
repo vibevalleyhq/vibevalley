@@ -40,8 +40,8 @@ impl RetryPolicy {
         KitRetryPolicy::is_retryable_status(status)
     }
 
-    pub fn is_retryable_error(err: &reqwest::Error) -> bool {
-        err.is_timeout() || err.is_connect() || err.is_request() || err.is_body()
+    pub fn is_retryable_error(err: &vibevalley_kit::http::HttpError) -> bool {
+        err.is_retryable()
     }
 
     pub fn backoff(&self) -> ExponentialBackoff {

@@ -16,13 +16,26 @@ pub struct ScheduledHandle {
 }
 
 impl ScheduledHandle {
+    pub(crate) fn from_parts(cancel: CancellationToken, handle: JoinHandle<()>) -> Self {
+        Self { cancel, handle }
+    }
+
     pub fn cancel(&self) {
         self.cancel.cancel();
+    }
+
+    pub fn cancel_token(&self) -> &CancellationToken {
+        &self.cancel
     }
 
     pub async fn stop(self) {
         self.cancel.cancel();
         let _ = self.handle.await;
+    }
+
+    pub async fn stop_timeout(self, timeout: Duration) {
+        self.cancel.cancel();
+        let _ = tokio::time::timeout(timeout, self.handle).await;
     }
 
     pub fn into_parts(self) -> (CancellationToken, JoinHandle<()>) {

@@ -9,11 +9,14 @@
 //! - [`queue`]: typed [`queue::Job`] + [`queue::QueueWorker`], `KeyedLane`, `BatchCoalescer`, and transactional `outbox`.
 //! - [`schedule`]: fluent [`schedule::Schedule`] builder (`.every` / `.cron_in_zone`), `CronExpr`, `CronScheduler`, and `Ticker`.
 //! - [`db`] (opt-in `db-sql` / `postgres`): SQLite/PostgreSQL pool builders, `PostCommitHooks`, `run_with_hooks`, `run_cas_with_hooks`, `SeqAllocator`, `SchemaVerifier`, and `QueryMetrics`.
-//! - [`cache`]: explicit-capacity `LruCache`, `ShardedLruCache`, `TtlCache`, and `ReadThrough`.
+//! - [`cache`]: explicit-capacity `Cache`, `LruCache`, `ShardedLruCache`, `TtlCache`, and `ReadThrough`.
+//! - [`fs`]: async filesystem facade and crash-safe `write_atomic` / `write_atomic_sync`.
+//! - [`process`]: bounded subprocess `command(prog)` runner enforcing `.kill_on_drop(true)`.
+//! - [`http`]: UTF-8-safe `SseDecoder` and (with `net-client`) pooled `Client`, bounded body readers, and SSE streams.
 //! - [`storage`] (opt-in `storage-fs` / `storage-s3`): `StorageBackend` (Local/Memory/S3), path/CAS guards, `StagingArea`, and `OrphanSweeper`.
 //! - [`net`] (opt-in `net-client` / `net-gateway`): SSRF-guarded HTTP client and gateway RPC/SSE/bridge/remote primitives.
 //! - [`testing`]: deterministic `ManualClock`, `MemoryOutbox`, and `Kit::fake`.
-//! - [`rt`], [`core`], [`sync`], [`task`], [`trace`]: low-level Tokio runtime, clock/secret/retry, `loom` locks, `TaskGroup`, and tracing.
+//! - [`rt`], [`core`], [`sync`], [`task`], [`trace`]: low-level Tokio runtime, clock/secret/retry, `loom` locks, `TaskGroup` / `map_bounded`, and tracing.
 
 pub mod app;
 pub mod broadcast;
@@ -22,8 +25,11 @@ pub mod core;
 #[cfg(feature = "db-sql")]
 pub mod db;
 pub mod events;
+pub mod fs;
+pub mod http;
 pub mod net;
 pub mod prelude;
+pub mod process;
 pub mod queue;
 pub mod rt;
 pub mod schedule;

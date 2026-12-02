@@ -21,6 +21,7 @@ const STALE_TOKEN: i64 = -14;
 const RESTRICTED: i64 = -2;
 /// The long poll's own length until WeChat says another.
 const POLL: Duration = Duration::from_secs(35);
+const CONNECTOR_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -233,9 +234,10 @@ impl Weixin {
         }
         let answer = call.send().await.map_err(|e| why(&e))?;
         let status = answer.status();
-        let bytes = answer.bytes().await.map_err(|e| why(&e))?;
-        if !status.is_success() {
-            return Err(http_failure(label, status.as_u16(), &bytes));
+        let is_ok = answer.is_success();
+        let bytes = answer.bytes_bounded(CONNECTOR_MAX_BODY_BYTES).await.map_err(|e| why(&e))?;
+        if !is_ok {
+            return Err(http_failure(label, status, &bytes));
         }
         serde_json::from_slice(&bytes).map_err(|e| why(&e))
     }

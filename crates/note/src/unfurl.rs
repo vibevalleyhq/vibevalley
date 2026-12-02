@@ -1,19 +1,19 @@
 //! External URL metadata unfurling (`note.embed.unfurl`) with SSRF protection and bounded caching.
 
 use std::net::IpAddr;
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::embed::{enrich_embed_from_html, parse_embed_url};
-use parking_lot::{Mutex, RwLock};
+use parking_lot::RwLock;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use vibevalley_i18n::t;
-use vibevalley_kit::cache::TtlCache;
+use vibevalley_kit::cache::{self, Cache};
 use vibevalley_kit::core::time::SharedClock;
-use vibevalley_kit::net::outbound::{Fetch, Request, is_forbidden_ip, pinned_public_client, read_max, resolve_public_v4};
+use vibevalley_kit::http::{Client as HttpClient, HttpError};
+use vibevalley_kit::net::outbound::{Fetch, Request, is_forbidden_ip, read_max, resolve_public_v4};
 use vibevalley_protocol::{ApiError, BizCode, EmbedKind, EmbedMeta};
 
 const CACHE_CAPACITY: usize = 256;
@@ -95,16 +95,15 @@ enum FetchOutcome {
 
 /// SSRF-guarded, bounded-TTL metadata unfurler for external links in Block Doc notes.
 pub struct Unfurler {
-    cache: Mutex<TtlCache<String, EmbedMeta>>,
+    cache: Cache<String, EmbedMeta>,
     fetch: RwLock<Arc<dyn Fetch>>,
     enabled: bool,
 }
 
 impl Unfurler {
     pub fn new(clock: SharedClock, fetch: Arc<dyn Fetch>, enabled: bool) -> Self {
-        let cap = NonZeroUsize::new(CACHE_CAPACITY).expect("non-zero cache capacity");
         Self {
-            cache: Mutex::new(TtlCache::new(cap, CACHE_TTL, clock)),
+            cache: cache::builder(CACHE_CAPACITY).ttl(CACHE_TTL).clock(clock).build(),
             fetch: RwLock::new(fetch),
             enabled,
         }
@@ -115,11 +114,11 @@ impl Unfurler {
     }
 
     pub fn cache_len(&self) -> usize {
-        self.cache.lock().len()
+        self.cache.len()
     }
 
     pub fn clear_cache(&self) {
-        self.cache.lock().clear();
+        self.cache.flush();
     }
 
     pub async fn unfurl_async(&self, raw_url: &str) -> Result<EmbedMeta, ApiError> {
@@ -132,7 +131,7 @@ impl Unfurler {
         }
 
         let cache_key = cache_key_for(&meta);
-        if let Some(cached) = self.cache.lock().get(&cache_key).cloned() {
+        if let Some(cached) = self.cache.get(&cache_key) {
             return Ok(cached);
         }
 
@@ -162,7 +161,7 @@ impl Unfurler {
             }
         }
 
-        self.cache.lock().insert(cache_key, meta.clone());
+        self.cache.put(cache_key, meta.clone());
         Ok(meta)
     }
 
@@ -332,13 +331,13 @@ pub fn validate_unfurl_url(url: &url::Url) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Resolves a domain via `resolve_public_v4` and binds a pinned `reqwest::Client` (`pinned_public_client`).
+/// Resolves a domain via `resolve_public_v4` and binds a DNS-pinned [`vibevalley_kit::http::Client`].
 #[allow(dead_code)]
 pub async fn fetch_pinned_public_url(url: &url::Url, accept: &str) -> Result<Vec<u8>, ApiError> {
     validate_unfurl_url(url)?;
     let host = url.host_str().ok_or_else(|| ApiError::new(BizCode::NoteRefused, "missing host"))?;
     let addrs = resolve_public_v4(host).await.map_err(|e| ApiError::new(BizCode::NoteRefused, e))?;
-    let client = pinned_public_client(host, &addrs).map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
+    let client = HttpClient::pinned_public(host, &addrs).map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
     let resp = client
         .get(url.as_str())
         .timeout(FETCH_TIMEOUT)
@@ -347,11 +346,10 @@ pub async fn fetch_pinned_public_url(url: &url::Url, accept: &str) -> Result<Vec
         .send()
         .await
         .map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
-    let bytes = resp.bytes().await.map_err(|e| ApiError::new(BizCode::InternalError, e.to_string()))?;
-    if bytes.len() > MAX_BODY_BYTES {
-        return Err(ApiError::new(BizCode::NoteRefused, "embed response too large"));
-    }
-    Ok(bytes.to_vec())
+    resp.bytes_bounded(MAX_BODY_BYTES).await.map_err(|err| match err {
+        HttpError::BodyTooLarge { .. } => ApiError::new(BizCode::NoteRefused, "embed response too large"),
+        other => ApiError::new(BizCode::InternalError, other.to_string()),
+    })
 }
 
 async fn fetch_public_bytes(fetcher: &Arc<dyn Fetch>, start_url: &str, accept: &str) -> FetchOutcome {

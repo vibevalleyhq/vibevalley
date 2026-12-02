@@ -27,6 +27,7 @@ pub enum BoundaryRule {
     KitZeroOrmEntity,
     KitNoGlobalState,
     NoEntityShadowCache,
+    NoDirectReqwest,
 }
 
 impl BoundaryRule {
@@ -46,6 +47,7 @@ impl BoundaryRule {
             Self::KitZeroOrmEntity => "kit-zero-orm-entity",
             Self::KitNoGlobalState => "kit-no-global-state",
             Self::NoEntityShadowCache => "no-entity-shadow-cache",
+            Self::NoDirectReqwest => "no-direct-reqwest",
         }
     }
 }
@@ -525,6 +527,69 @@ fn has_ident_boundaries(bytes: &[u8], start: usize, end: usize) -> bool {
     before && after
 }
 
+fn check_no_direct_reqwest_cargo_toml(file_path: &str, raw: &str, violations: &mut Vec<BoundaryViolation>) {
+    if !matches!(file_path, "crates/work/Cargo.toml" | "crates/agent/Cargo.toml" | "crates/note/Cargo.toml") {
+        return;
+    }
+    let index = LineIndex::new(raw);
+    for (idx, line) in raw.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        let code_part = trimmed.split('#').next().unwrap_or("");
+        let dep_key = code_part.split_once('=').map(|(k, _)| k.trim());
+        let is_reqwest_dep = dep_key.is_some_and(|k| k == "reqwest" || k.starts_with("reqwest."))
+            || code_part.contains("dep:reqwest")
+            || code_part.contains("\"reqwest\"")
+            || code_part.contains("\"reqwest/")
+            || code_part.contains("package = \"reqwest\"")
+            || code_part.contains("package=\"reqwest\"");
+        if is_reqwest_dep {
+            violations.push(BoundaryViolation {
+                rule: BoundaryRule::NoDirectReqwest,
+                file: file_path.to_owned(),
+                line: idx + 1,
+                message: format!("direct `reqwest` dependency is forbidden in `{file_path}` ({})", index.snippet_at(idx + 1)),
+                fix: "Use `vibevalley_kit::http` (`features = [\"net-client\"]`) instead of depending on `reqwest` directly in `crates/{work,agent,note}`."
+                    .to_owned(),
+                details: Vec::new(),
+            });
+        }
+    }
+}
+
+fn check_no_direct_reqwest_source(file_path: &str, code: &str, index: &LineIndex, violations: &mut Vec<BoundaryViolation>) {
+    let guarded = file_path.ends_with(".rs")
+        && (file_path.starts_with("crates/work/src/") || file_path.starts_with("crates/agent/src/") || file_path.starts_with("crates/note/src/"));
+    if !guarded {
+        return;
+    }
+    let bytes = code.as_bytes();
+    let mut seen_lines = BTreeSet::new();
+    let needle = "reqwest::";
+    let mut cursor = 0usize;
+    while let Some(rel_idx) = code[cursor..].find(needle) {
+        let start = cursor + rel_idx;
+        let end = start + needle.len();
+        cursor = end;
+        if start > 0 && is_ident_char(bytes[start - 1]) {
+            continue;
+        }
+        let line = index.line_at(start);
+        if seen_lines.insert(line) {
+            violations.push(BoundaryViolation {
+                rule: BoundaryRule::NoDirectReqwest,
+                file: file_path.to_owned(),
+                line,
+                message: format!("direct `reqwest::` reference in `{file_path}` ({})", index.snippet_at(line)),
+                fix: "Use `vibevalley_kit::http::{Client, Method, HttpError, SseDecoder}` instead of `reqwest::` in `crates/{work,agent,note}`.".to_owned(),
+                details: Vec::new(),
+            });
+        }
+    }
+}
+
 fn check_no_sea_orm_outside_service(file_path: &str, code: &str, index: &LineIndex, violations: &mut Vec<BoundaryViolation>) {
     let rel = if let Some(r) = file_path.strip_prefix("crates/server/src/") {
         r
@@ -911,6 +976,10 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
             check_kit_cargo_toml(&file.path, &file.text, &mut violations);
             continue;
         }
+        check_no_direct_reqwest_cargo_toml(&file.path, &file.text, &mut violations);
+        if file.path == "crates/agent/Cargo.toml" {
+            continue;
+        }
         if let Some(self_crate) = match file.path.as_str() {
             "crates/note/Cargo.toml" => Some("vibevalley-note"),
             "crates/farm/Cargo.toml" => Some("vibevalley-farm"),
@@ -1000,6 +1069,7 @@ pub fn audit_files(files: &[SourceFile]) -> Vec<BoundaryViolation> {
         check_no_sea_orm_outside_service(&file.path, code, &index, &mut violations);
         check_no_db_outside_service(&file.path, &refs, &index, &mut violations);
         check_one_table_one_entity_file(&file.path, raw, &index, &mut violations);
+        check_no_direct_reqwest_source(&file.path, code, &index, &mut violations);
 
         if is_spine_file(&file.path) {
             let mut seen_lines = BTreeSet::new();
@@ -1362,7 +1432,8 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
             "crates/note",
             "crates/farm",
             "crates/media",
-            "crates/work/src",
+            "crates/work",
+            "crates/agent",
             "crates/execution/src",
             "crates/store-sql",
             "crates/server/src",
@@ -1372,9 +1443,17 @@ pub fn audit_workspace(root: &Path) -> Result<AuditBoundariesResult, String> {
         |rel| {
             matches!(
                 rel,
-                "crates/kit/Cargo.toml" | "crates/note/Cargo.toml" | "crates/farm/Cargo.toml" | "crates/media/Cargo.toml" | "crates/store-sql/Cargo.toml"
+                "crates/kit/Cargo.toml"
+                    | "crates/note/Cargo.toml"
+                    | "crates/farm/Cargo.toml"
+                    | "crates/media/Cargo.toml"
+                    | "crates/work/Cargo.toml"
+                    | "crates/agent/Cargo.toml"
+                    | "crates/store-sql/Cargo.toml"
             ) || (rel.starts_with("crates/kit/src/") && rel.ends_with(".rs"))
+                || (rel.starts_with("crates/note/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/work/src/") && rel.ends_with(".rs"))
+                || (rel.starts_with("crates/agent/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/execution/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/store-sql/src/") && rel.ends_with(".rs"))
                 || (rel.starts_with("crates/server/src/") && rel.ends_with(".rs"))
@@ -1906,5 +1985,47 @@ mod tests {
         let violations = audit_files(&dirty);
         assert_eq!(violations.len(), 2);
         assert!(violations.iter().all(|v| v.rule == BoundaryRule::NoEntityShadowCache));
+    }
+
+    #[test]
+    fn enforces_no_direct_reqwest_in_work_agent_and_note() {
+        let clean = vec![
+            sf(
+                "crates/agent/Cargo.toml",
+                "[dependencies]\nrmcp = { version = \"3.12.0\", features = [\"transport-streamable-http-client-reqwest\", \"reqwest-tls-no-provider\"] }\nvibevalley-kit = { workspace = true, features = [\"net-client\"] }\n",
+            ),
+            sf(
+                "crates/work/Cargo.toml",
+                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\"] }\n",
+            ),
+            sf(
+                "crates/note/Cargo.toml",
+                "[dependencies]\nvibevalley-kit = { workspace = true, features = [\"net-client\"] }\n",
+            ),
+            sf("crates/agent/src/ai/providers/shared.rs", "use vibevalley_kit::http::Client;\n"),
+        ];
+        assert!(audit_files(&clean).is_empty());
+
+        let dirty = vec![
+            sf(
+                "crates/work/Cargo.toml",
+                "[features]\nservice = [\"dep:reqwest\"]\n[dependencies]\nreqwest = { workspace = true, optional = true }\n",
+            ),
+            sf("crates/agent/Cargo.toml", "[dependencies]\nreqwest = { workspace = true }\n"),
+            sf("crates/agent/src/ai/retry.rs", "pub fn bad(e: &reqwest::Error) -> bool { e.is_timeout() }\n"),
+            sf("crates/note/src/unfurl.rs", "pub fn bad(c: reqwest::Client) {}\n"),
+        ];
+        let violations = audit_files(&dirty);
+        let tags: Vec<String> = violations.iter().map(|v| format!("{}@{}:{}", v.rule.as_str(), v.file, v.line)).collect();
+        assert_eq!(
+            tags,
+            vec![
+                "no-direct-reqwest@crates/agent/Cargo.toml:2",
+                "no-direct-reqwest@crates/agent/src/ai/retry.rs:1",
+                "no-direct-reqwest@crates/note/src/unfurl.rs:1",
+                "no-direct-reqwest@crates/work/Cargo.toml:2",
+                "no-direct-reqwest@crates/work/Cargo.toml:4",
+            ]
+        );
     }
 }
