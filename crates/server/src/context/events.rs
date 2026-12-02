@@ -9,8 +9,7 @@
 use vibevalley_core::SliceMask;
 use vibevalley_kit::core::DirtyMask;
 use vibevalley_kit::db::PostCommitHooks;
-use vibevalley_kit::events::{CommitEvents, Event, EventBus};
-use vibevalley_kit::task::TaskGroup;
+use vibevalley_kit::events::{CommitEvents, Event};
 use vibevalley_protocol::SliceKind;
 
 /// Typed domain event staged inside a write transaction and dispatched only after commit.
@@ -92,16 +91,6 @@ pub fn stage_domain_events(hooks: &mut PostCommitHooks, events: impl IntoIterato
     hooks.emit_all(events);
 }
 
-/// Emits committed [`DomainEvent`]s onto `bus` via [`CommitEvents`] tracked by `task`.
-pub(crate) fn emit_committed_events(bus: &EventBus, task: &TaskGroup, events: Vec<DomainEvent>) {
-    if events.is_empty() {
-        return;
-    }
-    let mut staged = CommitEvents::new();
-    staged.extend(events);
-    staged.emit_to(bus, task);
-}
-
 impl super::Context {
     /// Derives [`SliceMask`] from committed [`DomainEvent`]s, marks [`Self::feed`] dirty,
     /// and emits the typed events onto `self.kit.events` via [`CommitEvents`].
@@ -114,7 +103,11 @@ impl super::Context {
     pub fn dispatch_committed(&self, dirty: DirtyMask, events: Vec<DomainEvent>) -> (SliceMask, i64) {
         let mask = slice_mask_from_dirty(dirty) | DomainEvent::combine_mask(&events);
         let seq = if mask.is_empty() { 0 } else { self.feed.mark_dirty(mask) };
-        emit_committed_events(&self.kit.events, &self.task, events);
+        if !events.is_empty() {
+            let mut staged = CommitEvents::new();
+            staged.extend(events);
+            staged.emit_to(&self.kit.events, &self.task);
+        }
         (mask, seq)
     }
 
