@@ -1,8 +1,8 @@
-import { computed, signal, Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { MenuItem } from "nsh/base";
 
 import { t } from "@vibevalley/i18n";
-import type { DocBlock, IssueId, Note, NoteId } from "@vibevalley/protocol";
+import type { Note } from "@vibevalley/protocol";
 
 import { Icon } from "../../design/Icon";
 import { Banner, Empty } from "../../design/layout";
@@ -11,20 +11,11 @@ import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { SkeletonBar, SkeletonLines, useDelayedBusy } from "../../design/Skeleton";
 import { Bubble } from "../../design/Tip";
-import { toast } from "../../design/toasts";
-import { createAct } from "../../infra/act";
-import { api, newSendKey, reasonOf } from "../../infra/api";
-import { useBoardSlice } from "../../infra/frame";
-import { ready, useQuery, useQueryClient } from "../../infra/query";
-import { useRouter, useSearch } from "../../infra/router";
-import { BlockDocView } from "./BlockDocView";
-import { kindLabel, noteHref, noteIcon, useNote, useNotes } from "./NoteCard";
-import { NoteDirectoryView } from "./NoteDirectoryView";
-import { presenterHref } from "./slides";
-import { createBaseHostActions, noteBaseQuery, noteDocQuery, noteLinksQuery } from "./store";
-import { BaseView } from "./views/BaseView";
-import { CanvasView } from "./views/CanvasView";
-import { MediaView } from "./views/MediaView";
+import { reasonOf } from "../../infra/api";
+import { ready } from "../../infra/query";
+import { useSearch } from "../../infra/router";
+import { kindLabel, noteIcon, useNote } from "./NoteCard";
+import { NoteSurfaceContent, useNoteSurface } from "./NoteSurface";
 
 const menuPopupClass = `min-w-44 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
 
@@ -100,76 +91,8 @@ export function StandaloneNotePage(props: { id: string }) {
 }
 
 function StandaloneBody(props: { note: Note; version: number | undefined; displayVersion: number | undefined }) {
-  const router = useRouter();
-  const queries = useQueryClient();
-  const board = useBoardSlice();
-  const allNotes = useNotes(() => ({}));
-  const act = createAct((msg) => toast(msg, "bad"));
-  const showFiles = signal(false);
+  const surface = useNoteSurface(() => props.note);
   const menuOpen = signal(false);
-  const savedAt = signal<number | undefined>(undefined);
-  const activeSheetId = signal<string | undefined>(undefined);
-  const activeViewId = signal<string | undefined>(undefined);
-  const baseQuery = signal("");
-
-  const docView = useQuery(() => noteDocQuery(props.note.id), {
-    enabled: () => props.note.noteType === "doc",
-  });
-  const links = useQuery(() => noteLinksQuery(props.note.id), {
-    enabled: () => props.note.noteType === "doc",
-  });
-  const baseSnap = useQuery(() => noteBaseQuery({ id: props.note.id, sheetId: activeSheetId(), viewId: activeViewId(), query: baseQuery() }), {
-    enabled: () => props.note.noteType === "base",
-    keepPrevious: true,
-  });
-  const currentBaseSnap = computed(() => ready(baseSnap, undefined) ?? baseSnap.previous()?.value);
-  const baseError = computed(() => (baseSnap.error() !== undefined ? reasonOf(baseSnap.error()) : undefined));
-  const notesList = computed(() => ready(allNotes, []));
-  const issuesList = computed(() => board()?.issues ?? []);
-
-  const saveDoc = async (doc: { readonly version: number; readonly blocks: readonly DocBlock[] }) => {
-    await act.run(async () => {
-      await api.note.file.write({
-        id: props.note.id,
-        files: [{ path: "structure/doc.json", content: `${JSON.stringify(doc, null, 2)}\n`, mime: "application/json" }],
-        summary: "Edit document",
-      });
-      savedAt.set(Date.now());
-      void queries.invalidate({ prefix: ["note-doc", props.note.id] });
-      void queries.invalidate({ prefix: ["note-links", "note", props.note.id] });
-    });
-  };
-
-  const appendBlock = async (block: DocBlock, afterBlockId?: string) => {
-    await act.run(async () => {
-      await api.note.doc.appendBlock({
-        id: props.note.id,
-        block,
-        ...(afterBlockId !== undefined ? { afterBlockId } : {}),
-      });
-      savedAt.set(Date.now());
-      void queries.invalidate({ prefix: ["note-doc", props.note.id] });
-    });
-  };
-
-  const createIssueFromBlock = async (title: string): Promise<IssueId | undefined> => {
-    return act.run(async () => {
-      const made = await api.issue.create({
-        title,
-        description: `${kindLabel(props.note)} · ${noteHref(props.note.id)}`,
-        requestKey: newSendKey(),
-      });
-      toast(t("web.library.content.issueCreated"));
-      return made.id;
-    });
-  };
-
-  const baseActions = createBaseHostActions({
-    note: () => props.note,
-    activeSheetId,
-    queries,
-    toast,
-  });
 
   return (
     <View class="min-h-0 min-w-0 flex-1">
@@ -213,74 +136,14 @@ function StandaloneBody(props: { note: Note; version: number | undefined; displa
             </View>
           }
         >
-          <MenuItem testID="note-view-mode" onSelect={() => showFiles.set(!showFiles())} class={menuRowClass}>
-            <Icon name={showFiles() ? "show" : "folder"} size={14} tone="muted" />
-            <Text class="min-w-0 flex-1 truncate text-sm text-ink">{showFiles() ? t("web.note.page.previewTab") : t("web.note.page.filesTab")}</Text>
+          <MenuItem testID="note-view-mode" onSelect={() => surface.showFiles.set(!surface.showFiles())} class={menuRowClass}>
+            <Icon name={surface.showFiles() ? "show" : "folder"} size={14} tone="muted" />
+            <Text class="min-w-0 flex-1 truncate text-sm text-ink">{surface.showFiles() ? t("web.note.page.previewTab") : t("web.note.page.filesTab")}</Text>
           </MenuItem>
         </Menu>
       </View>
 
-      <View class="min-h-0 min-w-0 flex-1">
-        <If
-          when={showFiles()}
-          else={
-            <>
-              <If when={props.note.noteType === "doc"}>
-                <BlockDocView
-                  note={props.note}
-                  docView={ready(docView, undefined)}
-                  notes={notesList()}
-                  issues={issuesList()}
-                  links={ready(links, undefined)}
-                  busy={act.busy()}
-                  savedAt={savedAt()}
-                  onSaveDoc={saveDoc}
-                  onAppendBlock={appendBlock}
-                  onRenameTitle={(title: string) => api.note.update({ id: props.note.id, title }).then(() => void queries.invalidate({ prefix: ["notes"] }))}
-                  onCreateIssueFromBlock={createIssueFromBlock}
-                  onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))}
-                  onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)}
-                  onOpenPresenter={() => router.navigate(presenterHref({ id: props.note.id, version: props.version }))}
-                />
-              </If>
-              <If when={props.note.noteType === "base"}>
-                <BaseView
-                  note={props.note}
-                  snapshot={currentBaseSnap()}
-                  error={baseError()}
-                  notes={notesList()}
-                  issues={issuesList()}
-                  activeSheetId={activeSheetId()}
-                  activeViewId={activeViewId()}
-                  busy={act.busy()}
-                  onSearch={(q: string) => baseQuery.set(q)}
-                  onSelectView={(sid: string, vid: string | undefined) => {
-                    activeSheetId.set(sid || undefined);
-                    activeViewId.set(vid || undefined);
-                  }}
-                  onUpsertRow={baseActions.upsertRow}
-                  onMutateColumn={baseActions.mutateColumn}
-                  onMutateView={baseActions.mutateView}
-                  onMutateRow={baseActions.mutateRow}
-                  onSetRowInTree={baseActions.setRowInTree}
-                  onRunAgentColumn={baseActions.runAgentColumn}
-                  onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))}
-                  onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)}
-                  onCreatePageForRow={baseActions.createPageForRow}
-                />
-              </If>
-              <If when={props.note.noteType === "canvas"}>
-                <CanvasView note={props.note} onRefresh={() => void queries.invalidate({ prefix: ["notes"] })} />
-              </If>
-              <If when={props.note.noteType === "media"}>
-                <MediaView note={props.note} onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)} />
-              </If>
-            </>
-          }
-        >
-          <NoteDirectoryView noteId={props.note.id} onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))} />
-        </If>
-      </View>
+      <NoteSurfaceContent note={props.note} version={props.version} surface={surface} />
     </View>
   );
 }

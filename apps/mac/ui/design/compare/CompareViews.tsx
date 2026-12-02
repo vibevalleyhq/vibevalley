@@ -67,6 +67,67 @@ function AnnotationOverlay(props: {
   );
 }
 
+function CompareZoomButton(props: { readonly src: string | undefined; readonly label: string; readonly testid: string; readonly onZoom: () => void }) {
+  return (
+    <If when={props.src !== undefined}>
+      <IconButton icon="enlarge" size={12} label={t("web.base.compare.zoom", { label: props.label })} onClick={props.onZoom} testid={props.testid} />
+    </If>
+  );
+}
+
+function CompareStageLayer(props: {
+  readonly src: string | undefined;
+  readonly label: string;
+  readonly imageTestId: string;
+  readonly side: OverlaySide;
+  readonly annotations: readonly CompareAnnotation[];
+  readonly showAnnotations: boolean;
+  readonly activeAnnotation: number | undefined;
+  readonly width: number;
+  readonly height: number;
+  readonly absolute?: boolean | undefined;
+  readonly placeholderWhenEmpty?: boolean | undefined;
+}) {
+  const imageClass = () => `${props.absolute === true ? "absolute inset-0 " : ""}h-full w-full object-contain`;
+  const emptyClass = () => `${props.absolute === true ? "absolute inset-0 " : "h-full w-full "}items-center justify-center`;
+  return (
+    <>
+      <If
+        when={props.src}
+        else={
+          <If when={props.placeholderWhenEmpty !== false}>
+            <View class={emptyClass()}>
+              <Icon name="image" size={20} tone="faint" />
+            </View>
+          </If>
+        }
+      >
+        {(url) => <Image testID={props.imageTestId} src={url()} accessibilityLabel={props.label} class={imageClass()} />}
+      </If>
+      <AnnotationOverlay
+        annotations={props.annotations}
+        side={props.side}
+        visible={props.showAnnotations}
+        width={props.width}
+        height={props.height}
+        active={props.activeAnnotation}
+      />
+    </>
+  );
+}
+
+function SliderCornerPill(props: { readonly testID: string; readonly edge: "left-2" | "right-2"; readonly label: string }) {
+  return (
+    <View
+      testID={props.testID}
+      class={`pointer-events-none absolute top-2 ${props.edge} rounded-sm border border-line px-2 py-0.5`}
+      style={{ backgroundColor: mix("elevated", 0.9) }}
+    >
+      <Text class="text-2xs font-medium text-ink">{props.label}</Text>
+    </View>
+  );
+}
+
 export function ComparePanel(props: {
   readonly side: OverlaySide;
   readonly label: string;
@@ -81,15 +142,7 @@ export function ComparePanel(props: {
     <View testID={`compare-panel-${props.side}`} class="min-w-0 flex-1 overflow-hidden rounded-md border border-line bg-side">
       <View class="flex-row items-center justify-between gap-2 border-b border-line bg-page px-2.5 py-1">
         <Text class="min-w-0 flex-1 truncate text-2xs font-medium text-muted">{props.label}</Text>
-        <If when={props.src !== undefined}>
-          <IconButton
-            icon="enlarge"
-            size={12}
-            label={t("web.base.compare.zoom", { label: props.label })}
-            onClick={() => props.onZoom()}
-            testid={`compare-zoom-${props.side}`}
-          />
-        </If>
+        <CompareZoomButton src={props.src} label={props.label} testid={`compare-zoom-${props.side}`} onZoom={() => props.onZoom()} />
       </View>
       <View
         role="button"
@@ -100,23 +153,16 @@ export function ComparePanel(props: {
         onLayout={(e) => bounds.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
         class="relative h-56 w-full overflow-hidden bg-side"
       >
-        <If
-          when={props.src}
-          else={
-            <View class="h-full w-full items-center justify-center">
-              <Icon name="image" size={20} tone="faint" />
-            </View>
-          }
-        >
-          {(url) => <Image testID={`compare-image-${props.side}`} src={url()} accessibilityLabel={props.label} class="h-full w-full object-contain" />}
-        </If>
-        <AnnotationOverlay
-          annotations={props.annotations}
+        <CompareStageLayer
+          src={props.src}
+          label={props.label}
+          imageTestId={`compare-image-${props.side}`}
           side={props.side}
-          visible={props.showAnnotations}
+          annotations={props.annotations}
+          showAnnotations={props.showAnnotations}
+          activeAnnotation={props.activeAnnotation}
           width={bounds().width}
           height={bounds().height}
-          active={props.activeAnnotation}
         />
       </View>
     </View>
@@ -192,46 +238,33 @@ export function CompareSliderView(props: {
         }}
         class="relative h-64 w-full overflow-hidden rounded-md border border-line bg-side"
       >
-        <If
-          when={props.afterSrc}
-          else={
-            <View class="absolute inset-0 items-center justify-center">
-              <Icon name="image" size={20} tone="faint" />
-            </View>
-          }
-        >
-          {(url) => (
-            <Image testID="compare-slider-after" src={url()} accessibilityLabel={props.afterLabel} class="absolute inset-0 h-full w-full object-contain" />
-          )}
-        </If>
-        <AnnotationOverlay
-          annotations={props.annotations}
+        <CompareStageLayer
+          src={props.afterSrc}
+          label={props.afterLabel}
+          imageTestId="compare-slider-after"
           side="after"
-          visible={props.showAnnotations}
+          annotations={props.annotations}
+          showAnnotations={props.showAnnotations}
+          activeAnnotation={props.activeAnnotation}
           width={stageWidth()}
           height={stageHeight()}
-          active={props.activeAnnotation}
+          absolute
         />
 
         <View testID="compare-slider-clip" class="absolute top-0 bottom-0 left-0 overflow-hidden" style={{ width: clipWidth() }}>
           <View class="relative h-full" style={{ width: effectiveWidth() }}>
-            <If when={props.beforeSrc}>
-              {(url) => (
-                <Image
-                  testID="compare-slider-before"
-                  src={url()}
-                  accessibilityLabel={props.beforeLabel}
-                  class="absolute inset-0 h-full w-full object-contain"
-                />
-              )}
-            </If>
-            <AnnotationOverlay
-              annotations={props.annotations}
+            <CompareStageLayer
+              src={props.beforeSrc}
+              label={props.beforeLabel}
+              imageTestId="compare-slider-before"
               side="before"
-              visible={props.showAnnotations}
+              annotations={props.annotations}
+              showAnnotations={props.showAnnotations}
+              activeAnnotation={props.activeAnnotation}
               width={stageWidth()}
               height={stageHeight()}
-              active={props.activeAnnotation}
+              absolute
+              placeholderWhenEmpty={false}
             />
           </View>
         </View>
@@ -246,20 +279,8 @@ export function CompareSliderView(props: {
           </View>
         </View>
 
-        <View
-          testID="compare-slider-before-pill"
-          class="pointer-events-none absolute top-2 left-2 rounded-sm border border-line px-2 py-0.5"
-          style={{ backgroundColor: mix("elevated", 0.9) }}
-        >
-          <Text class="text-2xs font-medium text-ink">{props.beforeLabel}</Text>
-        </View>
-        <View
-          testID="compare-slider-after-pill"
-          class="pointer-events-none absolute top-2 right-2 rounded-sm border border-line px-2 py-0.5"
-          style={{ backgroundColor: mix("elevated", 0.9) }}
-        >
-          <Text class="text-2xs font-medium text-ink">{props.afterLabel}</Text>
-        </View>
+        <SliderCornerPill testID="compare-slider-before-pill" edge="left-2" label={props.beforeLabel} />
+        <SliderCornerPill testID="compare-slider-after-pill" edge="right-2" label={props.afterLabel} />
       </View>
 
       <View class="flex-row items-center gap-2">
@@ -293,24 +314,8 @@ export function CompareSliderView(props: {
         <Text testID="compare-split-value" class="w-9 shrink-0 text-right text-2xs text-muted tabular-nums">
           {`${props.split}%`}
         </Text>
-        <If when={props.beforeSrc !== undefined}>
-          <IconButton
-            icon="enlarge"
-            size={12}
-            label={t("web.base.compare.zoom", { label: props.beforeLabel })}
-            onClick={() => props.onZoomBefore()}
-            testid="compare-slider-zoom-before"
-          />
-        </If>
-        <If when={props.afterSrc !== undefined}>
-          <IconButton
-            icon="enlarge"
-            size={12}
-            label={t("web.base.compare.zoom", { label: props.afterLabel })}
-            onClick={() => props.onZoomAfter()}
-            testid="compare-slider-zoom-after"
-          />
-        </If>
+        <CompareZoomButton src={props.beforeSrc} label={props.beforeLabel} testid="compare-slider-zoom-before" onZoom={() => props.onZoomBefore()} />
+        <CompareZoomButton src={props.afterSrc} label={props.afterLabel} testid="compare-slider-zoom-after" onZoom={() => props.onZoomAfter()} />
       </View>
     </View>
   );

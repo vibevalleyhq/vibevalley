@@ -15,7 +15,7 @@ import { Segmented } from "../../../design/Segmented";
 import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
-import { createAct } from "../../../infra/act";
+import { createAction, createForm } from "../../../infra/action";
 import { useOrchestrators } from "../../../infra/agents";
 import { api } from "../../../infra/api";
 import { omitUndefined } from "../../../infra/base/omit";
@@ -87,7 +87,14 @@ function Form(props: {
 // Making a channel or changing one, as both chat windows carry it out: the workbench's dialogs (here) and the farm's menu (farm/chat/ChannelMenu.tsx).
 /** The form for a new channel, or for the one given as it is when opened (the form edits its own copy). */
 function createChannelForm(channel?: Channel) {
-  const was = untracked(() => ({
+  const was: {
+    readonly name: string;
+    readonly description: string;
+    readonly repo: string;
+    readonly category: string;
+    readonly notify: Notify;
+    readonly members: readonly string[];
+  } = untracked(() => ({
     name: channel?.name ?? "",
     description: channel?.description ?? "",
     repo: channel?.repo ?? "",
@@ -95,70 +102,66 @@ function createChannelForm(channel?: Channel) {
     notify: channel?.notify ?? "all",
     members: (channel?.members ?? []).toSorted(),
   }));
-  const name = signal(was.name);
-  const description = signal(was.description);
-  const repo = signal(was.repo);
-  const category = signal(was.category);
-  const notify = signal<Notify>(was.notify);
-  const members = signal<readonly string[]>(was.members);
-  const error = signal<string | undefined>(undefined);
-  // A refusal is said in the form, beside what it refuses, rather than in a toast.
-  const act = createAct((reason) => error.set(reason));
-  const busy = act.busy;
 
-  /** The channel's id once it went through; undefined, with the reason in error, when refused. */
-  const save = (): Promise<string | undefined> => {
-    error.set(undefined);
-    // Read as the user saves: the form may change while the call waits.
-    const now = {
-      name: name().trim(),
-      description: description(),
-      repo: repo(),
-      category: category().trim(),
-      notify: notify(),
-      members: members().toSorted(),
-    };
-    return act.run(async () => {
-      if (!channel)
-        return api.channel.create(omitUndefined({ name: now.name, description: now.description.trim() || undefined, repo: now.repo.trim() || undefined }));
-      // A direct channel has only its notifications to change.
-      if (channel.type === "channel")
-        await api.channel.update({
-          id: channel.id,
-          description: now.description,
-          repo: now.repo,
-          category: now.category,
-          ...(now.name !== was.name ? { name: now.name } : {}),
-          ...(now.members.join("\n") !== was.members.join("\n") ? { members: now.members } : {}),
+  // A refusal is said in the form, beside what it refuses, rather than in a toast.
+  const form = createForm({
+    initialValues: was,
+    submit: async (draft, abortSignal): Promise<string> => {
+      const now = {
+        name: draft.name.trim(),
+        description: draft.description,
+        repo: draft.repo,
+        category: draft.category.trim(),
+        notify: draft.notify,
+        members: draft.members.toSorted(),
+      };
+      if (!channel) {
+        return api.channel.create(omitUndefined({ name: now.name, description: now.description.trim() || undefined, repo: now.repo.trim() || undefined }), {
+          signal: abortSignal,
         });
-      if (now.notify !== was.notify) await api.channel.notify.set({ id: channel.id, notify: now.notify });
+      }
+      // A direct channel has only its notifications to change.
+      if (channel.type === "channel") {
+        await api.channel.update(
+          {
+            id: channel.id,
+            description: now.description,
+            repo: now.repo,
+            category: now.category,
+            ...(now.name !== was.name ? { name: now.name } : {}),
+            ...(now.members.join("\n") !== was.members.join("\n") ? { members: now.members } : {}),
+          },
+          { signal: abortSignal },
+        );
+      }
+      if (now.notify !== was.notify) await api.channel.notify.set({ id: channel.id, notify: now.notify }, { signal: abortSignal });
       return channel.id;
-    });
-  };
+    },
+  });
 
   return {
-    name,
-    setName: (v: string) => {
-      name.set(v);
-      error.set(undefined);
-    },
-    description,
-    setDescription: (v: string) => description.set(v),
-    repo,
-    setRepo: (v: string) => repo.set(v),
-    category,
-    setCategory: (v: string) => category.set(v),
-    notify,
-    setNotify: (v: "all" | "mentions" | "none") => notify.set(v),
+    name: () => form.data().name,
+    setName: (v: string) => form.setField("name", v),
+    description: () => form.data().description,
+    setDescription: (v: string) => form.setField("description", v),
+    repo: () => form.data().repo,
+    setRepo: (v: string) => form.setField("repo", v),
+    category: () => form.data().category,
+    setCategory: (v: string) => form.setField("category", v),
+    notify: () => form.data().notify,
+    setNotify: (v: Notify) => form.setField("notify", v),
     /** The orchestrators in the channel, by profile id. */
-    members,
+    members: () => form.data().members,
     /** Puts one in the channel, or takes it out. */
-    setMember: (id: string, on: boolean) => members.set(on ? [...new Set([...members(), id])] : members().filter((x) => x !== id)),
-    busy,
-    error,
+    setMember: (id: string, on: boolean) => {
+      const cur = form.data().members;
+      form.setField("members", on ? [...new Set([...cur, id])] : cur.filter((x) => x !== id));
+    },
+    busy: form.pending,
+    error: form.error,
     /** Pressing save now would be sent: not busy, and a new channel has a name. */
-    ready: computed(() => !busy() && (channel !== undefined || name().trim() !== "")),
-    save,
+    ready: computed(() => !form.pending() && (channel !== undefined || form.data().name.trim() !== "")),
+    save: () => form.run(),
   };
 }
 
@@ -297,22 +300,21 @@ function ChannelSettingsForm(props: { channel: Channel; onClose: () => void; onG
 /** Archiving, and deleting once the user has read what it does: the server's dry run, or why it refuses. */
 function ChannelDanger(props: { channel: Channel; onDone: () => void; onGone: () => void }) {
   const does = signal<readonly string[] | undefined>(undefined);
-  const error = signal<string | undefined>(undefined);
   // The refusal is said under the buttons, where the user pressed.
-  const steps = createAct((reason) => error.set(reason));
-  const busy = steps.busy;
+  const steps = createAction();
+  const busy = steps.pending;
+  const error = steps.error;
   const act = (step: "archive" | "preview" | "delete") => {
     const { id, archived } = untracked(() => props.channel);
-    error.set(undefined);
-    return steps.run(async () => {
+    return steps.run(async (abortSignal) => {
       if (step === "archive") {
         const on = archived === undefined;
-        await api.channel.archive.set({ id, on });
+        await api.channel.archive.set({ id, on }, { signal: abortSignal });
         if (on) toast(t("web.channel.manage.archivedTitle"), "info", { undo: () => api.channel.archive.set({ id, on: false }) });
         untracked(() => props.onDone)();
-      } else if (step === "preview") does.set((await api.channel.previewDelete({ id })).does);
+      } else if (step === "preview") does.set((await api.channel.previewDelete({ id }, { signal: abortSignal })).does);
       else {
-        await api.channel.delete({ id });
+        await api.channel.delete({ id }, { signal: abortSignal });
         untracked(() => props.onGone)();
       }
     });

@@ -2,7 +2,6 @@ import { View, type CanvasRenderingContext2D } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 
-import { createSignal } from "../../infra/solid";
 import { playSound } from "../../infra/sound";
 import {
   type BugSnake,
@@ -17,7 +16,7 @@ import {
 } from "./bugSnake";
 import { lcd, drawPattern } from "./lcd";
 import { Board, Cover, Help, Stats } from "./LcdView";
-import { kept, usePad, useTicks } from "./pad";
+import { kept, useArcadeSession } from "./pad";
 
 const cell = 6;
 const zoom = 3;
@@ -29,7 +28,7 @@ const best = kept(0);
 
 /** The head looking right; the other ways are it turned. */
 const head = [" #### ", "####.#", "######", "######", "####.#", " #### "];
-/** Body segments, striped light and dark, and the tail"s tip. */
+/** Body segments, striped light and dark, and the tail's tip. */
 const segment = [
   [" #### ", "#++++#", "#++++#", "#++++#", "#++++#", " #### "],
   [" #### ", "#....#", "#....#", "#....#", "#....#", " #### "],
@@ -61,53 +60,28 @@ const ended: Record<BugSnakeEnd, string> = {
 const five = (n: number) => String(n).padStart(5, "0");
 
 export function BugSnakeGame() {
-  const [g, setG] = game.use();
-  const [top, setTop] = best.use();
-  const [playing, setPlaying] = createSignal(false);
-  let since = 0;
-
-  const start = () => {
-    setG(newBugSnake(Math.floor(Math.random() * 2 ** 31)));
-    since = 0;
-    setPlaying(true);
-    playSound("plant");
-  };
-  const apply = (next: BugSnake) => {
-    const was = game.get();
-    if (was && next.eaten > was.eaten) playSound("pick");
-    if (was && next.bugs > was.bugs) playSound("coin");
-    if (was && next.bug !== undefined && was.bug === undefined) playSound("bug");
-    if (next.over !== undefined && was?.over === undefined) {
-      playSound("thud");
-      setPlaying(false);
-      if (next.score > best.get()) setTop(next.score);
-    }
-    setG(next);
-  };
-
-  useTicks(
-    () => playing() && !!g() && g()?.over === undefined,
-    (ms) => {
-      const now = game.get();
-      if (!now) return;
-      since += ms;
-      if (since >= bugSnakeStepMs(now)) {
-        since = 0;
-        apply(crawlBugSnake(now));
-      }
+  const {
+    state: g,
+    setState: setG,
+    top,
+    playing,
+  } = useArcadeSession({
+    game,
+    best,
+    create: newBugSnake,
+    isOver: (s) => s.over !== undefined,
+    scoreOf: (s) => s.score,
+    overSound: "thud",
+    stepMs: bugSnakeStepMs,
+    step: crawlBugSnake,
+    onTransition: (was, next) => {
+      if (was && next.eaten > was.eaten) playSound("pick");
+      if (was && next.bugs > was.bugs) playSound("coin");
+      if (was && next.bug !== undefined && was.bug === undefined) playSound("bug");
     },
-  );
-
-  usePad((button, down) => {
-    if (!down) return;
-    const now = game.get();
-    if (!now || now.over !== undefined) return void (button === "a" && start());
-    if (!playing()) return void (button === "a" && setPlaying(true));
-    if (button === "b") {
-      setPlaying(false);
-      return;
-    }
-    if (button !== "a") setG(steerBugSnake(now, button));
+    onActiveInput: (button, now) => {
+      if (button !== "a") setG(steerBugSnake(now, button));
+    },
   });
 
   const draw = (ctx: CanvasRenderingContext2D) => {
@@ -117,11 +91,13 @@ export function BugSnakeGame() {
     ctx.fillStyle = lcd.light;
     for (let y = 0; y < bugSnakeHeight; y++) for (let x = 0; x < bugSnakeWidth; x++) ctx.fillRect(x * cell + 2, y * cell + 3, 2, 1);
     if (!state) return;
-    const draw = (picture: readonly string[], c: number) => drawPattern(ctx, picture, (c % bugSnakeWidth) * cell, Math.floor(c / bugSnakeWidth) * cell);
-    draw(seed, state.food);
+    const paintSprite = (picture: readonly string[], c: number) => drawPattern(ctx, picture, (c % bugSnakeWidth) * cell, Math.floor(c / bugSnakeWidth) * cell);
+    paintSprite(seed, state.food);
     // It blinks its last ten ticks, before it flies off.
-    if (state.bug !== undefined && (state.bugLeft > 10 || Math.floor(state.bugLeft / 2) % 2 === 0)) draw(state.bugLeft % 2 === 0 ? bug[0] : bug[1], state.bug);
-    state.body.forEach((c, i) => draw(i === 0 ? heads[state.heading] : i === state.body.length - 1 ? tail : i % 2 === 0 ? segment[0] : segment[1], c));
+    if (state.bug !== undefined && (state.bugLeft > 10 || Math.floor(state.bugLeft / 2) % 2 === 0)) {
+      paintSprite(state.bugLeft % 2 === 0 ? bug[0] : bug[1], state.bug);
+    }
+    state.body.forEach((c, i) => paintSprite(i === 0 ? heads[state.heading] : i === state.body.length - 1 ? tail : i % 2 === 0 ? segment[0] : segment[1], c));
   };
   const score = () => g()?.score ?? 0;
   const status = () => {

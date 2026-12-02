@@ -44,26 +44,21 @@ export function Compare(props: CompareProps) {
     { value: "slider" as const, label: t("web.base.compare.slider") },
   ]);
 
+  const pushPicture = (out: Picture[], image: { readonly src: () => string | undefined; readonly path: () => string | undefined }, name: string) => {
+    const src = image.src();
+    if (src === undefined) return;
+    const path = image.path();
+    out.push({ src, name, ...(path !== undefined ? { path } : {}) });
+  };
+
   const pictures = computed<readonly Picture[]>(() => {
     const out: Picture[] = [];
     if (dual()) {
-      const bSrc = before.src();
-      if (bSrc !== undefined) {
-        const bPath = before.path();
-        out.push({ src: bSrc, name: beforeLabel(), ...(bPath !== undefined ? { path: bPath } : {}) });
-      }
-      const aSrc = after.src();
-      if (aSrc !== undefined) {
-        const aPath = after.path();
-        out.push({ src: aSrc, name: afterLabel(), ...(aPath !== undefined ? { path: aPath } : {}) });
-      }
+      pushPicture(out, before, beforeLabel());
+      pushPicture(out, after, afterLabel());
       return out;
     }
-    const sSrc = single.src();
-    if (sSrc !== undefined) {
-      const sPath = single.path();
-      out.push({ src: sSrc, name: singleLabel(), ...(sPath !== undefined ? { path: sPath } : {}) });
-    }
+    pushPicture(out, single, singleLabel());
     return out;
   });
 
@@ -72,6 +67,18 @@ export function Compare(props: CompareProps) {
     const idx = pictures().findIndex((p) => p.src === src);
     if (idx >= 0) lightboxAt.set(idx);
   };
+
+  const renderPanel = (side: "single" | "before" | "after", label: string, src: string | undefined) => (
+    <ComparePanel
+      side={side}
+      label={label}
+      src={src}
+      annotations={annotations()}
+      showAnnotations={showAnnotations()}
+      activeAnnotation={activeAnnotation()}
+      onZoom={() => openZoom(src)}
+    />
+  );
 
   return (
     <View testID={props.testid ?? "compare-card"} class={`min-w-0 overflow-hidden rounded-lg border border-line bg-page ${props.class ?? ""}`}>
@@ -117,15 +124,7 @@ export function Compare(props: CompareProps) {
         when={dual()}
         else={
           <View testID="compare-single" class="p-2.5">
-            <ComparePanel
-              side="single"
-              label={singleLabel()}
-              src={single.src()}
-              annotations={annotations()}
-              showAnnotations={showAnnotations()}
-              activeAnnotation={activeAnnotation()}
-              onZoom={() => openZoom(single.src())}
-            />
+            {renderPanel("single", singleLabel(), single.src())}
           </View>
         }
       >
@@ -148,24 +147,8 @@ export function Compare(props: CompareProps) {
           }
         >
           <View testID="compare-side-by-side" class="flex-row gap-2 p-2.5">
-            <ComparePanel
-              side="before"
-              label={beforeLabel()}
-              src={before.src()}
-              annotations={annotations()}
-              showAnnotations={showAnnotations()}
-              activeAnnotation={activeAnnotation()}
-              onZoom={() => openZoom(before.src())}
-            />
-            <ComparePanel
-              side="after"
-              label={afterLabel()}
-              src={after.src()}
-              annotations={annotations()}
-              showAnnotations={showAnnotations()}
-              activeAnnotation={activeAnnotation()}
-              onZoom={() => openZoom(after.src())}
-            />
+            {renderPanel("before", beforeLabel(), before.src())}
+            {renderPanel("after", afterLabel(), after.src())}
           </View>
         </If>
       </If>

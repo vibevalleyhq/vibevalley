@@ -10,6 +10,7 @@ import type { MobileLayout } from "../design/layout";
 import { RemoteAttachmentStrip } from "../design/RemoteAttachmentStrip";
 import { EmptyPanel, FieldInput, PillButton, SectionCard, SplitPane, StatusTag, TopBar } from "../design/ui";
 import { WidgetMarkdownText } from "../design/WidgetCard";
+import { createAction } from "../infra/action";
 import { errorMessage, hapticImpact, hapticNotification, type RemoteSession } from "../infra/session";
 
 interface OptimisticChannelMessage {
@@ -29,10 +30,13 @@ export function ChannelsTab(props: {
 }) {
   const messages = signal<readonly ChatMessage[]>([]);
   const pendingMessages = signal<readonly OptimisticChannelMessage[]>([]);
-  const loading = signal(false);
   const draft = signal("");
-  const sending = signal(false);
-  const sendError = signal<string | undefined>(undefined);
+  const streamError = signal<string | undefined>(undefined);
+  const loadFeed = createAction({ concurrency: "restart", formatError: errorMessage });
+  const sendAct = createAction({ formatError: errorMessage });
+  const loading = loadFeed.pending;
+  const sending = sendAct.pending;
+  const sendError = () => sendAct.error() ?? loadFeed.error() ?? streamError();
   let localSendSeq = 0;
   let retrySend: { readonly channelId: string; readonly text: string; readonly sendKey: string } | undefined;
 
@@ -84,15 +88,17 @@ export function ChannelsTab(props: {
     const channelId = props.selectedChannelId();
     if (channelId === undefined) {
       messages.set([]);
-      sendError.set(undefined);
+      loadFeed.reset();
+      sendAct.clearError();
+      streamError.set(undefined);
       return;
     }
 
     const controller = new AbortController();
     let stopFollow: (() => void) | undefined;
     messages.set([]);
-    sendError.set(undefined);
-    loading.set(true);
+    sendAct.clearError();
+    streamError.set(undefined);
 
     const applyReloadedMessages = (reloaded: readonly ChatMessage[]) => {
       const ordered = mergeChannelMessages([], reloaded);
@@ -104,21 +110,17 @@ export function ChannelsTab(props: {
     };
 
     const loadAndFollow = async () => {
-      let maxRevision = 0;
-      try {
-        const listed = await props.session.api.channel.message.list({ id: channelId, limit: 50 }, { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        const ordered = mergeChannelMessages([], listed);
-        messages.set(ordered);
-        for (const msg of ordered) {
-          if (msg.revision > maxRevision) maxRevision = msg.revision;
-        }
-      } catch (err: unknown) {
-        if (controller.signal.aborted) return;
-        sendError.set(errorMessage(err));
-      } finally {
-        if (!controller.signal.aborted) loading.set(false);
-      }
+      const maxRevision =
+        (await loadFeed.run(async (abortSignal) => {
+          const listed = await props.session.api.channel.message.list({ id: channelId, limit: 50 }, { signal: abortSignal });
+          const ordered = mergeChannelMessages([], listed);
+          messages.set(ordered);
+          let latest = 0;
+          for (const msg of ordered) {
+            if (msg.revision > latest) latest = msg.revision;
+          }
+          return latest;
+        }, controller.signal)) ?? 0;
 
       if (controller.signal.aborted) return;
       stopFollow = props.session.subscribe(
@@ -155,7 +157,7 @@ export function ChannelsTab(props: {
                   if (controller.signal.aborted) return;
                   const message = errorMessage(err);
                   console.error("[ChannelsTab] channel reset reload error", { channelId, error: message });
-                  sendError.set(message);
+                  streamError.set(message);
                 });
               break;
           }
@@ -213,26 +215,22 @@ export function ChannelsTab(props: {
     };
 
     draft.set("");
-    sending.set(true);
-    sendError.set(undefined);
+    loadFeed.clearError();
+    streamError.set(undefined);
     pendingMessages.update((prev) => [...prev, { channelId, sendKey, message: optimisticMessage }]);
 
-    const rollback = (message: string) => {
-      pendingMessages.update((prev) => prev.filter((item) => item.sendKey !== sendKey));
-      retrySend = { channelId, text, sendKey };
-      sendError.set(message);
-      hapticNotification("error");
-      if (untracked(draft) === "") draft.set(text);
-    };
-
-    try {
+    const sent = await sendAct.run(async () => {
       await props.session.api.channel.message.send({ id: channelId, text, sendKey });
+      return true;
+    });
+    if (sent === true) {
       hapticImpact("light");
-    } catch (err: unknown) {
-      rollback(errorMessage(err));
-    } finally {
-      sending.set(false);
+      return;
     }
+    pendingMessages.update((prev) => prev.filter((item) => item.sendKey !== sendKey));
+    retrySend = { channelId, text, sendKey };
+    hapticNotification("error");
+    if (untracked(draft) === "") draft.set(text);
   };
 
   const renderMaster = () => (

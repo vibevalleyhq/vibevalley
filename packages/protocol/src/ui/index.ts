@@ -1,4 +1,5 @@
 export { type Act, createActCore } from "./act";
+export { type SharedActionOptions, createActionCore, sameFormValue } from "./action";
 export {
   bySeq,
   createIntentRunner,

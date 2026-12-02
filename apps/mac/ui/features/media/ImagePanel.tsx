@@ -11,7 +11,7 @@ import { Field, Select, TextArea, TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { Card, Quiet } from "../../design/layout";
 import { motionClass } from "../../design/motion";
-import { createAct } from "../../infra/act";
+import { createAction, createForm } from "../../infra/action";
 import { api } from "../../infra/api";
 import { openAttachment, useAttachmentUrl } from "../../infra/attachmentFile";
 import { useCollabSlice, useOpsSlice } from "../../infra/frame";
@@ -32,39 +32,55 @@ const sizePresets: readonly { readonly ratio: string; readonly width: number; re
 export function ImagePanel() {
   const ops = useOpsSlice();
   const images = computed(() => ops()?.media?.filter((job): job is MediaImageJob => job.kind === "image") ?? []);
-  const prompt = signal("");
-  const format = signal<"text" | "layout">("text");
-  const width = signal(1024);
-  const height = signal(1024);
-  const enhance = signal(false);
-  const watermark = signal(true);
   const advanced = signal(false);
-  const seed = signal("");
-  const steps = signal("");
-  const guidance = signal("");
-  const negative = signal("");
   const submitted = signal<MediaImageRequest | undefined>(undefined);
-  const error = signal<string | undefined>(undefined);
-  const act = createAct((e) => error.set(e));
-  const hasAdvanced = computed(() => Boolean(seed() || steps() || guidance() || negative().trim()));
-
-  const submit = () => {
-    const input: MediaImageRequest = submitted() ?? {
-      id: crypto.randomUUID(),
-      prompt: prompt(),
-      format: format(),
-      width: width(),
-      height: height(),
-      enhance: enhance(),
-      watermark: watermark(),
-      ...(seed() !== "" ? { seed: Number(seed()) } : {}),
-      ...(steps() !== "" ? { steps: Number(steps()) } : {}),
-      ...(guidance() !== "" ? { guidance: Number(guidance()) } : {}),
-      ...(negative() !== "" ? { negativePrompt: negative() } : {}),
-    };
-    submitted.set(input);
-    return act.run(() => api.media.image.create(input));
+  const initialDraft: {
+    readonly prompt: string;
+    readonly format: "text" | "layout";
+    readonly width: number;
+    readonly height: number;
+    readonly enhance: boolean;
+    readonly watermark: boolean;
+    readonly seed: string;
+    readonly steps: string;
+    readonly guidance: string;
+    readonly negative: string;
+  } = {
+    prompt: "",
+    format: "text",
+    width: 1024,
+    height: 1024,
+    enhance: false,
+    watermark: true,
+    seed: "",
+    steps: "",
+    guidance: "",
+    negative: "",
   };
+  const form = createForm({
+    initialValues: initialDraft,
+    submit: async (draft, abortSignal) => {
+      const input: MediaImageRequest = submitted() ?? {
+        id: crypto.randomUUID(),
+        prompt: draft.prompt,
+        format: draft.format,
+        width: draft.width,
+        height: draft.height,
+        enhance: draft.enhance,
+        watermark: draft.watermark,
+        ...(draft.seed !== "" ? { seed: Number(draft.seed) } : {}),
+        ...(draft.steps !== "" ? { steps: Number(draft.steps) } : {}),
+        ...(draft.guidance !== "" ? { guidance: Number(draft.guidance) } : {}),
+        ...(draft.negative !== "" ? { negativePrompt: draft.negative } : {}),
+      };
+      submitted.set(input);
+      return api.media.image.create(input, { signal: abortSignal });
+    },
+  });
+  const hasAdvanced = computed(() => {
+    const d = form.data();
+    return Boolean(d.seed || d.steps || d.guidance || d.negative.trim());
+  });
 
   return (
     <View testID="image-panel" class="max-w-3xl min-w-0 gap-4">
@@ -76,8 +92,8 @@ export function ImagePanel() {
             <Select
               label={t("web.media.format")}
               testid="media-format"
-              value={format()}
-              onChange={(v) => format.set(v)}
+              value={form.data().format}
+              onChange={(v) => form.setField("format", v)}
               options={[
                 { value: "text", label: t("web.media.text") },
                 { value: "layout", label: t("web.media.layout") },
@@ -85,20 +101,26 @@ export function ImagePanel() {
             />
           </Field>
           <Field label={t("web.media.prompt")}>
-            <TextArea testID="media-prompt" accessibilityLabel={t("web.media.prompt")} rows={4} value={prompt()} onInput={(v) => prompt.set(v)} />
+            <TextArea
+              testID="media-prompt"
+              accessibilityLabel={t("web.media.prompt")}
+              rows={4}
+              value={form.data().prompt}
+              onInput={(v) => form.setField("prompt", v)}
+            />
           </Field>
           <View class="min-w-0 gap-2">
             <View class="flex-row flex-wrap items-center gap-1.5">
               <Each of={sizePresets} key={(preset) => `${preset.width}x${preset.height}`}>
                 {(preset) => {
-                  const active = () => width() === preset().width && height() === preset().height;
+                  const active = () => form.data().width === preset().width && form.data().height === preset().height;
                   return (
                     <View
                       role="button"
                       accessibilityState={{ selected: active() }}
                       onPress={() => {
-                        width.set(preset().width);
-                        height.set(preset().height);
+                        form.setField("width", preset().width);
+                        form.setField("height", preset().height);
                       }}
                       class={`h-6 flex-row items-center gap-1 rounded-sm border px-2 ${motionClass("transition-transform duration-120 ease-out")} active:translate-y-px ${
                         active() ? "border-accent bg-ok-soft" : "border-line bg-page hover:bg-hover"
@@ -118,10 +140,10 @@ export function ImagePanel() {
                     testID="media-width"
                     accessibilityLabel={t("web.media.width")}
                     class="tabular-nums"
-                    value={String(width())}
+                    value={String(form.data().width)}
                     onInput={(v) => {
                       const n = Number(v);
-                      width.set(Number.isFinite(n) && n > 0 ? n : 1024);
+                      form.setField("width", Number.isFinite(n) && n > 0 ? n : 1024);
                     }}
                   />
                 </Field>
@@ -132,10 +154,10 @@ export function ImagePanel() {
                     testID="media-height"
                     accessibilityLabel={t("web.media.height")}
                     class="tabular-nums"
-                    value={String(height())}
+                    value={String(form.data().height)}
                     onInput={(v) => {
                       const n = Number(v);
-                      height.set(Number.isFinite(n) && n > 0 ? n : 1024);
+                      form.setField("height", Number.isFinite(n) && n > 0 ? n : 1024);
                     }}
                   />
                 </Field>
@@ -144,14 +166,14 @@ export function ImagePanel() {
           </View>
           <View class="flex-row flex-wrap items-center gap-x-5 gap-y-2">
             <View class="flex-row items-center gap-2 py-0.5">
-              <Checkbox label={t("web.media.enhance")} checked={enhance()} onChange={(v) => enhance.set(v)} />
-              <View role="button" onPress={() => enhance.set(!enhance())}>
+              <Checkbox label={t("web.media.enhance")} checked={form.data().enhance} onChange={(v) => form.setField("enhance", v)} />
+              <View role="button" onPress={() => form.setField("enhance", !form.data().enhance)}>
                 <Text class="text-sm text-ink">{t("web.media.enhance")}</Text>
               </View>
             </View>
             <View class="flex-row items-center gap-2 py-0.5">
-              <Checkbox label={t("web.media.watermark")} checked={watermark()} onChange={(v) => watermark.set(v)} />
-              <View role="button" onPress={() => watermark.set(!watermark())}>
+              <Checkbox label={t("web.media.watermark")} checked={form.data().watermark} onChange={(v) => form.setField("watermark", v)} />
+              <View role="button" onPress={() => form.setField("watermark", !form.data().watermark)}>
                 <Text class="text-sm text-ink">{t("web.media.watermark")}</Text>
               </View>
             </View>
@@ -185,8 +207,8 @@ export function ImagePanel() {
                       testID="media-seed"
                       accessibilityLabel={t("web.media.seed")}
                       class="tabular-nums"
-                      value={seed()}
-                      onInput={(v) => seed.set(digits(v))}
+                      value={form.data().seed}
+                      onInput={(v) => form.setField("seed", digits(v))}
                     />
                   </Field>
                 </View>
@@ -196,8 +218,8 @@ export function ImagePanel() {
                       testID="media-steps"
                       accessibilityLabel={t("web.media.steps")}
                       class="tabular-nums"
-                      value={steps()}
-                      onInput={(v) => steps.set(digits(v))}
+                      value={form.data().steps}
+                      onInput={(v) => form.setField("steps", digits(v))}
                     />
                   </Field>
                 </View>
@@ -207,14 +229,20 @@ export function ImagePanel() {
                       testID="media-guidance"
                       accessibilityLabel={t("web.media.guidance")}
                       class="tabular-nums"
-                      value={guidance()}
-                      onInput={(v) => guidance.set(decimal(v))}
+                      value={form.data().guidance}
+                      onInput={(v) => form.setField("guidance", decimal(v))}
                     />
                   </Field>
                 </View>
               </View>
               <Field label={t("web.media.negative")}>
-                <TextArea testID="media-negative" accessibilityLabel={t("web.media.negative")} rows={2} value={negative()} onInput={(v) => negative.set(v)} />
+                <TextArea
+                  testID="media-negative"
+                  accessibilityLabel={t("web.media.negative")}
+                  rows={2}
+                  value={form.data().negative}
+                  onInput={(v) => form.setField("negative", v)}
+                />
               </Field>
             </View>
           </If>
@@ -223,7 +251,13 @@ export function ImagePanel() {
           <NoticeBanner tone="warn">{t("web.media.pending")}</NoticeBanner>
         </If>
         <View class="flex-row flex-wrap items-center gap-2 border-t border-line pt-3">
-          <Button testID="media-generate" tone="primary" icon="generate" disabled={act.busy() || !prompt().trim()} onPress={() => void submit()}>
+          <Button
+            testID="media-generate"
+            tone="primary"
+            icon="generate"
+            disabled={form.pending() || !form.data().prompt.trim()}
+            onPress={() => void form.run()}
+          >
             {submitted() ? t("web.media.resubmit") : t("web.media.generate")}
           </Button>
           <If when={submitted()}>
@@ -231,15 +265,15 @@ export function ImagePanel() {
               testid="media-new"
               label={t("web.media.new")}
               question={t("web.media.newAsk")}
-              disabled={act.busy()}
+              disabled={form.pending()}
               onConfirm={() => {
                 submitted.set(undefined);
-                error.set(undefined);
+                form.clearError();
               }}
             />
           </If>
         </View>
-        <Refusal error={error()} testid="media-error" />
+        <Refusal error={form.error()} testid="media-error" />
       </Card>
       <SectionHeading title={t("web.media.history")} count={images().length} />
       <If when={images().length > 0} else={<Quiet>{t("web.media.empty")}</Quiet>}>
@@ -253,10 +287,9 @@ export function ImagePanel() {
 
 function JobCard(props: { job: MediaImageJob }) {
   const collab = useCollabSlice();
-  const error = signal<string | undefined>(undefined);
   const channel = signal("");
   const posted = signal(false);
-  const act = createAct((e) => error.set(e));
+  const act = createAction();
   const attId = () => props.job.attachment?.id ?? "";
   const url = useAttachmentUrl(attId);
   const failed = () => props.job.phase === "failed" || props.job.phase === "download_failed";
@@ -265,9 +298,9 @@ function JobCard(props: { job: MediaImageJob }) {
     const id = channel();
     const text = props.job.prompt;
     const job = props.job.id;
-    return act.run(async () => {
+    return act.run(async (abortSignal) => {
       const sendKey = await publicationKey(job, id);
-      await api.channel.message.send({ id, text, attachments: [attachment], sendKey });
+      await api.channel.message.send({ id, text, attachments: [attachment], sendKey }, { signal: abortSignal });
       posted.set(true);
     });
   };
@@ -303,7 +336,7 @@ function JobCard(props: { job: MediaImageJob }) {
                   testid="media-channel"
                   size="control"
                   class="w-44"
-                  disabled={act.busy()}
+                  disabled={act.pending()}
                   placeholder={t("web.media.chooseChannel")}
                   value={channel()}
                   onChange={(value) => {
@@ -312,7 +345,7 @@ function JobCard(props: { job: MediaImageJob }) {
                   }}
                   options={(collab()?.chat?.channels ?? []).map((item) => ({ value: item.id, label: item.name ?? item.id }))}
                 />
-                <Button testID="media-publish" icon="send" disabled={act.busy() || !channel() || posted()} onPress={() => void publish(file().id)}>
+                <Button testID="media-publish" icon="send" disabled={act.pending() || !channel() || posted()} onPress={() => void publish(file().id)}>
                   {posted() ? t("web.media.published") : t("web.media.publish")}
                 </Button>
               </View>
@@ -320,7 +353,7 @@ function JobCard(props: { job: MediaImageJob }) {
           )}
         </If>
         <JobActions job={props.job} act={act} prefix="media" />
-        <Refusal error={error()} />
+        <Refusal error={act.error()} />
       </View>
     </Card>
   );

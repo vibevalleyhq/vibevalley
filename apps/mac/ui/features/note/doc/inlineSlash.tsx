@@ -1,9 +1,10 @@
-import { cleanup, computed, effect, signal, untracked, windowSize, type ViewRef } from "nsh";
+import { cleanup, computed, effect, signal, untracked, View, windowSize, type JSX, type ViewRef } from "nsh";
 
-import type { DocBlock } from "@vibevalley/protocol";
+import type { DocBlock, Issue, IssueId, Note, NoteId } from "@vibevalley/protocol";
 
+import type { BlockEditorTelemetryPatch, FocusRequest } from "./blockEditorShared";
 import { createDefaultBlock, detectSlashTrigger, filterSlashCommands, makeBlockId, type SlashCommandItem, stripSlashTrigger } from "./docOps";
-import type { RichInlineCaretContext, RichInlineFieldRef } from "./RichInlineField";
+import { RichInlineField, type RichInlineCaretContext, type RichInlineFieldRef } from "./RichInlineField";
 import { SlashMenu } from "./SlashMenu";
 
 const CLOSED_CARET: RichInlineCaretContext = {
@@ -153,4 +154,89 @@ export function useInlineSlash(opts: InlineSlashOptions) {
       <SlashMenu open={trigger() !== undefined} query={trigger()?.query ?? ""} placement={placement()} testID={testID} onSelect={select} onClose={dismiss} />
     ),
   };
+}
+
+/** Shared single-line/multi-line `RichInlineField` + `/` menu box used by heading, todo, list-item, and quote blocks. */
+export function SlashInlineField(props: {
+  readonly blockId: string;
+  readonly value: string;
+  readonly placeholder: string;
+  readonly accessibilityLabel?: string | undefined;
+  readonly wrapperTestID?: string | undefined;
+  readonly wrapperClass?: string | undefined;
+  readonly inputTestID?: string | undefined;
+  readonly contentClass?: string | undefined;
+  readonly textClass: string;
+  readonly lineHeightPx?: number | undefined;
+  readonly notes?: readonly Note[] | undefined;
+  readonly issues?: readonly Issue[] | undefined;
+  readonly focused: boolean;
+  readonly sendFocusedToField?: boolean | undefined;
+  readonly focusRequest?: FocusRequest | undefined;
+  readonly onFocus: () => void;
+  readonly onFocusAdjacent?: ((dir: "prev" | "next") => void) | undefined;
+  readonly onMergeBackward?: (() => void) | undefined;
+  readonly onSplit?: ((beforeMarkdown: string, afterMarkdown: string) => void) | undefined;
+  readonly onText: (nextText: string) => void;
+  readonly onReplace?: ((next: DocBlock) => void) | undefined;
+  readonly onInsertAfter: (next: DocBlock) => void;
+  readonly onOpenNote?: ((id: NoteId) => void) | undefined;
+  readonly onOpenIssue?: ((id: IssueId) => void) | undefined;
+  readonly onEditorTelemetry?: ((patch: BlockEditorTelemetryPatch) => void) | undefined;
+  readonly children?: JSX.Element | undefined;
+}) {
+  const hasReplace = untracked(() => props.onReplace !== undefined);
+  const slash = useInlineSlash({
+    blockId: () => props.blockId,
+    text: () => props.value,
+    focused: () => props.focused,
+    onText: (text) => props.onText(text),
+    onReplace: hasReplace ? (next) => props.onReplace?.(next) : undefined,
+    onInsertAfter: (next) => props.onInsertAfter(next),
+  });
+  return (
+    <View ref={slash.anchorRef} testID={props.wrapperTestID} class={props.wrapperClass ?? "relative min-w-0 flex-1"}>
+      <RichInlineField
+        ref={slash.field.ref}
+        testID={props.inputTestID ?? `doc-block-input-${props.blockId}`}
+        blockId={props.blockId}
+        accessibilityLabel={props.accessibilityLabel ?? (props.value || props.placeholder)}
+        value={props.value}
+        placeholder={props.placeholder}
+        notes={props.notes}
+        issues={props.issues}
+        focused={props.sendFocusedToField === false ? undefined : props.focused}
+        focusRequest={props.focusRequest}
+        lineHeightPx={props.lineHeightPx}
+        contentClass={props.contentClass}
+        textClass={props.textClass}
+        popupOpen={slash.popupOpen()}
+        onFocus={() => {
+          slash.focus(true);
+          props.onFocus();
+        }}
+        onBlur={() => slash.focus(false)}
+        onSelectionChange={slash.field.onSelectionChange}
+        onCapturedPopupKey={slash.field.onCapturedPopupKey}
+        onUpdate={(nextText, ctx) => {
+          slash.noteInput(ctx);
+          props.onText(nextText);
+        }}
+        onSplit={
+          props.onSplit
+            ? (before, after) => {
+                if (!untracked(slash.popupOpen)) props.onSplit?.(before, after);
+              }
+            : undefined
+        }
+        onMergeBackward={props.onMergeBackward}
+        onFocusAdjacent={props.onFocusAdjacent}
+        onOpenNote={props.onOpenNote}
+        onOpenIssue={props.onOpenIssue}
+        onEditorTelemetry={props.onEditorTelemetry}
+      />
+      {slash.menu(`doc-slash-menu-${props.blockId}`)}
+      {props.children}
+    </View>
+  );
 }

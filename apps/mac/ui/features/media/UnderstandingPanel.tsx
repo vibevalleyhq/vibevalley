@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, computed, Image, signal, Text, View } from "nsh";
+import { Clipboard, computed, Image, signal, Text, View } from "nsh";
 
 import { t } from "@vibevalley/i18n";
 import type { Attachment, MediaUnderstandingAuthorizationRequest, MediaUnderstandingJob, MediaUnderstandingRequest, NoteId } from "@vibevalley/protocol";
@@ -13,7 +13,7 @@ import { IconButton } from "../../design/IconButton";
 import { Card, Quiet } from "../../design/layout";
 import { Dot } from "../../design/Tag";
 import { TextLink } from "../../design/TextLink";
-import { createAct } from "../../infra/act";
+import { createAction, createForm } from "../../infra/action";
 import { api, reasonOf } from "../../infra/api";
 import { useAttachmentUrl } from "../../infra/attachmentFile";
 import { useTimeout } from "../../infra/base/timer";
@@ -38,9 +38,6 @@ export function UnderstandingPanel(props: { file: Attachment }) {
     const file = props.file.id;
     return (ops()?.media ?? []).filter((job): job is MediaUnderstandingJob => job.kind === "understanding" && job.inputs.some((input) => input.hash === file));
   });
-  const prompt = signal("");
-  const tokens = signal(512);
-  const channel = signal("");
   const consent = signal<{ connection: string; revision: number } | undefined>(undefined);
   const approved = computed(() => {
     const current = status();
@@ -50,52 +47,41 @@ export function UnderstandingPanel(props: { file: Attachment }) {
     );
   });
   const submitted = signal<MediaUnderstandingRequest | MediaUnderstandingAuthorizationRequest | undefined>(undefined);
-  const error = signal<string | undefined>(undefined);
-  const act = createAct((e) => error.set(e));
-  let transfer: AbortController | undefined;
-  cleanup(() => transfer?.abort());
-  const frozen = computed(() => act.busy() || submitted() !== undefined);
-
-  const submit = () => {
-    if (act.busy()) return;
-    const configuration = status();
-    const binding = configuration?.understanding;
-    const approvedNow = approved();
-    const file = props.file.id;
-    const text = prompt();
-    const maxOutputTokens = tokens();
-    const target = channel();
-    const previous = submitted();
-    const controller = new AbortController();
-    transfer = controller;
-    error.set(undefined);
-    return act
-      .run(async () => {
-        if (previous)
-          return "channel" in previous
-            ? api.media.understanding.authorize(previous, { signal: controller.signal })
-            : api.media.understanding.create(previous, { signal: controller.signal });
-        if (!configuration || !binding || !approvedNow) return;
-        const input = await api.media.input.adopt({ attachment: file }, { signal: controller.signal });
-        const request: MediaUnderstandingRequest = {
-          id: crypto.randomUUID(),
-          prompt: text,
-          inputs: [input.id],
-          connection: binding.connection,
-          revision: configuration.revision,
-          allowUpload: true,
-          maxOutputTokens,
-        };
-        if (target) {
-          const authorization: MediaUnderstandingAuthorizationRequest = { ...request, channel: target };
-          submitted.set(authorization);
-          return api.media.understanding.authorize(authorization, { signal: controller.signal });
-        }
-        submitted.set(request);
-        return api.media.understanding.create(request, { signal: controller.signal });
-      })
-      .finally(() => controller.abort());
-  };
+  const form = createForm({
+    initialValues: { prompt: "", tokens: 512, channel: "" },
+    submit: async (draft, abortSignal) => {
+      const previous = submitted();
+      if (previous) {
+        return "channel" in previous
+          ? api.media.understanding.authorize(previous, { signal: abortSignal })
+          : api.media.understanding.create(previous, { signal: abortSignal });
+      }
+      const configuration = status();
+      const binding = configuration?.understanding;
+      if (!configuration || !binding || !approved()) return undefined;
+      const input = await api.media.input.adopt({ attachment: props.file.id }, { signal: abortSignal });
+      const request: MediaUnderstandingRequest = {
+        id: crypto.randomUUID(),
+        prompt: draft.prompt,
+        inputs: [input.id],
+        connection: binding.connection,
+        revision: configuration.revision,
+        allowUpload: true,
+        maxOutputTokens: draft.tokens,
+      };
+      if (draft.channel) {
+        const authorization: MediaUnderstandingAuthorizationRequest = { ...request, channel: draft.channel };
+        submitted.set(authorization);
+        return api.media.understanding.authorize(authorization, { signal: abortSignal });
+      }
+      submitted.set(request);
+      return api.media.understanding.create(request, { signal: abortSignal });
+    },
+  });
+  const refetchAct = createAction({ onError: () => form.clearError() });
+  const busy = () => form.pending() || refetchAct.pending();
+  const error = () => form.error() ?? refetchAct.error();
+  const frozen = computed(() => busy() || submitted() !== undefined);
 
   return (
     <View testID="understanding-panel" class="max-w-3xl min-w-0 gap-4">
@@ -134,8 +120,8 @@ export function UnderstandingPanel(props: { file: Attachment }) {
               accessibilityLabel={t("web.media.understanding.prompt")}
               rows={3}
               disabled={frozen()}
-              value={prompt()}
-              onInput={(v) => prompt.set(v.slice(0, 64_000))}
+              value={form.data().prompt}
+              onInput={(v) => form.setField("prompt", v.slice(0, 64_000))}
             />
           </Field>
           <View class="flex-row gap-3">
@@ -146,10 +132,10 @@ export function UnderstandingPanel(props: { file: Attachment }) {
                   accessibilityLabel={t("web.media.understanding.tokens")}
                   class="tabular-nums"
                   disabled={frozen()}
-                  value={String(tokens())}
+                  value={String(form.data().tokens)}
                   onInput={(v) => {
                     const n = Number(v.replace(/\D/gu, ""));
-                    tokens.set(Math.min(maximumTokens, Math.max(1, Number.isFinite(n) && n > 0 ? n : 1)));
+                    form.setField("tokens", Math.min(maximumTokens, Math.max(1, Number.isFinite(n) && n > 0 ? n : 1)));
                   }}
                 />
               </Field>
@@ -161,14 +147,14 @@ export function UnderstandingPanel(props: { file: Attachment }) {
                   placeholder={t("web.media.understanding.direct")}
                   testid="understanding-channel"
                   disabled={frozen()}
-                  value={channel()}
-                  onChange={(v) => channel.set(v)}
+                  value={form.data().channel}
+                  onChange={(v) => form.setField("channel", v)}
                   options={(collab()?.chat?.channels ?? []).map((item) => ({ value: item.id, label: item.name ?? item.id }))}
                 />
               </Field>
             </View>
           </View>
-          <If when={channel()}>
+          <If when={form.data().channel}>
             <NoticeBanner tone="info">{t("web.media.understanding.authorizationNotice")}</NoticeBanner>
           </If>
           <View class="flex-row items-start gap-2 rounded-md bg-side px-3 py-2.5">
@@ -188,7 +174,7 @@ export function UnderstandingPanel(props: { file: Attachment }) {
         <If when={submitted()}>
           <NoticeBanner tone="warn">{t("web.media.understanding.pending")}</NoticeBanner>
         </If>
-        <If when={act.busy() && submitted() === undefined}>
+        <If when={form.pending() && submitted() === undefined}>
           <View class="flex-row flex-wrap items-center justify-between gap-2 rounded-md bg-side px-3 py-2">
             <View class="flex-row items-center gap-2">
               <Dot tone="water" size={6} ring={false} />
@@ -196,7 +182,7 @@ export function UnderstandingPanel(props: { file: Attachment }) {
                 {t("web.media.understanding.uploading")}
               </Text>
             </View>
-            <Button testID="understanding-stop-upload" tone="danger" icon="stop" onPress={() => transfer?.abort()}>
+            <Button testID="understanding-stop-upload" tone="danger" icon="stop" onPress={() => form.abort()}>
               {t("web.media.understanding.stopUpload")}
             </Button>
           </View>
@@ -206,22 +192,25 @@ export function UnderstandingPanel(props: { file: Attachment }) {
             testID="understanding-submit"
             tone="primary"
             icon="understand"
-            disabled={act.busy() || (submitted() === undefined && (!approved() || !status()?.understanding || !prompt().trim()))}
-            onPress={() => void submit()}
+            disabled={busy() || (submitted() === undefined && (!approved() || !status()?.understanding || !form.data().prompt.trim()))}
+            onPress={() => {
+              refetchAct.clearError();
+              void form.run();
+            }}
           >
-            {submitted() ? t("web.media.resubmit") : channel() ? t("web.media.understanding.authorize") : t("web.media.understanding.submit")}
+            {submitted() ? t("web.media.resubmit") : form.data().channel ? t("web.media.understanding.authorize") : t("web.media.understanding.submit")}
           </Button>
           <If when={submitted()}>
             <ConfirmButton
               testid="understanding-new"
               label={t("web.media.understanding.new")}
               question={t("web.media.understanding.newAsk")}
-              disabled={act.busy()}
+              disabled={busy()}
               onConfirm={() => {
                 submitted.set(undefined);
                 consent.set(undefined);
-                error.set(undefined);
-                void act.run(() => query.refetch());
+                form.clearError();
+                void refetchAct.run(() => query.refetch());
               }}
             />
           </If>
@@ -239,17 +228,18 @@ export function UnderstandingPanel(props: { file: Attachment }) {
 }
 
 function UnderstandingCard(props: { job: MediaUnderstandingJob }) {
-  const error = signal<string | undefined>(undefined);
   const saved = signal<NoteId | undefined>(undefined);
   const copied = signal(false);
   const later = useTimeout();
   const sent = signal(false);
-  const act = createAct((e) => error.set(e));
+  const act = createAction();
   const save = () => {
     const job = props.job;
     if (!job.result) return;
     const content = textToDocJson(job.result.text);
-    return act.run(async () => saved.set((await api.note.create({ title: job.prompt.slice(0, 80), noteType: "doc", content })).id));
+    return act.run(async (abortSignal) =>
+      saved.set((await api.note.create({ title: job.prompt.slice(0, 80), noteType: "doc", content }, { signal: abortSignal })).id),
+    );
   };
   return (
     <Card title={props.job.model} action={<PhasePill phase={props.job.phase} text={props.job.phaseText} />}>
@@ -281,16 +271,19 @@ function UnderstandingCard(props: { job: MediaUnderstandingJob }) {
                 <Button
                   testID="understanding-delegate"
                   icon="send"
-                  disabled={act.busy() || sent()}
+                  disabled={act.pending() || sent()}
                   onPress={() => {
                     const id = props.job.id;
                     const channel = approval().channel;
-                    void act.run(async () => {
-                      await api.channel.message.send({
-                        id: channel,
-                        text: t("web.media.understanding.delegation", { id }),
-                        sendKey: await publicationKey(`understanding:${id}`, channel),
-                      });
+                    void act.run(async (abortSignal) => {
+                      await api.channel.message.send(
+                        {
+                          id: channel,
+                          text: t("web.media.understanding.delegation", { id }),
+                          sendKey: await publicationKey(`understanding:${id}`, channel),
+                        },
+                        { signal: abortSignal },
+                      );
                       sent.set(true);
                     });
                   }}
@@ -322,7 +315,7 @@ function UnderstandingCard(props: { job: MediaUnderstandingJob }) {
                   <If
                     when={saved()}
                     else={
-                      <Button testID="understanding-save" icon="notes" disabled={act.busy()} onPress={() => void save()}>
+                      <Button testID="understanding-save" icon="notes" disabled={act.pending()} onPress={() => void save()}>
                         {t("web.media.understanding.save")}
                       </Button>
                     }
@@ -361,15 +354,15 @@ function UnderstandingCard(props: { job: MediaUnderstandingJob }) {
               icon="delete"
               label={t("web.media.understanding.cleanup")}
               question={t("web.media.understanding.cleanupAsk")}
-              disabled={act.busy()}
+              disabled={act.pending()}
               onConfirm={() => {
                 const id = props.job.id;
-                void act.run(() => api.media.understanding.cleanup({ id }));
+                void act.run((abortSignal) => api.media.understanding.cleanup({ id }, { signal: abortSignal }));
               }}
             />
           </If>
         </JobActions>
-        <Refusal error={error()} />
+        <Refusal error={act.error()} />
       </View>
     </Card>
   );

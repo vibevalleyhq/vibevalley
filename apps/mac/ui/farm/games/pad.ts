@@ -1,6 +1,9 @@
 import { cleanup, host, keymap } from "nsh";
 
 import { createEffect, createSignal } from "../../infra/solid";
+import { playSound } from "../../infra/sound";
+
+type Sound = Parameters<typeof playSound>[0];
 
 export type PadButton = "left" | "right" | "up" | "down" | "a" | "b";
 type Listener = (button: PadButton, down: boolean) => void;
@@ -42,4 +45,84 @@ export function useTicks(on: () => boolean, tick: (ms: number) => void) {
     });
     return () => cancelAnimationFrame(id);
   });
+}
+
+export interface ArcadeSessionOptions<S> {
+  readonly game: ReturnType<typeof kept<S | undefined>>;
+  readonly best: ReturnType<typeof kept<number>>;
+  readonly create: (seed: number) => S;
+  readonly isOver: (state: S) => boolean;
+  readonly scoreOf: (state: S) => number;
+  readonly overSound: Sound;
+  readonly stepMs: (state: S) => number;
+  readonly step: (state: S) => S;
+  readonly onTransition?: ((prev: S | undefined, next: S) => void) | undefined;
+  readonly onActiveInput: (button: Exclude<PadButton, "b">, state: S, resetElapsed: () => void) => void;
+}
+
+/** Shared LCD game loop for stepped handheld games (`BlocksGame`, `BugSnakeGame`): pause/resume, high-score, tick accumulator, and D-pad/A/B routing. */
+export function useArcadeSession<S>(options: ArcadeSessionOptions<S>) {
+  const [state, setState] = options.game.use();
+  const [top, setTop] = options.best.use();
+  const [playing, setPlaying] = createSignal(false);
+  let since = 0;
+
+  const resetElapsed = () => {
+    since = 0;
+  };
+
+  const start = () => {
+    setState(options.create(Math.floor(Math.random() * 2 ** 31)));
+    since = 0;
+    setPlaying(true);
+    playSound("plant");
+  };
+
+  const apply = (next: S) => {
+    const was = options.game.get();
+    options.onTransition?.(was, next);
+    if (options.isOver(next) && (was === undefined || !options.isOver(was))) {
+      playSound(options.overSound);
+      setPlaying(false);
+      const nextScore = options.scoreOf(next);
+      if (nextScore > options.best.get()) setTop(nextScore);
+    }
+    setState(next);
+  };
+
+  useTicks(
+    () => {
+      const cur = state();
+      return playing() && cur !== undefined && !options.isOver(cur);
+    },
+    (ms) => {
+      const now = options.game.get();
+      if (now === undefined) return;
+      since += ms;
+      if (since >= options.stepMs(now)) {
+        since = 0;
+        apply(options.step(now));
+      }
+    },
+  );
+
+  usePad((button, down) => {
+    if (!down) return;
+    const now = options.game.get();
+    if (now === undefined || options.isOver(now)) {
+      if (button === "a") start();
+      return;
+    }
+    if (!playing()) {
+      if (button === "a") setPlaying(true);
+      return;
+    }
+    if (button === "b") {
+      setPlaying(false);
+      return;
+    }
+    options.onActiveInput(button, now, resetElapsed);
+  });
+
+  return { state, setState, top, playing, apply };
 }
