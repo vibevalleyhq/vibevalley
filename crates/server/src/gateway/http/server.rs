@@ -19,13 +19,14 @@ use vibevalley_kit::web::response::sse::{Event, KeepAlive, Sse};
 use vibevalley_kit::web::response::{IntoResponse, Response};
 use vibevalley_kit::web::routing::{get, post};
 use vibevalley_kit::web::sse::{BroadcastStream, BroadcastStreamRecvError, ReceiverStream};
-use vibevalley_protocol::{BizCode, Envelope, SliceKind};
+use vibevalley_protocol::{AttachmentFileInput, BizCode, Envelope, NoteExportHtmlRequest, NoteExportPreset, NoteGetInput, SliceKind, native_ops, ops};
 
-use super::auth::{Authenticated, AuthenticatedQuery, LOCAL_TOKEN_PREFIX, LocalOnly, bearer_token, matches_local_token};
+use super::auth::{Authenticated, AuthenticatedQuery, ClientAuth, LOCAL_TOKEN_PREFIX, LocalOnly, bearer_token, matches_local_token};
 use super::machine_ws;
 use super::media;
 use super::shared::{
-    HttpState, MissingFileResponse, OwnedFileRangeSpec, Shared, mcp_json_response, mcp_parse_error_response, refuse, reply, serve_rpc_file_range,
+    FileRangeSpec, HttpEnvelope, HttpError, HttpResult, HttpState, MissingFileResponse, Shared, invoke_op, mcp_json_response, mcp_parse_error_response,
+    serve_file_range_response,
 };
 use crate::gateway::api::{CallerContext, GatewayPorts, ServerExt as _};
 
@@ -238,35 +239,35 @@ fn router_with_shutdown(server: Shared, ports: Option<GatewayPorts>, shutdown: C
         .with_state(state)
 }
 
-async fn not_found() -> Response {
-    refuse(BizCode::RouteNotFound, "no such route")
+async fn not_found() -> HttpError {
+    HttpError::new(BizCode::RouteNotFound, "no such route")
 }
 
-async fn not_allowed() -> Response {
-    refuse(BizCode::MethodNotAllowed, "use POST")
+async fn not_allowed() -> HttpError {
+    HttpError::new(BizCode::MethodNotAllowed, "use POST")
 }
 
 /// A helper's MCP messages (Streamable HTTP, SEP-2575 stateless + SEP-2243
 /// routable headers, answered as plain JSON): one message or a batch.
 /// Notifications alone are answered 202.
-async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderMap, body: Bytes) -> Response {
+async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderMap, body: Bytes) -> HttpResult {
     let raw_token = bearer_token(&headers).unwrap_or("");
     if raw_token.starts_with("vv_dev_") {
-        return refuse(BizCode::Forbidden, "forbidden");
+        return Err(HttpError::new(BizCode::Forbidden, "forbidden"));
     }
     let token = if matches_local_token(&state, raw_token) {
         String::new()
     } else if raw_token.starts_with(LOCAL_TOKEN_PREFIX) {
-        return refuse(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[]));
+        return Err(HttpError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])));
     } else {
         raw_token.to_string()
     };
-    let Some(door) = state.ports().mcp else {
-        return refuse(BizCode::ServiceUnavailable, "no MCP here");
-    };
+    let door = state.ports().mcp.ok_or_else(|| HttpError::new(BizCode::ServiceUnavailable, "no MCP here"))?;
     let mcp_headers = vibevalley_mcp::HttpHeaders::from_pairs(headers.iter().filter_map(|(name, value)| value.to_str().ok().map(|val| (name.as_str(), val))));
     let Ok(message_json) = std::str::from_utf8(&body) else {
-        return mcp_parse_error_response(mcp_headers.protocol_version.as_deref().unwrap_or(vibevalley_mcp::PROTOCOL_STATELESS));
+        return Ok(mcp_parse_error_response(
+            mcp_headers.protocol_version.as_deref().unwrap_or(vibevalley_mcp::PROTOCOL_STATELESS),
+        ));
     };
     let validated = match mcp_headers.validate_raw_json(message_json) {
         Ok(v) => v,
@@ -274,39 +275,48 @@ async fn mcp(State(state): State<HttpState>, _local: LocalOnly, headers: HeaderM
             let status = StatusCode::from_u16(err.status).unwrap_or(StatusCode::BAD_REQUEST);
             let encoded = serde_json::to_string(&err.response)
                 .unwrap_or_else(|_| r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"internal error"}}"#.to_string());
-            return mcp_json_response(status, err.headers.protocol_version, err.headers.cache_control, Some(encoded));
+            return Ok(mcp_json_response(
+                status,
+                err.headers.protocol_version,
+                err.headers.cache_control,
+                Some(encoded),
+            ));
         }
     };
-    match crate::gateway::api::dispatch_mcp_message_async(door, token, message_json.to_string()).await {
-        Ok(Some(answer_json)) => {
-            let resp_headers = vibevalley_mcp::build_response_headers(&validated, Some(&answer_json));
-            mcp_json_response(StatusCode::OK, resp_headers.protocol_version, resp_headers.cache_control, Some(answer_json))
-        }
-        Ok(None) => {
-            let resp_headers = vibevalley_mcp::build_response_headers(&validated, None);
-            mcp_json_response(StatusCode::ACCEPTED, resp_headers.protocol_version, resp_headers.cache_control, None)
-        }
-        Err(_) => mcp_parse_error_response(validated.negotiated_protocol),
-    }
+    Ok(
+        match crate::gateway::api::dispatch_mcp_message_async(door, token, message_json.to_string()).await {
+            Ok(Some(answer_json)) => {
+                let resp_headers = vibevalley_mcp::build_response_headers(&validated, Some(&answer_json));
+                mcp_json_response(StatusCode::OK, resp_headers.protocol_version, resp_headers.cache_control, Some(answer_json))
+            }
+            Ok(None) => {
+                let resp_headers = vibevalley_mcp::build_response_headers(&validated, None);
+                mcp_json_response(StatusCode::ACCEPTED, resp_headers.protocol_version, resp_headers.cache_control, None)
+            }
+            Err(_) => mcp_parse_error_response(validated.negotiated_protocol),
+        },
+    )
 }
 
 /// The op is read from the URL, not a route parameter: the GET routes
 /// hand their POSTs here too.
-async fn command(State(state): State<HttpState>, Authenticated(ctx): Authenticated, uri: vibevalley_kit::web::http::Uri, body: Bytes) -> Response {
+async fn command(
+    State(state): State<HttpState>,
+    Authenticated(ctx): Authenticated,
+    uri: vibevalley_kit::web::http::Uri,
+    body: Bytes,
+) -> HttpResult<HttpEnvelope> {
     let path = uri.path().strip_prefix("/api/v1/").unwrap_or_default();
     let op = path.trim_matches('/').replace('/', ".");
     if vibevalley_protocol::NATIVE_ENDPOINTS.iter().any(|endpoint| endpoint.op == op) {
-        return refuse(BizCode::RouteNotFound, "this operation is only available in the native app");
+        return Err(HttpError::new(BizCode::RouteNotFound, "this operation is only available in the native app"));
     }
     let payload = if body.is_empty() {
         Value::Object(Default::default())
     } else {
-        match serde_json::from_slice(&body) {
-            Ok(v) => v,
-            Err(e) => return refuse(BizCode::InvalidInput, e.to_string()),
-        }
+        serde_json::from_slice(&body).map_err(|e| HttpError::new(BizCode::InvalidInput, e.to_string()))?
     };
-    reply(state.server.call_with_async(ctx, op, payload).await)
+    Ok(HttpEnvelope(state.server.call_with_async(ctx, op, payload).await))
 }
 
 /// Wraps an SSE event stream with cooperative shutdown cancellation and heartbeat pings.
@@ -324,17 +334,12 @@ where
 /// blocking OS threads per client.
 async fn slice(
     State(state): State<HttpState>,
-    Authenticated(ctx): Authenticated,
+    ClientAuth(_ctx): ClientAuth,
     Path(name): Path<String>,
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: HeaderMap,
-) -> Response {
-    if !ctx.has_remote_client_scope() {
-        return refuse(BizCode::Forbidden, "remote scope does not permit slice access");
-    }
-    let Some(kind) = SliceKind::from_str(&name) else {
-        return refuse(BizCode::RouteNotFound, format!("unknown slice {name}"));
-    };
+) -> HttpResult {
+    let kind = SliceKind::from_str(&name).ok_or_else(|| HttpError::new(BizCode::RouteNotFound, format!("unknown slice {name}")))?;
     let wants_json = query.get("once").map(String::as_str) == Some("1")
         || headers
             .get("accept")
@@ -342,7 +347,7 @@ async fn slice(
             .is_some_and(|accept| accept.contains("application/json"));
     if wants_json {
         let json = state.server.slice_snapshot_json_async(kind).await;
-        return (StatusCode::OK, [("content-type", "application/json; charset=utf-8")], json.as_bytes().to_vec()).into_response();
+        return Ok((StatusCode::OK, [("content-type", "application/json; charset=utf-8")], json.as_bytes().to_vec()).into_response());
     }
     let after_seq = query.get("after").and_then(|v| v.trim().parse::<i64>().ok()).or_else(|| {
         headers
@@ -351,38 +356,37 @@ async fn slice(
             .and_then(|v| v.trim().parse::<i64>().ok())
     });
 
-    if let Some(sub) = state.server.clone().subscribe_slice_async(kind).await {
-        let topic = sub.topic();
-        let watch_stream = sub.into_json_watch_stream(after_seq);
-        let server = state.server;
-        let stream = watch_stream
-            .then(move |(seq, json_str)| {
-                let server = server.clone();
-                async move {
-                    if let Some(gate) = server.fault_gate() {
-                        if gate.should_disconnect(topic) {
-                            return None;
-                        }
-                        let delay = gate.delay_ms(topic);
-                        if delay > 0 {
-                            vibevalley_kit::task::sleep(Duration::from_millis(delay)).await;
-                        }
+    let sub = state
+        .server
+        .clone()
+        .subscribe_slice_async(kind)
+        .await
+        .ok_or_else(|| HttpError::new(BizCode::ServiceUnavailable, format!("slice stream unavailable for {name}")))?;
+    let topic = sub.topic();
+    let watch_stream = sub.into_json_watch_stream(after_seq);
+    let server = state.server;
+    let stream = watch_stream
+        .then(move |(seq, json_str)| {
+            let server = server.clone();
+            async move {
+                if let Some(gate) = server.fault_gate() {
+                    if gate.should_disconnect(topic) {
+                        return None;
                     }
-                    Some(Event::default().id(seq.to_string()).data(&*json_str))
+                    let delay = gate.delay_ms(topic);
+                    if delay > 0 {
+                        vibevalley_kit::task::sleep(Duration::from_millis(delay)).await;
+                    }
                 }
-            })
-            .take_while(|ev| std::future::ready(ev.is_some()))
-            .filter_map(std::future::ready);
-        return sse_with_shutdown(stream, state.shutdown);
-    }
-
-    refuse(BizCode::ServiceUnavailable, format!("slice stream unavailable for {name}"))
+                Some(Event::default().id(seq.to_string()).data(&*json_str))
+            }
+        })
+        .take_while(|ev| std::future::ready(ev.is_some()))
+        .filter_map(std::future::ready);
+    Ok(sse_with_shutdown(stream, state.shutdown))
 }
 
-async fn live(State(state): State<HttpState>, Authenticated(ctx): Authenticated) -> Response {
-    if !ctx.has_remote_client_scope() {
-        return refuse(BizCode::Forbidden, "remote scope does not permit live stream");
-    }
+async fn live(State(state): State<HttpState>, ClientAuth(_ctx): ClientAuth) -> Response {
     if let Some(rx) = state.server.subscribe_live() {
         let stream = BroadcastStream::new(rx).filter_map(|next| {
             let event = match next {
@@ -424,73 +428,47 @@ async fn subscribe(
     Authenticated(ctx): Authenticated,
     Path(name): Path<String>,
     Query(query): Query<std::collections::HashMap<String, String>>,
-) -> Response {
-    let payload = match serde_json::from_str::<Value>(query.get("payload").map(String::as_str).unwrap_or("{}")) {
-        Ok(v) => v,
-        Err(e) => return refuse(BizCode::InvalidInput, e.to_string()),
-    };
-    match open(state.server, state.shutdown, ctx, name, payload).await {
+) -> HttpResult {
+    let payload = serde_json::from_str::<Value>(query.get("payload").map(String::as_str).unwrap_or("{}"))
+        .map_err(|e| HttpError::new(BizCode::InvalidInput, e.to_string()))?;
+    Ok(match open(state.server, state.shutdown, ctx, name, payload).await {
         Ok(stream) => stream,
-        Err(envelope) => reply(envelope),
-    }
+        Err(envelope) => HttpEnvelope(envelope).into_response(),
+    })
 }
 
-fn default_attachment_mime() -> String {
-    "application/octet-stream".into()
-}
-
-#[derive(serde::Deserialize)]
-struct AttachmentFileReply {
-    path: String,
-    #[serde(rename = "type", default = "default_attachment_mime")]
-    r#type: String,
-    #[serde(default)]
-    name: String,
-}
-
-async fn attachment(State(state): State<HttpState>, AuthenticatedQuery(ctx): AuthenticatedQuery, Path(id): Path<String>, headers: HeaderMap) -> Response {
-    serve_rpc_file_range::<AttachmentFileReply, _>(
-        state.server,
-        ctx,
-        "attachment.file",
-        serde_json::json!({ "id": id }),
+async fn attachment(State(state): State<HttpState>, AuthenticatedQuery(ctx): AuthenticatedQuery, Path(id): Path<String>, headers: HeaderMap) -> HttpResult {
+    let file = invoke_op::<native_ops::AttachmentFile>(&state.server, ctx, AttachmentFileInput { id }).await?;
+    let content_type = if file.r#type.is_empty() { "application/octet-stream" } else { &file.r#type };
+    serve_file_range_response(
         &headers,
-        MissingFileResponse::Envelope,
-        |file_info| {
-            Some(OwnedFileRangeSpec {
-                path: file_info.path,
-                content_type: file_info.r#type,
-                filename: file_info.name,
-                cache_control: "private, max-age=31536000, immutable",
-                truncated_msg: "attachment truncated",
-            })
+        FileRangeSpec {
+            path: std::path::Path::new(&file.path),
+            content_type,
+            filename: &file.name,
+            cache_control: "private, max-age=31536000, immutable",
+            truncated_msg: "attachment truncated",
         },
+        MissingFileResponse::Envelope,
     )
     .await
 }
 
-#[derive(serde::Deserialize)]
-struct NoteCoverReply {
-    cover: Option<vibevalley_protocol::NoteCover>,
-}
-
-async fn note_cover(State(state): State<HttpState>, AuthenticatedQuery(ctx): AuthenticatedQuery, Path(id): Path<String>, headers: HeaderMap) -> Response {
-    serve_rpc_file_range::<NoteCoverReply, _>(
-        state.server,
-        ctx,
-        "note.get",
-        serde_json::json!({ "id": id }),
+async fn note_cover(State(state): State<HttpState>, AuthenticatedQuery(ctx): AuthenticatedQuery, Path(id): Path<String>, headers: HeaderMap) -> HttpResult {
+    let note = invoke_op::<ops::NoteGet>(&state.server, ctx, NoteGetInput { id }).await?;
+    let Some(cover) = note.cover else {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    };
+    serve_file_range_response(
         &headers,
-        MissingFileResponse::NotFoundStatus,
-        |reply| {
-            reply.cover.map(|cover| OwnedFileRangeSpec {
-                path: cover.path,
-                content_type: cover.mime,
-                filename: "cover".into(),
-                cache_control: "private, no-cache",
-                truncated_msg: "note cover truncated",
-            })
+        FileRangeSpec {
+            path: std::path::Path::new(&cover.path),
+            content_type: &cover.mime,
+            filename: "cover",
+            cache_control: "private, no-cache",
+            truncated_msg: "note cover truncated",
         },
+        MissingFileResponse::NotFoundStatus,
     )
     .await
 }
@@ -503,46 +481,41 @@ struct NoteExportHtmlQuery {
     include_speaker_notes: Option<bool>,
 }
 
-#[derive(serde::Deserialize)]
-struct NoteExportHtmlReply {
-    path: String,
-    filename: String,
-}
-
 async fn note_export_html(
     State(state): State<HttpState>,
     AuthenticatedQuery(ctx): AuthenticatedQuery,
     Path(id): Path<String>,
     Query(query): Query<NoteExportHtmlQuery>,
     headers: HeaderMap,
-) -> Response {
-    let mut payload = serde_json::Map::new();
-    payload.insert("id".to_owned(), Value::String(id));
-    if let Some(version) = query.version {
-        payload.insert("version".to_owned(), serde_json::json!(version));
-    }
-    if let Some(preset) = query.preset.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        payload.insert("preset".to_owned(), Value::String(preset.to_owned()));
-    }
-    if let Some(notes) = query.include_speaker_notes {
-        payload.insert("includeSpeakerNotes".to_owned(), Value::Bool(notes));
-    }
-    serve_rpc_file_range::<NoteExportHtmlReply, _>(
-        state.server,
+) -> HttpResult {
+    let preset = match query.preset.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some("doc") => Some(NoteExportPreset::Doc),
+        Some("slides") => Some(NoteExportPreset::Slides),
+        Some(other) => return Err(HttpError::new(BizCode::InvalidInput, format!("unknown export preset: {other}"))),
+    };
+    let exported = invoke_op::<ops::NoteExportHtml>(
+        &state.server,
         ctx,
-        "note.export.html",
-        Value::Object(payload),
-        &headers,
-        MissingFileResponse::Envelope,
-        |exported| {
-            Some(OwnedFileRangeSpec {
-                path: exported.path,
-                content_type: "text/html; charset=utf-8".into(),
-                filename: exported.filename,
-                cache_control: "private, no-cache",
-                truncated_msg: "exported html truncated",
-            })
+        NoteExportHtmlRequest {
+            id,
+            version: query.version,
+            preset,
+            include_speaker_notes: query.include_speaker_notes,
+            print: None,
         },
+    )
+    .await?;
+    serve_file_range_response(
+        &headers,
+        FileRangeSpec {
+            path: std::path::Path::new(&exported.path),
+            content_type: "text/html; charset=utf-8",
+            filename: &exported.filename,
+            cache_control: "private, no-cache",
+            truncated_msg: "exported html truncated",
+        },
+        MissingFileResponse::Envelope,
     )
     .await
 }
@@ -550,7 +523,9 @@ async fn note_export_html(
 async fn issue_watch(State(state): State<HttpState>, Authenticated(ctx): Authenticated, Path(id): Path<String>) -> Response {
     match open(state.server, state.shutdown, ctx, "issue.watch".into(), serde_json::json!({ "id": id })).await {
         Ok(stream) => stream,
-        Err(envelope) if envelope.biz_code == BizCode::Forbidden.code() || envelope.biz_code == BizCode::Unauthorized.code() => reply(envelope),
+        Err(envelope) if envelope.biz_code == BizCode::Forbidden.code() || envelope.biz_code == BizCode::Unauthorized.code() => {
+            HttpEnvelope(envelope).into_response()
+        }
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }

@@ -1,7 +1,6 @@
 //! Media binary inputs & speech streams: bounded streaming upload and ranged playback.
-use super::auth::{Authenticated, AuthenticatedQuery};
-use super::shared::{FileRangeSpec, HttpState, is_media_input_uuid, refuse, reply, serve_file_range};
-use crate::gateway::api::CallerContext;
+use super::auth::{ClientAuth, ClientQueryAuth};
+use super::shared::{FileRangeSpec, HttpEnvelope, HttpError, HttpResult, HttpState, is_media_input_uuid, serve_file_range};
 use std::{io, time::Duration};
 use vibevalley_kit::stream::{Stream, StreamExt};
 use vibevalley_kit::stream::{StreamReader, SyncIoBridge};
@@ -16,10 +15,6 @@ use vibevalley_protocol::{BizCode, Envelope};
 
 const MAX: u64 = 512_000_000;
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
-
-fn is_remote_machine(ctx: &CallerContext) -> bool {
-    !ctx.has_remote_client_scope()
-}
 
 pub(super) fn bounded_upload_stream(body: Body, max_bytes: u64, timeout: Duration) -> impl Stream<Item = io::Result<Bytes>> + Send + 'static {
     let deadline = tokio::time::Instant::now() + timeout;
@@ -47,20 +42,17 @@ pub(super) fn bounded_upload_stream(body: Body, max_bytes: u64, timeout: Duratio
 
 pub(super) async fn upload(
     State(state): State<HttpState>,
-    Authenticated(ctx): Authenticated,
+    ClientAuth(_ctx): ClientAuth,
     Path(id): Path<String>,
     headers: HeaderMap,
     body: Body,
-) -> Response {
-    if is_remote_machine(&ctx) {
-        return refuse(BizCode::Forbidden, "forbidden");
-    }
+) -> HttpResult<HttpEnvelope> {
     if !headers
         .get("content-type")
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/octet-stream"))
     {
-        return refuse(BizCode::UnsupportedMediaType, "application/octet-stream required");
+        return Err(HttpError::new(BizCode::UnsupportedMediaType, "application/octet-stream required"));
     }
     if headers
         .get("content-length")
@@ -68,31 +60,22 @@ pub(super) async fn upload(
         .and_then(|s| s.parse::<u64>().ok())
         .is_some_and(|n| n > MAX)
     {
-        return refuse(BizCode::PayloadTooLarge, "the body exceeds 512000000 bytes");
+        return Err(HttpError::new(BizCode::PayloadTooLarge, "the body exceeds 512000000 bytes"));
     }
     if !is_media_input_uuid(&id) {
-        return refuse(BizCode::MediaNotFound, "media input not found");
+        return Err(HttpError::new(BizCode::MediaNotFound, "media input not found"));
     }
-    let Some(inputs) = state.ports().media_input else {
-        return refuse(BizCode::ServiceUnavailable, "media inputs unavailable");
-    };
+    let inputs = state
+        .ports()
+        .media_input
+        .ok_or_else(|| HttpError::new(BizCode::ServiceUnavailable, "media inputs unavailable"))?;
     let stream = Box::pin(bounded_upload_stream(body, MAX, UPLOAD_TIMEOUT));
     let reader = SyncIoBridge::new(StreamReader::new(stream));
-    match inputs.upload_async(id, Box::new(reader)).await {
-        Ok(input) => reply(Envelope::of(Ok(input))),
-        Err(e) => reply(Envelope::failure(&e)),
-    }
+    let input = inputs.upload_async(id, Box::new(reader)).await?;
+    Ok(HttpEnvelope(Envelope::of(Ok(input))))
 }
 
-pub(super) async fn content(
-    State(state): State<HttpState>,
-    AuthenticatedQuery(ctx): AuthenticatedQuery,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-) -> Response {
-    if is_remote_machine(&ctx) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
+pub(super) async fn content(State(state): State<HttpState>, ClientQueryAuth(_ctx): ClientQueryAuth, Path(id): Path<String>, headers: HeaderMap) -> Response {
     if !is_media_input_uuid(&id) {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -124,23 +107,18 @@ impl Drop for Gone {
 }
 
 /// A streamed speech job's events as NDJSON, one line each, for the one page that claims them.
-pub(super) async fn speech(State(state): State<HttpState>, AuthenticatedQuery(ctx): AuthenticatedQuery, Path(id): Path<String>) -> Response {
-    if is_remote_machine(&ctx) {
-        return refuse(BizCode::Forbidden, "forbidden");
-    }
-    let Some(streams) = state.ports().speech else {
-        return refuse(BizCode::ServiceUnavailable, "no speech here");
-    };
-    let claim = match streams.claim(&id) {
-        Ok(c) => c,
-        Err(e) => return reply(Envelope::failure(&e)),
-    };
+pub(super) async fn speech(State(state): State<HttpState>, ClientQueryAuth(_ctx): ClientQueryAuth, Path(id): Path<String>) -> HttpResult {
+    let streams = state
+        .ports()
+        .speech
+        .ok_or_else(|| HttpError::new(BizCode::ServiceUnavailable, "no speech here"))?;
+    let claim = streams.claim(&id)?;
     let gone = Gone(Some(claim.gone));
     let lines = ReceiverStream::new(claim.events).map(move |event| {
         let _keep = &gone;
         Ok::<_, std::convert::Infallible>(vibevalley_kit::web::body::Bytes::from(format!("{event}\n")))
     });
-    (
+    Ok((
         [
             ("content-type", "application/x-ndjson"),
             ("cache-control", "no-store"),
@@ -149,7 +127,7 @@ pub(super) async fn speech(State(state): State<HttpState>, AuthenticatedQuery(ct
         ],
         vibevalley_kit::web::body::Body::from_stream(lines),
     )
-        .into_response()
+        .into_response())
 }
 
 #[cfg(test)]

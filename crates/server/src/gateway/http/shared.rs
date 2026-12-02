@@ -9,7 +9,7 @@ use vibevalley_kit::web::body::{Body, Bytes};
 use vibevalley_kit::web::extract::FromRef;
 use vibevalley_kit::web::http::{HeaderMap, StatusCode};
 use vibevalley_kit::web::response::{IntoResponse, Response};
-use vibevalley_protocol::{ApiError, BizCode, Envelope};
+use vibevalley_protocol::{ApiError, BizCode, Envelope, Op};
 
 use crate::gateway::api::{CallerContext, GatewayPorts, Server, ServerExt as _};
 
@@ -39,20 +39,67 @@ impl FromRef<HttpState> for Shared {
 }
 
 /// The envelope as VibeValley sends it, with the HTTP status its code has.
-pub(super) fn reply(envelope: Envelope) -> Response {
-    let status = if envelope.biz_code == 0 {
-        StatusCode::OK
-    } else {
-        BizCode::from_code(envelope.biz_code)
-            .and_then(|c| StatusCode::from_u16(c.meta().status).ok())
-            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
-    };
-    let body = serde_json::to_vec(&envelope).unwrap_or_default();
-    (status, [("content-type", "application/json; charset=utf-8")], body).into_response()
+pub(super) struct HttpEnvelope(pub(super) Envelope);
+
+impl From<Envelope> for HttpEnvelope {
+    fn from(envelope: Envelope) -> Self {
+        Self(envelope)
+    }
 }
 
-pub(super) fn refuse(code: BizCode, message: impl Into<String>) -> Response {
-    reply(Envelope::failure(&ApiError::new(code, message)))
+impl IntoResponse for HttpEnvelope {
+    fn into_response(self) -> Response {
+        let status = if self.0.biz_code == 0 {
+            StatusCode::OK
+        } else {
+            BizCode::from_code(self.0.biz_code)
+                .and_then(|c| StatusCode::from_u16(c.meta().status).ok())
+                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
+        };
+        let body = serde_json::to_vec(&self.0).unwrap_or_default();
+        (status, [("content-type", "application/json; charset=utf-8")], body).into_response()
+    }
+}
+
+/// Typed HTTP error adapter for [`ApiError`], rendering the JSON refusal envelope
+/// with the HTTP status mapped from its [`BizCode`].
+pub(super) struct HttpError(pub(super) ApiError);
+
+impl HttpError {
+    pub(super) fn new(code: BizCode, message: impl Into<String>) -> Self {
+        Self(ApiError::new(code, message))
+    }
+}
+
+impl From<ApiError> for HttpError {
+    fn from(err: ApiError) -> Self {
+        Self(err)
+    }
+}
+
+impl IntoResponse for HttpError {
+    fn into_response(self) -> Response {
+        HttpEnvelope(Envelope::failure(&self.0)).into_response()
+    }
+}
+
+pub(super) type HttpResult<T = Response> = Result<T, HttpError>;
+
+pub(super) async fn invoke_op<O: Op>(server: &Shared, ctx: CallerContext, input: O::Input) -> HttpResult<O::Result> {
+    let payload = serde_json::to_value(input).map_err(|e| HttpError::new(BizCode::InvalidInput, e.to_string()))?;
+    let envelope = server.clone().call_with_async(ctx, O::NAME.into(), payload).await;
+    if envelope.biz_code != 0 {
+        let code = BizCode::from_code(envelope.biz_code).unwrap_or(BizCode::InternalError);
+        return Err(HttpError(ApiError {
+            biz_code: code,
+            message: envelope.message,
+            detail: envelope.error.unwrap_or_default(),
+        }));
+    }
+    let data = envelope
+        .data
+        .ok_or_else(|| HttpError::new(BizCode::InternalError, format!("{} answered no data", O::NAME)))?;
+    serde_json::from_value(data).map_err(|e| HttpError::new(BizCode::InternalError, format!("{} answered invalid data: {e}", O::NAME)))
 }
 
 /// Streams exactly `length` bytes from `file` via [`vibevalley_kit::net::gateway::range::bounded_range_stream`],
@@ -111,56 +158,19 @@ pub(super) fn mcp_parse_error_response(protocol_version: impl Into<String>) -> R
     mcp_json_response(StatusCode::BAD_REQUEST, protocol_version, "no-store", Some(body))
 }
 
-pub(super) struct OwnedFileRangeSpec {
-    pub(super) path: String,
-    pub(super) content_type: String,
-    pub(super) filename: String,
-    pub(super) cache_control: &'static str,
-    pub(super) truncated_msg: &'static str,
-}
-
 pub(super) enum MissingFileResponse {
     Envelope,
     NotFoundStatus,
 }
 
-pub(super) async fn serve_rpc_file_range<T, F>(
-    server: Shared,
-    ctx: CallerContext,
-    op: &str,
-    payload: serde_json::Value,
-    headers: &HeaderMap,
-    missing: MissingFileResponse,
-    extract: F,
-) -> Response
-where
-    T: serde::de::DeserializeOwned,
-    F: FnOnce(T) -> Option<OwnedFileRangeSpec>,
-{
-    let envelope = server.call_with_async(ctx, op.into(), payload).await;
-    if envelope.biz_code != 0 {
-        return reply(envelope);
-    }
-    let Some(spec) = envelope.data.and_then(|d| serde_json::from_value::<T>(d).ok()).and_then(extract) else {
-        return match missing {
-            MissingFileResponse::Envelope => refuse(BizCode::InternalError, format!("{op} answered no path")),
-            MissingFileResponse::NotFoundStatus => StatusCode::NOT_FOUND.into_response(),
-        };
-    };
-    let range_spec = FileRangeSpec {
-        path: std::path::Path::new(&spec.path),
-        content_type: &spec.content_type,
-        filename: &spec.filename,
-        cache_control: spec.cache_control,
-        truncated_msg: spec.truncated_msg,
-    };
-    match serve_file_range(headers, range_spec).await {
-        Ok(response) => response,
+pub(super) async fn serve_file_range_response(headers: &HeaderMap, spec: FileRangeSpec<'_>, missing: MissingFileResponse) -> HttpResult {
+    match serve_file_range(headers, spec).await {
+        Ok(response) => Ok(response),
         Err(FileServeError::Open(e)) => match missing {
-            MissingFileResponse::Envelope => refuse(BizCode::NotFound, e.to_string()),
-            MissingFileResponse::NotFoundStatus => StatusCode::NOT_FOUND.into_response(),
+            MissingFileResponse::Envelope => Err(HttpError::new(BizCode::NotFound, e.to_string())),
+            MissingFileResponse::NotFoundStatus => Ok(StatusCode::NOT_FOUND.into_response()),
         },
-        Err(FileServeError::Seek(e)) => refuse(BizCode::InternalError, e.to_string()),
+        Err(FileServeError::Seek(e)) => Err(HttpError::new(BizCode::InternalError, e.to_string())),
     }
 }
 

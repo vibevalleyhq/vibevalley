@@ -391,7 +391,10 @@ fn attachments_are_served_from_the_path_the_server_gives() {
     assert_eq!(res.bytes().unwrap().as_slice(), b"\x89PNG fake");
     assert_eq!(fake.calls().last().unwrap(), &("attachment.file".to_string(), json!({ "id": "a1" })));
 
-    fake.respond("attachment.file", json!({ "path": dir.path().join("gone"), "type": "image/png" }));
+    fake.respond(
+        "attachment.file",
+        json!({ "path": dir.path().join("gone"), "type": "image/png", "name": "gone.png" }),
+    );
     let res = agent()
         .get(format!("{}/api/v1/attachment/a2", l.url()))
         .header("authorization", bearer(&l))
