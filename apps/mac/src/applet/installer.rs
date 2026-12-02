@@ -453,18 +453,14 @@ pub(crate) fn install_in(
     });
     std::fs::write(bundle_path.join("Contents/Info.plist"), plist).map_err(|e| format!("write Info.plist: {e}"))?;
 
-    let codesign_out = vibevalley_kit::rt::block_on(
+    vibevalley_kit::rt::block_on(
         vibevalley_kit::process::command("codesign")
             .args(["--force", "--sign", "-"])
             .arg(&bundle_path)
             .timeout(SUBPROCESS_TIMEOUT)
-            .output(),
+            .run_ok(),
     )
     .map_err(|e| format!("codesign {}: {e}", bundle_path.display()))?;
-    if !codesign_out.success() {
-        let stderr = codesign_out.stderr_lossy();
-        return Err(format!("codesign {} failed: {}", bundle_path.display(), stderr.trim()));
-    }
 
     if register_launch_services && Path::new(LSREGISTER_PATH).is_file() {
         let _ = vibevalley_kit::rt::block_on(

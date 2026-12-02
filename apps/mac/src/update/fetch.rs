@@ -666,15 +666,12 @@ fn inspect_archive(zip_path: &Path) -> Result<(), UpdateError> {
 }
 
 async fn signature(app: &Path) -> Result<String, UpdateError> {
-    let verified = vibevalley_kit::process::command("/usr/bin/codesign")
+    vibevalley_kit::process::command("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict"])
         .arg(app)
-        .output()
+        .run_ok()
         .await
-        .map_err(|e| UpdateError::signature(format!("codesign: {e}")))?;
-    if !verified.success() {
-        return Err(UpdateError::signature(verified.stderr_lossy().trim().to_string()));
-    }
+        .map_err(|e| UpdateError::signature(e.to_string()))?;
     let said = vibevalley_kit::process::command("/usr/bin/codesign")
         .args(["-dv", "--verbose=2"])
         .arg(app)
@@ -755,10 +752,9 @@ pub(super) async fn staged_app(
             let expected_size = build.size;
             let expected_sha512 = build.sha512.clone();
             let file_name = build.file.clone();
-            let valid = vibevalley_kit::task::spawn_blocking(move || verify_downloaded_archive(&zip_check, expected_size, &expected_sha512, &file_name))
+            let valid = vibevalley_kit::task::blocking(move || verify_downloaded_archive(&zip_check, expected_size, &expected_sha512, &file_name))
                 .await
-                .ok()
-                .is_some_and(|r| r.is_ok());
+                .is_ok();
             if !valid {
                 let _ = tokio::fs::remove_file(&zip).await;
             }
@@ -781,9 +777,11 @@ pub(super) async fn staged_app(
     let expected_size = build.size;
     let expected_sha512 = build.sha512.clone();
     let file_name = build.file.clone();
-    let verified = vibevalley_kit::task::spawn_blocking(move || verify_downloaded_archive(&zip_for_verify, expected_size, &expected_sha512, &file_name))
-        .await
-        .map_err(|e| UpdateError::integrity(format!("verify archive task failed: {e}")))?;
+    let verified = vibevalley_kit::task::try_blocking(
+        move || verify_downloaded_archive(&zip_for_verify, expected_size, &expected_sha512, &file_name),
+        || UpdateError::integrity("verify archive task cancelled"),
+    )
+    .await;
     if let Err(err) = verified {
         let _ = tokio::fs::remove_file(&zip).await;
         let _ = tokio::fs::remove_file(&part).await;
@@ -793,16 +791,13 @@ pub(super) async fn staged_app(
     clear_unpacked_apps(folder).await;
 
     // ditto keeps what a .app holds that unzip would lose (symlinks, extended attributes).
-    let unpacked = vibevalley_kit::process::command("/usr/bin/ditto")
+    vibevalley_kit::process::command("/usr/bin/ditto")
         .args(["-x", "-k"])
         .arg(&zip)
         .arg(folder)
-        .output()
+        .run_ok()
         .await
-        .map_err(|e| UpdateError::permission(format!("ditto: {e}")))?;
-    if !unpacked.success() {
-        return Err(UpdateError::permission(format!("{}: {}", build.file, unpacked.stderr_lossy().trim())));
-    }
+        .map_err(|e| UpdateError::permission(format!("{}: {e}", build.file)))?;
     let _ = tokio::fs::remove_file(&zip).await;
     let app = unpacked_app(folder, bundle)?;
     let plist = tokio::fs::read_to_string(app.join("Contents/Info.plist")).await.unwrap_or_default();

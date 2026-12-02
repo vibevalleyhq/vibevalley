@@ -110,21 +110,23 @@ async fn run(voice: SharedLiveVoice, cancel: CancellationToken) -> Result<(), St
     }
     let setup_voice = voice.clone();
     let setup_cancel = cancel.clone();
-    let Some((audio, line, voice_call)) = vibevalley_kit::task::spawn_blocking(move || -> Result<_, String> {
-        if setup_cancel.is_cancelled() {
-            return Ok(None);
-        }
-        let audio = crate::audio::reserve_for_call()?;
-        if setup_cancel.is_cancelled() {
-            return Ok(None);
-        }
-        let grant = setup_voice.grant().map_err(|e| e.message)?;
-        let line = setup_voice.moss_line().map_err(|e| e.message)?;
-        let voice_call = setup_voice.start(&grant.channel, &grant.uid).map_err(|e| e.message)?;
-        Ok(Some((audio, line, voice_call)))
-    })
-    .await
-    .map_err(|e| format!("MOSS voice setup task panicked: {e}"))??
+    let Some((audio, line, voice_call)) = vibevalley_kit::task::try_blocking(
+        move || -> Result<_, String> {
+            if setup_cancel.is_cancelled() {
+                return Ok(None);
+            }
+            let audio = crate::audio::reserve_for_call()?;
+            if setup_cancel.is_cancelled() {
+                return Ok(None);
+            }
+            let grant = setup_voice.grant().map_err(|e| e.message)?;
+            let line = setup_voice.moss_line().map_err(|e| e.message)?;
+            let voice_call = setup_voice.start(&grant.channel, &grant.uid).map_err(|e| e.message)?;
+            Ok(Some((audio, line, voice_call)))
+        },
+        || "MOSS voice setup task cancelled".into(),
+    )
+    .await?
     else {
         return Ok(());
     };

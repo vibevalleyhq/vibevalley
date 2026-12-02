@@ -504,34 +504,34 @@ impl Updater {
         }
         let next = parent.join(format!(".VibeValley-update-{}.app", std::process::id()));
         let _ = tokio::fs::remove_dir_all(&next).await;
-        let copied = vibevalley_kit::process::command("/usr/bin/ditto").arg(&staged.app).arg(&next).output().await;
-        match copied {
-            Ok(out) if out.success() => {}
-            Ok(out) => {
-                let _ = tokio::fs::remove_dir_all(&next).await;
-                let stderr = out.stderr_lossy().trim().to_string();
-                let kind = if stderr.to_ascii_lowercase().contains("permission denied") || stderr.to_ascii_lowercase().contains("read-only") {
-                    FailureKind::Permission
-                } else {
-                    FailureKind::Install
-                };
-                let why = if stderr.is_empty() {
-                    format!("cannot stage beside {}", staged.bundle.display())
-                } else {
-                    format!("cannot stage beside {}: {stderr}", staged.bundle.display())
-                };
-                return fail(staged, kind, why);
-            }
-            Err(e) => {
-                let _ = tokio::fs::remove_dir_all(&next).await;
-                let kind = if e.io_kind() == Some(std::io::ErrorKind::PermissionDenied) {
-                    FailureKind::Permission
-                } else {
-                    FailureKind::Install
-                };
-                let why = format!("cannot stage beside {}: {e}", staged.bundle.display());
-                return fail(staged, kind, why);
-            }
+        if let Err(e) = vibevalley_kit::process::command("/usr/bin/ditto").arg(&staged.app).arg(&next).run_ok().await {
+            let _ = tokio::fs::remove_dir_all(&next).await;
+            let (kind, detail) = match &e {
+                vibevalley_kit::process::ProcessError::Failed { stderr, .. } => {
+                    let trimmed = stderr.trim();
+                    let lower = trimmed.to_ascii_lowercase();
+                    let kind = if lower.contains("permission denied") || lower.contains("read-only") {
+                        FailureKind::Permission
+                    } else {
+                        FailureKind::Install
+                    };
+                    (kind, trimmed.to_string())
+                }
+                _ => {
+                    let kind = if e.io_kind() == Some(std::io::ErrorKind::PermissionDenied) {
+                        FailureKind::Permission
+                    } else {
+                        FailureKind::Install
+                    };
+                    (kind, e.to_string())
+                }
+            };
+            let why = if detail.is_empty() {
+                format!("cannot stage beside {}", staged.bundle.display())
+            } else {
+                format!("cannot stage beside {}: {detail}", staged.bundle.display())
+            };
+            return fail(staged, kind, why);
         }
         if let Err(e) = tokio::fs::create_dir_all(&self.dir).await {
             let _ = tokio::fs::remove_dir_all(&next).await;

@@ -274,7 +274,7 @@ impl<T: TerminalHandle> SaveJob<T> {
         let live = self.live;
         let mut saved = self.dormant;
         if !live.is_empty() {
-            let captured = vibevalley_kit::task::spawn_blocking(move || {
+            let captured = vibevalley_kit::task::blocking(move || {
                 live.into_iter()
                     .map(|(id, title, initial_cwd, handle)| SavedTerminal {
                         id,
@@ -285,8 +285,7 @@ impl<T: TerminalHandle> SaveJob<T> {
                     })
                     .collect::<Vec<_>>()
             })
-            .await
-            .map_err(|e| crate::store::StoreError::Io(format!("capture scrollback: {e}")))?;
+            .await;
             saved.extend(captured);
         }
         store.set_layout(self.project, &self.layout).await?;

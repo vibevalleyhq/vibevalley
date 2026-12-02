@@ -266,13 +266,11 @@ impl Shell {
                 let loaded = load_all(&store).await.map_err(|e| e.to_string())?;
                 let mut projects = prune_missing_projects(&store, loaded).await;
                 if projects.is_empty() {
-                    let initial = vibevalley_kit::task::spawn_blocking(move || {
+                    let initial = vibevalley_kit::task::blocking(move || {
                         cwd.filter(|dir| dir != Path::new("/") && vibevalley_git::Repo::discover(dir).ok().flatten().is_some())
                             .or_else(|| projects::first_workspace_repo(&work_root))
                     })
-                    .await
-                    .ok()
-                    .flatten();
+                    .await;
                     if let Some(dir) = initial {
                         projects.push(load_project(&store, &dir).await.map_err(|e| e.to_string())?);
                     }

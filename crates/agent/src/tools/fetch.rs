@@ -9,7 +9,7 @@ use url::Url;
 
 use super::{ReplayPolicy, ToolContext, TypedTool, TypedToolOutput};
 use crate::ai::CancelToken;
-use vibevalley_kit::cache::{Cache, store as cache_store};
+use vibevalley_kit::cache::Cache;
 use vibevalley_kit::http::{Client, HttpError};
 use vibevalley_kit::net::outbound::{PublicDownload, is_forbidden_ip, public_https};
 use vibevalley_oar::BoxFuture;
@@ -86,14 +86,14 @@ impl Default for WebFetchTool {
 impl WebFetchTool {
     pub fn new() -> Self {
         Self {
-            cache: cache_store(FETCH_CACHE_CAPACITY, FETCH_CACHE_TTL),
+            cache: Cache::with_ttl(FETCH_CACHE_CAPACITY, FETCH_CACHE_TTL),
             custom_client: None,
         }
     }
 
     pub fn with_http_client(client: Client) -> Self {
         Self {
-            cache: cache_store(FETCH_CACHE_CAPACITY, FETCH_CACHE_TTL),
+            cache: Cache::with_ttl(FETCH_CACHE_CAPACITY, FETCH_CACHE_TTL),
             custom_client: Some(client),
         }
     }
@@ -144,10 +144,14 @@ impl WebFetchTool {
                     .map_err(|e| match e {
                         HttpError::Cancelled => "aborted by the user".to_string(),
                         other => format!("fetch failed: {other}"),
+                    })?
+                    .ensure_success(0)
+                    .await
+                    .map_err(|e| match e {
+                        HttpError::Cancelled => "aborted by the user".to_string(),
+                        HttpError::Status { status, .. } => format!("fetch failed: unexpected http status {status}"),
+                        other => format!("fetch failed: {other}"),
                     })?;
-                if resp.status() >= 400 {
-                    return Err(format!("fetch failed: unexpected http status {}", resp.status()));
-                }
                 let media_type = resp
                     .header("content-type")
                     .and_then(|v| v.split(';').next())
