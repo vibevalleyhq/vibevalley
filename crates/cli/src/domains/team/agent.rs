@@ -1,6 +1,6 @@
 //! `agent list|create|update|delete`.
 
-use clap::{ArgAction, Subcommand, ValueEnum};
+use clap::{ArgAction, Subcommand};
 use vibevalley_protocol::{
     Agent, AgentDeleteInput, AgentExecutionMode, AgentRole, Build, Head, Look, OrchestratorLook, Outfit, PersonaMode, Species, Toolset, ops,
 };
@@ -8,13 +8,6 @@ use vibevalley_protocol::{
 use crate::client::{Client, Done, Failure, exit};
 use crate::output::{line, list_op_empty, mutate_msg, mutate_op, subcommand_group};
 
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum RoleArg {
-    Worker,
-    Orchestrator,
-}
-
-vibevalley_kit::mirror_enum!(impl From<RoleArg> for AgentRole { Worker, Orchestrator });
 subcommand_group!(AgentCmd => AgentAction);
 
 #[derive(Debug, Subcommand)]
@@ -31,8 +24,8 @@ pub enum AgentAction {
         #[arg(long, default_value = "vibevalley")]
         runtime: String,
         /// Agent role
-        #[arg(long, value_enum, default_value_t = RoleArg::Worker)]
-        role: RoleArg,
+        #[arg(long, value_enum, default_value_t = AgentRole::Worker)]
+        role: AgentRole,
         /// One-sentence responsibility summary
         #[arg(long, default_value = "")]
         duty: String,
@@ -113,7 +106,6 @@ pub async fn run(client: &Client, cmd: AgentCmd) -> Done {
             model,
             effort,
         } => {
-            let role: AgentRole = role.into();
             let profile = Agent {
                 id: String::new(),
                 code: String::new(),

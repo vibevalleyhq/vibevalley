@@ -2,19 +2,11 @@
 
 use std::path::PathBuf;
 
-use clap::{Subcommand, ValueEnum};
+use clap::Subcommand;
 use vibevalley_protocol::{MediaAudioJob, MediaInput, MediaInputKind, MediaInputRequest, MediaJob, MediaJobRequest, ops};
 
 use crate::client::{Client, Done, Failure, no_dry_run};
 use crate::output::{call_op, guess_mime, line, list_op_empty, mutate_msg, mutate_op, one_line, read_file_bytes, subcommand_group, url_segment};
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum MediaInputKindArg {
-    Image,
-    Video,
-    Audio,
-}
-vibevalley_kit::mirror_enum!(impl From<MediaInputKindArg> for MediaInputKind { Image, Video, Audio });
 
 subcommand_group!(
     MediaCmd => MediaAction,
@@ -61,7 +53,7 @@ pub enum MediaInputAction {
         file: PathBuf,
         /// Media kind (inferred from MIME type when omitted)
         #[arg(long, value_enum)]
-        kind: Option<MediaInputKindArg>,
+        kind: Option<MediaInputKind>,
         /// Display name override
         #[arg(long)]
         name: Option<String>,
@@ -126,7 +118,7 @@ pub async fn run(client: &Client, cmd: MediaCmd) -> Done {
                 let bytes = read_file_bytes(&file)?;
                 let mime = mime.unwrap_or_else(|| guess_mime(&file).to_string());
                 let kind = match kind {
-                    Some(k) => k.into(),
+                    Some(k) => k,
                     None => infer_kind(&mime).ok_or_else(|| {
                         Failure::usage(
                             "InvalidValue",

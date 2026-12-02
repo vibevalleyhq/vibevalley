@@ -13,6 +13,7 @@ use crate::wire::*;
 /// Four consolidated note primitives (`doc`, `base`, `canvas`, `media`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum NoteType {
     #[serde(rename = "doc")]
     Doc,
@@ -118,6 +119,7 @@ pub fn type_spec(note_type: NoteType) -> &'static NoteTypeSpec {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum NoteFileEncoding {
     #[serde(rename = "utf8")]
     Utf8,
@@ -257,6 +259,7 @@ pub struct NoteAssetImportResult {
 /// The page layout of an export: A4 portrait pages, or 16:9 slides cut at each `pageBreak`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 #[serde(rename_all = "camelCase")]
 pub enum NoteExportPreset {
     #[default]
@@ -1207,6 +1210,7 @@ pub struct NoteCollabImportResult {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 #[serde(rename_all = "snake_case")]
 pub enum EntityKind {
     Channel,

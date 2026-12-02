@@ -2,27 +2,13 @@
 
 use std::time::Duration;
 
-use clap::{Args, ValueEnum};
+use clap::Args;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use vibevalley_protocol::{BoardSlice, CollabSlice, FarmFrame, InboxSlice, OpsSlice, SessionsSlice, SliceBundle, SliceKind};
 
 use crate::client::{Client, Done, Failure, decode_failure};
 use crate::output::line;
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum SliceArg {
-    Board,
-    Sessions,
-    Collab,
-    Inbox,
-    Ops,
-    Farm,
-}
-
-vibevalley_kit::mirror_enum!(impl From<SliceArg> for SliceKind {
-    Board, Sessions, Collab, Inbox, Ops, Farm
-});
 
 #[derive(Debug, Args)]
 #[command(
@@ -31,7 +17,7 @@ vibevalley_kit::mirror_enum!(impl From<SliceArg> for SliceKind {
 pub struct StateCmd {
     /// Specific slice to inspect or stream (omit to assemble a full SliceBundle snapshot)
     #[arg(long, value_enum)]
-    pub slice: Option<SliceArg>,
+    pub slice: Option<SliceKind>,
     /// Keep streaming slice updates continuously instead of exiting after the initial snapshot
     #[arg(long)]
     pub watch: bool,
@@ -103,13 +89,12 @@ fn show_slice_json(client: &Client, kind: SliceKind, data: &str) -> Done {
 
 pub async fn run(client: &Client, cmd: StateCmd) -> Done {
     if cmd.watch {
-        let Some(slice_arg) = cmd.slice else {
+        let Some(kind) = cmd.slice else {
             return Err(Failure::usage(
                 "MissingOption",
                 "--watch requires --slice <board|sessions|collab|inbox|ops|farm>",
             ));
         };
-        let kind: SliceKind = slice_arg.into();
         let timeout = cmd.timeout.map(|s| Duration::from_secs(s.max(1) as u64));
         let path = format!("/api/v1/slice/{}", kind.as_str());
         return client
@@ -120,8 +105,7 @@ pub async fn run(client: &Client, cmd: StateCmd) -> Done {
             .await;
     }
 
-    if let Some(slice_arg) = cmd.slice {
-        let kind: SliceKind = slice_arg.into();
+    if let Some(kind) = cmd.slice {
         let data = client.get_text(&format!("/api/v1/slice/{}?once=1", kind.as_str())).await?;
         return show_slice_json(client, kind, &data);
     }

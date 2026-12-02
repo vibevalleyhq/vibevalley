@@ -8,10 +8,12 @@ description = "VibeValley's wire protocol, home path conventions, and generated 
 
 [features]
 default = []
+clap = ["dep:clap"]
 host = []
 ts-gen = ["host", "dep:ts-rs"]
 
 [dependencies]
+clap = { workspace = true, optional = true }
 schemars = "1.2.3"
 serde = { workspace = true }
 serde_json = { workspace = true }

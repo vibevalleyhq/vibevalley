@@ -1,25 +1,18 @@
 //! `setting get|update|validate`.
 
-use clap::{Args, Subcommand, ValueEnum};
+use clap::{Args, Subcommand};
 use vibevalley_protocol::{KeyStatus, Locale, Readiness, SettingsStatus, SettingsUpdate, ops};
 
 use crate::client::{Client, Done, Failure, exit, no_dry_run};
 use crate::output::{call_op_empty, line, mutate_op, subcommand_group};
 
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum LocaleArg {
-    Zh,
-    En,
-}
-
-vibevalley_kit::mirror_enum!(impl From<LocaleArg> for Locale { Zh, En });
 subcommand_group!(SettingCmd => SettingAction);
 
 #[derive(Debug, Args)]
 pub struct SettingFields {
     /// Interface language
     #[arg(long, value_enum)]
-    pub locale: Option<LocaleArg>,
+    pub locale: Option<Locale>,
     /// DeepSeek API key
     #[arg(long)]
     pub deepseek_key: Option<String>,
@@ -31,7 +24,7 @@ pub struct SettingFields {
 impl SettingFields {
     fn into_update(self) -> (SettingsUpdate, bool) {
         let update = SettingsUpdate {
-            locale: self.locale.map(Into::into),
+            locale: self.locale,
             deepseek_api_key: self.deepseek_key,
             github_token: self.github_token,
             ..Default::default()
