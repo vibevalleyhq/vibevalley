@@ -8,6 +8,7 @@ import type { DocBlock, WikiSegment } from "@vibevalley/protocol";
 
 import type {
   VvCoreModule,
+  VvDocTableProps,
   VvI18nModule,
   VvImageDiffMask,
   VvInlineSpan,
@@ -83,6 +84,11 @@ export function setCoreBridgeForTest(override: Partial<VvCoreBridge> | undefined
   return () => {
     testCoreBridge = prev;
   };
+}
+
+/** Returns the native Rust `VvDocTable` component when `vibevalley/rich` is available, else undefined (headless tests). */
+export function nativeDocTableComponent(): ((props: VvDocTableProps) => JSX.Element) | undefined {
+  return richNative()?.VvDocTable;
 }
 
 /** Returns the native Rust `VvTimeline` component when `vibevalley/rich` is available, else undefined (headless tests). */
