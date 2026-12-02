@@ -1,0 +1,547 @@
+//! Shared input decoders, common tool argument shapes, and single-source domain
+//! execution helpers reused across built-in agent tools and external `/mcp` tools.
+
+use std::path::PathBuf;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Deserializer, Serialize};
+use vibevalley_core::{CanonicalLink, SliceMask, reject_hard_blocker_relation_name};
+use vibevalley_note::collab::CommitMeta;
+use vibevalley_note::doc::{DocDocument, markdown_to_blocks, serialize_doc_document};
+use vibevalley_protocol::{
+    AcceptancePreset, ActorRef, ApiError, BaseCreateRequest, BaseCreateResult, BaseRunAgentColumnRequest, BaseRunAgentColumnResult, EntityKind, EntityLink,
+    EntityLinkListRequest, EntityLinkListResult, EntityRef, IssueRequest, IssueStatus, IssueUpdate, IssueUpdateInput, JsNumber, LinkOrigin, Note,
+    NoteAssetImportRequest, NoteAssetImportResult, NoteCard, NoteCover, NoteCoverSetRequest, NoteFileWriteRequest, NoteFileWriteResult, NoteListRequest,
+    NoteRequest, NoteSuggestionCreateInput, NoteType, Priority, RelationKind, RepoHealthStatus, SuggestionChange,
+};
+
+use super::registry::ToolRegistry;
+use crate::agent::profile::text;
+use crate::issue::NewIssue;
+use crate::note::{ExecutedAgentCellOutcome, Maker, Manager as NoteManager};
+
+pub(super) const PRIORITIES: &str = "Expected one of: 紧急, 高, 普通, 中, 低, urgent, high, medium, low";
+
+struct LenientId(String);
+
+impl<'de> Deserialize<'de> for LenientId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = LenientId;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a string or integer id")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(LenientId(v.to_owned()))
+            }
+
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(LenientId(v))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(LenientId(v.to_string()))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(LenientId(v.to_string()))
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+pub(super) fn lenient_id<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(LenientId::deserialize(d)?.0)
+}
+
+pub(super) fn opt_lenient_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<LenientId>::deserialize(d)?.map(|x| x.0))
+}
+
+pub(super) fn opt_lenient_id_list<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
+    Ok(Option::<Vec<LenientId>>::deserialize(d)?.map(|items| items.into_iter().map(|x| x.0).collect()))
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EmptyArgs {}
+
+#[derive(Debug, Default, Deserialize)]
+pub(super) struct LooseIdArgs {
+    #[serde(default, deserialize_with = "lenient_id")]
+    pub id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct RequiredIdArgs {
+    /// Target resource id (or issue `#number` / number).
+    #[serde(deserialize_with = "lenient_id")]
+    pub id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub(super) enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl OneOrMany {
+    pub(super) fn into_vec(self) -> Vec<String> {
+        match self {
+            Self::One(one) => vec![one],
+            Self::Many(many) => many,
+        }
+    }
+}
+
+/// Common issue metadata fields shared across `issue_create`, `issue_update`, `vv_issue_create`, and `vv_issue_update`.
+#[derive(Debug, Default, Clone, PartialEq, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct IssueFields {
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub agent: Option<String>,
+    #[serde(default, deserialize_with = "opt_lenient_id")]
+    pub parent: Option<String>,
+    #[serde(default, deserialize_with = "opt_lenient_id_list")]
+    pub blocked_by: Option<Vec<String>>,
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    #[serde(default)]
+    pub start_at: Option<JsNumber>,
+    #[serde(default)]
+    pub due_at: Option<JsNumber>,
+    #[serde(default)]
+    pub acceptance: Option<Vec<String>>,
+    #[serde(default)]
+    pub attachments: Option<Vec<String>>,
+    #[serde(default)]
+    pub owner: Option<ActorRef>,
+}
+
+impl IssueFields {
+    pub(super) fn into_create_request(
+        self,
+        title: String,
+        body_note_id: Option<String>,
+        priority: Option<Priority>,
+        acceptance_preset: Option<AcceptancePreset>,
+    ) -> IssueRequest {
+        IssueRequest {
+            title,
+            description: non_empty_trimmed(self.description),
+            body_note_id: non_empty_trimmed(body_note_id),
+            repo: non_empty_trimmed(self.repo),
+            agent: non_empty_trimmed(self.agent),
+            parent: non_empty_trimmed(self.parent).map(|p| issue_ref(&p)),
+            blocked_by: self
+                .blocked_by
+                .map(|items| items.into_iter().map(|i| issue_ref(&i)).filter(|i| !i.is_empty()).collect()),
+            tags: self.tags.filter(|t| !t.is_empty()),
+            start_at: self.start_at,
+            due_at: self.due_at,
+            priority,
+            acceptance: self.acceptance.filter(|c| !c.is_empty()),
+            acceptance_preset,
+            attachments: self.attachments.filter(|a| !a.is_empty()),
+            owner: self.owner,
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn into_update(self, title: Option<String>, priority: Option<Priority>, trim_strings: bool) -> IssueUpdate {
+        let trim_opt = |v: Option<String>| if trim_strings { non_empty_trimmed(v) } else { v };
+        IssueUpdate {
+            title: trim_opt(title),
+            description: self.description,
+            repo: trim_opt(self.repo),
+            agent: trim_opt(self.agent),
+            owner: self.owner,
+            parent: self.parent.map(|p| {
+                let t = p.trim();
+                if !trim_strings {
+                    p
+                } else if t.is_empty() {
+                    String::new()
+                } else {
+                    issue_ref(t)
+                }
+            }),
+            blocked_by: if trim_strings {
+                self.blocked_by
+                    .map(|items| items.into_iter().map(|i| issue_ref(&i)).filter(|i| !i.is_empty()).collect())
+            } else {
+                self.blocked_by
+            },
+            tags: self.tags,
+            start_at: self.start_at,
+            due_at: self.due_at,
+            priority,
+            acceptance: self.acceptance,
+            attachments: self.attachments,
+            ..Default::default()
+        }
+    }
+}
+
+pub(super) fn issue_update_input(id: String, upd: IssueUpdate) -> IssueUpdateInput {
+    IssueUpdateInput {
+        id,
+        title: upd.title,
+        description: upd.description,
+        repo: upd.repo,
+        agent: upd.agent,
+        machine_id: upd.machine_id,
+        priority: upd.priority,
+        acceptance: upd.acceptance,
+        deliver: upd.deliver,
+        delivery_receipt: upd.delivery_receipt,
+        before: upd.before,
+        attachments: upd.attachments,
+        parent: upd.parent,
+        blocked_by: upd.blocked_by,
+        tags: upd.tags,
+        start_at: upd.start_at,
+        due_at: upd.due_at,
+        owner: upd.owner,
+        relations: upd.relations,
+    }
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct NoteListArgs {
+    #[serde(default, alias = "type")]
+    pub note_type: Option<NoteType>,
+    #[serde(default)]
+    pub channel: Option<String>,
+    #[serde(default, deserialize_with = "opt_lenient_id")]
+    pub issue: Option<String>,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EntityLinkCreateArgs {
+    pub source_kind: EntityKind,
+    #[serde(deserialize_with = "lenient_id")]
+    pub source_id: String,
+    pub kind: String,
+    pub target_kind: EntityKind,
+    #[serde(deserialize_with = "lenient_id")]
+    pub target_id: String,
+    pub reason: String,
+}
+
+/// A string argument given and not blank.
+pub(super) fn given(s: &Option<String>) -> Option<&str> {
+    s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+pub(super) fn non_empty_trimmed(raw: Option<String>) -> Option<String> {
+    raw.and_then(|s| {
+        let t = s.trim();
+        (!t.is_empty()).then(|| t.to_owned())
+    })
+}
+
+pub(super) fn require_non_empty(tool_name: &str, field: &str, raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        Err(format!("{tool_name} requires a non-empty {field}"))
+    } else {
+        Ok(trimmed.to_owned())
+    }
+}
+
+pub(super) fn issue_ref(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix('#')
+        && !rest.is_empty()
+        && rest.bytes().all(|b| b.is_ascii_digit())
+    {
+        return rest.to_owned();
+    }
+    trimmed.to_owned()
+}
+
+pub(super) fn parse_status(raw: &str) -> Result<IssueStatus, String> {
+    text::status_named(raw).ok_or_else(|| format!("Expected one of: {}", text::STATUS_WORDS))
+}
+
+pub(super) fn parse_status_opt(raw: &Option<String>) -> Result<Option<IssueStatus>, String> {
+    given(raw).map(parse_status).transpose()
+}
+
+pub(super) fn parse_priority_opt(raw: &Option<String>) -> Result<Option<Priority>, String> {
+    given(raw).map(|p| text::priority_named(p).ok_or_else(|| PRIORITIES.to_owned())).transpose()
+}
+
+pub(super) fn repo_health_str(status: RepoHealthStatus) -> &'static str {
+    match status {
+        RepoHealthStatus::OnTrack => "on_track",
+        RepoHealthStatus::AtRisk => "at_risk",
+        RepoHealthStatus::OffTrack => "off_track",
+    }
+}
+
+pub(super) fn format_api_error(err: &ApiError) -> String {
+    format!("{}: {} (bizCode {})", err.biz_code.name(), err.message, err.biz_code.code())
+}
+
+pub(super) fn json_string<T: Serialize>(v: &T) -> Result<String, String> {
+    serde_json::to_string(v).map_err(|e| e.to_string())
+}
+
+pub(super) fn serialize_markdown_doc(markdown: &str) -> Result<String, String> {
+    let doc = DocDocument {
+        version: 1,
+        blocks: markdown_to_blocks(markdown),
+    };
+    serialize_doc_document(&doc)
+}
+
+/// Diverts an external agent's issue description edit into a reviewable `note_suggestion` on `body_note_id`.
+pub(super) async fn divert_issue_body_suggestion(tools: &ToolRegistry, issue_id: &str, author: &str, markdown: &str) -> Result<bool, String> {
+    let Ok(current) = tools.issue.get_async(issue_id).await else {
+        return Ok(false);
+    };
+    let existing_note = tools.note.get_async(&current.body_note_id).await.map_err(|e| format_api_error(&e))?;
+    let proposed_json = serialize_markdown_doc(markdown)?;
+    tools
+        .note
+        .create_suggestion_async(
+            author,
+            &NoteSuggestionCreateInput {
+                id: current.body_note_id,
+                path: "structure/doc.json".to_owned(),
+                base_rev: existing_note.seq,
+                base_hash: None,
+                change: SuggestionChange {
+                    content: Some(proposed_json),
+                    patch: None,
+                    target: None,
+                    delete: None,
+                    summary: Some("Proposed update to issue body".to_owned()),
+                },
+                cursor_start: None,
+                cursor_end: None,
+                start_offset: None,
+                end_offset: None,
+            },
+        )
+        .await
+        .map_err(|e| format_api_error(&e))?;
+    Ok(true)
+}
+
+pub(super) async fn resolve_entity_ref(tools: &ToolRegistry, kind: EntityKind, raw_id: &str) -> Result<EntityRef, String> {
+    let trimmed = raw_id.trim();
+    if trimmed.is_empty() {
+        return Err("entityId must not be empty".to_owned());
+    }
+    let resolved = if kind == EntityKind::Issue {
+        match tools.issue(trimmed).await {
+            Ok(issue) => issue.id,
+            Err(_) => issue_ref(trimmed),
+        }
+    } else {
+        trimmed.to_owned()
+    };
+    Ok(EntityRef::from_parts(kind, resolved))
+}
+
+pub(super) fn parse_relation_kind(raw: &str) -> Result<RelationKind, String> {
+    let clean = raw.trim().to_ascii_lowercase().replace('-', "_");
+    reject_hard_blocker_relation_name(&clean).map_err(|e| e.to_string())?;
+    serde_json::from_value::<RelationKind>(serde_json::Value::String(clean)).map_err(|_| format!("unsupported relation kind `{}`", raw.trim()))
+}
+
+pub(super) async fn list_entity_links(tools: &ToolRegistry, mut req: EntityLinkListRequest) -> Result<EntityLinkListResult, String> {
+    let resolved = resolve_entity_ref(tools, req.entity_kind, &req.entity_id).await?;
+    req.entity_id = resolved.id().to_owned();
+    tools.ctx.service.link.list_for_entity(&req).await.map_err(|e| e.to_string())
+}
+
+pub(super) async fn upsert_entity_link(tools: &ToolRegistry, args: EntityLinkCreateArgs, created_by: &str) -> Result<EntityLink, String> {
+    let rel = parse_relation_kind(&args.kind)?;
+    let source = resolve_entity_ref(tools, args.source_kind, &args.source_id).await?;
+    let target = resolve_entity_ref(tools, args.target_kind, &args.target_id).await?;
+    let canon = CanonicalLink::from_wire(source, rel, target, LinkOrigin::Agent, Some(args.reason), created_by, tools.ctx.now()).map_err(|e| e.to_string())?;
+    let link = tools.ctx.service.link.upsert(&canon).await.map_err(|e| e.to_string())?;
+    tools.ctx.mark_dirty(SliceMask::BOARD | SliceMask::COLLAB);
+    Ok(link)
+}
+
+pub(super) async fn delete_entity_link(
+    tools: &ToolRegistry,
+    source_kind: EntityKind,
+    source_id: &str,
+    kind: RelationKind,
+    target_kind: EntityKind,
+    target_id: &str,
+) -> Result<(), String> {
+    let source = resolve_entity_ref(tools, source_kind, source_id).await?;
+    let target = resolve_entity_ref(tools, target_kind, target_id).await?;
+    tools.ctx.service.link.delete(&source, kind, &target).await.map_err(|e| e.to_string())?;
+    tools.ctx.mark_dirty(SliceMask::BOARD | SliceMask::COLLAB);
+    Ok(())
+}
+
+pub(super) async fn post_note_card(tools: &ToolRegistry, maker: &Maker, channel: &str, event_key: &str, note: &Note, body_note: &str, send_key: String) {
+    let say = NoteManager::say_for_note_event(event_key, &note.title, body_note);
+    let card = NoteCard {
+        id: note.id.clone(),
+        title: note.title.clone(),
+        note_type: note.note_type,
+        version: note.version.max(1),
+        note: body_note.to_owned(),
+    };
+    let _ = tools.chat.post_card_async(&maker.from, channel, &say, card, maker.run.clone(), send_key).await;
+}
+
+pub(super) async fn create_note_with_card(tools: &ToolRegistry, maker: &Maker, req: &NoteRequest) -> Result<Note, ApiError> {
+    let created = tools.note.create_async(maker, req).await?;
+    if req.announce != Some(false)
+        && let Some(ch) = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    {
+        post_note_card(
+            tools,
+            maker,
+            ch,
+            "server.note.created",
+            &created,
+            req.note.as_deref().unwrap_or(""),
+            format!("note:{}:v1", created.id),
+        )
+        .await;
+    }
+    Ok(created)
+}
+
+pub(super) async fn write_note_files(
+    tools: &ToolRegistry,
+    maker: &Maker,
+    meta: &CommitMeta,
+    req: &NoteFileWriteRequest,
+) -> Result<NoteFileWriteResult, ApiError> {
+    let written = tools.note.write_files_with_meta_async(maker, req, meta).await?;
+    if req.announce == Some(true)
+        && let Ok(note) = tools.note.get_async(&req.id).await
+        && let Ok(channels) = tools.ctx.service.link.linked_channel_ids_for_note(&note.id).await
+        && let Some(ch) = channels.first().map(String::as_str)
+    {
+        post_note_card(
+            tools,
+            maker,
+            ch,
+            "server.note.revised",
+            &note,
+            req.summary.as_deref().unwrap_or(""),
+            format!("note:{}:seq{}", note.id, written.seq),
+        )
+        .await;
+    }
+    Ok(written)
+}
+
+pub(super) async fn list_notes(
+    tools: &ToolRegistry,
+    channel: Option<String>,
+    issue: Option<String>,
+    note_type: Option<NoteType>,
+    parent_id: Option<String>,
+) -> Result<Vec<Note>, ApiError> {
+    let channel = match non_empty_trimmed(channel) {
+        Some(ch) => Some(tools.chat.place_of_async(&crate::channel::local_user_id(), &ch).await?),
+        None => None,
+    };
+    tools
+        .note
+        .list_async(&NoteListRequest {
+            channel,
+            issue,
+            note_type,
+            parent_id: non_empty_trimmed(parent_id),
+        })
+        .await
+}
+
+pub(super) async fn create_base_with_links(
+    tools: &ToolRegistry,
+    maker: &Maker,
+    mut req: BaseCreateRequest,
+    resolved_issue: Option<String>,
+) -> Result<BaseCreateResult, ApiError> {
+    req.channel = match non_empty_trimmed(req.channel.take()) {
+        Some(ch) => Some(tools.chat.place_of_async(&maker.from, &ch).await?),
+        None => None,
+    };
+    req.issue = resolved_issue;
+    req.parent_id = non_empty_trimmed(req.parent_id);
+    tools.note.base_create_async(maker, &req).await
+}
+
+pub(super) async fn run_base_agent_column(tools: &ToolRegistry, maker: &Maker, req: &BaseRunAgentColumnRequest) -> Result<BaseRunAgentColumnResult, ApiError> {
+    let plan = tools.note.prepare_base_agent_column_async(req).await?;
+    let mut outcomes = Vec::with_capacity(plan.tasks.len());
+    for task in &plan.tasks {
+        let mut outcome = ExecutedAgentCellOutcome {
+            row_id: task.row_id.clone(),
+            column_id: plan.column_id.clone(),
+            target_column_id: task.target_column_id.clone(),
+            status: "done".to_owned(),
+            summary: format!("Prepared task: {}", task.row_title),
+            session_id: None,
+            spawned_issue_id: None,
+        };
+        if let Some(repo) = &task.spawn_issue_repo {
+            match tools
+                .issue
+                .create_async(NewIssue {
+                    title: task.row_title.clone(),
+                    description: task.rendered_prompt.clone(),
+                    repo: Some(PathBuf::from(repo)),
+                    agent: task.agent_id.clone().unwrap_or_default(),
+                    ..Default::default()
+                })
+                .await
+            {
+                Ok(issue) => {
+                    outcome.status = "spawned".to_owned();
+                    outcome.summary = format!("Spawned issue #{}", issue.number);
+                    outcome.spawned_issue_id = Some(issue.id);
+                }
+                Err(err) => {
+                    outcome.status = "error".to_owned();
+                    outcome.summary = err.to_string();
+                }
+            }
+        }
+        outcomes.push(outcome);
+    }
+    tools.note.apply_base_agent_column_outcomes_async(maker, &plan, &outcomes).await
+}
+
+pub(super) async fn set_note_cover(tools: &ToolRegistry, req: &NoteCoverSetRequest) -> Result<Option<NoteCover>, ApiError> {
+    tools.note.set_cover_async(req).await
+}
+
+pub(super) async fn import_note_asset(
+    tools: &ToolRegistry,
+    mut req: NoteAssetImportRequest,
+    default_origin: impl FnOnce() -> String,
+) -> Result<NoteAssetImportResult, ApiError> {
+    req.origin = Some(non_empty_trimmed(req.origin.take()).unwrap_or_else(default_origin));
+    tools.note.import_asset_async(&req).await
+}
