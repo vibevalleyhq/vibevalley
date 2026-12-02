@@ -274,7 +274,7 @@ impl NoteManager {
     /// Saves, repositions, or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture).
     pub async fn set_cover_async(&self, req: &NoteCoverSetRequest) -> Result<Option<NoteCover>, ApiError> {
         let cover = self
-            .commit_note_tx(&req.id, true, |ctx| async move {
+            .commit_note_tx(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
                 let mutation = self.storage.mutate_cover_async(&ctx.row.id, ty, &ctx.row.title, ctx.row.seq, req).await?;
                 if !mutation.touched_directory {
@@ -302,7 +302,7 @@ impl NoteManager {
                     }),
                     at: ctx.at,
                 };
-                Ok(NoteTxAction::Commit(
+                Ok(NoteTxAction::commit(
                     NoteTxCommit::with_commit(ctx.doc, fresh_disk, meta)
                         .written(mutation.written_files)
                         .deleted(mutation.deleted_files),
@@ -775,7 +775,7 @@ impl NoteManager {
         }
 
         let outcome = self
-            .commit_note_tx(&req.id, false, |ctx| async move {
+            .commit_note_tx_inner(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
                 let human_touched = self.human_touched_paths_async(&ctx.row.id).await?;
                 let is_agent = !is_user_actor(&maker.by) && !req.origin.as_deref().is_some_and(is_user_actor);
@@ -879,7 +879,7 @@ impl NoteManager {
                     None
                 };
 
-                Ok(NoteTxAction::Commit(
+                Ok(NoteTxAction::commit(
                     NoteTxCommit::with_commit(ctx.doc, fresh_disk, effective_meta)
                         .title(new_title)
                         .human_touched(record_human_touched)
@@ -906,7 +906,7 @@ impl NoteManager {
         let path = req.path.trim().to_string();
 
         let outcome = self
-            .commit_note_tx(&req.id, true, |ctx| async move {
+            .commit_note_tx(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
                 if path == "structure/base.json" {
                     self.settle_acceptance_file_async(maker, &ctx.row.id, ty, &ctx.disk_files, None).await?;
@@ -921,7 +921,7 @@ impl NoteManager {
                 }
                 let fresh_disk = self.storage.read_all_raw_async(&ctx.row.id, None).await?;
 
-                Ok(NoteTxAction::<_, std::convert::Infallible>::Commit(
+                Ok(NoteTxAction::<_, std::convert::Infallible>::commit(
                     NoteTxCommit::with_commit(ctx.doc, fresh_disk, effective_meta).deleted(vec![path.clone()]),
                     (ctx.row.id, path),
                 ))

@@ -94,7 +94,7 @@ impl NoteManager {
         summary: &str,
     ) -> Result<(), ApiError> {
         let outcome = self
-            .commit_note_tx(note_id, false, |mut ctx| async move {
+            .commit_note_tx_inner(note_id, |mut ctx| async move {
                 let ty = ctx.row.note_type;
                 let before = ctx
                     .disk_files
@@ -129,7 +129,7 @@ impl NoteManager {
 
                 ctx.disk_files.insert("structure/base.json".to_owned(), encoded.into_bytes());
 
-                Ok(NoteTxAction::<(), ()>::Commit(
+                Ok(NoteTxAction::<(), ()>::commit(
                     NoteTxCommit::with_commit(ctx.doc, ctx.disk_files, meta)
                         .written(written_metas)
                         .human_touched(record_human_touched),
@@ -137,7 +137,8 @@ impl NoteManager {
                 ))
             })
             .await?;
-        Ok(outcome.into_value())
+        outcome.into_value();
+        Ok(())
     }
 
     async fn validate_sheet_row_server_async(

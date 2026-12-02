@@ -111,8 +111,14 @@ pub(super) struct CommittedEdit {
 
 /// Decision returned by a `commit_note_tx` mutation closure.
 pub(super) enum NoteTxAction<C, S = C> {
-    Commit(NoteTxCommit, C),
+    Commit(Box<NoteTxCommit>, C),
     Skip(S),
+}
+
+impl<C, S> NoteTxAction<C, S> {
+    pub(super) fn commit(commit: NoteTxCommit, value: C) -> Self {
+        Self::Commit(Box::new(commit), value)
+    }
 }
 
 /// Result of `NoteManager::commit_note_tx`.
@@ -145,15 +151,22 @@ pub(super) fn apply_origin_override(meta: &mut CommitMeta, raw_origin: Option<&s
 }
 
 impl NoteManager {
-    /// Runs a per-note locked mutation and, when requested, commits Loro + links/preview/acceptance + DB + event atomically.
-    pub(super) async fn commit_note_tx<C, S, F, Fut>(&self, note_id: &str, flush_pending: bool, mutate: F) -> Result<NoteTxOutcome<C, S>, ApiError>
+    /// Flushes pending debounced writes, then runs a per-note locked mutation and commits Loro + links/preview/acceptance + DB + event atomically.
+    pub(super) async fn commit_note_tx<C, S, F, Fut>(&self, note_id: &str, mutate: F) -> Result<NoteTxOutcome<C, S>, ApiError>
     where
         F: FnOnce(NoteTxContext) -> Fut,
         Fut: Future<Output = Result<NoteTxAction<C, S>, ApiError>>,
     {
-        if flush_pending {
-            self.flush_pending_writes_async(note_id).await;
-        }
+        self.flush_pending_writes_async(note_id).await;
+        self.commit_note_tx_inner(note_id, mutate).await
+    }
+
+    /// Runs a per-note locked mutation without flushing pending writes (used when already inside a flush or without pending-write flushing).
+    pub(super) async fn commit_note_tx_inner<C, S, F, Fut>(&self, note_id: &str, mutate: F) -> Result<NoteTxOutcome<C, S>, ApiError>
+    where
+        F: FnOnce(NoteTxContext) -> Fut,
+        Fut: Future<Output = Result<NoteTxAction<C, S>, ApiError>>,
+    {
         let _guard = self.note_lock(note_id).await;
         let row = self.row_async(note_id).await?;
         let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
@@ -169,7 +182,7 @@ impl NoteManager {
         match mutate(ctx).await? {
             NoteTxAction::Skip(value) => Ok(NoteTxOutcome::Skipped(value)),
             NoteTxAction::Commit(commit, value) => {
-                let edited = self.finalize_note_commit(&row, commit).await?;
+                let edited = self.finalize_note_commit(&row, *commit).await?;
                 Ok(NoteTxOutcome::Committed(edited, value))
             }
         }

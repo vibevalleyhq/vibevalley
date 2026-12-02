@@ -68,7 +68,7 @@ impl NoteManager {
     /// Applies incremental [`DocMutationOp`] operations to a `doc` note cleanly via Loro CRDT.
     pub async fn doc_apply_ops_async(&self, maker: &Maker, req: &NoteDocApplyOpsRequest) -> Result<DocView, ApiError> {
         let outcome = self
-            .commit_note_tx(&req.id, true, |mut ctx| async move {
+            .commit_note_tx(&req.id, |mut ctx| async move {
                 let ty = ctx.row.note_type;
                 if ty != NoteType::Doc {
                     return Err(refused(format!("note `{}` is `{}`, expected `doc`", ctx.row.id, ty.as_str())));
@@ -122,7 +122,7 @@ impl NoteManager {
                 ctx.disk_files.insert("structure/doc.json".to_owned(), encoded.into_bytes());
                 let view = project_doc_view(&ctx.row.id, &ctx.row.title, &ctx.disk_files);
 
-                Ok(NoteTxAction::Commit(
+                Ok(NoteTxAction::commit(
                     NoteTxCommit::with_commit(ctx.doc, ctx.disk_files, meta)
                         .written(written_metas)
                         .human_touched(record_human_touched),

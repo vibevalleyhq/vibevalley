@@ -577,7 +577,7 @@ impl NoteManager {
 
     pub async fn accept_suggestion_async(&self, resolver: &str, req: &NoteSuggestionAcceptInput) -> Result<Suggestion, ApiError> {
         let note_id = self
-            .commit_note_tx(&req.id, true, |ctx| async move {
+            .commit_note_tx(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
                 let stored = self
                     .host
@@ -702,7 +702,7 @@ impl NoteManager {
                 }
 
                 let fresh_disk = self.storage.read_all_raw_async(&ctx.row.id, None).await?;
-                Ok(NoteTxAction::<String, String>::Commit(
+                Ok(NoteTxAction::<String, String>::commit(
                     NoteTxCommit::with_commit(ctx.doc, fresh_disk, meta)
                         .written(changed_files_meta)
                         .deleted(deleted_paths)
@@ -847,7 +847,7 @@ impl NoteManager {
     pub async fn history_restore_async(&self, maker: &Maker, req: &NoteHistoryRestoreRequest) -> Result<Wire, ApiError> {
         let target = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
         let note_id = self
-            .commit_note_tx(&req.id, true, |ctx| async move {
+            .commit_note_tx(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
                 let meta = commit_meta_for_maker(maker, req.note.clone().or_else(|| Some("Restore snapshot".into())), ctx.at);
                 let new_frontiers = ctx.doc.restore_to(&target, &meta).internal_ctx("collab restore")?;
@@ -878,7 +878,7 @@ impl NoteManager {
                 )?;
 
                 let (files_meta, deleted_paths) = self.storage.materialize_directory_async(&ctx.row.id, ty, &new_title, &restored_files).await?;
-                Ok(NoteTxAction::<String, String>::Commit(
+                Ok(NoteTxAction::<String, String>::commit(
                     NoteTxCommit::already_committed(ctx.doc, restored_files, encode_frontiers(&new_frontiers), meta.author, meta.origin, ctx.at)
                         .title((new_title != ctx.row.title).then_some(new_title))
                         .written(files_meta)
@@ -975,7 +975,7 @@ impl NoteManager {
 
     pub async fn history_undo_origin_async(&self, maker: &Maker, req: &NoteHistoryUndoOriginRequest) -> Result<Wire, ApiError> {
         let note_id = self
-            .commit_note_tx(&req.id, true, |ctx| async move {
+            .commit_note_tx(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
                 let undo_meta = CommitMeta::undo(&maker.by, &req.origin, Some(format!("Undo {}", req.origin)), ctx.at);
                 let reverted = ctx.doc.selective_undo_origin(&req.origin, &undo_meta).internal_ctx("collab undo origin")?;
@@ -1000,7 +1000,7 @@ impl NoteManager {
                     .await?;
                 let frontiers_b64 = encode_frontiers(&ctx.doc.frontiers());
 
-                Ok(NoteTxAction::Commit(
+                Ok(NoteTxAction::commit(
                     NoteTxCommit::already_committed(ctx.doc, updated_files, frontiers_b64, undo_meta.author, undo_meta.origin, ctx.at)
                         .written(files_meta)
                         .deleted(deleted_paths),
@@ -1062,7 +1062,7 @@ impl NoteManager {
         };
 
         let outcome = self
-            .commit_note_tx(&req.id, true, |ctx| async move {
+            .commit_note_tx(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
                 let imported_new_ops = ctx
                     .doc
@@ -1118,7 +1118,7 @@ impl NoteManager {
                         .filter(|s| !s.is_empty())
                         .unwrap_or_else(|| maker.by.clone());
 
-                    return Ok(NoteTxAction::Commit(
+                    return Ok(NoteTxAction::commit(
                         NoteTxCommit::already_committed(ctx.doc, merged_files, frontiers_b64, effective_actor, effective_origin, ctx.at)
                             .written(changed_metas)
                             .deleted(materialized_deleted),
