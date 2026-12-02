@@ -652,7 +652,7 @@ impl IssueChat {
             text = format!("{text}\n\n{}", wake_input(&earlier_lines));
         }
         let from_user = c.row.sender_kind == "user";
-        let tell_res = self.board.tell_message_from_async(issue_id, &text, &delivery.message_id, from_user).await;
+        let tell_res = self.board.tell_thread_message_async(issue_id, &text, &delivery.message_id, from_user).await;
         match tell_res {
             Ok(()) => {
                 if let Err(err) = self.channel.settle_delivery_async(delivery.id, true).await {
@@ -723,7 +723,7 @@ impl IssueChat {
             return;
         }
         let body = wake_input(&lines);
-        let tell_res = self.board.tell_message_from_async(issue_id, &body, &delivery.message_id, from_user).await;
+        let tell_res = self.board.tell_thread_message_async(issue_id, &body, &delivery.message_id, from_user).await;
         match tell_res {
             Ok(()) => {
                 for (did, _) in &settled_ids {
@@ -887,6 +887,41 @@ mod tests {
             "timed-out waiter must be cleaned up from delivery_waiters"
         );
         tokio::time::resume();
+
+        ic.close_async().await;
+        board.close_async().await;
+        let _ = ctx.shutdown(Duration::from_secs(1)).await;
+    }
+
+    #[tokio::test]
+    async fn regression_issue_comment_does_not_duplicate_in_thread_without_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, board, channel, ic) = test_issue_chat_async(dir.path()).await;
+
+        let issue = board
+            .create_async(crate::issue::NewIssue {
+                title: "Duplicate comment check".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let thread = channel.issue_thread_async(&issue.id, &issue.title, None).await.unwrap();
+        let (msg, _) = channel
+            .say_async(Saying {
+                text: "Only once please".into(),
+                channel: Some(thread.clone()),
+                ..Saying::default()
+            })
+            .await
+            .unwrap();
+
+        let pending = channel.pending_deliveries_all_async().await.unwrap();
+        let delivery = pending.into_iter().find(|d| d.message_id == msg.id).expect("issue delivery queued");
+        ic.deliver_issue_async(&issue.id, delivery, None).await;
+
+        let messages = channel.issue_messages_async(&issue.id).await.unwrap();
+        let matching: Vec<_> = messages.iter().filter(|m| m.text == "Only once please").collect();
+        assert_eq!(matching.len(), 1, "comment must appear exactly once, got {}", matching.len());
 
         ic.close_async().await;
         board.close_async().await;

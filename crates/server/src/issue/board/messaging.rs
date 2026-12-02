@@ -82,12 +82,22 @@ impl Board {
     }
 
     pub async fn tell_message_async(&self, reference: &str, words: &str, key: &str) -> Result<()> {
-        self.tell_message_from_async(reference, words, key, false).await
+        self.tell_message_inner_async(reference, words, key, false, false).await
     }
 
-    /// Delivers a thread message to an issue; only `from_user == true` clears
-    /// an active human pause (`ExplicitUserResume`).
+    /// Delivers a message that is NOT yet persisted in the issue thread (e.g. external PR/CI webhook);
+    /// when no session exists yet, records it via `record_pre_hire_words_async`.
     pub async fn tell_message_from_async(&self, reference: &str, words: &str, key: &str, from_user: bool) -> Result<()> {
+        self.tell_message_inner_async(reference, words, key, from_user, false).await
+    }
+
+    /// Delivers a message that already lives in the issue's thread channel (`channel_message`),
+    /// so it must never be re-appended via `record_pre_hire_words_async` when no session exists yet.
+    pub async fn tell_thread_message_async(&self, reference: &str, words: &str, key: &str, from_user: bool) -> Result<()> {
+        self.tell_message_inner_async(reference, words, key, from_user, true).await
+    }
+
+    async fn tell_message_inner_async(&self, reference: &str, words: &str, key: &str, from_user: bool, already_in_thread: bool) -> Result<()> {
         if key.trim().is_empty() || words.trim().is_empty() {
             return Err(BoardError::WordsRequired);
         }
@@ -150,7 +160,9 @@ impl Board {
             }
             return self.dispatch_replies_for_issue_async(&issue).await;
         }
-        self.record_pre_hire_words_async(&issue, words, Some(key)).await?;
+        if !already_in_thread {
+            self.record_pre_hire_words_async(&issue, words, Some(key)).await?;
+        }
         if matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {
             return Ok(());
         }
