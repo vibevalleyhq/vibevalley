@@ -552,7 +552,16 @@ export type IssueConversationGetInput = { id: string, };
 
 export type IssueGithubListInput = { id: string, };
 
-export type IssueCommentCreateInput = { id: string, text: string, sendKey?: string, };
+/**
+ * A standalone comment owned directly by an [`Issue`] (independent of `channel`).
+ */
+export type IssueComment = { id: string, issueId: IssueId, author: ActorRef, body: string, attachments: Array<Attachment>, sendKey?: string, createdAt: number, updatedAt?: number, };
+
+export type IssueCommentListInput = { id: string, limit?: number, before?: number, };
+
+export type IssueCommentCreateInput = { id: string, text: string, sendKey?: string, attachments?: Array<string>, };
+
+export type IssueCommentDeleteInput = { id: string, commentId: string, };
 
 export type IssueDiffGetInput = { id: string, sinceTree?: string, };
 

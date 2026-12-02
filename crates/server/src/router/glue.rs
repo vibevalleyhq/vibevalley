@@ -120,6 +120,21 @@ pub(crate) async fn issue_split(c: &AppCore, req: &vibevalley_protocol::IssueSpl
     Ok(split)
 }
 
+pub(crate) async fn issue_comment_create(
+    c: &AppCore,
+    caller: Caller,
+    req: &vibevalley_protocol::IssueCommentCreateInput,
+) -> Result<vibevalley_protocol::Applied, ApiError> {
+    let _ = c.board.create_comment(caller, req).await?;
+    if req.text.trim().is_empty() {
+        return Ok(vibevalley_protocol::Applied { seq: c.board.seq() });
+    }
+    c.orchestration
+        .issue_chat
+        .comment_endpoint_async(&req.id, &req.text, req.send_key.as_deref())
+        .await
+}
+
 pub(crate) async fn channel_send(c: &AppCore, body: SayRequest) -> Result<(), ApiError> {
     let picked_agent = body.agent.as_deref().and_then(|a| c.agent.profile.agent(a)).map(|p| p.id);
     let g = c.game.clone();
@@ -254,5 +269,142 @@ impl Router {
     }
     pub(crate) fn close_subscriptions(&self) {
         self.gw.subs.close_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use vibevalley_protocol::{ActorRef, Caller, IssueCommentCreateInput, IssueCommentDeleteInput, IssueCommentListInput, IssueRequest, ops};
+
+    use crate::app::{Config, TestOverrides, create_app_with_overrides};
+
+    #[tokio::test]
+    async fn router_issue_comment_list_create_delete_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut registry = vibevalley_oar::Registry::new();
+        registry.register(Arc::new(vibevalley_oar::scripted::ScriptedRuntime::demo()));
+        let app = create_app_with_overrides(Config::for_test(dir.path()), TestOverrides::new().with_registry(Arc::new(registry)))
+            .await
+            .unwrap();
+        let router = app.router();
+
+        let created = router
+            .invoke_as_async::<ops::IssueCreate>(
+                Caller::User,
+                IssueRequest {
+                    title: "Router comment CRUD".into(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        // Empty list works directly on the issue without opening any hidden thread channel.
+        let initial = router
+            .invoke_as_async::<ops::IssueCommentList>(
+                Caller::User,
+                IssueCommentListInput {
+                    id: created.id.clone(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(initial.is_empty());
+        assert!(
+            app.test_internals().channel.issue_thread_id(&created.id).is_none(),
+            "issue.comment.list must not create a hidden issue thread channel"
+        );
+
+        // Standalone board comment creation + router list/delete work with zero hidden thread channel.
+        let standalone = app
+            .test_internals()
+            .board
+            .create_comment(
+                Caller::User,
+                &IssueCommentCreateInput {
+                    id: created.id.clone(),
+                    text: "direct standalone comment".into(),
+                    send_key: Some("router-standalone-1".into()),
+                    attachments: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(
+            app.test_internals().channel.issue_thread_id(&created.id).is_none(),
+            "Board::create_comment must not create a hidden issue thread channel"
+        );
+
+        let listed_standalone = router
+            .invoke_as_async::<ops::IssueCommentList>(
+                Caller::User,
+                IssueCommentListInput {
+                    id: created.id.clone(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed_standalone.len(), 1);
+        assert_eq!(listed_standalone[0].id, standalone.id);
+        assert_eq!(listed_standalone[0].author, ActorRef::self_user());
+        assert_eq!(listed_standalone[0].body, "direct standalone comment");
+
+        // `issue.comment.create` RPC persists to standalone `issue_comment` and is returned by `issue.comment.list`.
+        let applied = router
+            .invoke_as_async::<ops::IssueCommentCreate>(
+                Caller::User,
+                IssueCommentCreateInput {
+                    id: created.id.clone(),
+                    text: "rpc comment".into(),
+                    send_key: Some("router-rpc-1".into()),
+                    attachments: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(applied.seq > 0);
+
+        let listed_after_rpc = router
+            .invoke_as_async::<ops::IssueCommentList>(
+                Caller::User,
+                IssueCommentListInput {
+                    id: created.id.clone(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed_after_rpc.len(), 2);
+        assert_eq!(listed_after_rpc[1].body, "rpc comment");
+
+        // `issue.comment.delete` removes the target comment directly from `issue_comment`.
+        router
+            .invoke_as_async::<ops::IssueCommentDelete>(
+                Caller::User,
+                IssueCommentDeleteInput {
+                    id: created.id.clone(),
+                    comment_id: standalone.id.clone(),
+                },
+            )
+            .await
+            .unwrap();
+        let remaining = router
+            .invoke_as_async::<ops::IssueCommentList>(
+                Caller::User,
+                IssueCommentListInput {
+                    id: created.id.clone(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].body, "rpc comment");
+
+        app.close().await;
     }
 }

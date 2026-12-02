@@ -27,6 +27,7 @@ pub mod m20261202_100002_add_session_run_pgid;
 pub mod m20261202_100003_queue_leases;
 pub mod m20261202_100004_add_issue_cron_revision;
 pub mod m20261202_100005_remote_device_expires_at;
+pub mod m20261203_100001_create_issue_comment;
 
 use sea_orm_migration::prelude::*;
 
@@ -63,6 +64,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261202_100003_queue_leases::Migration),
             Box::new(m20261202_100004_add_issue_cron_revision::Migration),
             Box::new(m20261202_100005_remote_device_expires_at::Migration),
+            Box::new(m20261203_100001_create_issue_comment::Migration),
         ]
     }
 }

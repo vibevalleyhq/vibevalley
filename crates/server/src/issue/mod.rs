@@ -8,6 +8,7 @@ mod acceptance;
 mod actions;
 pub mod board;
 mod body;
+mod comment;
 pub mod edit;
 pub mod execution_port;
 pub mod family;

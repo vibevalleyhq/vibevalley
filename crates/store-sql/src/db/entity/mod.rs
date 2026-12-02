@@ -12,6 +12,7 @@ pub mod connector_outbox;
 pub mod cron;
 pub mod entity_link;
 pub mod issue;
+pub mod issue_comment;
 pub mod media_input;
 pub mod media_input_pin;
 pub mod media_job;
@@ -48,6 +49,7 @@ pub enum SchemaTable {
     Cron,
     EntityLink,
     Issue,
+    IssueComment,
     MediaInput,
     MediaInputPin,
     MediaJob,
@@ -82,6 +84,7 @@ impl SchemaTable {
         Self::Cron,
         Self::EntityLink,
         Self::Issue,
+        Self::IssueComment,
         Self::MediaInput,
         Self::MediaInputPin,
         Self::MediaJob,
@@ -116,6 +119,7 @@ impl SchemaTable {
             Self::Cron => "cron",
             Self::EntityLink => "entity_link",
             Self::Issue => "issue",
+            Self::IssueComment => "issue_comment",
             Self::MediaInput => "media_input",
             Self::MediaInputPin => "media_input_pin",
             Self::MediaJob => "media_job",

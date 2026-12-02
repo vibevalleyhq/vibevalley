@@ -287,6 +287,7 @@ impl Board {
             self.execution.dismiss_session(&r.session, None).await?;
         }
         let _ = self.ctx.service.link.delete_for_entity(vibevalley_protocol::EntityKind::Issue, &issue.id).await;
+        let _ = self.ctx.service.issue.delete_comments_for_issue(&issue.id).await;
         self.state.remove_issue_async(&issue.id).await?;
         if let Some(acceptance) = &issue.acceptance_note_id {
             self.cleanup_acceptance_note_async(acceptance).await;

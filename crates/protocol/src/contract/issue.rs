@@ -1382,6 +1382,36 @@ pub struct IssueGithubListInput {
     pub id: String,
 }
 
+/// A standalone comment owned directly by an [`Issue`] (independent of `channel`).
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueComment {
+    pub id: String,
+    #[cfg_attr(feature = "ts-gen", ts(as = "crate::typescript::IssueId"))]
+    pub issue_id: IssueId,
+    pub author: ActorRef,
+    pub body: String,
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
+    pub send_key: Option<String>,
+    pub created_at: i64,
+    pub updated_at: Option<i64>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueCommentListInput {
+    pub id: String,
+    pub limit: Option<JsNumber>,
+    pub before: Option<i64>,
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-gen", derive(TS))]
@@ -1391,6 +1421,17 @@ pub struct IssueCommentCreateInput {
     pub id: String,
     pub text: String,
     pub send_key: Option<String>,
+    pub attachments: Option<Vec<String>>,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-gen", derive(TS))]
+#[cfg_attr(feature = "ts-gen", ts(optional_fields))]
+#[serde(rename_all = "camelCase")]
+pub struct IssueCommentDeleteInput {
+    pub id: String,
+    pub comment_id: String,
 }
 
 #[skip_serializing_none]
@@ -1880,7 +1921,10 @@ crate::typescript::module! {
     IssueWatch,
     IssueConversationGetInput,
     IssueGithubListInput,
+    IssueComment,
+    IssueCommentListInput,
     IssueCommentCreateInput,
+    IssueCommentDeleteInput,
     IssueDiffGetInput,
     IssueReviewInput,
     IssueSplitInput,

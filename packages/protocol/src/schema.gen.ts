@@ -3655,11 +3655,31 @@ export const IssueConversationGetInput = z.object({
 export const IssueGithubListInput = z.object({
   id: z.string(),
 }) satisfies Codec<T.IssueGithubListInput>;
+export const IssueComment = z.object({
+  id: z.string(),
+  issueId: IssueId,
+  author: ActorRef,
+  body: z.string(),
+  attachments: z.array(Attachment),
+  sendKey: z.exactOptional(z.string()),
+  createdAt: z.number(),
+  updatedAt: z.exactOptional(z.number()),
+}) satisfies Codec<T.IssueComment>;
+export const IssueCommentListInput = z.object({
+  id: z.string(),
+  limit: z.exactOptional(z.number()),
+  before: z.exactOptional(z.number()),
+}) satisfies Codec<T.IssueCommentListInput>;
 export const IssueCommentCreateInput = z.object({
   id: z.string(),
   text: z.string(),
   sendKey: z.exactOptional(z.string()),
+  attachments: z.exactOptional(z.array(z.string())),
 }) satisfies Codec<T.IssueCommentCreateInput>;
+export const IssueCommentDeleteInput = z.object({
+  id: z.string(),
+  commentId: z.string(),
+}) satisfies Codec<T.IssueCommentDeleteInput>;
 export const IssueDiffGetInput = z.object({
   id: z.string(),
   sinceTree: z.exactOptional(z.string()),

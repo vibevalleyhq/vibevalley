@@ -12,15 +12,15 @@ use sea_orm::{
 use vibevalley_note::doc::{DOC_SCHEMA_VERSION, DocDocument, markdown_to_blocks, serialize_doc_document};
 use vibevalley_note::{extract_note_preview, summary_from_note_preview};
 use vibevalley_protocol::{
-    AcceptanceProgress, DeliveryEvidence, EntityKind, Issue, IssueRefining, JsNumber, NotePreview, NoteType, PublishPlatform, PullRequest, PullRequestState,
-    RelationKind,
+    AcceptanceProgress, ActorRef, Attachment, DeliveryEvidence, EntityKind, Issue, IssueComment, IssueRefining, JsNumber, NotePreview, NoteType,
+    PublishPlatform, PullRequest, PullRequestState, RelationKind,
 };
 
 use super::{batch_chunk_rows, with_write_tx};
 use crate::db::column::DbJson;
 use crate::db::entity::issue::{StoredAutoReview, StoredDeliveryEvidence};
 pub use crate::db::entity::pull::KnownPullEvent;
-use crate::db::entity::{issue, note, pull};
+use crate::db::entity::{issue, issue_comment, note, pull};
 use crate::db::enums::{DbNoteType, DbPullRequestState};
 use crate::db::{Database, DbError, DbResult, Tx};
 
@@ -52,6 +52,30 @@ pub struct UpsertPullInput {
     pub state: PullRequestState,
     pub issue_id: Option<String>,
     pub at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewIssueComment {
+    pub id: String,
+    pub issue_id: String,
+    pub author: ActorRef,
+    pub body: String,
+    pub attachments: Vec<Attachment>,
+    pub send_key: Option<String>,
+    pub created_at: i64,
+}
+
+fn read_issue_comment(r: issue_comment::Model) -> IssueComment {
+    IssueComment {
+        id: r.id,
+        issue_id: r.issue_id,
+        author: r.author.into_inner(),
+        body: r.body,
+        attachments: r.attachments.into_inner(),
+        send_key: r.send_key,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+    }
 }
 
 fn merge_auto_review_refining(existing: Option<StoredAutoReview>, refining: Option<&IssueRefining>) -> Option<DbJson<StoredAutoReview>> {
@@ -962,6 +986,111 @@ async fn list_board_window_impl(conn: &impl ConnectionTrait, keep_closed: usize,
     Ok(out)
 }
 
+impl IssueService {
+    /// Lists standalone comments for `issue_id` ordered oldest-first by `(created_at, id)`.
+    /// When `before` is provided, returns comments strictly older than `before`; when `limit`
+    /// is provided, returns the most recent `limit` matching comments in ascending order.
+    pub async fn list_comments(&self, issue_id: &str, limit: Option<u64>, before: Option<i64>) -> DbResult<Vec<IssueComment>> {
+        let mut query = issue_comment::Entity::find().filter(issue_comment::Column::IssueId.eq(issue_id));
+        if let Some(before_ts) = before {
+            query = query.filter(issue_comment::Column::CreatedAt.lt(before_ts));
+        }
+        let rows = if let Some(limit) = limit {
+            let mut desc = query
+                .order_by_desc(issue_comment::Column::CreatedAt)
+                .order_by_desc(issue_comment::Column::Id)
+                .limit(limit)
+                .all(self.db.read_conn())
+                .await?;
+            desc.reverse();
+            desc
+        } else {
+            query
+                .order_by_asc(issue_comment::Column::CreatedAt)
+                .order_by_asc(issue_comment::Column::Id)
+                .all(self.db.read_conn())
+                .await?
+        };
+        Ok(rows.into_iter().map(read_issue_comment).collect())
+    }
+
+    /// Loads one standalone comment belonging to `issue_id`.
+    pub async fn get_comment(&self, issue_id: &str, comment_id: &str) -> DbResult<Option<IssueComment>> {
+        Ok(issue_comment::Entity::find_by_id(comment_id.to_owned())
+            .filter(issue_comment::Column::IssueId.eq(issue_id))
+            .one(self.db.read_conn())
+            .await?
+            .map(read_issue_comment))
+    }
+
+    /// Persists a standalone comment on `input.issue_id`, deduplicating on `(issue_id, send_key)`.
+    /// Returns `(comment, true)` when inserted or `(existing, false)` on idempotent replay.
+    pub async fn create_comment(&self, input: NewIssueComment) -> DbResult<(IssueComment, bool)> {
+        let send_key = input.send_key.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_owned);
+        with_write_tx(&self.db, async |tx| {
+            if let Some(ref key) = send_key
+                && let Some(existing) = issue_comment::Entity::find()
+                    .filter(issue_comment::Column::IssueId.eq(&input.issue_id))
+                    .filter(issue_comment::Column::SendKey.eq(key.as_str()))
+                    .one(tx)
+                    .await?
+            {
+                return Ok((read_issue_comment(existing), false));
+            }
+            let model = issue_comment::Model {
+                id: input.id,
+                issue_id: input.issue_id,
+                author: DbJson(input.author),
+                body: input.body,
+                attachments: DbJson(input.attachments),
+                send_key,
+                created_at: input.created_at,
+                updated_at: None,
+            };
+            let active = issue_comment::ActiveModel {
+                id: Set(model.id.clone()),
+                issue_id: Set(model.issue_id.clone()),
+                author: Set(model.author.clone()),
+                body: Set(model.body.clone()),
+                attachments: Set(model.attachments.clone()),
+                send_key: Set(model.send_key.clone()),
+                created_at: Set(model.created_at),
+                updated_at: Set(model.updated_at),
+            };
+            active.insert(tx).await?;
+            Ok((read_issue_comment(model), true))
+        })
+        .await
+    }
+
+    /// Deletes one standalone comment owned by `issue_id`. Returns `true` if a row was removed.
+    pub async fn delete_comment(&self, issue_id: &str, comment_id: &str) -> DbResult<bool> {
+        let res = issue_comment::Entity::delete_many()
+            .filter(issue_comment::Column::Id.eq(comment_id))
+            .filter(issue_comment::Column::IssueId.eq(issue_id))
+            .exec(self.db.write_conn())
+            .await?;
+        Ok(res.rows_affected > 0)
+    }
+
+    /// Deletes every standalone comment attached to `issue_id` (parent cascade cleanup).
+    pub async fn delete_comments_for_issue(&self, issue_id: &str) -> DbResult<u64> {
+        let res = issue_comment::Entity::delete_many()
+            .filter(issue_comment::Column::IssueId.eq(issue_id))
+            .exec(self.db.write_conn())
+            .await?;
+        Ok(res.rows_affected)
+    }
+
+    /// Counts standalone comments attached to `issue_id`.
+    pub async fn count_comments(&self, issue_id: &str) -> DbResult<u64> {
+        Ok(issue_comment::Entity::find()
+            .filter(issue_comment::Column::IssueId.eq(issue_id))
+            .count(self.db.read_conn())
+            .await?)
+    }
+}
+
 impl super::Service {
     /// Resolves the [`Issue`] owned by a worker, drafting, or readonly helper session.
     pub async fn issue_for_session(&self, session_id: &str) -> DbResult<Option<Issue>> {
@@ -1064,5 +1193,131 @@ impl super::Service {
             self.session.put(session, *departed).await?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::service::Service;
+
+    #[tokio::test]
+    async fn issue_comment_crud_idempotency_pagination_and_cascade() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = Service::open(dir.path()).await.unwrap();
+
+        let (c1, inserted1) = svc
+            .issue
+            .create_comment(NewIssueComment {
+                id: "ic_1".into(),
+                issue_id: "i1".into(),
+                author: ActorRef::self_user(),
+                body: "first comment".into(),
+                attachments: vec![],
+                send_key: Some("k1".into()),
+                created_at: 100,
+            })
+            .await
+            .unwrap();
+        assert!(inserted1);
+        assert_eq!(c1.id, "ic_1");
+        assert_eq!(c1.body, "first comment");
+
+        // Duplicate (issue_id, send_key) is idempotent and returns the existing comment.
+        let (dup, inserted_dup) = svc
+            .issue
+            .create_comment(NewIssueComment {
+                id: "ic_dup".into(),
+                issue_id: "i1".into(),
+                author: ActorRef::self_user(),
+                body: "ignored duplicate".into(),
+                attachments: vec![],
+                send_key: Some("k1".into()),
+                created_at: 150,
+            })
+            .await
+            .unwrap();
+        assert!(!inserted_dup);
+        assert_eq!(dup.id, "ic_1");
+        assert_eq!(dup.body, "first comment");
+
+        // Same send_key on a different issue is allowed; null send_key allows multiple rows.
+        let (_, inserted2) = svc
+            .issue
+            .create_comment(NewIssueComment {
+                id: "ic_2".into(),
+                issue_id: "i1".into(),
+                author: ActorRef::Agent { id: "coder".into() },
+                body: "second comment".into(),
+                attachments: vec![Attachment {
+                    id: "att_1".into(),
+                    name: "log.txt".into(),
+                    r#type: "text/plain".into(),
+                    size: 12,
+                    width: None,
+                    height: None,
+                }],
+                send_key: None,
+                created_at: 200,
+            })
+            .await
+            .unwrap();
+        assert!(inserted2);
+
+        let (_, inserted3) = svc
+            .issue
+            .create_comment(NewIssueComment {
+                id: "ic_3".into(),
+                issue_id: "i1".into(),
+                author: ActorRef::self_user(),
+                body: "third comment".into(),
+                attachments: vec![],
+                send_key: None,
+                created_at: 300,
+            })
+            .await
+            .unwrap();
+        assert!(inserted3);
+
+        let (_, other_inserted) = svc
+            .issue
+            .create_comment(NewIssueComment {
+                id: "ic_other".into(),
+                issue_id: "i2".into(),
+                author: ActorRef::self_user(),
+                body: "other issue".into(),
+                attachments: vec![],
+                send_key: Some("k1".into()),
+                created_at: 250,
+            })
+            .await
+            .unwrap();
+        assert!(other_inserted);
+
+        assert_eq!(svc.issue.count_comments("i1").await.unwrap(), 3);
+        let all = svc.issue.list_comments("i1", None, None).await.unwrap();
+        let ids: Vec<&str> = all.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, vec!["ic_1", "ic_2", "ic_3"]);
+        assert_eq!(all[1].attachments.len(), 1);
+        assert_eq!(all[1].attachments[0].id, "att_1");
+
+        // Limit returns latest N oldest-first; before filters strictly older timestamps.
+        let latest_two = svc.issue.list_comments("i1", Some(2), None).await.unwrap();
+        assert_eq!(latest_two.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec!["ic_2", "ic_3"]);
+        let before_300 = svc.issue.list_comments("i1", Some(1), Some(300)).await.unwrap();
+        assert_eq!(before_300.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec!["ic_2"]);
+
+        // Scoped delete refuses mismatched issue_id and removes matching row.
+        assert!(!svc.issue.delete_comment("i2", "ic_2").await.unwrap());
+        assert!(svc.issue.delete_comment("i1", "ic_2").await.unwrap());
+        assert!(!svc.issue.delete_comment("i1", "ic_2").await.unwrap());
+        assert_eq!(svc.issue.count_comments("i1").await.unwrap(), 2);
+
+        // Cascade delete clears only target issue's comments.
+        assert_eq!(svc.issue.delete_comments_for_issue("i1").await.unwrap(), 2);
+        assert_eq!(svc.issue.count_comments("i1").await.unwrap(), 0);
+        assert_eq!(svc.issue.count_comments("i2").await.unwrap(), 1);
+
+        svc.close().await;
     }
 }

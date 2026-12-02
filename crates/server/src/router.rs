@@ -135,9 +135,11 @@ impl Router {
             E::SessionApprovalResolve => hv::<o::SessionApprovalResolve, _, _, _, _>(p, |r| orch.resolve_approval(r)),
             E::IssueConversationGet => h::<o::IssueConversationGet, _, _, _>(p, |r| async move { w.issue.conversation(&r.id).await }),
             E::IssueGithubList => h::<o::IssueGithubList, _, _, _>(p, |r| async move { c.pull.issue_github_async(&r.id).await }),
-            E::IssueCommentCreate => h::<o::IssueCommentCreate, _, _, _>(p, |r| async move {
-                w.issue_chat.comment_endpoint_async(&r.id, &r.text, r.send_key.as_deref()).await
-            }),
+            E::IssueCommentList => {
+                h::<o::IssueCommentList, _, _, _>(p, |r| async move { brd.list_comments(&r.id, r.limit.map(|n| n.0 as usize), r.before).await })
+            }
+            E::IssueCommentCreate => h::<o::IssueCommentCreate, _, _, _>(p, |r| async move { glue::issue_comment_create(c, cal, &r).await }),
+            E::IssueCommentDelete => hv::<o::IssueCommentDelete, _, _, _, _>(p, |r| async move { brd.delete_comment(&r.id, &r.comment_id).await }),
             E::IssueDiffGet => h::<o::IssueDiffGet, _, _, _>(p, |r| async move { glue::issue_diff(c, cal, &r).await }),
             E::IssueHistoryList => ok_try(w.issue.history_list(clk)),
             E::IssueList => h::<o::IssueList, _, _, _>(p, |r| async move { w.issue.list(&r, clk).await }),
