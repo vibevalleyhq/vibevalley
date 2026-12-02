@@ -1,5 +1,8 @@
 use super::inspector::{SurfaceSyncDecision, surface_sync_decision};
-use super::{should_ensure_workspace_panes, should_mount_inspector, should_raise_workbench_overlay, should_start_sidebar, visible_pane_tabs};
+use super::{
+    should_ensure_workspace_panes, should_mount_inspector, should_raise_workbench_overlay, should_start_sidebar, should_warm_workspace_projects,
+    visible_pane_tabs,
+};
 use vibevalley_workspace::{Axis, Layout, PaneKind};
 
 #[test]
@@ -101,4 +104,10 @@ fn sidebar_engine_starts_only_when_the_workspace_shows_the_sidebar() {
 fn workspace_panes_are_not_instantiated_until_workspace_is_shown() {
     assert!(!should_ensure_workspace_panes(false));
     assert!(should_ensure_workspace_panes(true));
+}
+
+#[test]
+fn workspace_project_indexing_and_git_summaries_defer_until_workspace_is_shown() {
+    assert!(!should_warm_workspace_projects(false));
+    assert!(should_warm_workspace_projects(true));
 }

@@ -150,6 +150,11 @@ pub(super) fn should_ensure_workspace_panes(native_workspace: bool) -> bool {
     native_workspace
 }
 
+/// Workspace file watchers, `FileIndex` builds, and git rail summaries are deferred until `/workspace` is shown (#240).
+pub(super) fn should_warm_workspace_projects(native_workspace: bool) -> bool {
+    native_workspace
+}
+
 /// The panes drawn this frame: the active tab of every group in the active project, and only while the workspace layer is on screen.
 pub(super) fn visible_pane_tabs(
     layout: Option<&vibevalley_workspace::Layout>,

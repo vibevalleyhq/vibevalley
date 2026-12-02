@@ -328,6 +328,43 @@ fn shell_debug_handle_bridges_snapshots_into_server_with_bounded_frames_and_clie
 }
 
 #[test]
+fn shell_debug_handle_records_view_commits_stalls_and_process_memory() {
+    let handle = ShellDebugHandle::new();
+
+    let fast = handle.record_view_commit("vv", "/issues", 18_500);
+    assert!(!fast.slow);
+    assert_eq!(fast.seq, 1);
+    assert_eq!(fast.commit_ms, 18.5);
+
+    let slow = handle.record_view_commit("vv", "/notes/n1", LONG_TASK_US + 22_500);
+    assert!(slow.slow);
+    assert_eq!(slow.seq, 2);
+    assert_eq!(slow.commit_ms, 72.5);
+
+    for i in 0..(MAX_DEBUG_VIEW_COMMITS + 10) {
+        let _ = handle.record_view_commit("vv", &format!("/route/{i}"), 12_000);
+    }
+
+    let snap: Value = serde_json::from_str(&handle.snapshot_json()).unwrap();
+    let commits = snap["viewCommits"].as_array().expect("viewCommits array");
+    assert_eq!(commits.len(), MAX_DEBUG_VIEW_COMMITS);
+    assert_eq!(commits.last().unwrap()["seq"], (MAX_DEBUG_VIEW_COMMITS + 12) as u64);
+    assert_eq!(snap["lastViewCommitMs"].as_f64(), Some(12.0));
+
+    let frames = snap["frames"].as_array().expect("frames array");
+    assert_eq!(frames.len(), 1, "only slow (>=50ms) view commits forward into frames");
+    assert_eq!(frames[0]["summary"], "view_commit:vv:/notes/n1");
+    assert_eq!(frames[0]["slow"], true);
+
+    #[cfg(target_os = "macos")]
+    {
+        assert!(snap["memory"]["rssBytes"].as_u64().unwrap_or(0) > 0);
+        assert!(snap["memory"]["physFootprintBytes"].as_u64().unwrap_or(0) > 0);
+        assert!(snap["memory"]["peakPhysFootprintBytes"].as_u64().unwrap_or(0) > 0);
+    }
+}
+
+#[test]
 fn desktop_connection_host_ops_inspect_save_and_reset_without_leaking_token() {
     let dir = tempfile::tempdir().unwrap();
     let active = connection::Mode::Embedded;

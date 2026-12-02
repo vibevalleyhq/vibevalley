@@ -13,9 +13,6 @@ use super::{Shell, should_ensure_workspace_panes, should_mount_inspector, should
 /// The inspector page's tab bar height (`h-11` in `ui/workspace/sidebar/InspectorPane.tsx`).
 const INSPECTOR_TAB_BAR_HEIGHT: f32 = 44.0;
 
-/// Threshold above which a main-thread `Shell::render` frame is always logged as a stall (#233 P4).
-const SEVERE_FRAME_STALL_MS: f64 = 300.0;
-
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vdp_on = crate::vdp_bus::vdp_enabled();
@@ -403,7 +400,7 @@ impl Render for Shell {
             .children(startup_diagnostics);
         let duration_us = frame_start.elapsed().as_micros() as u64;
         let ms = duration_us as f64 / 1000.0;
-        if ms >= SEVERE_FRAME_STALL_MS {
+        if ms >= crate::hosted::SEVERE_STALL_MS {
             tracing::warn!(
                 target: "perf.long_task",
                 frame_ms = ms,
@@ -423,6 +420,19 @@ impl Render for Shell {
             if vdp_on && crate::vdp_bus::is_vdp_log_active() {
                 let vp = window.viewport_size();
                 crate::vdp_bus::emit_page_frame(ms, f32::from(vp.width), f32::from(vp.height));
+                if duration_us >= crate::hosted::LONG_TASK_US {
+                    let route = self.chrome.last_route.as_deref().unwrap_or("");
+                    crate::vdp_bus::emit_log_entry(
+                        vibevalley_protocol::VdpLogLevel::Warn,
+                        "perf.long_task",
+                        format!("Shell::render route={route} frame_ms={ms:.1}"),
+                        Some(serde_json::json!({
+                            "span": "Shell::render",
+                            "route": route,
+                            "frameMs": (ms * 100.0).round() / 100.0,
+                        })),
+                    );
+                }
             }
         }
         root

@@ -166,6 +166,7 @@ impl Shell {
         let native_changed = self.chrome.native_workspace != next_native;
         self.chrome.native_workspace = next_native;
         if self.chrome.native_workspace {
+            self.ensure_workspace_projects_warm(cx);
             self.with_workspace_project(window, cx, move |s, _, w, cx| {
                 if native_changed && s.chrome.native_workspace && !s.chrome.modal_overlay {
                     s.focus_active_pane(w, cx);

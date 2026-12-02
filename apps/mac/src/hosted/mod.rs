@@ -18,9 +18,9 @@ mod tests;
 #[cfg(test)]
 pub use bridge::Outbox;
 pub use bridge::{Action, Panel};
+pub use debug::{DebugCacheEntry, LONG_TASK_US, SEVERE_STALL_MS, SLOW_FRAME_US, ShellDebugHandle};
 #[cfg(test)]
-pub use debug::MAX_DEBUG_FRAMES;
-pub use debug::{DebugCacheEntry, SLOW_FRAME_US, ShellDebugHandle};
+pub use debug::{MAX_DEBUG_FRAMES, MAX_DEBUG_VIEW_COMMITS};
 #[cfg(test)]
 pub use hub::ClientsProvider;
 pub use hub::{BridgeHub, Replier, ServerStartup, StartupFailure, StartupFailureKind, server_home};

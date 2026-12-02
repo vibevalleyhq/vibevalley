@@ -151,6 +151,7 @@ pub fn team_of(codesign: &str) -> Option<&str> {
     (!team.is_empty() && team != "not set").then_some(team)
 }
 
+#[cfg(test)]
 pub fn same_signer(running: Option<&str>, next: Option<&str>) -> bool {
     same_signer_with_adhoc(running, next, false)
 }

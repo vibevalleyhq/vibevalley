@@ -30,6 +30,7 @@ impl Shell {
         self.chrome.native_workspace = true;
         self.chrome.native_diorama = None;
         self.chrome.last_route = Some("/workspace".to_string());
+        self.ensure_workspace_projects_warm(cx);
         self.sync_devtools_route("/workspace");
         self.chrome.workbench.update(cx, |v, cx| v.navigate("/workspace", cx));
         self.publish_host_debug(cx);

@@ -42,6 +42,11 @@ impl Shell {
         p.open = true;
         let handle = p.view.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
+        if mode == PaletteMode::Files
+            && let Some(id) = self.workspace.ws.active_id()
+        {
+            self.ensure_project_view(id, cx);
+        }
         self.refresh_palette(cx);
         cx.notify();
     }

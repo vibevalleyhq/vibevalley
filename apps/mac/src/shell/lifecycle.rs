@@ -344,10 +344,9 @@ impl Shell {
                     }
                     this.workspace.store = Some(store);
                     this.workspace.loaded = true;
-                    if let Some(id) = this.workspace.ws.active_id() {
-                        this.ensure_project_view(id, cx);
+                    if super::should_warm_workspace_projects(this.chrome.native_workspace) {
+                        this.ensure_workspace_projects_warm(cx);
                     }
-                    this.refresh_summaries(cx);
                     this.sync_chat_watches(cx);
                     if this.workspace.server_ready {
                         this.sync_all_project_mounts(cx);

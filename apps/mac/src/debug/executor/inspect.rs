@@ -125,6 +125,7 @@ pub fn dump(shell: &Shell, cx: &App) -> Value {
         "bridge_probe": shell.overlays.probe,
         "tray": shell.overlays.tray,
         "pane_entities": shell.workspace.panes.len(),
+        "memory": crate::platform::memory_ffi::current_process_memory(),
     })
 }
 
