@@ -1,6 +1,5 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use hmac::{Hmac, KeyInit, Mac};
@@ -56,27 +55,95 @@ pub fn default_remote_port() -> u16 {
     vibevalley_protocol::home::default_port().saturating_add(100)
 }
 
-fn is_valid_scope(scope: &str) -> bool {
-    matches!(scope, SCOPE_REMOTE_CLIENT | SCOPE_REMOTE_MACHINE)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RemoteScope {
+    Client,
+    Machine,
 }
 
-fn normalize_scope(scope: Option<&str>) -> Result<Option<String>, ApiError> {
+impl RemoteScope {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            SCOPE_REMOTE_CLIENT => Some(Self::Client),
+            SCOPE_REMOTE_MACHINE => Some(Self::Machine),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Client => SCOPE_REMOTE_CLIENT,
+            Self::Machine => SCOPE_REMOTE_MACHINE,
+        }
+    }
+
+    fn for_platform(platform: RemotePlatform) -> Self {
+        match platform {
+            RemotePlatform::Machine | RemotePlatform::Sandbox => Self::Machine,
+            RemotePlatform::Ios | RemotePlatform::Android | RemotePlatform::Cli | RemotePlatform::Other => Self::Client,
+        }
+    }
+}
+
+fn normalize_scope(scope: Option<&str>) -> Result<Option<RemoteScope>, ApiError> {
     match scope.trimmed_non_empty() {
-        Some(s) if is_valid_scope(s) => Ok(Some(s.to_string())),
-        Some(other) => Err(ApiError::new(BizCode::InvalidInput, format!("unsupported remote scope {other:?}"))),
+        Some(s) => RemoteScope::parse(s)
+            .map(Some)
+            .ok_or_else(|| ApiError::new(BizCode::InvalidInput, format!("unsupported remote scope {s:?}"))),
         None => Ok(None),
     }
 }
 
+#[cfg(test)]
 pub(super) fn default_scope_for_platform(platform: RemotePlatform) -> &'static str {
-    match platform {
-        RemotePlatform::Machine | RemotePlatform::Sandbox => SCOPE_REMOTE_MACHINE,
-        RemotePlatform::Ios | RemotePlatform::Android | RemotePlatform::Cli | RemotePlatform::Other => SCOPE_REMOTE_CLIENT,
-    }
+    RemoteScope::for_platform(platform).as_str()
 }
 
 fn env_bind_addr() -> Option<String> {
     vibevalley_protocol::env::var_trimmed("VIBEVALLEY_REMOTE_BIND")
+}
+
+enum RemoteState {
+    Disabled,
+    EnabledOffline,
+    Listening(Listener),
+}
+
+impl RemoteState {
+    fn is_enabled(&self) -> bool {
+        !matches!(self, Self::Disabled)
+    }
+
+    fn listener(&self) -> Option<&Listener> {
+        match self {
+            Self::Listening(listener) => Some(listener),
+            Self::Disabled | Self::EnabledOffline => None,
+        }
+    }
+
+    fn take_listener_keep_enabled(&mut self) -> Option<Listener> {
+        match std::mem::replace(self, Self::EnabledOffline) {
+            Self::Listening(listener) => Some(listener),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+
+    fn replace_listener(&mut self, next: Listener) -> Option<Listener> {
+        match std::mem::replace(self, Self::Listening(next)) {
+            Self::Listening(old) => Some(old),
+            Self::Disabled | Self::EnabledOffline => None,
+        }
+    }
+
+    fn disable(&mut self) -> Option<Listener> {
+        match std::mem::replace(self, Self::Disabled) {
+            Self::Listening(old) => Some(old),
+            Self::Disabled | Self::EnabledOffline => None,
+        }
+    }
 }
 
 /// Manages the optional remote HTTP listener, one-time pairing codes, and paired device tokens.
@@ -84,10 +151,9 @@ pub struct Remote {
     ctx: Arc<Context>,
     config_store: Arc<dyn RemoteConfigStore>,
     version: String,
-    enabled: AtomicBool,
     lifecycle: AsyncMutex<()>,
-    listener: Mutex<Option<Listener>>,
-    pairing: Mutex<PairingStore<Option<String>>>,
+    state: Mutex<RemoteState>,
+    pairing: Mutex<PairingStore<Option<RemoteScope>>>,
     last_seen_cache: Cache<String, ()>,
     media_signing_key: Vec<u8>,
 }
@@ -201,13 +267,17 @@ impl Remote {
             .ttl(Duration::from_millis(LAST_SEEN_THROTTLE_MS as u64))
             .clock(ctx.clock.clone())
             .build();
+        let initial_state = if persisted_enabled {
+            RemoteState::EnabledOffline
+        } else {
+            RemoteState::Disabled
+        };
         Ok(Arc::new(Self {
             ctx,
             config_store,
             version,
-            enabled: AtomicBool::new(persisted_enabled),
             lifecycle: AsyncMutex::new(()),
-            listener: Mutex::new(None),
+            state: Mutex::new(initial_state),
             pairing: Mutex::new(PairingStore::new(PAIRING_CONFIG)),
             last_seen_cache,
             media_signing_key,
@@ -245,8 +315,7 @@ impl Remote {
         let addr = SocketAddr::new(ip, port);
         match serve_remote_with_lan(server, addr, allow_lan) {
             Ok(listener) => {
-                *self.listener.lock() = Some(listener);
-                self.enabled.store(true, Ordering::Release);
+                *self.state.lock() = RemoteState::Listening(listener);
             }
             Err(err) => {
                 tracing::warn!(%addr, error = %err, "remote listener could not bind on boot; staying enabled but not listening");
@@ -257,7 +326,7 @@ impl Remote {
     /// Stops the live remote listener without mutating persisted config.
     pub async fn close_async(&self) {
         let _guard = self.lifecycle.lock().await;
-        let live = self.listener.lock().take();
+        let live = self.state.lock().take_listener_keep_enabled();
         stop_listener_async(live).await;
     }
 
@@ -268,8 +337,10 @@ impl Remote {
     pub(super) async fn status_with_probe_async(&self, probe: NetworkProbe) -> Result<RemoteStatus, ApiError> {
         let cfg = self.config_store.get_remote_config();
         let devices = self.ctx.service.remote.list_devices().await?;
-        let live_addr = self.listener.lock().as_ref().map(|l| (l.addr, l.url()));
-        let enabled = self.enabled.load(Ordering::Acquire);
+        let (enabled, live_addr) = {
+            let state = self.state.lock();
+            (state.is_enabled(), state.listener().map(|l| (l.addr, l.url())))
+        };
         let (listening, bind_addr, port, url) = match live_addr {
             Some((addr, url)) => (true, Some(addr.ip().to_string()), addr.port(), Some(url)),
             None => {
@@ -321,7 +392,7 @@ impl Remote {
             ));
         }
 
-        let current_addr = self.listener.lock().as_ref().map(|l| l.addr);
+        let current_addr = self.state.lock().listener().map(|l| l.addr);
         if port != 0 && current_addr == Some(target) {
             self.config_store
                 .save_remote_config(RemoteAccessConfig {
@@ -332,14 +403,13 @@ impl Remote {
                     updated_at: self.ctx.now(),
                 })
                 .await?;
-            self.enabled.store(true, Ordering::Release);
             return self.status_with_probe_async(probe).await;
         }
 
         // Release an existing listener first if it holds the same port so re-binding does not collide.
         let need_drop_first = current_addr.is_some_and(|addr| addr.port() == port);
         if need_drop_first {
-            let old = self.listener.lock().take();
+            let old = self.state.lock().take_listener_keep_enabled();
             stop_listener_async(old).await;
         }
 
@@ -347,7 +417,7 @@ impl Remote {
             Ok(listener) => listener,
             Err(err) => {
                 if need_drop_first {
-                    self.enabled.store(false, Ordering::Release);
+                    *self.state.lock() = RemoteState::Disabled;
                     if let Err(save_err) = self
                         .config_store
                         .save_remote_config(RemoteAccessConfig {
@@ -376,17 +446,15 @@ impl Remote {
                 updated_at: self.ctx.now(),
             })
             .await?;
-        let old = self.listener.lock().replace(next);
+        let old = self.state.lock().replace_listener(next);
         stop_listener_async(old).await;
-        self.enabled.store(true, Ordering::Release);
         self.status_with_probe_async(probe).await
     }
 
     pub async fn disable_async(&self) -> Result<RemoteStatus, ApiError> {
         let _guard = self.lifecycle.lock().await;
-        let old = self.listener.lock().take();
+        let old = self.state.lock().disable();
         stop_listener_async(old).await;
-        self.enabled.store(false, Ordering::Release);
         self.pairing.lock().clear_codes();
         let stored = self.config_store.get_remote_config();
         let bind_addr = stored.as_ref().and_then(|c| c.bind_addr.clone());
@@ -409,27 +477,24 @@ impl Remote {
     }
 
     pub fn pair_create_with_scope(&self, scope: Option<&str>) -> Result<RemotePairCode, ApiError> {
-        if !self.enabled.load(Ordering::Acquire) {
-            return Err(ApiError::new(BizCode::Refused, t("server.remote.disabled", &[])));
-        }
-        let Some(url) = self.listener.lock().as_ref().map(Listener::url) else {
+        let Some(url) = self.state.lock().listener().map(Listener::url) else {
             return Err(ApiError::new(BizCode::Refused, t("server.remote.disabled", &[])));
         };
         let normalized_scope = normalize_scope(scope)?;
 
-        let issued = self.pairing.lock().issue(self.ctx.now(), normalized_scope.clone());
-        let pair_url = build_pair_url(&url, &issued.code, normalized_scope.as_deref());
+        let issued = self.pairing.lock().issue(self.ctx.now(), normalized_scope);
+        let pair_url = build_pair_url(&url, &issued.code, normalized_scope.map(RemoteScope::as_str));
         Ok(RemotePairCode {
             code: issued.code,
             pair_url,
             url,
             expires_at: issued.expires_at,
-            scope: normalized_scope.or_else(|| Some(SCOPE_REMOTE_CLIENT.into())),
+            scope: Some(normalized_scope.unwrap_or(RemoteScope::Client).as_str().into()),
         })
     }
 
     pub async fn pair_exchange_async(&self, req: RemotePairExchangeRequest) -> Result<RemotePairExchangeResult, ApiError> {
-        if !self.enabled.load(Ordering::Acquire) {
+        if !self.state.lock().is_enabled() {
             return Err(ApiError::new(BizCode::Refused, t("server.remote.disabled", &[])));
         }
 
@@ -446,12 +511,12 @@ impl Remote {
             (Some(bound), Some(requested)) if bound != requested => {
                 return Err(ApiError::new(
                     BizCode::Forbidden,
-                    format!("requested scope {requested:?} is not allowed for this pairing code"),
+                    format!("requested scope {:?} is not allowed for this pairing code", requested.as_str()),
                 ));
             }
             (Some(bound), _) => bound,
             (None, Some(requested)) => requested,
-            (None, None) => default_scope_for_platform(req.platform).into(),
+            (None, None) => RemoteScope::for_platform(req.platform),
         };
 
         let trimmed_name = req.device_name.trim();
@@ -467,7 +532,7 @@ impl Remote {
             id: format!("dev_{}", uuid::Uuid::now_v7().simple()),
             name,
             platform: req.platform,
-            scope: effective_scope,
+            scope: effective_scope.as_str().into(),
             created_at: now,
             last_seen_at: None,
             expires_at: Some(now.saturating_add(DEVICE_TOKEN_TTL_MS)),
@@ -524,7 +589,9 @@ impl Remote {
             return Err(ApiError::new(BizCode::InvalidInput, "path is not a signable media or attachment route"));
         }
         let did = match principal {
-            CallerPrincipal::RemoteDevice { device_id, scope } if !device_id.is_empty() && scope == SCOPE_REMOTE_CLIENT => device_id.as_str(),
+            CallerPrincipal::RemoteDevice { device_id, scope } if !device_id.is_empty() && RemoteScope::parse(scope) == Some(RemoteScope::Client) => {
+                device_id.as_str()
+            }
             CallerPrincipal::LocalOwner => "local",
             _ => return Err(ApiError::new(BizCode::Forbidden, "caller cannot sign media URLs")),
         };
@@ -558,7 +625,7 @@ impl Remote {
         &self,
         device: Option<RemoteDeviceSummary>,
         now: Millis,
-        required_scope: Option<&str>,
+        required_scope: Option<RemoteScope>,
         distinguish_revoked: bool,
     ) -> Result<RemoteDeviceIdentity, ApiError> {
         let Some(device) = device else {
@@ -575,11 +642,12 @@ impl Remote {
         if is_device_expired(&device, now) {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
         }
+        let parsed_scope = RemoteScope::parse(&device.scope);
         if let Some(expected) = required_scope {
-            if device.scope != expected {
+            if parsed_scope != Some(expected) {
                 return Err(ApiError::new(BizCode::Forbidden, "signed media URL requires client scope"));
             }
-        } else if !is_valid_scope(&device.scope) {
+        } else if parsed_scope.is_none() {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
         }
         Ok(RemoteDeviceIdentity {
@@ -590,7 +658,7 @@ impl Remote {
     }
 
     async fn verify_bearer_inner_async(&self, token: &str) -> Result<RemoteDeviceIdentity, ApiError> {
-        if !self.enabled.load(Ordering::Acquire) {
+        if !self.state.lock().is_enabled() {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.disabled", &[])));
         }
         if !verify_token_format(token, TOKEN_PREFIX, 1) {
@@ -635,20 +703,20 @@ impl Remote {
             return Ok(RemoteDeviceIdentity {
                 device_id: "local".into(),
                 name: "Local".into(),
-                scope: SCOPE_REMOTE_CLIENT.into(),
+                scope: RemoteScope::Client.as_str().into(),
             });
         }
-        if !self.enabled.load(Ordering::Acquire) {
+        if !self.state.lock().is_enabled() {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.disabled", &[])));
         }
         let device = self.ctx.service.remote.find_device_by_id(device_id).await?;
-        self.verify_active_device(device, now, Some(SCOPE_REMOTE_CLIENT), false)
+        self.verify_active_device(device, now, Some(RemoteScope::Client), false)
     }
 }
 
 impl RemoteAuth for Remote {
     fn is_enabled(&self) -> bool {
-        self.enabled.load(Ordering::Acquire)
+        self.state.lock().is_enabled()
     }
 
     fn verify_bearer_async(self: Arc<Self>, token: String) -> BoxFuture<'static, Result<RemoteDeviceIdentity, ApiError>> {

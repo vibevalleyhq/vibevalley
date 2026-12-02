@@ -20,11 +20,28 @@ use crate::{ASSET_FILE_MAX_BYTES, NotePathZone, validate_note_path};
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 
-enum ImportSource<'a> {
-    SourcePath(&'a str),
-    AttachmentId(&'a str),
-    MediaJobId(&'a str),
-    Url(&'a str),
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum AssetImportSource {
+    Path(String),
+    Attachment(String),
+    MediaJob(String),
+    Url(String),
+}
+
+impl AssetImportSource {
+    fn from_request(req: &NoteAssetImportRequest) -> Result<Self, ApiError> {
+        let candidates = [
+            non_empty_trimmed(req.source_path.as_deref(), "sourcePath")?.map(|v| Self::Path(v.to_owned())),
+            non_empty_trimmed(req.attachment_id.as_deref(), "attachmentId")?.map(|v| Self::Attachment(v.to_owned())),
+            non_empty_trimmed(req.media_job_id.as_deref(), "mediaJobId")?.map(|v| Self::MediaJob(v.to_owned())),
+            non_empty_trimmed(req.url.as_deref(), "url")?.map(|v| Self::Url(v.to_owned())),
+        ];
+        let mut iter = candidates.into_iter().flatten();
+        match (iter.next(), iter.next()) {
+            (Some(source), None) => Ok(source),
+            _ => Err(refused("provide exactly one of sourcePath, attachmentId, mediaJobId, or url")),
+        }
+    }
 }
 
 struct LoadedSource {
@@ -45,36 +62,6 @@ fn non_empty_trimmed<'a>(raw: Option<&'a str>, field: &str) -> Result<Option<&'a
             Ok(Some(trimmed))
         }
     }
-}
-
-fn select_single_source<'a>(req: &'a NoteAssetImportRequest) -> Result<ImportSource<'a>, ApiError> {
-    let sp = non_empty_trimmed(req.source_path.as_deref(), "sourcePath")?;
-    let att = non_empty_trimmed(req.attachment_id.as_deref(), "attachmentId")?;
-    let job = non_empty_trimmed(req.media_job_id.as_deref(), "mediaJobId")?;
-    let url = non_empty_trimmed(req.url.as_deref(), "url")?;
-
-    let mut chosen: Option<ImportSource<'a>> = None;
-    let mut count = 0usize;
-    if let Some(v) = sp {
-        chosen = Some(ImportSource::SourcePath(v));
-        count += 1;
-    }
-    if let Some(v) = att {
-        chosen = Some(ImportSource::AttachmentId(v));
-        count += 1;
-    }
-    if let Some(v) = job {
-        chosen = Some(ImportSource::MediaJobId(v));
-        count += 1;
-    }
-    if let Some(v) = url {
-        chosen = Some(ImportSource::Url(v));
-        count += 1;
-    }
-    if count != 1 {
-        return Err(refused("provide exactly one of sourcePath, attachmentId, mediaJobId, or url"));
-    }
-    Ok(chosen.expect("count == 1"))
 }
 
 fn has_parent_dir(raw: &str) -> bool {
@@ -134,9 +121,9 @@ fn resolve_target_asset_path(target_path: Option<&str>, slug: &str, bytes: &[u8]
     Ok(stem_with_ext)
 }
 
-async fn load_source_async(mgr: &NoteManager, source: ImportSource<'_>) -> Result<LoadedSource, ApiError> {
+async fn load_source_async(mgr: &NoteManager, source: &AssetImportSource) -> Result<LoadedSource, ApiError> {
     match source {
-        ImportSource::SourcePath(raw) => {
+        AssetImportSource::Path(raw) => {
             if raw.starts_with("preset:") {
                 let (bytes, _mime, _ext) = read_preset_asset_async(raw).await?;
                 let slug = raw.trim_start_matches("preset:");
@@ -171,7 +158,7 @@ async fn load_source_async(mgr: &NoteManager, source: ImportSource<'_>) -> Resul
                 default_prompt: None,
             })
         }
-        ImportSource::AttachmentId(att_id) => {
+        AssetImportSource::Attachment(att_id) => {
             let (name, bytes) = mgr
                 .host
                 .read_attachment_for_import_async(att_id)
@@ -185,7 +172,7 @@ async fn load_source_async(mgr: &NoteManager, source: ImportSource<'_>) -> Resul
                 default_prompt: None,
             })
         }
-        ImportSource::MediaJobId(job_id) => {
+        AssetImportSource::MediaJob(job_id) => {
             let job = mgr.host.media_job_async(job_id).await?;
             let MediaJob::MediaImageJob(img) = job else {
                 return Err(refused(format!("media job '{job_id}' is not an image job")));
@@ -213,7 +200,7 @@ async fn load_source_async(mgr: &NoteManager, source: ImportSource<'_>) -> Resul
                 default_prompt: Some(img.prompt),
             })
         }
-        ImportSource::Url(raw_url) => {
+        AssetImportSource::Url(raw_url) => {
             let parsed = url::Url::parse(raw_url).map_err(|e| refused(format!("invalid url: {e}")))?;
             if !public_https(&parsed) {
                 return Err(refused("url must be a public https URL"));
@@ -239,8 +226,8 @@ async fn load_source_async(mgr: &NoteManager, source: ImportSource<'_>) -> Resul
 
 pub(super) async fn import_asset_async(mgr: &NoteManager, req: &NoteAssetImportRequest) -> Result<NoteAssetImportResult, ApiError> {
     let _row = mgr.row_async(&req.id).await?;
-    let source = select_single_source(req)?;
-    let loaded = load_source_async(mgr, source).await?;
+    let source = AssetImportSource::from_request(req)?;
+    let loaded = load_source_async(mgr, &source).await?;
 
     if loaded.bytes.len() > ASSET_FILE_MAX_BYTES {
         return Err(refused(format!("asset exceeds {ASSET_FILE_MAX_BYTES} byte limit")));

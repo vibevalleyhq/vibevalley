@@ -5,7 +5,7 @@
 use vibevalley_protocol::{Actor, ChannelType, EVERYONE, MessageKind, Outcome, ParticipantId, SubjectKind};
 
 use super::model::ChatModel;
-use super::types::{Committed, HeldBy, Reach, Reason, actor_of, agent_seat_id, message_kind, meta_of};
+use super::types::{Committed, HeldBy, Reach, Reason, actor_of, agent_seat_id, channel_type, message_kind, meta_of};
 use crate::store_types::ParticipantRow;
 
 /// How many times Agent -> Agent words may wake another agent in one place
@@ -57,13 +57,7 @@ pub struct Audience {
     pub spoken: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlannedDelivery {
-    pub recipient: ParticipantId,
-    pub reason: Reason,
-    pub wakes: bool,
-    pub held_by: Option<HeldBy>,
-}
+pub type PlannedDelivery = Recipient;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DispatchPlan {
@@ -313,24 +307,50 @@ pub fn brakes(deliveries: Vec<Recipient>, input: &BrakeInput) -> Vec<Recipient> 
         .collect()
 }
 
-fn is_active_orchestrator(p: &ParticipantRow) -> bool {
-    p.kind == "agent" && p.agent_id.is_none() && p.left_at.is_none()
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParticipantKind {
+    Agent,
+    User,
 }
 
-fn is_active_human(p: &ParticipantRow) -> bool {
-    p.kind == "user" && p.left_at.is_none()
+impl ParticipantKind {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "agent" => Some(Self::Agent),
+            "user" => Some(Self::User),
+            _ => None,
+        }
+    }
 }
 
-fn is_active_session(p: &ParticipantRow) -> bool {
-    p.kind == "agent" && p.left_at.is_none() && p.agent_id.as_deref().is_some_and(|a| p.id != agent_seat_id(a))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActiveParticipantRole {
+    Orchestrator,
+    Human,
+    Session,
+}
+
+fn active_participant_role(p: &ParticipantRow) -> Option<ActiveParticipantRole> {
+    if p.left_at.is_some() {
+        return None;
+    }
+    match ParticipantKind::parse(&p.kind)? {
+        ParticipantKind::User => Some(ActiveParticipantRole::Human),
+        ParticipantKind::Agent => match p.agent_id.as_deref() {
+            None => Some(ActiveParticipantRole::Orchestrator),
+            Some(agent_id) if p.id != agent_seat_id(agent_id) => Some(ActiveParticipantRole::Session),
+            Some(_) => None,
+        },
+    }
 }
 
 fn channel_of_participant(model: &ChatModel, p: &ParticipantRow) -> String {
-    match model.home_of(&p.id).and_then(|h| model.channel(&h)) {
-        Some(home) if home.r#type == "direct" => home.id.clone(),
-        Some(home) if home.r#type == "thread" => home.parent_id.clone().unwrap_or_else(|| model.default_id()),
-        Some(home) => home.id.clone(),
-        None => model.default_id(),
+    let Some(home) = model.home_of(&p.id).and_then(|h| model.channel(&h)) else {
+        return model.default_id();
+    };
+    match channel_type(&home.r#type) {
+        ChannelType::Thread => home.parent_id.clone().unwrap_or_else(|| model.default_id()),
+        ChannelType::Channel | ChannelType::Direct => home.id.clone(),
     }
 }
 
@@ -359,19 +379,19 @@ pub fn plan_deliveries(model: &ChatModel, reach: &mut Reach, c: &Committed, at: 
     }
     let meta = meta_of(c.row.meta.as_deref());
     let actor = actor_of(&c.row.sender_kind, c.row.sender_agent.as_deref(), &c.row.sender_id, Some(&c.row.sender_name));
-    let orchestrators: Vec<String> = model
-        .participants()
-        .iter()
-        .filter(|p| is_active_orchestrator(p))
-        .map(|p| p.id.clone())
-        .collect();
-    let humans: Vec<ParticipantId> = model
-        .participants()
-        .iter()
-        .filter(|p| is_active_human(p))
-        .map(|p| ParticipantId::parse(&p.id).unwrap_or_else(|| ParticipantId::user(&p.id)))
-        .collect();
-    let active_sessions: Vec<&ParticipantRow> = model.participants().iter().filter(|p| is_active_session(p)).collect();
+    let mut orchestrators = Vec::new();
+    let mut humans = Vec::new();
+    let mut active_sessions = Vec::new();
+    for p in model.participants() {
+        match active_participant_role(p) {
+            Some(ActiveParticipantRole::Orchestrator) => orchestrators.push(p.id.clone()),
+            Some(ActiveParticipantRole::Human) => {
+                humans.push(ParticipantId::parse(&p.id).unwrap_or_else(|| ParticipantId::user(&p.id)));
+            }
+            Some(ActiveParticipantRole::Session) => active_sessions.push(p),
+            None => {}
+        }
+    }
     let present: Vec<String> = active_sessions.iter().map(|p| p.id.clone()).collect();
     let listening: Vec<String> = active_sessions
         .iter()
@@ -431,23 +451,18 @@ pub fn plan_deliveries(model: &ChatModel, reach: &mut Reach, c: &Committed, at: 
         && c.channel_type == ChannelType::Thread
         && thread_owner.is_none()
     {
-        deliveries.push(PlannedDelivery {
-            recipient: ParticipantId::session(format!("issue:{issue_id}")),
-            reason: Reason::OwnThread,
-            wakes: true,
-            held_by: None,
-        });
+        deliveries.push(PlannedDelivery::new(
+            ParticipantId::session(format!("issue:{issue_id}")),
+            Reason::OwnThread,
+            true,
+        ));
     }
-    for d in braked {
+    for mut d in braked {
         if deliveries.iter().any(|existing| existing.recipient == d.recipient) {
             continue;
         }
-        deliveries.push(PlannedDelivery {
-            recipient: d.recipient,
-            reason: d.reason,
-            wakes: d.wakes && d.held_by.is_none(),
-            held_by: d.held_by,
-        });
+        d.wakes = d.wakes && d.held_by.is_none();
+        deliveries.push(d);
     }
     DispatchPlan { deliveries, hop_limit_hit }
 }
