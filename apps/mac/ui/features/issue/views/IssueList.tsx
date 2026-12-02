@@ -413,7 +413,7 @@ function Row(props: {
             <If when={props.wide}>
               <>
                 <BlockedByChips blockers={blockerIssues()} max={2} onOpen={props.onOpen} testid="row-blocked-by" />
-                <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} total={pg().total} />}</If>
+                <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} inReview={pg().inReview} total={pg().total} />}</If>
                 <If when={fields().progress ? look().acceptance : undefined}>{(acc) => <AcceptanceMark progress={acc()} />}</If>
                 <If when={attachmentCount() > 0}>
                   <View

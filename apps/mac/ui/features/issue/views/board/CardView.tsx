@@ -214,7 +214,7 @@ export function CardSurface(props: {
                         <Text class="text-2xs leading-3.5 font-medium text-muted">{t("web.issue.card.assignHelper")}</Text>
                       </View>
                     </If>
-                    <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} total={pg().total} />}</If>
+                    <If when={showProgress()}>{(pg) => <ProgressMark done={pg().done} inReview={pg().inReview} total={pg().total} />}</If>
                     <If when={fields().progress ? look().acceptance : undefined}>{(acc) => <AcceptanceMark progress={acc()} />}</If>
                     <If when={dateLabel()}>
                       {(dt) => (

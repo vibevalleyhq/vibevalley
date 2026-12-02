@@ -131,28 +131,44 @@ export function AcceptanceMark(props: { progress: AcceptanceProgress }) {
   );
 }
 
-/** A task's steps: a ring that fills as they settle, and the count. */
-export function ProgressMark(props: { done: number; total: number }) {
-  const part = () => (props.total === 0 ? 0 : Math.min(1, props.done / props.total));
+/** A task's steps: a 3-tone ring (leaf=done, wheat=in review, line=remaining) and the count. */
+export function ProgressMark(props: { done: number; inReview?: number | undefined; total: number }) {
+  const donePart = () => (props.total === 0 ? 0 : Math.min(1, props.done / props.total));
+  const reviewPart = () => {
+    if (props.total === 0) return 0;
+    const review = props.inReview ?? 0;
+    return review <= 0 ? 0 : Math.min(1 - donePart(), review / props.total);
+  };
   return (
     <View class="flex-row items-center gap-1">
       <Canvas
         class="h-[13px] w-[13px] shrink-0"
         draw={(cx) => {
           void colorScheme();
-          const frac = part();
+          const doneFrac = donePart();
+          const reviewFrac = reviewPart();
           const line = tone("line");
           const leaf = tone("leaf");
+          const wheat = tone("wheat");
+          const start = -Math.PI / 2;
           cx.lineWidth = 2;
           cx.strokeStyle = line;
           cx.beginPath();
           cx.arc(6.5, 6.5, 5.5, 0, Math.PI * 2);
           cx.stroke();
-          if (frac <= 0) return;
-          cx.strokeStyle = leaf;
-          cx.beginPath();
-          cx.arc(6.5, 6.5, 5.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
-          cx.stroke();
+          if (doneFrac > 0) {
+            cx.strokeStyle = leaf;
+            cx.beginPath();
+            cx.arc(6.5, 6.5, 5.5, start, start + Math.PI * 2 * doneFrac);
+            cx.stroke();
+          }
+          if (reviewFrac > 0) {
+            const reviewStart = start + Math.PI * 2 * doneFrac;
+            cx.strokeStyle = wheat;
+            cx.beginPath();
+            cx.arc(6.5, 6.5, 5.5, reviewStart, reviewStart + Math.PI * 2 * reviewFrac);
+            cx.stroke();
+          }
         }}
       />
       <Text class="text-2xs text-muted" style={{ fontVariant: ["tabular-nums"] }}>{`${props.done}/${props.total}`}</Text>
