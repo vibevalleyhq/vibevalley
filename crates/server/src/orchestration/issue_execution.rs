@@ -55,12 +55,12 @@ async fn save_auto_review(board: &Board, issue_id: &str, doc: &AutoReviewDoc) {
 }
 
 async fn readonly_issue_place(board: &Board, issue: &Issue, drive_is_local: bool) -> Option<PathBuf> {
-    if let Some(worker) = board.on_board_async(issue).await
+    if let Some(worker) = board.on_board(issue).await
         && let Some(cwd) = worker.cwd.as_deref().filter(|c| !c.is_empty())
     {
         return Some(PathBuf::from(cwd));
     }
-    board.resolve_issue_cwd_async(issue, drive_is_local).await
+    board.resolve_issue_cwd(issue, drive_is_local).await
 }
 
 /// L4 after-round hook dispatching readonly auto-reviewers for settled `InReview` issues.
@@ -122,7 +122,7 @@ pub(crate) async fn dispatch_auto_reviews(board: &Board, runtime: &Runtime) {
         {
             continue;
         }
-        let Some(worker) = board.on_board_async(&fresh).await else {
+        let Some(worker) = board.on_board(&fresh).await else {
             continue;
         };
         if worker.phase.is_working() || worker.last_run.as_ref().is_none_or(|r| r.outcome != Outcome::Completed) {
@@ -306,7 +306,7 @@ impl IssueDispatchExecutor for BoardIssueDispatchExecutor {
             if issue.assigned_agent() != Some(agent_id) {
                 return Ok(());
             }
-            if self.board.on_board_async(&issue).await.is_some_and(|s| s.phase.is_working()) {
+            if self.board.on_board(&issue).await.is_some_and(|s| s.phase.is_working()) {
                 return Ok(());
             }
             self.board

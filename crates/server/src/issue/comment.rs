@@ -43,7 +43,7 @@ impl Board {
         if body.is_empty() && attachment_ids.is_empty() {
             return Err(refused_t(BizCode::IssueRefused, "server.issue.wordsRequired", &[]));
         }
-        let attachments = self.resolve_attachments_async(attachment_ids).await?;
+        let attachments = self.resolve_attachments(attachment_ids).await?;
         let author = author_for_caller(caller, &item);
         let at = self.ctx.now();
         let (comment, inserted) = self

@@ -100,7 +100,7 @@ impl Board {
             events: broadcast::channel(256).0,
             lock: Mutex::new(Some(tokio::fs::File::from_std(file))),
         });
-        board.hydrate_migrated_body_notes_async().await?;
+        board.hydrate_migrated_body_notes().await?;
         Ok(board)
     }
 
@@ -160,8 +160,8 @@ impl Board {
 
     /// After every round: send what waits, retry replies, and run L4 after-round hooks.
     pub(super) async fn after_round(&self, board: Arc<Board>) {
-        self.refresh_queue_unlocked_async().await;
-        self.retry_replies_unlocked_async().await;
+        self.refresh_queue_unlocked().await;
+        self.retry_replies_unlocked().await;
         let hooks = self.after_round_hooks.read().clone();
         for hook in hooks {
             hook.after_round(board.clone()).await;

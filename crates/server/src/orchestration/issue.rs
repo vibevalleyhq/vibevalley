@@ -88,7 +88,7 @@ impl IssueWorkflow {
     }
 
     pub async fn list(&self, filter: &IssueFilter, clock: &dyn Clock) -> Result<Vec<Issue>, ApiError> {
-        Ok(self.enrich_issues(self.board.issue_list_endpoint_async(filter, clock).await?).await)
+        Ok(self.enrich_issues(self.board.issue_list_endpoint(filter, clock).await?).await)
     }
 
     pub async fn history_list(&self, clock: &dyn Clock) -> Result<Vec<IssueHistory>, ApiError> {
@@ -118,7 +118,7 @@ impl IssueWorkflow {
     }
 
     pub async fn confirm_triage(&self, input: &BacklogTriageConfirmInput, clock: &dyn Clock) -> Result<AppliedIssue, ApiError> {
-        Ok(self.enrich_applied(self.board.issue_triage_confirm_endpoint_async(input, clock).await?).await)
+        Ok(self.enrich_applied(self.board.issue_triage_confirm_endpoint(input, clock).await?).await)
     }
 
     /// `issue.conversation.get`: returns the issue's discussion thread id, if opened.
@@ -239,7 +239,7 @@ fn last_shown_sessions(ids: &[SessionId]) -> Vec<SessionId> {
     ids.iter().skip(ids.len().saturating_sub(SHOWN_SESSIONS)).cloned().collect()
 }
 
-async fn next_issue_watch_step_async(
+async fn next_issue_watch_step(
     emit_initial: &mut bool,
     board_sub: &mut SliceSubscription,
     sessions_sub: &mut SliceSubscription,
@@ -295,7 +295,7 @@ fn session_history_gap(id: &SessionId, first_seq: Option<i64>, all_sessions: &[S
     }
 }
 
-async fn collect_issue_history_rows_async(
+async fn collect_issue_history_rows(
     runtime: &Runtime,
     all_sessions: &[Session],
     selected: &[SessionId],
@@ -321,7 +321,7 @@ async fn collect_issue_history_rows_async(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn emit_issue_watch_state_async(
+async fn emit_issue_watch_state(
     initial: &Issue,
     board: &Board,
     runtime: &Runtime,
@@ -367,7 +367,7 @@ async fn emit_issue_watch_state_async(
     }
     state.previous = Some(watch_state.clone());
 
-    let mut rows = collect_issue_history_rows_async(runtime, &selected_sessions, &selected, state, settled).await;
+    let mut rows = collect_issue_history_rows(runtime, &selected_sessions, &selected, state, settled).await;
     state.ids = selected.into_iter().collect();
     state.loaded = true;
     state.was_settled = settled;
@@ -400,11 +400,11 @@ async fn watch_issue(
         if watch_stopped(&sink) || cancel.is_cancelled() {
             return;
         }
-        let step = next_issue_watch_step_async(&mut emit_initial, &mut board_sub, &mut sessions_sub, &mut live, &cancel, &sink).await;
+        let step = next_issue_watch_step(&mut emit_initial, &mut board_sub, &mut sessions_sub, &mut live, &cancel, &sink).await;
         let keep_going = match step {
             WatchStep::Stop => false,
             WatchStep::Live(ev) => forward_issue_live_event(&sink, &state.ids, *ev),
-            WatchStep::State => emit_issue_watch_state_async(&initial, &board, &runtime, &cron, &pull, &sink, &mut state).await,
+            WatchStep::State => emit_issue_watch_state(&initial, &board, &runtime, &cron, &pull, &sink, &mut state).await,
         };
         if !keep_going {
             return;

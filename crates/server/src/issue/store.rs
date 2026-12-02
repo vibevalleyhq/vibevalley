@@ -169,7 +169,7 @@ impl IssueState {
         Ok(derived)
     }
 
-    async fn derive_single_issue_async(&self, target: Issue) -> Result<Issue> {
+    async fn derive_single_issue(&self, target: Issue) -> Result<Issue> {
         let descendants = self.ctx.service.issue.list_descendants(&target.id).await?;
         let mut session_ids: HashSet<String> = HashSet::new();
         let mut issue_ids: Vec<String> = Vec::with_capacity(1 + descendants.len());
@@ -197,7 +197,7 @@ impl IssueState {
         let Some(target) = self.ctx.service.issue.get_by_ref(reference).await? else {
             return Ok(None);
         };
-        Ok(Some(self.derive_single_issue_async(target).await?))
+        Ok(Some(self.derive_single_issue(target).await?))
     }
 
     pub async fn session_async(&self, id: &str) -> Result<Option<Session>> {
@@ -295,7 +295,7 @@ impl IssueState {
                 }
             })
             .await?;
-        self.derive_single_issue_async(saved_issue).await
+        self.derive_single_issue(saved_issue).await
     }
 
     pub async fn put_issues_async(&self, issues: &[Issue]) -> Result<()> {

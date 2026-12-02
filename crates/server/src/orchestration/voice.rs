@@ -81,14 +81,14 @@ impl VoiceWorkflow {
             while let Some(req) = tool_rx.recv().await {
                 let wf = workflow.clone();
                 workflow.ctx.spawn("voice.tool", async move {
-                    wf.answer_moss_tool_async(req).await;
+                    wf.answer_moss_tool(req).await;
                 });
             }
         });
         Ok(line)
     }
 
-    async fn answer_moss_tool_async(&self, req: MossToolRequest) {
+    async fn answer_moss_tool(&self, req: MossToolRequest) {
         let answer = self.orchestrator.brief_wait_async(req.question.clone(), ANSWER_WAIT).await.unwrap_or_default();
         req.respond(&answer);
     }

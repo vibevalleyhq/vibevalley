@@ -97,7 +97,7 @@ struct HostAdapter {
 }
 
 impl HostAdapter {
-    async fn handle_issue_quote_reply_async(&self, req: &InboundDispatch, push_msg_id: &str, issue_id: &str, category: PushCategory) -> InboundHandled {
+    async fn handle_issue_quote_reply(&self, req: &InboundDispatch, push_msg_id: &str, issue_id: &str, category: PushCategory) -> InboundHandled {
         let issue = match self.board.issue_async(issue_id).await {
             Ok(Some(issue)) => issue,
             Ok(None) => {
@@ -192,7 +192,7 @@ impl HostAdapter {
         }
     }
 
-    async fn handle_perm_quote_reply_async(&self, req: &InboundDispatch, push_msg_id: &str, session_id: &str, request_id: &str) -> InboundHandled {
+    async fn handle_perm_quote_reply(&self, req: &InboundDispatch, push_msg_id: &str, session_id: &str, request_id: &str) -> InboundHandled {
         let session_label = self
             .runtime
             .session_async(session_id)
@@ -295,8 +295,8 @@ impl ConnectorHost for HostAdapter {
                 && let Some(target) = parse_push_message_id(push_msg_id)
             {
                 return Ok(match target {
-                    PushTarget::Issue { issue_id, category } => self.handle_issue_quote_reply_async(&req, push_msg_id, issue_id, category).await,
-                    PushTarget::Permission { session_id, request_id } => self.handle_perm_quote_reply_async(&req, push_msg_id, session_id, request_id).await,
+                    PushTarget::Issue { issue_id, category } => self.handle_issue_quote_reply(&req, push_msg_id, issue_id, category).await,
+                    PushTarget::Permission { session_id, request_id } => self.handle_perm_quote_reply(&req, push_msg_id, session_id, request_id).await,
                 });
             }
             if req.send_key.is_empty() {
@@ -530,7 +530,7 @@ impl ConnectorWorkflow {
         }
     }
 
-    pub async fn deliver_digest_async(&self, cron_id: &str, at: Millis, targets: DigestTargets, text: &str) -> Result<usize, ApiError> {
+    pub async fn deliver_digest(&self, cron_id: &str, at: Millis, targets: DigestTargets, text: &str) -> Result<usize, ApiError> {
         if self.connector.is_closing() || text.trim().is_empty() {
             return Ok(0);
         }
@@ -625,7 +625,7 @@ fn has_paired_push_target(connector: &Connector, notify: &NotifyRouter) -> bool 
     notify.options().push_targets.iter().any(|id| connector.is_paired(*id))
 }
 
-async fn process_board_slice_json_async(ctx: &Context, connector: &Connector, chat: &Chat, notify: &NotifyRouter, json: &str, require_published_seq: bool) {
+async fn process_board_slice_json(ctx: &Context, connector: &Connector, chat: &Chat, notify: &NotifyRouter, json: &str, require_published_seq: bool) {
     if connector.is_closing() || !has_paired_push_target(connector, notify) {
         return;
     }
@@ -681,7 +681,7 @@ async fn watch_board_events(
             let mut rx = ctx.feed.subscribe_json(SliceKind::Board);
             let initial_json = rx.borrow_and_update().clone();
             board_rx = Some(rx);
-            process_board_slice_json_async(&ctx, &connector, &chat, &notify, &initial_json, true).await;
+            process_board_slice_json(&ctx, &connector, &chat, &notify, &initial_json, true).await;
             continue;
         }
 
@@ -715,7 +715,7 @@ async fn watch_board_events(
             continue;
         };
         let json = rx.borrow_and_update().clone();
-        process_board_slice_json_async(&ctx, &connector, &chat, &notify, &json, false).await;
+        process_board_slice_json(&ctx, &connector, &chat, &notify, &json, false).await;
     }
 }
 

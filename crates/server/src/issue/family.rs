@@ -61,7 +61,7 @@ impl Board {
         if drafts.iter().any(|d| d.acceptance && d.check.as_deref().unwrap_or("").trim().is_empty()) {
             return Err(BoardError::Other("an acceptance child needs a check command".into()));
         }
-        if let Some(s) = self.on_board_async(&parent).await
+        if let Some(s) = self.on_board(&parent).await
             && s.phase.is_working()
         {
             return Err(BoardError::Other("the parent's session is working; split it when it rests".into()));
@@ -96,7 +96,7 @@ impl Board {
                 .into_iter()
                 .collect();
             let notes = self
-                .create_issue_notes_async(&title, &description, AcceptancePreset::General, &standards, parent.repo.as_deref(), at)
+                .create_issue_notes(&title, &description, AcceptancePreset::General, &standards, parent.repo.as_deref(), at)
                 .await?;
             let mut child = Issue::new(&id, number, title, at);
             notes.bind(&mut child);
@@ -128,7 +128,7 @@ impl Board {
             children.push(child);
         }
         self.state.put_issues_async(&children).await?;
-        self.refresh_queue_locked_async().await;
+        self.refresh_queue_locked().await;
         let updated = self.issues_async().await?;
         Ok(made.into_iter().filter_map(|id| updated.iter().find(|i| i.id == id).cloned()).collect())
     }

@@ -29,10 +29,10 @@ impl Board {
         if space == 0 || repo == 0 {
             return Err(BoardError::NoRoom("no room for a drafting session".into()));
         }
-        let local_cwd = self.resolve_issue_cwd_async(&issue, true).await;
+        let local_cwd = self.resolve_issue_cwd(&issue, true).await;
         let word = words.trim();
         let body_md = self.read_body_note_markdown_async(&issue).await;
-        let standards = self.acceptance_standards_async(&issue).await;
+        let standards = self.acceptance_standards(&issue).await;
         let mut prompt =
             vibevalley_core::refine::refinement_brief(&issue.title, &body_md, &standards, &issue.questions, word, issue.repo.as_deref(), discussion);
         let attachments = super::board::attachments_brief(&issue, self.storage().map(std::sync::Arc::as_ref));
@@ -58,13 +58,13 @@ impl Board {
             ref title, ref description, ..
         } = final_change
             && let Err(e) = self
-                .write_body_note_markdown_async(&issue.body_note_id, title, description, issue.acceptance_note_id.as_deref(), self.ctx.now())
+                .write_body_note_markdown(&issue.body_note_id, title, description, issue.acceptance_note_id.as_deref(), self.ctx.now())
                 .await
         {
             tracing::warn!(issue_id = %issue.id, error = %e, "issue.refine failed to write drafted body note");
         }
         if let Some(standards) = drafted_standards
-            && let Err(e) = self.replace_acceptance_standards_async(issue, standards, self.ctx.now()).await
+            && let Err(e) = self.replace_acceptance_standards(issue, standards, self.ctx.now()).await
         {
             tracing::warn!(issue_id = %issue.id, error = %e, "issue.refine failed to write drafted acceptance standards");
         }

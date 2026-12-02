@@ -65,7 +65,7 @@ fn checks_of(rollup: &[RawCheck]) -> Option<GitHubChecks> {
 }
 
 /// The card with what GitHub says filled in; `None` when `gh` is missing, signed out or the call fails.
-async fn fill_async(gh: &HostRunner, card: &GitHubRef) -> Option<GitHubRef> {
+async fn fill(gh: &HostRunner, card: &GitHubRef) -> Option<GitHubRef> {
     let number = card.number.to_string();
     let args: Vec<String> = match card.kind {
         GitHubRefKind::PullRequest => [
@@ -120,7 +120,7 @@ impl Pull {
                 // A failed answer is not cached: the next open asks GitHub again.
                 let fetched = self
                     .cards
-                    .get_or_load(card.url.clone(), || async { fill_async(&self.gh, &card).await.ok_or(()) })
+                    .get_or_load(card.url.clone(), || async { fill(&self.gh, &card).await.ok_or(()) })
                     .await;
                 match fetched {
                     Ok(f) => GitHubRef { origin: card.origin, ..f },

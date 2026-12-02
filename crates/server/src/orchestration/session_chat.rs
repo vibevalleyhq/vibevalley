@@ -65,7 +65,7 @@ impl SessionChat {
                             ic.ensure_session_thread_async(&session).await;
                         }
                     } else {
-                        seat_direct_session_async(&c, &session).await;
+                        seat_direct_session(&c, &session).await;
                     }
                 });
             });
@@ -97,7 +97,7 @@ impl SessionChat {
                 let w = w_rem.clone();
                 async move {
                     let Some(sc) = w.upgrade() else { return false };
-                    sc.withdraw_message_mailbox_async(&message_id).await;
+                    sc.withdraw_message_mailbox(&message_id).await;
                     true
                 }
             });
@@ -110,14 +110,14 @@ impl SessionChat {
             .cancel(sc.cancel.clone())
             .on_start(move || async move {
                 let Some(sc) = w_start.upgrade() else { return false };
-                sc.sync_seats_async().await;
+                sc.sync_seats().await;
                 true
             })
             .on_lag(move |_| {
                 let w = w_lag.clone();
                 async move {
                     let Some(sc) = w.upgrade() else { return false };
-                    sc.sync_seats_async().await;
+                    sc.sync_seats().await;
                     true
                 }
             })
@@ -128,14 +128,14 @@ impl SessionChat {
                     match ev {
                         SessionLifecycleEvent::Changed(session) => {
                             if session.is_direct_talker() && sc.runtime.session_engine().session_issue_id_async(&session.id).await.is_none() {
-                                seat_direct_session_async(&sc.channel, &session).await;
+                                seat_direct_session(&sc.channel, &session).await;
                             }
                         }
                         SessionLifecycleEvent::Left { id, .. } => {
                             if let Err(e) = sc.channel.leave_async(&id).await {
                                 tracing::warn!(session_id = %id, error = %e.message, "session-chat leave failed");
                             }
-                            sessions_left_async(&sc.board, &sc.channel).await;
+                            sessions_left(&sc.board, &sc.channel).await;
                         }
                     }
                     true
@@ -154,17 +154,17 @@ impl SessionChat {
         }
     }
 
-    async fn sync_seats_async(&self) {
+    async fn sync_seats(&self) {
         let sessions = self.board.sessions_async().await.unwrap_or_default();
         for h in sessions.iter().filter(|x| x.is_direct_talker()) {
             if self.runtime.session_engine().session_issue_id_async(&h.id).await.is_none() {
-                seat_direct_session_async(&self.channel, h).await;
+                seat_direct_session(&self.channel, h).await;
             }
         }
-        sessions_left_async(&self.board, &self.channel).await;
+        sessions_left(&self.board, &self.channel).await;
     }
 
-    async fn withdraw_message_mailbox_async(&self, message_id: &str) {
+    async fn withdraw_message_mailbox(&self, message_id: &str) {
         if let Err(err) = self.runtime.session_engine().withdraw_mailbox_by_message_async(message_id).await {
             tracing::warn!(message_id, error = %err, "session_chat failed to withdraw removed message mailbox");
         }
@@ -179,14 +179,14 @@ impl SessionChat {
             },
         };
         if s.is_direct_talker() && self.runtime.session_engine().session_issue_id_async(&s.id).await.is_none() {
-            post_talk_report_async(&self.channel, &s, report).await;
+            post_talk_report(&self.channel, &s, report).await;
         }
     }
 
     /// Durably upserts a direct-talk `session_mailbox` entry immediately upon channel dispatch
     /// so deleting the message withdraws the pending mailbox item even while an earlier turn is
     /// blocked in `Runtime::open`.
-    pub(crate) async fn pre_enqueue_direct_mailbox_async(&self, profile: &str, d: &QueuedDelivery, committed: Option<&Committed>) {
+    pub(crate) async fn pre_enqueue_direct_mailbox(&self, profile: &str, d: &QueuedDelivery, committed: Option<&Committed>) {
         let Some(c) = committed else { return };
         if c.row.deleted_at.is_some() {
             return;
@@ -207,7 +207,7 @@ impl SessionChat {
     }
 
     /// Called by [`super::delivery::DeliveryRouter`]'s `AgentAdapter` for helper-profile DM deliveries.
-    pub(crate) async fn deliver_direct_async(&self, profile: &str, d: QueuedDelivery, committed: Option<Arc<Committed>>) {
+    pub(crate) async fn deliver_direct(&self, profile: &str, d: QueuedDelivery, committed: Option<Arc<Committed>>) {
         let mail_key = direct_mail_key(profile, &d.message_id);
         let sessions = self.runtime.session_engine();
         let c = match committed {
@@ -304,7 +304,7 @@ fn direct_of_session(channel: &Chat, h: &Session) -> Option<String> {
     (h.is_direct_talker() && place.r#type == ChannelType::Direct && place.peer == Some(agent_seat_id(profile))).then_some(place.id)
 }
 
-async fn seat_direct_session_async(channel: &Chat, h: &Session) {
+async fn seat_direct_session(channel: &Chat, h: &Session) {
     let Some(direct) = direct_of_session(channel, h) else { return };
     if let Err(e) = channel
         .seat_async(&Seat {
@@ -325,7 +325,7 @@ async fn seat_direct_session_async(channel: &Chat, h: &Session) {
     }
 }
 
-async fn sessions_left_async(board: &Board, channel: &Chat) {
+async fn sessions_left(board: &Board, channel: &Chat) {
     let on: Vec<String> = board
         .sessions_async()
         .await
@@ -345,7 +345,7 @@ async fn sessions_left_async(board: &Board, channel: &Chat) {
     }
 }
 
-async fn post_talk_report_async(channel: &Chat, h: &Session, f: &OutboxSessionReported) {
+async fn post_talk_report(channel: &Chat, h: &Session, f: &OutboxSessionReported) {
     if f.outcome == Outcome::Interrupted {
         return;
     }

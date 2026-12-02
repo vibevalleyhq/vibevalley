@@ -10,9 +10,10 @@ use vibevalley_note::acceptance::{AcceptanceRow, acceptance_rows};
 use vibevalley_note::base::BaseDocument;
 use vibevalley_protocol::{
     AcceptancePreset, ActWords, ActorRef, AppliedIssue, BacklogTriageConfirmInput, BacklogTriageDismissInput, BaseSheet, BaseViewRequest, BoardSlice, Changes,
-    DeliveryReceipt, EvidenceSide, Issue, IssueAction, IssueCommentCreateInput, IssueDeleteInput, IssueDiffGetInput, IssueDigestGetInput, IssueEvidenceInput,
-    IssueFilter, IssueGetInput, IssueRelation, IssueRelationKind, IssueRequest, IssueReviewInput, IssueStageKind, IssueStatus, IssueStatusUpdateInput,
-    IssueTimelineGetInput, IssueUpdateInput, IssueWatch, MorningDigest, Priority, ReviewRevision, ops,
+    DeliveryReceipt, EvidenceSide, Issue, IssueAction, IssueComment, IssueCommentCreateInput, IssueCommentDeleteInput, IssueCommentListInput, IssueDeleteInput,
+    IssueDiffGetInput, IssueDigestGetInput, IssueEvidenceInput, IssueFilter, IssueGetInput, IssueRelation, IssueRelationKind, IssueRequest, IssueReviewInput,
+    IssueStageKind, IssueStatus, IssueStatusUpdateInput, IssueTimelineGetInput, IssueUpdateInput, IssueWatch, JsNumber, MorningDigest, Priority,
+    ReviewRevision, ops,
 };
 
 use super::repo::health_status_str;
@@ -169,14 +170,27 @@ pub enum IssueActionCmd {
         #[arg(long)]
         comment: Option<String>,
     },
-    /// Post a comment or answer an issue's open question
-    #[command(after_help = "Examples:\n  vibevalley issue comment 12 Use port 8790")]
+    /// Post, list, or delete standalone comments on an issue
+    #[command(
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true,
+        after_help = "Examples:\n  vibevalley issue comment 12 Use port 8790\n  vibevalley issue comment list 12\n  vibevalley issue comment delete 12 ic_01..."
+    )]
     Comment {
-        /// Issue number or id
-        issue: String,
-        /// Comment body
-        #[arg(required = true, num_args = 1..)]
+        #[command(subcommand)]
+        action: Option<IssueCommentCmd>,
+        /// Issue number or id (shorthand for posting a comment)
+        #[arg(required = true)]
+        issue: Option<String>,
+        /// Comment body (shorthand for posting a comment)
+        #[arg(required_unless_present = "attach", num_args = 1..)]
         words: Vec<String>,
+        /// Uploaded attachment id to attach to the comment (repeatable)
+        #[arg(long)]
+        attach: Vec<String>,
+        /// Optional idempotency key for comment creation
+        #[arg(long)]
+        key: Option<String>,
     },
     /// Record a review verdict (--pass or --fail) on an issue
     #[command(
@@ -269,6 +283,39 @@ pub enum TriageCmd {
     Confirm { id: String },
     /// Dismiss a pending triage suggestion without modifying the issue
     Dismiss { id: String },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum IssueCommentCmd {
+    /// List standalone comments attached to an issue
+    List {
+        /// Issue number or id
+        issue: String,
+        /// Maximum number of comments to return
+        #[arg(long)]
+        limit: Option<i64>,
+        /// Only return comments created before this timestamp (ms)
+        #[arg(long)]
+        before: Option<i64>,
+    },
+    /// Delete a standalone comment from an issue
+    Delete {
+        /// Issue number or id
+        issue: String,
+        /// Comment id (e.g. ic_...)
+        comment_id: String,
+    },
+}
+
+fn comment_line(comment: &IssueComment) -> String {
+    let author = format_owner(Some(&comment.author));
+    let at = minute_of(comment.created_at);
+    let att_suffix = if comment.attachments.is_empty() {
+        String::new()
+    } else {
+        format!(" [{} attachment(s)]", comment.attachments.len())
+    };
+    line(&[&comment.id, &at, &author, &format!("{}{att_suffix}", comment.body)])
 }
 
 fn summary_line(number: i64, status: IssueStatus, title: &str, agent: Option<&str>, repo: Option<&str>) -> String {
@@ -390,7 +437,7 @@ async fn acceptance_of(client: &Client, issue: &Issue) -> Result<Vec<AcceptanceR
     Ok(acceptance_rows(&doc))
 }
 
-fn issue_text(issue: &Issue, acceptance: &[AcceptanceRow]) -> String {
+fn issue_text(issue: &Issue, acceptance: &[AcceptanceRow], comments: &[IssueComment]) -> String {
     let agent = issue.assignments.last().map(|a| format!("@{}", a.agent)).unwrap_or_default();
     let repo = issue.repo.as_ref().map(|r| format!("[{r}]")).unwrap_or_default();
     let owner = format_owner(issue.owner.as_ref());
@@ -460,6 +507,10 @@ fn issue_text(issue: &Issue, acceptance: &[AcceptanceRow]) -> String {
             };
             format!("  ? {}{options}", q.question)
         }));
+    }
+    if !comments.is_empty() {
+        lines.extend([String::new(), format!("comments ({}):", comments.len())]);
+        lines.extend(comments.iter().map(|c| format!("  {}", comment_line(c))));
     }
     let can = doable(issue);
     if !can.is_empty() {
@@ -545,7 +596,19 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
                 found = client.ask::<ops::IssueGet>(&IssueGetInput { id: found.id }).await?;
             }
             let acceptance = acceptance_of(client, &found).await?;
-            client.output.show(&found, |i| issue_text(i, &acceptance));
+            let comments = if client.output.json {
+                Vec::new()
+            } else {
+                client
+                    .ask::<ops::IssueCommentList>(&IssueCommentListInput {
+                        id: found.id.clone(),
+                        limit: Some(JsNumber::from(50_i64)),
+                        before: None,
+                    })
+                    .await
+                    .unwrap_or_default()
+            };
+            client.output.show(&found, |i| issue_text(i, &acceptance, &comments));
             Ok(())
         }
         IssueActionCmd::Watch { issue, follow } => {
@@ -644,13 +707,45 @@ pub async fn run(client: &Client, cmd: IssueCmd) -> Done {
             };
             mutate_op::<ops::IssueStatusUpdate>(client, "issue status", &request, applied_line).await
         }
-        IssueActionCmd::Comment { issue, words } => {
+        IssueActionCmd::Comment {
+            action: Some(IssueCommentCmd::List { issue, limit, before }),
+            ..
+        } => {
+            let req = IssueCommentListInput {
+                id: issue_ref(&issue),
+                limit: limit.map(|n| JsNumber::from(n.max(1))),
+                before,
+            };
+            list_op::<ops::IssueCommentList, _>(client, &req, "no comments", comment_line).await
+        }
+        IssueActionCmd::Comment {
+            action: Some(IssueCommentCmd::Delete { issue, comment_id }),
+            ..
+        } => {
+            let id = issue_ref(&issue);
+            let msg = format!("deleted comment {comment_id} on #{id}");
+            let req = IssueCommentDeleteInput { id, comment_id };
+            mutate_msg::<ops::IssueCommentDelete>(client, "issue comment delete", &req, msg).await
+        }
+        IssueActionCmd::Comment {
+            action: None,
+            issue,
+            words,
+            attach,
+            key,
+        } => {
+            let issue = issue.ok_or_else(|| Failure::new(exit::OTHER, "InvalidInput", "missing issue reference"))?;
+            let text = words.join(" ");
+            if text.trim().is_empty() && attach.is_empty() {
+                return Err(Failure::new(exit::OTHER, "InvalidInput", "comment body or --attach is required"));
+            }
             let id = issue_ref(&issue);
             let msg = format!("commented on #{id}");
             let req = IssueCommentCreateInput {
                 id,
-                text: words.join(" "),
-                ..Default::default()
+                text,
+                send_key: key,
+                attachments: (!attach.is_empty()).then_some(attach),
             };
             mutate_msg::<ops::IssueCommentCreate>(client, "issue comment", &req, msg).await
         }
@@ -980,5 +1075,82 @@ mod tests {
         cancel.cancel();
         assert!(!task2.await.unwrap());
         assert!(wall.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn issue_comment_subcommands_preserve_shorthand_and_format_comments() {
+        use clap::Parser;
+
+        #[derive(Debug, Parser)]
+        struct TestCli {
+            #[command(subcommand)]
+            action: IssueActionCmd,
+        }
+
+        // 1. Backwards-compatible shorthand: `issue comment 12 Use port 8790 --attach att_1 --key k1`
+        let post = TestCli::try_parse_from(["issue", "comment", "12", "Use", "port", "8790", "--attach", "att_1", "--key", "k1"]).unwrap();
+        match post.action {
+            IssueActionCmd::Comment {
+                action: None,
+                issue,
+                words,
+                attach,
+                key,
+            } => {
+                assert_eq!(issue.as_deref(), Some("12"));
+                assert_eq!(words, vec!["Use", "port", "8790"]);
+                assert_eq!(attach, vec!["att_1"]);
+                assert_eq!(key.as_deref(), Some("k1"));
+            }
+            other => panic!("expected shorthand Comment, got {other:?}"),
+        }
+
+        // 2. `issue comment list 12 --limit 10 --before 5000`
+        let list = TestCli::try_parse_from(["issue", "comment", "list", "12", "--limit", "10", "--before", "5000"]).unwrap();
+        match list.action {
+            IssueActionCmd::Comment {
+                action: Some(IssueCommentCmd::List { issue, limit, before }),
+                ..
+            } => {
+                assert_eq!(issue, "12");
+                assert_eq!(limit, Some(10));
+                assert_eq!(before, Some(5000));
+            }
+            other => panic!("expected Comment::List, got {other:?}"),
+        }
+
+        // 3. `issue comment delete 12 ic_123`
+        let del = TestCli::try_parse_from(["issue", "comment", "delete", "12", "ic_123"]).unwrap();
+        match del.action {
+            IssueActionCmd::Comment {
+                action: Some(IssueCommentCmd::Delete { issue, comment_id }),
+                ..
+            } => {
+                assert_eq!(issue, "12");
+                assert_eq!(comment_id, "ic_123");
+            }
+            other => panic!("expected Comment::Delete, got {other:?}"),
+        }
+
+        // 4. Comment formatting & inclusion in `issue_text`
+        let comment = IssueComment {
+            id: "ic_1".into(),
+            issue_id: "i12".into(),
+            author: ActorRef::self_user(),
+            body: "Ship it".into(),
+            attachments: vec![],
+            send_key: None,
+            created_at: 1_700_000_000_000,
+            updated_at: None,
+        };
+        let rendered = comment_line(&comment);
+        assert!(
+            rendered.contains("ic_1") && rendered.contains("user:self") && rendered.contains("Ship it"),
+            "{rendered}"
+        );
+
+        let issue = Issue::new("i12", 12, "Test issue", 1_700_000_000_000);
+        let detail = issue_text(&issue, &[], &[comment]);
+        assert!(detail.contains("comments (1):") && detail.contains("Ship it"), "{detail}");
     }
 }

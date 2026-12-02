@@ -50,7 +50,7 @@ impl Board {
                 if issue.mandate.is_paused() {
                     issue = self.change_async(&issue.id, IssueChange::Resumed).await?;
                 }
-                let session = self.on_board_async(&issue).await;
+                let session = self.on_board(&issue).await;
                 (issue, session)
             };
             if let Some(session) = board_session
@@ -66,7 +66,7 @@ impl Board {
                 _ => {
                     {
                         let _work = self.work.lock().await;
-                        self.room_for_round_async(&issue).await?;
+                        self.room_for_round(&issue).await?;
                     }
                     if matches!(
                         self.send_for_issue_async(&issue.id, Some(words.to_string()), RunTriggerKind::Comment).await?,
@@ -107,7 +107,7 @@ impl Board {
         if issue.mandate.is_paused() && !from_user {
             return Err(BoardError::Api(ApiError::new(
                 BizCode::IssueRefused,
-                "工单已由人工暂停，仅用户明确回复或恢复后才能继续".to_string(),
+                crate::issue::phrases::issue_phrases().paused_user_only.clone(),
             )));
         }
         if issue.status.is_closed() {
@@ -120,7 +120,7 @@ impl Board {
             let _work = self.work.lock().await;
             issue = self.change_async(&issue.id, IssueChange::Resumed).await?;
         }
-        let board_session = self.on_board_async(&issue).await;
+        let board_session = self.on_board(&issue).await;
         if let Some(worker_id) = issue.latest_session_id().cloned() {
             let outcome = self
                 .execution
@@ -129,7 +129,7 @@ impl Board {
             if outcome == IssueMessageDelivery::Handled || matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {
                 return Ok(());
             }
-            return self.dispatch_replies_for_issue_async(&issue).await;
+            return self.dispatch_replies_for_issue(&issue).await;
         }
         if !already_in_thread {
             self.record_pre_hire_words_async(&issue, words, Some(key)).await?;
@@ -137,16 +137,16 @@ impl Board {
         if matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {
             return Ok(());
         }
-        self.dispatch_replies_for_issue_async(&issue).await
+        self.dispatch_replies_for_issue(&issue).await
     }
 
-    async fn dispatch_replies_for_issue_async(&self, issue: &Issue) -> Result<()> {
+    async fn dispatch_replies_for_issue(&self, issue: &Issue) -> Result<()> {
         if issue.mandate.is_paused() {
             return Ok(());
         }
         {
             let _work = self.work.lock().await;
-            if self.room_for_round_async(issue).await.is_err() {
+            if self.room_for_round(issue).await.is_err() {
                 return Ok(());
             }
         }
@@ -157,7 +157,7 @@ impl Board {
         Ok(())
     }
 
-    pub(super) async fn retry_replies_unlocked_async(&self) {
+    pub(super) async fn retry_replies_unlocked(&self) {
         if !self.execution.supports_direct_dispatch() {
             return;
         }
@@ -179,12 +179,12 @@ impl Board {
             if fresh.mandate.is_paused() {
                 continue;
             }
-            if self.on_board_async(&fresh).await.is_some_and(|s| s.phase.is_working()) {
+            if self.on_board(&fresh).await.is_some_and(|s| s.phase.is_working()) {
                 continue;
             }
             if let Some(worker_id) = fresh.latest_session_id()
                 && self.execution.has_pending_issue_comments(worker_id).await
-                && let Err(e) = self.dispatch_replies_for_issue_async(&fresh).await
+                && let Err(e) = self.dispatch_replies_for_issue(&fresh).await
             {
                 eprintln!("vibevalley: queued replies for {}: {e}", fresh.id);
             }

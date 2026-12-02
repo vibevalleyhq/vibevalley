@@ -450,8 +450,8 @@ impl Board {
         if failed {
             let error_fact = end.failure.as_deref().map(str::trim).filter(|e| !e.is_empty()).or_else(|| {
                 end.report.as_ref().map(|_| match end.reason {
-                    StopReason::MaxTurns => "达到最大轮次",
-                    _ => "会话连接异常断开",
+                    StopReason::MaxTurns => crate::issue::phrases::issue_phrases().max_turns.as_str(),
+                    _ => crate::issue::phrases::issue_phrases().connection_lost.as_str(),
                 })
             });
             if let Some(error) = error_fact {

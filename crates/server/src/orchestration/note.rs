@@ -241,7 +241,7 @@ impl NoteWorkflow {
         self.note.apply_base_agent_column_outcomes_async(&maker, &plan, &outcomes).await
     }
 
-    async fn resolve_entity_ref_async(&self, raw: &EntityRef) -> Result<EntityRef, ApiError> {
+    async fn resolve_entity_ref(&self, raw: &EntityRef) -> Result<EntityRef, ApiError> {
         let trimmed = raw.id().trim();
         if trimmed.is_empty() {
             return Err(ApiError::new(BizCode::InternalError, "entityId must not be empty"));
@@ -285,8 +285,8 @@ impl NoteWorkflow {
     }
 
     pub async fn entity_link_upsert_async(&self, ctx: &CallerContext, req: &EntityLinkUpsertRequest) -> Result<EntityLink, ApiError> {
-        let source = self.resolve_entity_ref_async(&req.source).await?;
-        let target = self.resolve_entity_ref_async(&req.target).await?;
+        let source = self.resolve_entity_ref(&req.source).await?;
+        let target = self.resolve_entity_ref(&req.target).await?;
         let origin = match ctx.caller {
             Caller::Orchestrator | Caller::Session => LinkOrigin::Agent,
             _ => match req.origin {
@@ -323,8 +323,8 @@ impl NoteWorkflow {
     }
 
     pub async fn entity_link_delete_async(&self, _ctx: &CallerContext, req: &EntityLinkDeleteRequest) -> Result<(), ApiError> {
-        let source = self.resolve_entity_ref_async(&req.source).await?;
-        let target = self.resolve_entity_ref_async(&req.target).await?;
+        let source = self.resolve_entity_ref(&req.source).await?;
+        let target = self.resolve_entity_ref(&req.target).await?;
         self.ctx
             .service
             .link

@@ -69,13 +69,13 @@ async fn issue_list_uses_injected_clock_for_patrol_order() {
         ..Default::default()
     };
     // At clock=1_000, `first` falls back to `clock.now_ms()` (1_000) < 5_000, so `first` sorts before `second`.
-    let list_early = board.issue_list_endpoint_async(&filter, &clock).await.unwrap();
+    let list_early = board.issue_list_endpoint(&filter, &clock).await.unwrap();
     let titles_early: Vec<&str> = list_early.iter().map(|i| i.title.as_str()).collect();
     assert_eq!(titles_early, vec!["no-since", "explicit-since"]);
 
     // Advancing ManualClock past 5_000 flips the patrol ordering deterministically.
     clock.advance(Duration::from_secs(10));
-    let list_late = board.issue_list_endpoint_async(&filter, &clock).await.unwrap();
+    let list_late = board.issue_list_endpoint(&filter, &clock).await.unwrap();
     let titles_late: Vec<&str> = list_late.iter().map(|i| i.title.as_str()).collect();
     assert_eq!(titles_late, vec!["explicit-since", "no-since"]);
 
@@ -970,7 +970,7 @@ async fn issue_relations_sync_bidirectionally_and_never_block_or_cycle_and_triag
     assert!(digest.triage.iter().any(|s| s.id == suggestion.id));
 
     let applied = board
-        .issue_triage_confirm_endpoint_async(&BacklogTriageConfirmInput { id: suggestion.id.clone() }, clock.as_ref())
+        .issue_triage_confirm_endpoint(&BacklogTriageConfirmInput { id: suggestion.id.clone() }, clock.as_ref())
         .await
         .unwrap();
     assert_eq!(applied.priority, Priority::Urgent);

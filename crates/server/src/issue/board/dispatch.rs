@@ -10,8 +10,8 @@ use super::{Board, Sent};
 impl Board {
     /// A round for a session still on the board needs room now (the
     /// delivery is refused); a new session may wait in todo.
-    pub(in crate::issue) async fn room_for_round_async(&self, issue: &Issue) -> Result<()> {
-        let Some(session) = self.on_board_async(issue).await else { return Ok(()) };
+    pub(in crate::issue) async fn room_for_round(&self, issue: &Issue) -> Result<()> {
+        let Some(session) = self.on_board(issue).await else { return Ok(()) };
         let (space, repo) = self.room_async(issue, &session.id).await;
         if space == 0 || repo == 0 {
             let sessions = self.sessions_async().await?;
@@ -28,12 +28,12 @@ impl Board {
 
     /// Sends queued issues while there is room, in board order.
     pub async fn refresh_queue_async(&self) -> Result<()> {
-        self.refresh_queue_unlocked_async().await;
-        self.retry_replies_unlocked_async().await;
+        self.refresh_queue_unlocked().await;
+        self.retry_replies_unlocked().await;
         Ok(())
     }
 
-    pub(in crate::issue) async fn refresh_queue_unlocked_async(&self) {
+    pub(in crate::issue) async fn refresh_queue_unlocked(&self) {
         if !self.execution.supports_direct_dispatch() {
             return;
         }
@@ -52,7 +52,7 @@ impl Board {
             }
         };
         for id in queued {
-            if let Err(e) = self.send_queued_unlocked_async(&id).await {
+            if let Err(e) = self.send_queued_unlocked(&id).await {
                 // One that cannot go any more leaves the queue.
                 tracing::warn!(issue_id = %id, error = %e, "issue.board queued issue could not be sent; unqueuing");
                 let _work = self.work.lock().await;
@@ -63,7 +63,7 @@ impl Board {
         }
     }
 
-    pub(in crate::issue) async fn refresh_queue_locked_async(&self) {
+    pub(in crate::issue) async fn refresh_queue_locked(&self) {
         if !self.execution.supports_direct_dispatch() {
             return;
         }
@@ -122,7 +122,7 @@ impl Board {
         (farm, repo_room)
     }
 
-    async fn stash_words_async(&self, issue: &Issue, session: Option<&Session>, words: Option<&str>) -> Result<()> {
+    async fn stash_words(&self, issue: &Issue, session: Option<&Session>, words: Option<&str>) -> Result<()> {
         let Some(w) = words.map(str::trim).filter(|s| !s.is_empty()) else {
             return Ok(());
         };
@@ -135,11 +135,7 @@ impl Board {
         Ok(())
     }
 
-    async fn take_dispatch_words_async(
-        &self,
-        session: Option<&Session>,
-        words: Option<String>,
-    ) -> Result<(Option<String>, Vec<i64>, Vec<String>, Option<String>)> {
+    async fn take_dispatch_words(&self, session: Option<&Session>, words: Option<String>) -> Result<(Option<String>, Vec<i64>, Vec<String>, Option<String>)> {
         let Some(s) = session else {
             return Ok((words.clone(), Vec::new(), Vec::new(), words));
         };
@@ -148,7 +144,7 @@ impl Board {
         Ok((combined, claimed.claimed_ids, claimed.heard_ids, words))
     }
 
-    async fn settle_dispatch_words_async(
+    async fn settle_dispatch_words(
         &self,
         issue: &Issue,
         session: Option<&Session>,
@@ -163,7 +159,7 @@ impl Board {
             }
             Some(_) => {
                 self.execution.settle_mailboxes(claimed_ids, None, false).await;
-                if let Err(e) = self.stash_words_async(issue, session, explicit_words).await {
+                if let Err(e) = self.stash_words(issue, session, explicit_words).await {
                     tracing::warn!(issue_id = %issue.id, error = %e, "issue.board failed to preserve retry words after dispatch error");
                 }
                 if let Err(e) = self.change_async(&issue.id, IssueChange::Unqueued).await {
@@ -173,7 +169,7 @@ impl Board {
         }
     }
 
-    async fn send_queued_unlocked_async(&self, id: &str) -> Result<Option<Sent>> {
+    async fn send_queued_unlocked(&self, id: &str) -> Result<Option<Sent>> {
         let _issue_guard = self.issue_lock(id).await;
         // Re-check under the per-issue lock: another caller (e.g. `move_to_async`) may have
         // already dispatched or unqueued this issue between the queue snapshot and lock acquisition.
@@ -211,36 +207,36 @@ impl Board {
             if issue.mandate.is_paused() {
                 return Err(BoardError::Api(ApiError::new(
                     BizCode::IssueRefused,
-                    "工单已由人工暂停，等待用户明确恢复".to_string(),
+                    crate::issue::phrases::issue_phrases().paused_wait_resume.clone(),
                 )));
             }
             let all_issues = self.issues_async().await?;
             let blocked = vibevalley_core::blocked_issues(&issue, &all_issues);
-            let session = self.on_board_async(&issue).await;
+            let session = self.on_board(&issue).await;
             if !force_dispatch && !self.execution.supports_direct_dispatch() {
-                self.stash_words_async(&issue, session.as_ref(), words.as_deref()).await?;
+                self.stash_words(&issue, session.as_ref(), words.as_deref()).await?;
                 return Ok(Sent::Queued { blocked_by: blocked });
             }
             let (space, repo) = self.room_async(&issue, session.as_ref().map(|s| s.id.as_str()).unwrap_or("")).await;
             if !blocked.is_empty() || space == 0 || repo == 0 {
-                self.stash_words_async(&issue, session.as_ref(), words.as_deref()).await?;
+                self.stash_words(&issue, session.as_ref(), words.as_deref()).await?;
                 return Ok(Sent::Queued { blocked_by: blocked });
             }
             let slot_guard = self.reserve_in_flight(&issue);
-            let (combined, claimed_ids, heard_ids, explicit_words) = self.take_dispatch_words_async(session.as_ref(), words).await?;
+            let (combined, claimed_ids, heard_ids, explicit_words) = self.take_dispatch_words(session.as_ref(), words).await?;
             (issue, session, slot_guard, combined, claimed_ids, heard_ids, explicit_words)
         };
         let result = self.dispatch_via_port(&issue, session.clone(), combined, heard_ids, kind).await;
         drop(_slot_guard);
         match result {
             Ok(DispatchedRun { session_id, run_id }) => {
-                self.settle_dispatch_words_async(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), run_id.as_deref(), None)
+                self.settle_dispatch_words(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), run_id.as_deref(), None)
                     .await;
                 Ok(Sent::Working { session: session_id })
             }
             Err(e) => {
                 let _work = self.work.lock().await;
-                self.settle_dispatch_words_async(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), None, Some(&e))
+                self.settle_dispatch_words(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), None, Some(&e))
                     .await;
                 Err(e)
             }
@@ -261,7 +257,7 @@ impl Board {
         let (local_cwd, thread_meta, pre_hire_words) = if had_session {
             (None, None, Vec::new())
         } else {
-            let local_cwd = self.resolve_issue_cwd_async(issue, true).await;
+            let local_cwd = self.resolve_issue_cwd(issue, true).await;
             let pre_hire = self.ctx.service.channel.pre_hire_thread_words(&issue.id).await?;
             let (thread_meta, thread_bodies) = match pre_hire {
                 Some((tid, latest, bodies)) => (Some((tid, latest)), bodies),
@@ -318,32 +314,32 @@ impl Board {
             if issue.mandate.is_paused() {
                 return Err(BoardError::Api(ApiError::new(
                     BizCode::IssueRefused,
-                    "工单已由人工暂停，等待用户明确恢复".to_string(),
+                    crate::issue::phrases::issue_phrases().paused_wait_resume.clone(),
                 )));
             }
             let all_issues = self.issues_async().await?;
             let blocked = vibevalley_core::blocked_issues(&issue, &all_issues);
-            let session = self.on_board_async(&issue).await;
+            let session = self.on_board(&issue).await;
             if !self.execution.supports_direct_dispatch() {
-                self.stash_words_async(&issue, session.as_ref(), words.as_deref()).await?;
+                self.stash_words(&issue, session.as_ref(), words.as_deref()).await?;
                 return Ok(Sent::Queued { blocked_by: blocked });
             }
             let (space, repo) = self.room_async(&issue, session.as_ref().map(|s| s.id.as_str()).unwrap_or("")).await;
             if !blocked.is_empty() || space == 0 || repo == 0 {
-                self.stash_words_async(&issue, session.as_ref(), words.as_deref()).await?;
+                self.stash_words(&issue, session.as_ref(), words.as_deref()).await?;
                 return Ok(Sent::Queued { blocked_by: blocked });
             }
-            let (combined, claimed_ids, heard_ids, explicit_words) = self.take_dispatch_words_async(session.as_ref(), words).await?;
+            let (combined, claimed_ids, heard_ids, explicit_words) = self.take_dispatch_words(session.as_ref(), words).await?;
             let result = self.dispatch_via_port(&issue, session.clone(), combined, heard_ids, kind).await;
             match result {
                 Ok(DispatchedRun { session_id, run_id }) => {
-                    self.settle_dispatch_words_async(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), run_id.as_deref(), None)
+                    self.settle_dispatch_words(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), run_id.as_deref(), None)
                         .await;
                     Ok(Sent::Working { session: session_id })
                 }
                 Err(e) => {
                     // Not sent: it leaves the queue, the words stay for the next try.
-                    self.settle_dispatch_words_async(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), None, Some(&e))
+                    self.settle_dispatch_words(&issue, session.as_ref(), &claimed_ids, explicit_words.as_deref(), None, Some(&e))
                         .await;
                     Err(e)
                 }

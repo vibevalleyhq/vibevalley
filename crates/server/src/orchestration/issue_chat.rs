@@ -41,7 +41,8 @@ pub(super) fn view_context_of(c: &Committed) -> Option<NoteViewContext> {
 }
 
 fn wake_input(lines: &[String]) -> String {
-    let mut out = format!("[输入] 有 {} 条给你的新消息：", lines.len());
+    let p = crate::issue::phrases::issue_phrases();
+    let mut out = format!("{}{}{}", p.wake_input_prefix, lines.len(), p.wake_input_suffix);
     for l in lines {
         out.push('\n');
         out.push_str(l);
@@ -58,7 +59,11 @@ fn line_of(channel: &Chat, c: &Committed) -> String {
     };
     let target = channel.target_of(&c.row.channel_id).unwrap_or_else(|| format!("#{}", c.channel_name));
     let reply = c.row.reply_number.map(|n| format!(" reply={n}")).unwrap_or_default();
-    let edited = if c.row.edited_at.is_some() { "（改过）" } else { "" };
+    let edited = if c.row.edited_at.is_some() {
+        crate::issue::phrases::issue_phrases().edited_tag.as_str()
+    } else {
+        ""
+    };
     let view = view_context_of(c)
         .as_ref()
         .map(|vc| format!("\n  │ {}", format_note_view_context(vc).replace('\n', "\n  │ ")))
@@ -120,14 +125,14 @@ impl IssueChat {
             .cancel(ic.cancel.clone())
             .on_start(move || async move {
                 let Some(ic) = w_start.upgrade() else { return false };
-                ic.open_threads_async().await;
+                ic.open_threads().await;
                 true
             })
             .on_lag(move |_| {
                 let w = w_lag.clone();
                 async move {
                     let Some(ic) = w.upgrade() else { return false };
-                    ic.open_threads_async().await;
+                    ic.open_threads().await;
                     true
                 }
             })
@@ -279,12 +284,12 @@ impl IssueChat {
 
     /// Ensures an issue session has its thread opened and seat recorded.
     pub async fn ensure_session_thread_async(&self, h: &Session) {
-        if !h.is_board_worker() || self.session_issue_async(&h.id).await.is_none() {
+        if !h.is_board_worker() || self.session_issue(&h.id).await.is_none() {
             return;
         }
         let _guard = self.opening.lock().await;
         if self.channel.home_of(&h.id).is_none()
-            && let Err(e) = self.open_thread_locked_async(h).await
+            && let Err(e) = self.open_thread_locked(h).await
         {
             warn(&format!("{}'s thread", h.id), &e);
         }
@@ -301,7 +306,7 @@ impl IssueChat {
         if !(s.is_board_worker() || s.is_readonly_issue_helper()) || self.ctx.service.issue_for_session(&s.id).await.ok().flatten().is_none() {
             return Ok(());
         }
-        if let Err(e) = self.post_report_async(&s, report).await {
+        if let Err(e) = self.post_report(&s, report).await {
             warn("the report", &e);
             return Err(e);
         }
@@ -311,7 +316,7 @@ impl IssueChat {
     /// Parses `@<agent>` discussion mentions and dispatches readonly collaborator sessions.
     /// Returns `None` if no collaborators matched, `Some(true)` if handled without waking
     /// the primary worker, or `Some(false)` if collaborators were dispatched alongside primary delivery.
-    async fn dispatch_mentioned_collaborators_async(&self, issue_id: &str, c: &Committed, primary_session_id: Option<&str>) -> Option<bool> {
+    async fn dispatch_mentioned_collaborators(&self, issue_id: &str, c: &Committed, primary_session_id: Option<&str>) -> Option<bool> {
         if matches!(c.row.kind.as_str(), "report" | "dispatch" | "notice") {
             return None;
         }
@@ -331,7 +336,7 @@ impl IssueChat {
                 explicit_primary_wake = true;
                 continue;
             }
-            if matches!(tok.as_str(), "everyone" | "所有人") {
+            if crate::issue::phrases::issue_phrases().everyone_aliases.iter().any(|a| a == tok) {
                 explicit_primary_wake = true;
                 continue;
             }
@@ -356,7 +361,7 @@ impl IssueChat {
         Some(all_ok && !explicit_primary_wake)
     }
 
-    async fn issue_sessions_async(&self) -> Vec<Session> {
+    async fn issue_sessions(&self) -> Vec<Session> {
         let issues = self.board.issues_async().await.unwrap_or_default();
         self.board
             .sessions_async()
@@ -367,7 +372,7 @@ impl IssueChat {
             .collect()
     }
 
-    async fn on_issue_async(&self, issue: &str) -> Option<Session> {
+    async fn on_issue(&self, issue: &str) -> Option<Session> {
         if let Ok(Some(item)) = self.board.issue_async(issue).await
             && let Some(id) = item.latest_session_id()
             && let Some(session) = self.board.session_async(id).await
@@ -385,7 +390,7 @@ impl IssueChat {
             .max_by_key(|h| h.hired_at)
     }
 
-    pub(crate) async fn session_issue_async(&self, session_id: &str) -> Option<String> {
+    pub(crate) async fn session_issue(&self, session_id: &str) -> Option<String> {
         let s = self.board.session_async(session_id).await?;
         if !s.is_board_worker() {
             return None;
@@ -400,23 +405,23 @@ impl IssueChat {
         }
     }
 
-    async fn open_threads_async(&self) {
+    async fn open_threads(&self) {
         let _guard = self.opening.lock().await;
-        for h in self.issue_sessions_async().await {
-            if let Err(e) = self.open_thread_locked_async(&h).await {
+        for h in self.issue_sessions().await {
+            if let Err(e) = self.open_thread_locked(&h).await {
                 warn(&format!("{}'s thread", h.id), &e);
             }
         }
     }
 
-    async fn open_thread_locked_async(&self, h: &Session) -> Result<(), ApiError> {
+    async fn open_thread_locked(&self, h: &Session) -> Result<(), ApiError> {
         let Some(issue_item) = self.ctx.service.issue_for_session(&h.id).await.ok().flatten() else {
             return Ok(());
         };
         let issue = &issue_item.id;
         let refining = issue_item.refining.as_ref().is_some_and(|r| r.session == h.id);
         if let Some(thread) = self.channel.thread_about(SubjectKind::Issue, issue) {
-            return self.handed_on_async(h, &thread, refining).await;
+            return self.handed_on(h, &thread, refining).await;
         }
         let channel = self.channel_of_session(h);
         let what = if refining {
@@ -469,7 +474,7 @@ impl IssueChat {
         Ok(())
     }
 
-    async fn handed_on_async(&self, h: &Session, thread: &str, refining: bool) -> Result<(), ApiError> {
+    async fn handed_on(&self, h: &Session, thread: &str, refining: bool) -> Result<(), ApiError> {
         self.channel
             .seat_async(&Seat {
                 id: h.id.clone(),
@@ -514,12 +519,12 @@ impl IssueChat {
         Ok(())
     }
 
-    async fn deliver_report_async(&self, note: Note, run: Option<&str>) -> Result<(), ApiError> {
+    async fn deliver_report(&self, note: Note, run: Option<&str>) -> Result<(), ApiError> {
         self.channel.note_once_async(note, run.map(|id| format!("report:{id}"))).await?;
         Ok(())
     }
 
-    async fn post_report_async(&self, h: &Session, f: &OutboxSessionReported) -> Result<(), ApiError> {
+    async fn post_report(&self, h: &Session, f: &OutboxSessionReported) -> Result<(), ApiError> {
         let issue_item = self.ctx.service.issue_for_session(&h.id).await.ok().flatten();
         let refining = issue_item.as_ref().is_some_and(|i| i.refining.as_ref().is_some_and(|r| r.session == h.id));
         let issue_id = issue_item.as_ref().map(|i| i.id.as_str());
@@ -553,7 +558,7 @@ impl IssueChat {
                 })
                 .await?;
         }
-        self.deliver_report_async(
+        self.deliver_report(
             Note {
                 channel: thread,
                 from: h.id.clone(),
@@ -576,7 +581,7 @@ impl IssueChat {
     }
 
     /// Called by [`super::delivery::DeliveryRouter`]'s `AgentAdapter` for issue-thread messages.
-    pub(crate) async fn deliver_issue_async(&self, issue_id: &str, delivery: QueuedDelivery, committed: Option<Arc<Committed>>) {
+    pub(crate) async fn deliver_issue(&self, issue_id: &str, delivery: QueuedDelivery, committed: Option<Arc<Committed>>) {
         struct SettleGuard<'a> {
             chat: &'a IssueChat,
             message_id: String,
@@ -592,7 +597,7 @@ impl IssueChat {
         };
 
         let sessions = self.runtime.session_engine();
-        let on = self.on_issue_async(issue_id).await.map(|s| s.id);
+        let on = self.on_issue(issue_id).await.map(|s| s.id);
         let c = match committed {
             Some(c) => Some(c),
             None => match self.channel.committed_of_async(&delivery.message_id).await {
@@ -609,7 +614,7 @@ impl IssueChat {
             return;
         };
 
-        if let Some(suppressed) = self.dispatch_mentioned_collaborators_async(issue_id, &c, on.as_deref()).await
+        if let Some(suppressed) = self.dispatch_mentioned_collaborators(issue_id, &c, on.as_deref()).await
             && suppressed
         {
             if let Err(err) = sessions.withdraw_mailbox_by_message_async(&delivery.message_id).await {
@@ -679,7 +684,7 @@ impl IssueChat {
     }
 
     /// Called by [`super::delivery::DeliveryRouter`]'s `AgentAdapter` for live worker session wakes.
-    pub(crate) async fn deliver_session_async(&self, session_id: &str, issue_id: &str, delivery: QueuedDelivery, committed: Option<Arc<Committed>>) {
+    pub(crate) async fn deliver_session(&self, session_id: &str, issue_id: &str, delivery: QueuedDelivery, committed: Option<Arc<Committed>>) {
         let sessions = self.runtime.session_engine();
         let pending = self
             .channel
@@ -700,7 +705,7 @@ impl IssueChat {
             };
             match loaded {
                 Ok(Some(ec)) => {
-                    if let Some(suppressed) = self.dispatch_mentioned_collaborators_async(issue_id, &ec, Some(session_id)).await
+                    if let Some(suppressed) = self.dispatch_mentioned_collaborators(issue_id, &ec, Some(session_id)).await
                         && suppressed
                     {
                         let _ = sessions.withdraw_mailbox_by_message_async(&d.message_id).await;
@@ -920,7 +925,7 @@ mod tests {
 
         let pending = channel.pending_deliveries_all_async().await.unwrap();
         let delivery = pending.into_iter().find(|d| d.message_id == msg.id).expect("issue delivery queued");
-        ic.deliver_issue_async(&issue.id, delivery, None).await;
+        ic.deliver_issue(&issue.id, delivery, None).await;
 
         let messages = channel.issue_messages_async(&issue.id).await.unwrap();
         let matching: Vec<_> = messages.iter().filter(|m| m.text == "Only once please").collect();

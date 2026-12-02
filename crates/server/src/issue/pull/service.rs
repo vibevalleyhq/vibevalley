@@ -96,7 +96,7 @@ impl Pull {
         Ok(self.ctx.service.issue.set_pull_state(id, state, at).await?)
     }
 
-    pub async fn observe_checks_async(&self, id: &str, fingerprint: &str, revision: i64, at: i64) -> Result<PullRecord, ApiError> {
+    pub async fn observe_checks(&self, id: &str, fingerprint: &str, revision: i64, at: i64) -> Result<PullRecord, ApiError> {
         Ok(self.ctx.service.issue.observe_pull_checks(id, fingerprint, revision, at).await?)
     }
 
@@ -108,12 +108,12 @@ impl Pull {
         Ok(self.ctx.service.issue.keep_pull_event(pull_id, key, bot_round_key, bot_round).await?)
     }
 
-    async fn infer_farm_repo_async(&self, cwd: &str) -> Option<String> {
+    async fn infer_farm_repo(&self, cwd: &str) -> Option<String> {
         let repos = self.repos.clone()?;
         repos.infer_name_for_dir_async(Path::new(cwd)).await
     }
 
-    pub(crate) async fn hosted_repo_of_async(&self, name: &str, platform: Option<PublishPlatform>) -> Result<HostedRepo, ApiError> {
+    pub(crate) async fn hosted_repo_of(&self, name: &str, platform: Option<PublishPlatform>) -> Result<HostedRepo, ApiError> {
         if name.contains('/') {
             let chosen = platform.unwrap_or(PublishPlatform::Github);
             let host = match chosen {
@@ -139,12 +139,12 @@ impl Pull {
         Ok(hosted)
     }
 
-    pub(crate) async fn github_remote_async(&self, name: &str) -> Result<String, ApiError> {
-        Ok(self.hosted_repo_of_async(name, Some(PublishPlatform::Github)).await?.name)
+    pub(crate) async fn github_remote(&self, name: &str) -> Result<String, ApiError> {
+        Ok(self.hosted_repo_of(name, Some(PublishPlatform::Github)).await?.name)
     }
 
     pub async fn pull_request_state_async(&self, repo: &str, number: i64, platform: Option<PublishPlatform>) -> Result<PullRequestState, ApiError> {
-        let hosted = self.hosted_repo_of_async(repo, platform).await?;
+        let hosted = self.hosted_repo_of(repo, platform).await?;
         let runner = match hosted.platform {
             PublishPlatform::Github => &self.gh,
             PublishPlatform::Gitlab => &self.glab,
@@ -160,7 +160,7 @@ impl Pull {
         platform: Option<PublishPlatform>,
         method: Option<&str>,
     ) -> Result<PullRequestState, ApiError> {
-        let hosted = self.hosted_repo_of_async(repo, platform).await?;
+        let hosted = self.hosted_repo_of(repo, platform).await?;
         self.publisher.merge_pull_async(&hosted, number, method).await?;
         let existing = match self.find_async(repo, number).await {
             Some(row) => Some(row),
@@ -187,7 +187,7 @@ impl Pull {
             && out.pushed
             && let (Some(number), Some(url)) = (out.number, out.url.as_ref())
         {
-            let tracked_repo = self.infer_farm_repo_async(&req.cwd).await.unwrap_or_else(|| out.repository.clone());
+            let tracked_repo = self.infer_farm_repo(&req.cwd).await.unwrap_or_else(|| out.repository.clone());
             self.upsert_async(UpsertPullInput {
                 platform: out.platform,
                 repo: tracked_repo,
@@ -209,7 +209,7 @@ impl Pull {
 
     /// Fetches a GitHub pull request snapshot (`checks`, `reviews`, `comments`).
     pub async fn snapshot_async(&self, repo: &str, number: i64) -> Result<GitHubPullSnapshot, ApiError> {
-        let remote = self.github_remote_async(repo).await?;
+        let remote = self.github_remote(repo).await?;
         snapshot::fetch_snapshot(&self.gh, self.publisher.github_rest(), &remote, number).await
     }
 

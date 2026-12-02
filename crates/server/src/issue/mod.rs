@@ -12,6 +12,7 @@ mod comment;
 pub mod edit;
 pub mod execution_port;
 pub mod family;
+pub(crate) mod phrases;
 pub mod pull;
 pub mod refine;
 pub mod starter;

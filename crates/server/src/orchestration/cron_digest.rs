@@ -59,8 +59,9 @@ pub fn parse_digest_directive(text: &str) -> Option<DigestSpec> {
         Some((h, t)) => (h.trim(), Some(t)),
         None => (rest, None),
     };
+    let phrases = crate::issue::phrases::issue_phrases();
     let head_lower = head.to_ascii_lowercase();
-    if !matches!(head_lower.as_str(), "digest" | "简报" | "日报" | "早报") {
+    if !phrases.digest_heads.iter().any(|h| h == &head_lower) {
         return None;
     }
     let mut connectors = Vec::new();
@@ -68,23 +69,21 @@ pub fn parse_digest_directive(text: &str) -> Option<DigestSpec> {
     let mut skip_if_empty = false;
     if let Some(params) = tail {
         for raw in params.split([',', '|', ' ']).map(str::trim).filter(|p| !p.is_empty()) {
-            match raw.to_ascii_lowercase().as_str() {
-                "all" | "全部" => all = true,
-                "skip-empty" | "quiet" | "skip_empty" => skip_if_empty = true,
-                "weixin" | "wechat" | "微信" => {
-                    if !connectors.contains(&ConnectorID::Weixin) {
-                        connectors.push(ConnectorID::Weixin);
-                    }
+            let token = raw.to_ascii_lowercase();
+            if phrases.digest_all.iter().any(|k| k == &token) {
+                all = true;
+            } else if matches!(token.as_str(), "skip-empty" | "quiet" | "skip_empty") {
+                skip_if_empty = true;
+            } else if phrases.digest_weixin.iter().any(|k| k == &token) {
+                if !connectors.contains(&ConnectorID::Weixin) {
+                    connectors.push(ConnectorID::Weixin);
                 }
-                "feishu" | "lark" | "飞书" => {
-                    if !connectors.contains(&ConnectorID::Feishu) {
-                        connectors.push(ConnectorID::Feishu);
-                    }
+            } else if phrases.digest_feishu.iter().any(|k| k == &token) {
+                if !connectors.contains(&ConnectorID::Feishu) {
+                    connectors.push(ConnectorID::Feishu);
                 }
-                "qq" if !connectors.contains(&ConnectorID::Qq) => {
-                    connectors.push(ConnectorID::Qq);
-                }
-                _ => {}
+            } else if token == "qq" && !connectors.contains(&ConnectorID::Qq) {
+                connectors.push(ConnectorID::Qq);
             }
         }
     }

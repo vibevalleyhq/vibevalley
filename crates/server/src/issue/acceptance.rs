@@ -67,7 +67,7 @@ impl IssueNotes {
 
 impl Board {
     /// Creates a new issue's body Doc embedding its acceptance table, then the table seeded with `standards`.
-    pub(super) async fn create_issue_notes_async(
+    pub(super) async fn create_issue_notes(
         &self,
         title: &str,
         markdown: &str,
@@ -77,10 +77,8 @@ impl Board {
         at: i64,
     ) -> Result<IssueNotes> {
         let ids = IssueNoteIds::fresh();
-        let (body, _) = self
-            .create_embedded_body_note_async(&ids.body, title, markdown, Some(&ids.acceptance), at)
-            .await?;
-        let progress = self.create_acceptance_note_async(&ids.acceptance, &body, preset, standards, repo, at).await?;
+        let (body, _) = self.create_embedded_body_note(&ids.body, title, markdown, Some(&ids.acceptance), at).await?;
+        let progress = self.create_acceptance_note(&ids.acceptance, &body, preset, standards, repo, at).await?;
         Ok(IssueNotes {
             body,
             acceptance: ids.acceptance,
@@ -89,7 +87,7 @@ impl Board {
     }
 
     /// Creates the hidden acceptance table `note_id` under `parent_id`, seeded with one row per standard.
-    pub(super) async fn create_acceptance_note_async(
+    pub(super) async fn create_acceptance_note(
         &self,
         note_id: &str,
         parent_id: &str,
@@ -208,7 +206,7 @@ impl Board {
     }
 
     /// The standards the table holds, for redrafting.
-    pub(super) async fn acceptance_standards_async(&self, issue: &Issue) -> Vec<String> {
+    pub(super) async fn acceptance_standards(&self, issue: &Issue) -> Vec<String> {
         self.acceptance_rows_async(issue)
             .await
             .into_iter()
@@ -218,7 +216,7 @@ impl Board {
     }
 
     /// Replaces the table's 标准 rows before dispatch (a draft or an edit before the issue is sent).
-    pub(super) async fn replace_acceptance_standards_async(&self, issue: &Issue, standards: &[String], at: i64) -> Result<()> {
+    pub(super) async fn replace_acceptance_standards(&self, issue: &Issue, standards: &[String], at: i64) -> Result<()> {
         let Some(note_id) = issue.acceptance_note_id.clone() else {
             return Ok(());
         };
@@ -226,10 +224,10 @@ impl Board {
             return Ok(());
         };
         replace_standards(&mut doc, standards, at);
-        self.write_acceptance_doc_async(&note_id, &doc, at).await
+        self.write_acceptance_doc(&note_id, &doc, at).await
     }
 
-    async fn write_acceptance_doc_async(&self, note_id: &str, doc: &BaseDocument, at: i64) -> Result<()> {
+    async fn write_acceptance_doc(&self, note_id: &str, doc: &BaseDocument, at: i64) -> Result<()> {
         let Some(row) = self.ctx.service.note.get(note_id).await? else {
             return Ok(());
         };
@@ -284,7 +282,7 @@ impl Board {
     }
 
     /// Deletes a removed issue's acceptance table, with the hidden row pages under it.
-    pub(super) async fn cleanup_acceptance_note_async(&self, note_id: &str) {
+    pub(super) async fn cleanup_acceptance_note(&self, note_id: &str) {
         let pages = self.ctx.service.note.list_children(Some(note_id), None).await.unwrap_or_default();
         for id in pages
             .iter()

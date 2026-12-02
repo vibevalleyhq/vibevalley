@@ -87,7 +87,7 @@ fn build_doc_artifacts(note_id: &str, title: &str, markdown: &str, acceptance_no
 impl Board {
     /// Creates an internal embedded `NoteType::Doc` (`in_tree = false`) for a newly created issue, embedding its
     /// acceptance table when it has one, and returns `(note_id, summary)`.
-    pub(super) async fn create_embedded_body_note_async(
+    pub(super) async fn create_embedded_body_note(
         &self,
         note_id: &str,
         title: &str,
@@ -185,7 +185,7 @@ impl Board {
 
     /// Writes updated Markdown into an issue's `body_note_id` Doc, keeping its acceptance table embedded, and refreshes
     /// its cached preview & links.
-    pub(super) async fn write_body_note_markdown_async(
+    pub(super) async fn write_body_note_markdown(
         &self,
         note_id: &str,
         title: &str,
@@ -344,14 +344,13 @@ impl Board {
 
     /// Hydrates any `seq == 0` legacy issue body notes synthesized by Batch 3 migration into
     /// full 24-block Docs, Loro snapshots, and storage directories on board startup.
-    pub(super) async fn hydrate_migrated_body_notes_async(&self) -> Result<()> {
+    pub(super) async fn hydrate_migrated_body_notes(&self) -> Result<()> {
         let seeds = self.ctx.service.note.pending_legacy_markdown_seeds().await?;
         for (note_id, markdown) in seeds {
             let Some(row) = self.ctx.service.note.get(&note_id).await? else {
                 continue;
             };
-            self.write_body_note_markdown_async(&note_id, &row.title, &markdown, None, row.created_at)
-                .await?;
+            self.write_body_note_markdown(&note_id, &row.title, &markdown, None, row.created_at).await?;
         }
         Ok(())
     }
@@ -384,7 +383,7 @@ impl Board {
     }
 
     /// Cleans up an unshared, hidden (`in_tree == false`) embedded body note after its issue is removed.
-    pub(super) async fn cleanup_orphan_body_note_async(&self, body_note_id: &str) {
+    pub(super) async fn cleanup_orphan_body_note(&self, body_note_id: &str) {
         let Ok(Some(row)) = self.ctx.service.note.get(body_note_id).await else {
             return;
         };

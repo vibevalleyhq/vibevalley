@@ -8,7 +8,7 @@ use super::Board;
 impl Board {
     /// Normalizes an optional advisory repository hint to a registered repo name when matched,
     /// without requiring the path to be a local Git repository.
-    pub(in crate::issue) async fn normalize_repo_hint_async(&self, raw: &str) -> String {
+    pub(in crate::issue) async fn normalize_repo_hint(&self, raw: &str) -> String {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return String::new();
@@ -26,7 +26,7 @@ impl Board {
 
     /// Resolves an optional working directory for an issue session.
     /// Returns `None` for directoryless sessions (no repo hint, remote machine, or non-local path).
-    pub(crate) async fn resolve_issue_cwd_async(&self, issue: &Issue, drive_is_local: bool) -> Option<PathBuf> {
+    pub(crate) async fn resolve_issue_cwd(&self, issue: &Issue, drive_is_local: bool) -> Option<PathBuf> {
         if !drive_is_local {
             return None;
         }
@@ -44,7 +44,7 @@ impl Board {
         under_repos.is_dir().then_some(under_repos)
     }
 
-    pub(in crate::issue) async fn resolve_attachments_async(&self, ids: &[String]) -> Result<Vec<Attachment>> {
+    pub(in crate::issue) async fn resolve_attachments(&self, ids: &[String]) -> Result<Vec<Attachment>> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -128,7 +128,7 @@ impl Board {
     }
 
     /// The issue's newest session, while it is on the board.
-    pub(crate) async fn on_board_async(&self, issue: &Issue) -> Option<Session> {
+    pub(crate) async fn on_board(&self, issue: &Issue) -> Option<Session> {
         let id = issue.latest_session_id()?;
         self.session_async(id).await
     }

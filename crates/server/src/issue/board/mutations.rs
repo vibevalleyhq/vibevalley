@@ -38,7 +38,7 @@ impl Board {
         let repo_root_from_repo = match &new.repo {
             Some(path) => {
                 let raw = path.to_string_lossy();
-                let norm = self.normalize_repo_hint_async(&raw).await;
+                let norm = self.normalize_repo_hint(&raw).await;
                 (!norm.is_empty()).then_some(norm)
             }
             None => None,
@@ -56,7 +56,7 @@ impl Board {
         {
             return Err(BoardError::Other("an acceptance issue needs a check command".into()));
         }
-        let attachments = self.resolve_attachments_async(&new.attachments).await?;
+        let attachments = self.resolve_attachments(&new.attachments).await?;
 
         let id = {
             let _work = self.work.lock().await;
@@ -91,7 +91,7 @@ impl Board {
                 };
                 let ids = super::super::acceptance::IssueNoteIds::fresh();
                 let progress = self
-                    .create_acceptance_note_async(
+                    .create_acceptance_note(
                         &ids.acceptance,
                         &existing_note.id,
                         new.acceptance_preset,
@@ -110,7 +110,7 @@ impl Board {
                 issue.acceptance = Some(progress);
             } else {
                 let notes = self
-                    .create_issue_notes_async(&title, &description, new.acceptance_preset, &new.acceptance, repo_root.as_deref(), at)
+                    .create_issue_notes(&title, &description, new.acceptance_preset, &new.acceptance, repo_root.as_deref(), at)
                     .await?;
                 notes.bind(&mut issue);
                 issue.description = description.clone();
@@ -298,7 +298,7 @@ impl Board {
                         if words.is_none() && required {
                             return Err(BoardError::WordsRequired);
                         }
-                        self.room_for_round_async(&issue).await?;
+                        self.room_for_round(&issue).await?;
                         self.change_async(&issue.id, IssueChange::Reopened).await?;
                     }
                     Move::Revive => {
@@ -337,7 +337,7 @@ impl Board {
                     self.send_for_issue_async(&issue.id, Some(round_words), RunTriggerKind::Comment).await?;
                 }
                 Move::Track => {
-                    if let Some(s) = self.on_board_async(&issue).await {
+                    if let Some(s) = self.on_board(&issue).await {
                         self.execution.dismiss_session(&s.id, None).await?;
                     }
                     let _work = self.work.lock().await;
@@ -365,12 +365,12 @@ impl Board {
                 Move::Complete => {
                     self.complete_for_issue_async(&issue, delivery_receipt).await?;
                     drop(issue_guard);
-                    self.refresh_queue_unlocked_async().await;
+                    self.refresh_queue_unlocked().await;
                 }
                 Move::Cancel | Move::Drop => {
                     self.close_issue_for_locked_parent_async(&issue, IssueCanceled::Dismissed).await?;
                     drop(issue_guard);
-                    self.refresh_queue_unlocked_async().await;
+                    self.refresh_queue_unlocked().await;
                 }
                 Move::Unqueue | Move::Revive => {}
             }
@@ -391,7 +391,7 @@ impl Board {
         if state == PullRequestState::Open || !vibevalley_core::pr::finishes_with_pull_request(&updated) {
             return Ok(Some(updated));
         }
-        if let Some(s) = self.on_board_async(&updated).await {
+        if let Some(s) = self.on_board(&updated).await {
             let close = (state == PullRequestState::Merged).then_some(SessionClose::Completed);
             self.execution.dismiss_session(&s.id, close).await?;
         }
@@ -415,7 +415,7 @@ impl Board {
             self.change_async(&updated.id, change).await?
         };
         drop(issue_guard);
-        self.refresh_queue_unlocked_async().await;
+        self.refresh_queue_unlocked().await;
         Ok(Some(done))
     }
 
@@ -430,7 +430,7 @@ impl Board {
             if let Some(r) = &issue.refining {
                 self.execution.dismiss_session(&r.session, None).await?;
             }
-            let session = self.on_board_async(issue).await;
+            let session = self.on_board(issue).await;
             if let Some(s) = &session
                 && s.phase.is_working()
                 && let Err(err) = self.execution.abort_turn(&s.id).await
@@ -439,7 +439,7 @@ impl Board {
             }
             let receipt = incoming_receipt.or_else(|| issue.delivery_receipt.clone());
             if !issue.was_sent() && receipt.is_none() {
-                return self.finish_delivery_async(issue, Landing::None, None).await;
+                return self.finish_delivery(issue, Landing::None, None).await;
             }
             let has_pr_receipt = matches!(receipt, Some(DeliveryReceipt::PullRequest { .. }));
             if issue.was_sent() && issue.deliver == Deliverable::PullRequest && issue.pull_request.is_none() && !has_pr_receipt {
@@ -468,12 +468,12 @@ impl Board {
                     }
                 }
             };
-            self.finish_delivery_async(issue, landing, receipt).await
+            self.finish_delivery(issue, landing, receipt).await
         })
     }
 
-    async fn finish_delivery_async(&self, issue: &Issue, landing: Landing, receipt: Option<DeliveryReceipt>) -> Result<()> {
-        if let Some(s) = self.on_board_async(issue).await {
+    async fn finish_delivery(&self, issue: &Issue, landing: Landing, receipt: Option<DeliveryReceipt>) -> Result<()> {
+        if let Some(s) = self.on_board(issue).await {
             self.execution.dismiss_session(&s.id, Some(SessionClose::Completed)).await?;
         }
         let _work = self.work.lock().await;
@@ -496,7 +496,7 @@ impl Board {
             if let Some(r) = &issue.refining {
                 self.execution.dismiss_session(&r.session, None).await?;
             }
-            if let Some(s) = self.on_board_async(issue).await {
+            if let Some(s) = self.on_board(issue).await {
                 self.execution.dismiss_session(&s.id, None).await?;
             }
             let _work = self.work.lock().await;
