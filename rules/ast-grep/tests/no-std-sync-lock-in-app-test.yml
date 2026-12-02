@@ -1,0 +1,12 @@
+id: no-std-sync-lock-in-app
+valid:
+  - |
+    use vibevalley_kit::sync::{Mutex, RwLock};
+    fn make() { let _ = Mutex::new(1); let _ = RwLock::new(2); }
+invalid:
+  - |
+    use std::sync::Mutex;
+  - |
+    fn make() { let _ = std::sync::Mutex::new(1); }
+  - |
+    struct Foo { inner: std::sync::RwLock<usize> }

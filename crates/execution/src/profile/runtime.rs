@@ -155,7 +155,7 @@ async fn probe_with_timeout<T>(cancel: &CancellationToken, fut: impl std::future
     tokio::select! {
         biased;
         _ = cancel.cancelled() => None,
-        res = tokio::time::timeout(PROBE_TIMEOUT, fut) => res.ok(),
+        res = vibevalley_kit::task::timeout(PROBE_TIMEOUT, fut) => res.ok(),
     }
 }
 
@@ -344,7 +344,7 @@ impl RuntimeFleet {
             let stopped = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => true,
-                _ = tokio::time::sleep(USAGE_AFTER_RUN) => false,
+                _ = vibevalley_kit::task::sleep(USAGE_AFTER_RUN) => false,
             };
             let Some(fleet) = fleet.upgrade() else { return };
             fleet.state.lock().probing.remove(&key);

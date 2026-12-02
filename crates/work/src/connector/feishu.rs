@@ -577,7 +577,7 @@ impl Adapter for Feishu {
         timed(expires, || AppFailed::failed(t("server.connector.feishu.tooLong", &[])), async {
             let mut domain = Domain::Feishu;
             loop {
-                tokio::time::sleep(every).await;
+                vibevalley_kit::task::sleep(every).await;
                 match self.poll(&device_code, domain).await {
                     Polled::Succeeded(linked) => {
                         if linked.keys.app_id.trim().is_empty() || linked.keys.app_secret.expose().trim().is_empty() {

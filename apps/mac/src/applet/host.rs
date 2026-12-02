@@ -894,7 +894,7 @@ mod tests {
 
             let mut received = Vec::new();
             for _ in 0..4 {
-                let Ok(cmd) = tokio::time::timeout(Duration::from_secs(2), cmd_rx.recv()).await else {
+                let Ok(cmd) = vibevalley_kit::task::timeout(Duration::from_secs(2), cmd_rx.recv()).await else {
                     break;
                 };
                 if let Some(cmd) = cmd {

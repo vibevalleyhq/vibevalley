@@ -1093,12 +1093,12 @@ mod tests {
 
         // Advance ManualClock past 7-day outbox TTL and wait for the periodic ticker to drain all 5 done rows in batches of 2.
         clock.set(base_ms + 8 * (DAY_SECS as i64) * 1000);
-        tokio::time::timeout(Duration::from_secs(2), async {
+        vibevalley_kit::task::timeout(Duration::from_secs(2), async {
             loop {
                 if ctx.service.outbox.list().await.unwrap().len() == 2 {
                     break;
                 }
-                tokio::time::sleep(Duration::from_millis(10)).await;
+                vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
             }
         })
         .await

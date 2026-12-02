@@ -42,7 +42,7 @@ async fn all_go_driver_families_replay_through_child_processes() {
         let out = session.control(ControlAction::Prompt, "hello", "input1", "span-1").await.unwrap();
         assert_eq!(out.status, ControlStatus::Accepted, "{id}: {out:?}");
         loop {
-            let ev = tokio::time::timeout(Duration::from_secs(6), stream.recv())
+            let ev = vibevalley_kit::task::timeout(Duration::from_secs(6), stream.recv())
                 .await
                 .unwrap_or_else(|e| panic!("{id}: {e}"))
                 .unwrap_or_else(|| panic!("{id}: channel closed"));

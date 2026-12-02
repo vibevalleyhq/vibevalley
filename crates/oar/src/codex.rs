@@ -624,7 +624,7 @@ impl Shared {
     async fn call(&self, method: &str, params: Value) -> Result<Value> {
         let (tx, rx) = oneshot::channel();
         self.call_async(method, params, Box::new(move |result| drop(tx.send(result)))).await?;
-        match tokio::time::timeout(self.timeout, rx).await {
+        match vibevalley_kit::task::timeout(self.timeout, rx).await {
             Ok(Ok(Ok(value))) => Ok(value),
             Ok(Ok(Err(message))) => Err(AgentError::Protocol(format!("codex {method}: {message}"))),
             Ok(Err(_)) | Err(_) => Err(AgentError::Protocol(format!("codex did not answer {method} in time"))),

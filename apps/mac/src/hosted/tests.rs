@@ -140,7 +140,7 @@ fn route_to_bridge_watches_slices_forwards_applied_slice_and_unwatches() {
 
         fn wait_for(&self, what: &str, mut f: impl FnMut(&Self) -> bool) {
             vibevalley_kit::rt::block_on(async {
-                tokio::time::timeout(Duration::from_secs(3), async {
+                vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                     loop {
                         let notified = self.notify.notified();
                         tokio::pin!(notified);
@@ -190,14 +190,14 @@ fn route_to_bridge_watches_slices_forwards_applied_slice_and_unwatches() {
 
     assert!(route_to_bridge(&client, &json!({ "type": "unwatch", "topic": "slice:board" })));
     vibevalley_kit::rt::block_on(async {
-        tokio::time::timeout(Duration::from_secs(3), async {
+        vibevalley_kit::task::timeout(Duration::from_secs(3), async {
             let mut yields = 0usize;
             while fake.slice_watchers(SliceKind::Board) != 0 {
                 if yields < 64 {
                     yields += 1;
                     tokio::task::yield_now().await;
                 } else {
-                    tokio::time::sleep(Duration::from_millis(1)).await;
+                    vibevalley_kit::task::sleep(Duration::from_millis(1)).await;
                 }
             }
         })
@@ -453,7 +453,7 @@ fn bridge_concurrency_does_not_starve_fast_rpcs_behind_four_slow_session_opens()
                     notified.as_mut().enable();
                     self.open_in_flight.fetch_add(1, Ordering::SeqCst);
                     self.open_entered.notify_waiters();
-                    let _ = tokio::time::timeout(Duration::from_secs(5), notified).await;
+                    let _ = vibevalley_kit::task::timeout(Duration::from_secs(5), notified).await;
                     return Envelope::ok(json!({ "id": "w1" }));
                 }
                 Envelope::ok(json!({ "op": op }))
@@ -511,7 +511,7 @@ fn bridge_concurrency_does_not_starve_fast_rpcs_behind_four_slow_session_opens()
     }
 
     vibevalley_kit::rt::block_on(async {
-        tokio::time::timeout(Duration::from_secs(3), async {
+        vibevalley_kit::task::timeout(Duration::from_secs(3), async {
             loop {
                 let entered = server.open_entered.notified();
                 tokio::pin!(entered);
@@ -528,7 +528,7 @@ fn bridge_concurrency_does_not_starve_fast_rpcs_behind_four_slow_session_opens()
         client.call("fast-1", "runtime.list".into(), Value::Null);
         client.call("fast-2", "channel.message.send".into(), json!({ "channel": "c1", "text": "hi" }));
 
-        tokio::time::timeout(Duration::from_secs(3), async {
+        vibevalley_kit::task::timeout(Duration::from_secs(3), async {
             loop {
                 let replied = rec.notify.notified();
                 tokio::pin!(replied);
@@ -545,7 +545,7 @@ fn bridge_concurrency_does_not_starve_fast_rpcs_behind_four_slow_session_opens()
         assert!(!rec.has("reply:open-1"), "slow opens must still be held in flight when fast RPCs complete");
         server.release_opens.notify_waiters();
 
-        tokio::time::timeout(Duration::from_secs(3), async {
+        vibevalley_kit::task::timeout(Duration::from_secs(3), async {
             loop {
                 let replied = rec.notify.notified();
                 tokio::pin!(replied);

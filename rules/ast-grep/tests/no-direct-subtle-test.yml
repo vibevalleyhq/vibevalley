@@ -1,0 +1,10 @@
+id: no-direct-subtle
+valid:
+  - |
+    use vibevalley_kit::crypt::constant_time_eq;
+    fn eq(a: &[u8], b: &[u8]) -> bool { constant_time_eq(a, b) }
+invalid:
+  - |
+    use subtle::ConstantTimeEq as _;
+  - |
+    fn eq(a: &[u8], b: &[u8]) -> bool { bool::from(subtle::ConstantTimeEq::ct_eq(a, b)) }

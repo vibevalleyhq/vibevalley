@@ -286,7 +286,7 @@ impl RemoteMachineInner {
             .as_ref()
             .map(|l| l.outgoing.clone())
             .ok_or_else(|| format!("machine `{}` is offline", self.machine_id))?;
-        tokio::time::timeout(Duration::from_secs(5), sender.send(frame))
+        vibevalley_kit::task::timeout(Duration::from_secs(5), sender.send(frame))
             .await
             .map_err(|_| format!("machine `{}` link closed", self.machine_id))?
             .map_err(|_| format!("machine `{}` link closed", self.machine_id))
@@ -299,7 +299,7 @@ impl RemoteMachineInner {
             self.pending.lock().remove(&request_id);
             return Err(err);
         }
-        match tokio::time::timeout(timeout, rx).await {
+        match vibevalley_kit::task::timeout(timeout, rx).await {
             Ok(Ok(reply)) => Ok(reply),
             Err(_) => {
                 self.pending.lock().remove(&request_id);

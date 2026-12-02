@@ -339,7 +339,7 @@ async fn pull_background_poller_preserves_pull_poll_span_and_stops_on_runtime_sh
     let _guard = tracing::subscriber::set_default(subscriber);
     pulls.start_poller(Some(1));
 
-    tokio::time::timeout(Duration::from_secs(5), notify.notified())
+    vibevalley_kit::task::timeout(Duration::from_secs(5), notify.notified())
         .await
         .expect("background pull poller should fire within 5s");
     assert!(

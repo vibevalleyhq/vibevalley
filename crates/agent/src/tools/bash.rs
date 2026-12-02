@@ -63,7 +63,7 @@ impl Drop for ProcessGroupGuard {
         };
         let _ = killpg(pgid, Signal::SIGTERM);
         vibevalley_kit::rt::spawn(async move {
-            tokio::time::sleep(KILL_GRACE).await;
+            vibevalley_kit::task::sleep(KILL_GRACE).await;
             if killpg(pgid, None) != Err(Errno::ESRCH) {
                 let _ = killpg(pgid, Signal::SIGKILL);
             }
@@ -135,7 +135,7 @@ impl TypedTool for Bash {
                         }
                     }
                 }
-                _ = tokio::time::sleep(timeout) => {
+                _ = vibevalley_kit::task::sleep(timeout) => {
                     vibevalley_oar::reap_process_group(&mut child, pid.unwrap_or(0), KILL_GRACE).await;
                     guard.disarm();
                     WaitOutcome::TimedOut
@@ -281,9 +281,9 @@ mod tests {
         assert!(out.details.unwrap().timed_out);
         let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
         // Wait briefly for the kernel to complete SIGKILL teardown on the grandchild.
-        tokio::time::timeout(Duration::from_secs(1), async {
+        vibevalley_kit::task::timeout(Duration::from_secs(1), async {
             while nix::sys::signal::kill(Pid::from_raw(pid), None) != Err(Errno::ESRCH) {
-                tokio::time::sleep(Duration::from_millis(10)).await;
+                vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
             }
         })
         .await

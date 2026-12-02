@@ -3,8 +3,8 @@ use super::auth::{Authenticated, AuthenticatedQuery};
 use super::shared::{FileRangeSpec, HttpState, is_media_input_uuid, refuse, reply, serve_file_range};
 use crate::gateway::api::CallerContext;
 use std::{io, time::Duration};
-use tokio_util::io::{StreamReader, SyncIoBridge};
 use vibevalley_kit::stream::{Stream, StreamExt};
+use vibevalley_kit::stream::{StreamReader, SyncIoBridge};
 use vibevalley_kit::web::sse::ReceiverStream;
 use vibevalley_kit::web::{
     body::{Body, Bytes},

@@ -337,7 +337,7 @@ impl Session for MockSession {
                     });
                     let subs = self.subs.lock().unwrap().clone();
                     vibevalley_kit::task::spawn(async move {
-                        if let Ok(Ok(decision)) = tokio::time::timeout(Duration::from_secs(10), rx).await {
+                        if let Ok(Ok(decision)) = vibevalley_kit::task::timeout(Duration::from_secs(10), rx).await {
                             for (idx, kind) in [
                                 EventKind::PermissionResolved { request_id, decision },
                                 EventKind::TextDelta { text: "perm ok".into() },
@@ -386,7 +386,7 @@ impl Session for MockSession {
                                 let _ = s.try_send(ev.clone());
                             }
                         };
-                        if let Ok(Ok(p_dec)) = tokio::time::timeout(Duration::from_secs(10), prx).await {
+                        if let Ok(Ok(p_dec)) = vibevalley_kit::task::timeout(Duration::from_secs(10), prx).await {
                             send(
                                 200,
                                 EventKind::PermissionResolved {
@@ -420,7 +420,7 @@ impl Session for MockSession {
                                     multi_select: false,
                                 },
                             );
-                            if let Ok(Ok(i_dec)) = tokio::time::timeout(Duration::from_secs(10), irx).await {
+                            if let Ok(Ok(i_dec)) = vibevalley_kit::task::timeout(Duration::from_secs(10), irx).await {
                                 send(
                                     202,
                                     EventKind::InteractionResolved {
@@ -449,7 +449,7 @@ impl Session for MockSession {
                     });
                     let subs = self.subs.lock().unwrap().clone();
                     vibevalley_kit::task::spawn(async move {
-                        if let Ok(Ok(decision)) = tokio::time::timeout(Duration::from_secs(10), rx).await {
+                        if let Ok(Ok(decision)) = vibevalley_kit::task::timeout(Duration::from_secs(10), rx).await {
                             let approved = !matches!(decision, PermissionDecision::Deny { .. });
                             let mut kinds = vec![EventKind::PermissionResolved { request_id, decision }];
                             if approved {
@@ -493,7 +493,7 @@ impl Session for MockSession {
                     });
                     let subs = self.subs.lock().unwrap().clone();
                     vibevalley_kit::task::spawn(async move {
-                        if let Ok(Ok(decision)) = tokio::time::timeout(Duration::from_secs(10), rx).await {
+                        if let Ok(Ok(decision)) = vibevalley_kit::task::timeout(Duration::from_secs(10), rx).await {
                             for (idx, kind) in [
                                 EventKind::InteractionResolved { request_id, decision },
                                 EventKind::ContextCompacted {
@@ -560,7 +560,7 @@ impl Session for MockSession {
                     *self.abort_waiter.lock().unwrap() = Some(atx);
                     let subs = self.subs.lock().unwrap().clone();
                     vibevalley_kit::task::spawn(async move {
-                        if matches!(tokio::time::timeout(Duration::from_secs(10), arx).await, Ok(Ok(()))) {
+                        if matches!(vibevalley_kit::task::timeout(Duration::from_secs(10), arx).await, Ok(Ok(()))) {
                             let ev = Event {
                                 seq: 300,
                                 agent_path: vec![],
@@ -672,7 +672,7 @@ fn start_with(home: &Path, runtime: Arc<MockRuntime>) -> App {
 }
 
 fn recv_timeout(rx: &mut tokio::sync::mpsc::Receiver<Value>, wait: Duration) -> Option<Value> {
-    vibevalley_kit::rt::block_on(async { tokio::time::timeout(wait, rx.recv()).await })
+    vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(wait, rx.recv()).await })
         .ok()
         .flatten()
 }

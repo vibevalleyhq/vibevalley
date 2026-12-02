@@ -328,7 +328,7 @@ fn collab_suggestions_presence_and_history_work_for_notes() {
 
     let (sub_id, mut rx) = hub.subscribe("note.presence.follow", json!({ "id": id })).unwrap();
     let recv = |rx: &mut tokio::sync::mpsc::Receiver<Value>| {
-        vibevalley_kit::rt::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv()).await })
+        vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(std::time::Duration::from_secs(3), rx.recv()).await })
             .unwrap()
             .unwrap()
     };

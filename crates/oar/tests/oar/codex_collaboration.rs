@@ -18,7 +18,7 @@ async fn regression_codex_collaboration_survives_process_and_record_replay() {
     session.prompt(vec![ContentBlock::Text("Review and test".into())]).await.unwrap();
     let mut events = vec![];
     loop {
-        let e = tokio::time::timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
+        let e = vibevalley_kit::task::timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
         let done = e.agent_path.is_empty()
             && matches!(
                 e.kind,
@@ -144,7 +144,7 @@ async fn regression_installed_codex_v2_keeps_agent_paths_and_mailbox_waits_and_r
     let mut ended = vec![];
     let mut messages = vec![];
     loop {
-        let e = tokio::time::timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
+        let e = vibevalley_kit::task::timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
         match e.kind {
             EventKind::SubagentSpawned {
                 parent_thread_id,

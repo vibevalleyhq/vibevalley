@@ -6,11 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 use vibevalley_core::SliceMask;
 use vibevalley_core::error::ApiResultExt as _;
 use vibevalley_i18n::t;
+use vibevalley_kit::crypt::sha256_hex;
 use vibevalley_kit::queue::Sink;
 use vibevalley_protocol::{
     ApiError, BizCode, JsNumber, Note as Wire, NoteCollabExportRequest, NoteCollabExportResult, NoteCollabImportRequest, NoteCollabImportResult, NoteEvent,
@@ -252,7 +252,7 @@ fn history_entry_to_wire(e: &HistoryEntry) -> NoteHistoryEntry {
 }
 
 pub(super) fn sha256_hex_bytes(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
+    sha256_hex(bytes)
 }
 
 pub(super) fn guess_mime(path: &str, bytes: &[u8]) -> String {
@@ -476,7 +476,7 @@ impl NoteManager {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {},
-                _ = tokio::time::sleep(window) => {},
+                _ = vibevalley_kit::task::sleep(window) => {},
             }
             this.flush_batch_bucket_async(&key).await;
         });

@@ -85,7 +85,7 @@ async fn never_async(timeout: Duration, cancel: CancellationToken) -> Result<Res
     tokio::select! {
         biased;
         _ = cancel.cancelled() => Err(FetchError::Network("cancelled".into())),
-        _ = tokio::time::sleep(timeout) => Err(FetchError::Timeout),
+        _ = vibevalley_kit::task::sleep(timeout) => Err(FetchError::Timeout),
     }
 }
 

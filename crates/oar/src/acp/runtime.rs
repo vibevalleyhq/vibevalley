@@ -171,7 +171,7 @@ impl Driver for AcpDriver {
                 permission_mode,
                 reply: reply_tx,
             })?;
-            tokio::time::timeout(CONFIG_TIMEOUT, reply_rx)
+            vibevalley_kit::task::timeout(CONFIG_TIMEOUT, reply_rx)
                 .await
                 .map_err(|_| AgentError::Protocol("timed out waiting for session config update".into()))?
                 .map_err(|_| AgentError::Protocol("timed out waiting for session config update".into()))?
@@ -311,7 +311,7 @@ impl AcpRuntime {
             "oar.acp_connection",
             run_connection(shared.clone(), child.clone(), incoming_rx, opts.clone(), probe_models, commands_rx, ready_tx),
         );
-        match tokio::time::timeout(opts.request_timeout.unwrap_or(OPEN_TIMEOUT), ready_rx.recv()).await {
+        match vibevalley_kit::task::timeout(opts.request_timeout.unwrap_or(OPEN_TIMEOUT), ready_rx.recv()).await {
             Ok(Some(Ok(opened))) => {
                 if flavor == AcpFlavor::Antigravity
                     && let Some((gemini_dir, app_data_dir)) = antigravity::resolve_db_dirs(&spawn_args, &spawn_env, opts.base_env.as_deref())

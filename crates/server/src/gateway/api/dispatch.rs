@@ -295,7 +295,7 @@ where
             if !is_debug && let Some(gate) = fault_gate {
                 let delay = gate.delay_ms(op);
                 if delay > 0 {
-                    tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+                    vibevalley_kit::task::sleep(std::time::Duration::from_millis(delay)).await;
                 }
             }
             call.await
@@ -566,15 +566,16 @@ mod tests {
     #[tokio::test]
     async fn rpc_warn_log_includes_trace_id_under_info_filter_and_envelope_echoes_trace_id() {
         use std::io::Write;
-        use std::sync::{Arc, Mutex};
+        use std::sync::Arc;
         use tracing::instrument::WithSubscriber as _;
         use tracing_subscriber::EnvFilter;
+        use vibevalley_kit::sync::Mutex;
 
         #[derive(Clone, Default)]
         struct BufWriter(Arc<Mutex<Vec<u8>>>);
         impl Write for BufWriter {
             fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(buf);
+                self.0.lock().extend_from_slice(buf);
                 Ok(buf.len())
             }
             fn flush(&mut self) -> std::io::Result<()> {
@@ -619,7 +620,7 @@ mod tests {
 
         let trace_id = env.trace_id.as_deref().expect("envelope must echo traceId");
         assert!(vibevalley_protocol::is_valid_trace_id(trace_id), "expected valid ULID, got {trace_id}");
-        let logs = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        let logs = String::from_utf8(buf.0.lock().clone()).unwrap();
         assert!(logs.contains("simulated rpc warning for trace_id check"), "missing warn log: {logs}");
         assert!(logs.contains(trace_id), "warn log must include trace_id {trace_id}, got: {logs}");
     }

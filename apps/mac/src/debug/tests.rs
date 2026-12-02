@@ -263,7 +263,7 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
     async fn rpc(ws: &mut WsStream, req: VdpRequest) -> vibevalley_protocol::VdpResponse {
         ws.send_text(serde_json::to_string(&req).unwrap()).await.unwrap();
         loop {
-            let frame = tokio::time::timeout(Duration::from_secs(3), ws.recv())
+            let frame = vibevalley_kit::task::timeout(Duration::from_secs(3), ws.recv())
                 .await
                 .expect("WS response timeout")
                 .expect("WS open")
@@ -336,7 +336,11 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
     assert_eq!(unknown.code, VdpError::METHOD_NOT_FOUND);
 
     ws.send_text("{not-json").await.unwrap();
-    let parse_err_frame = tokio::time::timeout(Duration::from_secs(3), ws.recv()).await.unwrap().unwrap().unwrap();
+    let parse_err_frame = vibevalley_kit::task::timeout(Duration::from_secs(3), ws.recv())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     let WsFrame::Text(parse_err_text) = parse_err_frame else {
         panic!("expected text frame");
     };
@@ -367,7 +371,11 @@ async fn vdp_server_enforces_auth_writes_0600_debug_json_and_handles_http_ws_rou
         height: Some(820.0),
     }));
 
-    let ev_frame = tokio::time::timeout(Duration::from_secs(3), ws.recv()).await.unwrap().unwrap().unwrap();
+    let ev_frame = vibevalley_kit::task::timeout(Duration::from_secs(3), ws.recv())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     let WsFrame::Text(ev_text) = ev_frame else {
         panic!("expected event text frame");
     };

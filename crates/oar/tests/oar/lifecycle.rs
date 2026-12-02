@@ -105,7 +105,7 @@ async fn queue_withdraw_raw_frames_cursors_and_reopen() {
     session.control(A::Steer, "release", "", "").await.unwrap();
     let mut turns = 0;
     while turns != 2 {
-        let e = tokio::time::timeout(Duration::from_secs(6), events.recv()).await.unwrap().unwrap();
+        let e = vibevalley_kit::task::timeout(Duration::from_secs(6), events.recv()).await.unwrap().unwrap();
         if matches!(e.kind, EventKind::TurnFinished { .. }) && e.agent_path.is_empty() {
             turns += 1;
         }
@@ -119,7 +119,7 @@ async fn queue_withdraw_raw_frames_cursors_and_reopen() {
     let mut follow = session.subscribe_records(Some(final_index));
     session.dispose().await;
     assert_eq!(
-        tokio::time::timeout(Duration::from_secs(5), follow.recv()).await.unwrap().unwrap().seq,
+        vibevalley_kit::task::timeout(Duration::from_secs(5), follow.recv()).await.unwrap().unwrap().seq,
         final_index + 1
     );
     let original_len = session.records().len();
@@ -159,7 +159,7 @@ async fn codex_compaction_blocks_queue_until_the_native_end_marker() {
     assert_eq!(session.control(A::Compact, "", "", "").await.unwrap().status, S::Accepted);
     let (mut held, _) = listener.accept().await.unwrap();
     let mut message = [0; 4];
-    tokio::time::timeout(Duration::from_secs(3), held.read_exact(&mut message))
+    vibevalley_kit::task::timeout(Duration::from_secs(3), held.read_exact(&mut message))
         .await
         .unwrap()
         .unwrap();
@@ -167,7 +167,7 @@ async fn codex_compaction_blocks_queue_until_the_native_end_marker() {
     assert_eq!((result.status, result.code.as_str()), (S::Rejected, "compacting"));
     held.write_all(b"1").await.unwrap();
     loop {
-        let rec = tokio::time::timeout(Duration::from_secs(4), observed.recv()).await.unwrap().unwrap();
+        let rec = vibevalley_kit::task::timeout(Duration::from_secs(4), observed.recv()).await.unwrap().unwrap();
         if rec.events.iter().any(|e| e["kind"] == "compaction_ended") {
             break;
         }
@@ -221,7 +221,7 @@ async fn resumed_sessions_with_no_token_baseline_leave_usage_unknown() {
         let mut events = session.events();
         session.control(A::Prompt, "hello", "", "").await.unwrap();
         loop {
-            let e = tokio::time::timeout(Duration::from_secs(4), events.recv()).await.unwrap().unwrap();
+            let e = vibevalley_kit::task::timeout(Duration::from_secs(4), events.recv()).await.unwrap().unwrap();
             if e.agent_path.is_empty() && matches!(e.kind, EventKind::TurnFinished { .. }) {
                 break;
             }

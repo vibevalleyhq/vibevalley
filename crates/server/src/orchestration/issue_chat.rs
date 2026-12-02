@@ -223,7 +223,7 @@ impl IssueChat {
                 self.remove_waiter(message_id, waiter_id);
                 true
             }
-            res = tokio::time::timeout(timeout, rx) => match res {
+            res = vibevalley_kit::task::timeout(timeout, rx) => match res {
                 Ok(Ok(())) | Ok(Err(_)) => true,
                 Err(_) => {
                     self.remove_waiter(message_id, waiter_id);

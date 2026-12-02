@@ -502,7 +502,7 @@ async fn governance_extension_allows_readonly_tools_and_parks_on_unsafe_tool() {
     let (_, task, _) = submit_prompt(&harness, &conv, "deepseek-flash", "req", "read then count", "sys").await.unwrap();
 
     // `read` is allowlisted in DefaultClassifier so it runs without parking; `count` parks.
-    let (parked_task, call_id, tool_name) = tokio::time::timeout(Duration::from_secs(10), perm_rx.recv()).await.unwrap().unwrap();
+    let (parked_task, call_id, tool_name) = vibevalley_kit::task::timeout(Duration::from_secs(10), perm_rx.recv()).await.unwrap().unwrap();
     assert_eq!(call_id, "c1");
     assert_eq!(tool_name, "count");
     assert_eq!(*runs.lock(), 0);

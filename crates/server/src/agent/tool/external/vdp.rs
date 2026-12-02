@@ -239,7 +239,7 @@ impl VdpWsClient {
             .await
             .map_err(|e| format!("Disconnected: failed to send VDP request {method}: {e}"))?;
 
-        tokio::time::timeout(timeout, async {
+        vibevalley_kit::task::timeout(timeout, async {
             loop {
                 match self.ws.recv().await {
                     Some(Ok(WsFrame::Text(text))) => match serde_json::from_str::<VdpWireMessage>(&text).map_err(|e| format!("Decode: {e}"))? {

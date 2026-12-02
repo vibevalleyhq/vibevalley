@@ -125,7 +125,7 @@ impl Tool for UnsafeCounterTool {
             }
             if let Some(rx) = &self.release_rx {
                 let mut rx = rx.lock().await;
-                let _ = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await;
+                let _ = vibevalley_kit::task::timeout(Duration::from_secs(2), rx.recv()).await;
             }
             ToolOutput::ok("executed")
         })
@@ -558,7 +558,7 @@ async fn engine_tool_join_steering_skips_remaining_calls_and_pairs_ids() -> crat
         })
         .await?;
 
-    tokio::time::timeout(Duration::from_secs(2), started_rx.recv())
+    vibevalley_kit::task::timeout(Duration::from_secs(2), started_rx.recv())
         .await
         .expect("c1 started")
         .expect("sender open");

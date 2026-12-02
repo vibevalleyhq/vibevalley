@@ -368,7 +368,7 @@ async fn session_loop<W: LiveSink, R: LiveSource, A: Audio, C: CallHooks>(
     let (mut session, first) = Session::new(setup).map_err(|e| WireError::Failed(e.to_string()))?;
     send_event_or_cancel(&mut writer, &cancel, &first).await?;
 
-    let deadline = tokio::time::sleep(SETUP_TIMEOUT);
+    let deadline = vibevalley_kit::task::sleep(SETUP_TIMEOUT);
     tokio::pin!(deadline);
     let mut tick = tokio::time::interval(Duration::from_millis(20));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -624,7 +624,12 @@ mod tests {
             let mut chunk = false;
             let mut completed = false;
             while !(microphone && chunk && completed) {
-                match tokio::time::timeout(Duration::from_secs(5), socket.recv()).await.unwrap().unwrap().unwrap() {
+                match vibevalley_kit::task::timeout(Duration::from_secs(5), socket.recv())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap()
+                {
                     WsFrame::Binary(bytes) => {
                         assert_eq!(bytes.len(), 641);
                         assert_eq!(bytes[0], 0);
@@ -777,7 +782,7 @@ mod tests {
             let mut got_chunk2 = false;
             let mut got_done2 = false;
             while !(got_chunk2 && got_done2) {
-                let text = tokio::time::timeout(Duration::from_secs(5), socket.recv())
+                let text = vibevalley_kit::task::timeout(Duration::from_secs(5), socket.recv())
                     .await
                     .unwrap()
                     .unwrap()
@@ -894,10 +899,10 @@ mod tests {
             )
             .await
         });
-        tokio::time::timeout(Duration::from_secs(5), waiting.recv()).await.unwrap().unwrap();
+        vibevalley_kit::task::timeout(Duration::from_secs(5), waiting.recv()).await.unwrap().unwrap();
         assert!(probe.started.load(Ordering::SeqCst));
         cancel.cancel();
-        let result = tokio::time::timeout(Duration::from_secs(1), worker).await.unwrap().unwrap();
+        let result = vibevalley_kit::task::timeout(Duration::from_secs(1), worker).await.unwrap().unwrap();
         assert!(matches!(result, Err(WireError::Cancelled)));
         assert!(!probe.started.load(Ordering::SeqCst));
     }

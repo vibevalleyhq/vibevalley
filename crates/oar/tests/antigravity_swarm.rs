@@ -23,7 +23,7 @@ fn write_executable(dir: &Path, name: &str, body: &str) -> PathBuf {
 async fn recv_until(rx: &mut tokio::sync::mpsc::Receiver<Event>, stop: impl Fn(&EventKind) -> bool) -> Vec<Event> {
     let mut out = Vec::new();
     loop {
-        let ev = tokio::time::timeout(WAIT, rx.recv())
+        let ev = vibevalley_kit::task::timeout(WAIT, rx.recv())
             .await
             .expect("expected event before timeout")
             .expect("channel open before stop event");

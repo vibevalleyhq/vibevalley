@@ -1,0 +1,10 @@
+id: no-direct-hex
+valid:
+  - |
+    use vibevalley_kit::crypt::hex_encode;
+    fn enc(b: &[u8]) -> String { hex_encode(b) }
+invalid:
+  - |
+    use hex::encode;
+  - |
+    fn enc(b: &[u8]) -> String { hex::encode(b) }

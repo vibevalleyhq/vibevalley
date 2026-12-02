@@ -27,7 +27,7 @@ fn text(s: &str) -> Vec<ContentBlock> {
 async fn until(rx: &mut tokio::sync::mpsc::Receiver<Event>, stop: impl Fn(&EventKind) -> bool) -> Vec<Event> {
     let mut out = Vec::new();
     loop {
-        let event = tokio::time::timeout(WAIT, rx.recv())
+        let event = vibevalley_kit::task::timeout(WAIT, rx.recv())
             .await
             .expect("event before timeout")
             .expect("channel open before stop event");
@@ -530,7 +530,7 @@ impl FakeClaude {
                 return answers;
             }
             assert!(tokio::time::Instant::now() < deadline, "driver wrote {} answers, expected {n}", answers.len());
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
         }
     }
 }
@@ -1263,7 +1263,7 @@ async fn observer_receives_events_outside_session_lock_and_stops_when_cleared() 
 
     let mut first_batch = Vec::new();
     loop {
-        let item = tokio::time::timeout(WAIT, obs_rx.recv())
+        let item = vibevalley_kit::task::timeout(WAIT, obs_rx.recv())
             .await
             .expect("observer event before timeout")
             .expect("observer sender open");

@@ -171,7 +171,7 @@ impl MachineAgent {
             tokio::select! {
                 biased;
                 () = self.cancel.cancelled() => break,
-                () = tokio::time::sleep(delay) => {}
+                () = vibevalley_kit::task::sleep(delay) => {}
             }
             delay = (delay * 2).min(max_delay);
         }

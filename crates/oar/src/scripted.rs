@@ -337,7 +337,7 @@ fn run_steps<'a>(
                     tokio::select! {
                         biased;
                         _ = cancel.cancelled() => return Flow::Aborted,
-                        _ = tokio::time::sleep(*duration) => {}
+                        _ = vibevalley_kit::task::sleep(*duration) => {}
                     }
                 }
                 Step::Permission {
@@ -626,7 +626,7 @@ mod tests {
 
         tokio::task::yield_now().await;
         session.abort().await.unwrap();
-        let finished = tokio::time::timeout(Duration::from_millis(10), async {
+        let finished = vibevalley_kit::task::timeout(Duration::from_millis(10), async {
             loop {
                 let event = events.recv().await.unwrap();
                 if let EventKind::TurnFinished { reason, .. } = event.kind {
@@ -663,7 +663,7 @@ mod tests {
         let mut events = session.events();
         session.prompt(vec![ContentBlock::Text("ask".into())]).await.unwrap();
 
-        tokio::time::timeout(Duration::from_millis(10), async {
+        vibevalley_kit::task::timeout(Duration::from_millis(10), async {
             loop {
                 let event = events.recv().await.unwrap();
                 if matches!(event.kind, EventKind::PermissionRequested { .. }) {
@@ -675,7 +675,7 @@ mod tests {
         .expect("permission request should arrive");
 
         session.abort().await.unwrap();
-        let finished = tokio::time::timeout(Duration::from_millis(10), async {
+        let finished = vibevalley_kit::task::timeout(Duration::from_millis(10), async {
             loop {
                 let event = events.recv().await.unwrap();
                 if let EventKind::TurnFinished { reason, .. } = event.kind {

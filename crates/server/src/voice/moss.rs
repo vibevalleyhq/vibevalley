@@ -96,7 +96,7 @@ impl Realtime for HttpProbe {
             }
             let moss = Moss::with_fetch(self.0.clone(), vibevalley_kit::core::Secret::new(key.expose()));
             let cancel = CancellationToken::new();
-            match tokio::time::timeout(Duration::from_secs(8), moss.check_key_async(&cancel)).await {
+            match vibevalley_kit::task::timeout(Duration::from_secs(8), moss.check_key_async(&cancel)).await {
                 Err(_) => {
                     cancel.cancel();
                     Verdict::Silent

@@ -939,7 +939,7 @@ impl Media {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {}
-                _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+                _ = vibevalley_kit::task::sleep(Duration::from_secs(60)) => {}
             }
             if let Some(me) = me.upgrade() {
                 me.streams.lock().remove(&job);
@@ -1305,7 +1305,7 @@ mod tests {
                     break;
                 }
                 assert!(tokio::time::Instant::now() < deadline, "SpeechClaim::gone must cancel the job asynchronously");
-                tokio::time::sleep(Duration::from_millis(10)).await;
+                vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
             }
         })
         .await

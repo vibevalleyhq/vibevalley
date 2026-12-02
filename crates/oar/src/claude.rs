@@ -1059,7 +1059,7 @@ impl Shared {
     /// Sends a control request and waits for its answer; claude's error comes back as `Rejected("<code>: ...")`.
     async fn call(&self, code: &'static str, request: Value) -> Result<Value> {
         let rx = self.control_request(request).await?;
-        match tokio::time::timeout(self.timeout, rx).await {
+        match vibevalley_kit::task::timeout(self.timeout, rx).await {
             Ok(Ok(Ok(value))) => Ok(value),
             Ok(Ok(Err(message))) => Err(rejected(code, message)),
             Ok(Err(_)) | Err(_) => Err(rejected(code, "claude did not answer in time")),
@@ -1475,7 +1475,7 @@ impl Driver for ClaudeDriver {
     fn stop_task<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let rx = self.shared.control_request(json!({"subtype":"stop_task","task_id":id})).await?;
-            tokio::time::timeout(self.shared.timeout, rx)
+            vibevalley_kit::task::timeout(self.shared.timeout, rx)
                 .await
                 .map_err(|_| AgentError::Protocol("timed out stopping task".into()))?
                 .map_err(|_| AgentError::Protocol("timed out stopping task".into()))?
@@ -1576,7 +1576,7 @@ async fn start_stream(binary: &Path, opts: &SessionOptions, core: Arc<SessionCor
         return Ok(Started { shared, init: Value::Null });
     };
     let init_res = match shared.control_request(initialize).await {
-        Ok(rx) => match tokio::time::timeout(shared.timeout, rx).await {
+        Ok(rx) => match vibevalley_kit::task::timeout(shared.timeout, rx).await {
             Ok(Ok(Ok(init))) => Ok(init),
             Ok(Ok(Err(message))) => Err(open_failure(opts, message)),
             Ok(Err(_)) | Err(_) => Err(AgentError::Protocol(format!("{} did not answer `initialize` in time", launch.runtime))),
@@ -1592,7 +1592,7 @@ async fn start_stream(binary: &Path, opts: &SessionOptions, core: Arc<SessionCor
     };
     if opts.resume.is_some() && launch.runtime == ID {
         let baseline = match shared.control_request(json!({"subtype":"get_usage"})).await {
-            Ok(rx) => tokio::time::timeout(opts.baseline_timeout.unwrap_or(Duration::from_secs(5)), rx)
+            Ok(rx) => vibevalley_kit::task::timeout(opts.baseline_timeout.unwrap_or(Duration::from_secs(5)), rx)
                 .await
                 .ok()
                 .and_then(|r| r.ok())

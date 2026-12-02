@@ -11,11 +11,11 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use vibevalley_core::error::internal;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
 use vibevalley_kit::core::time::SharedClock;
+use vibevalley_kit::crypt::sha256_hex;
 use vibevalley_kit::storage::{LocalFsStorage as LocalFsBackend, StorageBackend, StorageKind};
 use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
@@ -196,10 +196,6 @@ fn missing_note_or_file(title: &str, path: &str) -> ApiError {
         BizCode::NoteNotFound,
         t("server.note.file.missing", &[("title", title.into()), ("path", path.into())]),
     )
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
 }
 
 fn mtime_ms(modified: std::io::Result<std::time::SystemTime>, fallback: i64) -> i64 {

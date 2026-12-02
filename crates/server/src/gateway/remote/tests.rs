@@ -225,7 +225,7 @@ async fn verify_bearer_async_reads_wal_read_pool_while_writer_holds_transaction(
 
     // Hold an open write transaction while verify_bearer_async runs.
     let tx = ctx.service.begin_tx().await.unwrap();
-    let second = tokio::time::timeout(
+    let second = vibevalley_kit::task::timeout(
         std::time::Duration::from_secs(2),
         RemoteAuth::verify_bearer_async(remote.clone(), exchanged.token.clone()),
     )

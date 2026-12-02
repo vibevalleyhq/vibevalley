@@ -90,13 +90,13 @@ async fn interrupted_tool_recovers_without_repeating_completed_sibling_or_sleep(
                 Ok(json!("product"))
             } else {
                 entered.send(()).unwrap();
-                let _ = tokio::time::timeout(Duration::from_secs(10), ctx.cancel_token().cancelled()).await;
+                let _ = vibevalley_kit::task::timeout(Duration::from_secs(10), ctx.cancel_token().cancelled()).await;
                 Err(Error::Invalid("interrupted".into()))
             }
         }
     });
     let (t, _) = sched.start(task(make("const a=call('first'); sleep(1); return call('second', {a});"))).await?;
-    tokio::time::timeout(Duration::from_secs(5), wait.recv()).await.unwrap().unwrap();
+    vibevalley_kit::task::timeout(Duration::from_secs(5), wait.recv()).await.unwrap().unwrap();
     sched.close().await;
     store.close().await?;
     let fresh = Store::open(&path).await?;
@@ -234,7 +234,7 @@ async fn parked_tool_retains_conversation_identity_and_resumes_on_approval() -> 
     let mut t = task(make("return vibe.call('remember',{value:'keep'})"));
     t.conversation_id = "conv".into();
     let (parent, _) = scheduler.start(t).await?;
-    let child = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+    let child = vibevalley_kit::task::timeout(Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
     scheduler.send_signal(&child, "approved", Some("one"), &json!("ok")).await?;
     assert_eq!(done(scheduler.wait(&parent.id, Duration::from_secs(5)).await?).value, json!({"value":"keep"}));
     Ok(())

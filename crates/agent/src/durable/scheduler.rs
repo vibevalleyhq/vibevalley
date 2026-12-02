@@ -392,7 +392,7 @@ impl Scheduler {
 
     pub async fn wait(&self, id: &str, timeout: Duration) -> Result<Task> {
         let never = CancellationToken::new();
-        tokio::time::timeout(timeout, self.wait_until_done(id, &never))
+        vibevalley_kit::task::timeout(timeout, self.wait_until_done(id, &never))
             .await
             .map_err(|_| Error::Timeout)?
     }
@@ -825,7 +825,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(2);
         while store.read_async(|r| Box::pin(async move { r.task_async("parent-waiter").await })).await?.status != TaskStatus::Sleeping {
             assert!(Instant::now() < deadline, "parent failed to reach Sleeping");
-            let _ = tokio::time::timeout(Duration::from_millis(50), changes.recv()).await;
+            let _ = vibevalley_kit::task::timeout(Duration::from_millis(50), changes.recv()).await;
         }
 
         let t0 = Instant::now();
@@ -880,7 +880,7 @@ mod tests {
             })
             .await?;
         scheduler.start(parent).await?;
-        tokio::time::timeout(Duration::from_secs(2), rx_ready.recv())
+        vibevalley_kit::task::timeout(Duration::from_secs(2), rx_ready.recv())
             .await
             .expect("task started")
             .expect("channel open");

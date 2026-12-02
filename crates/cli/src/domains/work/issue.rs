@@ -860,7 +860,7 @@ async fn wait_observe_retry(delay: Duration, cancel: &CancellationToken) -> bool
     tokio::select! {
         biased;
         () = cancel.cancelled() => false,
-        () = tokio::time::sleep(delay) => true,
+        () = vibevalley_kit::task::sleep(delay) => true,
     }
 }
 

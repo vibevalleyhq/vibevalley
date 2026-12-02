@@ -132,7 +132,7 @@ async fn cancel_aborts_retry_backoff_immediately() {
         let cancel_after_hit = cancel_after_hit.clone();
         async move {
             vibevalley_kit::task::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(40)).await;
+                vibevalley_kit::task::sleep(Duration::from_millis(40)).await;
                 cancel_after_hit.cancel();
             });
             (
@@ -376,7 +376,7 @@ async fn complete_cancellable_async_honors_long_retry_after_on_virtual_clock() {
             tokio::task::yield_now().await;
         }
         // Wait until the 45s retry timer is armed on the paused runtime.
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        vibevalley_kit::task::sleep(Duration::from_secs(1)).await;
         assert_eq!(hits.load(Ordering::SeqCst), 1, "must not retry before Retry-After: 45s");
         tokio::time::advance(Duration::from_secs(43)).await;
         tokio::task::yield_now().await;

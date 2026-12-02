@@ -107,7 +107,7 @@ async fn local_machine_wraps_scripted_runtime_and_runs_session() {
 
     let mut echoed = String::new();
     loop {
-        let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        let event = vibevalley_kit::task::timeout(Duration::from_secs(5), events.recv())
             .await
             .expect("event before timeout")
             .expect("channel open");

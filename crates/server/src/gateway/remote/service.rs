@@ -4,11 +4,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use hmac::{Hmac, KeyInit, Mac};
-use sha2::Sha256;
 use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_i18n::t;
 use vibevalley_kit::cache::LruCache;
 use vibevalley_kit::core::constant_time_eq;
+use vibevalley_kit::crypt::Sha256;
 use vibevalley_kit::net::gateway::remote::{
     PairingConfig, PairingError, PairingStore, build_pair_deep_link, generate_prefixed_token, hash_token, verify_token_format,
 };

@@ -22,6 +22,7 @@ pub mod app;
 pub mod broadcast;
 pub mod cache;
 pub mod core;
+pub mod crypt;
 #[cfg(feature = "db-sql")]
 pub mod db;
 pub mod events;

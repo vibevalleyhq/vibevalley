@@ -599,8 +599,14 @@ mod tests {
 
         let cancel = CancellationToken::new();
         let mut bridged = bridge_live_receiver_with_capacity(raw_rx, cancel.clone(), 8);
-        let first = tokio::time::timeout(std::time::Duration::from_secs(2), bridged.recv()).await.unwrap().unwrap();
-        let second = tokio::time::timeout(std::time::Duration::from_secs(2), bridged.recv()).await.unwrap().unwrap();
+        let first = vibevalley_kit::task::timeout(std::time::Duration::from_secs(2), bridged.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let second = vibevalley_kit::task::timeout(std::time::Duration::from_secs(2), bridged.recv())
+            .await
+            .unwrap()
+            .unwrap();
         assert!(matches!(first, LiveEvent::Notice(n) if n.text == "kept-a"));
         assert!(matches!(second, LiveEvent::Notice(n) if n.text == "kept-b"));
         cancel.cancel();
@@ -613,7 +619,7 @@ mod tests {
             live_full.publish_notice(i as i64, NoticeLevel::Info, format!("burst-{i}"));
         }
         let mut drained = Vec::new();
-        while let Ok(Some(ev)) = tokio::time::timeout(std::time::Duration::from_secs(2), slow_rx.recv()).await {
+        while let Ok(Some(ev)) = vibevalley_kit::task::timeout(std::time::Duration::from_secs(2), slow_rx.recv()).await {
             drained.push(ev);
         }
         assert_eq!(drained.len(), 2, "slow bridge consumer must close after bounded capacity");

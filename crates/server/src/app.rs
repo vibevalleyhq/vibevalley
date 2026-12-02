@@ -67,7 +67,7 @@ pub struct TestInternals<'a> {
 /// Assembled server handle returned by [`create_app`].
 pub struct App {
     router: Arc<Router>,
-    home_lock: std::sync::Mutex<Option<crate::home::HomeLock>>,
+    home_lock: vibevalley_kit::sync::Mutex<Option<crate::home::HomeLock>>,
 }
 
 impl App {
@@ -123,7 +123,7 @@ impl App {
         self.router.close_subscriptions();
         self.router.remote.close_async().await;
         self.router.core.close_all_async().await;
-        *self.home_lock.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.home_lock.lock() = None;
     }
 }
 
@@ -371,7 +371,7 @@ async fn create_app_inner(mut config: Config, storage_config: StorageConfig, ove
 
     Ok(App {
         router,
-        home_lock: std::sync::Mutex::new(Some(home_lock)),
+        home_lock: vibevalley_kit::sync::Mutex::new(Some(home_lock)),
     })
 }
 
@@ -438,7 +438,7 @@ mod tests {
 
         // Rebooting the server must reap the surviving process group before session reconciliation.
         let second = vibevalley_kit::rt::block_on(create_app(test_config(dir.path()))).unwrap();
-        let status = vibevalley_kit::rt::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(3), orphan.wait()).await })
+        let status = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(std::time::Duration::from_secs(3), orphan.wait()).await })
             .expect("orphan process group must be terminated on boot")
             .expect("wait on orphan");
         assert!(!status.success(), "orphan should exit via signal, got {status}");

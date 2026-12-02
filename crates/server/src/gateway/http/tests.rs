@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio_util::io::{StreamReader, SyncIoBridge};
 use vibevalley_kit::stream::StreamExt as _;
+use vibevalley_kit::stream::{StreamReader, SyncIoBridge};
 use vibevalley_kit::web::body::{Body, Bytes};
 use vibevalley_kit::web::http::HeaderMap;
 use vibevalley_protocol::{ApiError, BizCode, Envelope, Issue, SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE, SliceKind};
@@ -191,7 +191,7 @@ impl SignaledFake {
 
     fn wait_slice_watcher(&self, slice: SliceKind) {
         vibevalley_kit::rt::block_on(async {
-            tokio::time::timeout(Duration::from_secs(3), async {
+            vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                 loop {
                     let notified = self.on_watch.notified();
                     tokio::pin!(notified);
@@ -209,7 +209,7 @@ impl SignaledFake {
 
     fn wait_subscriber(&self) {
         vibevalley_kit::rt::block_on(async {
-            tokio::time::timeout(Duration::from_secs(3), async {
+            vibevalley_kit::task::timeout(Duration::from_secs(3), async {
                 loop {
                     let notified = self.on_subscribe.notified();
                     tokio::pin!(notified);

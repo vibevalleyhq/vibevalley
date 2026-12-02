@@ -3,8 +3,8 @@ use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-use sha2::Digest as _;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use vibevalley_kit::crypt::{Digest as _, Sha512, hex_encode};
 use vibevalley_kit::sync::Mutex;
 
 use super::releases::{self, Build};
@@ -390,14 +390,14 @@ async fn text_with_backoff(url: &str, cache: Option<&EtagCache>, mut backoff: im
                 if is_retryable_status(resp.status)
                     && let Some(delay) = backoff.next()
                 {
-                    tokio::time::sleep(delay).await;
+                    vibevalley_kit::task::sleep(delay).await;
                     continue;
                 }
                 return Ok(resp);
             }
             Err((err, true)) => {
                 if let Some(delay) = backoff.next() {
-                    tokio::time::sleep(delay).await;
+                    vibevalley_kit::task::sleep(delay).await;
                     continue;
                 }
                 return Err(err);
@@ -607,7 +607,7 @@ async fn download_with_backoff(
             }
             DownloadOutcome::Retry(err) => {
                 if let Some(delay) = backoff.next() {
-                    tokio::time::sleep(delay).await;
+                    vibevalley_kit::task::sleep(delay).await;
                     continue;
                 }
                 return Err(err);
@@ -629,7 +629,7 @@ async fn download(url: &str, to: &Path, size: u64, on_progress: impl FnMut(Downl
 
 pub fn measure(path: &Path) -> std::io::Result<(u64, String)> {
     let mut file = std::fs::File::open(path)?;
-    let mut hash = sha2::Sha512::new();
+    let mut hash = Sha512::new();
     let mut buffer = vec![0u8; 1 << 16];
     let mut size = 0u64;
     loop {
@@ -640,7 +640,7 @@ pub fn measure(path: &Path) -> std::io::Result<(u64, String)> {
         hash.update(&buffer[..n]);
         size += n as u64;
     }
-    let hex = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let hex = hex_encode(hash.finalize());
     Ok((size, hex))
 }
 
@@ -1013,7 +1013,7 @@ mod tests {
                             match state {
                                 Some(bytes) if !bytes.is_empty() => Some((Ok::<Vec<u8>, std::io::Error>(bytes), Some(Vec::new()))),
                                 Some(_) => {
-                                    tokio::time::sleep(Duration::from_millis(20)).await;
+                                    vibevalley_kit::task::sleep(Duration::from_millis(20)).await;
                                     Some((Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "reset")), None))
                                 }
                                 None => None,

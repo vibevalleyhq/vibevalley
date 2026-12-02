@@ -166,7 +166,7 @@ async fn handle_mcp(State(state): State<ProxyState>, uri: Uri, headers: HeaderMa
         () = state.cancel.cancelled() => {
             return (StatusCode::SERVICE_UNAVAILABLE, "proxy shutting down").into_response();
         }
-        res = tokio::time::timeout(DEFAULT_MCP_TIMEOUT, resp_rx) => match res {
+        res = vibevalley_kit::task::timeout(DEFAULT_MCP_TIMEOUT, resp_rx) => match res {
             Ok(Ok(resp)) => {
                 guard.disarm();
                 resp

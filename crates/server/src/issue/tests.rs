@@ -1048,7 +1048,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
     // 2. Hold `runtime.write_lock()` exclusively (simulating an active SessionEngine turn commit).
     //    Unrelated IssueState edits MUST proceed immediately without blocking on runtime.write_lock().
     let _held_session_lock = board.runtime.write_lock().lock().await;
-    let drafted = tokio::time::timeout(
+    let drafted = vibevalley_kit::task::timeout(
         Duration::from_secs(2),
         board.state.change_async(
             &sibling.id,
@@ -1064,7 +1064,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
     .unwrap();
     assert_eq!(drafted.title, "Drafted while session write_lock held");
 
-    let edited = tokio::time::timeout(
+    let edited = vibevalley_kit::task::timeout(
         Duration::from_secs(2),
         board.edit_async(
             &sibling.id,

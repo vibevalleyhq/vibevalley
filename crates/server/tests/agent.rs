@@ -451,7 +451,7 @@ fn runtimes_over_the_hub() {
     let info = got.data.unwrap();
     assert_eq!(info["installation"]["status"], "available");
     assert_eq!(info["installation"]["via"], "bundled");
-    assert!(vibevalley_kit::rt::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(2), live.recv()).await }).is_ok());
+    assert!(vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(std::time::Duration::from_secs(2), live.recv()).await }).is_ok());
 
     // Once available and enabled, scripted sorts ahead of unprobed/unavailable runtimes.
     let sorted = router.call_as(vibevalley_protocol::Caller::User, "runtime.list", json!(null)).data.unwrap();
@@ -586,7 +586,10 @@ fn usage_is_read_again_and_told() {
         let mut live = ctx.live.subscribe_live();
         *metered.used.lock().unwrap() = 0.5;
         fleet.refresh_usage_async("scripted").await;
-        let told = tokio::time::timeout(std::time::Duration::from_secs(2), live.recv()).await.unwrap().unwrap();
+        let told = vibevalley_kit::task::timeout(std::time::Duration::from_secs(2), live.recv())
+            .await
+            .unwrap()
+            .unwrap();
         assert!(serde_json::to_string(&told).unwrap().contains("\"usedPercent\":50"));
         assert_eq!(
             serde_json::to_value(&fleet.info_async("scripted").await.unwrap().usage).unwrap()["windows"][0]["usedPercent"],
@@ -595,7 +598,7 @@ fn usage_is_read_again_and_told() {
 
         // Nothing changed: nothing is told.
         fleet.refresh_usage_async("scripted").await;
-        assert!(tokio::time::timeout(std::time::Duration::from_millis(200), live.recv()).await.is_err());
+        assert!(vibevalley_kit::task::timeout(std::time::Duration::from_millis(200), live.recv()).await.is_err());
         let _ = ctx.shutdown(std::time::Duration::from_secs(1)).await;
         service.close().await;
     });

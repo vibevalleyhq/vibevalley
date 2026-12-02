@@ -373,7 +373,7 @@ mod tests {
             .await
             .unwrap();
 
-        let left = tokio::time::timeout(Duration::from_secs(2), events.recv())
+        let left = vibevalley_kit::task::timeout(Duration::from_secs(2), events.recv())
             .await
             .expect("timed out waiting for SessionLifecycleEvent::Left")
             .unwrap();
@@ -391,7 +391,7 @@ mod tests {
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
         while game.plays_snapshot().contains_key("w1") && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            vibevalley_kit::task::sleep(Duration::from_millis(10)).await;
         }
         assert!(!game.plays_snapshot().contains_key("w1"));
 

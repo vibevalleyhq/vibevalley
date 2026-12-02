@@ -171,7 +171,7 @@ impl MockWeixin {
                         async move {
                             tokio::select! {
                                 _ = c.cancelled() => {},
-                                _ = tokio::time::sleep(Duration::from_millis(50)) => {},
+                                _ = vibevalley_kit::task::sleep(Duration::from_millis(50)) => {},
                             }
                             vibevalley_kit::web::Json(json!({
                                 "ret": 0,
@@ -368,7 +368,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
             "connector weixin did not reach connected: {:?}",
             collab.connectors
         );
-        vibevalley_kit::rt::block_on(async { tokio::time::sleep(Duration::from_millis(25)).await });
+        vibevalley_kit::rt::block_on(async { vibevalley_kit::task::sleep(Duration::from_millis(25)).await });
     }
     ok(&started, "connector.channel.set", json!({ "id": "weixin", "channel": "#dual-eng" }));
 
@@ -519,7 +519,7 @@ fn run_full_stack_e2e(home: &Path, database_url: Option<String>) {
             if has_run || tokio::time::Instant::now() >= pre_deadline {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            vibevalley_kit::task::sleep(Duration::from_millis(50)).await;
         }
     });
 

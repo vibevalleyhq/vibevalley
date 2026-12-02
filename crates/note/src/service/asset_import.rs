@@ -4,8 +4,8 @@ use std::path::{Component, Path};
 use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use sha2::{Digest, Sha256};
 use vibevalley_core::SliceMask;
+use vibevalley_kit::crypt::sha256_hex;
 use vibevalley_kit::net::outbound::{PublicDownload, public_https};
 use vibevalley_protocol::{
     ApiError, BizCode, BlockKind, DocBlock, MediaJob, MediaPhase, NoteAssetImportRequest, NoteAssetImportResult, NoteCoverSetRequest,
@@ -100,7 +100,7 @@ fn sanitize_slug(raw: &str) -> String {
 }
 
 fn short_hash(bytes: &[u8]) -> String {
-    let full = hex::encode(Sha256::digest(bytes));
+    let full = sha256_hex(bytes);
     full[..8].to_owned()
 }
 

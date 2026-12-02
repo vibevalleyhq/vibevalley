@@ -92,7 +92,7 @@ impl OpenAiClient {
                         if RetryPolicy::is_retryable_status(status)
                             && let Some(default_delay) = backoff.next()
                         {
-                            tokio::time::sleep(RetryPolicy::resolve_delay(default_delay, retry_after)).await;
+                            vibevalley_kit::task::sleep(RetryPolicy::resolve_delay(default_delay, retry_after)).await;
                             continue;
                         }
                         return Err(BrainError::Model(format!("HTTP {status}: {}", error_message(&text))));
@@ -103,7 +103,7 @@ impl OpenAiClient {
                     if RetryPolicy::is_retryable_error(&err)
                         && let Some(delay) = backoff.next()
                     {
-                        tokio::time::sleep(delay).await;
+                        vibevalley_kit::task::sleep(delay).await;
                         continue;
                     }
                     return Err(BrainError::Network(err.to_string()));
@@ -181,7 +181,7 @@ mod tests {
             sock.write_all(&part1).await.unwrap();
             sock.write_all(b"\r\n").await.unwrap();
             sock.flush().await.unwrap();
-            tokio::time::sleep(Duration::from_millis(15)).await;
+            vibevalley_kit::task::sleep(Duration::from_millis(15)).await;
             sock.write_all(format!("{:x}\r\n", part2.len()).as_bytes()).await.unwrap();
             sock.write_all(&part2).await.unwrap();
             sock.write_all(b"\r\n0\r\n\r\n").await.unwrap();

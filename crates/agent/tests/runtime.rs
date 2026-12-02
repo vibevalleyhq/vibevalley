@@ -25,7 +25,7 @@ fn text(s: &str) -> Vec<ContentBlock> {
 async fn until(rx: &mut tokio::sync::mpsc::Receiver<Event>, stop: impl Fn(&EventKind) -> bool) -> Vec<Event> {
     let mut out = Vec::new();
     loop {
-        let event = tokio::time::timeout(WAIT, rx.recv())
+        let event = vibevalley_kit::task::timeout(WAIT, rx.recv())
             .await
             .expect("event before timeout")
             .expect("channel open");

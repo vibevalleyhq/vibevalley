@@ -474,7 +474,7 @@ async fn test_tasks_signals_and_scheduler(store: &Store) -> Result<()> {
         sched.register("kid", "done", |_| async move { Ok(Transition::Complete(Value::Null)) });
 
         let (p, _) = sched.start(Task::new(&parent_kind, "spawn")).await?;
-        let parked_id = tokio::time::timeout(WAIT, seen.recv())
+        let parked_id = vibevalley_kit::task::timeout(WAIT, seen.recv())
             .await
             .expect("parked id timeout")
             .expect("parked id channel");

@@ -5,7 +5,7 @@ VibeValley 是 AI 版的 Linear，一个在本机管编码 agent 的工作台，
 ## 目录
 
 ```
-crates/kit/                Ring 0 全栈基础组件包（vibevalley-kit，零工作区依赖、零 ORM 实体、`default = []`，见 docs/subsystems/kit.md）：对照 Laravel 原语分层提供 prelude、app（Application/Lifecycle）、events（EventBus）、broadcast、queue（Job/QueueWorker/outbox）、schedule（Schedule/CronExpr/Ticker）、cache、fs、process、stream、time（Clock/ManualClock/Instant/now_ms）、testing、rt/core/sync（Snapshot/Mutex/RwLock/CancellationToken/KeyLock/FlightGroup）/trace 与可选 storage、db（SQLite+PG、CAS 事务钩子）、http（含 blocking 与 SseDecoder）、ws（客户端/服务端 WebSocket 门面）、web（axum/ws/sse 门面与 TestServer）、net（含 install_default_tls）
+crates/kit/                Ring 0 全栈基础组件包（vibevalley-kit，零工作区依赖、零 ORM 实体、`default = []`，见 docs/subsystems/kit.md）：对照 Laravel 原语分层提供 prelude、app（Application/Lifecycle）、events（EventBus）、broadcast、queue（Job/QueueWorker/outbox）、schedule（Schedule/CronExpr/Ticker）、cache、crypt（sha256/sha512/hex/ct_eq）、fs、process、stream（futures/tokio-util I/O 适配）、time（Clock/ManualClock/Instant/now_ms）、testing、rt/core/sync（Snapshot/Mutex/RwLock/CancellationToken/KeyLock/FlightGroup）/trace 与可选 storage、db（SQLite+PG、CAS 事务钩子）、http（含 blocking 与 SseDecoder）、ws（客户端/服务端 WebSocket 门面）、web（axum/ws/sse 门面与 TestServer）、net（含 install_default_tls）
 crates/protocol/           契约与环境约定（vibevalley-protocol）：src/contract/ 一个概念一个文件（含 EndpointId 与 SUBSCRIPTIONS），native.rs 为 NativeEndpointId，typescript.rs 写出 packages/protocol 的 shapes.gen.ts 和 endpoints.gen.ts；home.rs 为家目录与 server.json 约定
 crates/i18n/               对用户说的话（vibevalley-i18n）：locales/<语言>/<宿主.模块>.json 的词典，Rust 里 t("key")
 crates/note/               笔记与内容协同领域包（vibevalley-note，L1，零 ORM/Context）：目录化 3+1 笔记原语、30 块 Doc、Base 公式与多维投影、验收表规则与 Loro 内容平面协同内核（collab/）；双向链接解析统一收敛于 vibevalley-core::links

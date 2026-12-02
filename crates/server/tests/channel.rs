@@ -77,7 +77,7 @@ fn the_chat_through_its_endpoints() {
     assert_eq!(first["actor"], json!({ "kind": "user", "id": "user:self", "name": "用户" }));
     let first_id = first["id"].as_str().unwrap().to_string();
 
-    let event: Value = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), follow.1.recv()).await })
+    let event: Value = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(2), follow.1.recv()).await })
         .unwrap()
         .unwrap();
     assert_eq!((event["_tag"].as_str(), event["message"]["number"].as_i64()), (Some("Message"), Some(1)));

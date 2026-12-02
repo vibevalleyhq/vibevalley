@@ -534,7 +534,7 @@ pub async fn call_remote_vdp(req: HostVdpCallPayload) -> Envelope {
         refusal(BizCode::ServiceUnavailable, "VDP connection closed before response")
     };
 
-    match tokio::time::timeout(timeout, work).await {
+    match vibevalley_kit::task::timeout(timeout, work).await {
         Ok(env) => env,
         Err(_) => refusal(BizCode::ServiceUnavailable, format!("VDP call timed out after {}ms", timeout.as_millis())),
     }

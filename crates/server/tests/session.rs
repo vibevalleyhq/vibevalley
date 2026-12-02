@@ -172,10 +172,10 @@ fn a_grown_step_is_pushed_once() {
         j.said("好", &[]);
         j.said("的", &[]);
     });
-    let got = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), live.recv()).await.unwrap().unwrap() });
+    let got = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(2), live.recv()).await.unwrap().unwrap() });
     let vibevalley_protocol::LiveEvent::Event(e) = got else { panic!("{got:?}") };
     assert_eq!((e.id.as_str(), e.activity.text()), ("w9", "好的"));
-    let second = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_millis(500), live.recv()).await });
+    let second = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_millis(500), live.recv()).await });
     assert!(second.is_err());
     vibevalley_kit::rt::block_on(tr.close_async());
 }
@@ -208,7 +208,7 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     let id = issue["id"].as_str().unwrap().to_string();
 
     let (sub, mut rows) = router.subscribe("issue.watch", json!({ "id": id })).unwrap();
-    let first: serde_json::Value = vibevalley_kit::rt::block_on(async { tokio::time::timeout(Duration::from_secs(2), rows.recv()).await })
+    let first: serde_json::Value = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(Duration::from_secs(2), rows.recv()).await })
         .unwrap()
         .unwrap();
     assert_eq!(first["kind"], "state");
@@ -243,7 +243,7 @@ fn a_sent_issue_is_logged_listed_and_watched() {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !(kinds.iter().any(|k| k == "history") && kinds.iter().any(|k| k == "state")) {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        let row = vibevalley_kit::rt::block_on(async { tokio::time::timeout(remaining, rows.recv()).await })
+        let row = vibevalley_kit::rt::block_on(async { vibevalley_kit::task::timeout(remaining, rows.recv()).await })
             .ok()
             .flatten()
             .expect("the watch to show the session");
