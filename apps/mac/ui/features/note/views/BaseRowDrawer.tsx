@@ -11,8 +11,7 @@ import { Icon } from "../../../design/Icon";
 import { IconButton } from "../../../design/IconButton";
 import { MoreMenu, type MoreItem } from "../../../design/MoreMenu";
 import { verb } from "../../../design/verbs";
-import { api } from "../../../infra/api";
-import { ready, useQuery, useQueryClient } from "../../../infra/query";
+import { mutateEndpoint, ready, resourceTag, useQuery, useQueryClient } from "../../../infra/query";
 import { VdpAnchor } from "../../../infra/vdpProbe";
 import { BlockDocView } from "../BlockDocView";
 import { noteDocQuery } from "../store";
@@ -102,13 +101,16 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
   };
 
   const saveRowDoc = async (pageId: NoteId, doc: { readonly version: number; readonly blocks: readonly DocBlock[] }) => {
-    await api.note.file.write({
-      id: pageId,
-      files: [{ path: "structure/doc.json", content: `${JSON.stringify(doc, null, 2)}\n`, mime: "application/json" }],
-      summary: `Update ${pageId}`,
-    });
-    void queries.invalidate({ prefix: ["note-doc", pageId] });
-    void queries.invalidate({ prefix: ["notes"] });
+    await mutateEndpoint(
+      queries,
+      "note.file.write",
+      {
+        id: pageId,
+        files: [{ path: "structure/doc.json", content: `${JSON.stringify(doc, null, 2)}\n`, mime: "application/json" }],
+        summary: `Update ${pageId}`,
+      },
+      { awaitInvalidation: false },
+    );
   };
 
   const renderDrawerInner = (row: () => BaseRow) => (
@@ -218,10 +220,15 @@ export function BaseRowDrawer(props: BaseRowDrawerProps) {
                       issues={props.issues}
                       onSaveDoc={(doc) => saveRowDoc(page().id, doc)}
                       onRenameTitle={(nextTitle) =>
-                        api.note.update({ id: page().id, title: nextTitle }).then(() => {
-                          void queries.invalidate({ prefix: ["notes"] });
-                          if (props.baseNoteId) void queries.invalidate({ prefix: ["note-base", props.baseNoteId] });
-                        })
+                        mutateEndpoint(
+                          queries,
+                          "note.update",
+                          { id: page().id, title: nextTitle },
+                          {
+                            extraTags: props.baseNoteId !== undefined ? [resourceTag.noteBase(props.baseNoteId)] : undefined,
+                            awaitInvalidation: false,
+                          },
+                        ).then(() => undefined)
                       }
                       onOpenNote={props.onOpenNote}
                       onOpenIssue={props.onOpenIssue}

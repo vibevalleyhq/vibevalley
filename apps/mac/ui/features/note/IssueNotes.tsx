@@ -10,9 +10,7 @@ import { Field, Select, TextInput } from "../../design/Field";
 import { Icon } from "../../design/Icon";
 import { IconButton } from "../../design/IconButton";
 import { toast } from "../../design/toasts";
-import { createAct } from "../../infra/act";
-import { api } from "../../infra/api";
-import { ready, useQuery, useQueryClient } from "../../infra/query";
+import { ready, useEndpointMutation, useQuery } from "../../infra/query";
 import { Link as A } from "../../infra/router";
 import { useVdpNode } from "../../infra/vdpProbe";
 import { noteHref, noteIcon, noteTypeIcon, noteTypeLabel, useNotes } from "./NoteCard";
@@ -29,12 +27,14 @@ interface IssueNotesProps {
 
 /** Linked notes for an issue with searchable link picker, new linked note creation, unlink controls, and backlinks. */
 export function IssueNotes(props: IssueNotesProps) {
-  const queries = useQueryClient();
   const targetIssueId = (): IssueId => props.issue ?? props.issueId ?? toIssueId("");
   const linked = useNotes(() => ({ issue: targetIssueId() }));
   const workspace = useNotes(() => ({}));
   const links = useQuery(() => issueLinksQuery(targetIssueId()), { interval: () => 10_000 });
-  const act = createAct();
+  const deleteLinkMut = useEndpointMutation("entity.link.delete");
+  const updateNoteMut = useEndpointMutation("note.update");
+  const createNoteMut = useEndpointMutation("note.create");
+  const busy = computed(() => deleteLinkMut.pending() || updateNoteMut.pending() || createNoteMut.pending());
   const newOpen = signal(false);
   const newTitle = signal("");
   const newType = signal<NoteType>("doc");
@@ -82,14 +82,11 @@ export function IssueNotes(props: IssueNotesProps) {
   };
 
   const removeDiscoveredLink = (link: EntityLink) => {
-    if (act.busy()) return;
-    void act.run(async () => {
-      await api.entity.link.delete({
-        source: toEntityRef(link.sourceKind, link.sourceId),
-        kind: link.kind,
-        target: toEntityRef(link.targetKind, link.targetId),
-      });
-      await queries.invalidate({ prefix: ["note-links", "issue", targetIssueId()] });
+    if (busy()) return;
+    void deleteLinkMut.mutate({
+      source: toEntityRef(link.sourceKind, link.sourceId),
+      kind: link.kind,
+      target: toEntityRef(link.targetKind, link.targetId),
     });
   };
 
@@ -109,20 +106,16 @@ export function IssueNotes(props: IssueNotesProps) {
   );
 
   const linkNote = (id: string) => {
-    if (!id || act.busy()) return;
-    void act.run(async () => {
-      const updated = await api.note.update({ id: noteId(id), issue: targetIssueId() });
-      await queries.invalidate({ prefix: ["notes"] });
-      toast(t("web.note.issue.linkedToast", { title: updated.title }));
+    if (!id || busy()) return;
+    void updateNoteMut.mutate({ id: noteId(id), issue: targetIssueId() }).then((updated) => {
+      if (updated !== undefined) toast(t("web.note.issue.linkedToast", { title: updated.title }));
     });
   };
 
   const unlinkNote = (id: string, title: string) => {
-    if (act.busy()) return;
-    void act.run(async () => {
-      await api.note.update({ id: noteId(id), issue: "" });
-      await queries.invalidate({ prefix: ["notes"] });
-      toast(t("web.note.issue.unlinkedToast", { title }));
+    if (busy()) return;
+    void updateNoteMut.mutate({ id: noteId(id), issue: "" }).then((updated) => {
+      if (updated !== undefined) toast(t("web.note.issue.unlinkedToast", { title }));
     });
   };
 
@@ -134,21 +127,22 @@ export function IssueNotes(props: IssueNotesProps) {
 
   const createLinked = () => {
     const title = newTitle().trim();
-    if (!title || act.busy()) return;
+    if (!title || busy()) return;
     const type = newType();
     const issue = targetIssueId();
     const channel = props.channel;
-    void act.run(async () => {
-      const made = await api.note.create({
+    void createNoteMut
+      .mutate({
         title,
         noteType: type,
         issue,
         ...(channel ? { channel } : {}),
+      })
+      .then((made) => {
+        if (made === undefined) return;
+        newOpen.set(false);
+        toast(t("web.note.issue.linkedToast", { title: made.title }));
       });
-      await queries.invalidate({ prefix: ["notes"] });
-      newOpen.set(false);
-      toast(t("web.note.issue.linkedToast", { title: made.title }));
-    });
   };
 
   useVdpNode({ testId: "issue-notes", role: "region" });
@@ -199,7 +193,7 @@ export function IssueNotes(props: IssueNotesProps) {
                     size={12}
                     label={t("web.note.issue.unlink", { title: n().title })}
                     testid={`issue-note-unlink-${n().id}`}
-                    disabled={act.busy()}
+                    disabled={busy()}
                     onClick={() => unlinkNote(n().id, n().title)}
                   />
                 </View>
@@ -241,7 +235,7 @@ export function IssueNotes(props: IssueNotesProps) {
                     size={12}
                     label={t("web.note.links.removeLink")}
                     testid={`issue-agent-link-remove-${link().id}`}
-                    disabled={act.busy()}
+                    disabled={busy()}
                     onClick={() => removeDiscoveredLink(link())}
                   />
                 </View>
@@ -262,11 +256,11 @@ export function IssueNotes(props: IssueNotesProps) {
           placeholder={t("web.note.issue.linkExisting")}
           searchPlaceholder={t("web.note.issue.linkPlaceholder")}
           emptyText={t("web.note.issue.linkEmpty")}
-          disabled={act.busy()}
+          disabled={busy()}
           options={unlinkedOptions()}
           onChange={linkNote}
         />
-        <Button size="compact" tone="quiet" icon="add" testID="issue-note-new" disabled={act.busy()} onPress={openNew}>
+        <Button size="compact" tone="quiet" icon="add" testID="issue-note-new" disabled={busy()} onPress={openNew}>
           {t("web.note.issue.new")}
         </Button>
       </View>
@@ -302,7 +296,7 @@ export function IssueNotes(props: IssueNotesProps) {
             <Button tone="quiet" testID="issue-note-new-cancel" onPress={() => newOpen.set(false)}>
               {t("web.base.form.never")}
             </Button>
-            <Button tone="primary" testID="issue-note-new-submit" disabled={act.busy() || newTitle().trim() === ""} onPress={createLinked}>
+            <Button tone="primary" testID="issue-note-new-submit" disabled={busy() || newTitle().trim() === ""} onPress={createLinked}>
               {t("web.note.issue.newCreate")}
             </Button>
           </View>

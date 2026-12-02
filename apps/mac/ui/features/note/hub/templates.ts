@@ -3,12 +3,11 @@ import { NOTE_TYPE_SPECS, type NoteType } from "@vibevalley/protocol";
 
 import type { IconName } from "../../../design/icons";
 import { spelled } from "../../../infra/base/search";
-import type { QueryClient } from "../../../infra/query";
+import { mutateEndpoint, type QueryClient } from "../../../infra/query";
 import type { RouterController } from "../../../infra/router/context";
 import type { ContentTemplateCategory } from "../../../infra/state/contentNav";
 import { buildDocFromMarkdown } from "../html";
 import { noteHref, noteTypeIcon, noteTypeLabel } from "../NoteCard";
-import { createTypedNote } from "../store";
 import rawCatalog from "./seeds/catalog.json";
 import {
   buildDeliverableSeedFiles,
@@ -136,26 +135,31 @@ export async function createFromTemplate(
     case "note": {
       const title = uniqueNoteTitle(baseTitle, deps.existingNoteTitles);
       const docJson = `${JSON.stringify(buildDocFromMarkdown(title, noteStarterMarkdown(tpl.variant)), null, 2)}\n`;
-      const made = await createTypedNote("doc", title, {
+      const made = await mutateEndpoint(deps.queries, "note.create", {
+        title,
+        noteType: "doc",
         files: [{ path: "structure/doc.json", content: docJson, mime: "application/json" }],
       });
-      await deps.queries.invalidate({ prefix: ["notes"] });
       deps.router.navigate(noteHref(made.id));
       return;
     }
     case "whiteboard": {
       const boardDoc = buildWhiteboardDocument(tpl.variant);
-      const made = await createTypedNote("canvas", baseTitle, {
+      const made = await mutateEndpoint(deps.queries, "note.create", {
+        title: baseTitle,
+        noteType: "canvas",
         files: [{ path: NOTE_TYPE_SPECS.canvas.entryPath, content: `${JSON.stringify(boardDoc, null, 2)}\n`, mime: "application/json" }],
       });
-      await deps.queries.invalidate({ prefix: ["notes"] });
       deps.router.navigate(noteHref(made.id));
       return;
     }
     case "deliverable": {
       const files = buildDeliverableSeedFiles(tpl.seed, baseTitle);
-      const made = await createTypedNote(tpl.noteType, baseTitle, { files });
-      await deps.queries.invalidate({ prefix: ["notes"] });
+      const made = await mutateEndpoint(deps.queries, "note.create", {
+        title: baseTitle,
+        noteType: tpl.noteType,
+        files: [...files],
+      });
       deps.router.navigate(noteHref(made.id));
       return;
     }

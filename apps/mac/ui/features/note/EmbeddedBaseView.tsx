@@ -8,7 +8,7 @@ import { toast } from "../../design/toasts";
 import { reasonOf } from "../../infra/api";
 import { useBoardSlice } from "../../infra/frame";
 import { followNote } from "../../infra/gateway";
-import { ready, useQuery, useQueryClient } from "../../infra/query";
+import { ready, resourceTag, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter } from "../../infra/router";
 import { noteHref, useNote, useNotes } from "./NoteCard";
 import { createBaseHostActions, noteBaseQuery } from "./store";
@@ -37,7 +37,7 @@ export function EmbeddedBaseView(props: { readonly noteId: NoteId; readonly view
   effect(() => {
     const id = props.noteId;
     return followNote(id, 0, (ev) => {
-      if (ev._tag === "Reset" || ev.files.some((f) => f.path === "structure/base.json")) void queries.invalidate({ prefix: ["note-base", id] });
+      if (ev._tag === "Reset" || ev.files.some((f) => f.path === "structure/base.json")) void queries.invalidateTags([resourceTag.noteBase(id)]);
     });
   });
 

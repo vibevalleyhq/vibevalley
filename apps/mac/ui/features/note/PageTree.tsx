@@ -10,12 +10,9 @@ import { Menu } from "../../design/Menu";
 import { menuRowClass } from "../../design/MenuRow";
 import { motionClass, popupTransition } from "../../design/motion";
 import { Bubble } from "../../design/Tip";
-import { toast } from "../../design/toasts";
-import { createAct } from "../../infra/act";
-import { api, reasonOf } from "../../infra/api";
 import { spelled } from "../../infra/base/search";
 import { createSelector } from "../../infra/base/selector";
-import { useQueryClient } from "../../infra/query";
+import { useEndpointMutation } from "../../infra/query";
 import { noteIcon, noteTypeIcon, noteTypeLabel } from "./NoteCard";
 
 interface PageTreeProps {
@@ -65,8 +62,9 @@ const TREE_INSET = 8;
 const TREE_STEP = 12;
 
 export function PageTree(props: PageTreeProps) {
-  const queries = useQueryClient();
-  const act = createAct((msg) => toast(msg, "bad"));
+  const createNoteMut = useEndpointMutation("note.create");
+  const moveNoteMut = useEndpointMutation("note.tree.move");
+  const busy = computed(() => createNoteMut.pending() || moveNoteMut.pending());
   const search = signal("");
   const collapsed = signal<ReadonlySet<string>>(new Set());
   const addMenuOpen = signal(false);
@@ -161,48 +159,46 @@ export function PageTree(props: PageTreeProps) {
   };
 
   const createPage = (noteType: NoteType, parentId?: NoteId) => {
-    if (act.busy()) return;
+    if (busy()) return;
     const siblings = childrenMap().get(parentId ?? "") ?? [];
     const sortOrder = siblings.length > 0 ? Math.max(...siblings.map((s) => s.sortOrder)) + 1 : 0;
     const title = noteTypeLabel(noteType);
-    void act.run(async () => {
-      const created = await api.note.create({
+    void createNoteMut
+      .mutate({
         title,
         noteType,
         sortOrder,
         ...(parentId !== undefined ? { parentId } : {}),
+      })
+      .then((created) => {
+        if (created === undefined) return;
+        if (parentId !== undefined) {
+          const nextCollapsed = new Set(untracked(collapsed));
+          nextCollapsed.delete(parentId);
+          collapsed.set(nextCollapsed);
+        }
+        props.onCreated?.(created);
+        props.onSelect(created.id);
       });
-      if (parentId !== undefined) {
-        const nextCollapsed = new Set(untracked(collapsed));
-        nextCollapsed.delete(parentId);
-        collapsed.set(nextCollapsed);
-      }
-      await queries.invalidate({ prefix: ["notes"] });
-      props.onCreated?.(created);
-      props.onSelect(created.id);
-    });
   };
 
   const moveNote = (id: NoteId, targetParentId: NoteId | undefined, sortOrder: number) => {
-    if (act.busy()) return;
-    void act.run(async () => {
-      try {
-        const moved = await api.note.tree.move({
-          id,
-          sortOrder,
-          ...(targetParentId !== undefined ? { parentId: targetParentId } : {}),
-        });
+    if (busy()) return;
+    void moveNoteMut
+      .mutate({
+        id,
+        sortOrder,
+        ...(targetParentId !== undefined ? { parentId: targetParentId } : {}),
+      })
+      .then((moved) => {
+        if (moved === undefined) return;
         if (targetParentId !== undefined) {
           const nextCollapsed = new Set(untracked(collapsed));
           nextCollapsed.delete(targetParentId);
           collapsed.set(nextCollapsed);
         }
-        await queries.invalidate({ prefix: ["notes"] });
         props.onMoved?.(moved);
-      } catch (e) {
-        toast(reasonOf(e), "bad");
-      }
-    });
+      });
   };
 
   const reorderSibling = (row: TreeRow, delta: -1 | 1) => {
@@ -298,7 +294,7 @@ export function PageTree(props: PageTreeProps) {
                 }
                 allNotes={visibleNotes()}
                 byId={byId()}
-                busy={act.busy()}
+                busy={busy()}
                 onSelect={props.onSelect}
                 onToggleExpand={toggleExpand}
                 onCreateChild={(parentId, nt) => createPage(nt, parentId)}
@@ -333,7 +329,7 @@ export function PageTree(props: PageTreeProps) {
               }
               allNotes={props.notes}
               byId={byId()}
-              busy={act.busy()}
+              busy={busy()}
               onSelect={props.onSelect}
               onToggleExpand={toggleExpand}
               onCreateChild={(parentId, nt) => createPage(nt, parentId)}

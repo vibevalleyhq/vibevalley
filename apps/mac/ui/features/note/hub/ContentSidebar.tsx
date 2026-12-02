@@ -16,7 +16,7 @@ import { Bubble } from "../../../design/Tip";
 import { toast } from "../../../design/toasts";
 import { createAct } from "../../../infra/act";
 import { attachmentData } from "../../../infra/attachment";
-import { ready, useQueryClient } from "../../../infra/query";
+import { mutateEndpoint, ready, useQueryClient } from "../../../infra/query";
 import { useLocation, useRouter } from "../../../infra/router";
 import { createMemo } from "../../../infra/solid";
 import {
@@ -34,7 +34,7 @@ import { defineStored } from "../../../infra/state/stored";
 import { isVdpEnabled, useVdpNode } from "../../../infra/vdpProbe";
 import { noteHref, noteIcon, noteTypeIcon, noteTypeLabel, useNotes } from "../NoteCard";
 import { PageTree } from "../PageTree";
-import { createTypedNote, uploadNoteOrMediaEntries } from "../store";
+import { uploadNoteOrMediaEntries } from "../store";
 
 const pinnedSectionOpen = defineStored("content.sidebar.pinned", z.boolean(), true);
 const menuPopupClass = `min-w-44 gap-0.5 rounded-lg border border-line bg-elevated p-1 shadow-float ${motionClass("transition-opacity duration-120 ease-out")}`;
@@ -76,8 +76,7 @@ export function ContentSidebar() {
     newMenuOpen.set(false);
     if (act.busy()) return;
     void act.run(async () => {
-      const made = await createTypedNote(noteType, noteTypeLabel(noteType));
-      await queries.invalidate({ prefix: ["notes"] });
+      const made = await mutateEndpoint(queries, "note.create", { title: noteTypeLabel(noteType), noteType });
       router.navigate(noteHref(made.id));
     });
   };

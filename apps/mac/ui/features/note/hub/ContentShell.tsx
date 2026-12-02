@@ -2,9 +2,7 @@ import { effect, keymap, untracked, View, type JSX } from "nsh";
 
 import type { NoteType } from "@vibevalley/protocol";
 
-import { toast } from "../../../design/toasts";
-import { reasonOf } from "../../../infra/api";
-import { useQueryClient } from "../../../infra/query";
+import { useEndpointMutation } from "../../../infra/query";
 import { useLocation, useRouter } from "../../../infra/router";
 import {
   activeNoteType,
@@ -17,7 +15,6 @@ import {
   templatePickerContextFor,
 } from "../../../infra/state/contentNav";
 import { noteHref, noteTypeLabel } from "../NoteCard";
-import { createTypedNote } from "../store";
 import { ContentSearchModal } from "./ContentSearchModal";
 import { ContentSidebar } from "./ContentSidebar";
 import { TemplateModal } from "./TemplateModal";
@@ -25,7 +22,7 @@ import { TemplateModal } from "./TemplateModal";
 export function ContentShell(props: { children: JSX.Element }) {
   const location = useLocation();
   const router = useRouter();
-  const queries = useQueryClient();
+  const createNoteMut = useEndpointMutation("note.create", { awaitInvalidation: false });
 
   effect(() => {
     const loc = location();
@@ -45,12 +42,9 @@ export function ContentShell(props: { children: JSX.Element }) {
     "mod+n",
     () => {
       const nt = contextualNoteType();
-      void createTypedNote(nt, noteTypeLabel(nt))
-        .then((made) => {
-          void queries.invalidate({ prefix: ["notes"] });
-          router.navigate(noteHref(made.id));
-        })
-        .catch((e) => toast(reasonOf(e), "bad"));
+      void createNoteMut.mutate({ title: noteTypeLabel(nt), noteType: nt }).then((made) => {
+        if (made !== undefined) router.navigate(noteHref(made.id));
+      });
     },
     { when: "notEditing" },
   );

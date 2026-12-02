@@ -35,9 +35,9 @@ import { toast } from "../../../design/toasts";
 import { mix } from "../../../design/tone";
 import { VvResolvedMedia } from "../../../design/VvResolvedMedia";
 import { createAction } from "../../../infra/action";
-import { api, reasonOf } from "../../../infra/api";
+import { reasonOf } from "../../../infra/api";
 import { currentHost } from "../../../infra/host";
-import { ready, useQuery, useQueryClient } from "../../../infra/query";
+import { mutateEndpoint, ready, useQuery, useQueryClient } from "../../../infra/query";
 import { coreBridge } from "../../../infra/rich";
 import { noteBaseQuery } from "../store";
 import { baseCellItems, baseCellAsText, columnWidthPx, findSelectOption, optionToneLook, ratingRangeOf } from "../views/baseModel";
@@ -564,17 +564,19 @@ function PreviewBlockFrame(props: {
         try {
           const captured = await capture({ width: COVER_CAPTURE_WIDTH, height: COVER_CAPTURE_HEIGHT });
           if (cancelled || captured === null) return;
-          await api.note.cover.set({
-            id: noteId(n.id),
-            seq: n.seq,
-            mime: captured.mime,
-            data: captured.data,
-            width: captured.width,
-            height: captured.height,
-          });
-          if (!cancelled) {
-            void queries.invalidate({ prefix: ["notes"] });
-          }
+          await mutateEndpoint(
+            queries,
+            "note.cover.set",
+            {
+              id: noteId(n.id),
+              seq: n.seq,
+              mime: captured.mime,
+              data: captured.data,
+              width: captured.width,
+              height: captured.height,
+            },
+            { awaitInvalidation: false },
+          );
         } catch {
           // Background auto-cover capture is silent best-effort; never surface errors to the user.
         }
@@ -837,11 +839,12 @@ export function BaseEmbedBlockView(props: {
   const editing = signal(false);
   const createReviewAct = createAction(
     async (abortSignal) => {
-      const made = await api.note.base.create(
+      const made = await mutateEndpoint(
+        queries,
+        "note.base.create",
         { title: t("web.note.doc.reviewTemplateTitle"), template: "ui_review", announce: false },
-        { signal: abortSignal },
+        { signal: abortSignal, awaitInvalidation: false },
       );
-      void queries.invalidate({ prefix: ["notes"] });
       props.onUpdate({ ...props.block, noteId: made.note.id, sheetId: made.snapshot.activeSheetId, viewId: "v_table" });
     },
     { toastError: true },
@@ -865,17 +868,20 @@ export function BaseEmbedBlockView(props: {
     const snap = untracked(snapData);
     const key = `${columnId}:${rowId}`;
     runningKey.set(key);
-    void api.note.base
-      .runAgentColumn({
+    void mutateEndpoint(
+      queries,
+      "note.base.runAgentColumn",
+      {
         id: props.block.noteId,
         ...(snap?.activeSheetId ? { sheetId: snap.activeSheetId } : {}),
         columnId,
         rowIds: [rowId],
         origin: "user",
-      })
+      },
+      { awaitInvalidation: false },
+    )
       .then((res) => {
         toast(t("web.note.base.agentRanToast", { n: res.executed }));
-        void queries.invalidate({ prefix: ["note-base", props.block.noteId] });
       })
       .catch((e) => toast(reasonOf(e), "bad"))
       .finally(() => {

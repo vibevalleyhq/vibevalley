@@ -8,13 +8,11 @@ import { Button } from "../../design/Button";
 import { Icon } from "../../design/Icon";
 import { Markdown } from "../../design/Markdown";
 import { SkeletonLines } from "../../design/Skeleton";
-import { toast } from "../../design/toasts";
 import { verb } from "../../design/verbs";
-import { createAct } from "../../infra/act";
-import { api } from "../../infra/api";
+import { createAction } from "../../infra/action";
 import { useBoardSlice } from "../../infra/frame";
 import { followNote } from "../../infra/gateway";
-import { ready, useAgents, useQuery, useQueryClient } from "../../infra/query";
+import { ready, resourceTag, useAgents, useEndpointMutation, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter } from "../../infra/router";
 import { BlockDocView } from "./BlockDocView";
 import { type HostedBase, HostedBaseContext } from "./doc/baseEmbedHost";
@@ -55,8 +53,17 @@ function MaterializedIssueBody(props: {
 }) {
   const agentsQuery = useAgents();
   const queries = useQueryClient();
-  const act = createAct((msg) => toast(msg, "bad"));
   const savedAt = signal<number | undefined>(undefined);
+  const writeDocMut = useEndpointMutation("note.file.write", {
+    awaitInvalidation: false,
+    onSuccess: () => savedAt.set(Date.now()),
+  });
+  const appendBlockMut = useEndpointMutation("note.doc.appendBlock", {
+    awaitInvalidation: false,
+    onSuccess: () => savedAt.set(Date.now()),
+  });
+  const acceptAct = createAction({ toastError: true });
+  const busy = computed(() => writeDocMut.pending() || appendBlockMut.pending() || acceptAct.pending());
 
   effect(() => {
     props.onBodyNoteHref?.(noteHref(props.noteId));
@@ -75,45 +82,31 @@ function MaterializedIssueBody(props: {
     const nid = String(props.noteId);
     const stop = followNote(noteId(nid), 0, (ev) => {
       if (ev._tag === "Reset" || ev.files.some((f) => f.path === "structure/doc.json")) {
-        void queries.invalidate({ prefix: ["note-doc", props.noteId] });
-        void queries.invalidate({ prefix: ["note-links", "note", props.noteId] });
+        void queries.invalidateTags([resourceTag.noteDoc(props.noteId), resourceTag.noteLinks("note", props.noteId)]);
       }
     });
     return stop;
   });
 
   const saveDoc = async (doc: { readonly version: number; readonly blocks: readonly DocBlock[] }) => {
-    await act.run(async () => {
-      const payload = `${JSON.stringify(doc, null, 2)}\n`;
-      await api.note.file.write({
-        id: props.noteId,
-        files: [{ path: "structure/doc.json", content: payload, mime: "application/json" }],
-        summary: "Edit issue body",
-      });
-      savedAt.set(Date.now());
-      void queries.invalidate({ prefix: ["note-doc", props.noteId] });
-      void queries.invalidate({ prefix: ["note-links", "note", props.noteId] });
+    const payload = `${JSON.stringify(doc, null, 2)}\n`;
+    await writeDocMut.mutate({
+      id: props.noteId,
+      files: [{ path: "structure/doc.json", content: payload, mime: "application/json" }],
+      summary: "Edit issue body",
     });
   };
 
   const appendBlock = async (block: DocBlock, afterBlockId?: string) => {
-    await act.run(async () => {
-      await api.note.doc.appendBlock({
-        id: props.noteId,
-        block,
-        ...(afterBlockId !== undefined ? { afterBlockId } : {}),
-      });
-      savedAt.set(Date.now());
-      void queries.invalidate({ prefix: ["note-doc", props.noteId] });
+    await appendBlockMut.mutate({
+      id: props.noteId,
+      block,
+      ...(afterBlockId !== undefined ? { afterBlockId } : {}),
     });
   };
 
   const acceptSuggestion = async (sid: SuggestionId) => {
-    await act.run(async () => {
-      await suggestions.accept(sid);
-      void queries.invalidate({ prefix: ["note-doc", props.noteId] });
-      void queries.invalidate({ prefix: ["note-links", "note", props.noteId] });
-    });
+    await acceptAct.run(() => suggestions.accept(sid));
   };
 
   return (
@@ -163,7 +156,7 @@ function MaterializedIssueBody(props: {
             notes={props.notes}
             issues={props.issues}
             links={ready(linksQuery, undefined)}
-            busy={act.busy()}
+            busy={busy()}
             savedAt={savedAt()}
             onSaveDoc={saveDoc}
             onAppendBlock={appendBlock}

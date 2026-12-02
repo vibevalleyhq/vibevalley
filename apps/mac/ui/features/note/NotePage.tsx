@@ -18,13 +18,12 @@ import { Tag } from "../../design/Tag";
 import { Bubble } from "../../design/Tip";
 import { toast } from "../../design/toasts";
 import { verb } from "../../design/verbs";
-import { createAct } from "../../infra/act";
-import { api, newSendKey, reasonOf } from "../../infra/api";
+import { newSendKey, reasonOf } from "../../infra/api";
 import { Keyed } from "../../infra/base/dom";
 import { useBoardSlice } from "../../infra/frame";
 import { followNote } from "../../infra/gateway";
 import { currentHost } from "../../infra/host";
-import { ready, useAgents, useQuery, useQueryClient } from "../../infra/query";
+import { ready, resourceTag, useAgents, useEndpointMutation, useQuery, useQueryClient } from "../../infra/query";
 import { useRouter, useSearch } from "../../infra/router";
 import { activeNoteType, contentSidebarOpen, isPinned, openTemplatePicker, togglePinned } from "../../infra/state/contentNav";
 import { BlockDocView } from "./BlockDocView";
@@ -37,7 +36,6 @@ import { NoteDirectoryView } from "./NoteDirectoryView";
 import { presenterHref } from "./slides";
 import {
   createBaseHostActions,
-  createTypedNote,
   exportNoteDirectory,
   noteBaseQuery,
   noteDocQuery,
@@ -80,8 +78,7 @@ function NoteSkeleton() {
 export function NotePage(props: { rest: string; chat: NoteChat }) {
   const router = useRouter();
   const search = useSearch();
-  const queries = useQueryClient();
-  const act = createAct((msg) => toast(msg, "bad"));
+  const createNoteMut = useEndpointMutation("note.create", { awaitInvalidation: false });
 
   const notesRes = useNotes(() => ({}));
   const notesList = computed(() => ready(notesRes, []));
@@ -98,9 +95,8 @@ export function NotePage(props: { rest: string; chat: NoteChat }) {
   });
 
   const createQuick = async (noteType: NoteType) => {
-    const made = await act.run(() => createTypedNote(noteType, noteTypeLabel(noteType)));
+    const made = await createNoteMut.mutate({ title: noteTypeLabel(noteType), noteType });
     if (!made) return;
-    void queries.invalidate({ prefix: ["notes"] });
     router.navigate(noteHref(made.id));
   };
 
@@ -143,7 +139,7 @@ export function NotePage(props: { rest: string; chat: NoteChat }) {
                               role="button"
                               testID={`notes-empty-create-${nt()}`}
                               accessibilityLabel={noteTypeLabel(nt())}
-                              disabled={act.busy()}
+                              disabled={createNoteMut.pending()}
                               onPress={() => void createQuick(nt())}
                               class="flex-row items-center gap-2.5 rounded-lg border border-line bg-page px-3 py-2 hover:border-faint hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
                             >
@@ -223,7 +219,6 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
   const queries = useQueryClient();
   const router = useRouter();
   const board = useBoardSlice();
-  const act = createAct((msg) => toast(msg, "bad"));
 
   const showFiles = signal(false);
   const historyOpen = signal(false);
@@ -235,6 +230,39 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
   const activeSheetId = signal<string | undefined>(undefined);
   const activeViewId = signal<string | undefined>(undefined);
   const baseQuery = signal("");
+
+  const writeDocMut = useEndpointMutation("note.file.write", {
+    awaitInvalidation: false,
+    onSuccess: () => savedAt.set(Date.now()),
+  });
+  const appendBlockMut = useEndpointMutation("note.doc.appendBlock", {
+    awaitInvalidation: false,
+    onSuccess: () => savedAt.set(Date.now()),
+  });
+  const createIssueMut = useEndpointMutation("issue.create", {
+    awaitInvalidation: false,
+    onSuccess: () => {
+      toast(t("web.library.content.issueCreated"));
+    },
+  });
+  const updateNoteMut = useEndpointMutation("note.update", { awaitInvalidation: false });
+  const saveVersionMut = useEndpointMutation("note.version.create", {
+    awaitInvalidation: false,
+    onSuccess: (updated) => {
+      toast(t("web.note.edit.saved", { version: updated.version }));
+      router.navigate(noteHref(props.note.id));
+    },
+  });
+  const deleteNoteMut = useEndpointMutation("note.delete", { awaitInvalidation: false });
+  const busy = computed(
+    () =>
+      writeDocMut.pending() ||
+      appendBlockMut.pending() ||
+      createIssueMut.pending() ||
+      updateNoteMut.pending() ||
+      saveVersionMut.pending() ||
+      deleteNoteMut.pending(),
+  );
 
   const effectiveVersion = computed((): number | undefined => {
     const v = props.versionParam;
@@ -276,8 +304,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
     if (props.note.noteType !== "doc" || isHistorical()) return;
     return followNote(noteId(String(id)), 0, (ev) => {
       if (ev._tag === "Reset" || ev.files.some((f) => f.path === "structure/doc.json")) {
-        void queries.invalidate({ prefix: ["note-doc", id] });
-        void queries.invalidate({ prefix: ["note-links", "note", id] });
+        void queries.invalidateTags([resourceTag.noteDoc(id), resourceTag.noteLinks("note", id)]);
       }
     });
   });
@@ -307,41 +334,30 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
   });
 
   const saveDoc = async (doc: { readonly version: number; readonly blocks: readonly DocBlock[] }) => {
-    await act.run(async () => {
-      const payload = `${JSON.stringify(doc, null, 2)}\n`;
-      await api.note.file.write({
-        id: props.note.id,
-        files: [{ path: "structure/doc.json", content: payload, mime: "application/json" }],
-        summary: "Edit document",
-      });
-      savedAt.set(Date.now());
-      void queries.invalidate({ prefix: ["note-doc", props.note.id] });
-      void queries.invalidate({ prefix: ["note-links", "note", props.note.id] });
+    const payload = `${JSON.stringify(doc, null, 2)}\n`;
+    await writeDocMut.mutate({
+      id: props.note.id,
+      files: [{ path: "structure/doc.json", content: payload, mime: "application/json" }],
+      summary: "Edit document",
     });
   };
 
   const appendBlock = async (block: DocBlock, afterBlockId?: string) => {
-    await act.run(async () => {
-      await api.note.doc.appendBlock({
-        id: props.note.id,
-        block,
-        ...(afterBlockId !== undefined ? { afterBlockId } : {}),
-      });
-      savedAt.set(Date.now());
-      void queries.invalidate({ prefix: ["note-doc", props.note.id] });
+    await appendBlockMut.mutate({
+      id: props.note.id,
+      block,
+      ...(afterBlockId !== undefined ? { afterBlockId } : {}),
     });
   };
 
-  const createIssueFromBlock = async (title: string): Promise<IssueId | undefined> =>
-    act.run(async () => {
-      const made = await api.issue.create({
-        title,
-        description: `${kindLabel(props.note)} · ${noteHref(props.note.id)}`,
-        requestKey: newSendKey(),
-      });
-      toast(t("web.library.content.issueCreated"));
-      return made.id;
+  const createIssueFromBlock = async (title: string): Promise<IssueId | undefined> => {
+    const made = await createIssueMut.mutate({
+      title,
+      description: `${kindLabel(props.note)} · ${noteHref(props.note.id)}`,
+      requestKey: newSendKey(),
     });
+    return made?.id;
+  };
 
   const baseActions = createBaseHostActions({
     note: () => props.note,
@@ -351,39 +367,33 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
   });
 
   const saveVersion = () => {
-    void act.run(async () => {
-      const updated = await api.note.version.create({ id: props.note.id });
-      toast(t("web.note.edit.saved", { version: updated.version }));
-      void queries.invalidate({ prefix: ["notes"] });
-      router.navigate(noteHref(props.note.id));
-    });
+    void saveVersionMut.mutate({ id: props.note.id });
   };
 
   const createLinkedIssue = () => {
-    void act.run(async () => {
-      const made = await api.issue.create({
+    void (async () => {
+      const made = await createIssueMut.mutate({
         title: props.note.title,
         description: `${kindLabel(props.note)} · ${noteHref(props.note.id)}`,
         ...(props.note.noteType === "doc" ? { bodyNoteId: props.note.id } : {}),
         requestKey: newSendKey(),
       });
-      if (props.note.noteType !== "doc") {
-        await api.note.update({ id: props.note.id, issue: made.id });
+      if (made !== undefined && props.note.noteType !== "doc") {
+        await updateNoteMut.mutate({ id: props.note.id, issue: made.id });
       }
-      void queries.invalidate({ prefix: ["notes"] });
-      toast(t("web.library.content.issueCreated"));
-    });
+    })();
   };
 
   const confirmDelete = () => {
-    void act.run(async () => {
-      const title = props.note.title;
-      await api.note.delete({ id: props.note.id });
-      deleteOpen.set(false);
-      void queries.invalidate({ prefix: ["notes"] });
-      toast(t("web.note.page.deleted", { title }));
-      router.navigate("/library");
-    });
+    const title = props.note.title;
+    void deleteNoteMut.mutateAsync({ id: props.note.id }).then(
+      () => {
+        deleteOpen.set(false);
+        toast(t("web.note.page.deleted", { title }));
+        router.navigate("/library");
+      },
+      () => {},
+    );
   };
 
   const openStandaloneApplet = () => {
@@ -662,11 +672,11 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                     issues={issuesList()}
                     links={ready(links, undefined)}
                     presences={presence.peers()}
-                    busy={act.busy()}
+                    busy={busy()}
                     savedAt={savedAt()}
                     onSaveDoc={saveDoc}
                     onAppendBlock={appendBlock}
-                    onRenameTitle={(title: string) => api.note.update({ id: props.note.id, title }).then(() => void queries.invalidate({ prefix: ["notes"] }))}
+                    onRenameTitle={(title: string) => updateNoteMut.mutate({ id: props.note.id, title }).then(() => undefined)}
                     onCreateIssueFromBlock={createIssueFromBlock}
                     onOpenNote={(nid: NoteId) => router.navigate(noteHref(nid))}
                     onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)}
@@ -682,7 +692,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                     issues={issuesList()}
                     activeSheetId={activeSheetId()}
                     activeViewId={activeViewId()}
-                    busy={act.busy()}
+                    busy={busy()}
                     onSearch={(q: string) => baseQuery.set(q)}
                     onSelectView={(sid: string, vid: string | undefined) => {
                       activeSheetId.set(sid || undefined);
@@ -700,7 +710,11 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
                   />
                 </If>
                 <If when={props.note.noteType === "canvas"}>
-                  <CanvasView note={props.note} onRefresh={() => void queries.invalidate({ prefix: ["notes"] })} onOpenChat={() => railOpen.set(true)} />
+                  <CanvasView
+                    note={props.note}
+                    onRefresh={() => void queries.invalidateTags([resourceTag.note(props.note.id), resourceTag.notes()])}
+                    onOpenChat={() => railOpen.set(true)}
+                  />
                 </If>
                 <If when={props.note.noteType === "media"}>
                   <MediaView note={props.note} onOpenIssue={(iid: IssueId) => router.navigate(`/issues/${encodeURIComponent(iid)}`)} />
@@ -712,16 +726,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
           </If>
         </View>
 
-        <HistoryPanel
-          noteId={props.note.id}
-          open={historyOpen()}
-          onClose={() => historyOpen.set(false)}
-          onChanged={() => {
-            void queries.invalidate({ prefix: ["notes"] });
-            void queries.invalidate({ prefix: ["note-doc", props.note.id] });
-            void queries.invalidate({ prefix: ["note-base", props.note.id] });
-          }}
-        />
+        <HistoryPanel noteId={props.note.id} open={historyOpen()} onClose={() => historyOpen.set(false)} />
 
         <If when={railOpen()}>
           <View testID="note-rail" accessibilityLabel={t("web.note.page.rail")} class="h-full w-84 shrink-0 border-l border-line bg-side">
@@ -738,7 +743,7 @@ function NoteDetailView(props: { note: Note; versionParam: number | undefined; n
         question={t("web.note.page.deleteAsk", { title: props.note.title })}
         consequences={[t("web.note.page.deleteDetail")]}
         confirm={verb("delete")}
-        busy={act.busy()}
+        busy={busy()}
         testid="note-delete"
         onConfirm={confirmDelete}
       />
