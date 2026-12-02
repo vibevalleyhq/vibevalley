@@ -1,5 +1,5 @@
 import type { ApiErrorKind, BizErrorCode, Next, VoiceFix } from "../api";
-import { newSendKey } from "../client";
+import { isApiErrorRetryable, newSendKey, reasonOfError, VibeValleyApiError } from "../client";
 import type { Missing, SliceKind, SliceMap } from "../shapes";
 
 const DEFAULT_INTENT_TIMEOUT_MS = 20_000;
@@ -8,10 +8,29 @@ export interface IntentFault {
   readonly bizCode?: BizErrorCode;
   readonly tag: ApiErrorKind | "Network" | "Client";
   readonly reason: string;
+  readonly traceId?: string;
   readonly next?: readonly Next[];
   readonly settings?: VoiceFix;
   readonly fix?: Missing;
   readonly retryable: boolean;
+}
+
+/** Extracts a structured `IntentFault` from an API refusal or unexpected client error. */
+export function intentFaultOf(error: unknown): IntentFault {
+  if (error instanceof VibeValleyApiError) {
+    const retryable = isApiErrorRetryable(error);
+    return {
+      ...(error.bizCode !== undefined ? { bizCode: error.bizCode } : {}),
+      tag: error.tag ?? "Client",
+      reason: error.reason,
+      ...(error.traceId ? { traceId: error.traceId } : {}),
+      ...(error.error?.next ? { next: error.error.next } : {}),
+      ...(error.error?.settings ? { settings: error.error.settings } : {}),
+      ...(error.error?.fix ? { fix: error.error.fix } : {}),
+      retryable,
+    };
+  }
+  return { tag: "Client", reason: reasonOfError(error), retryable: false };
 }
 
 /** An intent as the page reads it: its phase says where it is, and only a failed one has a fault. */

@@ -1,6 +1,6 @@
 import { t } from "@vibevalley/i18n";
-import { isApiErrorRetryable, type Missing, newSendKey, reasonOfError, VibeValleyApi, VibeValleyApiError } from "@vibevalley/protocol";
-import { type ApiErrorKind, type BizErrorCode, type Next, type VoiceFix } from "@vibevalley/protocol/api";
+import { newSendKey, reasonOfError, VibeValleyApi } from "@vibevalley/protocol";
+import { type IntentFault, intentFaultOf } from "@vibevalley/protocol/ui";
 
 import { transport } from "./transport";
 
@@ -12,16 +12,7 @@ class ApiConnectionError extends Error {
   }
 }
 
-export interface UiFault {
-  readonly bizCode?: BizErrorCode;
-  readonly tag: ApiErrorKind | "Network" | "Client";
-  readonly reason: string;
-  readonly traceId?: string;
-  readonly next?: readonly Next[];
-  readonly settings?: VoiceFix;
-  readonly fix?: Missing;
-  readonly retryable: boolean;
-}
+export type UiFault = IntentFault;
 
 /** Calls the in-process Rust server directly through the current bridge transport. */
 export const api = VibeValleyApi.over(async (op, input) => {
@@ -38,26 +29,10 @@ export const reasonOf = reasonOfError;
 
 /** The fault a refusal or connection failure carries. */
 export function faultOf(e: unknown): UiFault {
-  if (e instanceof VibeValleyApiError) {
-    const retryable = isApiErrorRetryable(e);
-    if (e.tag !== undefined) {
-      return {
-        ...(e.bizCode !== undefined ? { bizCode: e.bizCode } : {}),
-        tag: e.tag,
-        reason: e.reason,
-        ...(e.traceId ? { traceId: e.traceId } : {}),
-        ...(e.error?.next ? { next: e.error.next } : {}),
-        ...(e.error?.settings ? { settings: e.error.settings } : {}),
-        ...(e.error?.fix ? { fix: e.error.fix } : {}),
-        retryable,
-      };
-    }
-    return { tag: "Client", reason: e.reason, ...(e.traceId ? { traceId: e.traceId } : {}), retryable };
-  }
   if (e instanceof ApiConnectionError) {
     return { tag: "Network", reason: e.message, retryable: true };
   }
-  return { tag: "Client", reason: reasonOfError(e), retryable: false };
+  return intentFaultOf(e);
 }
 
 export { newSendKey };

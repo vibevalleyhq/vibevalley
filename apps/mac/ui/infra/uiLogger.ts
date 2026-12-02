@@ -1,8 +1,10 @@
 import { host } from "nsh";
 
+import { formatLogArg, type UiLogLevel } from "@vibevalley/protocol/ui";
+
 import { appHistory } from "./router";
 
-export type UiLogLevel = "debug" | "info" | "warn" | "error";
+export type { UiLogLevel };
 
 export interface UiLogPayload {
   readonly type: "ui_log";
@@ -38,23 +40,6 @@ function allowLevel(level: UiLogLevel, nowMs: number): boolean {
   if (bucket.count >= MAX_PER_SECOND) return false;
   bucket.count += 1;
   return true;
-}
-
-function formatArg(value: LogArg): string {
-  if (value instanceof Error) {
-    return value.stack ? `${value.name}: ${value.message}\n${value.stack}` : `${value.name}: ${value.message}`;
-  }
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint" || typeof value === "symbol") {
-    return String(value);
-  }
-  if (value === undefined) return "undefined";
-  if (value === null) return "null";
-  try {
-    return JSON.stringify(value) ?? "[object]";
-  } catch {
-    return "[unserializable]";
-  }
 }
 
 function currentRoute(): string | undefined {
@@ -94,7 +79,7 @@ function postUiLog(level: UiLogLevel, message: string, source: UiLogPayload["sou
  * records a debug-level diagnostic entry instead of dropping the failure silently.
  */
 export function reportIgnored(reason: string, err: LogArg): undefined {
-  postUiLog("debug", `[ignored:${reason}] ${formatArg(err)}`, "ignored");
+  postUiLog("debug", `[ignored:${reason}] ${formatLogArg(err)}`, "ignored");
   return undefined;
 }
 
@@ -113,24 +98,28 @@ export function installUiErrorLogging(view?: string): () => void {
 
   console.warn = (...args: LogArg[]) => {
     origWarn.apply(console, args);
-    postUiLog("warn", args.map(formatArg).join(" "), "console");
+    postUiLog("warn", args.map(formatLogArg).join(" "), "console");
   };
   console.error = (...args: LogArg[]) => {
     origError.apply(console, args);
-    postUiLog("error", args.map(formatArg).join(" "), "console");
+    postUiLog("error", args.map(formatLogArg).join(" "), "console");
   };
 
   const hasWindowEvents = typeof window !== "undefined" && typeof window.addEventListener === "function";
   const onError = (ev: Event) => {
     const rec: object = ev;
     const msg =
-      "error" in rec && rec.error !== undefined ? formatArg(rec.error) : "message" in rec && rec.message !== undefined ? formatArg(rec.message) : formatArg(ev);
+      "error" in rec && rec.error !== undefined
+        ? formatLogArg(rec.error)
+        : "message" in rec && rec.message !== undefined
+          ? formatLogArg(rec.message)
+          : formatLogArg(ev);
     postUiLog("error", `Uncaught error: ${msg}`, "unhandled");
   };
   const onRejection = (ev: Event) => {
     const rec: object = ev;
     const reason = "reason" in rec ? rec.reason : ev;
-    postUiLog("error", `Unhandled rejection: ${formatArg(reason)}`, "unhandled");
+    postUiLog("error", `Unhandled rejection: ${formatLogArg(reason)}`, "unhandled");
   };
   if (hasWindowEvents) {
     window.addEventListener("error", onError);

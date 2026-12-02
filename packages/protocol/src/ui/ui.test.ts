@@ -3,7 +3,18 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vite-plus/test";
 
-import { mixHexColor, MOTION_DURATIONS, MOTION_ENTER_CLASSES, resolveIconColorHex, resolveIconTone, TACTILE_PRESS_CLASS } from "./index";
+import { BizCode } from "../api";
+import { VibeValleyApiError } from "../client";
+import {
+  formatLogArg,
+  intentFaultOf,
+  mixHexColor,
+  MOTION_DURATIONS,
+  MOTION_ENTER_CLASSES,
+  resolveIconColorHex,
+  resolveIconTone,
+  TACTILE_PRESS_CLASS,
+} from "./index";
 
 const root = join(import.meta.dirname, "../../../..");
 const uiDirs = ["apps/mac/ui/app", "apps/mac/ui/design", "apps/mac/ui/workspace", "apps/mac/ui/features", "apps/mac/ui/farm", "apps/mac/ui/infra"];
@@ -56,5 +67,33 @@ describe("shared UI primitives (@vibevalley/protocol/ui)", () => {
       .flatMap((d) => walkTs(join(root, d)))
       .filter((p) => !p.endsWith(".test.ts") && !p.endsWith(".test.tsx") && /allow-(?:scripts|popups|same-origin)/u.test(readFileSync(p, "utf8")));
     expect(copies.map((p) => p.slice(root.length + 1))).toEqual([]);
+  });
+
+  test("intentFaultOf maps VibeValleyApiError and plain errors consistently", () => {
+    const apiErr = new VibeValleyApiError(400, "InvalidInput", "Bad title", undefined, undefined, BizCode.InvalidInput, "trc_abc");
+    expect(intentFaultOf(apiErr)).toEqual({
+      bizCode: BizCode.InvalidInput,
+      tag: "InvalidInput",
+      reason: "Bad title",
+      traceId: "trc_abc",
+      retryable: false,
+    });
+    expect(intentFaultOf(new Error("boom"))).toEqual({
+      tag: "Client",
+      reason: "boom",
+      retryable: false,
+    });
+  });
+
+  test("formatLogArg handles primitives, objects, errors, and cycles", () => {
+    expect(formatLogArg("hi")).toBe("hi");
+    expect(formatLogArg(42)).toBe("42");
+    expect(formatLogArg(undefined)).toBe("undefined");
+    expect(formatLogArg(null)).toBe("null");
+    expect(formatLogArg({ a: 1 })).toBe('{"a":1}');
+    expect(formatLogArg(new Error("oops"))).toContain("Error: oops");
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    expect(formatLogArg(cycle)).toBe("[unserializable]");
   });
 });

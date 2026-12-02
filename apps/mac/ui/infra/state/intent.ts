@@ -9,37 +9,15 @@ import {
   type NormalizedIntentKind,
   sendReplacing,
   type Sent,
+  type SliceIntentKind,
+  type WatchIntentKind,
 } from "@vibevalley/protocol/ui";
 
 import { faultOf } from "../api";
 import { type Accessor } from "../solid";
-import type { SliceMap } from "../transport";
 import { atom, type Atom, linkIn, type Registry, sliceIn, subscribeLink, subscribeSlice, useAtom, useRegistry } from "./atom";
 
 export { bySeq, type Intent, type Intents, sendReplacing, type Sent };
-
-interface SliceIntentKind<I, R, K extends SliceKind> {
-  readonly slice: K;
-  /** Sends it with its key; a repeat with the same key is the same request. */
-  readonly send: (input: I, key: string) => Promise<R>;
-  /** Asked on every slice update, whenever `watch` says, and when the server answers. */
-  readonly confirmed: (slice: SliceMap[K] | undefined, intent: Intent<I, R>) => boolean;
-  /** A source the check reads besides the slice (a channel's messages): watched while the intent is kept. */
-  readonly watch?: (input: I, changed: () => void) => () => void;
-  /** While the link is lost a keyed kind queues and sends once it is back; one that is not safe to repeat refuses. Defaults to `"queue"`. */
-  readonly whileLost?: "queue" | "refuse";
-  /** No sign of it this long after it was sent: failed, kept for a retry. Defaults to 20s. */
-  readonly timeoutMs?: number;
-}
-
-interface WatchIntentKind<I, R> {
-  readonly slice?: undefined;
-  readonly send: (input: I, key: string) => Promise<R>;
-  readonly confirmed: (intent: Intent<I, R>) => boolean;
-  readonly watch?: (input: I, changed: () => void) => () => void;
-  readonly whileLost?: "queue" | "refuse";
-  readonly timeoutMs?: number;
-}
 
 export interface IntentType<I, R> {
   readonly kind: NormalizedIntentKind<I, R, Registry>;
@@ -49,9 +27,9 @@ export interface IntentType<I, R> {
   readonly runners: WeakMap<Registry, Intents<I, R>>;
 }
 
-export function defineIntent<I, R, K extends SliceKind>(kind: SliceIntentKind<I, R, K>): IntentType<I, R>;
-export function defineIntent<I, R>(kind: WatchIntentKind<I, R>): IntentType<I, R>;
-export function defineIntent<I, R, K extends SliceKind>(kind: SliceIntentKind<I, R, K> | WatchIntentKind<I, R>): IntentType<I, R> {
+export function defineIntent<I, R, K extends SliceKind>(kind: SliceIntentKind<I, R, K, Registry>): IntentType<I, R>;
+export function defineIntent<I, R>(kind: WatchIntentKind<I, R, Registry>): IntentType<I, R>;
+export function defineIntent<I, R, K extends SliceKind>(kind: SliceIntentKind<I, R, K, Registry> | WatchIntentKind<I, R, Registry>): IntentType<I, R> {
   return {
     kind: normalizeIntentKind<I, R, K, Registry>(kind, sliceIn),
     kept: atom<ReadonlyMap<string, Intent<I, R>>>(new Map()),
