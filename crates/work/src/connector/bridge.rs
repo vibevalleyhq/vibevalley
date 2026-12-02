@@ -902,7 +902,7 @@ impl Bridge {
         self.tell().await;
     }
 
-    pub async fn load_async(&self) {
+    pub async fn load(&self) {
         if let Err(e) = self.reload().await {
             tracing::warn!(connector = %self.id().as_str(), error = %e.message, "failed to load connector state");
         }
@@ -917,7 +917,7 @@ impl Bridge {
         }
     }
 
-    pub async fn login_async(self: &Arc<Self>, input: ConnectorLogin) -> ConnectorStatus {
+    pub async fn login(self: &Arc<Self>, input: ConnectorLogin) -> ConnectorStatus {
         let started = {
             let mut current = self.commands.lock().await;
             let going = self.shown.lock().signing_in.is_some();
@@ -1346,7 +1346,7 @@ mod tests {
             });
             let bridge = Bridge::new(app.clone(), env);
             store.connect_async(channel, "{}", "peer-1", None, 1_000, "retired").await.unwrap();
-            bridge.load_async().await;
+            bridge.load().await;
 
             // Queue 19 pending review notifications (simulating legacy repeated-title bodies + deduplicated bodies).
             for n in 83..102 {

@@ -108,7 +108,7 @@ impl Connector {
         });
         let bridges: Vec<Arc<Bridge>> = apps(&options).into_iter().map(|app| Bridge::new(app, env.clone())).collect();
         for b in &bridges {
-            b.load_async().await;
+            b.load().await;
         }
         for b in &bridges {
             if b.has_account() {
@@ -151,8 +151,8 @@ impl Connector {
     }
 
     /// Starts a login (or says how far the one going on is); `force` starts over.
-    pub async fn login_async(&self, id: ConnectorID, input: ConnectorLogin) -> ConnectorStatus {
-        self.bridge(id).login_async(input).await
+    pub async fn login(&self, id: ConnectorID, input: ConnectorLogin) -> ConnectorStatus {
+        self.bridge(id).login(input).await
     }
 
     /// The code the app asked the user for during a login.
@@ -240,7 +240,7 @@ impl Connector {
     pub async fn handle_login(&self, req: <ops::ConnectorLogin as Op>::Input) -> Result<ConnectorStatus, ApiError> {
         let id = app_of(&req.id)?;
         Ok(self
-            .login_async(
+            .login(
                 id,
                 ConnectorLogin {
                     force: req.force,

@@ -16,11 +16,11 @@ fn sanitize_export_stem(id: &str) -> String {
     if cleaned.is_empty() { "note".to_owned() } else { cleaned }
 }
 
-async fn write_atomic_async(target: &Path, bytes: &[u8]) -> Result<(), ApiError> {
+async fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), ApiError> {
     vibevalley_kit::fs::write(target, bytes).await.map_err(q)
 }
 
-pub(super) async fn export_html_async(mgr: &Manager, req: &NoteExportHtmlRequest) -> Result<NoteExportHtmlResult, ApiError> {
+pub(super) async fn export_html(mgr: &Manager, req: &NoteExportHtmlRequest) -> Result<NoteExportHtmlResult, ApiError> {
     let (row, storage_id) = mgr.resolve_export_source_async(&req.id, req.version).await?;
     let ty = row.note_type;
     if ty != NoteType::Doc {
@@ -68,7 +68,7 @@ pub(super) async fn export_html_async(mgr: &Manager, req: &NoteExportHtmlRequest
         .unwrap_or_else(std::env::temp_dir);
     let filename = format!("{}_{}.html", sanitize_export_stem(&row.id), preset.as_str());
     let out_path = home_dir.join("exports").join(&filename);
-    write_atomic_async(&out_path, html.as_bytes()).await?;
+    write_atomic(&out_path, html.as_bytes()).await?;
 
     let canonical_out = tokio::fs::canonicalize(&out_path).await.unwrap_or(out_path);
     Ok(NoteExportHtmlResult {

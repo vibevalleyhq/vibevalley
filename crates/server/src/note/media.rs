@@ -240,7 +240,7 @@ impl MediaHost for ServerMediaHost {
     }
 }
 
-pub async fn open_media_and_library_async(ctx: Arc<Context>, setting: Arc<Setting>, storage: Arc<Storage>) -> Result<(Arc<Media>, Arc<Library>), ApiError> {
+pub async fn open_media_and_library(ctx: Arc<Context>, setting: Arc<Setting>, storage: Arc<Storage>) -> Result<(Arc<Media>, Arc<Library>), ApiError> {
     let host: Arc<dyn MediaHost> = Arc::new(ServerMediaHost { ctx, setting, storage });
     let media = Media::open_with_host_async(host.clone()).await?;
     let library = Library::open_with_host(host, Some(media.subscribe_job_updates()));

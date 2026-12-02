@@ -197,8 +197,8 @@ impl Chat {
     }
 
     /// Each speaker's newest report the user has read: (from, at, readAt).
-    pub async fn user_read_reports_async(&self) -> Result<Vec<(String, i64, i64)>, ApiError> {
-        self.host.user_read_reports_async(&local_user_id()).await
+    pub async fn user_read_reports(&self) -> Result<Vec<(String, i64, i64)>, ApiError> {
+        self.host.user_read_reports(&local_user_id()).await
     }
 
     pub fn home_of(&self, participant: &str) -> Option<String> {

@@ -46,7 +46,7 @@ pub(super) struct Run {
 
 const GH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
-async fn run_async(program: &str, args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Run {
+async fn run(program: &str, args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Run {
     let mut cmd = vibevalley_kit::process::command(program)
         .args(args)
         .envs(env.iter().copied())
@@ -325,7 +325,7 @@ impl GhProbe {
 }
 
 async fn gh_async(args: &[&str]) -> Run {
-    let mut r = run_async("gh", args, None, &[("GH_HOST", "github.com"), ("GH_PROMPT_DISABLED", "1")]).await;
+    let mut r = run("gh", args, None, &[("GH_HOST", "github.com"), ("GH_PROMPT_DISABLED", "1")]).await;
     r.out = format!("{}{}", r.out, r.err);
     r
 }

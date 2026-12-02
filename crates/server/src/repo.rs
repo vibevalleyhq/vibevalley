@@ -11,7 +11,7 @@ use crate::setting::Setting;
 
 /// Server convenience extensions over [`Repo`].
 pub trait RepoServerExt {
-    fn open_with_setting_async(
+    fn open_with_setting(
         work_root: &Path,
         per_repo: usize,
         setting: Option<Arc<Setting>>,
@@ -20,14 +20,12 @@ pub trait RepoServerExt {
 }
 
 impl RepoServerExt for Repo {
-    async fn open_with_setting_async(work_root: &Path, per_repo: usize, setting: Option<Arc<Setting>>) -> Result<Arc<Repo>, String> {
+    async fn open_with_setting(work_root: &Path, per_repo: usize, setting: Option<Arc<Setting>>) -> Result<Arc<Repo>, String> {
         let token_source = setting.map(|s| {
             let source: TokenSource = Arc::new(move || s.github_token());
             source
         });
-        Repo::open_with_token_source_async(work_root, per_repo, token_source)
-            .await
-            .map_err(|e| e.to_string())
+        Repo::open_with_token_source(work_root, per_repo, token_source).await.map_err(|e| e.to_string())
     }
 
     fn probe_in_context(self: &Arc<Self>, ctx: &Context) {

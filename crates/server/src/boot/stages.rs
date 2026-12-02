@@ -52,7 +52,7 @@ pub(crate) async fn open_board_stack(
     profile: &Arc<Profile>,
     memory: &Arc<Memory>,
 ) -> Result<BoardStack, StartError> {
-    let repo = Box::pin(Repo::open_with_setting_async(
+    let repo = Box::pin(Repo::open_with_setting(
         &config.work_root,
         RuntimeConfig::under(&config.home).per_repo,
         Some(setting.clone()),

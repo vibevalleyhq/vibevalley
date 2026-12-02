@@ -125,7 +125,7 @@ impl Repo {
     }
 
     /// The user's commits per repository under the root and mounted external repositories.
-    pub async fn contributions_async(&self, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
+    pub async fn contributions(&self, extra: Vec<String>) -> Vec<vibevalley_protocol::Repo> {
         let mut dirs = repo_dirs(self.root(), 3).await;
         for folder in self.list_async().await {
             if folder.git {
@@ -147,7 +147,7 @@ impl Repo {
     pub async fn templates_async(&self, id: &str, issues: &[Issue], is_orchestrator: impl Fn(&str) -> bool) -> Result<RepoTemplates, ApiError> {
         let name = id.to_string();
         let stack = self
-            .stack_async(&name)
+            .stack(&name)
             .await
             .ok_or_else(|| missing(t("server.issue.repoRef", &[("name", name.clone().into())]), LookIn::Repo))?;
         let mut mine: Vec<Issue> = issues
@@ -192,7 +192,7 @@ impl Repo {
     }
 
     /// Detects the project stack for `name`, returning `None` when no such repo exists.
-    pub async fn stack_async(&self, name: &str) -> Option<RepoStack> {
+    pub async fn stack(&self, name: &str) -> Option<RepoStack> {
         let p = self.find_async(name).await?;
         let mut owned: Vec<(&'static str, String)> = Vec::new();
         for f in STACK_FILES {
@@ -586,7 +586,7 @@ mod tests {
         assert!(init.success());
         std::fs::write(repo_dir.join("pyproject.toml"), "[tool.ruff]\n").unwrap();
         let repo = Repo::open_async(work.path(), 3).await.unwrap();
-        let detected = repo.stack_async("pyapp").await.unwrap();
+        let detected = repo.stack("pyapp").await.unwrap();
         assert_eq!(detected.name, "python");
         assert_eq!(detected.lint.as_deref(), Some("ruff check ."));
         repo.close_async().await;
@@ -627,7 +627,7 @@ mod tests {
         assert_eq!(langs.languages.len(), 1);
         assert_eq!(langs.languages[0].name, "Markdown");
 
-        let contribs = repo.contributions_async(vec!["vibevalley@localhost".into()]).await;
+        let contribs = repo.contributions(vec!["vibevalley@localhost".into()]).await;
         assert_eq!(contribs.len(), 2);
 
         repo.close_async().await;

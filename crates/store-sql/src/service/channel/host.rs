@@ -232,7 +232,7 @@ impl<E: ChannelEnv> ChannelHost for SqlChannelHost<E> {
         fn pinned_in_async<'a>(&'a self, channel_id: &'a str) -> Vec<MsgRow> => pinned_in;
         fn search_messages_async<'a>(&'a self, params: &'a SearchParams<'a>) -> Vec<PlacedRow> => search_messages;
         fn notification_receipt_async<'a>(&'a self, id: &'a str, viewer: &'a str) -> MessageReceipt => notification_receipt;
-        fn user_read_reports_async<'a>(&'a self, viewer: &'a str) -> Vec<ReadReport> => user_read_reports;
+        fn user_read_reports<'a>(&'a self, viewer: &'a str) -> Vec<ReadReport> => user_read_reports;
         fn pending_deliveries_for_recipient_async<'a>(&'a self, recipient_kind: &'a str, recipient_id: &'a str, max_id: i64) -> Vec<DeliveryRow> => pending_deliveries_for_recipient;
         fn pending_deliveries_for_message_async<'a>(&'a self, message_id: &'a str) -> i64 => pending_deliveries_for_message;
         fn message_locations_async<'a>(&'a self, ids: &'a [String]) -> HashMap<String, MessageLocation> => message_locations;

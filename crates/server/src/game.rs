@@ -48,7 +48,7 @@ impl FarmHost for ServerFarmHost {
     }
 
     fn count_repo_contributions(&self, git_emails: Vec<String>) -> FarmBoxFuture<'_, Vec<RepoContribution>> {
-        Box::pin(async move { self.repo.contributions_async(git_emails).await })
+        Box::pin(async move { self.repo.contributions(git_emails).await })
     }
 
     fn all_issues(&self) -> FarmBoxFuture<'_, Vec<Issue>> {

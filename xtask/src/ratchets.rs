@@ -28,9 +28,9 @@ pub const SERVER_UNBOUNDED_CACHE_CEILING: usize = 0;
 /// Shrink-only ceiling for non-test lines containing CJK string literals across
 /// `crates/{server,core,agent}/src/` (issue #300: prompts belong in `crates/server/assets`,
 /// user-facing copy belongs in `crates/i18n/locales`).
-pub const CJK_LITERAL_CEILING: usize = 186;
+pub const CJK_LITERAL_CEILING: usize = 32;
 pub const MIRROR_ENUM_BRANCH_CEILING: usize = 69;
-pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 858;
+pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 761;
 /// Shrink-only ceiling for non-test raw `.join(` path calls in security-sensitive storage/tool zones
 /// (`crates/note/src/storage.rs`, `crates/server/src/storage/`, `crates/server/src/agent/tool/`; #352).
 pub const RAW_PATH_JOIN_CEILING: usize = 67;

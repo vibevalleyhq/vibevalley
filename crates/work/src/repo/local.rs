@@ -192,11 +192,11 @@ impl Drop for PendingGuard<'_> {
 impl Repo {
     /// Opens `<work_root>/repos` (creating it when missing) and loads mounted external repos.
     pub async fn open_async(work_root: &Path, per_repo: usize) -> std::io::Result<Arc<Repo>> {
-        Self::open_with_token_source_async(work_root, per_repo, None).await
+        Self::open_with_token_source(work_root, per_repo, None).await
     }
 
     /// Opens `<work_root>/repos` with optional [`TokenSource`] for GitHub Token resolution.
-    pub async fn open_with_token_source_async(work_root: &Path, per_repo: usize, token: Option<TokenSource>) -> std::io::Result<Arc<Repo>> {
+    pub async fn open_with_token_source(work_root: &Path, per_repo: usize, token: Option<TokenSource>) -> std::io::Result<Arc<Repo>> {
         let root = work_root.join("repos");
         tokio::fs::create_dir_all(&root).await?;
         let canon_root = tokio::fs::canonicalize(&root).await.unwrap_or_else(|_| root.clone());
@@ -1102,9 +1102,9 @@ mod tests {
 
         let activity = repo.activity_endpoint_async("demo-app").await.unwrap();
         assert_eq!(activity.total, 1);
-        let stack = repo.stack_async("demo-app").await.unwrap();
+        let stack = repo.stack("demo-app").await.unwrap();
         assert_eq!(stack.name, "rust");
-        let contribs = repo.contributions_async(vec!["tester@example.com".into()]).await;
+        let contribs = repo.contributions(vec!["tester@example.com".into()]).await;
         assert!(contribs.iter().any(|c| c.path == canon_one.to_string_lossy() && c.commits == 1));
         repo.close_async().await;
 
