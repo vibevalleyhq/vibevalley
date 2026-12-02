@@ -22,7 +22,7 @@ use crate::context::Context;
 use crate::context::error::{LookIn, missing, refused};
 use crate::context::text::{format_note_view_context, head};
 use crate::issue::Board;
-use crate::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, SessionLifecycleEvent};
+use crate::runtime::{OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime, SessionLifecycleEvent};
 
 const HANDED_EMOJI: &str = "👀";
 pub(super) const REPORT_MAX: usize = 1500;
@@ -77,6 +77,7 @@ type DeliveryWaiter = (u64, oneshot::Sender<()>);
 pub struct IssueChat {
     ctx: Arc<Context>,
     board: Arc<Board>,
+    runtime: Arc<Runtime>,
     channel: Arc<Chat>,
     opening: tokio::sync::Mutex<()>,
     cancel: CancellationToken,
@@ -86,11 +87,12 @@ pub struct IssueChat {
 }
 
 impl IssueChat {
-    pub fn start(ctx: Arc<Context>, board: Arc<Board>, channel: Arc<Chat>) -> Arc<Self> {
+    pub fn start(ctx: Arc<Context>, board: Arc<Board>, runtime: Arc<Runtime>, channel: Arc<Chat>) -> Arc<Self> {
         let cancel = ctx.task.child_token();
         let ic = Arc::new(Self {
             ctx: ctx.clone(),
             board: board.clone(),
+            runtime: runtime.clone(),
             channel,
             opening: tokio::sync::Mutex::new(()),
             cancel,
@@ -113,7 +115,7 @@ impl IssueChat {
         let w_start = Arc::downgrade(&ic);
         let w_lag = Arc::downgrade(&ic);
         let w_item = Arc::downgrade(&ic);
-        let session_events = ic.board.session_engine().subscribe_events();
+        let session_events = runtime.session_engine().subscribe_events();
         let coordinator = subscribe("issue_chat.coordinator", session_events)
             .cancel(ic.cancel.clone())
             .on_start(move || async move {
@@ -319,7 +321,7 @@ impl IssueChat {
         }
         let issue = self.board.issue_async(issue_id).await.ok().flatten();
         let primary_agent = issue.as_ref().and_then(|i| i.assigned_agent()).map(str::to_string);
-        let driver = self.board.runtime().driver();
+        let driver = self.runtime.driver();
         let mut collaborators = Vec::new();
         let mut explicit_primary_wake = false;
         for tok in &tokens {
@@ -346,7 +348,7 @@ impl IssueChat {
         }
         let mut all_ok = true;
         for agent_id in &collaborators {
-            if let Err(e) = self.board.dispatch_collaborator_async(issue_id, agent_id, &c.row.body, &c.row.id).await {
+            if let Err(e) = super::issue_execution::dispatch_collaborator(&self.board, &self.runtime, issue_id, agent_id, &c.row.body, &c.row.id).await {
                 all_ok = false;
                 self.ctx.live.publish_notice(self.ctx.now(), NoticeLevel::Warn, e.to_string());
             }
@@ -589,7 +591,7 @@ impl IssueChat {
             message_id: delivery.message_id.clone(),
         };
 
-        let sessions = self.board.session_engine();
+        let sessions = self.runtime.session_engine();
         let on = self.on_issue_async(issue_id).await.map(|s| s.id);
         let c = match committed {
             Some(c) => Some(c),
@@ -678,7 +680,7 @@ impl IssueChat {
 
     /// Called by [`super::delivery::DeliveryRouter`]'s `AgentAdapter` for live worker session wakes.
     pub(crate) async fn deliver_session_async(&self, session_id: &str, issue_id: &str, delivery: QueuedDelivery, committed: Option<Arc<Committed>>) {
-        let sessions = self.board.session_engine();
+        let sessions = self.runtime.session_engine();
         let pending = self
             .channel
             .pending_deliveries_for_async(&ParticipantId::session(session_id), delivery.id)
@@ -802,6 +804,7 @@ mod tests {
         let cancel = ctx.task.child_token();
         let ic = Arc::new(IssueChat {
             ctx: ctx.clone(),
+            runtime: board.runtime().clone(),
             board: board.clone(),
             channel: channel.clone(),
             opening: tokio::sync::Mutex::new(()),

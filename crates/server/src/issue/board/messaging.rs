@@ -2,9 +2,9 @@ use std::sync::Weak;
 
 use vibevalley_protocol::{ApiError, BizCode, HumanPause, HumanPauseSource, Issue, IssueStatus, ResumeCondition, RunTriggerKind};
 
+use super::super::execution_port::IssueMessageDelivery;
 use super::super::store::{BoardError, IssueChange, Result};
 use super::{Board, Sent};
-use crate::runtime::{MailboxSource, MailboxStatus};
 
 impl Board {
     pub(super) async fn record_pre_hire_words_async(&self, issue: &Issue, words: &str, send_key: Option<&str>) -> Result<()> {
@@ -54,9 +54,9 @@ impl Board {
                 (issue, session)
             };
             if let Some(session) = board_session
-                && let Some(steered) = self.session_engine().steer_async(&session, words).await
+                && let Some(steered) = self.execution.steer_session(&session, words).await
             {
-                return steered.map_err(BoardError::from);
+                return steered;
             }
             match issue.status {
                 IssueStatus::Backlog | IssueStatus::Todo => {
@@ -120,42 +120,13 @@ impl Board {
             let _work = self.work.lock().await;
             issue = self.change_async(&issue.id, IssueChange::Resumed).await?;
         }
-        let sessions = self.session_engine();
         let board_session = self.on_board_async(&issue).await;
         if let Some(worker_id) = issue.latest_session_id().cloned() {
-            let mail_key = format!("issue:{}:{key}", issue.id);
-            let mail_entry = sessions
-                .enqueue_mailbox_async(&worker_id, &mail_key, MailboxSource::IssueComment, Some(key), words)
+            let outcome = self
+                .execution
+                .deliver_issue_message(&worker_id, &issue.id, key, words, board_session.as_ref())
                 .await?;
-            match mail_entry.status {
-                MailboxStatus::Done | MailboxStatus::Claimed | MailboxStatus::Withdrawn => return Ok(()),
-                MailboxStatus::Failed => {
-                    return Err(BoardError::Other(mail_entry.result.unwrap_or_default()));
-                }
-                MailboxStatus::Pending => {}
-            }
-            if let Some(session) = board_session
-                && session.phase.is_working()
-                && sessions.is_live(&session.id)
-                && let Some(steered) = sessions.steer_async(&session, words).await
-            {
-                if steered.is_ok()
-                    && let Err(err) = sessions.append_run_heard_async(&session.id, &[key.to_string()]).await
-                {
-                    tracing::warn!(issue_id = %issue.id, session_id = %session.id, error = %err, "issue.tell failed to record heard id on active run");
-                }
-                if let Err(err) = sessions.claim_mailbox_by_key_async(&mail_key).await {
-                    tracing::warn!(issue_id = %issue.id, mail_key = %mail_key, error = %err, "issue.tell failed to claim active-run mailbox");
-                }
-                let active_run = sessions.active_run_id(&session.id);
-                let steer_err = steered.as_ref().err().map(|e| e.to_string());
-                let result_text = if steered.is_ok() { active_run.as_deref() } else { steer_err.as_deref() };
-                if let Err(err) = sessions.settle_mailbox_async(mail_entry.id, steered.is_ok(), result_text).await {
-                    tracing::warn!(issue_id = %issue.id, mailbox_id = mail_entry.id, error = %err, "issue.tell failed to settle steered mailbox");
-                }
-                return steered.map_err(BoardError::from);
-            }
-            if matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {
+            if outcome == IssueMessageDelivery::Handled || matches!(issue.status, IssueStatus::Backlog | IssueStatus::Todo) {
                 return Ok(());
             }
             return self.dispatch_replies_for_issue_async(&issue).await;
@@ -187,6 +158,9 @@ impl Board {
     }
 
     pub(super) async fn retry_replies_unlocked_async(&self) {
+        if !self.execution.supports_direct_dispatch() {
+            return;
+        }
         let issues = match self.issues_async().await {
             Ok(issues) => issues,
             Err(e) => {
@@ -209,7 +183,7 @@ impl Board {
                 continue;
             }
             if let Some(worker_id) = fresh.latest_session_id()
-                && self.session_engine().has_pending_issue_comments_async(worker_id).await.unwrap_or(false)
+                && self.execution.has_pending_issue_comments(worker_id).await
                 && let Err(e) = self.dispatch_replies_for_issue_async(&fresh).await
             {
                 eprintln!("vibevalley: queued replies for {}: {e}", fresh.id);
@@ -257,11 +231,8 @@ impl Board {
             let _work = self.work.lock().await;
             self.change_async(&issue.id, IssueChange::Paused(pause)).await?;
         }
-        if let Some(sid) = session
-            && self.session_engine().is_live(&sid)
-            && self.session_engine().session_async(&sid).await.is_some_and(|s| s.phase.is_working())
-        {
-            self.session_engine().abort_turn_async(&sid).await?;
+        if let Some(sid) = session {
+            self.execution.abort_if_working(&sid).await?;
         }
         Ok(())
     }

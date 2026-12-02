@@ -158,7 +158,7 @@ async fn helper_name_async(board: &Board, item: &Issue) -> String {
 
 /// `movesWords`: a settled move in words, one step a line.
 async fn moves_words_async(board: &Board, item: &Issue, s: &Settled) -> Result<Vec<String>, ApiError> {
-    let driver = board.runtime().driver();
+    let execution = board.execution();
     let name = match s.mv {
         // `readyOf`: what starting it would refuse, its preview refuses.
         Move::Start => {
@@ -174,7 +174,7 @@ async fn moves_words_async(board: &Board, item: &Issue, s: &Settled) -> Result<V
                 ]
             };
             if let Some(id) = id {
-                if let Some(profile) = driver.profile_info(id) {
+                if let Some(profile) = execution.profile_info(id) {
                     if profile.is_external {
                         let track = Settled {
                             mv: Move::Track,
@@ -185,9 +185,9 @@ async fn moves_words_async(board: &Board, item: &Issue, s: &Settled) -> Result<V
                     }
                     Some(profile.name)
                 } else {
-                    // Driver without profile registry (e.g. standalone RuntimeDriver) checks via `driver.check`.
-                    driver
-                        .check(id)
+                    // Driver without profile registry (e.g. standalone RuntimeDriver) checks via `check_agent`.
+                    execution
+                        .check_agent(id)
                         .map_err(|_| refused_t(BizCode::IssueRefused, "server.issue.profileGone", &[("id", id.into())]).with_next(pick()))?;
                     None
                 }
@@ -284,7 +284,7 @@ fn resolve_agent(board: &Board, agent: &str) -> String {
     if agent.is_empty() {
         return String::new();
     }
-    board.runtime().driver().resolve_agent_key(agent)
+    board.execution().resolve_agent_key(agent)
 }
 
 fn edit_rewords(edit: &IssueUpdate) -> bool {
@@ -397,7 +397,7 @@ impl Board {
     ) -> Result<Issue, ApiError> {
         let raw_agent = req.agent.as_deref().unwrap_or("");
         let agent = resolve_agent(self, raw_agent);
-        let on_duty = self.runtime().driver().profile_info(&agent).is_some_and(|p| p.is_orchestrator);
+        let on_duty = self.execution().profile_info(&agent).is_some_and(|p| p.is_orchestrator);
         let new = NewIssue {
             title: req.title.clone(),
             description: req.description.clone().unwrap_or_default(),
@@ -885,8 +885,8 @@ impl Board {
                 if input.status != IssueStatus::Todo {
                     return Err(refused_t(BizCode::IssueRefused, "server.issue.handOverOnTodo", &[]));
                 }
-                let driver = self.runtime().driver();
-                if driver.profile_info(&agent).is_none() && driver.check(&agent).is_err() {
+                let execution = self.execution();
+                if execution.profile_info(&agent).is_none() && execution.check_agent(&agent).is_err() {
                     return Err(refused_t(BizCode::IssueRefused, "server.issue.profileGone", &[("id", agent.into())]));
                 }
                 edit::assign(&mut item, &agent, 0);

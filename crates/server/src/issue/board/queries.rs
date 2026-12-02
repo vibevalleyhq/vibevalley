@@ -26,7 +26,7 @@ impl Board {
 
     /// Resolves an optional working directory for an issue session.
     /// Returns `None` for directoryless sessions (no repo hint, remote machine, or non-local path).
-    pub(in crate::issue) async fn resolve_issue_cwd_async(&self, issue: &Issue, drive_is_local: bool) -> Option<PathBuf> {
+    pub(crate) async fn resolve_issue_cwd_async(&self, issue: &Issue, drive_is_local: bool) -> Option<PathBuf> {
         if !drive_is_local {
             return None;
         }
@@ -123,12 +123,12 @@ impl Board {
         Ok(self.ctx.service.session.runs_for_sessions(&sids).await?)
     }
 
-    pub(in crate::issue) async fn stored_async(&self, reference: &str) -> Result<Issue> {
+    pub(crate) async fn stored_async(&self, reference: &str) -> Result<Issue> {
         self.issue_async(reference).await?.ok_or_else(|| BoardError::NoIssue(reference.to_string()))
     }
 
     /// The issue's newest session, while it is on the board.
-    pub(in crate::issue) async fn on_board_async(&self, issue: &Issue) -> Option<Session> {
+    pub(crate) async fn on_board_async(&self, issue: &Issue) -> Option<Session> {
         let id = issue.latest_session_id()?;
         self.session_async(id).await
     }

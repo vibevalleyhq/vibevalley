@@ -5,48 +5,16 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::{Mutex as AsyncMutex, broadcast};
 use vibevalley_core::IssueEvent;
-use vibevalley_kit::sync::{KeyLock, Mutex};
-use vibevalley_oar::Registry;
-use vibevalley_protocol::{Issue, Outcome, SliceBundle};
+use vibevalley_kit::sync::{KeyLock, Mutex, RwLock};
+use vibevalley_protocol::SliceBundle;
 
-use super::super::store::{BoardConfig, BoardError, IssueChange, IssueState, Opened, Result};
-use super::super::types::{board_io, read_round};
+use super::super::execution_port::{IssueAfterRoundHook, IssueExecutionPort, NoopIssueExecutionPort};
+use super::super::store::{BoardConfig, BoardError, IssueState, Result};
+use super::super::types::board_io;
 use super::{Board, IssueThreadPort, TriageStore};
 use crate::context::{AsyncRequestKeys, Context};
 use crate::repo::Repo;
-use crate::runtime::{DraftEnd, RoundEnd, Rounds, RunMode, Runtime, SessionEngine, combine_report_and_failure};
 use crate::storage::Storage;
-
-/// Bridges session round completions back onto [`Board`].
-struct Heard(Weak<Board>);
-
-impl Rounds for Heard {
-    fn lookup_issue<'a>(&'a self, issue_id: &'a str) -> vibevalley_agent::durable::BoxFuture<'a, Option<Issue>> {
-        let weak = self.0.clone();
-        Box::pin(async move {
-            let board = weak.upgrade()?;
-            board.issue_async(issue_id).await.ok().flatten()
-        })
-    }
-
-    fn round_ended(&self, end: RoundEnd) -> vibevalley_agent::durable::BoxFuture<'_, ()> {
-        let weak = self.0.clone();
-        Box::pin(async move {
-            if let Some(board) = weak.upgrade() {
-                board.finish_round_ended_async(end).await;
-            }
-        })
-    }
-
-    fn after(&self) -> vibevalley_agent::durable::BoxFuture<'_, ()> {
-        let weak = self.0.clone();
-        Box::pin(async move {
-            if let Some(board) = weak.upgrade() {
-                board.after_round_async().await;
-            }
-        })
-    }
-}
 
 impl Board {
     /// The board as stored, without taking it: for reading while another
@@ -62,23 +30,34 @@ impl Board {
         Ok(issues.into_iter().filter(|i| i.mandate.is_paused()).map(|i| i.id).collect())
     }
 
-    /// Takes the board lock and wires issue workflow coordination onto an already-opened
-    /// [`Runtime`]. Settles published deliveries, cancels lost issues, and dismisses
-    /// cut-short drafts from `opened`. Call `refresh_queue_async` afterwards to send what waits.
-    pub async fn open_async(ctx: Arc<Context>, runtime: Arc<Runtime>, opened: Opened, repos: Option<Arc<Repo>>) -> Result<Arc<Board>> {
-        Self::with_storage(ctx, runtime, opened, repos, None).await
-    }
-
-    /// Takes the board lock with optional content-addressed [`Storage`] for resolving
-    /// issue attachments and formatting their local CAS paths in agent prompts.
-    pub async fn with_storage(
+    /// Opens a pure work-item [`Board`] backed by an arbitrary [`IssueExecutionPort`]
+    /// without requiring a [`crate::runtime::Runtime`] or `SessionEngine`.
+    pub async fn open_with_port(
         ctx: Arc<Context>,
-        runtime: Arc<Runtime>,
-        opened: Opened,
+        config: BoardConfig,
+        execution: Arc<dyn IssueExecutionPort>,
         repos: Option<Arc<Repo>>,
         storage: Option<Arc<Storage>>,
     ) -> Result<Arc<Board>> {
-        let config = runtime.config();
+        let state = Arc::new(IssueState::new(ctx.clone()));
+        Self::open_inner(ctx, state, config, execution, None, repos, storage).await
+    }
+
+    /// Opens a pure work-item [`Board`] using [`NoopIssueExecutionPort`] (zero `Runtime`
+    /// or `SessionEngine` dependency).
+    pub async fn open_work_item_board(ctx: Arc<Context>, config: BoardConfig, repos: Option<Arc<Repo>>, storage: Option<Arc<Storage>>) -> Result<Arc<Board>> {
+        Self::open_with_port(ctx, config, Arc::new(NoopIssueExecutionPort), repos, storage).await
+    }
+
+    pub(super) async fn open_inner(
+        ctx: Arc<Context>,
+        state: Arc<IssueState>,
+        config: BoardConfig,
+        execution: Arc<dyn IssueExecutionPort>,
+        runtime: Option<Arc<crate::runtime::Runtime>>,
+        repos: Option<Arc<Repo>>,
+        storage: Option<Arc<Storage>>,
+    ) -> Result<Arc<Board>> {
         tokio::fs::create_dir_all(config.data_dir.join("reports")).await.map_err(board_io)?;
         tokio::fs::create_dir_all(&config.records_dir).await.map_err(board_io)?;
         let lock_path = config.data_dir.join("board.lock");
@@ -92,7 +71,6 @@ impl Board {
             }
             vibevalley_kit::task::sleep(Duration::from_millis(50)).await;
         }
-        let state = Arc::new(IssueState::new(ctx.clone()));
         let triage_path = config.data_dir.join("triage.json");
         let triage_store: TriageStore = match tokio::fs::read_to_string(&triage_path).await {
             Ok(raw) => serde_json::from_str(&raw).unwrap_or_else(|err| {
@@ -105,10 +83,13 @@ impl Board {
         let board = Arc::new(Board {
             ctx,
             state,
+            config,
+            execution,
             runtime,
             repos,
             storage,
-            thread_port: vibevalley_kit::sync::RwLock::new(None),
+            thread_port: RwLock::new(None),
+            after_round_hooks: RwLock::new(Vec::new()),
             create_keys: AsyncRequestKeys::new(clock.clone()),
             status_keys: AsyncRequestKeys::new(clock),
             work: AsyncMutex::new(()),
@@ -119,29 +100,13 @@ impl Board {
             events: broadcast::channel(256).0,
             lock: Mutex::new(Some(tokio::fs::File::from_std(file))),
         });
-        board.runtime.session_engine().on_rounds(Box::new(Heard(Arc::downgrade(&board))));
-        // A draft cut short leaves its issue as it was.
-        for draft in opened.drafts {
-            board.runtime.session_engine().dismiss_async(&draft).await?;
-        }
         board.hydrate_migrated_body_notes_async().await?;
         Ok(board)
     }
 
-    /// Standalone convenience constructor opening a [`Runtime`] backed by `registry`.
-    pub async fn open_standalone_async(ctx: Arc<Context>, registry: Arc<Registry>, config: BoardConfig) -> Result<Arc<Board>> {
-        let paused = Self::paused_issue_ids_async(&ctx).await?;
-        let drivers = Arc::new(crate::runtime::RuntimeDriver {
-            registry,
-            model: config.model.clone(),
-        });
-        let (runtime, opened) = crate::runtime::open_runtime_with_paused_async(ctx.clone(), None, drivers, config, &paused).await?;
-        Board::open_async(ctx, runtime, opened, None).await
-    }
-
-    /// Lets the board go: active sessions stop and the lock is released.
+    /// Lets the board go: active sessions stop via the execution port and the lock is released.
     pub async fn close_async(&self) {
-        self.runtime.close_async().await;
+        self.execution.close().await;
         self.lock.lock().take();
     }
 
@@ -150,19 +115,15 @@ impl Board {
     }
 
     pub fn config(&self) -> &BoardConfig {
-        self.runtime.config()
+        &self.config
     }
 
     pub fn state(&self) -> &Arc<IssueState> {
         &self.state
     }
 
-    pub fn runtime(&self) -> &Arc<Runtime> {
-        &self.runtime
-    }
-
-    pub fn session_engine(&self) -> &SessionEngine {
-        self.runtime.session_engine()
+    pub fn execution(&self) -> &Arc<dyn IssueExecutionPort> {
+        &self.execution
     }
 
     pub fn repos(&self) -> Option<&Arc<Repo>> {
@@ -182,6 +143,12 @@ impl Board {
         *self.thread_port.write() = Some(port);
     }
 
+    /// Registers an L4 orchestration hook invoked after each settled worker round
+    /// (e.g. readonly auto-reviewer dispatch).
+    pub fn register_after_round_hook(&self, hook: Arc<dyn IssueAfterRoundHook>) {
+        self.after_round_hooks.write().push(hook);
+    }
+
     /// Subscribes to typed [`IssueEvent`]s emitted when issues are assigned or move status.
     pub fn subscribe_events(&self) -> broadcast::Receiver<IssueEvent> {
         self.events.subscribe()
@@ -191,87 +158,13 @@ impl Board {
         let _ = self.events.send(event);
     }
 
-    /// Settles an issue-bound session round reported by [`SessionEngine`].
-    async fn finish_round_ended_async(&self, end: RoundEnd) {
-        let Some(issue) = self.issue_async(&end.issue_id).await.ok().flatten() else {
-            return;
-        };
-        if end.refining {
-            self.finish_draft_async(DraftEnd {
-                spent: end.spent,
-                session: end.session,
-                issue,
-                reason: end.reason,
-                said: end.said,
-                asked: end.asked,
-            })
-            .await;
-            return;
-        }
-        let failed = matches!(end.reason, vibevalley_oar::StopReason::Error | vibevalley_oar::StopReason::MaxTurns);
-        let mut round = read_round(
-            &issue,
-            end.reason.clone(),
-            end.report.as_ref(),
-            end.graded_output.as_deref().unwrap_or(&end.said),
-            &end.asked,
-        );
-        if failed {
-            let error_fact = end.failure.as_deref().map(str::trim).filter(|e| !e.is_empty()).or_else(|| {
-                end.report.as_ref().map(|_| match end.reason {
-                    vibevalley_oar::StopReason::MaxTurns => "达到最大轮次",
-                    _ => "会话连接异常断开",
-                })
-            });
-            if let Some(error) = error_fact {
-                round.summary = combine_report_and_failure(end.report.as_ref(), error);
-            }
-        } else if let Some(error) = end.failure.as_deref().map(str::trim).filter(|e| !e.is_empty())
-            && round.outcome == Outcome::Interrupted
-        {
-            round.summary = combine_report_and_failure(end.report.as_ref(), error);
-        }
-        let outcome = round.outcome;
-        let sessions = self.session_engine();
-        let mode = sessions.helper_mode_async(&end.session, Some(&issue)).await;
-        let tx_hook = if matches!(mode, RunMode::ReadOnlyReview | RunMode::ReadOnlyCollaborator) {
-            None
-        } else {
-            Some(self.state.issue_change_hook(
-                issue.id.clone(),
-                IssueChange::Reported {
-                    questions: (round.outcome != Outcome::Interrupted).then_some(round.questions),
-                    answer: round.answer.clone(),
-                    delivery_receipt: round.delivery_receipt,
-                },
-            ))
-        };
-        sessions.finish_run_record_async(&end.session.id, end.run_id.as_deref(), outcome).await;
-        if let Err(error) = sessions
-            .settle_report_async(
-                &end.session,
-                outcome,
-                round.summary,
-                end.spent,
-                round.answer,
-                end.run_id,
-                end.failure_fix,
-                tx_hook,
-            )
-            .await
-        {
-            eprintln!("vibevalley: settling {}: {error}", end.session.id);
-            return;
-        }
-        if let Some(r) = end.report.as_ref() {
-            sessions.enqueue_remember_notes_async(&end.session, r).await;
-        }
-    }
-
-    /// After every round: send what waits, retry replies, and dispatch auto-reviews.
-    async fn after_round_async(&self) {
+    /// After every round: send what waits, retry replies, and run L4 after-round hooks.
+    pub(super) async fn after_round(&self, board: Arc<Board>) {
         self.refresh_queue_unlocked_async().await;
         self.retry_replies_unlocked_async().await;
-        self.dispatch_auto_reviews_async().await;
+        let hooks = self.after_round_hooks.read().clone();
+        for hook in hooks {
+            hook.after_round(board.clone()).await;
+        }
     }
 }

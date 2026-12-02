@@ -5,7 +5,7 @@ use vibevalley_protocol::{
 };
 
 use super::super::store::{BoardError, IssueChange, Result, find_issue};
-use super::helpers::{clean_tags, default_words, effective_assignee, normalize_owner_with_driver, normalize_timestamp, resolve_blocked_by, resolve_relations};
+use super::helpers::{clean_tags, default_words, effective_assignee, normalize_owner_with_port, normalize_timestamp, resolve_blocked_by, resolve_relations};
 use super::{Board, NewIssue};
 
 impl Board {
@@ -43,8 +43,9 @@ impl Board {
             }
             None => None,
         };
+        let explicit_owner = new.owner.is_some();
         if !new.agent.trim().is_empty() {
-            self.runtime.driver().check(new.agent.trim())?;
+            self.execution.check_agent(new.agent.trim())?;
         }
         let (title, description) =
             vibevalley_core::brief::issue_words(&new.title, &new.description).ok_or_else(|| BoardError::Other("the issue has no title".into()))?;
@@ -131,7 +132,7 @@ impl Board {
             issue.tags = clean_tags(&new.tags);
             issue.start_at = normalize_timestamp(new.start_at);
             issue.due_at = normalize_timestamp(new.due_at);
-            issue.owner = normalize_owner_with_driver(self.runtime.driver().as_ref(), new.owner).or_else(|| Some(ActorRef::self_user()));
+            issue.owner = normalize_owner_with_port(self.execution.as_ref(), new.owner).or_else(|| Some(ActorRef::self_user()));
             if let Some(mut m) = new.mandate {
                 if new.auto_submit_pr {
                     m.auto_submit_pr = true;
@@ -179,6 +180,17 @@ impl Board {
             id
         };
         let created = self.stored_async(&id).await?;
+        if (!created.assignments.is_empty() || explicit_owner)
+            && let Some(assignee) = effective_assignee(&created)
+        {
+            self.emit_event(IssueEvent::Assigned {
+                issue_id: created.id.clone(),
+                issue_number: created.number,
+                status: created.status,
+                assignee,
+                at: created.created_at,
+            });
+        }
         let prompt_markdown = self.read_body_note_markdown_async(&created).await;
         let links = vibevalley_note::links::extract_markdown_links(&prompt_markdown);
         if let Err(err) = self
@@ -228,10 +240,10 @@ impl Board {
         self.move_with_receipt_async(reference, to, words, seen, None)
     }
 
-    pub(in crate::issue) fn assigned_external(&self, issue: &Issue) -> bool {
+    pub(crate) fn assigned_external(&self, issue: &Issue) -> bool {
         issue
             .assigned_agent()
-            .and_then(|a| self.runtime.driver().profile_info(a))
+            .and_then(|a| self.execution.profile_info(a))
             .is_some_and(|p| p.is_external)
     }
 
@@ -259,7 +271,7 @@ impl Board {
                 match mv {
                     Move::Start => {
                         if let Some(agent) = issue.assigned_agent() {
-                            self.runtime.driver().check(agent)?;
+                            self.execution.check_agent(agent)?;
                         }
                         if issue.mandate.is_paused() {
                             self.change_async(&issue.id, IssueChange::Resumed).await?;
@@ -290,6 +302,7 @@ impl Board {
                         self.change_async(&issue.id, IssueChange::Reopened).await?;
                     }
                     Move::Revive => {
+                        let prev_status = issue.status;
                         let mut revived = issue.clone();
                         revived.status = IssueStatus::Backlog;
                         revived.closed_at = None;
@@ -297,7 +310,18 @@ impl Board {
                         revived.delivered = None;
                         revived.queued_at = None;
                         revived.reviewed_at = None;
+                        let assignee = effective_assignee(&revived);
                         self.state.put_issues_async(&[revived]).await?;
+                        if prev_status != IssueStatus::Backlog {
+                            self.emit_event(IssueEvent::StatusChanged {
+                                issue_id: issue.id.clone(),
+                                issue_number: issue.number,
+                                from: prev_status,
+                                to: IssueStatus::Backlog,
+                                assignee,
+                                at: self.ctx.now(),
+                            });
+                        }
                     }
                     Move::Track | Move::Complete | Move::Cancel | Move::Drop => {}
                 }
@@ -314,17 +338,29 @@ impl Board {
                 }
                 Move::Track => {
                     if let Some(s) = self.on_board_async(&issue).await {
-                        self.session_engine().dismiss_async(&s.id).await?;
+                        self.execution.dismiss_session(&s.id, None).await?;
                     }
                     let _work = self.work.lock().await;
                     let mut tracked = self.stored_async(&issue.id).await?;
+                    let prev_status = tracked.status;
                     tracked.status = to;
                     tracked.queued_at = None;
                     tracked.closed_at = None;
                     tracked.delivered = None;
                     tracked.canceled = None;
                     tracked.reviewed_at = (to == IssueStatus::InReview).then(|| self.ctx.now());
+                    let assignee = effective_assignee(&tracked);
                     self.state.put_issues_async(&[tracked]).await?;
+                    if prev_status != to {
+                        self.emit_event(IssueEvent::StatusChanged {
+                            issue_id: issue.id.clone(),
+                            issue_number: issue.number,
+                            from: prev_status,
+                            to,
+                            assignee,
+                            at: self.ctx.now(),
+                        });
+                    }
                 }
                 Move::Complete => {
                     self.complete_for_issue_async(&issue, delivery_receipt).await?;
@@ -357,7 +393,7 @@ impl Board {
         }
         if let Some(s) = self.on_board_async(&updated).await {
             let close = (state == PullRequestState::Merged).then_some(SessionClose::Completed);
-            self.session_engine().dismiss_with_close_async(&s.id, close).await?;
+            self.execution.dismiss_session(&s.id, close).await?;
         }
         let change = match state {
             PullRequestState::Merged => {
@@ -392,12 +428,12 @@ impl Board {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
             if let Some(r) = &issue.refining {
-                self.session_engine().dismiss_async(&r.session).await?;
+                self.execution.dismiss_session(&r.session, None).await?;
             }
             let session = self.on_board_async(issue).await;
             if let Some(s) = &session
                 && s.phase.is_working()
-                && let Err(err) = self.session_engine().abort_turn_async(&s.id).await
+                && let Err(err) = self.execution.abort_turn(&s.id).await
             {
                 tracing::warn!(issue_id = %issue.id, session_id = %s.id, error = %err, "issue.board failed to abort active turn before completing issue");
             }
@@ -438,7 +474,7 @@ impl Board {
 
     async fn finish_delivery_async(&self, issue: &Issue, landing: Landing, receipt: Option<DeliveryReceipt>) -> Result<()> {
         if let Some(s) = self.on_board_async(issue).await {
-            self.session_engine().dismiss_with_close_async(&s.id, Some(SessionClose::Completed)).await?;
+            self.execution.dismiss_session(&s.id, Some(SessionClose::Completed)).await?;
         }
         let _work = self.work.lock().await;
         self.change_async(&issue.id, IssueChange::Delivered(landing, receipt)).await?;
@@ -458,10 +494,10 @@ impl Board {
                 self.close_issue_for_locked_parent_async(&child, why).await?;
             }
             if let Some(r) = &issue.refining {
-                self.session_engine().dismiss_async(&r.session).await?;
+                self.execution.dismiss_session(&r.session, None).await?;
             }
             if let Some(s) = self.on_board_async(issue).await {
-                self.session_engine().dismiss_async(&s.id).await?;
+                self.execution.dismiss_session(&s.id, None).await?;
             }
             let _work = self.work.lock().await;
             self.change_async(&issue.id, IssueChange::Canceled(why)).await?;

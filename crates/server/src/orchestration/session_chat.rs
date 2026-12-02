@@ -18,22 +18,24 @@ use crate::channel::{Chat, Committed, Meta, Note, Noticing, QueuedDelivery, Seat
 use crate::context::Context;
 use crate::context::text::{format_note_view_context, head};
 use crate::issue::Board;
-use crate::runtime::{MailboxSource, MailboxStatus, OUTBOX_SESSION_REPORTED, OutboxSessionReported, SessionLifecycleEvent};
+use crate::runtime::{MailboxSource, MailboxStatus, OUTBOX_SESSION_REPORTED, OutboxSessionReported, Runtime, SessionLifecycleEvent};
 
 /// Bridges session seating, direct-talk reports, and direct-channel talk onto [`Chat`].
 pub struct SessionChat {
     board: Arc<Board>,
+    runtime: Arc<Runtime>,
     channel: Arc<Chat>,
     cancel: CancellationToken,
     subscribers: Mutex<Vec<ScheduledHandle>>,
 }
 
 impl SessionChat {
-    pub fn start(ctx: Arc<Context>, board: Arc<Board>, channel: Arc<Chat>, issue_chat: Option<Arc<IssueChat>>) -> Arc<Self> {
+    pub fn start(ctx: Arc<Context>, board: Arc<Board>, runtime: Arc<Runtime>, channel: Arc<Chat>, issue_chat: Option<Arc<IssueChat>>) -> Arc<Self> {
         let removals = channel.subscribe_removals();
         let cancel = ctx.task.child_token();
         let sc = Arc::new(Self {
             board: board.clone(),
+            runtime: runtime.clone(),
             channel: channel.clone(),
             cancel,
             subscribers: Mutex::new(Vec::new()),
@@ -103,7 +105,7 @@ impl SessionChat {
         let w_start = Arc::downgrade(&sc);
         let w_lag = Arc::downgrade(&sc);
         let w_ev = Arc::downgrade(&sc);
-        let session_events = sc.board.session_engine().subscribe_events();
+        let session_events = runtime.session_engine().subscribe_events();
         let lifecycle_sub = subscribe("session_chat.lifecycle", session_events)
             .cancel(sc.cancel.clone())
             .on_start(move || async move {
@@ -125,7 +127,7 @@ impl SessionChat {
                     let Some(sc) = w.upgrade() else { return false };
                     match ev {
                         SessionLifecycleEvent::Changed(session) => {
-                            if session.is_direct_talker() && sc.board.session_engine().session_issue_id_async(&session.id).await.is_none() {
+                            if session.is_direct_talker() && sc.runtime.session_engine().session_issue_id_async(&session.id).await.is_none() {
                                 seat_direct_session_async(&sc.channel, &session).await;
                             }
                         }
@@ -155,7 +157,7 @@ impl SessionChat {
     async fn sync_seats_async(&self) {
         let sessions = self.board.sessions_async().await.unwrap_or_default();
         for h in sessions.iter().filter(|x| x.is_direct_talker()) {
-            if self.board.session_engine().session_issue_id_async(&h.id).await.is_none() {
+            if self.runtime.session_engine().session_issue_id_async(&h.id).await.is_none() {
                 seat_direct_session_async(&self.channel, h).await;
             }
         }
@@ -163,7 +165,7 @@ impl SessionChat {
     }
 
     async fn withdraw_message_mailbox_async(&self, message_id: &str) {
-        if let Err(err) = self.board.session_engine().withdraw_mailbox_by_message_async(message_id).await {
+        if let Err(err) = self.runtime.session_engine().withdraw_mailbox_by_message_async(message_id).await {
             tracing::warn!(message_id, error = %err, "session_chat failed to withdraw removed message mailbox");
         }
     }
@@ -176,7 +178,7 @@ impl SessionChat {
                 None => return,
             },
         };
-        if s.is_direct_talker() && self.board.session_engine().session_issue_id_async(&s.id).await.is_none() {
+        if s.is_direct_talker() && self.runtime.session_engine().session_issue_id_async(&s.id).await.is_none() {
             post_talk_report_async(&self.channel, &s, report).await;
         }
     }
@@ -190,7 +192,7 @@ impl SessionChat {
             return;
         }
         let mail_key = direct_mail_key(profile, &d.message_id);
-        let sessions = self.board.session_engine();
+        let sessions = self.runtime.session_engine();
         let mailbox_owner = sessions
             .talker_async(profile, &d.channel_id)
             .await
@@ -207,7 +209,7 @@ impl SessionChat {
     /// Called by [`super::delivery::DeliveryRouter`]'s `AgentAdapter` for helper-profile DM deliveries.
     pub(crate) async fn deliver_direct_async(&self, profile: &str, d: QueuedDelivery, committed: Option<Arc<Committed>>) {
         let mail_key = direct_mail_key(profile, &d.message_id);
-        let sessions = self.board.session_engine();
+        let sessions = self.runtime.session_engine();
         let c = match committed {
             Some(c) => Some(c),
             None => match self.channel.committed_of_async(&d.message_id).await {
@@ -260,7 +262,7 @@ impl SessionChat {
             Ok(String),
             Err(String),
         }
-        let outcome = match self.board.runtime().driver().profile_info(profile) {
+        let outcome = match self.runtime.driver().profile_info(profile) {
             Some(a) if !a.enabled => TalkOutcome::Err(t("server.channel.profileDisabled", &[("name", a.name.into())])),
             _ => match sessions.talk_async(profile, &d.channel_id, &words).await {
                 Ok(sid) => TalkOutcome::Ok(sid),

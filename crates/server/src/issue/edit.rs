@@ -58,7 +58,7 @@ impl Board {
                 }
             };
             if let Some(agent) = upd.agent.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
-                self.runtime.driver().check(agent)?;
+                self.execution.check_agent(agent)?;
             }
             let at = self.ctx.now();
             let mut issue = was.clone();
@@ -151,7 +151,7 @@ impl Board {
                 issue.due_at = super::board::normalize_timestamp(Some(due_at));
             }
             if let Some(owner) = upd.owner.clone() {
-                issue.owner = super::board::normalize_owner_with_driver(self.runtime.driver().as_ref(), Some(owner));
+                issue.owner = super::board::normalize_owner_with_port(self.execution.as_ref(), Some(owner));
             }
             let updated_id = was.id.clone();
             let updated_desc = issue.description.clone();
@@ -284,7 +284,7 @@ impl Board {
             return Err(refused("server.issue.started", &[]));
         }
         if let Some(r) = &issue.refining {
-            self.session_engine().dismiss_async(&r.session).await?;
+            self.execution.dismiss_session(&r.session, None).await?;
         }
         let _ = self.ctx.service.link.delete_for_entity(vibevalley_protocol::EntityKind::Issue, &issue.id).await;
         self.state.remove_issue_async(&issue.id).await?;
@@ -373,7 +373,7 @@ impl Board {
             let _work = self.work.lock().await;
             let issue = self.stored_async(reference).await?;
             let agent = agent.trim();
-            self.runtime.driver().check(agent)?;
+            self.execution.check_agent(agent)?;
             let words = words.map(str::trim).filter(|w| !w.is_empty()).map(String::from);
             let mv = if issue.status == IssueStatus::Todo {
                 vibevalley_core::Move::Start
@@ -414,7 +414,7 @@ impl Board {
                 self.change_async(&issue.id, IssueChange::Failed { findings: all }).await?;
             }
             if let Some(s) = self.on_board_async(&issue).await {
-                self.session_engine().dismiss_async(&s.id).await?;
+                self.execution.dismiss_session(&s.id, None).await?;
             }
             self.change_async(&issue.id, IssueChange::Assigned(agent.to_string())).await?;
             if issue.mandate.is_paused() {

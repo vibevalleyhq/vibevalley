@@ -70,7 +70,7 @@ impl Board {
         for d in &drafts {
             let agent = d.agent.as_deref().unwrap_or(&agent_of_parent);
             if !agent.trim().is_empty() {
-                self.runtime.driver().check(agent)?;
+                self.execution.check_agent(agent)?;
             }
         }
         let mut ids: HashMap<String, String> = HashMap::new();

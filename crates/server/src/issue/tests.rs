@@ -1047,7 +1047,7 @@ async fn issue_state_decoupled_from_runtime_write_lock_and_uses_targeted_derivat
 
     // 2. Hold `runtime.write_lock()` exclusively (simulating an active SessionEngine turn commit).
     //    Unrelated IssueState edits MUST proceed immediately without blocking on runtime.write_lock().
-    let _held_session_lock = board.runtime.write_lock().lock().await;
+    let _held_session_lock = board.runtime().write_lock().lock().await;
     let drafted = vibevalley_kit::task::timeout(
         Duration::from_secs(2),
         board.state.change_async(
@@ -1238,4 +1238,122 @@ async fn delivery_receipt_polymorphic_persists_via_update_and_done_across_reopen
     assert_eq!(board2.get_async(&note_issue.id).await.unwrap().delivery_receipt, Some(note_receipt));
     board2.close_async().await;
     let _ = ctx2.shutdown(Duration::from_secs(1)).await;
+}
+
+#[tokio::test]
+async fn work_item_board_runs_crud_status_assignment_and_events_without_runtime() {
+    use vibevalley_core::IssueEvent;
+    use vibevalley_protocol::{ActorRef, IssueStatus, IssueUpdate};
+
+    let dir = tempfile::tempdir().unwrap();
+    let service = Service::open(dir.path()).await.unwrap();
+    let outbox = Arc::new(Outbox::new(service.clone()));
+    let http: Arc<dyn crate::context::Fetch> = Arc::new(Http);
+    let ctx = Arc::new(Context::new(
+        service,
+        TaskGroup::new(),
+        Arc::new(LiveState::new()),
+        outbox,
+        Arc::new(StateFeed::new()),
+        vibevalley_kit::core::time::system_clock(),
+        http.clone(),
+        http,
+    ));
+
+    // Opened via `Board::open_work_item_board` with ZERO Runtime / SessionEngine.
+    let board = Board::open_work_item_board(ctx.clone(), BoardConfig::under(dir.path()), None, None)
+        .await
+        .unwrap();
+    let mut events = board.subscribe_events();
+
+    // 1. Create with an assigned agent -> Backlog + emits Assigned event.
+    let created = board
+        .create_async(NewIssue {
+            title: "Pure work item".into(),
+            description: "Works without SessionEngine".into(),
+            agent: "laozhou".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(created.status, IssueStatus::Backlog);
+    assert_eq!(created.assigned_agent(), Some("laozhou"));
+    match events.try_recv().expect("create should emit Assigned") {
+        IssueEvent::Assigned {
+            issue_id, status, assignee, ..
+        } => {
+            assert_eq!(issue_id, created.id);
+            assert_eq!(status, IssueStatus::Backlog);
+            assert_eq!(assignee, ActorRef::Agent { id: "laozhou".into() });
+        }
+        other => panic!("expected Assigned event, got {other:?}"),
+    }
+
+    // 2. Move Backlog -> Todo without invoking any SessionEngine; emits StatusChanged.
+    board.move_to_async(&created.id, IssueStatus::Todo, None).await.unwrap();
+    let in_todo = board.get_async(&created.id).await.unwrap();
+    assert_eq!(in_todo.status, IssueStatus::Todo);
+    assert!(in_todo.latest_session_id().is_none(), "work-item board must not spawn sessions");
+    match events.try_recv().expect("move to Todo should emit StatusChanged") {
+        IssueEvent::StatusChanged {
+            issue_id, from, to, assignee, ..
+        } => {
+            assert_eq!(issue_id, created.id);
+            assert_eq!(from, IssueStatus::Backlog);
+            assert_eq!(to, IssueStatus::Todo);
+            assert_eq!(assignee, Some(ActorRef::Agent { id: "laozhou".into() }));
+        }
+        other => panic!("expected StatusChanged event, got {other:?}"),
+    }
+
+    // 3. Reassign in Todo -> emits Assigned event.
+    let reassigned = board
+        .edit_async(
+            &created.id,
+            &IssueUpdate {
+                agent: Some("codex".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(reassigned.assigned_agent(), Some("codex"));
+    match events.try_recv().expect("edit agent should emit Assigned") {
+        IssueEvent::Assigned {
+            issue_id, status, assignee, ..
+        } => {
+            assert_eq!(issue_id, created.id);
+            assert_eq!(status, IssueStatus::Todo);
+            assert_eq!(assignee, ActorRef::Agent { id: "codex".into() });
+        }
+        other => panic!("expected Assigned event, got {other:?}"),
+    }
+
+    // 4. Complete and cancel/revive transitions work cleanly without Runtime.
+    board.move_to_async(&created.id, IssueStatus::Done, None).await.unwrap();
+    assert_eq!(board.get_async(&created.id).await.unwrap().status, IssueStatus::Done);
+    match events.try_recv().expect("move to Done should emit StatusChanged") {
+        IssueEvent::StatusChanged { from, to, .. } => {
+            assert_eq!(from, IssueStatus::Todo);
+            assert_eq!(to, IssueStatus::Done);
+        }
+        other => panic!("expected StatusChanged(Todo->Done), got {other:?}"),
+    }
+
+    let disposable = board
+        .create_async(NewIssue {
+            title: "Cancel and revive".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    board.move_to_async(&disposable.id, IssueStatus::Canceled, None).await.unwrap();
+    assert_eq!(board.get_async(&disposable.id).await.unwrap().status, IssueStatus::Canceled);
+    board.move_to_async(&disposable.id, IssueStatus::Backlog, None).await.unwrap();
+    assert_eq!(board.get_async(&disposable.id).await.unwrap().status, IssueStatus::Backlog);
+    board.remove_async(&disposable.id).await.unwrap();
+    assert!(board.issue_async(&disposable.id).await.unwrap().is_none());
+
+    board.close_async().await;
+    let _ = ctx.shutdown(Duration::from_secs(1)).await;
 }
