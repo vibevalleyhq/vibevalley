@@ -9,7 +9,7 @@ use crate::rust_scan::{
 };
 
 const CONCURRENCY_DOC: &str = "docs/style/rust-async-concurrency.md";
-const SPINE_DOC: &str = "docs/architecture-topology.md";
+const SPINE_DOC: &str = "docs/architecture.md";
 const NAMING_DOC: &str = "docs/style/naming.md";
 
 /// Zero-ceiling ratchet for non-test `rt::block_on(` calls under `crates/server/src/`

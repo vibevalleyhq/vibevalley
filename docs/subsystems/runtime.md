@@ -1,6 +1,6 @@
 # 执行层与运行机器
 
-执行层（Execution Plane）把「在哪里运行编码引擎」从控制面解耦：每台机器实现统一的 `Machine` 抽象并登记进无锁 `MachineRegistry`，既保留单机合体的零开销本地执行（`LocalMachine`），也支持通过受认证出站 WebSocket 接入的远程宿主机（`RemoteMachine` / `vibevalley machine up`）与一次性容器沙箱（`SandboxMachine`）。执行拓扑与鉴权设计见[目标架构与部署拓扑](docs/architecture-topology.md)。
+执行层（Execution Plane）把「在哪里运行编码引擎」从控制面解耦：每台机器实现统一的 `Machine` 抽象并登记进无锁 `MachineRegistry`，既保留单机合体的零开销本地执行（`LocalMachine`），也支持通过受认证出站 WebSocket 接入的远程宿主机（`RemoteMachine` / `vibevalley machine up`）与一次性容器沙箱（`SandboxMachine`）。整体架构分层见[架构](docs/architecture.md)。
 
 ## 管什么，不管什么
 

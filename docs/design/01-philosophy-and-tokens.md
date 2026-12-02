@@ -113,7 +113,7 @@ UI 代码由 `scripts/audit/ui-tokens.ts` 通过 AST 扫描校验（覆盖工作
   - `shadow-toggle-thumb`：`0 1px 3px 0 #0000001a, 0 1px 2px -1px #0000001a`。
   - 官网 `global.css` 使用柔和暖棕卡纸投影（`rgb(91 67 43 / 0.14..0.24)`）。
 
-> 注：`nsh.json` 中 `tailwind.shadow` 的 `float` 与 `raise` 固定为静态 `#rrggbbaa` 值（不支持引用 `theme.json` 随浅/深主题切换的变量），具体边界见 [第九篇](docs/design/09-design-system-audit.md)。
+> 注：`nsh.json` 中 `tailwind.shadow` 的 `float` 与 `raise` 固定为静态 `#rrggbbaa` 值（不支持引用 `theme.json` 随浅/深主题切换的变量）。
 
 ### 叠放层级表（`z-index`）
 
@@ -176,7 +176,7 @@ UI 代码由 `scripts/audit/ui-tokens.ts` 通过 AST 扫描校验（覆盖工作
 | `24` | 独立工具栏大图标、模态弹窗提示图标 |
 | `48` | `Empty` 空状态主视觉图标 |
 
-工作台与工作区外壳的全部 97 枚矢量图标路径已下沉至原生 Rust `crates/rich/src/icon.rs`（`VvIcon` 无锁 `OnceLock` 缓存共享），TS 侧 `apps/mac/ui/design/icons.ts` 仅保留纯类型 `IconName` 与 `<Icon name>` 入口，具体跨载体核查见 [第九篇](docs/design/09-design-system-audit.md)。
+工作台与工作区外壳的全部 97 枚矢量图标路径已下沉至原生 Rust `crates/rich/src/icon.rs`（`VvIcon` 无锁 `OnceLock` 缓存共享），TS 侧 `apps/mac/ui/design/icons.ts` 仅保留纯类型 `IconName` 与 `<Icon name>` 入口。
 
 图标颜色写成主题色名：`<Icon tone="on-rail" alpha={0.65}>`，由 `VvIcon` 在原生侧按当前浅色或深色取令牌，切换主题时自己重画；不要把 `mix()`、`tone()` 算出的颜色值传给 `color`，那样切换主题时原生画布可能停在旧颜色。`color` 只留给与主题无关的固定颜色。
 

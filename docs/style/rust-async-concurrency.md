@@ -1,6 +1,6 @@
 # Rust 异步并发、网关、虚拟时钟与 Loom 规范
 
-服务端、运行时、命令行与原生桌面壳运行在单一共享 Tokio 运行时上，并围绕强类型边界、双层确定性时钟、可模型检验状态机内核与 UI 离线程卸载收敛。本文规定 Rust 异步并发、Axum 网关、虚拟时钟测试、Loom 内核与富内容卸载的现行写法；模块边界与错误契约另见 [module-design.md](docs/style/module-design.md) 与 [architecture-topology.md](docs/architecture-topology.md)。
+服务端、运行时、命令行与原生桌面壳运行在单一共享 Tokio 运行时上，并围绕强类型边界、双层确定性时钟、可模型检验状态机内核与 UI 离线程卸载收敛。本文规定 Rust 异步并发、Axum 网关、虚拟时钟测试、Loom 内核与富内容卸载的现行写法；模块边界与错误契约另见 [module-design.md](docs/style/module-design.md) 与 [architecture.md](docs/architecture.md)。
 
 ## Tokio 运行时与零阻塞
 

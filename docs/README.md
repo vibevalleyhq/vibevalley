@@ -10,7 +10,6 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | [development.md](docs/development.md) | 教程：本机跑起来（原生应用、单独的服务端、命令行），检查和测试，改形状、规则和表，发版 |
 | [concepts.md](docs/concepts.md) | 概念：实际是什么，农场怎么画它们 |
 | [architecture.md](docs/architecture.md) | 架构：分层、核心状态、事件流、接口和存储。改 `crates/`、`apps/`、`packages/` 之前读 |
-| [architecture-topology.md](docs/architecture-topology.md) | 目标架构与部署拓扑：四平面解耦、单机合体与分布式拓扑、`L0`–`L3` 模块收敛边界、三类主体鉴权与迁移路径 |
 
 子系统（`subsystems/`，从架构的角度写一个子系统沉淀下来的样子，[怎么写](docs/subsystems/README.md)）：
 
@@ -62,13 +61,6 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | [06-desktop-architecture-and-topology.md](docs/design/06-desktop-architecture-and-topology.md) | 桌面架构、全页面清单与状态机拓扑：macOS 多载体宿主、角色与全路由清单、显式 FSM、响应式、快捷键与容灾 |
 | [07-engineering-config-and-assets.md](docs/design/07-engineering-config-and-assets.md) | 工程配置、跨平台接口与 Papertrails 资产管线：`nsh` Solid 适配、桌面桥接、素材同步管线与 6 档密级测试报告 |
 | [08-agent-ui-guide.md](docs/design/08-agent-ui-guide.md) | AI Agent UI 开发与审查指南：载体判别、样式与状态约束及提交前核对清单 |
-| [09-design-system-audit.md](docs/design/09-design-system-audit.md) | 跨载体设计系统横向差异审计：令牌错位、双源组件、手绘图形/手搓控件与静态检查缺口 |
-
-上游缺陷（`upstream/`，给依赖的上游项目的缺陷报告：现象、复现、根因位置、建议的修法和我们的绕法）：
-
-| 文档 | 讲什么 |
-|---|---|
-| [nsh-memory.md](docs/upstream/nsh-memory.md) | nsh 0.7.1 的内存问题：节点视图和回调让编辑器不释放、`canvas` 复制字体文件、正则重复编译、列出全部系统字体 |
 
 怎么写（`style/`）：
 

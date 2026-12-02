@@ -399,6 +399,10 @@ dev-mac:
 dev-server:
     cargo run -p vibevalley-server
 
+[group('tool')]
+shim-test:
+    swift test --package-path apps/shim
+
 # The analysis tools: diagnose, trace, map, deps, ssot, crap, dry, mutate, uml, arch-audit, changed.
 [group('tool')]
 xtask *args:

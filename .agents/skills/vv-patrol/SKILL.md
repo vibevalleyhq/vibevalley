@@ -7,6 +7,8 @@ description: 用确定性传感器驱动 VibeValley 的无人值守仓库巡检�
 
 开放式「随便逛并优化」会稳定退化为过早交卷或制造 AI Slop（[vv-governance](.agents/skills/vv-governance/SKILL.md) 六种病）。本 skill 把「找靶子」「改代码」「验真」「记账」「停机」固化为确定性闭环：候选靶子只能来自量化传感器或看板既有治理单，每轮严格只检验 **1 个最小假设**，指标实质改善且门禁全绿才单独提交并收紧棘轮，否则全量回滚。
 
+> **与 `vv-arch-loop` 的分工边界**：本 skill 专注**无人值守（`/goal`、`/schedule`）串行单假设爬山与台账记账**；若要做交互式、多 worker 并行切平面的大面积跨模块架构重构，改用 [vv-arch-loop](.agents/skills/vv-arch-loop/SKILL.md)。
+
 ## 传感器与门禁映射
 
 | 巡检维度 | 确定性传感器（选靶） | 门禁与棘轮（验真 + 焊死） |

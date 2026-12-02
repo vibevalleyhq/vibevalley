@@ -7,7 +7,8 @@ description: 用静态分析驱动 VibeValley 的大面积架构重构闭环（�
 
 不要靠肉眼翻目录猜哪里乱。重构的每一步都以确定性分析器的输出为唯一事实源：先量化健康指标与违例清单，再按平面切分无冲突写集，修复后立刻把新水位焊死成棘轮，防止下一个 agent 把旧病写回来。
 
-本 skill 与 [vv-governance](.agents/skills/vv-governance/SKILL.md) 及 [vv-patrol](.agents/skills/vv-patrol/SKILL.md) 配合使用：规矩与六种病的判据看 `vv-governance`，无人值守多轮爬山与台账记账用 `vv-patrol`，具体执行一轮跨模块架构重构闭环照下面 5 步。
+本 skill 与 [vv-governance](.agents/skills/vv-governance/SKILL.md) 及 [vv-patrol](.agents/skills/vv-patrol/SKILL.md) 配合使用：
+- **分工边界**：`vv-governance` 定义规矩与反模式判据；**`vv-arch-loop` 面向交互式/多 worker 的单轮跨模块大重构**（先切系统性平面与局部单点，并行分工修复后收紧棘轮）；**`vv-patrol` 面向无人值守定时/过夜巡检与单假设爬山**（串行取 1 个最小假设、Keep/Revert 记 TSV/Base 台账）。
 
 ## 第 1 步：诊断（Diagnose）
 
