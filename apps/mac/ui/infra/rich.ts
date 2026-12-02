@@ -1,12 +1,22 @@
 // Lazy accessor for the native Rust `vibevalley/rich` UI set registered by apps/mac.
 // Stock `nsh test` loads only `nsh/base`, where `nativeModule("vibevalley/rich")` throws
 // ReferenceError; catching once lets declarative TS wrappers fall back cleanly in tests.
-import { nativeModule } from "nsh";
+import { nativeModule, type JSX } from "nsh";
 
 import { setTranslator } from "@vibevalley/i18n";
 import type { DocBlock, WikiSegment } from "@vibevalley/protocol";
 
-import type { VvCoreModule, VvI18nModule, VvImageDiffMask, VvInlineSpan, VvPinyinModule, VvRichComponents, VvRichExportModule } from "./rich.gen";
+import type {
+  VvCoreModule,
+  VvI18nModule,
+  VvImageDiffMask,
+  VvInlineSpan,
+  VvPinyinModule,
+  VvRichComponents,
+  VvRichExportModule,
+  VvTimelineProps,
+  VvTrajectoryProps,
+} from "./rich.gen";
 
 export type * from "./rich.gen";
 
@@ -73,6 +83,16 @@ export function setCoreBridgeForTest(override: Partial<VvCoreBridge> | undefined
   return () => {
     testCoreBridge = prev;
   };
+}
+
+/** Returns the native Rust `VvTimeline` component when `vibevalley/rich` is available, else undefined (headless tests). */
+export function nativeTimelineComponent(): ((props: VvTimelineProps) => JSX.Element) | undefined {
+  return richNative()?.VvTimeline;
+}
+
+/** Returns the native Rust `VvTrajectory` component when `vibevalley/rich` is available, else undefined (headless tests). */
+export function nativeTrajectoryComponent(): ((props: VvTrajectoryProps) => JSX.Element) | undefined {
+  return richNative()?.VvTrajectory;
 }
 
 /** Routes `@vibevalley/i18n` through native Rust `VvI18n` when the host registers it. */

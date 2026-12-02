@@ -81,9 +81,15 @@ describe("protocol store resource tags & endpoint invalidation table", () => {
     expect(endpointReadTags("runtime.mcpServer.list", { host: "claude" }).map(resourceTagKey)).toEqual(["runtime-mcp", "runtime-mcp-servers:claude"]);
     expect(endpointWriteTags("runtime.mcp.install", { host: "claude" }).map(resourceTagKey)).toEqual(["runtimes", "runtime-mcp"]);
 
+    expect(endpointReadTags("issue.comment.list", { id: issueId("i1") }).map(resourceTagKey)).toEqual(["issues", "issue-comments:i1"]);
     expect(endpointReadTags("issue.timeline.get", { id: issueId("i1") }).map(resourceTagKey)).toEqual(["issues", "issue-timeline:i1"]);
     expect(endpointWriteTags("issue.comment.create", { id: issueId("i1"), text: "hi" }).map(resourceTagKey)).toEqual([
+      "issue-comments:i1",
       "issue-conversation:i1",
+      "issue-timeline:i1",
+    ]);
+    expect(endpointWriteTags("issue.comment.delete", { id: issueId("i1"), commentId: "c1" }).map(resourceTagKey)).toEqual([
+      "issue-comments:i1",
       "issue-timeline:i1",
     ]);
     expect(endpointWriteTags("issue.triage.confirm", { id: "t1" }).map(resourceTagKey)).toEqual(["issue-digest", "issue-triage", "issues"]);

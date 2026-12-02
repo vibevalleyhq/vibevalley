@@ -1,7 +1,8 @@
 import "../../../infra/polyfill";
 import { expect, test } from "nsh/test";
 
-import type { ActivityFoldEntry, ActivityFoldRow, ChatMessage, MessageId, Milestone, Run, SessionId } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, ActivityFoldRow, ChatMessage, IssueComment, MessageId, Milestone, Run, SessionId } from "@vibevalley/protocol";
+import { issueId } from "@vibevalley/protocol/schema";
 
 import { setCoreBridgeForTest } from "../../../infra/rich";
 import { arrangeActivity, mergeIssueActivity, remainingMessageAttachments } from "./activity";
@@ -54,15 +55,11 @@ test("mergeIssueActivity orders milestones and messages oldest-first and attache
   const runs: Run[] = [makeRun("r1", 200, 400), makeRun("r2", 500)];
 
   const merged = mergeIssueActivity(milestones, messages, runs);
-  expect(merged.map((x) => (x.kind === "milestone" ? `ms:${x.milestone.kind}:${x.milestone.run ?? ""}` : `msg:${x.message.id}`))).toEqual([
-    "ms:opened:",
-    "msg:m1",
-    "ms:started:r1",
-    "msg:m2",
-    "ms:reported:r1",
-    "msg:m3",
-    "ms:started:r2",
-  ]);
+  expect(
+    merged.map((x) =>
+      x.kind === "milestone" ? `ms:${x.milestone.kind}:${x.milestone.run ?? ""}` : x.kind === "message" ? `msg:${x.message.id}` : `cmt:${x.comment.id}`,
+    ),
+  ).toEqual(["ms:opened:", "msg:m1", "ms:started:r1", "msg:m2", "ms:reported:r1", "msg:m3", "ms:started:r2"]);
 
   // Deleted message is excluded.
   expect(merged.some((x) => x.kind === "message" && x.message.id === "m-deleted")).toBe(false);
@@ -94,7 +91,7 @@ test("mergeIssueActivity places opened before same-timestamp comments and assign
   ];
 
   const merged = mergeIssueActivity(milestones, messages, []);
-  expect(merged.map((x) => (x.kind === "milestone" ? x.milestone.kind : x.message.id))).toEqual([
+  expect(merged.map((x) => (x.kind === "milestone" ? x.milestone.kind : x.kind === "message" ? x.message.id : x.comment.id))).toEqual([
     "opened",
     "m1",
     "m2",
@@ -182,4 +179,38 @@ test("arrangeActivity delegates milestone folding to Rust VvCore bridge and fall
   } finally {
     restore();
   }
+});
+
+test("mergeIssueActivity merges standalone issue comments, deduplicates Phase 1 dual-written messages, and filters comments", () => {
+  const standalone: IssueComment[] = [
+    {
+      id: "c1",
+      issueId: issueId("i1"),
+      author: { kind: "user", id: "user" },
+      body: "Ship it",
+      attachments: [],
+      sendKey: "sk-1",
+      createdAt: 2_000,
+    },
+    {
+      id: "c2",
+      issueId: issueId("i1"),
+      author: { kind: "agent", id: "coder" },
+      body: "On it",
+      attachments: [],
+      createdAt: 3_000,
+    },
+  ];
+  const legacy: ChatMessage[] = [
+    makeMessage({ id: "m-dup-key", at: 2_005, number: 1, text: "Ship it", sendKey: "sk-1" }),
+    makeMessage({ id: "m-dup-body", at: 3_200, number: 2, text: "On it", actor: { kind: "agent", id: "coder", role: "worker" } }),
+    makeMessage({ id: "m-historical", at: 1_500, number: 3, text: "Older thread comment" }),
+  ];
+
+  const items = mergeIssueActivity([{ kind: "opened", at: 1_000, text: "Opened" }], legacy, [], standalone);
+  expect(items.map((item) => item.key)).toEqual(["ms:1000:opened::0", "msg:m-historical", "cmt:c1", "cmt:c2"]);
+
+  const commentsOnly = arrangeActivity(items, { filter: "comments", expanded: new Set() });
+  const renderedKeys = commentsOnly.flatMap((row) => (row.kind === "item" ? [row.key] : []));
+  expect(renderedKeys).toEqual(["msg:m-historical", "cmt:c1", "cmt:c2"]);
 });

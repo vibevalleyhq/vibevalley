@@ -1,4 +1,4 @@
-import type { ActivityFoldEntry, Attachment, ChatMessage, Milestone, Run } from "@vibevalley/protocol";
+import type { ActivityFoldEntry, Attachment, ChatMessage, IssueComment, Milestone, Run } from "@vibevalley/protocol";
 
 import { extractInlineAttachmentIds } from "../../../design/Markdown";
 import { dayKeyOf } from "../../../infra/base/format";
@@ -20,6 +20,12 @@ export type ActivityItem =
       readonly key: string;
       readonly at: number;
       readonly message: ChatMessage;
+    }
+  | {
+      readonly kind: "comment";
+      readonly key: string;
+      readonly at: number;
+      readonly comment: IssueComment;
     };
 
 interface RankedEntry {
@@ -44,13 +50,32 @@ function compareKeys(keys: readonly (readonly [number, number])[]): number {
   return 0;
 }
 
+function isDuplicateOfStandaloneComment(message: ChatMessage, comments: readonly IssueComment[]): boolean {
+  const msgText = message.text.trim();
+  const msgKind = message.actor?.kind === "agent" ? "agent" : "user";
+  for (const comment of comments) {
+    if (comment.sendKey !== undefined && message.sendKey !== undefined && comment.sendKey === message.sendKey) {
+      return true;
+    }
+    if (comment.body.trim() === msgText && comment.author.kind === msgKind && Math.abs(comment.createdAt - message.at) <= 5_000) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Merges issue milestones, discussion messages, and run metadata into a single
- * chronological oldest-first activity stream. For each run, expandable per-run
- * steps attach once to its latest milestone (the outcome milestone when finished,
- * or the started milestone while in progress).
+ * Merges issue milestones, standalone issue comments (`issue.comment.list`), legacy discussion
+ * messages (deduplicated against standalone comments), and run metadata into a single chronological
+ * oldest-first activity stream. For each run, expandable per-run steps attach once to its latest
+ * milestone (the outcome milestone when finished, or the started milestone while in progress).
  */
-export function mergeIssueActivity(milestones: readonly Milestone[], messages: readonly ChatMessage[], runs: readonly Run[] = []): readonly ActivityItem[] {
+export function mergeIssueActivity(
+  milestones: readonly Milestone[],
+  messages: readonly ChatMessage[],
+  runs: readonly Run[] = [],
+  comments: readonly IssueComment[] = [],
+): readonly ActivityItem[] {
   const runById = new Map(runs.map((r) => [r.id, r]));
 
   const sortedMilestones = milestones
@@ -100,8 +125,30 @@ export function mergeIssueActivity(milestones: readonly Milestone[], messages: r
     });
   });
 
+  const sortedComments = comments
+    .map((comment, index) => ({ comment, index }))
+    .toSorted((a, b) =>
+      compareKeys([
+        [a.comment.createdAt, b.comment.createdAt],
+        [a.index, b.index],
+      ]),
+    );
+
+  sortedComments.forEach(({ comment }, idx) => {
+    ranked.push({
+      item: {
+        kind: "comment",
+        key: `cmt:${comment.id}`,
+        at: comment.createdAt,
+        comment,
+      },
+      rank: 1,
+      index: idx,
+    });
+  });
+
   const visibleMessages = messages
-    .filter((m) => m.deleted === undefined)
+    .filter((m) => m.deleted === undefined && !isDuplicateOfStandaloneComment(m, comments))
     .map((message, index) => ({ message, index }))
     .toSorted((a, b) =>
       compareKeys([
@@ -120,7 +167,7 @@ export function mergeIssueActivity(milestones: readonly Milestone[], messages: r
         message,
       },
       rank: 1,
-      index: idx,
+      index: sortedComments.length + idx,
     });
   });
 
@@ -141,7 +188,7 @@ export type ActivityRow =
   | { readonly kind: "fold"; readonly key: string; readonly items: readonly ActivityItem[] };
 
 function toFoldEntry(item: ActivityItem): ActivityFoldEntry {
-  if (item.kind === "message") {
+  if (item.kind === "message" || item.kind === "comment") {
     return {
       key: item.key,
       at: item.at,
@@ -198,7 +245,7 @@ export function arrangeActivity(
     return rows;
   }
 
-  const shown = commentsOnly ? items.filter((i) => i.kind === "message") : items;
+  const shown = commentsOnly ? items.filter((i) => i.kind === "message" || i.kind === "comment") : items;
   const rows: ActivityRow[] = [];
   let day = "";
   for (const it of shown) {

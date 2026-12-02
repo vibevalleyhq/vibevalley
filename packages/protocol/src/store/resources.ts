@@ -33,6 +33,7 @@ export type ResourceTag =
   | { readonly kind: "issue-diffs" }
   | { readonly kind: "issue-diff"; readonly id: string }
   | { readonly kind: "issue-conversation"; readonly id: string }
+  | { readonly kind: "issue-comments"; readonly id: string }
   | { readonly kind: "issue-timeline"; readonly id: string }
   | { readonly kind: "issue-runs"; readonly id: string }
   | { readonly kind: "issue-github"; readonly id: string }
@@ -86,6 +87,7 @@ export const resourceTag = {
   issueDiffs: (): ResourceTag => ({ kind: "issue-diffs" }),
   issueDiff: (id: string): ResourceTag => ({ kind: "issue-diff", id }),
   issueConversation: (id: string): ResourceTag => ({ kind: "issue-conversation", id }),
+  issueComments: (id: string): ResourceTag => ({ kind: "issue-comments", id }),
   issueTimeline: (id: string): ResourceTag => ({ kind: "issue-timeline", id }),
   issueRuns: (id: string): ResourceTag => ({ kind: "issue-runs", id }),
   issueGithub: (id: string): ResourceTag => ({ kind: "issue-github", id }),
@@ -131,6 +133,7 @@ export function resourceTagKey(tag: ResourceTag): string {
     case "session-approvals":
     case "issue-diff":
     case "issue-conversation":
+    case "issue-comments":
     case "issue-timeline":
     case "issue-runs":
     case "issue-github":
@@ -247,6 +250,7 @@ const READ_TAGS: ReadTagTable = {
   "issue.history.list": () => [resourceTag.issues(), resourceTag.issueHistory()],
   "issue.diff.get": (input) => [resourceTag.issues(), resourceTag.issueDiffs(), resourceTag.issueDiff(input.id)],
   "issue.conversation.get": (input) => [resourceTag.issues(), resourceTag.issueConversation(input.id)],
+  "issue.comment.list": (input) => [resourceTag.issues(), resourceTag.issueComments(input.id)],
   "issue.timeline.get": (input) => [resourceTag.issues(), resourceTag.issueTimeline(input.id)],
   "issue.run.list": (input) => [resourceTag.issues(), resourceTag.issueRuns(input.id)],
   "issue.github.list": (input) => [resourceTag.issues(), resourceTag.issueGithub(input.id)],
@@ -332,7 +336,8 @@ const WRITE_TAGS: WriteTagTable = {
     resourceTag.issueTriage(),
     resourceTag.issueTimeline(input.id),
   ],
-  "issue.comment.create": (input) => [resourceTag.issueConversation(input.id), resourceTag.issueTimeline(input.id)],
+  "issue.comment.create": (input) => [resourceTag.issueComments(input.id), resourceTag.issueConversation(input.id), resourceTag.issueTimeline(input.id)],
+  "issue.comment.delete": (input) => [resourceTag.issueComments(input.id), resourceTag.issueTimeline(input.id)],
   "issue.triage.suggest": () => [resourceTag.issueDigest(), resourceTag.issueTriage()],
   "issue.triage.confirm": () => [resourceTag.issueDigest(), resourceTag.issueTriage(), resourceTag.issues()],
   "issue.triage.dismiss": () => [resourceTag.issueDigest(), resourceTag.issueTriage()],
