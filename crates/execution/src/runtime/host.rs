@@ -1,4 +1,3 @@
-use std::any::Any;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
@@ -7,7 +6,7 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 use vibevalley_core::{LiveSessionOverlay, LiveSessionSnapshot, OutboxSessionReported, SliceMask};
 use vibevalley_kit::task::TaskGroup;
-use vibevalley_protocol::{ApiError, LastRun, LiveEvent, Millis, Outcome, Phase, Run, Session, SessionEvent, SessionSubagents, SessionTelemetry, Spent};
+use vibevalley_protocol::{ApiError, Issue, LastRun, LiveEvent, Millis, Outcome, Phase, Run, Session, SessionEvent, SessionSubagents, SessionTelemetry, Spent};
 
 use crate::store_types::{MailboxEntry, MailboxSource, SessionConfig, SessionExtra};
 
@@ -19,11 +18,17 @@ pub trait SessionsSliceSubscription: Send {
     fn changed<'a>(&'a mut self) -> RuntimeBoxFuture<'a, bool>;
 }
 
+/// Typed transactional port exposed to [`AtomicTxHook`] inside a [`RuntimeHost`] DB transaction.
+pub trait SessionTx: Send + Sync {
+    fn get_issue<'a>(&'a self, id: &'a str) -> RuntimeBoxFuture<'a, Result<Option<Issue>, String>>;
+    fn put_issue<'a>(&'a self, issue: &'a Issue) -> RuntimeBoxFuture<'a, Result<(), String>>;
+}
+
 /// Optional caller-supplied write hook executed atomically inside a
 /// [`super::session::SessionEngine`] DB transaction (e.g., `issue::Board` folding an
 /// `IssueChange` in the same commit as a session phase transition).
 pub trait AtomicTxHook: Send {
-    fn apply<'a>(self: Box<Self>, tx: &'a (dyn Any + Send + Sync), at: Millis) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>>;
+    fn apply<'a>(self: Box<Self>, tx: &'a dyn SessionTx, at: Millis) -> RuntimeBoxFuture<'a, std::result::Result<SliceMask, String>>;
 }
 
 /// Parameters for atomically committing a finished session turn and enqueuing `SessionReported`.

@@ -10,7 +10,7 @@ mod service;
 pub mod session;
 mod types;
 
-pub use host::{AtomicTxHook, FinishTurnCommit, RuntimeBoxFuture, RuntimeHost, SessionsSliceSubscription};
+pub use host::{AtomicTxHook, FinishTurnCommit, RuntimeBoxFuture, RuntimeHost, SessionTx, SessionsSliceSubscription};
 pub use service::{Runtime, reopen_sessions_async};
 pub use session::{
     ANSWER_ONLY, ActiveRunSnapshot, AgentProfileInfo, DraftEnd, Drive, HelperPlace, Hire, Journal, MailboxEntry, MailboxSource, MailboxStatus, News,
