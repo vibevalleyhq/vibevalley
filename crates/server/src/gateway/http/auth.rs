@@ -9,9 +9,9 @@ use vibevalley_kit::net::gateway::remote as kit_remote;
 use vibevalley_kit::web::extract::{FromRequestParts, Query};
 use vibevalley_kit::web::http::request::Parts;
 use vibevalley_kit::web::http::{HeaderMap, Uri};
-use vibevalley_protocol::{ApiError, BizCode, Caller, Envelope, SCOPE_REMOTE_MACHINE};
+use vibevalley_protocol::{ApiError, BizCode, Caller, Envelope};
 
-use crate::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, RemoteDeviceIdentity};
+use crate::gateway::api::{CallerContext, CallerPrincipal, ClientIdentity, ClientKind, GatewayAction, RemoteDeviceIdentity, authorize_api, principal_context};
 
 use super::shared::{HttpEnvelope, HttpError, HttpState};
 
@@ -175,9 +175,7 @@ fn traced_error_envelope(err: ApiError) -> HttpEnvelope {
 
 async fn authenticate_client_parts(state: &HttpState, parts: &Parts, allow_signed_query: bool) -> Result<CallerContext, ApiError> {
     let ctx = authenticate_parts(state, parts, allow_signed_query).await?;
-    if !ctx.has_remote_client_scope() {
-        return Err(ApiError::new(BizCode::Forbidden, "forbidden"));
-    }
+    authorize_api(&ctx, &GatewayAction::ClientScope)?;
     Ok(ctx)
 }
 
@@ -263,12 +261,11 @@ impl FromRequestParts<HttpState> for MachineAuth {
             .ok_or_else(|| HttpError::new(BizCode::Unauthorized, vibevalley_i18n::t("server.remote.unauthorized", &[])))?;
 
         let identity = auth.verify_bearer_async(token.to_string()).await?;
-        if identity.scope != SCOPE_REMOTE_MACHINE {
-            return Err(HttpError::new(
-                BizCode::Forbidden,
-                format!("machine WebSocket requires `{SCOPE_REMOTE_MACHINE}` scope"),
-            ));
-        }
+        let ctx = principal_context(&CallerPrincipal::RemoteDevice {
+            device_id: identity.device_id.clone(),
+            scope: identity.scope.clone(),
+        });
+        authorize_api(&ctx, &GatewayAction::MachineScope)?;
 
         Ok(Self(identity))
     }

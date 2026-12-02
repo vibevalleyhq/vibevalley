@@ -14,14 +14,16 @@ use vibevalley_kit::net::gateway::remote::{
 use vibevalley_kit::sync::Mutex;
 use vibevalley_protocol::{
     ApiError, BizCode, Caller, Millis, RemoteDeviceRevokeRequest, RemoteDeviceRotateResult, RemoteDeviceSummary, RemoteEnableRequest, RemoteMediaSignRequest,
-    RemoteMediaSignResult, RemotePairCode, RemotePairExchangeRequest, RemotePairExchangeResult, RemotePlatform, RemoteStatus, RemoteWhoami,
-    SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE,
+    RemoteMediaSignResult, RemotePairCode, RemotePairExchangeRequest, RemotePairExchangeResult, RemoteStatus, RemoteWhoami,
 };
 
 use super::lan;
 use super::tailscale::{self, TailscaleInfo};
 use crate::context::Context;
-use crate::gateway::api::{BoxFuture, CallerPrincipal, RemoteAccessConfig, RemoteAuth, RemoteConfigStore, RemoteDeviceIdentity, Server};
+use crate::gateway::api::{
+    BoxFuture, CallerPrincipal, GatewayAction, RemoteAccessConfig, RemoteAuth, RemoteConfigStore, RemoteDeviceIdentity, RemoteScope, Server, authorize_api,
+    principal_context,
+};
 use crate::gateway::http::{Listener, is_allowed_remote_ip_with_lan, is_remote_allow_all, is_remote_allow_lan, serve_remote_with_lan};
 
 pub(super) const TOKEN_PREFIX: &str = "vv_dev_";
@@ -55,36 +57,6 @@ pub fn default_remote_port() -> u16 {
     vibevalley_protocol::home::default_port().saturating_add(100)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RemoteScope {
-    Client,
-    Machine,
-}
-
-impl RemoteScope {
-    fn parse(raw: &str) -> Option<Self> {
-        match raw {
-            SCOPE_REMOTE_CLIENT => Some(Self::Client),
-            SCOPE_REMOTE_MACHINE => Some(Self::Machine),
-            _ => None,
-        }
-    }
-
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Client => SCOPE_REMOTE_CLIENT,
-            Self::Machine => SCOPE_REMOTE_MACHINE,
-        }
-    }
-
-    fn for_platform(platform: RemotePlatform) -> Self {
-        match platform {
-            RemotePlatform::Machine | RemotePlatform::Sandbox => Self::Machine,
-            RemotePlatform::Ios | RemotePlatform::Android | RemotePlatform::Cli | RemotePlatform::Other => Self::Client,
-        }
-    }
-}
-
 fn normalize_scope(scope: Option<&str>) -> Result<Option<RemoteScope>, ApiError> {
     match scope.trimmed_non_empty() {
         Some(s) => RemoteScope::parse(s)
@@ -95,7 +67,7 @@ fn normalize_scope(scope: Option<&str>) -> Result<Option<RemoteScope>, ApiError>
 }
 
 #[cfg(test)]
-pub(super) fn default_scope_for_platform(platform: RemotePlatform) -> &'static str {
+pub(super) fn default_scope_for_platform(platform: vibevalley_protocol::RemotePlatform) -> &'static str {
     RemoteScope::for_platform(platform).as_str()
 }
 
@@ -507,17 +479,14 @@ impl Remote {
             PairingError::ExpiredCode => ApiError::new(BizCode::AuthRefused, t("server.remote.expiredCode", &[])),
         })?;
 
-        let effective_scope = match (entry_scope, requested_scope) {
-            (Some(bound), Some(requested)) if bound != requested => {
-                return Err(ApiError::new(
-                    BizCode::Forbidden,
-                    format!("requested scope {:?} is not allowed for this pairing code", requested.as_str()),
-                ));
-            }
-            (Some(bound), _) => bound,
-            (None, Some(requested)) => requested,
-            (None, None) => RemoteScope::for_platform(req.platform),
-        };
+        authorize_api(
+            &principal_context(&CallerPrincipal::RemotePairing),
+            &GatewayAction::PairDevice {
+                bound: entry_scope,
+                requested: requested_scope,
+            },
+        )?;
+        let effective_scope = entry_scope.or(requested_scope).unwrap_or_else(|| RemoteScope::for_platform(req.platform));
 
         let trimmed_name = req.device_name.trim();
         let name: String = if trimmed_name.is_empty() {
@@ -565,8 +534,10 @@ impl Remote {
 
     /// Silently rotates the calling paired device's Bearer token and extends its expiration window.
     pub async fn rotate_device_token_async(&self, principal: &CallerPrincipal) -> Result<RemoteDeviceRotateResult, ApiError> {
-        let CallerPrincipal::RemoteDevice { device_id, .. } = principal else {
-            return Err(ApiError::new(BizCode::Forbidden, "device token rotation requires a paired remote device"));
+        authorize_api(&principal_context(principal), &GatewayAction::RotateDeviceToken)?;
+        let device_id = match principal {
+            CallerPrincipal::RemoteDevice { device_id, .. } => device_id.as_str(),
+            _ => "",
         };
         if device_id.is_empty() {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
@@ -588,12 +559,10 @@ impl Remote {
         if !is_signable_media_path(path) {
             return Err(ApiError::new(BizCode::InvalidInput, "path is not a signable media or attachment route"));
         }
+        authorize_api(&principal_context(principal), &GatewayAction::SignMedia)?;
         let did = match principal {
-            CallerPrincipal::RemoteDevice { device_id, scope } if !device_id.is_empty() && RemoteScope::parse(scope) == Some(RemoteScope::Client) => {
-                device_id.as_str()
-            }
-            CallerPrincipal::LocalOwner => "local",
-            _ => return Err(ApiError::new(BizCode::Forbidden, "caller cannot sign media URLs")),
+            CallerPrincipal::RemoteDevice { device_id, .. } => device_id.as_str(),
+            _ => "local",
         };
         let expires_at = self.ctx.now().saturating_add(MEDIA_URL_TTL_MS);
         let sig = hmac_sha256_hex(&self.media_signing_key, &format!("{did}\n{path}\n{expires_at}"));
@@ -642,12 +611,17 @@ impl Remote {
         if is_device_expired(&device, now) {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
         }
-        let parsed_scope = RemoteScope::parse(&device.scope);
         if let Some(expected) = required_scope {
-            if parsed_scope != Some(expected) {
-                return Err(ApiError::new(BizCode::Forbidden, "signed media URL requires client scope"));
-            }
-        } else if parsed_scope.is_none() {
+            let action = match expected {
+                RemoteScope::Client => GatewayAction::ClientScope,
+                RemoteScope::Machine => GatewayAction::MachineScope,
+            };
+            let ctx = principal_context(&CallerPrincipal::RemoteDevice {
+                device_id: device.id.clone(),
+                scope: device.scope.clone(),
+            });
+            authorize_api(&ctx, &action)?;
+        } else if RemoteScope::parse(&device.scope).is_none() {
             return Err(ApiError::new(BizCode::Unauthorized, t("server.remote.unauthorized", &[])));
         }
         Ok(RemoteDeviceIdentity {

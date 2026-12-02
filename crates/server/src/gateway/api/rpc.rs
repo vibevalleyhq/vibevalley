@@ -8,10 +8,11 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tracing::Instrument as _;
 use vibevalley_kit::web::{BoxFuture, Middleware, Next, Pipeline};
-use vibevalley_protocol::{ApiError, BizCode, Caller, Endpoint, EndpointId, Envelope, NativeEndpointId, Op, native_ops};
+use vibevalley_protocol::{ApiError, BizCode, Endpoint, EndpointId, Envelope, NativeEndpointId, Op, native_ops};
 
 use super::dispatch::GatewayMeta;
-use crate::context::api::{CallerContext, CallerPrincipal, NativeEndpointInput, refusal};
+use super::policy::{GatewayAction, authorize_envelope};
+use crate::context::api::{CallerContext, NativeEndpointInput, refusal};
 
 /// Resolved target endpoint attached by [`AuthorizeCan`] before invoking the terminal handler.
 #[derive(Debug, Clone, Copy)]
@@ -175,51 +176,8 @@ where
         .await
 }
 
-/// Enforces remote device `scope` for `Caller::Remote` requests (fail-closed).
-///
-/// - `RemotePairing` (unauthenticated pairing handshake) may call only `remote.pair.exchange`.
-/// - `SCOPE_REMOTE_MACHINE` (`"remote:runtime"`) may call only `remote.whoami`, `remote.device.rotate`,
-///   and `server.health.get` (in addition to `/api/v1/machine/ws` gated separately by `MachineAuth`).
-/// - `SCOPE_REMOTE_CLIENT` (`"remote:default"`) may call any endpoint whose `can` includes `Caller::Remote`.
-/// - Any empty, unknown, or mismatched principal/scope is rejected with `403 Forbidden`.
-pub(crate) fn check_remote_scope(ctx: &CallerContext, op: &str) -> Option<Envelope> {
-    if ctx.caller != Caller::Remote {
-        return None;
-    }
-    match &ctx.principal {
-        CallerPrincipal::RemotePairing => {
-            if op == "remote.pair.exchange" {
-                None
-            } else {
-                Some(refusal(BizCode::Forbidden, format!("{op} requires an authenticated remote device")))
-            }
-        }
-        CallerPrincipal::RemoteDevice { scope, .. } if scope == vibevalley_protocol::SCOPE_REMOTE_MACHINE => {
-            if matches!(op, "remote.whoami" | "remote.device.rotate" | "server.health.get") {
-                None
-            } else {
-                Some(refusal(BizCode::Forbidden, format!("remote scope `{scope}` does not permit {op}")))
-            }
-        }
-        CallerPrincipal::RemoteDevice { scope, .. } if scope == vibevalley_protocol::SCOPE_REMOTE_CLIENT => None,
-        CallerPrincipal::RemoteDevice { scope, .. } => Some(refusal(BizCode::Forbidden, format!("unknown remote scope `{scope}` for {op}"))),
-        CallerPrincipal::LocalOwner | CallerPrincipal::LocalAnonymous | CallerPrincipal::Connector { .. } => {
-            Some(refusal(BizCode::Forbidden, format!("invalid remote principal for {op}")))
-        }
-    }
-}
-
 pub(crate) fn check_can(ctx: &CallerContext, op: &str, spec: &Endpoint) -> Option<Envelope> {
-    if matches!(ctx.principal, CallerPrincipal::LocalAnonymous) {
-        if op == "server.health.get" {
-            return None;
-        }
-        return Some(refusal(BizCode::Forbidden, format!("{op} requires a local authentication token")));
-    }
-    if ctx.caller != Caller::User && !spec.can.contains(&ctx.caller) {
-        return Some(refusal(BizCode::Forbidden, format!("{op} is not for the {:?}", ctx.caller)));
-    }
-    check_remote_scope(ctx, op)
+    authorize_envelope(ctx, &GatewayAction::InvokeEndpoint { op, can: spec.can })
 }
 
 pub(crate) fn normalize_payload(spec: &Endpoint, payload: Value) -> Value {
@@ -385,7 +343,7 @@ mod tests {
     use vibevalley_protocol::{Caller, EndpointId, SCOPE_REMOTE_CLIENT, SCOPE_REMOTE_MACHINE, ops};
 
     use super::*;
-    use crate::context::api::GatewayPorts;
+    use crate::context::api::{CallerPrincipal, GatewayPorts};
     use crate::log::InvokeObserver;
 
     fn remote_ctx(principal: CallerPrincipal) -> CallerContext {

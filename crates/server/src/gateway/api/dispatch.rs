@@ -218,11 +218,8 @@ where
         return Err(refusal(BizCode::RouteNotFound, format!("no subscription {name}")));
     };
     let spec = sub_id.spec();
-    if ctx.caller != Caller::User && !spec.can.contains(&ctx.caller) {
-        return Err(refusal(BizCode::Forbidden, format!("{name} is not for the {:?}", ctx.caller)));
-    }
-    if !ctx.has_remote_client_scope() {
-        return Err(refusal(BizCode::Forbidden, format!("remote scope does not permit subscription {name}")));
+    if let Some(denied) = super::policy::authorize_envelope(ctx, &super::policy::GatewayAction::Subscribe { name, can: spec.can }) {
+        return Err(denied);
     }
     let p = if payload.is_null() { Value::Object(Default::default()) } else { payload };
     let domain_sub = decode_subscription(sub_id, p).map_err(|e| Envelope::failure(&e))?;
