@@ -49,6 +49,26 @@ impl AcceptanceEditError {
     }
 }
 
+impl std::fmt::Display for AcceptanceEditError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message())
+    }
+}
+
+impl std::error::Error for AcceptanceEditError {}
+
+impl vibevalley_kit::core::fault::Reportable for AcceptanceEditError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        vibevalley_kit::core::fault::ErrorClass::Conflict
+    }
+}
+
+impl From<AcceptanceEditError> for vibevalley_protocol::ApiError {
+    fn from(err: AcceptanceEditError) -> Self {
+        Self::new(vibevalley_protocol::BizCode::Refused, err.message())
+    }
+}
+
 fn col(id: &str, key: &str, kind: BaseColumnKind, width: u32) -> BaseColumn {
     BaseColumn {
         id: id.to_owned(),

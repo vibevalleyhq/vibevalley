@@ -31,6 +31,21 @@ fn storage(_: impl std::fmt::Display) -> ApiError {
     refused("inputStorage")
 }
 
+trait MediaStorageResultExt<T> {
+    fn or_storage(self) -> Result<T, ApiError>;
+    fn or_media_refused(self, key: &str) -> Result<T, ApiError>;
+}
+
+impl<T, E: std::fmt::Display> MediaStorageResultExt<T> for Result<T, E> {
+    fn or_storage(self) -> Result<T, ApiError> {
+        self.map_err(storage)
+    }
+
+    fn or_media_refused(self, key: &str) -> Result<T, ApiError> {
+        self.map_err(|_| refused(key))
+    }
+}
+
 struct Inner {
     uploading: HashSet<String>,
 }
@@ -114,7 +129,7 @@ impl MediaInputStorage {
     }
 
     async fn find_read(&self, inner: &Inner, id: &str) -> Result<Option<MediaInput>, ApiError> {
-        let mut record = self.ctx.service.storage.find_media_input(id).await.map_err(storage)?;
+        let mut record = self.ctx.service.storage.find_media_input(id).await.or_storage()?;
         if let Some(r) = &mut record {
             r.can_delete &= !inner.uploading.contains(id);
         }
@@ -126,7 +141,7 @@ impl MediaInputStorage {
     }
 
     async fn find_write(&self, inner: &Inner, id: &str) -> Result<Option<MediaInput>, ApiError> {
-        let mut record = self.ctx.service.storage.find_media_input_write(id).await.map_err(storage)?;
+        let mut record = self.ctx.service.storage.find_media_input_write(id).await.or_storage()?;
         if let Some(r) = &mut record {
             r.can_delete &= !inner.uploading.contains(id);
         }
@@ -144,7 +159,7 @@ impl MediaInputStorage {
 
     pub async fn list_async(&self) -> Result<Vec<MediaInput>, ApiError> {
         let uploading = self.inner.lock().await.uploading.clone();
-        let mut rows = self.ctx.service.storage.list_media_inputs().await.map_err(storage)?;
+        let mut rows = self.ctx.service.storage.list_media_inputs().await.or_storage()?;
         for r in &mut rows {
             r.can_delete &= !uploading.contains(&r.id);
         }
@@ -162,7 +177,7 @@ impl MediaInputStorage {
             .storage
             .reserve_media_input(&id, r, time, time + LIFETIME, QUOTA_ENTRIES, QUOTA_BYTES)
             .await
-            .map_err(storage)?
+            .or_storage()?
             .ok_or_else(|| refused("inputQuota"))
     }
 
@@ -170,12 +185,12 @@ impl MediaInputStorage {
         if !r.can_delete {
             return Err(refused("inputBusy"));
         }
-        let marked = self.ctx.service.storage.mark_media_input_deleting_if_unpinned(&r.id).await.map_err(storage)?;
+        let marked = self.ctx.service.storage.mark_media_input_deleting_if_unpinned(&r.id).await.or_storage()?;
         if !marked {
             return Err(refused("inputBusy"));
         }
         remove_dir_async(self.staging.join(&r.id)).await?;
-        self.ctx.service.storage.delete_media_input(&r.id).await.map_err(storage)?;
+        self.ctx.service.storage.delete_media_input(&r.id).await.or_storage()?;
         Ok(())
     }
 
@@ -202,7 +217,7 @@ impl MediaInputStorage {
 
     pub async fn sweep_async(&self) -> Result<(), ApiError> {
         let inner = self.inner.lock().await;
-        let ids = self.ctx.service.storage.list_sweepable_media_input_ids(self.ctx.now()).await.map_err(storage)?;
+        let ids = self.ctx.service.storage.list_sweepable_media_input_ids(self.ctx.now()).await.or_storage()?;
         for id in ids {
             let r = self.found_write(&inner, &id).await?;
             if r.can_delete
@@ -217,8 +232,8 @@ impl MediaInputStorage {
     async fn restore_async(&self) -> Result<(), ApiError> {
         let _inner = self.inner.lock().await;
         remove_dir_async(self.staging.clone()).await?;
-        self.ctx.service.storage.fail_uploading_media_inputs().await.map_err(storage)?;
-        let rows = self.ctx.service.storage.list_media_inputs_write().await.map_err(storage)?;
+        self.ctx.service.storage.fail_uploading_media_inputs().await.or_storage()?;
+        let rows = self.ctx.service.storage.list_media_inputs_write().await.or_storage()?;
         for r in rows {
             if r.phase == MediaInputPhase::Ready {
                 let exists = match r.hash.as_ref() {
@@ -231,7 +246,7 @@ impl MediaInputStorage {
                         .storage
                         .set_media_input_phase(&r.id, MediaInputPhase::Failed)
                         .await
-                        .map_err(storage)?;
+                        .or_storage()?;
                 }
             }
         }
@@ -255,7 +270,7 @@ impl MediaInputStorage {
                 .storage
                 .set_media_input_phase(id, MediaInputPhase::Uploading)
                 .await
-                .map_err(storage)?;
+                .or_storage()?;
             inner.uploading.insert(id.to_owned());
             r
         };
@@ -265,12 +280,7 @@ impl MediaInputStorage {
         let mut inner = self.inner.lock().await;
         inner.uploading.remove(id);
         if result.is_err() {
-            self.ctx
-                .service
-                .storage
-                .set_media_input_phase(id, MediaInputPhase::Failed)
-                .await
-                .map_err(storage)?;
+            self.ctx.service.storage.set_media_input_phase(id, MediaInputPhase::Failed).await.or_storage()?;
         }
         result?;
         if let Err(error) = cleanup {
@@ -292,7 +302,7 @@ impl MediaInputStorage {
         }
         {
             let _inner = self.inner.lock().await;
-            self.ctx.service.storage.set_media_input_hash(&r.id, &hash).await.map_err(storage)?;
+            self.ctx.service.storage.set_media_input_hash(&r.id, &hash).await.or_storage()?;
         }
         self.attachment.keep_staged_async(path, hash, r.size, r.name.clone(), r.mime.clone()).await?;
         {
@@ -302,13 +312,13 @@ impl MediaInputStorage {
                 .storage
                 .mark_media_input_ready(&r.id, self.ctx.now() + LIFETIME)
                 .await
-                .map_err(storage)?;
+                .or_storage()?;
         }
         Ok(())
     }
 
     pub async fn adopt_async(&self, id: &str) -> Result<MediaInput, ApiError> {
-        let files = self.attachment.of_async(&[id.to_owned()]).await.map_err(|_| refused("inputInvalid"))?;
+        let files = self.attachment.of_async(&[id.to_owned()]).await.or_media_refused("inputInvalid")?;
         let file = &files[0];
         let kind = match file.r#type.split('/').next() {
             Some("image") => MediaInputKind::Image,
@@ -324,8 +334,8 @@ impl MediaInputStorage {
                 size: file.size,
             })
             .await?;
-        let source_path = self.attachment.materialize_local_async(id).await.map_err(|_| refused("inputInvalid"))?;
-        let opened = tokio::fs::File::open(&source_path).await.map_err(storage)?.into_std().await;
+        let source_path = self.attachment.materialize_local_async(id).await.or_media_refused("inputInvalid")?;
+        let opened = tokio::fs::File::open(&source_path).await.or_storage()?.into_std().await;
         self.upload_async(&r.id, Box::new(opened)).await
     }
 
@@ -333,11 +343,11 @@ impl MediaInputStorage {
         if !path.is_absolute() {
             return Err(refused("inputInvalid"));
         }
-        if !tokio::fs::metadata(&path).await.map_err(storage)?.is_file() {
+        if !tokio::fs::metadata(&path).await.or_storage()?.is_file() {
             return Err(refused("inputInvalid"));
         }
-        let file = tokio::fs::File::open(&path).await.map_err(storage)?;
-        let metadata = file.metadata().await.map_err(storage)?;
+        let file = tokio::fs::File::open(&path).await.or_storage()?;
+        let metadata = file.metadata().await.or_storage()?;
         if !metadata.is_file() {
             return Err(refused("inputInvalid"));
         }
@@ -354,7 +364,7 @@ impl MediaInputStorage {
             return Err(refused("inputMissing"));
         }
         let hash = r.hash.clone().ok_or_else(|| refused("inputMissing"))?;
-        let path = self.attachment.materialize_local_async(&hash).await.map_err(|_| refused("inputMissing"))?;
+        let path = self.attachment.materialize_local_async(&hash).await.or_media_refused("inputMissing")?;
         verify_content_async(&path, r.size as u64, &hash).await?;
         Ok(AttachmentFile {
             path: path.to_string_lossy().into_owned(),
@@ -375,7 +385,7 @@ impl MediaInputStorage {
                 .storage
                 .find_media_input_in_tx(tx, id)
                 .await
-                .map_err(storage)?
+                .or_storage()?
                 .ok_or_else(|| refused("inputMissing"))?;
             let has_file = match r.hash.as_ref() {
                 Some(h) => self.attachment.exists_blob_async(h).await,
@@ -384,17 +394,17 @@ impl MediaInputStorage {
             if r.phase != MediaInputPhase::Ready || (r.can_delete && r.expires_at <= self.ctx.now()) || !has_file {
                 return Err(refused("inputMissing"));
             }
-            self.ctx.service.storage.pin_media_input_in_tx(tx, id, holder).await.map_err(storage)?;
+            self.ctx.service.storage.pin_media_input_in_tx(tx, id, holder).await.or_storage()?;
         }
         Ok(())
     }
 
     pub async fn pin_async(&self, ids: &[String], holder: &str) -> Result<(), ApiError> {
         let _inner = self.inner.lock().await;
-        let tx = self.ctx.service.begin_tx().await.map_err(storage)?;
+        let tx = self.ctx.service.begin_tx().await.or_storage()?;
         match self.pin_in_tx(&tx, ids, holder).await {
             Ok(()) => {
-                self.ctx.service.commit_tx(tx).await.map_err(storage)?;
+                self.ctx.service.commit_tx(tx).await.or_storage()?;
                 Ok(())
             }
             Err(err) => {
@@ -406,7 +416,7 @@ impl MediaInputStorage {
 
     pub async fn release_async(&self, holder: &str) -> Result<(), ApiError> {
         let _inner = self.inner.lock().await;
-        self.ctx.service.storage.release_media_input_pins(holder).await.map_err(storage)?;
+        self.ctx.service.storage.release_media_input_pins(holder).await.or_storage()?;
         Ok(())
     }
 }

@@ -33,6 +33,13 @@ pub(crate) struct SliceSources {
     pub repo: Arc<Repo>,
 }
 
+fn encode_projected<T: serde::Serialize>(slice: &T, wrap: impl FnOnce() -> ProjectedSlice) -> Result<(FeedPublish, Option<ProjectedSlice>), String> {
+    match encode_slice(slice) {
+        Ok(json) => Ok((FeedPublish::Payload(json), Some(wrap()))),
+        Err(e) => Err(e.message),
+    }
+}
+
 /// Projects a batch of dirty slices sharing a single `(raw_issues, raw_sessions)` DB read,
 /// a single `derive_issues` pass across `Board`, `Sessions`, `Inbox`, and `Farm`, and a
 /// single batched `(channels, user_mentions)` lookup shared across `Board`, `Collab`, and `Inbox`.
@@ -99,7 +106,10 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
         if !needs_channels && !needs_mentions {
             return Ok(Default::default());
         }
-        sources.channel.projection_chat_bundle_async(needs_channels, needs_mentions).await.map_err(err)
+        match sources.channel.projection_chat_bundle_async(needs_channels, needs_mentions).await {
+            Ok(bundle) => Ok(bundle),
+            Err(e) => Err(e.message),
+        }
     };
 
     let (shared_bundle, chat_bundle) = tokio::join!(core_fut, chat_fut);
@@ -117,9 +127,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                         Some(sources.ctx.clock.now_ms()),
                         seq,
                     ));
-                    encode_slice(slice.as_ref())
-                        .map(|json| (FeedPublish::Payload(json), Some(ProjectedSlice::Board(slice))))
-                        .map_err(err)
+                    encode_projected(slice.as_ref(), || ProjectedSlice::Board(Arc::clone(&slice)))
                 }
                 (Err(e), _) | (_, Err(e)) => Err(e.clone()),
                 (Ok(None), Ok(_)) => unreachable!("core snapshot always loaded for Board"),
@@ -142,9 +150,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                                 sources.ctx.live.machines_snapshot(),
                                 seq,
                             ));
-                            encode_slice(slice.as_ref())
-                                .map(|json| (FeedPublish::Payload(json), Some(ProjectedSlice::Sessions(slice))))
-                                .map_err(err)
+                            encode_projected(slice.as_ref(), || ProjectedSlice::Sessions(Arc::clone(&slice)))
                         }
                         Err(e) => Err(dberr(e)),
                     }
@@ -162,9 +168,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                         connectors: sources.ctx.live.connectors_snapshot(),
                     };
                     let slice = Arc::new(project_collab(&input, seq));
-                    encode_slice(slice.as_ref())
-                        .map(|json| (FeedPublish::Payload(json), Some(ProjectedSlice::Collab(slice))))
-                        .map_err(err)
+                    encode_projected(slice.as_ref(), || ProjectedSlice::Collab(Arc::clone(&slice)))
                 }
                 Err(e) => Err(e.clone()),
             },
@@ -181,9 +185,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                         call_reason,
                         seq,
                     ));
-                    encode_slice(slice.as_ref())
-                        .map(|json| (FeedPublish::Payload(json), Some(ProjectedSlice::Inbox(slice))))
-                        .map_err(err)
+                    encode_projected(slice.as_ref(), || ProjectedSlice::Inbox(Arc::clone(&slice)))
                 }
                 (Err(e), _) | (_, Err(e)) => Err(e.clone()),
                 (Ok(None), Ok(_)) => unreachable!("core snapshot always loaded for Inbox"),
@@ -195,9 +197,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                         media: Some(media),
                     };
                     let slice = Arc::new(project_ops(&input, seq));
-                    encode_slice(slice.as_ref())
-                        .map(|json| (FeedPublish::Payload(json), Some(ProjectedSlice::Ops(slice))))
-                        .map_err(err)
+                    encode_projected(slice.as_ref(), || ProjectedSlice::Ops(Arc::clone(&slice)))
                 }
                 Err(e) => Err(err(e)),
             },
@@ -210,7 +210,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                             let frame = project_farm_shared(shared, live, sources.ctx.live.progress_snapshot(), sources.ctx.live.commits_snapshot(), seq);
                             let has_effects = !frame.effects.is_empty();
                             let arc_frame = Arc::new(frame);
-                            match encode_slice(arc_frame.as_ref()).map_err(err) {
+                            match encode_slice(arc_frame.as_ref()) {
                                 Ok(burst_json) => {
                                     if !has_effects {
                                         sources.ctx.feed.feed(SliceKind::Farm).record_clean_farm(burst_json.clone(), burst_json.clone());
@@ -228,7 +228,7 @@ pub(crate) async fn project_slices_batch_typed(sources: &SliceSources, batch: &[
                                         Ok((FeedPublish::Force(burst_json), Some(ProjectedSlice::Farm(arc_frame))))
                                     }
                                 }
-                                Err(e) => Err(e),
+                                Err(e) => Err(e.message),
                             }
                         }
                         Ok(None) => unreachable!("core snapshot always loaded for Farm"),

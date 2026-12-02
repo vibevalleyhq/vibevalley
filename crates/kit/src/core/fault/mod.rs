@@ -3,5 +3,5 @@
 mod class;
 mod dirty;
 
-pub use class::{ErrorClass, WireError};
+pub use class::{ErrorClass, Reportable, WireError};
 pub use dirty::DirtyMask;

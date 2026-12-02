@@ -21,7 +21,7 @@ use vibevalley_store_sql::SchemaTable;
 
 use super::attachment::AttachmentStorage;
 use super::backend::StorageBackend;
-use crate::context::{Context, internal};
+use crate::context::{ApiResultExt, Context, internal};
 
 const DAY_SECS: u64 = 86_400;
 const HOUR_SECS: u64 = 3_600;
@@ -402,25 +402,20 @@ impl Housekeeper {
                 .channel
                 .prune_settled_deliveries_batch(delivery_cutoff, limit)
                 .await
-                .map_err(internal)
+                .map_internal()
         })
         .await?;
 
         let mailbox_cutoff = cutoff_ms(now_ms, self.policy.session_mailbox_ttl);
         let session_mailbox = prune_in_batches(batch, max_batches, |limit| async move {
-            self.ctx
-                .service
-                .session
-                .prune_settled_mailbox_batch(mailbox_cutoff, limit)
-                .await
-                .map_err(internal)
+            self.ctx.service.session.prune_settled_mailbox_batch(mailbox_cutoff, limit).await.map_internal()
         })
         .await?;
 
         let note_changes = if self.policy.note_changes_keep_per_note > 0 {
             let keep = self.policy.note_changes_keep_per_note;
             prune_in_batches(batch, max_batches, |limit| async move {
-                self.ctx.service.note.prune_excess_note_changes_batch(keep, limit).await.map_err(internal)
+                self.ctx.service.note.prune_excess_note_changes_batch(keep, limit).await.map_internal()
             })
             .await?
         } else {
@@ -434,14 +429,14 @@ impl Housekeeper {
                 .session
                 .prune_departed_events_batch(session_events_cutoff, limit)
                 .await
-                .map_err(internal)
+                .map_internal()
         })
         .await?;
 
         let active_session_events = if self.policy.active_session_events_keep_per_session > 0 {
             let keep = self.policy.active_session_events_keep_per_session;
             prune_in_batches(batch, max_batches, |limit| async move {
-                self.ctx.service.session.prune_excess_active_events_batch(keep, limit).await.map_err(internal)
+                self.ctx.service.session.prune_excess_active_events_batch(keep, limit).await.map_internal()
             })
             .await?
         } else {
@@ -449,10 +444,10 @@ impl Housekeeper {
         };
 
         let durable_cutoff = cutoff_ms(now_ms, self.policy.durable_ttl);
-        let durable_store = self.ctx.service.durable().await.map_err(internal)?;
+        let durable_store = self.ctx.service.durable().await.map_internal()?;
         let mut durable_pruned = DurablePruneReport::default();
         for _ in 0..max_batches {
-            let step = durable_store.prune_expired_batch_async(durable_cutoff, batch).await.map_err(internal)?;
+            let step = durable_store.prune_expired_batch_async(durable_cutoff, batch).await.map_internal()?;
             durable_pruned.add_assign(step);
             if step.total() == 0 {
                 break;
@@ -474,7 +469,7 @@ impl Housekeeper {
         .await?;
 
         let talk_cutoff = cutoff_ms(now_ms, self.policy.talk_dirs_ttl);
-        let live_or_recent_sessions = self.ctx.service.session.list_live_or_recent_session_ids(talk_cutoff).await.map_err(internal)?;
+        let live_or_recent_sessions = self.ctx.service.session.list_live_or_recent_session_ids(talk_cutoff).await.map_internal()?;
         let (talk_dirs_removed, talk_dirs_bytes) = prune_disk_entries(
             &talk_dir(&self.home),
             DiskPrunePolicy::dirs().cutoff(talk_cutoff).protected(&live_or_recent_sessions),
@@ -536,7 +531,7 @@ impl Housekeeper {
     /// and whose modification time is older than `policy.orphan_note_dir_grace`.
     pub async fn gc_orphan_note_dirs_async(&self, dry_run: bool) -> Result<OrphanNoteDirReport, ApiError> {
         let cutoff = cutoff_ms(self.ctx.now(), self.policy.orphan_note_dir_grace);
-        let live_note_ids = self.ctx.service.note.list_all_note_ids().await.map_err(internal)?;
+        let live_note_ids = self.ctx.service.note.list_all_note_ids().await.map_internal()?;
 
         let mut candidates = Vec::new();
         let mut seen = HashSet::new();
@@ -569,7 +564,7 @@ impl Housekeeper {
                     .is_some_and(|nid| !nid.is_empty() && !live_note_ids.contains(nid))
             })
             .await
-            .map_err(internal)?;
+            .map_internal()?;
             let mut by_note: std::collections::HashMap<String, (i64, u64, Vec<String>)> = std::collections::HashMap::new();
             for obj in scan.candidates {
                 let Some(note_id) = obj.key.strip_prefix(prefix).and_then(|r| r.split('/').next()) else {
@@ -640,9 +635,9 @@ impl Housekeeper {
     pub async fn gc_orphan_attachments_async(&self, dry_run: bool) -> Result<OrphanAttachmentReport, ApiError> {
         let cutoff = cutoff_ms(self.ctx.now(), self.policy.orphan_attachment_grace);
 
-        let db_candidates = self.ctx.service.storage.list_attachments_older_than(cutoff).await.map_err(internal)?;
-        let all_db_ids = self.ctx.service.storage.list_all_attachment_ids().await.map_err(internal)?;
-        let mut referenced = self.ctx.service.storage.list_referenced_attachment_ids().await.map_err(internal)?;
+        let db_candidates = self.ctx.service.storage.list_attachments_older_than(cutoff).await.map_internal()?;
+        let all_db_ids = self.ctx.service.storage.list_all_attachment_ids().await.map_internal()?;
+        let mut referenced = self.ctx.service.storage.list_referenced_attachment_ids().await.map_internal()?;
         referenced.extend(collect_note_attachment_refs(&self.backend).await?);
 
         let mut candidates = Vec::new();
@@ -665,7 +660,7 @@ impl Housekeeper {
                 .is_some_and(|name| !name.contains('/') && is_sha256_hex(name))
         })
         .await
-        .map_err(internal)?;
+        .map_internal()?;
         for orphan in unindexed_scan.candidates {
             if let Some(name) = orphan.key.strip_prefix("attachments/") {
                 candidates.push(OrphanAttachmentCandidate {
@@ -706,7 +701,7 @@ impl Housekeeper {
 
         let db_ids_to_delete = db_ids_to_delete.into_inner();
         if !db_ids_to_delete.is_empty() {
-            self.ctx.service.storage.delete_attachments_batch(&db_ids_to_delete).await.map_err(internal)?;
+            self.ctx.service.storage.delete_attachments_batch(&db_ids_to_delete).await.map_internal()?;
         }
 
         if report.removed_count > 0 {
@@ -797,7 +792,7 @@ async fn list_disk_entries(dir: &Path, is_dir: bool, file_suffix: Option<&str>) 
         Err(e) => return Err(internal(format!("read_dir {}: {e}", dir.display()))),
     };
     let mut entries = Vec::new();
-    while let Some(entry) = rd.next_entry().await.map_err(internal)? {
+    while let Some(entry) = rd.next_entry().await.map_internal()? {
         let name = entry.file_name().to_string_lossy().into_owned();
         if let Some(suffix) = file_suffix
             && !name.ends_with(suffix)
@@ -962,7 +957,7 @@ const NOTE_SCAN_MAX_BYTES: u64 = 4 * MIB;
 
 async fn collect_note_attachment_refs(backend: &Arc<dyn StorageBackend>) -> Result<HashSet<String>, ApiError> {
     let mut refs = HashSet::new();
-    let objects = backend.list("note/").await.map_err(internal)?;
+    let objects = backend.list("note/").await.map_internal()?;
     for meta in objects {
         if meta.size == 0 || meta.size > NOTE_SCAN_MAX_BYTES {
             continue;
@@ -1227,7 +1222,7 @@ mod tests {
         ctx.service
             .write_dirty(move |tx| {
                 Box::pin(async move {
-                    ctx_issue.service.issue.put_in_tx(tx, &issue).await.map_err(internal)?;
+                    ctx_issue.service.issue.put_in_tx(tx, &issue).await.map_internal()?;
                     Ok::<_, ApiError>(((), SliceMask::BOARD))
                 })
             })
@@ -1345,7 +1340,7 @@ mod tests {
                                 },
                             )
                             .await
-                            .map_err(internal)?;
+                            .map_internal()?;
                         let id = ctx_c
                             .service
                             .channel
@@ -1363,7 +1358,7 @@ mod tests {
                                 },
                             )
                             .await
-                            .map_err(internal)?;
+                            .map_internal()?;
                         ids.push(id);
                     }
                     Ok::<_, ApiError>((ids, SliceMask::NONE))
@@ -1419,14 +1414,14 @@ mod tests {
                             },
                         )
                         .await
-                        .map_err(internal)?;
+                        .map_internal()?;
                     for seq in 1..=5 {
                         ctx_n
                             .service
                             .note
                             .add_file_change_in_tx(tx, "note-ret", seq, "user", None, &["structure/main.md".into()], &[], t0 + seq)
                             .await
-                            .map_err(internal)?;
+                            .map_internal()?;
                     }
                     Ok::<_, ApiError>(((), SliceMask::NONE))
                 })
@@ -1698,7 +1693,7 @@ mod tests {
                             },
                         )
                         .await
-                        .map_err(internal)?;
+                        .map_internal()?;
                     Ok::<_, ApiError>(((), SliceMask::NONE))
                 })
             })

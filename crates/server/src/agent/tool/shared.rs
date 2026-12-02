@@ -407,8 +407,45 @@ pub(super) fn format_api_error(err: &ApiError) -> String {
     format!("{}: {} (bizCode {})", err.biz_code.name(), err.message, err.biz_code.code())
 }
 
+/// Result helpers turning [`ApiError`] into tool-facing error strings without repeating `.map_err(...)`.
+pub(super) trait ToolApiExt<T> {
+    fn tool_msg(self) -> Result<T, String>;
+    fn tool_api(self) -> Result<T, String>;
+    fn for_caller(self, caller: &ToolCaller<'_>) -> Result<T, String>;
+}
+
+impl<T> ToolApiExt<T> for Result<T, ApiError> {
+    fn tool_msg(self) -> Result<T, String> {
+        self.map_err(|e| e.message)
+    }
+
+    fn tool_api(self) -> Result<T, String> {
+        self.map_err(|e| format_api_error(&e))
+    }
+
+    fn for_caller(self, caller: &ToolCaller<'_>) -> Result<T, String> {
+        self.map_err(|e| caller.format_err(e))
+    }
+}
+
+/// Result helpers turning `Display` errors into tool-facing error strings.
+pub(super) trait ToolDisplayExt<T> {
+    fn str_err(self) -> Result<T, String>;
+    fn tool_ctx(self, prefix: impl std::fmt::Display) -> Result<T, String>;
+}
+
+impl<T, E: std::fmt::Display> ToolDisplayExt<T> for Result<T, E> {
+    fn str_err(self) -> Result<T, String> {
+        self.map_err(|e| e.to_string())
+    }
+
+    fn tool_ctx(self, prefix: impl std::fmt::Display) -> Result<T, String> {
+        self.map_err(|e| format!("{prefix}: {e}"))
+    }
+}
+
 pub(super) fn json_string<T: Serialize>(v: &T) -> Result<String, String> {
-    serde_json::to_string(v).map_err(|e| e.to_string())
+    serde_json::to_string(v).str_err()
 }
 
 pub(super) fn serialize_markdown_doc(markdown: &str) -> Result<String, String> {
@@ -424,7 +461,7 @@ pub(super) async fn divert_issue_body_suggestion(tools: &ToolRegistry, issue_id:
     let Ok(current) = tools.issue.get_async(issue_id).await else {
         return Ok(false);
     };
-    let existing_note = tools.note.get_async(&current.body_note_id).await.map_err(|e| format_api_error(&e))?;
+    let existing_note = tools.note.get_async(&current.body_note_id).await.tool_api()?;
     let proposed_json = serialize_markdown_doc(markdown)?;
     tools
         .note
@@ -449,7 +486,7 @@ pub(super) async fn divert_issue_body_suggestion(tools: &ToolRegistry, issue_id:
             },
         )
         .await
-        .map_err(|e| format_api_error(&e))?;
+        .tool_api()?;
     Ok(true)
 }
 
@@ -471,22 +508,22 @@ pub(super) async fn resolve_entity_ref(tools: &ToolRegistry, kind: EntityKind, r
 
 pub(super) fn parse_relation_kind(raw: &str) -> Result<RelationKind, String> {
     let clean = raw.trim().to_ascii_lowercase().replace('-', "_");
-    reject_hard_blocker_relation_name(&clean).map_err(|e| e.to_string())?;
+    reject_hard_blocker_relation_name(&clean).str_err()?;
     serde_json::from_value::<RelationKind>(serde_json::Value::String(clean)).map_err(|_| format!("unsupported relation kind `{}`", raw.trim()))
 }
 
 pub(super) async fn list_entity_links(tools: &ToolRegistry, mut req: EntityLinkListRequest) -> Result<EntityLinkListResult, String> {
     let resolved = resolve_entity_ref(tools, req.entity_kind, &req.entity_id).await?;
     req.entity_id = resolved.id().to_owned();
-    tools.ctx.service.link.list_for_entity(&req).await.map_err(|e| e.to_string())
+    tools.ctx.service.link.list_for_entity(&req).await.str_err()
 }
 
 pub(super) async fn upsert_entity_link(tools: &ToolRegistry, args: EntityLinkCreateArgs, created_by: &str) -> Result<EntityLink, String> {
     let rel = parse_relation_kind(&args.kind)?;
     let source = resolve_entity_ref(tools, args.source_kind, &args.source_id).await?;
     let target = resolve_entity_ref(tools, args.target_kind, &args.target_id).await?;
-    let canon = CanonicalLink::from_wire(source, rel, target, LinkOrigin::Agent, Some(args.reason), created_by, tools.ctx.now()).map_err(|e| e.to_string())?;
-    let link = tools.ctx.service.link.upsert(&canon).await.map_err(|e| e.to_string())?;
+    let canon = CanonicalLink::from_wire(source, rel, target, LinkOrigin::Agent, Some(args.reason), created_by, tools.ctx.now()).str_err()?;
+    let link = tools.ctx.service.link.upsert(&canon).await.str_err()?;
     tools.ctx.mark_dirty(SliceMask::BOARD | SliceMask::COLLAB);
     Ok(link)
 }
@@ -501,7 +538,7 @@ pub(super) async fn delete_entity_link(
 ) -> Result<(), String> {
     let source = resolve_entity_ref(tools, source_kind, source_id).await?;
     let target = resolve_entity_ref(tools, target_kind, target_id).await?;
-    tools.ctx.service.link.delete(&source, kind, &target).await.map_err(|e| e.to_string())?;
+    tools.ctx.service.link.delete(&source, kind, &target).await.str_err()?;
     tools.ctx.mark_dirty(SliceMask::BOARD | SliceMask::COLLAB);
     Ok(())
 }
@@ -643,7 +680,7 @@ pub(super) async fn run_base_agent_column(tools: &ToolRegistry, maker: &Maker, r
 
 pub(super) async fn doc_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, id: &str) -> Result<DocView, String> {
     let id = require_non_empty(tool_name, "id", id)?;
-    tools.note.doc_view_async(&id).await.map_err(|e| caller.format_err(e))
+    tools.note.doc_view_async(&id).await.for_caller(caller)
 }
 
 pub(super) async fn doc_append_block(
@@ -655,14 +692,14 @@ pub(super) async fn doc_append_block(
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     let maker = caller.prepare_origin(&mut req.origin);
     req.after_block_id = non_empty_trimmed(req.after_block_id);
-    tools.note.doc_append_block_async(&maker, &req).await.map_err(|e| caller.format_err(e))
+    tools.note.doc_append_block_async(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_view(tools: &ToolRegistry, caller: &ToolCaller<'_>, tool_name: &str, mut req: BaseViewRequest) -> Result<BaseViewSnapshot, String> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     req.sheet_id = non_empty_trimmed(req.sheet_id);
     req.view_id = non_empty_trimmed(req.view_id);
-    tools.note.base_view_async(&req).await.map_err(|e| caller.format_err(e))
+    tools.note.base_view_async(&req).await.for_caller(caller)
 }
 
 pub(super) async fn base_column_mutate(
@@ -675,7 +712,7 @@ pub(super) async fn base_column_mutate(
     let maker = caller.prepare_origin(&mut req.origin);
     req.sheet_id = non_empty_trimmed(req.sheet_id);
     req.column_id = non_empty_trimmed(req.column_id);
-    tools.note.base_column_mutate_async(&maker, &req).await.map_err(|e| caller.format_err(e))
+    tools.note.base_column_mutate_async(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_view_mutate(
@@ -688,7 +725,7 @@ pub(super) async fn base_view_mutate(
     let maker = caller.prepare_origin(&mut req.origin);
     req.sheet_id = non_empty_trimmed(req.sheet_id);
     req.view_id = non_empty_trimmed(req.view_id);
-    tools.note.base_view_mutate_async(&maker, &req).await.map_err(|e| caller.format_err(e))
+    tools.note.base_view_mutate_async(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_row_mutate(
@@ -700,7 +737,7 @@ pub(super) async fn base_row_mutate(
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     let maker = caller.prepare_origin(&mut req.origin);
     req.sheet_id = non_empty_trimmed(req.sheet_id);
-    tools.note.base_row_mutate_async(&maker, &req).await.map_err(|e| caller.format_err(e))
+    tools.note.base_row_mutate_async(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_upsert_row(
@@ -713,7 +750,7 @@ pub(super) async fn base_upsert_row(
     let maker = caller.prepare_origin(&mut req.origin);
     req.sheet_id = non_empty_trimmed(req.sheet_id);
     req.row_id = non_empty_trimmed(req.row_id);
-    tools.note.base_upsert_row_async(&maker, &req).await.map_err(|e| caller.format_err(e))
+    tools.note.base_upsert_row_async(&maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn base_run_agent_column(
@@ -726,7 +763,7 @@ pub(super) async fn base_run_agent_column(
     req.column_id = require_non_empty(tool_name, "columnId", &req.column_id)?;
     let maker = caller.prepare_origin(&mut req.origin);
     req.sheet_id = non_empty_trimmed(req.sheet_id);
-    run_base_agent_column(tools, &maker, &req).await.map_err(|e| caller.format_err(e))
+    run_base_agent_column(tools, &maker, &req).await.for_caller(caller)
 }
 
 pub(super) async fn set_note_cover(
@@ -736,7 +773,7 @@ pub(super) async fn set_note_cover(
     mut req: NoteCoverSetRequest,
 ) -> Result<Option<NoteCover>, String> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
-    tools.note.set_cover_async(&req).await.map_err(|e| caller.format_err(e))
+    tools.note.set_cover_async(&req).await.for_caller(caller)
 }
 
 pub(super) async fn import_note_asset(
@@ -747,5 +784,5 @@ pub(super) async fn import_note_asset(
 ) -> Result<NoteAssetImportResult, String> {
     req.id = require_non_empty(tool_name, "id", &req.id)?;
     req.origin = Some(non_empty_trimmed(req.origin.take()).unwrap_or_else(|| caller.resolved_origin()));
-    tools.note.import_asset_async(&req).await.map_err(|e| caller.format_err(e))
+    tools.note.import_asset_async(&req).await.for_caller(caller)
 }

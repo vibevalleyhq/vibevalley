@@ -14,7 +14,8 @@ use super::schema::{
     AcceptanceCheckSchema, DeliverableSchema, DeliveryReceiptSchema, IssueAnswerSchema, IssueRelationSchema, IssueReportMemorySchema, ReportQuestionSchema,
 };
 use super::shared::{
-    EmptyArgs, IssueFields, LooseIdArgs, OneOrMany, given, issue_update_input, lenient_id, parse_priority_opt, parse_status, parse_status_opt, repo_health_str,
+    EmptyArgs, IssueFields, LooseIdArgs, OneOrMany, ToolApiExt, ToolDisplayExt, given, issue_update_input, lenient_id, parse_priority_opt, parse_status,
+    parse_status_opt, repo_health_str,
 };
 use crate::agent::profile::text;
 use crate::issue::ChildDraft;
@@ -86,7 +87,7 @@ pub(super) async fn list(f: &ToolRegistry, _who: &Who, a: ListArgs) -> Result<St
         closed: a.closed,
         wants_user: a.wants_user,
     };
-    let found = f.issue.list_async(&filter).await.map_err(|e| e.message)?;
+    let found = f.issue.list_async(&filter).await.tool_msg()?;
     if found.is_empty() {
         return Ok(if a.wants_user == Some(true) {
             "没有在等用户的工单。"
@@ -194,7 +195,7 @@ pub(super) async fn review(f: &ToolRegistry, who: &Who, a: ReviewArgs) -> Result
         findings: a.findings.map(OneOrMany::into_vec),
         text: a.text,
     };
-    Ok(match f.issue.review_from_input_async(input).await.map_err(|e| e.message) {
+    Ok(match f.issue.review_from_input_async(input).await.tool_msg() {
         Ok(done) if a.pass => format!("#{} 验收过了，等用户点完成", done.number),
         Ok(done) => format!(
             "#{} 没过验收，{} 处要修，已经交回给帮工",
@@ -248,12 +249,9 @@ pub(super) async fn stop(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> Result<
         return Ok(text::nobody_on(item.number));
     };
     let res = if route.user {
-        f.issue
-            .stop_with_pause_async(&item.id, HumanPauseSource::UserChat)
-            .await
-            .map_err(|e| e.to_string())
+        f.issue.stop_with_pause_async(&item.id, HumanPauseSource::UserChat).await.str_err()
     } else {
-        f.runtime.stop_async(&w.id).await.map(|_| ()).map_err(|e| e.message)
+        f.runtime.stop_async(&w.id).await.map(|_| ()).tool_msg()
     };
     Ok(match res {
         Ok(()) => format!("#{} 这一轮叫停了", item.number),
@@ -337,12 +335,10 @@ pub(super) async fn update(f: &ToolRegistry, who: &Who, a: UpdateArgs) -> Result
         };
         upd.agent = Some(profile.id);
     }
-    Ok(
-        match f.issue.update_from_input_async(issue_update_input(item.id, upd)).await.map_err(|e| e.message) {
-            Ok(done) => format!("改好了：{}", text::slice_from(&text::issue_line(&done, &f.who_of(&done).await, f.ctx.now()), 2)),
-            Err(why) => format!("没改：{why}"),
-        },
-    )
+    Ok(match f.issue.update_from_input_async(issue_update_input(item.id, upd)).await.tool_msg() {
+        Ok(done) => format!("改好了：{}", text::slice_from(&text::issue_line(&done, &f.who_of(&done).await, f.ctx.now()), 2)),
+        Err(why) => format!("没改：{why}"),
+    })
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -393,7 +389,7 @@ pub(super) async fn status(f: &ToolRegistry, who: &Who, a: StatusArgs) -> Result
         upgraded.max_bot_review_rounds = item.mandate.max_bot_review_rounds;
         let _ = f.issue.set_mandate_async(&item.id, upgraded).await;
     }
-    Ok(match f.issue.status_from_input_async(&req).await.map_err(|e| e.message) {
+    Ok(match f.issue.status_from_input_async(&req).await.tool_msg() {
         Ok(done) => {
             if to == IssueStatus::Done && done.status == IssueStatus::Done {
                 format!("#{} {}", done.number, text::closed(&done))
@@ -476,7 +472,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
         Ok(None) => {}
         Err(why) => return Ok(format!("没记：{why}")),
     }
-    let applied = match f.issue.create_from_request_with_mandate_async(&req, Some(mandate)).await.map_err(|e| e.message) {
+    let applied = match f.issue.create_from_request_with_mandate_async(&req, Some(mandate)).await.tool_msg() {
         Ok(i) => i,
         Err(why) => return Ok(format!("没记下：{why}")),
     };
@@ -495,7 +491,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
                     ..Default::default()
                 })
                 .await
-                .map_err(|e| e.message)
+                .tool_msg()
             {
                 Ok(_) => format!("{noted}，在备选里，帮工在起草"),
                 Err(why) => format!("{noted}，在备选里；起草没开始：{why}"),
@@ -518,7 +514,7 @@ pub(super) async fn create(f: &ToolRegistry, who: &Who, a: CreateArgs) -> Result
             request_key: None,
         })
         .await
-        .map_err(|e| e.message)
+        .tool_msg()
     {
         return Ok(format!(
             "{noted}，在备选里；没开工：{why}。要再开工用 issue_status_update 挪到待办，不要再建一张"
@@ -613,7 +609,7 @@ pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<S
                 },
             )
             .await
-            .map_err(|e| e.to_string())?;
+            .str_err()?;
     }
     let drafts: Vec<ChildDraft> = a
         .tasks
@@ -629,7 +625,7 @@ pub(super) async fn split(f: &ToolRegistry, who: &Who, a: SplitArgs) -> Result<S
             agent: given(&t.agent).map(String::from),
         })
         .collect();
-    let children = f.issue.split_async(&issue.id, drafts).await.map_err(|e| e.to_string())?;
+    let children = f.issue.split_async(&issue.id, drafts).await.str_err()?;
     let lines: Vec<String> = children.iter().map(|c| format!("- #{} {}", c.number, c.title)).collect();
     Ok(format!("#{} 拆成了 {} 张子工单：\n{}", issue.number, children.len(), lines.join("\n")))
 }
@@ -700,7 +696,7 @@ pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result
         remember: a.remember,
         delivery_receipt,
     };
-    f.runtime.report_async(&me.id, &report).await.map_err(|e| e.to_string())?;
+    f.runtime.report_async(&me.id, &report).await.str_err()?;
     Ok("报告已记录；现在用简短正文说明结果。".into())
 }
 
@@ -729,14 +725,10 @@ async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Op
     };
     let repo = vibevalley_git::Repo::discover_async(std::path::Path::new(&cwd))
         .await
-        .map_err(|e| e.to_string())?
+        .str_err()?
         .ok_or_else(|| "not a git repository".to_string())?;
-    let branch = repo
-        .head_async()
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| t("server.issue.prSubmitUnavailable", &[]))?;
-    let sha = repo.commit_id_async("HEAD").await.map_err(|e| e.to_string())?;
+    let branch = repo.head_async().await.str_err()?.ok_or_else(|| t("server.issue.prSubmitUnavailable", &[]))?;
+    let sha = repo.commit_id_async("HEAD").await.str_err()?;
     let written = match vibevalley_git::read::git_path(repo.root(), std::path::Path::new("vibevalley-pr.md")) {
         Ok(p) => tokio::fs::read_to_string(&p).await.ok().and_then(|text| pull_request_text(&text)),
         Err(_) => None,
@@ -751,7 +743,7 @@ async fn submit(f: &ToolRegistry, who: &Who, summary: Option<&str>) -> Result<Op
         body,
         dry_run: None,
     };
-    let data = f.pull.publish_async(&req, Some(&issue.id)).await.map_err(|e| e.message)?;
+    let data = f.pull.publish_async(&req, Some(&issue.id)).await.tool_msg()?;
     let url = data.url.clone().unwrap_or_else(|| data.branch.clone());
     let receipt = DeliveryReceipt::PullRequest {
         url,
@@ -783,7 +775,7 @@ pub(super) async fn digest_get(f: &ToolRegistry, _who: &Who, a: DigestArgs) -> R
         .issue
         .issue_digest_get_endpoint_async(&IssueDigestGetInput { window_hours: a.window_hours }, f.ctx.clock.as_ref())
         .await
-        .map_err(|e| e.message)?;
+        .tool_msg()?;
     let mut parts = Vec::new();
     let p = &digest.progress;
     parts.push(format!(
@@ -882,7 +874,7 @@ pub(super) async fn triage_suggest(f: &ToolRegistry, who: &Who, a: TriageSuggest
             f.ctx.clock.as_ref(),
         )
         .await
-        .map_err(|e| e.message)?;
+        .tool_msg()?;
     Ok(format!(
         "已记下备选池建议（尚未改动工单，等待用户点击确认）：[{}] #{} {} -> {}",
         created.id, created.issue_number, created.issue_title, created.summary

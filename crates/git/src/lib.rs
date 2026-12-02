@@ -31,6 +31,17 @@ pub enum GitError {
     Io(String),
 }
 
+impl vibevalley_kit::core::fault::Reportable for GitError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        use vibevalley_kit::core::fault::ErrorClass;
+        match self {
+            Self::NotARepo(_) => ErrorClass::InvalidInput,
+            Self::GitNotFound => ErrorClass::Unavailable,
+            Self::Command { .. } | Self::Parse(_) | Self::Io(_) => ErrorClass::Internal,
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, GitError>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

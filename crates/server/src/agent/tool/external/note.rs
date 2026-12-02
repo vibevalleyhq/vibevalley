@@ -13,30 +13,30 @@ use vibevalley_protocol::{
 };
 
 use super::note_defs::{EntityLinkDeleteArgs, NoteCreateArgs, NotePatchArgs, NoteReadArgs, NoteSuggestArgs, NoteTreeMoveArgs, NoteWriteArgs, SuggestAction};
-use super::util::{BinaryReadSpec, ReadMode, ToolResult, api_err, api_json, export_or_image_result, is_multimodal_image_mime, ok_json};
+use super::util::{BinaryReadSpec, ReadMode, ToolResult, api_json, export_or_image_result, is_multimodal_image_mime, ok_json};
 use crate::agent::tool::ToolRegistry;
 use crate::agent::tool::shared::{
-    DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, ToolCaller, base_column_mutate, base_row_mutate, base_run_agent_column, base_upsert_row, base_view,
-    base_view_mutate, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, import_note_asset, issue_ref,
-    list_entity_links, list_notes, non_empty_trimmed, require_non_empty, set_note_cover, upsert_entity_link, write_note_files,
+    DEFAULT_MCP_ORIGIN, EntityLinkCreateArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate, base_run_agent_column,
+    base_upsert_row, base_view, base_view_mutate, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view,
+    import_note_asset, issue_ref, list_entity_links, list_notes, non_empty_trimmed, require_non_empty, set_note_cover, upsert_entity_link, write_note_files,
 };
 
 fn encode_patch_value(raw: Value) -> Result<String, String> {
     match raw {
         Value::String(s) => Ok(s),
-        other => serde_json::to_string(&other).map_err(|err| format!("invalid JSON merge patch: {err}")),
+        other => serde_json::to_string(&other).tool_ctx("invalid JSON merge patch"),
     }
 }
 
 async fn resolve_entry_path(tools: &ToolRegistry, id: &str) -> Result<(vibevalley_protocol::Note, String), String> {
-    let note = tools.note.get_async(id).await.map_err(api_err)?;
+    let note = tools.note.get_async(id).await.tool_api()?;
     let entry = type_spec(note.note_type).entry_path.to_owned();
     Ok((note, entry))
 }
 
 fn apply_patch_body(target_path: &str, current_content: &str, patch_str: Option<String>, args: &NotePatchArgs) -> Result<String, String> {
     if let Some(patch_raw) = patch_str {
-        return apply_json_merge_patch(Some(current_content), &patch_raw).map_err(|err| format!("vv_note_patch JSON merge patch failed: {err}"));
+        return apply_json_merge_patch(Some(current_content), &patch_raw).tool_ctx("vv_note_patch JSON merge patch failed");
     }
     let mut body = current_content.to_owned();
     if let (Some(find), Some(replace)) = (args.find.as_deref(), args.replace.as_deref()) {
@@ -66,7 +66,7 @@ fn apply_patch_body(target_path: &str, current_content: &str, patch_str: Option<
 
 pub(super) async fn tool_note_list(tools: &ToolRegistry, _home: Option<&Path>, _name: &'static str, args: NoteListArgs) -> ToolResult {
     let issue = non_empty_trimmed(args.issue).map(|i| issue_ref(&i));
-    let notes = list_notes(tools, args.channel, issue, args.note_type, args.parent_id).await.map_err(api_err)?;
+    let notes = list_notes(tools, args.channel, issue, args.note_type, args.parent_id).await.tool_api()?;
     ok_json(&json!({ "count": notes.len(), "notes": notes }))
 }
 
@@ -78,9 +78,9 @@ pub(super) async fn tool_note_get(tools: &ToolRegistry, _home: Option<&Path>, to
         tools.note.list_files_async(&files_in),
         tools.note.suggestions_async(&id),
     );
-    let note = note_res.map_err(api_err)?;
-    let files = files_res.map_err(api_err)?.files;
-    let suggestions = sug_res.map_err(api_err)?;
+    let note = note_res.tool_api()?;
+    let files = files_res.tool_api()?.files;
+    let suggestions = sug_res.tool_api()?;
     let manifest: Option<Value> = if files.iter().any(|f| f.path == "manifest.json") {
         tools
             .note
@@ -117,16 +117,16 @@ pub(super) async fn tool_note_create(tools: &ToolRegistry, _home: Option<&Path>,
             return Err("vv_note_create: files array must not be empty when provided".into());
         }
         for item in files {
-            validate_note_path(item.path.trim()).map_err(|e| format!("vv_note_create invalid path '{}': {e}", item.path))?;
+            validate_note_path(item.path.trim()).tool_ctx(format_args!("vv_note_create invalid path '{}'", item.path))?;
         }
     }
     let maker = ToolCaller::external(None).maker();
     let channel = match non_empty_trimmed(args.channel) {
-        Some(ch) => Some(tools.chat.place_of_async(&maker.from, &ch).await.map_err(api_err)?),
+        Some(ch) => Some(tools.chat.place_of_async(&maker.from, &ch).await.tool_api()?),
         None => None,
     };
     let issue = match non_empty_trimmed(args.issue) {
-        Some(i) => Some(tools.issue.get_async(&issue_ref(&i)).await.map_err(api_err)?.id),
+        Some(i) => Some(tools.issue.get_async(&issue_ref(&i)).await.tool_api()?.id),
         None => None,
     };
     let req = NoteRequest {
@@ -154,10 +154,10 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, _home: Option<&Path>, t
         return Err("vv_note_read: pass either 'path' or 'prefix', not both".into());
     }
     if let Some(ref p) = path {
-        validate_note_path(p).map_err(|e| format!("vv_note_read invalid path '{p}': {e}"))?;
+        validate_note_path(p).tool_ctx(format_args!("vv_note_read invalid path '{p}'"))?;
     }
     if let Some(ref pfx) = prefix {
-        validate_prefix(pfx).map_err(|e| format!("vv_note_read invalid prefix '{pfx}': {e}"))?;
+        validate_prefix(pfx).tool_ctx(format_args!("vv_note_read invalid prefix '{pfx}'"))?;
     }
     if let Some(pfx) = prefix {
         return api_json(tools.note.list_files_async(&NoteFileListRequest { id, prefix: Some(pfx) }).await);
@@ -178,14 +178,14 @@ pub(super) async fn tool_note_read(tools: &ToolRegistry, _home: Option<&Path>, t
             version: args.version,
         })
         .await
-        .map_err(api_err)?;
+        .tool_api()?;
 
     let is_image = is_multimodal_image_mime(&file.mime) && file.encoding == NoteFileEncoding::Base64;
     let decoded_bytes = if is_image || args.export_to_path.is_some() {
         Some(match file.encoding {
             NoteFileEncoding::Base64 => base64::engine::general_purpose::STANDARD
                 .decode(file.content.trim())
-                .map_err(|e| format!("vv_note_read failed to decode base64 '{}': {e}", file.path))?,
+                .tool_ctx(format_args!("vv_note_read failed to decode base64 '{}'", file.path))?,
             NoteFileEncoding::Utf8 => file.content.as_bytes().to_vec(),
         })
     } else {
@@ -251,7 +251,7 @@ pub(super) async fn tool_note_write(tools: &ToolRegistry, _home: Option<&Path>, 
         if args.files.is_some() || args.content.is_some() || single_path.is_some() {
             return Err("vv_note_write: 'deletePath' cannot be combined with 'files', 'path', or 'content'".into());
         }
-        validate_deletable_path(&delete_path).map_err(|e| format!("vv_note_write invalid deletePath '{delete_path}': {e}"))?;
+        validate_deletable_path(&delete_path).tool_ctx(format_args!("vv_note_write invalid deletePath '{delete_path}'"))?;
         let req = NoteFileDeleteRequest {
             id,
             path: delete_path,
@@ -270,13 +270,13 @@ pub(super) async fn tool_note_write(tools: &ToolRegistry, _home: Option<&Path>, 
             return Err("vv_note_write requires at least one file in 'files'".into());
         }
         for item in &items {
-            validate_note_path(item.path.trim()).map_err(|e| format!("vv_note_write invalid path '{}': {e}", item.path))?;
+            validate_note_path(item.path.trim()).tool_ctx(format_args!("vv_note_write invalid path '{}'", item.path))?;
         }
         items
     } else if let Some(content) = args.content {
         let target_path = match single_path {
             Some(p) => {
-                validate_note_path(&p).map_err(|e| format!("vv_note_write invalid path '{p}': {e}"))?;
+                validate_note_path(&p).tool_ctx(format_args!("vv_note_write invalid path '{p}'"))?;
                 p
             }
             None => resolve_entry_path(tools, &id).await?.1,
@@ -299,7 +299,7 @@ pub(super) async fn tool_note_write(tools: &ToolRegistry, _home: Option<&Path>, 
         summary: summary.clone(),
         announce: args.meta.announce,
     };
-    let written = write_note_files(tools, &maker, &meta, &req).await.map_err(api_err)?;
+    let written = write_note_files(tools, &maker, &meta, &req).await.tool_api()?;
     if args.create_version == Some(true) {
         let ver_note = non_empty_trimmed(args.version_note).or(summary);
         let ver_req = NoteVersionRequest {
@@ -308,7 +308,7 @@ pub(super) async fn tool_note_write(tools: &ToolRegistry, _home: Option<&Path>, 
             note: ver_note.clone(),
         };
         let ver_meta = caller.commit_meta(tools, ver_note);
-        let note = tools.note.version_with_meta_async(&maker, &ver_req, &ver_meta).await.map_err(api_err)?;
+        let note = tools.note.version_with_meta_async(&maker, &ver_req, &ver_meta).await.tool_api()?;
         ok_json(&json!({ "write": written, "note": note }))
     } else {
         ok_json(&written)
@@ -336,7 +336,7 @@ pub(super) async fn tool_note_patch(tools: &ToolRegistry, _home: Option<&Path>, 
     let patch_str = args.patch.clone().map(encode_patch_value).transpose()?;
     let explicit_path = non_empty_trimmed(args.path.clone());
     if let Some(ref p) = explicit_path {
-        validate_note_path(p).map_err(|e| format!("vv_note_patch invalid path '{p}': {e}"))?;
+        validate_note_path(p).tool_ctx(format_args!("vv_note_patch invalid path '{p}'"))?;
     }
     let target_path = match explicit_path {
         Some(p) => p,
@@ -350,7 +350,7 @@ pub(super) async fn tool_note_patch(tools: &ToolRegistry, _home: Option<&Path>, 
             version: None,
         })
         .await
-        .map_err(api_err)?;
+        .tool_api()?;
     if current.encoding != NoteFileEncoding::Utf8 {
         return Err(format!("vv_note_patch only supports UTF-8 text files ('{target_path}' is base64)"));
     }
@@ -388,7 +388,7 @@ pub(super) async fn tool_note_suggest(tools: &ToolRegistry, _home: Option<&Path>
     let id = require_non_empty(tool_name, "id", &args.id)?;
     match args.action {
         SuggestAction::List => {
-            let list = tools.note.suggestions_async(&id).await.map_err(api_err)?;
+            let list = tools.note.suggestions_async(&id).await.tool_api()?;
             let open_count = list.iter().filter(|s| s.status == SuggestionStatus::Open).count();
             ok_json(&json!({ "count": list.len(), "openCount": open_count, "suggestions": list }))
         }
@@ -412,7 +412,7 @@ pub(super) async fn tool_note_suggest(tools: &ToolRegistry, _home: Option<&Path>
             }
             let explicit_path = non_empty_trimmed(args.path);
             if let Some(ref p) = explicit_path {
-                validate_note_path(p).map_err(|e| format!("vv_note_suggest invalid path '{p}': {e}"))?;
+                validate_note_path(p).tool_ctx(format_args!("vv_note_suggest invalid path '{p}'"))?;
             }
             let (target_path, resolved_rev) = match (explicit_path, args.base_rev) {
                 (Some(p), Some(rev)) => (p, rev),
@@ -476,7 +476,7 @@ pub(super) async fn tool_doc_append_block(tools: &ToolRegistry, _home: Option<&P
 pub(super) async fn tool_base_create(tools: &ToolRegistry, _home: Option<&Path>, tool_name: &'static str, mut req: BaseCreateRequest) -> ToolResult {
     req.title = require_non_empty(tool_name, "title", &req.title)?;
     let issue = match non_empty_trimmed(req.issue.take()) {
-        Some(i) => Some(tools.issue.get_async(&issue_ref(&i)).await.map_err(api_err)?.id),
+        Some(i) => Some(tools.issue.get_async(&issue_ref(&i)).await.tool_api()?.id),
         None => None,
     };
     api_json(create_base_with_links(tools, &ToolCaller::external(None).maker(), req, issue).await)

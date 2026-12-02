@@ -68,6 +68,34 @@ impl VendorError {
     }
 }
 
+impl std::fmt::Display for VendorError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "vendor {:?} ({:?})", self.reason, self.outcome)?;
+        if let Some(status) = self.status {
+            write!(f, " HTTP {status}")?;
+        }
+        if let Some(code) = &self.code {
+            write!(f, " [{code}]")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for VendorError {}
+
+impl vibevalley_kit::core::fault::Reportable for VendorError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        use vibevalley_kit::core::fault::ErrorClass;
+        match self.reason {
+            Reason::Credentials => ErrorClass::Unauthorized,
+            Reason::InvalidInput | Reason::TooLarge => ErrorClass::InvalidInput,
+            Reason::Network | Reason::Timeout => ErrorClass::Unavailable,
+            Reason::HttpStatus => self.status.map_or(ErrorClass::Internal, ErrorClass::from_http_status),
+            Reason::InvalidResponse => ErrorClass::Internal,
+        }
+    }
+}
+
 fn invalid_input() -> VendorError {
     VendorError::new(Reason::InvalidInput, Outcome::NotSubmitted)
 }
@@ -1374,6 +1402,29 @@ pub enum StreamError {
     Vendor(VendorError),
     Mine(String),
     Stopped,
+}
+
+impl std::fmt::Display for StreamError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Vendor(err) => err.fmt(f),
+            Self::Mine(msg) => f.write_str(msg),
+            Self::Stopped => f.write_str("media stream stopped"),
+        }
+    }
+}
+
+impl std::error::Error for StreamError {}
+
+impl vibevalley_kit::core::fault::Reportable for StreamError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        use vibevalley_kit::core::fault::ErrorClass;
+        match self {
+            Self::Vendor(err) => err.error_class(),
+            Self::Stopped => ErrorClass::Unavailable,
+            Self::Mine(_) => ErrorClass::Internal,
+        }
+    }
 }
 
 impl From<VendorError> for StreamError {

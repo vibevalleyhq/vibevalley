@@ -127,6 +127,46 @@ impl GitHubApiError {
     }
 }
 
+impl std::fmt::Display for GitHubApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.describe())
+    }
+}
+
+impl std::error::Error for GitHubApiError {}
+
+impl vibevalley_kit::core::fault::Reportable for GitHubApiError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        use vibevalley_kit::core::fault::ErrorClass;
+        match self {
+            Self::MissingToken | Self::Unauthorized => ErrorClass::Unauthorized,
+            Self::Forbidden => ErrorClass::from_http_status(403),
+            Self::NotFound => ErrorClass::from_http_status(404),
+            Self::Http(status, _) => ErrorClass::from_http_status(*status),
+            Self::Network(_) => ErrorClass::Unavailable,
+            Self::Decode => ErrorClass::Internal,
+        }
+    }
+}
+
+impl From<GitHubApiError> for vibevalley_protocol::ApiError {
+    fn from(err: GitHubApiError) -> Self {
+        use vibevalley_kit::core::fault::Reportable as _;
+        use vibevalley_protocol::BizCode;
+        let code = match err {
+            GitHubApiError::Network(_) => BizCode::BadGateway,
+            _ => match err.error_class().http_status() {
+                401 => BizCode::Unauthorized,
+                403 => BizCode::Forbidden,
+                404 => BizCode::NotFound,
+                429 | 503 => BizCode::ServiceUnavailable,
+                _ => BizCode::InternalError,
+            },
+        };
+        Self::new(code, err.describe())
+    }
+}
+
 const GITHUB_MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
 const GITHUB_MAX_LOG_BYTES: usize = 32 * 1024 * 1024;
 const GITHUB_HEADERS: [(&str, &str); 3] = [

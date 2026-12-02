@@ -15,7 +15,6 @@ use super::snapshot::{self, GitHubPullSnapshot};
 use crate::context::Context;
 use crate::context::error::refused as refuse;
 use crate::repo::Repo;
-use crate::service::internal_db;
 use crate::service::issue::{KnownPullEvent, PullRecord, UpsertPullInput};
 
 pub(super) const DEFAULT_POLL_SECONDS: u64 = 180;
@@ -74,7 +73,7 @@ impl Pull {
     }
 
     pub async fn of_issue_async(&self, issue_id: &str) -> Result<Option<PullRequest>, ApiError> {
-        self.ctx.service.issue.pull_of_issue(issue_id).await.map_err(internal_db)
+        Ok(self.ctx.service.issue.pull_of_issue(issue_id).await?)
     }
 
     pub async fn find_async(&self, repo: &str, number: i64) -> Option<PullRecord> {
@@ -82,7 +81,7 @@ impl Pull {
     }
 
     pub async fn list_async(&self) -> Result<Vec<PullRecord>, ApiError> {
-        self.ctx.service.issue.list_pulls().await.map_err(internal_db)
+        Ok(self.ctx.service.issue.list_pulls().await?)
     }
 
     pub async fn open_pulls_async(&self) -> Vec<PullRecord> {
@@ -90,33 +89,23 @@ impl Pull {
     }
 
     pub async fn upsert_async(&self, input: UpsertPullInput) -> Result<PullRecord, ApiError> {
-        self.ctx.service.issue.upsert_pull(input).await.map_err(internal_db)
+        Ok(self.ctx.service.issue.upsert_pull(input).await?)
     }
 
     pub async fn set_state_async(&self, id: &str, state: PullRequestState, at: i64) -> Result<PullRecord, ApiError> {
-        self.ctx.service.issue.set_pull_state(id, state, at).await.map_err(internal_db)
+        Ok(self.ctx.service.issue.set_pull_state(id, state, at).await?)
     }
 
     pub async fn observe_checks_async(&self, id: &str, fingerprint: &str, revision: i64, at: i64) -> Result<PullRecord, ApiError> {
-        self.ctx
-            .service
-            .issue
-            .observe_pull_checks(id, fingerprint, revision, at)
-            .await
-            .map_err(internal_db)
+        Ok(self.ctx.service.issue.observe_pull_checks(id, fingerprint, revision, at).await?)
     }
 
     pub async fn known_events_async(&self, pull_id: &str) -> Result<Vec<KnownPullEvent>, ApiError> {
-        self.ctx.service.issue.known_pull_events(pull_id).await.map_err(internal_db)
+        Ok(self.ctx.service.issue.known_pull_events(pull_id).await?)
     }
 
     pub async fn keep_event_async(&self, pull_id: &str, key: &str, bot_round_key: Option<&str>, bot_round: Option<i64>) -> Result<(), ApiError> {
-        self.ctx
-            .service
-            .issue
-            .keep_pull_event(pull_id, key, bot_round_key, bot_round)
-            .await
-            .map_err(internal_db)
+        Ok(self.ctx.service.issue.keep_pull_event(pull_id, key, bot_round_key, bot_round).await?)
     }
 
     async fn infer_farm_repo_async(&self, cwd: &str) -> Option<String> {

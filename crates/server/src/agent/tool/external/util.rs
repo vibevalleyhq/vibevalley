@@ -10,7 +10,7 @@ use vibevalley_protocol::ApiError;
 use super::{agent, issue, media, note_defs, vdp};
 use crate::BoxFuture;
 use crate::agent::tool::ToolRegistry;
-use crate::agent::tool::shared::{format_api_error, non_empty_trimmed};
+use crate::agent::tool::shared::{ToolApiExt, ToolDisplayExt, format_api_error, non_empty_trimmed};
 
 pub(super) type ToolResult = Result<ToolCallResult, String>;
 
@@ -69,7 +69,7 @@ pub(super) static EXTERNAL_TOOLS: LazyLock<Vec<ExternalTool>> = LazyLock::new(||
 });
 
 pub(super) fn decode_args<T: DeserializeOwned>(tool_name: &str, args: Value) -> Result<T, String> {
-    serde_json::from_value(args).map_err(|err| format!("invalid arguments for {tool_name}: {err}"))
+    serde_json::from_value(args).tool_ctx(format_args!("invalid arguments for {tool_name}"))
 }
 
 pub(super) fn ok_json<T: Serialize>(val: &T) -> ToolResult {
@@ -81,7 +81,7 @@ pub(super) fn api_err(err: ApiError) -> String {
 }
 
 pub(super) fn api_json<T: Serialize>(res: Result<T, ApiError>) -> ToolResult {
-    res.map(|v| ToolCallResult::json(&v)).map_err(api_err)
+    res.tool_api().map(|v| ToolCallResult::json(&v))
 }
 
 pub(in crate::agent::tool) fn external_tool_definitions() -> Vec<ToolDef> {
@@ -147,7 +147,7 @@ pub(super) async fn write_exported_file(dest: &str, bytes: &[u8]) -> Result<Path
         .ok_or_else(|| format!("invalid exportToPath '{trimmed}': missing parent directory"))?;
     vibevalley_kit::fs::write(&target, bytes)
         .await
-        .map_err(|err| format!("failed to write exportToPath '{}': {err}", target.display()))?;
+        .tool_ctx(format_args!("failed to write exportToPath '{}'", target.display()))?;
     Ok(target)
 }
 

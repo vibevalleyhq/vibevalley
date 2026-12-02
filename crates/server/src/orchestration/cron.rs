@@ -227,7 +227,7 @@ impl CronWorkflow {
             return self.to_orchestrator_async(cron, &words).await;
         };
         let found = match self.scheduler.issue_of_async(&cron.id).await {
-            Some(id) => self.board.issue_async(&id).await.map_err(ApiError::from)?,
+            Some(id) => self.board.issue_async(&id).await?,
             None => None,
         };
         let Some(issue) = found else {
@@ -241,29 +241,25 @@ impl CronWorkflow {
                     mandate: Some(IssueMandate::explicit(&format!("cron:{}", cron.id), false)),
                     ..Default::default()
                 })
-                .await
-                .map_err(ApiError::from)?;
+                .await?;
             self.scheduler.link_issue_async(&cron.id, Some(&made.id)).await?;
             self.ctx.dispatch_domain_events(vec![DomainEvent::CronMutated {
                 cron_id: cron.id.clone(),
                 affects_board: true,
             }]);
-            self.board.move_to_async(&made.id, IssueStatus::Todo, None).await.map_err(ApiError::from)?;
+            self.board.move_to_async(&made.id, IssueStatus::Todo, None).await?;
             return Ok(());
         };
         match issue.status {
             IssueStatus::Backlog => {
-                self.board.move_to_async(&issue.id, IssueStatus::Todo, None).await.map_err(ApiError::from)?;
+                self.board.move_to_async(&issue.id, IssueStatus::Todo, None).await?;
             }
             IssueStatus::Todo => {}
             s if s.is_closed() => {
-                self.board
-                    .move_to_async(&issue.id, IssueStatus::Todo, Some(&words))
-                    .await
-                    .map_err(ApiError::from)?;
+                self.board.move_to_async(&issue.id, IssueStatus::Todo, Some(&words)).await?;
             }
             _ => {
-                self.board.tell_async(&issue.id, &words).await.map_err(ApiError::from)?;
+                self.board.tell_async(&issue.id, &words).await?;
             }
         }
         Ok(())

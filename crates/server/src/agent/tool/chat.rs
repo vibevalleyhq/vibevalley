@@ -5,7 +5,7 @@ use serde::Deserialize;
 use vibevalley_protocol::{Actor, AgentRole, ChannelUpdate};
 
 use super::registry::{ToolRegistry, Who};
-use super::shared::{EmptyArgs, given};
+use super::shared::{EmptyArgs, ToolApiExt, given};
 use crate::agent::profile::text;
 use crate::channel::{AddressedMessage, ReadOptions, Speaking, Spoken};
 use crate::context::text::format_note_view_context;
@@ -113,7 +113,7 @@ pub(super) async fn send(f: &ToolRegistry, who: &Who, a: SendArgs) -> Result<Str
             reply: a.reply_to,
         })
         .await
-        .map_err(|e| e.message)?;
+        .tool_msg()?;
     Ok(spoken_text(&spoken))
 }
 
@@ -144,7 +144,7 @@ pub(super) async fn unread(f: &ToolRegistry, who: &Who, _: EmptyArgs) -> Result<
 }
 
 pub(super) async fn channels(f: &ToolRegistry, _who: &Who, _: EmptyArgs) -> Result<String, String> {
-    let list = f.chat.list_async().await.map_err(|e| e.message)?;
+    let list = f.chat.list_async().await.tool_msg()?;
     Ok(list
         .iter()
         .map(|c| {
@@ -170,11 +170,7 @@ pub(super) struct OpenArgs {
 }
 
 pub(super) async fn open(f: &ToolRegistry, _who: &Who, a: OpenArgs) -> Result<String, String> {
-    let info = f
-        .chat
-        .open_channel_async(a.name.trim(), a.description.trim(), a.repo.trim())
-        .await
-        .map_err(|e| e.message)?;
+    let info = f.chat.open_channel_async(a.name.trim(), a.description.trim(), a.repo.trim()).await.tool_msg()?;
     let repo = if info.repo.is_empty() {
         String::new()
     } else {
@@ -213,7 +209,7 @@ pub(super) async fn update(f: &ToolRegistry, _who: &Who, a: UpdateArgs) -> Resul
             },
         )
         .await
-        .map_err(|e| e.message)?;
+        .tool_msg()?;
     Ok(format!("改好了 #{}。", c.name))
 }
 

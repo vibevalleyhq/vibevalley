@@ -75,6 +75,20 @@ impl std::fmt::Display for BaseValidationError {
     }
 }
 
+impl std::error::Error for BaseValidationError {}
+
+impl vibevalley_kit::core::fault::Reportable for BaseValidationError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        vibevalley_kit::core::fault::ErrorClass::InvalidInput
+    }
+}
+
+impl From<BaseValidationError> for vibevalley_protocol::ApiError {
+    fn from(err: BaseValidationError) -> Self {
+        Self::new(vibevalley_protocol::BizCode::InvalidInput, err.to_string())
+    }
+}
+
 pub fn format_validation_errors(errors: &[BaseValidationError]) -> String {
     errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")
 }

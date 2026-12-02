@@ -15,7 +15,7 @@ use vibevalley_protocol::{
     ProviderScene, SceneAccount,
 };
 
-use crate::context::{Context, internal_ctx};
+use crate::context::{ApiResultExt, Context};
 use crate::setting::Setting;
 use crate::storage::Storage;
 
@@ -23,10 +23,6 @@ struct ServerMediaHost {
     ctx: Arc<Context>,
     setting: Arc<Setting>,
     storage: Arc<Storage>,
-}
-
-fn db_err(scope: &'static str, err: impl std::fmt::Display) -> ApiError {
-    internal_ctx(scope, err)
 }
 
 impl MediaHost for ServerMediaHost {
@@ -102,18 +98,11 @@ impl MediaHost for ServerMediaHost {
     }
 
     fn find_media_job(&self, id: String) -> MediaBoxFuture<'_, Result<Option<MediaJobRow>, ApiError>> {
-        Box::pin(async move { self.ctx.service.note.find_media_job(&id).await.map_err(|e| db_err("media job storage", e)) })
+        Box::pin(async move { self.ctx.service.note.find_media_job(&id).await.internal_ctx("media job storage") })
     }
 
     fn list_recent_media_jobs(&self, limit: u64) -> MediaBoxFuture<'_, Result<Vec<MediaJobRow>, ApiError>> {
-        Box::pin(async move {
-            self.ctx
-                .service
-                .note
-                .list_recent_media_jobs(limit)
-                .await
-                .map_err(|e| db_err("media job storage", e))
-        })
+        Box::pin(async move { self.ctx.service.note.list_recent_media_jobs(limit).await.internal_ctx("media job storage") })
     }
 
     fn list_media_jobs_by_phases(&self, phases: &'static [&'static str], oldest_first: bool) -> MediaBoxFuture<'_, Result<Vec<MediaJobRow>, ApiError>> {
@@ -123,7 +112,7 @@ impl MediaHost for ServerMediaHost {
                 .note
                 .list_media_jobs_by_phases(phases, oldest_first)
                 .await
-                .map_err(|e| db_err("media job storage", e))
+                .internal_ctx("media job storage")
         })
     }
 
@@ -135,16 +124,9 @@ impl MediaHost for ServerMediaHost {
         patch: MediaJobPatch<'a>,
     ) -> MediaBoxFuture<'a, Result<bool, ApiError>> {
         Box::pin(async move {
-            let tx = self.ctx.service.begin_tx().await.map_err(|e| db_err("media job storage", e))?;
+            let tx = self.ctx.service.begin_tx().await.internal_ctx("media job storage")?;
             let outcome: Result<bool, ApiError> = async {
-                let Some(existing) = self
-                    .ctx
-                    .service
-                    .note
-                    .find_media_job_in_tx(&tx, &id)
-                    .await
-                    .map_err(|e| db_err("media job storage", e))?
-                else {
+                let Some(existing) = self.ctx.service.note.find_media_job_in_tx(&tx, &id).await.internal_ctx("media job storage")? else {
                     return Ok(false);
                 };
                 let Some((updated, check_cap)) = patch(existing)? else {
@@ -157,7 +139,7 @@ impl MediaHost for ServerMediaHost {
                         .note
                         .count_media_jobs_in_phases_in_tx(&tx, active_phases)
                         .await
-                        .map_err(|e| db_err("media job storage", e))?;
+                        .internal_ctx("media job storage")?;
                     if count as i64 >= max_admitted {
                         return Err(ApiError::new(BizCode::MediaRefused, t("server.media.busy", &[])));
                     }
@@ -167,13 +149,13 @@ impl MediaHost for ServerMediaHost {
                     .note
                     .save_media_job_in_tx(&tx, &updated)
                     .await
-                    .map_err(|e| db_err("media job storage", e))?;
+                    .internal_ctx("media job storage")?;
                 Ok(true)
             }
             .await;
             match outcome {
                 Ok(changed) => {
-                    self.ctx.service.commit_tx(tx).await.map_err(|e| db_err("media job storage", e))?;
+                    self.ctx.service.commit_tx(tx).await.internal_ctx("media job storage")?;
                     Ok(changed)
                 }
                 Err(err) => {
@@ -192,15 +174,9 @@ impl MediaHost for ServerMediaHost {
         decide: MediaJobAdmit<'a>,
     ) -> MediaBoxFuture<'a, Result<(MediaJobRow, bool), ApiError>> {
         Box::pin(async move {
-            let tx = self.ctx.service.begin_tx().await.map_err(|e| db_err("media job storage", e))?;
+            let tx = self.ctx.service.begin_tx().await.internal_ctx("media job storage")?;
             let outcome: Result<(MediaJobRow, bool), ApiError> = async {
-                let existing = self
-                    .ctx
-                    .service
-                    .note
-                    .find_media_job_in_tx(&tx, &id)
-                    .await
-                    .map_err(|e| db_err("media job storage", e))?;
+                let existing = self.ctx.service.note.find_media_job_in_tx(&tx, &id).await.internal_ctx("media job storage")?;
                 match decide(existing)? {
                     AdmitOutcome::Existing(old) => Ok((old, false)),
                     AdmitOutcome::Admit { row, pin_input_ids } => {
@@ -210,19 +186,14 @@ impl MediaHost for ServerMediaHost {
                             .note
                             .count_media_jobs_in_phases_in_tx(&tx, active_phases)
                             .await
-                            .map_err(|e| db_err("media job storage", e))?;
+                            .internal_ctx("media job storage")?;
                         if count as i64 >= max_admitted {
                             return Err(ApiError::new(BizCode::MediaRefused, t("server.media.busy", &[])));
                         }
                         if !pin_input_ids.is_empty() {
                             self.storage.pin_inputs_in_tx(&tx, &pin_input_ids, &row.id).await?;
                         }
-                        self.ctx
-                            .service
-                            .note
-                            .save_media_job_in_tx(&tx, &row)
-                            .await
-                            .map_err(|e| db_err("media job storage", e))?;
+                        self.ctx.service.note.save_media_job_in_tx(&tx, &row).await.internal_ctx("media job storage")?;
                         Ok((row, true))
                     }
                 }
@@ -230,7 +201,7 @@ impl MediaHost for ServerMediaHost {
             .await;
             match outcome {
                 Ok(res) => {
-                    self.ctx.service.commit_tx(tx).await.map_err(|e| db_err("media job storage", e))?;
+                    self.ctx.service.commit_tx(tx).await.internal_ctx("media job storage")?;
                     Ok(res)
                 }
                 Err(err) => {
@@ -242,18 +213,11 @@ impl MediaHost for ServerMediaHost {
     }
 
     fn find_library_item(&self, id: String) -> MediaBoxFuture<'_, Result<Option<LibraryItem>, ApiError>> {
-        Box::pin(async move { self.ctx.service.note.find_library_item(&id).await.map_err(|e| db_err("library", e)) })
+        Box::pin(async move { self.ctx.service.note.find_library_item(&id).await.internal_ctx("library") })
     }
 
     fn keep_library_item(&self, id: String, origin: LibraryOrigin, at: i64) -> MediaBoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async move {
-            self.ctx
-                .service
-                .note
-                .keep_library_item(&id, &origin, at)
-                .await
-                .map_err(|e| db_err("library", e))
-        })
+        Box::pin(async move { self.ctx.service.note.keep_library_item(&id, &origin, at).await.internal_ctx("library") })
     }
 
     fn record_generated_library_item(&self, attachment_id: String, job_id: String, origin: LibraryOrigin, at: i64) -> MediaBoxFuture<'_, Result<(), ApiError>> {
@@ -263,16 +227,16 @@ impl MediaHost for ServerMediaHost {
                 .note
                 .record_generated_library_item(&attachment_id, &job_id, &origin, at)
                 .await
-                .map_err(|e| db_err("library", e))
+                .internal_ctx("library")
         })
     }
 
     fn list_library_items(&self, req: LibraryListRequest, limit: u64) -> MediaBoxFuture<'_, Result<Vec<LibraryItem>, ApiError>> {
-        Box::pin(async move { self.ctx.service.note.list_library_items(&req, limit).await.map_err(|e| db_err("library", e)) })
+        Box::pin(async move { self.ctx.service.note.list_library_items(&req, limit).await.internal_ctx("library") })
     }
 
     fn remove_library_item(&self, id: String, at: i64) -> MediaBoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async move { self.ctx.service.note.remove_library_item(&id, at).await.map_err(|e| db_err("library", e)) })
+        Box::pin(async move { self.ctx.service.note.remove_library_item(&id, at).await.internal_ctx("library") })
     }
 }
 

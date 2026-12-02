@@ -1,4 +1,5 @@
 use sea_orm::{DbErr, RuntimeErr, SqlErr};
+use vibevalley_kit::core::fault::{ErrorClass, Reportable};
 use vibevalley_protocol::{ApiError, BizCode};
 
 use crate::db::verify::SchemaMismatchReport;
@@ -104,6 +105,18 @@ impl DbError {
 impl From<DbError> for ApiError {
     fn from(err: DbError) -> Self {
         err.into_api_error()
+    }
+}
+
+impl Reportable for DbError {
+    fn error_class(&self) -> ErrorClass {
+        match self {
+            Self::RevisionConflict { .. } => ErrorClass::Conflict,
+            Self::Driver(err) if is_unique_violation_err(err) => ErrorClass::Conflict,
+            Self::Driver(err) if is_fk_violation_err(err) => ErrorClass::InvalidInput,
+            Self::Driver(DbErr::RecordNotFound(_)) => ErrorClass::NotFound,
+            Self::Driver(_) | Self::SchemaMismatch(_) => ErrorClass::Internal,
+        }
     }
 }
 

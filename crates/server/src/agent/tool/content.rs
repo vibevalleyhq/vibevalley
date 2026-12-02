@@ -17,9 +17,9 @@ use vibevalley_protocol::{
 
 use super::registry::{ToolRegistry, Who};
 use super::shared::{
-    EmptyArgs, EntityLinkCreateArgs, LooseIdArgs, NoteListArgs, ToolCaller, base_column_mutate, base_row_mutate, base_run_agent_column, base_upsert_row,
-    base_view, base_view_mutate, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block, doc_view, given, import_note_asset,
-    json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link, write_note_files,
+    EmptyArgs, EntityLinkCreateArgs, LooseIdArgs, NoteListArgs, ToolApiExt, ToolCaller, ToolDisplayExt, base_column_mutate, base_row_mutate,
+    base_run_agent_column, base_upsert_row, base_view, base_view_mutate, create_base_with_links, create_note_with_card, delete_entity_link, doc_append_block,
+    doc_view, given, import_note_asset, json_string, lenient_id, list_entity_links, list_notes, set_note_cover, upsert_entity_link, write_note_files,
 };
 use crate::agent::mcp::ResourceReadArgs as McpResourceReadArgs;
 use crate::note::AddedBy;
@@ -27,7 +27,7 @@ use crate::note::AddedBy;
 macro_rules! json_op {
     ($name:ident($f:ident, $who:pat, $arg:ident : $ty:ty) => $expr:expr) => {
         pub(super) async fn $name($f: &ToolRegistry, $who: &Who, $arg: $ty) -> Result<String, String> {
-            json_string(&$expr.await.map_err(|e| e.message)?)
+            json_string(&$expr.await.tool_msg()?)
         }
     };
 }
@@ -86,9 +86,9 @@ pub(super) async fn image_for_who(f: &ToolRegistry, who: &Who, req: MediaImageRe
                 agent: here.agent.clone(),
                 channel: here.channel.clone(),
             };
-            json_string(&f.note.media.image_async(req, source).await.map_err(|e| e.message)?)
+            json_string(&f.note.media.image_async(req, source).await.tool_msg()?)
         }
-        Who::Helper(_) => json_string(&f.note.media.create_image_for_caller_async(Caller::Session, req).await.map_err(|e| e.message)?),
+        Who::Helper(_) => json_string(&f.note.media.create_image_for_caller_async(Caller::Session, req).await.tool_msg()?),
     }
 }
 
@@ -96,7 +96,7 @@ pub(super) async fn understand(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> R
     let MediaSource::Orchestrator { agent, channel } = mandate(who)? else {
         return Err(vibevalley_i18n::t("server.media.userRequired", &[]));
     };
-    json_string(&f.note.media.start_understanding_async(&a.id, &agent, &channel).await.map_err(|e| e.message)?)
+    json_string(&f.note.media.start_understanding_async(&a.id, &agent, &channel).await.tool_msg()?)
 }
 
 json_op!(speech(f, who, req: MediaSpeechRequest) => f.note.media.speech_async(req, mandate(who)?));
@@ -108,7 +108,7 @@ json_op!(job_cancel(f, _who, a: LooseIdArgs) => f.note.media.cancel_async(&a.id)
 json_op!(job_download(f, _who, a: LooseIdArgs) => f.note.media.retry_download_async(&a.id));
 
 pub(super) async fn library_list(f: &ToolRegistry, _who: &Who, req: LibraryListRequest) -> Result<String, String> {
-    let items = f.note.library.list_async(&req).await.map_err(|e| e.message)?;
+    let items = f.note.library.list_async(&req).await.tool_msg()?;
     if items.is_empty() {
         return Ok("素材库里没有这样的文件。".into());
     }
@@ -140,7 +140,7 @@ pub(super) async fn note_list(f: &ToolRegistry, who: &Who, a: NoteListArgs) -> R
     if let (Who::Helper(me), None) = (who, given(&a.channel)) {
         issue = f.ctx.service.issue_for_session(&me.id).await.ok().flatten().map(|i| i.id);
     }
-    json_string(&list_notes(f, a.channel, issue, a.note_type, a.parent_id).await.map_err(|e| e.message)?)
+    json_string(&list_notes(f, a.channel, issue, a.note_type, a.parent_id).await.tool_msg()?)
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -188,9 +188,9 @@ pub(super) async fn note_create(f: &ToolRegistry, who: &Who, mut a: NoteCreateAr
     }
     let maker = ToolCaller::from_who(who).maker();
     if let Some(ch) = given(&a.req.channel) {
-        a.req.channel = Some(f.chat.place_of_async(&maker.from, ch).await.map_err(|e| e.message)?);
+        a.req.channel = Some(f.chat.place_of_async(&maker.from, ch).await.tool_msg()?);
     }
-    json_string(&create_note_with_card(f, &maker, &a.req).await.map_err(|e| e.message)?)
+    json_string(&create_note_with_card(f, &maker, &a.req).await.tool_msg()?)
 }
 
 #[derive(Deserialize)]
@@ -209,7 +209,7 @@ pub(super) async fn note_version(f: &ToolRegistry, who: &Who, mut a: NoteVersion
     let caller = ToolCaller::from_who(who);
     let maker = caller.maker();
     let meta = caller.commit_meta(f, a.req.note.clone());
-    json_string(&f.note.version_with_meta_async(&maker, &a.req, &meta).await.map_err(|e| e.message)?)
+    json_string(&f.note.version_with_meta_async(&maker, &a.req, &meta).await.tool_msg()?)
 }
 
 pub(super) async fn note_link_list(f: &ToolRegistry, who: &Who, req: EntityLinkListRequest) -> Result<String, String> {
@@ -242,11 +242,7 @@ pub(super) async fn note_base_create(f: &ToolRegistry, who: &Who, req: BaseCreat
         Some(r) => Some(f.issue(r).await?.id),
         None => None,
     };
-    json_string(
-        &create_base_with_links(f, &ToolCaller::from_who(who).maker(), req, issue)
-            .await
-            .map_err(|e| e.message)?,
-    )
+    json_string(&create_base_with_links(f, &ToolCaller::from_who(who).maker(), req, issue).await.tool_msg()?)
 }
 
 json_op!(note_get(f, _who, a: LooseIdArgs) => f.note.get_async(&a.id));
@@ -266,12 +262,12 @@ json_op!(note_suggestion_list(f, _who, a: LooseIdArgs) => f.note.suggestions_asy
 
 pub(super) async fn note_file_list(f: &ToolRegistry, _who: &Who, mut req: NoteFileListRequest) -> Result<String, String> {
     req.id = req.id.trim().to_string();
-    json_string(&f.note.list_files_async(&req).await.map_err(|e| e.message)?)
+    json_string(&f.note.list_files_async(&req).await.tool_msg()?)
 }
 
 pub(super) async fn note_file_get(f: &ToolRegistry, _who: &Who, mut req: NoteFileGetRequest) -> Result<String, String> {
     req.id = req.id.trim().to_string();
-    json_string(&f.note.get_file_async(&req).await.map_err(|e| e.message)?)
+    json_string(&f.note.get_file_async(&req).await.tool_msg()?)
 }
 
 pub(super) async fn note_file_write(f: &ToolRegistry, who: &Who, mut req: NoteFileWriteRequest) -> Result<String, String> {
@@ -279,24 +275,19 @@ pub(super) async fn note_file_write(f: &ToolRegistry, who: &Who, mut req: NoteFi
     let caller = ToolCaller::from_who(who);
     let maker = caller.maker();
     let meta = caller.commit_meta(f, req.summary.clone());
-    json_string(&write_note_files(f, &maker, &meta, &req).await.map_err(|e| e.message)?)
+    json_string(&write_note_files(f, &maker, &meta, &req).await.tool_msg()?)
 }
 
 pub(super) async fn note_file_delete(f: &ToolRegistry, who: &Who, mut req: NoteFileDeleteRequest) -> Result<String, String> {
     req.id = req.id.trim().to_string();
     let caller = ToolCaller::from_who(who);
     let meta = caller.commit_meta(f, req.summary.clone());
-    json_string(&f.note.delete_file_with_meta_async(&caller.maker(), &req, &meta).await.map_err(|e| e.message)?)
+    json_string(&f.note.delete_file_with_meta_async(&caller.maker(), &req, &meta).await.tool_msg()?)
 }
 
 pub(super) async fn note_suggestion_create(f: &ToolRegistry, who: &Who, mut req: NoteSuggestionCreateInput) -> Result<String, String> {
     req.id = req.id.trim().to_string();
-    json_string(
-        &f.note
-            .create_suggestion_async(&ToolCaller::from_who(who).actor(), &req)
-            .await
-            .map_err(|e| e.message)?,
-    )
+    json_string(&f.note.create_suggestion_async(&ToolCaller::from_who(who).actor(), &req).await.tool_msg()?)
 }
 
 pub(super) async fn note_cover_set(f: &ToolRegistry, who: &Who, req: NoteCoverSetRequest) -> Result<String, String> {
@@ -327,7 +318,7 @@ async fn read_helper_file(f: &ToolRegistry, me: &Session, file: &Option<String>)
 }
 
 fn inside(dir: &Path, name: &str) -> Result<PathBuf, String> {
-    let root = dir.canonicalize().map_err(|e| e.to_string())?;
+    let root = dir.canonicalize().str_err()?;
     let path = root.join(name).canonicalize().map_err(|e| format!("读不了 {name}：{e}"))?;
     if path.starts_with(&root) {
         Ok(path)

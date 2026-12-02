@@ -31,6 +31,16 @@ pub enum RuntimeError {
     Api(ApiError),
 }
 
+impl vibevalley_kit::core::fault::Reportable for RuntimeError {
+    fn error_class(&self) -> vibevalley_kit::core::fault::ErrorClass {
+        use vibevalley_kit::core::fault::ErrorClass;
+        match self {
+            Self::Api(api) => ErrorClass::from_http_status(api.biz_code.meta().status),
+            Self::Durable(_) | Self::Agent(_) | Self::Store(_) | Self::Other(_) => ErrorClass::Internal,
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, RuntimeError>;
 
 /// Configuration for the execution runtime and concurrency limits.
