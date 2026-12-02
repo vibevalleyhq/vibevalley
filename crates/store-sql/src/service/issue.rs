@@ -694,6 +694,11 @@ impl IssueService {
         get_issue_with_revision_impl(self.db.read_conn(), id).await
     }
 
+    /// Reads an issue alongside its optimistic-locking `revision` inside `tx`.
+    pub async fn get_with_revision_in_tx(&self, tx: &Tx, id: &str) -> DbResult<Option<(Issue, i64)>> {
+        get_issue_with_revision_impl(tx, id).await
+    }
+
     /// Updates an existing issue inside `tx` only if its stored `revision == expected_revision`,
     /// bumping `revision` by 1 and returning the new revision (or [`DbError::RevisionConflict`]).
     pub async fn put_checked_in_tx(&self, tx: &Tx, issue: &Issue, expected_revision: i64) -> DbResult<i64> {

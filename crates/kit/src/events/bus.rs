@@ -99,6 +99,23 @@ impl EventBus {
             bus.dispatch(&event).await;
         });
     }
+
+    /// Awaits delivery of every event in `events` in slice order.
+    pub async fn dispatch_all<E: Event>(&self, events: &[E]) {
+        for event in events {
+            self.dispatch(event).await;
+        }
+    }
+
+    /// Emits every event in `events` onto `task` in iteration order.
+    pub fn emit_all<E: Event>(&self, task: &TaskGroup, events: impl IntoIterator<Item = E>) {
+        if self.listener_count::<E>() == 0 {
+            return;
+        }
+        for event in events {
+            self.emit(task, event);
+        }
+    }
 }
 
 #[cfg(test)]

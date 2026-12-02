@@ -1,0 +1,15 @@
+id: no-uuid-v4-in-durable
+valid:
+  - |
+    fn next_id() -> String {
+        vibevalley_kit::id::new_v7()
+    }
+invalid:
+  - |
+    fn next_id() -> String {
+        Uuid::new_v4().to_string()
+    }
+  - |
+    fn next_id() -> String {
+        uuid::Uuid::new_v4().to_string()
+    }

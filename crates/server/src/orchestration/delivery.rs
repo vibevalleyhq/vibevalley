@@ -8,25 +8,21 @@
 //! and issue/worker sessions).
 
 use std::num::NonZeroUsize;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Weak};
 
-use vibevalley_core::SliceMask;
-use vibevalley_kit::broadcast::subscribe_loop_resync;
+use tokio::sync::broadcast;
+use vibevalley_kit::app::{BoxFuture as AppBoxFuture, ManagedService};
 use vibevalley_kit::queue::{KeyedLane, LaneConfig};
-use vibevalley_kit::schedule::ScheduledHandle;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::{CancellationToken, Mutex};
 use vibevalley_protocol::{ParticipantId, SubjectKind};
 
 use super::issue_chat::IssueChat;
 use super::session_chat::SessionChat;
 use crate::agent::Orchestrator;
 use crate::channel::{ChannelDispatched, Chat, Committed, QueuedDelivery, Reason};
-use crate::context::Context;
+use crate::context::{Context, DomainEvent};
 
 const DELIVERY_LANE_CAPACITY: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero capacity");
-const CLOSE_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 struct DeliveryWork {
@@ -43,7 +39,8 @@ struct HumanAdapter {
 
 impl HumanAdapter {
     async fn deliver_async(&self, _user_id: &str, delivery: QueuedDelivery, _committed: Arc<Committed>) {
-        self.ctx.mark_dirty(SliceMask::INBOX | SliceMask::COLLAB);
+        self.ctx
+            .dispatch_domain_events(vec![DomainEvent::HumanDeliverySettled { delivery_id: delivery.id }]);
         if let Err(err) = self.channel.settle_delivery_async(delivery.id, true).await {
             tracing::warn!(delivery_id = delivery.id, message_id = %delivery.message_id, error = %err.message, "human adapter failed to settle delivery");
         }
@@ -171,7 +168,6 @@ pub struct DeliveryRouter {
     core: Arc<RouterCore>,
     cancel: CancellationToken,
     lane: KeyedLane<ParticipantId, DeliveryWork, DeliveryHandler>,
-    coordinator: Mutex<Option<ScheduledHandle>>,
 }
 
 impl DeliveryRouter {
@@ -214,44 +210,12 @@ impl DeliveryRouter {
             },
             handler,
         );
-        let router = Arc::new(Self {
-            channel,
-            core,
-            cancel,
-            lane,
-            coordinator: Mutex::new(None),
+        let router = Arc::new(Self { channel, core, cancel, lane });
+        ctx.supervisor.register(DeliveryService {
+            router: Arc::downgrade(&router),
+            dispatches: Mutex::new(Some(dispatches)),
+            stop: router.cancel.clone(),
         });
-
-        let weak_resync = Arc::downgrade(&router);
-        let weak_item = Arc::downgrade(&router);
-        let coordinator = subscribe_loop_resync(
-            &ctx.task,
-            "delivery.router",
-            dispatches,
-            move || {
-                let weak = weak_resync.clone();
-                async move {
-                    let Some(router) = weak.upgrade() else { return false };
-                    if router.cancel.is_cancelled() {
-                        return false;
-                    }
-                    router.replay_pending_async().await;
-                    !router.cancel.is_cancelled()
-                }
-            },
-            move |dispatched| {
-                let weak = weak_item.clone();
-                async move {
-                    let Some(router) = weak.upgrade() else { return false };
-                    if router.cancel.is_cancelled() {
-                        return false;
-                    }
-                    router.enqueue_batch_async(dispatched).await;
-                    !router.cancel.is_cancelled()
-                }
-            },
-        );
-        *router.coordinator.lock() = Some(coordinator);
         router
     }
 
@@ -316,9 +280,54 @@ impl DeliveryRouter {
     pub async fn close_async(&self) {
         self.cancel.cancel();
         self.lane.close();
-        let coordinator = self.coordinator.lock().take();
-        if let Some(handle) = coordinator {
-            handle.stop_timeout(CLOSE_GRACE).await;
-        }
+    }
+}
+
+struct DeliveryService {
+    router: Weak<DeliveryRouter>,
+    dispatches: Mutex<Option<broadcast::Receiver<ChannelDispatched>>>,
+    stop: CancellationToken,
+}
+
+impl ManagedService for DeliveryService {
+    fn name(&self) -> &'static str {
+        "orchestration.delivery"
+    }
+
+    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
+        Box::pin(async move {
+            let Some(mut dispatches) = self.dispatches.lock().take() else {
+                return;
+            };
+            if let Some(router) = self.router.upgrade() {
+                if !cancel.is_cancelled() && !self.stop.is_cancelled() {
+                    router.replay_pending_async().await;
+                }
+            } else {
+                return;
+            }
+            loop {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => break,
+                    () = self.stop.cancelled() => break,
+                    recv = dispatches.recv() => match recv {
+                        Ok(batch) => {
+                            let Some(router) = self.router.upgrade() else { break };
+                            router.enqueue_batch_async(batch).await;
+                        }
+                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                            tracing::warn!(skipped, "orchestration.delivery broadcast receiver lagged; replaying pending");
+                            let Some(router) = self.router.upgrade() else { break };
+                            router.replay_pending_async().await;
+                        }
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
+            if let Some(router) = self.router.upgrade() {
+                router.lane.close();
+            }
+        })
     }
 }

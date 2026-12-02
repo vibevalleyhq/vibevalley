@@ -3,22 +3,36 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::lifecycle::{Lifecycle, ServiceProvider, ShutdownPhase};
+use super::supervisor::{ManagedService, ServiceSupervisor};
 use crate::Kit;
 
-/// Fluent builder configuring [`ServiceProvider`] boot order and phased shutdown hooks (`Application::configure`).
+/// Fluent builder configuring [`ServiceProvider`] boot order, [`ManagedService`] supervision,
+/// and phased shutdown hooks (`Application::configure`).
 pub struct ApplicationBuilder {
     kit: Kit,
     providers: Vec<Arc<dyn ServiceProvider>>,
+    supervisor: ServiceSupervisor,
 }
 
 impl ApplicationBuilder {
     pub fn new(kit: Kit) -> Self {
-        Self { kit, providers: Vec::new() }
+        let supervisor = ServiceSupervisor::new(kit.clock.clone());
+        Self {
+            kit,
+            providers: Vec::new(),
+            supervisor,
+        }
     }
 
     /// Registers a [`ServiceProvider`] to boot in registration order and close in its [`ShutdownPhase`].
     pub fn provider<P: ServiceProvider>(mut self, provider: P) -> Self {
         self.providers.push(Arc::new(provider));
+        self
+    }
+
+    /// Registers a [`ManagedService`] to start in order after all [`ServiceProvider`]s boot.
+    pub fn service<S: ManagedService>(self, service: S) -> Self {
+        self.supervisor.register(service);
         self
     }
 
@@ -41,9 +55,10 @@ impl ApplicationBuilder {
         self
     }
 
-    /// Boots every registered [`ServiceProvider`] in order and returns the running [`Application`].
+    /// Boots every registered [`ServiceProvider`] in order, starts registered [`ManagedService`]s,
+    /// and returns the running [`Application`].
     ///
-    /// If any provider fails `boot`, already-booted providers are drained before returning `Err`.
+    /// If any provider or service fails startup, already-started units are drained before returning `Err`.
     pub async fn boot(self) -> Result<Application, String> {
         for provider in self.providers {
             if let Err(err) = provider.boot(&self.kit).await {
@@ -57,14 +72,26 @@ impl ApplicationBuilder {
             }
             self.kit.lifecycle.register_provider(provider);
         }
-        Ok(Application { kit: self.kit })
+        if let Err(err) = self.supervisor.start_all().await {
+            let _ = self
+                .kit
+                .lifecycle
+                .shutdown_all(&self.kit.task, Duration::from_secs(5), Duration::from_secs(2))
+                .await;
+            return Err(err);
+        }
+        Ok(Application {
+            kit: self.kit,
+            supervisor: self.supervisor,
+        })
     }
 }
 
-/// Running application kernel wrapping [`Kit`] and its phased [`Lifecycle`].
+/// Running application kernel wrapping [`Kit`], its phased [`Lifecycle`], and [`ServiceSupervisor`].
 #[derive(Clone)]
 pub struct Application {
     kit: Kit,
+    supervisor: ServiceSupervisor,
 }
 
 impl Application {
@@ -81,9 +108,26 @@ impl Application {
         &self.kit.lifecycle
     }
 
-    /// Cancels and drains modules, tracked background tasks, runtimes, and persistence pools in order.
+    /// Returns the [`ServiceSupervisor`] managing background [`ManagedService`]s.
+    pub fn services(&self) -> &ServiceSupervisor {
+        &self.supervisor
+    }
+
+    /// Registers and starts a [`ManagedService`] on this running [`Application`].
+    pub async fn add_service<S: ManagedService>(&self, service: S) -> Result<(), String> {
+        self.supervisor.start_service(service).await
+    }
+
+    /// Names of all currently running [`ManagedService`]s in registration order.
+    pub fn running_services(&self) -> Vec<&'static str> {
+        self.supervisor.running_services()
+    }
+
+    /// Cancels and drains supervised services, modules, tracked background tasks, runtimes, and persistence pools in order.
     pub async fn shutdown(&self, module_grace: Duration, task_grace: Duration) -> bool {
-        self.kit.lifecycle.shutdown_all(&self.kit.task, module_grace, task_grace).await
+        let report = self.supervisor.shutdown(task_grace).await;
+        let lifecycle_ok = self.kit.lifecycle.shutdown_all(&self.kit.task, module_grace, task_grace).await;
+        report.is_clean() && lifecycle_ok
     }
 }
 
@@ -171,5 +215,63 @@ mod tests {
             .unwrap();
         assert_eq!(err, "broken: boom");
         assert_eq!(*rollback_log.lock(), vec!["boot:first", "close:first"]);
+    }
+
+    struct TrackedService {
+        name: &'static str,
+        log: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl ManagedService for TrackedService {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+
+        fn start(&self, cancel: crate::sync::CancellationToken) -> BoxFuture<'_, ()> {
+            Box::pin(async move {
+                self.log.lock().push(format!("svc-start:{}", self.name));
+                cancel.cancelled().await;
+                self.log.lock().push(format!("svc-stop:{}", self.name));
+            })
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn application_supervises_managed_services_and_drains_before_persistence() {
+        let (kit, _clock) = Kit::fake(10_000);
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let app = Application::configure(kit)
+            .provider(DemoProvider {
+                name: "db",
+                phase: ShutdownPhase::Persistence,
+                fail_boot: false,
+                log: log.clone(),
+            })
+            .service(TrackedService {
+                name: "outbox",
+                log: log.clone(),
+            })
+            .boot()
+            .await
+            .unwrap();
+
+        app.add_service(TrackedService {
+            name: "poller",
+            log: log.clone(),
+        })
+        .await
+        .unwrap();
+        tokio::task::yield_now().await;
+
+        assert_eq!(app.running_services(), vec!["outbox", "poller"]);
+        assert!(app.shutdown(Duration::from_secs(2), Duration::from_secs(2)).await);
+        assert!(app.running_services().is_empty());
+
+        let events = log.lock().clone();
+        let db_close_pos = events.iter().position(|e| e == "close:db").unwrap();
+        let outbox_stop_pos = events.iter().position(|e| e == "svc-stop:outbox").unwrap();
+        let poller_stop_pos = events.iter().position(|e| e == "svc-stop:poller").unwrap();
+        assert!(outbox_stop_pos < db_close_pos);
+        assert!(poller_stop_pos < db_close_pos);
     }
 }

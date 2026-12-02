@@ -6,13 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{broadcast, watch};
-use tokio::task::JoinHandle;
 use vibevalley_core::channel::for_user;
 use vibevalley_i18n::t;
+use vibevalley_kit::app::{BoxFuture as AppBoxFuture, ManagedService};
 use vibevalley_kit::broadcast::{subscribe_loop, subscribe_loop_resync};
 use vibevalley_kit::schedule::ScheduledHandle;
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::{CancellationToken, Mutex};
 use vibevalley_protocol::{
     ApiError, BizCode, BoardSlice, ConnectorID, ConnectorStatus, Issue, IssueStageKind, Millis, Notify, Op, Outcome, Session, SessionPermissionDecision,
     SessionRespondPermissionInput, SliceKind, StuckReason, ops,
@@ -334,7 +333,6 @@ pub struct ConnectorWorkflow {
     chat: Arc<Chat>,
     notify: Arc<NotifyRouter>,
     cancel: CancellationToken,
-    board_task: Mutex<Option<JoinHandle<()>>>,
     scheduled: Mutex<Vec<ScheduledHandle>>,
 }
 
@@ -387,23 +385,20 @@ impl ConnectorWorkflow {
         }
 
         let cancel = ctx.task.child_token();
-        let prune_conn = connector.clone();
-        let prune_handle = ctx.schedule().every("connector.prune_history", DAY).immediate().spawn(move || {
-            let prune_conn = prune_conn.clone();
-            async move {
-                if prune_conn.is_closing() {
-                    return false;
-                }
-                prune_conn.prune_history_async().await;
-                true
-            }
+        ctx.supervisor.register(ConnectorPruneService {
+            connector: connector.clone(),
+            stop: cancel.clone(),
         });
         let feed_handle = spawn_channel_feed(&ctx, connector.clone(), chat.clone());
         let connector_rx = ctx.live.subscribe_connector_changes();
-        let board_handle = ctx.spawn(
-            "connector.board_events",
-            watch_board_events(ctx.clone(), connector.clone(), chat.clone(), notify.clone(), connector_rx, cancel.clone()),
-        );
+        ctx.supervisor.register(ConnectorBoardEventsService {
+            ctx: ctx.clone(),
+            connector: connector.clone(),
+            chat: chat.clone(),
+            notify: notify.clone(),
+            connector_rx: Mutex::new(Some(connector_rx)),
+            stop: cancel.clone(),
+        });
         let perm_sub = spawn_permission_watcher(ctx.clone(), connector.clone(), chat.clone(), notify.clone(), runtime.subscribe_permissions());
 
         Ok(Arc::new(Self {
@@ -412,8 +407,7 @@ impl ConnectorWorkflow {
             chat,
             notify,
             cancel,
-            board_task: Mutex::new(Some(board_handle)),
-            scheduled: Mutex::new(vec![prune_handle, feed_handle, perm_sub]),
+            scheduled: Mutex::new(vec![feed_handle, perm_sub]),
         }))
     }
 
@@ -427,10 +421,6 @@ impl ConnectorWorkflow {
         let handles = std::mem::take(&mut *self.scheduled.lock());
         for handle in handles {
             handle.stop().await;
-        }
-        let board = self.board_task.lock().take();
-        if let Some(handle) = board {
-            let _ = handle.await;
         }
     }
 
@@ -636,6 +626,73 @@ async fn process_board_slice_json_async(ctx: &Context, connector: &Connector, ch
     for event in events {
         let channel_notify = event.channel_id.as_deref().map(|cid| chat.notify_of(cid)).unwrap_or(Notify::All);
         let _ = notify.submit_event_async(ctx, None, &event, channel_notify).await;
+    }
+}
+
+struct ConnectorPruneService {
+    connector: Arc<Connector>,
+    stop: CancellationToken,
+}
+
+impl ManagedService for ConnectorPruneService {
+    fn name(&self) -> &'static str {
+        "connector.prune_history"
+    }
+
+    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
+        Box::pin(async move {
+            loop {
+                if cancel.is_cancelled() || self.stop.is_cancelled() || self.connector.is_closing() {
+                    break;
+                }
+                self.connector.prune_history_async().await;
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => break,
+                    () = self.stop.cancelled() => break,
+                    () = vibevalley_kit::task::sleep(DAY) => {}
+                }
+            }
+        })
+    }
+}
+
+struct ConnectorBoardEventsService {
+    ctx: Arc<Context>,
+    connector: Arc<Connector>,
+    chat: Arc<Chat>,
+    notify: Arc<NotifyRouter>,
+    connector_rx: Mutex<Option<watch::Receiver<u64>>>,
+    stop: CancellationToken,
+}
+
+impl ManagedService for ConnectorBoardEventsService {
+    fn name(&self) -> &'static str {
+        "connector.board_events"
+    }
+
+    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
+        Box::pin(async move {
+            let Some(connector_rx) = self.connector_rx.lock().take() else {
+                return;
+            };
+            let run_cancel = cancel.child_token();
+            let stop_watcher = run_cancel.clone();
+            tokio::select! {
+                biased;
+                () = self.stop.cancelled() => {
+                    stop_watcher.cancel();
+                }
+                () = watch_board_events(
+                    self.ctx.clone(),
+                    self.connector.clone(),
+                    self.chat.clone(),
+                    self.notify.clone(),
+                    connector_rx,
+                    run_cancel,
+                ) => {}
+            }
+        })
     }
 }
 

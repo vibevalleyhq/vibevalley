@@ -7,20 +7,21 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use vibevalley_agent::durable::{DurableTable, PruneReport as DurablePruneReport};
+use vibevalley_kit::app::{BoxFuture as AppBoxFuture, ManagedService};
 use vibevalley_kit::storage::{OrphanSweeper, extract_sha256_tokens, is_sha256_hex};
-use vibevalley_kit::sync::Mutex as SyncMutex;
+use vibevalley_kit::sync::{CancellationToken, Mutex as SyncMutex};
 use vibevalley_protocol::ApiError;
 use vibevalley_protocol::home::{HomeSubdir, debug_bundles_dir, records_dir, talk_dir};
 use vibevalley_store_sql::SchemaTable;
 
 use super::attachment::AttachmentStorage;
 use super::backend::StorageBackend;
-use crate::context::{Context, Ticker, internal};
+use crate::context::{Context, internal};
 
 const DAY_SECS: u64 = 86_400;
 const HOUR_SECS: u64 = 3_600;
@@ -324,11 +325,12 @@ pub struct Housekeeper {
     attachment: Arc<AttachmentStorage>,
     ctx: Arc<Context>,
     policy: RetentionPolicy,
-    ticker: SyncMutex<Option<Ticker>>,
+    stop: CancellationToken,
 }
 
 impl Housekeeper {
-    /// Creates a [`Housekeeper`] and starts its periodic ticker on `ctx.task` when `policy.interval > 0`.
+    /// Creates a [`Housekeeper`] and registers its [`ManagedService`] on `ctx.supervisor`
+    /// when `policy.interval > 0`.
     pub fn open_and_start(
         home: &Path,
         backend: Arc<dyn StorageBackend>,
@@ -342,9 +344,9 @@ impl Housekeeper {
             attachment,
             ctx,
             policy,
-            ticker: SyncMutex::new(None),
+            stop: CancellationToken::new(),
         });
-        housekeeper.start_ticker();
+        housekeeper.register_service();
         housekeeper
     }
 
@@ -352,30 +354,20 @@ impl Housekeeper {
         &self.policy
     }
 
-    fn start_ticker(self: &Arc<Self>) {
+    fn register_service(self: &Arc<Self>) {
         if self.policy.interval.is_zero() {
             return;
         }
-        let weak = Arc::downgrade(self);
-        let ticker = self.ctx.every("storage.retention", self.policy.interval, move || {
-            let weak = weak.clone();
-            async move {
-                let Some(hk) = weak.upgrade() else { return false };
-                if let Err(err) = hk.run_once_async().await {
-                    tracing::warn!(error = %err.message, "storage.retention pass failed");
-                }
-                true
-            }
+        self.ctx.supervisor.register(HousekeeperService {
+            housekeeper: Arc::downgrade(self),
+            interval: self.policy.interval,
+            stop: self.stop.clone(),
         });
-        *self.ticker.lock() = Some(ticker);
     }
 
-    /// Stops the periodic housekeeping ticker cleanly.
+    /// Signals the supervised periodic housekeeping loop to stop cleanly.
     pub async fn close_async(&self) {
-        let ticker = self.ticker.lock().take();
-        if let Some(ticker) = ticker {
-            ticker.stop().await;
-        }
+        self.stop.cancel();
     }
 
     /// Executes one bounded, batched retention sweep across append-only DB tables and host disk artifacts.
@@ -712,6 +704,37 @@ impl Housekeeper {
             );
         }
         Ok(report)
+    }
+}
+
+/// [`ManagedService`] running periodic [`Housekeeper::run_once_async`] passes under `ServiceSupervisor`.
+struct HousekeeperService {
+    housekeeper: Weak<Housekeeper>,
+    interval: Duration,
+    stop: CancellationToken,
+}
+
+impl ManagedService for HousekeeperService {
+    fn name(&self) -> &'static str {
+        "storage.retention"
+    }
+
+    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
+        Box::pin(async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => break,
+                    () = self.stop.cancelled() => break,
+                    () = vibevalley_kit::task::sleep(self.interval) => {
+                        let Some(hk) = self.housekeeper.upgrade() else { break };
+                        if let Err(err) = hk.run_once_async().await {
+                            tracing::warn!(error = %err.message, "storage.retention pass failed");
+                        }
+                    }
+                }
+            }
+        })
     }
 }
 
@@ -1110,6 +1133,8 @@ mod tests {
         let backend: Arc<dyn StorageBackend> = Arc::new(crate::storage::LocalFsBackend::new(dir.path()));
         let attachment = AttachmentStorage::open_with_backend(dir.path(), backend.clone(), ctx.clone());
         let housekeeper = Housekeeper::open_and_start(dir.path(), backend, attachment, ctx.clone(), policy);
+        ctx.supervisor.start_all().await.unwrap();
+        assert!(ctx.supervisor.is_running("storage.retention"));
 
         // Before TTL expires, nothing is pruned.
         clock.set(base_ms + 3 * (DAY_SECS as i64) * 1000);

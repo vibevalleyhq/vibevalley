@@ -5,7 +5,7 @@
 use std::fmt::Display;
 use std::future::Future;
 use std::sync::Arc;
-#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -14,6 +14,7 @@ pub use vibevalley_core::events::{
     OUTBOX_CONNECTOR_NOTIFY, OUTBOX_CRON_DUE, OUTBOX_ISSUE_EPISODE, OUTBOX_SESSION_REMEMBER, OUTBOX_SESSION_REPORTED, OutboxConnectorNotify, OutboxCronDue,
     OutboxEvent, OutboxSessionReported,
 };
+use vibevalley_kit::app::{BoxFuture as AppBoxFuture, ManagedService};
 use vibevalley_kit::core::time::SharedClock;
 pub use vibevalley_kit::queue::outbox::OutboxDeadLetter;
 use vibevalley_kit::queue::outbox::{
@@ -21,6 +22,7 @@ use vibevalley_kit::queue::outbox::{
 };
 #[cfg(test)]
 use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_LEASE_MS, OutboxRetryPolicy};
+use vibevalley_kit::sync::CancellationToken;
 use vibevalley_protocol::{ApiError, BizCode};
 
 use super::task::TaskGroup;
@@ -214,6 +216,7 @@ pub struct Outbox {
     service: Arc<Service>,
     config: OutboxDispatcherConfig,
     dispatcher: Arc<OutboxDispatcher>,
+    started: AtomicBool,
 }
 
 impl Outbox {
@@ -225,7 +228,12 @@ impl Outbox {
     fn with_dispatcher_config(service: Arc<Service>, config: OutboxDispatcherConfig) -> Self {
         let store: Arc<dyn OutboxStore> = Arc::new(ServiceOutboxStore(service.clone()));
         let dispatcher = Arc::new(OutboxDispatcher::with_config(store, config.clone()));
-        Self { service, config, dispatcher }
+        Self {
+            service,
+            config,
+            dispatcher,
+            started: AtomicBool::new(false),
+        }
     }
 
     #[cfg(test)]
@@ -342,8 +350,18 @@ impl Outbox {
     }
 
     /// Starts the background outbox dispatcher bound to `task`'s lifecycle.
+    ///
+    /// No-ops when already started by [`OutboxService`] under `ServiceSupervisor`.
     pub fn start(self: &Arc<Self>, task: &TaskGroup) {
-        let _ = self.dispatcher.start(task);
+        if !self.started.swap(true, Ordering::AcqRel) {
+            let _ = self.dispatcher.start(task);
+        }
+    }
+
+    /// Returns a [`ManagedService`] adapter that runs the background outbox dispatcher
+    /// inside `kit::app::ServiceSupervisor`.
+    pub fn managed_service(self: &Arc<Self>) -> OutboxService {
+        OutboxService { outbox: self.clone() }
     }
 
     /// Drains due outbox rows at the current clock timestamp.
@@ -354,6 +372,37 @@ impl Outbox {
     #[cfg(test)]
     pub(crate) async fn drain_once(&self, current_ms: i64) -> Result<usize, ApiError> {
         self.dispatcher.drain_once(current_ms).await.map_err(from_kit_err)
+    }
+}
+
+/// [`ManagedService`] wrapper hosting [`Outbox`]'s background dispatcher inside `ServiceSupervisor`.
+pub struct OutboxService {
+    outbox: Arc<Outbox>,
+}
+
+impl ManagedService for OutboxService {
+    fn name(&self) -> &'static str {
+        "outbox.dispatch"
+    }
+
+    fn ready(&self) -> AppBoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            if self.outbox.started.swap(true, Ordering::AcqRel) {
+                return Err("outbox dispatcher already started".into());
+            }
+            Ok(())
+        })
+    }
+
+    fn start(&self, cancel: CancellationToken) -> AppBoxFuture<'_, ()> {
+        Box::pin(async move {
+            let tasks = TaskGroup::new();
+            let handle = self.outbox.dispatcher.start(&tasks);
+            cancel.cancelled().await;
+            handle.stop().await;
+            let _ = tasks.shutdown(Duration::from_secs(2)).await;
+            self.outbox.started.store(false, Ordering::Release);
+        })
     }
 }
 

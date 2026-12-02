@@ -28,9 +28,9 @@ pub const SERVER_UNBOUNDED_CACHE_CEILING: usize = 0;
 /// Shrink-only ceiling for non-test lines containing CJK string literals across
 /// `crates/{server,core,agent}/src/` (issue #300: prompts belong in `crates/server/assets`,
 /// user-facing copy belongs in `crates/i18n/locales`).
-pub const CJK_LITERAL_CEILING: usize = 499;
-pub const MIRROR_ENUM_BRANCH_CEILING: usize = 111;
-pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 1269;
+pub const CJK_LITERAL_CEILING: usize = 497;
+pub const MIRROR_ENUM_BRANCH_CEILING: usize = 102;
+pub const REDUNDANT_ASYNC_SUFFIX_CEILING: usize = 1236;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[allow(clippy::enum_variant_names)]
@@ -95,7 +95,17 @@ pub struct AuditRatchetsResult {
     pub files_scanned: usize,
     pub server_block_on_count: usize,
     pub server_block_on_ceiling: usize,
+    pub cjk_literal_count: usize,
+    pub mirror_enum_branch_count: usize,
+    pub redundant_async_suffix_count: usize,
     pub violations: Vec<RatchetViolation>,
+}
+
+struct RatchetCounts {
+    server_block_on: usize,
+    cjk_literal: usize,
+    mirror_enum_branch: usize,
+    redundant_async_suffix: usize,
 }
 
 /// Strips TOML `#` comments outside string literals while keeping string values and line numbers intact.
@@ -981,7 +991,7 @@ fn collect_unbounded_cache_sites(files: &[SourceFile], excluded_targets: &BTreeS
     sites
 }
 
-fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViolation>) {
+fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (RatchetCounts, Vec<RatchetViolation>) {
     let mut sorted: Vec<SourceFile> = files
         .iter()
         .map(|f| SourceFile {
@@ -1173,7 +1183,15 @@ fn run_ratchets(files: &[SourceFile], ceiling: usize) -> (usize, Vec<RatchetViol
         });
     }
 
-    (block_on_sites.len(), violations)
+    (
+        RatchetCounts {
+            server_block_on: block_on_sites.len(),
+            cjk_literal: cjk_sites.len(),
+            mirror_enum_branch: mirror_sites.len(),
+            redundant_async_suffix: async_suffix_sites.len(),
+        },
+        violations,
+    )
 }
 
 fn is_redundant_async_suffix_audited_path(rel_path: &str) -> bool {
@@ -1644,11 +1662,14 @@ pub fn audit_workspace_ratchets(root: &Path, ceiling: Option<usize>) -> Result<A
         is_crate_or_mac_cargo_toml(rel) || is_crate_or_mac_rust(rel)
     })?;
     let ceiling = ceiling.unwrap_or(SERVER_BLOCK_ON_CEILING);
-    let (count, violations) = run_ratchets(&files, ceiling);
+    let (counts, violations) = run_ratchets(&files, ceiling);
     Ok(AuditRatchetsResult {
         files_scanned: files.len(),
-        server_block_on_count: count,
+        server_block_on_count: counts.server_block_on,
         server_block_on_ceiling: ceiling,
+        cjk_literal_count: counts.cjk_literal,
+        mirror_enum_branch_count: counts.mirror_enum_branch,
+        redundant_async_suffix_count: counts.redundant_async_suffix,
         violations,
     })
 }
@@ -1684,8 +1705,16 @@ pub fn run(root: &Path) -> Result<i32, String> {
         return Ok(1);
     }
     println!(
-        "rust ratchets: {} files ok (server block_on={}/{})",
-        result.files_scanned, result.server_block_on_count, result.server_block_on_ceiling
+        "rust ratchets: {} files ok (server block_on={}/{}, cjk={}/{}, mirror_enum={}/{}, redundant_async={}/{})",
+        result.files_scanned,
+        result.server_block_on_count,
+        result.server_block_on_ceiling,
+        result.cjk_literal_count,
+        CJK_LITERAL_CEILING,
+        result.mirror_enum_branch_count,
+        MIRROR_ENUM_BRANCH_CEILING,
+        result.redundant_async_suffix_count,
+        REDUNDANT_ASYNC_SUFFIX_CEILING,
     );
     Ok(0)
 }
