@@ -1,0 +1,83 @@
+# 基础组件包（`vibevalley-kit`）
+
+`vibevalley-kit` 是 VibeValley 的 Ring 0 全栈基础设施组件包，对照 Laravel（`laravel-rust`）的应用原语分层，把生命周期容器、事件总线、实时广播、作业队列、周期调度、事务与乐观并发、缓存、存储和确定性测试收拢成一套无业务耦合的标准原语。
+
+## 管什么，不管什么
+
+| 管 | 不管（谁管） |
+|---|---|
+| `prelude` 单一标准入口与 `Kit` 内核句柄（时钟、任务树、事件总线、生命周期） | 服务端业务上下文 `Context` 与 6 路切片投影（[核心状态](docs/subsystems/core.md)） |
+| 声明式应用容器 `Application`、`ServiceProvider` 与三阶段停机 `Lifecycle` | 服务端各业务域构造顺序与路由表（[地基](docs/subsystems/foundation.md)） |
+| 进程内按 `TypeId` 路由的强类型 `EventBus` 与背压实时广播 `Broadcaster` | 跨重启持久工作流与模型工具循环（[自研 agent](docs/subsystems/brain.md)） |
+| 后台作业 `Job` + `QueueWorker`、事务性 `Outbox` 与声明式调度 `Schedule` | 定时任务业务规则与工单派发（[工单](docs/subsystems/issue.md)） |
+| SQLite/PostgreSQL 连接池构建、`PostCommitHooks`、`run_with_hooks` 与 `run_cas_with_hooks` | SeaORM 业务表实体与类型化查询服务 `crates/store-sql`（[地基](docs/subsystems/foundation.md)） |
+| 显式容量缓存、多后端存储（本地/内存/S3）、SSRF 外呼防护、`Secret` 脱敏与 `Kit::fake` 测试替身 | 前后端线上契约与 Zod 生成（`crates/protocol`） |
+
+## 在哪
+
+包根目录为 [Cargo.toml](crates/kit/Cargo.toml)，入口为 [lib.rs](crates/kit/src/lib.rs)，对外导出以 [prelude.rs](crates/kit/src/prelude.rs) 为统一门面。原语层次与 Laravel（`laravel-rust`）一比一对照如下：
+
+| 原语层 | Laravel 对位 | `vibevalley-kit` 模块与位置 | 核心类型与职责 |
+|---|---|---|---|
+| 标准导入层 | `laravel::prelude` | [prelude.rs](crates/kit/src/prelude.rs) | `use vibevalley_kit::prelude::*;` 导出应用、事件、广播、队列、调度、事务与同步高频原语 |
+| 应用与生命周期 | `laravel::app` | [app/mod.rs](crates/kit/src/app/mod.rs)、[lifecycle.rs](crates/kit/src/app/lifecycle.rs)、[builder.rs](crates/kit/src/app/builder.rs) | `Application::configure(kit)`、`ServiceProvider`、`Lifecycle`、`ShutdownPhase`（`Modules` → `TaskGroup` → `Runtime` → `Persistence`） |
+| 领域事件层 | `laravel::events` | [events/mod.rs](crates/kit/src/events/mod.rs)、[bus.rs](crates/kit/src/events/bus.rs) | `Event`、`EventBus`（`listen`、`listen_sync`、`dispatch`、`emit`），按 `TypeId` 零字符串分派 |
+| 实时广播层 | `laravel::broadcast` | [broadcast/mod.rs](crates/kit/src/broadcast/mod.rs)、[hub.rs](crates/kit/src/broadcast/hub.rs) | `Broadcaster<T>`、`RecvOutcome`、`BoundedSink`、`LagGuard`、`DirtyMask` |
+| 队列与 Outbox | `laravel::queue` | [queue/mod.rs](crates/kit/src/queue/mod.rs)、[job.rs](crates/kit/src/queue/job.rs)、[outbox/mod.rs](crates/kit/src/queue/outbox/mod.rs) | `Job`、`JobContext`、`QueueWorker`（并发信号量 + 退避重试）、`SqlOutbox` / `MemoryOutbox`、`KeyedLane`、`BatchCoalescer` |
+| 任务调度层 | `laravel::schedule` | [schedule/mod.rs](crates/kit/src/schedule/mod.rs)、[builder.rs](crates/kit/src/schedule/builder.rs) | `Schedule`（`.every`、`.cron_in_zone`、`.instrument`）、`ScheduledHandle`、`CronExpr`、`CronScheduler`、`Ticker` |
+| 数据库与事务 | `laravel::db` | [db/mod.rs](crates/kit/src/db/mod.rs)、[runner.rs](crates/kit/src/db/tx/runner.rs)、[cas.rs](crates/kit/src/db/tx/cas.rs) | SQLite WAL 读写分池与 PostgreSQL 连接池、`PostCommitHooks`、`run_with_hooks`、`run_cas_with_hooks`、`retry_cas_locked`、`SeqAllocator`、`QueryMetrics` |
+| 缓存层 | `laravel::cache` | [cache/mod.rs](crates/kit/src/cache/mod.rs) | `NonZeroUsize` 显式上限 `LruCache`、`ShardedLruCache`、`TtlCache` 与单航班穿透加载 `ReadThrough` |
+| 对象与文件存储 | `laravel::storage` | [storage/mod.rs](crates/kit/src/storage/mod.rs) | `StorageBackend`（`LocalFsStorage`、`MemoryStorage`、`S3Storage`）、路径穿越与内容寻址守卫 `CasGuard`、`StagingArea`、`OrphanSweeper` |
+| 网络与安全底座 | `laravel::http` / `crypt` | [net/mod.rs](crates/kit/src/net/mod.rs)、[core/mod.rs](crates/kit/src/core/mod.rs)、[rt/mod.rs](crates/kit/src/rt/mod.rs)、[sync/mod.rs](crates/kit/src/sync/mod.rs)、[trace/mod.rs](crates/kit/src/trace/mod.rs) | SSRF 守卫 HTTP 客户端、网关 RPC/SSE/远程配对原语、`Secret` 脱敏与恒定时间校验、进程共享 `rt`、`KeyLock` / `FlightGroup` / `loom` 垫片与追踪脱敏 |
+| 确定性测试层 | `laravel::testing` | [testing.rs](crates/kit/src/testing.rs) | `Kit::fake(start_ms)`、`fake_kit`、`ManualClock`、`MemoryOutbox`、`MemoryStorage` |
+
+## 模型和不变量
+
+- **Ring 0 零业务依赖与按需特性裁剪**：`Cargo.toml` 默认 `default = []`，禁止依赖任何工作区业务 crate 或引入 SeaORM 实体（由 [boundaries.rs](xtask/src/boundaries.rs) 的 `kit-zero-product-import` 与 `kit-zero-orm-entity` 静态守卫）；SQL、对象存储与网络网关分别由 `db-sql`、`postgres`、`storage-fs`、`storage-s3`、`net-client`、`net-gateway` 按需开启。
+- **`Kit` 是唯一基础内核句柄**：`Kit` 聚合 `SharedClock`、`TaskGroup`、`EventBus` 与 `Lifecycle`；服务端 `Context` 内嵌 `Arc<Kit>`，不在进程全局维护可变单例。
+- **停机严格遵循四步阶段序**：`Lifecycle::shutdown_all` 固定按 `ShutdownPhase::Modules` 并发排空 → `TaskGroup::shutdown` 取消并等待后台任务 → `ShutdownPhase::Runtime` 关停执行会话监督器 → `ShutdownPhase::Persistence` 关闭数据库连接池的顺序执行；`Application::boot` 中途失败时自动回滚已启动的 `ServiceProvider`。
+- **提交后副作用只在事务提交成功后触发**：`run_with_hooks` 与 `run_cas_with_hooks` 保证事务体报错或 `commit` 失败时丢弃全部 `PostCommitHooks`；仅当外层提交成功才按 FIFO 触发回调并返回合并后的 `DirtyMask`。
+- **同键串行 + 有界乐观锁冲突重试**：`retry_cas_locked` 与 `run_cas_with_hooks` 在整个重试周期内持有一把无泄漏 `KeyLock<K>`，同进程同键写者排队不互撞，跨路径版本号冲突在 `max_attempts` 内自动重读重折，非冲突错误立即返回。
+- **周期任务与队列作业默认可中断**：`Schedule::every` 与 `Schedule::cron_in_zone` 在等待下一轮与执行当轮回调两个阶段均监听取消令牌与系统休眠唤醒；`QueueWorker` 在并发信号量获取与指数退避睡眠期间收到取消信号立即退出，不阻塞停机。
+
+## 怎么走
+
+### 应用装配与分阶段停机
+
+1. 启动时构造 `Kit`（或由服务端 [glue.rs](crates/server/src/router/glue.rs) 在 `AppCore::register_lifecycle` 中向 `ctx.kit.lifecycle` 按 `Modules`、`Runtime`、`Persistence` 登记异步与阻塞停机钩子）。
+2. 若使用 `Application::configure(kit)`，按注册顺序执行每个 `ServiceProvider::boot(&kit)` 并将 `close` 挂入对应 `ShutdownPhase`。
+3. 停机时调用 `lifecycle.shutdown_all(&task, module_grace, task_grace)`，依次排空业务模块、后台任务树、执行环境与数据库池。
+
+### 带 CAS 重试与提交钩子的状态写入
+
+1. 调用方（如服务端工单状态层 [store.rs](crates/server/src/issue/store.rs) 的 `IssueState::change_async`）调用 `vibevalley_kit::db::retry_cas_locked`（或底层 `run_cas_with_hooks`），传入 `KeyLock`、实体主键与 `is_revision_conflict` 判定闭包。
+2. 闭包内读取最新实体与 `expected_rev`，折叠领域变更并在同一数据库事务内执行 CAS 写入与 `Outbox` 入队。
+3. 若并发路径推进了版本号，自动回到步骤 2 重试；提交成功后才唤醒 `Outbox` 并向上游标记 `DirtyMask`。
+
+### 声明式周期调度与后台作业
+
+1. 固定间隔轮询（如 PR 状态轮询 [poll.rs](crates/server/src/issue/pull/poll.rs) 的 `Pull::start_poller`）通过 `ctx.schedule().every(name, interval).instrument(span).spawn(...)` 挂入 `TaskGroup`，返回 `ScheduledHandle`。
+2. 日历型定时触发通过 `kit.schedule().cron_in_zone(name, expr, zone, ...)` 解析 5 段 Cron，并在系统休眠恢复（`TaskGroup::notify_wake`）时立即重算到期时间。
+3. 离散后台作业实现 `Job` trait（声明 `NAME`、`retry_policy` 与 `handle`），交由 `QueueWorker::dispatch` 按有界并发与可取消退避执行。
+
+## 和谁打交道
+
+- **上游调用方**：`crates/server`（经 `Context.kit` 复用 `Lifecycle`、`Schedule`、`retry_cas_locked`、`Outbox`、`StateFeed` 底座与 HTTP/桥网关原语）、`crates/store-sql`（复用 SQLite/PG 连接池构建、参数分批、结构核验与慢查询指标）、`crates/work` / `crates/execution` / `crates/farm` / `crates/media` / `crates/agent` / `apps/mac`（按特性开关复用 `rt`、`sync`、`cache`、`task`、`net`）。
+- **下游依赖**：仅依赖标准库与纯基础第三方库（`tokio`、`parking_lot`、`arc-swap`、`backon`、`jiff`、`tracing`、可选 `sqlx` / `reqwest`），不依赖任何 `vibevalley-*` crate。
+
+## 为什么这样
+
+- **对齐 Laravel 原语分层，但不直接引入第三方 `laravel-rust` 框架**：VibeValley 是嵌入 macOS GPUI 原生应用（`apps/mac`）的本地优先守护进程，同时承载进程内桥、6 路切片推送、Loro CRDT 与本机 `oar` 编码会话，而非传统云端 SSR/CRUD Web 应用。在 Ring 0 自建与 Laravel 同构的 11 层原语（`prelude`、`app`、`events`、`broadcast`、`queue`、`schedule`、`db`、`cache`、`storage`、`net`、`testing`），既消除了各业务模块手写 `JoinSet`、`tokio::select!` 和 CAS 循环的拼装感，又完全贴合进程内桥与双后端本地数据库架构。
+- **用显式 Trait 与 Builder 代替重型过程宏**：放弃 `#[job]`、`#[workflow]`、`#[input]` 一类过程宏代码生成，改用普通 trait（`ServiceProvider`、`Event`、`Job`）与链式构建器（`Application::configure`、`Schedule::every`）。这样保持增量编译速度、报错直接指向业务代码行，且编码 agent 只需读一次签名就能写出正确调用。
+- **在现有 `crates/kit` 原地演进，不另立 `framework` 新包**：多加一层转发 crate 只会制造双源导入与边界歧义；直接把高层编排原语收敛进 `crates/kit` 并通过 `prelude` 暴露，配合 `xtask` 既有零业务导入守卫即可锁死单向依赖。
+
+## 还没做的
+
+- 全仓深度去重收敛总纲 `#342`：第三方网络/路由/运行时依赖收口至 `kit::http` 与 `kit::process` 并启用 `xtask` 封门 `#349`、内置/MCP 工具单源化 `#343`、广播订阅循环与双份 Outbox 合一 `#344`、持久化二传手垫片与成对 `in_tx` 收敛 `#345`、CLI 契约执行器 `#346`、通用 SSE 解码器与 OAR 会话骨架 `#347`、双端 UI `createAction`/`createForm` 与结构克隆清理 `#348`。
+
+## 怎么验证
+
+- `cargo test -p vibevalley-kit`：校验默认零可选特性（`default = []`）下 `app`、`events`、`broadcast`、`queue`、`schedule`、`cache`、`sync`、`task`、`core` 共 61 项单元测试。
+- `cargo test -p vibevalley-kit --features "db-sql,postgres,storage-fs,storage-s3,net-client,net-gateway"`：校验含 `db::tx::cas`、`SqlOutbox`、S3 签名、网关流与本地存储一致性套件在内的全部 113 项单元测试。
+- `just rust-loom vibevalley-kit`：对 `WakeGate`、`AsyncTeardownGate` 等原子并发内核执行 `loom` 穷举交错模型检验。
+- `just check --only audit,docs`：静态校验 `kit-zero-product-import`、`kit-zero-orm-entity`、`ThinModRs`、异步并发棘轮及文档链接。

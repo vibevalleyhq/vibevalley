@@ -1,40 +1,55 @@
-//! Ring 0 domain-agnostic system engineering primitives for VibeValley.
+//! Ring 0 batteries-included application kernel and primitives for VibeValley (`vibevalley-kit`).
 //!
-//! Zero workspace dependencies, zero ORM entities, zero mutable process globals:
-//! - [`rt`]: process-wide shared Tokio runtime (`vibevalley-io-*`).
-//! - [`core`]: virtual clock, redacted `Secret`, retry policies, UTF-16 text, orthogonal fault types.
-//! - [`sync`]: `loom` shim, leak-free `KeyLock`, `FlightGroup`, `WakeGate`, `AsyncTeardownGate`.
-//! - [`cache`]: explicit-capacity `LruCache`, `ShardedLruCache`, `TtlCache`, `ReadThrough`.
-//! - [`trace`]: tracing subscriber setup, span-propagating spawns, lock-free `ObserverSlot`, sinks.
-//! - [`task`]: `TaskGroup`, `Ticker`, pure 5-field `CronExpr`/`CronScheduler`, `QuotaPool`, `DirLease`.
-//! - [`queue`]: `KeyedLane`, `BatchCoalescer`, `ThrottleGate`, `BoundedSink` + `LagGuard`, and transactional `outbox`.
-//! - `storage` (opt-in `storage-fs` / `storage-s3`): pluggable `StorageBackend`, path/CAS guards, `StagingArea`, `OrphanSweeper`.
-//! - `db` (opt-in `db-sql` / `postgres`): unified SQLite/PostgreSQL pool engine, `PostCommitHooks`, `SeqAllocator`, schema helpers, and query telemetry.
-//! - `net` (opt-in `net-client` / `net-gateway`): outbound HTTP client with SSRF guards and gateway feed/RPC/range/bridge/remote primitives.
+//! Organized along a Laravel-inspired primitive hierarchy with zero workspace dependencies,
+//! zero ORM entities, and zero mutable process globals:
+//! - [`prelude`]: canonical single-line imports (`use vibevalley_kit::prelude::*;`).
+//! - [`app`]: `Application::configure`, `ServiceProvider`, and phased shutdown [`app::Lifecycle`].
+//! - [`events`]: in-process `TypeId`-routed domain [`events::Event`] and [`events::EventBus`].
+//! - [`broadcast`]: explicit-capacity [`broadcast::Broadcaster`], `BoundedSink`, `LagGuard`, and `DirtyMask`.
+//! - [`queue`]: typed [`queue::Job`] + [`queue::QueueWorker`], `KeyedLane`, `BatchCoalescer`, and transactional `outbox`.
+//! - [`schedule`]: fluent [`schedule::Schedule`] builder (`.every` / `.cron_in_zone`), `CronExpr`, `CronScheduler`, and `Ticker`.
+//! - [`db`] (opt-in `db-sql` / `postgres`): SQLite/PostgreSQL pool builders, `PostCommitHooks`, `run_with_hooks`, `run_cas_with_hooks`, `SeqAllocator`, `SchemaVerifier`, and `QueryMetrics`.
+//! - [`cache`]: explicit-capacity `LruCache`, `ShardedLruCache`, `TtlCache`, and `ReadThrough`.
+//! - [`storage`] (opt-in `storage-fs` / `storage-s3`): `StorageBackend` (Local/Memory/S3), path/CAS guards, `StagingArea`, and `OrphanSweeper`.
+//! - [`net`] (opt-in `net-client` / `net-gateway`): SSRF-guarded HTTP client and gateway RPC/SSE/bridge/remote primitives.
+//! - [`testing`]: deterministic `ManualClock`, `MemoryOutbox`, and `Kit::fake`.
+//! - [`rt`], [`core`], [`sync`], [`task`], [`trace`]: low-level Tokio runtime, clock/secret/retry, `loom` locks, `TaskGroup`, and tracing.
 
+pub mod app;
+pub mod broadcast;
 pub mod cache;
 pub mod core;
 #[cfg(feature = "db-sql")]
 pub mod db;
+pub mod events;
 pub mod net;
+pub mod prelude;
 pub mod queue;
 pub mod rt;
+pub mod schedule;
 #[cfg(any(feature = "storage-fs", feature = "storage-s3"))]
 pub mod storage;
 pub mod sync;
 pub mod task;
+pub mod testing;
 pub mod trace;
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::core::time::{SharedClock, system_clock};
+use crate::app::Lifecycle;
+use crate::core::time::{ManualClock, SharedClock, system_clock};
+use crate::events::EventBus;
+use crate::schedule::Schedule;
 use crate::task::TaskGroup;
 
-/// Explicit composite handle carrying the Ring 0 clock and structured task tree.
+/// Composite Ring 0 kernel handle carrying clock, structured task tree, typed event bus, and phased lifecycle.
 #[derive(Clone)]
 pub struct Kit {
     pub clock: SharedClock,
     pub task: TaskGroup,
+    pub events: EventBus,
+    pub lifecycle: Lifecycle,
 }
 
 impl Default for Kit {
@@ -45,21 +60,34 @@ impl Default for Kit {
 
 impl Kit {
     pub fn new() -> Self {
-        Self {
-            clock: system_clock(),
-            task: TaskGroup::new(),
-        }
+        Self::with_clock(system_clock())
     }
 
     pub fn with_clock(clock: SharedClock) -> Self {
-        Self { clock, task: TaskGroup::new() }
+        Self::from_parts(clock, TaskGroup::new())
     }
 
     pub fn from_parts(clock: SharedClock, task: TaskGroup) -> Self {
-        Self { clock, task }
+        Self {
+            clock,
+            task,
+            events: EventBus::new(),
+            lifecycle: Lifecycle::new(),
+        }
+    }
+
+    /// Creates a deterministic test [`Kit`] backed by a [`ManualClock`] starting at `start_ms`.
+    pub fn fake(start_ms: i64) -> (Self, Arc<ManualClock>) {
+        let clock = Arc::new(ManualClock::new(start_ms));
+        (Self::with_clock(clock.clone()), clock)
+    }
+
+    /// Returns a fluent [`Schedule`] builder bound to this [`Kit`]'s clock and task tree.
+    pub fn schedule(&self) -> Schedule {
+        Schedule::new(self.clone())
     }
 
     pub async fn close_async(&self, grace: Duration) -> bool {
-        self.task.shutdown(grace).await
+        self.lifecycle.shutdown_all(&self.task, grace, grace).await
     }
 }

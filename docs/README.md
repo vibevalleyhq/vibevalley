@@ -33,6 +33,7 @@ VibeValley 是 AI 版的 [Linear](https://linear.app)，穿着 Papertrails 纸�
 | [media.md](docs/subsystems/media.md) | 媒体和素材库：一个任务机上的生图与语音任务、本机输入、独立下载与安全校验；统一内容中心浏览与原生媒体详情栏 |
 | [game.md](docs/subsystems/game.md) | 游戏：账本、金币和成就、等级、空地和特效 |
 | [core.md](docs/subsystems/core.md) | 核心状态：一份状态只因事实而变、异步 `EventBus`、收件箱、SSE 流和全部路由、接口和能力表、重启 |
+| [kit.md](docs/subsystems/kit.md) | 基础组件包（`vibevalley-kit`）：对照 Laravel 分层的 Ring 0 原语（`prelude`、`app`、`events`、`broadcast`、`queue`、`schedule`、`db`、`cache`、`storage`、`net`、`testing`） |
 | [foundation.md](docs/subsystems/foundation.md) | 地基：Cargo 与 pnpm 工作区、深模块、边界一次解码的类型、契约的生成、SQLite 存储、测试分层 |
 | [app.md](docs/subsystems/app.md) | 客户端：原生应用 `apps/mac`（GPUI 窗口、进程里的服务端、页面和服务端之间的桥、nsh TSX 的工作台、宿主能力） |
 | [farm.md](docs/subsystems/farm.md) | 农场的皮：Rust `wgpu` 3D 纸雕江南院落、地里长什么、偶人走位、开场与农场手机 |

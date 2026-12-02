@@ -355,43 +355,25 @@ impl Pull {
         poll(self).await;
     }
 
-    /// Starts the background PR refresh/poll loop on `ctx.task`.
+    /// Starts the background PR refresh/poll loop via `ctx.schedule()`.
     pub fn start_poller(self: &Arc<Self>, poll_seconds: Option<u64>) {
         let Some(secs) = poll_seconds else { return };
         let interval = Duration::from_secs(if secs > 0 { secs } else { DEFAULT_POLL_SECONDS });
-        let cancel = self.ctx.task.child_token();
-        let task_cancel = cancel.clone();
         let weak = Arc::downgrade(self);
         let span = tracing::debug_span!("pull.poll", interval_secs = interval.as_secs());
-        let handle = self.ctx.task.spawn(
+        let scheduled = self.ctx.schedule().every("pull.poll", interval).instrument(span).spawn(move || {
+            let weak = weak.clone();
             async move {
-                let mut timer = vibevalley_kit::task::Ticker::periodic_delayed(interval);
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = task_cancel.cancelled() => return,
-                        _ = timer.tick() => {}
-                    }
-                    if task_cancel.is_cancelled() {
-                        return;
-                    }
-                    let Some(p) = weak.upgrade() else { return };
-                    if p.closed.load(std::sync::atomic::Ordering::Relaxed) {
-                        return;
-                    }
-                    tokio::select! {
-                        biased;
-                        _ = task_cancel.cancelled() => return,
-                        _ = async {
-                            p.refresh_async().await;
-                            p.poll_async().await;
-                        } => {}
-                    }
+                let Some(p) = weak.upgrade() else { return false };
+                if p.closed.load(std::sync::atomic::Ordering::Relaxed) {
+                    return false;
                 }
+                p.refresh_async().await;
+                p.poll_async().await;
+                true
             }
-            .instrument(span),
-        );
-        *self.poller.lock() = Some((cancel, handle));
+        });
+        *self.poller.lock() = Some(scheduled.into_parts());
     }
 }
 
