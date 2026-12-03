@@ -419,7 +419,10 @@ export function Shell(props: { children: JSX.Element }) {
     return places.find((place) => place.id === id);
   };
   const inFarm = () => meta()?.skin === "farm";
-  const transparentOverlay = () => readHostParams().globalShell && hasOpenModal() && (inFarm() || location().pathname === "/workspace");
+  const transparentOverlay = () =>
+    readHostParams().globalShell &&
+    hasOpenModal() &&
+    (inFarm() || location().pathname === "/workspace" || location().pathname === "/code" || location().pathname.startsWith("/code/"));
   // Ctrl+J (⌘J on a Mac) opens the channel quick switcher without colliding with global ⌘K command palette.
   keymap.bind("mod+j", () => switcher.toggle(), { when: "always" });
   return (
@@ -439,6 +442,7 @@ export function Shell(props: { children: JSX.Element }) {
             here()?.id !== "runtimes" &&
             here()?.id !== "team" &&
             here()?.id !== "workspace" &&
+            here()?.id !== "code" &&
             here()?.id !== "settings" &&
             location().pathname !== "/workspace"
           }

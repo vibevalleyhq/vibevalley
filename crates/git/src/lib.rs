@@ -160,6 +160,12 @@ pub struct Commit {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitFile {
+    pub path: PathBuf,
+    pub change: Change,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Branch {
     pub name: String,
     pub is_head: bool,

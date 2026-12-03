@@ -400,6 +400,7 @@ export const catalogs = {
         chat: { label: "频道", hint: "频道与话题" },
         issues: { label: "工单", hint: "每张工单从记下到完成" },
         workspace: { hint: "管理仓库与项目", name: "项目" },
+        code: { label: "代码", hint: "审阅 Diff、翻看提交历史与阅读源码" },
         content: { label: "笔记", hint: "块文档、自由画布、多维库与媒体记录" },
         farm: { label: "农场", hint: "3D 纸雕农场与院落现场" },
         runtimes: { label: "环境", hint: "本机与远端已安装的编码环境" },
@@ -930,6 +931,80 @@ export const catalogs = {
       },
       lacks: "回不了话：{why}",
       lacksFix: "去设置",
+    },
+    "web.code": {
+      title: "代码",
+      slot: {
+        repo: "当前仓库",
+        worktree: "当前工作树",
+        branch: "当前分支",
+        sync: "远端同步",
+        selectRepo: "选择仓库",
+        selectWorktree: "选择工作树",
+        selectBranch: "选择分支",
+        mainWorktree: "主仓",
+        detachedHead: "游离指针",
+        noRepo: "未选择仓库",
+        noWorktrees: "暂无工作树",
+        noBranches: "没有匹配的分支",
+        filterRepos: "过滤仓库…",
+        filterBranches: "过滤分支…",
+        aheadBehind: "领先 {ahead} · 落后 {behind}",
+        fetch: "拉取远端",
+        fetching: "正在拉取…",
+        pull: "合并更新",
+        pulling: "正在合并…",
+        neverFetched: "尚未拉取",
+        justNow: "刚刚",
+        fetchedAgo: "{time}拉取",
+      },
+      tab: { changes: "变更", history: "历史", files: "文件" },
+      filter: {
+        changesPlaceholder: "过滤改动文件…",
+        historyPlaceholder: "过滤提交记录…",
+        filesPlaceholder: "按路径搜索源码文件…",
+        all: "全部",
+        modified: "修改",
+        added: "新增",
+        deleted: "删除",
+        staged: "已暂存",
+      },
+      list: {
+        changedFiles: "{n} 个改动文件",
+        changedFileSingle: "1 个改动文件",
+        noChanges: "工作区很干净",
+        noChangesHint: "当前工作树没有未提交的改动。",
+        noFilterMatches: "没有匹配的文件",
+        noCommits: "暂无提交记录",
+        noCommitMatches: "没有匹配的提交",
+        commitFiles: "改动 {n} 个文件",
+        loadingCommitFiles: "正在加载提交文件…",
+        noFiles: "当前目录没有文件",
+        searchResults: "找到 {n} 个文件",
+        searchingFiles: "正在搜索文件…",
+        stagedSection: "已暂存",
+        unstagedSection: "未暂存变更",
+        conflictsSection: "冲突",
+      },
+      viewer: {
+        unified: "统一视图",
+        split: "并排对比",
+        ignoreWhitespace: "忽略空白差异",
+        wordWrap: "自动换行",
+        viewSource: "查看完整源码",
+        viewDiff: "查看差异",
+        copyPath: "复制相对路径",
+        copiedPath: "已复制路径",
+        viewOptions: "差异视图选项",
+        openInWorkspace: "在工作区打开",
+        emptyTitle: "选择一个文件开始审阅",
+        emptyHint: "从左侧面板选择改动文件、历史提交或源码文件。",
+        noRepoTitle: "尚未加载仓库",
+        noRepoHint: "请先在项目页挂载仓库，或从顶部选择仓库。",
+        nativeDiffHint: "正在使用原生差异视图展示 {path}",
+        nativeCommitHint: "正在展示提交 {sha} 的差异",
+        nativeFileHint: "正在使用原生源码阅读器展示 {path}",
+      },
     },
     "web.connector": {
       connectors: {
@@ -5078,6 +5153,7 @@ export const catalogs = {
         chat: { label: "Channels", hint: "Channels and threads" },
         issues: { label: "Issues", hint: "Every issue from creation to completion" },
         workspace: { hint: "Manage repositories and projects", name: "Projects" },
+        code: { label: "Code", hint: "Review diffs, browse commit history, and read source code" },
         content: { label: "Notes", hint: "Notes, canvases, databases, and media" },
         farm: { label: "Farm", hint: "3D papercraft farm courtyard" },
         runtimes: { label: "Environments", hint: "Installed coding environments across machines" },
@@ -5637,6 +5713,80 @@ export const catalogs = {
       },
       lacks: "cannot answer: {why}",
       lacksFix: "Settings",
+    },
+    "web.code": {
+      title: "Code",
+      slot: {
+        repo: "Current repository",
+        worktree: "Current worktree",
+        branch: "Current branch",
+        sync: "Remote sync",
+        selectRepo: "Select repository",
+        selectWorktree: "Select worktree",
+        selectBranch: "Select branch",
+        mainWorktree: "Main",
+        detachedHead: "Detached HEAD",
+        noRepo: "No repository selected",
+        noWorktrees: "No worktrees found",
+        noBranches: "No matching branches",
+        filterRepos: "Filter repositories…",
+        filterBranches: "Filter branches…",
+        aheadBehind: "↑{ahead} ↓{behind}",
+        fetch: "Fetch",
+        fetching: "Fetching…",
+        pull: "Pull",
+        pulling: "Pulling…",
+        neverFetched: "Never fetched",
+        justNow: "Just now",
+        fetchedAgo: "Fetched {time}",
+      },
+      tab: { changes: "Changes", history: "History", files: "Files" },
+      filter: {
+        changesPlaceholder: "Filter changed files…",
+        historyPlaceholder: "Filter commits…",
+        filesPlaceholder: "Search files by path…",
+        all: "All",
+        modified: "Modified",
+        added: "Added",
+        deleted: "Deleted",
+        staged: "Staged",
+      },
+      list: {
+        changedFiles: "{n} changed files",
+        changedFileSingle: "1 changed file",
+        noChanges: "Working tree is clean",
+        noChangesHint: "No uncommitted modifications in this worktree.",
+        noFilterMatches: "No matching files",
+        noCommits: "No commits yet",
+        noCommitMatches: "No matching commits",
+        commitFiles: "{n} files changed",
+        loadingCommitFiles: "Loading commit files…",
+        noFiles: "No files in this directory",
+        searchResults: "{n} matches",
+        searchingFiles: "Searching files…",
+        stagedSection: "Staged",
+        unstagedSection: "Changes",
+        conflictsSection: "Conflicts",
+      },
+      viewer: {
+        unified: "Unified",
+        split: "Split",
+        ignoreWhitespace: "Ignore whitespace",
+        wordWrap: "Word wrap",
+        viewSource: "View full source",
+        viewDiff: "View diff",
+        copyPath: "Copy path",
+        copiedPath: "Path copied",
+        viewOptions: "Diff view options",
+        openInWorkspace: "Open in Workspace",
+        emptyTitle: "Select a file to inspect",
+        emptyHint: "Choose a changed file, commit, or source file from the left panel.",
+        noRepoTitle: "No repository loaded",
+        noRepoHint: "Add a repository in Projects or choose one from the top bar.",
+        nativeDiffHint: "Showing native GPUI DiffView for {path}",
+        nativeCommitHint: "Showing commit {sha} diff",
+        nativeFileHint: "Showing native GPUI FileViewer for {path}",
+      },
     },
     "web.connector": {
       connectors: {
@@ -10113,6 +10263,8 @@ export interface Messages {
   "web.base.pickTooLarge": { readonly name: string | number };
   "web.base.place.chat.hint": undefined;
   "web.base.place.chat.label": undefined;
+  "web.base.place.code.hint": undefined;
+  "web.base.place.code.label": undefined;
   "web.base.place.content.hint": undefined;
   "web.base.place.content.label": undefined;
   "web.base.place.dashboard.hint": undefined;
@@ -10511,6 +10663,72 @@ export interface Messages {
   "web.channel.tools.reply": undefined;
   "web.channel.tools.thread": undefined;
   "web.channel.tools.unpin": undefined;
+  "web.code.filter.added": undefined;
+  "web.code.filter.all": undefined;
+  "web.code.filter.changesPlaceholder": undefined;
+  "web.code.filter.deleted": undefined;
+  "web.code.filter.filesPlaceholder": undefined;
+  "web.code.filter.historyPlaceholder": undefined;
+  "web.code.filter.modified": undefined;
+  "web.code.filter.staged": undefined;
+  "web.code.list.changedFileSingle": undefined;
+  "web.code.list.changedFiles": { readonly n: string | number };
+  "web.code.list.commitFiles": { readonly n: string | number };
+  "web.code.list.conflictsSection": undefined;
+  "web.code.list.loadingCommitFiles": undefined;
+  "web.code.list.noChanges": undefined;
+  "web.code.list.noChangesHint": undefined;
+  "web.code.list.noCommitMatches": undefined;
+  "web.code.list.noCommits": undefined;
+  "web.code.list.noFiles": undefined;
+  "web.code.list.noFilterMatches": undefined;
+  "web.code.list.searchResults": { readonly n: string | number };
+  "web.code.list.searchingFiles": undefined;
+  "web.code.list.stagedSection": undefined;
+  "web.code.list.unstagedSection": undefined;
+  "web.code.slot.aheadBehind": { readonly ahead: string | number; readonly behind: string | number };
+  "web.code.slot.branch": undefined;
+  "web.code.slot.detachedHead": undefined;
+  "web.code.slot.fetch": undefined;
+  "web.code.slot.fetchedAgo": { readonly time: string | number };
+  "web.code.slot.fetching": undefined;
+  "web.code.slot.filterBranches": undefined;
+  "web.code.slot.filterRepos": undefined;
+  "web.code.slot.justNow": undefined;
+  "web.code.slot.mainWorktree": undefined;
+  "web.code.slot.neverFetched": undefined;
+  "web.code.slot.noBranches": undefined;
+  "web.code.slot.noRepo": undefined;
+  "web.code.slot.noWorktrees": undefined;
+  "web.code.slot.pull": undefined;
+  "web.code.slot.pulling": undefined;
+  "web.code.slot.repo": undefined;
+  "web.code.slot.selectBranch": undefined;
+  "web.code.slot.selectRepo": undefined;
+  "web.code.slot.selectWorktree": undefined;
+  "web.code.slot.sync": undefined;
+  "web.code.slot.worktree": undefined;
+  "web.code.tab.changes": undefined;
+  "web.code.tab.files": undefined;
+  "web.code.tab.history": undefined;
+  "web.code.title": undefined;
+  "web.code.viewer.copiedPath": undefined;
+  "web.code.viewer.copyPath": undefined;
+  "web.code.viewer.emptyHint": undefined;
+  "web.code.viewer.emptyTitle": undefined;
+  "web.code.viewer.ignoreWhitespace": undefined;
+  "web.code.viewer.nativeCommitHint": { readonly sha: string | number };
+  "web.code.viewer.nativeDiffHint": { readonly path: string | number };
+  "web.code.viewer.nativeFileHint": { readonly path: string | number };
+  "web.code.viewer.noRepoHint": undefined;
+  "web.code.viewer.noRepoTitle": undefined;
+  "web.code.viewer.openInWorkspace": undefined;
+  "web.code.viewer.split": undefined;
+  "web.code.viewer.unified": undefined;
+  "web.code.viewer.viewDiff": undefined;
+  "web.code.viewer.viewOptions": undefined;
+  "web.code.viewer.viewSource": undefined;
+  "web.code.viewer.wordWrap": undefined;
   "web.connector.connectors.always": undefined;
   "web.connector.connectors.cannotScan": undefined;
   "web.connector.connectors.channel": undefined;

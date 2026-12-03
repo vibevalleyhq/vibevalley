@@ -14,6 +14,7 @@ fn main() {
     let mut entries = vec![];
     for lang in std::fs::read_dir(&locales_dir).unwrap().flatten().filter(|e| e.path().is_dir()) {
         let lang_name = lang.file_name().to_string_lossy().into_owned();
+        println!("cargo:rerun-if-changed=../i18n/locales/{lang_name}");
         for file in std::fs::read_dir(lang.path()).unwrap().flatten() {
             let path = file.path();
             let Some(stem) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {

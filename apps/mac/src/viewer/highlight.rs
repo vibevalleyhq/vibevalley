@@ -78,7 +78,7 @@ fn highlight_kind_from_scopes(scopes: &[String]) -> Option<HighlightKind> {
     None
 }
 
-fn highlight_lines(text: &str, language: &Language) -> Vec<Vec<HighlightSpan>> {
+pub(crate) fn highlight_lines(text: &str, language: &Language) -> Vec<Vec<HighlightSpan>> {
     vibevalley_rich::tokenize_scopes(text, &language.0)
         .into_iter()
         .map(|line_spans| {

@@ -233,6 +233,7 @@ pub struct GitView<'a> {
     pub current_root: Option<&'a Path>,
     pub log: &'a [Commit],
     pub lines: Option<LineChanges>,
+    pub last_fetched_at: Option<i64>,
     pub error: Option<&'a str>,
     pub busy: bool,
 }
@@ -330,6 +331,7 @@ pub fn git_panel(v: &GitView<'_>) -> HostGitPanelFrame {
         ),
         added: v.lines.map(|l| l.added),
         removed: v.lines.map(|l| l.removed),
+        last_fetched_at: v.last_fetched_at,
         error: v.error.map(str::to_string),
         busy: v.busy,
     }
@@ -606,6 +608,7 @@ mod tests {
             current_root: None,
             log: &[],
             lines: None,
+            last_fetched_at: None,
             error: None,
             busy: false,
         }));
@@ -626,6 +629,7 @@ mod tests {
             current_root: None,
             log: &[],
             lines: None,
+            last_fetched_at: None,
             error: Some("not a repo"),
             busy: false,
         }));

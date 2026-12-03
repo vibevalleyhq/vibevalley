@@ -3,7 +3,7 @@
 //! rendered preview and every file can open in Cursor, VS Code, Zed, `$EDITOR`,
 //! or macOS Default App.
 
-mod highlight;
+pub(crate) mod highlight;
 mod render;
 #[cfg(test)]
 mod tests;

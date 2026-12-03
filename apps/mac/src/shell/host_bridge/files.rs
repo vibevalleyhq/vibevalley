@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{AnyWindowHandle, AppContext as _, AsyncApp, Context, PathPromptOptions, WeakEntity, Window};
-use vibevalley_protocol::{HostOpenFilePayload, HostReadFilePayload, HostSaveFilePayload, HostSavedFile, host_ops};
+use vibevalley_protocol::{
+    HostCodeCommitFilesPayload, HostCodeSearchFilesPayload, HostGitFileRow, HostOpenFilePayload, HostPaletteFileMatch, HostReadFilePayload,
+    HostSaveFilePayload, HostSavedFile, host_ops,
+};
 use vibevalley_server::gateway::bridge::{BizCode, Envelope, refusal};
 
 use crate::host::percent_decode;
@@ -143,6 +146,85 @@ impl Shell {
             cx,
             move || crate::host::read_file(&path),
             move |_, result, _| reply_result::<host_ops::ReadFile>(reply, BizCode::InvalidInput, result),
+        );
+    }
+
+    pub(super) fn host_code_commit_files(&self, req: HostCodeCommitFilesPayload, reply: Replier, cx: &mut Context<Self>) {
+        let Some(root) = self.workspace.ws.active().map(|p| p.root().to_path_buf()) else {
+            reply.send(Envelope::answer::<host_ops::CodeCommitFiles>(Vec::new()));
+            return;
+        };
+        let commit_id = req.commit_id;
+        Self::bg(
+            cx,
+            move || -> Result<Vec<HostGitFileRow>, String> {
+                let Some(repo) = vibevalley_git::Repo::discover_blocking(&root).map_err(|e| e.to_string())? else {
+                    return Ok(Vec::new());
+                };
+                let files = repo.commit_files_blocking(&commit_id).map_err(|e| e.to_string())?;
+                Ok(files
+                    .into_iter()
+                    .map(|f| {
+                        let (code, tone) = match f.change {
+                            vibevalley_git::Change::Added => ("A", "added"),
+                            vibevalley_git::Change::Deleted => ("D", "deleted"),
+                            vibevalley_git::Change::Renamed => ("R", "renamed"),
+                            vibevalley_git::Change::Copied => ("C", "added"),
+                            vibevalley_git::Change::Conflicted => ("U", "conflicted"),
+                            vibevalley_git::Change::Untracked => ("?", "untracked"),
+                            _ => ("M", "modified"),
+                        };
+                        HostGitFileRow {
+                            path: f.path.to_string_lossy().into_owned(),
+                            code: code.to_string(),
+                            tone: tone.to_string(),
+                        }
+                    })
+                    .collect())
+            },
+            move |_, result, _| reply_result::<host_ops::CodeCommitFiles>(reply, BizCode::Refused, result),
+        );
+    }
+
+    pub(super) fn host_code_search_files(&self, req: HostCodeSearchFilesPayload, reply: Replier, cx: &mut Context<Self>) {
+        let Some(active_id) = self.workspace.ws.active_id() else {
+            reply.send(Envelope::answer::<host_ops::CodeSearchFiles>(Vec::new()));
+            return;
+        };
+        let Some(index) = self.workspace.projects.get(&active_id).and_then(|pv| pv.index.clone()) else {
+            reply.send(Envelope::answer::<host_ops::CodeSearchFiles>(Vec::new()));
+            return;
+        };
+        let query = req.query;
+        Self::bg(
+            cx,
+            move || {
+                let hits = index.query(&query, 80);
+                hits.into_iter()
+                    .map(|m| {
+                        let id = m.path.to_string_lossy().into_owned();
+                        let label = m
+                            .path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| id.clone());
+                        let detail = m
+                            .path
+                            .parent()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        HostPaletteFileMatch {
+                            id,
+                            label,
+                            detail,
+                            indices: m.indices,
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            },
+            move |_, matches, _| {
+                reply.send(Envelope::answer::<host_ops::CodeSearchFiles>(matches));
+            },
         );
     }
 }

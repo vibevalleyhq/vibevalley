@@ -182,7 +182,9 @@ pub fn handle_stateless_op(op: &vibevalley_protocol::HostOp) -> Option<vibevalle
         | HostOp::AppletOpen(_)
         | HostOp::CaptureWebView(_)
         | HostOp::VdpDiscover(_)
-        | HostOp::VdpCall(_) => None,
+        | HostOp::VdpCall(_)
+        | HostOp::CodeCommitFiles(_)
+        | HostOp::CodeSearchFiles(_) => None,
     }
 }
 

@@ -226,6 +226,10 @@ export abstract class VibeValleyApiMethods {
     connectionState: (options?: { signal?: AbortSignal }): Promise<T.DesktopConnectionSnapshot> => this.call("host.connectionState", undefined, options),
     connectionSave: (a: T.ConnectionSaveRequest, options?: { signal?: AbortSignal }): Promise<T.DesktopConnectionSnapshot> => this.call("host.connectionSave", a, options),
     connectionReset: (options?: { signal?: AbortSignal }): Promise<T.DesktopConnectionSnapshot> => this.call("host.connectionReset", undefined, options),
+    /** Files changed in a specific commit of the active repository. */
+    codeCommitFiles: (a: T.HostCodeCommitFilesPayload, options?: { signal?: AbortSignal }): Promise<T.HostGitFileRow[]> => this.call("host.codeCommitFiles", a, options),
+    /** Fuzzy file search over the active repository index for `/code`. */
+    codeSearchFiles: (a: T.HostCodeSearchFilesPayload, options?: { signal?: AbortSignal }): Promise<T.HostPaletteFileMatch[]> => this.call("host.codeSearchFiles", a, options),
   };
 
   readonly issue = {

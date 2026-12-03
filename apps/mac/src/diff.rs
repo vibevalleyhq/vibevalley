@@ -1,9 +1,9 @@
 //! The diff view, painted by GPUI: unified or side by side, word emphasis
 //! from `DiffLine::emphasis`, and per-hunk stage / unstage / discard.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,11 +11,16 @@ use gpui::{
     AnyElement, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px, uniform_list,
 };
-use vibevalley_git::{Change, FileDiff, LineKind, Repo};
+use vibevalley_files::{HighlightKind, Language};
+use vibevalley_git::{Change, DiffTarget, FileDiff, LineKind, Repo};
 use vibevalley_workspace::DiffSpec;
 
 use crate::icon::{CompactIconTone, compact_icon_button, gpui_icon, icon_button};
 use crate::theme::{Palette, Ui};
+use crate::viewer::highlight::{clip_spans, highlight_lines};
+
+const CONTEXT_EXPAND_STEP: u32 = 20;
+const MAX_CONTEXT_FILE_BYTES: usize = 512 * 1024;
 
 /// Emitted after a hunk was staged, unstaged or discarded.
 pub struct DiffChanged;
@@ -32,6 +37,7 @@ pub struct Side {
     pub kind: LineKind,
     pub text: String,
     pub emphasis: Vec<Range<usize>>,
+    pub syntax: Vec<(Range<usize>, HighlightKind)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +56,14 @@ pub enum Row {
         file: usize,
         hunk: usize,
         header: String,
+        can_expand_up: bool,
+        can_expand_down: bool,
+        hidden_lines: u32,
+    },
+    ExpandTail {
+        file: usize,
+        after_hunk: usize,
+        hidden_lines: u32,
     },
     Line {
         old_no: Option<u32>,
@@ -62,12 +76,150 @@ pub enum Row {
     },
 }
 
-fn side(line: &vibevalley_git::DiffLine, no: Option<u32>) -> Side {
+type SyntaxSpans = Vec<(Range<usize>, HighlightKind)>;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DiffViewOptions {
+    pub mode: Option<Mode>,
+    pub ignore_whitespace: bool,
+    pub word_wrap: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+struct PreparedFile {
+    source_lines: Vec<String>,
+    source_syntax: Vec<SyntaxSpans>,
+    hunk_syntax: Vec<Vec<SyntaxSpans>>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ExpansionState {
+    up: HashMap<(usize, usize), u32>,
+    down: HashMap<(usize, usize), u32>,
+    expand_all: bool,
+}
+
+fn side(line: &vibevalley_git::DiffLine, no: Option<u32>, syntax: Vec<(Range<usize>, HighlightKind)>) -> Side {
     Side {
         no,
         kind: line.kind,
         text: line.text.clone(),
         emphasis: line.emphasis.clone(),
+        syntax,
+    }
+}
+
+fn context_side(no: u32, text: String, syntax: Vec<(Range<usize>, HighlightKind)>) -> Side {
+    Side {
+        no: Some(no),
+        kind: LineKind::Context,
+        text,
+        emphasis: Vec::new(),
+        syntax,
+    }
+}
+
+fn push_context_range(
+    out: &mut Vec<Row>,
+    mode: Mode,
+    prep: &PreparedFile,
+    start_new: u32,
+    end_new: u32,
+    old_offset: i64,
+) {
+    if start_new == 0 || start_new > end_new {
+        return;
+    }
+    let max_len = prep.source_lines.len() as u32;
+    let clamped_end = end_new.min(max_len);
+    for new_no in start_new..=clamped_end {
+        let idx = (new_no - 1) as usize;
+        let text = prep.source_lines[idx].clone();
+        let syn = prep.source_syntax.get(idx).cloned().unwrap_or_default();
+        let old_no = u32::try_from(new_no as i64 + old_offset).ok().filter(|&n| n > 0);
+        match mode {
+            Mode::Unified => out.push(Row::Line {
+                old_no,
+                new_no: Some(new_no),
+                side: context_side(new_no, text, syn),
+            }),
+            Mode::Split => {
+                let left = Side {
+                    no: old_no,
+                    kind: LineKind::Context,
+                    text: text.clone(),
+                    emphasis: Vec::new(),
+                    syntax: syn.clone(),
+                };
+                let right = context_side(new_no, text, syn);
+                out.push(Row::Pair {
+                    left: Some(left),
+                    right: Some(right),
+                });
+            }
+        }
+    }
+}
+
+fn prepare_file_highlighting(repo: &Repo, target: &DiffTarget, f: &FileDiff) -> PreparedFile {
+    let rel_path = f.new_path.as_deref().or(f.old_path.as_deref());
+    let lang = rel_path.and_then(Language::from_path);
+    let source_bytes = (!f.binary)
+        .then(|| rel_path.and_then(|p| read_source_bytes(repo, target, p)))
+        .flatten();
+    let (source_lines, source_syntax) = match source_bytes {
+        Some(bytes) if bytes.len() <= MAX_CONTEXT_FILE_BYTES => match String::from_utf8(bytes) {
+            Ok(text) => {
+                let lines: Vec<String> = text.lines().map(ToOwned::to_owned).collect();
+                let syntax = match &lang {
+                    Some(l) => {
+                        let raw = highlight_lines(&text, l);
+                        lines
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, line)| raw.get(idx).map(|s| clip_spans(line, s)).unwrap_or_default())
+                            .collect()
+                    }
+                    None => vec![Vec::new(); lines.len()],
+                };
+                (lines, syntax)
+            }
+            Err(_) => (Vec::new(), Vec::new()),
+        },
+        _ => (Vec::new(), Vec::new()),
+    };
+    let hunk_syntax = f
+        .hunks
+        .iter()
+        .map(|h| match &lang {
+            Some(l) => {
+                let joined: String = h.lines.iter().map(|line| line.text.trim_end_matches('\n')).collect::<Vec<_>>().join("\n");
+                let raw = highlight_lines(&joined, l);
+                h.lines
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, line)| {
+                        let clean = line.text.trim_end_matches('\n');
+                        raw.get(idx).map(|s| clip_spans(clean, s)).unwrap_or_default()
+                    })
+                    .collect()
+            }
+            None => vec![Vec::new(); h.lines.len()],
+        })
+        .collect();
+    PreparedFile {
+        source_lines,
+        source_syntax,
+        hunk_syntax,
+    }
+}
+
+fn read_source_bytes(repo: &Repo, target: &DiffTarget, path: &Path) -> Option<Vec<u8>> {
+    match target {
+        DiffTarget::Unstaged | DiffTarget::Uncommitted => std::fs::read(repo.root().join(path)).ok(),
+        DiffTarget::Staged => repo.show_file_blocking(None, path).ok(),
+        DiffTarget::Commit(rev) => repo.show_file_blocking(Some(rev), path).ok(),
+        DiffTarget::Range { to, .. } => repo.show_file_blocking(Some(to), path).ok(),
     }
 }
 
@@ -84,11 +236,18 @@ fn file_display_name(f: &FileDiff) -> String {
 /// lines is paired line by line with the run of added lines after it.
 #[cfg(test)]
 pub fn rows(files: &[FileDiff], mode: Mode) -> Vec<Row> {
-    rows_with_collapsed(files, mode, &HashSet::new())
+    rows_with_state(files, &[], mode, &HashSet::new(), &ExpansionState::default())
 }
 
-fn rows_with_collapsed(files: &[FileDiff], mode: Mode, collapsed: &HashSet<usize>) -> Vec<Row> {
+fn rows_with_state(
+    files: &[FileDiff],
+    prepared: &[PreparedFile],
+    mode: Mode,
+    collapsed: &HashSet<usize>,
+    expansion: &ExpansionState,
+) -> Vec<Row> {
     let mut out = Vec::new();
+    let empty_prep = PreparedFile::default();
     for (fi, f) in files.iter().enumerate() {
         let is_collapsed = collapsed.contains(&fi);
         out.push(Row::File {
@@ -104,19 +263,81 @@ fn rows_with_collapsed(files: &[FileDiff], mode: Mode, collapsed: &HashSet<usize
         if is_collapsed {
             continue;
         }
+        let prep = prepared.get(fi).unwrap_or(&empty_prep);
+        let has_source = !prep.source_lines.is_empty();
+        let mut prev_new_end: u32 = 0;
+        let mut prev_old_end: u32 = 0;
         for (hi, h) in f.hunks.iter().enumerate() {
-            out.push(Row::Hunk {
-                file: fi,
-                hunk: hi,
-                header: h.header.clone(),
-            });
+            let gap_start_new = if hi == 0 { 1 } else { prev_new_end.saturating_add(1) };
+            let gap_end_new = h.new_start.saturating_sub(1);
+            let gap_len = if has_source && gap_start_new <= gap_end_new {
+                gap_end_new - gap_start_new + 1
+            } else {
+                0
+            };
+            let old_offset = if hi == 0 {
+                0i64
+            } else {
+                prev_old_end as i64 - prev_new_end as i64
+            };
+            let mut down = if hi > 0 && gap_len > 0 {
+                if expansion.expand_all {
+                    gap_len
+                } else {
+                    expansion.down.get(&(fi, hi - 1)).copied().unwrap_or(0).min(gap_len)
+                }
+            } else {
+                0
+            };
+            let mut up = if gap_len > 0 {
+                if expansion.expand_all {
+                    gap_len.saturating_sub(down)
+                } else {
+                    expansion.up.get(&(fi, hi)).copied().unwrap_or(0).min(gap_len.saturating_sub(down))
+                }
+            } else {
+                0
+            };
+            if down + up > gap_len {
+                up = gap_len.saturating_sub(down);
+            }
+            if down > 0 {
+                push_context_range(&mut out, mode, prep, gap_start_new, gap_start_new + down - 1, old_offset);
+            }
+            let hidden = gap_len.saturating_sub(down + up);
+            if !(expansion.expand_all && hidden == 0 && hi > 0 && gap_len > 0) {
+                out.push(Row::Hunk {
+                    file: fi,
+                    hunk: hi,
+                    header: h.header.clone(),
+                    can_expand_up: hidden > 0,
+                    can_expand_down: hi > 0 && hidden > 0,
+                    hidden_lines: hidden,
+                });
+            }
+            if up > 0 {
+                let up_start = gap_end_new.saturating_sub(up - 1);
+                let up_old_offset = h.old_start as i64 - h.new_start as i64;
+                push_context_range(&mut out, mode, prep, up_start, gap_end_new, up_old_offset);
+            }
+            let hunk_syn = prep.hunk_syntax.get(hi);
+            let line_syntax = |idx: usize, l: &vibevalley_git::DiffLine| -> Vec<(Range<usize>, HighlightKind)> {
+                if matches!(l.kind, LineKind::Added | LineKind::Context)
+                    && let Some(new_no) = l.new_no
+                    && let Some(s) = new_no.checked_sub(1).and_then(|i| prep.source_syntax.get(i as usize))
+                    && !s.is_empty()
+                {
+                    return s.clone();
+                }
+                hunk_syn.and_then(|hs| hs.get(idx)).cloned().unwrap_or_default()
+            };
             match mode {
                 Mode::Unified => {
-                    for l in &h.lines {
+                    for (idx, l) in h.lines.iter().enumerate() {
                         out.push(Row::Line {
                             old_no: l.old_no,
                             new_no: l.new_no,
-                            side: side(l, l.new_no.or(l.old_no)),
+                            side: side(l, l.new_no.or(l.old_no), line_syntax(idx, l)),
                         });
                     }
                 }
@@ -128,12 +349,12 @@ fn rows_with_collapsed(files: &[FileDiff], mode: Mode, collapsed: &HashSet<usize
                             LineKind::Removed | LineKind::Added => {
                                 let mut removed = Vec::new();
                                 while i < h.lines.len() && h.lines[i].kind == LineKind::Removed {
-                                    removed.push(side(&h.lines[i], h.lines[i].old_no));
+                                    removed.push(side(&h.lines[i], h.lines[i].old_no, line_syntax(i, &h.lines[i])));
                                     i += 1;
                                 }
                                 let mut added = Vec::new();
                                 while i < h.lines.len() && h.lines[i].kind == LineKind::Added {
-                                    added.push(side(&h.lines[i], h.lines[i].new_no));
+                                    added.push(side(&h.lines[i], h.lines[i].new_no, line_syntax(i, &h.lines[i])));
                                     i += 1;
                                 }
                                 let n = removed.len().max(added.len());
@@ -149,19 +370,49 @@ fn rows_with_collapsed(files: &[FileDiff], mode: Mode, collapsed: &HashSet<usize
                             LineKind::NoNewline => {
                                 out.push(Row::Pair {
                                     left: None,
-                                    right: Some(side(l, None)),
+                                    right: Some(side(l, None, Vec::new())),
                                 });
                                 i += 1;
                             }
                             LineKind::Context => {
+                                let syn = line_syntax(i, l);
                                 out.push(Row::Pair {
-                                    left: Some(side(l, l.old_no)),
-                                    right: Some(side(l, l.new_no)),
+                                    left: Some(side(l, l.old_no, syn.clone())),
+                                    right: Some(side(l, l.new_no, syn)),
                                 });
                                 i += 1;
                             }
                         }
                     }
+                }
+            }
+            prev_new_end = h.new_start.saturating_add(h.new_lines.saturating_sub(1));
+            prev_old_end = h.old_start.saturating_add(h.old_lines.saturating_sub(1));
+            // Suppress unused mut warning when expansion is off
+            let _ = &mut down;
+        }
+        if has_source && !f.hunks.is_empty() {
+            let total_lines = prep.source_lines.len() as u32;
+            if prev_new_end < total_lines {
+                let tail_start = prev_new_end + 1;
+                let tail_len = total_lines - prev_new_end;
+                let last_hi = f.hunks.len() - 1;
+                let down = if expansion.expand_all {
+                    tail_len
+                } else {
+                    expansion.down.get(&(fi, last_hi)).copied().unwrap_or(0).min(tail_len)
+                };
+                if down > 0 {
+                    let old_offset = prev_old_end as i64 - prev_new_end as i64;
+                    push_context_range(&mut out, mode, prep, tail_start, tail_start + down - 1, old_offset);
+                }
+                let remaining = tail_len.saturating_sub(down);
+                if remaining > 0 {
+                    out.push(Row::ExpandTail {
+                        file: fi,
+                        after_hunk: last_hi,
+                        hidden_lines: remaining,
+                    });
                 }
             }
         }
@@ -190,9 +441,13 @@ pub struct DiffView {
     spec: DiffSpec,
     path: Option<PathBuf>,
     files: Option<Result<Arc<Vec<FileDiff>>, String>>,
+    prepared: Arc<Vec<PreparedFile>>,
     rows: Arc<Vec<Row>>,
     collapsed: HashSet<usize>,
+    expansion: ExpansionState,
     mode: Mode,
+    ignore_whitespace: bool,
+    word_wrap: bool,
     focus: FocusHandle,
     busy: bool,
     error: Option<String>,
@@ -207,9 +462,13 @@ impl DiffView {
             spec,
             path,
             files: None,
+            prepared: Arc::new(Vec::new()),
             rows: Arc::new(Vec::new()),
             collapsed: HashSet::new(),
+            expansion: ExpansionState::default(),
             mode: Mode::Unified,
+            ignore_whitespace: false,
+            word_wrap: false,
             focus: cx.focus_handle(),
             busy: false,
             error: None,
@@ -218,6 +477,39 @@ impl DiffView {
         };
         view.reload(cx);
         view
+    }
+
+    /// Updates the diff target in place (reused by `/code` when switching files/commits).
+    pub fn set_target(
+        &mut self,
+        repo_root: PathBuf,
+        spec: DiffSpec,
+        path: Option<PathBuf>,
+        options: DiffViewOptions,
+        cx: &mut Context<Self>,
+    ) {
+        let target_changed =
+            self.repo_root != repo_root || self.spec != spec || self.path != path || self.ignore_whitespace != options.ignore_whitespace;
+        let view_changed = options.mode.is_some_and(|m| m != self.mode) || self.word_wrap != options.word_wrap;
+        if let Some(m) = options.mode {
+            self.mode = m;
+        }
+        self.word_wrap = options.word_wrap;
+        if target_changed {
+            self.repo_root = repo_root;
+            self.spec = spec;
+            self.path = path;
+            self.ignore_whitespace = options.ignore_whitespace;
+            self.collapsed.clear();
+            self.expansion = ExpansionState::default();
+            self.files = None;
+            self.prepared = Arc::new(Vec::new());
+            self.rows = Arc::new(Vec::new());
+            self.reload(cx);
+        } else if view_changed {
+            self.rebuild();
+            cx.notify();
+        }
     }
 
     pub fn summary(&self) -> String {
@@ -250,10 +542,12 @@ impl DiffView {
             })
             .detach();
         }
-        let (root, target, path) = (self.repo_root.clone(), self.spec.to_target(), self.path.clone());
+        let (root, target, path, ignore_ws) = (self.repo_root.clone(), self.spec.to_target(), self.path.clone(), self.ignore_whitespace);
         let task = cx.background_spawn(async move {
             let repo = Repo::discover_blocking(&root).map_err(|e| e.to_string())?.ok_or("not a git repository")?;
-            repo.diff_blocking(&target, path.as_deref()).map_err(|e| e.to_string())
+            let files = repo.diff_blocking_with_options(&target, path.as_deref(), ignore_ws).map_err(|e| e.to_string())?;
+            let prepared: Vec<PreparedFile> = files.iter().map(|f| prepare_file_highlighting(&repo, &target, f)).collect();
+            Ok::<_, String>((files, prepared))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -261,9 +555,18 @@ impl DiffView {
                 if v.load_gen != generation {
                     return;
                 }
-                let len = result.as_ref().map_or(0, Vec::len);
-                v.collapsed.retain(|&idx| idx < len);
-                v.files = Some(result.map(Arc::new));
+                match result {
+                    Ok((files, prepared)) => {
+                        let len = files.len();
+                        v.collapsed.retain(|&idx| idx < len);
+                        v.files = Some(Ok(Arc::new(files)));
+                        v.prepared = Arc::new(prepared);
+                    }
+                    Err(err) => {
+                        v.files = Some(Err(err));
+                        v.prepared = Arc::new(Vec::new());
+                    }
+                }
                 v.show_skeleton = false;
                 v.rebuild();
                 cx.notify();
@@ -274,13 +577,36 @@ impl DiffView {
 
     fn rebuild(&mut self) {
         self.rows = Arc::new(match &self.files {
-            Some(Ok(files)) => rows_with_collapsed(files, self.mode, &self.collapsed),
+            Some(Ok(files)) => rows_with_state(files, &self.prepared, self.mode, &self.collapsed, &self.expansion),
             _ => Vec::new(),
         });
     }
 
     fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
         self.mode = mode;
+        self.rebuild();
+        cx.notify();
+    }
+
+    fn toggle_ignore_whitespace(&mut self, cx: &mut Context<Self>) {
+        self.ignore_whitespace = !self.ignore_whitespace;
+        self.reload(cx);
+    }
+
+    fn toggle_expand_all_context(&mut self, cx: &mut Context<Self>) {
+        self.expansion.expand_all = !self.expansion.expand_all;
+        self.rebuild();
+        cx.notify();
+    }
+
+    fn expand_hunk_up(&mut self, file: usize, hunk: usize, cx: &mut Context<Self>) {
+        *self.expansion.up.entry((file, hunk)).or_insert(0) += CONTEXT_EXPAND_STEP;
+        self.rebuild();
+        cx.notify();
+    }
+
+    fn expand_hunk_down(&mut self, file: usize, after_hunk: usize, cx: &mut Context<Self>) {
+        *self.expansion.down.entry((file, after_hunk)).or_insert(0) += CONTEXT_EXPAND_STEP;
         self.rebuild();
         cx.notify();
     }
@@ -423,22 +749,60 @@ fn line_colors(kind: LineKind, c: &Palette) -> (Option<Hsla>, Hsla, &'static str
     }
 }
 
-fn styled(text: &str, emphasis: &[Range<usize>], color: Hsla) -> StyledText {
-    let text = text.trim_end_matches('\n').to_string();
-    let highlights: Vec<_> = emphasis
-        .iter()
-        .filter(|r| r.start < r.end && r.end <= text.len() && text.is_char_boundary(r.start) && text.is_char_boundary(r.end))
-        .map(|r| {
-            (
-                r.clone(),
-                HighlightStyle {
-                    background_color: Some(color),
-                    ..Default::default()
-                },
-            )
-        })
-        .collect();
-    StyledText::new(text).with_highlights(highlights)
+fn merge_highlight_ranges(
+    len: usize,
+    text: &str,
+    syntax: &[(Range<usize>, HighlightKind)],
+    emphasis: &[Range<usize>],
+    emph_bg: Hsla,
+    c: &Palette,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    if syntax.is_empty() && emphasis.is_empty() {
+        return Vec::new();
+    }
+    let valid_range = |r: &Range<usize>| r.start < r.end && r.end <= len && text.is_char_boundary(r.start) && text.is_char_boundary(r.end);
+    let mut bounds: Vec<usize> = Vec::with_capacity((syntax.len() + emphasis.len()) * 2);
+    for (r, _) in syntax {
+        if valid_range(r) {
+            bounds.push(r.start);
+            bounds.push(r.end);
+        }
+    }
+    for r in emphasis {
+        if valid_range(r) {
+            bounds.push(r.start);
+            bounds.push(r.end);
+        }
+    }
+    bounds.sort_unstable();
+    bounds.dedup();
+    let mut out = Vec::new();
+    for pair in bounds.windows(2) {
+        let (start, end) = (pair[0], pair[1]);
+        if start >= end {
+            continue;
+        }
+        let syn_kind = syntax.iter().find(|(r, _)| r.start <= start && end <= r.end).map(|(_, k)| *k);
+        let in_emph = emphasis.iter().any(|r| r.start <= start && end <= r.end);
+        if syn_kind.is_none() && !in_emph {
+            continue;
+        }
+        out.push((
+            start..end,
+            HighlightStyle {
+                color: syn_kind.map(|k| c.syntax(k)),
+                background_color: in_emph.then_some(emph_bg),
+                ..Default::default()
+            },
+        ));
+    }
+    out
+}
+
+fn styled(text: &str, syntax: &[(Range<usize>, HighlightKind)], emphasis: &[Range<usize>], color: Hsla, c: &Palette) -> StyledText {
+    let clean = text.trim_end_matches('\n');
+    let highlights = merge_highlight_ranges(clean.len(), clean, syntax, emphasis, color, c);
+    StyledText::new(clean.to_string()).with_highlights(highlights)
 }
 
 fn gutter_number(no: Option<u32>, width: f32, tinted: bool, border_right: bool, c: &Palette) -> gpui::Div {
@@ -494,7 +858,7 @@ fn side_cell(s: Option<&Side>, width: f32, c: &Palette) -> impl IntoElement {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_color(text_color)
-                .child(s.map_or_else(|| StyledText::new(""), |s| styled(&s.text, &s.emphasis, emph))),
+                .child(s.map_or_else(|| StyledText::new(""), |s| styled(&s.text, &s.syntax, &s.emphasis, emph, c))),
         )
 }
 
@@ -760,6 +1124,23 @@ impl Render for DiffView {
                             .child(segment("unified", "Unified", mode == Mode::Unified).on_click(cx.listener(|v, _, _, cx| v.set_mode(Mode::Unified, cx))))
                             .child(segment("split", "Split", mode == Mode::Split).on_click(cx.listener(|v, _, _, cx| v.set_mode(Mode::Split, cx)))),
                     )
+                    .child(
+                        segment("ignore-ws", "−w", self.ignore_whitespace)
+                            .h(px(24.0))
+                            .border_1()
+                            .border_color(colors.border)
+                            .on_click(cx.listener(|v, _, _, cx| v.toggle_ignore_whitespace(cx))),
+                    )
+                    .children((!self.prepared.is_empty()).then(|| {
+                        icon_button(
+                            "expand-context",
+                            if self.expansion.expand_all { "collapseAll" } else { "expandAll" },
+                            if self.expansion.expand_all { "Collapse context" } else { "Expand all context" },
+                            self.expansion.expand_all,
+                            &colors,
+                        )
+                        .on_click(cx.listener(|v, _, _, cx| v.toggle_expand_all_context(cx)))
+                    }))
                     .children(multi_expandable.then(|| {
                         icon_button(
                             "fold-all",
@@ -911,7 +1292,14 @@ impl Render for DiffView {
                                     }))
                                     .into_any_element()
                                 }
-                                Row::Hunk { file, hunk, header } => {
+                                Row::Hunk {
+                                    file,
+                                    hunk,
+                                    header,
+                                    can_expand_up,
+                                    can_expand_down,
+                                    hidden_lines,
+                                } => {
                                     let (file, hunk) = (*file, *hunk);
                                     let (range_part, context_part) = split_hunk_header(header);
                                     let hunk_bg = if c.dark { c.elevated } else { c.hover };
@@ -936,7 +1324,23 @@ impl Render for DiffView {
                                     if hunk > 0 {
                                         row = row.border_t_1();
                                     }
-                                    row.child(
+                                    row.children((*can_expand_up).then(|| {
+                                        let entity = entity.clone();
+                                        compact_icon_button(("expand-up", i), "moveUp", "Expand up 20 lines", CompactIconTone::Default, &c).on_click(
+                                            move |_, _, cx| {
+                                                entity.update(cx, |v, cx| v.expand_hunk_up(file, hunk, cx));
+                                            },
+                                        )
+                                    }))
+                                    .children((*can_expand_down && hunk > 0).then(|| {
+                                        let entity = entity.clone();
+                                        compact_icon_button(("expand-down", i), "moveDown", "Expand down 20 lines", CompactIconTone::Default, &c).on_click(
+                                            move |_, _, cx| {
+                                                entity.update(cx, |v, cx| v.expand_hunk_down(file, hunk - 1, cx));
+                                            },
+                                        )
+                                    }))
+                                    .child(
                                         div()
                                             .flex_1()
                                             .min_w_0()
@@ -954,6 +1358,13 @@ impl Render for DiffView {
                                                     .text_color(c.info)
                                                     .child(range_part.to_string()),
                                             )
+                                            .children((*hidden_lines > 0).then(|| {
+                                                div()
+                                                    .flex_none()
+                                                    .text_size(px(11.0))
+                                                    .text_color(c.faint)
+                                                    .child(format!("({hidden_lines} hidden)"))
+                                            }))
                                             .children((!context_part.is_empty()).then(|| {
                                                 div()
                                                     .flex_1()
@@ -970,6 +1381,34 @@ impl Render for DiffView {
                                     .children(can_unstage.then(|| action("unstage", "minus", "Unstage hunk", HunkOp::Unstage)))
                                     .children(can_discard.then(|| action("discard", "undo", "Discard hunk", HunkOp::Discard)))
                                     .into_any_element()
+                                }
+                                Row::ExpandTail {
+                                    file,
+                                    after_hunk,
+                                    hidden_lines,
+                                } => {
+                                    let (file, after_hunk) = (*file, *after_hunk);
+                                    let hunk_bg = if c.dark { c.elevated } else { c.hover };
+                                    let entity = entity.clone();
+                                    base.px(px(10.0))
+                                        .gap(px(6.0))
+                                        .bg(hunk_bg)
+                                        .border_t_1()
+                                        .border_b_1()
+                                        .border_color(c.border)
+                                        .child(
+                                            compact_icon_button(("expand-tail", i), "moveDown", "Expand down 20 lines", CompactIconTone::Default, &c)
+                                                .on_click(move |_, _, cx| {
+                                                    entity.update(cx, |v, cx| v.expand_hunk_down(file, after_hunk, cx));
+                                                }),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.0))
+                                                .text_color(c.faint)
+                                                .child(format!("Show more context ({hidden_lines} lines hidden)")),
+                                        )
+                                        .into_any_element()
                                 }
                                 Row::Line { old_no, new_no, side } => {
                                     let (bg, emph, sign, sign_color) = line_colors(side.kind, &c);
@@ -1000,7 +1439,7 @@ impl Render for DiffView {
                                                 .overflow_hidden()
                                                 .whitespace_nowrap()
                                                 .text_color(text_color)
-                                                .child(styled(&side.text, &side.emphasis, emph)),
+                                                .child(styled(&side.text, &side.syntax, &side.emphasis, emph, &c)),
                                         );
                                     if let Some(bg) = bg {
                                         row = row.bg(bg);
@@ -1116,9 +1555,46 @@ mod tests {
     #[test]
     fn collapsed_file_hides_hunks_and_lines() {
         let collapsed = HashSet::from([0]);
-        let r = rows_with_collapsed(&[file()], Mode::Unified, &collapsed);
+        let r = rows_with_state(&[file()], &[], Mode::Unified, &collapsed, &ExpansionState::default());
         assert_eq!(r.len(), 1);
         assert!(matches!(r[0], Row::File { collapsed: true, hunks: 1, .. }));
+    }
+
+    #[test]
+    fn merges_syntax_and_word_emphasis_without_overlap() {
+        let palette = Palette::light();
+        let text = "let count = 42;";
+        let syntax = vec![(0..3, HighlightKind::Keyword), (12..14, HighlightKind::Number)];
+        let emphasis = 2..6;
+        let merged = merge_highlight_ranges(text.len(), text, &syntax, std::slice::from_ref(&emphasis), palette.added_emphasis, &palette);
+        let ranges: Vec<Range<usize>> = merged.iter().map(|(r, _)| r.clone()).collect();
+        assert_eq!(ranges, vec![0..2, 2..3, 3..6, 12..14]);
+        assert!(merged[0].1.color.is_some() && merged[0].1.background_color.is_none());
+        assert!(merged[1].1.color.is_some() && merged[1].1.background_color.is_some());
+        assert!(merged[2].1.color.is_none() && merged[2].1.background_color.is_some());
+        assert!(merged[3].1.color.is_some() && merged[3].1.background_color.is_none());
+    }
+
+    #[test]
+    fn incremental_context_expansion_reveals_hidden_lines() {
+        let mut f = file();
+        f.hunks[0].old_start = 5;
+        f.hunks[0].new_start = 5;
+        let prep = PreparedFile {
+            source_lines: (1..=12).map(|n| format!("line {n}")).collect(),
+            source_syntax: vec![Vec::new(); 12],
+            hunk_syntax: vec![vec![Vec::new(); 6]],
+        };
+        let initial = rows_with_state(std::slice::from_ref(&f), std::slice::from_ref(&prep), Mode::Unified, &HashSet::new(), &ExpansionState::default());
+        assert!(matches!(initial[1], Row::Hunk { can_expand_up: true, hidden_lines: 4, .. }));
+        assert!(matches!(initial.last(), Some(Row::ExpandTail { hidden_lines: 3, .. })));
+
+        let mut exp = ExpansionState::default();
+        exp.up.insert((0, 0), 2);
+        let expanded = rows_with_state(&[f], &[prep], Mode::Unified, &HashSet::new(), &exp);
+        assert!(matches!(expanded[1], Row::Hunk { can_expand_up: true, hidden_lines: 2, .. }));
+        assert!(matches!(&expanded[2], Row::Line { new_no: Some(3), .. }));
+        assert!(matches!(&expanded[3], Row::Line { new_no: Some(4), .. }));
     }
 
     #[test]
