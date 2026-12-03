@@ -5,20 +5,9 @@ import type { QueryClient } from "./query/cache";
 import { defineEndpointQuery } from "./query/endpoint";
 import { useQuery } from "./query/solid";
 export { defineQuery, type QueryClient } from "./query/cache";
-export {
-  defineEndpointQuery,
-  endpointQuery,
-  mutateEndpoint,
-  useEndpointMutation,
-  useEndpointQuery,
-  type EndpointMutation,
-  type EndpointMutationOptions,
-  type EndpointQueryOptions,
-  type MutateEndpointOptions,
-  type UseEndpointQueryOptions,
-} from "./query/endpoint";
+export { defineEndpointQuery, endpointQuery, mutateEndpoint, useEndpointMutation } from "./query/endpoint";
 export { QueryProvider, ready, useQuery, useQueryClient, type QueryResult } from "./query/solid";
-export { resourceTag, type ResourceTag } from "@vibevalley/protocol/store";
+export { resourceTag } from "@vibevalley/protocol/store";
 
 export const retryRead = {
   retry: 1,

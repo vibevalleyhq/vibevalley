@@ -1762,7 +1762,6 @@ export const catalogs = {
         goRuntimes: "去配置环境",
       },
       conversation: {
-        older: "加载更早的消息",
         placeholder: "写一条评论、补充说明或反馈…",
         closedPlaceholder: "工单已关闭，重新打开后才能评论",
         closedHint: "在右侧把状态改回进行中即可继续讨论",
@@ -2806,7 +2805,6 @@ export const catalogs = {
           svgArtifact: { label: "交互式架构画布", desc: "可点击分步导览的 SVG 架构图并联动控件" },
           motionScene: { label: "Dolly 2D 动效", desc: "WebView 矢量场景树与单帧时间轴动效" },
           columns: { label: "分栏布局", desc: "并排 2–4 栏排版" },
-          columns2: { label: "两栏布局", desc: "创建两栏并排排版" },
           columns3: { label: "三栏布局", desc: "创建三栏并排排版" },
           columns4: { label: "四栏布局", desc: "创建四栏并排排版" },
           widget: { label: "QuickJS 小程序块", desc: "在隔离沙箱内原生运行自定义计算器、看板与交互微应用" },
@@ -6533,7 +6531,6 @@ export const catalogs = {
         goRuntimes: "Configure environments",
       },
       conversation: {
-        older: "Load earlier messages",
         placeholder: "Write a comment, note, or feedback…",
         closedPlaceholder: "This issue is closed. Reopen it to comment",
         closedHint: "Move it back to In progress to keep talking",
@@ -7613,7 +7610,6 @@ export const catalogs = {
           svgArtifact: { label: "Interactive SVG Stage", desc: "Walkthrough SVG architecture diagram with linked widgets" },
           motionScene: { label: "Dolly 2D Motion", desc: "Deterministic 2D scene tree & SVG animation in WebView" },
           columns: { label: "Columns", desc: "Side-by-side 2-4 column layout" },
-          columns2: { label: "2 Columns", desc: "Create a 2-column split layout" },
           columns3: { label: "3 Columns", desc: "Create a 3-column split layout" },
           columns4: { label: "4 Columns", desc: "Create a 4-column split layout" },
           widget: { label: "QuickJS Widget", desc: "Sandboxed native interactive calculator, dashboard, or mini-app" },
@@ -11061,7 +11057,6 @@ export interface Messages {
   "web.issue.close.working": { readonly who: string | number };
   "web.issue.conversation.closedHint": undefined;
   "web.issue.conversation.closedPlaceholder": undefined;
-  "web.issue.conversation.older": undefined;
   "web.issue.conversation.placeholder": undefined;
   "web.issue.conversation.postComment": undefined;
   "web.issue.conversation.sendHint": undefined;
@@ -12612,8 +12607,6 @@ export interface Messages {
   "web.note.doc.slash.code.label": undefined;
   "web.note.doc.slash.columns.desc": undefined;
   "web.note.doc.slash.columns.label": undefined;
-  "web.note.doc.slash.columns2.desc": undefined;
-  "web.note.doc.slash.columns2.label": undefined;
   "web.note.doc.slash.columns3.desc": undefined;
   "web.note.doc.slash.columns3.label": undefined;
   "web.note.doc.slash.columns4.desc": undefined;

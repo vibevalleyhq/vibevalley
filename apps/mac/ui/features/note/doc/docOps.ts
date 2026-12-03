@@ -40,7 +40,6 @@ export {
   detectSlashTrigger,
   estimateInlineRichTextOffset,
   type InlineSegment,
-  type InlineStyleKind,
   matchMarkdownInputRule,
   parseInlineLinkSegments,
   parseInlineMarkdownRuns,
@@ -58,7 +57,6 @@ export {
   turnSelectedBlocksInto,
 } from "./docOps/selection";
 export {
-  type BlockFamily,
   blockFamilyOf,
   type BlockType,
   buildChartSpecJson,

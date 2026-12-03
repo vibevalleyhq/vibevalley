@@ -212,7 +212,7 @@ pub fn parse_inline_spans_js(input: &str) -> Vec<VvInlineSpan> {
 /// Accepts start-of-line (when `allow_at_start`), whitespace, common ASCII/CJK opening and
 /// separating punctuation, or a `/` immediately following another `#<digits>` (for `#166/#169`),
 /// while rejecting URL fragments like `https://x.dev/#99` and words directly preceding `#1`.
-pub fn is_valid_hash_issue_boundary(before: &str, allow_at_start: bool) -> bool {
+fn is_valid_hash_issue_boundary(before: &str, allow_at_start: bool) -> bool {
     let trimmed = strip_trailing_delimiter_openers(before);
     let Some(prev) = trimmed.chars().next_back() else {
         return allow_at_start;

@@ -23,7 +23,9 @@ function extractSerdeRenames(rustSource: string, enumName: string): string[] {
     }
   }
   const body = rustSource.slice(start, end + 1);
-  return [...body.matchAll(/#\[serde\([^)]*rename\s*=\s*"([^"]+)"/gu)].map((m) => m[1] ?? "");
+  const serdeWires = [...body.matchAll(/#\[serde\([^)]*rename\s*=\s*"([^"]+)"/gu)].map((m) => m[1] ?? "");
+  if (serdeWires.length > 0) return serdeWires;
+  return [...body.matchAll(/^\s*[A-Z]\w*\s*=>\s*"([^"]+)"/gmu)].map((m) => m[1] ?? "");
 }
 
 describe("Note 3+1 format.md contract alignment (#162)", () => {

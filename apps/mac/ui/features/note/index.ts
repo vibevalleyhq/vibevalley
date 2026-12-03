@@ -14,7 +14,6 @@ export { StandaloneNotePage } from "./StandaloneNotePage";
 export {
   activeNoteViewContext,
   clearActiveNoteViewContext,
-  createTypedNote,
   importNoteFile,
   issueLinksQuery,
   noteChatFocus,

@@ -1,16 +1,29 @@
 import { Storage } from "nsh";
-import { z } from "zod";
 
 import { formatLogArg, type UiLogLevel } from "@vibevalley/protocol/ui";
 
-const MobileLogEntrySchema = z.object({
-  time: z.number(),
-  level: z.enum(["debug", "info", "warn", "error"]),
-  scope: z.string(),
-  message: z.string(),
-});
+type LogArg = unknown;
 
-const MobileLogListSchema = z.array(MobileLogEntrySchema);
+function isUiLogLevel(value: LogArg): value is UiLogLevel {
+  return value === "debug" || value === "info" || value === "warn" || value === "error";
+}
+
+function parseMobileLogList(value: LogArg): MobileLogEntry[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: MobileLogEntry[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) return undefined;
+    const time: LogArg = Reflect.get(item, "time");
+    const level: LogArg = Reflect.get(item, "level");
+    const scope: LogArg = Reflect.get(item, "scope");
+    const message: LogArg = Reflect.get(item, "message");
+    if (typeof time !== "number" || !isUiLogLevel(level) || typeof scope !== "string" || typeof message !== "string") {
+      return undefined;
+    }
+    out.push({ time, level, scope, message });
+  }
+  return out;
+}
 
 export interface MobileLogEntry {
   readonly time: number;
@@ -18,8 +31,6 @@ export interface MobileLogEntry {
   readonly scope: string;
   readonly message: string;
 }
-
-type LogArg = unknown;
 
 export const MOBILE_LOGS_STORAGE_KEY = "vibevalley.mobile.logs.v1";
 const MAX_MOBILE_LOG_ENTRIES = 200;
@@ -60,12 +71,12 @@ export async function hydrateMobileLogs(): Promise<readonly MobileLogEntry[]> {
   try {
     const raw = await Storage.getItem(MOBILE_LOGS_STORAGE_KEY);
     if (raw === null || raw.trim() === "") return getMobileLogs();
-    const parsed = MobileLogListSchema.safeParse(JSON.parse(raw));
-    if (!parsed.success) {
+    const parsed = parseMobileLogList(JSON.parse(raw));
+    if (parsed === undefined) {
       await Storage.removeItem(MOBILE_LOGS_STORAGE_KEY);
       return getMobileLogs();
     }
-    const merged = [...parsed.data, ...ring];
+    const merged = [...parsed, ...ring];
     ring.length = 0;
     for (const entry of merged.slice(-MAX_MOBILE_LOG_ENTRIES)) {
       ring.push(entry);

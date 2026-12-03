@@ -628,7 +628,7 @@ function vvMarksToRichMarks(marks: readonly VvInlineMark[]): RichMarkJSON[] {
   return out;
 }
 
-export function inlineSpansToRichNodes(spans: readonly VvInlineSpan[]): RichNodeJSON[] {
+function inlineSpansToRichNodes(spans: readonly VvInlineSpan[]): RichNodeJSON[] {
   const out: RichNodeJSON[] = [];
   for (const span of spans) {
     if (span.kind === "hardBreak") {

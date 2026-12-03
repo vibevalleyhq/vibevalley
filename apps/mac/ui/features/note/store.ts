@@ -12,7 +12,6 @@ import type {
   LibraryItem,
   Note,
   NoteFileContent,
-  NoteFileWriteItem,
   NoteId,
   NotePresence,
   NotePresenceEvent,
@@ -237,30 +236,6 @@ export function useNotePresence(id: () => NoteId, opts?: { readonly enabled?: ()
   });
 
   return { peers, publish, clear };
-}
-
-export async function createTypedNote(
-  noteType: NoteType,
-  title: string,
-  opts?: {
-    readonly parentId?: NoteId;
-    readonly sortOrder?: number;
-    readonly channel?: string;
-    readonly issue?: string;
-    readonly content?: string;
-    readonly files?: readonly NoteFileWriteItem[];
-  },
-): Promise<Note> {
-  return api.note.create({
-    title,
-    noteType,
-    ...(opts?.parentId !== undefined ? { parentId: opts.parentId } : {}),
-    ...(opts?.sortOrder !== undefined ? { sortOrder: opts.sortOrder } : {}),
-    ...(opts?.content !== undefined ? { content: opts.content } : {}),
-    ...(opts?.files !== undefined ? { files: [...opts.files] } : {}),
-    ...(opts?.channel ? { channel: opts.channel } : {}),
-    ...(opts?.issue ? { issue: opts.issue } : {}),
-  });
 }
 
 const noteDocEndpoint = endpointQuery("note.doc.view");

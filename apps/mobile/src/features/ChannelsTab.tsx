@@ -147,6 +147,17 @@ export function ChannelsTab(props: {
               });
               break;
             }
+            case "Delta":
+              messages.update((prev) => {
+                const idx = prev.findIndex((m) => m.id === ev.messageId);
+                if (idx < 0) return prev;
+                const cur = prev[idx];
+                if (cur === undefined) return prev;
+                const next = [...prev];
+                next[idx] = { ...cur, text: cur.text + ev.chunk };
+                return next;
+              });
+              break;
             case "Reset":
               void props.session.api.channel.message
                 .list({ id: channelId, limit: 50 }, { signal: controller.signal })

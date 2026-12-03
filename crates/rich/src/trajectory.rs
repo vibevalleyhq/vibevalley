@@ -162,7 +162,7 @@ pub fn compute_waterfall_bar(start_ms: Option<f64>, duration_ms: Option<f64>, to
 }
 
 /// Formats a step duration in milliseconds into a compact human-readable label.
-pub fn format_duration_ms(duration_ms: f64) -> String {
+fn format_duration_ms(duration_ms: f64) -> String {
     if !duration_ms.is_finite() || duration_ms < 0.0 {
         return "0ms".to_string();
     }

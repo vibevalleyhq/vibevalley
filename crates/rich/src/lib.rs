@@ -118,8 +118,8 @@ pub use timeline::{
 pub use trajectory::{
     TRAJECTORY_DETAIL_MIN_HEIGHT, TRAJECTORY_GROUP_HEADER_HEIGHT, TRAJECTORY_OVERSCAN_ROWS, TRAJECTORY_ROW_HEIGHT, TRAJECTORY_WATERFALL_WIDTH,
     TrajectorySummary, VvTrajectory, VvTrajectoryElement, VvTrajectoryEvent, VvTrajectoryGroupEvent, VvTrajectoryProps, VvTrajectoryStep,
-    VvTrajectoryStepEvent, WaterfallBar, compute_total_span_ms, compute_waterfall_bar, estimate_step_height, format_duration_ms, summarize_trajectory,
-    visible_trajectory_range, vv_trajectory,
+    VvTrajectoryStepEvent, WaterfallBar, compute_total_span_ms, compute_waterfall_bar, estimate_step_height, summarize_trajectory, visible_trajectory_range,
+    vv_trajectory,
 };
 pub use vibevalley_kit::cache::CacheStats;
 pub use vibevalley_pele::{DiagramConnectivity, DiagramEdgeHit, DiagramHitMap, DiagramLinkTarget, DiagramNodeHit};

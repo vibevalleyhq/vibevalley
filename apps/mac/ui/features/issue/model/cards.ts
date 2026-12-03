@@ -4,6 +4,7 @@ import {
   ISSUE_STAGE_WANTS_USER,
   isClosedIssueStatus,
   ISSUE_SCOPE_STATUSES,
+  ISSUE_STATUS_SPECS,
   ISSUE_STATUS_TONES,
   type BoardCardPreview,
   type BoardSlice,
@@ -148,7 +149,7 @@ export function buildCards(rows: IssueHistory[], sessions: readonly SessionView[
     switch (summary.cardKind) {
       case "family": {
         const children = families.get(issue.id) ?? [];
-        const inReview = children.filter((child) => child.status === "in_review").length;
+        const inReview = children.filter((child) => child.status === ISSUE_STATUS_SPECS.in_review.status).length;
         cards.push({ kind: "family", ...base, children, progress: { done: summary.familyDone, inReview, total: summary.familyTotal } });
         break;
       }
@@ -276,7 +277,7 @@ function lookOf(c: BoardCard, nameOf: (agent: string) => string, issues: readonl
         detail: c.issue.description,
         progress: c.progress ?? {
           done: c.children.filter((child) => isClosedIssueStatus(child.status)).length,
-          inReview: c.children.filter((child) => child.status === "in_review").length,
+          inReview: c.children.filter((child) => child.status === ISSUE_STATUS_SPECS.in_review.status).length,
           total: c.children.length,
         },
       };

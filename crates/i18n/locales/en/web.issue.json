@@ -519,7 +519,6 @@
     "goRuntimes": "Configure environments"
   },
   "conversation": {
-    "older": "Load earlier messages",
     "placeholder": "Write a comment, note, or feedback…",
     "closedPlaceholder": "This issue is closed. Reopen it to comment",
     "closedHint": "Move it back to In progress to keep talking",
