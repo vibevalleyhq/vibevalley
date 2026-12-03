@@ -797,9 +797,7 @@ fn build_node_metrics(
     }
 }
 
-fn round2(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
-}
+use crate::codegraph::round2;
 
 fn is_rust_module_root_file(lang: Lang, rel_file: &str) -> bool {
     if lang != Lang::Rust {

@@ -465,25 +465,7 @@ pub fn lookup_lcov_lines<'a>(lcov: &'a HashMap<PathBuf, HashMap<usize, u64>>, ro
         .map(|(_, v)| v)
 }
 
-pub fn normalize_posix_path(path: &str) -> String {
-    let replaced = path.replace('\\', "/");
-    let is_abs = replaced.starts_with('/');
-    let mut stack: Vec<&str> = Vec::new();
-    for seg in replaced.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                if stack.last().is_some_and(|&s| s != "..") {
-                    stack.pop();
-                } else if !is_abs {
-                    stack.push("..");
-                }
-            }
-            other => stack.push(other),
-        }
-    }
-    if is_abs { format!("/{}", stack.join("/")) } else { stack.join("/") }
-}
+pub use crate::codegraph::normalize_posix_path;
 
 pub fn to_rel_posix(root: &Path, path: &Path) -> String {
     let rel = path.strip_prefix(root).unwrap_or(path);

@@ -486,9 +486,7 @@ pub fn compute_crap(cc: usize, cov_fraction: f64) -> f64 {
     c * c * (1.0 - cov).powi(3) + c
 }
 
-fn round2(value: f64) -> f64 {
-    (value * 100.0).round() / 100.0
-}
+use crate::codegraph::round2;
 
 fn evaluate_form_coverage(
     start_line: usize,

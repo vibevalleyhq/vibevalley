@@ -1,12 +1,13 @@
 //! Static module boundary enforcement for `crates/server` and `apps/mac`.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::rust_scan::{
-    LineIndex, RustPathRef as PathRef, SourceFile, extract_rust_path_refs, is_excluded_by_cfg_test, is_ident_char, is_snake_case_module_name,
-    strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals, strip_rust_comments_keep_strings as strip_comments_keep_strings, tokenize_rust,
-    walk_matching_files,
+use crate::codegraph::{
+    LineIndex, RustPathRef as PathRef, SourceFile, extract_cycles_from_scc as cg_extract_cycles, extract_rust_path_refs, extract_sql_table_names,
+    is_excluded_by_cfg_test, is_ident_char, is_snake_case_module_name, server_file_module_path as cg_server_file_module_path,
+    strip_cfg_test_and_collect_excluded, strip_rust_comments_and_literals, strip_rust_comments_keep_strings as strip_comments_keep_strings, tarjan_scc,
+    tokenize_rust, walk_matching_files,
 };
 
 const TOPOLOGY_DOC: &str = "docs/architecture.md";
@@ -217,17 +218,9 @@ pub fn classify_server_module(module_id: &str) -> Option<ModuleClassification> {
 }
 
 fn server_file_module_path(file_path: &str) -> Option<Vec<String>> {
-    let prefix = "crates/server/src/";
-    let rest = file_path.strip_prefix(prefix)?.strip_suffix(".rs")?;
-    let mut parts: Vec<String> = rest.split('/').map(str::to_owned).collect();
-    if parts.last().is_some_and(|p| p == "mod") {
-        parts.pop();
-    }
+    let parts = cg_server_file_module_path(file_path)?;
     let domain = parts.first()?;
-    if !is_known_domain(domain) {
-        return None;
-    }
-    Some(parts)
+    is_known_domain(domain).then_some(parts)
 }
 
 fn server_module_id_of_file(file_path: &str) -> Option<String> {
@@ -810,25 +803,7 @@ fn check_one_table_one_entity_file(file_path: &str, raw: &str, index: &LineIndex
     }
     let stem = file_name.trim_end_matches(".rs");
     let stripped = strip_comments_keep_strings(raw);
-    let mut tables: Vec<(usize, String)> = Vec::new();
-    let mut cursor = 0usize;
-    while let Some(rel_idx) = stripped[cursor..].find("sql_table!") {
-        let start = cursor + rel_idx;
-        let line = index.line_at(start);
-        cursor = start + "sql_table!".len();
-        let after_macro = stripped[cursor..].trim_start();
-        if let Some(body) = after_macro.strip_prefix('{').or_else(|| after_macro.strip_prefix('('))
-            && let Some(paren_open) = body.find('(')
-            && let Some(paren_close) = body[paren_open + 1..].find(')')
-        {
-            let inner = body[paren_open + 1..paren_open + 1 + paren_close].trim();
-            if let Some(after_quote) = inner.strip_prefix('"')
-                && let Some(end_quote) = after_quote.find('"')
-            {
-                tables.push((line, after_quote[..end_quote].to_owned()));
-            }
-        }
-    }
+    let tables = extract_sql_table_names(&stripped, &stripped, index);
 
     if tables.len() != 1 {
         let line = tables.first().map_or(1, |(l, _)| *l);
@@ -860,146 +835,16 @@ fn check_one_table_one_entity_file(file_path: &str, raw: &str, index: &LineIndex
 
 type ModuleGraph = BTreeMap<String, BTreeMap<String, Vec<EdgeOccurrence>>>;
 
-fn find_strongly_connected_components(graph: &ModuleGraph) -> Vec<Vec<String>> {
-    struct Tarjan<'a> {
-        graph: &'a ModuleGraph,
-        next_index: usize,
-        index_map: BTreeMap<String, usize>,
-        lowlink: BTreeMap<String, usize>,
-        on_stack: BTreeSet<String>,
-        stack: Vec<String>,
-        sccs: Vec<Vec<String>>,
-    }
-
-    impl<'a> Tarjan<'a> {
-        fn strong_connect(&mut self, v: &str) {
-            let v_idx = self.next_index;
-            self.index_map.insert(v.to_owned(), v_idx);
-            self.lowlink.insert(v.to_owned(), v_idx);
-            self.next_index += 1;
-            self.stack.push(v.to_owned());
-            self.on_stack.insert(v.to_owned());
-
-            let neighbors: Vec<String> = self.graph.get(v).map(|m| m.keys().cloned().collect()).unwrap_or_default();
-            for w in neighbors {
-                if !self.index_map.contains_key(&w) {
-                    self.strong_connect(&w);
-                    let w_low = self.lowlink[&w];
-                    let v_low = self.lowlink.get_mut(v).expect("v inserted");
-                    *v_low = (*v_low).min(w_low);
-                } else if self.on_stack.contains(&w) {
-                    let w_idx = self.index_map[&w];
-                    let v_low = self.lowlink.get_mut(v).expect("v inserted");
-                    *v_low = (*v_low).min(w_idx);
-                }
-            }
-
-            if self.lowlink[v] == self.index_map[v] {
-                let mut scc = Vec::new();
-                while let Some(w) = self.stack.pop() {
-                    self.on_stack.remove(&w);
-                    let done = w == v;
-                    scc.push(w);
-                    if done {
-                        break;
-                    }
-                }
-                if scc.len() > 1 {
-                    scc.sort();
-                    self.sccs.push(scc);
-                }
-            }
-        }
-    }
-
-    let mut tarjan = Tarjan {
-        graph,
-        next_index: 0,
-        index_map: BTreeMap::new(),
-        lowlink: BTreeMap::new(),
-        on_stack: BTreeSet::new(),
-        stack: Vec::new(),
-        sccs: Vec::new(),
-    };
-
-    let nodes: Vec<String> = graph.keys().cloned().collect();
-    for node in nodes {
-        if !tarjan.index_map.contains_key(&node) {
-            tarjan.strong_connect(&node);
-        }
-    }
-    tarjan.sccs
+fn graph_adj(graph: &ModuleGraph) -> BTreeMap<String, BTreeSet<String>> {
+    graph.iter().map(|(k, v)| (k.clone(), v.keys().cloned().collect())).collect()
 }
 
-fn canonicalize_cycle(cycle: &[String]) -> Vec<String> {
-    let Some((min_idx, _)) = cycle.iter().enumerate().min_by(|(_, a), (_, b)| a.cmp(b)) else {
-        return Vec::new();
-    };
-    let mut out = Vec::with_capacity(cycle.len());
-    out.extend_from_slice(&cycle[min_idx..]);
-    out.extend_from_slice(&cycle[..min_idx]);
-    out
+fn find_strongly_connected_components(graph: &ModuleGraph) -> Vec<Vec<String>> {
+    tarjan_scc(&graph_adj(graph))
 }
 
 fn extract_cycles_from_scc(scc: &[String], graph: &ModuleGraph) -> Vec<Vec<String>> {
-    let in_scc: BTreeSet<&str> = scc.iter().map(String::as_str).collect();
-    let mut seen = BTreeSet::new();
-    let mut cycles = Vec::new();
-
-    for start in scc {
-        let mut prev: BTreeMap<String, String> = BTreeMap::new();
-        let mut queue = VecDeque::new();
-        let mut visited = BTreeSet::new();
-
-        if let Some(edges) = graph.get(start) {
-            for hop in edges.keys() {
-                if in_scc.contains(hop.as_str()) {
-                    prev.insert(hop.clone(), start.clone());
-                    visited.insert(hop.clone());
-                    queue.push_back(hop.clone());
-                }
-            }
-        }
-
-        let mut found = false;
-        while let Some(curr) = queue.pop_front() {
-            if found {
-                break;
-            }
-            let Some(edges) = graph.get(&curr) else {
-                continue;
-            };
-            for next in edges.keys() {
-                if !in_scc.contains(next.as_str()) {
-                    continue;
-                }
-                if next == start {
-                    let mut path = vec![curr.clone()];
-                    let mut p = prev.get(&curr);
-                    while let Some(parent) = p
-                        && parent != start
-                    {
-                        path.push(parent.clone());
-                        p = prev.get(parent);
-                    }
-                    path.push(start.clone());
-                    path.reverse();
-                    let canonical = canonicalize_cycle(&path);
-                    let key = canonical.join(" -> ");
-                    if seen.insert(key) {
-                        cycles.push(canonical);
-                    }
-                    found = true;
-                    break;
-                }
-                if visited.insert(next.clone()) {
-                    prev.insert(next.clone(), curr.clone());
-                    queue.push_back(next.clone());
-                }
-            }
-        }
-    }
-
+    let mut cycles = cg_extract_cycles(scc, &graph_adj(graph));
     cycles.sort_by_key(|a| a.join(" -> "));
     cycles
 }

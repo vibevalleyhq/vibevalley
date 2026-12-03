@@ -1,14 +1,13 @@
 //! Module facade, public API surface, and per-function complexity mapper (`cargo xtask map`).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Serialize;
 
-use crate::rust_scan::{
-    LineIndex, RustToken as Tok, RustTokenKind as TokKind, SourceFile, is_excluded_by_cfg_test, normalize_posix_path, strip_cfg_test_and_collect_excluded,
-    strip_rust_comments_and_literals, tokenize_rust, walk_matching_files,
+use crate::codegraph::{
+    CodeGraph, LineIndex, RustToken as Tok, RustTokenKind as TokKind, SourceFile, count_non_test_code_lines, normalize_posix_path, round2,
+    skip_balanced_tokens, tokenize_rust, walk_matching_files, write_stdout_line,
 };
 
 const USAGE: &str = "\
@@ -157,10 +156,6 @@ enum ScopeKind {
     Other,
 }
 
-fn round2(value: f64) -> f64 {
-    (value * 100.0).round() / 100.0
-}
-
 fn compute_pub_per_kloc(pub_count: usize, non_test_loc: usize) -> f64 {
     if non_test_loc == 0 {
         0.0
@@ -169,61 +164,22 @@ fn compute_pub_per_kloc(pub_count: usize, non_test_loc: usize) -> f64 {
     }
 }
 
-fn count_non_test_code_lines(non_test_code: &str) -> usize {
-    non_test_code.split('\n').filter(|line| !line.trim().is_empty()).count()
-}
-
 fn parse_visibility(tokens: &[Tok], pub_idx: usize) -> (Visibility, usize) {
     if tokens.get(pub_idx + 1).is_some_and(|t| t.text == "(") {
-        let mut depth = 0usize;
-        let mut cursor = pub_idx + 1;
-        let mut inner = Vec::new();
-        while cursor < tokens.len() {
-            let text = tokens[cursor].text.as_str();
-            if text == "(" {
-                depth += 1;
-                if depth > 1 {
-                    inner.push(text);
-                }
-            } else if text == ")" {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    let vis = if inner == ["crate"] {
-                        Visibility::PubCrate
-                    } else {
-                        Visibility::PubRestricted
-                    };
-                    return (vis, cursor + 1);
-                }
-                inner.push(text);
-            } else {
-                inner.push(text);
-            }
-            cursor += 1;
-        }
-        (Visibility::PubRestricted, cursor)
+        let end = skip_balanced_tokens(tokens, pub_idx + 1, "(", ")");
+        let vis = if end == pub_idx + 4 && tokens.get(pub_idx + 2).is_some_and(|t| t.text == "crate") {
+            Visibility::PubCrate
+        } else {
+            Visibility::PubRestricted
+        };
+        (vis, end)
     } else {
         (Visibility::Pub, pub_idx + 1)
     }
 }
 
 fn skip_balanced_parens(tokens: &[Tok], open_idx: usize) -> usize {
-    let mut depth = 0usize;
-    let mut idx = open_idx;
-    while idx < tokens.len() {
-        match tokens[idx].text.as_str() {
-            "(" => depth += 1,
-            ")" => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return idx + 1;
-                }
-            }
-            _ => {}
-        }
-        idx += 1;
-    }
-    idx
+    skip_balanced_tokens(tokens, open_idx, "(", ")")
 }
 
 fn skip_balanced_angles(tokens: &[Tok], open_idx: usize) -> usize {
@@ -878,27 +834,7 @@ fn collect_target_files(root: &Path, filter: Option<&str>) -> Result<Vec<SourceF
 }
 
 pub fn build_map_report_from_files(files: &[SourceFile], filter: Option<&str>, top_n: usize) -> MapReport {
-    let mut sorted: Vec<SourceFile> = files
-        .iter()
-        .map(|f| SourceFile {
-            path: normalize_posix_path(&f.path),
-            text: f.text.clone(),
-        })
-        .collect();
-    sorted.sort_by(|a, b| a.path.cmp(&b.path));
-
-    let mut excluded_targets = BTreeSet::new();
-    let mut stripped_codes: BTreeMap<String, String> = BTreeMap::new();
-
-    for file in &sorted {
-        let no_comments = strip_rust_comments_and_literals(&file.text);
-        let stripped = strip_cfg_test_and_collect_excluded(&file.text, &no_comments, &file.path);
-        for target in stripped.excluded_submodules {
-            excluded_targets.insert(target);
-        }
-        stripped_codes.insert(file.path.clone(), stripped.code);
-    }
-
+    let graph = CodeGraph::from_sources(files, |_| true);
     let mut file_surfaces = Vec::new();
     let mut all_functions = Vec::new();
 
@@ -912,12 +848,8 @@ pub fn build_map_report_from_files(files: &[SourceFile], filter: Option<&str>, t
     }
     let mut mod_accums: BTreeMap<String, ModAccum> = BTreeMap::new();
 
-    for file in &sorted {
-        if is_excluded_by_cfg_test(&file.path, &excluded_targets) {
-            continue;
-        }
-        let stripped_code = stripped_codes.get(&file.path).map_or("", String::as_str);
-        let (surface, fns) = analyze_rust_file(file, stripped_code);
+    for indexed in &graph.files {
+        let (surface, fns) = analyze_rust_file(&indexed.file, &indexed.non_test_code);
 
         let entry = mod_accums.entry(surface.module.clone()).or_default();
         entry.files += 1;
@@ -1083,15 +1015,6 @@ pub fn format_map_report(report: &MapReport, show_surface: bool) -> String {
     }
 
     out.join("\n")
-}
-
-fn write_stdout_line(text: &str) -> Result<(), String> {
-    let mut stdout = io::stdout().lock();
-    match writeln!(stdout, "{text}") {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-        Err(err) => Err(format!("failed to write map output: {err}")),
-    }
 }
 
 pub fn run(root: &Path, args: &[String]) -> Result<i32, String> {

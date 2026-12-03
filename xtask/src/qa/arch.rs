@@ -558,74 +558,7 @@ fn compute_intra_crate_sdp(ir: &TopologyIr, crate_filter: Option<&str>, min_delt
 }
 
 fn tarjan_sccs(graph: &DirectedGraph) -> Vec<Vec<String>> {
-    struct State<'a> {
-        adj: &'a BTreeMap<String, BTreeSet<String>>,
-        index: usize,
-        indices: HashMap<String, usize>,
-        lowlink: HashMap<String, usize>,
-        on_stack: BTreeMap<String, bool>,
-        stack: Vec<String>,
-        sccs: Vec<Vec<String>>,
-    }
-
-    fn strongconnect(v: &str, st: &mut State<'_>) {
-        let v_idx = st.index;
-        st.indices.insert(v.to_owned(), v_idx);
-        st.lowlink.insert(v.to_owned(), v_idx);
-        st.index += 1;
-        st.stack.push(v.to_owned());
-        st.on_stack.insert(v.to_owned(), true);
-
-        if let Some(neighbors) = st.adj.get(v) {
-            for w in neighbors {
-                if !st.indices.contains_key(w) {
-                    strongconnect(w, st);
-                    let w_low = st.lowlink[w];
-                    let v_low = st.lowlink[v];
-                    if w_low < v_low {
-                        st.lowlink.insert(v.to_owned(), w_low);
-                    }
-                } else if st.on_stack.get(w).copied().unwrap_or(false) {
-                    let w_idx = st.indices[w];
-                    let v_low = st.lowlink[v];
-                    if w_idx < v_low {
-                        st.lowlink.insert(v.to_owned(), w_idx);
-                    }
-                }
-            }
-        }
-
-        if st.lowlink[v] == v_idx {
-            let mut comp = Vec::new();
-            while let Some(w) = st.stack.pop() {
-                st.on_stack.insert(w.clone(), false);
-                let is_root = w == v;
-                comp.push(w);
-                if is_root {
-                    break;
-                }
-            }
-            comp.sort();
-            st.sccs.push(comp);
-        }
-    }
-
-    let mut st = State {
-        adj: &graph.adj,
-        index: 0,
-        indices: HashMap::new(),
-        lowlink: HashMap::new(),
-        on_stack: BTreeMap::new(),
-        stack: Vec::new(),
-        sccs: Vec::new(),
-    };
-
-    for node in &graph.nodes {
-        if !st.indices.contains_key(node) {
-            strongconnect(node, &mut st);
-        }
-    }
-    st.sccs
+    crate::codegraph::tarjan_all_sccs(&graph.nodes, &graph.adj)
 }
 
 fn analyze_scope_cycles(graph: &DirectedGraph, scope_name: &str) -> ScopeCycleAnalysis {
