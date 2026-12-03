@@ -30,7 +30,7 @@ import { Link as A } from "../../../infra/router";
 import { createEffect, createMemo, untrack } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
 import { useVdpNode } from "../../../infra/vdpProbe";
-import { IssueBodyEditor, issueLinksQuery, IssueNotes, useNotes } from "../../note";
+import { IssueBodyEditor, issueLinksQuery, useNotes } from "../../note";
 import { SubagentProgress } from "../../session";
 import { createIssueActs } from "../model/acts";
 import type { Tone } from "../model/cards";
@@ -510,15 +510,6 @@ export function IssueDetail(props: {
           </View>
         </View>
       </If>
-
-      <IssueNotes
-        issue={props.issue.id}
-        heading={
-          <View class="mt-7 border-t border-line pt-5">
-            <Text class="text-xs font-semibold text-muted">{t("web.note.issue.title")}</Text>
-          </View>
-        }
-      />
 
       <IssueActivity
         issue={props.issue}

@@ -141,7 +141,7 @@ test("IssueDetail renders pending agent note_suggestion on materialized body and
   await fake.pumpUntil(app, () => fake.calls.some((c) => c.op === "note.suggestion.accept") && app.count("id:issue-body-suggestion") === 0);
 });
 
-test("FamilyDetail renders collaborative body editor, IssueNotes, and IssueActivity fallback composer", async () => {
+test("FamilyDetail renders collaborative body editor without IssueNotes and with IssueActivity fallback composer", async () => {
   setLocale("en");
   const sample = scenarios.typical.state.board.issues.at(0);
   if (sample === undefined) throw new Error("typical scenario must include issues");
@@ -182,7 +182,7 @@ test("FamilyDetail renders collaborative body editor, IssueNotes, and IssueActiv
   });
   await fake.pumpUntil(app, () => app.count("id:issue-family") === 1 && app.count("id:issue-requirement") === 1 && app.count("id:issue-activity") === 1);
   expect(app.count("id:issue-comment-composer")).toBe(1);
-  expect(app.count("id:issue-notes")).toBe(1);
+  expect(app.count("id:issue-notes")).toBe(0);
   expect(app.count("id:issue-attachments")).toBe(1);
   expect(app.count("id:family-children-panel")).toBe(1);
   expect(app.count("id:family-dag-section")).toBe(1);

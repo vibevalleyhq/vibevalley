@@ -52,7 +52,6 @@
     "missingNote": "已删除的笔记",
     "missingIssue": "已删除的工单",
     "missingEntity": "已删除的条目",
-    "removeLink": "移除关联",
     "relation": {
       "link": "引用",
       "embed": "嵌入",
@@ -424,20 +423,8 @@
     "htmlPreviewMode": "网页预览"
   },
   "issue": {
-    "title": "关联笔记",
-    "empty": "还没有关联笔记",
-    "linkExisting": "关联已有笔记…",
     "linkPlaceholder": "搜索笔记…",
-    "linkEmpty": "没有可关联的笔记",
-    "new": "新建笔记",
-    "newDialogTitle": "新建关联笔记",
-    "newTitle": "标题",
-    "newTitlePlaceholder": "给笔记起个标题…",
-    "newType": "基元类型",
-    "newCreate": "创建",
-    "unlink": "取消关联「{title}」",
-    "linkedToast": "已关联「{title}」",
-    "unlinkedToast": "已取消关联「{title}」"
+    "new": "新建笔记"
   },
   "blocks": {
     "saved": "都存好了",

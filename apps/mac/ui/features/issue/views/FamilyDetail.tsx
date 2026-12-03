@@ -20,7 +20,7 @@ import { mutateEndpoint, ready, useQueryClient } from "../../../infra/query";
 import { createMemo } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
 import { useVdpNode } from "../../../infra/vdpProbe";
-import { IssueBodyEditor, IssueNotes, useNotes } from "../../note";
+import { IssueBodyEditor, useNotes } from "../../note";
 import { createIssueActs } from "../model/acts";
 import { useIssues } from "../model/history";
 import { blockerIssuesOf, childIssuesOf, relationIssuesOf } from "../model/meta";
@@ -435,14 +435,6 @@ export function FamilyDetail(props: { issue: Issue; children: Issue[]; onOpen: (
         </View>
       </If>
 
-      <IssueNotes
-        issue={live().id}
-        heading={
-          <View class="mt-7 border-t border-line pt-5">
-            <Text class="text-xs font-semibold text-muted">{t("web.note.issue.title")}</Text>
-          </View>
-        }
-      />
       <IssueActivity issue={live()} />
     </>
   );

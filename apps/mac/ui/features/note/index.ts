@@ -4,7 +4,6 @@ export type { HostedBase } from "./doc/baseEmbedHost";
 export { BaseRowPicker } from "./BaseRowPicker";
 export { AcceptanceReviewer, EmbeddedBaseView } from "./EmbeddedBaseView";
 export { IssueBodyEditor } from "./IssueBodyEditor";
-export { IssueNotes } from "./IssueNotes";
 export { NoteCanvas } from "./NoteCanvas";
 export { kindLabel, NoteCard, noteHref, noteIcon, noteTypeIcon, noteTypeLabel, useNotes } from "./NoteCard";
 export { NoteLinkPills, resolveDescriptionNoteLinks } from "./NoteLinkPills";

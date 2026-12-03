@@ -40,7 +40,7 @@ import { createEffect, createSignal, untrack } from "../../../infra/solid";
 import { useIntents } from "../../../infra/state/intent";
 import { rememberPick } from "../../../infra/state/prefs";
 import { reportIgnored } from "../../../infra/uiLogger";
-import { IssueBodyEditor, IssueNotes, useNotes } from "../../note";
+import { IssueBodyEditor, useNotes } from "../../note";
 import { useIssues } from "../model/history";
 import { isRefined } from "../model/issue";
 import { blockerIssuesOf, closedStatusOf, readOnlyNote, relationIssuesOf } from "../model/meta";
@@ -429,14 +429,6 @@ export function TodoDetail(props: { item: Issue; onDone: (id: string | undefined
       {talk()}
       <IssueAttachments files={d().attachments} editable={!closed()} busy={busy()} onAdd={addAttachment} onRemove={removeAttachment} />
       <SubIssuesSection issueId={props.item.id} allIssues={allIssues()} onOpen={(id) => props.onDone(id)} />
-      <IssueNotes
-        issue={props.item.id}
-        heading={
-          <View class="mt-7 border-t border-line pt-5">
-            <Text class="text-xs font-semibold text-muted">{t("web.note.issue.title")}</Text>
-          </View>
-        }
-      />
       <IssueActivity
         issue={props.item}
         runsVersion={`${props.item.stage.state}:${props.item.refining?.session ?? ""}:${props.item.findings.length}:${props.item.closedAt ?? ""}`}

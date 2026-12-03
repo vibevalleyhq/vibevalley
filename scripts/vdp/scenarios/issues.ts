@@ -155,7 +155,6 @@ export const issuesScenario = defineScenario({
     if (residualAfterDetailExpand.nodes.length !== 0) {
       throw new Error(`Expected zero residual issue-peek-modal nodes after expandPeek, found ${residualAfterDetailExpand.nodes.length}`);
     }
-    await v.wait("issue-notes");
     await v.wait("note-block-doc-view");
     await v.wait("doc-block-rfc_kpi");
     await v.wait("media-annot-stage-rfc_media");

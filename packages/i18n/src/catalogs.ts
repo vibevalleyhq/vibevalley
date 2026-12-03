@@ -525,7 +525,6 @@ export const catalogs = {
         keepEmpty: "不改就空着",
         save: "保存",
         reset: "恢复默认",
-        never: "取消",
         remove: "删除",
         from: { settings: "存在设置里", config: "来自配置（vibevalley.yaml 或环境变量）" },
         inUse: "在用 {hint}（{from}）",
@@ -2650,7 +2649,6 @@ export const catalogs = {
         missingNote: "已删除的笔记",
         missingIssue: "已删除的工单",
         missingEntity: "已删除的条目",
-        removeLink: "移除关联",
         relation: {
           link: "引用",
           embed: "嵌入",
@@ -3000,22 +2998,7 @@ export const catalogs = {
         status: { open: "未解决", resolved: "已解决" },
       },
       files: { codeMode: "源码", htmlPreviewMode: "网页预览" },
-      issue: {
-        title: "关联笔记",
-        empty: "还没有关联笔记",
-        linkExisting: "关联已有笔记…",
-        linkPlaceholder: "搜索笔记…",
-        linkEmpty: "没有可关联的笔记",
-        new: "新建笔记",
-        newDialogTitle: "新建关联笔记",
-        newTitle: "标题",
-        newTitlePlaceholder: "给笔记起个标题…",
-        newType: "基元类型",
-        newCreate: "创建",
-        unlink: "取消关联「{title}」",
-        linkedToast: "已关联「{title}」",
-        unlinkedToast: "已取消关联「{title}」",
-      },
+      issue: { linkPlaceholder: "搜索笔记…", new: "新建笔记" },
       blocks: { saved: "都存好了", user: "你", start: "从这里开始写……" },
       canvas: { label: "打开的笔记", close: "关掉", openPage: "在笔记页打开" },
       suggestions: { title: "建议（{n}）", you: "你", agentSession: "执行会话", by: "{name}建议：", accept: "接受", delete: "删除这一块" },
@@ -5227,7 +5210,6 @@ export const catalogs = {
         keepEmpty: "Leave empty to keep",
         save: "Save",
         reset: "Reset",
-        never: "Cancel",
         remove: "Delete",
         from: { settings: "saved in the settings", config: "from the configuration (vibevalley.yaml or the environment)" },
         inUse: "Using {hint} ({from})",
@@ -7472,7 +7454,6 @@ export const catalogs = {
         missingNote: "Deleted note",
         missingIssue: "Deleted issue",
         missingEntity: "Deleted item",
-        removeLink: "Remove link",
         relation: {
           link: "link",
           embed: "embed",
@@ -7822,22 +7803,7 @@ export const catalogs = {
         status: { open: "Open", resolved: "Resolved" },
       },
       files: { codeMode: "Code", htmlPreviewMode: "Preview" },
-      issue: {
-        title: "Notes",
-        empty: "No linked notes yet",
-        linkExisting: "Link existing note…",
-        linkPlaceholder: "Search notes…",
-        linkEmpty: "No matching unlinked notes",
-        new: "New note",
-        newDialogTitle: "New linked note",
-        newTitle: "Title",
-        newTitlePlaceholder: "Give this note a title…",
-        newType: "Primitive",
-        newCreate: "Create",
-        unlink: 'Unlink "{title}"',
-        linkedToast: 'Linked "{title}"',
-        unlinkedToast: 'Unlinked "{title}"',
-      },
+      issue: { linkPlaceholder: "Search notes…", new: "New note" },
       blocks: { saved: "All saved", user: "You", start: "Start writing here…" },
       canvas: { label: "Open note", close: "Close", openPage: "Open note page" },
       suggestions: {
@@ -10117,7 +10083,6 @@ export interface Messages {
   "web.base.form.invalid": undefined;
   "web.base.form.keepEmpty": undefined;
   "web.base.form.keepKey": { readonly label: string | number };
-  "web.base.form.never": undefined;
   "web.base.form.none": undefined;
   "web.base.form.remove": undefined;
   "web.base.form.removeKey": { readonly label: string | number };
@@ -12762,20 +12727,8 @@ export interface Messages {
   "web.note.fallback.title": undefined;
   "web.note.files.codeMode": undefined;
   "web.note.files.htmlPreviewMode": undefined;
-  "web.note.issue.empty": undefined;
-  "web.note.issue.linkEmpty": undefined;
-  "web.note.issue.linkExisting": undefined;
   "web.note.issue.linkPlaceholder": undefined;
-  "web.note.issue.linkedToast": { readonly title: string | number };
   "web.note.issue.new": undefined;
-  "web.note.issue.newCreate": undefined;
-  "web.note.issue.newDialogTitle": undefined;
-  "web.note.issue.newTitle": undefined;
-  "web.note.issue.newTitlePlaceholder": undefined;
-  "web.note.issue.newType": undefined;
-  "web.note.issue.title": undefined;
-  "web.note.issue.unlink": { readonly title: string | number };
-  "web.note.issue.unlinkedToast": { readonly title: string | number };
   "web.note.links.agentDiscovered": { readonly reason: string | number };
   "web.note.links.backlinks": { readonly n: string | number };
   "web.note.links.missingEntity": undefined;
@@ -12792,7 +12745,6 @@ export interface Messages {
   "web.note.links.relation.primary_project": undefined;
   "web.note.links.relation.primary_thread": undefined;
   "web.note.links.relation.related": undefined;
-  "web.note.links.removeLink": undefined;
   "web.note.media.animatic": undefined;
   "web.note.media.grid": undefined;
   "web.note.media.loop": undefined;

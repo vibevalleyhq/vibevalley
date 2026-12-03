@@ -148,7 +148,7 @@ export function groupRuntimeModels(models: readonly RuntimeModelOption[]): Group
   return { direct, orchestrators };
 }
 
-export function toWorkspaceAgents(agents: readonly ProtocolAgent[], runtimes: readonly WorkspaceRuntimeOption[]): readonly WorkspaceAgentOption[] {
+function toWorkspaceAgents(agents: readonly ProtocolAgent[], runtimes: readonly WorkspaceRuntimeOption[]): readonly WorkspaceAgentOption[] {
   const rtById = new Map(runtimes.map((r) => [r.id, r]));
   const items: WorkspaceAgentOption[] = [];
   for (const a of agents) {

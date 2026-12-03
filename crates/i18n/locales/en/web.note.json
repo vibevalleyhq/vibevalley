@@ -52,7 +52,6 @@
     "missingNote": "Deleted note",
     "missingIssue": "Deleted issue",
     "missingEntity": "Deleted item",
-    "removeLink": "Remove link",
     "relation": {
       "link": "link",
       "embed": "embed",
@@ -424,20 +423,8 @@
     "htmlPreviewMode": "Preview"
   },
   "issue": {
-    "title": "Notes",
-    "empty": "No linked notes yet",
-    "linkExisting": "Link existing note…",
     "linkPlaceholder": "Search notes…",
-    "linkEmpty": "No matching unlinked notes",
-    "new": "New note",
-    "newDialogTitle": "New linked note",
-    "newTitle": "Title",
-    "newTitlePlaceholder": "Give this note a title…",
-    "newType": "Primitive",
-    "newCreate": "Create",
-    "unlink": "Unlink \"{title}\"",
-    "linkedToast": "Linked \"{title}\"",
-    "unlinkedToast": "Unlinked \"{title}\""
+    "new": "New note"
   },
   "blocks": {
     "saved": "All saved",
