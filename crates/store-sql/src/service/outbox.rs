@@ -1,16 +1,16 @@
 //! Dual-backend persistence for transactional outbox rows (`outbox_item`) backed by
-//! `vibevalley_kit::queue::outbox::SqlOutbox` (zero SeaORM entity).
+//! `vibevalley_kit::queue::outbox::SqlOutbox`.
 
 use std::sync::Arc;
 
-use sea_orm::{ConnectionTrait, Statement};
+use vibevalley_kit::db::{SqlVal, query_scalar_params};
 pub use vibevalley_kit::queue::outbox::OutboxItem;
 use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_TABLE, OutboxStore as _, enqueue_outbox_sql};
 #[cfg(any(test, feature = "fake"))]
 pub use vibevalley_kit::queue::outbox::{OUTBOX_STATUS_DONE, OUTBOX_STATUS_FAILED, OUTBOX_STATUS_PENDING};
 use vibevalley_protocol::ApiError;
 
-use crate::db::{Database, DbError, Tx, kit_backend_of};
+use crate::db::{Database, DbError, Tx};
 
 /// Default crash-recovery lease duration for claimed `outbox_item` rows (5 minutes).
 pub const DEFAULT_OUTBOX_LEASE_MS: i64 = 5 * 60 * 1000;
@@ -43,18 +43,23 @@ impl OutboxService {
             .map_err(|e| DbError::from(e).into())
     }
 
-    /// Single-roundtrip parameterized SQL enqueue inside an open SeaORM write transaction.
+    /// Single-roundtrip parameterized SQL enqueue inside an open write transaction.
     pub async fn enqueue_in_tx(&self, tx: &Tx, topic: &str, payload_json: &str, now_ms: i64) -> Result<i64, ApiError> {
-        let raw_backend = tx.get_database_backend();
-        let kit_backend = kit_backend_of(raw_backend);
-        let sql = enqueue_outbox_sql(kit_backend, DEFAULT_OUTBOX_TABLE).map_err(DbError::from)?;
-        let stmt = Statement::from_sql_and_values(raw_backend, sql, [topic.into(), payload_json.into(), now_ms.into(), now_ms.into()]);
-        let row = tx
-            .query_one_raw(stmt)
-            .await
-            .map_err(DbError::from)?
-            .ok_or_else(|| DbError::custom("outbox_item insert returned no row"))?;
-        let id: i64 = row.try_get_by_index(0).map_err(DbError::from)?;
+        let sql = enqueue_outbox_sql(tx.backend(), DEFAULT_OUTBOX_TABLE).map_err(DbError::from)?;
+        let mut guard = tx.lock().await;
+        let id: i64 = query_scalar_params(
+            &mut *guard,
+            &sql,
+            &[
+                SqlVal::Text(topic.to_owned()),
+                SqlVal::Text(payload_json.to_owned()),
+                SqlVal::Int(now_ms),
+                SqlVal::Int(now_ms),
+            ],
+        )
+        .await
+        .map_err(DbError::from)?
+        .ok_or_else(|| DbError::custom("outbox_item insert returned no row"))?;
         Ok(id)
     }
 

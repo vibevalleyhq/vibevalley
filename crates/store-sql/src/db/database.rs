@@ -4,11 +4,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sea_orm::{
-    ConnectionTrait, DatabaseBackend, DatabaseConnection, DatabaseTransaction, SqliteTransactionMode, SqlxSqliteConnector, Statement, TransactionOptions,
-    TransactionTrait,
-};
-use sea_orm_migration::MigratorTrait;
 use vibevalley_core::SliceMask;
 pub use vibevalley_kit::db::engine::{
     DEFAULT_POSTGRES_ACQUIRE_TIMEOUT, DEFAULT_POSTGRES_IDLE_TIMEOUT, DEFAULT_POSTGRES_MAX_CONNECTIONS, DEFAULT_POSTGRES_MAX_LIFETIME,
@@ -16,24 +11,47 @@ pub use vibevalley_kit::db::engine::{
 };
 use vibevalley_kit::db::engine::{SqlPool, SqlitePoolConfig, connect_sqlite_pool, redact_db_url};
 use vibevalley_kit::db::seq::{DEFAULT_SEQ_TABLE, SeqAllocator, next_seq_sql};
+use vibevalley_kit::db::{SqlTx, SqlVal, exec_raw_sql, query_all, query_optional, query_scalar, query_scalar_params};
 use vibevalley_kit::queue::outbox::{DEFAULT_OUTBOX_TABLE, OutboxLeaseMode, SqlOutbox};
-use vibevalley_kit::sync::CancellationToken;
-use vibevalley_kit::sync::Mutex;
+use vibevalley_kit::sync::{CancellationToken, Mutex};
 
+use super::migration::{BASELINE_MIGRATION_VERSION, SERVER_MIGRATIONS_TABLE};
 use super::{DbBackend, DbError, DbResult, QueryMetrics, migration, verify};
 
-vibevalley_kit::mirror_enum!(
-    pub(crate) fn kit_backend_of(DatabaseBackend) -> DbBackend {
-        Postgres,
-        Sqlite,
-    }
-    extra {
-        _ => DbBackend::Sqlite,
-    }
-);
+/// Active database transaction passed to `*_in_tx` methods on `crate::service::Service` sub-services.
+///
+/// Wraps [`SqlTx`] behind a `tokio::sync::Mutex` so shared `&Tx` references can execute sequential
+/// queries across service boundaries without changing public `*_in_tx(&self, tx: &Tx, ...)` signatures.
+pub struct Tx {
+    inner: tokio::sync::Mutex<SqlTx>,
+    backend: DbBackend,
+}
 
-/// Active database write transaction passed to `*_in_tx` methods on `crate::service::Service` sub-services.
-pub type Tx = DatabaseTransaction;
+impl Tx {
+    pub(crate) fn new(tx: SqlTx) -> Self {
+        let backend = tx.backend();
+        Self {
+            inner: tokio::sync::Mutex::new(tx),
+            backend,
+        }
+    }
+
+    pub(crate) async fn lock(&self) -> tokio::sync::MutexGuard<'_, SqlTx> {
+        self.inner.lock().await
+    }
+
+    pub(crate) fn backend(&self) -> DbBackend {
+        self.backend
+    }
+
+    pub async fn commit(self) -> DbResult<()> {
+        self.inner.into_inner().commit().await.map_err(DbError::from)
+    }
+
+    pub async fn rollback(self) -> DbResult<()> {
+        self.inner.into_inner().rollback().await.map_err(DbError::from)
+    }
+}
 
 /// Boxed `Send` future used by transaction callbacks.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -41,27 +59,32 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 const READ_POOL_MAX_CONNECTIONS: u32 = 6;
 const SQLITE_OPTIMIZE_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
 const MIGRATION_BACKUPS_KEEP: usize = 5;
-const BASELINE_MIGRATION_VERSION: &str = "m20261203_000001_baseline";
 
-async fn has_pre_squash_server_migrations(conn: &DatabaseConnection) -> DbResult<bool> {
-    let raw_backend = conn.get_database_backend();
-    let table_exists_sql = match raw_backend {
-        DatabaseBackend::Postgres => {
+/// Temporary bridge until `durable-sql` merges (`Store::from_sql_pools` + `durable::migration::{up, has_pending_migrations}`).
+fn durable_sea_orm_bridge(pool: &SqlPool) -> sea_orm::DatabaseConnection {
+    match pool {
+        SqlPool::Sqlite(p) => sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(p.clone()),
+        #[cfg(feature = "postgres")]
+        SqlPool::Postgres(p) => sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(p.clone()),
+    }
+}
+
+async fn has_pre_squash_server_migrations(pool: &SqlPool) -> DbResult<bool> {
+    let table_exists_sql = match pool.backend() {
+        DbBackend::Postgres => {
             "SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'seaql_server_migrations' LIMIT 1"
         }
-        _ => "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'seaql_server_migrations' LIMIT 1",
+        DbBackend::Sqlite => "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'seaql_server_migrations' LIMIT 1",
     };
-    if conn.query_one_raw(Statement::from_string(raw_backend, table_exists_sql)).await?.is_none() {
+    if query_optional(pool, table_exists_sql, &[]).await?.is_none() {
         return Ok(false);
     }
-    let rows = conn
-        .query_all_raw(Statement::from_string(raw_backend, "SELECT version FROM seaql_server_migrations"))
-        .await?;
+    let rows = query_all(pool, &format!("SELECT version FROM {SERVER_MIGRATIONS_TABLE}"), &[]).await?;
     if rows.is_empty() {
         return Ok(false);
     }
     for row in rows {
-        let version: String = row.try_get_by_index(0)?;
+        let version: String = row.get_index(0)?;
         if version == BASELINE_MIGRATION_VERSION {
             return Ok(false);
         }
@@ -69,16 +92,13 @@ async fn has_pre_squash_server_migrations(conn: &DatabaseConnection) -> DbResult
     Ok(true)
 }
 
-async fn sqlite_has_user_tables(conn: &DatabaseConnection) -> DbResult<bool> {
-    let count: i64 = conn
-        .query_one_raw(Statement::from_string(
-            DatabaseBackend::Sqlite,
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';",
-        ))
-        .await?
-        .map(|row| row.try_get_by_index::<i64>(0))
-        .transpose()?
-        .unwrap_or(0);
+async fn sqlite_has_user_tables(pool: &SqlPool) -> DbResult<bool> {
+    let count: i64 = query_scalar(
+        pool,
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';",
+    )
+    .await?
+    .unwrap_or(0);
     Ok(count > 0)
 }
 
@@ -116,13 +136,21 @@ fn next_migration_backup_path(backup_dir: &Path, ts_ms: u128) -> PathBuf {
     backup_dir.join(format!("{ts_ms}-{}.db", std::process::id()))
 }
 
-async fn backup_sqlite_before_migration(conn: &DatabaseConnection, db_path: &Path, force_backup: bool) -> DbResult<Option<PathBuf>> {
-    if !sqlite_has_user_tables(conn).await? {
+async fn backup_sqlite_before_migration(pool: &SqlPool, db_path: &Path, force_backup: bool) -> DbResult<Option<PathBuf>> {
+    if !sqlite_has_user_tables(pool).await? {
         return Ok(None);
     }
     if !force_backup {
-        let server_pending = !migration::Migrator::get_pending_migrations(conn).await?.is_empty();
-        let durable_pending = !vibevalley_agent::durable::migration::Migrator::get_pending_migrations(conn).await?.is_empty();
+        let server_pending = migration::has_pending_migrations(pool).await?;
+        // TODO(integrator): replace with `vibevalley_agent::durable::migration::has_pending_migrations(pool).await` once durable-sql merges.
+        let durable_pending = {
+            use sea_orm_migration::MigratorTrait as _;
+            let conn = durable_sea_orm_bridge(pool);
+            !vibevalley_agent::durable::migration::Migrator::get_pending_migrations(&conn)
+                .await
+                .map_err(|e| DbError::custom(e.to_string()))?
+                .is_empty()
+        };
         if !server_pending && !durable_pending {
             return Ok(None);
         }
@@ -140,7 +168,7 @@ async fn backup_sqlite_before_migration(conn: &DatabaseConnection, db_path: &Pat
     let backup_path = next_migration_backup_path(&backup_dir, ts_ms);
     let escaped = backup_path.to_string_lossy().replace('\'', "''");
     let sql = format!("VACUUM INTO '{escaped}';");
-    conn.execute_unprepared(&sql).await?;
+    exec_raw_sql(pool, &sql).await?;
     tracing::info!(backup = %backup_path.display(), "created pre-migration sqlite backup");
 
     prune_old_migration_backups(&backup_dir, MIGRATION_BACKUPS_KEEP).await;
@@ -157,15 +185,15 @@ enum DbBackendState {
 
 /// Single shared dual-backend database handle:
 /// - On SQLite: split WAL-mode pools built by `vibevalley_kit::db::engine` (`write_pool` max=1,
-///   `read_pool` max=6 read-only) wrapped into SeaORM `DatabaseConnection`s via `SqlxSqliteConnector`.
-/// - On PostgreSQL: pooled connection built by `vibevalley_kit::db::engine` wrapped via `SqlxPostgresConnector`.
+///   `read_pool` max=6 read-only).
+/// - On PostgreSQL: shared pooled `SqlPool` built by `vibevalley_kit::db::engine`.
 /// - Mechanism tables (`seq_counter`, `outbox_item`) run directly on `kit::db::seq::SeqAllocator`
-///   and `kit::queue::outbox::SqlOutbox` with zero ORM entities.
+///   and `kit::queue::outbox::SqlOutbox`.
 pub struct Database {
     config: DatabaseConfig,
     backend_state: DbBackendState,
-    read_conn: DatabaseConnection,
-    write_conn: DatabaseConnection,
+    read_pool: SqlPool,
+    write_pool: SqlPool,
     seq: SeqAllocator,
     sql_outbox: SqlOutbox,
     durable: Mutex<Option<vibevalley_agent::durable::Store>>,
@@ -174,12 +202,12 @@ pub struct Database {
     optimize_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
-async fn run_migrations_and_verify(conn: &DatabaseConnection, backend: DbBackend, db_path: Option<&Path>) -> DbResult<()> {
-    let pre_squash = has_pre_squash_server_migrations(conn).await?;
+async fn run_migrations_and_verify(pool: &SqlPool, backend: DbBackend, db_path: Option<&Path>) -> DbResult<()> {
+    let pre_squash = has_pre_squash_server_migrations(pool).await?;
     if backend == DbBackend::Sqlite
         && let Some(path) = db_path
     {
-        let _ = backup_sqlite_before_migration(conn, path, pre_squash).await?;
+        let _ = backup_sqlite_before_migration(pool, path, pre_squash).await?;
     }
     if pre_squash {
         tracing::info!(
@@ -187,13 +215,20 @@ async fn run_migrations_and_verify(conn: &DatabaseConnection, backend: DbBackend
             baseline = BASELINE_MIGRATION_VERSION,
             "clearing pre-squash server migration history before applying baseline"
         );
-        conn.execute_unprepared("DELETE FROM seaql_server_migrations;").await?;
+        exec_raw_sql(pool, &format!("DELETE FROM {SERVER_MIGRATIONS_TABLE};")).await?;
     }
     tracing::info!(backend = ?backend, path = ?db_path, "running database migrations");
-    migration::Migrator::up(conn, None).await?;
-    vibevalley_agent::durable::migration::Migrator::up(conn, None).await?;
+    migration::up(pool).await?;
+    // TODO(integrator): replace with `vibevalley_agent::durable::migration::up(pool).await` once durable-sql merges.
+    {
+        use sea_orm_migration::MigratorTrait as _;
+        let conn = durable_sea_orm_bridge(pool);
+        vibevalley_agent::durable::migration::Migrator::up(&conn, None)
+            .await
+            .map_err(|e| DbError::custom(e.to_string()))?;
+    }
 
-    if let Err(err) = verify::verify_schema(conn, backend, db_path).await {
+    if let Err(err) = verify::verify_schema(pool, backend, db_path).await {
         if let Some(report) = err.schema_mismatch() {
             tracing::error!(backend = ?backend, detail = %report.format_detail(), "post-migration database schema verification failed");
         }
@@ -223,27 +258,17 @@ impl Database {
     pub async fn open_config(config: &DatabaseConfig) -> DbResult<Arc<Self>> {
         let config_owned = config.clone();
 
-        let (backend_state, read_conn, write_conn, write_sql_pool, read_sql_pool) = match &config_owned {
+        let (backend_state, read_pool, write_pool) = match &config_owned {
             DatabaseConfig::Sqlite { path } => {
                 let write_cfg = SqlitePoolConfig::writer(path).with_server_pragmas();
-                let write_pool = connect_sqlite_pool(&write_cfg).await?;
-                let write_sql_pool = SqlPool::Sqlite(write_pool.clone());
-                let write_conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(write_pool);
-                run_migrations_and_verify(&write_conn, DbBackend::Sqlite, Some(path.as_path())).await?;
-                let _ = write_conn.execute_unprepared("PRAGMA optimize(0x10002);").await;
+                let write_pool = SqlPool::Sqlite(connect_sqlite_pool(&write_cfg).await?);
+                run_migrations_and_verify(&write_pool, DbBackend::Sqlite, Some(path.as_path())).await?;
+                let _ = exec_raw_sql(&write_pool, "PRAGMA optimize(0x10002);").await;
 
                 let read_cfg = SqlitePoolConfig::reader(path, READ_POOL_MAX_CONNECTIONS).with_server_pragmas();
-                let read_pool = connect_sqlite_pool(&read_cfg).await?;
-                let read_sql_pool = SqlPool::Sqlite(read_pool.clone());
-                let read_conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(read_pool);
+                let read_pool = SqlPool::Sqlite(connect_sqlite_pool(&read_cfg).await?);
 
-                (
-                    DbBackendState::Sqlite { path: path.clone() },
-                    read_conn,
-                    write_conn,
-                    write_sql_pool,
-                    read_sql_pool,
-                )
+                (DbBackendState::Sqlite { path: path.clone() }, read_pool, write_pool)
             }
             DatabaseConfig::Postgres {
                 url,
@@ -270,10 +295,9 @@ impl Database {
                     let pg_pool = connect_postgres_pool(&pg_cfg).await.inspect_err(|err| {
                         tracing::error!(url = %redact_db_url(url), error = %err, "failed to connect to postgres database");
                     })?;
-                    let sql_pool = SqlPool::Postgres(pg_pool.clone());
-                    let conn = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(pg_pool);
-                    run_migrations_and_verify(&conn, DbBackend::Postgres, None).await?;
-                    (DbBackendState::Postgres, conn.clone(), conn, sql_pool.clone(), sql_pool)
+                    let sql_pool = SqlPool::Postgres(pg_pool);
+                    run_migrations_and_verify(&sql_pool, DbBackend::Postgres, None).await?;
+                    (DbBackendState::Postgres, sql_pool.clone(), sql_pool)
                 }
                 #[cfg(not(feature = "postgres"))]
                 {
@@ -283,12 +307,17 @@ impl Database {
             }
         };
 
-        let seq = SeqAllocator::new(write_sql_pool.clone());
-        let sql_outbox = SqlOutbox::with_options(write_sql_pool, read_sql_pool, DEFAULT_OUTBOX_TABLE, OutboxLeaseMode::LockedUntilColumn)?;
+        let seq = SeqAllocator::new(write_pool.clone());
+        let sql_outbox = SqlOutbox::with_options(
+            write_pool.clone(),
+            read_pool.clone(),
+            DEFAULT_OUTBOX_TABLE,
+            OutboxLeaseMode::LockedUntilColumn,
+        )?;
 
         let optimize_cancel = CancellationToken::new();
         let optimize_task = if matches!(backend_state, DbBackendState::Sqlite { .. }) {
-            let conn = write_conn.clone();
+            let pool = write_pool.clone();
             let cancel = optimize_cancel.clone();
             Some(vibevalley_kit::task::spawn(async move {
                 let mut ticker = vibevalley_kit::task::Ticker::periodic_delayed(SQLITE_OPTIMIZE_INTERVAL).with_delay_behavior();
@@ -296,7 +325,7 @@ impl Database {
                     tokio::select! {
                         () = cancel.cancelled() => break,
                         _ = ticker.tick() => {
-                            if let Err(err) = conn.execute_unprepared("PRAGMA optimize;").await {
+                            if let Err(err) = exec_raw_sql(&pool, "PRAGMA optimize;").await {
                                 tracing::debug!(error = %err, "periodic sqlite PRAGMA optimize failed");
                             }
                         }
@@ -310,8 +339,8 @@ impl Database {
         Ok(Arc::new(Self {
             config: config_owned,
             backend_state,
-            read_conn,
-            write_conn,
+            read_pool,
+            write_pool,
             seq,
             sql_outbox,
             durable: Mutex::new(None),
@@ -321,12 +350,12 @@ impl Database {
         }))
     }
 
-    pub(crate) fn write_conn(&self) -> &DatabaseConnection {
-        &self.write_conn
+    pub(crate) fn write_pool(&self) -> &SqlPool {
+        &self.write_pool
     }
 
-    pub(crate) fn read_conn(&self) -> &DatabaseConnection {
-        &self.read_conn
+    pub(crate) fn read_pool(&self) -> &SqlPool {
+        &self.read_pool
     }
 
     pub(crate) fn sql_outbox(&self) -> &SqlOutbox {
@@ -334,7 +363,7 @@ impl Database {
     }
 
     pub fn backend(&self) -> DbBackend {
-        kit_backend_of(self.write_conn.get_database_backend())
+        self.write_pool.backend()
     }
 
     pub fn is_postgres(&self) -> bool {
@@ -352,7 +381,7 @@ impl Database {
     /// Runs `PRAGMA optimize` on SQLite (no-op on PostgreSQL) to refresh query planner statistics.
     pub async fn run_pragma_optimize(&self) -> DbResult<()> {
         if matches!(self.backend_state, DbBackendState::Sqlite { .. }) {
-            self.write_conn.execute_unprepared("PRAGMA optimize;").await?;
+            exec_raw_sql(&self.write_pool, "PRAGMA optimize;").await?;
         }
         Ok(())
     }
@@ -365,20 +394,22 @@ impl Database {
         }
     }
 
-    /// Returns the process-wide `durable::Store` handle backed by this [`Database`]
-    /// via `Store::from_sea_orm_conns`.
+    /// Returns the process-wide `durable::Store` handle backed by this [`Database`].
     pub async fn durable(&self) -> vibevalley_agent::durable::Result<vibevalley_agent::durable::Store> {
         if let Some(store) = self.durable.lock().clone() {
             return Ok(store);
         }
+        // TODO(integrator): replace with `Store::from_sql_pools(self.write_pool.clone(), ..., now_ms)` once durable-sql merges.
         let store = match &self.backend_state {
             DbBackendState::Sqlite { .. } => {
-                vibevalley_agent::durable::Store::from_sea_orm_conns(self.write_conn.clone(), Some(self.read_conn.clone()), vibevalley_agent::durable::now_ms)
-                    .await?
+                let write_conn = durable_sea_orm_bridge(&self.write_pool);
+                let read_conn = durable_sea_orm_bridge(&self.read_pool);
+                vibevalley_agent::durable::Store::from_sea_orm_conns(write_conn, Some(read_conn), vibevalley_agent::durable::now_ms).await?
             }
             #[cfg(feature = "postgres")]
             DbBackendState::Postgres => {
-                vibevalley_agent::durable::Store::from_sea_orm_conns(self.write_conn.clone(), None, vibevalley_agent::durable::now_ms).await?
+                let write_conn = durable_sea_orm_bridge(&self.write_pool);
+                vibevalley_agent::durable::Store::from_sea_orm_conns(write_conn, None, vibevalley_agent::durable::now_ms).await?
             }
         };
         let mut slot = self.durable.lock();
@@ -390,7 +421,7 @@ impl Database {
     }
 
     /// Coordinated async database shutdown: closes the durable store handle, then closes
-    /// SQLite connections (with WAL `TRUNCATE` + `PRAGMA optimize`) or the PostgreSQL pool.
+    /// SQLite pools (with WAL `TRUNCATE` + `PRAGMA optimize`) or the PostgreSQL pool.
     pub async fn close(&self) {
         self.optimize_cancel.cancel();
         let handle = self.optimize_task.lock().take();
@@ -403,20 +434,20 @@ impl Database {
         }
         match &self.backend_state {
             DbBackendState::Sqlite { .. } => {
-                let _ = self.read_conn.clone().close().await;
-                let _ = self.write_conn.execute_unprepared("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;").await;
-                let _ = self.write_conn.clone().close().await;
+                self.read_pool.close().await;
+                let _ = exec_raw_sql(&self.write_pool, "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;").await;
+                self.write_pool.close().await;
             }
             #[cfg(feature = "postgres")]
             DbBackendState::Postgres => {
-                let _ = self.write_conn.clone().close().await;
+                self.write_pool.close().await;
             }
         }
     }
 
     /// Opens an explicit write transaction (`BEGIN IMMEDIATE` on SQLite).
     pub async fn begin_tx(&self) -> DbResult<Tx> {
-        begin_write_tx(&self.write_conn).await
+        begin_write_tx(&self.write_pool).await
     }
 
     /// Runs an async write transaction, committing on `Ok` and rolling back on `Err`.
@@ -433,7 +464,7 @@ impl Database {
         mut map_err: impl FnMut(DbError) -> E,
         f: impl for<'a> FnOnce(&'a Tx) -> BoxFuture<'a, Result<T, E>> + Send,
     ) -> Result<T, E> {
-        let tx = begin_write_tx(&self.write_conn).await.map_err(&mut map_err)?;
+        let tx = begin_write_tx(&self.write_pool).await.map_err(&mut map_err)?;
         match f(&tx).await {
             Ok(val) => {
                 commit_tx(tx).await.map_err(map_err)?;
@@ -453,7 +484,7 @@ impl Database {
     where
         E: From<DbError>,
     {
-        let tx = begin_write_tx(&self.write_conn).await.map_err(E::from)?;
+        let tx = begin_write_tx(&self.write_pool).await.map_err(E::from)?;
         match f(&tx).await {
             Ok((val, dirty)) => {
                 commit_tx(tx).await.map_err(E::from)?;
@@ -474,16 +505,16 @@ impl Database {
 
     /// Atomically allocates the next monotonic counter value strictly above `at_least` inside `tx`.
     pub async fn next_seq_in_tx(&self, tx: &Tx, name: &str, at_least: i64) -> DbResult<i64> {
-        let raw_backend = tx.get_database_backend();
-        let kit_backend = kit_backend_of(raw_backend);
-        let sql = next_seq_sql(kit_backend, DEFAULT_SEQ_TABLE)?;
+        let sql = next_seq_sql(tx.backend(), DEFAULT_SEQ_TABLE)?;
         let initial = at_least.saturating_add(1);
-        let stmt = Statement::from_sql_and_values(raw_backend, sql, [name.into(), initial.into(), at_least.into()]);
-        let row = tx
-            .query_one_raw(stmt)
-            .await?
-            .ok_or_else(|| DbError::custom("seq_counter upsert returned no row"))?;
-        let next: i64 = row.try_get_by_index(0)?;
+        let mut guard = tx.lock().await;
+        let next: i64 = query_scalar_params(
+            &mut *guard,
+            &sql,
+            &[SqlVal::Text(name.to_owned()), SqlVal::Int(initial), SqlVal::Int(at_least)],
+        )
+        .await?
+        .ok_or_else(|| DbError::custom("seq_counter upsert returned no row"))?;
         Ok(next)
     }
 }
@@ -511,37 +542,23 @@ impl vibevalley_kit::db::TxBackend for Database {
 
 /// Commits an explicit [`Tx`] opened via [`Database::begin_tx`].
 pub async fn commit_tx(tx: Tx) -> DbResult<()> {
-    tx.commit().await.map_err(DbError::from)
+    tx.commit().await
 }
 
 /// Rolls back an explicit [`Tx`] opened via [`Database::begin_tx`].
 pub async fn rollback_tx(tx: Tx) -> DbResult<()> {
-    tx.rollback().await.map_err(DbError::from)
+    tx.rollback().await
 }
 
 /// Opens a read transaction pinning a single consistent snapshot across multiple queries
-/// (`BEGIN DEFERRED` on SQLite WAL, non-blocking with concurrent writers).
-pub(crate) async fn begin_read_tx(conn: &DatabaseConnection) -> DbResult<Tx> {
-    let opts = match conn.get_database_backend() {
-        DatabaseBackend::Sqlite => TransactionOptions {
-            sqlite_transaction_mode: Some(SqliteTransactionMode::Deferred),
-            ..Default::default()
-        },
-        _ => TransactionOptions::default(),
-    };
-    conn.begin_with_options(opts).await.map_err(DbError::from)
+/// (`BEGIN` deferred on SQLite WAL, `BEGIN TRANSACTION READ ONLY` on PostgreSQL).
+pub(crate) async fn begin_read_tx(pool: &SqlPool) -> DbResult<Tx> {
+    SqlTx::begin_read(pool).await.map(Tx::new).map_err(DbError::from)
 }
 
 /// Opens a write transaction, using `BEGIN IMMEDIATE` on SQLite so writers serialize at begin.
-pub(crate) async fn begin_write_tx(conn: &DatabaseConnection) -> DbResult<Tx> {
-    let opts = match conn.get_database_backend() {
-        DatabaseBackend::Sqlite => TransactionOptions {
-            sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate),
-            ..Default::default()
-        },
-        _ => TransactionOptions::default(),
-    };
-    conn.begin_with_options(opts).await.map_err(DbError::from)
+pub(crate) async fn begin_write_tx(pool: &SqlPool) -> DbResult<Tx> {
+    SqlTx::begin_write(pool).await.map(Tx::new).map_err(DbError::from)
 }
 
 #[cfg(feature = "postgres")]
@@ -549,8 +566,10 @@ pub(crate) async fn begin_write_tx(conn: &DatabaseConnection) -> DbResult<Tx> {
 pub mod test_pg {
     use std::io::Write;
     use std::path::PathBuf;
+    use std::time::Duration;
 
-    use sea_orm::{ConnectionTrait, Database};
+    use vibevalley_kit::db::engine::{PostgresPoolConfig, SqlPool, connect_postgres_pool};
+    use vibevalley_kit::db::exec_raw_sql;
 
     pub struct EphemeralPostgres {
         data_dir: PathBuf,
@@ -625,11 +644,21 @@ pub mod test_pg {
 
         pub async fn create_database(&self, db_name: &str) {
             let admin_url = format!("postgres://postgres@127.0.0.1:{}/postgres", self.port);
-            let db = Database::connect(&admin_url).await.expect("connect postgres admin db");
-            db.execute_unprepared(&format!("CREATE DATABASE \"{db_name}\""))
+            let cfg = PostgresPoolConfig {
+                url: admin_url,
+                max_connections: 2,
+                min_connections: 1,
+                acquire_timeout: Duration::from_secs(5),
+                idle_timeout: Duration::from_secs(30),
+                max_lifetime: Duration::from_secs(60),
+                slow_query_threshold: None,
+            };
+            let pg_pool = connect_postgres_pool(&cfg).await.expect("connect postgres admin db");
+            let pool = SqlPool::Postgres(pg_pool);
+            exec_raw_sql(&pool, &format!("CREATE DATABASE \"{db_name}\""))
                 .await
                 .expect("create test database");
-            db.close().await.expect("close admin db");
+            pool.close().await;
         }
 
         pub fn db_url(&self, db_name: &str) -> String {
@@ -653,31 +682,26 @@ pub mod test_pg {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait, PaginatorTrait};
+    use vibevalley_kit::db::{IntoExec, table};
 
     use super::*;
-    use crate::db::entity;
+    use crate::db::entity::channel::{self, cols as ch};
 
-    fn make_channel(id: &str, name: &str, default: bool, created_at: i64) -> entity::channel::ActiveModel {
-        entity::channel::ActiveModel {
-            id: Set(id.into()),
-            channel_type: Set("channel".into()),
-            is_default: Set(default),
-            root_id: Set(None),
-            root_number: Set(None),
-            last_number: Set(None),
-            reply_count: Set(0),
-            created_at: Set(created_at),
-            name: Set(Some(name.into())),
-            description: Set(None),
-            repo: Set(None),
-            parent_id: Set(None),
-            revision: Set(1),
-            category: Set(None),
-            position: Set(None),
-            archived_at: Set(None),
-            notify: Set("all".into()),
-        }
+    async fn insert_channel<'a>(db: impl IntoExec<'a>, id: &str, name: &str, default: bool, created_at: i64) -> DbResult<()> {
+        table(channel::TABLE)
+            .insert(|s| {
+                s.set(ch::id, id)
+                    .set(ch::channel_type, "channel")
+                    .set(ch::is_default, default)
+                    .set(ch::reply_count, 0_i64)
+                    .set(ch::created_at, created_at)
+                    .set(ch::name, Some(name))
+                    .set(ch::revision, 1_i64)
+                    .set(ch::notify, "all")
+            })
+            .exec(db)
+            .await?;
+        Ok(())
     }
 
     #[tokio::test]
@@ -685,17 +709,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path()).await.unwrap();
 
-        make_channel("c1", "general", true, 100).insert(db.write_conn()).await.unwrap();
+        insert_channel(db.write_pool(), "c1", "general", true, 100).await.unwrap();
 
         let write_tx = db.begin_tx().await.unwrap();
-        make_channel("c2", "pending", false, 200).insert(&write_tx).await.unwrap();
+        {
+            let mut guard = write_tx.lock().await;
+            insert_channel(&mut *guard, "c2", "pending", false, 200).await.unwrap();
+        }
 
         let started = Instant::now();
         let mut tasks = Vec::new();
         for _ in 0..6 {
             let db = db.clone();
             tasks.push(vibevalley_kit::task::spawn(async move {
-                entity::channel::Entity::find().count(db.read_conn()).await.unwrap()
+                table(channel::TABLE).count(db.read_pool()).await.unwrap()
             }));
         }
         let mut counts = Vec::new();
@@ -709,17 +736,17 @@ mod tests {
             "concurrent reads took too long while write tx open: {elapsed:?}"
         );
 
-        let write_on_read = make_channel("c3", "illegal", false, 300).insert(db.read_conn()).await;
-        assert!(write_on_read.is_err(), "read_conn must reject writes");
+        let write_on_read = insert_channel(db.read_pool(), "c3", "illegal", false, 300).await;
+        assert!(write_on_read.is_err(), "read_pool must reject writes");
 
         commit_tx(write_tx).await.unwrap();
-        assert_eq!(entity::channel::Entity::find().count(db.read_conn()).await.unwrap(), 2);
+        assert_eq!(table(channel::TABLE).count(db.read_pool()).await.unwrap(), 2);
 
         db.close().await;
         drop(db);
 
         let reopened = Database::open(dir.path()).await.unwrap();
-        assert_eq!(entity::channel::Entity::find().count(reopened.read_conn()).await.unwrap(), 2);
+        assert_eq!(table(channel::TABLE).count(reopened.read_pool()).await.unwrap(), 2);
         reopened.close().await;
     }
 
@@ -758,7 +785,6 @@ mod tests {
         assert_eq!(db.next_seq("issue", 10).await.unwrap(), 11);
         assert_eq!(db.next_seq("issue", 5).await.unwrap(), 12);
 
-        // Also exercise next_seq_in_tx on an open SeaORM write transaction.
         let tx = db.begin_tx().await.unwrap();
         assert_eq!(db.next_seq_in_tx(&tx, "issue", 0).await.unwrap(), 13);
         rollback_tx(tx).await.unwrap();
@@ -777,32 +803,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path()).await.unwrap();
 
-        for (conn, expected_cache) in [(db.write_conn(), -32000), (db.read_conn(), -4000)] {
-            let cache_size: i64 = conn
-                .query_one_raw(Statement::from_string(DatabaseBackend::Sqlite, "PRAGMA cache_size;"))
-                .await
-                .unwrap()
-                .unwrap()
-                .try_get_by_index(0)
-                .unwrap();
+        for (pool, expected_cache) in [(db.write_pool(), -32000), (db.read_pool(), -4000)] {
+            let cache_size: i64 = query_scalar(pool, "PRAGMA cache_size;").await.unwrap().unwrap();
             assert_eq!(cache_size, expected_cache, "cache_size must be tuned to {expected_cache} KiB");
 
-            let temp_store: i64 = conn
-                .query_one_raw(Statement::from_string(DatabaseBackend::Sqlite, "PRAGMA temp_store;"))
-                .await
-                .unwrap()
-                .unwrap()
-                .try_get_by_index(0)
-                .unwrap();
+            let temp_store: i64 = query_scalar(pool, "PRAGMA temp_store;").await.unwrap().unwrap();
             assert_eq!(temp_store, 2, "temp_store must be MEMORY (2)");
 
-            let mmap_size: i64 = conn
-                .query_one_raw(Statement::from_string(DatabaseBackend::Sqlite, "PRAGMA mmap_size;"))
-                .await
-                .unwrap()
-                .unwrap()
-                .try_get_by_index(0)
-                .unwrap();
+            let mmap_size: i64 = query_scalar(pool, "PRAGMA mmap_size;").await.unwrap().unwrap();
             assert!(mmap_size > 0, "mmap_size must be enabled (> 0), got {mmap_size}");
         }
 
@@ -820,13 +828,12 @@ mod tests {
         // so pending migrations trigger a `VACUUM INTO` backup.
         {
             let write_cfg = SqlitePoolConfig::writer(&db_path).with_server_pragmas();
-            let pool = connect_sqlite_pool(&write_cfg).await.unwrap();
-            let conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
-            conn.execute_unprepared("CREATE TABLE pre_migration_probe (id INTEGER PRIMARY KEY);")
+            let pool = SqlPool::Sqlite(connect_sqlite_pool(&write_cfg).await.unwrap());
+            exec_raw_sql(&pool, "CREATE TABLE pre_migration_probe (id INTEGER PRIMARY KEY);")
                 .await
                 .unwrap();
-            conn.execute_unprepared("INSERT INTO pre_migration_probe (id) VALUES (42);").await.unwrap();
-            conn.close().await.unwrap();
+            exec_raw_sql(&pool, "INSERT INTO pre_migration_probe (id) VALUES (42);").await.unwrap();
+            pool.close().await;
         }
 
         // Pre-seed 5 older backup files to verify rotation keeps at most `MIGRATION_BACKUPS_KEEP`.
@@ -850,16 +857,9 @@ mod tests {
         // The newest backup must be a valid SQLite DB containing the pre-migration table/row.
         let newest = backups.last().unwrap();
         let read_cfg = SqlitePoolConfig::reader(newest, 1);
-        let read_pool = connect_sqlite_pool(&read_cfg).await.unwrap();
-        let read_conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(read_pool);
-        let probe: i64 = read_conn
-            .query_one_raw(Statement::from_string(DatabaseBackend::Sqlite, "SELECT id FROM pre_migration_probe;"))
-            .await
-            .unwrap()
-            .unwrap()
-            .try_get_by_index(0)
-            .unwrap();
+        let read_pool = SqlPool::Sqlite(connect_sqlite_pool(&read_cfg).await.unwrap());
+        let probe: i64 = query_scalar(&read_pool, "SELECT id FROM pre_migration_probe;").await.unwrap().unwrap();
         assert_eq!(probe, 42);
-        read_conn.close().await.unwrap();
+        read_pool.close().await;
     }
 }

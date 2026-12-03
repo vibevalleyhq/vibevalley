@@ -1,15 +1,14 @@
 use std::ops::{Deref, DerefMut};
 
-use sea_orm::sea_query::{ArrayType, ColumnType, Nullable, StringLen, ValueType, ValueTypeErr};
-use sea_orm::{ColIdx, DbErr, QueryResult, TryGetError, TryGetable, Value};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use vibevalley_kit::db::{FromSqlValue, IntoSqlVal, QbError, SqlNullKind, SqlNullType, SqlRow, SqlVal};
 
 use crate::db::error::{DbError, DbResult};
 
 /// Typed JSON column stored as `TEXT` in SQLite and PostgreSQL.
 ///
-/// Decodes via `serde_json` at the SeaORM `TryGetable` boundary and logs + fails
-/// loudly on invalid JSON instead of silently falling back to a default value.
+/// Decodes via `serde_json` at the `FromSqlValue` boundary and logs + fails
+/// loudly with `QbError::Codec` on invalid JSON instead of silently falling back.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct DbJson<T>(pub(crate) T);
@@ -40,62 +39,61 @@ impl<T> DerefMut for DbJson<T> {
     }
 }
 
-impl<T: Serialize> From<DbJson<T>> for Value {
-    fn from(value: DbJson<T>) -> Self {
-        let encoded = serde_json::to_string(&value.0).unwrap_or_else(|err| {
+impl<T> SqlNullType for DbJson<T> {
+    const NULL_KIND: SqlNullKind = SqlNullKind::Text;
+}
+
+impl<T: Serialize> IntoSqlVal<DbJson<T>> for DbJson<T> {
+    fn into_sql_val(self) -> Result<SqlVal, QbError> {
+        let encoded = serde_json::to_string(&self.0).map_err(|err| {
             tracing::error!(error = %err, type_name = std::any::type_name::<T>(), "failed to serialize DbJson column");
-            String::new()
-        });
-        Value::String(Some(encoded))
+            QbError::Codec(err.to_string())
+        })?;
+        Ok(SqlVal::Text(encoded))
     }
 }
 
-impl<T: DeserializeOwned> TryGetable for DbJson<T> {
-    fn try_get_by<I: ColIdx>(res: &QueryResult, idx: I) -> Result<Self, TryGetError> {
-        let raw = String::try_get_by(res, idx)?;
-        serde_json::from_str::<T>(&raw).map(DbJson).map_err(|err| {
-            tracing::error!(
-                column = ?idx,
-                type_name = std::any::type_name::<T>(),
-                error = %err,
-                "failed to decode JSON database column"
-            );
-            TryGetError::DbErr(DbErr::Json(format!("failed to decode JSON column {idx:?}: {err}")))
-        })
+impl<T: Serialize> IntoSqlVal<DbJson<T>> for &DbJson<T> {
+    fn into_sql_val(self) -> Result<SqlVal, QbError> {
+        let encoded = serde_json::to_string(&self.0).map_err(|err| {
+            tracing::error!(error = %err, type_name = std::any::type_name::<T>(), "failed to serialize DbJson column");
+            QbError::Codec(err.to_string())
+        })?;
+        Ok(SqlVal::Text(encoded))
     }
 }
 
-impl<T: Serialize + DeserializeOwned> ValueType for DbJson<T> {
-    fn try_from(v: Value) -> Result<Self, ValueTypeErr> {
-        match v {
-            Value::String(Some(raw)) => serde_json::from_str::<T>(&raw).map(DbJson).map_err(|err| {
+impl<T: DeserializeOwned> FromSqlValue for DbJson<T> {
+    fn from_sql_col_opt(row: &SqlRow, col: &'static str) -> Result<Option<Self>, QbError> {
+        let raw = String::from_sql_col_opt(row, col)?;
+        raw.map(|s| {
+            serde_json::from_str::<T>(&s).map(DbJson).map_err(|err| {
                 tracing::error!(
+                    column = col,
                     type_name = std::any::type_name::<T>(),
                     error = %err,
-                    "failed to decode DbJson from Value"
+                    "failed to decode JSON database column"
                 );
-                ValueTypeErr
-            }),
-            _ => Err(ValueTypeErr),
-        }
+                QbError::Codec(format!("failed to decode JSON column `{col}`: {err}"))
+            })
+        })
+        .transpose()
     }
 
-    fn type_name() -> String {
-        std::any::type_name::<T>().to_owned()
-    }
-
-    fn array_type() -> ArrayType {
-        ArrayType::String
-    }
-
-    fn column_type() -> ColumnType {
-        ColumnType::String(StringLen::None)
-    }
-}
-
-impl<T> Nullable for DbJson<T> {
-    fn null() -> Value {
-        Value::String(None)
+    fn from_sql_index_opt(row: &SqlRow, index: usize) -> Result<Option<Self>, QbError> {
+        let raw = String::from_sql_index_opt(row, index)?;
+        raw.map(|s| {
+            serde_json::from_str::<T>(&s).map(DbJson).map_err(|err| {
+                tracing::error!(
+                    column_index = index,
+                    type_name = std::any::type_name::<T>(),
+                    error = %err,
+                    "failed to decode JSON database column"
+                );
+                QbError::Codec(format!("failed to decode JSON column #{index}: {err}"))
+            })
+        })
+        .transpose()
     }
 }
 

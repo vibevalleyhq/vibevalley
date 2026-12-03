@@ -1,22 +1,21 @@
 //! Startup database schema verification across SQLite and PostgreSQL.
 //!
-//! Ensures forward-only SeaORM migrations cannot silently skip an older
+//! Ensures forward-only SQL migrations cannot silently skip an older
 //! un-migrated database (via `CREATE TABLE IF NOT EXISTS`) or allow column
-//! drift between [`crate::db::entity`] (31 business tables) + `vibevalley-kit`
+//! drift between [`crate::db::entity`] (29 business tables) + `vibevalley-kit`
 //! mechanism tables (`outbox_item`, `seq_counter`) and the live database schema.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, EntityName, Iden, Iterable, Statement};
 use vibevalley_kit::db::schema::{
     ActualColumn, ExpectedTable, collect_drifts, is_sqlite_fts_auxiliary_table, list_tables_sql, postgres_columns_sql, sqlite_table_info_sql,
 };
 pub use vibevalley_kit::db::schema::{SchemaMismatchReport, TableDrift};
+use vibevalley_kit::db::{SqlPool, query_all};
 
+use crate::db::migration::SERVER_MIGRATIONS_TABLE;
 use crate::db::{DbBackend, DbError, DbResult};
-
-const SERVER_MIGRATIONS_TABLE: &str = "seaql_server_migrations";
 
 #[cfg(test)]
 const EXPECTED_KIT_TABLES: &[&str] = &["outbox_item", "seq_counter"];
@@ -32,8 +31,8 @@ const EXPECTED_DURABLE_TABLES: &[&str] = &[
 
 macro_rules! entity_table {
     ($mod_name:ident) => {{
-        use crate::db::entity::$mod_name::{Column, Entity};
-        ExpectedTable::new(Entity.table_name(), Column::iter().map(|col| Iden::to_string(&col)))
+        let def = crate::db::entity::$mod_name::TABLE;
+        ExpectedTable::new(def.name, def.columns.iter().copied())
     }};
 }
 
@@ -99,20 +98,12 @@ fn expected_full_schema() -> Vec<ExpectedTable> {
 
 const SQLITE_FTS_PREFIXES: &[&str] = &["channel_message_fts", "memory_fts", "attachment_fts"];
 
-fn to_kit_backend(backend: DatabaseBackend) -> DbBackend {
-    match backend {
-        DatabaseBackend::Postgres => DbBackend::Postgres,
-        _ => DbBackend::Sqlite,
-    }
-}
-
-async fn list_existing_tables(conn: &DatabaseConnection, backend: DatabaseBackend) -> DbResult<BTreeSet<String>> {
-    let sql = list_tables_sql(to_kit_backend(backend));
-    let rows = conn.query_all_raw(Statement::from_string(backend, sql)).await?;
+async fn list_existing_tables(pool: &SqlPool, backend: DbBackend) -> DbResult<BTreeSet<String>> {
+    let rows = query_all(pool, list_tables_sql(backend), &[]).await?;
     let mut tables = BTreeSet::new();
     for row in rows {
-        let name: String = row.try_get_by_index(0)?;
-        if backend == DatabaseBackend::Sqlite && is_sqlite_fts_auxiliary_table(&name, SQLITE_FTS_PREFIXES) {
+        let name: String = row.get_index(0)?;
+        if backend == DbBackend::Sqlite && is_sqlite_fts_auxiliary_table(&name, SQLITE_FTS_PREFIXES) {
             continue;
         }
         tables.insert(name);
@@ -120,34 +111,33 @@ async fn list_existing_tables(conn: &DatabaseConnection, backend: DatabaseBacken
     Ok(tables)
 }
 
-async fn list_applied_migrations(conn: &DatabaseConnection, backend: DatabaseBackend, existing_tables: &BTreeSet<String>) -> DbResult<Vec<String>> {
+async fn list_applied_migrations(pool: &SqlPool, existing_tables: &BTreeSet<String>) -> DbResult<Vec<String>> {
     if !existing_tables.contains(SERVER_MIGRATIONS_TABLE) {
         return Ok(Vec::new());
     }
     let sql = format!("SELECT version FROM {SERVER_MIGRATIONS_TABLE} ORDER BY version");
-    let rows = conn.query_all_raw(Statement::from_string(backend, sql)).await?;
+    let rows = query_all(pool, &sql, &[]).await?;
     let mut versions = Vec::with_capacity(rows.len());
     for row in rows {
-        let version: String = row.try_get_by_index(0)?;
-        versions.push(version);
+        versions.push(row.get_index::<String>(0)?);
     }
     Ok(versions)
 }
 
 async fn load_actual_columns(
-    conn: &DatabaseConnection,
-    backend: DatabaseBackend,
+    pool: &SqlPool,
+    backend: DbBackend,
     existing_tables: &BTreeSet<String>,
 ) -> DbResult<BTreeMap<String, Vec<ActualColumn>>> {
     let mut out: BTreeMap<String, Vec<ActualColumn>> = BTreeMap::new();
     match backend {
-        DatabaseBackend::Postgres => {
-            let rows = conn.query_all_raw(Statement::from_string(backend, postgres_columns_sql())).await?;
+        DbBackend::Postgres => {
+            let rows = query_all(pool, postgres_columns_sql(), &[]).await?;
             for row in rows {
-                let table_name: String = row.try_get_by_index(0)?;
-                let column_name: String = row.try_get_by_index(1)?;
-                let is_nullable: String = row.try_get_by_index(2)?;
-                let column_default: Option<String> = row.try_get_by_index(3)?;
+                let table_name: String = row.get_index(0)?;
+                let column_name: String = row.get_index(1)?;
+                let is_nullable: String = row.get_index(2)?;
+                let column_default: Option<String> = row.get_index(3)?;
                 let required_without_default = is_nullable.eq_ignore_ascii_case("NO") && column_default.is_none();
                 out.entry(table_name).or_default().push(ActualColumn {
                     name: column_name,
@@ -155,16 +145,16 @@ async fn load_actual_columns(
                 });
             }
         }
-        _ => {
+        DbBackend::Sqlite => {
             for table in existing_tables {
                 let sql = sqlite_table_info_sql(table);
-                let rows = conn.query_all_raw(Statement::from_string(backend, sql)).await?;
+                let rows = query_all(pool, &sql, &[]).await?;
                 let mut cols = Vec::with_capacity(rows.len());
                 for row in rows {
-                    let name: String = row.try_get_by_index(1)?;
-                    let notnull: i64 = row.try_get_by_index(3)?;
-                    let dflt_value: Option<String> = row.try_get_by_index(4)?;
-                    let pk: i64 = row.try_get_by_index(5)?;
+                    let name: String = row.get_index(1)?;
+                    let notnull: i64 = row.get_index(3)?;
+                    let dflt_value: Option<String> = row.get_index(4)?;
+                    let pk: i64 = row.get_index(5)?;
                     cols.push(ActualColumn {
                         name,
                         required_without_default: notnull != 0 && dflt_value.is_none() && pk == 0,
@@ -177,13 +167,12 @@ async fn load_actual_columns(
     Ok(out)
 }
 
-/// Verifies after running migrations that every business entity table (31), kit mechanism table (2),
+/// Verifies after running migrations that every business entity table (29), kit mechanism table (2),
 /// and durable execution table (6) exists with all expected columns and no blocking legacy columns.
-pub(crate) async fn verify_schema(conn: &DatabaseConnection, backend: DbBackend, db_path: Option<&Path>) -> DbResult<()> {
-    let raw_backend = conn.get_database_backend();
-    let existing_tables = list_existing_tables(conn, raw_backend).await?;
-    let applied_migrations = list_applied_migrations(conn, raw_backend, &existing_tables).await?;
-    let actual_columns = load_actual_columns(conn, raw_backend, &existing_tables).await?;
+pub(crate) async fn verify_schema(pool: &SqlPool, backend: DbBackend, db_path: Option<&Path>) -> DbResult<()> {
+    let existing_tables = list_existing_tables(pool, backend).await?;
+    let applied_migrations = list_applied_migrations(pool, &existing_tables).await?;
+    let actual_columns = load_actual_columns(pool, backend, &existing_tables).await?;
     let expected = expected_full_schema();
     let drifts = collect_drifts(&expected, EXPECTED_DURABLE_TABLES, &existing_tables, &actual_columns);
     if drifts.is_empty() {
@@ -205,7 +194,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::Path;
 
-    use sea_orm::{ConnectionTrait, Database as SeaDatabase, Statement};
+    use vibevalley_kit::db::{SqlitePoolConfig, connect_sqlite_pool, exec_raw_sql, query_scalar};
 
     use super::*;
     use crate::db::Database;
@@ -215,7 +204,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path()).await.unwrap();
 
-        let existing = list_existing_tables(db.write_conn(), DatabaseBackend::Sqlite).await.unwrap();
+        let existing = list_existing_tables(db.write_pool(), DbBackend::Sqlite).await.unwrap();
         let expected_entity_names: BTreeSet<String> = expected_server_entity_schema().into_iter().map(|t| t.name).collect();
         let kit_names: BTreeSet<&str> = EXPECTED_KIT_TABLES.iter().copied().collect();
         let durable_names: BTreeSet<&str> = EXPECTED_DURABLE_TABLES.iter().copied().collect();
@@ -233,7 +222,7 @@ mod tests {
         assert_eq!(
             entity_files.len(),
             29,
-            "expected 29 business ORM entity files (incl. issue_comment; outbox_item & seq_counter retired to kit; channel_member/read_cursor/seen consolidated into channel_participant)"
+            "expected 29 business entity files (incl. issue_comment; outbox_item & seq_counter retired to kit; channel_member/read_cursor/seen consolidated into channel_participant)"
         );
         assert_eq!(
             expected_entity_names, entity_files,
@@ -243,7 +232,7 @@ mod tests {
             assert!(existing.contains(*kit_table), "kit mechanism table `{kit_table}` must exist in migrated DB");
         }
 
-        let applied = list_applied_migrations(db.read_conn(), DatabaseBackend::Sqlite, &existing).await.unwrap();
+        let applied = list_applied_migrations(db.read_pool(), &existing).await.unwrap();
         assert_eq!(applied, vec!["m20261203_000001_baseline".to_string()]);
 
         let server_tables: BTreeSet<String> = existing
@@ -257,38 +246,36 @@ mod tests {
             "migrations must create exact same business tables as entities"
         );
 
-        let fts_tables: BTreeSet<String> = db
-            .read_conn()
-            .query_all_raw(Statement::from_string(
-                DatabaseBackend::Sqlite,
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('channel_message_fts', 'memory_fts', 'attachment_fts')",
-            ))
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|r| r.try_get_by_index::<String>(0).unwrap())
-            .collect();
+        let fts_tables: BTreeSet<String> = query_all(
+            db.read_pool(),
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('channel_message_fts', 'memory_fts', 'attachment_fts')",
+            &[],
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|r| r.get_index::<String>(0).unwrap())
+        .collect();
         assert_eq!(
             fts_tables,
-            BTreeSet::from(["attachment_fts".to_string(), "channel_message_fts".to_string(), "memory_fts".to_string(),]),
+            BTreeSet::from(["attachment_fts".to_string(), "channel_message_fts".to_string(), "memory_fts".to_string()]),
             "baseline migration must create all SQLite FTS5 virtual tables"
         );
 
         // Partial unique index must reject a second primary_thread for the same issue.
-        db.write_conn()
-            .execute_unprepared(
-                "INSERT INTO entity_link (source_kind, source_id, kind, target_kind, target_id, origin, created_by, created_at)
-                 VALUES ('issue', 'i1', 'primary_thread', 'channel', 'th_1', 'explicit', 'user:self', 1000)",
-            )
-            .await
-            .unwrap();
-        let slot_conflict = db
-            .write_conn()
-            .execute_unprepared(
-                "INSERT INTO entity_link (source_kind, source_id, kind, target_kind, target_id, origin, created_by, created_at)
-                 VALUES ('issue', 'i1', 'primary_thread', 'channel', 'th_2', 'explicit', 'user:self', 2000)",
-            )
-            .await;
+        exec_raw_sql(
+            db.write_pool(),
+            "INSERT INTO entity_link (source_kind, source_id, kind, target_kind, target_id, origin, created_by, created_at)
+             VALUES ('issue', 'i1', 'primary_thread', 'channel', 'th_1', 'explicit', 'user:self', 1000)",
+        )
+        .await
+        .unwrap();
+        let slot_conflict = exec_raw_sql(
+            db.write_pool(),
+            "INSERT INTO entity_link (source_kind, source_id, kind, target_kind, target_id, origin, created_by, created_at)
+             VALUES ('issue', 'i1', 'primary_thread', 'channel', 'th_2', 'explicit', 'user:self', 2000)",
+        )
+        .await;
         assert!(slot_conflict.is_err(), "partial unique index must reject second primary_thread");
 
         db.close().await;
@@ -302,10 +289,9 @@ mod tests {
         db.close().await;
         drop(db);
 
-        let url = format!("sqlite://{}?mode=rwc", db_path.display());
-        let conn = SeaDatabase::connect(&url).await.unwrap();
-        conn.execute_unprepared("ALTER TABLE issue DROP COLUMN machine_id;").await.unwrap();
-        conn.close().await.unwrap();
+        let pool = SqlPool::Sqlite(connect_sqlite_pool(&SqlitePoolConfig::writer(&db_path)).await.unwrap());
+        exec_raw_sql(&pool, "ALTER TABLE issue DROP COLUMN machine_id;").await.unwrap();
+        pool.close().await;
 
         let err = Database::open_at(&db_path).await.err().expect("drifted db must fail verify_schema");
         let report = err.schema_mismatch().expect("expected SchemaMismatch DbError");
@@ -328,10 +314,9 @@ mod tests {
         db.close().await;
         drop(db);
 
-        let url = format!("sqlite://{}?mode=rwc", db_path.display());
-        let conn = SeaDatabase::connect(&url).await.unwrap();
-        conn.execute_unprepared("DROP TABLE issue_comment;").await.unwrap();
-        conn.close().await.unwrap();
+        let pool = SqlPool::Sqlite(connect_sqlite_pool(&SqlitePoolConfig::writer(&db_path)).await.unwrap());
+        exec_raw_sql(&pool, "DROP TABLE issue_comment;").await.unwrap();
+        pool.close().await;
 
         let err = Database::open_at(&db_path).await.err().expect("missing table must fail verify_schema");
         let report = err.schema_mismatch().expect("expected SchemaMismatch DbError");
@@ -346,25 +331,21 @@ mod tests {
         let db_path = dir.path().join("server.db");
 
         let db = Database::open_at(&db_path).await.unwrap();
-        db.write_conn()
-            .execute_unprepared(
-                "INSERT INTO channel (id, type, is_default, created_at, name)
-                 VALUES ('general', 'channel', 1, 100, 'general')",
-            )
-            .await
-            .unwrap();
+        exec_raw_sql(
+            db.write_pool(),
+            "INSERT INTO channel (id, type, is_default, created_at, name)
+             VALUES ('general', 'channel', 1, 100, 'general')",
+        )
+        .await
+        .unwrap();
         db.close().await;
         drop(db);
 
         // Normal re-open on an already-migrated DB succeeds and preserves rows.
         let reopened = Database::open_at(&db_path).await.unwrap();
-        let name: String = reopened
-            .read_conn()
-            .query_one_raw(Statement::from_string(DatabaseBackend::Sqlite, "SELECT name FROM channel WHERE id = 'general'"))
+        let name: String = query_scalar(reopened.read_pool(), "SELECT name FROM channel WHERE id = 'general'")
             .await
             .unwrap()
-            .unwrap()
-            .try_get_by_index(0)
             .unwrap();
         assert_eq!(name, "general");
         reopened.close().await;
@@ -373,27 +354,23 @@ mod tests {
         // Simulate an already up-to-date local dev DB that recorded historical migration
         // names prior to the pre-release baseline squash: running the IF NOT EXISTS baseline
         // must succeed without data loss and pass verify_schema.
-        let url = format!("sqlite://{}?mode=rwc", db_path.display());
-        let conn = SeaDatabase::connect(&url).await.unwrap();
-        conn.execute_unprepared(
+        let pool = SqlPool::Sqlite(connect_sqlite_pool(&SqlitePoolConfig::writer(&db_path)).await.unwrap());
+        exec_raw_sql(
+            &pool,
             "DELETE FROM seaql_server_migrations;
              INSERT INTO seaql_server_migrations (version, applied_at)
              VALUES ('m20261203_100001_create_issue_comment', 1700000000);",
         )
         .await
         .unwrap();
-        conn.close().await.unwrap();
+        pool.close().await;
 
         let squashed = Database::open_at(&db_path)
             .await
             .expect("idempotent baseline must succeed against up-to-date pre-squash DB");
-        let name_after: String = squashed
-            .read_conn()
-            .query_one_raw(Statement::from_string(DatabaseBackend::Sqlite, "SELECT name FROM channel WHERE id = 'general'"))
+        let name_after: String = query_scalar(squashed.read_pool(), "SELECT name FROM channel WHERE id = 'general'")
             .await
             .unwrap()
-            .unwrap()
-            .try_get_by_index(0)
             .unwrap();
         assert_eq!(name_after, "general");
         squashed.close().await;

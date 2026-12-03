@@ -1,76 +1,16 @@
-//! Typed SeaORM `ActiveEnum` wrappers for string-backed enum columns.
+//! Typed SQL enum wrappers for string-backed `TEXT` columns.
 //!
-//! Every enum here maps 1:1 to a `TEXT` column with `db_type = "String(StringLen::None)"`
-//! so existing SQLite and PostgreSQL schemas remain unchanged without migrations, while
-//! invalid database values fail loudly at `TryGetable` decode time instead of falling back.
+//! Every enum maps 1:1 to a `TEXT` column across SQLite and PostgreSQL, failing
+//! loudly with `QbError::Codec` on unknown database values instead of falling back.
 
-use sea_orm::entity::prelude::*;
+use vibevalley_kit::sql_enum;
 use vibevalley_protocol::{
     ActorKind, AgentRole, ChannelType, Deliverable, EntityKind, IssueCanceled, IssueStatus, Landing, LibraryOriginKind, LinkOrigin, MediaInputPhase,
     MemoryKind, MessageKind, Missing, NoteType, Outcome, Priority, PublishPlatform, PullRequestState, RelationKind, RemotePlatform, SessionController,
     SessionPermissionMode, SuggestionStatus,
 };
 
-macro_rules! db_active_enum {
-    ($(#[$meta:meta])* $vis:vis enum $Db:ident <=> $Domain:ty { $($Variant:ident = $str:literal),+ $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, EnumIter, DeriveActiveEnum)]
-        #[sea_orm(rs_type = "String", db_type = "String(StringLen::None)")]
-        $vis enum $Db {
-            $(
-                #[sea_orm(string_value = $str)]
-                $Variant,
-            )+
-        }
-
-        impl $Db {
-            #[allow(dead_code)]
-            pub(crate) const fn as_str(self) -> &'static str {
-                match self {
-                    $(Self::$Variant => $str,)+
-                }
-            }
-        }
-
-        impl From<$Domain> for $Db {
-            fn from(value: $Domain) -> Self {
-                match value {
-                    $(<$Domain>::$Variant => Self::$Variant,)+
-                }
-            }
-        }
-
-        impl From<$Db> for $Domain {
-            fn from(value: $Db) -> Self {
-                match value {
-                    $($Db::$Variant => <$Domain>::$Variant,)+
-                }
-            }
-        }
-    };
-    ($(#[$meta:meta])* $vis:vis enum $Db:ident { $($Variant:ident = $str:literal),+ $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, EnumIter, DeriveActiveEnum)]
-        #[sea_orm(rs_type = "String", db_type = "String(StringLen::None)")]
-        $vis enum $Db {
-            $(
-                #[sea_orm(string_value = $str)]
-                $Variant,
-            )+
-        }
-
-        impl $Db {
-            #[allow(dead_code)]
-            pub(crate) const fn as_str(self) -> &'static str {
-                match self {
-                    $(Self::$Variant => $str,)+
-                }
-            }
-        }
-    };
-}
-
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbNoteType <=> NoteType {
         Doc = "doc",
         Base = "base",
@@ -79,7 +19,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbSuggestionStatus <=> SuggestionStatus {
         Open = "open",
         Accepted = "accepted",
@@ -87,20 +27,20 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbNoteChangeKind {
         Files = "files",
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbPublishPlatform <=> PublishPlatform {
         Github = "github",
         Gitlab = "gitlab",
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbPullRequestState <=> PullRequestState {
         Open = "open",
         Merged = "merged",
@@ -108,7 +48,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbActorKind <=> ActorKind {
         User = "user",
         Agent = "agent",
@@ -116,7 +56,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbMemoryKind <=> MemoryKind {
         Note = "note",
         Issue = "issue",
@@ -125,7 +65,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbRemotePlatform <=> RemotePlatform {
         Ios = "ios",
         Android = "android",
@@ -136,7 +76,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbPriority <=> Priority {
         Urgent = "urgent",
         High = "high",
@@ -145,7 +85,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbIssueStatus <=> IssueStatus {
         Backlog = "backlog",
         Todo = "todo",
@@ -156,7 +96,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbDeliverable <=> Deliverable {
         Change = "change",
         Branch = "branch",
@@ -165,14 +105,14 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbIssueCanceled <=> IssueCanceled {
         Dismissed = "dismissed",
         Lost = "lost",
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbLanding <=> Landing {
         Merged = "merged",
         PullRequest = "pull_request",
@@ -182,7 +122,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbSessionController <=> SessionController {
         User = "user",
         IssueBoard = "issueBoard",
@@ -191,14 +131,14 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbAgentRole <=> AgentRole {
         Orchestrator = "orchestrator",
         Worker = "worker",
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbSessionPermissionMode <=> SessionPermissionMode {
         Ask = "ask",
         AcceptEdits = "acceptEdits",
@@ -208,7 +148,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbOutcome <=> Outcome {
         Completed = "completed",
         Failed = "failed",
@@ -216,7 +156,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbMissing <=> Missing {
         DeepseekKey = "deepseekKey",
         MossAccount = "mossAccount",
@@ -226,7 +166,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbMailboxSource <=> vibevalley_execution::store_types::MailboxSource {
         WorkspaceUser = "workspace_user",
         ChannelDirect = "channel_direct",
@@ -236,7 +176,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbMailboxStatus <=> vibevalley_execution::store_types::MailboxStatus {
         Pending = "pending",
         Claimed = "claimed",
@@ -246,7 +186,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbMediaInputPhase <=> MediaInputPhase {
         Reserved = "reserved",
         Uploading = "uploading",
@@ -256,7 +196,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbLibraryOriginKind <=> LibraryOriginKind {
         Generated = "generated",
         Uploaded = "uploaded",
@@ -264,7 +204,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub enum DbEntityKind <=> EntityKind {
         Channel = "channel",
         Message = "message",
@@ -276,7 +216,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub enum DbRelationKind <=> RelationKind {
         Link = "link",
         Embed = "embed",
@@ -291,7 +231,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbLinkOrigin <=> LinkOrigin {
         Parsed = "parsed",
         Explicit = "explicit",
@@ -299,7 +239,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbConnectorOutboxState {
         Pending = "pending",
         Processing = "processing",
@@ -308,7 +248,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbChannelType <=> ChannelType {
         Channel = "channel",
         Direct = "direct",
@@ -316,7 +256,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbChannelNotify {
         All = "all",
         Mentions = "mentions",
@@ -324,7 +264,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbMessageKind <=> MessageKind {
         Chat = "chat",
         Dispatch = "dispatch",
@@ -333,7 +273,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbDeliveryRecipientKind {
         User = "user",
         Agent = "agent",
@@ -341,7 +281,7 @@ db_active_enum! {
     }
 }
 
-db_active_enum! {
+sql_enum! {
     pub(crate) enum DbDeliveryStatus {
         Pending = "pending",
         Delivered = "delivered",
