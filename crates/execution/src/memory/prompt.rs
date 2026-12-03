@@ -13,7 +13,7 @@ type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + 
 
 impl Memory {
     /// An agent's notes as its prompt carries them (`forAgent`'s port).
-    pub async fn port_async(self: &Arc<Self>, agent: &str, by: By) -> Arc<dyn vibevalley_agent::extensions::memory::MemoryPort> {
+    pub async fn port(self: &Arc<Self>, agent: &str, by: By) -> Arc<dyn vibevalley_agent::extensions::memory::MemoryPort> {
         let cached = Self::render_prompt(self, agent).await;
         Arc::new(AgentMemory {
             store: self.clone(),
@@ -24,7 +24,7 @@ impl Memory {
     }
 
     async fn render_prompt(&self, agent: &str) -> String {
-        let (profiles_res, notes_res) = tokio::join!(self.list_farm_profiles_async(), self.list_async(agent));
+        let (profiles_res, notes_res) = tokio::join!(self.list_farm_profiles(), self.list_async(agent));
         let profiles = profiles_res.unwrap_or_default();
         let notes = notes_res.unwrap_or_default();
         let note_lines: Vec<String> = notes

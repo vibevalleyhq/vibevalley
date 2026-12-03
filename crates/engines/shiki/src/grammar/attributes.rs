@@ -3,7 +3,7 @@ use std::sync::RwLock;
 
 use rustc_hash::FxHashMap;
 
-use crate::encoded_attrs::{OptionalStandardTokenType, StandardTokenType};
+use crate::encoded_attrs::StandardTokenType;
 use crate::matcher::{InjectionPriority, SelectorExpr, create_matchers};
 use crate::rule::RuleId;
 
@@ -26,7 +26,7 @@ pub struct GrammarConfiguration {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BasicScopeAttributes {
     pub language_id: u8,
-    pub token_type: OptionalStandardTokenType,
+    pub token_type: Option<StandardTokenType>,
 }
 
 /// Maps scope names to embedded language IDs and `StandardTokenType` values.
@@ -44,7 +44,7 @@ impl BasicScopeAttributesProvider {
         Self {
             default_attributes: BasicScopeAttributes {
                 language_id: initial_language_id,
-                token_type: OptionalStandardTokenType::NotSet,
+                token_type: None,
             },
             embedded_languages: entries,
             cache: RwLock::new(FxHashMap::default()),
@@ -82,7 +82,7 @@ impl BasicScopeAttributesProvider {
 }
 
 /// Matches `\b(comment|string|regex|meta\.embedded)\b` identically to `vscode-textmate`.
-fn to_standard_token_type(scope_name: &str) -> OptionalStandardTokenType {
+fn to_standard_token_type(scope_name: &str) -> Option<StandardTokenType> {
     let bytes = scope_name.as_bytes();
     let len = bytes.len();
     let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
@@ -92,23 +92,23 @@ fn to_standard_token_type(scope_name: &str) -> OptionalStandardTokenType {
         let left_ok = i == 0 || !is_word(bytes[i - 1]);
         if left_ok {
             for (needle, kind) in [
-                ("comment", OptionalStandardTokenType::Comment),
-                ("string", OptionalStandardTokenType::String),
-                ("regex", OptionalStandardTokenType::RegEx),
-                ("meta.embedded", OptionalStandardTokenType::Other),
+                ("comment", StandardTokenType::Comment),
+                ("string", StandardTokenType::String),
+                ("regex", StandardTokenType::RegEx),
+                ("meta.embedded", StandardTokenType::Other),
             ] {
                 if scope_name[i..].starts_with(needle) {
                     let end = i + needle.len();
                     let right_ok = end == len || !is_word(bytes[end]);
                     if right_ok {
-                        return kind;
+                        return Some(kind);
                     }
                 }
             }
         }
         i += 1;
     }
-    OptionalStandardTokenType::NotSet
+    None
 }
 
 /// Evaluates whether a token's scope stack qualifies for balanced bracket matching.

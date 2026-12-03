@@ -32,7 +32,7 @@ struct AnnotationBaseSyncTarget<'a> {
 }
 
 impl NoteManager {
-    async fn load_doc_for_note_async(&self, id: &str) -> Result<DocDocument, ApiError> {
+    async fn load_doc_for_note(&self, id: &str) -> Result<DocDocument, ApiError> {
         let raw_files = self.storage.read_all_raw_async(id, None).await?;
         if let Some(bytes) = raw_files.get("structure/doc.json")
             && let Ok(text) = std::str::from_utf8(bytes)
@@ -43,7 +43,7 @@ impl NoteManager {
         }
     }
 
-    async fn write_structure_json_async(
+    async fn write_structure_json(
         &self,
         maker: &Maker,
         note_id: &str,
@@ -75,9 +75,9 @@ impl NoteManager {
         Ok(())
     }
 
-    async fn sync_single_annotation_to_base_async(&self, maker: &Maker, target: AnnotationBaseSyncTarget<'_>) -> Result<Option<String>, ApiError> {
-        self.flush_pending_writes_async(target.base_note_id).await;
-        let mut base_doc = self.load_base_doc_async(target.base_note_id).await?;
+    async fn sync_single_annotation_to_base(&self, maker: &Maker, target: AnnotationBaseSyncTarget<'_>) -> Result<Option<String>, ApiError> {
+        self.flush_pending_writes(target.base_note_id).await;
+        let mut base_doc = self.load_base_doc(target.base_note_id).await?;
         let sheet = match target.base_sheet_id {
             Some(sid) => base_doc
                 .sheets
@@ -99,7 +99,7 @@ impl NoteManager {
         );
         if changed {
             let encoded = serialize_base_document(&base_doc).map_err(refused)?;
-            self.write_structure_json_async(
+            self.write_structure_json(
                 maker,
                 target.base_note_id,
                 "structure/base.json",
@@ -115,8 +115,8 @@ impl NoteManager {
     /// Upserts a non-destructive [`MediaAnnotation`] onto a `doc` media/compare block or `media` note
     /// without mutating image bytes, and optionally syncs its linked `base` checklist row.
     pub async fn annotation_upsert_async(&self, maker: &Maker, req: &NoteAnnotationUpsertRequest) -> Result<NoteAnnotationMutationResult, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
-        let row = self.row_async(&req.id).await?;
+        self.flush_pending_writes(&req.id).await;
+        let row = self.row(&req.id).await?;
         let ty = row.note_type;
         let now = self.host.now();
         let gen_id = new_id("ann");
@@ -131,7 +131,7 @@ impl NoteManager {
                     .ok_or_else(|| refused("blockId is required for doc note annotations"))?
                     .to_owned();
 
-                let mut doc = self.load_doc_for_note_async(&row.id).await?;
+                let mut doc = self.load_doc_for_note(&row.id).await?;
                 let (saved, mut list) = upsert_doc_block_annotation(&mut doc.blocks, &block_id, &req.annotation, &gen_id, now).map_err(refused)?;
 
                 let asset_src = collect_doc_annotations(&doc.blocks)
@@ -152,7 +152,7 @@ impl NoteManager {
                 let mut synced_base_row_id = None;
                 if let Some((base_id, base_sheet)) = resolved_base
                     && let Ok(Some(row_id)) = self
-                        .sync_single_annotation_to_base_async(
+                        .sync_single_annotation_to_base(
                             maker,
                             AnnotationBaseSyncTarget {
                                 doc_note_id: &row.id,
@@ -180,7 +180,7 @@ impl NoteManager {
                 }
 
                 let encoded = serialize_doc_document(&doc).map_err(refused)?;
-                self.write_structure_json_async(maker, &row.id, "structure/doc.json", encoded, req.origin.clone(), "Upsert media annotation")
+                self.write_structure_json(maker, &row.id, "structure/doc.json", encoded, req.origin.clone(), "Upsert media annotation")
                     .await?;
 
                 let summary = summarize_annotations(&list);
@@ -206,7 +206,7 @@ impl NoteManager {
                 let mut synced_base_row_id = None;
                 if let Some(base_id) = req.base_note_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
                     && let Ok(Some(row_id)) = self
-                        .sync_single_annotation_to_base_async(
+                        .sync_single_annotation_to_base(
                             maker,
                             AnnotationBaseSyncTarget {
                                 doc_note_id: &row.id,
@@ -232,7 +232,7 @@ impl NoteManager {
                     synced_base_row_id = Some(row_id);
                 }
 
-                self.write_structure_json_async(maker, &row.id, "structure/media.json", encoded, req.origin.clone(), "Upsert media annotation")
+                self.write_structure_json(maker, &row.id, "structure/media.json", encoded, req.origin.clone(), "Upsert media annotation")
                     .await?;
 
                 let summary = summarize_annotations(&list);
@@ -251,8 +251,8 @@ impl NoteManager {
 
     /// Deletes a [`MediaAnnotation`] from a `doc` media/compare block or `media` note and clears any linked `BaseRow.annotationRef`.
     pub async fn annotation_delete_async(&self, maker: &Maker, req: &NoteAnnotationDeleteRequest) -> Result<NoteAnnotationMutationResult, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
-        let row = self.row_async(&req.id).await?;
+        self.flush_pending_writes(&req.id).await;
+        let row = self.row(&req.id).await?;
         let ty = row.note_type;
         let now = self.host.now();
 
@@ -265,14 +265,14 @@ impl NoteManager {
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| refused("blockId is required for doc note annotations"))?
                     .to_owned();
-                let mut doc = self.load_doc_for_note_async(&row.id).await?;
+                let mut doc = self.load_doc_for_note(&row.id).await?;
                 let (removed, remaining) = delete_doc_block_annotation(&mut doc.blocks, &block_id, &req.annotation_id).map_err(refused)?;
 
                 let mut synced_base_note_id = None;
                 let mut synced_base_row_id = None;
                 if removed.is_some() {
                     let encoded = serialize_doc_document(&doc).map_err(refused)?;
-                    self.write_structure_json_async(maker, &row.id, "structure/doc.json", encoded, req.origin.clone(), "Delete media annotation")
+                    self.write_structure_json(maker, &row.id, "structure/doc.json", encoded, req.origin.clone(), "Delete media annotation")
                         .await?;
 
                     let target_base = req
@@ -284,7 +284,7 @@ impl NoteManager {
                         .or_else(|| find_first_base_embed(&doc.blocks));
 
                     if let Some((base_id, base_sheet)) = target_base
-                        && let Ok(mut base_doc) = self.load_base_doc_async(&base_id).await
+                        && let Ok(mut base_doc) = self.load_base_doc(&base_id).await
                     {
                         let sheet = match base_sheet.as_deref() {
                             Some(sid) => base_doc.sheets.iter_mut().find(|s| s.id == sid),
@@ -295,7 +295,7 @@ impl NoteManager {
                         {
                             let base_encoded = serialize_base_document(&base_doc).map_err(refused)?;
                             let _ = self
-                                .write_structure_json_async(
+                                .write_structure_json(
                                     maker,
                                     &base_id,
                                     "structure/base.json",
@@ -330,7 +330,7 @@ impl NoteManager {
                 let (encoded, removed, remaining) = delete_media_doc_annotation(raw, item_id, &req.annotation_id).map_err(refused)?;
 
                 if removed.is_some() {
-                    self.write_structure_json_async(maker, &row.id, "structure/media.json", encoded, req.origin.clone(), "Delete media annotation")
+                    self.write_structure_json(maker, &row.id, "structure/media.json", encoded, req.origin.clone(), "Delete media annotation")
                         .await?;
                 }
                 let summary = summarize_annotations(&remaining);
@@ -350,14 +350,14 @@ impl NoteManager {
     /// Bidirectionally reconciles all `MediaAnnotation`s in a `doc` note with an embedded `base`
     /// review checklist, creating the built-in Review Checklist `base` + `baseEmbed` block if absent.
     pub async fn base_sync_review_async(&self, maker: &Maker, req: &NoteReviewSyncRequest) -> Result<NoteReviewSyncResult, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
-        let doc_row = self.row_async(&req.id).await?;
+        self.flush_pending_writes(&req.id).await;
+        let doc_row = self.row(&req.id).await?;
         let ty = doc_row.note_type;
         if ty != NoteType::Doc {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", doc_row.id, ty.as_str())));
         }
 
-        let mut doc = self.load_doc_for_note_async(&doc_row.id).await?;
+        let mut doc = self.load_doc_for_note(&doc_row.id).await?;
         let embed_target = find_first_base_embed(&doc.blocks);
 
         let mut created_base = false;
@@ -406,8 +406,8 @@ impl NoteManager {
             (created.id, Some("sheet1".to_owned()))
         };
 
-        self.flush_pending_writes_async(&base_note_id).await;
-        let mut base_doc = self.load_base_doc_async(&base_note_id).await?;
+        self.flush_pending_writes(&base_note_id).await;
+        let mut base_doc = self.load_base_doc(&base_note_id).await?;
         let now = self.host.now();
         let direction = req.direction.unwrap_or(ReviewSyncDirection::DocToBase);
 
@@ -418,7 +418,7 @@ impl NoteManager {
 
         if outcome.base_changed {
             let encoded = serialize_base_document(&base_doc).map_err(refused)?;
-            self.write_structure_json_async(
+            self.write_structure_json(
                 maker,
                 &base_note_id,
                 "structure/base.json",
@@ -430,7 +430,7 @@ impl NoteManager {
         }
         if outcome.doc_changed || created_base {
             let encoded = serialize_doc_document(&doc).map_err(refused)?;
-            self.write_structure_json_async(
+            self.write_structure_json(
                 maker,
                 &doc_row.id,
                 "structure/doc.json",
@@ -465,14 +465,7 @@ impl NoteManager {
     }
 
     /// Best-effort propagation when a `BaseRow` carrying `annotation_ref` is edited via `note.base.upsertRow`.
-    pub(super) async fn sync_base_row_to_doc_annotation_async(
-        &self,
-        maker: &Maker,
-        base_doc: &BaseDocument,
-        sheet_id: &str,
-        row_id: &str,
-        origin: Option<&str>,
-    ) {
+    pub(super) async fn sync_base_row_to_doc_annotation(&self, maker: &Maker, base_doc: &BaseDocument, sheet_id: &str, row_id: &str, origin: Option<&str>) {
         let Some(sheet) = base_doc.sheets.iter().find(|s| s.id == sheet_id) else {
             return;
         };
@@ -482,13 +475,13 @@ impl NoteManager {
         let Some(aref) = row.annotation_ref.as_ref() else {
             return;
         };
-        let Ok(doc_row) = self.row_async(&aref.note_id).await else {
+        let Ok(doc_row) = self.row(&aref.note_id).await else {
             return;
         };
         if doc_row.note_type != NoteType::Doc {
             return;
         }
-        let Ok(mut doc) = self.load_doc_for_note_async(&aref.note_id).await else {
+        let Ok(mut doc) = self.load_doc_for_note(&aref.note_id).await else {
             return;
         };
         let patch = extract_annotation_patch_from_base_row(sheet, row);
@@ -501,7 +494,7 @@ impl NoteManager {
         }
         if let Ok(encoded) = serialize_doc_document(&doc) {
             let _ = self
-                .write_structure_json_async(
+                .write_structure_json(
                     maker,
                     &aref.note_id,
                     "structure/doc.json",

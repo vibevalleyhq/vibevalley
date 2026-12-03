@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use vibevalley_shiki::{
-    EncodedTokenAttributes, FontInfo, FontStyle, OptionalStandardTokenType, RawGrammar, RawRule, RawTheme, RawThemeSetting, RawTokenSettings, Registry,
-    ScopePatternList, StandardTokenType,
+    EncodedTokenAttributes, FontInfo, FontStyle, RawGrammar, RawRule, RawTheme, RawThemeSetting, RawTokenSettings, Registry, ScopePatternList,
+    StandardTokenType,
 };
 
 fn assert_attrs(
@@ -25,46 +25,39 @@ fn assert_attrs(
 /// Ported from `microsoft/vscode-textmate/src/tests/grammar.test.ts`.
 #[test]
 fn encoded_token_attributes_set_and_overwrite() {
-    let base = EncodedTokenAttributes::default().set(
-        1,
-        OptionalStandardTokenType::RegEx,
-        Some(false),
-        FontStyle::UNDERLINE | FontStyle::BOLD,
-        101,
-        102,
-    );
+    let base = EncodedTokenAttributes::default().set(1, Some(StandardTokenType::RegEx), Some(false), FontStyle::UNDERLINE | FontStyle::BOLD, 101, 102);
     assert_attrs(base, 1, StandardTokenType::RegEx, false, FontStyle::UNDERLINE | FontStyle::BOLD, 101, 102);
 
     // Overwrite languageId
-    let v = base.set(2, OptionalStandardTokenType::NotSet, Some(false), FontStyle::NOT_SET, 0, 0);
+    let v = base.set(2, None, Some(false), FontStyle::NOT_SET, 0, 0);
     assert_attrs(v, 2, StandardTokenType::RegEx, false, FontStyle::UNDERLINE | FontStyle::BOLD, 101, 102);
 
     // Overwrite tokenType
-    let v = base.set(0, OptionalStandardTokenType::Comment, Some(false), FontStyle::NOT_SET, 0, 0);
+    let v = base.set(0, Some(StandardTokenType::Comment), Some(false), FontStyle::NOT_SET, 0, 0);
     assert_attrs(v, 1, StandardTokenType::Comment, false, FontStyle::UNDERLINE | FontStyle::BOLD, 101, 102);
 
     // Overwrite fontStyle
-    let v = base.set(0, OptionalStandardTokenType::NotSet, Some(false), FontStyle::NONE, 0, 0);
+    let v = base.set(0, None, Some(false), FontStyle::NONE, 0, 0);
     assert_attrs(v, 1, StandardTokenType::RegEx, false, FontStyle::NONE, 101, 102);
 
     // Overwrite strikethrough
-    let strike = EncodedTokenAttributes::default().set(1, OptionalStandardTokenType::RegEx, Some(false), FontStyle::STRIKETHROUGH, 101, 102);
+    let strike = EncodedTokenAttributes::default().set(1, Some(StandardTokenType::RegEx), Some(false), FontStyle::STRIKETHROUGH, 101, 102);
     assert_attrs(strike, 1, StandardTokenType::RegEx, false, FontStyle::STRIKETHROUGH, 101, 102);
-    let cleared = strike.set(0, OptionalStandardTokenType::NotSet, Some(false), FontStyle::NONE, 0, 0);
+    let cleared = strike.set(0, None, Some(false), FontStyle::NONE, 0, 0);
     assert_attrs(cleared, 1, StandardTokenType::RegEx, false, FontStyle::NONE, 101, 102);
 
     // Overwrite foreground
-    let v = base.set(0, OptionalStandardTokenType::NotSet, Some(false), FontStyle::NOT_SET, 5, 0);
+    let v = base.set(0, None, Some(false), FontStyle::NOT_SET, 5, 0);
     assert_attrs(v, 1, StandardTokenType::RegEx, false, FontStyle::UNDERLINE | FontStyle::BOLD, 5, 102);
 
     // Overwrite background
-    let v = base.set(0, OptionalStandardTokenType::NotSet, Some(false), FontStyle::NOT_SET, 0, 7);
+    let v = base.set(0, None, Some(false), FontStyle::NOT_SET, 0, 7);
     assert_attrs(v, 1, StandardTokenType::RegEx, false, FontStyle::UNDERLINE | FontStyle::BOLD, 101, 7);
 
     // Overwrite balanced bracket bit
-    let v = base.set(0, OptionalStandardTokenType::NotSet, Some(true), FontStyle::NOT_SET, 0, 0);
+    let v = base.set(0, None, Some(true), FontStyle::NOT_SET, 0, 0);
     assert_attrs(v, 1, StandardTokenType::RegEx, true, FontStyle::UNDERLINE | FontStyle::BOLD, 101, 102);
-    let v = v.set(0, OptionalStandardTokenType::NotSet, Some(false), FontStyle::NOT_SET, 0, 0);
+    let v = v.set(0, None, Some(false), FontStyle::NOT_SET, 0, 0);
     assert_attrs(v, 1, StandardTokenType::RegEx, false, FontStyle::UNDERLINE | FontStyle::BOLD, 101, 102);
 }
 
@@ -75,7 +68,7 @@ fn encoded_token_attributes_max_values() {
     let max_fg = 511u16;
     let max_bg = 254u16;
 
-    let v = EncodedTokenAttributes::default().set(max_lang, OptionalStandardTokenType::RegEx, Some(true), max_font, max_fg, max_bg);
+    let v = EncodedTokenAttributes::default().set(max_lang, Some(StandardTokenType::RegEx), Some(true), max_font, max_fg, max_bg);
     assert_attrs(v, max_lang, StandardTokenType::RegEx, true, max_font, max_fg, max_bg);
 }
 

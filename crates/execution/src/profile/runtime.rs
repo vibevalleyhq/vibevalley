@@ -732,7 +732,7 @@ impl RuntimeFleet {
         (settings.clone(), observed.map(|i| self.shown(RuntimeInfo { settings, ..i })))
     }
 
-    pub async fn assess_async(&self, agent: &Agent) -> Assessment {
+    pub async fn assess(&self, agent: &Agent) -> Assessment {
         let (_, info) = self.configuration(&agent.runtime).await;
         let problems = agent_problems(agent, info.as_ref());
         let blocking = problems.iter().filter(|p| p.level == AgentProblemLevel::Error).cloned().collect();
@@ -795,14 +795,14 @@ impl RuntimeFleet {
     }
 
     pub async fn problems_of(&self, agent: &Agent) -> Vec<AgentProblem> {
-        self.assess_async(agent).await.problems
+        self.assess(agent).await.problems
     }
 
     pub async fn candidates(&self) -> Vec<Candidate> {
         let agents = self.profiles.managed_workers();
         let mut out = Vec::with_capacity(agents.len());
         for agent in agents {
-            let usable = self.assess_async(&agent).await.usable();
+            let usable = self.assess(&agent).await.usable();
             out.push(Candidate { agent, usable });
         }
         out
@@ -818,12 +818,12 @@ impl RuntimeFleet {
         out
     }
 
-    pub async fn choose_async(&self, brief: &str, named: &str, picked: &str) -> Option<Agent> {
+    pub async fn choose(&self, brief: &str, named: &str, picked: &str) -> Option<Agent> {
         let candidates = self.candidates().await;
         choose_agent(&candidates, brief, named, picked)
     }
 
-    pub async fn choose_from_cache_async(&self, brief: &str, named: &str, picked: &str) -> Option<Agent> {
+    pub async fn choose_from_cache(&self, brief: &str, named: &str, picked: &str) -> Option<Agent> {
         let candidates = self.candidates_from_cache_async().await;
         choose_agent(&candidates, brief, named, picked)
     }
@@ -886,13 +886,13 @@ impl RuntimeFleet {
 
     /// Non-blocking resolution of `agent` using cached runtime metadata.
     pub async fn resolve_from_cache(&self, agent: &Agent) -> Result<Resolved, ApiError> {
-        self.resolve_on_machine_from_cache_async(agent, None).await
+        self.resolve_on_machine_from_cache(agent, None).await
     }
 
     /// Non-blocking resolution of `agent` against an explicit `machine_override`
     /// (`Issue.machine_id`), falling back to `agent.machine_id`, any `RuntimeRef`
     /// machine prefix on `agent.runtime`, and finally `"local"`.
-    pub async fn resolve_on_machine_from_cache_async(&self, agent: &Agent, machine_override: Option<&str>) -> Result<Resolved, ApiError> {
+    pub async fn resolve_on_machine_from_cache(&self, agent: &Agent, machine_override: Option<&str>) -> Result<Resolved, ApiError> {
         let (ref_machine, bare_runtime) = match RuntimeRef::parse(agent.runtime.trim()) {
             Ok(parsed) => (Some(parsed.machine_id), parsed.runtime_id),
             Err(_) => (None, agent.runtime.trim().to_string()),
@@ -988,7 +988,7 @@ impl RuntimeFleet {
     /// saved runtime settings (binary path, env, defaults) without blocking on
     /// a full background model probe. Accepts either `<runtime_id>` (local) or
     /// `<machine_id>/<runtime_id>` (`RuntimeRef`).
-    pub async fn resolve_runtime_async(&self, runtime_id: &str, model: Option<&str>, effort: Option<&str>) -> Result<Resolved, ApiError> {
+    pub async fn resolve_runtime(&self, runtime_id: &str, model: Option<&str>, effort: Option<&str>) -> Result<Resolved, ApiError> {
         if let Ok(parsed) = RuntimeRef::parse(runtime_id.trim())
             && !parsed.is_local()
         {

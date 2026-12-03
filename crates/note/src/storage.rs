@@ -142,7 +142,7 @@ fn find_preset_asset_file(sub: &str) -> Option<PathBuf> {
 }
 
 /// Reads a Papertrails preset asset (`preset:morning|day|evening|night|paper`) as `(bytes, mime, ext)`.
-pub async fn read_preset_asset_async(preset: &str) -> Result<(Vec<u8>, &'static str, &'static str), ApiError> {
+pub async fn read_preset_asset(preset: &str) -> Result<(Vec<u8>, &'static str, &'static str), ApiError> {
     let sub = resolve_preset_asset_subpath(preset).ok_or_else(|| refused(format!("unknown cover preset: {preset}")))?;
     let abs = find_preset_asset_file(sub).ok_or_else(|| internal(format!("preset cover asset '{sub}' not found in assets directory")))?;
     let bytes = tokio::fs::read(&abs)
@@ -204,7 +204,7 @@ fn mtime_ms(modified: std::io::Result<std::time::SystemTime>, fallback: i64) -> 
         .map_or(fallback, |d| i64::try_from(d.as_millis()).unwrap_or(fallback))
 }
 
-async fn collect_relative_files_async(root: &Path) -> std::io::Result<BTreeMap<String, PathBuf>> {
+async fn collect_relative_files(root: &Path) -> std::io::Result<BTreeMap<String, PathBuf>> {
     let mut out = BTreeMap::new();
     if !tokio::fs::try_exists(root).await? {
         return Ok(out);
@@ -235,11 +235,11 @@ async fn collect_relative_files_async(root: &Path) -> std::io::Result<BTreeMap<S
 
 type FileHashCache = Cache<(PathBuf, u64, i64), String>;
 
-async fn list_dir_files_async(hash_cache: Option<&FileHashCache>, root: &Path, prefix: Option<&str>, fallback_at: i64) -> Result<Vec<NoteFileMeta>, ApiError> {
+async fn list_dir_files(hash_cache: Option<&FileHashCache>, root: &Path, prefix: Option<&str>, fallback_at: i64) -> Result<Vec<NoteFileMeta>, ApiError> {
     if !tokio::fs::try_exists(root).await.map_err(internal)? {
         return Ok(Vec::new());
     }
-    let paths = collect_relative_files_async(root).await.map_err(internal)?;
+    let paths = collect_relative_files(root).await.map_err(internal)?;
     let mut out = Vec::with_capacity(paths.len());
     for (rel, abs) in paths {
         if let Some(pref) = prefix
@@ -292,7 +292,7 @@ fn decode_write_bytes(item: &NoteFileWriteItem, zone: NotePathZone) -> Result<Ve
     Ok(bytes)
 }
 
-async fn refresh_manifest_files_async(root: &Path, note_id: &str, note_type: NoteType, title: &str) -> Result<(), ApiError> {
+async fn refresh_manifest_files(root: &Path, note_id: &str, note_type: NoteType, title: &str) -> Result<(), ApiError> {
     let manifest_abs = root.join(MANIFEST_FILE);
     let mut manifest = if tokio::fs::try_exists(&manifest_abs).await.map_err(internal)? {
         let raw = tokio::fs::read_to_string(&manifest_abs).await.map_err(internal)?;
@@ -306,7 +306,7 @@ async fn refresh_manifest_files_async(root: &Path, note_id: &str, note_type: Not
     if manifest.entry.trim().is_empty() {
         manifest.entry = type_spec(note_type).entry_path.to_owned();
     }
-    let files_map = collect_relative_files_async(root).await.map_err(internal)?;
+    let files_map = collect_relative_files(root).await.map_err(internal)?;
     manifest.files = files_map.into_keys().filter(|p| p != MANIFEST_FILE).collect();
     let encoded = serialize_manifest(&manifest).map_err(refused)?;
     vibevalley_kit::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
@@ -367,7 +367,7 @@ impl NoteStorage {
         self.backend.kind() != StorageKind::LocalFs
     }
 
-    async fn mirror_live_file_async(&self, note_id: &str, rel_path: &str, bytes: &[u8]) -> Result<(), ApiError> {
+    async fn mirror_live_file(&self, note_id: &str, rel_path: &str, bytes: &[u8]) -> Result<(), ApiError> {
         if !self.mirrors_to_remote() {
             return Ok(());
         }
@@ -376,13 +376,13 @@ impl NoteStorage {
         Ok(())
     }
 
-    async fn mirror_manifest_from_disk_async(&self, note_id: &str) -> Result<(), ApiError> {
+    async fn mirror_manifest_from_disk(&self, note_id: &str) -> Result<(), ApiError> {
         if !self.mirrors_to_remote() {
             return Ok(());
         }
         let manifest_abs = self.note_dir(note_id).join(MANIFEST_FILE);
         if let Ok(bytes) = tokio::fs::read(&manifest_abs).await {
-            self.mirror_live_file_async(note_id, MANIFEST_FILE, &bytes).await?;
+            self.mirror_live_file(note_id, MANIFEST_FILE, &bytes).await?;
         }
         Ok(())
     }
@@ -488,16 +488,16 @@ impl NoteStorage {
                 .await
                 .map_err(internal)?;
         }
-        refresh_manifest_files_async(&root, id, note_type, title).await?;
+        refresh_manifest_files(&root, id, note_type, title).await?;
 
-        let metas = list_dir_files_async(Some(&self.file_hash_cache), &root, None, now_at).await?;
+        let metas = list_dir_files(Some(&self.file_hash_cache), &root, None, now_at).await?;
         if metas.len() > FILE_MAX_COUNT {
             return Err(refused(format!("note exceeds {FILE_MAX_COUNT} file limit")));
         }
         let mut raw = BTreeMap::new();
         for m in &metas {
             let bytes = tokio::fs::read(root.join(&m.path)).await.map_err(internal)?;
-            self.mirror_live_file_async(id, &m.path, &bytes).await?;
+            self.mirror_live_file(id, &m.path, &bytes).await?;
             raw.insert(m.path.clone(), bytes);
         }
         Ok((metas, raw))
@@ -511,7 +511,7 @@ impl NoteStorage {
         }
         let root = self.note_dir(id);
         let now_at = self.clock.now_ms();
-        list_dir_files_async(
+        list_dir_files(
             Some(&self.file_hash_cache),
             &root,
             (!prefix_owned.is_empty()).then_some(prefix_owned.as_str()),
@@ -567,7 +567,7 @@ impl NoteStorage {
         if !tokio::fs::try_exists(&root).await.map_err(internal)? {
             return Ok(BTreeMap::new());
         }
-        let paths = collect_relative_files_async(&root).await.map_err(internal)?;
+        let paths = collect_relative_files(&root).await.map_err(internal)?;
         let mut out = BTreeMap::new();
         for (rel, abs) in paths {
             out.insert(rel, tokio::fs::read(&abs).await.map_err(internal)?);
@@ -587,9 +587,9 @@ impl NoteStorage {
     }
 
     /// Reads all files as [`NoteFileContent`] (used for directory summary and version snapshots).
-    pub async fn read_all_contents_async(&self, note_id: &str, title: &str, storage_id: Option<&str>) -> Result<Vec<NoteFileContent>, ApiError> {
+    pub async fn read_all_contents(&self, note_id: &str, title: &str, storage_id: Option<&str>) -> Result<Vec<NoteFileContent>, ApiError> {
         let metas = match storage_id {
-            Some(sid) => list_dir_files_async(Some(&self.file_hash_cache), &self.snapshot_dir(note_id, sid), None, self.clock.now_ms()).await?,
+            Some(sid) => list_dir_files(Some(&self.file_hash_cache), &self.snapshot_dir(note_id, sid), None, self.clock.now_ms()).await?,
             None => self.list_files_async(note_id, None).await?,
         };
         let mut out = Vec::with_capacity(metas.len());
@@ -605,7 +605,7 @@ impl NoteStorage {
         let now_at = self.clock.now_ms();
         tokio::fs::create_dir_all(root.join(STRUCTURE_DIR)).await.map_err(internal)?;
         let mut decoded: Vec<(String, NotePathZone, Vec<u8>)> = Vec::with_capacity(items.len());
-        let existing_map = collect_relative_files_async(&root).await.map_err(internal)?;
+        let existing_map = collect_relative_files(&root).await.map_err(internal)?;
 
         let mut projected_paths: BTreeSet<String> = existing_map.keys().cloned().collect();
         for item in items {
@@ -646,7 +646,7 @@ impl NoteStorage {
             }
             let abs = root.join(&rel);
             vibevalley_kit::fs::write(&abs, &bytes).await.map_err(internal)?;
-            self.mirror_live_file_async(note_id, &rel, &bytes).await?;
+            self.mirror_live_file(note_id, &rel, &bytes).await?;
             let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
             let hash = sha256_hex(&bytes);
             let updated_at = mtime_ms(meta.modified(), now_at);
@@ -660,14 +660,14 @@ impl NoteStorage {
             });
         }
         if !wrote_manifest {
-            refresh_manifest_files_async(&root, note_id, note_type, title).await?;
-            self.mirror_manifest_from_disk_async(note_id).await?;
+            refresh_manifest_files(&root, note_id, note_type, title).await?;
+            self.mirror_manifest_from_disk(note_id).await?;
         }
         Ok(changed)
     }
 
     /// Deletes one file under `structure/` or `asset/` (`manifest.json` cannot be deleted).
-    pub async fn delete_file_async(&self, note_id: &str, note_type: NoteType, title: &str, path: &str) -> Result<(), ApiError> {
+    pub async fn delete_file(&self, note_id: &str, note_type: NoteType, title: &str, path: &str) -> Result<(), ApiError> {
         validate_deletable_path(path).map_err(refused)?;
         let root = self.note_dir(note_id);
         let abs = root.join(path);
@@ -678,8 +678,8 @@ impl NoteStorage {
         if self.mirrors_to_remote() {
             let _ = self.backend.delete(&Self::object_key(note_id, path)).await.map_err(internal)?;
         }
-        refresh_manifest_files_async(&root, note_id, note_type, title).await?;
-        self.mirror_manifest_from_disk_async(note_id).await?;
+        refresh_manifest_files(&root, note_id, note_type, title).await?;
+        self.mirror_manifest_from_disk(note_id).await?;
         Ok(())
     }
 
@@ -687,14 +687,14 @@ impl NoteStorage {
     pub async fn sync_manifest_title_async(&self, note_id: &str, note_type: NoteType, title: &str) -> Result<(), ApiError> {
         let root = self.note_dir(note_id);
         if tokio::fs::try_exists(&root).await.map_err(internal)? {
-            refresh_manifest_files_async(&root, note_id, note_type, title).await?;
-            self.mirror_manifest_from_disk_async(note_id).await?;
+            refresh_manifest_files(&root, note_id, note_type, title).await?;
+            self.mirror_manifest_from_disk(note_id).await?;
         }
         Ok(())
     }
 
     /// Reads optional `in_tree` visibility flag from `manifest.json` (`None` treated as visible).
-    pub async fn in_tree_async(&self, note_id: &str) -> Option<bool> {
+    pub async fn in_tree(&self, note_id: &str) -> Option<bool> {
         let manifest_abs = self.note_dir(note_id).join(MANIFEST_FILE);
         let raw = tokio::fs::read_to_string(&manifest_abs).await.ok()?;
         let manifest = parse_manifest(&raw).ok()?;
@@ -715,14 +715,14 @@ impl NoteStorage {
             manifest.in_tree = in_tree;
             let encoded = serialize_manifest(&manifest).map_err(refused)?;
             vibevalley_kit::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
-            refresh_manifest_files_async(&root, note_id, note_type, title).await?;
-            self.mirror_manifest_from_disk_async(note_id).await?;
+            refresh_manifest_files(&root, note_id, note_type, title).await?;
+            self.mirror_manifest_from_disk(note_id).await?;
         }
         Ok(())
     }
 
     /// Reconciles live `<home>/note/<id>/` to the exact `files` map (atomic file writes + deletes).
-    pub async fn materialize_directory_async(
+    pub async fn materialize_directory(
         &self,
         note_id: &str,
         note_type: NoteType,
@@ -734,7 +734,7 @@ impl NoteStorage {
         for rel_dir in type_spec(note_type).default_dirs {
             tokio::fs::create_dir_all(root.join(rel_dir)).await.map_err(internal)?;
         }
-        let current = collect_relative_files_async(&root).await.map_err(internal)?;
+        let current = collect_relative_files(&root).await.map_err(internal)?;
         let mut deleted = Vec::new();
         for old_rel in current.keys() {
             if old_rel != MANIFEST_FILE && !files.contains_key(old_rel) {
@@ -773,7 +773,7 @@ impl NoteStorage {
                 existing_mtime
             } else {
                 vibevalley_kit::fs::write(&abs, bytes).await.map_err(internal)?;
-                self.mirror_live_file_async(note_id, rel, bytes).await?;
+                self.mirror_live_file(note_id, rel, bytes).await?;
                 let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
                 let mtime = mtime_ms(meta.modified(), now_at);
                 self.file_hash_cache.put((abs, meta.len(), mtime), hash.clone());
@@ -788,8 +788,8 @@ impl NoteStorage {
             });
         }
         if !files.contains_key(MANIFEST_FILE) {
-            refresh_manifest_files_async(&root, note_id, note_type, title).await?;
-            self.mirror_manifest_from_disk_async(note_id).await?;
+            refresh_manifest_files(&root, note_id, note_type, title).await?;
+            self.mirror_manifest_from_disk(note_id).await?;
         }
         Ok((updated_metas, deleted))
     }
@@ -802,7 +802,7 @@ impl NoteStorage {
         if !tokio::fs::try_exists(&src_root).await.map_err(internal)? {
             return Err(internal("note directory does not exist for snapshotting"));
         }
-        let files = collect_relative_files_async(&src_root).await.map_err(internal)?;
+        let files = collect_relative_files(&src_root).await.map_err(internal)?;
         let mut total_bytes: i64 = 0;
         for (rel, abs) in files {
             let bytes = tokio::fs::read(&abs).await.map_err(internal)?;
@@ -844,7 +844,7 @@ impl NoteStorage {
         Ok(())
     }
 
-    async fn resolve_frame_path_async(&self, root: &Path, preview: &mut NotePreview) {
+    async fn resolve_frame_path(&self, root: &Path, preview: &mut NotePreview) {
         let resolved = match preview_frame_asset(preview) {
             Some(rel) if validate_note_path(rel).ok() == Some(NotePathZone::Asset) => {
                 match vibevalley_kit::fs::RootedPath::new(root).and_then(|r| r.join_str(rel)) {
@@ -860,13 +860,13 @@ impl NoteStorage {
     }
 
     /// Hydrates a cached `NotePreview` with live local paths (e.g. `Media.frame_path`).
-    pub async fn hydrate_preview_async(&self, note_id: &str, preview: &mut NotePreview) {
+    pub async fn hydrate_preview(&self, note_id: &str, preview: &mut NotePreview) {
         let root = self.note_dir(note_id);
-        self.resolve_frame_path_async(&root, preview).await;
+        self.resolve_frame_path(&root, preview).await;
     }
 
     /// Extracts (or serves from cache) a lightweight structured [`NotePreview`] keyed by `(note_id, seq)`.
-    pub async fn preview_async(&self, note_id: &str, note_type: NoteType, seq: i64) -> NotePreview {
+    pub async fn preview(&self, note_id: &str, note_type: NoteType, seq: i64) -> NotePreview {
         if let Some((cached_seq, cached)) = self.preview_cache.get(note_id)
             && cached_seq == seq
         {
@@ -879,13 +879,13 @@ impl NoteStorage {
             && disk.schema_version == PREVIEW_CACHE_VERSION
             && disk.seq == seq
         {
-            self.resolve_frame_path_async(&root, &mut disk.preview).await;
+            self.resolve_frame_path(&root, &mut disk.preview).await;
             self.preview_cache.put(note_id.to_owned(), (seq, disk.preview.clone()));
             return disk.preview;
         }
 
         let mut files = BTreeMap::new();
-        if let Ok(paths) = collect_relative_files_async(&root).await {
+        if let Ok(paths) = collect_relative_files(&root).await {
             for (rel, abs) in paths {
                 if rel.starts_with("structure/") {
                     let within_cap = tokio::fs::metadata(&abs)
@@ -901,7 +901,7 @@ impl NoteStorage {
         }
 
         let mut preview = extract_note_preview(note_type, &files);
-        self.resolve_frame_path_async(&root, &mut preview).await;
+        self.resolve_frame_path(&root, &mut preview).await;
 
         if tokio::fs::try_exists(&root).await.unwrap_or(false) {
             let _ = vibevalley_kit::fs::write_json(
@@ -919,7 +919,7 @@ impl NoteStorage {
         preview
     }
 
-    async fn read_cover_from_disk_async(&self, note_id: &str) -> Option<NoteCover> {
+    async fn read_cover_from_disk(&self, note_id: &str) -> Option<NoteCover> {
         let root = self.note_dir(note_id);
         if let Ok(meta) = vibevalley_kit::fs::read_json::<StoredCoverMeta>(root.join(COVER_META_FILE)).await
             && is_safe_cover_file(&meta.file)
@@ -963,13 +963,13 @@ impl NoteStorage {
         let Ok(cover) = self
             .cover_cache
             .remember(note_id.to_owned(), || async {
-                Ok::<_, std::convert::Infallible>(self.read_cover_from_disk_async(note_id).await)
+                Ok::<_, std::convert::Infallible>(self.read_cover_from_disk(note_id).await)
             })
             .await;
         cover
     }
 
-    async fn cleanup_dot_cover_files_async(root: &Path, keep: Option<&str>) {
+    async fn cleanup_dot_cover_files(root: &Path, keep: Option<&str>) {
         if let Ok(mut rd) = tokio::fs::read_dir(root).await {
             while let Ok(Some(entry)) = rd.next_entry().await {
                 let name = entry.file_name();
@@ -981,7 +981,7 @@ impl NoteStorage {
         }
     }
 
-    async fn cleanup_asset_cover_files_async(&self, note_id: &str, root: &Path, keep_rel: Option<&str>) -> Result<Vec<String>, ApiError> {
+    async fn cleanup_asset_cover_files(&self, note_id: &str, root: &Path, keep_rel: Option<&str>) -> Result<Vec<String>, ApiError> {
         let mut deleted = Vec::new();
         let asset_dir = root.join("asset");
         if let Ok(mut rd) = tokio::fs::read_dir(&asset_dir).await {
@@ -1003,7 +1003,7 @@ impl NoteStorage {
         Ok(deleted)
     }
 
-    async fn update_manifest_cover_async(
+    async fn update_manifest_cover(
         &self,
         root: &Path,
         note_id: &str,
@@ -1037,15 +1037,15 @@ impl NoteStorage {
                 manifest.meta.remove("cover");
             }
         }
-        let files_map = collect_relative_files_async(root).await.map_err(internal)?;
+        let files_map = collect_relative_files(root).await.map_err(internal)?;
         manifest.files = files_map.into_keys().filter(|p| p != MANIFEST_FILE).collect();
         let encoded = serialize_manifest(&manifest).map_err(refused)?;
         vibevalley_kit::fs::write(&manifest_abs, encoded.as_bytes()).await.map_err(internal)?;
-        self.mirror_live_file_async(note_id, MANIFEST_FILE, encoded.as_bytes()).await?;
+        self.mirror_live_file(note_id, MANIFEST_FILE, encoded.as_bytes()).await?;
         Ok(cover_meta.is_some() || had_cover)
     }
 
-    async fn file_meta_for_async(&self, root: &Path, rel: &str, fallback_at: i64) -> Result<NoteFileMeta, ApiError> {
+    async fn file_meta_for(&self, root: &Path, rel: &str, fallback_at: i64) -> Result<NoteFileMeta, ApiError> {
         let abs = root.join(rel);
         let bytes = tokio::fs::read(&abs).await.map_err(internal)?;
         let meta = tokio::fs::metadata(&abs).await.map_err(internal)?;
@@ -1058,16 +1058,16 @@ impl NoteStorage {
         })
     }
 
-    async fn clear_cover_async(&self, note_id: &str, note_type: NoteType, title: &str) -> Result<CoverMutation, ApiError> {
+    async fn clear_cover(&self, note_id: &str, note_type: NoteType, title: &str) -> Result<CoverMutation, ApiError> {
         let root = self.note_dir(note_id);
         let now_at = self.clock.now_ms();
         let _ = tokio::fs::remove_file(root.join(COVER_META_FILE)).await;
-        Self::cleanup_dot_cover_files_async(&root, None).await;
-        let deleted_files = self.cleanup_asset_cover_files_async(note_id, &root, None).await?;
-        let manifest_changed = self.update_manifest_cover_async(&root, note_id, note_type, title, None).await?;
+        Self::cleanup_dot_cover_files(&root, None).await;
+        let deleted_files = self.cleanup_asset_cover_files(note_id, &root, None).await?;
+        let manifest_changed = self.update_manifest_cover(&root, note_id, note_type, title, None).await?;
         let touched_directory = !deleted_files.is_empty() || manifest_changed;
         let written_files = if manifest_changed && tokio::fs::try_exists(root.join(MANIFEST_FILE)).await.unwrap_or(false) {
-            vec![self.file_meta_for_async(&root, MANIFEST_FILE, now_at).await?]
+            vec![self.file_meta_for(&root, MANIFEST_FILE, now_at).await?]
         } else {
             Vec::new()
         };
@@ -1080,13 +1080,7 @@ impl NoteStorage {
         })
     }
 
-    async fn update_cover_focal_only_async(
-        &self,
-        note_id: &str,
-        note_type: NoteType,
-        title: &str,
-        focal_y: Option<JsNumber>,
-    ) -> Result<CoverMutation, ApiError> {
+    async fn update_cover_focal_only(&self, note_id: &str, note_type: NoteType, title: &str, focal_y: Option<JsNumber>) -> Result<CoverMutation, ApiError> {
         let clamped = clamp_focal_y(focal_y)?.ok_or_else(|| refused("note.cover.set requires clear, focalY, assetPath, or data/mime"))?;
         let root = self.note_dir(note_id);
         let existing = self.cover_async(note_id).await.ok_or_else(|| refused("no existing cover to reposition"))?;
@@ -1130,9 +1124,9 @@ impl NoteStorage {
                 prompt: stored.prompt.clone(),
                 updated_at: now_at,
             };
-            if self.update_manifest_cover_async(&root, note_id, note_type, title, Some(&mc)).await? {
+            if self.update_manifest_cover(&root, note_id, note_type, title, Some(&mc)).await? {
                 touched_directory = true;
-                written_files.push(self.file_meta_for_async(&root, MANIFEST_FILE, now_at).await?);
+                written_files.push(self.file_meta_for(&root, MANIFEST_FILE, now_at).await?);
             }
         }
         let abs = root.join(&stored.file);
@@ -1147,7 +1141,7 @@ impl NoteStorage {
         })
     }
 
-    async fn persist_directory_cover_async(&self, input: DirectoryCoverInput<'_>) -> Result<CoverMutation, ApiError> {
+    async fn persist_directory_cover(&self, input: DirectoryCoverInput<'_>) -> Result<CoverMutation, ApiError> {
         let DirectoryCoverInput {
             note_id,
             note_type,
@@ -1170,15 +1164,15 @@ impl NoteStorage {
         let rel = format!("asset/cover.{}.{ext}", &sha256_hex(bytes)[..COVER_HASH_CHARS]);
         let abs = root.join(&rel);
 
-        let files_map = collect_relative_files_async(&root).await.map_err(internal)?;
+        let files_map = collect_relative_files(&root).await.map_err(internal)?;
         if !files_map.contains_key(&rel) && files_map.len() >= FILE_MAX_COUNT {
             return Err(refused(format!("note exceeds {FILE_MAX_COUNT} file limit")));
         }
 
         vibevalley_kit::fs::write(&abs, bytes).await.map_err(internal)?;
-        self.mirror_live_file_async(note_id, &rel, bytes).await?;
-        let deleted_files = self.cleanup_asset_cover_files_async(note_id, &root, Some(&rel)).await?;
-        Self::cleanup_dot_cover_files_async(&root, None).await;
+        self.mirror_live_file(note_id, &rel, bytes).await?;
+        let deleted_files = self.cleanup_asset_cover_files(note_id, &root, Some(&rel)).await?;
+        Self::cleanup_dot_cover_files(&root, None).await;
 
         let mc = ManifestCoverMeta {
             asset_path: rel.clone(),
@@ -1190,7 +1184,7 @@ impl NoteStorage {
             prompt: prompt.clone(),
             updated_at: now_at,
         };
-        let _ = self.update_manifest_cover_async(&root, note_id, note_type, title, Some(&mc)).await?;
+        let _ = self.update_manifest_cover(&root, note_id, note_type, title, Some(&mc)).await?;
 
         let stored = StoredCoverMeta {
             file: rel.clone(),
@@ -1211,8 +1205,8 @@ impl NoteStorage {
         self.cover_cache.put(note_id.to_owned(), Some(wire.clone()));
 
         let written_files = vec![
-            self.file_meta_for_async(&root, &rel, now_at).await?,
-            self.file_meta_for_async(&root, MANIFEST_FILE, now_at).await?,
+            self.file_meta_for(&root, &rel, now_at).await?,
+            self.file_meta_for(&root, MANIFEST_FILE, now_at).await?,
         ];
         Ok(CoverMutation {
             cover: Some(wire),
@@ -1223,7 +1217,7 @@ impl NoteStorage {
     }
 
     /// Sets, repositions, or clears a note cover image (`asset/cover.<hash>.<ext>` or derived capture).
-    pub async fn mutate_cover_async(
+    pub async fn mutate_cover(
         &self,
         note_id: &str,
         note_type: NoteType,
@@ -1232,19 +1226,19 @@ impl NoteStorage {
         req: &NoteCoverSetRequest,
     ) -> Result<CoverMutation, ApiError> {
         if req.clear == Some(true) {
-            return self.clear_cover_async(note_id, note_type, title).await;
+            return self.clear_cover(note_id, note_type, title).await;
         }
         let source = req.source.trimmed_non_empty().map(str::to_owned);
         let prompt = req.prompt.trimmed_non_empty().map(str::to_owned);
         let focal_y = clamp_focal_y(req.focal_y)?;
 
         if req.asset_path.is_none() && req.data.is_none() && req.mime.is_none() {
-            return self.update_cover_focal_only_async(note_id, note_type, title, req.focal_y).await;
+            return self.update_cover_focal_only(note_id, note_type, title, req.focal_y).await;
         }
 
         if let Some(raw_ap) = req.asset_path.trimmed_non_empty() {
             let (bytes, canonical_mime, ext, w, h, default_source) = if raw_ap.starts_with("preset:") {
-                let (bytes, mime, ext) = read_preset_asset_async(raw_ap).await?;
+                let (bytes, mime, ext) = read_preset_asset(raw_ap).await?;
                 let (_, _, w, h) = validate_image_bytes(&bytes, false)?;
                 (bytes, mime, ext, w, h, "preset")
             } else {
@@ -1261,7 +1255,7 @@ impl NoteStorage {
                 (bytes, mime, ext, w, h, "asset")
             };
             return self
-                .persist_directory_cover_async(DirectoryCoverInput {
+                .persist_directory_cover(DirectoryCoverInput {
                     note_id,
                     note_type,
                     title,
@@ -1301,7 +1295,7 @@ impl NoteStorage {
         let is_capture = req.seq.is_some() && matches!(source.as_deref(), None | Some("capture"));
         if !is_capture {
             return self
-                .persist_directory_cover_async(DirectoryCoverInput {
+                .persist_directory_cover(DirectoryCoverInput {
                     note_id,
                     note_type,
                     title,
@@ -1349,7 +1343,7 @@ impl NoteStorage {
         let cover_abs = root.join(&filename);
         vibevalley_kit::fs::write(&cover_abs, &bytes).await.map_err(internal)?;
         vibevalley_kit::fs::write_json(&root.join(COVER_META_FILE), &stored).await.map_err(internal)?;
-        Self::cleanup_dot_cover_files_async(&root, Some(&filename)).await;
+        Self::cleanup_dot_cover_files(&root, Some(&filename)).await;
 
         let canonical = tokio::fs::canonicalize(&cover_abs).await.unwrap_or(cover_abs);
         let wire = cover_wire(note_id, &canonical, &stored);
@@ -1363,8 +1357,8 @@ impl NoteStorage {
     }
 
     /// Stores a derived auto-captured cover image under `<home>/note/<id>/.cover-<seq>-<ts>.<ext>` + `.cover.json`.
-    pub async fn write_cover_async(&self, note_id: &str, req: &NoteCoverSetRequest) -> Result<NoteCover, ApiError> {
-        let mutation = self.mutate_cover_async(note_id, NoteType::Doc, "note", 0, req).await?;
+    pub async fn write_cover(&self, note_id: &str, req: &NoteCoverSetRequest) -> Result<NoteCover, ApiError> {
+        let mutation = self.mutate_cover(note_id, NoteType::Doc, "note", 0, req).await?;
         mutation.cover.ok_or_else(|| refused("cover was cleared"))
     }
 }
@@ -1419,7 +1413,7 @@ mod tests {
         files.insert("asset/hero.bin".to_owned(), vec![42u8; 4096]);
 
         storage
-            .materialize_directory_async("n1", NoteType::Doc, "Title", &files)
+            .materialize_directory("n1", NoteType::Doc, "Title", &files)
             .await
             .expect("initial materialize");
 
@@ -1433,7 +1427,7 @@ mod tests {
         // Update only structure/doc.json; asset/hero.bin is untouched and must not be atomically rewritten.
         files.insert("structure/doc.json".to_owned(), b"{\"blocks\":[{\"id\":\"1\"}]}".to_vec());
         storage
-            .materialize_directory_async("n1", NoteType::Doc, "Title", &files)
+            .materialize_directory("n1", NoteType::Doc, "Title", &files)
             .await
             .expect("second materialize");
 

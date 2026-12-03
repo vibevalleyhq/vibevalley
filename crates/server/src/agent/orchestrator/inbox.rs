@@ -43,7 +43,7 @@ struct Projection {
 pub struct RuntimeInboxObserver;
 
 impl RuntimeInboxObserver {
-    pub async fn start_async(store: &durable::Store, ctx: &Context) -> durable::Result<()> {
+    pub async fn start(store: &durable::Store, ctx: &Context) -> durable::Result<()> {
         let mut events = store.subscribe_documents()?;
         let initial = store
             .read_async(|tx| {

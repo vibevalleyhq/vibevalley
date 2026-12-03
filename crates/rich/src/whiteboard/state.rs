@@ -92,28 +92,22 @@ pub(super) enum ToolKindTag {
 
 impl ToolKindTag {
     fn from_tool(tool: &Tool) -> Self {
-        match tool {
-            Tool::Select => Self::Select,
-            Tool::Hand => Self::Hand,
-            Tool::Text => Self::Text,
-            Tool::Callout => Self::Callout,
-            Tool::Container => Self::Container,
-            Tool::Card => Self::Card,
-            Tool::Sticky => Self::Sticky,
-            Tool::Shape(ShapeKind::Diamond) => Self::Diamond,
-            Tool::Shape(ShapeKind::Ellipse) => Self::Ellipse,
-            Tool::Shape(ShapeKind::Cylinder) => Self::Cylinder,
-            Tool::Shape(_) => Self::Rect,
-            Tool::Pen => Self::Pen,
-            Tool::Highlighter => Self::Highlighter,
-            Tool::Eraser => Self::Eraser,
-            Tool::Sticker(_) => Self::Sticker,
-            Tool::Arrow => Self::Arrow,
-            Tool::Timeline => Self::Timeline,
-            Tool::Table => Self::Table,
-        }
+        tool_to_kind_tag(tool)
     }
 }
+
+vibevalley_kit::mirror_enum!(
+    fn tool_to_kind_tag(&Tool) -> ToolKindTag {
+        Select, Hand, Text, Callout, Container, Card, Sticky, Pen, Highlighter, Eraser, Arrow, Timeline, Table
+    }
+    extra {
+        Tool::Shape(ShapeKind::Diamond) => ToolKindTag::Diamond,
+        Tool::Shape(ShapeKind::Ellipse) => ToolKindTag::Ellipse,
+        Tool::Shape(ShapeKind::Cylinder) => ToolKindTag::Cylinder,
+        Tool::Shape(_) => ToolKindTag::Rect,
+        Tool::Sticker(_) => ToolKindTag::Sticker,
+    }
+);
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct SelectionSummary {

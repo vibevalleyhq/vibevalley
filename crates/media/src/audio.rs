@@ -98,11 +98,11 @@ fn shown(r: &Record) -> Result<MediaAudioJob, ApiError> {
 }
 
 impl Media {
-    pub async fn speakers_async(&self, request: MediaSpeakersRequest, source: MediaSource) -> Result<MediaAudioJob, ApiError> {
+    pub async fn speakers(&self, request: MediaSpeakersRequest, source: MediaSource) -> Result<MediaAudioJob, ApiError> {
         self.audio(Ask::Speakers(request), source).await
     }
 
-    pub async fn voice_design_async(&self, request: MediaVoiceDesignRequest, source: MediaSource) -> Result<MediaAudioJob, ApiError> {
+    pub async fn voice_design(&self, request: MediaVoiceDesignRequest, source: MediaSource) -> Result<MediaAudioJob, ApiError> {
         self.audio(Ask::VoiceDesign(request), source).await
     }
 

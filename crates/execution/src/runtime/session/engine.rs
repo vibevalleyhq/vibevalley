@@ -1637,7 +1637,7 @@ impl SessionEngine {
         {
             return Ok(None);
         }
-        let report = Report::read_async(&self.report_path(&run.session)).await;
+        let report = Report::read(&self.report_path(&run.session)).await;
         Ok(Some(ActiveRunSnapshot { session, run, report }))
     }
 
@@ -1803,7 +1803,7 @@ impl SessionEngine {
         };
         let report = (!refining).then(|| self.report_path(session_id));
         let report = match report {
-            Some(path) => Report::read_async(&path).await,
+            Some(path) => Report::read(&path).await,
             None => None,
         };
         let run_id = extra.run;

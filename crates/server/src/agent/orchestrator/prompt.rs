@@ -39,7 +39,7 @@ fn collect_orchestrator_skills(agent_skills_dir: &std::path::Path, user_skills_d
 impl Orchestrator {
     pub async fn system_prompt_snapshot_async(&self, id: &str) -> String {
         let home = self.home.join("agent").join(id);
-        let memory = self.memory.port_async(id, By::Orchestrator).await;
+        let memory = self.memory.port(id, By::Orchestrator).await;
         self.system_prompt(id, &home, memory.as_ref())
     }
 
@@ -90,7 +90,7 @@ impl Orchestrator {
     pub(super) async fn brain_at(&self, id: &str, route: &Arc<Snapshot<Route>>, model: &str) -> Brain {
         let home = self.home.join("agent").join(id);
         let skills_dir = home.join("skills");
-        let memory = self.memory.port_async(id, By::Orchestrator).await;
+        let memory = self.memory.port(id, By::Orchestrator).await;
         let mut brain = Brain::new(self.client(), model, self.system_prompt(id, &home, memory.as_ref()));
         brain.tools = self.tools_for(id, route, skills_dir, memory).await;
         brain
@@ -100,7 +100,7 @@ impl Orchestrator {
     async fn situation(&self, channel: &str) -> String {
         let mut agents = vec![];
         for a in self.profile.managed_workers() {
-            let assessed = self.profile.fleet.assess_async(&a).await;
+            let assessed = self.profile.fleet.assess(&a).await;
             let p = &assessed.agent;
             let mut traits = vec![];
             let w = words::words_asset();
@@ -188,7 +188,7 @@ impl Orchestrator {
         };
         let heard: Vec<String> = self
             .runtime
-            .drain_passive_context_async(&me.id)
+            .drain_passive_context(&me.id)
             .await
             .unwrap_or_default()
             .into_iter()

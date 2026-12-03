@@ -1,6 +1,7 @@
 use crate::detect::DiagramType;
 use crate::error::{PeleError, SourceMap, syntax_error};
 use crate::util::chars::is_space_char;
+use crate::util::mirror::mirror_enum;
 
 use super::db::ClassDb;
 use super::lexer::{Tokens, tokenize};
@@ -8,6 +9,73 @@ use super::tokens::Tok;
 use super::types::{ClassRelation, LineType, RelationEnd, RelationSpec};
 
 const NAME_TOKENS: &str = "'UNICODE_TEXT', 'NUM', 'ALPHA', 'MINUS', 'BQUOTE_STR'";
+
+mirror_enum!(
+    const fn line_type_of(Tok) -> Option<LineType> {
+        Line, DottedLine
+    }
+    extra {
+        Tok::End
+        | Tok::Error
+        | Tok::ClassDiagram
+        | Tok::Newline
+        | Tok::Eof
+        | Tok::Sqs
+        | Tok::Str
+        | Tok::Sqe
+        | Tok::Dot
+        | Tok::GenericType
+        | Tok::Label
+        | Tok::AccTitle
+        | Tok::AccTitleValue
+        | Tok::AccDescr
+        | Tok::AccDescrValue
+        | Tok::AccDescrMultilineValue
+        | Tok::StructStart
+        | Tok::StructStop
+        | Tok::Namespace
+        | Tok::StyleSeparator
+        | Tok::AnnotationStart
+        | Tok::AnnotationEnd
+        | Tok::Class
+        | Tok::Member
+        | Tok::NoteFor
+        | Tok::Note
+        | Tok::ClassDef
+        | Tok::Alpha
+        | Tok::Comma
+        | Tok::DirectionTb
+        | Tok::DirectionBt
+        | Tok::DirectionRl
+        | Tok::DirectionLr
+        | Tok::Aggregation
+        | Tok::Extension
+        | Tok::Composition
+        | Tok::Dependency
+        | Tok::Lollipop
+        | Tok::Callback
+        | Tok::Link
+        | Tok::LinkTarget
+        | Tok::Click
+        | Tok::CallbackName
+        | Tok::CallbackArgs
+        | Tok::Href
+        | Tok::Style
+        | Tok::CssClass
+        | Tok::Colon
+        | Tok::Brkt
+        | Tok::Pct
+        | Tok::Minus
+        | Tok::UnicodeText
+        | Tok::BquoteStr
+        | Tok::EdgeState
+        | Tok::EofInStruct
+        | Tok::OpenInStruct
+        | Tok::Plus
+        | Tok::Equals
+        | Tok::Punctuation => None
+    }
+);
 
 struct Frame {
     id: String,
@@ -327,70 +395,8 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
         let type1 = self.relation_end();
-        let line_type = match self.tok() {
-            Tok::Line => LineType::Line,
-            Tok::DottedLine => LineType::DottedLine,
-            Tok::End
-            | Tok::Error
-            | Tok::ClassDiagram
-            | Tok::Newline
-            | Tok::Eof
-            | Tok::Sqs
-            | Tok::Str
-            | Tok::Sqe
-            | Tok::Dot
-            | Tok::GenericType
-            | Tok::Label
-            | Tok::AccTitle
-            | Tok::AccTitleValue
-            | Tok::AccDescr
-            | Tok::AccDescrValue
-            | Tok::AccDescrMultilineValue
-            | Tok::StructStart
-            | Tok::StructStop
-            | Tok::Namespace
-            | Tok::StyleSeparator
-            | Tok::AnnotationStart
-            | Tok::AnnotationEnd
-            | Tok::Class
-            | Tok::Member
-            | Tok::NoteFor
-            | Tok::Note
-            | Tok::ClassDef
-            | Tok::Alpha
-            | Tok::Comma
-            | Tok::DirectionTb
-            | Tok::DirectionBt
-            | Tok::DirectionRl
-            | Tok::DirectionLr
-            | Tok::Aggregation
-            | Tok::Extension
-            | Tok::Composition
-            | Tok::Dependency
-            | Tok::Lollipop
-            | Tok::Callback
-            | Tok::Link
-            | Tok::LinkTarget
-            | Tok::Click
-            | Tok::CallbackName
-            | Tok::CallbackArgs
-            | Tok::Href
-            | Tok::Style
-            | Tok::CssClass
-            | Tok::Colon
-            | Tok::Brkt
-            | Tok::Pct
-            | Tok::Minus
-            | Tok::UnicodeText
-            | Tok::BquoteStr
-            | Tok::EdgeState
-            | Tok::EofInStruct
-            | Tok::OpenInStruct
-            | Tok::Plus
-            | Tok::Equals
-            | Tok::Punctuation => {
-                return Err(self.fail("'AGGREGATION', 'EXTENSION', 'COMPOSITION', 'DEPENDENCY', 'LOLLIPOP', 'LINE', 'DOTTED_LINE'"));
-            }
+        let Some(line_type) = line_type_of(self.tok()) else {
+            return Err(self.fail("'AGGREGATION', 'EXTENSION', 'COMPOSITION', 'DEPENDENCY', 'LOLLIPOP', 'LINE', 'DOTTED_LINE'"));
         };
         self.i += 1;
         let type2 = self.relation_end();

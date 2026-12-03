@@ -34,9 +34,11 @@ fn transport_kind(spec: &HostMcpTransport) -> McpServerTransportKind {
     }
 }
 
-fn map_status(state: McpInstallState) -> McpInstallStatus {
-    match state {
-        McpInstallState::NotInstalled => McpInstallStatus::NotInstalled,
+vibevalley_kit::mirror_enum!(
+    fn map_status(McpInstallState) -> McpInstallStatus {
+        NotInstalled
+    }
+    extra {
         McpInstallState::Installed { transport } => McpInstallStatus::Installed {
             transport: transport_kind(&transport),
         },
@@ -46,7 +48,7 @@ fn map_status(state: McpInstallState) -> McpInstallStatus {
         },
         McpInstallState::Unsupported { reason } => McpInstallStatus::Unsupported { reason },
     }
-}
+);
 
 fn map_error(err: McpInstallError) -> ApiError {
     let code = match err {

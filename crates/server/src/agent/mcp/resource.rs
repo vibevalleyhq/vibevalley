@@ -34,6 +34,16 @@ pub enum ResourceReader<'a> {
     LocalReadOnly,
 }
 
+vibevalley_kit::mirror_enum!(
+    fn static_resource_caller(ResourceReader<'_>) -> Option<ResourceCaller> {
+        LocalReadOnly
+    }
+    extra {
+        ResourceReader::Orchestrator => Some(ResourceCaller::Orchestrator { agent_id: None }),
+        ResourceReader::Helper(_) => None,
+    }
+);
+
 /// Standard MCP resource listing entry (`resources/list`).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -142,7 +152,7 @@ impl Resource {
 
     /// One page as `resource_read` answers it (JSON text), or the refusal.
     /// `reader` is a session; `None` reads as the orchestrator.
-    pub async fn read_async(&self, reader: Option<&Session>, args: &ResourceReadArgs) -> Result<String, String> {
+    pub async fn read(&self, reader: Option<&Session>, args: &ResourceReadArgs) -> Result<String, String> {
         let uri = args.uri.trim().to_string();
         let r = ResourceUri::parse(&uri).map_err(|_| invalid_uri(&uri))?;
         let offset = match args.offset {
@@ -289,8 +299,10 @@ impl Resource {
     }
 
     fn caller_of(&self, reader: ResourceReader<'_>) -> ResourceCaller {
+        if let Some(caller) = static_resource_caller(reader) {
+            return caller;
+        }
         match reader {
-            ResourceReader::Orchestrator => ResourceCaller::Orchestrator { agent_id: None },
             ResourceReader::Helper(s) => {
                 let mut allowed_channels = Vec::new();
                 if let Some(ch) = s.channel_id() {
@@ -307,7 +319,8 @@ impl Resource {
                     allowed_channels,
                 }
             }
-            ResourceReader::LocalReadOnly => ResourceCaller::LocalReadOnly,
+            ResourceReader::Orchestrator => ResourceCaller::Orchestrator { agent_id: None },
+            ResourceReader::LocalReadOnly => static_resource_caller(reader).unwrap_or(ResourceCaller::Orchestrator { agent_id: None }),
         }
     }
 

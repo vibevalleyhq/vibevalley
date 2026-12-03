@@ -1,5 +1,6 @@
 use crate::diagram::timeline::scan::keyword_at;
 use crate::util::chars::{is_space_char, is_word};
+use crate::util::mirror::mirror_enum;
 
 use super::tokens::GanttToken;
 
@@ -20,6 +21,18 @@ enum State {
     CallbackArgs,
     Click,
 }
+
+mirror_enum!(
+    const fn state_at_eof(State) -> GanttToken {
+        Href, CallbackName, CallbackArgs, Click
+    }
+    extra {
+        State::Initial => GanttToken::Eof,
+        State::AccTitle => GanttToken::AccTitleValue,
+        State::AccDescr => GanttToken::AccDescrValue,
+        State::AccDescrMultiline => GanttToken::AccDescrMultilineValue,
+    }
+);
 
 fn word_boundary(src: &str, at: usize) -> bool {
     !src.as_bytes().get(at).is_some_and(|&b| is_word(b as u32))
@@ -193,16 +206,7 @@ pub fn tokenize(src: &str) -> GanttTokens {
 
     loop {
         if p >= n {
-            let tok = match state {
-                State::Initial => GanttToken::Eof,
-                State::AccTitle => GanttToken::AccTitleValue,
-                State::AccDescr => GanttToken::AccDescrValue,
-                State::AccDescrMultiline => GanttToken::AccDescrMultilineValue,
-                State::Href => GanttToken::Href,
-                State::CallbackName => GanttToken::CallbackName,
-                State::CallbackArgs => GanttToken::CallbackArgs,
-                State::Click => GanttToken::Click,
-            };
+            let tok = state_at_eof(state);
             emit(&mut types, &mut texts, &mut starts, tok, n, n, &mut p);
             break;
         }

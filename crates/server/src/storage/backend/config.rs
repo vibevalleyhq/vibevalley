@@ -56,29 +56,47 @@ pub enum StorageConfig {
     Memory,
 }
 
+vibevalley_kit::mirror_enum!(
+    fn storage_config_kind(&StorageConfig) -> StorageKind {
+        Memory
+    }
+    extra {
+        StorageConfig::LocalFs { .. } => StorageKind::LocalFs,
+        StorageConfig::S3(_) => StorageKind::S3,
+    }
+);
+
+vibevalley_kit::mirror_enum!(
+    fn storage_config_to_kit(&StorageConfig) -> kit_backend::StorageConfig {
+        Memory
+    }
+    extra {
+        StorageConfig::LocalFs { root } => kit_backend::StorageConfig::LocalFs { root: root.clone() },
+        StorageConfig::S3(s3) => kit_backend::StorageConfig::S3(s3.to_kit()),
+    }
+);
+
+vibevalley_kit::mirror_enum!(
+    fn storage_config_from_kit(kit_backend::StorageConfig) -> StorageConfig {
+        Memory
+    }
+    extra {
+        kit_backend::StorageConfig::LocalFs { root } => StorageConfig::LocalFs { root },
+        kit_backend::StorageConfig::S3(s3) => StorageConfig::S3(S3Config::from_kit(s3)),
+    }
+);
+
 impl StorageConfig {
     pub fn kind(&self) -> StorageKind {
-        match self {
-            Self::LocalFs { .. } => StorageKind::LocalFs,
-            Self::S3(_) => StorageKind::S3,
-            Self::Memory => StorageKind::Memory,
-        }
+        storage_config_kind(self)
     }
 
     pub(crate) fn to_kit(&self) -> kit_backend::StorageConfig {
-        match self {
-            Self::LocalFs { root } => kit_backend::StorageConfig::LocalFs { root: root.clone() },
-            Self::S3(s3) => kit_backend::StorageConfig::S3(s3.to_kit()),
-            Self::Memory => kit_backend::StorageConfig::Memory,
-        }
+        storage_config_to_kit(self)
     }
 
     fn from_kit(cfg: kit_backend::StorageConfig) -> Self {
-        match cfg {
-            kit_backend::StorageConfig::LocalFs { root } => Self::LocalFs { root },
-            kit_backend::StorageConfig::S3(s3) => Self::S3(S3Config::from_kit(s3)),
-            kit_backend::StorageConfig::Memory => Self::Memory,
-        }
+        storage_config_from_kit(cfg)
     }
 
     pub fn from_env(home: &Path) -> Result<Self, StorageError> {

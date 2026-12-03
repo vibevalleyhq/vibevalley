@@ -291,7 +291,7 @@ async fn chosen(f: &ToolRegistry, who: &Who, named: Option<&str>, brief: &str, n
         Who::Orchestrator(r) if named.is_empty() => r.picked.as_str(),
         _ => "",
     };
-    match f.profile.fleet.choose_async(brief, named, picked).await {
+    match f.profile.fleet.choose(brief, named, picked).await {
         Some(a) => Ok(Some(a.id)),
         None if named.is_empty() => Err(text::NO_AGENT_TO_DISPATCH.into()),
         None => Err(render(&replies().issue.no_agent_or_runtime, &[("named", named)])),
@@ -706,7 +706,7 @@ pub(super) async fn report(f: &ToolRegistry, who: &Who, a: ReportArgs) -> Result
             run: None,
         };
         f.note
-            .acceptance_apply_checks_async(&maker, note_id, &a.checks)
+            .acceptance_apply_checks(&maker, note_id, &a.checks)
             .await
             .map_err(|e| render(&rep.failed, &[("msg", &e.message)]))?;
     }

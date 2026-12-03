@@ -5,7 +5,7 @@ use super::options::{
     ExplanationMode, GrammarState, HighlightOptions, ThemeInput, ThemedToken, ThemedTokenExplanation, ThemedTokenScopeExplanation, apply_color_replacement,
     is_plain_lang,
 };
-use crate::encoded_attrs::{EncodedTokenAttributes, FontStyle, OptionalStandardTokenType};
+use crate::encoded_attrs::{EncodedTokenAttributes, FontStyle};
 use crate::error::ShikiError;
 use crate::grammar::{Grammar, StateStack};
 use crate::regex_engine::RegexEngine;
@@ -95,14 +95,8 @@ impl<E: RegexEngine> Highlighter<E> {
             let color_map = compiled_theme.color_map();
             let repl = options.color_replacements.resolve_for(resolved_theme);
             let defaults = compiled_theme.defaults();
-            let root_attrs = EncodedTokenAttributes::default().set(
-                default_lang_id,
-                OptionalStandardTokenType::NotSet,
-                None,
-                defaults.font_style,
-                defaults.foreground_id,
-                defaults.background_id,
-            );
+            let root_attrs =
+                EncodedTokenAttributes::default().set(default_lang_id, None, None, defaults.font_style, defaults.foreground_id, defaults.background_id);
 
             let mut scope_attr_cache: FxHashMap<Vec<String>, u32> = FxHashMap::default();
             let mut themed_lines = Vec::with_capacity(lines.len());
@@ -145,7 +139,7 @@ impl<E: RegexEngine> Highlighter<E> {
                             attrs = attrs.set(basic.language_id, basic.token_type, None, fs, fg, bg);
                         }
                         if brackets.is_some_and(|b| b.matches_always() || b.matches(scopes)) {
-                            attrs = attrs.set(0, OptionalStandardTokenType::NotSet, Some(true), FontStyle::NOT_SET, 0, 0);
+                            attrs = attrs.set(0, None, Some(true), FontStyle::NOT_SET, 0, 0);
                         }
                         attrs.to_raw()
                     });

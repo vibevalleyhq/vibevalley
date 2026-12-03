@@ -426,28 +426,28 @@ impl NoteManager {
         let _ = self.presence_events.send((note_id.to_string(), event));
     }
 
-    pub(super) async fn human_touched_paths_async(&self, note_id: &str) -> Result<HashSet<String>, ApiError> {
+    pub(super) async fn human_touched_paths(&self, note_id: &str) -> Result<HashSet<String>, ApiError> {
         let row = self.host.get_note_async(note_id).await?;
         Ok(row
             .map(|r| r.human_touched_paths.into_iter().filter(|p| p != "manifest.json").collect())
             .unwrap_or_default())
     }
 
-    pub(super) async fn flush_batch_bucket_async(&self, key: &BatchKey) {
+    pub(super) async fn flush_batch_bucket(&self, key: &BatchKey) {
         let Some(batch) = self.write_batcher.take_bucket(key) else {
             return;
         };
-        self.run_pending_batch_async(key.note_id.clone(), batch).await;
+        self.run_pending_batch(key.note_id.clone(), batch).await;
     }
 
-    pub async fn flush_pending_writes_async(&self, note_id: &str) {
+    pub async fn flush_pending_writes(&self, note_id: &str) {
         let pending = self.write_batcher.take_note_buckets(note_id);
         for (key, batch) in pending {
-            self.run_pending_batch_async(key.note_id, batch).await;
+            self.run_pending_batch(key.note_id, batch).await;
         }
     }
 
-    pub(super) async fn run_pending_batch_async(&self, note_id: String, batch: PendingWriteBatch) {
+    pub(super) async fn run_pending_batch(&self, note_id: String, batch: PendingWriteBatch) {
         let req = NoteFileWriteRequest {
             id: note_id,
             files: batch.items,
@@ -455,7 +455,7 @@ impl NoteManager {
             summary: batch.meta.summary.clone(),
             announce: Some(false),
         };
-        let res = self.execute_write_files_now_async(&batch.maker, &req, &batch.meta).await;
+        let res = self.execute_write_files_now(&batch.maker, &req, &batch.meta).await;
         for tx in batch.waiters {
             let _ = tx.send(res.clone());
         }
@@ -470,21 +470,21 @@ impl NoteManager {
                 _ = cancel.cancelled() => {},
                 _ = vibevalley_kit::task::sleep(window) => {},
             }
-            this.flush_batch_bucket_async(&key).await;
+            this.flush_batch_bucket(&key).await;
         });
     }
 
     pub async fn suggestions_async(&self, id: &str) -> Result<Vec<Suggestion>, ApiError> {
-        let _ = self.row_async(id).await?;
+        let _ = self.row(id).await?;
         let stored = self.host.stored_suggestions_async(id, SUGGESTIONS_LIMIT).await?;
         Ok(stored.into_iter().map(|s| s.wire).collect())
     }
 
     pub async fn create_suggestion_async(&self, actor: &str, req: &NoteSuggestionCreateInput) -> Result<Suggestion, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
+        self.flush_pending_writes(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
 
-        let row = self.row_async(&req.id).await?;
+        let row = self.row(&req.id).await?;
         validate_note_path(&req.path).map_err(refused)?;
         let path = req.path.trim().to_string();
         let change = &req.change;
@@ -600,8 +600,7 @@ impl NoteManager {
 
                 if sug.change.delete == Some(true) {
                     if path == "structure/base.json" {
-                        self.settle_acceptance_file_async(&resolver_maker, &ctx.row.id, ty, &ctx.disk_files, None)
-                            .await?;
+                        self.settle_acceptance_file(&resolver_maker, &ctx.row.id, ty, &ctx.disk_files, None).await?;
                     }
                     if let (Some(expected), Some(actual_bytes)) = (sug.base_hash.as_deref(), ctx.disk_files.get(&path)) {
                         let actual = sha256_hex_bytes(actual_bytes);
@@ -612,7 +611,7 @@ impl NoteManager {
                             ));
                         }
                     }
-                    self.storage.delete_file_async(&ctx.row.id, ty, &ctx.row.title, &path).await?;
+                    self.storage.delete_file(&ctx.row.id, ty, &ctx.row.title, &path).await?;
                     let _ = ctx.doc.entry_delete(&path);
                     deleted_paths.push(path.clone());
                 } else if let (Some(cs), Some(ce), Some(content)) = (sug.cursor_start.as_deref(), sug.cursor_end.as_deref(), sug.change.content.as_deref()) {
@@ -626,7 +625,7 @@ impl NoteManager {
                         .map_err(|e| ApiError::new(BizCode::NoteRefused, format!("apply anchored suggestion: {e}")))?;
                     let updated_text = ctx.doc.text_get(&path).unwrap_or_default();
                     if path == "structure/base.json" {
-                        self.settle_acceptance_file_async(&resolver_maker, &ctx.row.id, ty, &ctx.disk_files, Some(updated_text.as_bytes()))
+                        self.settle_acceptance_file(&resolver_maker, &ctx.row.id, ty, &ctx.disk_files, Some(updated_text.as_bytes()))
                             .await?;
                     }
                     let mime = guess_mime(&path, updated_text.as_bytes());
@@ -666,7 +665,7 @@ impl NoteManager {
                         sug.change.content.clone().unwrap_or_default()
                     };
                     let new_content = if path == "structure/base.json" {
-                        self.settle_acceptance_file_async(&resolver_maker, &ctx.row.id, ty, &ctx.disk_files, Some(new_content.as_bytes()))
+                        self.settle_acceptance_file(&resolver_maker, &ctx.row.id, ty, &ctx.disk_files, Some(new_content.as_bytes()))
                             .await?
                             .unwrap_or(new_content)
                     } else {
@@ -721,7 +720,7 @@ impl NoteManager {
     }
 
     pub async fn reject_suggestion_async(&self, resolver: &str, id: &str, suggestion_id: &str) -> Result<Suggestion, ApiError> {
-        let _ = self.row_async(id).await?;
+        let _ = self.row(id).await?;
         let stored = self
             .host
             .stored_suggestion_async(suggestion_id)
@@ -753,7 +752,7 @@ impl NoteManager {
     }
 
     pub async fn update_presence_async(&self, req: &NotePresenceUpdateRequest) -> Result<Vec<NotePresence>, ApiError> {
-        let _ = self.row_async(&req.id).await?;
+        let _ = self.row(&req.id).await?;
         let room = self.presence_room(&req.id);
         let mut evicted_ids = room.hub.evict_stale(self.host.now());
         if !evicted_ids.is_empty() {
@@ -799,9 +798,9 @@ impl NoteManager {
     }
 
     pub async fn history_list_async(&self, req: &NoteHistoryListRequest) -> Result<Vec<NoteHistoryEntry>, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
+        self.flush_pending_writes(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
-        let row = self.row_async(&req.id).await?;
+        let row = self.row(&req.id).await?;
         let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
         let mut entries: Vec<NoteHistoryEntry> = doc.history().internal_ctx("collab history")?.iter().rev().map(history_entry_to_wire).collect();
@@ -811,9 +810,9 @@ impl NoteManager {
     }
 
     pub async fn history_preview_async(&self, req: &NoteHistoryPreviewRequest) -> Result<NoteHistoryPreviewResult, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
+        self.flush_pending_writes(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
-        let row = self.row_async(&req.id).await?;
+        let row = self.row(&req.id).await?;
         let ty = row.note_type;
         let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
@@ -844,7 +843,7 @@ impl NoteManager {
                 let new_frontiers = ctx.doc.restore_to(&target, &meta).internal_ctx("collab restore")?;
                 let snap = ctx.doc.project_snapshot();
                 let mut restored_files = snapshot_to_raw_files(&snap, &ctx.disk_files);
-                self.settle_acceptance_file_async(
+                self.settle_acceptance_file(
                     maker,
                     &ctx.row.id,
                     ty,
@@ -883,10 +882,10 @@ impl NoteManager {
     }
 
     pub async fn history_fork_async(&self, maker: &Maker, req: &NoteHistoryForkRequest) -> Result<Wire, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
+        self.flush_pending_writes(&req.id).await;
         let (row, disk_files, forked) = {
             let _guard = self.note_lock(&req.id).await;
-            let row = self.row_async(&req.id).await?;
+            let row = self.row(&req.id).await?;
             let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
             let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
             let target = decode_frontiers(&req.frontiers).map_err(|e| refused(format!("invalid frontiers: {e}")))?;
@@ -917,7 +916,7 @@ impl NoteManager {
         let frontiers_b64 = encode_frontiers(&frontiers);
         let forked_bytes = export_doc_snapshot(&forked)?;
 
-        let (files_meta, _) = self.storage.materialize_directory_async(&new_id, ty, &new_title, &forked_files).await?;
+        let (files_meta, _) = self.storage.materialize_directory(&new_id, ty, &new_title, &forked_files).await?;
         let (storage_id, size) = self.storage.snapshot_version_async(&new_id).await?;
 
         let channel_id = req.channel.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
@@ -981,7 +980,7 @@ impl NoteManager {
 
                 let snap = ctx.doc.project_snapshot();
                 let mut updated_files = snapshot_to_raw_files(&snap, &ctx.disk_files);
-                self.settle_acceptance_file_async(
+                self.settle_acceptance_file(
                     maker,
                     &ctx.row.id,
                     ty,
@@ -1008,10 +1007,10 @@ impl NoteManager {
     }
 
     pub async fn history_compact_async(&self, req: &NoteHistoryCompactRequest) -> Result<Wire, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
+        self.flush_pending_writes(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
 
-        let row = self.row_async(&req.id).await?;
+        let row = self.row(&req.id).await?;
         let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, _) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
         let vv = doc.version_vector();
@@ -1025,10 +1024,10 @@ impl NoteManager {
     }
 
     pub async fn collab_export_async(&self, req: &NoteCollabExportRequest) -> Result<NoteCollabExportResult, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
+        self.flush_pending_writes(&req.id).await;
         let _guard = self.note_lock(&req.id).await;
 
-        let row = self.row_async(&req.id).await?;
+        let row = self.row(&req.id).await?;
         let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
         let (doc, bootstrapped) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
         if bootstrapped {
@@ -1068,7 +1067,7 @@ impl NoteManager {
 
                 let snap = ctx.doc.project_snapshot();
                 let mut merged_files = snapshot_to_raw_files(&snap, &ctx.disk_files);
-                self.settle_acceptance_file_async(
+                self.settle_acceptance_file(
                     maker,
                     &ctx.row.id,
                     ty,
@@ -1157,7 +1156,7 @@ impl NoteManager {
     }
 
     pub async fn follow_files_async(&self, id: &str, after: i64, sink: Sink) -> Result<(), ApiError> {
-        let row = self.row_async(id).await?;
+        let row = self.row(id).await?;
         let rx = self.changes.subscribe();
 
         let mut last_seq = after;
@@ -1229,7 +1228,7 @@ impl NoteManager {
     }
 
     pub async fn follow_presence_async(&self, id: &str, sink: Sink) -> Result<(), ApiError> {
-        let _ = self.row_async(id).await?;
+        let _ = self.row(id).await?;
         let Some(this) = self.me.upgrade() else {
             return Ok(());
         };

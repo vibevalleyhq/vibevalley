@@ -42,7 +42,7 @@ pub fn verify_expected_hash(bytes: &[u8], expected_hash: &str) -> Result<String,
 }
 
 /// Streams a file from disk in 64 KiB chunks to verify its exact byte length and SHA-256 digest.
-pub async fn verify_file_cas_async(path: &Path, expected_size: u64, expected_hash: &str) -> Result<(), CasError> {
+pub async fn verify_file_cas(path: &Path, expected_size: u64, expected_hash: &str) -> Result<(), CasError> {
     let mut file = tokio::fs::File::open(path).await?;
     let mut digest = Sha256::new();
     let mut size = 0u64;
@@ -126,13 +126,13 @@ mod tests {
         let hash = sha256_hex(payload);
         tokio::fs::write(&path, payload).await.unwrap();
 
-        verify_file_cas_async(&path, payload.len() as u64, &hash).await.unwrap();
+        verify_file_cas(&path, payload.len() as u64, &hash).await.unwrap();
         assert!(matches!(
-            verify_file_cas_async(&path, (payload.len() + 1) as u64, &hash).await,
+            verify_file_cas(&path, (payload.len() + 1) as u64, &hash).await,
             Err(CasError::SizeMismatch { .. })
         ));
         assert!(matches!(
-            verify_file_cas_async(&path, payload.len() as u64, &"0".repeat(64)).await,
+            verify_file_cas(&path, payload.len() as u64, &"0".repeat(64)).await,
             Err(CasError::HashMismatch { .. })
         ));
     }

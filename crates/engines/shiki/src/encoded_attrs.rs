@@ -24,27 +24,6 @@ impl StandardTokenType {
     }
 }
 
-/// Optional standard token type used during attribute merging (`NotSet` preserves existing).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum OptionalStandardTokenType {
-    Other,
-    Comment,
-    String,
-    RegEx,
-    NotSet,
-}
-
-impl From<StandardTokenType> for OptionalStandardTokenType {
-    fn from(value: StandardTokenType) -> Self {
-        match value {
-            StandardTokenType::Other => Self::Other,
-            StandardTokenType::Comment => Self::Comment,
-            StandardTokenType::String => Self::String,
-            StandardTokenType::RegEx => Self::RegEx,
-        }
-    }
-}
-
 /// Font style bitmask matching `vscode-textmate`'s `FontStyle`.
 ///
 /// `FontStyle::NOT_SET` (`-1`) indicates inheritance from parent scope; `FontStyle::NONE` (`0`)
@@ -234,7 +213,7 @@ impl EncodedTokenAttributes {
     pub const fn set(
         self,
         language_id: u8,
-        token_type: OptionalStandardTokenType,
+        token_type: Option<StandardTokenType>,
         contains_balanced_brackets: Option<bool>,
         font_style: FontStyle,
         foreground: u16,
@@ -243,11 +222,8 @@ impl EncodedTokenAttributes {
         let next_lang = if language_id != 0 { language_id as u32 } else { self.language_id() as u32 };
 
         let next_token_type = match token_type {
-            OptionalStandardTokenType::Other => StandardTokenType::Other as u32,
-            OptionalStandardTokenType::Comment => StandardTokenType::Comment as u32,
-            OptionalStandardTokenType::String => StandardTokenType::String as u32,
-            OptionalStandardTokenType::RegEx => StandardTokenType::RegEx as u32,
-            OptionalStandardTokenType::NotSet => self.token_type() as u32,
+            Some(kind) => kind as u32,
+            None => self.token_type() as u32,
         };
 
         let next_brackets: u32 = match contains_balanced_brackets {

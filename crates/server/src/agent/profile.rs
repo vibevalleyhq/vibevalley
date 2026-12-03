@@ -115,5 +115,5 @@ pub async fn open_profile_with_machines_async(
     machines: Arc<vibevalley_machine::MachineRegistry>,
     probe: bool,
 ) -> std::io::Result<Arc<Profile>> {
-    Profile::open_with_machines_async(profile_host(ctx), home, starters, registry, machines, probe).await
+    Profile::open_with_machines(profile_host(ctx), home, starters, registry, machines, probe).await
 }

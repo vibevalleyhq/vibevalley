@@ -49,7 +49,7 @@ impl Orchestrator {
                 .unwrap_or_else(|| vibevalley_protocol::DEFAULT_ORCHESTRATOR.to_string());
             let repo = session.as_ref().and_then(|s| s.repo_name()).map(str::to_string);
             orch.memory
-                .record_compaction_episode_async(&agent, &session_id, &level, &summary, repo.as_deref())
+                .record_compaction_episode(&agent, &session_id, &level, &summary, repo.as_deref())
                 .await;
         });
     }
@@ -274,7 +274,7 @@ impl Orchestrator {
 
     /// `answerer("phone")`: the user's spoken words go into the chat as any
     /// of theirs do, and the turn they wake is answered here as well.
-    pub async fn answer_async(self: &Arc<Self>, text: &str) -> Result<Reply, ApiError> {
+    pub async fn answer(self: &Arc<Self>, text: &str) -> Result<Reply, ApiError> {
         let reply = self.open_port();
         self.chat
             .say_async(Saying {
@@ -311,7 +311,7 @@ impl Orchestrator {
 
     pub async fn close_async(&self) {
         self.closed.store(true, Ordering::Release);
-        self.execution.close_async().await;
+        self.execution.close().await;
         self.mcp.close();
         let mut state = self.state.lock();
         state.ports.clear();
@@ -454,7 +454,7 @@ impl Orchestrator {
         };
         me.state.lock().cannot.clear();
         let text = self.input_of(me, &batch).await;
-        let mut run = Run::start_async(self, me, &route, format!("run-{}", requests[0]), Some(&model)).await;
+        let mut run = Run::start(self, me, &route, format!("run-{}", requests[0]), Some(&model)).await;
         run.ports = ports;
         run.asked(&text).await;
         let input = TurnInput {
@@ -490,9 +490,7 @@ impl Orchestrator {
             let model = self.model_of(id).unwrap_or_default();
             return match self.execution.harness.engine().compact_manual(id, &model).await {
                 Ok(Some(summary)) => {
-                    self.memory
-                        .record_compaction_episode_async(id, "manual-compact", "manual", &summary, None)
-                        .await;
+                    self.memory.record_compaction_episode(id, "manual-compact", "manual", &summary, None).await;
                     Ok(SessionCompactResult {
                         id: id.into(),
                         compacted: true,

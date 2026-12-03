@@ -127,7 +127,7 @@ impl NoteManager {
         self.doc_locks.lock(id.to_string()).await
     }
 
-    pub(super) async fn row_async(&self, id: &str) -> Result<NoteRow, ApiError> {
+    pub(super) async fn row(&self, id: &str) -> Result<NoteRow, ApiError> {
         self.host
             .get_note_async(id)
             .await?
@@ -141,7 +141,7 @@ impl NoteManager {
         by_id.to_string()
     }
 
-    pub(super) async fn issue_id_for_ref_async(&self, issue_ref: &str) -> Result<String, ApiError> {
+    pub(super) async fn issue_id_for_ref(&self, issue_ref: &str) -> Result<String, ApiError> {
         let trimmed = issue_ref.trim();
         if let Some(found) = self.host.resolve_issue_ref_async(trimmed).await? {
             return Ok(found);

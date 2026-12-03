@@ -88,7 +88,7 @@ impl Orchestrator {
         };
         let model = self.model_of(&id).map_err(|e| refused(BizCode::Refused, e))?;
         let route = self.route_of(&id);
-        let memory = self.memory.port_async(&id, By::Orchestrator).await;
+        let memory = self.memory.port(&id, By::Orchestrator).await;
         let case = EvalCase {
             id: uuid::Uuid::now_v7().to_string(),
             created_at: self.ctx.now(),

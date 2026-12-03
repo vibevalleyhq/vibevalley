@@ -29,6 +29,15 @@ fn invalid() -> ApiError {
     refused("inputInvalid")
 }
 
+vibevalley_kit::mirror_enum!(
+    fn understanding_status_phase(MediaUnderstandingStatus) -> Phase {
+        Incomplete
+    }
+    extra {
+        MediaUnderstandingStatus::Completed => Phase::Ready
+    }
+);
+
 fn media(inputs: &[MediaInputReference], file: impl Fn(&MediaInputReference) -> String) -> Vec<(MediaInputKind, String)> {
     inputs.iter().map(|i| (i.kind, file(i))).collect()
 }
@@ -153,7 +162,7 @@ impl Media {
         shown(&self.admit(r, held).await?)
     }
 
-    pub async fn start_understanding_async(&self, id: &str, agent: &str, channel: &str) -> Result<MediaUnderstandingJob, ApiError> {
+    pub async fn start_understanding(&self, id: &str, agent: &str, channel: &str) -> Result<MediaUnderstandingJob, ApiError> {
         self.open_for_work()?;
         let unapproved = || refused("authorizationRequired");
         let r = self.found(id).await?;
@@ -206,7 +215,7 @@ impl Media {
             .map(|a| a.channel.clone())
             .ok_or_else(|| refused("authorizationRequired"))?;
         let agent = resolve_agent(&channel);
-        self.start_understanding_async(id, &agent, &channel).await
+        self.start_understanding(id, &agent, &channel).await
     }
 
     pub(super) async fn understand(self: &Arc<Self>, r: &Record, request: &MediaUnderstandingRequest, account: &Account, stop: &Stop) {
@@ -246,10 +255,7 @@ impl Media {
             Ok(result) => {
                 let answered = self
                     .change(id, &[Phase::Generating], |r| {
-                        r.phase = match result.status {
-                            MediaUnderstandingStatus::Completed => Phase::Ready,
-                            MediaUnderstandingStatus::Incomplete => Phase::Incomplete,
-                        };
+                        r.phase = understanding_status_phase(result.status);
                         r.understood = Some(result);
                         r.cleanup = Some(MediaCleanup::Running);
                         r.problem.clear();
@@ -407,7 +413,7 @@ mod tests {
         assert_eq!(jobs.found("approval-clock-test").await.unwrap().phase, Phase::Authorized);
 
         clock.advance(Duration::from_millis(1));
-        let refused_start = jobs.start_understanding_async("approval-clock-test", "orchestrator", &channel).await;
+        let refused_start = jobs.start_understanding("approval-clock-test", "orchestrator", &channel).await;
         assert!(refused_start.is_err());
 
         jobs.expire_approvals().await;

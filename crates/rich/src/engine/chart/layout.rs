@@ -74,17 +74,20 @@ pub enum ResolvedLegend {
     None,
 }
 
+vibevalley_kit::mirror_enum!(
+    fn explicit_legend_position(LegendPosition) -> Option<ResolvedLegend> {
+        Top, Bottom, Right, None
+    }
+    extra {
+        LegendPosition::Auto => None
+    }
+);
+
 pub fn resolve_legend_position(requested: LegendPosition, item_count: usize, default_auto: ResolvedLegend) -> ResolvedLegend {
     if item_count == 0 {
         return ResolvedLegend::None;
     }
-    match requested {
-        LegendPosition::Auto => default_auto,
-        LegendPosition::Top => ResolvedLegend::Top,
-        LegendPosition::Bottom => ResolvedLegend::Bottom,
-        LegendPosition::Right => ResolvedLegend::Right,
-        LegendPosition::None => ResolvedLegend::None,
-    }
+    explicit_legend_position(requested).unwrap_or(default_auto)
 }
 
 #[derive(Debug, Clone)]

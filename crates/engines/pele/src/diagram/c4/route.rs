@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::svg::builder::num;
 use crate::svg::shapes::ShapeKind;
+use crate::util::mirror::mirror_enum;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum C4Form {
@@ -22,14 +23,15 @@ impl C4Form {
     }
 
     pub const fn shape_kind(self) -> ShapeKind {
-        match self {
-            Self::Rect => ShapeKind::Rect,
-            Self::Person => ShapeKind::Person,
-            Self::Cyl => ShapeKind::Cyl,
-            Self::HCyl => ShapeKind::HCyl,
-        }
+        c4_form_shape_kind(self)
     }
 }
+
+mirror_enum!(
+    const fn c4_form_shape_kind(C4Form) -> ShapeKind {
+        Rect, Person, Cyl, HCyl
+    }
+);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct C4Box {

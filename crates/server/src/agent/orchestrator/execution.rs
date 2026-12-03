@@ -36,7 +36,7 @@ pub(super) trait RunSink: Send + Sync {
     fn is_closed(&self) -> bool;
     fn chat(&self) -> &Chat;
     fn set_durable(&mut self);
-    fn on_async<'a>(&'a mut self, e: AgentEvent) -> BoxFuture<'a, ()>;
+    fn on<'a>(&'a mut self, e: AgentEvent) -> BoxFuture<'a, ()>;
 }
 
 pub(super) enum EvalEntry {
@@ -247,7 +247,7 @@ impl Execution {
         PendingExecution::prepare(store, permissions).attach(o)
     }
 
-    pub(super) async fn close_async(&self) {
+    pub(super) async fn close(&self) {
         self.shutdown.cancel();
         self.harness.close().await;
     }
@@ -392,7 +392,7 @@ impl Execution {
             .await
     }
 
-    pub(super) async fn stop_async(&self, profile: &str) -> Result<()> {
+    pub(super) async fn stop(&self, profile: &str) -> Result<()> {
         let conv = profile.to_owned();
         let tasks = self
             .store()
@@ -488,7 +488,7 @@ impl Execution {
                 return Err(Error::Closed);
             }
             while let Ok(e) = events.try_recv() {
-                run.on_async(e).await;
+                run.on(e).await;
             }
             let tid = task.id.clone();
             let current = self.store().read_with_async(tid, |tx, tid| Box::pin(tx.task_async(tid))).await?;
@@ -502,11 +502,11 @@ impl Execution {
                 _ = changes.recv() => None,
             };
             if let Some(e) = ev {
-                run.on_async(e).await;
+                run.on(e).await;
             }
         };
         while let Ok(e) = events.try_recv() {
-            run.on_async(e).await;
+            run.on(e).await;
         }
         let ok = task.terminal_reason == "completed";
         let payload = if ok {

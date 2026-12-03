@@ -45,11 +45,11 @@ impl Profile {
         background: bool,
     ) -> std::io::Result<Arc<Profile>> {
         let machines = Arc::new(MachineRegistry::with_local(registry.clone()));
-        Self::open_with_machines_async(host, home, starters, registry, machines, background).await
+        Self::open_with_machines(host, home, starters, registry, machines, background).await
     }
 
     /// Same as [`Self::open_async`], routing execution targets through a shared [`MachineRegistry`].
-    pub async fn open_with_machines_async(
+    pub async fn open_with_machines(
         host: Arc<dyn ProfileHost>,
         home: &Path,
         starters: &[String],

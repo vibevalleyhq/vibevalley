@@ -1,5 +1,5 @@
 //! Writes into an issue's acceptance table that come from people and agents: a worker's verdicts from `issue_report`
-//! and before/after evidence. Both land through [`Manager::save_base_doc_async`], which holds the dispatch lock and
+//! and before/after evidence. Both land through [`Manager::save_base_doc`], which holds the dispatch lock and
 //! records who verified a row.
 
 use std::collections::BTreeMap;
@@ -52,7 +52,7 @@ impl NoteManager {
 
     /// Holds a write to an acceptance table to the dispatch lock and stamps who changed a verdict. `before` is the
     /// table on disk; other Bases pass through.
-    pub(super) async fn settle_acceptance_async(
+    pub(super) async fn settle_acceptance(
         &self,
         maker: &Maker,
         note_id: &str,
@@ -70,7 +70,7 @@ impl NoteManager {
     /// the same lock: `after` is the new `structure/base.json`, none when it is deleted. Returns the settled file to write
     /// in its place when the note is an acceptance table, so supplements and verifiers are stamped as through the Base
     /// endpoints.
-    pub(super) async fn settle_acceptance_file_async(
+    pub(super) async fn settle_acceptance_file(
         &self,
         maker: &Maker,
         note_id: &str,
@@ -97,11 +97,11 @@ impl NoteManager {
                 sheets: Vec::new(),
             },
         };
-        self.settle_acceptance_async(maker, note_id, Some(&old), &mut new).await?;
+        self.settle_acceptance(maker, note_id, Some(&old), &mut new).await?;
         serialize_base_document(&new).map(Some).map_err(refused)
     }
 
-    async fn store_evidence_async(&self, maker: &Maker, note_id: &str, source: EvidenceSource) -> Result<String, ApiError> {
+    async fn store_evidence(&self, maker: &Maker, note_id: &str, source: EvidenceSource) -> Result<String, ApiError> {
         let (source_path, attachment_id) = match source {
             EvidenceSource::Stored(asset) => return Ok(asset),
             EvidenceSource::Path(p) => (Some(p), None),
@@ -130,8 +130,8 @@ impl NoteManager {
 
     /// Writes a worker's verdicts into the issue's acceptance table `note_id`, importing the images its compare pairs
     /// name. Every row id must exist, or nothing is written.
-    pub async fn acceptance_apply_checks_async(&self, maker: &Maker, note_id: &str, checks: &[AcceptanceCheck]) -> Result<(), ApiError> {
-        let mut probe = self.load_base_doc_async(note_id).await?;
+    pub async fn acceptance_apply_checks(&self, maker: &Maker, note_id: &str, checks: &[AcceptanceCheck]) -> Result<(), ApiError> {
+        let mut probe = self.load_base_doc(note_id).await?;
         let now = self.host.now();
         for check in checks {
             apply_acceptance_check(
@@ -149,10 +149,10 @@ impl NoteManager {
             let mut compare = Vec::with_capacity(check.compare.len());
             for pair in &check.compare {
                 let before = match pair.before.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                    Some(raw) => Some(self.store_evidence_async(maker, note_id, EvidenceSource::parse(raw)).await?),
+                    Some(raw) => Some(self.store_evidence(maker, note_id, EvidenceSource::parse(raw)).await?),
                     None => None,
                 };
-                let after = self.store_evidence_async(maker, note_id, EvidenceSource::parse(&pair.after)).await?;
+                let after = self.store_evidence(maker, note_id, EvidenceSource::parse(&pair.after)).await?;
                 compare.push(ComparePair {
                     label: pair.label.clone(),
                     before,
@@ -162,14 +162,14 @@ impl NoteManager {
             }
             resolved.push(AcceptanceCheck { compare, ..check.clone() });
         }
-        let mut doc = self.load_base_doc_async(note_id).await?;
+        let mut doc = self.load_base_doc(note_id).await?;
         if resolved.iter().any(|c| !c.compare.is_empty()) {
             ensure_compare_column(&mut doc);
         }
         for check in &resolved {
             apply_acceptance_check(&mut doc, check, now).map_err(refused)?;
         }
-        self.save_base_doc_async(maker, note_id, &doc, Some(maker.by.clone()), "Report acceptance checks")
+        self.save_base_doc(maker, note_id, &doc, Some(maker.by.clone()), "Report acceptance checks")
             .await
     }
 
@@ -188,12 +188,12 @@ impl NoteManager {
             (None, Some(a)) => EvidenceSource::Attachment(a.to_owned()),
             _ => return Err(refused(t("server.acceptance.evidenceSource", &[]))),
         };
-        self.acceptance_attach_evidence_async(maker, &note_id, &input.row, input.side, input.label.as_deref(), source)
+        self.acceptance_attach_evidence(maker, &note_id, &input.row, input.side, input.label.as_deref(), source)
             .await
     }
 
     /// Puts an image on one side of a compare pair in an acceptance table row and returns the row's pairs.
-    pub async fn acceptance_attach_evidence_async(
+    pub async fn acceptance_attach_evidence(
         &self,
         maker: &Maker,
         note_id: &str,
@@ -202,13 +202,13 @@ impl NoteManager {
         label: Option<&str>,
         source: EvidenceSource,
     ) -> Result<Vec<ComparePair>, ApiError> {
-        let mut probe = self.load_base_doc_async(note_id).await?;
+        let mut probe = self.load_base_doc(note_id).await?;
         attach_compare_evidence(&mut probe, row, side, label, "", self.host.now()).map_err(refused)?;
-        let asset = self.store_evidence_async(maker, note_id, source).await?;
-        let mut doc = self.load_base_doc_async(note_id).await?;
+        let asset = self.store_evidence(maker, note_id, source).await?;
+        let mut doc = self.load_base_doc(note_id).await?;
         ensure_compare_column(&mut doc);
         let shots = attach_compare_evidence(&mut doc, row, side, label, &asset, self.host.now()).map_err(refused)?;
-        self.save_base_doc_async(maker, note_id, &doc, Some(maker.by.clone()), "Attach acceptance evidence")
+        self.save_base_doc(maker, note_id, &doc, Some(maker.by.clone()), "Attach acceptance evidence")
             .await?;
         Ok(shots)
     }

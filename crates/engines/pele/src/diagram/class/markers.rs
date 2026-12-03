@@ -1,30 +1,30 @@
 use crate::svg::builder::num;
 use crate::svg::edges::{marker, marker_trim};
 
-use super::graph::EndMarker;
+use super::types::{RelationEnd, RelationType};
 
 const TRIANGLE: f64 = 12.0;
 const DIAMOND: f64 = 16.0;
 const HALF: f64 = 6.0;
 const RING: f64 = 5.0;
 
-pub fn class_marker_trim(kind: EndMarker) -> f64 {
+pub fn class_marker_trim(kind: RelationEnd) -> f64 {
     match kind {
-        EndMarker::Extension => TRIANGLE,
-        EndMarker::Composition | EndMarker::Aggregation => DIAMOND,
-        EndMarker::Lollipop => 2.0 * RING,
-        EndMarker::Dependency => marker_trim("arrow_point"),
-        EndMarker::None => 0.0,
+        RelationEnd::Type(RelationType::Extension) => TRIANGLE,
+        RelationEnd::Type(RelationType::Composition | RelationType::Aggregation) => DIAMOND,
+        RelationEnd::Type(RelationType::Lollipop) => 2.0 * RING,
+        RelationEnd::Type(RelationType::Dependency) => marker_trim("arrow_point"),
+        RelationEnd::None => 0.0,
     }
 }
 
 /// Draws an end marker whose tip is at `(x, y)`, pointing along `(dx, dy)`.
 #[allow(clippy::too_many_arguments)]
-pub fn class_marker(kind: EndMarker, x: f64, y: f64, dx: f64, dy: f64, color: &str, bg: &str) -> String {
+pub fn class_marker(kind: RelationEnd, x: f64, y: f64, dx: f64, dy: f64, color: &str, bg: &str) -> String {
     let nx = -dy;
     let ny = dx;
     match kind {
-        EndMarker::Extension => {
+        RelationEnd::Type(RelationType::Extension) => {
             let bx = x - dx * TRIANGLE;
             let by = y - dy * TRIANGLE;
             format!(
@@ -37,13 +37,14 @@ pub fn class_marker(kind: EndMarker, x: f64, y: f64, dx: f64, dy: f64, color: &s
                 num(by - ny * HALF),
             )
         }
-        EndMarker::Composition | EndMarker::Aggregation => {
+        RelationEnd::Type(RelationType::Composition | RelationType::Aggregation) => {
             let mx = x - (dx * DIAMOND) / 2.0;
             let my = y - (dy * DIAMOND) / 2.0;
             let half = HALF - 1.0;
             let fill_attr = match kind {
-                EndMarker::Composition => format!(r#" fill="{color}""#),
-                EndMarker::Aggregation | EndMarker::Extension | EndMarker::Dependency | EndMarker::Lollipop | EndMarker::None => String::new(),
+                RelationEnd::Type(RelationType::Composition) => format!(r#" fill="{color}""#),
+                RelationEnd::Type(RelationType::Aggregation | RelationType::Extension | RelationType::Dependency | RelationType::Lollipop)
+                | RelationEnd::None => String::new(),
             };
             format!(
                 r#"<path class="pele-marker" d="M{},{}L{},{}L{},{}L{},{}Z" stroke-linejoin="round"{fill_attr}/>"#,
@@ -57,13 +58,13 @@ pub fn class_marker(kind: EndMarker, x: f64, y: f64, dx: f64, dy: f64, color: &s
                 num(my - ny * half),
             )
         }
-        EndMarker::Lollipop => format!(
+        RelationEnd::Type(RelationType::Lollipop) => format!(
             r#"<circle class="pele-marker" cx="{}" cy="{}" r="{}"/>"#,
             num(x - dx * RING),
             num(y - dy * RING),
             num(RING),
         ),
-        EndMarker::Dependency => marker("arrow_point", x, y, dx, dy, color, bg),
-        EndMarker::None => String::new(),
+        RelationEnd::Type(RelationType::Dependency) => marker("arrow_point", x, y, dx, dy, color, bg),
+        RelationEnd::None => String::new(),
     }
 }

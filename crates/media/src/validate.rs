@@ -61,7 +61,7 @@ pub fn container(mime: &str, b: &[u8]) -> bool {
 
 /// Inspects audio containers without loading the whole upload into memory.
 /// Packet durations are counted when the container has no declared duration.
-pub async fn audio_async(path: &Path, mime: &str) -> Result<(), ApiError> {
+pub async fn audio(path: &Path, mime: &str) -> Result<(), ApiError> {
     use symphonia::core::io::MediaSourceStream;
     let file = tokio::fs::File::open(path).await.map_err(|_| refused("inputStorage"))?.into_std().await;
     let mime = mime.to_string();

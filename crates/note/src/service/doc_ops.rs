@@ -12,8 +12,8 @@ use crate::doc::{DOC_SCHEMA_VERSION, DocDocument, append_block, parse_doc_docume
 impl NoteManager {
     /// Projects `structure/doc.json` of a note into [`DocView`].
     pub async fn doc_view_async(&self, id: &str) -> Result<DocView, ApiError> {
-        self.flush_pending_writes_async(id).await;
-        let row = self.row_async(id).await?;
+        self.flush_pending_writes(id).await;
+        let row = self.row(id).await?;
         let ty = row.note_type;
         if ty != NoteType::Doc {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));
@@ -24,8 +24,8 @@ impl NoteManager {
 
     /// Appends or inserts a [`DocBlock`] into `structure/doc.json` through the collaborative write path.
     pub async fn doc_append_block_async(&self, maker: &Maker, req: &NoteDocAppendBlockRequest) -> Result<DocView, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
-        let row = self.row_async(&req.id).await?;
+        self.flush_pending_writes(&req.id).await;
+        let row = self.row(&req.id).await?;
         let ty = row.note_type;
         if ty != NoteType::Doc {
             return Err(refused(format!("note `{}` is `{}`, expected `doc`", row.id, ty.as_str())));

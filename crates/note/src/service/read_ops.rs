@@ -23,9 +23,9 @@ impl NoteManager {
     /// Resolves `(row, snapshot_storage_id)` for HTML export after flushing pending batch writes.
     pub async fn resolve_export_source_async(&self, id: &str, version: Option<i64>) -> Result<(NoteRow, Option<String>), ApiError> {
         if version.is_none() {
-            self.flush_pending_writes_async(id).await;
+            self.flush_pending_writes(id).await;
         }
-        let row = self.row_async(id).await?;
+        let row = self.row(id).await?;
         let storage_id = match version {
             Some(ver) => {
                 let v = self.host.get_version_async(&row.id, ver).await?.ok_or_else(|| {
@@ -82,16 +82,16 @@ impl NoteManager {
         }
     }
 
-    pub(super) async fn wire_of_async(&self, row: NoteRow, versions: Vec<VersionRow>) -> Result<Wire, ApiError> {
+    pub(super) async fn wire_of(&self, row: NoteRow, versions: Vec<VersionRow>) -> Result<Wire, ApiError> {
         let ty = row.note_type;
         let preview = match row.preview {
             Some(mut cached) => {
                 if matches!(cached, vibevalley_protocol::NotePreview::Media { .. }) {
-                    self.storage.hydrate_preview_async(&row.id, &mut cached).await;
+                    self.storage.hydrate_preview(&row.id, &mut cached).await;
                 }
                 cached
             }
-            None => self.storage.preview_async(&row.id, ty, row.seq).await,
+            None => self.storage.preview(&row.id, ty, row.seq).await,
         };
         let cover = self.storage.cover_async(&row.id).await;
         let wire_versions = versions
@@ -125,7 +125,7 @@ impl NoteManager {
     }
 
     pub async fn import_asset_async(&self, req: &NoteAssetImportRequest) -> Result<NoteAssetImportResult, ApiError> {
-        asset_import::import_asset_async(self, req).await
+        asset_import::import_asset(self, req).await
     }
 
     pub async fn unfurl_embed_async(&self, req: &NoteEmbedUnfurlRequest) -> Result<EmbedMeta, ApiError> {
@@ -140,7 +140,7 @@ impl NoteManager {
                 note_type: type_filter,
             }
         } else if let Some(iss) = req.issue.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            let issue_id = self.issue_id_for_ref_async(iss).await?;
+            let issue_id = self.issue_id_for_ref(iss).await?;
             NoteListFilter::ForIssue {
                 issue_id,
                 note_type: type_filter,
@@ -161,7 +161,7 @@ impl NoteManager {
         let mut versions_map = self.host.versions_by_note_ids_async(&note_ids).await?;
         stream::iter(rows.into_iter().map(|row| {
             let versions = versions_map.remove(&row.id).unwrap_or_default();
-            self.wire_of_async(row, versions)
+            self.wire_of(row, versions)
         }))
         .buffered(16)
         .collect::<Vec<_>>()
@@ -171,16 +171,16 @@ impl NoteManager {
     }
 
     pub async fn get_async(&self, id: &str) -> Result<Wire, ApiError> {
-        let row = self.row_async(id).await?;
+        let row = self.row(id).await?;
         let versions = self.host.list_versions_async(&row.id).await?;
-        self.wire_of_async(row, versions).await
+        self.wire_of(row, versions).await
     }
 
     pub async fn content_async(&self, id: &str, version: Option<i64>) -> Result<NoteContent, ApiError> {
         if version.is_none() {
-            self.flush_pending_writes_async(id).await;
+            self.flush_pending_writes(id).await;
         }
-        let row = self.row_async(id).await?;
+        let row = self.row(id).await?;
         let ty = row.note_type;
         let spec = type_spec(ty);
         let (target_version, storage_id) = match version {
@@ -208,12 +208,12 @@ impl NoteManager {
         })
     }
 
-    pub async fn list_links_async(&self, req: &EntityLinkListRequest) -> Result<EntityLinkListResult, ApiError> {
+    pub async fn list_links(&self, req: &EntityLinkListRequest) -> Result<EntityLinkListResult, ApiError> {
         let mut normalized = req.clone();
         normalized.entity_id = req.entity_id.trim().to_owned();
         if matches!(normalized.entity_kind, EntityKind::Issue)
             && normalized.entity_id.starts_with('#')
-            && let Ok(resolved) = self.issue_id_for_ref_async(&normalized.entity_id).await
+            && let Ok(resolved) = self.issue_id_for_ref(&normalized.entity_id).await
         {
             normalized.entity_id = resolved;
         }
@@ -221,7 +221,7 @@ impl NoteManager {
     }
 
     pub async fn preview_remove_async(&self, id: &str) -> Result<Preview, ApiError> {
-        let row = self.row_async(id).await?;
+        let row = self.row(id).await?;
         let versions = self.host.list_versions_async(&row.id).await?;
         let n = versions.len();
         let does = vec![t("server.note.preview.remove", &[("title", row.title.as_str().into()), ("n", n.into())])];

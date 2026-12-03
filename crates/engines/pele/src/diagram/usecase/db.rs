@@ -5,6 +5,7 @@ use indexmap::IndexMap;
 use crate::detect::DiagramType;
 use crate::error::{ErrorCode, PeleError, SourceLocation, SourceMap};
 use crate::util::chars::is_space_char;
+use crate::util::mirror::mirror_enum;
 
 use super::lexer::{line_column, location_text};
 use super::types::{
@@ -53,12 +54,15 @@ pub enum ElementKind {
 
 impl ElementKind {
     const fn symbol_kind(self) -> SymbolKind {
-        match self {
-            Self::Actor => SymbolKind::Actor,
-            Self::Usecase => SymbolKind::Usecase,
-        }
+        element_kind_to_symbol_kind(self)
     }
 }
+
+mirror_enum!(
+    const fn element_kind_to_symbol_kind(ElementKind) -> SymbolKind {
+        Actor, Usecase
+    }
+);
 
 #[derive(Debug, Clone)]
 pub struct DraftElement {
@@ -174,31 +178,6 @@ struct Origin {
     label: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NonIconActorType {
-    Normal,
-    Hollow,
-    Awesome,
-}
-
-impl NonIconActorType {
-    const fn to_actor_type(self) -> ActorType {
-        match self {
-            Self::Normal => ActorType::Normal,
-            Self::Hollow => ActorType::Hollow,
-            Self::Awesome => ActorType::Awesome,
-        }
-    }
-
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Normal => "normal",
-            Self::Hollow => "hollow",
-            Self::Awesome => "awesome",
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 struct ElementState {
     kind: ElementKind,
@@ -210,7 +189,7 @@ struct ElementState {
     stereotype: Option<String>,
     stereotype_span: Option<Span>,
     classes: Vec<String>,
-    actor_type: Option<NonIconActorType>,
+    actor_type: Option<ActorType>,
     icon: Option<String>,
     business: Option<bool>,
 }
@@ -415,9 +394,9 @@ pub fn resolve_usecase(
         match (prop.key.as_str(), &prop.value) {
             ("type", PropertyValue::Str(s)) if matches!(s.as_str(), "normal" | "hollow" | "awesome") => {
                 let parsed = match s.as_str() {
-                    "normal" => NonIconActorType::Normal,
-                    "hollow" => NonIconActorType::Hollow,
-                    _ => NonIconActorType::Awesome,
+                    "normal" => ActorType::Normal,
+                    "hollow" => ActorType::Hollow,
+                    _ => ActorType::Awesome,
                 };
                 if !replace
                     && let Some(prev) = state.actor_type
@@ -505,7 +484,7 @@ pub fn resolve_usecase(
                 let actor_type = if has_icon {
                     ActorType::Icon
                 } else {
-                    state.actor_type.map_or(ActorType::Normal, NonIconActorType::to_actor_type)
+                    state.actor_type.unwrap_or(ActorType::Normal)
                 };
                 let actor = Actor {
                     id: state.id.clone(),
@@ -958,15 +937,14 @@ pub fn resolve_usecase(
             ElementKind::Actor => {
                 if state.icon.as_deref().is_some_and(|s| !s.is_empty())
                     && let Some(at_val) = state.actor_type
-                    && at_val != NonIconActorType::Normal
+                    && at_val != ActorType::Normal
                 {
                     return Err(fail(
                         format!("Actor '{}' cannot combine icon with type '{}'", state.id, at_val.as_str()),
                         state.span,
                     ));
                 }
-                if state.business == Some(true) && (state.icon.as_deref().is_some_and(|s| !s.is_empty()) || state.actor_type == Some(NonIconActorType::Awesome))
-                {
+                if state.business == Some(true) && (state.icon.as_deref().is_some_and(|s| !s.is_empty()) || state.actor_type == Some(ActorType::Awesome)) {
                     return Err(fail(format!("Business actor '{}' must use normal or hollow geometry", state.id), state.span));
                 }
             }

@@ -1,5 +1,6 @@
 use crate::detect::DiagramType;
 use crate::error::{PeleError, SourceMap, syntax_error};
+use crate::util::mirror::mirror_enum;
 
 use super::db::ErDb;
 use super::lexer::{ErTokens, tokenize};
@@ -10,6 +11,58 @@ const NAME: &str = "'UNICODE_TEXT', 'NUM', 'ENTITY_NAME', 'DECIMAL_NUM', 'ENTITY
 const CARDS: &str = "'ZERO_OR_ONE', 'ZERO_OR_MORE', 'ONE_OR_MORE', 'ONLY_ONE', 'MD_PARENT'";
 const LINE: &str = "'EOF', 'NEWLINE', 'title', 'acc_title', 'acc_descr', 'acc_descr_multiline_value', 'SUBGRAPH', 'direction_tb', 'direction_bt', 'direction_rl', 'direction_lr', 'CLASSDEF', 'CLASS', 'STYLE', 'UNICODE_TEXT', 'NUM', 'ENTITY_NAME', 'DECIMAL_NUM', 'ENTITY_ONE'";
 const NESTED_LINE: &str = "'END', 'EOF', 'NEWLINE', 'title', 'acc_title', 'acc_descr', 'acc_descr_multiline_value', 'SUBGRAPH', 'direction_tb', 'direction_bt', 'direction_rl', 'direction_lr', 'CLASSDEF', 'CLASS', 'STYLE', 'UNICODE_TEXT', 'NUM', 'ENTITY_NAME', 'DECIMAL_NUM', 'ENTITY_ONE'";
+
+mirror_enum!(
+    const fn identification_of(ErToken) -> Option<Identification> {
+        Identifying, NonIdentifying
+    }
+    extra {
+        ErToken::End
+        | ErToken::Error
+        | ErToken::ErDiagram
+        | ErToken::Eof
+        | ErToken::Newline
+        | ErToken::Colon
+        | ErToken::StyleSeparator
+        | ErToken::BlockStart
+        | ErToken::BlockStop
+        | ErToken::Sqs
+        | ErToken::Sqe
+        | ErToken::AccTitle
+        | ErToken::AccTitleValue
+        | ErToken::AccDescr
+        | ErToken::AccDescrValue
+        | ErToken::AccDescrMultilineValue
+        | ErToken::EndKw
+        | ErToken::Subgraph
+        | ErToken::DirectionTb
+        | ErToken::DirectionBt
+        | ErToken::DirectionRl
+        | ErToken::DirectionLr
+        | ErToken::ClassDef
+        | ErToken::UnicodeText
+        | ErToken::StyleText
+        | ErToken::Comma
+        | ErToken::Class
+        | ErToken::Style
+        | ErToken::Semi
+        | ErToken::Num
+        | ErToken::Brkt
+        | ErToken::EntityName
+        | ErToken::DecimalNum
+        | ErToken::EntityOne
+        | ErToken::AttributeWord
+        | ErToken::AttributeKey
+        | ErToken::Comment
+        | ErToken::ZeroOrOne
+        | ErToken::ZeroOrMore
+        | ErToken::OneOrMore
+        | ErToken::OnlyOne
+        | ErToken::MdParent
+        | ErToken::Word
+        | ErToken::Char => None
+    }
+);
 
 fn cardinality_of(token: ErToken) -> Option<Cardinality> {
     match token {
@@ -258,53 +311,8 @@ impl<'a> Parser<'a> {
 
     fn rel_spec(&mut self, card_b: Cardinality) -> Result<RelSpec, PeleError> {
         self.i += 1;
-        let rel_type = match self.tokens.types[self.i] {
-            ErToken::Identifying => Identification::Identifying,
-            ErToken::NonIdentifying => Identification::NonIdentifying,
-            ErToken::End
-            | ErToken::Error
-            | ErToken::ErDiagram
-            | ErToken::Eof
-            | ErToken::Newline
-            | ErToken::Colon
-            | ErToken::StyleSeparator
-            | ErToken::BlockStart
-            | ErToken::BlockStop
-            | ErToken::Sqs
-            | ErToken::Sqe
-            | ErToken::AccTitle
-            | ErToken::AccTitleValue
-            | ErToken::AccDescr
-            | ErToken::AccDescrValue
-            | ErToken::AccDescrMultilineValue
-            | ErToken::EndKw
-            | ErToken::Subgraph
-            | ErToken::DirectionTb
-            | ErToken::DirectionBt
-            | ErToken::DirectionRl
-            | ErToken::DirectionLr
-            | ErToken::ClassDef
-            | ErToken::UnicodeText
-            | ErToken::StyleText
-            | ErToken::Comma
-            | ErToken::Class
-            | ErToken::Style
-            | ErToken::Semi
-            | ErToken::Num
-            | ErToken::Brkt
-            | ErToken::EntityName
-            | ErToken::DecimalNum
-            | ErToken::EntityOne
-            | ErToken::AttributeWord
-            | ErToken::AttributeKey
-            | ErToken::Comment
-            | ErToken::ZeroOrOne
-            | ErToken::ZeroOrMore
-            | ErToken::OneOrMore
-            | ErToken::OnlyOne
-            | ErToken::MdParent
-            | ErToken::Word
-            | ErToken::Char => return Err(self.fail("'NON_IDENTIFYING', 'IDENTIFYING'")),
+        let Some(rel_type) = identification_of(self.tokens.types[self.i]) else {
+            return Err(self.fail("'NON_IDENTIFYING', 'IDENTIFYING'"));
         };
         self.i += 1;
         let Some(card_a) = cardinality_of(self.tokens.types[self.i]) else {

@@ -163,7 +163,7 @@ impl NoteManager {
     pub async fn close(&self) -> Result<usize, ApiError> {
         let pending = self.write_batcher.take_all_buckets();
         for (key, batch) in pending {
-            self.run_pending_batch_async(key.note_id, batch).await;
+            self.run_pending_batch(key.note_id, batch).await;
         }
         self.flush_all_collab_rooms().await
     }
@@ -206,7 +206,7 @@ impl NoteManager {
             return Ok((metas, Vec::new(), delta));
         }
 
-        let (all_metas, deleted) = self.storage.materialize_directory_async(note_id, ty, title, target).await?;
+        let (all_metas, deleted) = self.storage.materialize_directory(note_id, ty, title, target).await?;
         let changed_metas: Vec<NoteFileMeta> = all_metas.into_iter().filter(|m| delta.upsert.contains_key(&m.path)).collect();
         Ok((changed_metas, deleted, delta))
     }

@@ -60,7 +60,7 @@ impl AgentDriver {
         let resolved = self
             .profile
             .fleet
-            .resolve_on_machine_from_cache_async(agent, machine_override)
+            .resolve_on_machine_from_cache(agent, machine_override)
             .await
             .map_err(RuntimeError::Api)?;
         let bare_runtime = RuntimeRef::parse(agent.runtime.trim())
@@ -131,7 +131,7 @@ impl SessionDriver for AgentDriver {
     fn recall<'a>(&'a self, agent: &'a str, session: &'a str, repo: &'a str, input: &'a str) -> BoxFuture<'a, String> {
         Box::pin(async move {
             let Some(memory) = &self.memory else { return String::new() };
-            let lines = memory.recalled_text_async(agent, Some(session), repo, input).await;
+            let lines = memory.recalled_text(agent, Some(session), repo, input).await;
             if lines.is_empty() {
                 return String::new();
             }
@@ -282,12 +282,7 @@ impl SessionDriver for AgentDriver {
     fn drive_runtime<'a>(&'a self, runtime: &'a str, model: Option<&'a str>, effort: Option<&'a str>) -> BoxFuture<'a, Result<Drive, RuntimeError>> {
         Box::pin(async move {
             let runtime_id = runtime.trim();
-            let resolved = self
-                .profile
-                .fleet
-                .resolve_runtime_async(runtime_id, model, effort)
-                .await
-                .map_err(RuntimeError::Api)?;
+            let resolved = self.profile.fleet.resolve_runtime(runtime_id, model, effort).await.map_err(RuntimeError::Api)?;
             let bare = RuntimeRef::parse(runtime_id).map(|r| r.runtime_id).unwrap_or_else(|_| runtime_id.to_string());
             let wire_id = bare.strip_prefix("acp:").unwrap_or(&bare).to_string();
             let label = runtime_label(&wire_id);
@@ -327,7 +322,7 @@ impl SessionDriver for AgentDriver {
             let chosen = self
                 .profile
                 .fleet
-                .choose_from_cache_async(
+                .choose_from_cache(
                     &crate::agent::profile::prompts::runtime_prompts()
                         .drive
                         .draft_prefix

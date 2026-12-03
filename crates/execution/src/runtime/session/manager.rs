@@ -94,7 +94,7 @@ impl SessionEngine {
             .map(|vendor| vibevalley_agent::harness::worker_conversation(&vendor))
     }
 
-    pub(crate) async fn watch_session_async(&self, input: SessionWatchPayload, sink: Sink) -> Result<(), ApiError> {
+    pub(crate) async fn watch_session(&self, input: SessionWatchPayload, sink: Sink) -> Result<(), ApiError> {
         let initial = self.session_async(&input.id).await.ok_or_else(|| helper_ref(&input.id))?;
         let live = self.0.host.live_subscribe();
         let sessions_sub = self.0.host.subscribe_sessions_slice();

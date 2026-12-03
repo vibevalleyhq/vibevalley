@@ -60,7 +60,7 @@ impl SessionEngine {
         self.0.host.session_list_mailbox(session_id).await.map_err(RuntimeError::Store)
     }
 
-    pub async fn drain_passive_context_async(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
+    pub async fn drain_passive_context(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
         let now = self.0.host.now();
         self.0.host.session_drain_passive_context(session_id, now).await.map_err(RuntimeError::Store)
     }

@@ -17,7 +17,7 @@ pub mod registry;
 pub mod rule;
 pub mod theme;
 
-pub use encoded_attrs::{EncodedTokenAttributes, FontAttribute, FontStyle, OptionalStandardTokenType, StandardTokenType};
+pub use encoded_attrs::{EncodedTokenAttributes, FontAttribute, FontStyle, StandardTokenType};
 pub use error::{RegexError, ShikiError};
 pub use grammar::{
     AttributedScopeStack, BalancedBracketSelectors, BasicScopeAttributes, BasicScopeAttributesProvider, EmbeddedLanguagesMap, FontInfo, Grammar,

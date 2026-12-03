@@ -10,6 +10,12 @@ use crate::engine::whiteboard::stickers::{cached_svg_drawing, resolve_sticker_sv
 use super::palette::{WhiteboardPalette, parse_hex_hsla};
 use super::primitives::{fast_shadow_color, fill_and_stroke_round_rect, fill_round_rect_shadowed};
 
+vibevalley_kit::mirror_enum!(
+    fn to_canvas_text_align(TextAlign) -> CanvasTextAlign {
+        Left, Center, Right
+    }
+);
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_shape(
     mut painter: Painter,
@@ -252,11 +258,7 @@ pub(super) fn paint_text(
                 TextAlign::Center => rect.center().x as f32,
                 TextAlign::Right => rect.right() as f32,
             };
-            let ta = match align {
-                TextAlign::Left => CanvasTextAlign::Left,
-                TextAlign::Center => CanvasTextAlign::Center,
-                TextAlign::Right => CanvasTextAlign::Right,
-            };
+            let ta = to_canvas_text_align(align);
             painter
                 .fill_color(ink)
                 .font(&font_str)

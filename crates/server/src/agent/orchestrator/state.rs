@@ -42,14 +42,14 @@ pub struct Reply {
 
 impl Reply {
     /// The next words, none once the turn is over or nothing came in `wait`.
-    pub async fn next_async(&mut self, wait: std::time::Duration) -> Option<String> {
+    pub async fn next(&mut self, wait: std::time::Duration) -> Option<String> {
         vibevalley_kit::task::timeout(wait, self.words.recv()).await.ok().flatten()
     }
 
     /// Everything said until the turn ends, or what came within `wait` of each other.
     pub async fn whole(&mut self, wait: std::time::Duration) -> String {
         let mut said = vec![];
-        while let Some(words) = self.next_async(wait).await {
+        while let Some(words) = self.next(wait).await {
             said.push(words);
         }
         said.join("\n").trim().to_string()
@@ -114,7 +114,7 @@ pub struct Parts {
 impl Orchestrator {
     /// Starts projecting durable `pi.inbox` alerts into `ctx.live` and `SliceMask::INBOX`.
     pub async fn start_inbox_observer(&self) -> vibevalley_agent::durable::Result<()> {
-        RuntimeInboxObserver::start_async(self.execution.store(), &self.ctx).await
+        RuntimeInboxObserver::start(self.execution.store(), &self.ctx).await
     }
 
     pub async fn ensure_open(&self) {
@@ -216,7 +216,7 @@ impl Orchestrator {
         let id = self.target(agent);
         let Some(me) = self.state.lock().instances.get(&id).cloned() else { return };
         me.pending.store(false, Ordering::SeqCst);
-        let _ = self.execution.stop_async(&id).await;
+        let _ = self.execution.stop(&id).await;
     }
 
     pub(super) fn model_of(&self, id: &str) -> Result<String, String> {

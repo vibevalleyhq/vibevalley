@@ -27,7 +27,7 @@ pub struct Input {
     pub picked: Option<Picked>,
     /// The messages it carries.
     pub messages: Vec<String>,
-    /// The live answer waiting for this turn's words (`Orchestrator::answer_async`, `brief`).
+    /// The live answer waiting for this turn's words (`Orchestrator::answer`, `brief`).
     pub port: Option<String>,
     /// Owning cron id when `source == Source::Cron`.
     #[serde(default)]

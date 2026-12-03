@@ -12,6 +12,16 @@ use std::sync::Arc;
 use nsh_core::Color;
 use nsh_core::canvas::{CanvasFont, CanvasOp, CanvasTextAlign, CanvasTextBaseline, Composite, Drawing, Num, Paint, PathOp};
 
+vibevalley_kit::mirror_enum!(
+    fn to_text_run_align(CanvasTextAlign) -> TextRunAlign {
+        Center
+    }
+    extra {
+        CanvasTextAlign::Start | CanvasTextAlign::Left => TextRunAlign::Start,
+        CanvasTextAlign::End | CanvasTextAlign::Right => TextRunAlign::End
+    }
+);
+
 /// Runs smaller than this on screen are dropped: no glyph survives at that size.
 const MIN_FONT_SIZE: f32 = 0.5;
 /// Fills at least this opaque hide the text painted before them.
@@ -303,11 +313,7 @@ impl Pen {
             scale: sx,
             font: self.font.clone(),
             color: Color((color.0 & !0xff) | faded.min(0xff)),
-            align: match self.align {
-                CanvasTextAlign::Start | CanvasTextAlign::Left => TextRunAlign::Start,
-                CanvasTextAlign::Center => TextRunAlign::Center,
-                CanvasTextAlign::End | CanvasTextAlign::Right => TextRunAlign::End,
-            },
+            align: to_text_run_align(self.align),
             baseline: self.baseline,
             covers: Vec::new(),
         })

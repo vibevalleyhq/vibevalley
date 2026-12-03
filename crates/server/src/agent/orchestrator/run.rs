@@ -42,7 +42,7 @@ pub(super) struct Run<'a> {
 
 impl<'a> Run<'a> {
     pub(super) async fn new(o: &'a Orchestrator, me: &'a Instance, route: &'a Route) -> Run<'a> {
-        Self::start_async(o, me, route, format!("run-{}", uuid::Uuid::now_v7()), None).await
+        Self::start(o, me, route, format!("run-{}", uuid::Uuid::now_v7()), None).await
     }
 
     async fn open_recorder(o: &Orchestrator, id: &str, model: Option<&str>) -> Option<vibevalley_oar::record::Recorder> {
@@ -59,7 +59,7 @@ impl<'a> Run<'a> {
         .await
     }
 
-    pub(super) async fn start_async(o: &'a Orchestrator, me: &'a Instance, route: &'a Route, run: String, model: Option<&str>) -> Self {
+    pub(super) async fn start(o: &'a Orchestrator, me: &'a Instance, route: &'a Route, run: String, model: Option<&str>) -> Self {
         let started = o
             .runtime
             .trajectory()
@@ -193,7 +193,7 @@ impl<'a> Run<'a> {
         }
     }
 
-    pub(super) async fn on_async(&mut self, e: AgentEvent) {
+    pub(super) async fn on(&mut self, e: AgentEvent) {
         use vibevalley_oar::EventKind as K;
         match e {
             AgentEvent::TextDelta { delta } => {
@@ -229,10 +229,7 @@ impl<'a> Run<'a> {
             }
             AgentEvent::Error { message, code } => self.agent(K::Error { message, code }),
             AgentEvent::Compacted { level, summary } => {
-                self.o
-                    .memory
-                    .record_compaction_episode_async(&self.me.id, &self.run, &level, &summary, None)
-                    .await;
+                self.o.memory.record_compaction_episode(&self.me.id, &self.run, &level, &summary, None).await;
             }
             AgentEvent::AgentStart
             | AgentEvent::TurnStart { .. }
@@ -307,7 +304,7 @@ impl RunSink for Run<'_> {
         self.durable = true;
     }
 
-    fn on_async<'b>(&'b mut self, e: AgentEvent) -> BoxFuture<'b, ()> {
-        Box::pin(Run::on_async(self, e))
+    fn on<'b>(&'b mut self, e: AgentEvent) -> BoxFuture<'b, ()> {
+        Box::pin(Run::on(self, e))
     }
 }

@@ -254,8 +254,8 @@ impl Runtime {
             .await
     }
 
-    pub async fn drain_passive_context_async(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
-        self.session.drain_passive_context_async(session_id).await
+    pub async fn drain_passive_context(&self, session_id: &str) -> Result<Vec<MailboxEntry>> {
+        self.session.drain_passive_context(session_id).await
     }
 
     pub async fn withdraw_mailbox_async(&self, idempotency_key: &str) -> Result<bool> {
@@ -287,6 +287,6 @@ impl Runtime {
     }
 
     pub async fn watch_session_async(&self, input: SessionWatchPayload, sink: Sink) -> std::result::Result<(), ApiError> {
-        self.session.watch_session_async(input, sink).await
+        self.session.watch_session(input, sink).await
     }
 }

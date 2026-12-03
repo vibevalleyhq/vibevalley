@@ -297,6 +297,16 @@ enum Flow {
     Aborted,
 }
 
+vibevalley_kit::mirror_enum!(
+    fn flow_stop_reason(Flow) -> Option<StopReason> {
+        Aborted
+    }
+    extra {
+        Flow::Finished => None,
+        Flow::Continue | Flow::EndTurn => Some(StopReason::Completed),
+    }
+);
+
 fn run_steps<'a>(
     core: &'a SessionCore,
     cancel: &'a CancellationToken,
@@ -427,10 +437,8 @@ impl Driver for ScriptedDriver {
                     }
                 };
                 let mut answer = answers_rx.lock().await;
-                let reason = match run_steps(&core, &cancel, &mut answer, &steps, &prompt).await {
-                    Flow::Finished => return,
-                    Flow::Aborted => StopReason::Aborted,
-                    Flow::Continue | Flow::EndTurn => StopReason::Completed,
+                let Some(reason) = flow_stop_reason(run_steps(&core, &cancel, &mut answer, &steps, &prompt).await) else {
+                    return;
                 };
                 drop(answer);
                 core.emit_root(EventKind::TurnFinished {

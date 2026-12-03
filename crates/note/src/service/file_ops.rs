@@ -15,8 +15,8 @@ use crate::{parse_manifest, validate_deletable_path, validate_note_path};
 
 impl NoteManager {
     pub async fn list_files_async(&self, req: &NoteFileListRequest) -> Result<NoteFileListResult, ApiError> {
-        self.flush_pending_writes_async(&req.id).await;
-        let row = self.row_async(&req.id).await?;
+        self.flush_pending_writes(&req.id).await;
+        let row = self.row(&req.id).await?;
         let files = self.storage.list_files_async(&row.id, req.prefix.as_deref()).await?;
         Ok(NoteFileListResult {
             note_id: row.id,
@@ -27,9 +27,9 @@ impl NoteManager {
 
     pub async fn get_file_async(&self, req: &NoteFileGetRequest) -> Result<NoteFileContent, ApiError> {
         if req.version.is_none() {
-            self.flush_pending_writes_async(&req.id).await;
+            self.flush_pending_writes(&req.id).await;
         }
-        let row = self.row_async(&req.id).await?;
+        let row = self.row(&req.id).await?;
         let storage_id = match req.version {
             Some(ver) => {
                 let v = self.host.get_version_async(&row.id, ver).await?.ok_or_else(|| {
@@ -80,7 +80,7 @@ impl NoteManager {
         {
             let (rx, is_new, hit_cap) = self.write_batcher.enqueue(key.clone(), maker.clone(), effective_meta, normalized_items);
             if hit_cap {
-                this.flush_batch_bucket_async(&key).await;
+                this.flush_batch_bucket(&key).await;
             } else if is_new {
                 this.spawn_batch_flush_timer(key, window);
             }
@@ -89,7 +89,7 @@ impl NoteManager {
                 .unwrap_or_else(|_| Err(ApiError::new(BizCode::ServiceUnavailable, "note batch cancelled")));
         }
 
-        self.flush_batch_bucket_async(&key).await;
+        self.flush_batch_bucket(&key).await;
         let normalized_req = NoteFileWriteRequest {
             id: req.id.clone(),
             files: normalized_items,
@@ -97,15 +97,10 @@ impl NoteManager {
             summary: effective_meta.summary.clone(),
             announce: req.announce,
         };
-        self.execute_write_files_now_async(maker, &normalized_req, &effective_meta).await
+        self.execute_write_files_now(maker, &normalized_req, &effective_meta).await
     }
 
-    pub(super) async fn execute_write_files_now_async(
-        &self,
-        maker: &Maker,
-        req: &NoteFileWriteRequest,
-        meta: &CommitMeta,
-    ) -> Result<NoteFileWriteResult, ApiError> {
+    pub(super) async fn execute_write_files_now(&self, maker: &Maker, req: &NoteFileWriteRequest, meta: &CommitMeta) -> Result<NoteFileWriteResult, ApiError> {
         if req.files.is_empty() {
             return Err(refused("No files supplied"));
         }
@@ -121,7 +116,7 @@ impl NoteManager {
         let outcome = self
             .commit_note_tx_inner(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
-                let human_touched = self.human_touched_paths_async(&ctx.row.id).await?;
+                let human_touched = self.human_touched_paths(&ctx.row.id).await?;
                 let is_agent = !is_user_actor(&maker.by) && !req.origin.as_deref().is_some_and(is_user_actor);
                 let mut direct_items = Vec::new();
                 let mut diverted_suggestions = Vec::new();
@@ -188,7 +183,7 @@ impl NoteManager {
                 for item in &mut direct_items {
                     if item.path == "structure/base.json" && item.encoding != Some(NoteFileEncoding::Base64) {
                         let settled = self
-                            .settle_acceptance_file_async(maker, &ctx.row.id, ty, &ctx.disk_files, Some(item.content.as_bytes()))
+                            .settle_acceptance_file(maker, &ctx.row.id, ty, &ctx.disk_files, Some(item.content.as_bytes()))
                             .await?;
                         if let Some(settled) = settled {
                             item.content = settled;
@@ -253,9 +248,9 @@ impl NoteManager {
             .commit_note_tx(&req.id, |ctx| async move {
                 let ty = ctx.row.note_type;
                 if path == "structure/base.json" {
-                    self.settle_acceptance_file_async(maker, &ctx.row.id, ty, &ctx.disk_files, None).await?;
+                    self.settle_acceptance_file(maker, &ctx.row.id, ty, &ctx.disk_files, None).await?;
                 }
-                self.storage.delete_file_async(&ctx.row.id, ty, &ctx.row.title, &path).await?;
+                self.storage.delete_file(&ctx.row.id, ty, &ctx.row.title, &path).await?;
                 let _ = ctx.doc.entry_delete(&path);
 
                 let mut effective_meta = meta.clone();

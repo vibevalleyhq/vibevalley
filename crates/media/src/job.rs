@@ -331,7 +331,7 @@ impl Media {
         self.held.put(id.to_string(), held);
     }
 
-    pub async fn image_async(&self, request: MediaImageRequest, source: MediaSource) -> Result<MediaImageJob, ApiError> {
+    pub async fn image(&self, request: MediaImageRequest, source: MediaSource) -> Result<MediaImageJob, ApiError> {
         Moss::validate_image_request(&request).map_err(|_| refused("invalid"))?;
         if let MediaSource::Orchestrator { agent, channel } = &source
             && (agent.is_empty() || channel.is_empty())
@@ -390,7 +390,7 @@ impl Media {
             .ok_or_else(|| refused(r.ask.words().account_changed))
     }
 
-    pub async fn speech_async(&self, request: MediaSpeechRequest, source: MediaSource) -> Result<MediaSpeechJob, ApiError> {
+    pub async fn speech(&self, request: MediaSpeechRequest, source: MediaSource) -> Result<MediaSpeechJob, ApiError> {
         self.open_for_work()?;
         let streaming = request.streaming == Some(true);
         if streaming && (!matches!(source, MediaSource::User {}) || request.asynchronous == Some(true) || request.format != MediaAudioFormat::Pcm) {
@@ -1221,28 +1221,28 @@ impl Media {
             Caller::User | Caller::Session => MediaSource::User {},
             _ => return Err(refused("userRequired")),
         };
-        self.image_async(request, source).await
+        self.image(request, source).await
     }
 
     pub async fn create_speech_for_caller_async(&self, caller: Caller, request: MediaSpeechRequest) -> Result<MediaSpeechJob, ApiError> {
         if caller != Caller::User {
             return Err(refused("userRequired"));
         }
-        self.speech_async(request, MediaSource::User {}).await
+        self.speech(request, MediaSource::User {}).await
     }
 
     pub async fn create_speakers_for_caller_async(&self, caller: Caller, request: MediaSpeakersRequest) -> Result<MediaAudioJob, ApiError> {
         if caller != Caller::User {
             return Err(refused("userRequired"));
         }
-        self.speakers_async(request, MediaSource::User {}).await
+        self.speakers(request, MediaSource::User {}).await
     }
 
     pub async fn create_voice_design_for_caller_async(&self, caller: Caller, request: MediaVoiceDesignRequest) -> Result<MediaAudioJob, ApiError> {
         if caller != Caller::User {
             return Err(refused("userRequired"));
         }
-        self.voice_design_async(request, MediaSource::User {}).await
+        self.voice_design(request, MediaSource::User {}).await
     }
 
     pub async fn start_understanding_for_caller_with_agent_async(

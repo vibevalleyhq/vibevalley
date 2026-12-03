@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tokio::sync::Mutex as AsyncMutex;
 use vibevalley_i18n::t;
-use vibevalley_kit::storage::{CasError, StageError, StageLimits, StagingArea, verify_file_cas_async};
+use vibevalley_kit::storage::{CasError, StageError, StageLimits, StagingArea, verify_file_cas};
 use vibevalley_kit::sync::Mutex as SyncMutex;
 use vibevalley_protocol::{ApiError, AttachmentFile, BizCode, MediaInput, MediaInputKind, MediaInputPhase, MediaInputRequest, Preview};
 
@@ -84,7 +84,7 @@ fn stage_upload_blocking(directory: &Path, r: &MediaInput, source: Box<dyn Read 
 }
 
 async fn verify_content(path: &Path, expected_size: u64, expected_hash: &str) -> Result<(), ApiError> {
-    verify_file_cas_async(path, expected_size, expected_hash).await.map_err(|err| match err {
+    verify_file_cas(path, expected_size, expected_hash).await.map_err(|err| match err {
         CasError::HashMismatch { .. } | CasError::SizeMismatch { .. } => refused("inputChanged"),
         CasError::Io(e) => storage(e),
     })
@@ -298,7 +298,7 @@ impl MediaInputStorage {
         )
         .await?;
         if r.kind == MediaInputKind::Audio {
-            validate::audio_async(&path, &r.mime).await?;
+            validate::audio(&path, &r.mime).await?;
         }
         {
             let _inner = self.inner.lock().await;

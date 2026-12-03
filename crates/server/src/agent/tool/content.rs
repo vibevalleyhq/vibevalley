@@ -56,7 +56,7 @@ pub(super) async fn resource_read(f: &ToolRegistry, who: &Who, a: ResourceReadAr
         Who::Orchestrator(_) => None,
     };
     f.resource
-        .read_async(
+        .read(
             reader.as_ref(),
             &McpResourceReadArgs {
                 uri: a.uri,
@@ -87,7 +87,7 @@ pub(super) async fn image_for_who(f: &ToolRegistry, who: &Who, req: MediaImageRe
                 agent: here.agent.clone(),
                 channel: here.channel.clone(),
             };
-            json_string(&f.note.media.image_async(req, source).await.tool_msg()?)
+            json_string(&f.note.media.image(req, source).await.tool_msg()?)
         }
         Who::Helper(_) => json_string(&f.note.media.create_image_for_caller_async(Caller::Session, req).await.tool_msg()?),
     }
@@ -97,12 +97,12 @@ pub(super) async fn understand(f: &ToolRegistry, who: &Who, a: LooseIdArgs) -> R
     let MediaSource::Orchestrator { agent, channel } = mandate(who)? else {
         return Err(vibevalley_i18n::t("server.media.userRequired", &[]));
     };
-    json_string(&f.note.media.start_understanding_async(&a.id, &agent, &channel).await.tool_msg()?)
+    json_string(&f.note.media.start_understanding(&a.id, &agent, &channel).await.tool_msg()?)
 }
 
-json_op!(speech(f, who, req: MediaSpeechRequest) => f.note.media.speech_async(req, mandate(who)?));
-json_op!(dialogue(f, who, req: MediaSpeakersRequest) => f.note.media.speakers_async(req, mandate(who)?));
-json_op!(voice_design(f, who, req: MediaVoiceDesignRequest) => f.note.media.voice_design_async(req, mandate(who)?));
+json_op!(speech(f, who, req: MediaSpeechRequest) => f.note.media.speech(req, mandate(who)?));
+json_op!(dialogue(f, who, req: MediaSpeakersRequest) => f.note.media.speakers(req, mandate(who)?));
+json_op!(voice_design(f, who, req: MediaVoiceDesignRequest) => f.note.media.voice_design(req, mandate(who)?));
 json_op!(job_get(f, _who, a: LooseIdArgs) => f.note.media.get_async(&a.id));
 json_op!(job_list(f, _who, _a: EmptyArgs) => f.note.media.list_async());
 json_op!(job_cancel(f, _who, a: LooseIdArgs) => f.note.media.cancel_async(&a.id));

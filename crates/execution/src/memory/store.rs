@@ -18,6 +18,16 @@ use super::rules as m;
 use crate::profile::Profile;
 use crate::store_types::NewMemory;
 
+vibevalley_kit::mirror_enum!(
+    fn static_memory_caller(Caller) -> Option<By> {
+        Orchestrator
+    }
+    extra {
+        Caller::User | Caller::Remote => Some(By::User),
+        Caller::Session => None,
+    }
+);
+
 pub type MemoryBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type ForgetSelector = Arc<dyn Fn(&[MemoryItem]) -> Vec<String> + Send + Sync>;
 
@@ -301,20 +311,20 @@ impl Memory {
     }
 
     /// Lists all rows for `agent` including entries superseded via `replaced_by`.
-    pub async fn list_all_async(&self, agent: &str) -> Result<Vec<m::Memory>, ApiError> {
+    pub async fn list_all(&self, agent: &str) -> Result<Vec<m::Memory>, ApiError> {
         let rows = self.host.memory_list_all(agent).await.map_err(db_failed)?;
         Ok(rows.into_iter().map(to_rules).collect())
     }
 
     /// Lists active farm-wide `profile` memories ordered by descending `importance`.
-    pub async fn list_farm_profiles_async(&self) -> Result<Vec<m::Memory>, ApiError> {
+    pub async fn list_farm_profiles(&self) -> Result<Vec<m::Memory>, ApiError> {
         let rows = self.host.memory_list_farm_profiles().await.map_err(db_failed)?;
         Ok(rows.into_iter().map(to_rules).collect())
     }
 
     /// The memories with the ones that would go next marked fading.
     #[doc(hidden)]
-    pub async fn listed_async(&self, agent: &str) -> Vec<m::Memory> {
+    pub async fn listed(&self, agent: &str) -> Vec<m::Memory> {
         let all = self.list_async(agent).await.unwrap_or_default();
         let fading: HashSet<String> = m::next_forgotten(&all, FADING_SOON).into_iter().collect();
         all.into_iter()
@@ -368,7 +378,7 @@ impl Memory {
         .await
     }
 
-    pub async fn write_profile_async(&self, title: Option<&str>, text: &str, importance: i64, by: By) -> Result<MemoryItem, ApiError> {
+    pub async fn write_profile(&self, title: Option<&str>, text: &str, importance: i64, by: By) -> Result<MemoryItem, ApiError> {
         let agent = match &by {
             By::User => String::new(),
             By::Orchestrator => vibevalley_protocol::DEFAULT_ORCHESTRATOR.to_string(),
@@ -387,7 +397,7 @@ impl Memory {
         .await
     }
 
-    pub async fn record_episode_async(
+    pub async fn record_episode(
         &self,
         agent: &str,
         title: Option<&str>,
@@ -444,13 +454,13 @@ impl Memory {
         }))
     }
 
-    pub async fn record_compaction_episode_async(&self, agent: &str, session_or_run: &str, level: &str, summary: &str, repo: Option<&str>) {
+    pub async fn record_compaction_episode(&self, agent: &str, session_or_run: &str, level: &str, summary: &str, repo: Option<&str>) {
         if summary.trim().is_empty() {
             return;
         }
         let title = format!("对话压缩（{level}）");
         if let Err(error) = self
-            .record_episode_async(agent, Some(&title), summary, repo, Some(session_or_run), ActorKind::System)
+            .record_episode(agent, Some(&title), summary, repo, Some(session_or_run), ActorKind::System)
             .await
         {
             tracing::warn!(agent = %agent, session_or_run = %session_or_run, error = %error.message, "could not record compaction episode");
@@ -507,11 +517,11 @@ impl Memory {
 
     /// What a run on `agent` recalls (`recallable`) plus farm-wide `profile` memories
     /// ordered by `importance`; with `peek` nothing is counted and a cue with no repo recalls nothing.
-    pub async fn recall_async(&self, agent: &str, session: Option<&str>, repo: &str, text: &str, peek: bool) -> Vec<(String, String)> {
+    pub async fn recall(&self, agent: &str, session: Option<&str>, repo: &str, text: &str, peek: bool) -> Vec<(String, String)> {
         if peek && repo.is_empty() {
             return vec![];
         }
-        let (profiles_res, notes_res) = tokio::join!(self.list_farm_profiles_async(), async {
+        let (profiles_res, notes_res) = tokio::join!(self.list_farm_profiles(), async {
             if agent.is_empty() { Ok(Vec::new()) } else { self.list_async(agent).await }
         });
         let profiles = profiles_res.unwrap_or_default();
@@ -548,8 +558,8 @@ impl Memory {
     }
 
     /// The lines a run is told; "" when none.
-    pub async fn recalled_text_async(&self, agent: &str, session: Option<&str>, repo: &str, text: &str) -> String {
-        self.recall_async(agent, session, repo, text, false)
+    pub async fn recalled_text(&self, agent: &str, session: Option<&str>, repo: &str, text: &str) -> String {
+        self.recall(agent, session, repo, text, false)
             .await
             .into_iter()
             .map(|(_, l)| l)
@@ -601,7 +611,7 @@ impl Memory {
         } else {
             let mut combined = self.list_async(agent).await.unwrap_or_default();
             let mut seen: HashSet<String> = combined.iter().map(|m| m.id.clone()).collect();
-            for p in self.list_farm_profiles_async().await.unwrap_or_default() {
+            for p in self.list_farm_profiles().await.unwrap_or_default() {
                 if seen.insert(p.id.clone()) {
                     combined.push(p);
                 }
@@ -679,14 +689,14 @@ impl Memory {
 
     pub async fn list(&self, agent: &str) -> MemoryList {
         MemoryList {
-            memories: self.listed_async(agent).await.into_iter().map(to_wire).collect(),
+            memories: self.listed(agent).await.into_iter().map(to_wire).collect(),
             sources: self.sources(),
         }
     }
 
     pub async fn recall_preview(&self, input: MemoryRecallInput) -> RecallPreview {
         let lines: Vec<String> = self
-            .recall_async(
+            .recall(
                 &input.agent,
                 None,
                 input.repo.as_deref().unwrap_or(""),
@@ -706,11 +716,7 @@ impl Memory {
     }
 
     pub async fn create_endpoint_async(&self, caller: Caller, client_id: Option<&str>, input: MemoryCreateInput) -> Result<MemoryItem, ApiError> {
-        let by = match caller {
-            Caller::Session => By::Session(client_id.unwrap_or_default().to_string()),
-            Caller::Orchestrator => By::Orchestrator,
-            Caller::User | Caller::Remote => By::User,
-        };
+        let by = static_memory_caller(caller).unwrap_or_else(|| By::Session(client_id.unwrap_or_default().to_string()));
         let entry = WriteMemory {
             agent: input.agent.clone(),
             kind: input.kind.unwrap_or(MemoryKind::Note),

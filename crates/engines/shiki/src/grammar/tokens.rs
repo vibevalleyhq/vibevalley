@@ -1,4 +1,4 @@
-use crate::encoded_attrs::{EncodedTokenAttributes, FontStyle, OptionalStandardTokenType, contains_rtl};
+use crate::encoded_attrs::{EncodedTokenAttributes, FontStyle, contains_rtl};
 
 use super::attributes::{BalancedBracketSelectors, TokenTypeMatcher};
 use super::types::{AttributedScopeStack, StateStack};
@@ -100,7 +100,7 @@ impl<'a> TokenHandler<'a> {
                 let scope_names = scopes.map(AttributedScopeStack::scope_names).unwrap_or_default();
                 for override_rule in self.token_type_overrides {
                     if override_rule.matcher.matches_scopes(&scope_names) {
-                        metadata = metadata.set(0, override_rule.token_type.into(), None, FontStyle::NOT_SET, 0, 0);
+                        metadata = metadata.set(0, Some(override_rule.token_type), None, FontStyle::NOT_SET, 0, 0);
                     }
                 }
                 if let Some(bb) = self.balanced_brackets {
@@ -109,7 +109,7 @@ impl<'a> TokenHandler<'a> {
             }
 
             if contains_brackets {
-                metadata = metadata.set(0, OptionalStandardTokenType::NotSet, Some(true), FontStyle::NOT_SET, 0, 0);
+                metadata = metadata.set(0, None, Some(true), FontStyle::NOT_SET, 0, 0);
             }
 
             let raw_meta = metadata.to_raw();

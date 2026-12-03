@@ -15,7 +15,7 @@ use vibevalley_protocol::{
 
 use super::collab_ops::commit_meta_for_maker;
 use super::{Maker, NOTE_USER_ORIGIN, NoteManager, new_id, refused};
-use crate::storage::{read_preset_asset_async, validate_image_bytes};
+use crate::storage::{read_preset_asset, validate_image_bytes};
 use crate::{ASSET_FILE_MAX_BYTES, NotePathZone, validate_note_path};
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -121,11 +121,11 @@ fn resolve_target_asset_path(target_path: Option<&str>, slug: &str, bytes: &[u8]
     Ok(stem_with_ext)
 }
 
-async fn load_source_async(mgr: &NoteManager, source: &AssetImportSource) -> Result<LoadedSource, ApiError> {
+async fn load_source(mgr: &NoteManager, source: &AssetImportSource) -> Result<LoadedSource, ApiError> {
     match source {
         AssetImportSource::Path(raw) => {
             if raw.starts_with("preset:") {
-                let (bytes, _mime, _ext) = read_preset_asset_async(raw).await?;
+                let (bytes, _mime, _ext) = read_preset_asset(raw).await?;
                 let slug = raw.trim_start_matches("preset:");
                 return Ok(LoadedSource {
                     bytes,
@@ -224,10 +224,10 @@ async fn load_source_async(mgr: &NoteManager, source: &AssetImportSource) -> Res
     }
 }
 
-pub(super) async fn import_asset_async(mgr: &NoteManager, req: &NoteAssetImportRequest) -> Result<NoteAssetImportResult, ApiError> {
-    let _row = mgr.row_async(&req.id).await?;
+pub(super) async fn import_asset(mgr: &NoteManager, req: &NoteAssetImportRequest) -> Result<NoteAssetImportResult, ApiError> {
+    let _row = mgr.row(&req.id).await?;
     let source = AssetImportSource::from_request(req)?;
-    let loaded = load_source_async(mgr, &source).await?;
+    let loaded = load_source(mgr, &source).await?;
 
     if loaded.bytes.len() > ASSET_FILE_MAX_BYTES {
         return Err(refused(format!("asset exceeds {ASSET_FILE_MAX_BYTES} byte limit")));

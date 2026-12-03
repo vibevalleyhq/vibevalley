@@ -158,7 +158,7 @@ impl NoteManager {
         F: FnOnce(NoteTxContext) -> Fut,
         Fut: Future<Output = Result<NoteTxAction<C, S>, ApiError>>,
     {
-        self.flush_pending_writes_async(note_id).await;
+        self.flush_pending_writes(note_id).await;
         self.commit_note_tx_inner(note_id, mutate).await
     }
 
@@ -170,7 +170,7 @@ impl NoteManager {
     {
         let result = {
             let _guard = self.note_lock(note_id).await;
-            let row = self.row_async(note_id).await?;
+            let row = self.row(note_id).await?;
             let disk_files = self.storage.read_all_raw_async(&row.id, None).await?;
             let (doc, bootstrapped) = self.load_or_bootstrap_doc(&row, &disk_files).await?;
             let at = self.host.now();
