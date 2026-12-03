@@ -4,16 +4,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use sea_orm::sea_query::{Alias, Expr, Func, Query};
-use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait, EntityTrait, ExprTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect,
-    Update,
-};
+use vibevalley_kit::db::{IntoExec, RawQuery, SqlVal, query_all, query_optional, table};
 use vibevalley_protocol::{Attachment, MediaInput, MediaInputPhase, MediaInputRequest};
 
+use super::sql::ReborrowExec;
 use super::with_write_tx;
 use crate::db::column::DbJson;
-use crate::db::entity::{attachment, channel_message, issue, media_input, media_input_pin, media_library_item};
+use crate::db::entity::{attachment, media_input, media_input_pin, media_library_item};
 use crate::db::enums::DbMediaInputPhase;
 use crate::db::{Database, DbError, DbResult, Tx};
 
@@ -23,13 +20,7 @@ pub struct MediaInputQuota {
     pub entries: i64,
 }
 
-#[derive(FromQueryResult)]
-struct QuotaRow {
-    bytes: i64,
-    entries: i64,
-}
-
-fn attachment_from_model(row: attachment::Model) -> Attachment {
+fn attachment_from_row(row: attachment::Row) -> Attachment {
     Attachment {
         id: row.id,
         name: row.name,
@@ -40,7 +31,7 @@ fn attachment_from_model(row: attachment::Model) -> Attachment {
     }
 }
 
-fn media_input_from_model(row: media_input::Model, can_delete: bool) -> MediaInput {
+fn media_input_from_row(row: media_input::Row, can_delete: bool) -> MediaInput {
     let meta = row.metadata.into_inner();
     MediaInput {
         id: row.id,
@@ -56,85 +47,79 @@ fn media_input_from_model(row: media_input::Model, can_delete: bool) -> MediaInp
     }
 }
 
-async fn find_media_input_impl<C: ConnectionTrait>(conn: &C, id: &str) -> DbResult<Option<MediaInput>> {
-    let Some(row) = media_input::Entity::find_by_id(id.to_owned()).one(conn).await? else {
+async fn find_media_input_impl(mut db: impl ReborrowExec, id: &str) -> DbResult<Option<MediaInput>> {
+    let Some(row) = table(media_input::TABLE).where_eq(media_input::cols::id, id).first(db.as_exec()).await? else {
         return Ok(None);
     };
-    let free = media_input_pin::Entity::find()
-        .filter(media_input_pin::Column::InputId.eq(id))
-        .one(conn)
-        .await?
-        .is_none();
-    Ok(Some(media_input_from_model(row, free)))
+    let free = !table(media_input_pin::TABLE)
+        .where_eq(media_input_pin::cols::input_id, id)
+        .exists(db.as_exec())
+        .await?;
+    Ok(Some(media_input_from_row(row, free)))
 }
 
-async fn list_media_inputs_impl<C: ConnectionTrait>(conn: &C) -> DbResult<Vec<MediaInput>> {
-    let rows = media_input::Entity::find()
-        .order_by_desc(media_input::Column::CreatedAt)
-        .order_by_asc(media_input::Column::Id)
-        .all(conn)
+async fn list_media_inputs_impl(mut db: impl ReborrowExec) -> DbResult<Vec<MediaInput>> {
+    let rows = table(media_input::TABLE)
+        .order_desc(media_input::cols::created_at)
+        .order_asc(media_input::cols::id)
+        .get(db.as_exec())
         .await?;
-    let pins: Vec<String> = media_input_pin::Entity::find()
-        .select_only()
-        .column(media_input_pin::Column::InputId)
+    let pins: Vec<String> = table(media_input_pin::TABLE)
         .distinct()
-        .into_tuple()
-        .all(conn)
+        .pluck(media_input_pin::cols::input_id, db.as_exec())
         .await?;
     let pinned: HashSet<String> = pins.into_iter().collect();
     Ok(rows
         .into_iter()
         .map(|row| {
             let free = !pinned.contains(&row.id);
-            media_input_from_model(row, free)
+            media_input_from_row(row, free)
         })
         .collect())
 }
 
-async fn media_input_quota_impl<C: ConnectionTrait>(conn: &C) -> DbResult<MediaInputQuota> {
-    let stmt = Query::select()
-        .expr_as(
-            Expr::expr(Func::coalesce([Expr::col(media_input::Column::Size).sum(), Expr::val(0i64)])).cast_as(Alias::new("BIGINT")),
-            "bytes",
-        )
-        .expr_as(Expr::col(media_input::Column::Id).count(), "entries")
-        .from(media_input::Entity)
-        .to_owned();
-    let quota = QuotaRow::find_by_statement(conn.get_database_backend().build(&stmt))
-        .one(conn)
-        .await?
-        .unwrap_or(QuotaRow { bytes: 0, entries: 0 });
+async fn media_input_quota_impl<'a>(db: impl IntoExec<'a>) -> DbResult<MediaInputQuota> {
+    let Some(row) = query_optional(
+        db,
+        "SELECT CAST(COALESCE(SUM(\"size\"), 0) AS BIGINT) AS bytes, COUNT(\"id\") AS entries FROM \"media_input\"",
+        &[],
+    )
+    .await?
+    else {
+        return Ok(MediaInputQuota::default());
+    };
     Ok(MediaInputQuota {
-        bytes: quota.bytes,
-        entries: quota.entries,
+        bytes: row.get_index::<i64>(0)?,
+        entries: row.get_index::<i64>(1)?,
     })
 }
 
-async fn create_media_input_impl<C: ConnectionTrait>(conn: &C, id: &str, req: &MediaInputRequest, created_at: i64, expires_at: i64) -> DbResult<MediaInput> {
-    media_input::ActiveModel {
-        id: Set(id.to_owned()),
-        metadata: Set(DbJson(req.clone())),
-        size: Set(req.size),
-        phase: Set(DbMediaInputPhase::Reserved),
-        hash: Set(None),
-        created_at: Set(created_at),
-        expires_at: Set(expires_at),
-    }
-    .insert(conn)
-    .await?;
-    find_media_input_impl(conn, id)
+async fn create_media_input_impl(mut db: impl ReborrowExec, id: &str, req: &MediaInputRequest, created_at: i64, expires_at: i64) -> DbResult<MediaInput> {
+    table(media_input::TABLE)
+        .insert(|s| {
+            s.set(media_input::cols::id, id)
+                .set(media_input::cols::metadata, DbJson(req.clone()))
+                .set(media_input::cols::size, req.size)
+                .set(media_input::cols::phase, DbMediaInputPhase::Reserved)
+                .set(media_input::cols::hash, Option::<String>::None)
+                .set(media_input::cols::created_at, created_at)
+                .set(media_input::cols::expires_at, expires_at)
+        })
+        .exec(db.as_exec())
+        .await?;
+    find_media_input_impl(db, id)
         .await?
         .ok_or_else(|| DbError::not_found(format!("media_input {id} missing after insert")))
 }
 
-async fn pin_media_input_impl<C: ConnectionTrait>(conn: &C, input_id: &str, holder: &str) -> DbResult<()> {
-    let model = media_input_pin::ActiveModel {
-        input_id: Set(input_id.to_owned()),
-        holder: Set(holder.to_owned()),
-    };
-    media_input_pin::Entity::insert(model)
-        .on_conflict_do_nothing_on([media_input_pin::Column::InputId, media_input_pin::Column::Holder])
-        .exec(conn)
+async fn pin_media_input_impl<'a>(db: impl IntoExec<'a>, input_id: &str, holder: &str) -> DbResult<()> {
+    table(media_input_pin::TABLE)
+        .upsert(
+            &[media_input_pin::cols::input_id.name(), media_input_pin::cols::holder.name()],
+            |s| s.set(media_input_pin::cols::input_id, input_id).set(media_input_pin::cols::holder, holder),
+            |spec| spec,
+        )
+        .exec(db)
         .await?;
     Ok(())
 }
@@ -150,25 +135,29 @@ impl StorageService {
     }
 
     pub async fn insert_attachment(&self, id: &str, name: &str, content_type: &str, size: i64, created_at: i64) -> DbResult<()> {
-        let model = attachment::ActiveModel {
-            id: Set(id.to_owned()),
-            name: Set(name.to_owned()),
-            content_type: Set(content_type.to_owned()),
-            size: Set(size),
-            created_at: Set(created_at),
-        };
-        attachment::Entity::insert(model)
-            .on_conflict_do_nothing_on([attachment::Column::Id])
-            .exec(self.db.write_conn())
+        table(attachment::TABLE)
+            .upsert(
+                &[attachment::cols::id.name()],
+                |s| {
+                    s.set(attachment::cols::id, id)
+                        .set(attachment::cols::name, name)
+                        .set(attachment::cols::content_type, content_type)
+                        .set(attachment::cols::size, size)
+                        .set(attachment::cols::created_at, created_at)
+                },
+                |spec| spec,
+            )
+            .exec(self.db.write_pool())
             .await?;
         Ok(())
     }
 
     pub async fn find_attachment(&self, id: &str) -> DbResult<Option<Attachment>> {
-        Ok(attachment::Entity::find_by_id(id.to_owned())
-            .one(self.db.read_conn())
+        Ok(table(attachment::TABLE)
+            .where_eq(attachment::cols::id, id)
+            .first(self.db.read_pool())
             .await?
-            .map(attachment_from_model))
+            .map(attachment_from_row))
     }
 
     /// Looks up all requested attachment ids in a single query, returning a map keyed by id.
@@ -176,31 +165,32 @@ impl StorageService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows = attachment::Entity::find()
-            .filter(attachment::Column::Id.is_in(ids.iter().cloned()))
-            .all(self.db.read_conn())
-            .await?;
-        Ok(rows.into_iter().map(|row| (row.id.clone(), attachment_from_model(row))).collect())
+        let rows = super::query_chunked(ids, |chunk| async move {
+            Ok(table(attachment::TABLE).where_in(attachment::cols::id, chunk).get(self.db.read_pool()).await?)
+        })
+        .await?;
+        Ok(rows.into_iter().map(|row| (row.id.clone(), attachment_from_row(row))).collect())
     }
 
     pub async fn find_media_input(&self, id: &str) -> DbResult<Option<MediaInput>> {
-        find_media_input_impl(self.db.read_conn(), id).await
+        find_media_input_impl(self.db.read_pool(), id).await
     }
 
     pub async fn find_media_input_write(&self, id: &str) -> DbResult<Option<MediaInput>> {
-        find_media_input_impl(self.db.write_conn(), id).await
+        find_media_input_impl(self.db.write_pool(), id).await
     }
 
     pub async fn find_media_input_in_tx(&self, tx: &Tx, id: &str) -> DbResult<Option<MediaInput>> {
-        find_media_input_impl(tx, id).await
+        let mut guard = tx.lock().await;
+        find_media_input_impl(&mut *guard, id).await
     }
 
     pub async fn list_media_inputs(&self) -> DbResult<Vec<MediaInput>> {
-        list_media_inputs_impl(self.db.read_conn()).await
+        list_media_inputs_impl(self.db.read_pool()).await
     }
 
     pub async fn list_media_inputs_write(&self) -> DbResult<Vec<MediaInput>> {
-        list_media_inputs_impl(self.db.write_conn()).await
+        list_media_inputs_impl(self.db.write_pool()).await
     }
 
     /// Atomically checks quota (`entries < max_entries && bytes + req.size <= max_bytes`)
@@ -216,178 +206,156 @@ impl StorageService {
         max_bytes: i64,
     ) -> DbResult<Option<MediaInput>> {
         with_write_tx(&self.db, async |tx| {
-            let quota = media_input_quota_impl(tx).await?;
+            let mut guard = tx.lock().await;
+            let quota = media_input_quota_impl(&mut *guard).await?;
             if quota.entries >= max_entries || quota.bytes + req.size > max_bytes {
                 return Ok(None);
             }
-            let created = create_media_input_impl(tx, id, req, created_at, expires_at).await?;
+            let created = create_media_input_impl(&mut *guard, id, req, created_at, expires_at).await?;
             Ok(Some(created))
         })
         .await
     }
 
     pub async fn set_media_input_phase(&self, id: &str, phase: MediaInputPhase) -> DbResult<()> {
-        Update::many(media_input::Entity)
-            .col_expr(media_input::Column::Phase, Expr::value(DbMediaInputPhase::from(phase)))
-            .filter(media_input::Column::Id.eq(id))
-            .exec(self.db.write_conn())
+        table(media_input::TABLE)
+            .where_eq(media_input::cols::id, id)
+            .update(|s| s.set(media_input::cols::phase, DbMediaInputPhase::from(phase)))
+            .exec(self.db.write_pool())
             .await?;
         Ok(())
     }
 
     pub async fn set_media_input_hash(&self, id: &str, hash: &str) -> DbResult<()> {
-        Update::many(media_input::Entity)
-            .col_expr(media_input::Column::Hash, Expr::value(Some(hash.to_owned())))
-            .filter(media_input::Column::Id.eq(id))
-            .exec(self.db.write_conn())
+        table(media_input::TABLE)
+            .where_eq(media_input::cols::id, id)
+            .update(|s| s.set(media_input::cols::hash, Some(hash)))
+            .exec(self.db.write_pool())
             .await?;
         Ok(())
     }
 
     pub async fn mark_media_input_ready(&self, id: &str, expires_at: i64) -> DbResult<()> {
-        Update::many(media_input::Entity)
-            .col_expr(media_input::Column::Phase, Expr::value(DbMediaInputPhase::Ready))
-            .col_expr(media_input::Column::ExpiresAt, Expr::value(expires_at))
-            .filter(media_input::Column::Id.eq(id))
-            .exec(self.db.write_conn())
+        table(media_input::TABLE)
+            .where_eq(media_input::cols::id, id)
+            .update(|s| {
+                s.set(media_input::cols::phase, DbMediaInputPhase::Ready)
+                    .set(media_input::cols::expires_at, expires_at)
+            })
+            .exec(self.db.write_pool())
             .await?;
         Ok(())
     }
 
     /// Marks any `uploading` inputs interrupted by a crash as `failed`.
     pub async fn fail_uploading_media_inputs(&self) -> DbResult<u64> {
-        let res = Update::many(media_input::Entity)
-            .col_expr(media_input::Column::Phase, Expr::value(DbMediaInputPhase::Failed))
-            .filter(media_input::Column::Phase.eq(DbMediaInputPhase::Uploading))
-            .exec(self.db.write_conn())
+        let affected = table(media_input::TABLE)
+            .where_eq(media_input::cols::phase, DbMediaInputPhase::Uploading)
+            .update(|s| s.set(media_input::cols::phase, DbMediaInputPhase::Failed))
+            .exec(self.db.write_pool())
             .await?;
-        Ok(res.rows_affected)
+        Ok(affected)
     }
 
     /// Transitions an unpinned media input to `deleting`; returns `false` if pinned or missing.
     pub async fn mark_media_input_deleting_if_unpinned(&self, id: &str) -> DbResult<bool> {
-        let pinned_subquery = Query::select()
-            .expr(Expr::val(1))
-            .from(media_input_pin::Entity)
-            .and_where(Expr::col((media_input_pin::Entity, media_input_pin::Column::InputId)).equals((media_input::Entity, media_input::Column::Id)))
-            .to_owned();
-        let res = Update::many(media_input::Entity)
-            .col_expr(media_input::Column::Phase, Expr::value(DbMediaInputPhase::Deleting))
-            .filter(media_input::Column::Id.eq(id))
-            .filter(Expr::exists(pinned_subquery).not())
-            .exec(self.db.write_conn())
-            .await?;
-        Ok(res.rows_affected > 0)
+        let pool = self.db.write_pool();
+        let mut q = RawQuery::new(pool.backend());
+        q.sql("UPDATE \"media_input\" SET \"phase\" = ")
+            .bind(SqlVal::Text(DbMediaInputPhase::Deleting.as_str().to_owned()))
+            .sql(" WHERE \"id\" = ")
+            .bind(SqlVal::Text(id.to_owned()))
+            .sql(" AND NOT EXISTS (SELECT 1 FROM \"media_input_pin\" WHERE \"media_input_pin\".\"input_id\" = \"media_input\".\"id\")");
+        let affected = q.exec(pool).await?;
+        Ok(affected > 0)
     }
 
     pub async fn delete_media_input(&self, id: &str) -> DbResult<()> {
-        media_input::Entity::delete_by_id(id.to_owned()).exec(self.db.write_conn()).await?;
+        table(media_input::TABLE)
+            .where_eq(media_input::cols::id, id)
+            .delete(self.db.write_pool())
+            .await?;
         Ok(())
     }
 
     /// Returns ids of unpinned media inputs that are expired or in `deleting` phase.
     pub async fn list_sweepable_media_input_ids(&self, now_ms: i64) -> DbResult<Vec<String>> {
-        let pinned_subquery = Query::select()
-            .expr(Expr::val(1))
-            .from(media_input_pin::Entity)
-            .and_where(Expr::col((media_input_pin::Entity, media_input_pin::Column::InputId)).equals((media_input::Entity, media_input::Column::Id)))
-            .to_owned();
-        let ids: Vec<String> = media_input::Entity::find()
-            .select_only()
-            .column(media_input::Column::Id)
-            .filter(
-                Condition::any()
-                    .add(media_input::Column::ExpiresAt.lte(now_ms))
-                    .add(media_input::Column::Phase.eq(DbMediaInputPhase::Deleting)),
-            )
-            .filter(Expr::exists(pinned_subquery).not())
-            .into_tuple()
-            .all(self.db.write_conn())
-            .await?;
-        Ok(ids)
+        let pool = self.db.write_pool();
+        let mut q = RawQuery::new(pool.backend());
+        q.sql("SELECT \"id\" FROM \"media_input\" WHERE (\"expires_at\" <= ")
+            .bind(SqlVal::Int(now_ms))
+            .sql(" OR \"phase\" = ")
+            .bind(SqlVal::Text(DbMediaInputPhase::Deleting.as_str().to_owned()))
+            .sql(") AND NOT EXISTS (SELECT 1 FROM \"media_input_pin\" WHERE \"media_input_pin\".\"input_id\" = \"media_input\".\"id\")");
+        let rows = q.query_all(pool).await?;
+        rows.into_iter().map(|r| r.get_index::<String>(0).map_err(DbError::from)).collect()
     }
 
     pub async fn pin_media_input_in_tx(&self, tx: &Tx, input_id: &str, holder: &str) -> DbResult<()> {
-        pin_media_input_impl(tx, input_id, holder).await
+        let mut guard = tx.lock().await;
+        pin_media_input_impl(&mut *guard, input_id, holder).await
     }
 
     pub async fn release_media_input_pins(&self, holder: &str) -> DbResult<u64> {
-        let res = media_input_pin::Entity::delete_many()
-            .filter(media_input_pin::Column::Holder.eq(holder))
-            .exec(self.db.write_conn())
+        let affected = table(media_input_pin::TABLE)
+            .where_eq(media_input_pin::cols::holder, holder)
+            .delete(self.db.write_pool())
             .await?;
-        Ok(res.rows_affected)
+        Ok(affected)
     }
 
     /// Lists `(id, size, created_at)` for attachments created before `before_ms`, oldest first.
     pub async fn list_attachments_older_than(&self, before_ms: i64) -> DbResult<Vec<(String, i64, i64)>> {
-        let rows: Vec<(String, i64, i64)> = attachment::Entity::find()
-            .select_only()
-            .columns([attachment::Column::Id, attachment::Column::Size, attachment::Column::CreatedAt])
-            .filter(attachment::Column::CreatedAt.lt(before_ms))
-            .order_by_asc(attachment::Column::CreatedAt)
-            .order_by_asc(attachment::Column::Id)
-            .into_tuple()
-            .all(self.db.read_conn())
-            .await?;
-        Ok(rows)
+        let pool = self.db.read_pool();
+        let mut q = RawQuery::new(pool.backend());
+        q.sql("SELECT \"id\", \"size\", \"created_at\" FROM \"attachment\" WHERE \"created_at\" < ")
+            .bind(SqlVal::Int(before_ms))
+            .sql(" ORDER BY \"created_at\" ASC, \"id\" ASC");
+        let rows = q.query_all(pool).await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            out.push((row.get_index::<String>(0)?, row.get_index::<i64>(1)?, row.get_index::<i64>(2)?));
+        }
+        Ok(out)
     }
 
     /// Lists every `attachment.id` currently tracked in the database.
     pub async fn list_all_attachment_ids(&self) -> DbResult<HashSet<String>> {
-        let ids: Vec<String> = attachment::Entity::find()
-            .select_only()
-            .column(attachment::Column::Id)
-            .into_tuple()
-            .all(self.db.read_conn())
-            .await?;
+        let ids: Vec<String> = table(attachment::TABLE).pluck(attachment::cols::id, self.db.read_pool()).await?;
         Ok(ids.into_iter().collect())
     }
 
     /// Computes the set of attachment IDs / hashes referenced across `media_input`,
     /// active `media_library_item`, `issue`, and non-deleted `channel_message` rows.
     pub async fn list_referenced_attachment_ids(&self) -> DbResult<HashSet<String>> {
-        let conn = self.db.read_conn();
+        let pool = self.db.read_pool();
         let mut referenced: HashSet<String> = HashSet::new();
 
-        let input_hashes: Vec<Option<String>> = media_input::Entity::find()
-            .select_only()
-            .column(media_input::Column::Hash)
-            .filter(media_input::Column::Hash.is_not_null())
-            .into_tuple()
-            .all(conn)
+        let input_hashes: Vec<Option<String>> = table(media_input::TABLE)
+            .where_not_null(media_input::cols::hash)
+            .pluck(media_input::cols::hash, pool)
             .await?;
         for hash in input_hashes.into_iter().flatten() {
             referenced.insert(hash);
         }
 
-        let library_ids: Vec<String> = media_library_item::Entity::find()
-            .select_only()
-            .column(media_library_item::Column::AttachmentId)
-            .filter(media_library_item::Column::RemovedAt.is_null())
-            .into_tuple()
-            .all(conn)
+        let library_ids: Vec<String> = table(media_library_item::TABLE)
+            .where_null(media_library_item::cols::removed_at)
+            .pluck(media_library_item::cols::attachment_id, pool)
             .await?;
         referenced.extend(library_ids);
 
-        let all_ids: Vec<String> = attachment::Entity::find()
-            .select_only()
-            .column(attachment::Column::Id)
-            .into_tuple()
-            .all(conn)
-            .await?;
+        let all_ids: Vec<String> = table(attachment::TABLE).pluck(attachment::cols::id, pool).await?;
         let mut unreferenced: Vec<String> = all_ids.into_iter().filter(|id| !referenced.contains(id)).collect();
         if unreferenced.is_empty() {
             return Ok(referenced);
         }
 
-        let issue_blobs: Vec<(String, Option<String>, Option<String>)> = issue::Entity::find()
-            .select_only()
-            .columns([issue::Column::Attachments, issue::Column::Answer, issue::Column::DeliveryEvidence])
-            .into_tuple()
-            .all(conn)
-            .await?;
-        for (attachments, answer, delivery_evidence) in issue_blobs {
+        let issue_rows = query_all(pool, "SELECT \"attachments\", \"answer\", \"delivery_evidence\" FROM \"issue\"", &[]).await?;
+        for row in issue_rows {
+            let attachments: String = row.get_index(0)?;
+            let answer: Option<String> = row.get_index(1)?;
+            let delivery_evidence: Option<String> = row.get_index(2)?;
             let fields = [
                 attachments.as_str(),
                 answer.as_deref().unwrap_or(""),
@@ -406,14 +374,10 @@ impl StorageService {
             }
         }
 
-        let msg_blobs: Vec<(Option<String>, String)> = channel_message::Entity::find()
-            .select_only()
-            .columns([channel_message::Column::Meta, channel_message::Column::Body])
-            .filter(channel_message::Column::DeletedAt.is_null())
-            .into_tuple()
-            .all(conn)
-            .await?;
-        for (meta, body) in msg_blobs {
+        let msg_rows = query_all(pool, "SELECT \"meta\", \"body\" FROM \"channel_message\" WHERE \"deleted_at\" IS NULL", &[]).await?;
+        for row in msg_rows {
+            let meta: Option<String> = row.get_index(0)?;
+            let body: String = row.get_index(1)?;
             let meta_str = meta.as_deref().unwrap_or("");
             unreferenced.retain(|id| {
                 if meta_str.contains(id.as_str()) || body.contains(id.as_str()) {
@@ -437,7 +401,8 @@ impl StorageService {
             return Ok(0);
         }
         with_write_tx(&self.db, async |tx| {
-            super::delete_by_ids_chunked::<attachment::Entity, _, _>(tx, attachment::Column::Id, ids).await
+            let mut guard = tx.lock().await;
+            super::delete_by_ids_chunked(&mut *guard, attachment::TABLE, attachment::cols::id, ids).await
         })
         .await
     }

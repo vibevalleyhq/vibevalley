@@ -3,19 +3,18 @@
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 
-use sea_orm::sea_query::{Alias, Expr, Func, OnConflict};
-use sea_orm::{ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder, QuerySelect};
 use vibevalley_core::{apply_session_telemetry, fold_session_telemetry};
 use vibevalley_kit::cache::LruCache;
+use vibevalley_kit::db::{IntoExec, RawQuery, SqlVal, TableQuery, query_all, table};
 use vibevalley_protocol::{SessionEvent, SessionTelemetry};
 
-use super::super::{MAX_SQL_BIND_PARAMS, batch_chunk_rows, with_write_tx};
+use super::super::sql::ReborrowExec;
+use super::super::{MAX_SQL_BIND_PARAMS, with_write_tx};
 use super::SessionService;
 use crate::db::DbResult;
 use crate::db::column::DbJson;
-use crate::db::entity::{session, session_event, session_run};
+use crate::db::entity::{session, session_event};
 
-const SESSION_EVENT_BATCH_ROWS: usize = batch_chunk_rows(5);
 const TELEMETRY_EVENT_TYPES: [&str; 3] = ["llm/usage", "llm/retry", "run/error"];
 const TELEMETRY_CACHE_CAP: NonZeroUsize = NonZeroUsize::new(512).expect("non-zero capacity");
 const TELEMETRY_SESSION_CHUNK: usize = MAX_SQL_BIND_PARAMS - TELEMETRY_EVENT_TYPES.len();
@@ -50,24 +49,19 @@ impl TelemetryCache {
     }
 }
 
-fn event_payload_query(session_id: &str, run_id: &str) -> sea_orm::Select<session_event::Entity> {
-    let mut query = session_event::Entity::find()
-        .select_only()
-        .column(session_event::Column::Payload)
-        .filter(session_event::Column::SessionId.eq(session_id));
-    if !run_id.is_empty() {
-        query = query.filter(session_event::Column::RunId.eq(run_id));
-    }
-    query
+fn event_payload_query(session_id: &str, run_id: &str) -> TableQuery<session_event::Row> {
+    table(session_event::TABLE)
+        .where_eq(session_event::cols::session_id, session_id)
+        .when(!run_id.is_empty(), |q| q.where_eq(session_event::cols::run_id, Some(run_id)))
 }
 
-async fn upsert_events_batch_impl<C: ConnectionTrait>(db: &C, writes: &[(String, Vec<SessionEvent>)]) -> DbResult<()> {
+async fn upsert_events_batch_impl<'a>(db: impl IntoExec<'a>, writes: &[(String, Vec<SessionEvent>)]) -> DbResult<()> {
     let total_events: usize = writes.iter().map(|(_, events)| events.len()).sum();
     if total_events == 0 {
         return Ok(());
     }
 
-    type SessionEventWriteRow<'a> = (&'a str, i64, Option<String>, String, DbJson<SessionEvent>);
+    type SessionEventWriteRow<'b> = (&'b str, i64, Option<String>, String, DbJson<SessionEvent>);
     let mut index_by_key: HashMap<(&str, i64), usize> = HashMap::with_capacity(total_events);
     let mut rows: Vec<SessionEventWriteRow<'_>> = Vec::with_capacity(total_events);
     for (session_id, events) in writes {
@@ -89,43 +83,31 @@ async fn upsert_events_batch_impl<C: ConnectionTrait>(db: &C, writes: &[(String,
         }
     }
 
-    let on_conflict = OnConflict::columns([session_event::Column::SessionId, session_event::Column::Seq])
-        .value(
-            session_event::Column::RunId,
-            Expr::expr(Func::coalesce([
-                Expr::col((Alias::new("excluded"), session_event::Column::RunId)),
-                Expr::col((session_event::Entity, session_event::Column::RunId)),
-            ])),
+    table(session_event::TABLE)
+        .insert_all_on_conflict(
+            &rows,
+            &[session_event::cols::session_id.name(), session_event::cols::seq.name()],
+            |s, (session_id, seq, run_id, event_type, payload)| {
+                s.set(session_event::cols::session_id, *session_id)
+                    .set(session_event::cols::seq, *seq)
+                    .set(session_event::cols::run_id, run_id.as_deref())
+                    .set(session_event::cols::event_type, Some(event_type.as_str()))
+                    .set(session_event::cols::payload, payload)
+            },
+            |spec| {
+                spec.set_raw(session_event::cols::run_id, "COALESCE(EXCLUDED.\"run_id\", \"session_event\".\"run_id\")")
+                    .update_cols(&[session_event::cols::event_type.name(), session_event::cols::payload.name()])
+            },
+            db,
         )
-        .update_columns([session_event::Column::EventType, session_event::Column::Payload])
-        .to_owned();
-
-    let mut iter = rows
-        .into_iter()
-        .map(|(session_id, seq, run_id, event_type, payload)| session_event::ActiveModel {
-            session_id: Set(session_id.to_owned()),
-            seq: Set(seq),
-            run_id: Set(run_id),
-            event_type: Set(Some(event_type)),
-            payload: Set(payload),
-        });
-    loop {
-        let chunk: Vec<session_event::ActiveModel> = iter.by_ref().take(SESSION_EVENT_BATCH_ROWS).collect();
-        if chunk.is_empty() {
-            break;
-        }
-        session_event::Entity::insert_many(chunk)
-            .on_conflict(on_conflict.clone())
-            .exec_without_returning(db)
-            .await?;
-    }
+        .await?;
     Ok(())
 }
 
-async fn delete_events_impl<C: ConnectionTrait>(db: &C, session_id: &str) -> DbResult<()> {
-    session_event::Entity::delete_many()
-        .filter(session_event::Column::SessionId.eq(session_id))
-        .exec(db)
+async fn delete_events_impl<'a>(db: impl IntoExec<'a>, session_id: &str) -> DbResult<()> {
+    table(session_event::TABLE)
+        .where_eq(session_event::cols::session_id, session_id)
+        .delete(db)
         .await?;
     Ok(())
 }
@@ -136,7 +118,11 @@ impl SessionService {
         if writes.iter().all(|(_, events)| events.is_empty()) {
             return Ok(());
         }
-        with_write_tx(&self.db, async |tx| upsert_events_batch_impl(tx, writes).await).await?;
+        with_write_tx(&self.db, async |tx| {
+            let mut guard = tx.lock().await;
+            upsert_events_batch_impl(&mut *guard, writes).await
+        })
+        .await?;
         self.telemetry_cache
             .lock()
             .invalidate_many(writes.iter().filter(|(_, events)| !events.is_empty()).map(|(id, _)| id.as_str()));
@@ -144,32 +130,25 @@ impl SessionService {
     }
 
     pub async fn delete_events(&self, session_id: &str) -> DbResult<()> {
-        delete_events_impl(self.db.write_conn(), session_id).await?;
+        delete_events_impl(self.db.write_pool(), session_id).await?;
         self.telemetry_cache.lock().invalidate(session_id);
         Ok(())
     }
 
     pub async fn max_event_seq(&self, session_id: &str) -> DbResult<i64> {
-        let row = session_event::Entity::find()
-            .select_only()
-            .expr_as(Func::coalesce([Expr::col(session_event::Column::Seq).max(), Expr::val(-1i64)]), "max_seq")
-            .filter(session_event::Column::SessionId.eq(session_id))
-            .into_tuple::<i64>()
-            .one(self.db.read_conn())
+        let max_seq = table(session_event::TABLE)
+            .where_eq(session_event::cols::session_id, session_id)
+            .max(session_event::cols::seq, self.db.read_pool())
             .await?;
-        Ok(row.unwrap_or(-1))
+        Ok(max_seq.unwrap_or(-1))
     }
 
     async fn list_events_desc(&self, session_id: &str, run_id: &str, before_seq: Option<i64>, limit: i64) -> DbResult<Vec<SessionEvent>> {
-        let mut query = event_payload_query(session_id, run_id);
-        if let Some(seq) = before_seq {
-            query = query.filter(session_event::Column::Seq.lt(seq));
-        }
-        let mut rows: Vec<SessionEvent> = query
-            .order_by_desc(session_event::Column::Seq)
-            .limit(u64::try_from(limit).unwrap_or(0))
-            .into_tuple::<DbJson<SessionEvent>>()
-            .all(self.db.read_conn())
+        let mut rows: Vec<SessionEvent> = event_payload_query(session_id, run_id)
+            .when_some(before_seq, |q, seq| q.where_lt(session_event::cols::seq, seq))
+            .order_desc(session_event::cols::seq)
+            .limit(usize::try_from(limit).unwrap_or(0))
+            .pluck(session_event::cols::payload, self.db.read_pool())
             .await?
             .into_iter()
             .map(DbJson::into_inner)
@@ -188,11 +167,10 @@ impl SessionService {
 
     pub async fn list_events_after(&self, session_id: &str, run_id: &str, after_seq: i64, limit: i64) -> DbResult<Vec<SessionEvent>> {
         Ok(event_payload_query(session_id, run_id)
-            .filter(session_event::Column::Seq.gt(after_seq))
-            .order_by_asc(session_event::Column::Seq)
-            .limit(u64::try_from(limit).unwrap_or(0))
-            .into_tuple::<DbJson<SessionEvent>>()
-            .all(self.db.read_conn())
+            .where_gt(session_event::cols::seq, after_seq)
+            .order_asc(session_event::cols::seq)
+            .limit(usize::try_from(limit).unwrap_or(0))
+            .pluck(session_event::cols::payload, self.db.read_pool())
             .await?
             .into_iter()
             .map(DbJson::into_inner)
@@ -213,14 +191,11 @@ impl SessionService {
             .observe(
                 "session.telemetry_for_session",
                 "SELECT payload FROM session_event WHERE session_id = ? AND event_type IN (...)",
-                session_event::Entity::find()
-                    .select_only()
-                    .column(session_event::Column::Payload)
-                    .filter(session_event::Column::SessionId.eq(session_id))
-                    .filter(session_event::Column::EventType.is_in(TELEMETRY_EVENT_TYPES))
-                    .order_by_asc(session_event::Column::Seq)
-                    .into_tuple::<DbJson<SessionEvent>>()
-                    .all(self.db.read_conn()),
+                table(session_event::TABLE)
+                    .where_eq(session_event::cols::session_id, session_id)
+                    .where_in(session_event::cols::event_type, TELEMETRY_EVENT_TYPES.into_iter().map(Some))
+                    .order_asc(session_event::cols::seq)
+                    .pluck(session_event::cols::payload, self.db.read_pool()),
             )
             .await?;
         let events: Vec<SessionEvent> = rows.into_iter().map(DbJson::into_inner).collect();
@@ -266,19 +241,22 @@ impl SessionService {
             return Ok(out);
         }
 
+        let pool = self.db.read_pool();
+        let backend = pool.backend();
+        let event_type_vals: Vec<SqlVal> = TELEMETRY_EVENT_TYPES.iter().map(|t| SqlVal::Text((*t).to_owned())).collect();
         let mut fetched: HashMap<String, SessionTelemetry> = HashMap::new();
         for chunk in missing.chunks(TELEMETRY_SESSION_CHUNK) {
-            let rows = session_event::Entity::find()
-                .select_only()
-                .columns([session_event::Column::SessionId, session_event::Column::Payload])
-                .filter(session_event::Column::SessionId.is_in(chunk.iter().cloned()))
-                .filter(session_event::Column::EventType.is_in(TELEMETRY_EVENT_TYPES))
-                .order_by_asc(session_event::Column::SessionId)
-                .order_by_asc(session_event::Column::Seq)
-                .into_tuple::<(String, DbJson<SessionEvent>)>()
-                .all(self.db.read_conn())
-                .await?;
-            for (session_id, payload) in rows {
+            let session_vals: Vec<SqlVal> = chunk.iter().map(|s| SqlVal::Text(s.clone())).collect();
+            let mut q = RawQuery::new(backend);
+            q.sql("SELECT \"session_id\", \"payload\" FROM \"session_event\" WHERE \"session_id\" IN (")
+                .bind_in(&session_vals)
+                .sql(") AND \"event_type\" IN (")
+                .bind_in(&event_type_vals)
+                .sql(") ORDER BY \"session_id\" ASC, \"seq\" ASC");
+            let rows = q.query_all(pool).await?;
+            for row in rows {
+                let session_id: String = row.get_index(0)?;
+                let payload: DbJson<SessionEvent> = row.get_index(1)?;
                 let event = payload.into_inner();
                 match fetched.entry(session_id) {
                     std::collections::hash_map::Entry::Occupied(mut entry) => {
@@ -307,12 +285,9 @@ impl SessionService {
     }
 
     pub async fn telemetry_by_session(&self) -> DbResult<HashMap<String, SessionTelemetry>> {
-        let active_ids: Vec<String> = session::Entity::find()
-            .select_only()
-            .column(session::Column::Id)
-            .filter(session::Column::Departed.eq(false))
-            .into_tuple()
-            .all(self.db.read_conn())
+        let active_ids: Vec<String> = table(session::TABLE)
+            .where_eq(session::cols::departed, false)
+            .pluck(session::cols::id, self.db.read_pool())
             .await?;
         self.telemetry_by_session_for(&active_ids).await
     }
@@ -322,18 +297,22 @@ impl SessionService {
             return Ok(0);
         }
         with_write_tx(&self.db, async |tx| {
-            let departed: Vec<(String, i64)> = session::Entity::find()
-                .select_only()
-                .columns([session::Column::Id, session::Column::HiredAt])
-                .filter(session::Column::Departed.eq(true))
-                .into_tuple()
-                .all(tx)
-                .await?;
-            if departed.is_empty() {
+            let mut guard = tx.lock().await;
+            let backend = guard.backend();
+            let mut departed_q = RawQuery::new(backend);
+            departed_q
+                .sql("SELECT \"id\", \"hired_at\" FROM \"session\" WHERE \"departed\" = ")
+                .bind(SqlVal::Bool(true));
+            let departed_rows = departed_q.query_all(&mut *guard).await?;
+            if departed_rows.is_empty() {
                 return Ok((0, Vec::new()));
             }
+            let mut departed: Vec<(String, i64)> = Vec::with_capacity(departed_rows.len());
+            for row in departed_rows {
+                departed.push((row.get_index(0)?, row.get_index(1)?));
+            }
             let departed_ids: Vec<String> = departed.iter().map(|(id, _)| id.clone()).collect();
-            let latest_ended = latest_run_ended_by_session(tx, &departed_ids).await?;
+            let latest_ended = latest_run_ended_by_session(&mut *guard, &departed_ids).await?;
             let expired_ids: Vec<String> = departed
                 .into_iter()
                 .filter(|(sid, hired_at)| latest_ended.get(sid).copied().unwrap_or(*hired_at) < before_ms)
@@ -345,22 +324,21 @@ impl SessionService {
 
             let mut remaining = usize::try_from(limit).unwrap_or(usize::MAX);
             let mut pairs: Vec<(String, i64)> = Vec::new();
-            for chunk in expired_ids.chunks(MAX_SQL_BIND_PARAMS) {
+            for chunk in expired_ids.chunks(MAX_SQL_BIND_PARAMS.saturating_sub(1).max(1)) {
                 if remaining == 0 {
                     break;
                 }
-                let batch: Vec<(String, i64)> = session_event::Entity::find()
-                    .select_only()
-                    .columns([session_event::Column::SessionId, session_event::Column::Seq])
-                    .filter(session_event::Column::SessionId.is_in(chunk.iter().cloned()))
-                    .order_by_asc(session_event::Column::SessionId)
-                    .order_by_asc(session_event::Column::Seq)
-                    .limit(remaining as u64)
-                    .into_tuple()
-                    .all(tx)
-                    .await?;
-                remaining = remaining.saturating_sub(batch.len());
-                pairs.extend(batch);
+                let chunk_vals: Vec<SqlVal> = chunk.iter().map(|s| SqlVal::Text(s.clone())).collect();
+                let mut q = RawQuery::new(backend);
+                q.sql("SELECT \"session_id\", \"seq\" FROM \"session_event\" WHERE \"session_id\" IN (")
+                    .bind_in(&chunk_vals)
+                    .sql(") ORDER BY \"session_id\" ASC, \"seq\" ASC LIMIT ")
+                    .bind(SqlVal::Int(i64::try_from(remaining).unwrap_or(i64::MAX)));
+                let batch_rows = q.query_all(&mut *guard).await?;
+                remaining = remaining.saturating_sub(batch_rows.len());
+                for row in batch_rows {
+                    pairs.push((row.get_index(0)?, row.get_index(1)?));
+                }
             }
             if pairs.is_empty() {
                 return Ok((0, Vec::new()));
@@ -372,11 +350,12 @@ impl SessionService {
             let mut deleted = 0u64;
             let mut pruned_sessions: Vec<String> = Vec::with_capacity(by_session.len());
             for (sid, seqs) in by_session {
-                let sid_deleted = super::super::delete_by_parent_and_ids_chunked::<session_event::Entity, _, _, _>(
-                    tx,
-                    session_event::Column::SessionId,
-                    sid.clone(),
-                    session_event::Column::Seq,
+                let sid_deleted = super::super::delete_by_parent_and_ids_chunked(
+                    &mut *guard,
+                    session_event::TABLE,
+                    session_event::cols::session_id,
+                    sid.as_str(),
+                    session_event::cols::seq,
                     &seqs,
                 )
                 .await?;
@@ -397,10 +376,11 @@ impl SessionService {
     }
 
     pub async fn prune_excess_active_events_batch(&self, keep_per_session: u64, limit: u64) -> DbResult<u64> {
-        let (deleted, pruned_sessions) = super::super::prune_excess_per_parent_batch::<session_event::Entity>(
+        let (deleted, pruned_sessions) = super::super::prune_excess_per_parent_batch(
             &self.db,
-            session_event::Column::SessionId,
-            session_event::Column::Seq,
+            session_event::TABLE,
+            session_event::cols::session_id,
+            session_event::cols::seq,
             keep_per_session,
             limit,
         )
@@ -412,15 +392,13 @@ impl SessionService {
     }
 
     pub async fn list_live_or_recent_session_ids(&self, cutoff_ms: i64) -> DbResult<HashSet<String>> {
-        let rows: Vec<(String, bool, i64)> = session::Entity::find()
-            .select_only()
-            .columns([session::Column::Id, session::Column::Departed, session::Column::HiredAt])
-            .into_tuple()
-            .all(self.db.read_conn())
-            .await?;
+        let rows = query_all(self.db.read_pool(), "SELECT \"id\", \"departed\", \"hired_at\" FROM \"session\"", &[]).await?;
         let mut protected = HashSet::new();
         let mut departed = Vec::new();
-        for (id, is_departed, hired_at) in rows {
+        for row in rows {
+            let id: String = row.get_index(0)?;
+            let is_departed: bool = row.get_index(1)?;
+            let hired_at: i64 = row.get_index(2)?;
             if !is_departed {
                 protected.insert(id);
             } else {
@@ -431,7 +409,7 @@ impl SessionService {
             return Ok(protected);
         }
         let departed_ids: Vec<String> = departed.iter().map(|(id, _)| id.clone()).collect();
-        let latest_ended = latest_run_ended_by_session(self.db.read_conn(), &departed_ids).await?;
+        let latest_ended = latest_run_ended_by_session(self.db.read_pool(), &departed_ids).await?;
         for (sid, hired_at) in departed {
             if latest_ended.get(&sid).copied().unwrap_or(hired_at) >= cutoff_ms {
                 protected.insert(sid);
@@ -441,21 +419,25 @@ impl SessionService {
     }
 }
 
-async fn latest_run_ended_by_session<C: ConnectionTrait>(conn: &C, session_ids: &[String]) -> DbResult<HashMap<String, i64>> {
-    let runs: Vec<(String, Option<i64>, i64)> = super::super::query_chunked(session_ids, |chunk| async move {
-        Ok(session_run::Entity::find()
-            .select_only()
-            .columns([session_run::Column::Session, session_run::Column::EndedAt, session_run::Column::StartedAt])
-            .filter(session_run::Column::Session.is_in(chunk))
-            .into_tuple()
-            .all(conn)
-            .await?)
-    })
-    .await?;
+async fn latest_run_ended_by_session(mut db: impl ReborrowExec, session_ids: &[String]) -> DbResult<HashMap<String, i64>> {
+    if session_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
     let mut latest_ended: HashMap<String, i64> = HashMap::new();
-    for (sid, ended_at, started_at) in runs {
-        let ts = ended_at.unwrap_or(started_at);
-        latest_ended.entry(sid).and_modify(|prev| *prev = std::cmp::Ord::max(*prev, ts)).or_insert(ts);
+    for chunk in session_ids.chunks(MAX_SQL_BIND_PARAMS) {
+        let exec = db.as_exec();
+        let chunk_vals: Vec<SqlVal> = chunk.iter().map(|s| SqlVal::Text(s.clone())).collect();
+        let mut q = RawQuery::new(exec.backend());
+        q.sql("SELECT \"session\", \"ended_at\", \"started_at\" FROM \"session_run\" WHERE \"session\" IN (")
+            .bind_in(&chunk_vals)
+            .sql(")");
+        for row in q.query_all(exec).await? {
+            let sid: String = row.get_index(0)?;
+            let ended_at: Option<i64> = row.get_index(1)?;
+            let started_at: i64 = row.get_index(2)?;
+            let ts = ended_at.unwrap_or(started_at);
+            latest_ended.entry(sid).and_modify(|prev| *prev = std::cmp::Ord::max(*prev, ts)).or_insert(ts);
+        }
     }
     Ok(latest_ended)
 }
